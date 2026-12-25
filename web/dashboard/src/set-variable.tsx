@@ -8,8 +8,8 @@ import { call } from "@weft/sdk";
 import { Button, CheckboxField, Notice, TextField } from "@weft/ui";
 import { useState, type FormEvent } from "react";
 
+import { asApiError } from "./api-error.ts";
 import { startsFrom } from "./current.tsx";
-import { asApiError } from "./use-operation.ts";
 import { afterSet } from "./variable-words.ts";
 
 interface Setting {

@@ -1,7 +1,8 @@
 //! A build output's prerendered functions (decision 0148): what they answer to `GET` and `HEAD` is kept by the router
 //! (`page_cache`) and answered again until it expires, rendered again behind a stale answer, one render of a key at a
 //! time (`specs/tla/PrerenderCache.tla`). The bypass token's cookie skips the cache; its header renders an answer
-//! again now. Every answer says how it was found in `x-vercel-cache`, as Vercel's do.
+//! again now. Every answer says how it was found in `x-vercel-cache`, as Vercel's do. An uptime check starts no render
+//! that is kept: where nothing is kept to answer it with, it asks the function as itself (decision 0055).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -75,7 +76,9 @@ pub(crate) async fn answer(
     if token(crate::cookies::cookie(request.headers(), BYPASS_COOKIE)) {
         return said(target.function(name, path, query, request).await, "BYPASS");
     }
-    let revalidate = token(request.headers().get(REVALIDATE_HEADER).and_then(|value| value.to_str().ok()));
+    let check = crate::serve::is_uptime_check(&request);
+    let revalidate =
+        !check && token(request.headers().get(REVALIDATE_HEADER).and_then(|value| value.to_str().ok()));
     let page = page(target, routes, (name, prerender), (path, query), &request);
     let cache = &target.state.pages;
     if revalidate {
@@ -86,16 +89,23 @@ pub(crate) async fn answer(
         Some(kept) => (Some(kept), "HIT"),
         None => (fallback(target, &page).await, "PRERENDER"),
     };
-    let Some(found) = found else { return wait(target, &page, Cause::Miss).await };
-    let age = target.state.clock.now().as_millis().saturating_sub(found.rendered_ms) / 1000;
-    match prerender.freshness(age, cache.marked(&page.file)) {
-        Freshness::Fresh => served(found, age, fresh),
-        Freshness::Stale => {
-            let expired = prerender.expiration.is_some_and(|fresh| age >= fresh);
-            behind(target, page, if expired { Cause::Expired } else { Cause::Group });
+    let kept = found.map(|found| {
+        let age = target.state.clock.now().as_millis().saturating_sub(found.rendered_ms) / 1000;
+        (prerender.freshness(age, cache.marked(&page.file)), found, age)
+    });
+    match kept {
+        Some((Freshness::Fresh, found, age)) => served(found, age, fresh),
+        Some((Freshness::Stale, found, age)) => {
+            if !check {
+                let expired = prerender.expiration.is_some_and(|fresh| age >= fresh);
+                behind(target, page, if expired { Cause::Expired } else { Cause::Group });
+            }
             served(found, age, "STALE")
         }
-        Freshness::Gone => wait(target, &page, Cause::Expired).await,
+        // Rendered for the page, it would wake the app, and what an app asleep answers a check would be kept as the page.
+        Some((Freshness::Gone, ..)) | None if check => target.function(name, path, query, request).await,
+        Some((Freshness::Gone, ..)) => wait(target, &page, Cause::Expired).await,
+        None => wait(target, &page, Cause::Miss).await,
     }
 }
 

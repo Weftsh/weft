@@ -8,10 +8,11 @@ import { call, type AlertSettingsView, type Project } from "@weft/sdk";
 import { Button, Notice, RadioField, TextField, Words } from "@weft/ui";
 import { useState, type FormEvent } from "react";
 
+import { asApiError } from "./api-error.ts";
 import { startsFrom } from "./current.tsx";
 import { Setting } from "./setting.tsx";
 import { delayState, pauseState } from "./uptime-alert-words.ts";
-import { asApiError, useOperation } from "./use-operation.ts";
+import { useOperation } from "./use-operation.ts";
 
 const DELAY_PRESETS = [
   { value: "default", label: "Team default" },

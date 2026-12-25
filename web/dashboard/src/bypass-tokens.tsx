@@ -8,7 +8,7 @@ import { call, type BypassMade, type BypassToken } from "@weft/sdk";
 import { Button, CheckboxField, Command, Confirm, Notice, Words } from "@weft/ui";
 import { useState, type FormEvent } from "react";
 
-import { asApiError } from "./use-operation.ts";
+import { asApiError } from "./api-error.ts";
 import { ago, at } from "./when.ts";
 
 const SCOPES: Record<string, string> = { previews: "Previews", "previews-and-production": "Previews and production" };

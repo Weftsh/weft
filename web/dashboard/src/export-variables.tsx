@@ -7,8 +7,8 @@ import { call, type EnvExported, type Project } from "@weft/sdk";
 import { Button, Card, Notice, SelectField } from "@weft/ui";
 import { useState, type FormEvent } from "react";
 
+import { asApiError } from "./api-error.ts";
 import { Reveal } from "./reveal.tsx";
-import { asApiError } from "./use-operation.ts";
 
 function CopyField({ label, text, what }: { label: string; text: string; what: string }) {
   const [copied, setCopied] = useState<boolean>();

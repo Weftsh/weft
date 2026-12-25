@@ -9,7 +9,7 @@ import { call, type RouterLink } from "@weft/sdk";
 import { Button, Notice, Words } from "@weft/ui";
 import { useEffect, useState } from "react";
 
-import { asApiError } from "./use-operation.ts";
+import { asApiError } from "./api-error.ts";
 
 /** Asks for the links, and forgets them once the first runs out. */
 function useWholeLog(name: string) {

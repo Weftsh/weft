@@ -21,8 +21,8 @@ import {
 import type { Outputs } from "@weft/sdk";
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 
-import { report } from "../errors/client-errors.ts";
 import { reads } from "./answered.ts";
+import { asApiError } from "./api-error.ts";
 import { drawnFromBefore, keep, sweep } from "./kept.ts";
 import { markNow } from "./mark.ts";
 import { pageOpenedAt } from "./page-opened.ts";
@@ -49,27 +49,6 @@ export interface Read<T> {
   /** Reads now, and once more `ms` after that is answered, sooner if the page's own wait is shorter: for a change whose
    * end is known only in a moment. A refusal puts neither off for good: each is asked again until it is answered. */
   readonly reloadAndAgainIn: (ms: number) => void;
-}
-
-/** Whether this refusal is a connection / gateway failure worth reporting after retries are spent. */
-function isConnectionFailure(error: ApiError): boolean {
-  return error.status === 0 || error.status === 502 || error.status === 503 || error.status === 504;
-}
-
-/** An `ApiError` for whatever a call threw: the API's refusal, or the network's failure in words. */
-export function asApiError(error: unknown): ApiError {
-  if (error instanceof ApiError) {
-    // A dropped answer is no failure: whoever asked for it is gone from the page.
-    if (error.code !== DROPPED && isConnectionFailure(error)) report(error);
-    return error;
-  }
-  const unavailable = new ApiError(
-    0,
-    "unavailable",
-    "the control plane did not answer: check your connection and try again",
-  );
-  report(unavailable);
-  return unavailable;
 }
 
 /** A preload shares a read started this recently, so pointing at a link again and again reads once. */
