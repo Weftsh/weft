@@ -14,9 +14,14 @@ export class Failed extends Error {}
 export function check(held, why) {
   if (!held) throw new Failed(why);
 }
+/** What is too long for the step's line is cut there, and whole in the transcript: `step` writes it down. */
 export function equal(got, wanted, what) {
-  const [a, b] = [JSON.stringify(got), JSON.stringify(wanted)];
-  if (a !== b) throw new Failed(`${what}: wanted ${b}, got ${String(a).slice(0, 400)}`);
+  const [a, b] = [String(JSON.stringify(got)), String(JSON.stringify(wanted))];
+  if (a === b) return;
+  const cut = a.length > 400;
+  const failed = new Failed(`${what}: wanted ${b}, got ${a.slice(0, 400)}${cut ? `... (whole in raw/${state.name}.txt)` : ""}`);
+  if (cut) failed.whole = `${what}, whole: ${JSON.stringify(got, null, 1)}`;
+  throw failed;
 }
 export function includes(text, wanted, what = "the answer") {
   const said = typeof text === "string" ? text : JSON.stringify(text);
@@ -110,6 +115,7 @@ export async function step(what, fn, { known, timeout = 150_000, guarded = false
     record(known ? "ok-now" : "ok", what, known ? `known broken on main (${known}), and it works here` : "", Date.now() - from, guarded);
     return answer;
   } catch (error) {
+    if (error?.whole) write(error.whole);
     if (error instanceof NotHere) record("not-here", what, `not run here: ${error.message}`, Date.now() - from, guarded);
     else {
       const why = (error instanceof Failed ? error.message : (error.stack ?? String(error))).split("\n").slice(0, 6).join(" | ");

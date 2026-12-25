@@ -259,15 +259,6 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   `Not attached to an active page`) when the page goes on to another meanwhile, and with `Page.enable` on, a page that
   opens an `alert` waits for `Page.handleJavaScriptDialog`. Ask again after the next `Page.loadEventFired`, and answer
   `Page.javascriptDialogOpening` (`bins/agent/src/screenshot.sh`).
-- The walk's `website` area had no picture of a page, `page.screenshot: Timeout 20000ms exceeded` after `fonts loaded`, in 3 of
-  10 runs on GitHub's runner and nowhere else (#957). The page is `/docs/self-hosting` (20,000 pixels tall at 1280, 40,000 at
-  375), with `/docs/guide` close behind, and Chrome is not stuck: the same tab gave a picture of its window in 0.3 s, and the
-  whole page was still too slow in a new tab. Such a picture is 3 s of work, one thread after another (Chrome layers the page,
-  1.6 s for this one's tables between code that scrolls, then its main process writes the PNG), and among the 27 areas of the
-  first wave a thread had a sixth to a twelfth of a processor. The area is in the second wave since. To see it elsewhere, have
-  45 busy loops beside it and `echo 0 > /proc/sys/kernel/sched_autogroup_enabled`: with that on, the kernel shares by
-  session, Playwright's Chrome has one of its own, and nothing is slow. `/proc/<pid>/task/<tid>/schedstat` says how long each
-  thread ran and how long it waited for a processor.
 - Bash's `read -t` took a big message apart: on a timeout, what it had read is in the variable and gone from the pipe, so
   keep it and add the next read to it. And `$?` after `if ! read` is always 0: use `read ... || code=$?`.
 - The features test aborted with "has overflowed its stack" after a change that grew nothing near it: the step that checks
@@ -740,3 +731,7 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   with no cloud. Start the agents with `WEFT_CPUS=1`, and have the app keep one thread busy on its home.
 - `the endpoint is not at a public address` when a bucket at moto or `tools/e2e/s3.mjs` is connected on the test stack: `up.sh`
   refuses private addresses for buckets, as production does. Start it with `WEFT_STORAGE_PRIVATE_ENDPOINTS=1 tools/e2e/up.sh`.
+- `no picture of <address> at <width>: page.screenshot: Timeout 20000ms exceeded` in the walk's `website` area, on GitHub's
+  runner alone (#957): Chrome is not stuck. A picture of `/docs/self-hosting` or `/docs/guide`, tens of thousands of pixels
+  tall, is 3 s of one processor, which it did not get among the 27 areas of the first wave. The area is in the second since.
+  What was seen, and how to see it elsewhere: [`docs/solutions/walk-tall-pictures.md`](docs/solutions/walk-tall-pictures.md).

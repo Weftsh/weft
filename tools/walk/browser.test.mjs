@@ -4,10 +4,12 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import test from "node:test";
+import test, { after } from "node:test";
 
-process.env.WALK_OUT ??= path.join(os.tmpdir(), "walk-browser");
-process.env.WEFT_E2E ??= path.join(os.tmpdir(), "walk-browser-e2e");
+// A folder of this run alone: pictures an older one left would pass for this one's, and may be another user's.
+const out = fs.mkdtempSync(path.join(os.tmpdir(), "walk-browser-"));
+after(() => fs.rmSync(out, { recursive: true, force: true }));
+Object.assign(process.env, { WALK_OUT: path.join(out, "walk"), WEFT_E2E: path.join(out, "e2e") });
 const { chromium, close, lookAtEach, person, shot } = await import("./browser.mjs");
 
 // Busy for ever from the moment its picture is begun: the browser makes the window as tall as the page for it.
@@ -49,6 +51,6 @@ test("a page that gives no picture is named with its width, and the pages after 
       `/wide at ${width}: scrolls <n> px sideways`,
       `/loud at ${width}: console: a word is missing`,
     ]);
-    for (const name of ["wide", "loud", "good"]) assert.ok(fs.existsSync(`${process.env.WALK_OUT}/shots/look-${width}-${name}.png`), `no picture of ${name} at ${width}`);
+    for (const name of ["wide", "loud", "good"]) assert.ok(fs.existsSync(`${out}/walk/shots/look-${width}-${name}.png`), `no picture of ${name} at ${width}`);
   }
 }));
