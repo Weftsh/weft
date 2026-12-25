@@ -38,6 +38,10 @@ pub struct EdgeRecord {
     /// last read it at, and each it was asked to move it to since. The holder alone once a pass has read it there, and
     /// none while nothing is known, as for an edge from before Weft kept them.
     pub routes: BTreeSet<ServerId>,
+    /// The server a pass last read the address at, once it was where it is to be; none from when a move is about to be
+    /// asked for, and while no pass has, as when edge mode was just turned on or for an edge from before Weft kept it.
+    /// Whether the address is there still is `rests_at`.
+    pub read_at: Option<ServerId>,
     /// Moves on with each change of the holder or the standby, and as it is turned off: what the store's
     /// compare-and-set compares.
     pub revision: u64,
@@ -83,6 +87,14 @@ impl EdgeRecord {
     pub fn routes_read(&self, at: Option<&ServerId>) -> BTreeSet<ServerId> {
         let before = if at.is_some() && at == self.holder.as_ref() { None } else { Some(&self.routes) };
         before.into_iter().flatten().chain(at).chain(self.holder.as_ref()).cloned().collect()
+    }
+
+    /// The holder, while the address was last read there and no move was to be asked for since (the model's
+    /// `RestsWhereRead`). `routes` must say so too: a control plane of the release before writes those, and knows nothing
+    /// of `read_at`.
+    pub fn rests_at(&self) -> Option<&ServerId> {
+        let holder = self.holder.as_ref().filter(|holder| self.read_at.as_ref() == Some(*holder))?;
+        (self.routes.len() == 1 && self.routes.contains(holder)).then_some(holder)
     }
 
     /// Whether every name of the team points at the address: from when it is turned on until it is turned off.
@@ -266,3 +278,7 @@ pub fn with_a_part(edge: &EdgeRecord, servers: &[ServerRecord], made: &[CloudSer
 #[cfg(test)]
 #[path = "edge_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "edge_rests_tests.rs"]
+mod rests_tests;
