@@ -1,7 +1,7 @@
 # The folders a build and an app write
 
 == a root directory that is a link is followed inside the repository, and fails the build where it leads out of it, saying so
-$ weft --json servers connect 127.0.0.20 --user deploy --port 2222
+$ weft --json servers connect 127.0.0.20 --user deploy --port 2222 --keep-key
 $   (as tr-lea)
   {
    "id": "srv_<id>",
@@ -679,7 +679,7 @@ three builds, each told how many came before it by its cache: 1, 2, 3
 -> ok       what a build downloaded and cached is there for the next, production's and a preview's apart, and --no-cache leaves it out
 
 == a server whose disk is under its floor builds nothing new and keeps its apps up, and builds again once there is room
--> not-here a server whose disk is under its floor builds nothing new and keeps its apps up, and builds again once there is room: not run here: the disk is 65% free, above any floor an agent takes
+-> not-here a server whose disk is under its floor builds nothing new and keeps its apps up, and builds again once there is room: not run here: the disk is 64% free, above any floor an agent takes
 
 == an image whose /etc is a link out of itself does not start, and says why
 $ weft projects create noetc --repo acme/noetc

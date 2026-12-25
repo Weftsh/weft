@@ -38,7 +38,7 @@ $   (as wh-ann)
 < 200
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=18.3, db;dur=4.3;desc="3 statements"
+<   server-timing: total;dur=37.1, db;dur=14.7;desc="3 statements"
 <   x-content-type-options: nosniff
   (in short) the activity log
 -> ok       an address is named with the events it is told of, and its secret is shown then and never again
@@ -646,7 +646,7 @@ $   (as wh-ann)
 -> ok       once its secret is changed, what is sent is signed with the new one and no more with the old
 
 == a deploy that starts, one that succeeds and one that fails are each told of
-$ weft --json servers connect 127.0.0.11 --user deploy --port 2222
+$ weft --json servers connect 127.0.0.11 --user deploy --port 2222 --keep-key
 $   (as wh-ann)
   {
    "id": "srv_<id>",

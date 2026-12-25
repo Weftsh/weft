@@ -1,7 +1,7 @@
 # Custom domains, their certificates, and Weft's own names in DNS
 
 == a project in production answers on its Weft name before it has any domain
-$ weft --json servers connect 127.0.0.6 --user deploy --port 2222
+$ weft --json servers connect 127.0.0.6 --user deploy --port 2222 --keep-key
 $   (as dm-nia)
   {
    "id": "srv_<id>",
