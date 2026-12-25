@@ -232,8 +232,8 @@ def unfinished(text):
     text = (text or "").replace("\r\n", "\n")
     text = ASIDE.sub(lambda aside: "\n\n" if aside["fence"] else "…" if aside["said"] else "", text)
     for sentence in ENDS.split(ALONE.sub(r"\g<0>\n", text.replace("**", ""))):
-        parts = re.split("[;|]", sentence)
-        if any(DRAFT.match(part) or PROOF.search(part) and FOLLOWS.search(part) for part in parts):
+        drafts = any(map(DRAFT.match, sentence.split("|")))
+        if drafts or any(PROOF.search(part) and FOLLOWS.search(part) for part in re.split("[;|]", sentence)):
             return plain(sentence).lstrip(">#|*+- ")
     return None
 
