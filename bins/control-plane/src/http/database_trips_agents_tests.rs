@@ -44,7 +44,7 @@ const WHILE_ONE_WAITS: &str = "a claim held while a build waits";
 const AGENT_CALLS: [Call; 12] = [
     ("the routing table", (Method::Get, "/v1/agent/routes"), (17, 34), (17, 34)),
     ("a held claim", CLAIM, (32, 54), (32, 54)),
-    (WHILE_ONE_WAITS, CLAIM, (45, 80), (45, 80)),
+    (WHILE_ONE_WAITS, CLAIM, (44, 78), (44, 78)),
     ("a held deliveries claim", DELIVERIES, (9, 12), (9, 12)),
     ("the apps' states", weft_contracts::APPS_ROUTE, (10, 12), (10, 12)),
     ("metrics", (Method::Post, "/v1/agent/metrics"), (7, 8), (7, 8)),
