@@ -38,7 +38,7 @@ pub(crate) async fn handle(State(state): State<Arc<RouterState>>, mut request: R
     }
     // An edge server sends on a request for an app on another of the team's servers, challenges and all (decision 0086).
     if let Some(to) = crate::edge::to_pass(&state, &host, &request) {
-        return crate::edge::send_on(&state, to, &host, request).await;
+        return crate::edge::send_on(&state, &to, &host, request).await;
     }
     let mut request = match crate::challenges::first(&state, request, &host).await {
         First::Answered(answered) => return answered,
@@ -46,7 +46,7 @@ pub(crate) async fn handle(State(state): State<Arc<RouterState>>, mut request: R
     };
     firewall::note_visitor(&mut request, &state.trusted());
     let ours = firewall::from_ourselves(&state, &host, &request);
-    let (route, matched, guard) = match state.match_route(&host, ours) {
+    let (route, matched, guard, others) = match state.match_route(&host, ours) {
         Ok(matched) => matched,
         Err(pass) => return crate::edge::pass_late(&state, pass, &host, request).await,
     };
@@ -74,9 +74,9 @@ pub(crate) async fn handle(State(state): State<Arc<RouterState>>, mut request: R
                 (crate::screenshots::answer(&state, &route, &token, request.method()).await, true)
             }
             // Sent on to another of a spread production's servers while its replicas here are not up (decision 0178).
-            Some(matched) => crate::spread_on::answer(&state, &host, route, matched, request).await,
+            Some(matched) => crate::spread_on::answer(&state, &host, (route, others), matched, request).await,
             // Moving through this server (decision 0071): what it sends on is counted where it is answered.
-            None => moving::answer(&state, &host, route, request).await,
+            None => moving::answer(&state, &host, (route, others), request).await,
         },
     };
     if ours {

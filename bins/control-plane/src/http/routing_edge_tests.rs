@@ -8,7 +8,7 @@ use std::task::{Context, Waker};
 use std::time::Duration;
 
 use weft_adapter_fakes::CannedProbe;
-use weft_contracts::{EdgePass, LARGE_TABLE, RoutingTable};
+use weft_contracts::{EdgeAt, EdgePass, LARGE_TABLE, RoutingTable};
 use weft_domain::{
     AgentReport, CloudKind, CloudServer, EnvTarget, MachineId, Placement, ProjectId, Revision, RevisionId,
     RevisionStatus, ServerId, ServerLabel, Standing, TeamId, Timestamp,
@@ -185,6 +185,40 @@ async fn each_server_that_may_hold_the_address_has_a_standbys_part_and_every_ser
     assert_eq!(plane.table(&team, &standby).await.edge.as_ref(), Some(&role), "the edge names it still");
     assert_eq!(plane.table(&team, &third).await.edge, None, "it may not hold the address any more");
     assert_eq!(believed(&plane.table(&team, &ssh).await), [holder.as_str(), standby.as_str()]);
+}
+
+/// Where the provider was read to have the address is for every server to know, also one with no part in the edge: its
+/// router asks for its apps' certificates too (decision 0210).
+#[tokio::test]
+async fn every_servers_table_says_where_the_address_was_read_and_none_before() {
+    let plane = Plane::new();
+    let cloud = plane.cloud(KIND);
+    cloud.take_time_to_move();
+    let (team, [holder, standby]) = plane.edge("team_a").await;
+    let ssh = id("srv_x3");
+    plane.says(&team, &ssh, &says(3)).await;
+    let without = TeamId::parse("team_b").unwrap();
+    plane.says(&without, &id("srv_b"), &says(4)).await;
+    let probe = CannedProbe::default();
+    let look = || crate::edge::edge_every_team(&plane.state, &probe, Timestamp::from_millis(0));
+    let edge = plane.state.servers.edge(&team).await.unwrap().unwrap();
+    let say = async |server: Option<&ServerId>, when: &str| {
+        let said = EdgeAt { address: edge.address, server: server.map(ToString::to_string) };
+        for asking in [&holder, &standby, &ssh] {
+            assert_eq!(plane.table(&team, asking).await.edge_at.as_ref(), Some(&said), "{asking}'s {when}");
+        }
+    };
+    say(None, "as it is turned on").await;
+    look().await;
+    say(None, "after a read that found it at no server").await;
+    cloud.end_move(true);
+    say(None, "once it is there and nothing has read it").await;
+    look().await;
+    say(Some(&holder), "once it was read").await;
+    assert_eq!(table_for(&plane.state, &team, None).await.ok().unwrap().edge_at, None, "no server asks");
+    assert_eq!(plane.table(&without, &id("srv_b")).await.edge_at, None, "a team with no edge");
+    plane.state.edge(&team).disable().await.unwrap();
+    assert_eq!(plane.table(&team, &holder).await.edge_at, None, "turned off");
 }
 
 /// The third server takes the address and starts draining between two reads of its table, which is then either one from

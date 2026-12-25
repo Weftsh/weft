@@ -209,8 +209,8 @@ impl<
             .filter(|job| job.kind.is_ahead() && deploys.contains(job.kind.revision()))
             .collect();
         let Some(asking) = asking.filter(|_| !prebuilds.is_empty()) else { return Ok(builds) };
-        let moving = self.servers.moving().await?;
-        let placements = self.servers.placements().await?;
+        let moving = self.servers.moving_in(&asking.team).await?;
+        let placements = self.servers.placements_of(&projects_of(&prebuilds)).await?;
         for prebuild in prebuilds {
             let on = self.server_of(&app_of(prebuild), &placements, &moving).await?;
             let on = on.and_then(|on| records.iter().find(|r| r.id == on));
@@ -316,8 +316,12 @@ impl<
 
     /// Whether the server that `job`'s app runs on carries `build`, and so builds what nobody built ahead for it.
     async fn builds_its_own(&self, job: &Job) -> Result<bool, BuildError> {
-        let (moving, placements) = (self.servers.moving().await?, self.servers.placements().await?);
-        let Some(on) = self.server_of(&app_of(job), &placements, &moving).await? else { return Ok(true) };
+        let app = app_of(job);
+        // An app's newest move is the only one that can be in flight. Read before the placement, as `server_of` needs: one
+        // switched in between is then where its placement says.
+        let last = self.servers.last_move(&app.0, app.1).await?;
+        let placements = self.servers.placements_of(std::slice::from_ref(&app.0)).await?;
+        let Some(on) = self.server_of(&app, &placements, last.as_slice()).await? else { return Ok(true) };
         let Some(team) = self.servers.team_of(&on).await? else { return Ok(true) };
         Ok(carries_build(&on, &self.servers.list(&team).await?))
     }
