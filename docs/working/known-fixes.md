@@ -738,6 +738,10 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   runner alone (#957): Chrome is not stuck. A picture of `/docs/self-hosting` or `/docs/guide`, tens of thousands of pixels
   tall, is 3 s of one processor, which it did not get among the 27 areas of the first wave. The area is in the second since.
   What was seen, and how to see it elsewhere: [`docs/solutions/walk-tall-pictures.md`](docs/solutions/walk-tall-pictures.md).
+- `tools/lib/e2e-up_test.py` failed on CI, "OSError: [Errno 98] Address already in use" (#1091), for two causes. Copies that
+  ran at once picked the same port and used it later: a copy now keeps a mark bound for each block of ports it takes, and
+  another passes that block over. And a program that a thread starts has every socket of the process until it execs, also
+  one another thread lets go of meanwhile: the ports are now picked before the tests run (`specs/tla/TestPorts.tla`).
 - `Production going down is mailed` failed on CI with `was mailed []`, though the scenario had killed the app and checked
   production three times (#1093): a killed app's port is anyone's, another scenario's app started on it within the second
   before the checks, and the router, which sends there until the agent's next turn, had that one answer 200. Seen in 7 of

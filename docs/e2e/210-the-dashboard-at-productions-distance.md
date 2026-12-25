@@ -14,8 +14,8 @@ node web/dashboard/scripts/flow-timing.mjs http://127.0.0.1:4700 mona
 
 Then the same with `50 50`, once as it is and once with `WEFT_DATABASE_MAX_CONNECTIONS=40`. Before its `down.sh --wipe`,
 `kill %?two-teams`: `down.sh` leaves that script alone, and the next one needs its port, 8080. A call's
-`db` stays what it was, and its `total` less its `db` is what it waited for a connection. `metrics.full` is given up there
-after 30 s (#1047). To time another commit, build it in a worktree, copy its four programs to `target/<name>` and its
+`db` stays what it was, and its `total` less its `db` is what it waited for a connection. On a commit
+from before #1047, `metrics.full` is given up there after 30 s. To time another commit, build it in a worktree, copy its four programs to `target/<name>` and its
 `web/dashboard/out` here, and give `WEFT_E2E_PROFILE=<name>`. One older than bdb9dcb5, as b5f901f0 is, refuses `keep_key`:
 take it out of `server()` in `two-teams.mjs` for that run.
 
