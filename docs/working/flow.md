@@ -105,11 +105,12 @@ in this order, every time. None is optional because a change feels small or urge
     walk or a fix, comes back too, or the next release ships without it: `section` names each such file, and a pull
     request of its own that merges `v<version>` into `main`, with `CHANGELOG.md` as `main` has it, brings them. What `main`
     gained meanwhile is in its commits, for the next release's list.
-    Publishing moves no hosted server. Once `main` has the section, a pull request of one line does:
-    `WEFT_RELEASE_VERSION=<version>` in `.github/deploy/control-plane.public.env`. Its merge deploys, and the servers take
-    the release in stages, the hosted server watched first. Reverting that pull request takes it back, in stages too. For
-    a bad release, `weft agents halt` comes first: every server that took it goes back at once. The root runtime service
-    stays on the newer release either way (decision 0245).
+    Publishing moves no hosted server. A pull request does, which `tools/factory/release.py Weftsh/weft servers <version>
+    --apply` opens: `WEFT_RELEASE_VERSION=<version>` in `.github/deploy/control-plane.public.env`, and the section too where
+    `main` has none yet. Its merge deploys, and the servers take the release in stages, the hosted server watched first.
+    `servers --back <the version before> --apply` opens the one that takes it back, in stages too, and leaves the section
+    where it is. For a bad release, `weft agents halt` comes first: every server that took it goes back at once. The root
+    runtime service stays on the newer release either way (decision 0245).
 
 ## A name under weft.sh
 
