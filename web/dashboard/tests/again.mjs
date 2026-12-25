@@ -148,8 +148,9 @@ async function main(args) {
     }
     clearTimeout(over);
     const { text, ...rest } = said(scenarios, results, { runs, seconds, stopped, trouble });
-    console.log(text);
+    // `cargo xtask shake --dashboard` takes the file, and says it in its own words.
     if (json) writeFileSync(json, `${JSON.stringify(rest, null, 2)}\n`);
+    else console.log(text);
     if (rest.passed) return interrupted ? 130 : 0;
     return 1;
   } finally {

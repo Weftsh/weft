@@ -9,6 +9,7 @@ use crate::Result;
 use crate::affected::{Plan, Scope};
 use crate::background::Background;
 use crate::gates::{self, Mode, step};
+use crate::shake::Wanted;
 use crate::{
     app_sdk, containers, coverage, dashboard, layout, rule_pack, rust_tests, semgrep, site, tlc, web_lint,
 };
@@ -204,9 +205,10 @@ fn split_off(scope: &Scope, floors: &std::collections::BTreeSet<String>) -> Scop
 }
 
 /// The names of what `cargo xtask plan` prints, which ci.yml's plan job declares (`workflows_ci.rs` holds it to them).
-pub(crate) const OUTPUTS: [&str; 12] = [
+pub(crate) const OUTPUTS: [&str; 13] = [
     "rust",
     "shake",
+    "shake_dashboard",
     "containers",
     "coverage",
     "site",
@@ -220,16 +222,17 @@ pub(crate) const OUTPUTS: [&str; 12] = [
 ];
 
 /// What `cargo xtask plan` prints, `name=value` a line, for ci.yml to take as the outputs of its `plan` job: which legs
-/// run, in how many parts, and what each installs. `shake` is what `shake::wanted` said. One command, so a plan that fails leaves no output behind for a leg
-/// to read as `false`.
-pub(crate) fn outputs(root: &Path, plan: &Plan, shake: bool) -> Result<Vec<(&'static str, String)>> {
+/// run, in how many parts, and what each installs. `shaken` is what `shake::wanted` said. One command, so a plan that fails leaves no output behind for a
+/// leg to read as `false`.
+pub(crate) fn outputs(root: &Path, plan: &Plan, shaken: Wanted) -> Result<Vec<(&'static str, String)>> {
     let floors = coverage::names(root, &plan.measure)?;
     let rust = split_off(&plan.rust, &floors);
     let touched = |name: &str| plan.rust.has(name);
     let alone = |name: &str| touched(name) && !floors.contains(name);
     Ok(vec![
         ("rust", (!rust.is_empty()).to_string()),
-        ("shake", shake.to_string()),
+        ("shake", shaken.here.to_string()),
+        ("shake_dashboard", shaken.dashboard.to_string()),
         ("containers", alone(containers::CRATE).to_string()),
         ("coverage", (!floors.is_empty()).to_string()),
         ("site", plan.site.is_some().to_string()),

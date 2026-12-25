@@ -18,21 +18,35 @@ use crate::site::{chrome, pnpm};
 /// Where the browser features find the control plane (`web/dashboard/playwright.config.ts`).
 const CONTROL_PLANE: &str = "target/debug/weft-control-plane";
 
-pub(crate) fn gate(root: &Path, mode: Mode, tests_started: SystemTime, part: Part) -> Result {
+/// The Chrome the browser features run in, or the tool this machine lacks for them and where it comes from.
+pub(crate) fn tools() -> std::result::Result<String, &'static str> {
     if !has_tool("pnpm", &["--version"]) {
-        return missing("pnpm (Node 22 and `corepack enable`)", mode);
+        return Err("pnpm (Node 22 and `corepack enable`)");
     }
-    let Some(chrome) = chrome() else { return missing("Chrome (set CHROME_PATH)", mode) };
-    let web = root.join("web");
-    let part = part.to_string();
-    // Next.js would otherwise phone home on every build.
-    let env = [
-        ("CHROME_PATH", chrome.as_str()),
+    chrome().ok_or("Chrome (set CHROME_PATH)")
+}
+
+/// What the builds and the browser features are told.
+pub(crate) const fn env<'a>(chrome: &'a str, part: &'a str) -> [(&'static str, &'a str); 4] {
+    [
+        ("CHROME_PATH", chrome),
+        // Next.js would otherwise phone home on every build.
         ("NEXT_TELEMETRY_DISABLED", "1"),
         ("COREPACK_ENABLE_DOWNLOAD_PROMPT", "0"),
         // Which of the browser features this runner has, where CI splits them across runners (`shards.mjs`).
-        ("WEFT_TEST_PART", part.as_str()),
-    ];
+        ("WEFT_TEST_PART", part),
+    ]
+}
+
+/// Builds what the browser features need, and nothing else.
+pub(crate) fn build(root: &Path, env: &[(&str, &str)]) -> Result {
+    let control_plane = begin(root, env, SystemTime::now())?;
+    pages(root, env)?;
+    end(control_plane)
+}
+
+/// Starts the control plane's build, unless one written since `tests_started` is there, and installs the web packages.
+fn begin(root: &Path, env: &[(&str, &str)], tests_started: SystemTime) -> Result<Option<Background>> {
     // The tests' build makes the control plane's program for its own tests (`bins/control-plane/tests`) whenever the
     // control plane is among the crates tested, so one written since they started is this tree's. Built again with
     // its crate's features alone (those of the crates tested beside it differ, as tokio's do), every Weft crate would
@@ -44,7 +58,32 @@ pub(crate) fn gate(root: &Path, mode: Mode, tests_started: SystemTime, part: Par
         let build = ["build", "--locked", "-p", "weft-control-plane"];
         Some(Background::start(root, "the control plane's build", &cargo(), &build, &[])?)
     };
-    pnpm(&web, &["install", "--frozen-lockfile", "--prefer-offline"], &env)?;
+    pnpm(&root.join("web"), &["install", "--frozen-lockfile", "--prefer-offline"], env)?;
+    Ok(control_plane)
+}
+
+/// Builds the dashboard's static files.
+fn pages(root: &Path, env: &[(&str, &str)]) -> Result {
+    pnpm(&root.join("web/dashboard"), &["run", "build"], env)
+}
+
+/// Waits for the control plane's build, if there is one.
+fn end(control_plane: Option<Background>) -> Result {
+    let Some(control_plane) = control_plane else { return Ok(()) };
+    let built = control_plane.finish(false)?;
+    println!("  the control plane built beside them ({:.1}s)", built.as_secs_f64());
+    Ok(())
+}
+
+pub(crate) fn gate(root: &Path, mode: Mode, tests_started: SystemTime, part: Part) -> Result {
+    let chrome = match tools() {
+        Ok(chrome) => chrome,
+        Err(tool) => return missing(tool, mode),
+    };
+    let part = part.to_string();
+    let env = env(&chrome, &part);
+    let control_plane = begin(root, &env, tests_started)?;
+    let web = root.join("web");
     let (sdk, ui, dashboard) = (web.join("sdk"), web.join("ui"), web.join("dashboard"));
     let typecheck = ["run", "typecheck"];
     let mut types = vec![
@@ -53,7 +92,7 @@ pub(crate) fn gate(root: &Path, mode: Mode, tests_started: SystemTime, part: Par
     ];
     pnpm(&sdk, &["run", "test"], &env)?;
     pnpm(&ui, &["run", "test"], &env)?;
-    pnpm(&dashboard, &["run", "build"], &env)?;
+    pages(root, &env)?;
     // The dashboard's own types are checked once its build has ended, beside the control plane's build: its tsconfig
     // reads the types `next build` writes into .next, which the build removes and writes again as it runs, so a check
     // beside it once read a file the build had just removed (TS6053).
@@ -61,13 +100,7 @@ pub(crate) fn gate(root: &Path, mode: Mode, tests_started: SystemTime, part: Par
     for checked in types {
         checked.finish(false)?;
     }
-    if let Some(control_plane) = control_plane {
-        let built = control_plane.finish(false)?;
-        println!(
-            "  the types checked, and the control plane built, beside them ({:.1}s)",
-            built.as_secs_f64()
-        );
-    }
+    end(control_plane)?;
     pnpm(&dashboard, &["run", "test"], &env)
 }
 
