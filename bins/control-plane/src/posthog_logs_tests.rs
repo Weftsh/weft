@@ -1,6 +1,7 @@
 //! The layer and its loop on their own: what is kept of what is written, and what becomes of it while PostHog takes it,
 //! refuses it or is not there.
 
+use std::process::Command;
 use std::sync::Mutex;
 
 use tracing::callsite::{Callsite, Identifier};
@@ -8,11 +9,14 @@ use tracing::field::FieldSet;
 use tracing::metadata::Kind;
 use tracing::subscriber::Interest;
 use weft_adapter_fakes::RecordingControlPlaneLog;
-use weft_domain::log_line::LeavingLine;
+use weft_domain::ServerId;
+use weft_domain::log_line::Program;
 use weft_ports::ControlPlaneLogError;
 use weft_testkit::{TracedEvent, traced_through};
 
 use super::*;
+use crate::http::tests::state;
+use crate::server_lines::beside;
 use crate::telemetry::subscriber;
 
 /// What is kept from `from` on while `code` runs, and nothing after.
@@ -204,4 +208,68 @@ async fn never_sends_the_line_that_tells_of_dropped_ones() {
     let sending = tokio::time::timeout(Duration::from_secs(600), send_on(kept, log.clone()));
     assert!(sending.await.is_err(), "it goes on for as long as the layer is there");
     assert_eq!(log.batches(), [1]);
+}
+
+/// What a line about alice's team says that failed on a file in a bucket.
+const NO_FILE: &str = "no file team_gh_alice/db/bak_1 for team_gh_alice";
+
+fn text(name: &'static str, text: &str) -> (&'static str, FieldValue) {
+    (name, FieldValue::Text(text.to_owned()))
+}
+
+/// Set in the copy of the next test that it starts to have what its standard error got.
+const TO_BE_READ: &str = "WEFT_LINES_OF_A_TEAM_TO_BE_READ";
+
+#[tokio::test]
+async fn names_a_team_as_its_events_do_and_on_standard_error_by_its_own_id() {
+    if std::env::var_os(TO_BE_READ).is_none() {
+        let ran = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "--nocapture"])
+            .arg("posthog_logs::tests::names_a_team_as_its_events_do_and_on_standard_error_by_its_own_id")
+            .env(TO_BE_READ, "1")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&ran.stderr);
+        assert!(ran.status.success(), "{said}");
+        assert!(said.contains("a plan's quantity was set team=team_gh_alice quantity=2\n"), "{said}");
+        assert!(said.contains(&format!("team=team_gh_alice error=\"{NO_FILE}\"\n")), "{said}");
+        return;
+    }
+    let alice = TeamId::parse("team_gh_alice").unwrap();
+    let (subscriber, _events, switch) = subscriber();
+    let (state, loops) = beside(state(), switch.on(Level::INFO).map(|own| (Level::INFO, own)));
+    tracing::subscriber::with_default(subscriber, || {
+        tracing::info!(team = %alice, quantity = 2, "a plan's quantity was set");
+        tracing::error!(team = %alice, error = NO_FILE, "a backup of team_gh_alice failed");
+    });
+    let of_a_server = LogLine {
+        at: SystemClock.now(),
+        level: log_line::Level::Warn,
+        origin: Origin::of_server(Program::Agent, "weft_agent", "0.1.14").unwrap(),
+        request_id: None,
+        message: "a server's".to_owned(),
+        fields: vec![("team".to_owned(), FieldValue::Text(alice.to_string()))],
+    };
+    let server = ServerId::parse("srv_1").unwrap();
+    state.server_lines.as_ref().unwrap().give(&server, of_a_server, SystemClock.now());
+    let known_by = state.analytics_id(&alice);
+    // The last holds on the lines: each loop ends once they are sent.
+    drop((state, switch));
+    let log = RecordingControlPlaneLog::default();
+    for (_, kept) in loops {
+        send_on(kept, log.clone()).await;
+    }
+    let sent = log.sent();
+    assert_eq!(messages(&sent), ["a plan's quantity was set", "a backup of [team] failed", "a server's"]);
+    let team = text("team", &known_by);
+    let error = text("error", "no file [team]/db/bak_1 for [team]");
+    let fields: Vec<_> = sent.iter().map(LeavingLine::fields).collect();
+    assert_eq!(fields, [&[team.clone()][..], &[team.clone(), error], &[team]]);
+    assert!(!format!("{sent:?}").contains("alice"), "{sent:?}");
+}
+
+#[tokio::test]
+async fn says_only_that_a_line_is_about_a_team_when_it_was_given_no_key_to_name_it_by() {
+    let sent = sent_of(Level::INFO, || tracing::info!(team = "team_gh_alice", "a team's")).await;
+    assert_eq!(sent[0].fields(), [text("team", "[team]")]);
 }
