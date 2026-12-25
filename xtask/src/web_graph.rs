@@ -1,7 +1,9 @@
 //! The pnpm workspace held to architecture.json (decision 0127), as the crates are held to it through cargo metadata:
 //! each package in `web/pnpm-workspace.yaml` has an entry under `packages`, depends on no workspace package its entry
 //! does not name, imports nothing its package.json does not declare (Node's own `node:` modules aside), and reaches no
-//! file outside its folder but those its entry `reads`. Read without Node or pnpm, so it runs in the pre-commit hook.
+//! file outside its folder but those its entry `reads`. And the root's package.json, which is no package: it pins pnpm
+//! for whoever starts it there, at the version `web/package.json` names, and holds nothing else. Read without Node or
+//! pnpm, so it runs in the pre-commit hook.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
@@ -29,16 +31,26 @@ pub(crate) struct Manifest {
 }
 
 const CODE: [&str; 9] = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".astro"];
+/// What a package manager writes where it installs: `web/` alone is a workspace, with the only lockfile.
+const INSTALLED: [&str; 4] = ["pnpm-lock.yaml", "pnpm-workspace.yaml", "package-lock.json", "yarn.lock"];
 const GENERATED: [&str; 4] = ["/node_modules/", "/.next/", "/out/", "/dist/"];
 
 pub(crate) fn violations(root: &Path, files: &[String]) -> Vec<String> {
+    let mut found = installed_at_the_root(files);
+    found.extend(root_manifest(
+        std::fs::read_to_string(root.join("package.json")).ok().as_deref(),
+        &std::fs::read_to_string(root.join("web/package.json")).unwrap_or_default(),
+    ));
     let declared = match declared(root) {
         Ok(declared) => declared,
-        Err(problem) => return vec![problem],
+        Err(problem) => {
+            found.push(problem);
+            return found;
+        }
     };
     let listed =
         workspace(&std::fs::read_to_string(root.join("web/pnpm-workspace.yaml")).unwrap_or_default());
-    let mut found = membership(&declared, &listed);
+    found.extend(membership(&declared, &listed));
     for package in &declared {
         let manifest = match manifest(root, &package.path) {
             Ok(manifest) => manifest,
@@ -55,6 +67,66 @@ pub(crate) fn violations(root: &Path, files: &[String]) -> Vec<String> {
         }
     }
     found
+}
+
+/// The root's package.json, held to `web`, the text of `web/package.json`: corepack takes pnpm's version from the
+/// nearest one with a `packageManager`, and its own default where there is none, which pnpm then refuses to run as.
+pub(crate) fn root_manifest(root: Option<&str>, web: &str) -> Vec<String> {
+    let pinned = serde_json::from_str::<Value>(web)
+        .ok()
+        .and_then(|json| json.get("packageManager").and_then(Value::as_str).map(str::to_owned));
+    let Some(pinned) = pinned else {
+        return vec!["web/package.json names no `packageManager`: it pins pnpm's version".to_owned()];
+    };
+    let whole = format!(r#"{{ "private": true, "packageManager": "{pinned}" }}"#);
+    let Some(text) = root else {
+        return vec![format!(
+            "package.json is missing at the root, where pnpm is started too: write {whole}"
+        )];
+    };
+    let fields = match serde_json::from_str::<serde_json::Map<String, Value>>(text) {
+        Ok(fields) => fields,
+        Err(error) => return vec![format!("package.json: {error}: write {whole}")],
+    };
+    let mut found = Vec::new();
+    for (name, right) in [("private", Value::Bool(true)), ("packageManager", Value::String(pinned))] {
+        match fields.get(name) {
+            Some(is) if *is == right => {}
+            Some(is) => found.push(format!(
+                "package.json:{}: change `\"{name}\": {is}` to `\"{name}\": {right}`, as web/package.json has it",
+                line_of(text, name)
+            )),
+            None => found.push(format!("package.json: add `\"{name}\": {right}`, as web/package.json has it")),
+        }
+    }
+    found.extend(fields.keys().filter(|name| !["private", "packageManager"].contains(&name.as_str())).map(
+        |name| {
+            format!(
+                "package.json:{}: take out `{name}`: the root's holds `private` and `packageManager` alone, and \
+                 everything else is web/package.json's or a package's under web/",
+                line_of(text, name)
+            )
+        },
+    ));
+    found
+}
+
+/// The line that gives the field `name`, counted from 1.
+fn line_of(text: &str, name: &str) -> usize {
+    let key = format!("\"{name}\"");
+    let gives = |line: &str| line.split(&key).skip(1).any(|after| after.trim_start().starts_with(':'));
+    text.lines().position(gives).map_or(1, |at| at + 1)
+}
+
+/// What an install at the root by mistake left there for the next commit.
+pub(crate) fn installed_at_the_root(files: &[String]) -> Vec<String> {
+    files
+        .iter()
+        .filter(|file| INSTALLED.contains(&file.as_str()))
+        .map(|file| {
+            format!("{file}: remove it: web/ is the workspace, so install there (`pnpm --dir web install`)")
+        })
+        .collect()
 }
 
 /// The `packages` section of architecture.json.

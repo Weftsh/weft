@@ -135,3 +135,63 @@ fn reads_the_entries_and_a_manifest() {
         "devDependencies": { "@weft/sdk": "workspace:*" } });
     assert_eq!(parse_manifest(&package), manifest(&[("react", "19.0.0"), ("@weft/sdk", "workspace:*")]));
 }
+
+const WEB: &str = "{\n  \"name\": \"weft-web\",\n  \"packageManager\": \"pnpm@10.28.0\"\n}\n";
+const ROOT: &str = "{\n  \"private\": true,\n  \"packageManager\": \"pnpm@10.28.0\"\n}\n";
+
+#[test]
+fn the_roots_manifest_names_the_webs_pnpm_and_nothing_else() {
+    assert_eq!(root_manifest(Some(ROOT), WEB), Vec::<String>::new());
+}
+
+#[test]
+fn refuses_another_pnpm_at_the_root_and_says_which_line_becomes_what() {
+    // What corepack took at the root before it had a package.json, which web/package.json's pin refused.
+    let found = root_manifest(Some(&ROOT.replace("10.28.0", "12.30.1")), WEB);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].starts_with("package.json:3: "), "{found:?}");
+    assert!(found[0].contains(r#"`"packageManager": "pnpm@12.30.1"`"#), "what it is: {found:?}");
+    assert!(found[0].contains(r#"to `"packageManager": "pnpm@10.28.0"`"#), "what it becomes: {found:?}");
+}
+
+#[test]
+fn refuses_any_other_field_at_the_root_and_names_its_line() {
+    for field in [
+        r#""scripts": { "build": "pnpm --dir web build" }"#,
+        r#""dependencies": { "prettier": "3.10.2" }"#,
+        r#""workspaces": ["web"]"#,
+        r#""name": "weft""#,
+    ] {
+        let name = field.split('"').nth(1).unwrap();
+        let text = ROOT.replace("  \"packageManager\"", &format!("  {field},\n  \"packageManager\""));
+        let found = root_manifest(Some(&text), WEB);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].starts_with(&format!("package.json:3: take out `{name}`")), "{found:?}");
+    }
+}
+
+#[test]
+fn refuses_a_root_without_its_manifest_or_with_one_that_lost_a_field() {
+    let gone = root_manifest(None, WEB);
+    assert_eq!(gone.len(), 1, "{gone:?}");
+    assert!(gone[0].contains(r#"{ "private": true, "packageManager": "pnpm@10.28.0" }"#), "{gone:?}");
+    let public = root_manifest(Some(&ROOT.replace("true", "false")), WEB);
+    assert!(public.len() == 1 && public[0].contains(r#"`"private": true`"#), "{public:?}");
+    let unpinned = root_manifest(Some("{ \"private\": true }"), WEB);
+    assert!(unpinned.len() == 1 && unpinned[0].contains(r#""pnpm@10.28.0""#), "{unpinned:?}");
+    let broken = root_manifest(Some("{"), WEB);
+    assert!(broken.len() == 1 && broken[0].starts_with("package.json: "), "{broken:?}");
+    let no_pin = root_manifest(Some(ROOT), "{}");
+    assert!(no_pin.len() == 1 && no_pin[0].starts_with("web/package.json"), "{no_pin:?}");
+}
+
+#[test]
+fn refuses_what_an_install_at_the_root_by_mistake_writes() {
+    let files = ["pnpm-lock.yaml", "web/pnpm-lock.yaml", "web/pnpm-workspace.yaml", "package.json"];
+    let found = installed_at_the_root(&files.map(str::to_owned));
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].starts_with("pnpm-lock.yaml: remove it"), "{found:?}");
+    for file in ["pnpm-workspace.yaml", "package-lock.json", "yarn.lock"] {
+        assert_eq!(installed_at_the_root(&[file.to_owned()]).len(), 1, "{file}");
+    }
+}
