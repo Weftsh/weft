@@ -301,3 +301,34 @@ test("only the first read of a part takes an answer already in: one repeated, or
   read("projects.get", { name: "repeated" }, sharingOf(repeated.round, false)).catch(() => undefined);
   assert.equal(sent.length, 2, "a list read every few seconds never takes its own last answer");
 });
+
+test("a refusal waits until it is known who is signed in, and is never told where nobody is", async () => {
+  const sent = controlPlane();
+  const told: string[] = [];
+  const refusedRead = async (name: string) => {
+    drawn(name).catch((why: Error) => told.push(why.message));
+    sent.at(-1)?.answer({ code: "internal", message: name }, 500);
+    await settle();
+  };
+  await refusedRead("nobody asked who it is");
+  assert.deepEqual(told.splice(0), ["nobody asked who it is"]);
+
+  read("auth.whoami", {}, "on-its-way").catch(() => undefined);
+  const over = sent.at(-1);
+  await refusedRead("the session is over");
+  over?.answer({ code: "unauthorized", message: "sign in" }, 401);
+  await settle();
+  await refusedRead("and known to be");
+  assert.deepEqual(told, []);
+
+  const me = read("auth.whoami", {}, "on-its-way");
+  const member = sent.at(-1);
+  await refusedRead("asked before");
+  assert.deepEqual(told, []);
+  member?.answer({ login: "octocat" });
+  await me;
+  await settle();
+  assert.deepEqual(told.splice(0), ["asked before"]);
+  await refusedRead("asked after");
+  assert.deepEqual(told, ["asked after"]);
+});
