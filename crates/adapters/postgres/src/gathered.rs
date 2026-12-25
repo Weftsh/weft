@@ -44,10 +44,13 @@ macro_rules! of_the_team {
 }
 pub(crate) use of_the_team;
 
-/// The one project a statement is about: the team's (`$1`), by its name (`$3`).
+/// The one project a statement is about: the team's (`$1`), by its name (`$3`, or the parameter given).
 macro_rules! of_the_project {
     () => {
-        "project = (SELECT id FROM projects WHERE team = $1 AND name = $3)"
+        $crate::gathered::of_the_project!("$3")
+    };
+    ($name:literal) => {
+        concat!("project = (SELECT id FROM projects WHERE team = $1 AND name = ", $name, ")")
     };
 }
 pub(crate) use of_the_project;

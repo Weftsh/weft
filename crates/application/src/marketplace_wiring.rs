@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use weft_domain::marketplace::{MarketplaceLink, MarketplaceService, catalog_entry};
-use weft_domain::{EnvName, EnvTarget, Project, ProjectId, ProjectSlug, ServiceId, TeamId};
+use weft_domain::{EnvName, EnvTarget, Project, ProjectId, ServiceId, TeamId};
 use weft_ports::{
     Clock, EnvStore, Ids, MarketplaceStore, MarketplaceStoreError, NewLink, ProjectStore, Sealer, StoredEnv,
     Tokens,
@@ -193,22 +193,7 @@ where
     ) -> Result<ShownService, MarketplaceError> {
         let projects = self.projects.list(team).await.map_err(unavailable)?;
         let has_backup_config = self.services.backup_config(team, &service.id).await?.is_some();
-        Ok(Self::shown_with(&projects, service, has_backup_config))
-    }
-
-    pub(super) fn shown_with(
-        projects: &[Project],
-        service: MarketplaceService,
-        has_backup_config: bool,
-    ) -> ShownService {
-        let mut names: Vec<ProjectSlug> = service
-            .links
-            .iter()
-            .filter_map(|link| projects.iter().find(|p| p.id == link.project).map(|p| p.name.clone()))
-            .collect();
-        names.sort();
-        names.dedup();
-        ShownService { service, projects: names, has_backup_config }
+        Ok(ShownService::of(service.into(), &projects, has_backup_config))
     }
 
     /// The variables the service exports, sealed for `project` in each of `targets` and naming the service.

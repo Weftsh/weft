@@ -282,7 +282,12 @@ pub(super) async fn backup_configured_ids(
             .fetch_all(&stores.pool)
             .await
             .map_err(unavailable)?;
-    Ok(crate::readable(rows, |(id,)| ServiceId::parse(&id)).into_iter().collect())
+    Ok(configured(rows))
+}
+
+/// The services these rows of `marketplace_backup_config` are of.
+pub(super) fn configured(rows: Vec<(String,)>) -> BTreeSet<ServiceId> {
+    crate::readable(rows, |(id,)| ServiceId::parse(&id)).into_iter().collect()
 }
 
 pub(super) async fn find_backup(

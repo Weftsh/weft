@@ -45,8 +45,9 @@ another's page?
   into a macro a page's statement uses.
 - Measured with 200 teams of 50 servers and 50 projects each: every table by an index, about 3 ms.
 - The next page's reads are joined the same way, their number lowered in `CALLS` (`database_trips_tests.rs`).
-- `projects.list` is the second (#407): one statement, as nothing it reads may fail alone. What both statements are
-  written with is in `gathered.rs`. The newest row of each project is looked up project by project (`CROSS JOIN LATERAL`
+- `projects.list` is the second (#407): one statement, as nothing it reads may fail alone. Both use `gathered.rs`.
+  The newest row of each project is looked up project by project (`CROSS JOIN LATERAL`
   with `LIMIT 1`): with `DISTINCT ON`, Postgres reads every deployment a project ever had to show one.
 - A project's page (#409): `projects.get` is the statement of `projects.list`, as a build waits for others'.
-  `deployments.list` asks it and one more, as its tabs `domains.list` and `uptime.get` do (#410). `metrics.get` has its own.
+  `deployments.list` asks it and one more, as its tabs `domains.list` and `uptime.get` do (#410). `metrics.get`,
+  `app_key.get` and `marketplace.list` have their own.
