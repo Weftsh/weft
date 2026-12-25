@@ -1,8 +1,10 @@
 // The funnel's first steps (PRD: visit → CTA click → GitHub sign-in → server connected → first live URL).
 //
 // - Every element marked `data-cta` sends `cta_click` with its id, label, page and position.
-// - A visitor's first UTM parameters and referrer are kept for the session and carried on every link to
-//   sign-in, so sign-up knows where they came from.
+// - A visitor's first UTM parameters and referrer are kept for 90 days and carried on every link to sign-in, so
+//   sign-up knows where they came from; once PostHog has loaded, so is its id for them, which joins their visits to
+//   the sign-in. Not for visitors from the EU, the EEA, the UK or Switzerland: nothing of theirs is kept or joined
+//   (decision 0028).
 // - PostHog feature flags with a `{"text": ...}` payload re-word what is tagged `data-experiment`.
 //
 // Events always land in `window.weftEvents` too, which tests read; PostHog loads only when a key was set at
@@ -10,6 +12,8 @@
 
 import { CTA_EVENT } from "../content";
 import { POSTHOG_HOST, POSTHOG_KEY } from "../config";
+import { campaign, firstTouch, forget, type Source } from "./first-touch";
+import { mayBeJoined } from "./joined-zones";
 import { withReportedAddresses } from "./reported-addresses";
 
 type Properties = Record<string, string>;
@@ -30,8 +34,6 @@ declare global {
   }
 }
 
-const UTM = ["utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content"];
-const FIRST_TOUCH = "weft:first-touch";
 /** Cookie that keeps a referral code through signup and checkout (decision 0198). */
 const REF_COOKIE = "weft_ref";
 /** A personal referral code: 8–12 lowercase letters and digits (decision 0198). */
@@ -39,6 +41,7 @@ const REF_CODE = /^[a-z0-9]{8,12}$/;
 /** A baked `PUBLIC_POSTHOG_KEY` must be a single `phc_` token; refuse shell noise or whitespace. */
 const POSTHOG_KEY_SHAPE = /^phc_[A-Za-z0-9]{40,}$/;
 
+const joined = mayBeJoined();
 const events = (window.weftEvents ??= []);
 let analytics: PostHogLike | undefined;
 
@@ -74,64 +77,31 @@ function track(event: string, properties: Properties): void {
   analytics?.capture(event, properties);
 }
 
-/** A referral code from the URL, cookie, or stored first-touch (never an HTTP referrer URL). */
-function referralCode(here: URLSearchParams, stored: Properties): string | undefined {
-  const fromUrl = here.get("ref");
-  if (fromUrl && isReferralCode(fromUrl)) return fromUrl;
-  const fromCookie = readCookie(REF_COOKIE);
-  if (fromCookie && isReferralCode(fromCookie)) return fromCookie;
-  if (stored.ref && isReferralCode(stored.ref)) return stored.ref;
-  return undefined;
+/** A referral code from the URL or the cookie, which it is kept in (never an HTTP referrer URL). */
+function referralCode(): string | undefined {
+  const code = [new URLSearchParams(location.search).get("ref"), readCookie(REF_COOKIE)].find(
+    (given) => given && isReferralCode(given),
+  );
+  if (code) writeCookie(REF_COOKIE, code);
+  return code ?? undefined;
 }
 
-/** The first UTM parameters and outside referrer seen this session; a later visit's own UTM wins.
- *  A referral code in `?ref=` (decision 0198) wins over an HTTP referrer and is kept in `weft_ref`. */
-function firstTouch(): Properties {
-  const here = new URLSearchParams(location.search);
-  const fresh: Properties = {};
-  for (const key of UTM) {
-    const value = here.get(key);
-    if (value) fresh[key] = value;
-  }
-  let stored: Properties;
-  try {
-    stored = JSON.parse(sessionStorage.getItem(FIRST_TOUCH) ?? "{}") as Properties;
-  } catch {
-    stored = {};
-  }
-  const code = referralCode(here, stored);
-  const outside = document.referrer && new URL(document.referrer).host !== location.host;
-  let touch: Properties;
-  if (Object.keys(fresh).length === 0 && Object.keys(stored).length > 0 && !code) {
-    touch = { ...stored };
-  } else {
-    touch = { ...stored, ...fresh };
-    if (code) {
-      touch.ref = code;
-      writeCookie(REF_COOKIE, code);
-    } else if (outside) {
-      touch.ref = document.referrer;
-    } else if (stored.ref) {
-      touch.ref = stored.ref;
-    }
-  }
-  if (code) {
-    touch.ref = code;
-    writeCookie(REF_COOKIE, code);
-  }
-  try {
-    sessionStorage.setItem(FIRST_TOUCH, JSON.stringify(touch));
-  } catch {
-    // Storage blocked: the links still carry what this page knows.
-  }
-  return touch;
+/** Where the visitor came from: what is kept of it, or for one who may not be joined only what this page's own address
+ *  says. A referral code (decision 0198) wins over an HTTP referrer. */
+function cameFrom(): Source {
+  const code = referralCode();
+  const outside = document.referrer && new URL(document.referrer).host !== location.host ? document.referrer : "";
+  const source = joined
+    ? firstTouch(location.search, outside, () => localStorage, Date.now())
+    : campaign(location.search);
+  return code ? { ...source, ref: code } : source;
 }
 
-/** Adds where the visitor came from to every link to sign-in. */
-function carry(touch: Properties): void {
+/** Adds `carried` to every link to sign-in. */
+function carry(carried: Properties): void {
   for (const link of document.querySelectorAll<HTMLAnchorElement>("a[data-signup]")) {
     const url = new URL(link.href, location.href);
-    for (const [key, value] of Object.entries(touch)) url.searchParams.set(key, value);
+    for (const [key, value] of Object.entries(carried)) url.searchParams.set(key, value);
     link.href = url.origin === location.origin ? url.pathname + url.search + url.hash : url.toString();
   }
 }
@@ -162,6 +132,8 @@ async function loadPostHog(): Promise<void> {
   const { default: posthog } = await import("posthog-js");
   posthog.init(POSTHOG_KEY, {
     api_host: POSTHOG_HOST,
+    // Whoever may not be joined is somebody new on every page: PostHog keeps no id in their browser.
+    ...(joined ? {} : { persistence: "memory" }),
     capture_pageview: true,
     person_profiles: "identified_only",
     // Uncaught errors and unhandled rejections go to error tracking (PostHog's `$exception`).
@@ -178,6 +150,7 @@ async function loadPostHog(): Promise<void> {
   // Every event from the site says where it came from, so its errors are told from other products' in one project.
   posthog.register({ product: "weft", source: "weft-frontend", surface: "site", app: "weft" });
   analytics = posthog;
+  if (joined) carry({ visitor: posthog.get_distinct_id() });
   for (const { event, properties } of events) posthog.capture(event, properties);
   posthog.onFeatureFlags(() => {
     applyFlags({
@@ -190,7 +163,8 @@ async function loadPostHog(): Promise<void> {
   });
 }
 
-carry(firstTouch());
+if (!joined) forget([() => localStorage, () => sessionStorage], document, location.hostname);
+carry(cameFrom());
 document.addEventListener("click", onClick);
 if (window.__WEFT_FLAGS__) {
   const given = window.__WEFT_FLAGS__;

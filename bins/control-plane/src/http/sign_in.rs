@@ -308,13 +308,13 @@ async fn attribute_signup<S: Stores>(
 }
 
 /// The funnel's sign-in step, with where the person came from; their anonymous visits to the site join the
-/// team's events when the link carried the site's visitor id.
+/// team's events when the link carried the site's visitor id. Anything else in its place is dropped.
 fn signed_in_event<S: Stores>(
     state: &AppState<S>,
     team: &weft_domain::TeamId,
     mut from: std::collections::BTreeMap<String, String>,
 ) {
-    if let Some(visitor) = from.remove("visitor") {
+    if let Some(visitor) = from.remove("visitor").filter(|visitor| is_uuid(visitor)) {
         state.capture(
             team,
             "$identify",
@@ -322,6 +322,12 @@ fn signed_in_event<S: Stores>(
         );
     }
     state.capture(team, weft_domain::funnel::SIGNED_IN, from);
+}
+
+/// Whether `visitor` is written as PostHog writes a visitor's id.
+fn is_uuid(visitor: &str) -> bool {
+    visitor.split('-').map(str::len).eq([8, 4, 4, 4, 12])
+        && visitor.bytes().all(|byte| byte == b'-' || byte.is_ascii_hexdigit())
 }
 
 /// The title of a page that would say who is signed in, when that could not be read.
@@ -365,3 +371,7 @@ async fn signed_in<S: Stores>(State(state): State<AppState<S>>, headers: HeaderM
 #[cfg(test)]
 #[path = "sign_in_referred_tests.rs"]
 mod referred_tests;
+
+#[cfg(test)]
+#[path = "sign_in_visitor_tests.rs"]
+mod visitor_tests;

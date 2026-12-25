@@ -1,0 +1,105 @@
+// The site's script as a page runs it, with a stand-in for PostHog: the scenarios' site is built without a key, so in
+// them PostHog never starts.
+
+import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
+import { afterEach, mock, test } from "node:test";
+
+const KEY = `phc_${"a".repeat(40)}`;
+const ID = "019b5400-7c1a-7d3e-9f42-5b8e0c6a1d27";
+const SIGN_IN = "https://app.weft.sh/v1/auth/github";
+
+const given: { key: string; load: () => unknown } = { key: "", load: () => undefined };
+Object.assign(globalThis, { given });
+
+/** What the script imports that Node cannot read as it stands, or that a test gives in its place. */
+const INSTEAD: Record<string, string> = {
+  "../config": "export const POSTHOG_KEY = given.key; export const POSTHOG_HOST = 'https://posthog.test';",
+  "../content": "export const CTA_EVENT = 'cta_click';",
+  "posthog-js": "export default await given.load();",
+};
+let run = 0;
+registerHooks({
+  resolve(name, from, next) {
+    const instead = INSTEAD[name];
+    // Each run has modules of its own: `given` differs.
+    if (instead) return { url: `data:text/javascript,${encodeURIComponent(instead)}//${run}`, shortCircuit: true };
+    return next(/^\.\/[\w-]+$/.test(name) ? `${name}.ts` : name, from);
+  },
+});
+
+afterEach(() => mock.restoreAll());
+
+/** Opens a page in the time zone `timeZone`: its one link to sign-in, and what PostHog was started with. */
+async function opened(timeZone: string, key: string, load: (posthog: object) => unknown) {
+  const started: Record<string, unknown>[] = [];
+  const posthog = {
+    init: (_: string, options: Record<string, unknown>) => started.push(options),
+    get_distinct_id: () => ID,
+    register: () => undefined,
+    capture: () => undefined,
+    onFeatureFlags: () => undefined,
+  };
+  Object.assign(given, { key, load: () => load(posthog) });
+  mock.method(Intl, "DateTimeFormat", () => ({ resolvedOptions: () => ({ timeZone }) }));
+  const link = { href: SIGN_IN };
+  const page = new URL("https://weft.sh/?utm_source=x");
+  Object.assign(globalThis, {
+    window: { requestIdleCallback: (then: () => void) => then() },
+    location: page,
+    localStorage: undefined,
+    sessionStorage: undefined,
+    document: {
+      ...{ cookie: "", referrer: "https://news.example/", readyState: "complete" },
+      querySelectorAll: (selector: string) => (selector === "a[data-signup]" ? [link] : []),
+      addEventListener: () => undefined,
+    },
+  });
+  run += 1;
+  await import(`./analytics.ts?${run}`);
+  return { link, started };
+}
+
+/** Lets the script's own import of PostHog end. */
+const settled = () => new Promise((then) => setTimeout(then, 50));
+const NOW = `${SIGN_IN}?utm_source=x&ref=https%3A%2F%2Fnews.example%2F`;
+
+test("carries PostHog's id for the visitor on the links to sign-in once it has loaded, and not before", async () => {
+  let arrives = (_: object) => undefined as void;
+  const { link, started } = await opened("America/New_York", KEY, (posthog) => {
+    return new Promise((then) => (arrives = () => then(posthog)));
+  });
+  await settled();
+  assert.deepEqual([link.href, started.length], [NOW, 0]);
+  arrives({});
+  await settled();
+  assert.equal(link.href, `${NOW}&visitor=${ID}`);
+  assert.equal(started.length, 1);
+  assert.ok(!("persistence" in (started[0] ?? {})), "PostHog keeps its id as it does by default");
+});
+
+test("leaves the links as they are where there is no key, or PostHog is blocked", async () => {
+  const load = mock.fn();
+  const { link } = await opened("America/New_York", "", load);
+  await settled();
+  assert.deepEqual([link.href, load.mock.callCount()], [NOW, 0]);
+
+  const unhandled = mock.fn();
+  const others = process.listeners("unhandledRejection");
+  process.removeAllListeners("unhandledRejection").once("unhandledRejection", unhandled);
+  const blocked = await opened("America/New_York", KEY, () => Promise.reject(new TypeError("Failed to fetch")));
+  await settled();
+  for (const other of others) process.on("unhandledRejection", other);
+  assert.deepEqual([blocked.link.href, blocked.started.length], [NOW, 0]);
+  assert.equal(unhandled.mock.callCount(), 1, "PostHog was asked for, and did not come");
+});
+
+test("has PostHog keep nothing for a visitor who may not be joined, and says nothing of them on the links", async () => {
+  const { link, started } = await opened("Europe/Berlin", KEY, (posthog) => posthog);
+  await settled();
+  assert.equal(link.href, `${SIGN_IN}?utm_source=x`);
+  assert.deepEqual(
+    started.map((options) => options.persistence),
+    ["memory"],
+  );
+});
