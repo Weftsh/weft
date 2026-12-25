@@ -54,6 +54,13 @@ async fn claims(state: &State, team: &TeamId, server: &ServerId) -> JoinHandle<V
 }
 
 impl Plane {
+    /// With the default 10 connections to the database: 4 locks, and 1 look in each cloud at once.
+    fn with_few_connections() -> Self {
+        let mut plane = Self::new();
+        plane.state.database.edge_places = crate::edge::EdgePlaces::among(4);
+        plane
+    }
+
     fn looks_every(&self, pause: Duration) -> JoinHandle<()> {
         let (state, now) = (self.state.clone(), self.clock.now());
         tokio::spawn(crate::edge::run_every(pause, state, CannedProbe::default(), now))
@@ -230,6 +237,7 @@ async fn a_team_that_is_read_again_keeps_no_move_waiting_and_holds_nothing_betwe
     let (first, [_, next]) = plane.team("team_a", KIND).await;
     let (second, [held, takes]) = plane.team("team_b", KIND).await;
     let (third, [kept, other]) = plane.team("team_c", CloudKind::Vultr).await;
+    let places = plane.state.database.edge_places.free();
     let start = Instant::now();
     let looking = plane.looks_every(Duration::from_secs(10));
     at(start, 11.0).await;
@@ -248,7 +256,7 @@ async fn a_team_that_is_read_again_keeps_no_move_waiting_and_holds_nothing_betwe
     let before = [plane.asked(&second, KIND).await.1, plane.asked(&third, CloudKind::Vultr).await.1];
     for seconds in [21.0, 23.0, 25.0, 27.0] {
         at(start, seconds).await;
-        assert_eq!(plane.state.database.edge_places.free(), 9, "after {seconds} s");
+        assert_eq!(plane.state.database.edge_places.free(), places, "after {seconds} s");
         let lock =
             tokio::time::timeout(Duration::from_millis(1), plane.state.servers.lock_edge(&first)).await;
         plane.state.servers.unlock_edge(lock.expect("nobody holds the lock").unwrap()).await;
@@ -302,7 +310,7 @@ async fn a_holder_that_changes_while_the_address_is_read_again_is_followed() {
 /// A call to a provider may take longer than an address is read again for at all.
 #[tokio::test(start_paused = true)]
 async fn a_read_that_is_never_answered_holds_up_its_own_team_alone() {
-    let plane = Plane::new();
+    let plane = Plane::with_few_connections();
     let (hangs, [_, spare]) = plane.team("team_a", KIND).await;
     let (moves, [_, next]) = plane.team("team_b", KIND).await;
     let start = Instant::now();
@@ -327,7 +335,7 @@ async fn a_read_that_is_never_answered_holds_up_its_own_team_alone() {
 
 #[tokio::test(start_paused = true)]
 async fn a_team_named_while_anothers_read_is_not_answered_is_read_on_time() {
-    let plane = Plane::new();
+    let plane = Plane::with_few_connections();
     let (hangs, _) = plane.team("team_a", KIND).await;
     let (moves, [holder, _]) = plane.team("team_b", KIND).await;
     plane.cloud(KIND).never_answer_for(&plane.address(&hangs).await);
@@ -350,14 +358,15 @@ async fn a_team_named_again_during_its_read_is_read_once_more_whatever_that_one_
     let (reads, _) = plane.asked(&team, KIND).await;
     let start = Instant::now();
     let (moving, reading) = plane.reads_again();
-    let lock = plane.state.servers.lock_edge(&team).await.unwrap();
+    plane.cloud(KIND).never_answer_for(&plane.address(&team).await);
     moving.send(team.clone()).unwrap();
     at(start, 3.0).await;
+    assert!(plane.cloud(KIND).keeps_someone_waiting());
     moving.send(team.clone()).unwrap();
     at(start, 3.5).await;
-    plane.state.servers.unlock_edge(lock).await;
+    plane.cloud(KIND).answer_after_all();
     at(start, 3.9).await;
-    assert_eq!(plane.asked(&team, KIND).await.0, reads + 1, "it waited for the lock, and found all settled");
+    assert_eq!(plane.asked(&team, KIND).await.0, reads + 1, "it found all settled");
     at(start, 30.0).await;
     assert_eq!(plane.asked(&team, KIND).await.0, reads + 2);
     reading.abort();

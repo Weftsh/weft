@@ -7,9 +7,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
-use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
+use tokio::sync::{Semaphore, watch};
 use tokio::time::{Instant, MissedTickBehavior};
 use weft_adapter_fetch::HttpProbe;
+use weft_adapter_postgres::Shares;
 use weft_application::{Answers, Brought, Edge, Look, ask_routers};
 use weft_domain::{Activity, CloudKind, EdgeAsked, TeamId, Timestamp};
 use weft_ports::{Clock, EdgeStore, Ids, Sealer, UptimeProbe};
@@ -115,8 +116,6 @@ async fn choose_by<S: Stores>(state: &AppState<S>, look: &Look, answers: Answers
 pub(crate) struct EdgePlaces {
     /// Of one cloud, so that one that hangs leaves places for the others, where there are places for all of them.
     each: usize,
-    /// Those of each cloud, taken by the loop's looks and by the reads after a move (`edge_again`) alike.
-    of: [(CloudKind, Arc<Semaphore>); CloudKind::ALL.len()],
     /// Of every cloud together, so that however slow all of them are, some locks are left for what people ask.
     all: Arc<Semaphore>,
 }
@@ -126,24 +125,7 @@ impl EdgePlaces {
     pub(crate) fn among(locks: u32) -> Self {
         let all = usize::try_from(locks).unwrap_or(usize::MAX).saturating_mul(9) / 16;
         let all = all.clamp(1, 9);
-        let each = (all / CloudKind::ALL.len()).max(1);
-        let of = CloudKind::ALL.map(|cloud| (cloud, Arc::new(Semaphore::new(each))));
-        Self { each, of, all: Arc::new(Semaphore::new(all)) }
-    }
-
-    /// How many looks in one cloud are taken at once.
-    pub(crate) const fn each(&self) -> usize {
-        self.each
-    }
-
-    /// A place for one look in `cloud`, held until it is dropped: the cloud's own first, then everyone's.
-    pub(crate) async fn take(&self, cloud: CloudKind) -> Result<Vec<OwnedSemaphorePermit>, String> {
-        let its = self.of.iter().filter(|(of, _)| *of == cloud).map(|(_, its)| its);
-        let mut held = Vec::with_capacity(2);
-        for places in its.chain([&self.all]) {
-            held.push(Arc::clone(places).acquire_owned().await.map_err(|closed| closed.to_string())?);
-        }
-        Ok(held)
+        Self { each: (all / CloudKind::ALL.len()).max(1), all: Arc::new(Semaphore::new(all)) }
     }
 
     /// How many more looks may be taken now.
@@ -154,8 +136,9 @@ impl EdgePlaces {
 }
 
 impl Default for EdgePlaces {
+    /// What a control plane has that is told nothing of its database, so that tests in memory have no more.
     fn default() -> Self {
-        Self::among(16)
+        Self::among(Shares::default().locks())
     }
 }
 
@@ -177,7 +160,8 @@ async fn bring_every_team_in<S: Stores>(
     let brought = teams_together(state.database.edge_places.each, teams, |team| {
         let (state, moving) = (state.clone(), moving.clone());
         async move {
-            let place = state.database.edge_places.take(cloud).await?;
+            let place =
+                state.database.edge_places.all.acquire().await.map_err(|closed| closed.to_string())?;
             let brought = state.edge(&team).bring_provider(state.provider_in(cloud)?).await;
             drop(place);
             let Brought { changed, moving: moves, told } = brought;
@@ -209,9 +193,10 @@ async fn settle_each<S: Stores>(state: &AppState<S>, asked: Vec<EdgeAsked>) -> V
     let settled = teams_together(state.database.edge_places.each, teams, |team| {
         let (state, asked) = (state.clone(), asked.next());
         async move {
-            let Some(asked) = &asked else { return Ok(Vec::new()) };
-            let _place = state.database.edge_places.take(asked.cloud).await?;
-            let Some(provider) = state.provider(asked.cloud) else { return Ok(Vec::new()) };
+            let _place =
+                state.database.edge_places.all.acquire().await.map_err(|closed| closed.to_string())?;
+            let provider = asked.as_ref().and_then(|asked| state.provider(asked.cloud));
+            let (Some(asked), Some(provider)) = (&asked, provider) else { return Ok(Vec::new()) };
             let settled = state.edge(&team).settle(provider, asked).await;
             settled.map(|told| told.into_iter().collect()).map_err(|e| e.to_string())
         }

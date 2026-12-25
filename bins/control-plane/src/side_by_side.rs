@@ -68,7 +68,7 @@ async fn all_of<T: 'static>(mut under_way: JoinSet<(usize, T)>) -> Vec<Option<T>
 }
 
 /// The most teams one pass looks after at once, where nothing it needs is scarcer.
-const TEAMS_TOGETHER: usize = 32;
+pub const TEAMS_TOGETHER: usize = 32;
 
 /// `look` taken at each of `teams` side by side, and what each came to, in the order given: a team whose cloud or bucket
 /// is slow holds up nobody else's look.

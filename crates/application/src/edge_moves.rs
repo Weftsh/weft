@@ -53,19 +53,18 @@ where
     C: Clock + ?Sized,
 {
     /// Under the team's edge lock, reads the holder and where the provider routes the address, and asks for a move where
-    /// the two differ, if `asks` (the model's `Reconcile`, and without `asks` its `ReadAgain`), `made` being the servers
-    /// Weft made for the team. Nothing while the edge is off.
+    /// the two differ (the model's `Reconcile`), `made` being the servers Weft made for the team. Nothing while the edge
+    /// is off.
     pub(crate) async fn reconcile(
         &self,
         provider: &impl ComputeProvider,
         token: &str,
         made: &[CloudServer],
-        asks: bool,
     ) -> Result<Routed, ProviderError> {
         let Ok(held) = self.servers.lock_edge(self.team).await else {
             return Err(ProviderError::Unavailable("the edge lock cannot be taken right now".to_owned()));
         };
-        let routed = self.route(provider, token, made, asks).await;
+        let routed = self.route(provider, token, made, true).await;
         self.servers.unlock_edge(held).await;
         routed
     }
@@ -73,7 +72,8 @@ where
     /// The record says where the address may be routed, and that it was last read at no server, before the provider is
     /// asked to move it, and what the provider answers changes nothing in it: only a pass that reads the address at the
     /// holder does. A holder that changes in between is read again, as holders are chosen without the lock. While no
-    /// server holds the address it is asked only where it is, and only until the record says so.
+    /// server holds the address it is asked only where it is, and only until the record says so. No move is asked for
+    /// unless `asks`, for which the team's edge lock is held.
     async fn route(
         &self,
         provider: &impl ComputeProvider,
@@ -122,7 +122,9 @@ where
     }
 
     /// Reads once more where `provider`, which `cloud`'s account is with, routes the address after it said yes to a move,
-    /// and keeps what it read; it asks for no move. Under the team's edge lock for as long as the provider takes to answer.
+    /// and keeps what it read; it asks for no move. The provider may take half a minute to answer, and the team's edge lock
+    /// is a connection to the database, so it is not taken: what was read is kept only while the edge's record is as it was
+    /// before (the model's `ReadAgain` and `KeepAgain`).
     pub async fn read_again(
         &self,
         provider: &impl ComputeProvider,
@@ -134,7 +136,7 @@ where
         }
         let (_, token) = self.cloud().account(cloud).await?;
         let made = self.clouds.servers(self.team).await.map_err(CloudError::from)?;
-        let read = self.reconcile(provider, &token, &made, false).await;
+        let read = self.route(provider, &token, &made, false).await;
         let read = read.map_err(|error| EdgeError::Provider { kind: cloud.as_str(), error })?;
         Ok(ReadAgain { changed: read.changed, away: read.went != Went::Settled })
     }

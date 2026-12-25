@@ -1,6 +1,7 @@
 //! What a provider can do to a caller, which a test has [`FakeCloud`] do.
 
 use std::collections::BTreeMap;
+use std::task::{Poll, Waker};
 
 use weft_ports::ProviderError;
 
@@ -15,6 +16,8 @@ pub(super) struct Faults {
     unanswered: Option<String>,
     /// Whether anyone has asked for it, and waits.
     kept_waiting: bool,
+    /// Who waits for its answer.
+    waiting: Vec<Waker>,
     /// The token that opens the account in place of the one it was made with.
     renewed: Option<String>,
     /// The servers it will not destroy, by name, and what it says.
@@ -154,17 +157,30 @@ impl FakeCloud {
         lock(&self.faults).unanswered = Some(id.to_owned());
     }
 
+    /// Whoever waits for an address is answered after all, with where it was when they asked.
+    pub fn answer_after_all(&self) {
+        let mut faults = lock(&self.faults);
+        faults.unanswered = None;
+        faults.waiting.drain(..).for_each(Waker::wake);
+    }
+
     /// Whether anyone has asked for the address that is never answered for.
     pub fn keeps_someone_waiting(&self) -> bool {
         lock(&self.faults).kept_waiting
     }
 
-    /// Whether asking for `id`, as now, is never answered.
-    pub(super) fn hangs_on(&self, id: &str) -> bool {
-        let mut faults = lock(&self.faults);
-        let hangs = faults.unanswered.as_deref() == Some(id);
-        faults.kept_waiting |= hangs;
-        hangs
+    /// Once asking for `id` is answered.
+    pub(super) async fn answers_for(&self, id: &str) {
+        std::future::poll_fn(|asks| {
+            let mut faults = lock(&self.faults);
+            if faults.unanswered.as_deref() != Some(id) {
+                return Poll::Ready(());
+            }
+            faults.kept_waiting = true;
+            faults.waiting.push(asks.waker().clone());
+            Poll::Pending
+        })
+        .await;
     }
 
     /// The server the list asked for now leaves out, if it leaves one out.
