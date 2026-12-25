@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, BufReader, Write};
+use std::net::TcpStream;
 use std::sync::Arc;
 
 use serde_json::{Value, json};
@@ -17,6 +18,8 @@ enum Does {
     IsAsleep,
     /// Takes the request, and says nothing for as long as the test runs.
     Hangs,
+    /// Answers 200 once `AT_ONCE` requests wait for it, and none before.
+    AnswersTogether,
 }
 
 /// A router on a port of its own: each host does what it was last told to, and what it was asked is kept.
@@ -44,7 +47,7 @@ impl Router {
         }
         let serving = router.clone();
         std::thread::spawn(move || {
-            let mut held = Vec::new();
+            let (mut held, mut together) = (Vec::new(), Vec::new());
             for stream in listener.incoming().filter_map(Result::ok) {
                 let lines = BufReader::new(&stream).lines().map_while(Result::ok);
                 let head: Vec<String> = lines.take_while(|line| !line.is_empty()).collect();
@@ -62,11 +65,16 @@ impl Router {
                         held.push(stream);
                         continue;
                     }
+                    Some(Does::AnswersTogether) => {
+                        together.push(stream);
+                        if together.len() == AT_ONCE {
+                            together.drain(..).for_each(|stream| answer(&stream, 200, ""));
+                        }
+                        continue;
+                    }
                     None => (404, ""),
                 };
-                let answer =
-                    format!("HTTP/1.1 {status} X\r\n{more}content-length: 0\r\nconnection: close\r\n\r\n");
-                let _ = (&stream).write_all(answer.as_bytes());
+                answer(&stream, status, more);
             }
         });
         router
@@ -80,6 +88,11 @@ impl Router {
     fn asked(&self) -> BTreeSet<String> {
         self.asked.lock().unwrap().drain(..).map(|headers| headers["host"].clone()).collect()
     }
+}
+
+fn answer(mut stream: &TcpStream, status: u16, more: &str) {
+    let answer = format!("HTTP/1.1 {status} X\r\n{more}content-length: 0\r\nconnection: close\r\n\r\n");
+    let _ = stream.write_all(answer.as_bytes());
 }
 
 static NOT_STOPPING: AtomicBool = AtomicBool::new(false);
@@ -177,21 +190,34 @@ fn notes_which_apps_answer_before_it_takes_a_release() {
 #[test]
 fn asks_eight_at_a_time_and_nobody_once_the_time_is_up() {
     let hosts: Vec<String> = (0..20).map(|n| format!("app{n}.test")).collect();
-    let router = Router::of(&hosts.iter().map(|host| (host.as_str(), Does::Hangs)).collect::<Vec<_>>());
+    let router =
+        Router::of(&hosts.iter().map(|host| (host.as_str(), Does::AnswersTogether)).collect::<Vec<_>>());
     let data = TempDir::new("agent-asks");
     let agent = agent(&data, &router, &clock());
     let app = |host: &String| Served { project: host.clone(), revision: "rev_1".into(), host: host.clone() };
     let apps: Vec<Served> = hosts.iter().map(app).collect();
     // Time for one round: whoever asks for a second turn is given none.
     let turns = AtomicUsize::new(0);
-    let limit = || (turns.fetch_add(1, Ordering::SeqCst) < AT_ONCE).then_some(Duration::from_millis(300));
-    let started = Instant::now();
+    let limit = || (turns.fetch_add(1, Ordering::SeqCst) < AT_ONCE).then_some(Duration::from_secs(10));
     let seen = agent.ask(&apps, &limit);
-    assert!(started.elapsed() < Duration::from_millis(300) * 3, "at once: {:?}", started.elapsed());
+    // The router answers nobody before all eight wait for it: asked one after another, the first is silent.
+    assert!(seen.iter().all(|(_, saw, _)| *saw == Saw::Answers), "asked at once");
     assert_eq!(seen.len(), AT_ONCE, "the others are neither asked nor said to be silent");
-    assert!(seen.iter().all(|(_, saw, _)| *saw == Saw::Silent));
+    assert_eq!(turns.into_inner(), 2 * AT_ONCE, "eight ask, and each is told once that the time is up");
     // The limits the release is held up by.
     assert_eq!((ANSWER_LIMIT, AT_ONCE, HELD_UP), (Duration::from_secs(5), 8, Duration::from_secs(30)));
+}
+
+/// The router would answer: only the time its turn is given makes the app silent, however slow this machine is.
+#[test]
+fn an_app_that_takes_longer_than_its_turn_is_silent() {
+    let router = both(FINE, FINE);
+    let data = TempDir::new("agent-asks-briefly");
+    let agent = agent(&data, &router, &clock());
+    let shop = [Served { project: "shop".into(), revision: "rev_1".into(), host: "shop.test".into() }];
+    let saw = |limit| agent.ask(&shop, &|| Some(limit)).first().map(|(_, saw, _)| *saw);
+    assert_eq!(saw(Duration::from_nanos(1)), Some(Saw::Silent));
+    assert_eq!(saw(MINUTE), Some(Saw::Answers));
 }
 
 #[test]
