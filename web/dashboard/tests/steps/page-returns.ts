@@ -5,7 +5,7 @@ import { expect, type BrowserContext, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
 import { test, URL } from "./fixtures.ts";
-import { Held, type Opened, pagesOf } from "./page-reads.ts";
+import { Held, type Opened, pagesNamed } from "./page-reads.ts";
 import { NOTHING_KEPT, routersKeep } from "./routers.ts";
 
 const { When, Then } = createBdd(test);
@@ -121,30 +121,12 @@ async function comeBackTo(context: BrowserContext, pages: readonly Opened[]): Pr
   seen.set(context, await Promise.all(walks));
 }
 
-const AND_COME_BACK = "as soon as it has drawn, and come back to each 3 seconds later";
-/** Whose tabs are walked matters only to a project's; the others are the same whichever it is. */
-const isTabOf = ({ href, tab }: Opened, page: string): boolean => tab === true && href.startsWith(page);
-
-When(`I leave every page ${AND_COME_BACK}`, async ({ context }) => {
-  await comeBackTo(
-    context,
-    pagesOf("reads").filter(({ tab }) => !tab),
-  );
-});
-
-When(`I leave every tab of {string} ${AND_COME_BACK}`, async ({ context }, project: string) => {
-  await comeBackTo(
-    context,
-    pagesOf(project).filter((one) => isTabOf(one, "/project/")),
-  );
-});
-
-When(`I leave every tab of my team ${AND_COME_BACK}`, async ({ context }) => {
-  await comeBackTo(
-    context,
-    pagesOf("reads").filter((one) => isTabOf(one, "/team/")),
-  );
-});
+When(
+  /^I leave (every .+) as soon as it has drawn, and come back to each 3 seconds later$/,
+  async ({ context }, pages: string) => {
+    await comeBackTo(context, pagesNamed(pages));
+  },
+);
 
 Then(
   "each asked again for all that is its own, by the back button, by the forward button and by a link",
