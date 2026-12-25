@@ -9,7 +9,7 @@ import { call } from "@weft/sdk";
 import { Button, Notice } from "@weft/ui";
 import { useState } from "react";
 
-import { asApiError } from "./use-operation.ts";
+import { asApiError } from "./api-error.ts";
 
 export function CloudflareInFront({ name, on, onChanged }: { name: string; on: boolean; onChanged: () => void }) {
   const [error, setError] = useState<string>();

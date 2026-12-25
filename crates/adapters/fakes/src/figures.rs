@@ -29,6 +29,11 @@ impl MemoryServers {
         self.19.store(failing, Ordering::SeqCst);
     }
 
+    /// How often who has the say was read, for however many projects at once.
+    pub fn says_reads(&self) -> usize {
+        self.20.so_far()
+    }
+
     /// What the deploy `live` changes of what is set aside for the app of `key`, and does so if told to.
     fn settled(&self, key: &(ProjectId, &'static str), live: &RevisionId, change: bool) -> bool {
         let mut placements = lock(&self.2);
@@ -97,6 +102,7 @@ impl FigureStore for MemoryServers {
     }
 
     async fn says_of(&self, projects: &[ProjectId]) -> Result<Vec<AppSay>, ServerStoreError> {
+        self.20.one_more();
         Ok(lock(&self.18).values().filter(|app| projects.contains(&app.project)).cloned().collect())
     }
 }

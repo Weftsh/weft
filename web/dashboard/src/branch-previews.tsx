@@ -8,7 +8,7 @@ import { call, type Project } from "@weft/sdk";
 import { Button, Notice } from "@weft/ui";
 import { useState } from "react";
 
-import { asApiError } from "./use-operation.ts";
+import { asApiError } from "./api-error.ts";
 
 export function BranchPreviews({ project, onChanged }: { project: Project; onChanged: () => void }) {
   const enabled = project.branch_previews_enabled !== false;

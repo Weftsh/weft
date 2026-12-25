@@ -8,12 +8,12 @@ use weft_application::{CloudError, Lingering, lingering_by, pinned_among};
 use weft_contracts::{BypassDigest, PreviewSignIn};
 use weft_domain::network::Network;
 use weft_domain::{
-    CloudServer, CustomDomain, EdgeRecord, Move, OurDomains, Placement, Project, ProjectId, ServerApps,
-    ServerId, ServerRecord, Spread, TeamId,
+    AppSay, CloudServer, CustomDomain, EdgeRecord, Move, OurDomains, Placement, Project, ProjectId,
+    ServerApps, ServerId, ServerRecord, Spread, TeamId,
 };
 use weft_ports::{
-    AppStateStore, BypassStore, CloudStore, DeploymentStore, DomainStore, EdgeStore, MoveStore, NetworkStore,
-    Routed, ServerStore, SpreadStore,
+    AppStateStore, BypassStore, CloudStore, DeploymentStore, DomainStore, EdgeStore, FigureStore, MoveStore,
+    NetworkStore, Routed, ServerStore, SpreadStore,
 };
 
 use super::agent::unavailable;
@@ -28,6 +28,8 @@ pub(super) struct TeamReading {
     /// The team's projects that have routes, and what each routes, in the same order.
     pub(super) projects: Vec<Project>,
     pub(super) routed: Vec<Routed>,
+    /// The deploys that have the say over the memory of its projects' apps.
+    pub(super) says: Vec<AppSay>,
     /// The spreads of its projects that are not private.
     pub(super) spreads: Vec<Spread>,
     pub(super) placements: Vec<Placement>,
@@ -63,6 +65,8 @@ impl TeamReading {
     /// pins a production, the servers Weft made where it has an edge, and its servers' words where a production spreads.
     pub(super) async fn read<S: Stores>(state: &AppState<S>, team: &TeamId) -> Result<Self, Failure> {
         let (projects, ids) = routed_projects(state, team).await?;
+        // Who has the say over an app's memory before what is set aside for it, which it never adds to (`Memory::told`).
+        let says = state.servers.says_of(&ids).await.map_err(unavailable)?;
         // The spreads before the placements: a failover that lands between the two makes a spread's server the home, which
         // is then read as both, and never as neither, which would stop the app there (`specs/tla/SpreadTable.tla`). And
         // the moves after both.
@@ -94,6 +98,7 @@ impl TeamReading {
         Ok(Self {
             projects,
             routed,
+            says,
             spreads,
             placements,
             domains,
