@@ -44,6 +44,11 @@ The slowest requests are those held while the app stops on one server and starts
 Weft's choice: the one asked least in the minutes before. In step 4 a router that got no answer from the authority waits
 before it asks again, longer each time, so the certificates came later than the authority did.
 
+Draining the holder in step 2 moves the edge address too. A connection that is open at that very moment is reset, as its
+next packet comes to a server that does not know it: one request then reads "Connection reset by peer", and the walk says
+`WRONG` of it. The run below had none; `edge.sh cut` had one the same day, in the second the address moved. A request at any
+other moment, or a second one, has another cause.
+
 To run step 1 on an older commit, build its four programs and put them in a folder of their own in `target/`. It must end
 with `WRONG` for that app's names:
 
