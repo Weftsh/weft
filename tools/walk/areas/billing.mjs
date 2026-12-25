@@ -133,10 +133,10 @@ await step("a credit Stripe has under a key it forgot, and Weft did not mark, is
   equal(await pay((await quietly(() => call(ref, "POST", "/v1/billing/checkout", {}))).json().url), 303, "the referrer paying");
   const { customer } = (await quietly(() => ask(`${STRIPE}/_stand-in/subscriptions`))).json().at(-1);
   const balance = (method, body) => quietly(() => ask(`${STRIPE}/v1/customers/${customer}/balance_transactions`, { method, body, headers: { authorization: "Bearer sk_test_stand_in", "stripe-version": "2025-03-31.basil", "content-type": "application/x-www-form-urlencoded" } }));
-  equal((await balance("POST", "amount=-500&currency=usd&description=Weft+referral%3A+bl-late+signed+up")).status, 200, "the credit made before");
-  await friendPays("bl-late", (await earned()).code, undefined, [3, 2, 1000]);
+  equal((await balance("POST", "amount=-500&currency=usd&description=Weft+referral%3A+bl-owed+signed+up")).status, 200, "the credit made before");
+  await friendPays("bl-owed", (await earned()).code, undefined, [3, 2, 1000]);
   const made = (await balance("GET")).json().data.map((one) => one.description).sort();
-  equal(made, ["Weft referral: bl-late signed up", "Weft referral: bl-paid signed up"], "the referrer's credits at Stripe");
+  equal(made, ["Weft referral: bl-owed signed up", "Weft referral: bl-paid signed up"], "the referrer's credits at Stripe");
   write("the friend's payment was marked with the credit that was there: two friends paid, two credits");
 });
 for (const agent of agents) await agent.stop();
