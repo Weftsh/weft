@@ -9,7 +9,7 @@ use std::net::IpAddr;
 use std::sync::Arc;
 
 use axum::extract::Request;
-use axum::http::{HeaderValue, StatusCode};
+use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::Response;
 use rustls::pki_types::CertificateDer;
 use weft_adapter_crypto::ed25519_spki;
@@ -18,6 +18,7 @@ use weft_domain::canonical;
 
 use crate::calls::Caller;
 use crate::hop::peer_key;
+use crate::kept_body::CalledOn;
 use crate::names::{HOP_CALLER, HOP_PROTO, HOP_VISITOR};
 use crate::proxy::{self, plain as text};
 use crate::state::RouterState;
@@ -29,22 +30,33 @@ pub(crate) struct Hopped {
     pub(crate) address: IpAddr,
 }
 
-/// Sends a call `caller` made to `target`, whose app runs on another of the team's servers, to that `server`'s router
+/// The server an app that is called runs on, as the table lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct RunsOn {
+    server: CallServer,
+    /// The key its router must prove itself with.
+    key: Vec<u8>,
+    /// Whether the table lists the app on more than one server, as while it spreads or moves: the one a call is sent to
+    /// may then not take it, so the call is kept until it does (`kept_body`).
+    among_others: bool,
+}
+
+/// Sends a call `caller` made to `target`, whose app runs on another of the team's servers, to that server's router
 /// (`running`), which decides it again.
 pub(crate) async fn send(
     state: &RouterState,
     caller: &Caller,
     target: &str,
-    server: Option<(CallServer, Vec<u8>)>,
+    on: Option<RunsOn>,
     mut request: Request,
 ) -> Response {
-    let Some((server, pinned)) = server else {
+    let Some(RunsOn { server, key, among_others }) = on else {
         let why = format!(
             "{target} runs on another of the team's servers, whose router has said no key to reach it by."
         );
         return text(StatusCode::SERVICE_UNAVAILABLE, &why);
     };
-    let sender = match state.forwarder.connect_hop(server.address, pinned).await {
+    let sender = match state.forwarder.connect_hop(server.address, key).await {
         Ok(sender) => sender,
         Err(error) => {
             tracing::error!(
@@ -68,22 +80,32 @@ pub(crate) async fn send(
     let path = request.uri().path_and_query().map_or("/", |path| path.as_str()).to_owned();
     let asked = crate::entry::asked_host(request.headers());
     let asked = asked.map_or_else(|| target.to_owned(), |host| host.to_string());
-    proxy::crossing(sender, &path, &asked, request).await
+    let called_on = request.extensions_mut().remove::<CalledOn>().filter(|_| among_others);
+    tokio::select! {
+        // Nothing sends the call again yet, so what is left of it goes, and the answer stands.
+        (answer, _left) = proxy::crossing(sender, &path, &asked, request, among_others) => answer,
+        // Read by nobody: with the call dropped, its connection to the other router ends.
+        () = CalledOn::closed(called_on) => {
+            text(StatusCode::BAD_REQUEST, "The app that made this call closed it before it was answered.")
+        }
+    }
 }
 
-/// The server running the app served at `host`, the one at `moved_to` when it moved off this one, and the key its router
-/// must prove itself with.
-pub(crate) fn running(calls: &Calls, host: &str, moved_to: Option<IpAddr>) -> Option<(CallServer, Vec<u8>)> {
+/// The server running the app served at `host`: the one at `moved_to` when it moved off this one.
+pub(crate) fn running(calls: &Calls, host: &str, moved_to: Option<IpAddr>) -> Option<RunsOn> {
+    let at_host = |app: &&InternalApp| app.host.as_deref().is_some_and(|h| h.eq_ignore_ascii_case(host));
+    let app = calls.apps.iter().find(at_host);
     let placed = || {
-        let at_host = |app: &&InternalApp| app.host.as_deref().is_some_and(|h| h.eq_ignore_ascii_case(host));
-        let id = calls.apps.iter().find(at_host)?.server.as_deref()?;
+        let id = app?.server.as_deref()?;
         calls.servers.iter().find(|server| server.id == id)
     };
     let server = match moved_to.map(canonical) {
         Some(to) => calls.servers.iter().find(|server| canonical(server.address) == to)?,
         None => placed()?,
     };
-    Some((server.clone(), ed25519_spki(&server.router_key)?))
+    let on: BTreeSet<&String> = app.iter().flat_map(|app| app.server.iter().chain(&app.also_on)).collect();
+    let key = ed25519_spki(&server.router_key)?;
+    Some(RunsOn { server: server.clone(), key, among_others: on.len() > 1 })
 }
 
 /// How this router takes the channel: from the routers of the servers its table lists, each by its key (those carrying
@@ -132,9 +154,11 @@ pub(crate) fn runs_on(calls: &Calls, revision: &str, server: &str) -> bool {
     calls.apps.iter().any(|app| app.revision == revision && on(app))
 }
 
-/// The revision a request over the channel says called, taken off it so no app is ever sent it.
+/// The revision a request over the channel says called, taken off it so no app is ever sent it. Nor is one sent the
+/// `Expect` the other router may have added: this router answers it itself, once it reads the body.
 pub(crate) fn caller(request: &mut hyper::Request<hyper::body::Incoming>, from: &Hopped) -> Caller {
     let revision = request.headers_mut().remove(HOP_CALLER);
+    request.headers_mut().remove(header::EXPECT);
     let revision = revision.and_then(|value| value.to_str().ok().map(str::to_owned)).unwrap_or_default();
     Caller { revision, from: Some(from.clone()) }
 }
