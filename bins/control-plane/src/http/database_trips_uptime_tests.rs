@@ -54,7 +54,8 @@ async fn a_check_that_changes_nothing_is_kept_in_one_statement() {
         for (what, made) in made {
             let one = matches!(made.trips.as_slice(), [Trip::Ran(words)] if words != "BEGIN");
             assert!(one, "{what}: {made:?}");
-            assert_eq!(made.pings, usize::from(GIVEN_BACK_WITH), "{what}: {made:?}");
+            // How often exactly is held by `database_trips_read_tests.rs`: here, no more than any call's connection.
+            assert!(made.pings <= usize::from(GIVEN_BACK_WITH), "{what}: {made:?}");
         }
         return;
     }
