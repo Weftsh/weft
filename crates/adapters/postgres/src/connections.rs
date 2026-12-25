@@ -12,7 +12,7 @@ use sqlx::pool::PoolConnection;
 use sqlx::postgres::{PgListener, PgQueryResult, PgRow, PgStatement, PgTypeInfo};
 use sqlx::{Either, Error, Execute, Executor, PgPool, Postgres, SqlStr, Transaction};
 use tokio::sync::oneshot;
-use tokio::time::sleep;
+use tokio::time::{sleep, timeout};
 
 /// How often a caller who waits for a connection looks whether one was given back.
 const LOOKS_AGAIN: Duration = Duration::from_millis(5);
@@ -20,6 +20,8 @@ const LOOKS_AGAIN: Duration = Duration::from_millis(5);
 tokio::task_local! {
     /// Set while whoever takes a connection has it asked first, however short ago it was used.
     static ASKS_FIRST: ();
+    /// Set while a connection is given back by one who waits only so long for that (`Connections::give_back`).
+    static GIVES_BACK_IN_TIME: ();
 }
 
 /// Whether whoever takes a connection now has it asked first.
@@ -27,12 +29,22 @@ pub(crate) fn asks_first() -> bool {
     ASKS_FIRST.try_with(|()| ()).is_ok()
 }
 
+/// Whether the connection given back now is closed by who gives it back, if it does not answer sqlx's own ping in time.
+pub(crate) fn gives_back_in_time() -> bool {
+    GIVES_BACK_IN_TIME.try_with(|()| ()).is_ok()
+}
+
+/// How long a connection has to answer a ping, where whoever waits is to have time for another.
+pub(crate) fn ping_within(gives_up: Duration) -> Duration {
+    gives_up / 4
+}
+
 /// `answer`, or the error of a lost connection when it takes longer than `within`.
 pub(crate) async fn answered<T>(
     within: Duration,
     answer: impl Future<Output = Result<T, Error>>,
 ) -> Result<T, Error> {
-    let answer = tokio::time::timeout(within, answer).await;
+    let answer = timeout(within, answer).await;
     answer.unwrap_or_else(|_| Err(Error::Io(ErrorKind::TimedOut.into())))
 }
 
@@ -69,7 +81,7 @@ impl Connections {
         answered(self.gives_up, Transaction::begin(connection, None)).await
     }
 
-    /// One to ask through. Where none is idle, whichever is first: one that is given back, which takes two trips, or
+    /// One to ask through. Where none is idle, whichever is first: one that is given back, which takes a trip or two, or
     /// another, which takes many to open (decision 0268). That one is opened in a task of its own, so that it is there for
     /// the next call if this one no longer needs it.
     async fn acquire(&self) -> Result<PoolConnection<Postgres>, Error> {
@@ -90,6 +102,24 @@ impl Connections {
                 }
             }
         }
+    }
+
+    /// Gives `connection` back after a statement by itself, in a task of its own: whoever asked does not wait for it.
+    /// sqlx pings it once, and here is the limit that ping has not. One that is silent past it is closed.
+    fn give_back(&self, mut connection: PoolConnection<Postgres>) {
+        // From here on its place is free as soon as this is dropped.
+        let back = connection.return_to_pool();
+        let within = ping_within(self.gives_up);
+        // It ends by itself, within the limit.
+        // ast-grep-ignore: task-nobody-holds
+        tokio::spawn(async move {
+            if timeout(within, GIVES_BACK_IN_TIME.scope((), back)).await.is_err() {
+                tracing::warn!("a connection to the database was not given back in time, and is closed");
+            }
+            // Only now: as what is left of it goes, sqlx opens another where the pool has fewer than it keeps, and has
+            // all the time it needs for that.
+            drop(connection);
+        });
     }
 
     /// One that listens on `channel`. It waits for news without a limit and connects again by itself, so what it does
@@ -148,12 +178,17 @@ impl<'c> Executor<'c> for &'c Connections {
     {
         let read = async move {
             let mut connection = self.acquire().await?;
-            let mut answers = connection.fetch_many(query);
-            let mut read = Vec::new();
-            while let Some(answer) = answered(self.silence(), answers.try_next()).await? {
-                read.push(Ok(answer));
-            }
-            Ok::<_, Error>(stream::iter(read))
+            let read = async {
+                let mut answers = connection.fetch_many(query);
+                let mut read = Vec::new();
+                while let Some(answer) = answered(self.silence(), answers.try_next()).await? {
+                    read.push(Ok(answer));
+                }
+                Ok::<_, Error>(read)
+            };
+            let read = read.await;
+            self.give_back(connection);
+            read.map(stream::iter)
         };
         Box::pin(stream::once(read).try_flatten())
     }
@@ -165,7 +200,9 @@ impl<'c> Executor<'c> for &'c Connections {
     {
         Box::pin(async move {
             let mut connection = self.acquire().await?;
-            answered(self.silence(), connection.fetch_optional(query)).await
+            let answer = answered(self.silence(), connection.fetch_optional(query)).await;
+            self.give_back(connection);
+            answer
         })
     }
 
@@ -179,7 +216,9 @@ impl<'c> Executor<'c> for &'c Connections {
     {
         Box::pin(async move {
             let mut connection = self.acquire().await?;
-            answered(self.silence(), connection.prepare_with(sql, parameters)).await
+            let answer = answered(self.silence(), connection.prepare_with(sql, parameters)).await;
+            self.give_back(connection);
+            answer
         })
     }
 }

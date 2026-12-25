@@ -206,3 +206,28 @@ fn a_quiet_pool_keeps_its_number_open_after_start_and_after_the_old_ones_are_clo
         quiet(&stores, Shares::default().kept()).await;
     });
 }
+
+/// Without what looks after the idle ones, so nothing but the statement gives them back.
+#[test]
+fn a_statement_by_itself_closes_an_old_connection_as_it_gives_it_back() {
+    run(async {
+        let times = Times { lives: Duration::from_millis(500), ..Times::default() };
+        let url = empty().await;
+        let stores = PgStores::connect_timed(&url, Shares::default(), times).await.unwrap();
+        quiet(&stores, stores.shares.kept()).await;
+        let (admin, name) = beside(&url).await;
+        let PgStores { pool, shares, _keeps: looks_after, .. } = stores;
+        drop(looks_after);
+        let old = processes(&admin, &name).await;
+        sleep(times.lives).await;
+        for _ in 0..shares.all() {
+            sqlx::query("SELECT 1").execute(&pool).await.unwrap();
+        }
+        let closed = async {
+            while !processes(&admin, &name).await.is_disjoint(&old) {
+                sleep(Duration::from_millis(5)).await;
+            }
+        };
+        timeout(SOON, closed).await.expect("an old connection was kept");
+    });
+}

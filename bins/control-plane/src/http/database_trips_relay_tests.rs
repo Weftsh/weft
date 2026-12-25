@@ -18,9 +18,12 @@ const STARTUP: i32 = 3 << 16;
 /// the pool opens some by itself, and hands none out before.
 const OPENING: &str = "SELECT set_config('lock_timeout', $1, false)";
 
-/// How often a connection is asked as it is given back: by the adapter, which waits only so long for the answer, and
-/// by sqlx itself, which has no limit (decision 0244).
+/// How often a connection is asked as it is given back after a transaction, or by the pool that opened it: by the
+/// adapter, which waits only so long for the answer, and by sqlx itself, which has no limit (decision 0244).
 pub(super) const GIVEN_BACK_WITH: u8 = 2;
+
+/// The same after a statement by itself: by sqlx alone, and the adapter limits how long that takes.
+pub(super) const AFTER_A_STATEMENT: u8 = 1;
 
 /// What the control plane sent and waited for.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -64,12 +67,14 @@ struct Connection {
     opening: u8,
     /// The pings it is given back with that are still to come, none while no caller has it.
     owed: u8,
+    /// Whether its caller has a transaction.
+    begun: bool,
     lent: watch::Sender<Lent>,
 }
 
 impl Connection {
     fn new(lent: watch::Sender<Lent>) -> Self {
-        Self { statements: HashMap::new(), said: None, opening: 2, owed: 0, lent }
+        Self { statements: HashMap::new(), said: None, opening: 2, owed: 0, begun: false, lent }
     }
 
     fn trip(&mut self, trip: Trip, counted: &mut Counted) {
@@ -79,8 +84,10 @@ impl Connection {
             }
             return;
         }
+        self.begun |= matches!(&trip, Trip::Ran(words) if words == "BEGIN");
         counted.trips.push(trip);
-        if std::mem::replace(&mut self.owed, GIVEN_BACK_WITH) == 0 {
+        let owed = if self.begun { GIVEN_BACK_WITH } else { AFTER_A_STATEMENT };
+        if std::mem::replace(&mut self.owed, owed) == 0 {
             self.lent.send_modify(|lent| lent.out += 1);
         }
     }
@@ -93,6 +100,7 @@ impl Connection {
             _ => {}
         });
         self.owed = self.owed.saturating_sub(1);
+        self.begun = false;
     }
 
     /// One message of the control plane's, counted once it is the one that has Postgres answer. A `Flush` would too, and
@@ -320,9 +328,7 @@ async fn a_connection_the_pool_is_still_opening_is_waited_for() {
         first.send(&ping).await;
     }
     first.send(&[(b'Q', "SELECT 1\0")]).await;
-    for _ in 0..GIVEN_BACK_WITH {
-        first.send(&ping).await;
-    }
+    first.send(&ping).await;
     for _ in 0..GIVEN_BACK_WITH {
         assert!(!all_given_back().await, "the second is not back yet");
         second.send(&ping).await;
