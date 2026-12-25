@@ -19,7 +19,7 @@ pub async fn run<S: Stores>(state: AppState<S>) {
     }
 }
 
-async fn pass<S: Stores>(state: &AppState<S>) {
+pub(crate) async fn pass<S: Stores>(state: &AppState<S>) {
     match state.background_jobs.prune(state.clock.now()).await {
         Ok(0) => {}
         Ok(dropped) => tracing::info!(dropped, "dropped background jobs settled past their keeping"),
