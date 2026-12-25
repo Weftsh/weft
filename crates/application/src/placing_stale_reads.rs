@@ -105,6 +105,17 @@ impl FigureStore for ReadBeforeAnotherPlaced {
     async fn hand_memory(&self, wants: &Wants) -> Result<Result<u64, NotHanded>, ServerStoreError> {
         self.0.hand_memory(wants).await
     }
+    async fn settle_memory(
+        &self,
+        p: &ProjectId,
+        e: weft_domain::EnvTarget,
+        live: &weft_domain::RevisionId,
+    ) -> Result<bool, ServerStoreError> {
+        self.0.settle_memory(p, e, live).await
+    }
+    async fn figures_owed(&self) -> Result<Vec<AppSay>, ServerStoreError> {
+        self.0.figures_owed().await
+    }
     async fn says_of(&self, projects: &[ProjectId]) -> Result<Vec<AppSay>, ServerStoreError> {
         self.0.says_of(projects).await
     }

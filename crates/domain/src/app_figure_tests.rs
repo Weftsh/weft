@@ -113,3 +113,19 @@ fn line_6_the_deploy_has_the_say_with_its_figure_and_never_less_is_set_aside() {
     let again = AppMemory { say: Some(say(5, 128)), ..shop(4096) };
     assert_eq!(hand(&wants(5, 1024), Some(&again)), writes(1024, 1024, 5), "handed out again");
 }
+
+/// `Settle` in `specs/tla/AppMemory.tla`: `aside'` is the figure of the deploy with the say once that is the one live.
+#[test]
+fn the_deploy_with_the_say_sets_less_aside_once_it_is_live() {
+    let app = AppMemory { say: Some(say(5, 128)), ..shop(0) };
+    let settled = |app: &AppMemory, live: u64| app.settled(&wants(live, 512).deploy);
+    assert_eq!(settled(&app, 5), Some(128));
+    assert_eq!((settled(&app, 4), settled(&app, 6)), (None, None), "`AppMemoryMC.must-fail-late.cfg`");
+    let moving = AppMemory { moving_to: Some(server("srv_2")), ..app };
+    assert_eq!(settled(&moving, 5), None, "`AppMemoryMC.must-fail-booked.cfg`, its half about going live");
+    assert_eq!(settled(&shop(0), 5), None, "nobody has the say");
+    let as_it_is = AppMemory { say: Some(say(5, 512)), ..shop(0) };
+    assert_eq!(settled(&as_it_is, 5), None);
+    let more = AppMemory { say: Some(say(5, 1024)), ..shop(4096) };
+    assert_eq!(settled(&more, 5), None, "more is never set aside without a look for room");
+}

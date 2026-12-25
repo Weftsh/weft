@@ -122,6 +122,37 @@ Feature: Apps are placed on servers
     And the routes for srv_big send nothing to shop.weft.test
     And the router on that server answers "shop.weft.test/" with "built"
 
+  Scenario: A deploy sets aside the memory its project says by the time a server takes it
+    Given a server with 4096 MB is connected
+    And I ran `weft deploy shop`
+    And the server took its next job
+    When I run `weft servers list`
+    Then it prints "512/4096 MB"
+    Given shop's production is set to 2048 MB
+    When I run `weft deploy shop`
+    And the server takes its next job
+    Then the server built it and reported back
+    When I run `weft servers list`
+    Then it prints "2048/4096 MB"
+
+  Scenario: A deploy that needs more memory than its server has waits, and holds up no other app
+    Given a server with 2048 MB is connected
+    And I ran `weft projects create blog --repo acme/shop`
+    And I ran `weft deploy shop`
+    And the server took its next job
+    And shop's production is set to 4096 MB
+    When I run `weft deploy shop`
+    And I run `weft deploy blog`
+    And the server takes its next job
+    Then the server built it and reported back
+    And the router on that server answers "blog.weft.test/" with "built"
+    When the server takes its next job
+    Then the server had nothing to do
+    And `weft deployments list shop` says "shop needs 4096 MB, and srv_1, where it runs, has room for 1536 MB"
+    And the router on that server answers "shop.weft.test/" with "built"
+    When I run `weft servers list`
+    Then it prints "1024/2048 MB"
+
   Scenario: Previews are an app of their own, placed apart from production
     Given a server with 2048 MB is connected
     And I ran `weft deploy shop`

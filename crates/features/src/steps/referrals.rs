@@ -2,10 +2,14 @@
 //! invoice (decision 0198), against the real control plane and CLI with Stripe in memory.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use cucumber::{given, then, when};
-use weft_adapter_fakes::FakeStripe;
+use weft_adapter_fakes::{FakeStripe, PLAN_PRICE};
+use weft_application::ReferralRound;
+use weft_domain::billing::PlanStanding;
 use weft_domain::{GitHubLogin, TeamBilling, TeamId};
+use weft_ports::{BillingProvider, Clock, NewCheckout};
 
 use super::billing::SECRET;
 use super::projects::start_control_plane;
@@ -114,14 +118,35 @@ async fn still_zero(world: &mut Weft) {
     assert!(outcome.stdout.contains("0 signed up"), "{}", outcome.stdout);
 }
 
-async fn paid_invoice(world: &mut Weft, amount_paid: i64) {
-    let state = world.control_plane.as_ref().expect("the control plane is not running");
-    let team = world.referred_team.clone().expect("nobody was referred");
-    let customer = format!("cus_referred_{}", team.as_str());
-    let mut billing = TeamBilling::new(team);
-    billing.customer = Some(customer.clone());
-    weft_testkit::billing_store::save(&*state.billing, &billing).await;
+fn stripe(world: &Weft) -> &FakeStripe {
+    world.stripe.as_ref().expect("the control plane does not bill")
+}
 
+/// The billing of the team referred last, with a customer at Stripe and none of its events handled.
+async fn at_stripe(world: &Weft) -> (TeamBilling, String) {
+    let team = world.referred_team.clone().expect("nobody was referred");
+    let customer = stripe(world).make_customer(&team, None).await.unwrap();
+    (TeamBilling { customer: Some(customer.clone()), ..TeamBilling::new(team) }, customer)
+}
+
+async fn keep(world: &Weft, billing: &TeamBilling) {
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    weft_testkit::billing_store::save(&*state.billing, billing).await;
+}
+
+/// The person referred last pays an invoice at Stripe, once: whose it is. No event is sent.
+async fn pays(world: &Weft, cents: u64) -> String {
+    let (billing, customer) = at_stripe(world).await;
+    keep(world, &billing).await;
+    if stripe(world).paid_invoices(&customer).await.unwrap().is_empty() {
+        let now = world.clock.as_ref().expect("the control plane is not running").now();
+        stripe(world).paid_invoice(&customer, None, cents, now);
+    }
+    customer
+}
+
+async fn paid_invoice(world: &mut Weft, cents: u64) {
+    let customer = pays(world, cents).await;
     let event = serde_json::json!({
         "id": "evt_referral",
         "type": "invoice.paid",
@@ -129,7 +154,7 @@ async fn paid_invoice(world: &mut Weft, amount_paid: i64) {
             "id": "in_referral",
             "object": "invoice",
             "customer": customer,
-            "amount_paid": amount_paid,
+            "amount_paid": cents,
             "status": "paid"
         }}
     });
@@ -139,10 +164,70 @@ async fn paid_invoice(world: &mut Weft, amount_paid: i64) {
 
 #[when(regex = r"^their first paid invoice clears for \$(\d+)(?: again)?$")]
 async fn first_paid(world: &mut Weft, dollars: u64) {
-    paid_invoice(world, (dollars * 100) as i64).await;
+    paid_invoice(world, dollars * 100).await;
 }
 
 #[when("their first invoice clears for $0")]
 async fn zero_invoice(world: &mut Weft) {
     paid_invoice(world, 0).await;
+}
+
+#[given(regex = r"^they pay \$(\d+), and Stripe's event of it does not arrive$")]
+#[when(regex = r"^they pay \$(\d+), and Stripe's event of it does not arrive$")]
+async fn pay_unheard(world: &mut Weft, dollars: u64) {
+    pays(world, dollars * 100).await;
+}
+
+#[given("they paid for the plan two months ago and ended it since, and no event of Stripe's arrived")]
+async fn paid_long_ago(world: &mut Weft) {
+    let (mut billing, customer) = at_stripe(world).await;
+    let team = billing.team.clone();
+    let asked = NewCheckout {
+        team: team.clone(),
+        price: PLAN_PRICE.to_owned(),
+        quantity: 1,
+        customer: Some(customer),
+        promo_code: None,
+        success_url: "https://weft.test/team".to_owned(),
+        cancel_url: "https://weft.test/team".to_owned(),
+    };
+    let session = stripe(world).start_checkout(&asked).await.unwrap().id;
+    stripe(world).pay(&session);
+    let plan = stripe(world).subscriptions_for(&team).remove(0).id;
+    stripe(world).set_status(&plan, "canceled");
+    (billing.subscription, billing.standing) = (Some(plan), PlanStanding::Lapsed);
+    keep(world, &billing).await;
+    let two_months = Duration::from_secs(60 * 24 * 60 * 60);
+    world.clock.as_ref().expect("the control plane is not running").advance(two_months);
+}
+
+#[given("Stripe refuses to show their invoices")]
+async fn refuses_their_invoices(world: &mut Weft) {
+    let (_, customer) = at_stripe(world).await;
+    stripe(world).delete_customer(&customer);
+}
+
+#[given("another person signs up with my referral code")]
+async fn another_signs_up(world: &mut Weft) {
+    world.clock.as_ref().expect("the control plane is not running").advance(Duration::from_secs(60));
+    let code = world.referral_code.clone().expect("no referral code");
+    attribute(world, Some(&code), "monalisa").await;
+}
+
+/// The pass of a control plane that has just started, which begins at the oldest referral.
+#[when("the control plane asks Stripe who of the referred has paid")]
+async fn asks_by_itself(world: &mut Weft) {
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    weft_control_plane::referral_pass::pass(state, &mut ReferralRound::default()).await;
+}
+
+#[then(regex = r"^Stripe holds one credit of \$(\d+)$")]
+fn one_credit(world: &mut Weft, dollars: u64) {
+    let cents: Vec<_> = stripe(world).credited().iter().map(|credited| credited.cents).collect();
+    assert_eq!(cents, [dollars * 100]);
+}
+
+#[then("Stripe holds no credit")]
+fn no_credit(world: &mut Weft) {
+    assert_eq!(stripe(world).credited(), []);
 }

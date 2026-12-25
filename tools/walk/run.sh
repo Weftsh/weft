@@ -52,10 +52,21 @@ if [ -z "${WALK_KEPT:-}" ]; then
   [ "$code" -eq 0 ] || compgen -G "$2/said/*.txt" > /dev/null || cp "$kept" "$2/why.txt"
   rm -f "$kept"; exit "$code"
 fi
-# A name that is no area's would leave a walk of nothing, and one of nothing has no step that failed.
+# Areas in a wave run side by side, each with projects and people of its own; the next wave starts when all have ended.
+FIRST="people signin scopes site serves shop previews env folders kinds bodies links servers domains storage mcp clients tools networks firewall freeze limits market hygiene laptop held"
+# After the crowd of the first: a picture of a page tens of thousands of pixels tall is seconds of one processor, which among
+# all of those became the 20 s it may take (#957). The long ones still run by then, so the walk is no longer for it.
+SECOND="abuse clouds dashboard website"
+# Beside both, since what it waits for takes minutes.
+LONG="failures cutoff meanwhile buttons webhooks intake certificates machines walls trees places ahead drains promoted billing installs"
+# By itself: it puts into the database what no release here wrote, which on a tree that cannot take that breaks every list.
+LAST="unread"
+# A name that is no area's, or an area's that no wave has, would leave a walk of nothing, and one of nothing has no step that
+# failed.
 read -ra only <<< "${WALK_ONLY:-}"
 for area in "${only[@]}"; do
   [ -f "$HERE/areas/$area.mjs" ] || { echo "WALK_ONLY: no area called $area; there are: $(cd "$HERE/areas" && printf '%s\n' *.mjs | sed 's/\.mjs$//' | tr '\n' ' ')"; exit 2; }
+  case " $FIRST $SECOND $LONG $LAST " in *" $area "*) ;; *) echo "WALK_ONLY: no wave has $area, so nothing would walk it: add it to FIRST= in tools/walk/run.sh"; exit 2 ;; esac
 done
 # A view of the machine's files of its own, with a name or two more (own-view.sh says which, and why).
 [ -n "${WALK_VIEW:-}" ] || WALK_VIEW=1 exec "$HERE/own-view.sh" "$HERE/$(basename "$0")" "$@"
@@ -145,15 +156,6 @@ done
 # ---- the areas -----------------------------------------------------------------------------------------------------
 # A machine shared with other work is slow: every wait is WALK_PATIENCE times what a quiet one needs.
 export WALK_PATIENCE=${WALK_PATIENCE:-2}; AREA_LIMIT=$((540 * WALK_PATIENCE))
-# Areas in a wave run side by side, each with projects and people of its own; the next wave starts when all have ended.
-FIRST="people signin scopes site serves shop previews env folders kinds bodies links servers domains storage mcp clients tools networks firewall freeze limits market hygiene laptop held"
-# After the crowd of the first: a picture of a page tens of thousands of pixels tall is seconds of one processor, which among
-# all of those became the 20 s it may take (#957). The long ones still run by then, so the walk is no longer for it.
-SECOND="abuse clouds dashboard website"
-# Beside both, since what it waits for takes minutes.
-LONG="failures cutoff meanwhile buttons webhooks intake certificates machines walls trees places ahead drains promoted billing installs"
-# By itself: it puts into the database what no release here wrote, which on a tree that cannot take that breaks every list.
-LAST="unread"
 wanted() { [ -z "${WALK_ONLY:-}" ] || case " $WALK_ONLY " in *" $1 "*) true ;; *) false ;; esac; }
 wave() {
   local pids=() names=() i

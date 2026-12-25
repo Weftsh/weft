@@ -1,14 +1,15 @@
 //! The loop over apps moving between servers (decision 0071, `specs/tla/Moves.tla`): every half minute, on every
 //! control plane that runs, each team with a move under way, a server draining or a spread (decision 0178) takes one
 //! turn of `Moving::step`, and before it of `MovesLed::lead`, `Moving::end_unrouted_spreads` and
-//! `Moving::carry_unrouted`.
+//! `Moving::carry_unrouted`. Before the teams, whatever moves, `FiguresOwed::settle` sets aside for each app what its
+//! live deploy was handed (decision 0257, `specs/tla/AppMemory.tla`).
 //! Two control planes taking a turn at once never take a step twice: each is a compare-and-set in the store.
 
 use std::collections::BTreeSet;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use weft_application::{LedBy, Unrouted};
+use weft_application::{FiguresOwed, LedBy, Unrouted};
 use weft_domain::{Move, ServerRecord, Spread, Standing, TeamId, Timestamp, failover};
 use weft_ports::{MoveStore, ServerStore, SpreadStore};
 
@@ -18,21 +19,25 @@ use crate::state::{AppState, Stores};
 /// How often moves are looked at: a step waits on agents, which call in about this often.
 pub const EVERY: Duration = Duration::from_secs(30);
 
-/// One turn for every team with a move in flight, a server draining or a spread: the teams whose turn changed
-/// where an app runs or is going, or why one could not take its turn. One team's failure never keeps the others from theirs. A
-/// move booked, led, cancelled or ended changes routing tables: that team's held claims look again at once.
+/// The figures owed (`settle_figures`), and one turn for every team with a move in flight, a server draining or a
+/// spread: the teams that either changed something of, or why one could not take its turn. One team's failure never
+/// keeps the others from theirs. A move booked, led, cancelled or ended changes routing tables: that team's held claims
+/// look again at once.
 pub async fn step_every_team<S: Stores>(state: &AppState<S>) -> Vec<(TeamId, Result<bool, String>)> {
     turns(state, LedBy::Anything).await
 }
 
 /// `step_every_team`, leading moves by `by` alone.
 async fn turns<S: Stores>(state: &AppState<S>, by: LedBy) -> Vec<(TeamId, Result<bool, String>)> {
+    let mut done = settle_figures(state).await;
     let teams = match teams_moving(state).await {
         Ok(teams) => teams,
-        Err(error) => return vec![(TeamId::first(), Err(error))],
+        Err(error) => {
+            done.push((TeamId::first(), Err(error)));
+            return done;
+        }
     };
     let names_published = state.names_published.load(Ordering::Relaxed);
-    let mut done = Vec::with_capacity(teams.len());
     for team in teams {
         let outcome = step_team(state, &team, names_published, by).await;
         if outcome == Ok(true) {
@@ -41,6 +46,26 @@ async fn turns<S: Stores>(state: &AppState<S>, by: LedBy) -> Vec<(TeamId, Result
         done.push((team, outcome));
     }
     done
+}
+
+/// Sets less aside for each app that is owed it, in whichever team, moving or not: the teams it did so for, whose held
+/// claims look again, so that their servers hear the new figure. First, so that what it frees may be booked in this
+/// pass.
+async fn settle_figures<S: Stores>(state: &AppState<S>) -> Vec<(TeamId, Result<bool, String>)> {
+    let owed = FiguresOwed {
+        servers: &*state.servers,
+        deployments: &*state.deployments,
+        projects: &*state.projects,
+    };
+    match owed.settle().await {
+        Ok(teams) => {
+            for team in &teams {
+                state.changes.announce(Some(team)).await;
+            }
+            teams.into_iter().map(|team| (team, Ok(true))).collect()
+        }
+        Err(error) => vec![(TeamId::first(), Err(error.to_string()))],
+    }
 }
 
 /// One team's turn. The spreads and moves no agent sees go first, so a server they leave free books its next app in the
