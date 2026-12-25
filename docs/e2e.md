@@ -7,7 +7,8 @@ and open that file alone.
 
 First, for any of them:
 
-- [The stack](e2e/stack.md): how to start the programs that the flows run on.
+- [The stack](e2e/stack.md): how to start the programs that the flows run on, and with `tools/e2e/server.sh` a second
+  server or a third.
 - [The walk](e2e/walk.md): `tools/walk.sh`, which runs the flows that a machine alone can run.
 - [What is deployed](e2e/deployed.md): how to look at what a deploy put live.
 - [Not run here, and why](e2e/not-run-here.md): what waits for a real machine or a real vendor.
@@ -235,3 +236,4 @@ First, for any of them:
 - [208. Servers installed, installed again and removed after Weft gave up its key](e2e/208-servers-installed-installed-again-and-removed.md)
 - [209. A removed preview's build leaves its server](e2e/209-a-removed-previews-build-leaves-its-server.md)
 - [210. The dashboard at production's distance](e2e/210-the-dashboard-at-productions-distance.md)
+- [211. A referral whose payment no event told of](e2e/211-a-referral-whose-payment-no-event-told-of.md)

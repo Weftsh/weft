@@ -13,7 +13,10 @@ Takes a machine to a running test stack (tools/e2e/), to use a change by hand.
 Run it as root, anywhere in the checkout whose programs it is to start, and in the background: a first build takes
 minutes. What tools/e2e/up.sh reads from the environment (WEFT_E2E_HTTPS=1, for example) it reads here too. With
 WEFT_E2E_SRV_A=0 it starts no agent and no router, for a flow that starts its own servers, and is up once the control
-plane answers. Once built, the stack gets 180 seconds to start and answer (WEFT_STACK_WAIT=<seconds> gives it another limit).
+plane answers. The agent says it has 65536 MB, so a walk never fills it, and a new project goes to the server with the
+most free memory. To try a full server, or a second one that new projects should land on and that says more (8192, for
+example), WEFT_E2E_MEMORY_MB=2048.
+Once built, the stack gets 180 seconds to start and answer (WEFT_STACK_WAIT=<seconds> gives it another limit).
 The last line says what happened and what to do next. Exit code 0: it is up, or down. 1: it failed, and the end of the
 log that says why stands above. 2: it could not begin, and changed nothing.
 HELP
@@ -198,6 +201,8 @@ gave_up() { # <log> <what happened>
 }
 # The limit covers up.sh too, which waits for as long as something listens and does not answer.
 end=$((SECONDS + limit))
+# up.sh by itself has room for four productions, which a walk by hand soon fills.
+export WEFT_E2E_MEMORY_MB=${WEFT_E2E_MEMORY_MB:-65536}
 start up "WEFT_E2E_SRV_A=$srv_a exec bash tools/e2e/up.sh"
 up=$!
 while kill -0 "$up" 2>/dev/null; do

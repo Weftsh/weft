@@ -10,7 +10,7 @@ import { createBdd } from "playwright-bdd";
 import { ENTRY, type Kept } from "../../src/kept-draw.ts";
 import { projectHref, SERVERS_HREF } from "../../src/links.ts";
 import { asOperator, S3, test } from "./fixtures.ts";
-import { pagesOf } from "./page-reads.ts";
+import { pagesNamed } from "./page-reads.ts";
 import { connect, row, thatServer } from "./servers.ts";
 
 const { Given, When, Then } = createBdd(test);
@@ -317,11 +317,20 @@ Given(
   },
 );
 
+/** What the browser keeps, among others, of the pages a scenario names: the answers a secret could be in. */
+const LOOKED_THROUGH: Readonly<Record<string, readonly string[]>> = {
+  "every page": ["servers.list", "storage.show"],
+  'every tab of "shop"': ["env.list", "projects.get"],
+  "every tab of my team": ["storage.show"],
+};
+
+let visited = "";
 let found: string[] = [];
 
-When("I visit every page and tab of {string}", async ({ page }, project: string) => {
+When(/^I visit (every .+)$/, async ({ page }, pages: string) => {
+  visited = pages;
   found = [];
-  for (const { name, href } of pagesOf(project)) {
+  for (const { name, href } of pagesNamed(pages)) {
     await visit(page, href);
     // Whatever waits to be written is, once this has had its turn with the lock.
     await page.evaluate((lock) => navigator.locks.request(lock, () => undefined), ENTRY);
@@ -332,9 +341,7 @@ When("I visit every page and tab of {string}", async ({ page }, project: string)
 
 Then("none of them left a secret in the browser's storage", async ({ page }) => {
   const answers = Object.keys((await kept(page))?.answers ?? {}).map((key) => key.split(" ")[0]);
-  expect(answers, "what was looked through").toEqual(
-    expect.arrayContaining(["env.list", "servers.list", "storage.show", "projects.get"]),
-  );
+  expect(answers, "what was looked through").toEqual(expect.arrayContaining([...LOOKED_THROUGH[visited]!]));
   expect(Object.keys(secrets)).toHaveLength(5);
   expect(found).toEqual([]);
 });

@@ -50,6 +50,8 @@ pub(crate) struct Held {
     slow: bool,
     /// What reading a customer's credits is answered with, when it fails.
     pub(crate) unread: Option<BillingError>,
+    /// The one customer whose credits alone are not read, and what that is answered with.
+    pub(crate) unread_of: Option<(String, BillingError)>,
     /// Idempotency key → what was credited under it, and the balance transaction's id (decision 0198).
     pub(crate) balance_credits: BTreeMap<String, (Credited, String)>,
     /// Every credit made, oldest first, whether or not its key is still known.
@@ -58,6 +60,8 @@ pub(crate) struct Held {
     pub(crate) invoices: Vec<(String, CollectedInvoice)>,
     /// What reading a customer's invoices is answered with, when it fails.
     pub(crate) unlisted: Option<BillingError>,
+    /// The customers whose invoices are asked for in vain: no answer comes.
+    pub(crate) silent: BTreeSet<String>,
     pub(crate) endpoints: crate::billing_events::Endpoints,
     next: u64,
 }
@@ -344,6 +348,9 @@ impl BillingProvider for FakeStripe {
     }
 
     async fn paid_invoices(&self, customer: &str) -> Result<Vec<CollectedInvoice>, BillingError> {
+        if lock(&self.0).silent.contains(customer) {
+            std::future::pending::<()>().await;
+        }
         lock(&self.0).paid_by(customer)
     }
 }

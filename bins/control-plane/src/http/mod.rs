@@ -84,6 +84,7 @@ mod routing_edge;
 mod routing_edge_spreads;
 mod routing_memory;
 mod routing_moves;
+mod routing_project;
 mod routing_published;
 mod routing_read;
 mod routing_routers;
@@ -285,6 +286,8 @@ mod scope_attack_tests;
 mod server_list_teams_tests;
 #[cfg(test)]
 mod server_list_tests;
+#[cfg(test)]
+mod settings_and_market_teams_tests;
 #[cfg(test)]
 mod smoke_tests;
 #[cfg(test)]

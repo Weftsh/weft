@@ -112,7 +112,7 @@ export default defineConfig({
   // and the run waited on the larger. Each shard still runs its own one at a time.
   fullyParallel: true,
   forbidOnly: true,
-  reporter: [["list"], ["./tests/unanswered.ts", { port: CHROME }]],
+  reporter: [["list"], ["./tests/unanswered.ts", { port: CHROME }], ["./tests/near-limit.ts"]],
   use: {
     baseURL: process.env.WEFT_TEST_URL,
     trace: "off",

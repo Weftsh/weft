@@ -399,8 +399,17 @@ later. That there is no endpoint there, that it is disabled or that there are se
 says what to set, and billing goes on whatever it finds. A restricted key needs "Webhook Endpoints, Event Destinations:
 Read" for the check, as Stripe's Dashboard calls it, and "Webhook Endpoints, Event Destinations: Write" to add events;
 without Read, the log says so. Write is optional. A reason to leave it out: a key with it can make an endpoint that is
-sent any event of the account. Without it, Weft names in its log the events to add by hand. Stripe's account needs
-a business name before Checkout opens, and its customer portal's settings saved once before a portal link does. The e2e stack runs one against a stand-in for Stripe with
+sent any event of the account. Without it, Weft names in its log the events to add by hand.
+
+Should Stripe's word of a payment never arrive, the control plane finds it by itself: it asks Stripe about each referred
+team that has not paid yet about once a day, however often it is started again, and credits whoever referred one that has,
+also for payments missed long ago. So a missed payment is made up for within about a day. A restricted key needs Read on Invoices
+for it, and Read on Customers, which covers their balance too (`invoice_read` and `customer_read` in Stripe's API
+permissions reference). Giving the credit takes Write on Customers, which includes Read. What Stripe refuses is in the
+control plane's log, with what the key needs, and is asked for again a day later.
+
+Stripe's account needs a business name before Checkout opens, and its customer portal's settings saved once before a
+portal link does. The e2e stack runs one against a stand-in for Stripe with
 `WEFT_E2E_STRIPE=1 tools/e2e/up.sh` (`tools/e2e/stripe.mjs`), and `tools/stripe-test.sh` runs the whole plan against
 Stripe itself with a test mode key and Stripe's CLI.
 

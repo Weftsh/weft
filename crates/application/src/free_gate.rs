@@ -340,7 +340,8 @@ impl<
     }
 
     /// Puts a deploy that was built live where the plan lets its app be, and otherwise ends it failed for want of one. A
-    /// server that reports it again is told what became of it, whatever the team has deleted or paid for since.
+    /// server that reports it again is told what became of it, whatever the team has deleted or paid for since. Once it
+    /// is live, no more is set aside for its app than it was handed (`crate::figures_owed`).
     async fn goes_live(
         &self,
         job: &Job,
@@ -360,6 +361,8 @@ impl<
         let ended = deployments.finish(&app.project, revision, end, warnings, built, commit_message).await?;
         if let Some(why) = held {
             self.gate.told(app, why).await.map_err(gate_failed)?;
+        } else {
+            crate::figures_owed::went_live(self.servers, self.deployments, job).await;
         }
         Ok(ended)
     }

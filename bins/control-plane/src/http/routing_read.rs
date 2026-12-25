@@ -23,7 +23,7 @@ use super::routing_table::routed_projects;
 use crate::state::{AppState, Stores};
 
 /// What is known of one team at one time, for the tables of all its servers.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub(super) struct TeamReading {
     /// The team's projects that have routes, and what each routes, in the same order.
     pub(super) projects: Vec<Project>,
@@ -54,8 +54,8 @@ pub(super) struct TeamReading {
     pub(super) keys: Vec<String>,
     pub(super) wildcard: Option<String>,
     pub(super) freeze_previews_after: Option<u64>,
-    platform: String,
-    previews: String,
+    pub(super) platform: String,
+    pub(super) previews: String,
 }
 
 impl TeamReading {
@@ -137,7 +137,7 @@ async fn team_spreads<S: Stores>(
 
 /// The productions that `servers` forward still, of those `domains` pin. Most teams pin nothing, and need no read to say
 /// so.
-async fn lingering<S: Stores>(
+pub(super) async fn lingering<S: Stores>(
     state: &AppState<S>,
     domains: &[(CustomDomain, ProjectId)],
     placements: &[Placement],

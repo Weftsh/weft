@@ -5,24 +5,34 @@ use weft_ports::{AppKeyStore, AppKeyStoreError};
 
 use crate::{PgStores, corrupt, millis, timestamp};
 
-fn unavailable(error: impl std::fmt::Display) -> AppKeyStoreError {
+pub(crate) fn unavailable(error: impl std::fmt::Display) -> AppKeyStoreError {
     AppKeyStoreError::Unavailable(error.to_string())
 }
 
-fn generation(table: &str, kept: i64) -> Result<u32, AppKeyStoreError> {
+pub(crate) fn generation(table: &str, kept: i64) -> Result<u32, AppKeyStoreError> {
     u32::try_from(kept).map_err(|_| unavailable(corrupt(table, format!("generation {kept}"))))
 }
 
-fn read((kept, by, at): (i64, String, i64)) -> Result<ProductionKey, AppKeyStoreError> {
+/// What `read` reads.
+macro_rules! rotation_columns {
+    () => {
+        "generation, rotated_by, rotated_at"
+    };
+}
+pub(crate) use rotation_columns;
+
+pub(crate) fn read((kept, by, at): (i64, String, i64)) -> Result<ProductionKey, AppKeyStoreError> {
     let generation = generation("app_key_rotations", kept)?;
     Ok(ProductionKey { generation, rotated: Some(Rotation { by, at: timestamp(at) }) })
 }
 
 impl AppKeyStore for PgStores {
     async fn production(&self, project: &ProjectId) -> Result<ProductionKey, AppKeyStoreError> {
-        let row: Option<(i64, String, i64)> = sqlx::query_as(
-            "SELECT generation, rotated_by, rotated_at FROM app_key_rotations WHERE project = $1",
-        )
+        let row: Option<(i64, String, i64)> = sqlx::query_as(concat!(
+            "SELECT ",
+            rotation_columns!(),
+            " FROM app_key_rotations WHERE project = $1"
+        ))
         .bind(project.as_str())
         .fetch_optional(&self.pool)
         .await

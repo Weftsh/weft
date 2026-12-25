@@ -20,7 +20,7 @@ function previewWords(preview: EnvCopied): string {
 }
 
 export function CopyVariables({ project, onCopied }: { project: Project; onCopied: () => void }) {
-  const projects = useOperation("projects.list", {});
+  const projects = useOperation("projects.list", {}, undefined, { drawn: false });
   const others = (projects.data ?? []).filter((p) => p.name !== project.name);
   const [error, setError] = useState<string>();
   const [done, setDone] = useState<string>();

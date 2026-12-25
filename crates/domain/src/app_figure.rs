@@ -1,12 +1,15 @@
 //! What memory a deploy gets as it is handed to its app's server, and which deploy decides that for the app (decision
 //! 0257): `Hand` in `specs/tla/AppMemory.tla`. More is set aside in the step that finds the room, less only once the
-//! deploy is live, which is a later step's.
+//! deploy is live, which is a later step's (`Settle`, `AppMemory::settled`).
 
 use crate::{EnvTarget, MemoryFigures, Need, ProjectId, RevisionId, ServerId, Timestamp};
 
 /// The deploy that has the say over how much memory its app has set aside (`by` in the model): the newest one handed
 /// out, by when it was made, since revision ids have no order. Of two made in the same millisecond it is the one handed
 /// out later, because the queue hands an app's deploys out oldest first.
+///
+/// While no deploy has the say, one handed what is set aside already does not take it, so an older deploy handed out
+/// again after it does: that can raise what is set aside, or be refused with [`NotHanded::NoRoom`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Say {
     pub deploy: RevisionId,
@@ -66,6 +69,13 @@ impl AppMemory {
             Some(room_mb) if memory_mb > room_mb => Err(NotHanded::NoRoom { room_mb }),
             _ => Ok(memory_mb),
         }
+    }
+
+    /// What is set aside for the app from now on, `live` being its deploy that is live: less than was, or `None` to
+    /// change nothing. Only the deploy with the say decides it, and not while a move holds the old figure on its target.
+    pub fn settled(&self, live: &RevisionId) -> Option<u64> {
+        let say = self.say.as_ref().filter(|say| say.deploy == *live && self.moving_to.is_none())?;
+        (say.memory_mb < self.aside_mb).then_some(say.memory_mb)
     }
 
     /// Whether a deploy made after `made_at` has the say.

@@ -3,7 +3,7 @@
 
 use std::future::Future;
 
-use weft_domain::{AppSay, NotHanded, ProjectId, Wants};
+use weft_domain::{AppSay, EnvTarget, NotHanded, ProjectId, RevisionId, Wants};
 
 use crate::ServerStoreError;
 
@@ -14,6 +14,11 @@ use crate::ServerStoreError;
 ///   the asking server's room and whether its agent takes figures, as it said last. It answers the figure the deploy is
 ///   handed out with, or why it is not; then nothing is written. So of apps that ask at once for a server's last room
 ///   one gets it, and no placement, booking or spread is judged between the look for room and what is set aside.
+/// - `settle_memory` sets aside for an app the figure of `live`, the deploy of it that the caller found live, where
+///   `weft_domain::AppMemory::settled` says so, in one step with every read it is judged by. Whether it changed
+///   anything: of callers that take it at once one is told so. It never sets more aside.
+/// - `figures_owed` lists the apps of every team that have more set aside than the deploy with the say was handed, and no
+///   move that holds room, in the order of `says_of`: `settle_memory` changes them once that deploy is live. One read.
 /// - `says_of` lists who has the say for the apps of `projects`, by project, then environment by name. An app no deploy
 ///   has the say over is not in it.
 ///
@@ -23,6 +28,15 @@ pub trait FigureStore: Send + Sync {
         &self,
         wants: &Wants,
     ) -> impl Future<Output = Result<Result<u64, NotHanded>, ServerStoreError>> + Send;
+
+    fn settle_memory(
+        &self,
+        project: &ProjectId,
+        environment: EnvTarget,
+        live: &RevisionId,
+    ) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
+
+    fn figures_owed(&self) -> impl Future<Output = Result<Vec<AppSay>, ServerStoreError>> + Send;
 
     fn says_of(
         &self,

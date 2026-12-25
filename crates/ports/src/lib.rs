@@ -147,7 +147,7 @@ pub use object_store::{MOST_HELD, ObjectStore, StoreError, StoreOperation};
 pub use projects::{FirewallChanged, ProjectStore, ProjectStoreError, Settings};
 pub use published_names::{PublishedName, PublishedNameStore};
 pub use pull_requests::{PullRequestError, PullRequests};
-pub use referrals::{ReferralPage, ReferralPlace, ReferralStore, ReferralStoreError};
+pub use referrals::{ReferralStore, ReferralStoreError};
 pub use remote::{Credential, MOST_SAID, Ran, Remote, RemoteError, RemoteShell};
 pub use repo_walk::{Met, PastLimit, WalkLimits, walk_repo};
 pub use rollouts::{RolloutStore, RolloutStoreError};

@@ -1,6 +1,7 @@
 //! Referral codes and attributed signups (decision 0198).
 
 use std::future::Future;
+use std::time::Duration;
 
 use weft_domain::{GitHubLogin, Referral, ReferralCode, TeamId, Timestamp};
 
@@ -10,21 +11,6 @@ pub enum ReferralStoreError {
     Unavailable(String),
 }
 
-/// Where a referral stands among those listed the oldest first.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub struct ReferralPlace {
-    pub created_at: Timestamp,
-    /// Tells two made in the same millisecond apart.
-    pub id: String,
-}
-
-/// Some of the pending referrals, and where the next ones begin: `None` once there are no more.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ReferralPage {
-    pub referrals: Vec<Referral>,
-    pub next: Option<ReferralPlace>,
-}
-
 /// Each person's referral code and the teams attributed to them.
 ///
 /// - `code_for` reads a login's code, if any; `ensure_code` keeps one (insert-if-absent).
@@ -32,7 +18,7 @@ pub struct ReferralPage {
 /// - `attribute` records a referred team under a referrer (unique on the team: a second call changes nothing).
 /// - `referral_for_team` / `referrals_of` / `settle_award` / `move_award` / `mark_credited` hold the reward and its
 ///   standing.
-/// - `pending_referrals` walks those that still wait for their credit, whoever referred them.
+/// - `take_waiting` gives those that still wait for their credit, whoever referred them, each once in a while.
 pub trait ReferralStore: Send + Sync {
     fn code_for(
         &self,
@@ -65,13 +51,16 @@ pub trait ReferralStore: Send + Sync {
         referrer: &GitHubLogin,
     ) -> impl Future<Output = Result<Vec<Referral>, ReferralStoreError>> + Send;
 
-    /// At most `limit` of the pending referrals, settled or not, the oldest first, from the one after `after` (the very
-    /// first when `None`). One that cannot be read is left out, and counts towards the page and the place to go on from.
-    fn pending_referrals(
+    /// Takes at most `limit` of the pending referrals, settled or not, and keeps that they were taken at `now`, in one
+    /// step: of two calls at once, none is given to both. Those never taken go first, the oldest made first, then the
+    /// one taken longest ago; one taken less than `again_after` before `now` is not given. One that cannot be read is
+    /// left out, and counts as taken.
+    fn take_waiting(
         &self,
-        after: Option<&ReferralPlace>,
+        now: Timestamp,
+        again_after: Duration,
         limit: usize,
-    ) -> impl Future<Output = Result<ReferralPage, ReferralStoreError>> + Send;
+    ) -> impl Future<Output = Result<Vec<Referral>, ReferralStoreError>> + Send;
 
     /// Settles what a pending referral credits and the Stripe `customer` it is first for, once: the first amount and
     /// customer kept stand whatever a later call names, so that every try at Stripe under the referral's key sends the

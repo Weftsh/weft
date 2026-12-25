@@ -43,6 +43,7 @@ mod logs;
 mod marketplace;
 mod marketplace_backups;
 mod marketplace_links;
+mod marketplace_list;
 mod marketplace_work;
 mod members;
 mod metrics;
@@ -53,6 +54,7 @@ mod pool;
 mod prepared;
 mod project_deletion;
 mod project_deployments;
+mod project_key;
 mod project_list;
 mod project_metrics;
 mod project_scopes;
@@ -87,10 +89,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 pub use changes::PgChangeFeed;
-use connections::{Connections, answered, asks_first};
+use connections::{Connections, answered, asks_first, gives_back_in_time, ping_within};
 pub use locks::PgLock;
+pub use marketplace_list::MarketplaceList;
 pub use project_deletion::Deletion;
 pub use project_deployments::ProjectDeployments;
+pub use project_key::ProjectKey;
 pub use project_list::ProjectList;
 pub use project_metrics::ProjectMetrics;
 use rows::readable;
@@ -158,6 +162,7 @@ impl PgStores {
     pub(crate) async fn connect_timed(url: &str, shares: Shares, times: Times) -> Result<Self, sqlx::Error> {
         // The pool's own passes over its idle connections are off: each would start `idle_for` again without a word from
         // the connection (decision 0244). So `idle_for` runs from when a caller gave it back, or it was opened.
+        let within = ping_within(times.gives_up);
         let options = PgPoolOptions::new()
             .max_connections(shares.all())
             .min_connections(shares.kept())
@@ -169,7 +174,7 @@ impl PgStores {
                 Box::pin(async move {
                     if was.idle_for > times.trusted || asks_first() {
                         // One whose other end is gone without a word never answers: its caller still has time for another.
-                        answered(times.gives_up / 4, connection.ping()).await?;
+                        answered(within, connection.ping()).await?;
                     }
                     Ok(true)
                 })
@@ -177,11 +182,13 @@ impl PgStores {
             .after_release(move |connection, was| {
                 Box::pin(async move {
                     // sqlx asks too, right after, and without a limit: a silent one would keep its place in the pool.
-                    answered(times.gives_up / 4, connection.ping()).await?;
+                    if !gives_back_in_time() {
+                        answered(within, connection.ping()).await?;
+                    }
                     if was.age > times.lives {
                         return Ok(false);
                     }
-                    answered(times.gives_up / 4, prepared::again(connection)).await?;
+                    answered(within, prepared::again(connection)).await?;
                     Ok(true)
                 })
             });

@@ -46,3 +46,69 @@ Feature: Referrals
     Then it prints "1 signed up"
     And it prints "0 paid"
     And it prints "0 free months"
+
+  # Stripe's word of a payment may never arrive: the control plane also asks by itself.
+
+  Scenario: The referrer is credited though Stripe's event of the payment never arrives
+    Given a new person signs up with my referral code
+    When they pay $5, and Stripe's event of it does not arrive
+    And the control plane asks Stripe who of the referred has paid
+    And I run `weft referrals` with their saved token
+    Then it prints "1 paid"
+    And it prints "1 free months"
+    And Stripe holds one credit of $5
+
+  Scenario: The event arrives after the control plane asked by itself
+    Given a new person signs up with my referral code
+    When they pay $5, and Stripe's event of it does not arrive
+    And the control plane asks Stripe who of the referred has paid
+    Then Stripe holds one credit of $5
+    When their first paid invoice clears for $5
+    Then Stripe holds one credit of $5
+
+  Scenario: The event arrived before the control plane asked by itself
+    Given a new person signs up with my referral code
+    When their first paid invoice clears for $5
+    And the control plane asks Stripe who of the referred has paid
+    Then Stripe holds one credit of $5
+
+  Scenario: A payment missed long ago is made up for, also when the plan has ended since
+    Given a new person signs up with my referral code
+    And they paid for the plan two months ago and ended it since, and no event of Stripe's arrived
+    When the control plane asks Stripe who of the referred has paid
+    And I run `weft referrals` with their saved token
+    Then it prints "1 paid"
+    And Stripe holds one credit of $5
+
+  Scenario: A $0 invoice the control plane finds by itself does not credit the referrer
+    Given a new person signs up with my referral code
+    When they pay $0, and Stripe's event of it does not arrive
+    And the control plane asks Stripe who of the referred has paid
+    And I run `weft referrals` with their saved token
+    Then it prints "1 signed up"
+    And it prints "0 paid"
+    And Stripe holds no credit
+
+  Scenario: Stripe refuses to show one team's invoices, and the next one's referrer is credited
+    Given a new person signs up with my referral code
+    And they pay $5, and Stripe's event of it does not arrive
+    And Stripe refuses to show their invoices
+    And another person signs up with my referral code
+    And they pay $5, and Stripe's event of it does not arrive
+    When the control plane asks Stripe who of the referred has paid
+    And I run `weft referrals` with their saved token
+    Then it prints "2 signed up"
+    And it prints "1 paid"
+    And Stripe holds one credit of $5
+
+  Scenario: A control plane that starts again goes on with the referrals it has not asked Stripe about
+    Given 10 people sign up with my referral code
+    And another person signs up with my referral code
+    And they pay $5, and Stripe's event of it does not arrive
+    When the control plane asks Stripe who of the referred has paid
+    Then Stripe holds no credit
+    When the control plane starts again and asks Stripe who of the referred has paid
+    And I run `weft referrals` with their saved token
+    Then it prints "11 signed up"
+    And it prints "1 paid"
+    And Stripe holds one credit of $5

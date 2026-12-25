@@ -217,18 +217,35 @@ Feature: The dashboard: a project's settings
     And I reload the page
     Then the line "Production key" says "Production holds the key now in use."
 
+  # Axe reads this long page twice at each look. All its looks in one scenario took up to 24 s of its 30 s
+  # on a green run (#1124), so each part that opens has a scenario of its own, with the parts before it open too.
   Scenario: The settings page reads well for everyone, on a desktop and on a phone
     Given the team has a project "mono-read" from "acme/mono"
     When I open the settings of "mono-read" signed in as "octocat"
     Then axe finds nothing wrong at desktop and phone widths
     And nothing scrolls sideways on a phone
     And opened on a phone, the open tab "Settings" is in view
-    When I open the production branch and the root directory
+
+  Scenario: The open production branch and root directory read well for everyone
+    Given the team has a project "mono-read" from "acme/mono"
+    When I open the settings of "mono-read" signed in as "octocat"
+    And I open the production branch and the root directory
     Then axe finds nothing wrong at desktop and phone widths
-    When I open when the project's apps freeze
+
+  Scenario: The open choice of when apps freeze reads well for everyone
+    Given the team has a project "mono-read" from "acme/mono"
+    When I open the settings of "mono-read" signed in as "octocat"
+    And I open the production branch and the root directory
+    And I open when the project's apps freeze
     Then axe finds nothing wrong at desktop and phone widths
     And nothing scrolls sideways on a phone
-    When I open the build settings
+
+  Scenario: The open build settings read well for everyone, with every other part open
+    Given the team has a project "mono-read" from "acme/mono"
+    When I open the settings of "mono-read" signed in as "octocat"
+    And I open the production branch and the root directory
+    And I open when the project's apps freeze
+    And I open the build settings
     Then axe finds nothing wrong at desktop and phone widths
     And nothing scrolls sideways on a phone
 

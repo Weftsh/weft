@@ -42,23 +42,23 @@ const WHILE_ONE_WAITS: &str = "a claim held while a build waits";
 /// which is the same today. A report is of the one app the server serves: each app more adds to what those of apps,
 /// metrics, disk and log lines cost, whatever the size of the team.
 const AGENT_CALLS: [Call; 12] = [
-    ("the routing table", (Method::Get, "/v1/agent/routes"), (17, 34), (17, 34)),
-    ("a held claim", CLAIM, (32, 54), (32, 54)),
-    (WHILE_ONE_WAITS, CLAIM, (44, 78), (44, 78)),
-    ("a held deliveries claim", DELIVERIES, (9, 12), (9, 12)),
-    ("the apps' states", weft_contracts::APPS_ROUTE, (10, 12), (10, 12)),
-    ("metrics", (Method::Post, "/v1/agent/metrics"), (7, 8), (7, 8)),
-    ("disk", (Method::Post, "/v1/agent/disk"), (7, 8), (7, 8)),
-    ("log lines", (Method::Post, "/v1/agent/logs"), (6, 6), (6, 6)),
-    ("hygiene", weft_contracts::HYGIENE_ROUTE, (6, 4), (6, 4)),
-    ("which builds are gone", weft_contracts::gone_builds::GONE_BUILDS_ROUTE, (3, 6), (3, 6)),
-    ("the team's bucket", (Method::Get, "/v1/agent/storage"), (2, 4), (2, 4)),
-    ("Weft's own lines", WEFT_LINES_ROUTE, (2, 4), (2, 4)),
+    ("the routing table", (Method::Get, "/v1/agent/routes"), (17, 17), (17, 17)),
+    ("a held claim", CLAIM, (32, 29), (32, 29)),
+    (WHILE_ONE_WAITS, CLAIM, (44, 41), (44, 41)),
+    ("a held deliveries claim", DELIVERIES, (9, 7), (9, 7)),
+    ("the apps' states", weft_contracts::APPS_ROUTE, (10, 7), (10, 7)),
+    ("metrics", (Method::Post, "/v1/agent/metrics"), (7, 5), (7, 5)),
+    ("disk", (Method::Post, "/v1/agent/disk"), (7, 5), (7, 5)),
+    ("log lines", (Method::Post, "/v1/agent/logs"), (6, 4), (6, 4)),
+    ("hygiene", weft_contracts::HYGIENE_ROUTE, (6, 3), (6, 3)),
+    ("which builds are gone", weft_contracts::gone_builds::GONE_BUILDS_ROUTE, (3, 3), (3, 3)),
+    ("the team's bucket", (Method::Get, "/v1/agent/storage"), (2, 2), (2, 2)),
+    ("Weft's own lines", WEFT_LINES_ROUTE, (2, 2), (2, 2)),
 ];
 
 /// What an idle server's turn costs, statements and pings together: it reads its table, and has a claim and a deliveries
 /// claim held until they run out.
-const IDLE_TURN: usize = 158;
+const IDLE_TURN: usize = 111;
 
 /// The routes that need no number, and why.
 const NOT_REPEATED: [(Route, &str); 8] = [

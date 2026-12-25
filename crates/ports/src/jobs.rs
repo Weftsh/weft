@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::future::Future;
 use std::time::Duration;
 
-use weft_domain::{Job, JobId, LeaseError, Prebuild, ProjectId, RevisionId, ServerId, Timestamp};
+use weft_domain::{Job, JobId, JobKind, LeaseError, Prebuild, ProjectId, RevisionId, ServerId, Timestamp};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum JobQueueError {
@@ -29,6 +29,10 @@ pub const UNTOLD_AFTER: Duration = Duration::from_secs(60);
 ///   done is not added again, nor one whose `JobKind::pending_key` a queued or running job has; the
 ///   existing job is returned. One someone asked for (`JobKind::is_asked_for`) is `Full` once its project has
 ///   `MOST_WAITING_JOBS` of them queued or running, in one step, so two at once never take a project past it.
+/// - `there_already` says, in one read, which of `work` `enqueue` would not add, by its `JobKind::idempotency_key`, each with
+///   the job `enqueue` would answer: the one with the same key in any state, or else the queued or running one with the
+///   same `JobKind::pending_key`. It adds nothing and holds nothing: what is not in the answer is for `enqueue`, which
+///   alone keeps the same work from being queued twice.
 /// - `claim` leases to `server` the oldest claimable job of `projects` that `eligible` accepts, or returns `None`.
 ///   Of a deploy's own job and its prebuild it hands out one at a time (`Job::may_be_handed_out`), judged in the same
 ///   step as the claim: a prebuild only while the deploy's job waits, that job not while a server holds the prebuild's
@@ -58,6 +62,11 @@ pub const UNTOLD_AFTER: Duration = Duration::from_secs(60);
 ///   once it may be tried no more (`Lease::again`); it is held as untold only if it failed.
 pub trait JobQueue: Send + Sync {
     fn enqueue(&self, job: Job) -> impl Future<Output = Result<Job, JobQueueError>> + Send;
+
+    fn there_already(
+        &self,
+        work: &[&JobKind],
+    ) -> impl Future<Output = Result<BTreeMap<String, Job>, JobQueueError>> + Send;
 
     fn claim(
         &self,
