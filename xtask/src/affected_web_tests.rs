@@ -111,7 +111,12 @@ fn read_by_the_site(root: &Path) -> BTreeSet<String> {
 #[test]
 fn every_file_outside_web_that_the_site_reads_runs_the_sites_gate() {
     let read = read_by_the_site(&Path::new(env!("CARGO_MANIFEST_DIR")).join(".."));
-    for known in ["docs/openapi.json", "bins/cli/src/site_tools.txt", ".github/deploy/Caddyfile"] {
+    for known in [
+        "docs/openapi.json",
+        "bins/cli/src/site_tools.txt",
+        "crates/domain/src/cron_answers.json",
+        ".github/deploy/Caddyfile",
+    ] {
         assert!(read.contains(known), "{known} is read by the site, and not found in {read:?}");
     }
     let forgotten: Vec<&String> =
@@ -209,6 +214,20 @@ fn what_only_the_sites_tests_read_moves_no_page_and_still_runs_its_rust_tests() 
         let plan = plan_for(&files(&[file]), &packages);
         assert_eq!(plan.site, Some(Pages::Only(BTreeSet::new())), "{file} is on no page Lighthouse measures");
         assert_eq!(plan.rust, rust, "{file}");
+    }
+}
+
+#[test]
+fn either_cron_parser_or_the_answers_they_share_runs_both_their_tests() {
+    for file in [
+        "crates/domain/src/cron.rs",
+        "crates/domain/src/cron_answers.json",
+        "crates/domain/src/cron_answers_tests.rs",
+        "web/site/src/tools/cron-healthcheck/cron.ts",
+    ] {
+        let plan = plan_for(&files(&[file]), &workspace());
+        assert!(plan.site.is_some(), "{file} runs the site's tests");
+        assert!(plan.rust.has("weft-domain"), "{file} runs the domain's: {:?}", plan.rust);
     }
 }
 

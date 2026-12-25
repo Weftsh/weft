@@ -1,97 +1,62 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
 import { CronError, LONGEST, nextRuns, PRESETS, readCron } from "./cron.ts";
 import { check, platformJson } from "./healthcheck.ts";
 import { inWords } from "./words.ts";
 
-/** A Tuesday. */
-const NOW = new Date("2026-12-22T14:30:20Z");
-const runs = (expression: string, count = 3, from = NOW) =>
-  nextRuns(readCron(expression), from, count).map((run) => run.toISOString().slice(0, 16).replace("T", " "));
+interface Answer {
+  schedule: string;
+  runs?: string[];
+  refused?: string;
+}
 
-function refused(expression: string): string {
+/** What the domain answers, which is what a deploy does with a schedule. Its own test writes the file
+ *  (`crates/domain/src/cron_answers_tests.rs`): a case to hold both to is added there. */
+const DOMAIN = JSON.parse(
+  readFileSync(new URL("../../../../../crates/domain/src/cron_answers.json", import.meta.url), "utf8"),
+) as { after: string; count: number; answers: Answer[] };
+
+/** What the page answers, as the file has it. */
+function answer(schedule: string, after = DOMAIN.after, count = DOMAIN.count): Answer {
   try {
-    readCron(expression);
+    const runs = nextRuns(readCron(schedule), new Date(after), count);
+    return { schedule, runs: runs.map((run) => run.toISOString().replace("T", " ").replace(":00.000Z", "")) };
   } catch (error) {
     assert.ok(error instanceof CronError);
-    return error.message;
+    return { schedule, refused: error.message };
   }
-  return "";
 }
 
 describe("a schedule, as Weft reads one", () => {
-  it("runs at the minutes its steps, ranges and lists name", () => {
-    assert.deepEqual(runs("0 3 * * *"), ["2026-12-23 03:00", "2026-12-24 03:00", "2026-12-25 03:00"]);
-    assert.deepEqual(runs("*/15 * * * *"), ["2026-12-22 14:45", "2026-12-22 15:00", "2026-12-22 15:15"]);
-    assert.deepEqual(runs("0 9-17/4 * * 1-5"), ["2026-12-22 17:00", "2026-12-23 09:00", "2026-12-23 13:00"]);
-    assert.deepEqual(runs("5/20 14 * * *", 2), ["2026-12-22 14:45", "2026-12-23 14:05"], "from 5 to the end by 20");
-    assert.deepEqual(runs("31 14 * * *", 1), ["2026-12-22 14:31"], "a run later in this hour counts");
-    assert.deepEqual(runs("30 14 * * *", 1), ["2026-12-23 14:30"], "one twenty seconds ago does not");
+  it("takes, refuses and runs what the domain does, in its words", () => {
+    assert.ok(DOMAIN.answers.length > 300, `${DOMAIN.answers.length} schedules`);
+    const short = DOMAIN.answers.filter(({ schedule }) => schedule.length <= LONGEST);
+    assert.deepEqual(
+      short.map(({ schedule }) => answer(schedule)),
+      short,
+    );
   });
 
-  it("counts Sunday as 0 or 7", () => {
-    assert.deepEqual(runs("0 0 * * 0", 1), ["2026-12-27 00:00"]);
-    assert.deepEqual(runs("0 0 * * 7", 1), ["2026-12-27 00:00"]);
-    assert.deepEqual(runs("0 0 * * 5-7", 3), ["2026-12-25 00:00", "2026-12-26 00:00", "2026-12-27 00:00"]);
+  it("differs from the domain in one thing: it takes no schedule longer than a person would write", () => {
+    const long = DOMAIN.answers.filter(({ schedule }) => schedule.length > LONGEST);
+    assert.ok(long.some(({ runs }) => runs));
+    for (const { schedule } of long) assert.equal(answer(schedule).refused, "it is longer than 200 characters");
+    const paste = `${"1,".repeat(500_000)}1 * * * *`;
+    assert.equal(answer(paste).refused, "it is longer than 200 characters");
+    const everyMinute = Array.from({ length: 60 }, (_, i) => i).join();
+    assert.equal(readCron(`${everyMinute} * * * *`).minute.values.length, 60);
   });
 
-  it("runs on a day that matches either field where both name one", () => {
-    // The 24th, or any Friday, which is the 25th.
-    assert.deepEqual(runs("0 0 24 * 5"), ["2026-12-24 00:00", "2026-12-25 00:00", "2027-01-01 00:00"]);
-    // `1-31` names every date, and is not `*`: every day matches, whatever its name.
-    assert.deepEqual(runs("0 0 1-31 * 5"), ["2026-12-23 00:00", "2026-12-24 00:00", "2026-12-25 00:00"]);
-  });
-
-  it("finds a leap day, across a century that has none, and says of a day no month has that it never comes", () => {
-    assert.deepEqual(runs("0 12 29 2 *", 2), ["2028-02-29 12:00", "2032-02-29 12:00"]);
-    assert.deepEqual(runs("0 0 29 2 *", 1, new Date("2096-03-01T00:00:00Z")), ["2104-02-29 00:00"]);
+  it("looks past a century with no leap day, and says soon of a day no month has that it never comes", () => {
+    assert.deepEqual(answer("0 0 29 2 *", "2096-03-01T00:00:00Z", 1).runs, ["2104-02-29 00:00"]);
     const from = process.cpuUsage();
-    assert.deepEqual(runs("* * 31 2,4,6 *"), []);
+    assert.deepEqual(answer("* * 31 2,4,6 *").runs, []);
     const { user, system } = process.cpuUsage(from);
     const worked = (user + system) / 1_000;
     assert.ok(worked < 500, `${worked} ms of work`);
-  });
-
-  it("refuses what Weft refuses, in its words", () => {
-    // The cases of `refuses_what_vercel_refuses` in crates/domain/src/cron_tests.rs, and what a paste may hold.
-    for (const bad of [
-      "* * * *",
-      "* * * * * *",
-      "61 * * * *",
-      "* 24 * * *",
-      "0 0 0 * *",
-      "0 0 * 13 *",
-      "0 0 * * MON",
-      "0 0 * JAN *",
-      "0 0 L * *",
-      "*/0 * * * *",
-      "5-1 * * * *",
-      "0 0 ? * *",
-      "",
-      "1,,2 * * * *",
-      "1-2-3 * * * *",
-      "-1 * * * *",
-      "1e1 * * * *",
-      "0x5 * * * *",
-      `${"1,".repeat(500_000)}1 * * * *`,
-    ]) {
-      assert.ok(refused(bad), bad.slice(0, 40));
-    }
-    assert.equal(refused("0 0 * *"), "it has 4 fields, and a schedule has five");
-    assert.equal(
-      refused("0 0 * * MON"),
-      "day of week: `MON` is not a number (names such as MON or JAN are not supported)",
-    );
-    assert.equal(refused("0 25 * * *"), "hour: `25` is outside 0-23");
-    assert.equal(refused("*/0 * * * *"), "minute: a step of 0 never moves");
-    assert.equal(readCron(`${Array.from({ length: 60 }, (_, i) => i).join()} * * * *`).minute.values.length, 60);
-    assert.ok(LONGEST < 1_000);
-  });
-
-  it("takes a step past the field's end for one run", () => {
-    assert.deepEqual(readCron("7/4294967295 * * * *").minute.values, [7]);
   });
 });
 

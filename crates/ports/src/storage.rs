@@ -17,6 +17,7 @@ pub enum StorageStoreError {
 ///
 /// - `connect` keeps a team's connection, replacing its earlier one.
 /// - `connection` reads a team's, if it has one; `disconnect` forgets it and says whether there was one.
+/// - `connected` names every team that has one, in the order of their ids.
 pub trait StorageStore: Send + Sync {
     fn connect(
         &self,
@@ -29,6 +30,8 @@ pub trait StorageStore: Send + Sync {
     ) -> impl Future<Output = Result<Option<StorageConnection>, StorageStoreError>> + Send;
 
     fn disconnect(&self, team: &TeamId) -> impl Future<Output = Result<bool, StorageStoreError>> + Send;
+
+    fn connected(&self) -> impl Future<Output = Result<Vec<TeamId>, StorageStoreError>> + Send;
 }
 
 /// Opens a bucket with an access key and its secret, keeping every object under the place's prefix. Opening

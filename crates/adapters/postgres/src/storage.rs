@@ -4,7 +4,7 @@
 use weft_domain::{BucketPlace, StorageConnection, TeamId, Timestamp};
 use weft_ports::{StorageStore, StorageStoreError};
 
-use crate::{PgStores, corrupt};
+use crate::{PgStores, corrupt, readable};
 
 type Row = (String, String, String, String, String, String, Vec<u8>, i64);
 
@@ -73,5 +73,13 @@ impl StorageStore for PgStores {
             .await
             .map_err(unavailable)?;
         Ok(done.rows_affected() > 0)
+    }
+
+    async fn connected(&self) -> Result<Vec<TeamId>, StorageStoreError> {
+        let teams: Vec<(String,)> = sqlx::query_as("SELECT team FROM storage_connections ORDER BY team")
+            .fetch_all(&self.pool)
+            .await
+            .map_err(unavailable)?;
+        Ok(readable(teams, |(team,)| TeamId::parse(&team).map_err(|e| corrupt("storage_connections", e))))
     }
 }

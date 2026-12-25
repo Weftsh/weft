@@ -76,6 +76,25 @@ await step("the tools work in the browser: savings, a vercel.json, a server's si
   equal(own(page), [], "errors in the browser");
   await page.context().close();
 });
+await step("the cron page reads a schedule as a deploy does, and refuses one in a deploy's words", async () => {
+  const page = await person();
+  await page.goto(`${AT}/tools/cron-healthcheck`);
+  await settled(page);
+  for (const [schedule, held, taken] of [
+    ["53/1 * * * *", "53", true],
+    ["0 9 * * MON-FRI", "MON is not a number", false],
+    ["*/4294967296 * * * *", "4294967296 is too large", false],
+    ["daily", "it has 1 field, and a schedule has five", false],
+  ]) {
+    await page.locator("#cron-expression").fill(schedule);
+    const said = (await page.locator("#cron-words").innerText()).trim();
+    write(`${schedule}: ${said}`);
+    includes(said, held, schedule);
+    equal(await page.locator("#cron-file-part").isVisible(), taken, `a platform.json for ${schedule}`);
+  }
+  equal(own(page), [], "errors in the browser");
+  await page.context().close();
+});
 await step("the marketplace page is one list, a line for each service under what it is for, each leading to its own page and nothing else there to press, on a desktop and a phone", async () => {
   for (const [width, height] of [[1280, 900], [375, 800]]) {
     const page = await person({ width, height });

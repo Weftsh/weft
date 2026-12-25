@@ -77,6 +77,8 @@ FINISHED = [
     "Closes #1, which had no numbers\nTwo more changes follow.",
     "The numbers follow `docs/a.md`.",
     "The reviewer read it while\nthis is a draft of nothing.",
+    # A semicolon begins no sentence, as a cell of a table does. Of #1172, where the reviewer found it.
+    "The record is kept; this is a draft of it.",
     "It said that this is a draft, and the reviewer read it while this was a draft.",
     # What it says of others, as the text of the pull request that built this does.
     "It finds `This is a draft`, ``Draft while `x` ``, \"the numbers follow.\" and “The runs\nfollow.”",

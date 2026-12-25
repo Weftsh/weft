@@ -19,6 +19,7 @@ mod billing_events;
 mod billing_invoices;
 mod billing_store;
 mod blobs;
+mod bucket_passes;
 mod build_cache;
 mod build_tools;
 mod bypass;

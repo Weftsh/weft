@@ -1,17 +1,20 @@
-//! How much memory is set aside on one server for each of its team's apps, as its routing table and its build jobs say
-//! it to its agent (decision 0257): one rule for both, so a process has from its start what its routes say later.
+//! How much memory one server holds each of its team's apps to, as its routing table and its build jobs say it to its
+//! agent (decision 0257): one rule for both, so a process has from its start what its routes say later. It is what is
+//! set aside there, or less once a deploy that was given less is live (`Told` in `specs/tla/AppMemory.tla`).
 
 use std::collections::BTreeMap;
 use std::num::NonZeroU64;
 
-use weft_domain::{EnvTarget, JobKind, Move, MovePart, Placement, Project, ProjectId, ServerId, Spread};
-use weft_ports::{MoveStore, ServerStore, SpreadStore};
+use weft_domain::{
+    AppSay, EnvTarget, JobKind, Move, MovePart, Placement, Project, ProjectId, ServerId, Spread, routed_as,
+};
+use weft_ports::{DeploymentStore, FigureStore, MoveStore, Routed, ServerStore, SpreadStore};
 
 use super::agent::unavailable;
 use super::failure::Failure;
 use crate::state::{AppState, Stores};
 
-/// The megabytes one server sets aside for each app, a project's production or its previews.
+/// The megabytes one server holds each app to, a project's production or its previews.
 #[derive(Debug, Default)]
 pub(super) struct Memory(BTreeMap<(ProjectId, EnvTarget), u64>);
 
@@ -43,9 +46,48 @@ impl Memory {
         Self(aside)
     }
 
+    /// The same, but for each app placed on `server` whose deploy with the say is live: that deploy's figure, where it is
+    /// less. `says` is read before `placements`, and what is live is what `routed` names. Whatever changed between the
+    /// reads, it is never more than was set aside.
+    pub(super) fn told(
+        mut self,
+        server: &ServerId,
+        placements: &[Placement],
+        says: &[AppSay],
+        routed: &[Routed],
+    ) -> Self {
+        for app in says.iter().filter(|app| is_live(app, routed)) {
+            self.hold(server, placements, app);
+        }
+        self
+    }
+
+    /// Holds `app` to the figure of its deploy with the say, where it is placed on `server` and that is less.
+    fn hold(&mut self, server: &ServerId, placements: &[Placement], app: &AppSay) {
+        let its = |p: &Placement| p.project == app.project && p.environment == app.environment;
+        if !placements.iter().any(|p| &p.server == server && its(p)) {
+            return;
+        }
+        if let Some(aside_mb) = self.0.get_mut(&(app.project.clone(), app.environment)) {
+            *aside_mb = app.say.memory_mb.min(*aside_mb);
+        }
+    }
+
     /// The figure of the app `project`'s `environment`, where the server sets something aside for it.
     pub(super) fn of(&self, project: &ProjectId, environment: EnvTarget) -> Option<NonZeroU64> {
         self.0.get(&(project.clone(), environment)).copied().and_then(NonZeroU64::new)
+    }
+}
+
+/// Whether the deploy with the say over `app` is live, by what its project has `routed`: production points at it, or it
+/// is one of the previews.
+fn is_live(app: &AppSay, routed: &[Routed]) -> bool {
+    let Some(list) = routed.iter().find(|list| list.project == app.project) else { return false };
+    match app.environment {
+        EnvTarget::Production => list.production.as_ref() == Some(&app.say.deploy),
+        EnvTarget::Preview => routed_as(EnvTarget::Preview, list.production.as_ref(), &list.ready)
+            .iter()
+            .any(|preview| preview.id == app.say.deploy),
     }
 }
 
@@ -59,25 +101,38 @@ pub(super) async fn for_job<S: Stores>(
     runs_as: &[EnvTarget],
 ) -> Result<Option<NonZeroU64>, Failure> {
     match project.filter(|_| !kind.is_ahead()) {
-        Some(project) => aside_for(state, project, server, runs_as).await,
+        Some(project) => told_for(state, project, server, kind, runs_as).await,
         None => Ok(None),
     }
 }
 
-/// What `server` sets aside for a build of `project` that `runs_as` these apps: production's figure where that is one of
-/// them and has one here, as `RoutingTable::memory_of` has it of the routes. The spreads are read before the
-/// placements, as for a table (`specs/tla/SpreadTable.tla`), and the moves last.
-async fn aside_for<S: Stores>(
+/// What `server` holds a job of `project` of this `kind` that `runs_as` these apps to: production's figure where that is
+/// one of them and has one here, as `RoutingTable::memory_of` has it of the routes. A deploy that has the say is built
+/// with its own figure, though it is not live yet. Who has the say is read first, then the spreads before the
+/// placements, as for a table (`specs/tla/SpreadTable.tla`), and the moves after both. What is routed is read only where
+/// a deploy has the say over one of these apps.
+async fn told_for<S: Stores>(
     state: &AppState<S>,
     project: &Project,
     server: &ServerId,
+    kind: &JobKind,
     runs_as: &[EnvTarget],
 ) -> Result<Option<NonZeroU64>, Failure> {
     let of = std::slice::from_ref(&project.id);
+    let mut says = state.servers.says_of(of).await.map_err(unavailable)?;
+    says.retain(|app| runs_as.contains(&app.environment));
     let spreads = state.servers.spreads_of(of).await.map_err(unavailable)?;
     let placements = state.servers.placements_of(of).await.map_err(unavailable)?;
     let moving = state.servers.moving_in(&project.team).await.map_err(unavailable)?;
-    let memory = Memory::on(server, &placements, &spreads, &moving);
+    let mut memory = Memory::on(server, &placements, &spreads, &moving);
+    let deploys = |app: &&AppSay| kind.is_deploy() && &app.say.deploy == kind.revision();
+    for app in says.iter().filter(deploys) {
+        memory.hold(server, &placements, app);
+    }
+    if !says.iter().all(|app| deploys(&app)) {
+        let routed = state.deployments.routed(of).await.map_err(unavailable)?;
+        memory = memory.told(server, &placements, &says, &routed);
+    }
     let production_first = [EnvTarget::Production, EnvTarget::Preview];
     Ok(production_first
         .into_iter()
@@ -88,3 +143,7 @@ async fn aside_for<S: Stores>(
 #[cfg(test)]
 #[path = "routing_memory_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "routing_told_tests.rs"]
+mod told_tests;

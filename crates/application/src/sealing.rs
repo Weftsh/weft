@@ -21,7 +21,8 @@ impl<
 > Builds<'_, Q, D, S, I, C, G>
 {
     /// Whether `server` may keep `object`, which is `project`'s: it serves an app the object is of, both where a promoted
-    /// preview is production too, or `job` is its own build of it.
+    /// preview is production too, or `job` is its own build of it. Nothing is kept of a deployment that is gone (decision
+    /// 0258; `ServerSends` in `specs/tla/PreviewRemoval.tla`).
     pub async fn may_keep(
         &self,
         project: &Project,
@@ -38,7 +39,12 @@ impl<
                 let found =
                     self.deployments.revision(&project.id, revision).await.map_err(DeployError::from)?;
                 let Some(found) = found else { return Ok(false) };
-                self.deployments().runs_as(&found).await?
+                let alias = self.deployments.alias(&project.id).await.map_err(DeployError::from)?;
+                // What it kept of one that is gone would be deleted again, or arrive after the last look for it.
+                if found.gone(&alias) {
+                    return Ok(false);
+                }
+                found.runs_as(alias.current()).collect()
             }
         };
         if let Some(job) = job

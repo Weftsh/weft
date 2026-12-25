@@ -67,7 +67,24 @@ impl Contents {
     }
 }
 
+/// The list of an app's cached files, in the folder they are in.
+const LIST: &str = "manifest.json";
+
 impl KeptObject {
+    /// All the bucket holds of `revision` alone: its build, and what its app cached.
+    pub fn each_of(project: &ProjectId, revision: &RevisionId) -> [Self; 3] {
+        let caches = |area| Self::AppCaches { area, project: project.clone(), revision: revision.clone() };
+        let [images, pages] = CacheArea::ALL.map(caches);
+        [Self::Build { project: project.clone(), revision: revision.clone() }, images, pages]
+    }
+
+    /// The folder an app's cached files are in with their list, to its last `/`, so that no other revision's begins
+    /// with it; none for what is one object.
+    pub fn folder(&self) -> Option<String> {
+        let key = self.key();
+        matches!(self, Self::AppCaches { .. }).then(|| key.as_str().trim_end_matches(LIST).to_owned())
+    }
+
     /// Where the bucket keeps it.
     pub fn key(&self) -> ObjectKey {
         // An id is a segment as it is, and the longest of these is well within a key's length.
@@ -79,7 +96,7 @@ impl KeptObject {
                 format!("{}{project}/{}.tar.gz", BucketArea::Cache.prefix(), kind.name())
             }
             Self::AppCaches { area, project, revision } => {
-                format!("{}{project}/{revision}/manifest.json", area.bucket().prefix())
+                format!("{}{project}/{revision}/{LIST}", area.bucket().prefix())
             }
         })
     }
@@ -101,7 +118,11 @@ impl KeptObject {
             return Some(Self::BuildCache { project, kind });
         }
         let area = CacheArea::ALL.into_iter().find(|kept| in_area(kept.bucket()))?;
-        Some(Self::AppCaches { area, project, revision: revision(path.strip_suffix("/manifest.json")?)? })
+        Some(Self::AppCaches {
+            area,
+            project,
+            revision: revision(path.strip_suffix(LIST)?.strip_suffix('/')?)?,
+        })
     }
 
     pub const fn project(&self) -> &ProjectId {
@@ -177,6 +198,20 @@ mod tests {
             "",
         ] {
             assert_eq!(KeptObject::at(other), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn a_revisions_own_are_its_build_and_the_folders_of_its_caches() {
+        let of = |project, revision| {
+            let (project, revision) =
+                (ProjectId::parse(project).unwrap(), RevisionId::parse(revision).unwrap());
+            KeptObject::each_of(&project, &revision).map(|own| own.folder().unwrap_or(own.key().to_string()))
+        };
+        let own = ["images/prj_1/rev_1.tar.gz", "image-cache/prj_1/rev_1/", "isr/prj_1/rev_1/"];
+        assert_eq!(of("prj_1", "rev_1"), own);
+        for other in [of("prj_1", "rev_10"), of("prj_10", "rev_1")].concat() {
+            assert!(!own.iter().any(|own| other.starts_with(own)), "{other}");
         }
     }
 
