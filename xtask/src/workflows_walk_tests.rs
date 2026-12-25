@@ -272,6 +272,23 @@ fn no_other_workflow_reads_what_was_built_to_be_walked() {
     }
 }
 
+/// Decision 0270 went on saying "the one artifact" when there were three: whoever adds a job or an artifact goes by it.
+#[test]
+fn the_decision_names_every_job_and_all_that_is_handed_on() {
+    let decision = include_str!("../../docs/decisions/0273-the-walk-of-a-pull-request-is-spread.md");
+    let kept = WALK
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("name: walk-"))
+        .map(|name| format!("walk-{}", name.replace("${{ matrix.runner }}", "<n>")));
+    let jobs = JOBS.map(str::to_owned);
+    for name in kept.chain(jobs) {
+        assert!(
+            decision.contains(&format!("`{name}`")) || decision.contains(&format!("`{name} (<n>)`")),
+            "{name}"
+        );
+    }
+}
+
 /// An older commit, started by hand, has no such scripts: they are of the ref the walk was started from.
 #[test]
 fn the_areas_are_handed_to_runners_by_the_number() {
@@ -287,7 +304,13 @@ fn the_areas_are_handed_to_runners_by_the_number() {
     std::fs::write(clone.dir.join("main-steps.txt"), "ok  shop  it sells  90.0 s\nok  env  it is set  5 s\n")
         .unwrap();
     let env = [("AREAS", "env shop"), ("MOST", "4"), ("GITHUB_SHA", sha.as_str())];
-    for step in ["The scripts that spread and build them", "Which runner walks which"] {
+    // One from before `verdict.mjs` never wrote down that an area ended: each would be held against the change.
+    let scripts = "The scripts that spread and build them";
+    let (code, said, _) = run(scripts, &clone.dir, &env);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(said.contains("::error title=The walk could not start::This commit is older than"), "{said}");
+    clone.write("tools/walk/verdict.mjs", "");
+    for step in [scripts, "Which runner walks which"] {
         let (code, said, _) = run(step, &clone.dir, &env);
         assert_eq!(code, Some(0), "{said}");
     }

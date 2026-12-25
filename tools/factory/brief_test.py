@@ -240,6 +240,24 @@ class PullRequest(Asked):
         self.runs["check_runs"] = [run("gates"), run("walk-runner (1)", "cancelled"), run("walk")]
         self.assertIn("1 passed, 0 failed, 0 still running or waiting.\n`walk` ended: success", self.ask(7))
 
+    def test_a_walk_that_was_skipped_for_a_draft_says_nothing_of_the_one_after_it(self):
+        draft = [run(name, "skipped", at) for at, name in enumerate(("walk-build", "walk", "walk-runner"), 1)]
+        runner = run("walk-runner (1)", None, 5, "in_progress")
+        built = run("walk-build", number=4)
+        for after, says in (
+            ([], "ended: skipped"),
+            ([run("walk-build", None, 4, "queued")], "is still running"),
+            ([built, runner], "is still running"),
+            # All before it are over, and it is not there yet.
+            ([built, runner | {"status": "completed", "conclusion": "failure"}], "is still running"),
+            ([built, runner | {"status": "completed", "conclusion": "success"}, run("walk", number=6)], "ended: success"),
+            # What is walked was not built: the runners are skipped, and GitHub may count those after `walk`.
+            ([run("walk-build", "failure", 4), run("walk", "failure", 5), run("walk-runner", "skipped", 6)], "ended: failure"),
+        ):  # fmt: skip
+            with self.subTest(after=after):
+                self.runs["check_runs"] = [run("gates"), *draft, *after]
+                self.assertIn(f"1 passed, 0 failed, 0 still running or waiting.\n`walk` {says}", self.ask(7))
+
     def test_only_the_whole_name_is_the_walks(self):
         for name in ("walk-2", "Walk", "walk (1/2)"):
             with self.subTest(name=name):

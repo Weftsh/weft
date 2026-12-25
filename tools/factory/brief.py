@@ -218,7 +218,10 @@ def checked(say, runs):
         del newest["mac"]
     # QA reads it, and it is not CI (docs/working/rules.md). Until the jobs before it are over, `walk` itself is not there.
     walks = {name: newest.pop(name) for name in list(newest) if WALK.fullmatch(name)}
-    walk = walks.get("walk", {"status": "waiting"})
+    # One that has a job after it that ran is of an earlier run, as the one skipped while this was a draft.
+    walk = walks.get("walk", {"status": "waiting", "id": 0})
+    if any(run["id"] > walk["id"] and run["conclusion"] != "skipped" for run in walks.values()):
+        walk = {"status": "waiting"}
     ended = {name: run["conclusion"] for name, run in newest.items() if run["status"] == "completed"}
     bad = {name: how for name, how in ended.items() if how not in ("success", "neutral", "skipped")}
     running = [name for name in newest if name not in ended]

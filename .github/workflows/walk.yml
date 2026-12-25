@@ -1,8 +1,8 @@
 # What a pull request changes of the app, used as people, their agents and their apps' visitors use it, once it is out of
 # draft (tools/walk.sh changed, decision 0270): one job says which areas it reaches, spreads them (tools/walk/spread.mjs)
-# and builds, up to four runners walk, and the job `walk` adds up what they found. QA reads what it says: it is no part of CI, no merge waits for
-# it, and red it is not failed CI (docs/working/factory.md, "The check `walk`"; the factory knows it, and the jobs before it,
-# by their names).
+# and builds, up to four runners walk, and the job `walk` adds up what they found. QA reads what it says: it is no part of
+# CI, no merge waits for it, and red it is not failed CI (docs/working/factory.md, "The check `walk`"; the factory knows it,
+# and the jobs before it, by their names).
 # docs/working/gates.md, "CI budget", has how to read it, and how to walk one area by hand.
 #
 # A stranger's pull request runs its own code here, as root on GitHub's runner: so no secret is named, the token only
@@ -103,6 +103,11 @@ jobs:
       - name: The scripts that spread and build them
         if: steps.reached.outputs.areas != ''
         run: |
+          # Without it a walk never writes down that an area ended, and each would be held against the change.
+          if [ ! -e tools/walk/verdict.mjs ]; then
+            echo "::error title=The walk could not start::This commit is older than tools/walk/verdict.mjs: what its walk finds cannot be read."
+            exit 1
+          fi
           git fetch -q --no-tags --depth=1 origin "$GITHUB_SHA"
           git checkout -q FETCH_HEAD -- .github/actions/walk tools/walk/spread.mjs tools/lib/main-runs.sh
       # Without it only the `known` marks count, and the answer says so.

@@ -1,6 +1,7 @@
 # 0270: A pull request is walked beside CI, and nothing waits for it
 
-Date: 2026-12-24. Status: accepted. Adds to 0237 and 0243.
+Date: 2026-12-24 (amended 2026-12-25, #526: the walk is spread over up to four runners, and what it hands on, who reads
+that and what was measured is decision 0273). Status: accepted. Adds to 0237 and 0243.
 
 ## Question
 
@@ -25,8 +26,8 @@ this repository's own `main`, at most seven days old. `tools/lib/main-runs.sh wa
 
 **What is never shown.** The repository is public, and so are its logs and artifacts. What a step about access heard would tell
 of a hole before it is closed. So what the walk prints is not in the log, the transcripts, screens and logs stay on the
-runner and go with it, and the one artifact is the file `verdict.mjs part` wrote, for 14 days. Of such a step the answer
-gives the name alone; to see the rest, the area is walked by hand.
+runner and go with it, and none of the artifacts holds them (decision 0273). Of such a step the answer gives the name
+alone; to see the rest, the area is walked by hand.
 
 **Whose code it runs.** A stranger's, as root on GitHub's runner. The workflow is on `pull_request`, never
 `pull_request_target`, names no secret, may only read, and saves no cache. So a fork's pull request is walked like any other.
@@ -34,7 +35,7 @@ Started by hand on `main` it could write `main`'s caches, as any job there can: 
 starts from no cache either way (decision 0215).
 
 **Who reads a red one.** QA (`docs/working/factory.md`, "The check `walk`"). It is not CI: it stops no merge, and the
-factory's scripts leave out the check of exactly that name.
+factory's scripts leave out its three checks by name (decision 0273).
 
 **What would make it one a merge needs.** Fifty runs in a row with no failure that was the walk's own fault. Until then a red one
 may be the walk's, and would hold up what is right.
