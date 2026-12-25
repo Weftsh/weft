@@ -112,3 +112,84 @@ fn refuses_two_decisions_with_one_number() {
     );
     assert!(share_a_number(&files[..2]).is_empty());
 }
+
+/// What `shape` says of a repository with these files, by their names and what they hold.
+fn found_in(files: &[(&str, &str)]) -> Vec<String> {
+    static ROOTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let at = ROOTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let root = std::env::temp_dir().join(format!("weft-flows-{}-{at}", std::process::id()));
+    for (file, text) in files {
+        let path = root.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let found = shape(&root, &files.iter().map(|(file, _)| (*file).to_owned()).collect::<Vec<_>>());
+    std::fs::remove_dir_all(root).unwrap();
+    found
+}
+
+const FLOW_47: &str = "docs/e2e/47-a-custom-domains-dns-record.md";
+const INDEX: &str =
+    "# End-to-end runs by hand\n\n- [47. A custom domain's `CNAME`](e2e/47-a-custom-domains-dns-record.md)\n";
+
+#[test]
+fn refuses_a_flow_or_their_index_as_large_as_it_had_grown() {
+    let flow = "# 47. A custom domain's DNS record\n\nSee [the stack](stack.md#ports), [ours](https://weft.sh/docs).\n";
+    let stack = ("docs/e2e/stack.md", "# The stack\n");
+    let index = format!("{INDEX}- [The stack](./e2e/stack.md)\n");
+    assert_eq!(found_in(&[("docs/e2e.md", &index), (FLOW_47, flow), stack]), [""; 0]);
+    let grown = "What a run showed.\n".repeat(1_600);
+    for (index, flow, large) in [
+        (format!("{index}{grown}"), flow.to_owned(), "docs/e2e.md: 30"),
+        (index, format!("{flow}{grown}"), "docs/e2e/47-a-custom-domains-dns-record.md: 30"),
+    ] {
+        let found = found_in(&[("docs/e2e.md", &index), (FLOW_47, &flow), stack]);
+        assert!(matches!(found.as_slice(), [one] if one.starts_with(large)), "{large}: {found:?}");
+    }
+}
+
+#[test]
+fn refuses_a_link_to_a_flow_that_is_not_there() {
+    let index = format!("{INDEX}- [48. A project's production branch](e2e/48-gone.md)\n");
+    let flow = "As [flow 48](48-gone.md) does.\n\n```sh\ngrep '[a](b.md)' x\n```\n\n`[a](b.md)`\n";
+    assert_eq!(
+        found_in(&[("docs/e2e.md", &index), (FLOW_47, flow)]),
+        [
+            "docs/e2e.md links to e2e/48-gone.md, which is not there",
+            "docs/e2e/47-a-custom-domains-dns-record.md links to 48-gone.md, which is not there"
+        ]
+    );
+}
+
+#[test]
+fn refuses_a_flow_that_the_index_does_not_link_to() {
+    let from_a_flow = "See [flow 48](48-a-projects-production-branch.md).\n";
+    let found = found_in(&[
+        ("docs/e2e.md", INDEX),
+        (FLOW_47, from_a_flow),
+        ("docs/e2e/48-a-projects-production-branch.md", "# 48. A project's production branch\n"),
+    ]);
+    assert!(
+        matches!(found.as_slice(), [one] if one.starts_with("docs/e2e/48-a-projects-production-branch.md: docs/e2e.md has no link")),
+        "{found:?}"
+    );
+}
+
+/// Headings and rows of `docs/e2e.md` at baf38192, the last commit with every flow in it.
+#[test]
+fn refuses_a_flow_written_into_the_index_as_before() {
+    for old in [
+        "### 47. A custom domain's DNS record",
+        "### 4–6. Rollback, a custom domain, a signed push",
+        "| 5 | A custom domain serves production | 2026-12-02 | Pass |",
+    ] {
+        let found = found_in(&[("docs/e2e.md", &format!("{INDEX}\n{old}\n")), (FLOW_47, "# 47.\n")]);
+        assert!(
+            matches!(found.as_slice(), [one] if one.starts_with("docs/e2e.md:5: a flow is written here")),
+            "{found:?}"
+        );
+    }
+    for fine in ["### What a run says", "| Area | Flows |", "| `site` | 1, 27, 43 |", "## 2 kinds of run"] {
+        assert!(!holds_a_flow(fine), "{fine}");
+    }
+}
