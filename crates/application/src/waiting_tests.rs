@@ -14,6 +14,8 @@ use crate::placing::ids_of;
 
 #[path = "waiting_memory_tests.rs"]
 mod memory;
+#[path = "nothing_here_tests.rs"]
+mod nothing;
 
 const POLICY: BuildPolicy = BuildPolicy { lease: Duration::from_secs(30), max_attempts: 2, max_renewals: 99 };
 const EVERY: &str = "prod,preview,build";

@@ -41,12 +41,15 @@ the Release workflow is started on main and given the commit, so its run is main
 `suites` prints a line for each suite and for the rehearsal: passed, running, waiting, failed or missing, and the run. It
 starts what is missing, and with --again what failed too. Which suites those are stands in main's release.yml.
 The suite `walk` is one of them: it starts the walk with the others, unless one that somebody committed fits the commit.
-Then it says "walked by hand at <commit>".
+Then it says "walked by hand at <commit>". On a commit the Release workflow refuses, because more than CHANGELOG.md differs
+from main's, it prints `against` and why, and starts nothing.
 
 `publish` first prints a `run` line for each run of this version there was. With none it looks at the commit, and prints:
   read     what --read named: what is on the list to read of `contents`, and was read
-  against  what speaks against the release: a suite or the rehearsal that has not passed, no walk by the suite or by hand,
-           something nobody read, an open stop-all, or a tag the version has already
+  against  what speaks against the release: what the scripts of the workflow's first job refuse, which --read does not clear
+           (more than CHANGELOG.md differs from main's, the section of the release before is missing, or this one's leaves
+           out a note), a suite or the rehearsal that has not passed, no walk by the suite or by hand, something nobody
+           read, an open stop-all, or a tag the version has already
 With nothing against it, it starts one run. After a run that failed it does so only with --again, and never once the
 release is out. --unwalked goes on with what nobody walked (decision 0237), and says why.
 
@@ -146,6 +149,14 @@ class Parser(argparse.ArgumentParser):
         self.exit(1, f"{self.prog}: {message}\n")
 
 
+class Ended(Failed):
+    """A program ended with another code than 0, and what it told."""
+
+    def __init__(self, name, code, told):
+        super().__init__(f"{name} ended with {code}: {told}")
+        self.code, self.told = code, told
+
+
 def ask(*asked, cwd=None, name=None, raw=False, **env):
     """What a program prints, `raw` as bytes. After a minute it is ended with all it started: a `gh` left behind would hold
     its output."""
@@ -165,8 +176,21 @@ def ask(*asked, cwd=None, name=None, raw=False, **env):
         raise Failed(f"{name} did not answer within a minute") from error
     if ran.returncode:
         told = (why.strip() or out).decode(errors="replace")
-        raise Failed(f"{name} ended with {ran.returncode}: {' '.join(told.split())}")
+        raise Ended(name, ran.returncode, " ".join(told.split()))
     return out if raw else out.decode(errors="replace")
+
+
+def refusals(shell, script, *asked, **how):
+    """What a script that the Release workflow's first job runs says against a release, in its words. It refuses with 1. When
+    it ends with anything else but 0 it cannot tell, and that is `Failed`."""
+    try:
+        # What git says and what the script makes of it can be on either of the two.
+        ask("bash", "-c", 'exec "$0" "$@" 2>&1', shell, script, *asked, name=f"{shell} {script.name}", **how)
+    except Ended as why:
+        if why.code != 1:
+            raise
+        return [one.strip() for one in why.told.split("::error::")[1:]] or [why.told]
+    return []
 
 
 def git(*asked, **how):
@@ -236,13 +260,8 @@ def section_missing(commit, tags):
     text = git("show", f"{commit}:CHANGELOG.md")
     with tempfile.TemporaryDirectory() as folder:
         Path(folder, "CHANGELOG.md").write_text(text, encoding="utf-8")
-        try:
-            ask("sh", LIB / "release-before.sh", "CHANGELOG.md", *tags, cwd=folder)
-        except Failed as why:
-            if "::error::" not in str(why):
-                raise
-            return [f"at {commit[:10]}, " + str(why).partition("::error::")[2]]
-    return []
+        said = refusals("sh", LIB / "release-before.sh", "CHANGELOG.md", *tags, cwd=folder)
+    return [f"at {commit[:10]}, {why}" for why in said]
 
 
 def passed(repo, since):
@@ -430,14 +449,8 @@ def left_out(version, last, commit, changelog):
     with tempfile.TemporaryDirectory() as folder:
         file = Path(folder, "CHANGELOG.md")
         file.write_bytes(changelog)
-        try:
-            ask("sh", CHANGELOG, "check", version, last, commit, file)
-        except Failed as why:
-            said = str(why).replace(f"{folder}/", "").split("::error::")[1:]
-            if not said:
-                raise
-            return [one.strip() for one in said]
-    return []
+        said = refusals("sh", CHANGELOG, "check", version, last, commit, file)
+    return [why.replace(f"{folder}/", "") for why in said]
 
 
 def opened(version, last, words, wanted):
@@ -747,16 +760,32 @@ def waits_on():
 
 
 @contextlib.contextmanager
+def of_its_own():
+    """A repository made for one call, that has every commit of the one we are in."""
+    with tempfile.TemporaryDirectory() as folder:
+        git("init", "-q", "--template=", folder)
+        objects = git("rev-parse", "--path-format=absolute", "--git-path", "objects")
+        Path(folder, ".git/objects/info").mkdir(exist_ok=True)
+        Path(folder, ".git/objects/info/alternates").write_text(objects)
+        yield Path(folder)
+
+
+def not_mains(commit):
+    """Why the workflow's first job would refuse the commit itself, whoever read what is in it: it is not main's with nothing
+    but the changelog changed. The script fetches without files, which would make a partial clone of the one we are in."""
+    not_shallow()
+    main = git("rev-parse", "refs/remotes/origin/main^{commit}").strip()
+    with of_its_own() as folder:
+        git("remote", "add", "origin", git("ls-remote", "--get-url", "origin").strip(), cwd=folder)
+        return refusals("bash", LIB / "release-commit.sh", commit, main, cwd=folder)
+
+
+@contextlib.contextmanager
 def walk_scripts(commit):
     """The scripts that know whether a commit was walked, in a repository of their own whose HEAD is the commit. They look
     at the HEAD and the record of the checkout they are in, and the one we are in may have any other."""
-    with tempfile.TemporaryDirectory() as folder:
-        there = Path(folder)
-        git("init", "-q", "--template=", folder)
-        objects = git("rev-parse", "--path-format=absolute", "--git-path", "objects")
-        (there / ".git/objects/info").mkdir(exist_ok=True)
-        (there / ".git/objects/info/alternates").write_text(objects)
-        git("update-ref", "--no-deref", "HEAD", commit, cwd=folder)
+    with of_its_own() as there:
+        git("update-ref", "--no-deref", "HEAD", commit, cwd=there)
         for script in ("lib/release-walk.sh", "walk/walked.sh"):
             (there / "tools" / script).parent.mkdir(parents=True)
             shutil.copy(LIB.parent / script, there / "tools" / script)
@@ -821,13 +850,19 @@ def standing(repo, version, commit):
     return stand
 
 
+MEND = "What else is to change goes to main first, and the release's branch then merges main in."
+
+
 def suites(repo, asked):
     version = asked.version
     heads = [f"+refs/heads/{name}:refs/remotes/origin/{name}" for name in ("main", f"release/v{version}")]
     git("fetch", "--no-tags", "origin", *heads)
     commit = git("rev-parse", f"refs/remotes/origin/release/v{version}^{{commit}}").strip()
-    stand = standing(repo, version, commit)
     print("commit  ", commit)
+    if refused := not_mains(commit):
+        print(*(f"against  {why}" for why in refused), sep="\n")
+        return 1, f"Nothing was started: the Release workflow refuses this commit. {MEND}"
+    stand = standing(repo, version, commit)
     if stand.get(WALK, ("passed",))[0] != "passed" and (at := walked_by_hand(commit)):
         del stand[WALK]
         print(f"passed   {WALK}: walked by hand at {at}")
@@ -860,6 +895,14 @@ def tagged(repo, version):
     return github("GET", f"repos/{repo}/git/ref/tags/v{version}", missing_is_fine=True)[0] != 404
 
 
+def refused_changelog(repo, version, tip):
+    """What the workflow's first job has against the changelog: the release before is the newest that is out, as it is there."""
+    last, tags = last_release(repo)
+    before = last["tag_name"]
+    git("fetch", "--no-tags", "origin", f"refs/tags/{before}:refs/tags/{before}")
+    return section_missing(tip, tags) + left_out(version, before, tip, changelog_at(tip))
+
+
 def against_it(repo, asked, tip, to_read, names):
     """What speaks against releasing the newest commit of the branch."""
     version = asked.version
@@ -867,6 +910,9 @@ def against_it(repo, asked, tip, to_read, names):
     print("commit  ", tip)
     if named:
         print("read    ", *named)
+    for why in not_mains(tip):
+        yield f"{why}. {MEND}"
+    yield from refused_changelog(repo, version, tip)
     # `contents` names a commit by its first ten characters.
     known = {one.lstrip("#")[:10] for one in named}
     for what, (how, run, _) in standing(repo, version, tip).items():
@@ -875,7 +921,8 @@ def against_it(repo, asked, tip, to_read, names):
             if how != "passed":
                 yield f"{what} has not passed on {tip[:10]}: {stands}"
         elif why := unwalked(repo, asked, tip):
-            ways = f"Have the suite walk it with `suites {version} --apply`, or commit a walk by hand (docs/e2e.md)"
+            ways = f"Have the suite walk it with `suites {version} --apply`, or merge the recordings of a walk by hand into main"
+            ways += " and then main into the release's branch (docs/working/flow.md, step 12)"
             yield f'{why} (the suite: {stands}). {ways}. Or say why it goes out without: --unwalked "<reason>"'
     for name, line in zip(names, to_read):
         if name not in known:

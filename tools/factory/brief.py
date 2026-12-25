@@ -8,8 +8,9 @@ Run it first, in place of asking GitHub for each of these. Its parts:
   facts     state, labels, newest commit, whether it conflicts; for an issue its parent
   done      "Done when" of the issue, or of each issue the pull request closes: every list in its text, and each
             comment of the factory's account that has one as a heading or in bold, oldest first, with the time it was
-            written, because a later one adds to those before it or replaces them. A comment that begins with it is
-            shown whole, and of any other its lists
+            written, because a later one adds to those before it or replaces them. The newest is under a heading of its
+            own, so that a cut of the older ones leaves it whole. A comment that begins with it is shown whole, and of
+            any other its lists
   review    the newest verdict of the reviewer, the commit it is about, and what it says when it is BLOCK. Of a PASS
             only the lines "Architecture:" and "Migration tested:", where it has them
   qa        the same of QA
@@ -178,10 +179,15 @@ def wanted(say, item, comments, account):
         shown = block(body if HEADED.match(body) else done_when(body, or_plain=False))
         if shown and ours(comment, account):
             added.append(f"Written {comment['created_at']}:\n{shown}")
-    if added:
-        # One part, however many there are: each part has a heading, and those are never cut.
-        count = f"{len(added)} comment{'s' if len(added) > 1 else ''}"
-        say("done", f'"Done when" in {count} on #{item["number"]}, oldest first', *added)
+    # The newest has a part of its own, because a part is cut from its end. The older ones share one, however many there
+    # are: each part has a heading, and those are never cut.
+    *older, newest = added or [None]
+    if older:
+        count = f"{len(older)} older comment{'s' if len(older) > 1 else ''}"
+        say("done", f'"Done when" in {count} on #{item["number"]}, oldest first', *older)
+        say("done", f'"Done when" in the newest comment on #{item["number"]} that has one', newest)
+    elif newest:
+        say("done", f'"Done when" in 1 comment on #{item["number"]}, oldest first', newest)
 
 
 def verdict(comments, words, account):
