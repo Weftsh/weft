@@ -184,6 +184,15 @@ class Already(Servers):
             self.assertIn("main names 0.1.14 already", self.said(0, "--apply", *more, version="0.1.14"))
         self.nothing()
 
+    def test_the_way_back_names_what_would_still_move_the_servers(self):
+        self.hub.pull(FORWARD)
+        self.hub.pull("claude/hosted-servers-back-0.1.9")
+        for more in ((), ("--apply",)):
+            last = self.said(0, "--back", *more, version="0.1.14").splitlines()[-1]
+            self.assertRegex(last, f"main names 0.1.14 already.*To be closed.*{LINK}/70.*{LINK}/71")
+        self.assertNotIn(LINK, self.said(0, "--apply", version="0.1.14"))
+        self.nothing()
+
 
 class Again(Servers):
     def test_forward_back_and_forward_again(self):
@@ -267,6 +276,76 @@ class AnotherIsOpen(Servers):
         self.assertNotIn("To be closed", self.said(2, "--apply"))
 
 
+class AtTheSameMoment(Servers):
+    """Another one opens after this call looked and before it opened its own (specs/tla/ReleaseServers.tla)."""
+
+    def setUp(self):
+        super().setUp()
+        self.main_has(SECTION + "\n" + OLDER)
+        self.names(ABOVE + LINE.replace("14", "15") + BELOW)
+
+    def meanwhile(self, *names, when="before"):
+        """These are opened right before this call opens its own, or right after."""
+
+        def opens(path):
+            if path.endswith("/pulls"):
+                setattr(self.hub, when, lambda path: None)
+                for name in names:
+                    self.hub.pull(name)
+
+        setattr(self.hub, when, opens)
+
+    def last(self, code, *more, version):
+        return self.said(code, "--apply", *more, version=version).splitlines()[-1]
+
+    def test_the_way_back_names_the_one_that_goes_forward(self):
+        self.meanwhile("claude/hosted-servers-0.1.16")
+        last = self.last(2, "--back", version="0.1.14")
+        self.assertRegex(last, f"^{LINK}/71 is open.*To be closed, because it changes the same line: {LINK}/70$")
+
+    def test_the_one_that_goes_forward_gives_way_to_the_way_back(self):
+        for when, own, back in (("before", 71, 70), ("after", 70, 71)):
+            with self.subTest(when):
+                self.hub.pulls.clear()
+                self.git("update-ref", "-d", "refs/heads/claude/hosted-servers-0.1.16")
+                self.clone()
+                self.meanwhile(BACK, when=when)
+                self.assertRegex(self.last(1, version="0.1.16"), f"changes the same line: {LINK}/{back}. To be closed: {LINK}/{own}$")
+                # The same answer when it is asked again.
+                self.assertRegex(self.last(1, version="0.1.16"), f"same line: {LINK}/{back}. To be closed: {LINK}/{own}$")
+
+    def test_of_two_that_go_forward_both_say_that_the_first_stays(self):
+        self.released(SECTION.replace("0.1.15", "0.1.18"), "0.1.18")
+        out = {"tag_name": "v0.1.18", "draft": False, "published_at": ago(60), "html_url": "https://github.com/o/r"}
+        self.hub.lists[f"repos/{REPO}/releases"].append(out)
+        self.meanwhile("claude/hosted-servers-0.1.18")
+        self.assertRegex(self.last(1, version="0.1.16"), f"same line: {LINK}/70. To be closed: {LINK}/71$")
+        self.assertRegex(self.last(2, version="0.1.18"), f"^{LINK}/70 is open.*To be closed.*: {LINK}/71$")
+
+    def test_of_two_ways_back_both_say_that_the_newest_stays(self):
+        self.git("tag", "-f", "v0.1.9", "main")
+        self.main_has(SECTION + "\n" + OLDER + "\n" + OLDER.replace("0.1.14", "0.1.9"))
+        self.meanwhile("claude/hosted-servers-back-0.1.9")
+        self.assertRegex(self.last(2, "--back", version="0.1.14"), f"^{LINK}/71 is open.*To be closed.*: {LINK}/70$")
+        self.hub.lists[f"repos/{REPO}/releases"].append({**self.hub.lists[f"repos/{REPO}/releases"][-1], "tag_name": "v0.1.9"})
+        self.assertRegex(self.last(1, "--back", version="0.1.9"), f"same line: {LINK}/71. To be closed: {LINK}/70$")
+
+    def test_one_of_section_is_named(self):
+        self.main_has(TOP + OLDER)
+        self.names(ABOVE + LINE + BELOW)
+        self.meanwhile(COMES)
+        self.assertRegex(self.last(2, version="0.1.15"), f"^{LINK}/71 is open.*To be closed.*same section: {LINK}/70$")
+
+    def test_github_does_not_answer_the_second_look(self):
+        def stops(path):
+            if path.endswith("/labels"):
+                self.hub.fails = "GET .*/pulls"
+
+        self.hub.after = stops
+        last = self.last(1, "--back", version="0.1.14")
+        self.assertRegex(last, f"^It could not go on: {LINK}/70 is open.*run this again.*GitHub did not answer")
+
+
 class SectionWaits(Servers):
     """`section` opens none while a pull request of `servers` brings the same lines."""
 
@@ -284,6 +363,18 @@ class SectionWaits(Servers):
         self.nothing(FORWARD)
         self.merged(FORWARD)
         self.assertIn("main has it already", self.said(0, "--apply"))
+
+    def test_its_own_is_to_be_closed_when_that_one_opened_at_the_same_moment(self):
+        def opens(path):
+            if path.endswith("/pulls"):
+                self.hub.before = lambda path: None
+                self.servers()
+
+        self.hub.before = opens
+        # And when it is asked again, as after a call that broke off.
+        for _ in range(2):
+            last = self.said(2, "--apply").splitlines()[-1]
+            self.assertRegex(last, f"^{LINK}/70 is open, and brings the section.*To be closed.*: {LINK}/71$")
 
     def test_not_for_another_versions_or_one_that_does_not_bring_it(self):
         self.servers("0.1.16")

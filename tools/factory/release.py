@@ -61,8 +61,9 @@ release's section where main has none: once it is merged, every hosted server go
 branch is claude/hosted-servers-<VERSION>, or -2, -3 as above, and it is shown, opened and gone on with as that of `section`.
 It refuses a version lower than the one main names, and while another pull request of `servers` is open. With --back,
 VERSION is the release to go back to: the pull request changes the one line, from claude/hosted-servers-back-<VERSION>,
-and does not wait for another one. What is to be closed for it, the last line and the pull request's text name. For a bad
-release `weft agents halt` comes first.
+and does not wait for another one. What is to be closed for it, the last line and the pull request's text name. Two calls
+at the same moment can both open one: each looks again after it opened, and the last line says which is to be closed. The
+newest way back stays, and without one the first that goes forward. For a bad release `weft agents halt` comes first.
 
 Only verdicts of FACTORY_ACCOUNT count, the GitHub account the factory acts as. A PASS on an older commit counts where a
 merge counts it: only merges of main came after it, and there is no data migration (tools/factory/merge.py).
@@ -72,12 +73,14 @@ The last line of every command says what it found and what to do next, and the e
   0  done. `due`: a release is due. `branch`: it is there, with its section, and the last line names the commit it was
      made from. `contents`: nothing is left to read. `suites`: all passed. `publish`: the release is out, for the Mac
      too, and its run ended well. `section`: main has the section, and the last line says when other files of the
-     release are left. `servers`: main names that release already
+     release are left. `servers`: main names that release already, and with --back the last line names what is open and
+     would still move the servers
   1  failed or refused. `due`: something speaks against it, or it cannot say. `branch`: that too, or the version, the
      commit or the section is refused, or the branch is there without a section that holds or from another commit than
      --commit's. `contents`: something is to be read, and the last line ends with its numbers and hashes. `suites` and
      `publish`: a run failed, or something speaks against it. `section`: the release is not out or has no section, or
-     main has it in other words. `servers`: the version is refused, or another pull request of `servers` is open
+     main has it in other words. `servers`: the version is refused, or another pull request of `servers` is open that
+     stays, and the last line says when this one is to be closed
   2  not finished, or nothing to do yet: look again later. That is so too when a run was started, or would be, when
      `branch` waits for the entries or for --apply, and while the pull request of `section` or `servers`, which the last
      line links, is not merged. `section` links that of `servers` when it brings the section
@@ -893,7 +896,8 @@ def publish(repo, asked):
 
 # A pull request of a release's, for `section` and `servers`. `change` is what it changes: it is given a commit, and answers with the files that differ
 # there, as bytes by their path. So a branch that an earlier call left on an older main is held to the same change. The
-# order of the calls is specs/tla/ReleaseSection.tla: change that first.
+# order of the calls is specs/tla/ReleaseSection.tla, and that of calls for several branches at once
+# specs/tla/ReleaseServers.tla: change those first.
 
 # One of these on a pull request says that the factory has it, or had it.
 FACTORY = merge.BUSY | {"review-pass"}
@@ -940,6 +944,19 @@ def open_from(repo, names):
 def numbered(name):
     """The names by_pull_request gives a branch, as a regular expression."""
     return rf"{re.escape(name)}(-[0-9]+)?"
+
+
+def links(pulls):
+    return ", ".join(pull["html_url"] for pull in pulls)
+
+
+def looked_again(said, look):
+    """What is open now that this call's own is: another call may have opened one since the first look, and GitHub refuses
+    that only from the same branch. The one that opened last always sees the other (specs/tla/ReleaseServers.tla)."""
+    try:
+        return look()
+    except Failed as why:
+        raise Failed(f"{said} Whether another one is to be closed is not known: run this again. {why}") from why
 
 
 def still_open(pulls):
@@ -1054,6 +1071,13 @@ def brought_by_servers(repo, version, ours):
     return None
 
 
+def waits_for(repo, version, pull):
+    """The answer of `section` while this one of `servers` is open. One of its own is not needed then."""
+    said = f"{pull['html_url']} is open, and brings the section as it moves the servers. Look again later."
+    own = open_from(repo, numbered(f"claude/changelog-{version}"))
+    return 2, f"{said} To be closed, because it brings the same section: {links(own)}" if own else said
+
+
 def section(repo, asked):
     version, tag = asked.version, f"v{asked.version}"
     release, state = out_as(repo, tag)
@@ -1071,7 +1095,7 @@ def section(repo, asked):
             code = 1
             said = f"main has the section of {version} in other words than git show {tag}:CHANGELOG.md. See which are right."
     elif pull := brought_by_servers(repo, version, ours):
-        code, said = 2, f"{pull['html_url']} is open, and brings the section as it moves the servers. Look again later."
+        code, said = waits_for(repo, version, pull)
     else:
         names = [*(f"- `{path}`" for path in left[:NAMED]), *([f"- and {len(left) - NAMED} more"] if left[NAMED:] else [])]
         text = (
@@ -1085,6 +1109,8 @@ def section(repo, asked):
         change = lambda commit: {"CHANGELOG.md": with_section(changelog_at(commit), version, ours)}
         title = f"Bring {version}'s section back to the changelog"
         code, said = by_pull_request(repo, f"claude/changelog-{version}", change, title, text, asked.apply)
+        if asked.apply and (pull := looked_again(said, lambda: brought_by_servers(repo, version, ours))):
+            code, said = waits_for(repo, version, pull)
     print(*(f"left     {quoted(path)}\n" for path in left), sep="", end="")
     return code, f"{said} {rest}" if left else said
 
@@ -1134,6 +1160,29 @@ def servers_text(repo, release, version, named, back, brings, closing):
     return "\n\n".join([*parts, "Opened by `tools/factory/release.py servers`.", "— Duet"])
 
 
+def stays(pulls):
+    """Of several that change the one line, the one to keep. Each call that finds them says the same: the newest way back,
+    or else the first that goes forward."""
+    back = [pull for pull in pulls if pull["head"]["ref"].startswith(f"{HOSTED}back-")]
+    number = lambda pull: pull["number"]
+    return max(back, key=number) if back else min(pulls, key=number)
+
+
+def to_be_closed(repo, name, back, section_of):
+    """Whether the pull request from this branch, open or not yet, gives way to another one, and what to say of the others.
+    `section_of` is the version whose section it brings, or None."""
+    pulls = open_from(repo, f"{HOSTED}.+")
+    others = [pull for pull in pulls if not re.fullmatch(numbered(name), pull["head"]["ref"])]
+    own = next((pull for pull in pulls if pull not in others), None)
+    if others and (stays(pulls) is not own if own else not back):
+        said = f"Another pull request that moves the servers is open, and changes the same line: {links(others)}"
+        return True, f"{said}. To be closed: {own['html_url']}" if own else said
+    said = [f"To be closed, because it changes the same line: {links(others)}"] if others else []
+    if section_of and (same := open_from(repo, numbered(f"claude/changelog-{section_of}"))):
+        said.append(f"To be closed, because it brings the same section: {links(same)}")
+    return False, " ".join(said)
+
+
 def servers(repo, asked):
     version, tag, back = asked.version, f"v{asked.version}", asked.back
     release, state = out_as(repo, tag)
@@ -1146,7 +1195,10 @@ def servers(repo, asked):
     if line and not VERSION.fullmatch(named):
         return 1, f"main names {quoted(named)} in {CONF}, which is no version. Put that right first."
     if named == version:
-        return 0, f"Nothing to do: main names {version} already, in {CONF}."
+        said = f"Nothing to do: main names {version} already, in {CONF}."
+        # Whoever goes back to it is backing away from what is open.
+        moving = open_from(repo, f"{HOSTED}.+") if back else []
+        return 0, f"{said} To be closed, because it moves the servers once it is merged: {links(moving)}" if moving else said
     lower = bool(named) and newest(f"v{named}", tag) == f"v{named}"
     lacks = not section_in(changelog_at(main), version)
     ours = section_in(changelog_at(f"refs/tags/{tag}"), version)
@@ -1161,14 +1213,10 @@ def servers(repo, asked):
     if lacks and not ours:
         return 1, f"Neither main's changelog nor that of {tag} has a section for {version}: `cargo xtask check` refuses the line."
     name = f"{HOSTED}{'back-' if back else ''}{version}"
-    others = [pull for pull in open_from(repo, f"{HOSTED}.+") if not re.fullmatch(numbered(name), pull["head"]["ref"])]
-    links = lambda pulls: ", ".join(pull["html_url"] for pull in pulls)
-    if others and not back:
-        return 1, f"Another pull request that moves the servers is open, and changes the same line: {links(others)}"
-    if lacks:
-        others = open_from(repo, numbered(f"claude/changelog-{version}"))
-    why = "changes the same line" if back else "brings the same section"
-    closing = f"To be closed, because it {why}: {links(others)}" if others else ""
+    look = lambda: to_be_closed(repo, name, back, version if lacks else None)
+    yields, closing = look()
+    if yields and not back:
+        return 1, closing
 
     def change(commit):
         files = {CONF: naming(file_at(commit, CONF), version)}
@@ -1180,7 +1228,9 @@ def servers(repo, asked):
     title = f"Move the hosted servers {'back ' if back else ''}to {version}"
     text = servers_text(repo, release, version, named, back, lacks, closing)
     code, said = by_pull_request(repo, name, change, title, text, asked.apply)
-    return code, f"{said} {closing}".rstrip()
+    if asked.apply:
+        yields, closing = looked_again(said, look)
+    return 1 if yields else code, f"{said} {closing}".rstrip()
 
 
 def a_version(text):
