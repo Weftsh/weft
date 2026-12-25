@@ -180,7 +180,7 @@ add() { # <server>: the next one
   within 60 online "$1" || { say "server $1 did not call in"; exit 1; }
 }
 create() { # <app>
-  weft projects create "$1" --repo "acme/$(page "$1")" | tee "$E/created" | head -2; weft deploy "$1"
+  weft projects create "$1" --repo "acme/$(page "$1")" > "$E/created"; head -2 "$E/created"; weft deploy "$1"
   sed -n 's|.*url  *https://||p' "$E/created" > "$E/host-$1"
   within 120 deployed "$1" || { say "$1 was not deployed"; exit 1; }
 }
