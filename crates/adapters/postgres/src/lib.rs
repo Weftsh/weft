@@ -20,6 +20,7 @@ mod clouds;
 mod connections;
 mod deleted_branches;
 mod deployments;
+mod deployments_named;
 mod deployments_removed;
 mod deployments_row;
 mod disk_writes;
