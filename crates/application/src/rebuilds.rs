@@ -56,8 +56,9 @@ impl<
     /// takes it from there alone, may be asked for one. A `folder` that is not a plain name has none. Asking again from
     /// the same folder yields the same job while it is queued or running, and in the round it gave up in; a rebuild
     /// that gave up is queued again in the next round (decision 0039). `ours` are its team's projects: an agent asks
-    /// every few seconds, so nothing here reads another team's rows (decision 0162), and what decides is read once for
-    /// all of them. Only a production placed nowhere, and what is queued, cost reads of their own.
+    /// every few seconds, so nothing here reads another team's rows (decision 0162), and what decides, and what is
+    /// queued already, is read once for all of them. Only a production placed nowhere, and a build not queued yet, cost
+    /// statements of their own.
     pub async fn rebuild_named(
         &self,
         ours: &[Project],
@@ -82,26 +83,47 @@ impl<
         let Some((first, ..)) = kept.first() else { return Ok(Vec::new()) };
         let ids: BTreeSet<_> = kept.iter().map(|(project, ..)| project.id.clone()).collect();
         let mut whereabouts = self.whereabouts(&first.team, &Vec::from_iter(ids)).await?;
-        let mut queued = Vec::new();
+        let mut lacking = Vec::new();
         for (project, revision, apps) in kept {
             let here = self.runs_there(ours, project, &revision, &apps, server, &mut whereabouts).await?;
             if here && (revision.commit.is_some() || takes_kept) {
-                queued.push(self.queue_again(project, revision, server, folder).await?);
+                lacking.push(self.again(project, revision, server, folder));
             }
         }
-        Ok(queued)
+        self.queue_those_new(lacking).await
     }
 
-    async fn queue_again(
-        &self,
-        project: &Project,
-        found: Revision,
-        server: &ServerId,
-        folder: &str,
-    ) -> Result<Job, BuildError> {
+    /// The job that stands for each of `work`, in its order: the one there already, all of them found in one read, or a
+    /// new one. The read only spares `enqueue` what it would answer with a job that is there: it alone keeps two claims
+    /// at once from queueing a build twice (`specs/tla/Rebuild.tla`). A job that ends once it is read is the next
+    /// claim's to ask for again.
+    async fn queue_those_new(&self, work: Vec<JobKind>) -> Result<Vec<Job>, BuildError> {
+        if work.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut standing = self.jobs.there_already(&work.iter().collect::<Vec<_>>()).await?;
+        let mut jobs = Vec::with_capacity(work.len());
+        for kind in work {
+            jobs.push(match standing.remove(&kind.idempotency_key()) {
+                Some(there) => there,
+                None => self.queue_new(kind).await?,
+            });
+        }
+        Ok(jobs)
+    }
+
+    async fn queue_new(&self, kind: JobKind) -> Result<Job, BuildError> {
         let id =
             JobId::parse(&self.ids.next("job")).map_err(|e| JobQueueError::Unavailable(e.to_string()))?;
-        let kind = JobKind::Build {
+        let lease = Lease::new(self.policy.max_attempts, self.policy.max_renewals);
+        Ok(crate::traced_jobs::Traced(self.jobs)
+            .enqueue(Job { id, kind, lease, created_at: self.clock.now() })
+            .await?)
+    }
+
+    /// The build of `found` again, for `server` alone, in this round.
+    fn again(&self, project: &Project, found: Revision, server: &ServerId, folder: &str) -> JobKind {
+        JobKind::Build {
             project: project.id.clone(),
             revision: found.id,
             repo: project.repo.clone(),
@@ -116,11 +138,7 @@ impl<
                 round: Rebuild::round_at(self.clock.now()),
             }),
             ahead: false,
-        };
-        let lease = Lease::new(self.policy.max_attempts, self.policy.max_renewals);
-        Ok(crate::traced_jobs::Traced(self.jobs)
-            .enqueue(Job { id, kind, lease, created_at: self.clock.now() })
-            .await?)
+        }
     }
 
     /// Where the apps of `projects`, all `team`'s, are. The moves are read after the placements: an app that switched
