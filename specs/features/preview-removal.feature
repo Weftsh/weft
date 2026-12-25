@@ -4,7 +4,8 @@ Feature: A removed preview stays away until its branch is deployed again
   the commit it was built from too, or a deploy someone asks for (decision 0258). Then it is there in full, at the address
   it had. What waited to be built for it is not built, and nobody is told that a deploy failed. What production serves, or
   can be rolled back to, is never touched, and its deployments and their build logs stay listed. Its server deletes its
-  build within a quarter of an hour, and gives the disk back.
+  build within a quarter of an hour, and gives the disk back. The team's bucket lets go of it too, and of what its app
+  cached.
 
   Background:
     Given the control plane is running
@@ -41,6 +42,21 @@ Feature: A removed preview stays away until its branch is deployed again
     Then the server holds nothing of deployment 2
     And the server holds the build of deployment 1
     And the router on that server answers "shop.weft.test/hello" with "Hello from the app at /hello"
+
+  Scenario: The team's bucket lets go of a removed preview's build, and keeps production's
+    Given a bucket "acme-weft" that the key "AKIAACME" opens with the secret "s3cr3t-acme"
+    And I ran `weft storage connect --endpoint https://s3.eu-central-1.amazonaws.com --region eu-central-1 --bucket acme-weft --access-key-id AKIAACME` with the secret "s3cr3t-acme"
+    And I ran `weft deploy shop`
+    And the server took its next job
+    And I ran `weft deploy shop --branch feature/login`
+    And the server took its next job
+    And the bucket comes to hold the builds of deployments 1 and 2
+    When the control plane looks for what the buckets hold of removed previews
+    Then the bucket holds the build of deployment 2
+    When I run `weft previews remove shop feature/login`
+    And the control plane looks for what the buckets hold of removed previews
+    Then the bucket holds nothing of deployment 2
+    And the bucket holds the build of deployment 1
 
   Scenario: A frozen preview is removed, and its server keeps nothing of it to wake
     Given I ran `weft deploy shop --branch feature/login`

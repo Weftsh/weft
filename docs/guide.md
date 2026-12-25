@@ -978,6 +978,11 @@ move is the page served after it (decision 0106). A control plane checks
 only buckets at public addresses unless `WEFT_STORAGE_PRIVATE_ENDPOINTS=1` (a self-hosted one whose MinIO is on its
 own network).
 
+Within ten minutes of a preview's removal the bucket lets go of its build and of what its app cached, and a day later of
+what a server was still sending then. What production serves or can be rolled back to stays until it no longer is, as do
+the project's blobs and what its next build starts from. Connect a key that may delete, as the policy above lets it: a bucket
+that refuses is asked again every ten minutes. A bucket you disconnect keeps what is in it (decision 0258).
+
 Each server watches its own calls to the bucket. When one stops answering it (a permission the key lacks, a network
 that cannot reach it), the server keeps serving from its own disk, holds its builds there to send later, and says so:
 `weft storage show`, the Servers page and `weft servers diagnose` read "Degraded" and name each server, since when and
