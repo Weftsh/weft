@@ -234,8 +234,8 @@ fn a_call_on_a_connection_that_just_went_silent_is_refused_in_time_and_the_next_
                 assert_eq!(stores.trouble(&error), crate::Trouble::ConnectionRefused, "{error}");
             }
             assert!(asked.elapsed() < times.gives_up * 2, "refused after {:?}", asked.elapsed());
-            // Their places are free in time. How long another connection takes to open is the machine's to say.
-            freed(&stores, stores.shares.kept(), times.gives_up).await;
+            // A place is free in time. How long another connection takes to open is the machine's to say.
+            freed(&stores, all - 1, times.gives_up).await;
             quiet(&stores, stores.shares.kept()).await;
             for _ in 0..all * 2 {
                 assert_eq!(read(&stores).await.unwrap(), 1);
@@ -259,7 +259,7 @@ fn a_caller_who_leaves_a_silent_connection_leaves_its_place_free() {
             held.push(stores.pool.pool().acquire().await.unwrap());
         }
         drop(held);
-        freed(&stores, stores.shares.kept(), times.gives_up).await;
+        freed(&stores, all - 1, times.gives_up).await;
         quiet(&stores, stores.shares.kept()).await;
         assert_eq!(read(&stores).await.unwrap(), 1);
     });

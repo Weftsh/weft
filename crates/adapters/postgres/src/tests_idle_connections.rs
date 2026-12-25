@@ -70,8 +70,10 @@ pub(crate) async fn quiet_beside(stores: &PgStores, used: u32, many: u32) {
     settled.unwrap_or_else(|_| panic!("{} open, {} idle", stores.pool.size(), stores.pool.pool().num_idle()));
 }
 
-/// Waits, no longer than a call does for a place, until no more than `many` have one: the places of silent connections
-/// are free again. One that is still opening has a place too, so how long that takes is no part of this wait.
+/// Waits, no longer than a call does for a place, until no more than `many` have one: a silent connection's place is
+/// free again. One that is still opening has a place too, so how long that takes is no part of this wait. `many` is
+/// never what the pool keeps: sqlx looks at how many there are and then counts another, so two that refill it at once
+/// open more, and those stay.
 pub(crate) async fn freed(stores: &PgStores, many: u32, gives_up: Duration) {
     let freed = async {
         while stores.pool.size() > many {
