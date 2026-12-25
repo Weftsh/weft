@@ -17,10 +17,13 @@ fn repo_files() -> Vec<String> {
 }
 
 /// Node's tests that only run where the walk does, and why a Mac cannot run them.
-const LINUX_ONLY: [(&str, &str); 1] = [(
-    "tools/walk/walked.test.mjs",
-    "the walk runs the real programs, which takes root, /proc and GNU's stat and touch",
-)];
+const LINUX_ONLY: [(&str, &str); 2] = [
+    ("tools/walk/verdict.test.mjs", "run.sh ends an area that takes too long with GNU's timeout"),
+    (
+        "tools/walk/walked.test.mjs",
+        "the walk runs the real programs, which takes root, /proc and GNU's stat and touch",
+    ),
+];
 
 /// Runs `tests` in one `node --test`; what it said of those that failed, when one did.
 fn run(root: &Path, node: &str, tests: &[String]) -> Result<(), String> {
@@ -73,7 +76,9 @@ fn passes_the_repositorys_own_and_finds_the_walks_among_them() {
     let files = repo_files();
     assert_eq!(shape(&root(), &files), Vec::<String>::new());
     let of_the_tools = of_the_tools(&root(), &files).unwrap();
-    assert!(of_the_tools.iter().any(|file| file == "tools/walk/walked.test.mjs"), "{of_the_tools:?}");
+    for (test, _) in LINUX_ONLY {
+        assert!(of_the_tools.iter().any(|file| file == test), "{test} is gone, or runs elsewhere");
+    }
     // It opens a browser, which the Rust tests' runner has no Playwright for: `test:walk` in web/package.json has it.
     assert!(!of_the_tools.iter().any(|file| file == "tools/walk/browser.test.mjs"), "{of_the_tools:?}");
 }
