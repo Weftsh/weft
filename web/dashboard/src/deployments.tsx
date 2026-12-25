@@ -191,7 +191,9 @@ export function Deployments({ project, onProductionMoved }: { project: Project; 
   const name = project.name;
   const list = useOperation("deployments.list", { name }, untilNext);
   // The page asks for the jobs too (whether to offer their tab), so this is the same answer, not a second read.
-  const jobPaths = useOperation("jobs.list", { name }).data?.jobs.map((job) => job.path);
+  const jobPaths = useOperation("jobs.list", { name }, undefined, { drawn: Boolean(list.last) }).data?.jobs.map(
+    (job) => job.path,
+  );
   const [error, setError] = useState<string>();
   const { reload, reloadAndAgainIn } = list;
   const going = useUnanswered(list);
