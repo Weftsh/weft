@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use weft_adapter_fakes::{ManualClock, MemoryDeployments, MemoryJobs, MemoryServers, SequentialIds};
-use weft_domain::{AgentReport, MoveCause, MoveId, MovePhase, Removed, SpreadPhase, Timestamp};
+use weft_domain::{AgentReport, JobState, MoveCause, MoveId, MovePhase, Removed, SpreadPhase, Timestamp};
 use weft_testkit::{block_on, deployment_store::revision, project_store::project};
 
 use super::*;
@@ -50,6 +50,12 @@ impl World {
 
     /// The deployments queued for `on`, which names those of `names`, of `ours`, in the data folder `folder`.
     fn queued(&self, ours: &[Project], names: &[&str], on: &str, folder: &str, kept: bool) -> Vec<String> {
+        let jobs = self.jobs_for(ours, names, on, folder, kept);
+        jobs.iter().map(|job| job.kind.revision().as_str().trim_start_matches("rev_").to_owned()).collect()
+    }
+
+    /// The jobs that stand for them.
+    fn jobs_for(&self, ours: &[Project], names: &[&str], on: &str, folder: &str, kept: bool) -> Vec<Job> {
         let builds = Builds {
             jobs: &self.jobs,
             deployments: &self.deployments,
@@ -64,7 +70,7 @@ impl World {
             names.iter().map(|name| (id(name), RevisionId::parse(&format!("rev_{name}")).unwrap())).collect();
         let jobs = block_on(builds.rebuild_named(ours, &named, &server(on), folder, kept)).unwrap();
         assert!(jobs.iter().all(|job| job.kind.only_for() == Some(&server(on))), "{jobs:?}");
-        jobs.iter().map(|job| job.kind.revision().as_str().trim_start_matches("rev_").to_owned()).collect()
+        jobs
     }
 }
 
@@ -140,4 +146,39 @@ fn places_a_production_that_is_placed_nowhere_and_builds_it_and_the_others_there
     assert_eq!(world.queued(&ours, &names, "s1", "f1", false), names);
     let placed = block_on(world.servers.placements_of(&[ours[1].id.clone()])).unwrap();
     assert_eq!(placed.first().map(|p| &p.server), Some(&server("s1")));
+}
+
+fn ids(jobs: &[Job]) -> Vec<&str> {
+    jobs.iter().map(|job| job.id.as_str()).collect()
+}
+
+/// `specs/tla/Rebuild.tla`: a folder's build is queued or running once at a time (`RebuildMC.must-fail-twice.cfg`), and
+/// one that gave up is asked for again in the next round (`RebuildMC.must-fail-noretry.cfg`), also when it gave up just
+/// after the queue was read, so that the claim itself found nothing to hand out.
+#[test]
+fn asks_again_for_a_build_that_ended_after_the_queue_was_read_and_takes_an_id_for_a_new_job_alone() {
+    let world = World::with(&["s1"]);
+    let ours = ["api", "blog", "zoo"].map(|name| world.app(name, Some("s1"), |_| ()));
+    let asked = |names: &[&str]| world.jobs_for(&ours, names, "s1", "f1", false);
+    assert_eq!(ids(&asked(&["zoo", "api"])), ["job_1", "job_2"]);
+
+    world.clock.advance(Duration::from_secs(600));
+    assert_eq!(
+        ids(&asked(&["api", "blog", "zoo"])),
+        ["job_2", "job_3", "job_1"],
+        "queued a round ago, or new"
+    );
+    let (s1, projects) = (server("s1"), ours.each_ref().map(|project| project.id.clone()));
+    let claim = |id: &'static str| {
+        let its = move |job: &Job| job.id.as_str() == id;
+        let lease = Duration::from_secs(30);
+        block_on(world.jobs.claim(&s1, &projects, world.clock.now(), lease, &its)).unwrap()
+    };
+    let zoo = claim("job_1").unwrap();
+    assert_eq!(ids(&asked(&["zoo"])), ["job_1"], "it runs as the queue is read");
+    block_on(world.jobs.finish(&zoo.id, &s1, world.clock.now(), Err("unreachable".to_owned()))).unwrap();
+    assert_eq!(claim("job_1"), None, "and ended before the claim looks");
+    let again = asked(&["blog", "zoo", "api"]);
+    assert_eq!(ids(&again), ["job_3", "job_4", "job_2"], "the next claim asks for it, and for it alone");
+    assert_eq!(again[1].lease.state, JobState::Queued);
 }
