@@ -239,3 +239,4 @@ First, for any of them:
 - [211. A referral whose payment no event told of](e2e/211-a-referral-whose-payment-no-event-told-of.md)
 - [212. A release that breaks a server's apps goes back by itself](e2e/212-a-release-that-breaks-apps-goes-back.md)
 - [213. A removed preview's build leaves the team's bucket](e2e/213-a-removed-previews-build-leaves-the-teams-bucket.md)
+- [214. An app that moves answers over HTTPS all through](e2e/214-an-app-that-moves-answers-over-https-all-through.md)
