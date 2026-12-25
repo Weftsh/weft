@@ -11,7 +11,7 @@ use weft_domain::{CustomDomain, HostTls, Project, ServerApps, Timestamp};
 
 use super::super::agent::unavailable;
 use super::super::failure::Failure;
-use super::super::routing_project::ProjectReading;
+use super::super::routing_project::{ProjectReading, routed_of};
 use crate::state::{AppState, Stores};
 
 /// Why each of `domains`, `project`'s, has no certificate, by its name; those with one, or of which no server says
@@ -46,7 +46,8 @@ pub(super) async fn troubles<S: Stores>(
         }
     };
     // Once for all the servers: a reading for each would cost its trips to the database again.
-    let read = ProjectReading::of(state, listed, project).await?;
+    let routed = routed_of(state, &project.team, &project.name).await?;
+    let read = ProjectReading::of(state, listed, project, routed).await?;
     let mut believed = Vec::new();
     for (server, hosts) in said {
         let routes = read.routes_on(&server);

@@ -54,8 +54,8 @@ const CALLS: [(&str, usize, usize); 15] = [
     ("env.list", 3, 3),
     ("jobs.list", 3, 3),
     ("metrics.get", 2, 2),
-    ("metrics.full", 4, 4),
-    ("logs.whole", 4, 4),
+    ("metrics.full", 3, 3),
+    ("logs.whole", 3, 3),
 ];
 
 /// The calls that make their number on a connection just opened too: the pool prepares what they run as it opens one
@@ -100,7 +100,7 @@ const MEASURED: usize = 2;
 /// What `domains.list` makes where servers say that the certificate of one of the project's domains is in trouble: what
 /// the project's routes on them are made of is read too, to believe each only of what it serves (decision 0210). As many
 /// for 30 domains as for one, and for two servers as for one.
-const IN_TROUBLE: usize = 5;
+const IN_TROUBLE: usize = 4;
 
 #[tokio::test]
 async fn the_fullest_instance_is_read_in_as_many_trips_for_fifty_projects_as_for_one() {

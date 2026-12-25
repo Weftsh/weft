@@ -7,14 +7,15 @@ use std::collections::BTreeSet;
 
 use axum::Json;
 use axum::extract::{Path, State};
+use weft_application::ProjectError;
 use weft_contracts::{
     HostRoute, Kept, METRICS_PATH, RouteEnvironment, RouterGrant, RouterLink, RouterLinks, WHOLE_LOG_PATH,
 };
-use weft_domain::TeamId;
+use weft_domain::{ProjectSlug, TeamId};
 
 use super::agent::unavailable;
 use super::failure::Failure;
-use super::routing_project::ProjectReading;
+use super::routing_project::{ProjectReading, routed_of};
 use super::{Team, project_list};
 use crate::state::{AppState, Stores};
 
@@ -47,10 +48,13 @@ async fn links<S: Stores>(
         Kept::Metrics => METRICS_PATH,
     };
     let now = state.clock.now();
-    let listed = S::project_list(state, team, now).await.map_err(unavailable)?;
+    let slug = ProjectSlug::parse(name).map_err(|_| ProjectError::NotFound(name.to_owned()))?;
+    // Neither waits for the other.
+    let (listed, routed) = tokio::join!(S::project_list(state, team, now), routed_of(state, team, &slug));
+    let listed = listed.map_err(unavailable)?;
     let project = project_list::named(state, team, &listed, name).await?;
     // Once for all the servers: a reading for each would cost its trips to the database again.
-    let read = ProjectReading::of(state, &listed, project).await?;
+    let read = ProjectReading::of(state, &listed, project, routed?).await?;
     let id = project.id.to_string();
     let (mut links, mut hosts) = (Vec::new(), BTreeSet::new());
     for server in &listed.servers {

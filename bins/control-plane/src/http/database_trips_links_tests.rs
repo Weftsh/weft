@@ -5,7 +5,7 @@ use weft_domain::{BuildEnd, MoveId, RevisionId, ServerId};
 use weft_ports::{Clock, MoveStore, ServerStore};
 
 use super::super::project_list_teams_tests::{Deployed, plane};
-use super::super::routing_project::ProjectReading;
+use super::super::routing_project::{ProjectReading, routed_of};
 use super::super::routing_table::table_for;
 use super::super::server_list_teams_tests::OVER;
 use super::super::tests;
@@ -21,7 +21,8 @@ async fn as_in_each_table<S: Stores>(deployed: &Deployed<'_, S>, when: &str) -> 
         state.servers.list(team).await.unwrap().into_iter().map(|server| server.id).collect();
     let (mut routes, mut moving) = (0, 0);
     for project in &listed.projects {
-        let read = ProjectReading::of(state, &listed, project).await.ok().unwrap();
+        let routed = routed_of(state, team, &project.name).await.ok().unwrap();
+        let read = ProjectReading::of(state, &listed, project, routed).await.ok().unwrap();
         for server in &servers {
             let mut table = table_for(state, team, Some(server)).await.ok().unwrap().routes;
             table.retain(|route| route.project == project.id.as_str());
