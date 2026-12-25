@@ -8,6 +8,9 @@ use weft_domain::{Job, MemoryFigure, MemoryFigures, Project};
 
 use super::*;
 
+#[path = "builds_figures_tests.rs"]
+mod figures;
+
 /// shop, with a figure for its production and one for its previews.
 fn shop(production: &str, previews: &str) -> Project {
     let figure = |text| MemoryFigure::parse(text).unwrap();
