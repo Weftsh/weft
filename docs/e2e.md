@@ -7,7 +7,8 @@ and open that file alone.
 
 First, for any of them:
 
-- [The stack](e2e/stack.md): how to start the programs that the flows run on.
+- [The stack](e2e/stack.md): how to start the programs that the flows run on, and with `tools/e2e/server.sh` a second
+  server or a third.
 - [The walk](e2e/walk.md): `tools/walk.sh`, which runs the flows that a machine alone can run.
 - [What is deployed](e2e/deployed.md): how to look at what a deploy put live.
 - [Not run here, and why](e2e/not-run-here.md): what waits for a real machine or a real vendor.

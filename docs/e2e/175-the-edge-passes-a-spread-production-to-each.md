@@ -2,23 +2,26 @@
 
 Under edge mode, a production spread across servers takes the edge's visitors on each of them in turn, and a spread
 that starts or leaves takes none (decisions 0086 and 0178). The stack as for 174, a cloud connected to the Hetzner
-stand-in, and the two servers Weft makes there run by hand on the next loopback addresses:
+stand-in, and the two servers Weft makes there, started with `tools/e2e/server.sh` on loopback addresses of their own:
 
 ```sh
 WEFT_E2E_HTTPS=1 WEFT_CPUS=1 tools/e2e/up.sh       # srv_a at 127.0.0.1
 HCLOUD_TOKEN=e2e-hetzner $W clouds connect hetzner --region fsn1 --max-servers 2
 $W servers create hetzner && $W servers create hetzner
-# each a real agent (its WEFT_SERVER_ID, WEFT_PUBLIC_ADDRESS=127.0.0.3 or .4, WEFT_RUNTIME=processes, WEFT_CPUS=1, its
-# own WEFT_DATA_DIR) and its router on that address's :8080 and :8443; on one machine, a local route for each of the
-# two addresses with the other as its source, so each server reaches the other from its own address, and
-# /usr/local/lib/weft/edge-addresses a script that does nothing
+export WEFT_E2E_HTTPS=1 WEFT_CPUS=1
+WEFT_MEMORY_MB=4096 tools/e2e/server.sh start 1    # at 127.0.1.1; its number is the one `servers create` said
+WEFT_MEMORY_MB=3072 tools/e2e/server.sh start 2    # at 127.0.1.2
+# on one machine, each reaches the other from its own address only with these (`ip route del` them afterwards):
+ip route add local 127.0.1.1 dev lo table local src 127.0.1.2
+ip route add local 127.0.1.2 dev lo table local src 127.0.1.1
 $W edge enable --cloud hetzner                     # held by the larger server, the other standing by
 $W projects create hot --repo acme/busy && $W deploy hot        # placed on the larger server
-# a certificate for hot.weft.localhost from the stack's authority in each router's certs folder, each router restarted
-curl --resolve hot.weft.localhost:8443:127.0.0.4 https://hot.weft.localhost:8443/burn
+# a certificate for hot.weft.localhost from the stack's authority in data-1/certs and data-2/certs, and both servers
+# started again as above
+curl --resolve hot.weft.localhost:8443:127.0.1.1 https://hot.weft.localhost:8443/burn
 $W activity          # within about four minutes: spreading hot's production to the other server
 # connections through either edge server, one after another: answered by each server serving hot in turn
-curl --resolve hot.weft.localhost:8443:127.0.0.4 https://hot.weft.localhost:8443/calm
+curl --resolve hot.weft.localhost:8443:127.0.1.1 https://hot.weft.localhost:8443/calm
 $W activity          # about four minutes on: hot's production leaves the other server
 # connections through either: all answered by the home, and ten minutes on the spread is gone
 ```

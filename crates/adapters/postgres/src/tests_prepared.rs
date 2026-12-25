@@ -89,6 +89,26 @@ fn a_connection_that_ran_many_other_statements_has_these_still() {
     });
 }
 
+/// The same where each is asked by itself, through what gives its connection back after one (`Connections`).
+#[test]
+fn a_connection_that_ran_many_statements_by_themselves_has_these_still() {
+    run(async {
+        let stores = PgStores::connect(&empty().await).await.unwrap();
+        // One connection is left, so every statement below is on it.
+        let mut held = Vec::new();
+        for _ in 1..stores.shares.all() {
+            held.push(stores.pool.pool().acquire().await.unwrap());
+        }
+        for number in 0..150 {
+            // nosemgrep: sql-built-at-run-time -- a number
+            let other = sqlx::AssertSqlSafe(format!("SELECT {number}"));
+            sqlx::query(other).execute(&stores.pool).await.unwrap();
+        }
+        let mut connection = stores.pool.pool().acquire().await.unwrap();
+        assert_eq!(ahead(&mut connection).await.len(), AHEAD.len());
+    });
+}
+
 /// With nobody asking, so no caller is there to wait for the new ones.
 #[test]
 fn connections_that_grow_old_in_a_quiet_pool_are_replaced_by_prepared_ones_before_a_call() {

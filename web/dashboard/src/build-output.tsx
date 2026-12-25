@@ -9,9 +9,10 @@ import { call, type Deployment, type LogLine } from "@weft/sdk";
 import { Notice } from "@weft/ui";
 import { useMemo } from "react";
 
+import { clock } from "./log-clock.ts";
 import { withoutProgress } from "./run-timeline.ts";
 import { useLog, useNewestInView } from "./use-log.ts";
-import { at, clock, iso } from "./when.ts";
+import { at, iso } from "./when.ts";
 
 function Line({ line }: { line: LogLine }) {
   return (

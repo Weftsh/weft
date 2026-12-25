@@ -9,6 +9,7 @@ import { createElement, lazy, Suspense, useEffect, useState, type ComponentType,
 
 import { Loading } from "./loading.tsx";
 import { SLOW_MS } from "./old-answer.tsx";
+import { oncePainted } from "./painted.ts";
 
 export interface Later<P> {
   (props: P): ReactElement;
@@ -34,7 +35,7 @@ export function later<P extends object>(load: () => Promise<ComponentType<P>>, q
     );
     return loading;
   };
-  const Lazy = lazy(() => bring().then((component) => ({ default: component })));
+  const Lazy = lazy(() => oncePainted(bring).then((component) => ({ default: component })));
   function Drawn(props: P): ReactElement {
     // Decided once per mount, so a part drawn while its code loaded is never swapped (and its state lost) after.
     const [ready] = useState(() => loaded);
@@ -43,7 +44,7 @@ export function later<P extends object>(load: () => Promise<ComponentType<P>>, q
     return createElement(Suspense, { fallback }, createElement(Lazy as ComponentType<P>, props));
   }
   const there = () =>
-    bring().then(
+    oncePainted(bring).then(
       () => undefined,
       () => undefined,
     );

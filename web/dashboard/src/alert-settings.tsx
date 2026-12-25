@@ -127,7 +127,8 @@ const Form = startsFrom("alerts.settings.get", DefaultsForm);
 
 /** Team uptime mail defaults for the Alerts tab (wire below the address list). */
 export function AlertSettings() {
-  const list = useOperation("alerts.settings.get", {});
+  // Its form waits for this page's own answer, and draws none from before.
+  const list = useOperation("alerts.settings.get", {}, undefined, { drawn: false });
   const [saved, setSaved] = useState<string>();
   const onSaved = (next: AlertSettingsView) => {
     setSaved(savedWords(next));

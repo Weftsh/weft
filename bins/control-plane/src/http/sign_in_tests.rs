@@ -218,7 +218,7 @@ async fn keeps_where_someone_came_from_through_sign_in() {
     let analytics = weft_adapter_fakes::RecordingAnalytics::default();
     let mut state = state().with_github(Arc::clone(&github)).with_analytics(analytics.clone());
     state.open_sign_up = true;
-    let start = "/v1/auth/github?utm_source=x&utm_campaign=launch&ref=https%3A%2F%2Fnews.example&visitor=anon-1&evil=1";
+    let start = "/v1/auth/github?utm_source=x&utm_campaign=launch&ref=https%3A%2F%2Fnews.example&visitor=019b5400-7c1a-7d3e-9f42-5b8e0c6a1d27&evil=1";
     let (_, location, cookies, _) = send(&state, get(start)).await;
     let nonce = location.unwrap().split("state=").nth(1).unwrap().split('&').next().unwrap().to_owned();
     let code = github.sign_in_as(1, "octocat", &[], &[]).unwrap();
@@ -235,7 +235,7 @@ async fn keeps_where_someone_came_from_through_sign_in() {
     assert_eq!(keys, ["ref", "utm_campaign", "utm_source"]);
     assert_eq!(signed.properties["ref"], "https://news.example");
     let identify = events.iter().find(|e| e.event == "$identify").expect("$identify");
-    assert_eq!(identify.properties["$anon_distinct_id"], "anon-1");
+    assert_eq!(identify.properties["$anon_distinct_id"], "019b5400-7c1a-7d3e-9f42-5b8e0c6a1d27");
     assert_eq!(identify.distinct_id, signed.distinct_id);
 }
 

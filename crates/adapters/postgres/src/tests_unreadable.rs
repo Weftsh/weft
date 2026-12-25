@@ -280,7 +280,7 @@ fn an_event_nobody_can_read_costs_itself_and_no_other_event_endpoint_or_team() {
 }
 
 #[test]
-fn a_page_of_referrals_nobody_can_read_ends_no_walk_through_those_that_wait() {
+fn referrals_nobody_can_read_hold_up_no_other_that_waits() {
     run(async {
         let (stores, ()) = fresh().await;
         for n in 1..=5 {
@@ -291,15 +291,12 @@ fn a_page_of_referrals_nobody_can_read_ends_no_walk_through_those_that_wait() {
             "UPDATE referrals SET referred_login = 'not a login' WHERE id IN ('rfr_2', 'rfr_3', 'rfr_4')",
         )
         .await;
-        let (mut pages, mut after) = (Vec::new(), None);
-        loop {
-            let page = stores.pending_referrals(after.as_ref(), 2).await.unwrap();
-            pages.push(page.referrals.into_iter().map(|r| r.id).collect::<Vec<_>>());
-            after = page.next;
-            if after.is_none() {
-                break;
-            }
+        let mut taken = Vec::new();
+        for millis in [10, 11, 12, 13] {
+            let two =
+                stores.take_waiting(Timestamp::from_millis(millis), Duration::from_secs(1), 2).await.unwrap();
+            taken.push(two.into_iter().map(|r| r.id).collect::<Vec<_>>());
         }
-        assert_eq!(pages, [vec!["rfr_1"], vec![], vec!["rfr_5"]]);
+        assert_eq!(taken, [vec!["rfr_1"], vec![], vec!["rfr_5"], vec![]]);
     });
 }

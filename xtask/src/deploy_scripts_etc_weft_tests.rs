@@ -120,7 +120,7 @@ fn verify_passes_a_healthy_etc_weft_tree() {
 
 #[test]
 fn deploy_yml_and_etc_weft_sh_hold_the_fail_loud_smoke_check() {
-    let problems = super::shape(&repo_root());
+    let problems = super::of_the_deploy(&repo_root());
     assert_eq!(problems, Vec::<String>::new(), "{problems:?}");
     let yml = std::fs::read_to_string(repo_root().join(".github/workflows/deploy.yml")).expect("yml");
     assert!(

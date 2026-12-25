@@ -2,33 +2,24 @@
 //! team has paid, as the event that says so may never arrive (`specs/tla/ReferralReward.tla`, `must-fail-lost`). The
 //! credit is given as the event gives it, by `ReferralRewards::on_paid_invoice`.
 //!
-//! In two parts, whom to ask about next and asking about one, so that the caller can limit the time of each.
+//! In two parts, whom to ask about next and asking about one, so that the caller can limit the time of each. When each
+//! was last taken is kept on the referral, before Stripe is asked (`specs/tla/ReferralPass.tla`).
 
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use weft_domain::{Referral, TeamId, Timestamp};
-use weft_ports::{BillingProvider, BillingStore, Clock, ReferralPlace, ReferralStore};
+use weft_domain::{Referral, TeamId};
+use weft_ports::{BillingProvider, BillingStore, Clock, ReferralStore};
 
 use crate::billing_stripe::whose;
 use crate::referrals::{Awarded, PaidInvoice, ReferralError, ReferralRewards};
 use crate::stripe_events::NotHandled;
 
-/// How long after the last referral of a round the next round begins.
+/// How long after a referral was taken it is taken again, whatever came of asking about it.
 const AGAIN_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// The most referrals given at a time.
 const MOST_A_PASS: usize = 10;
-
-/// Where the pass stands among the pending referrals, kept from one pass to the next while the process runs. A new one
-/// begins at the oldest.
-#[derive(Debug, Default)]
-pub struct ReferralRound {
-    /// The last referral given, whatever came of asking about it.
-    after: Option<ReferralPlace>,
-    /// None is given before this.
-    rests_until: Timestamp,
-}
 
 impl<R, B, P, C> ReferralRewards<'_, R, B, P, C>
 where
@@ -37,23 +28,11 @@ where
     P: BillingProvider,
     C: Clock + ?Sized,
 {
-    /// The pending referrals to ask about now, the oldest first. After the last one there are none for a day, so that
-    /// Stripe is not asked about anybody twice in one.
-    pub async fn next_waiting(&self, round: &mut ReferralRound) -> Result<Vec<Referral>, NotHandled> {
-        let now = self.clock.now();
-        if now < round.rests_until {
-            return Ok(Vec::new());
-        }
-        let page = self
-            .referrals
-            .pending_referrals(round.after.as_ref(), MOST_A_PASS)
-            .await
-            .map_err(ReferralError::from)?;
-        if page.next.is_none() {
-            round.rests_until = now.plus(AGAIN_AFTER);
-        }
-        round.after = page.next;
-        Ok(page.referrals)
+    /// Takes the pending referrals to ask about now: those never asked about first, then the one asked about longest ago,
+    /// and none twice within a day, whichever control plane asks and however often one starts again.
+    pub async fn take_waiting(&self) -> Result<Vec<Referral>, NotHandled> {
+        let taken = self.referrals.take_waiting(self.clock.now(), AGAIN_AFTER, MOST_A_PASS).await;
+        Ok(taken.map_err(ReferralError::from)?)
     }
 
     /// Credits whoever referred `referral`'s team if that team has paid, or `None` when there is nothing to award.

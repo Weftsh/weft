@@ -1,9 +1,9 @@
 use crate::test_programs::program;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use super::{DIRS, LINUX_ONLY, left_out_on_a_mac, shape};
+use super::{DIRS, LINUX_ONLY, Pace, left_out_on_a_mac, run_tests, shape};
 
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
@@ -183,6 +183,39 @@ fn a_failing_script_test_says_how_to_run_it_the_same_way_by_hand() {
     let ran = shell.args(["-c", by_hand]).current_dir(&root).output().unwrap();
     let said = String::from_utf8_lossy(&ran.stderr);
     assert!(said.starts_with("as [") && found.contains(said.trim()), "{said}\n{found}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A Mac's run was stopped by its limit after four and a half minutes in which the check said nothing (#1112).
+#[test]
+fn says_which_test_took_long_and_which_still_runs() {
+    let root = temp_dir("times");
+    std::fs::write(root.join("tools/lib/helper.sh"), "true\n").unwrap();
+    std::fs::write(root.join("tools/lib/quick_test.sh"), "exit 0\n").unwrap();
+    // It ends once it was said to be still running.
+    let waits = "for _ in $(seq 600); do [ -e said ] && exit; sleep 0.05; done; exit 1\n";
+    std::fs::write(root.join("tools/factory/waits_test.sh"), waits).unwrap();
+    let said_at = |slow: Duration| {
+        let _ = std::fs::remove_file(root.join("said"));
+        let said = std::cell::RefCell::new(Vec::new());
+        let found = run_tests(&root, &Pace { slow, every: Duration::from_millis(50) }, &|line| {
+            if line.contains("still running") && line.contains("tools/factory/waits_test.sh") {
+                std::fs::write(root.join("said"), "").unwrap();
+            }
+            said.borrow_mut().push(line.to_owned());
+        });
+        assert_eq!(found, Vec::<String>::new());
+        let (still, ended): (Vec<_>, Vec<_>) =
+            said.into_inner().into_iter().partition(|line| line.contains("still running"));
+        assert!(!still.is_empty(), "nothing of what still ran");
+        ended
+    };
+    let mut every = said_at(Duration::ZERO);
+    every.sort();
+    assert_eq!(every.len(), 2, "each test, and not the helper: {every:?}");
+    assert!(every[0].starts_with("tools/factory/waits_test.sh took "), "{every:?}");
+    assert!(every[1].starts_with("tools/lib/quick_test.sh took ") && every[1].ends_with(" s"), "{every:?}");
+    assert_eq!(said_at(Duration::MAX), Vec::<String>::new());
     let _ = std::fs::remove_dir_all(&root);
 }
 

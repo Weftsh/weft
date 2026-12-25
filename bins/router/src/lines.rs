@@ -63,6 +63,15 @@ mod tests {
         );
     }
 
+    /// A line of a module that is refused is missing at the control plane, and nothing says so (decision 0252).
+    #[test]
+    fn every_module_of_the_routers_crates_may_be_the_origin_of_a_line() {
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let program = weft_domain::log_line::Program::Router;
+        let refused = weft_testkit::control_plane_log::modules_refused(program, folder);
+        assert!(refused.is_empty(), "`Origin::of_server` takes no line of {refused:?}: name them otherwise");
+    }
+
     #[test]
     fn says_weft_lines_from_info_and_other_libraries_lines_from_warn() {
         let said = said();
