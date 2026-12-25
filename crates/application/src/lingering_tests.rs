@@ -114,7 +114,8 @@ fn a_move_a_failure_ended_after_its_switch_leaves_its_domains_on_the_server_it_l
     let placed = block_on(world.servers.placements()).unwrap().remove(0);
     let now = world.clock.now();
     let to = server("srv_3");
-    let failing = world.servers.fail_over(&placed, &to, failover::cutoff(now), now, "srv_2 failed");
+    let failing =
+        world.servers.fail_over(&placed, &to, placed.memory_mb, failover::cutoff(now), now, "srv_2 failed");
     assert!(block_on(failing).unwrap(), "srv_2 failed with shop on it");
     assert_eq!(world.phase(&shop.id), MovePhase::Cancelled);
     let forwards =

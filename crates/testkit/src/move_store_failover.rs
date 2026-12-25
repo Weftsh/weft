@@ -34,7 +34,7 @@ const WHY: &str = "srv_3 failed: its agent has been quiet for 30 s";
 
 /// Fails `placement` over to `to` as a control plane would at `ms`, by the cutoff above.
 async fn fail_over(store: &impl MoveStore, placement: &Placement, to: &str, ms: u64) -> bool {
-    store.fail_over(placement, &server(to), at(CUTOFF), at(ms), WHY).await.unwrap()
+    store.fail_over(placement, &server(to), placement.memory_mb, at(CUTOFF), at(ms), WHY).await.unwrap()
 }
 
 /// `shop` placed on srv_1 and moved by mov_1 onto srv_3 as far as `events` take it, with srv_1 and srv_2 calling at
@@ -88,7 +88,7 @@ pub async fn fails_over_only_from_a_server_whose_agent_is_quiet(store: &(impl Se
     assert!(!fail_over(store, &shop, "srv_2", 101).await, "srv_1's agent called after the cutoff");
     assert_eq!(where_is(store, "shop").await, "srv_1");
     assert!(
-        store.fail_over(&shop, &server("srv_2"), at(70), at(101), WHY).await.unwrap(),
+        store.fail_over(&shop, &server("srv_2"), shop.memory_mb, at(70), at(101), WHY).await.unwrap(),
         "quiet by a later cutoff"
     );
 }

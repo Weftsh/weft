@@ -1,7 +1,7 @@
 //! Referral codes and attributions on Postgres (decision 0198).
 
 use weft_domain::{GitHubLogin, Referral, ReferralCode, ReferralStanding, TeamId, Timestamp};
-use weft_ports::{ReferralStore, ReferralStoreError};
+use weft_ports::{ReferralPage, ReferralPlace, ReferralStore, ReferralStoreError};
 
 use crate::{PgStores, corrupt, millis, readable, timestamp};
 
@@ -14,13 +14,25 @@ macro_rules! code_columns {
 macro_rules! referral_columns {
     () => {
         "id, referrer_login, referred_team, referred_login, code, standing, amount_cents, award_customer, \
-         stripe_balance_tx, created_at, credited_at"
+         award_moved_to, stripe_balance_tx, created_at, credited_at"
     };
 }
 
 type CodeRow = (String, String, i64);
-type ReferralRow =
-    (String, String, String, String, String, String, i64, Option<String>, Option<String>, i64, Option<i64>);
+type ReferralRow = (
+    String,
+    String,
+    String,
+    String,
+    String,
+    String,
+    i64,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    i64,
+    Option<i64>,
+);
 
 fn unavailable(error: impl std::fmt::Display) -> ReferralStoreError {
     ReferralStoreError::Unavailable(error.to_string())
@@ -45,6 +57,7 @@ fn referral(
         standing,
         amount_cents,
         award_customer,
+        award_moved_to,
         stripe_balance_tx,
         created_at,
         credited_at,
@@ -60,6 +73,7 @@ fn referral(
         standing: ReferralStanding::parse(&standing).ok_or_else(|| bad(&standing))?,
         amount_cents: u64::try_from(amount_cents).map_err(|e| bad(&e))?,
         award_customer,
+        award_moved_to,
         stripe_balance_tx,
         created_at: timestamp(created_at),
         credited_at: credited_at.map(timestamp),
@@ -119,7 +133,7 @@ impl ReferralStore for PgStores {
         sqlx::query(concat!(
             "INSERT INTO referrals (",
             referral_columns!(),
-            ") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) ON CONFLICT (referred_team) DO NOTHING"
+            ") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) ON CONFLICT (referred_team) DO NOTHING"
         ))
         .bind(&made.id)
         .bind(made.referrer.as_str())
@@ -129,6 +143,7 @@ impl ReferralStore for PgStores {
         .bind(made.standing.as_str())
         .bind(i64::try_from(made.amount_cents).unwrap_or(i64::MAX))
         .bind(&made.award_customer)
+        .bind(&made.award_moved_to)
         .bind(&made.stripe_balance_tx)
         .bind(millis(made.created_at))
         .bind(made.credited_at.map(millis))
@@ -166,6 +181,35 @@ impl ReferralStore for PgStores {
         Ok(readable(rows, referral))
     }
 
+    async fn pending_referrals(
+        &self,
+        after: Option<&ReferralPlace>,
+        limit: usize,
+    ) -> Result<ReferralPage, ReferralStoreError> {
+        // One more than asked for says whether there is a next page.
+        let mut rows: Vec<ReferralRow> = sqlx::query_as(concat!(
+            "SELECT ",
+            referral_columns!(),
+            " FROM referrals WHERE standing = 'pending' \
+             AND ($1::bigint IS NULL OR (created_at, id COLLATE \"C\") > ($1, $2)) \
+             ORDER BY created_at, id COLLATE \"C\" LIMIT $3"
+        ))
+        .bind(after.map(|place| millis(place.created_at)))
+        .bind(after.map(|place| place.id.as_str()))
+        .bind(i64::try_from(limit).unwrap_or(i64::MAX).saturating_add(1))
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        let more = rows.len() > limit;
+        rows.truncate(limit);
+        // Of the rows and not of the referrals read from them, so that a page of rows nobody can read ends no walk.
+        let next = rows.last().filter(|_| more).map(|(id, .., created_at, _)| ReferralPlace {
+            created_at: timestamp(*created_at),
+            id: id.clone(),
+        });
+        Ok(ReferralPage { referrals: readable(rows, referral), next })
+    }
+
     async fn settle_award(
         &self,
         id: &str,
@@ -181,6 +225,25 @@ impl ReferralStore for PgStores {
         .bind(i64::try_from(cents).unwrap_or(i64::MAX))
         .bind(millis(at))
         .bind(customer)
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        self.referral_by_id(id).await
+    }
+
+    async fn move_award(
+        &self,
+        id: &str,
+        from: &str,
+        to: &str,
+    ) -> Result<Option<Referral>, ReferralStoreError> {
+        sqlx::query(
+            "UPDATE referrals SET award_moved_to = $3 \
+             WHERE id = $1 AND standing = 'pending' AND COALESCE(award_moved_to, award_customer) = $2",
+        )
+        .bind(id)
+        .bind(from)
+        .bind(to)
         .execute(&self.pool)
         .await
         .map_err(unavailable)?;
@@ -208,5 +271,33 @@ impl ReferralStore for PgStores {
             return Ok(None);
         }
         self.referral_by_id(id).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use weft_testkit::referral_store::signed_up;
+
+    use super::*;
+    use crate::tests::{fresh, run};
+
+    /// The model's `Move` (`specs/tla/ReferralReward.tla`): two tries that write a customer each would credit both.
+    #[test]
+    fn two_that_move_a_credit_at_once_agree_on_one_customer() {
+        run(async {
+            let (stores, ()) = fresh().await;
+            for n in 0..20 {
+                let id = format!("rfr_{n}");
+                signed_up(&stores, &id, &format!("hubot-{n}"), 2).await;
+                stores.settle_award(&id, "cus_a", 100, timestamp(3)).await.unwrap();
+                let (one, other) = tokio::join!(
+                    stores.move_award(&id, "cus_a", "cus_b"),
+                    stores.move_award(&id, "cus_a", "cus_c")
+                );
+                let (one, other) = (one.unwrap().unwrap(), other.unwrap().unwrap());
+                assert!(one.award_moved_to.is_some());
+                assert_eq!(one, other);
+            }
+        });
     }
 }

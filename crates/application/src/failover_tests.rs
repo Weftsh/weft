@@ -108,7 +108,7 @@ impl World {
         block_on(self.servers.seen(&server(id), &self.team, &report, self.clock.now())).unwrap();
     }
 
-    /// Project `name`'s `environment`, placed on `on` with 512 MB.
+    /// Project `name`'s `environment`, placed on `on` with what an app that sets nothing gets.
     fn runs(&self, name: &str, environment: EnvTarget, on: &str) {
         let project = Project {
             id: ProjectId::parse(name).unwrap(),
@@ -139,7 +139,7 @@ impl World {
             project: ProjectId::parse(name).unwrap(),
             environment,
             server: server(on),
-            memory_mb: 512,
+            memory_mb: weft_domain::Need::for_environment(environment).memory_mb,
             placed_at: self.clock.now(),
         };
         block_on(self.servers.place(placement)).unwrap();
@@ -366,6 +366,9 @@ fn tells_which_record_to_point_for_a_production_a_custom_domain_reaches_by_addre
 
 #[path = "failover_caught_tests.rs"]
 mod caught;
+
+#[path = "failover_memory_tests.rs"]
+mod memory;
 
 #[path = "failover_spreads_tests.rs"]
 mod spreads;

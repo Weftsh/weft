@@ -63,9 +63,28 @@ pub struct Referral {
     pub amount_cents: u64,
     /// The Stripe customer its credit was settled for, the first it was sent for.
     pub award_customer: Option<String>,
+    /// The Stripe customer its credit moved to, once Stripe had the one before it no more.
+    pub award_moved_to: Option<String>,
     pub stripe_balance_tx: Option<String>,
     pub created_at: Timestamp,
     pub credited_at: Option<Timestamp>,
+}
+
+impl Referral {
+    /// The Stripe customer its credit is for: the one it moved to, else the first. `None` until it is settled.
+    pub fn credit_customer(&self) -> Option<&str> {
+        self.award_moved_to.as_deref().or(self.award_customer.as_deref())
+    }
+
+    /// The idempotency key its credit is sent to Stripe under, as every release has sent it: the referral's id for the
+    /// first customer, and one that names the customer as well for any after it, as Stripe takes a key again only for
+    /// the customer it first came with.
+    pub fn credit_key(&self) -> String {
+        match &self.award_moved_to {
+            Some(moved) if self.award_customer.as_ref() != Some(moved) => format!("{}-{moved}", self.id),
+            _ => self.id.clone(),
+        }
+    }
 }
 
 /// Counts a person sees on the Referrals tab.

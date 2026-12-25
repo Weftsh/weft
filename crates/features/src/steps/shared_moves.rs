@@ -4,7 +4,9 @@
 use std::time::{Duration, Instant};
 
 use cucumber::{given, then, when};
-use weft_domain::{EnvTarget, Move, MoveCause, MoveId, MovePhase, ProjectId, RevisionId, ServerId, TeamId};
+use weft_domain::{
+    EnvTarget, Move, MoveCause, MoveId, MovePhase, Need, ProjectId, RevisionId, ServerId, TeamId,
+};
 use weft_ports::{Clock, MoveStore, ServerStore};
 
 use super::pool::{WITHIN, runs_a_process_of, server};
@@ -67,7 +69,7 @@ pub(super) async fn book(world: &Weft, environment: EnvTarget, from: &str, to: &
         environment,
         from: ServerId::parse(from).unwrap(),
         to: ServerId::parse(to).unwrap(),
-        memory_mb: 256,
+        memory_mb: Need::for_environment(environment).memory_mb,
         phase: MovePhase::Booked,
         cause: MoveCause::Autoscaler,
         booked_at: now,

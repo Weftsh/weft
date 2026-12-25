@@ -7,20 +7,20 @@ use weft_testkit::TempDir;
 
 use super::*;
 
-const KEY: &str = "4f1c0ffee4f1c0ffee4f1c0ffee4f1c0ffee4f1c0ffee4f1c0ffee4f1c0ffee12";
-const HOST: &str = "x--shop.preview.test";
-const NOW_MS: u64 = 1_000_000_000;
+pub(super) const KEY: &str = "4f1c0ffee4f1c0ffee4f1c0ffee4f1c0ffee4f1c0ffee4f1c0ffee4f1c0ffee12";
+pub(super) const HOST: &str = "x--shop.preview.test";
+pub(super) const NOW_MS: u64 = 1_000_000_000;
 const PICTURE: &[u8] = b"\x89PNG\r\n\x1a\n the front page";
 
 /// Builds an image whose filesystem holds `files`, and how it runs; counts its builds.
-struct Images {
+pub(super) struct Images {
     files: &'static [&'static str],
     image: ImageConfig,
     built: AtomicUsize,
 }
 
 impl Images {
-    fn chromedp() -> Self {
+    pub(super) fn chromedp() -> Self {
         Self { files: &[HEADLESS_SHELL], image: ImageConfig::default(), built: AtomicUsize::new(0) }
     }
 }

@@ -104,6 +104,7 @@ impl<S: ReferralStore, T: Tokens + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> R
             standing: ReferralStanding::Pending,
             amount_cents: reward_cents(),
             award_customer: None,
+            award_moved_to: None,
             stripe_balance_tx: None,
             created_at: self.clock.now(),
             credited_at: None,

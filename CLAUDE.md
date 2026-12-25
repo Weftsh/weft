@@ -41,7 +41,8 @@ sudo env "PATH=$PATH" tools/walk.sh changed   # the app used as people do, where
 tools/e2e/up.sh                       # the real programs together, for a walk by hand (down.sh stops them)
 ```
 
-Once a clone: `git config core.hooksPath .githooks`. Web packages: `pnpm` from `web/` or below, never from the root.
+Once a clone: `git config core.hooksPath .githooks`. Web packages: `pnpm` in `web/`, or `pnpm --dir web` from the root,
+which is no workspace: install nothing there.
 
 ## Spending few tokens
 
