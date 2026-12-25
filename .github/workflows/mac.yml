@@ -55,7 +55,7 @@ jobs:
   # fifteen minutes ("not acquired by Runner", five times of six on 2026-12-24), holds up no merge. One that ran counts.
   mac:
     runs-on: macos-latest
-    timeout-minutes: 25
+    timeout-minutes: 20
     env:
       CADDY_SHA256: 5cefeedec33aa732f3e04c2640c0c053afd7cf702d7e2afd1daa11f0595bfece
     steps:
@@ -106,14 +106,15 @@ jobs:
         with:
           tool: cargo-nextest@0.9.154
       # What hangs fails here, by a limit of its own. The job's would end it as `cancelled`, which is also what GitHub
-      # calls a job no Mac took. The longest of 81 runs: 192 seconds here and 562 for the tests (2026-12-25).
+      # calls a job no Mac took. The longest here: 313 seconds, where five minutes stopped it. The tests took 350 on the
+      # first Mac that ran the script tests once in them (run 51746307040, 2026-12-25). `mac-report` says when either is near.
       - name: cargo xtask check
         timeout-minutes: 8
         run: cargo xtask check
       # With what a test says that passed: one that is not run on a Mac says so there.
       - name: The tests of xtask
         if: ${{ !cancelled() }}
-        timeout-minutes: 14
+        timeout-minutes: 10
         run: cargo nextest run -p xtask --locked --no-fail-fast --success-output immediate
 
   # A failure on main becomes an issue, and so does a step that took more than four fifths of its limit: the next Mac may be
@@ -132,7 +133,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           # In minutes, as the steps above have them: a test holds the two to each other.
-          LIMITS: '{"cargo xtask check": 8, "The tests of xtask": 14}'
+          LIMITS: '{"cargo xtask check": 8, "The tests of xtask": 10}'
         run: |
           # A job that got no Mac has no steps, whatever GitHub calls its end.
           said=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
