@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use weft_contracts::{RouteEnvironment, RouterLoad, RoutingTable, Upstreams};
-use weft_domain::{Learnt, Need, Timestamp, fewer_would_do, replicas_for};
+use weft_domain::{AppLimits, Learnt, Timestamp, fewer_would_do, replicas_for};
 
 use super::Apps;
 
@@ -77,8 +77,18 @@ impl Apps {
     /// Sets each routed app's replicas from the load the router saw; apps no longer routed are forgotten, but for the
     /// revision being built, which keeps those it was launched with.
     pub(crate) fn scale(&self, table: &RoutingTable, web_apps: &BTreeSet<String>, load: Option<&RouterLoad>) {
+        self.scale_within(available_memory_mb(), table, web_apps, load);
+    }
+
+    /// `scale` on a server with `free_mb` of memory free; where that is not known, load alone decides.
+    fn scale_within(
+        &self,
+        free_mb: Option<u64>,
+        table: &RoutingTable,
+        web_apps: &BTreeSet<String>,
+        load: Option<&RouterLoad>,
+    ) {
         let now = self.clock.now();
-        let available = available_memory_mb();
         let mut states = self.replica_states();
         states.retain(|key, _| web_apps.contains(key) || self.builds(key));
         let Some(load) = load else { return };
@@ -88,8 +98,8 @@ impl Apps {
             let peak = load.peaks.get(key).copied().unwrap_or(0);
             state.learnt = state.learnt.learn(load.answers.get(key).copied(), state.count);
             let target = state.learnt.target();
-            let need = Need::for_environment(super::limits::environment_of(table, key)).memory_mb;
-            let fits = available.map_or(u32::MAX, |mb| {
+            let need = needed_mb(table, key);
+            let fits = free_mb.map_or(u32::MAX, |mb| {
                 state.count.saturating_add(u32::try_from(mb / need).unwrap_or(u32::MAX))
             });
             if !fewer_would_do(state.count, peak, target) {
@@ -172,6 +182,12 @@ impl Apps {
     }
 }
 
+/// The memory one more replica of the app `key` needs: what `table` has it held to (decision 0257), never 0.
+fn needed_mb(table: &RoutingTable, key: &str) -> u64 {
+    let told = key.split_once('/').and_then(|(project, revision)| table.memory_of(project, revision));
+    AppLimits::with_memory(super::limits::environment_of(table, key), told).memory_mb
+}
+
 /// Memory free for more replicas, as Linux counts it (`MemAvailable`); unknown elsewhere.
 fn available_memory_mb() -> Option<u64> {
     let meminfo = std::fs::read_to_string("/proc/meminfo").ok()?;
@@ -251,6 +267,48 @@ mod tests {
             answers: BTreeMap::from([(key, answers)]),
             ..RouterLoad::default()
         }
+    }
+
+    /// The replicas of an app, and whether it is short of room, after a load that asks for eight on a server with
+    /// `free_mb` free, when its route says `memory_mb`.
+    fn under_load(free_mb: Option<u64>, environment: &str, memory_mb: Option<u64>) -> (u32, bool) {
+        let data = TempDir::new("agent-replicas-memory");
+        let clock = Box::new(ManualClock::at(1_000));
+        let apps =
+            Apps::new(data.path().to_path_buf(), Box::new(MemoryRuntime::default()), DRAIN_LIMIT, clock);
+        let mut route = serde_json::json!({
+            "host": "shop.example.test", "project": "prj_1", "revision": "rev_1", "environment": environment,
+        });
+        if let Some(memory_mb) = memory_mb {
+            route["memory_mb"] = memory_mb.into();
+        }
+        let table = serde_json::from_value(serde_json::json!({ "routes": [route] })).unwrap();
+        let key = Upstreams::key("prj_1", "rev_1");
+        let load = RouterLoad { peaks: BTreeMap::from([(key.clone(), 64)]), ..RouterLoad::default() };
+        apps.scale_within(free_mb, &table, &BTreeSet::from([key.clone()]), Some(&load));
+        let state = apps.replica_states()[&key];
+        (state.count, state.short_of_room)
+    }
+
+    #[test]
+    fn a_busy_app_gets_as_many_more_replicas_as_its_own_memory_figure_fits() {
+        for environment in ["production", "preview"] {
+            assert_eq!(under_load(Some(300), environment, Some(128)), (3, true), "two more of 128 MB");
+            assert_eq!(under_load(Some(300), environment, Some(512)), (1, true), "no more of 512 MB");
+        }
+    }
+
+    #[test]
+    fn an_app_told_no_memory_figure_or_0_is_reckoned_as_every_app_of_its_environment() {
+        for nothing in [None, Some(0)] {
+            assert_eq!(under_load(Some(300), "production", nothing), (1, true), "{nothing:?}: 512 MB");
+            assert_eq!(under_load(Some(300), "preview", nothing), (2, true), "{nothing:?}: 256 MB");
+        }
+    }
+
+    #[test]
+    fn load_alone_decides_where_the_servers_free_memory_is_not_known() {
+        assert_eq!(under_load(None, "production", Some(65_536)), (weft_domain::MOST_REPLICAS, false));
     }
 
     #[test]
