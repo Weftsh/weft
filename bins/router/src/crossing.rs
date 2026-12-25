@@ -2,24 +2,26 @@
 //! on over the channel between routers (`hop`), naming the revision that called; the router of the server the called
 //! app runs on takes the channel only from the routers its table lists, each by its key, believes the revision only
 //! from a server that runs it, and decides the call again from its own table, as if the app had called it there.
-//! A call crosses once: one that came over the channel and does not find its app on this server goes no further.
+//! A call crosses once: one that came over the channel and does not find its app on this server goes no further. When
+//! the app moved off it, the answer says where to, and the router that sent the call sends it again there itself.
 
 use std::collections::BTreeSet;
 use std::net::IpAddr;
 use std::sync::Arc;
 
+use axum::body::HttpBody;
 use axum::extract::Request;
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::Response;
 use rustls::pki_types::CertificateDer;
 use weft_adapter_crypto::ed25519_spki;
 use weft_contracts::{CallServer, Calls, InternalApp};
-use weft_domain::canonical;
+use weft_domain::{ProjectSlug, canonical};
 
 use crate::calls::Caller;
 use crate::hop::peer_key;
 use crate::kept_body::CalledOn;
-use crate::names::{HOP_CALLER, HOP_PROTO, HOP_VISITOR};
+use crate::names::{HOP_CALLER, HOP_MOVED, HOP_PROTO, HOP_VISITOR};
 use crate::proxy::{self, plain as text};
 use crate::state::RouterState;
 
@@ -41,6 +43,20 @@ pub(crate) struct RunsOn {
     among_others: bool,
 }
 
+impl RunsOn {
+    /// Whether it is the server of this router, by the key it proves itself with.
+    pub(crate) fn is_this(&self, state: &RouterState) -> bool {
+        state.forwarder.hop().is_some_and(|hop| hop.public_key() == self.server.router_key)
+    }
+}
+
+/// What came of a call sent to another server's router.
+pub(crate) enum Sent {
+    Answered(Response),
+    /// The app moved off that server to the one with this id, and the call is whole: nobody read any of it.
+    Moved(String, Request),
+}
+
 /// Sends a call `caller` made to `target`, whose app runs on another of the team's servers, to that server's router
 /// (`running`), which decides it again.
 pub(crate) async fn send(
@@ -49,12 +65,12 @@ pub(crate) async fn send(
     target: &str,
     on: Option<RunsOn>,
     mut request: Request,
-) -> Response {
+) -> Sent {
     let Some(RunsOn { server, key, among_others }) = on else {
         let why = format!(
             "{target} runs on another of the team's servers, whose router has said no key to reach it by."
         );
-        return text(StatusCode::SERVICE_UNAVAILABLE, &why);
+        return Sent::Answered(text(StatusCode::SERVICE_UNAVAILABLE, &why));
     };
     let sender = match state.forwarder.connect_hop(server.address, key).await {
         Ok(sender) => sender,
@@ -67,45 +83,94 @@ pub(crate) async fn send(
             );
             let why =
                 format!("{target} runs on another of the team's servers, which cannot be reached right now.");
-            return text(StatusCode::SERVICE_UNAVAILABLE, &why);
+            return Sent::Answered(text(StatusCode::SERVICE_UNAVAILABLE, &why));
         }
     };
     let Ok(revision) = HeaderValue::from_str(&caller.revision) else {
-        return text(StatusCode::FORBIDDEN, "This app is in none of its team's networks.");
+        let why = "This app is in none of its team's networks.";
+        return Sent::Answered(text(StatusCode::FORBIDDEN, why));
     };
     // Whatever the app wrote here is replaced: only this router says which app called, and no app names a visitor.
     request.headers_mut().insert(HOP_CALLER, revision);
-    request.headers_mut().remove(HOP_VISITOR);
-    request.headers_mut().remove(HOP_PROTO);
+    for name in [HOP_VISITOR, HOP_PROTO, HOP_MOVED] {
+        request.headers_mut().remove(name);
+    }
     let path = request.uri().path_and_query().map_or("/", |path| path.as_str()).to_owned();
     let asked = crate::entry::asked_host(request.headers());
     let asked = asked.map_or_else(|| target.to_owned(), |host| host.to_string());
-    let called_on = request.extensions_mut().remove::<CalledOn>().filter(|_| among_others);
-    tokio::select! {
-        // Nothing sends the call again yet, so what is left of it goes, and the answer stands.
-        (answer, _left) = proxy::crossing(sender, &path, &asked, request, among_others) => answer,
+    let called_on = request.extensions_mut().remove::<CalledOn>();
+    // A call with no body costs nothing to keep, so one sent before this router read of the move can follow it.
+    let kept = among_others || request.body().is_end_stream();
+    let (mut answer, left) = tokio::select! {
+        answered = proxy::crossing(sender, &path, &asked, request, kept) => answered,
         // Read by nobody: with the call dropped, its connection to the other router ends.
-        () = CalledOn::closed(called_on) => {
-            text(StatusCode::BAD_REQUEST, "The app that made this call closed it before it was answered.")
+        () = CalledOn::closed(called_on.clone().filter(|_| among_others)) => {
+            let why = "The app that made this call closed it before it was answered.";
+            return Sent::Answered(text(StatusCode::BAD_REQUEST, why));
         }
+    };
+    // Between routers alone: the app that called never sees it.
+    let moved =
+        answer.headers_mut().remove(HOP_MOVED).filter(|_| answer.status() == StatusCode::SERVICE_UNAVAILABLE);
+    let moved_to = moved.and_then(|to| to.to_str().ok().map(str::to_owned));
+    match moved_to.zip(left) {
+        Some((server, mut call)) => {
+            if let Some(called_on) = called_on {
+                call.extensions_mut().insert(called_on);
+            }
+            Sent::Moved(server, call)
+        }
+        None => Sent::Answered(answer),
     }
+}
+
+/// The answer to a call for `target` that goes no further from this server, and, for the router that brought it, the id
+/// of the server its app `moved_to` from here.
+pub(crate) fn no_further(target: &ProjectSlug, moved_to: Option<&str>) -> Response {
+    let why = format!("{target} does not run on this server, and a call crosses between servers once.");
+    let mut answer = text(StatusCode::SERVICE_UNAVAILABLE, &why);
+    if let Some(server) = moved_to.and_then(|id| HeaderValue::from_str(id).ok()) {
+        answer.headers_mut().insert(HOP_MOVED, server);
+    }
+    answer
 }
 
 /// The server running the app served at `host`: the one at `moved_to` when it moved off this one.
 pub(crate) fn running(calls: &Calls, host: &str, moved_to: Option<IpAddr>) -> Option<RunsOn> {
-    let at_host = |app: &&InternalApp| app.host.as_deref().is_some_and(|h| h.eq_ignore_ascii_case(host));
-    let app = calls.apps.iter().find(at_host);
-    let placed = || {
-        let id = app?.server.as_deref()?;
-        calls.servers.iter().find(|server| server.id == id)
+    let app = at_host(calls, host);
+    let id = match moved_to {
+        Some(to) => server_at(calls, to)?,
+        None => app?.server.clone()?,
     };
-    let server = match moved_to.map(canonical) {
-        Some(to) => calls.servers.iter().find(|server| canonical(server.address) == to)?,
-        None => placed()?,
-    };
-    let on: BTreeSet<&String> = app.iter().flat_map(|app| app.server.iter().chain(&app.also_on)).collect();
+    runs(calls, app, &id)
+}
+
+/// The server `id`, where the table names it for the app served at `host`: as its home, or beside it.
+pub(crate) fn named(calls: &Calls, host: &str, id: &str) -> Option<RunsOn> {
+    let app = at_host(calls, host).filter(|app| on(app).any(|on| on == id));
+    runs(calls, Some(app?), id)
+}
+
+/// The id of the server at `address`.
+pub(crate) fn server_at(calls: &Calls, address: IpAddr) -> Option<String> {
+    let at = |server: &&CallServer| canonical(server.address) == canonical(address);
+    calls.servers.iter().find(at).map(|server| server.id.clone())
+}
+
+fn at_host<'a>(calls: &'a Calls, host: &str) -> Option<&'a InternalApp> {
+    calls.apps.iter().find(|app| app.host.as_deref().is_some_and(|h| h.eq_ignore_ascii_case(host)))
+}
+
+/// Every server the table names for `app`.
+fn on(app: &InternalApp) -> impl Iterator<Item = &String> {
+    app.server.iter().chain(&app.also_on)
+}
+
+fn runs(calls: &Calls, app: Option<&InternalApp>, id: &str) -> Option<RunsOn> {
+    let server = calls.servers.iter().find(|server| server.id == id)?;
+    let among: BTreeSet<&String> = app.into_iter().flat_map(on).collect();
     let key = ed25519_spki(&server.router_key)?;
-    Some(RunsOn { server: server.clone(), key, among_others: on.len() > 1 })
+    Some(RunsOn { server: server.clone(), key, among_others: among.len() > 1 })
 }
 
 /// How this router takes the channel: from the routers of the servers its table lists, each by its key (those carrying
@@ -150,8 +215,7 @@ pub(crate) fn from(
 /// Whether the app running `revision` may call from `server`, by this router's table: the channel is believed about
 /// which app called only from the server it is placed on and those it spreads to or moves between.
 pub(crate) fn runs_on(calls: &Calls, revision: &str, server: &str) -> bool {
-    let on = |app: &InternalApp| app.server.iter().chain(&app.also_on).any(|on| on == server);
-    calls.apps.iter().any(|app| app.revision == revision && on(app))
+    calls.apps.iter().any(|app| app.revision == revision && on(app).any(|on| on == server))
 }
 
 /// The revision a request over the channel says called, taken off it so no app is ever sent it. Nor is one sent the
