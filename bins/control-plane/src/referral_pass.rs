@@ -1,10 +1,11 @@
 //! The referrals whose `invoice.paid` never arrived (decision 0198, `specs/tla/ReferralReward.tla`): every half minute a
-//! few of those that still wait are asked about at Stripe, the oldest first, each once in about a day. A loop of its own,
-//! as one referral may take as long as an event of Stripe's: the plans' quantities do not wait for it. Where it stands is
-//! kept here, in memory: a control plane that starts again begins at the oldest. Several that run ask each on their own,
-//! and beside the event's handling: the model has them give one credit.
+//! few of those that still wait are asked about at Stripe, those never asked about first, each at most once a day. A loop
+//! of its own, as one referral may take as long as an event of Stripe's: the plans' quantities do not wait for it. When
+//! each was last taken is kept on the referral (`specs/tla/ReferralPass.tla`), and nothing here: a control plane that
+//! starts again goes on with the others, and several that run share them. Beside the event's handling, the model has
+//! them give one credit.
 
-use weft_application::{NotHandled, ReferralRound};
+use weft_application::NotHandled;
 use weft_domain::billing::STRIPE_EVENT_WITHIN;
 
 use crate::autoscaler::EVERY;
@@ -13,21 +14,20 @@ use crate::stripe_events::capture_credit;
 
 /// Runs a pass every `EVERY` until the process stops.
 pub async fn run<S: Stores>(state: AppState<S>) {
-    let mut round = ReferralRound::default();
     loop {
         tokio::time::sleep(EVERY).await;
-        pass(&state, &mut round).await;
+        pass(&state).await;
     }
 }
 
-/// Asks about the referrals that are next in `round`, one after another, and says in the log what it could not do, in one
+/// Asks about the referrals that are next, one after another, and says in the log what it could not do, in one
 /// line for each reason. Nobody is asked about on a control plane that does not bill.
-pub async fn pass<S: Stores>(state: &AppState<S>, round: &mut ReferralRound) {
+pub async fn pass<S: Stores>(state: &AppState<S>) {
     let Some(rewards) = state.referral_rewards() else { return };
-    let waiting = match rewards.next_waiting(round).await {
+    let waiting = match rewards.take_waiting().await {
         Ok(waiting) => waiting,
         Err(error) => {
-            tracing::error!(%error, "the referrals that wait for their credit were not read");
+            tracing::error!(%error, "the referrals that wait for their credit were not taken, and nobody was asked about");
             return;
         }
     };

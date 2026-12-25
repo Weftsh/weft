@@ -1,9 +1,8 @@
-use std::collections::BTreeMap;
 use std::pin::pin;
 use std::task::{Context, Poll, Waker};
 
 use weft_adapter_fakes::{Credited, FakeStripe, ManualClock, MemoryBilling, MemoryReferrals, PLAN_PRICE};
-use weft_domain::{GitHubLogin, ReferralStanding, TeamBilling, reward_cents};
+use weft_domain::{GitHubLogin, ReferralStanding, TeamBilling, Timestamp, reward_cents};
 use weft_ports::{BillingError, NewCheckout};
 use weft_testkit::billing_store::save;
 use weft_testkit::block_on;
@@ -109,8 +108,8 @@ impl World {
     }
 }
 
-/// When each of 25 referrals is given in `passes` passes, `apart` from each other, and how many each pass gives.
-fn rounds(passes: usize, apart: Duration) -> (Vec<usize>, BTreeMap<String, Vec<Timestamp>>) {
+#[test]
+fn takes_ten_at_a_time_the_oldest_first_and_each_again_a_day_after_it_was_taken() {
     let world = World::new();
     let referred: Vec<_> = (0..25)
         .map(|n| {
@@ -118,38 +117,16 @@ fn rounds(passes: usize, apart: Duration) -> (Vec<usize>, BTreeMap<String, Vec<T
             world.refers(&format!("friend{n}")).id
         })
         .collect();
-    let (mut round, mut given, mut order) = (ReferralRound::default(), Vec::new(), Vec::new());
-    let mut asked = BTreeMap::<_, Vec<_>>::new();
-    for _ in 0..passes {
+    let (mut given, mut order) = (Vec::new(), Vec::new());
+    for _ in 0..8 {
         // What comes of asking is never told: one that failed is asked about as one that did not.
-        let page = block_on(world.rewards().next_waiting(&mut round)).unwrap();
-        given.push(page.len());
-        for referral in page {
-            order.push(referral.id.clone());
-            asked.entry(referral.id).or_default().push(world.clock.now());
-        }
-        world.clock.advance(apart);
+        let taken = block_on(world.rewards().take_waiting()).unwrap();
+        given.push(taken.len());
+        order.extend(taken.into_iter().map(|referral| referral.id));
+        world.clock.advance(AGAIN_AFTER / 4);
     }
-    assert!(order.iter().eq(referred.iter().cycle().take(order.len())), "the oldest first: {order:?}");
-    let anew = block_on(world.rewards().next_waiting(&mut ReferralRound::default())).unwrap();
-    assert_eq!(anew[0].id, referred[0], "a control plane that starts again begins at the oldest");
-    (given, asked)
-}
-
-#[test]
-fn asks_about_ten_at_a_time_and_begins_again_a_day_after_the_last() {
-    let (given, asked) = rounds(8, Duration::from_secs(12 * 60 * 60));
-    assert_eq!(given, [10, 10, 5, 0, 10, 10, 5, 0]);
-    for (id, times) in asked {
-        assert_eq!(times.len(), 2, "{id}");
-        assert!(times[1].since(times[0]) >= AGAIN_AFTER, "{id} was asked about twice in a day");
-    }
-}
-
-#[test]
-fn reaches_everybody_when_a_round_takes_more_than_a_day() {
-    let (given, asked) = rounds(4, Duration::from_secs(20 * 60 * 60));
-    assert_eq!((given, asked.len()), (vec![10, 10, 5, 0], 25));
+    assert_eq!(given, [10, 10, 5, 0, 10, 10, 5, 0], "each a day after it was taken, and not before");
+    assert!(order.iter().eq(referred.iter().chain(&referred)), "{order:?}");
 }
 
 #[test]
