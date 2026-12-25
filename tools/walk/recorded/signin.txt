@@ -30,7 +30,7 @@ the code found there is answered 401
 -> not-here an older weft signs in to this control plane too: not run here: no older weft: tools/walk/releases.sh <tree> <folder> <the programs before>, then WALK_RELEASES=<folder>
 
 == a team of someone's own, with a preview and two people asked onto it
-$ weft --json servers connect 127.0.0.36 --user deploy --port 2222
+$ weft --json servers connect 127.0.0.36 --user deploy --port 2222 --keep-key
 $   (as si-ola)
   {
    "id": "srv_<id>",

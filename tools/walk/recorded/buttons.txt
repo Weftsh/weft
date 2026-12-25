@@ -18,7 +18,7 @@ $   (as bu-own)
     freeze  previews after 15 idle minutes (default); production stays on (default)
     build   (the repository's or its framework's)
   = 0
-$ weft --json servers connect 127.0.0.10 --user deploy --port 2222
+$ weft --json servers connect 127.0.0.10 --user deploy --port 2222 --keep-key
 $   (as bu-own)
   {
    "id": "srv_<id>",
@@ -315,11 +315,7 @@ project-deployments
       in it, "Deploy" sends POST /v1/projects/atelier/deployments {"branch":"main","commit":"pressed"}
     and the same by keyboard
   "Run details"
-    shows: Clone / Build / Health check / Cutover / Raw logs
-      in it, "Raw logs" sends nothing
-    and the same by keyboard
-  "Build output"
-    shows: <clock> / weft:progress step=clone / <clock> / weft:progress step=clone done / <clock> / weft:progress step=build / <clock> / Node 22.<n>, <fetched or kept> / <clock> / started from what the last preview's build kept on this server / <clock> / $ npm install / <clock> / <clock> / up to date, audited 1 package in <a while> / <clock> / <clock> / found 0 vulnerabilities / <clock> / $ npm run build / <clock> / <clock> / <clock> / <clock> / <clock>
+    shows: Clone / Build / Health check / Cutover / <clock> / Node 22.<n>, <fetched or kept> / <clock> / started from what the last preview's build kept on this server / <clock> / $ npm install / <clock> / <clock> / up to date, audited 1 package in <a while> / <clock> / <clock> / found 0 vulnerabilities / <clock> / $ npm run build / <clock> / <clock> / <clock> / <clock> / <clock>
     and the same by keyboard
   "1 configuration warning"
     shows: vercel.json: regions: ignored: autoscaling decides placement
@@ -327,15 +323,8 @@ project-deployments
   "Copy URL · second"
     copies https://second--atelier-<scope>.preview.weft.localhost
     and the same by keyboard
-  "Run details" (2)
-    shows: Clone / Build / Health check / ↻ 1 / Cutover / Raw logs
-      in it, "Raw logs" sends nothing
-    and the same by keyboard
   "Runs a web process and 1 cron job"
-    shows: A web process, npm run start / On Node 22.24.0 with npm / A cron job calling /api/tick at 0 5 * * *
-    and the same by keyboard
-  "Build output" (2)
-    shows: <clock> / weft:progress step=clone / <clock> / weft:progress step=clone done / <clock> / weft:progress step=build / <clock> / Node 22.<n>, <fetched or kept> / <clock> / started from what production's last build kept on this server, as previews have kept nothing yet / <clock> / $ npm install / <clock> / <clock> / up to date, audited 1 package in <a while> / <clock> / <clock> / found 0 vulnerabilities / <clock> / weft:progress step=build done / <clock> / weft:progress step=health sub=Waiting on <port> / <clock> / weft:progress step=health sub=Waiting on <port> retry=1 reason=not listening yet / <clock> / weft:progress step=health done / <clock> / weft:progress step=cutover / <clock> / weft:progress step=cutover done
+    shows: A web process, npm run start / On Node 22.24.0 with npm / A cron job calling /api/tick at 0 5 * * * / Clone / Build / Health check / ↻ 1 / Cutover / <clock> / Node 22.<n>, <fetched or kept> / <clock> / started from what production's last build kept on this server, as previews have kept nothing yet / <clock> / $ npm install / <clock> / <clock> / up to date, audited 1 package in <a while> / <clock> / <clock> / found 0 vulnerabilities
     and the same by keyboard
   "2 configuration warnings"
     shows: vercel.json: regions: ignored: autoscaling decides placement / vercel.json: functions: applies to the functions a build leaves in .vercel/output; this app runs as a process, with no time limit per request
@@ -344,18 +333,17 @@ project-deployments
     sends POST /v1/projects/atelier/deployments/rev_<id>/promote {}
     shows: caught by the walk
     and the same by keyboard
+  "Remove preview second" [a person's: Its address stops answering within seconds. Its deployments and their build logs stay in this list. Production is not touched. Push or deploy the branch again to bring it back.]
+    opens a dialog: Remove the preview of second? Its address stops answering within seconds. Its deployments and their build logs stay in this list. Production is not touched. Push or deploy the branch again to bring it back. Type second to confirm Cancel Remove preview
+      the keyboard is in it, and it is wholly on the screen
+      Escape closes it
+      filled in, "Remove preview" sends POST /v1/projects/atelier/previews/remove {"branch":"second"}
+    and the same by keyboard
   "Copy URL · main production"
     copies https://atelier-<scope>.weft.localhost
     and the same by keyboard
-  "Run details" (3)
-    shows: Clone / Build / Health check / ↻ 1 / Cutover / Raw logs
-      in it, "Raw logs" sends nothing
-    and the same by keyboard
   "Runs a web process, 1 cron job and background jobs"
-    shows: A web process, npm run start / On Node 22.24.0 with npm / A cron job calling /api/tick at 0 5 * * * / Background jobs the app queues, to /api/work See jobs
-    and the same by keyboard
-  "Build output" (3)
-    shows: <clock> / weft:progress step=clone / <clock> / weft:progress step=clone done / <clock> / weft:progress step=build / <clock> / Node 22.<n>, <fetched or kept> / <clock> / started from what production's last build kept on this server / <clock> / $ npm install / <clock> / <clock> / up to date, audited 1 package in <a while> / <clock> / <clock> / found 0 vulnerabilities / <clock> / weft:progress step=build done / <clock> / weft:progress step=health sub=Waiting on <port> / <clock> / weft:progress step=health sub=Waiting on <port> retry=1 reason=not listening yet / <clock> / weft:progress step=health done / <clock> / weft:progress step=cutover / <clock> / weft:progress step=cutover done
+    shows: A web process, npm run start / On Node 22.24.0 with npm / A cron job calling /api/tick at 0 5 * * * / Background jobs the app queues, to /api/work See jobs / Clone / Build / Health check / ↻ 1 / Cutover / <clock> / Node 22.<n>, <fetched or kept> / <clock> / started from what production's last build kept on this server / <clock> / $ npm install / <clock> / <clock> / up to date, audited 1 package in <a while> / <clock> / <clock> / found 0 vulnerabilities
     and the same by keyboard
   "2 configuration warnings" (2)
     shows: vercel.json: regions: ignored: autoscaling decides placement / vercel.json: functions: applies to the functions a build leaves in .vercel/output; this app runs as a process, with no time limit per request
@@ -364,15 +352,8 @@ project-deployments
     sends POST /v1/projects/atelier/rollback {}
     shows: caught by the walk
     and the same by keyboard
-  "Run details" (4)
-    shows: Clone / Build / Health check / ↻ 1 / Cutover / Raw logs
-      in it, "Raw logs" sends nothing
-    and the same by keyboard
   "Runs a web process and 1 cron job" (2)
-    shows: A web process, npm run start / On Node 22.24.0 with npm / A cron job calling /api/tick at 0 5 * * *
-    and the same by keyboard
-  "Build output" (4)
-    shows: <clock> / weft:progress step=clone / <clock> / weft:progress step=clone done / <clock> / weft:progress step=build / <clock> / Node 22.<n>, <fetched or kept> / <clock> / started from nothing: no build of this project has kept anything yet / <clock> / $ npm install / <clock> / <clock> / up to date, audited 1 package in <a while> / <clock> / <clock> / found 0 vulnerabilities / <clock> / weft:progress step=build done / <clock> / weft:progress step=health sub=Waiting on <port> / <clock> / weft:progress step=health sub=Waiting on <port> retry=1 reason=not listening yet / <clock> / weft:progress step=health done / <clock> / weft:progress step=cutover / <clock> / weft:progress step=cutover done
+    shows: A web process, npm run start / On Node 22.24.0 with npm / A cron job calling /api/tick at 0 5 * * * / Clone / Build / Health check / ↻ 1 / Cutover / <clock> / Node 22.<n>, <fetched or kept> / <clock> / started from nothing: no build of this project has kept anything yet / <clock> / $ npm install / <clock> / <clock> / up to date, audited 1 package in <a while> / <clock> / <clock> / found 0 vulnerabilities
     and the same by keyboard
   "2 configuration warnings" (3)
     shows: vercel.json: regions: ignored: autoscaling decides placement / vercel.json: functions: applies to the functions a build leaves in .vercel/output; this app runs as a process, with no time limit per request
@@ -388,10 +369,6 @@ project-variables
   "Set a variable"
     shows: Name / Value / Kept encrypted; never revealed in the browser. / Where it applies / ✓ / Production / ✓ / Previews / Save variable
       in it, "Save variable" sends PUT /v1/projects/atelier/env/pressed {"value":"pressed","environments":"production,preview"}
-    and the same by keyboard
-  "Export encrypted .env"
-    shows: Environment / Production / Previews / Email encrypted .env
-      in it, "Email encrypted .env" sends POST /v1/projects/atelier/env/export {"environment":"production"}
     and the same by keyboard
   "Edit API_KEY"
     takes away: Production only
@@ -414,6 +391,10 @@ project-variables
       the keyboard is in it, and it is wholly on the screen
       Escape closes it
       filled in, "Remove GREETING" sends DELETE /v1/projects/atelier/env/GREETING
+    and the same by keyboard
+  "Export encrypted .env"
+    shows: Environment / Production / Previews / Email encrypted .env
+      in it, "Email encrypted .env" sends POST /v1/projects/atelier/env/export {"environment":"production"}
     and the same by keyboard
 -> ok       every button of projects, project-deployments, project-variables: what it opens, asks and sends, by mouse and by keyboard
 
@@ -532,10 +513,6 @@ project-settings
     sends PUT /v1/projects/atelier {"auto_deploy":"off"}
     shows: caught by the walk
     and the same by keyboard
-  "Turn on worker-only"
-    sends PUT /v1/projects/atelier {"worker_only":"on"}
-    shows: caught by the walk
-    and the same by keyboard
   "Turn off branch previews"
     sends PUT /v1/projects/atelier {"branch_previews_enabled":"off"}
     shows: caught by the walk
@@ -548,9 +525,19 @@ project-settings
     shows: CONTAINER BUILD (BUILDAH) / Dockerfile / Auto-detect / Custom path / Native builder (skip Dockerfile) / Uses a root Dockerfile when present, or native framework detection otherwise. / RUNTIME / Node.js version / Auto-detect (Node 22 LTS) / Override / Uses engines.node, else .nvmrc, else .node-version, else Node 22 LTS. / FRAMEWORK & COMMAND OVERRIDES / Leave one empty to use what the repository or its framework says. / Install command / Build command / Output directory / Development command / Save
       in it, "Save build settings" sends PUT /v1/projects/atelier {"install_command":"pressed","build_command":"pressed","output_directory":"pressed","dev_command":"pressed","dockerfile_path":"","node_version":""}
     and the same by keyboard
+  "Turn on worker-only"
+    sends PUT /v1/projects/atelier {"worker_only":"on"}
+    shows: caught by the walk
+    and the same by keyboard
   "Change when apps freeze"
     shows: A frozen app holds no memory, and the next request wakes it. / Previews / Weft's default: after 15 idle minutes / Always on / Freeze after… / Production / Always on / Freeze after… / Save
       in it, "Save when apps freeze" sends PUT /v1/projects/atelier {"freeze_previews":"default"}
+    and the same by keyboard
+  "Rotate atelier"
+    opens a dialog: Rotate atelier's production key? The key atelier's production app was given as WEFT_TOKEN is refused at once, and production is deployed again so its app is given a new one. Until that deploy is live, its app queues no job and keeps no blob. Previews keep their keys. Type atelier to confirm Cancel Rotate atelier
+      the keyboard is in it, and it is wholly on the screen
+      Escape closes it
+      filled in, "Rotate atelier" sends POST /v1/projects/atelier/app-key/rotate {}
     and the same by keyboard
   "Mute uptime alerts"
     sends PUT /v1/projects/atelier {"uptime_alerts_enabled":"off"}
@@ -567,12 +554,6 @@ project-settings
   "Change pause during deploys"
     shows: During deploys / Team default / Do not pause / Save
       in it, "Save pause during deploys" sends PUT /v1/projects/atelier {"pause_alerts_during_deploy":"default"}
-    and the same by keyboard
-  "Rotate atelier"
-    opens a dialog: Rotate atelier's production key? The key atelier's production app was given as WEFT_TOKEN is refused at once, and production is deployed again so its app is given a new one. Until that deploy is live, its app queues no job and keeps no blob. Previews keep their keys. Type atelier to confirm Cancel Rotate atelier
-      the keyboard is in it, and it is wholly on the screen
-      Escape closes it
-      filled in, "Rotate atelier" sends POST /v1/projects/atelier/app-key/rotate {}
     and the same by keyboard
   "Delete atelier"
     opens a dialog: Delete atelier? atelier's deployments, variables, custom domains, logs and the rest are deleted, its apps stop within seconds, and its servers get their memory back. Builds, caches and files it kept in a bucket of the team's own stay there. This cannot be undone. Type atelier to confirm Cancel Delete atelier
@@ -731,12 +712,18 @@ servers
   "Add a server"
     shows: Which kind / A server you have / Servers Weft makes in your cloud / Any Linux box Weft can reach over SSH. Weft makes it a key of its own; you add the key, then install Weft from its row. / Host / Its address or host name. / Advanced: as root, on SSH's port 22 / Connect the server
       in it, "Advanced: as root, on SSH's port 22" sends nothing
-      in it, "Connect the server" sends POST /v1/servers {"host":"pressed","user":"pressed","port":"pressed"}
+      in it, "Connect the server" sends POST /v1/servers {"host":"pressed","user":"pressed","port":"pressed","keep_key":false}
+    and the same by keyboard
+  "Install runtime Step 2 of 4 <a while> Details"
+    takes away: Details
+    shows: Hide
+      in it, "Install runtime Step 2 of 4 <a while> Hide" sends nothing
     and the same by keyboard
   "Change what srv_<id> takes"
     takes away: Change
     shows: Done / What it takes / Weft places each app only on a server that takes its kind. With a bucket connected, servers that take builds build for the others, which take each build from the bucket. / ✓ / Production apps / ✓ / Previews / ✓ / Builds / Save
       in it, "Save what srv_<id> takes" sends PUT /v1/servers/srv_<id>/labels {"labels":"prod,preview,build"}
+      in it, "Done changing what srv_<id> takes" sends nothing
     and the same by keyboard
   "Rotate key for srv_<id>" [a person's: Changes the SSH key that lets Weft in to srv_<id>.]
     sends POST /v1/servers/srv_<id>/rotate-key {}
@@ -763,11 +750,6 @@ servers
       the keyboard is in it, and it is wholly on the screen
       Escape closes it
       filled in, "Remove srv_<id>" sends POST /v1/servers/srv_<id>/remove {}
-    and the same by keyboard
-  "Server srv_<id> Step 2 of 4 <a while> Details"
-    takes away: Details
-    shows: Hide
-      in it, "Server srv_<id> Step 2 of 4 <a while> Hide" sends nothing
     and the same by keyboard
   "Diagnose srv_<id>"
     downloads weft-srv_<id>-<date>.json
@@ -796,12 +778,12 @@ servers
     and the same by keyboard
   "On" [a person's: Decides whether Weft makes and removes servers in the account by itself.]
     sends PUT /v1/clouds/hetzner/scaling {"mode":"on"}
-    is ticked now
+    is not ticked now
     shows: caught by the walk
     and the same by keyboard
   "Dry run" [a person's: Decides whether Weft makes and removes servers in the account by itself.]
     sends PUT /v1/clouds/hetzner/scaling {"mode":"dry-run"}
-    is ticked now
+    is not ticked now
     shows: caught by the walk
     and the same by keyboard
   "Off" [a person's: Decides whether Weft makes and removes servers in the account by itself.]

@@ -753,7 +753,7 @@
 <   content-type: application/json
 <   x-content-type-options: nosniff
   (in short) the document, its operations below
-OpenAPI 3.1.0: 103 paths, 133 operations
+OpenAPI 3.1.0: 104 paths, 134 operations
 DELETE /v1/abuse/takedowns/{project}
 DELETE /v1/alerts/{address}
 DELETE /v1/clouds/{provider}
@@ -858,6 +858,7 @@ POST /v1/projects/{name}/firewall/allow
 POST /v1/projects/{name}/firewall/block
 POST /v1/projects/{name}/firewall/remove
 POST /v1/projects/{name}/jobs
+POST /v1/projects/{name}/previews/remove
 POST /v1/projects/{name}/rollback
 POST /v1/projects/{name}/runs
 POST /v1/projects/{name}/share
@@ -900,7 +901,7 @@ PUT /v1/storage
 < 201
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=184.4, db;dur=12.5;desc="9 statements"
+<   server-timing: total;dur=210.9, db;dur=86.3;desc="9 statements"
 <   x-content-type-options: nosniff
   {
    "id": "prj_<id>",
@@ -929,7 +930,7 @@ PUT /v1/storage
 <   cache-control: no-store
 <   content-type: application/json
 <   idempotent-replayed: true
-<   server-timing: total;dur=74.0, db;dur=7.6;desc="4 statements"
+<   server-timing: total;dur=90.3, db;dur=20.2;desc="4 statements"
 <   x-content-type-options: nosniff
   {
    "id": "prj_<id>",
@@ -957,7 +958,7 @@ PUT /v1/storage
 < 400
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=64.1, db;dur=9.7;desc="3 statements"
+<   server-timing: total;dur=59.1, db;dur=1.9;desc="3 statements"
 <   x-content-type-options: nosniff
   {
    "code": "invalid_input",
@@ -973,7 +974,7 @@ PUT /v1/storage
 < 409
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=81.6, db;dur=50.4;desc="5 statements"
+<   server-timing: total;dur=235.8, db;dur=65.8;desc="5 statements"
 <   x-content-type-options: nosniff
   {"code":"conflict","message":"once is taken in this team: pick another name"}
 $ weft --idempotency-key walk-cli projects create once-cli --repo acme/once
@@ -1018,6 +1019,7 @@ $ weft --help
     projects     Create, list and inspect projects
     deploy       Deploy a branch of a project, or a folder on this machine; production's branch goes live when its build is ready
     deployments  List a project's deployments
+    previews     Remove a branch's preview
     promote      Point production at a ready deployment: one of production's without rebuilding while its server has its build; a preview built again first, with production's variables and key
     rollback     Move production back to the deployment it served before, without rebuilding while its server has its build
     share        Make a link that opens a branch's preview for someone without GitHub, until it runs out
@@ -1146,7 +1148,7 @@ the dashboard's policy: default-src 'self'; script-src 'self' 'sha256:<hash>' 's
 < 400
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=0.4, db;dur=0.0;desc="0 statements"
+<   server-timing: total;dur=0.2, db;dur=0.0;desc="0 statements"
 <   x-content-type-options: nosniff
   {
    "code": "invalid_input",

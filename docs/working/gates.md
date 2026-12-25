@@ -125,7 +125,8 @@ not before the push (decision 0250).
   change reaches, built for you, with `sudo env "PATH=$PATH" tools/walk.sh changed`.
 - Deploying and releasing hold keys, so they follow rules of their own, all held by `cargo xtask check`: an action is
   named by its commit, a checkout keeps no token, a secret goes to the one step that uses it, and no job that can reach
-  a key runs a dependency's code or restores a cache. A change to a workflow says in its commit how long it takes on
+  a key runs a dependency's code or restores a cache. A release reaches its key on `main` alone, and builds and tags the
+  commit its first job took (`xtask/src/workflows_release_commit.rs`). A change to a workflow says in its commit how long it takes on
   GitHub, before and after.
 - An action of ours (`.github/actions/<name>`, `walk` for one) is held to what a workflow's steps are: actions named by
   their commit, checkouts that keep no token, `bash` with `pipefail` (each `run` says `shell: bash`, as an action has no

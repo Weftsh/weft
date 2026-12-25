@@ -1,5 +1,5 @@
 # Certificates: when each is asked for, and what is said of one that is not here
-$ weft --json servers connect 95.217.0.14 --user deploy --port 2222
+$ weft --json servers connect 95.217.0.14 --user deploy --port 2222 --keep-key
 $   (as ce-vera)
   {
    "id": "srv_<id>",

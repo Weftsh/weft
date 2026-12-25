@@ -1,7 +1,7 @@
 # What goes on while a server builds, and what is not waited for
 
 == a team with a server that runs six apps, and a preview opened by a link
-$ weft --json servers connect 127.0.0.39 --user deploy --port 2222
+$ weft --json servers connect 127.0.0.39 --user deploy --port 2222 --keep-key
 $   (as mw-bea)
   {
    "id": "srv_<id>",

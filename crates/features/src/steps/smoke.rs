@@ -22,6 +22,8 @@ use crate::world::Weft;
 pub(super) const IMAGE: &str = "chrome:features";
 const CHROME_TAG: &str = "localhost/weft-smoke-chrome";
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
+/// What the front page says that this Chrome draws nothing of.
+const UNDRAWN: &str = "nothing Chrome can draw";
 
 /// The scenario's image builder: Chrome's image runs `chrome`, and every other image is built as the fakes build it.
 pub(super) struct ChromeImages;
@@ -49,7 +51,8 @@ impl CommandRunner for Chrome {
 }
 
 /// Opens the page the command names as Chrome would (by the address its resolver rule gives the name, with the grant
-/// in its address, then the redirect the router answers with its cookie), and leaves a PNG of what it said.
+/// in its address, then the redirect the router answers with its cookie), and leaves a PNG of what it said; of a page
+/// that says `UNDRAWN`, no picture, and the address it was handed as its last words.
 fn draw(command: &str, root: &std::path::Path) -> CommandOutcome {
     let words = words(command);
     let flag = |name: &str| words.iter().find_map(|word| word.strip_prefix(name));
@@ -90,6 +93,7 @@ fn draw(command: &str, root: &std::path::Path) -> CommandOutcome {
         response.body_mut().read_to_string().map_err(|e| e.to_string())
     });
     match page {
+        Ok(said) if said.contains(UNDRAWN) => outcome(false, &format!("chrome: cannot draw {url}")),
         Ok(said) => match std::fs::write(root.join(shot), [PNG, said.as_bytes()].concat()) {
             Ok(()) => outcome(true, ""),
             Err(error) => outcome(false, &format!("chrome: {error}")),
