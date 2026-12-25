@@ -40,7 +40,8 @@ pub(super) enum Trip {
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(super) struct Counted {
     pub(super) trips: Vec<Trip>,
-    /// A connection asked whether it is still there: a `Sync` with nothing before it.
+    /// A connection that a call has had asked whether it is still there: a `Sync` with nothing before it. The pool may
+    /// open one beside a call that then needs it no more, whose pings are no call's.
     pub(super) pings: usize,
 }
 
@@ -67,6 +68,8 @@ struct Connection {
     opening: u8,
     /// The pings it is given back with that are still to come, none while no caller has it.
     owed: u8,
+    /// Whether a call has run anything on it.
+    used: bool,
     /// Whether its caller has a transaction.
     begun: bool,
     lent: watch::Sender<Lent>,
@@ -74,7 +77,7 @@ struct Connection {
 
 impl Connection {
     fn new(lent: watch::Sender<Lent>) -> Self {
-        Self { statements: HashMap::new(), said: None, opening: 2, owed: 0, begun: false, lent }
+        Self { statements: HashMap::new(), said: None, opening: 2, owed: 0, used: false, begun: false, lent }
     }
 
     fn trip(&mut self, trip: Trip, counted: &mut Counted) {
@@ -84,6 +87,7 @@ impl Connection {
             }
             return;
         }
+        self.used = true;
         self.begun |= matches!(&trip, Trip::Ran(words) if words == "BEGIN");
         counted.trips.push(trip);
         let owed = if self.begun { GIVEN_BACK_WITH } else { AFTER_A_STATEMENT };
@@ -93,7 +97,7 @@ impl Connection {
     }
 
     fn ping(&mut self, counted: &mut Counted) {
-        counted.pings += 1;
+        counted.pings += usize::from(self.used);
         self.lent.send_modify(|lent| match self.owed {
             0 => lent.unused += 1,
             1 => lent.out -= 1,

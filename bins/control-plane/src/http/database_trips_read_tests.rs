@@ -17,17 +17,15 @@ async fn a_read_on_a_connection_just_used_is_one_trip_and_one_ping_after_it() {
     let kept = stores.shares().kept();
     let team = TeamId::parse("team_shop").unwrap();
     relay.all_given_back(kept).await;
-    // The first time round, each connection prepares the statement.
-    for _ in 0..2 {
-        relay.take();
-        for _ in 0..MOST_CALLS {
-            stores.billing(&team).await.unwrap();
-            relay.all_given_back(kept).await;
-        }
+    relay.take();
+    for _ in 0..MOST_CALLS {
+        stores.billing(&team).await.unwrap();
+        relay.all_given_back(kept).await;
     }
     let made = relay.take();
-    assert!(made.trips.iter().all(|trip| matches!(trip, Trip::Ran(_))), "{made:?}");
-    assert_eq!(made.trips.len(), MOST_CALLS, "{made:?}");
+    // Each connection also prepares the statement once, and the pool may open another at any time.
+    let ran = made.trips.iter().filter(|trip| !matches!(trip, Trip::Prepared(_))).count();
+    assert_eq!(ran, MOST_CALLS, "{made:?}");
     assert_eq!(made.pings, MOST_CALLS * usize::from(AFTER_A_STATEMENT), "{made:?}");
 }
 

@@ -216,16 +216,13 @@ fn a_statement_by_itself_closes_an_old_connection_as_it_gives_it_back() {
         let stores = PgStores::connect_timed(&url, Shares::default(), times).await.unwrap();
         quiet(&stores, stores.shares.kept()).await;
         let (admin, name) = beside(&url).await;
-        let PgStores { pool, shares, _keeps: looks_after, .. } = stores;
+        let PgStores { pool, _keeps: looks_after, .. } = stores;
         drop(looks_after);
         let old = processes(&admin, &name).await;
-        sleep(times.lives).await;
-        for _ in 0..shares.all() {
-            sqlx::query("SELECT 1").execute(&pool).await.unwrap();
-        }
+        // One of them may still be on its way into the pool, and old only later.
         let closed = async {
             while !processes(&admin, &name).await.is_disjoint(&old) {
-                sleep(Duration::from_millis(5)).await;
+                sqlx::query("SELECT 1").execute(&pool).await.unwrap();
             }
         };
         timeout(SOON, closed).await.expect("an old connection was kept");

@@ -88,6 +88,13 @@ impl Silencer {
         timeout(SOON, carries).await.expect("nothing is carried").unwrap();
     }
 
+    /// Silences each that is open now at its next ping, and returns how many were made until now, those that are gone too.
+    fn silence_at_ping(&self) -> u32 {
+        let made = self.pass.borrow().last().map_or(0, |last| last + 1);
+        self.at_ping.send(made).unwrap();
+        u32::try_from(made).unwrap()
+    }
+
     /// Silences the first so many, and returns once nothing passes on them any more: a ping sent after it is never
     /// answered.
     pub(crate) async fn silence(&self, first: u32) {
@@ -224,7 +231,7 @@ fn a_connection_that_goes_silent_between_an_answer_and_its_ping_is_replaced() {
         let kept = stores.shares.kept();
         quiet(&stores, kept).await;
         let opened = stores.pool.size();
-        way.at_ping.send(opened as usize).unwrap();
+        let made = way.silence_at_ping();
         let asked = Instant::now();
         for _ in 0..opened {
             assert_eq!(read(&stores).await.unwrap(), 1);
@@ -235,7 +242,7 @@ fn a_connection_that_goes_silent_between_an_answer_and_its_ping_is_replaced() {
         // Nobody asks for one from here on.
         quiet(&stores, kept).await;
         assert!(asked.elapsed() < times.gives_up, "replaced after {:?}", asked.elapsed());
-        way.silence(opened).await;
+        way.silence(made).await;
         for _ in 0..stores.shares.all() {
             assert_eq!(read(&stores).await.unwrap(), 1);
         }
