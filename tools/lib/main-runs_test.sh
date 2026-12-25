@@ -47,8 +47,11 @@ jq -n '(now - 3 * 86400 | todate) as $new | (now - 8 * 86400 | todate) as $old |
    {id: 25, event: "workflow_dispatch", created_at: $new}, {id: 24, event: "workflow_dispatch", created_at: $old}]' >"$tmp/runs.json"
 walked() { : >"$tmp/asked"; echo "$1" >"$tmp/kept.json"; "$here/main-runs.sh" walked; }
 all='"29":[{"id":290}],"25":[{"id":250}],"24":[{"id":240}]'
-[ "$(walked "{$all,\"26\":[{\"id\":260,\"expired\":false},{\"id\":261,\"expired\":false}]}")" = 261 ] || fail "not the newest walk of main"
+# In a variable first: bash 3.2, a Mac's, takes `"$(walked "{a,b}")"` apart at each comma.
+twice="{$all,\"26\":[{\"id\":260,\"expired\":false},{\"id\":261,\"expired\":false}]}"
+[ "$(walked "$twice")" = 261 ] || fail "not the newest walk of main"
 if grep -v 'heavy.yml/runs?\|/artifacts?' "$tmp/asked"; then fail "another workflow was asked for its walk"; fi
-[ "$(walked "{$all,\"26\":[{\"id\":260,\"expired\":true}]}")" = 250 ] || fail "a walk GitHub no longer keeps was taken"
+gone="{$all,\"26\":[{\"id\":260,\"expired\":true}]}"
+[ "$(walked "$gone")" = 250 ] || fail "a walk GitHub no longer keeps was taken"
 [ -z "$(walked '{"29":[{"id":290}],"24":[{"id":240}]}')" ] || fail "a fork's walk, or one of eight days ago, was taken"
 if GH_DOWN=1 walked '{}' 2>/dev/null; then fail "GitHub did not answer, and it said main was not walked"; fi
