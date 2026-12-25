@@ -10,6 +10,9 @@ use super::Job;
 #[path = "workflows_try.rs"]
 mod tried;
 
+#[path = "workflows_release_commit.rs"]
+mod commit;
+
 const WHY: &str =
     "Linux agent/router/control-plane publish must not wait on macos-latest (decision 0216; run 50930661479)";
 
@@ -30,6 +33,7 @@ pub(super) fn release_problems(name: &str, text: &str) -> Vec<(usize, String)> {
     found.extend(publish_graph(&jobs));
     found.extend(attach_graph(&jobs));
     found.extend(tried::problems(&jobs));
+    found.extend(commit::problems(&jobs));
     found.extend(macos_targets(text));
     found
 }
@@ -42,11 +46,11 @@ fn top<'a>(text: &'a str, key: &str) -> Option<(usize, &'a str)> {
 }
 
 /// A run whose name does not say what it is for. Whoever reads GitHub's list of runs, a person or a script, has nothing
-/// else to go by: the API gives no run's inputs, and the commit it shows for a deploy is `main` as it was when the run
-/// was made (run 51223929110).
+/// else to go by: the API gives no run's inputs, and the commit it shows for a deploy or a release is `main` as it was
+/// when the run was made (run 51223929110).
 fn run_name(name: &str, text: &str) -> Option<(usize, String)> {
     let named = match name {
-        "release.yml" => "${{ inputs.rehearse && 'Rehearse' || 'Release' }} ${{ inputs.version }}".to_owned(),
+        "release.yml" => "${{ inputs.rehearse && 'Rehearse' || 'Release' }} ${{ inputs.version }} at ${{ inputs.commit || github.sha }}".to_owned(),
         "heavy.yml" => "Heavy suites: ${{ inputs.suites }}".to_owned(),
         "deploy.yml" => {
             let commit = text.lines().find_map(|line| line.trim().strip_prefix("DEPLOY_SHA:"));

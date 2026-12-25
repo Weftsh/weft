@@ -10,6 +10,8 @@
 #   tools/walk.sh record           walks it and records every answer in tools/walk/recorded/<area>.txt
 #   tools/walk.sh calls [area]...  every recorded call as a line of JSON, to send again or to read with a program
 #   tools/walk.sh compare <a> <b>  what differs between the walks kept in two folders
+#   tools/walk.sh new <from> <to>  what was merged between two commits and gives users something, as the commits say: what is left
+#                                  to try by hand, then what a step walks; walks nothing, needs no root; 2: git cannot tell
 #   tools/walk.sh --stop           stops the stack a walk with WALK_KEEP=1 left up
 #
 #   WALK_ONLY="shop env"  only these areas (tools/walk/areas/)    WALK_TREE=<checkout>  another checkout's app
@@ -59,9 +61,10 @@ case $mode in
     WALK_ONLY=$(printf '%s' "$areas" | tr '\n' ' '); export WALK_ONLY; builds=in_tree; mode=steps ;;
   calls) exec node "$WALK/calls.mjs" "$RECORDED" "$@" ;;
   compare) exec node "$WALK/compare.mjs" "$@" ;;
+  new) (cd "$ROOT" && "$WALK/as-caller.sh" --over target "${WALK_CARGO:-cargo}" xtask walk-new "$@") || exit 2; exit 0 ;;
   --stop) exec "$WALK/run.sh" --stop "$TREE" ;;
   -h | --help | help) sed -n '2,/^set/{/^set/d;s/^# \{0,1\}//;p}' "$0"; exit 0 ;;
-  *) echo "tools/walk.sh: no \`$mode\`: steps, changed, check, record, calls, compare or --stop"; exit 2 ;;
+  *) echo "tools/walk.sh: no \`$mode\`: steps, changed, check, record, calls, compare, new or --stop"; exit 2 ;;
 esac
 
 fresh

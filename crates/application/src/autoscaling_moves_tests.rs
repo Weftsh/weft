@@ -107,6 +107,24 @@ fn keeps_a_server_whose_app_has_room_only_on_another_kind_of_processor_and_says_
     assert!(block_on(world.servers.moving()).unwrap().is_empty());
 }
 
+/// The only other server has room, but its agent would hold the app to less than it has (decision 0257).
+#[test]
+fn keeps_a_server_whose_app_would_get_less_memory_on_the_only_other_and_says_why() {
+    let world = World::new(4096, "2", ScalingMode::On);
+    let made = world.made_and_called_in(4096).id;
+    let (project, placed_at) = (ProjectId::parse("prj_1").unwrap(), world.clock.now());
+    let environment = EnvTarget::Production;
+    let app = Placement { project, environment, server: made.clone(), memory_mb: 2048, placed_at };
+    block_on(world.servers.place(app)).unwrap();
+    let entry = world.tick().expect("it says");
+    let kept = format!(
+        "kept {made}: prj_1's production fits on no other server (srv_own has room, but only for 512 MB"
+    );
+    assert!(entry.what.starts_with(&kept), "{entry:?}");
+    assert_eq!((entry.done, world.standing(&made)), (false, Standing::Active));
+    assert!(block_on(world.servers.moving()).unwrap().is_empty());
+}
+
 /// prj_1 was deployed from a folder, and the team has no bucket: no other server can get its build. What was decided
 /// before that is refused as it is applied, and says why; a look decides nothing of the kind, and says nothing.
 #[test]

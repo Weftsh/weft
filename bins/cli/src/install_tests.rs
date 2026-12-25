@@ -146,7 +146,7 @@ fn every_build_the_installer_downloads_is_one_the_release_makes() {
         "build-linux",
         "build-macos",
         "publish-macos",
-        "needs: [build-linux, dashboard]",
+        "needs: [check, build-linux, dashboard]",
     ] {
         assert!(RELEASE_WORKFLOW.contains(made), "the release does not make {made}");
     }

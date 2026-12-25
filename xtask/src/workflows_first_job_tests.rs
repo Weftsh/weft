@@ -3,10 +3,23 @@
 use crate::changelog::repo::{CHANGELOG, Repo};
 use crate::test_programs::program;
 
-/// The Release workflow's first job, from its changelog on, for a commit of `repo` with 0.1.0 out, `suite` what the walk
-/// suite came to on it and `unwalked` given as why nobody walked it: what it says, whether it lets the release start, and
-/// the notes it made. `gh` stands in for GitHub's.
+/// The Release workflow's first job, from its checkout on, started on `main` for a commit of `repo` with 0.1.0 out,
+/// `suite` what the walk suite came to on it and `unwalked` given as why nobody walked it: what it says, whether it lets
+/// the release start, and the notes it made. `gh` stands in for GitHub's.
 fn first_job(
+    repo: &Repo,
+    commit: &str,
+    version: &str,
+    rehearse: bool,
+    suite: &str,
+    unwalked: &str,
+) -> (String, bool, String) {
+    first_job_on("main", repo, &repo.git(&["rev-parse", commit]), version, rehearse, suite, unwalked)
+}
+
+/// The same started on `branch`, with `commit` given as it is.
+fn first_job_on(
+    branch: &str,
     repo: &Repo,
     commit: &str,
     version: &str,
@@ -21,15 +34,16 @@ fn first_job(
         ["changelog.sh", "release-", "git fetch", "walked.sh"].iter().any(|asked| run.contains(asked))
     };
     let steps: Vec<_> = job.steps.iter().filter_map(|step| step.run.as_deref()).filter(asks).collect();
-    assert_eq!(steps.len(), 5, "{steps:?}");
+    assert_eq!(steps.len(), 6, "{steps:?}");
 
-    let sha = repo.git(&["rev-parse", commit]);
-    repo.git(&["branch", "-f", "released", commit]);
     repo.git(&["config", "uploadpack.allowFilter", "true"]);
     repo.git(&["config", "uploadpack.allowAnySHA1InWant", "true"]);
-    let clone = repo.shallow("released", "1");
+    let clone = repo.shallow(branch, "1");
     clone.git(&["tag", "-d", "v0.1.0"]);
-    let runs = format!("*/heavy.yml/runs*) echo 7 ;; */runs/7/jobs*) echo {suite} ;; */artifacts*) ;;");
+    // The suite's run is on the commit that is released.
+    let runs = format!(
+        "*/heavy.yml/runs?head_sha={commit}*) echo 7 ;; */heavy.yml/*) ;; */runs/7/jobs*) echo {suite} ;; */artifacts*) ;;"
+    );
     clone.write("bin/gh", &format!("#!/bin/sh\ncase \"$*\" in {runs} *) echo v0.1.0 ;; esac\n"));
     let mut said = String::new();
     let (env, handed_on) = (clone.dir.join("env"), clone.dir.join("output"));
@@ -47,11 +61,14 @@ fn first_job(
             .env("UNWALKED", unwalked)
             .env("BEFORE", before.trim().trim_start_matches("BEFORE="))
             .env("GITHUB_REPOSITORY", "Weftsh/weft")
-            .env("GITHUB_SHA", &sha)
+            .env("COMMIT", commit)
+            .env("RELEASE_BRANCH", format!("release/v{version}"))
+            .env("GITHUB_SHA", repo.git(&["rev-parse", branch]))
+            .env("GITHUB_REF", format!("refs/heads/{branch}"))
             .env("GITHUB_ENV", &env)
             .env("GITHUB_OUTPUT", &handed_on)
             .env("GITHUB_STEP_SUMMARY", clone.dir.join("summary"))
-            .env("WALKED_BY", by.trim().trim_start_matches("by="))
+            .env("WALKED_BY", by.lines().find_map(|line| line.strip_prefix("by=")).unwrap_or_default())
             .output()
             .unwrap();
         said.push_str(&String::from_utf8([ran.stdout, ran.stderr].concat()).unwrap());
@@ -117,5 +134,61 @@ fn a_release_of_what_nobody_walked_is_refused_or_its_notes_say_why() {
         let (said, ok, notes) = first_job(&repo, "main", "0.2.0", false, "success", unwalked);
         assert!(ok && said.contains("the walk suite passed on this commit"), "{said}");
         assert_eq!(notes, "\n- A screen.\n\n");
+    }
+}
+
+/// The commit is a release's, on a branch of its own, and `main`, which the run is on, has moved on (decision 0215).
+#[test]
+fn a_release_is_of_the_commit_it_was_given_and_only_the_runs_own_scripts_run() {
+    let repo = Repo::new("given");
+    repo.git(&["checkout", "-q", "-b", "release/v0.2.0"]);
+    repo.write("CHANGELOG.md", &CHANGELOG.replace("- Waiting.", "## 0.2.0 (2026-12-24)\n\n- A screen."));
+    repo.commit("0.2.0's section");
+    repo.git(&["checkout", "-q", "-b", "changed"]);
+    repo.write("tools/release-notes.sh", "echo it ran");
+    repo.commit("A script");
+    repo.branch("later", "main", &["Changelog: What later gives."]);
+    repo.merge("main", 1, "later");
+
+    let (said, ok, notes) = first_job(&repo, "release/v0.2.0", "0.2.0", false, "success", "");
+    assert!(ok, "{said}");
+    assert_eq!(notes, "\n- A screen.\n\n", "neither main's own notes nor its section: {said}");
+
+    let changed = repo.git(&["rev-parse", "changed"]);
+    for rehearse in [false, true] {
+        let (said, ok, _) = first_job(&repo, "changed", "0.2.0", rehearse, "success", "");
+        assert!(!ok && said.contains("::error::") && said.contains(": tools/release-notes.sh"), "{said}");
+        assert!(!said.contains("it ran"), "{said}");
+    }
+    // On a work branch a rehearsal takes any commit, and there too it runs nothing of it.
+    let (said, ok, notes) = first_job_on("later", &repo, &changed, "0.2.0", true, "", "");
+    assert!(ok && !said.contains("it ran") && !notes.contains("it ran"), "{said}{notes}");
+
+    // With no commit given a rehearsal is of the one it was started on, and a release is refused.
+    let (said, ok, notes) = first_job_on("main", &repo, "", "0.0.0-rehearsal", true, "", "");
+    assert!(ok && notes.contains("  - What later gives.\n"), "{said}{notes}");
+    let (said, ok, _) = first_job_on("main", &repo, "", "0.2.0", false, "success", "");
+    assert!(!ok && said.contains("full id"), "{said}");
+}
+
+/// A release's own branch was one to start it on until #452, with that branch's copy of the workflow.
+#[test]
+fn a_release_is_started_on_main_alone_and_a_rehearsal_anywhere() {
+    let text = include_str!("../../.github/workflows/release.yml");
+    let jobs = super::super::jobs(text);
+    let check = jobs.iter().find(|job| job.name == "check").unwrap();
+    let step =
+        check.steps.iter().filter_map(|step| step.run.as_deref()).find(|run| run.contains("matching-refs"));
+    for (on, starts) in
+        [("main", true), ("release/v0.2.0", false), ("work", false), ("release/v0.2.0/main", false)]
+    {
+        let ran = program("bash")
+            .args(["-eo", "pipefail", "-c", &format!("gh() {{ :; }}\n{}", step.unwrap())])
+            .env("VERSION", "0.2.0")
+            .env("GITHUB_REPOSITORY", "Weftsh/weft")
+            .env("GITHUB_REF", format!("refs/heads/{on}"))
+            .output()
+            .unwrap();
+        assert_eq!(ran.status.success(), starts, "{on}: {}", String::from_utf8_lossy(&ran.stdout));
     }
 }

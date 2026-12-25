@@ -1,10 +1,12 @@
 Feature: A failed server's apps start elsewhere
   When a server fails, every app placed on it starts at once on another of its team's servers that takes it and has
-  room, where placement would put it (decision 0177). A server has failed when its agent has not called for half a
-  minute and its router answers nothing from outside, on its own address. A server only cut off from the control
-  plane, its router still answering, keeps its apps (decision 0074). Each app started again is told once in the
-  activity log, and the entry that says the server went offline says what became of its apps: the failover writes it
-  as it starts them, however soon the server calls again, and the server is told back once it does.
+  room, where placement would put it (decision 0177). An app no server has room for with the memory it had runs with
+  the 512 or 256 MB of an app that sets nothing, and its entry in the activity log says so (decision 0257). A server
+  has failed when its agent has not called for half a minute and its router answers nothing from outside, on its own
+  address. A server only cut off from the control plane, its router still answering, keeps its apps (decision 0074).
+  Each app started again is told once in the activity log, and the entry that says the server went offline says what
+  became of its apps: the failover writes it as it starts them, however soon the server calls again, and the server is
+  told back once it does.
 
   Background:
     Given the control plane is running
@@ -21,6 +23,17 @@ Feature: A failed server's apps start elsewhere
     And `weft activity` says once "started shop's production again on srv_2: srv_1 stopped answering"
     When Weft looks at its servers
     Then `weft activity` says once "srv_1 went offline and its router was not reached: any apps it ran were started again on the team's other servers"
+
+  Scenario: A failed server's app runs with less memory where no server has room for all it had
+    Given srv_1 with 4096 MB runs shop's production, with 2048 MB set aside for it
+    And srv_2 with 700 MB is connected
+    When srv_1 fails
+    And a minute passes
+    And Weft looks for failed servers
+    Then shop's production is served by srv_2
+    And `weft activity` says once "it has 512 MB there and not 2048 MB: no server has that much free. Deploy it again once one has"
+    When I run `weft servers list`
+    Then it prints "512/700 MB"
 
   Scenario: A failed server back within a minute is told offline, then back
     Given srv_1 with 1024 MB runs shop's production

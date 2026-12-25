@@ -15,6 +15,25 @@ const PAGE: &str = "100";
 /// (decision 0087). Moving to a newer one is a change of its own, tested on its own.
 pub(crate) const API_VERSION: &str = "2025-03-31.basil";
 
+/// What Weft says of a 401 or a 403, whatever Stripe said: what is wrong is between Stripe and whoever runs this control
+/// plane, and a person who asked for something has only to know whom to turn to.
+pub(crate) const SETTINGS: &str = "this control plane's Stripe settings need a look from whoever runs it";
+
+/// The words in the paths of the calls Weft makes; any other part of a path is an id.
+const PATH_WORDS: [&str; 11] = [
+    "v1",
+    "prices",
+    "promotion_codes",
+    "checkout",
+    "sessions",
+    "expire",
+    "subscriptions",
+    "billing_portal",
+    "customers",
+    "balance_transactions",
+    "invoices",
+];
+
 /// Stripe's API at `base`, called with the operator's secret key.
 pub(crate) struct Api {
     base: String,
@@ -42,6 +61,23 @@ pub(crate) enum Call<'a> {
     Delete,
 }
 
+impl Call<'_> {
+    /// The call as the log names it: its method and its path, `{id}` in the place of each id.
+    fn named(self, path: &str) -> String {
+        let method = match self {
+            Self::Get(_) => "GET",
+            Self::Post(_) | Self::PostIdempotent { .. } => "POST",
+            Self::Delete => "DELETE",
+        };
+        let path = path.split_once('?').map_or(path, |(path, _)| path);
+        let parts: Vec<_> = path
+            .split('/')
+            .map(|part| if part.is_empty() || PATH_WORDS.contains(&part) { part } else { "{id}" })
+            .collect();
+        format!("{method} {}", parts.join("/"))
+    }
+}
+
 impl Api {
     pub(crate) fn at(base: &str, key: &str, plan_price: &str) -> Self {
         let http = ureq::Agent::config_builder()
@@ -61,8 +97,15 @@ impl Api {
     /// `Unreachable` when it could not be asked, or when its answer was lost or cut short on the way: what it did or
     /// said is then not known. That Stripe has no record of a thing is read from its error's code, never from a bare
     /// 404, which a proxy between answers as well.
+    ///
+    /// Of a 401 or a 403 no text of Stripe's goes past here: it is `Refused` with `SETTINGS`, and a line in the log
+    /// says its status and which call it was, for whoever runs the control plane.
     pub(crate) fn call(&self, call: Call<'_>, path: &str, what: &str) -> Result<Value, BillingError> {
-        self.send(call, path)?.read(what)
+        let answer = self.send(call, path)?;
+        if about_the_settings(answer.status) {
+            tracing::error!(status = answer.status, call = %call.named(path), "Stripe refused: {SETTINGS}");
+        }
+        answer.read(what)
     }
 
     /// What was answered, whatever it says: for a call that tells one refusal from another by its status.
@@ -129,9 +172,18 @@ impl Answer {
     }
 }
 
-/// What a 4xx says. An id Stripe has no record of is its code `resource_missing`: a 404 for one in the path, and a 400
-/// for one in the form, where `param` says which.
+/// Whether an answer is about the key Weft calls with, and so about this control plane's settings.
+fn about_the_settings(status: u16) -> bool {
+    matches!(status, 401 | 403)
+}
+
+/// What a 4xx says: a 401 or a 403 `SETTINGS`, whatever its body holds, and any other what Stripe said. An id Stripe has
+/// no record of is its code `resource_missing`: a 404 for one in the path, and a 400 for one in the form, where `param`
+/// says which.
 fn refusal(body: Option<&Value>, status: u16, what: &str) -> BillingError {
+    if about_the_settings(status) {
+        return BillingError::Refused(SETTINGS.to_owned());
+    }
     let error = |field: &str| body?.get("error")?.get(field)?.as_str();
     let said = message(body, status);
     if error("code") == Some("resource_missing") {
@@ -147,7 +199,8 @@ fn refusal(body: Option<&Value>, status: u16, what: &str) -> BillingError {
     BillingError::Refused(said)
 }
 
-/// What Stripe said was wrong, in its own words; never the key, which it does not echo.
+/// What Stripe said was wrong, in its own words: a person has to read those of a 400. Never asked of a 401 or a 403,
+/// whose words stay here (`refusal`).
 fn message(body: Option<&Value>, status: u16) -> String {
     body.and_then(|body| body.pointer("/error/message"))
         .and_then(Value::as_str)

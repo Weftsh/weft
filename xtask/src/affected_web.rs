@@ -5,7 +5,9 @@ use super::CI_WORKFLOW;
 
 /// What every web package shares, and how the web gates run (the workflow, and the part of xtask that runs them,
 /// not its fuzz, mutants or coverage commands): inputs of every web gate.
-pub(super) const WEB_SHARED: [&str; 13] = [
+pub(super) const WEB_SHARED: [&str; 14] = [
+    // The root's: pnpm's version for whoever starts it there.
+    "package.json",
     "web/package.json",
     "web/pnpm-lock.yaml",
     "web/pnpm-workspace.yaml",

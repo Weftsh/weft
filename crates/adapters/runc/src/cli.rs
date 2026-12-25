@@ -141,6 +141,7 @@ impl Oci {
     /// `list` as a runtime starts, asked again a few times: nothing is made until what runs already is known.
     pub(crate) fn list_at_start(&self) -> Result<BTreeMap<String, String>, String> {
         let mut listed = self.list();
+        // ast-grep-ignore: test-wait-counted-in-looks -- no test: how often `list` is asked again.
         for _ in 0..4 {
             if listed.is_ok() {
                 break;

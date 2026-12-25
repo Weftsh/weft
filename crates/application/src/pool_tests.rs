@@ -1,7 +1,8 @@
 use std::collections::BTreeSet;
 
 use weft_domain::{
-    CloudKind, JobId, JobKind, Lease, RepoRef, RevisionId, ServerLabel, Spread, SpreadPhase, TeamId,
+    CloudKind, JobId, JobKind, Lease, MemoryFigure, MemoryFigures, RepoRef, RevisionId, ServerLabel, Spread,
+    SpreadPhase, TeamId,
 };
 
 use super::*;
@@ -73,7 +74,7 @@ fn waiting_mb(others: &[ServerRecord], shop_mb: u64) -> (u64, u64) {
     let stranded = [shop_on("srv_dead", shop_mb)];
     let whereabouts = Whereabouts { placements: stranded.to_vec(), ..Whereabouts::default() };
     let pool = |waiting| pool_of(LIMIT, &[], &records, &whereabouts, None, waiting, NOW).waiting_mb;
-    (pool(Waiting { jobs: &[], stranded: &stranded }), pool(Waiting::default()))
+    (pool(Waiting { stranded: &stranded, ..Waiting::default() }), pool(Waiting::default()))
 }
 
 #[test]
@@ -85,8 +86,22 @@ fn counts_a_failed_servers_app_that_no_server_takes_as_waiting_for_a_server() {
 
 #[test]
 fn counts_a_stranded_app_by_the_memory_it_sets_aside() {
-    let small = record("srv_small", 1024, &["prod", "preview"], 0);
+    let small = record("srv_small", 500, &["prod", "preview"], 0);
     assert_eq!(waiting_mb(&[small], 2048), (2048, 0));
+}
+
+/// The next failover pass starts it there with less (decision 0257), so it waits for no server. The room it takes is what
+/// it gets.
+#[test]
+fn counts_no_stranded_app_a_server_has_room_for_with_the_default() {
+    for takes_memory in [true, false] {
+        let small = ServerRecord { takes_memory, ..record("srv_small", 700, &["prod"], 0) };
+        assert_eq!(waiting_mb(std::slice::from_ref(&small), 2048), (0, 0), "{takes_memory}");
+        let records = [record("srv_dead", 4096, &["prod"], 60_000), small];
+        let stranded = [shop_on("srv_dead", 2048)];
+        let beside_a_new_one = pool_with(&records, &stranded, &new_productions(1), &stranded);
+        assert_eq!(beside_a_new_one.waiting_mb, 512, "188 MB are left for the new app");
+    }
 }
 
 #[test]
@@ -214,7 +229,8 @@ fn pool_with(
     stranded: &[Placement],
 ) -> Pool {
     let whereabouts = Whereabouts { placements: placements.to_vec(), ..Whereabouts::default() };
-    pool_of(LIMIT, &[], records, &whereabouts, None, Waiting { jobs, stranded }, NOW)
+    let waiting = Waiting { jobs, stranded, ..Waiting::default() };
+    pool_of(LIMIT, &[], records, &whereabouts, None, waiting, NOW)
 }
 
 #[test]
@@ -282,4 +298,44 @@ fn an_app_that_has_a_server_takes_no_room_from_those_that_wait() {
     let jobs =
         [deploy("shop", EnvTarget::Production, "rev_1"), deploy("blog", EnvTarget::Production, "rev_2")];
     assert_eq!(pool_with(&records, &placed, &jobs, &[shop_on("srv_dead", 512)]).waiting_mb, 0);
+}
+
+/// A project that says how much memory its production gets, and nothing for its previews.
+fn project_with(id: &str, production: &str) -> Project {
+    let production = MemoryFigure::parse(production).unwrap();
+    let memory = MemoryFigures { production, ..MemoryFigures::default() };
+    Project { memory, ..weft_testkit::project_store::project(id, "team_a", id) }
+}
+
+/// How much memory waits for a server where `count` new productions of `figure` do, and the one server has `free_mb` and
+/// an agent that takes figures or one that does not.
+fn productions_waiting_mb(count: usize, figure: &str, free_mb: u64, takes_memory: bool) -> u64 {
+    let jobs = new_productions(count);
+    let projects: Vec<Project> = (1..=count).map(|n| project_with(&format!("new{n}"), figure)).collect();
+    let records = [ServerRecord { takes_memory, ..record("srv_a", free_mb, &["prod"], 0) }];
+    let waiting = Waiting { jobs: &jobs, projects: &projects, stranded: &[] };
+    pool_of(LIMIT, &[], &records, &Whereabouts::default(), None, waiting, NOW).waiting_mb
+}
+
+/// Decision 0257: what it takes is what placement would set aside for it there. One that finds no room counts with its
+/// own figure, since a server Weft makes has an agent that takes figures.
+#[test]
+fn a_new_app_takes_what_it_needs_on_its_server_and_waits_with_its_own_figure() {
+    for (count, figure, free_mb, takes_memory, waiting_mb, why) in [
+        (2, "128", 256, true, 0, "both fit with their figure"),
+        (2, "128", 600, false, 128, "the first takes 512 on an older agent, and the second waits"),
+        (1, "2048", 700, true, 2048, "no room for its figure"),
+        (1, "2048", 700, false, 0, "an older agent gives it 512"),
+    ] {
+        assert_eq!(productions_waiting_mb(count, figure, free_mb, takes_memory), waiting_mb, "{why}");
+    }
+}
+
+#[test]
+fn a_figure_for_production_leaves_a_waiting_preview_the_default() {
+    let jobs = [deploy("shop", EnvTarget::Preview, "rev_1")];
+    let projects = [project_with("shop", "2048")];
+    let waiting = Waiting { jobs: &jobs, projects: &projects, stranded: &[] };
+    let pool = pool_of(LIMIT, &[], &[], &Whereabouts::default(), None, waiting, NOW);
+    assert_eq!(pool.waiting_mb, 256);
 }

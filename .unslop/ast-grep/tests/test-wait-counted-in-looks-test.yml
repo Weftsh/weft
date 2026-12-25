@@ -26,5 +26,35 @@ invalid:
         }
         panic!("{project}'s {kind} cache never reached the bucket at {key}");
     }
+  # `pull_requests_tests.rs` as it was: the wait of a unit test, beside its test.
+  - |
+    #[cfg(test)]
+    mod tests {
+        async fn comes(so: impl Fn() -> bool) -> bool {
+            for _ in 0..500 {
+                if so() {
+                    return true;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            false
+        }
+    }
+  # `install_router_tests.rs` as it was.
+  - |
+    fn spawn_router(program: &Path) -> Child {
+        let mut last = None;
+        for _ in 0..50 {
+            match Command::new(program).stdin(Stdio::piped()).spawn() {
+                Ok(child) => return child,
+                Err(err) if err.kind() == ErrorKind::ExecutableFileBusy => {
+                    last = Some(err);
+                    thread::sleep(Duration::from_millis(10));
+                }
+                Err(err) => panic!("spawn {}: {err}", program.display()),
+            }
+        }
+        panic!("spawn {}: still busy after retries: {}", program.display(), last.unwrap());
+    }
   - 'fn waits() { for _ in 0..1_000 { if there() { return; } std::thread::sleep(Duration::from_millis(5)); } }'
   - 'fn waits() { for look in 1..=50u32 { if there(look) { break; } thread::sleep(LOOK); } }'

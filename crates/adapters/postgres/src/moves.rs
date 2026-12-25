@@ -10,7 +10,7 @@ use weft_domain::{
 };
 use weft_ports::{MoveStore, ServerStoreError};
 
-use crate::pool::locked;
+use crate::pool::{locked, megabytes};
 use crate::room::taken;
 use crate::servers::unavailable;
 use crate::{PgStores, corrupt, millis, readable, timestamp};
@@ -127,28 +127,32 @@ async fn exists(
     query.fetch_one(&mut **tx).await.map_err(unavailable)
 }
 
-/// Places `app` on `to`, only while it is still placed on the server it names.
+/// Places `app` on `to` with `memory_mb` set aside, only while it is still placed on the server it names.
 async fn place_on(
     tx: &mut Tx,
     app: &Placement,
     to: &ServerId,
+    memory_mb: u64,
     now: Timestamp,
 ) -> Result<bool, ServerStoreError> {
     let done = sqlx::query(
-        "UPDATE placements SET server = $4, placed_at = $5 WHERE project = $1 AND environment = $2 AND server = $3",
+        "UPDATE placements SET server = $4, placed_at = $5, memory_mb = $6 \
+         WHERE project = $1 AND environment = $2 AND server = $3",
     )
     .bind(app.project.as_str())
     .bind(app.environment.as_str())
     .bind(app.server.as_str())
     .bind(to.as_str())
     .bind(millis(now))
+    .bind(megabytes(memory_mb))
     .execute(&mut **tx)
     .await
     .map_err(unavailable)?;
     Ok(done.rows_affected() == 1)
 }
 
-/// Moves the app of `moving` to its target, only while it is still placed on the server it leaves.
+/// Moves the app of `moving` to its target, with what the move held there, only while it is still placed on the server
+/// it leaves.
 async fn switch_placement(tx: &mut Tx, moving: &Move, now: Timestamp) -> Result<bool, ServerStoreError> {
     let app = Placement {
         project: moving.project.clone(),
@@ -157,27 +161,28 @@ async fn switch_placement(tx: &mut Tx, moving: &Move, now: Timestamp) -> Result<
         memory_mb: moving.memory_mb,
         placed_at: now,
     };
-    place_on(tx, &app, &moving.to, now).await
+    place_on(tx, &app, &moving.to, moving.memory_mb, now).await
 }
 
-/// Whether `app` may fail over to `to` by `cutoff`, read under the pool's lock: still placed on a server that is not
-/// retired and whose agent is quiet, `to` active on that server's team, calling, and with room for the app's
-/// memory as the store has it beside its placements and the moves booked onto it, and no move of the app holding
+/// Whether `app` may fail over to `to` by `cutoff`, read under the pool's lock: still placed, with the memory it names,
+/// on a server that is not retired and whose agent is quiet, `to` active on that server's team, calling, and with room
+/// for `memory_mb` beside its placements and the moves booked onto it, and no move of the app holding
 /// room: one that has switched it onto the failed server ends with the failover (`end_caught`).
 async fn may_fail_over(
     tx: &mut Tx,
     app: &Placement,
     to: &ServerId,
+    memory_mb: u64,
     cutoff: Timestamp,
 ) -> Result<bool, ServerStoreError> {
     exists(
         tx,
         sqlx::query_scalar(concat!(
             "SELECT EXISTS (SELECT 1 FROM placements p JOIN servers f ON f.id = p.server JOIN servers t ON t.id = $4 \
-             WHERE p.project = $1 AND p.environment = $2 AND p.server = $3 \
+             WHERE p.project = $1 AND p.environment = $2 AND p.server = $3 AND p.memory_mb = $6 \
              AND f.standing <> 'retired' AND f.last_seen <= $5 \
              AND t.standing = 'active' AND t.team = f.team AND t.last_seen > $5 \
-             AND (t.memory_mb IS NULL OR p.memory_mb + ",
+             AND (t.memory_mb IS NULL OR $7 + ",
             taken!("$4", " AND NOT (project = $1 AND $2 = 'production')"),
             " <= t.memory_mb) \
              AND NOT EXISTS (SELECT 1 FROM moves WHERE project = $1 AND environment = $2 AND ",
@@ -188,7 +193,9 @@ async fn may_fail_over(
         .bind(app.environment.as_str())
         .bind(app.server.as_str())
         .bind(to.as_str())
-        .bind(millis(cutoff)),
+        .bind(millis(cutoff))
+        .bind(megabytes(app.memory_mb))
+        .bind(megabytes(memory_mb)),
     )
     .await
 }
@@ -348,6 +355,7 @@ impl MoveStore for PgStores {
         &self,
         app: &Placement,
         to: &ServerId,
+        memory_mb: u64,
         cutoff: Timestamp,
         now: Timestamp,
         why: &str,
@@ -362,8 +370,8 @@ impl MoveStore for PgStores {
             .map_err(unavailable)?;
         let spread = crate::spreads::spread_there(&mut tx, &app.project, app.environment, to).await?;
         if spread.is_some_and(|phase| phase != SpreadPhase::Serving)
-            || !may_fail_over(&mut tx, app, to, cutoff).await?
-            || !place_on(&mut tx, app, to, now).await?
+            || !may_fail_over(&mut tx, app, to, memory_mb, cutoff).await?
+            || !place_on(&mut tx, app, to, memory_mb, now).await?
         {
             tx.rollback().await.map_err(unavailable)?;
             return Ok(false);

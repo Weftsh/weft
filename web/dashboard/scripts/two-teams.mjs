@@ -1,7 +1,7 @@
 // Two teams as large as each other for the timings (decision 0042, "Fast by construction"): what one has must not cost
 // the other. `node web/dashboard/scripts/two-teams.mjs [projects] [servers] [base]`, 15 and 5 when left out, fills an
 // empty e2e stack that is open to sign-up and has no server of its own (`WEFT_OPEN_SIGN_UP=1 WEFT_E2E_SRV_A=0
-// tools/e2e/up.sh`; docs/e2e.md, flow 210) with the teams of `mona` and `hubot`.
+// tools/e2e/up.sh`; docs/e2e/210-*) with the teams of `mona` and `hubot`.
 // Each has that many projects live on that many servers, a domain of its own on the first three, and a preview whose
 // build waits, since no server takes previews. No server runs anything: this plays their agents, builds and all, and
 // goes on calling in as them after it says `ready`, so that they stay online, until it is stopped (Ctrl-C).

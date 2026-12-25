@@ -199,6 +199,7 @@ fn a_read_beside_its_minutes_being_kept_finds_every_answer_in_memory_or_in_a_fil
     let project = weft_domain::ProjectId::parse("prj_a").unwrap();
     let later = TWO + 3 * 24 * 60 * MINUTE_MS;
     let mut missed = Vec::new();
+    // ast-grep-ignore: test-wait-counted-in-looks -- rounds, each with a new meter: the sleep only sets when it keeps.
     for round in 0..50 {
         let dir = weft_testkit::TempDir::new("kept-beside");
         let meter = Arc::new(Meter::after(Vec::new()));

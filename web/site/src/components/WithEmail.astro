@@ -1,0 +1,20 @@
+---
+// A sentence of the privacy page, with our address in it as a link to write to.
+import { PRIVACY_EMAIL } from "../content-privacy";
+
+interface Props {
+  text: string;
+}
+
+const [before = "", ...after] = Astro.props.text.split(PRIVACY_EMAIL);
+---
+
+{before}
+{after.map((rest) => (
+  <>
+    <a class="link" href={`mailto:${PRIVACY_EMAIL}`}>
+      {PRIVACY_EMAIL}
+    </a>
+    {rest}
+  </>
+))}

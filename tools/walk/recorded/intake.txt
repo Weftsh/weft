@@ -1,5 +1,5 @@
 # What one caller may take of the control plane
-$ weft --json servers connect 127.0.0.13 --user deploy --port 2222
+$ weft --json servers connect 127.0.0.13 --user deploy --port 2222 --keep-key
 $   (as in-iris)
   {
    "id": "srv_<id>",
@@ -44,7 +44,7 @@ weft deploy --folder of 101 MB ended 3: error: /tmp/weft-e2e/walk/in-over/. pack
 < 201
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=17.8, db;dur=16.5;desc="10 statements"
+<   server-timing: total;dur=81.2, db;dur=55.0;desc="10 statements"
 <   x-content-type-options: nosniff
   {
    "id": "upl_<id>",
@@ -68,7 +68,7 @@ weft deploy --folder of 101 MB ended 3: error: /tmp/weft-e2e/walk/in-over/. pack
 < 400
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=7.5, db;dur=3.9;desc="5 statements"
+<   server-timing: total;dur=20.8, db;dur=14.0;desc="5 statements"
 <   x-content-type-options: nosniff
   {
    "code": "invalid_input",
@@ -82,7 +82,7 @@ weft deploy --folder of 101 MB ended 3: error: /tmp/weft-e2e/walk/in-over/. pack
 < 200
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=4.5, db;dur=3.2;desc="7 statements"
+<   server-timing: total;dur=59.2, db;dur=34.0;desc="7 statements"
 <   x-content-type-options: nosniff
   {"id":"upl_<id>","bytes":57}
 > PUT http://127.0.0.1:4700/v1/projects/in-room/uploads/upl_<id>
@@ -93,7 +93,7 @@ weft deploy --folder of 101 MB ended 3: error: /tmp/weft-e2e/walk/in-over/. pack
 < 409
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=11.0, db;dur=10.2;desc="4 statements"
+<   server-timing: total;dur=4.5, db;dur=4.0;desc="4 statements"
 <   x-content-type-options: nosniff
   {
    "code": "conflict",
@@ -111,7 +111,7 @@ weft deploy --folder of 101 MB ended 3: error: /tmp/weft-e2e/walk/in-over/. pack
 < 409
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=9.4, db;dur=6.2;desc="8 statements"
+<   server-timing: total;dur=12.0, db;dur=10.3;desc="8 statements"
 <   x-content-type-options: nosniff
   {
    "code": "conflict",
@@ -127,7 +127,7 @@ in-iris, whose two folders of 99 MB were built, is given places for five of 100 
 < 409
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=6.8, db;dur=2.5;desc="8 statements"
+<   server-timing: total;dur=14.8, db;dur=10.3;desc="8 statements"
 <   x-content-type-options: nosniff
   {
    "code": "conflict",
@@ -142,7 +142,7 @@ in-iris, whose two folders of 99 MB were built, is given places for five of 100 
 < 201
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=16.2, db;dur=7.6;desc="10 statements"
+<   server-timing: total;dur=21.3, db;dur=13.2;desc="10 statements"
 <   x-content-type-options: nosniff
   {
    "id": "upl_<id>",
@@ -337,7 +337,7 @@ one address asks again and again: refused after 30 or a few more
 < 200
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=0.7, db;dur=0.3;desc="1 statements"
+<   server-timing: total;dur=0.8, db;dur=0.2;desc="1 statements"
 <   x-content-type-options: nosniff
 <   x-weft-team: team_gh_in-ada
   {
@@ -489,7 +489,7 @@ one address asks again and again: refused after 30 or a few more
 < 200
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=1.3, db;dur=0.8;desc="2 statements"
+<   server-timing: total;dur=2.8, db;dur=1.7;desc="2 statements"
 <   x-content-type-options: nosniff
 <   x-weft-team: team_gh_in-ada
   [

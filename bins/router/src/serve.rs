@@ -96,7 +96,7 @@ pub(crate) async fn for_route(
     let (method, uri) = (request.method().clone(), request.uri().clone());
     let address = request.extensions().get::<Visitor>().map(|visitor| visitor.0);
     let this_server = request.extensions().get::<firewall::ThisServer>().is_some();
-    let call = request.extensions_mut().remove::<Internal>();
+    let call = request.extensions().get::<Internal>().cloned();
     let internal = call.as_ref().map(|call| call.label.as_str());
     let asked =
         preview::Asked { method: &method, uri: &uri, headers: request.headers(), this_server, internal };
@@ -281,7 +281,9 @@ impl<'a> Target<'a> {
         let wait = moving::replica_wait(self.state, &request);
         let found = moving::replica(self.state, self.route, self.matched, wait).await;
         let Some((upstream, at_replica)) = found else {
-            return moving::not_started(self.host, self.route, wants_a_page(&request));
+            // An app's call is told so in words, whatever it says it takes: nobody is there to see a page.
+            let browser = wants_a_page(&request) && request.extensions().get::<Internal>().is_none();
+            return moving::not_started(self.host, self.route, browser);
         };
         let path_and_query = query.map_or_else(|| path.to_owned(), |query| format!("{path}?{query}"));
         let app = (&self.state.client, upstream.as_str(), self.route);

@@ -31,6 +31,7 @@ tools/vm-test.sh build && tools/vm-test.sh ubuntu-24.04   # a fresh VM of a supp
 tools/conformance-test.sh   # every folder with a vercel.json in tools/conformance/sources.tsv deployed with no edits, held to deployed.txt (`--part k/n`; decision 0131)
 sudo env "PATH=$PATH" tools/walk.sh steps   # all of Weft on this machine, used as people, their agents and a browser do: 1 when a step does not do what it says (docs/e2e.md, "The walk"; every night in heavy.yml, decision 0243)
 sudo env "PATH=$PATH" tools/walk.sh changed   # the same, of only the areas that what differs from origin/main reaches; `tools/walk.sh changed --list` prints them and why, and needs no root
+tools/walk.sh new v0.1.12 origin/main   # what was merged between the two and gives users something: what is left to try by hand first, then what a step walks (decision 0237); needs no root
 WEFT_OPENSSH_USER=root WEFT_OPENSSH_PASSWORD="$(cat password-file)" cargo nextest run -p weft-adapter-ssh --features openssh --test-threads 1 openssh   # a port's contract against its real vendor (decision 0125; .github/workflows/vendors.yml)
 cargo nextest run -p weft-domain    # one crate's tests
 INSTA_UPDATE=always cargo nextest run -p weft-features snapshots   # after changing what the CLI prints or the API answers: rewrite their snapshots, then read the diff (decision 0122)
@@ -55,7 +56,7 @@ pnpm --dir web/dashboard build && WEFT_DASHBOARD_DIR=web/dashboard/out WEFT_TOKE
 pnpm --dir web/dashboard test   # its features in Chrome against the real control plane (after the build and `cargo build -p weft-control-plane`)
 node web/dashboard/tests/again.mjs deployments.feature:49   # one scenario or more (the line of `Scenario:` or of a row of `Examples`) ten times, each on a new control plane, and in how many runs each failed: does it hold? `--runs`, `--seconds` (180), `--json <file>`; needs what the line above does
 WEFT_E2E_DATABASE_DELAY_MS=70 tools/e2e/up.sh   # the stack with its database 70 ms a trip away, as production's is: what a visitor waits for there (tools/factory/stack.sh up takes it too)
-node web/dashboard/scripts/two-teams.mjs [projects] [servers]   # fills that stack, empty and open to sign-up, with two teams (15 and 5 each) whose servers call in until it is stopped: what the two timings below are run on (docs/e2e.md, flow 210)
+node web/dashboard/scripts/two-teams.mjs [projects] [servers]   # fills that stack, empty and open to sign-up, with two teams (15 and 5 each) whose servers call in until it is stopped: what the two timings below are run on (docs/e2e/210-*)
 node web/dashboard/scripts/api-timing.mjs [base] [login]   # against that stack: each call a dashboard page makes when it opens, four times, lowest and highest in ms (flow-timing.mjs beside it times the pages)
 pnpm --dir web/app-sdk test && pnpm --dir web/app-sdk typecheck   # @weftsh/app, the SDK an app imports (decision 0105)
 pnpm --dir web run lint    # ESLint, Prettier and Unslop's TS packs on every web package; `run format` writes Prettier's layout (decisions 0128, 0129)

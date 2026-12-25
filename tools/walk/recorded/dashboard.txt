@@ -18,7 +18,7 @@ $   (as da-own)
     freeze  previews after 15 idle minutes (default); production stays on (default)
     build   (the repository's or its framework's)
   = 0
-$ weft --json servers connect 127.0.0.5 --user deploy --port 2222
+$ weft --json servers connect 127.0.0.5 --user deploy --port 2222 --keep-key
 $   (as da-own)
   {
    "id": "srv_<id>",
@@ -287,12 +287,12 @@ projects
   fields: 
 project-deployments
   headings: gallery | Deployments
-  buttons: Sign out | Copy URL · production | Deploy a branch | Run details | Build output | 1 configuration warning | Copy URL · second | Runs a web process and 1 cron job | 2 configuration warnings | Promote second d61f6db rev_<id> | Copy URL · main production | Runs a web process, 1 cron job and background jobs | Roll back | Promote main d61f6db rev_<id> | Feedback
+  buttons: Sign out | Copy URL · production | Deploy a branch | Run details | 1 configuration warning | Copy URL · second | Runs a web process and 1 cron job | 2 configuration warnings | Promote second d61f6db rev_<id> | Remove preview second | Copy URL · main production | Runs a web process, 1 cron job and background jobs | Roll back | Promote main d61f6db rev_<id> | Feedback
   links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings | second--gallery-<scope>.preview.weft.localhost ↗ | Open · second | Open · main production
   fields: 
 project-variables
   headings: gallery | Variables
-  buttons: Sign out | Copy URL · production | Set a variable | Export encrypted .env | Edit API_KEY | Remove API_KEY | Edit GREETING | Remove GREETING | Feedback
+  buttons: Sign out | Copy URL · production | Set a variable | Edit API_KEY | Remove API_KEY | Edit GREETING | Remove GREETING | Export encrypted .env | Feedback
   links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings
   fields: 
 project-domains
@@ -321,8 +321,8 @@ project-access
   links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings | See networks
   fields: 
 project-settings
-  headings: gallery
-  buttons: Sign out | Copy URL · production | Change the production branch | Turn off auto-deploy | Turn on worker-only | Turn off branch previews | Change the root directory | Change the build settings | Change when apps freeze | Mute uptime alerts | Turn off recovery emails | Change the downtime delay | Change pause during deploys | Rotate gallery | Delete gallery | Feedback
+  headings: gallery | Deploys | Build | Running | Alerts
+  buttons: Sign out | Copy URL · production | Change the production branch | Turn off auto-deploy | Turn off branch previews | Change the root directory | Change the build settings | Turn on worker-only | Change when apps freeze | Rotate gallery | Mute uptime alerts | Turn off recovery emails | Change the downtime delay | Change pause during deploys | Delete gallery | Feedback
   links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings
   fields: 
 team-members
@@ -388,12 +388,12 @@ projects
   fields: 
 project-deployments
   headings: gallery | Deployments
-  buttons: Sign out | Copy URL · production | Deploy a branch | Run details | Build output | 1 configuration warning | Copy URL · second | Runs a web process and 1 cron job | 2 configuration warnings | Promote second d61f6db rev_<id> | Copy URL · main production | Runs a web process, 1 cron job and background jobs | Roll back | Promote main d61f6db rev_<id> | Feedback
+  buttons: Sign out | Copy URL · production | Deploy a branch | Run details | 1 configuration warning | Copy URL · second | Runs a web process and 1 cron job | 2 configuration warnings | Promote second d61f6db rev_<id> | Remove preview second | Copy URL · main production | Runs a web process, 1 cron job and background jobs | Roll back | Promote main d61f6db rev_<id> | Feedback
   links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings | second--gallery-<scope>.preview.weft.localhost ↗ | Open · second | Open · main production
   fields: 
 project-variables
   headings: gallery | Variables
-  buttons: Sign out | Copy URL · production | Set a variable | Export encrypted .env | Edit API_KEY | Remove API_KEY | Edit GREETING | Remove GREETING | Feedback
+  buttons: Sign out | Copy URL · production | Set a variable | Edit API_KEY | Remove API_KEY | Edit GREETING | Remove GREETING | Export encrypted .env | Feedback
   links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings
   fields: 
 project-domains
@@ -422,8 +422,8 @@ project-access
   links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings | See networks
   fields: 
 project-settings
-  headings: gallery
-  buttons: Sign out | Copy URL · production | Change the production branch | Turn off auto-deploy | Turn on worker-only | Turn off branch previews | Change the root directory | Change the build settings | Change when apps freeze | Mute uptime alerts | Turn off recovery emails | Change the downtime delay | Change pause during deploys | Rotate gallery | Delete gallery | Feedback
+  headings: gallery | Deploys | Build | Running | Alerts
+  buttons: Sign out | Copy URL · production | Change the production branch | Turn off auto-deploy | Turn off branch previews | Change the root directory | Change the build settings | Turn on worker-only | Change when apps freeze | Rotate gallery | Mute uptime alerts | Turn off recovery emails | Change the downtime delay | Change pause during deploys | Delete gallery | Feedback
   links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings
   fields: 
 team-members
@@ -489,12 +489,12 @@ projects
   fields: 
 project-deployments
   headings: gallery | Deployments
-  buttons: Sign out | Copy URL · production | Deploy a branch | Run details | Build output | 1 configuration warning | Copy URL · second | Runs a web process and 1 cron job | 2 configuration warnings | Promote second d61f6db rev_<id> | Copy URL · main production | Runs a web process, 1 cron job and background jobs | Roll back | Promote main d61f6db rev_<id> | Feedback
+  buttons: Sign out | Copy URL · production | Deploy a branch | Run details | 1 configuration warning | Copy URL · second | Runs a web process and 1 cron job | 2 configuration warnings | Promote second d61f6db rev_<id> | Remove preview second | Copy URL · main production | Runs a web process, 1 cron job and background jobs | Roll back | Promote main d61f6db rev_<id> | Feedback
   links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings | second--gallery-<scope>.preview.weft.localhost ↗ | Open · second | Open · main production
   fields: 
 project-variables
   headings: gallery | Variables
-  buttons: Sign out | Copy URL · production | Set a variable | Export encrypted .env | Edit API_KEY | Remove API_KEY | Edit GREETING | Remove GREETING | Feedback
+  buttons: Sign out | Copy URL · production | Set a variable | Edit API_KEY | Remove API_KEY | Edit GREETING | Remove GREETING | Export encrypted .env | Feedback
   links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings
   fields: 
 project-domains
@@ -523,8 +523,8 @@ project-access
   links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings | See networks
   fields: 
 project-settings
-  headings: gallery
-  buttons: Sign out | Copy URL · production | Change the production branch | Turn off auto-deploy | Turn on worker-only | Turn off branch previews | Change the root directory | Change the build settings | Change when apps freeze | Mute uptime alerts | Turn off recovery emails | Change the downtime delay | Change pause during deploys | Rotate gallery | Delete gallery | Feedback
+  headings: gallery | Deploys | Build | Running | Alerts
+  buttons: Sign out | Copy URL · production | Change the production branch | Turn off auto-deploy | Turn off branch previews | Change the root directory | Change the build settings | Turn on worker-only | Change when apps freeze | Rotate gallery | Mute uptime alerts | Turn off recovery emails | Change the downtime delay | Change pause during deploys | Delete gallery | Feedback
   links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings
   fields: 
 team-members
@@ -590,12 +590,12 @@ projects
   fields: 
 project-deployments
   headings: gallery | Deployments
-  buttons: Sign out | Copy URL · production | Deploy a branch | Run details | Build output | 1 configuration warning | Copy URL · second | Runs a web process and 1 cron job | 2 configuration warnings | Promote second d61f6db rev_<id> | Copy URL · main production | Runs a web process, 1 cron job and background jobs | Roll back | Promote main d61f6db rev_<id> | Feedback
+  buttons: Sign out | Copy URL · production | Deploy a branch | Run details | 1 configuration warning | Copy URL · second | Runs a web process and 1 cron job | 2 configuration warnings | Promote second d61f6db rev_<id> | Remove preview second | Copy URL · main production | Runs a web process, 1 cron job and background jobs | Roll back | Promote main d61f6db rev_<id> | Feedback
   links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings | second--gallery-<scope>.preview.weft.localhost ↗ | Open · second | Open · main production
   fields: 
 project-variables
   headings: gallery | Variables
-  buttons: Sign out | Copy URL · production | Set a variable | Export encrypted .env | Edit API_KEY | Remove API_KEY | Edit GREETING | Remove GREETING | Feedback
+  buttons: Sign out | Copy URL · production | Set a variable | Edit API_KEY | Remove API_KEY | Edit GREETING | Remove GREETING | Export encrypted .env | Feedback
   links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings
   fields: 
 project-domains
@@ -624,8 +624,8 @@ project-access
   links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings | See networks
   fields: 
 project-settings
-  headings: gallery
-  buttons: Sign out | Copy URL · production | Change the production branch | Turn off auto-deploy | Turn on worker-only | Turn off branch previews | Change the root directory | Change the build settings | Change when apps freeze | Mute uptime alerts | Turn off recovery emails | Change the downtime delay | Change pause during deploys | Rotate gallery | Delete gallery | Feedback
+  headings: gallery | Deploys | Build | Running | Alerts
+  buttons: Sign out | Copy URL · production | Change the production branch | Turn off auto-deploy | Turn off branch previews | Change the root directory | Change the build settings | Turn on worker-only | Change when apps freeze | Rotate gallery | Mute uptime alerts | Turn off recovery emails | Change the downtime delay | Change pause during deploys | Delete gallery | Feedback
   links: Weft | Projects | Servers | Marketplace | Team | ← Projects | gallery-<scope>.weft.localhost ↗ | Open · production | Deployments | Variables | Domains | Logs | Metrics | Jobs | Access | Settings
   fields: 
 team-members
@@ -733,7 +733,7 @@ $   (as da-own)
 < 200
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=3.4, db;dur=1.9;desc="11 statements"
+<   server-timing: total;dur=3.7, db;dur=1.7;desc="3 statements"
 <   x-content-type-options: nosniff
   {
    "id": "prj_<id>",

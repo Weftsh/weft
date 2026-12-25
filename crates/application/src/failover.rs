@@ -31,6 +31,7 @@ use weft_ports::{
 };
 
 use crate::connection_alerts::{self, ConnectionAlertError};
+use crate::less_memory::less_memory;
 use crate::moving::in_words;
 use crate::moving_words::repoint;
 use crate::offline::{WATCHER, not_reached};
@@ -204,17 +205,18 @@ where
         let (placements, moves) = (self.servers.placements().await?, self.servers.moving().await?);
         for step in failover::plan(failed, fleet, &placements, &moves, &spreads, now) {
             match step {
-                Failover::Move { app, to } => {
+                Failover::Move { app, to, memory_mb } => {
                     let caught = moves.iter().find(|m| caught_by(m, &app));
                     // A spread left over from before its project was private runs nothing (decision 0167).
                     let open = projects.iter().any(|p| p.id == app.project && !p.access.private);
                     let serving = open && spreads.iter().any(|s| serves(s, &app, &to));
-                    if self.servers.fail_over(&app, &to, failover::cutoff(now), now, &cancelled).await? {
+                    let cutoff = failover::cutoff(now);
+                    if self.servers.fail_over(&app, &to, memory_mb, cutoff, now, &cancelled).await? {
                         if let Some(moving) = caught {
                             self.stopped(&failed.team, &projects, moving, &cancelled).await?;
                         }
                         done.moved.push((app.clone(), to.clone()));
-                        let again = Again { app: &app, to: &to, serving };
+                        let again = Again { app: &app, to: &to, memory_mb, serving };
                         self.started_again(failed, again, fleet, &projects, &why).await?;
                     }
                 }
@@ -284,20 +286,22 @@ where
         projects: &[Project],
         why: &str,
     ) -> Result<(), FailoverError> {
-        let Again { app, to, serving } = again;
+        let Again { app, to, memory_mb, serving } = again;
         let words = in_words(projects, &app.project, app.environment);
         let what = if serving {
             format!("kept {words} serving on {to}, its home now: {} stopped answering", failed.id)
         } else {
             format!("started {words} again on {to}: {} stopped answering", failed.id)
         };
+        let target = fleet.iter().find(|s| &s.id == to);
         let mut detail = vec![why.to_owned()];
         if app.environment == EnvTarget::Production {
-            let address = fleet.iter().find(|s| &s.id == to).and_then(|s| s.address);
+            let address = target.and_then(|s| s.address);
             let domains = self.domains.list(&app.project).await?;
             let by_address = domains.iter().filter(|d| points_by_address(d, self.published));
             detail.extend(by_address.map(|domain| repoint(domain, to, address)));
         }
+        detail.extend(target.and_then(|s| less_memory(app.memory_mb, memory_mb, s)));
         self.log(&failed.team, what, detail.join("; ")).await
     }
 
@@ -321,11 +325,12 @@ where
     }
 }
 
-/// An app the failover started elsewhere: where, and whether a spread of it served there already.
+/// An app the failover started elsewhere: where, with how much memory, and whether a spread of it served there already.
 #[derive(Debug, Clone, Copy)]
 struct Again<'a> {
     app: &'a Placement,
     to: &'a ServerId,
+    memory_mb: u64,
     serving: bool,
 }
 

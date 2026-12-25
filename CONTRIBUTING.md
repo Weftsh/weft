@@ -27,8 +27,9 @@ for people and coding agents alike, and [docs/working](docs/working) the whole o
 - **Run the checks of what you changed** before you push: `cargo xtask check` and `cargo nextest run -p <crate>`.
   CI runs every gate your change reaches, and nothing merges unless each one is green. `cargo xtask affected` repeats
   them on your machine; `cargo xtask gates` runs everything.
-- **Try it for real.** Run the programs the way a user would (the core flows are in [docs/e2e.md](docs/e2e.md))
-  and say in the commit message what you ran and what it showed.
+- **Try it for real.** Run the programs the way a user would ([docs/e2e.md](docs/e2e.md) lists the core
+  flows, each a file that says how to run it), write the run down in the flow's file, and say in the commit message what
+  you ran and what it showed.
 - **Keep the docs true** in the same commit: the README, the guide, CLAUDE.md, the decisions.
 
 ## The changelog
@@ -45,6 +46,14 @@ One more commit is enough (`git commit --allow-empty -m 'Changelog: ...'`). To p
 refuse a change to a scenario in `specs/features` or to an operation in the contract
 (`crates/contracts/src/catalog*.rs`) without a note. Leave [CHANGELOG.md](CHANGELOG.md) alone: a release writes its
 section there from these notes, and that section becomes the release's notes.
+
+Beside such a note, a commit says what tries it, on a line of its own: the step of the walk that does, as
+`tools/walk/areas/<area>.mjs` names it, or why no machine can. The gates refuse a note with neither:
+
+```
+Walk: <area>: <step>
+Not walked: <why a machine cannot>
+```
 
 ## Decisions
 

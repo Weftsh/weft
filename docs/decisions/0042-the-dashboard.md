@@ -129,7 +129,7 @@ and what makes it safe and easy for an agent in a browser to drive?
   The pages are timed over 9 Mbps with 60 ms round trips, each step to its data on screen. With 50 projects and 50 servers
   a team the two lists ask the database for as long as with 15 and 5 (150–220 ms), but wait for a connection while the
   agents hold them all: 5.0–5.2 s with the ten connections of decision 0244, 1.1 s with 40 (#1046). To measure it again:
-  `docs/e2e.md`, flow 210.
+  `docs/e2e/210-*`.
 - **Moving around never loads the page again.** A click on a link to one of the dashboard's pages goes to Next's
   router (`src/navigation.tsx`), and a link that changes only the query (another tab) to the browser's own
   `history.pushState`, which the router follows with nothing to fetch. Links stay plain `<a href>`, so a link

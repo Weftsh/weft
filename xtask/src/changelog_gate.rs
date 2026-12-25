@@ -1,5 +1,6 @@
 //! What a change says in the changelog's place (decision 0110): a note in a message of one of its own commits, when it
-//! changes what users are promised; and nothing in `CHANGELOG.md` itself, which a release alone writes.
+//! changes what users are promised; beside a note, what tries it (`changelog_walk.rs`); and nothing in `CHANGELOG.md`
+//! itself, which a release alone writes.
 //!
 //! Every change adding its line in one place there cost 19 merges settled by hand in the day to 23 December 2026, and
 //! put lines under a release that did not have them (#362). The way before this one holds until a release's section
@@ -8,7 +9,7 @@
 use std::path::Path;
 use std::process::Command;
 
-use super::{FILE, is_release, promised};
+use super::{FILE, is_release, promised, walk};
 use crate::Result;
 use crate::affected;
 
@@ -42,9 +43,15 @@ pub(crate) fn hold(root: &Path, change: Change<'_>) -> Result {
     let changed = affected::changed_files(root, &before)?
         .ok_or_else(|| format!("git has no commit {before}, which this change is compared with"))?;
     let writes = changed.iter().any(|path| path == FILE);
-    if !writes && promised(&changed).is_none() {
-        return Ok(());
+    let notes = notes(root, &before, &own, None)?;
+    if writes || promised(&changed).is_some() {
+        says_it(root, &before, &changed, writes, &notes)?;
     }
+    if notes.is_empty() { Ok(()) } else { walk::hold(root, &before, &own, &notes) }
+}
+
+/// Refuses a change that needs a note and has none in `notes`, or `writes` in the changelog as only a release does.
+fn says_it(root: &Path, before: &str, changed: &[String], writes: bool, notes: &str) -> Result {
     let was = git(root, &["show", &format!("{before}:{FILE}")])?;
     let by_release = written_by_release(&was);
     if by_release && writes {
@@ -58,8 +65,8 @@ pub(crate) fn hold(root: &Path, change: Change<'_>) -> Result {
             .into());
         }
     }
-    let Some(what) = promised(&changed) else { return Ok(()) };
-    if (writes && !by_release) || !notes(root, &before, &own)?.is_empty() {
+    let Some(what) = promised(changed) else { return Ok(()) };
+    if (writes && !by_release) || !notes.is_empty() {
         return Ok(());
     }
     Err(format!(
@@ -128,9 +135,11 @@ fn unreleased(text: &str) -> impl Iterator<Item = &str> {
         .filter(|line| !line.trim().is_empty())
 }
 
-/// The notes of the commits `own` has and `before` does not.
-fn notes(root: &Path, before: &str, own: &str) -> Result<String> {
-    said(Command::new("sh").arg(root.join(SCRIPT)).args(["own", before, own]).current_dir(root))
+/// The notes of the commits `own` has and `before` does not, nor `released`.
+pub(super) fn notes(root: &Path, before: &str, own: &str, released: Option<&str>) -> Result<String> {
+    let mut script = Command::new("sh");
+    script.arg(root.join(SCRIPT)).args(["own", before, own]).args(released);
+    said(script.current_dir(root))
 }
 
 fn commit(root: &Path, name: &str) -> Result<String> {
@@ -151,7 +160,7 @@ fn met(root: &Path, base: &str) -> Result<String> {
     })
 }
 
-fn git(root: &Path, args: &[&str]) -> Result<String> {
+pub(super) fn git(root: &Path, args: &[&str]) -> Result<String> {
     said(Command::new("git").args(args).current_dir(root))
 }
 

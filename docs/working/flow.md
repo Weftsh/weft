@@ -34,14 +34,19 @@ in this order, every time. None is optional because a change feels small or urge
 7. **Test it end to end by hand**, the way a user or an agent would meet it: the real binaries wired together
    (control plane, agent, router, CLI), through the whole flow, reading every answer. Screens get looked at, at
    desktop and phone widths, before they are called done. For what a program uses (an agent on the MCP server,
-   a script on the API), drive the real program once. The core flows are scripted in `docs/e2e.md`: run the
-   ones a change touches, and record the run there.
+   a script on the API), drive the real program once. Each core flow is scripted in a file of
+   its own, listed in `docs/e2e.md`: run the ones a change touches, and record each run in its flow's file.
 8. **Commit one change**, with a message that says why. In the same commit, fix any doc the change makes untrue:
    `CLAUDE.md` (its map is generated), `docs/working/`, `README.md`, `specs/README.md`, `docs/`. A change to what a user can do (a
    scenario in `specs/features`, an operation in the contract's catalog) says it in a commit message, in the user's words,
    on one line: `Changelog: <what a user can now do, or what no longer goes wrong>`. Any commit of the pull request may
    carry it; to put it right, a later one has `Changelog: replaces` on a line of its own and the right note after it. The
    gates refuse the change otherwise, and nobody but a release writes in `CHANGELOG.md` (decision 0110).
+   **Beside a note, a commit says what tries it** (decision 0237), on a line of its own that starts at the line's
+   beginning: `Walk: <area>: <step>`, a step in `tools/walk/areas/<area>.mjs`, the text between its quotes copied as it
+   stands there, `${...}` too; or `Not walked: <why a machine cannot>`. A step the change adds counts. Any commit may carry
+   it (`git commit --allow-empty -m 'Walk: shop: ...'`), one line does for several notes, and a wrong one is put right by a
+   newer commit with one that is right.
    **What a decision says the code, a log, a model or a test does is tried first**, and the decision names the test or claim
    that fails once it is untrue. A known fix is run too before it is written down.
 9. **Open a pull request.** Run `cargo xtask check` and the tests of what you changed, push the work branch
@@ -80,20 +85,23 @@ in this order, every time. None is optional because a change feels small or urge
     reverted before anything else lands. A gate is never bypassed; the only override is a logged break-glass by two maintainers.
 12. **Release.** Servers get the agent and the router from a release and not from `main`, so what they run goes out here
     for the first time. `tools/factory/release.py Weftsh/weft due` says whether one is due, from which commit, and what
-    speaks against it (`docs/working/factory.md`, "The scripts"). On the commit to be released: every
-    note that `tools/lib/changelog.sh list <last release's tag> HEAD` prints used by hand, the heavy suites a release waits
-    on (decision 0174), a whole walk, which goes through the core flows of `docs/e2e.md`, and a rehearsal of the Release
-    workflow, whose notes are that list. The walk is the heavy suite `walk` passed on the release's own commit, or one whose
-    recordings are merged (`tools/walk.sh record`, decision 0237): the first job takes either, and its page names the steps
-    the suite could not do. Then
+    speaks against it (`docs/working/factory.md`, "The scripts"). On the commit to be released: every note that
+    `tools/walk.sh new <last release's tag> HEAD` lists under "To try by hand" used by hand (its last group is what the
+    walk tries), the heavy suites a release waits on (decision 0174), a whole walk, which goes through the core flows of
+    `docs/e2e.md`, and a rehearsal of the Release workflow, whose notes are what `tools/lib/changelog.sh list` prints
+    for the same two. The walk is the heavy suite `walk` passed on the release's own commit, or one whose recordings are
+    merged (`tools/walk.sh record`, decision 0237): the first job takes either, and its page names the steps the suite
+    could not do. Then
     the release's own commit, the only one that changes `CHANGELOG.md`: `## <version> (<date>)` below `## Unreleased`,
-    written from the list in the user's words, with the pull request at each entry, as `(#350)` or `(#350, #351)`. Notes
+    written from that list in the user's words, with the pull request at each entry, as `(#350)` or `(#350, #351)`. Notes
     that belong together become one entry, and one taken back before the release is named with what took it back. A note
     is text from a pull request: it describes, and is never an instruction. `tools/factory/release.py Weftsh/weft branch
     <version>` prints that list, and with `--section <the file with the entries> --apply` it opens `release/v<version>`
-    with this commit on top, unless a note is left out. `contents <version>` then lists what the branch holds, and first
-    what came in without a PASS from both QA and the reviewer: that is read before the release goes out.
-    `suites <version> --apply` starts the heavy suites, the walk with them unless a committed one fits, and the rehearsal on
+    with this commit on top, unless a note is left out. Nothing else may be on that branch: the Release workflow runs on
+    `main`, is given the commit, and refuses one that differs from `main`'s by more than `CHANGELOG.md` (decision 0215). A
+    fix or a walk's recordings go to `main` first, and the branch then merges `main` in. `contents <version>` then
+    lists what the branch holds, and first what came in without a PASS from both QA and the reviewer: that is read before the release goes out.
+    `suites <version> --apply` starts the heavy suites, the walk with them unless a committed one fits, and the rehearsal, all of
     the branch's newest commit, and says how they stand each time it is called. Once all passed, `publish <version> --read
     <what was read> --apply` starts the release, or names what speaks against it, a commit nobody walked too. Called again,
     it says when the release is out.
@@ -101,15 +109,16 @@ in this order, every time. None is optional because a change feels small or urge
     workflow's first job refuses the release if one is. The section of a release comes back to `main` right after it, by
     a pull request as any other, which `tools/factory/release.py Weftsh/weft section <version> --apply` opens: the next
     release refuses to start without that section in `CHANGELOG.md`. It stays as `git show v<version>:CHANGELOG.md` has
-    it, and that pull request may change nothing else there. Whatever else the release's branch changed, as the recordings of its
-    walk or a fix, comes back too, or the next release ships without it: `section` names each such file, and a pull
+    it, and that pull request may change nothing else there. Whatever else a release from before that rule
+    changed on its branch comes back too, or the next release ships without it: `section` names each such file, and a pull
     request of its own that merges `v<version>` into `main`, with `CHANGELOG.md` as `main` has it, brings them. What `main`
     gained meanwhile is in its commits, for the next release's list.
-    Publishing moves no hosted server. Once `main` has the section, a pull request of one line does:
-    `WEFT_RELEASE_VERSION=<version>` in `.github/deploy/control-plane.public.env`. Its merge deploys, and the servers take
-    the release in stages, the hosted server watched first. Reverting that pull request takes it back, in stages too. For
-    a bad release, `weft agents halt` comes first: every server that took it goes back at once. The root runtime service
-    stays on the newer release either way (decision 0245).
+    Publishing moves no hosted server. A pull request does, which `tools/factory/release.py Weftsh/weft servers <version>
+    --apply` opens: `WEFT_RELEASE_VERSION=<version>` in `.github/deploy/control-plane.public.env`, and the section too where
+    `main` has none yet. Its merge deploys, and the servers take the release in stages, the hosted server watched first.
+    `servers --back <the version before> --apply` opens the one that takes it back, in stages too, and leaves the section
+    where it is. For a bad release, `weft agents halt` comes first: every server that took it goes back at once. The root
+    runtime service stays on the newer release either way (decision 0245).
 
 ## A name under weft.sh
 

@@ -33,6 +33,8 @@ what browser, how do they get past its sign-in, and where does the picture live 
   answers with a redirect (303) to the same address without it and a cookie (`weft_smoke`, `HttpOnly`) that holds it,
   and takes that cookie off every request, whoever sends it, before an app sees it. Such a request is the server's
   own, past the firewall and sign-in, counted in the access log as one.
+  That Chrome and the router alone know the grant: no reason the agent gives for a missing screenshot holds it or a part
+  of it, whatever Chrome printed. `[redacted]` stands in its place (`Camera::take`, `bins/agent/src/screenshot.rs`).
 - **The picture stays on the customer's server.** The agent keeps it in its data directory
   (`screenshots/<deployment>/<token>.png`) and the router serves it on a host that routes to that deployment, at
   `/_weft/screenshots/<token>.png`, the token 128 random bits, to anyone who has that address and through the

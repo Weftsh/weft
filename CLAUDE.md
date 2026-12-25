@@ -25,7 +25,7 @@ that fewer changes need, which moves to `docs/working/rules.md`.
 | Why a rule below is there | `docs/working/rules.md` |
 | Why the code is as it is | `ls docs/decisions \| grep <word>`, then that one |
 | Reviewing, security questions, design review | `REVIEW.md`; `docs/threat-model.md` by section |
-| A user flow by hand | `grep -n "^## " docs/e2e.md`, then that section |
+| A user flow by hand | `ls docs/e2e/47-*` or `grep -il <word> docs/e2e/*.md`, then that one |
 
 ## Commands
 
@@ -41,7 +41,8 @@ sudo env "PATH=$PATH" tools/walk.sh changed   # the app used as people do, where
 tools/e2e/up.sh                       # the real programs together, for a walk by hand (down.sh stops them)
 ```
 
-Once a clone: `git config core.hooksPath .githooks`. Web packages: `pnpm` from `web/` or below, never from the root.
+Once a clone: `git config core.hooksPath .githooks`. Web packages: `pnpm` in `web/`, or `pnpm --dir web` from the root,
+which is no workspace: install nothing there.
 
 ## Spending few tokens
 
@@ -49,7 +50,7 @@ What a session costs is its context times its calls. Measured over a day here: n
 with 120,000 tokens, and half of what was written to the cache was written again after a wait.
 
 - **Look, then read.** `grep -n` first, then the function (`sed -n`), never a whole file over 200 lines. Never read whole:
-  `CHANGELOG.md`, `docs/e2e.md`, `docs/threat-model.md`, `docs/openapi.json`, `docs/working/known-fixes.md`, a lockfile.
+  `CHANGELOG.md`, `docs/threat-model.md`, `docs/openapi.json`, `docs/working/known-fixes.md`, a lockfile.
 - **Say little out loud.** Pipe a build or a test through `tail` or `grep`; `git diff --stat` before `git diff`.
 - **One change, one session, one small pull request**, merged as soon as it may be. A long branch is paid for at every
   merge.
@@ -70,7 +71,8 @@ with 120,000 tokens, and half of what was written to the cache was written again
   pull request's check `walk` is not CI: QA reads it.
 - A bug fix starts with a test that fails for the bug's reason. Never skip, delete, `#[ignore]` or loosen a test.
 - A change to the pipeline leaves it as fast or faster: time it before and after.
-- A user-facing change starts as a scenario in `specs/features`; a commit says it: `Changelog: <what a user gets>`.
+- A user-facing change starts as a scenario in `specs/features`; a commit says it: `Changelog: <what a user gets>`,
+  and what tries it: `Walk: <area>: <step>` (`tools/walk/areas`) or `Not walked: <why a machine cannot>`.
 - What two processes or people can do at once is modelled first (`specs/tla`, `docs/working/flow.md`).
 - A new check comes with the exact text that made it necessary as its test (made-up values for secrets).
 - The names in DNS and `RoutingTable.addresses` are not always a server's own address: edge servers and proxied domains

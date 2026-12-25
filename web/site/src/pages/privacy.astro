@@ -1,0 +1,211 @@
+---
+// What Weft keeps about people, why and for how long (#559). A page that is its own index: the question on the left,
+// its answer on the right, and a line for each period. No closing band: it sells nothing.
+import WithEmail from "../components/WithEmail.astro";
+import Base from "../layouts/Base.astro";
+import { PAGES } from "../content";
+import { PRIVACY, type Piece } from "../content-privacy";
+
+const parts: readonly { id: string; title: string; pieces: readonly Piece[] }[] = PRIVACY.parts;
+---
+
+<Base page={PAGES.privacy}>
+  <header class="wrap page-head head">
+    <h1>{PRIVACY.headline}</h1>
+    <div class="about">
+      <p class="updated">Last updated: {PRIVACY.updated}</p>
+      {PRIVACY.lead.map((text) => (
+        <p>
+          <WithEmail text={text} />
+        </p>
+      ))}
+    </div>
+  </header>
+
+  <div class="wrap parts">
+    <section class="part" aria-labelledby={PRIVACY.short.id}>
+      <h2 id={PRIVACY.short.id}>{PRIVACY.short.title}</h2>
+      <ul class="short">
+        {PRIVACY.short.lines.map((line) => (
+          <li>{line}</li>
+        ))}
+      </ul>
+    </section>
+    {parts.map(({ id, title, pieces }) => (
+      <section class="part" aria-labelledby={id}>
+        <h2 id={id}>{title}</h2>
+        <div class="said">
+          {pieces.map((piece) => {
+            if ("text" in piece) {
+              return (
+                <p>
+                  <WithEmail text={piece.text} />
+                </p>
+              );
+            }
+            if ("items" in piece) {
+              return (
+                <ul class="items">
+                  {piece.items.map(({ name, rest }) => (
+                    <li>
+                      <strong>{name}</strong>
+                      {rest}
+                    </li>
+                  ))}
+                </ul>
+              );
+            }
+            return (
+              <dl class="periods">
+                {piece.periods.map(({ name, period }) => (
+                  <div>
+                    <dt>{name}</dt>
+                    <dd>{period}</dd>
+                  </div>
+                ))}
+              </dl>
+            );
+          })}
+        </div>
+      </section>
+    ))}
+  </div>
+</Base>
+
+<style>
+  .head {
+    padding-top: clamp(48px, 5.7vw, 72px);
+    padding-bottom: clamp(40px, 4.4vw, 56px);
+  }
+
+  .about {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-width: 50em;
+  }
+
+  .updated {
+    color: var(--muted);
+    font-size: 15px;
+  }
+
+  .parts {
+    padding-bottom: 104px;
+    overflow-wrap: anywhere;
+  }
+
+  .part {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    gap: 20px 48px;
+    padding: 36px 0 44px;
+    border-top: 1px solid var(--rule);
+  }
+
+  .part:first-child {
+    border-top-color: var(--ink);
+  }
+
+  .part h2 {
+    font-size: 32px;
+    line-height: 1.15;
+  }
+
+  .said {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+
+  .said > p,
+  .items,
+  .short {
+    max-width: 42em;
+  }
+
+  .short,
+  .items {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .short {
+    gap: 14px;
+    color: var(--ink);
+    font: 400 25px/1.35 var(--serif);
+  }
+
+  .items {
+    gap: 10px;
+  }
+
+  .items li {
+    position: relative;
+    padding-left: 26px;
+  }
+
+  /* The clay thread a plan's list has on /pricing. */
+  .items li::before {
+    content: "";
+    position: absolute;
+    top: 0.8em;
+    left: 0;
+    width: 14px;
+    height: 2px;
+    background: var(--clay);
+    border-radius: 1px;
+  }
+
+  .items strong {
+    color: var(--ink);
+    font-weight: 500;
+  }
+
+  .periods {
+    margin: 0;
+  }
+
+  .periods div {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    gap: 2px 32px;
+    align-items: baseline;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .periods dd {
+    margin: 0;
+    color: var(--ink);
+    font: 400 22px/1.3 var(--serif);
+  }
+
+  @media (max-width: 860px) {
+    .part {
+      grid-template-columns: minmax(0, 1fr);
+      padding: 28px 0 36px;
+    }
+
+    .part h2 {
+      font-size: 28px;
+    }
+
+    .short {
+      font-size: 22px;
+    }
+  }
+
+  @media (max-width: 560px) {
+    .periods div {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .periods dd {
+      font-size: 20px;
+    }
+  }
+</style>

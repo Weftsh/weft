@@ -108,16 +108,22 @@ async fn answers_a_resolver_while_another_host_holds_all_the_connections_it_can(
     assert!(asked_on(&mut resolver, RecordType::A).await.is_some(), "another host's is taken and answered");
     // One it lets go of is one it may have again.
     drop(held);
-    for _ in 0..200 {
+    let within = Duration::from_secs(60);
+    let deadline = tokio::time::Instant::now() + within;
+    loop {
+        let last = tokio::time::Instant::now() >= deadline;
         let socket = TcpSocket::new_v4().unwrap();
         socket.bind(([127, 0, 0, 2], 0).into()).unwrap();
         let mut again = socket.connect(serving.address).await.unwrap();
         if asked_on(&mut again, RecordType::A).await.is_some() {
             return;
         }
+        assert!(
+            !last,
+            "a host that closed its connections is given no other in {within:?}: the last was closed"
+        );
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    panic!("a host that closed its connections is never given another");
 }
 
 #[tokio::test]
