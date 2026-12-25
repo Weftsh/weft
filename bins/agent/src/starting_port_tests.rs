@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use weft_adapter_fakes::{ManualClock, MemoryRuntime};
 use weft_domain::{Service, ServiceKind};
+use weft_ports::Runtime;
 use weft_testkit::TempDir;
 
 use super::{Apps, NotServing, WantedProcess};
@@ -81,4 +82,33 @@ fn waits_for_the_app_when_what_answered_on_its_port_has_let_go_of_it() {
     assert!(apps.listening().is_empty(), "published at a port nothing listens on");
     let why = served.unwrap_err().reason(id);
     assert!(why.contains(&format!("did not listen on its PORT ({port})")), "{why}");
+}
+
+/// Another program took the port and does not answer on it: the app could not listen there and ended, so it goes on
+/// another port (`specs/tla/AppPorts.tla`, `StartsAgain`), as it does where the program answers. One that ended by
+/// itself has nobody on its port, and is not tried again.
+#[test]
+fn an_app_that_ended_as_its_port_was_taken_goes_on_another() {
+    let data = TempDir::new("agent-starting-held");
+    let runtime = Arc::new(MemoryRuntime::default());
+    let apps =
+        Apps::new(data.path().to_path_buf(), Box::new(Arc::clone(&runtime)), Duration::from_secs(2), {
+            Box::new(ManualClock::at(0))
+        });
+    let id = "prj_1.rev_1.web";
+    let taken = weft_testkit::closed_port();
+    let port = taken.address().port();
+    let served = |port| {
+        runtime.die_on_start(1, "it could not listen");
+        runtime.start(&apps.process_spec(&web(id), Some(port)).unwrap()).unwrap();
+        apps.serving(&web(id), port, None)
+    };
+    let on_a_taken_one = served(port);
+    assert!(matches!(on_a_taken_one, Err(NotServing::Taken(at)) if at == port), "{on_a_taken_one:?}");
+    drop(taken);
+    let by_itself = served(port);
+    assert!(
+        matches!(&by_itself, Err(NotServing::Failed(why)) if why.contains("could not listen")),
+        "{by_itself:?}"
+    );
 }
