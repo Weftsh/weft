@@ -4,8 +4,8 @@ severity: error
 message: A server is told of the projects that are routed, not of every project
 note: |
   A project the operator took down is still the team's and still placed, but nothing of it runs (decision 0089). Listed
-  here for a server, its jobs were posted to a router with no route for it until each had died. Ask `routed_projects`,
-  which leaves it out.
+  here for a server, its jobs were posted to a router with no route for it until each had died. Ask
+  `Stores::routing_places` or `Stores::delivery_look`, which read what is taken down together with the projects.
 files:
   - bins/control-plane/src/http/deliveries.rs
   - bins/control-plane/src/http/routing_*.rs
@@ -15,10 +15,3 @@ rule:
   any:
     - pattern: $STATE.projects().list($$$)
     - pattern: $STATE.projects.list($$$)
-  not:
-    inside:
-      stopBy: end
-      kind: function_item
-      has:
-        field: name
-        regex: ^routed_projects$

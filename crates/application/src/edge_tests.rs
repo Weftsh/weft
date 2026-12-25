@@ -123,7 +123,7 @@ impl World {
     /// Both halves of a look, as the loop takes them.
     fn pass(&self) -> Vec<Activity> {
         let mut told = self.choose();
-        told.extend(block_on(self.edge().bring_provider(&self.cloud)).unwrap());
+        told.extend(block_on(self.edge().bring_provider(&self.cloud)).told.unwrap());
         told
     }
 
@@ -227,7 +227,7 @@ fn a_pass_routes_the_address_again_where_the_provider_lost_it() {
     world.clock.advance(Duration::from_secs(120));
     world.call_in(&world.id(1), 4096, true);
     world.choose();
-    assert!(block_on(world.edge().bring_provider(&world.cloud)).is_err());
+    assert!(block_on(world.edge().bring_provider(&world.cloud)).told.is_err());
     assert_eq!(world.routed_to(), Some(world.id(0)), "the provider could not be reached to move it");
     world.cloud.fail_routing(None);
     world.pass();
@@ -275,7 +275,7 @@ fn an_address_weft_still_publishes_is_not_given_back() {
     );
     let look = |seconds| {
         world.clock.advance(Duration::from_secs(seconds));
-        block_on(edge().bring_provider(&world.cloud)).unwrap();
+        block_on(edge().bring_provider(&world.cloud)).told.unwrap();
         world.cloud.addresses().len()
     };
     assert_eq!(look(3_600), 1, "the names are at it still");

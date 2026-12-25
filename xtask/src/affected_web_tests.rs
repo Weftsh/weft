@@ -36,7 +36,11 @@ fn paths_after<'a>(text: &'a str, before: &str) -> Vec<&'a str> {
 /// one another too.
 fn stand_ins(dir: &str, config: &str, read: impl Fn(&str) -> String) -> BTreeSet<String> {
     let started = paths_after(config, "node ").into_iter().filter_map(|path| from_root(dir, path));
-    let mut unread: Vec<String> = started.filter(|file| file.starts_with("tools/")).collect();
+    with_imports(started.filter(|file| file.starts_with("tools/")).collect(), read)
+}
+
+/// The files of `unread` and what each imports from its own folder, by way of one another too.
+fn with_imports(mut unread: Vec<String>, read: impl Fn(&str) -> String) -> BTreeSet<String> {
     let mut found = BTreeSet::new();
     while let Some(file) = unread.pop() {
         if !found.insert(file.clone()) {
@@ -69,6 +73,27 @@ fn every_stand_in_the_dashboards_tests_start_runs_the_dashboards_gate() {
         "the dashboard's tests run against {forgotten:?}, and a change to one alone does not run them: add it to \
          `DASHBOARD_INPUTS` in xtask/src/affected_web.rs"
     );
+}
+
+/// Playwright is there once the web lint has installed it, so that is where they run.
+#[test]
+fn every_file_the_walks_browser_tests_import_runs_them() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let tests: Vec<String> = crate::web_tests::Suite::Walk
+        .patterns(&root)
+        .unwrap()
+        .into_iter()
+        .map(|pattern| pattern.text)
+        .collect();
+    let read = with_imports(tests, |file| std::fs::read_to_string(root.join(file)).unwrap());
+    assert!(read.contains("tools/walk/browser.mjs") && read.contains("tools/walk/stack.mjs"), "{read:?}");
+    for file in read {
+        assert!(
+            plan_for(&files(&[file.as_str()]), &workspace()).web_lint,
+            "{file}: add it to `WEB_LINT_INPUTS`"
+        );
+    }
+    assert!(!plan_for(&files(&["tools/walk/areas/website.mjs"]), &workspace()).web_lint);
 }
 
 #[test]

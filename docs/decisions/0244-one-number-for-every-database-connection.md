@@ -24,9 +24,9 @@ and calls got 503. How are they shared, and how does the next failure say what i
   | 40 | 16 | 4 | 20 | 9 |
 
 - **Five is the fewest**: one listens for changes, three are for locks, and one answers. Fewer is refused at start.
-- **Looks at edges take nine sixteenths of the teams' locks** (`EdgePlaces` in `edge.rs`), and never the last. From about
-  fifteen connections on, a cloud that hangs leaves the others theirs. Below, a look may wait, 30 seconds a call.
-  Choosing a new holder waits for no place.
+- **Looks at edges take 9/16 of the teams' locks** (`EdgePlaces` in `edge.rs`), and never the last. From about
+  fifteen connections on, one that hangs leaves the others theirs. Below, looks may wait, 30 seconds each.
+  Choosing a holder, or a read after a move (0210), needs none.
 - **A connection is pinged before use only after 30 seconds without any** (#400). A dead or silent one is then replaced,
   unseen by its caller. One that dies or falls silent sooner may fail one call, never two: each is pinged as it is
   given back, for 2.5 seconds at most, then closed, and the pool opens another, up to what it keeps.
