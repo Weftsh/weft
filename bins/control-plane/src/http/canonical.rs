@@ -3,12 +3,12 @@
 //! uptime checks, ask here, so the dashboard, the CLI and MCP all say the same address. What only shows it takes the last
 //! known verdict on a domain (`last_known_among`); what acts on it has the domain looked at (`verified_domain`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::slice::from_ref;
 
 use weft_application::{CanonicalProduction, Reached, UptimeError};
-use weft_domain::{CustomDomain, DomainStatus, Project, ProjectId, Timestamp, canonical_domain};
-use weft_ports::DomainStore as _;
+use weft_domain::{CustomDomain, DomainStatus, Project, ProjectId, TeamId, Timestamp, canonical_domain};
+use weft_ports::{DomainStore as _, EdgeStore as _, MoveStore as _, ServerStore as _};
 
 use super::agent::unavailable;
 use super::failure::Failure;
@@ -98,13 +98,89 @@ pub(crate) async fn verified_domain<S: Stores>(
     state: &AppState<S>,
     project: &Project,
 ) -> Result<Option<String>, Failure> {
-    let Some(checks) = &state.domain_checks else { return Ok(None) };
+    if state.domain_checks.is_none() {
+        return Ok(None);
+    }
     let now = state.clock.now();
     let own = own_domains(state, project, now).await?;
-    let Some((_, domains, (host, reached))) = own.first() else { return Ok(None) };
+    Ok(looked_at(state, project, &own, now).await)
+}
+
+/// The verified one of `own`, `project`'s domains, if any is, looked at now unless it was within the last seconds.
+async fn looked_at<S: Stores>(
+    state: &AppState<S>,
+    project: &Project,
+    own: &[Own],
+    now: Timestamp,
+) -> Option<String> {
+    let (Some(checks), Some((_, domains, (host, reached)))) = (&state.domain_checks, own.first()) else {
+        return None;
+    };
     let statuses = checks.statuses(&project.team, domains, host, reached, now, false).await;
     let verified = domains.iter().zip(statuses.iter().map(DomainStatus::verified));
-    Ok(canonical_domain(verified).map(str::to_owned))
+    canonical_domain(verified).map(str::to_owned)
+}
+
+/// What the database says of where productions are served, read once for those of every team: the domains of each project
+/// that has any, and where the productions of each such project's team are reached. A domain is still looked at in DNS
+/// when it is asked for.
+#[derive(Debug)]
+pub(crate) struct ReadAhead<S: Stores> {
+    state: AppState<S>,
+    /// When all this was read. Which servers are online is judged as of then: by the time of a late check, one that
+    /// is well would look offline, only because nobody read again that it was heard from.
+    read_at: Timestamp,
+    domains: HashMap<ProjectId, Vec<(CustomDomain, ProjectId)>>,
+    reached: HashMap<TeamId, Reached>,
+}
+
+impl<S: Stores> AppState<S> {
+    /// Where each of `live` is served, projects of any team that all have something in production. Where they are
+    /// reached is read only if one has a domain.
+    pub(crate) async fn read_ahead(&self, live: &[Project]) -> Result<ReadAhead<S>, UptimeError> {
+        let read_at = self.clock.now();
+        let mut ahead =
+            ReadAhead { state: self.clone(), read_at, domains: HashMap::new(), reached: HashMap::new() };
+        if self.domain_checks.is_none() {
+            return Ok(ahead);
+        }
+        let ids: Vec<ProjectId> = live.iter().map(|project| project.id.clone()).collect();
+        for (domain, project) in self.custom_domains.of_projects(&ids).await? {
+            ahead.domains.entry(project.clone()).or_default().push((domain, project));
+        }
+        if ahead.domains.is_empty() {
+            return Ok(ahead);
+        }
+        let ids: Vec<ProjectId> = ahead.domains.keys().cloned().collect();
+        let edges = self.servers.edges().await?;
+        let placements = self.servers.placements_of(&ids).await?;
+        let moving = self.servers.moving().await?;
+        // Whenever a server was last heard from: an app placed on a quiet one is still reached there.
+        // ast-grep-ignore: fleet-read-for-a-call -- the uptime pass's, once a minute for every team: no call asks for it.
+        let fleet = self.servers.fleet(Timestamp::from_millis(0)).await?;
+        let mut teams: BTreeMap<&TeamId, BTreeSet<ProjectId>> = BTreeMap::new();
+        for project in live.iter().filter(|project| ahead.domains.contains_key(&project.id)) {
+            teams.entry(&project.team).or_default().insert(project.id.clone());
+        }
+        // Each team by its own rows alone.
+        for (team, live) in teams {
+            let edge = edges.iter().find(|edge| &edge.team == team);
+            let placements = placements.iter().filter(|p| live.contains(&p.project)).cloned().collect();
+            let servers = fleet.iter().filter(|server| &server.team == team).cloned().collect();
+            let moving = moving.iter().filter(|moving| &moving.team == team).cloned().collect();
+            ahead.reached.insert(team.clone(), Reached::among(edge, placements, live, servers, moving));
+        }
+        Ok(ahead)
+    }
+}
+
+impl<S: Stores> CanonicalProduction for ReadAhead<S> {
+    async fn verified_domain(&self, project: &Project) -> Result<Option<String>, UptimeError> {
+        let of = (self.domains.get(&project.id), self.reached.get(&project.team));
+        let (Some(domains), Some(reached)) = of else { return Ok(None) };
+        let own = own_among(&self.state, from_ref(project), domains, reached, self.read_at);
+        Ok(looked_at(&self.state, project, &own, self.state.clock.now()).await)
+    }
 }
 
 fn uptime_unread(failure: &Failure) -> UptimeError {

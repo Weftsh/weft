@@ -6,7 +6,7 @@ use weft_domain::{
 };
 use weft_ports::{DeploymentStore, DeploymentStoreError, Named, Routed, Standing};
 
-use crate::deployments_row::{Row, github_json, json, revision, smoke_json, status_text, stood, unavailable};
+use crate::deployments_row::{Row, github_json, json, revision, smoke_json, status_text, unavailable};
 use crate::{PgStores, corrupt, millis, readable};
 
 /// The columns a revision is read from, as a macro so every query stays a literal `concat!` builds.
@@ -311,29 +311,15 @@ impl DeploymentStore for PgStores {
         Ok(marked)
     }
 
-    /// Two reads whatever the number of projects: each one's newest revision, and the revision its alias serves.
     async fn standing(&self, projects: &[ProjectId]) -> Result<Vec<Standing>, DeploymentStoreError> {
-        let ids: Vec<&str> = projects.iter().map(ProjectId::as_str).collect();
-        let newest: Vec<Row> = sqlx::query_as(concat!(
-            "SELECT DISTINCT ON (project) ",
-            columns!(),
-            " FROM revisions WHERE project = ANY($1) ORDER BY project, seq DESC"
-        ))
-        .bind(&ids)
-        .fetch_all(&self.pool)
-        .await
-        .map_err(unavailable)?;
-        let production: Vec<Row> = sqlx::query_as(concat!(
-            "SELECT ",
-            joined_columns!(),
-            " FROM aliases a JOIN revisions r ON r.project = a.project AND r.id = a.current",
-            " WHERE a.project = ANY($1)"
-        ))
-        .bind(&ids)
-        .fetch_all(&self.pool)
-        .await
-        .map_err(unavailable)?;
-        Ok(stood(projects, newest, production))
+        crate::deployments_standing::standing(self, projects).await
+    }
+
+    async fn in_production(
+        &self,
+        projects: &[ProjectId],
+    ) -> Result<BTreeSet<ProjectId>, DeploymentStoreError> {
+        crate::deployments_standing::in_production(self, projects).await
     }
 
     /// Two reads whatever the number of projects: the newest deployment of each of their branches (`routed!`), and what

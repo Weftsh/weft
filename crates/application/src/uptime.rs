@@ -4,13 +4,13 @@
 //! them: a minute's check is claimed in the store before it is made, and its result moves the standing there.
 
 use weft_domain::{
-    Activity, Check, DOWN_AFTER, KEPT_UPTIME_CHECKS, Project, UptimeChange, answered, check_minute,
-    in_minutes, production_host, resolve_alert_prefs,
+    Activity, Check, DOWN_AFTER, KEPT_UPTIME_CHECKS, Project, ProjectId, UptimeChange, answered,
+    check_minute, in_minutes, production_host, resolve_alert_prefs,
 };
 use weft_ports::{
-    ActivityStore, ActivityStoreError, AlertStore, AlertStoreError, Clock, DeploymentStore,
-    DeploymentStoreError, ProjectStore, ProjectStoreError, Recorded, TellsOfUptime, UptimeProbe,
-    UptimeRecord, UptimeStore, UptimeStoreError, Word,
+    AbuseStoreError, ActivityStore, ActivityStoreError, AlertStore, AlertStoreError, Clock, DeploymentStore,
+    DeploymentStoreError, DomainStoreError, ProjectStore, ProjectStoreError, Recorded, ServerStoreError,
+    TellsOfUptime, UptimeProbe, UptimeRecord, UptimeStore, UptimeStoreError, Word,
 };
 
 use crate::uptime_mail::{self, MailCtx};
@@ -39,7 +39,10 @@ unavailable_from!(
     ProjectStoreError,
     DeploymentStoreError,
     ActivityStoreError,
-    AlertStoreError
+    AlertStoreError,
+    AbuseStoreError,
+    DomainStoreError,
+    ServerStoreError
 );
 
 /// One check made: what it found, and the change it made, if any (already in the activity log).
@@ -116,17 +119,14 @@ where
     }
 
     /// Every project with something in production: those a check is due for each minute. A worker-only
-    /// Dockerfile project (decision 0206) is skipped: it has no HTTP surface to probe.
+    /// Dockerfile project (decision 0206) is skipped: it has no HTTP surface to probe. So is one whose deployment in
+    /// production cannot be read, which the store says in its log.
     pub async fn due(&self) -> Result<Vec<Project>, UptimeError> {
-        let mut due = Vec::new();
-        for project in self.projects.all().await? {
-            if project.worker_only {
-                continue;
-            }
-            if self.deployments.alias(&project.id).await?.current().is_some() {
-                due.push(project);
-            }
-        }
+        let mut due = self.projects.all().await?;
+        due.retain(|project| !project.worker_only);
+        let ids: Vec<ProjectId> = due.iter().map(|project| project.id.clone()).collect();
+        let live = self.deployments.in_production(&ids).await?;
+        due.retain(|project| live.contains(&project.id));
         Ok(due)
     }
 

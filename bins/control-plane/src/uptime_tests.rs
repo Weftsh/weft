@@ -4,8 +4,9 @@ use std::sync::Mutex;
 
 use weft_adapter_fakes::ManualClock;
 use weft_application::NewProject;
-use weft_domain::{ProductionAlias, RevisionId, TeamId};
+use weft_domain::{ProductionAlias, RevisionId, RevisionStatus, TeamId};
 use weft_ports::DeploymentStore;
+use weft_testkit::deployment_store::revision;
 
 use super::*;
 use crate::http::tests::state;
@@ -56,6 +57,8 @@ impl World {
                 node_version: None,
             };
             let project = state.projects().create(&TeamId::parse(team).unwrap(), &new).await.unwrap();
+            let ready = revision("rev_1", project.id.as_str(), RevisionStatus::Ready, 0);
+            state.deployments.add_revision(ready).await.unwrap();
             let live = Some(RevisionId::parse("rev_1").unwrap());
             let alias = ProductionAlias::from_parts(live, Vec::new(), 1, 1, false);
             state.deployments.save_alias(&project.id, &alias, 0).await.unwrap();
