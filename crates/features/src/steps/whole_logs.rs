@@ -3,11 +3,11 @@
 //! router's address.
 
 use std::io::Read;
-use std::time::Duration;
 
 use cucumber::{given, then, when};
 use weft_contracts::RouterLinks;
 
+use super::https::ANSWERED_WITHIN;
 use super::projects::weft;
 use crate::world::{TOKEN, Weft};
 
@@ -19,7 +19,7 @@ fn get(router: &str, url: &str, host: Option<&str>) -> Result<(u16, Box<dyn Read
     let http: ureq::Agent = ureq::Agent::config_builder()
         .http_status_as_error(false)
         .max_redirects(0)
-        .timeout_global(Some(Duration::from_secs(10)))
+        .timeout_global(Some(ANSWERED_WITHIN))
         .build()
         .into();
     let response = http

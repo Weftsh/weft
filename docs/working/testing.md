@@ -28,6 +28,10 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
 - **A Rust test or a `weft-features` scenario you add or edit holds on a busy machine**: run `cargo xtask shake` before you
   push it, as CI does; `--scenario <file>:<line>` runs one scenario. One that fails there waits for a time; let it wait
   for what the code itself says, or hold the clock (`ManualClock`). A wider limit is no fix.
+- **A test that holds code to a time limit, or counts how often it asks again, has a clock of its own**: a busy machine uses
+  up 10 ms, or 2 seconds, while the code is right. In Rust `#[tokio::test(start_paused = true)]` and tokio's `Instant`; over a
+  real socket also a blocking task, as tokio moves that clock on while nothing else runs (`client_tests.rs` of
+  `weft-adapter-nameserver`). In a script, a `date` and a `sleep` put first in its `PATH` (`tools/lib/try-release_test.sh`).
 - **A step you change is tried in scenarios that use it**: `cargo xtask scenarios` names them after those the change adds
   or edits, at most 12 of `weft-features` and 4 of the dashboard. A step is its words, its function and the comments
   right above it; those come first. A change elsewhere in its file, such as in a helper, counts for every step there.

@@ -65,6 +65,7 @@ mod started_by_path;
 mod team_sql;
 mod test_programs;
 mod timed_steps;
+mod timed_waits;
 mod tlc;
 mod tool_hosts;
 mod tools_lib;

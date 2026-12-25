@@ -8,6 +8,7 @@ import { call, type AlertSettingsView, type Project } from "@weft/sdk";
 import { Button, Notice, RadioField, TextField, Words } from "@weft/ui";
 import { useState, type FormEvent } from "react";
 
+import { startsFrom } from "./current.tsx";
 import { Setting } from "./setting.tsx";
 import { delayState, pauseState } from "./uptime-alert-words.ts";
 import { asApiError, useOperation } from "./use-operation.ts";
@@ -92,7 +93,7 @@ interface FormProps {
   readonly onSaved: () => void;
 }
 
-function DelayForm({ project, team, onSaved }: FormProps) {
+const DelayForm = startsFrom("projects.get", function Delay({ project, team, onSaved }: FormProps) {
   const [choice, setChoice] = useState(delayChoice(project.downtime_alert_delay_seconds));
   const [error, setError] = useState<string>();
   const [saved, setSaved] = useState<string>();
@@ -163,9 +164,9 @@ function DelayForm({ project, team, onSaved }: FormProps) {
       {saved ? <Notice>{saved}</Notice> : null}
     </form>
   );
-}
+});
 
-function PauseForm({ project, team, onSaved }: FormProps) {
+const PauseForm = startsFrom("projects.get", function Pause({ project, team, onSaved }: FormProps) {
   const initial =
     project.pause_alerts_during_deploy === undefined ? "default" : project.pause_alerts_during_deploy ? "on" : "off";
   const [choice, setChoice] = useState(initial);
@@ -223,7 +224,7 @@ function PauseForm({ project, team, onSaved }: FormProps) {
       {saved ? <Notice>{saved}</Notice> : null}
     </form>
   );
-}
+});
 
 /** Project Settings rows for uptime mail (decision 0197). */
 export function UptimeAlertSettings({ project, onChanged }: { project: Project; onChanged: () => void }) {

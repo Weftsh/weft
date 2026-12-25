@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use weft_adapter_postgres::ProjectList;
-use weft_domain::{Job, ProjectId, RevisionId, TeamId, Timestamp};
+use weft_domain::{CustomDomain, Job, ProjectId, RevisionId, TeamId, Timestamp};
 use weft_ports::{
     AbuseStore, DeploymentStore, DomainStore, EdgeStore, JobQueue, MoveStore, ProjectStore, ServerStore,
     SpreadStore, StorageStore,
@@ -21,6 +21,15 @@ pub trait ReadProjectList: Sized {
     ) -> impl Future<Output = Result<ProjectList, String>> + Send
     where
         Self: crate::stores::Stores;
+
+    /// The custom domains of `project`, of those `read`.
+    fn domains_of(
+        state: &AppState<Self>,
+        read: &ProjectList,
+        project: &ProjectId,
+    ) -> impl Future<Output = Result<Vec<CustomDomain>, String>> + Send
+    where
+        Self: crate::stores::Stores;
 }
 
 fn said(error: impl std::fmt::Display) -> String {
@@ -34,6 +43,15 @@ impl ReadProjectList for Postgres {
         now: Timestamp,
     ) -> Result<ProjectList, String> {
         state.projects.project_list(team, now).await.map_err(said)
+    }
+
+    async fn domains_of(
+        _: &AppState<Self>,
+        read: &ProjectList,
+        project: &ProjectId,
+    ) -> Result<Vec<CustomDomain>, String> {
+        let own = read.domains.iter().filter(|(_, of)| of == project);
+        Ok(own.map(|(domain, _)| domain.clone()).collect())
     }
 }
 
@@ -79,5 +97,14 @@ impl ReadProjectList for InMemory {
             bucket: state.storage.connection(team).await.map_err(said)?.is_some(),
             projects,
         })
+    }
+
+    /// Asked for by themselves: where they are not checked, `project_list` leaves them out.
+    async fn domains_of(
+        state: &AppState<Self>,
+        _: &ProjectList,
+        project: &ProjectId,
+    ) -> Result<Vec<CustomDomain>, String> {
+        state.custom_domains.list(project).await.map_err(said)
     }
 }

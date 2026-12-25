@@ -729,3 +729,5 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
 - A spread that was put in the database by hand is gone, and `weft activity` says `stopped spreading <app>'s production to
   <server>`: the autoscaler ends one whose servers all used 30% of their processors or less for three minutes, also for a team
   with no cloud. Start the agents with `WEFT_CPUS=1`, and have the app keep one thread busy on its home.
+- `the endpoint is not at a public address` when a bucket at moto or `tools/e2e/s3.mjs` is connected on the test stack: `up.sh`
+  refuses private addresses for buckets, as production does. Start it with `WEFT_STORAGE_PRIVATE_ENDPOINTS=1 tools/e2e/up.sh`.

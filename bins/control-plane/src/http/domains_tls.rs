@@ -6,27 +6,24 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use weft_domain::{CustomDomain, HostTls, Project, Timestamp};
+use weft_domain::{CustomDomain, HostTls, ServerApps, TeamId, Timestamp};
 
-use super::super::app_states;
 use super::super::failure::Failure;
 use super::super::routing_table::table_for;
 use crate::state::{AppState, Stores};
 
-/// Why each of `domains`, `project`'s own, has no certificate, by its name; those with one, or of which no server says
-/// anything, are left out.
+/// Why each of `domains`, one project's, has no certificate, by its name; those with one, or of which no server says
+/// anything, are left out. `words` are what `team`'s servers said of their apps that is still fresh.
 pub(super) async fn troubles<S: Stores>(
     state: &AppState<S>,
-    project: &Project,
+    team: &TeamId,
     domains: &[CustomDomain],
+    words: Vec<ServerApps>,
 ) -> Result<BTreeMap<String, String>, Failure> {
-    if domains.is_empty() {
-        return Ok(BTreeMap::new());
-    }
     let now = state.clock.now();
     let names: BTreeSet<&str> = domains.iter().map(CustomDomain::as_str).collect();
     let mut said = Vec::new();
-    for word in app_states::fresh(state, &project.team).await? {
+    for word in words {
         let hosts: Vec<HostTls> = word.tls.into_iter().filter(|host| names.contains(host.host())).collect();
         if !hosts.is_empty() {
             said.push((word.server, hosts));
@@ -38,7 +35,7 @@ pub(super) async fn troubles<S: Stores>(
     }
     let mut believed = Vec::new();
     for (server, hosts) in said {
-        let table = table_for(state, &project.team, Some(&server)).await?;
+        let table = table_for(state, team, Some(&server)).await?;
         let routed: BTreeSet<&str> = table.routes.iter().map(|route| route.host.as_str()).collect();
         believed.extend(hosts.into_iter().filter(|host| routed.contains(host.host())));
     }

@@ -31,6 +31,16 @@ fn row(revision: &str, server: &str, minute: u64, requests: u64, p95_us: u64) ->
     }
 }
 
+/// The project's last `minutes` minutes at `now`, of `revision` or of all, as they are shown.
+async fn read_of(
+    store: &MemoryMetrics,
+    revision: Option<&str>,
+    minutes: Option<u64>,
+    now: Timestamp,
+) -> Result<Read, MetricStoreError> {
+    Ok(Read::of(store.read(&project(), revision, since(minutes, now)).await?, now))
+}
+
 #[test]
 fn reads_each_minute_summed_across_deployments_and_servers() {
     let store = MemoryMetrics::default();
@@ -42,7 +52,7 @@ fn reads_each_minute_summed_across_deployments_and_servers() {
     ];
     let now = Timestamp::from_millis(TWO + MINUTE + 30_000);
     block_on(metrics.record(&project(), rows, now)).unwrap();
-    let read = block_on(metrics.read(&project(), None, None, now)).unwrap();
+    let read = block_on(read_of(&store, None, None, now)).unwrap();
     let seen: Vec<_> =
         read.minutes.iter().map(|m| (m.at, m.totals.requests, m.totals.p95_us, m.totals.memory_mb)).collect();
     assert_eq!(seen, [(TWO, 15, 9_000, Some(100)), (TWO + MINUTE, 2, 1_000, Some(50))]);
@@ -58,8 +68,7 @@ fn reads_one_deployment_alone() {
         at(TWO),
     ))
     .unwrap();
-    let rev_2 = RevisionId::parse("rev_2").unwrap();
-    let read = block_on(metrics.read(&project(), Some(&rev_2), None, Timestamp::from_millis(TWO))).unwrap();
+    let read = block_on(read_of(&store, Some("rev_2"), None, Timestamp::from_millis(TWO))).unwrap();
     assert_eq!(read.minutes.iter().map(|m| m.totals.requests).collect::<Vec<_>>(), [5]);
 }
 
@@ -74,7 +83,7 @@ fn reads_the_last_hour_unless_asked_for_more_and_never_more_than_a_day() {
     let kept = block_on(metrics.record(&project(), rows, at(now))).unwrap();
     assert_eq!(kept, 4, "none from more than a day ago");
     let count = |minutes| {
-        block_on(metrics.read(&project(), None, minutes, Timestamp::from_millis(now))).unwrap().minutes.len()
+        block_on(read_of(&store, None, minutes, Timestamp::from_millis(now))).unwrap().minutes.len()
     };
     assert_eq!(count(None), 2, "the minute in progress and the 59 before it");
     assert_eq!(count(Some(61)), 3);
@@ -90,7 +99,7 @@ fn keeps_a_row_at_the_start_of_its_minute() {
         .unwrap();
     block_on(metrics.record(&project(), vec![row("rev_1", "srv_a", TWO + 41_000, 4, 1)], at(TWO + 41_000)))
         .unwrap();
-    let read = block_on(metrics.read(&project(), None, None, Timestamp::from_millis(TWO))).unwrap();
+    let read = block_on(read_of(&store, None, None, Timestamp::from_millis(TWO))).unwrap();
     assert_eq!(read.minutes.iter().map(|m| (m.at, m.totals.requests)).collect::<Vec<_>>(), [(TWO, 4)]);
 }
 
@@ -104,7 +113,7 @@ fn shows_no_minute_an_older_release_kept_from_the_future() {
         let then = at(row.minute);
         block_on(MetricStore::record(&store, &project(), vec![row], then)).unwrap();
     }
-    let read = block_on(Metrics { store: &store }.read(&project(), None, None, at(TWO))).unwrap();
+    let read = block_on(read_of(&store, None, None, at(TWO))).unwrap();
     assert!(read.minutes.is_empty(), "{read:?}");
 }
 
@@ -135,7 +144,7 @@ fn reads_the_fullest_instance_of_the_deployments_asked_about_and_when_it_was() {
     ];
     let now = at(TWO + 2 * MINUTE);
     block_on(metrics.record(&project(), rows, now)).unwrap();
-    let read = block_on(metrics.read(&project(), None, None, now)).unwrap();
+    let read = block_on(read_of(&store, None, None, now)).unwrap();
     let of = |at, used_mb, limit_mb| Some(Fullest { at, held: Fullness { used_mb, limit_mb } });
     assert_eq!(read.fullest(|id| id == "rev_1"), of(TWO + MINUTE, 84, 512), "the newest of those as full");
     assert_eq!(read.fullest(|_| true), of(TWO, 61, 256), "nearest its own limit, not the most memory");

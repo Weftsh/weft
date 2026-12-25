@@ -93,9 +93,10 @@ in this order, every time. None is optional because a change feels small or urge
     <version>` prints that list, and with `--section <the file with the entries> --apply` it opens `release/v<version>`
     with this commit on top, unless a note is left out. `contents <version>` then lists what the branch holds, and first
     what came in without a PASS from both QA and the reviewer: that is read before the release goes out.
-    `suites <version> --apply` starts the heavy suites and the rehearsal on the branch's newest commit, and says how they
-    stand each time it is called. Once all passed, `publish <version> --read <what was read> --apply` starts the release,
-    or names what speaks against it. Called again, it says when the release is out.
+    `suites <version> --apply` starts the heavy suites, the walk with them unless a committed one fits, and the rehearsal on
+    the branch's newest commit, and says how they stand each time it is called. Once all passed, `publish <version> --read
+    <what was read> --apply` starts the release, or names what speaks against it, a commit nobody walked too. Called again,
+    it says when the release is out.
     `tools/lib/changelog.sh check <version> <last release's tag> HEAD` says whether a note is left out, and the
     workflow's first job refuses the release if one is. The section of a release comes back to `main` right after it, by
     a pull request as any other, which `tools/factory/release.py Weftsh/weft section <version> --apply` opens: the next

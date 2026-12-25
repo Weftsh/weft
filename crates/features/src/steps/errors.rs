@@ -11,6 +11,8 @@ use weft_domain::Captured;
 use weft_domain::log_line::FieldValue;
 use weft_testkit::{TracedEvent, traced_through};
 
+use super::comes_to::comes_to;
+use super::https::ANSWERED_WITHIN;
 use crate::world::{TOKEN, Weft};
 
 /// Why the domains in memory say they do not answer.
@@ -41,18 +43,11 @@ impl Errors {
 
     /// The event of this name that PostHog has. It is sent on the side of the request.
     pub(crate) async fn event(&self, name: &str) -> Captured {
-        let sent = async {
-            loop {
-                let sent = self.posthog.captured();
-                if let Some(event) = sent.into_iter().find(|event| event.event == name) {
-                    return event;
-                }
-                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-            }
-        };
-        tokio::time::timeout(std::time::Duration::from_secs(10), sent)
-            .await
-            .unwrap_or_else(|_| panic!("no {name}"))
+        let named = |sent: &[Captured]| sent.iter().find(|event| event.event == name).cloned();
+        let sent = async || self.posthog.captured();
+        let place = format!("PostHog's events, {name} among them,");
+        comes_to(ANSWERED_WITHIN, &place, sent, |sent| named(sent).is_some()).await;
+        named(&self.posthog.captured()).expect("PostHog keeps what it was sent")
     }
 }
 

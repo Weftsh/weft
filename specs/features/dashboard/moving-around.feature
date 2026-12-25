@@ -2,7 +2,8 @@
 Feature: The dashboard: moving between its pages
   A member moves between the projects, a project's tabs, the servers and the team without the page loading again,
   and a page they have seen shows what it showed at once, then catches up with what changed (decision 0042, "Fast
-  by construction").
+  by construction"). That holds after a reload and in a new tab too, for as long as they stay signed in, and for nobody
+  else at that browser (decision 0263).
 
   Scenario: From the projects to a project and through its tabs, the page never loads again
     Given octocat is a member of the team
@@ -48,3 +49,138 @@ Feature: The dashboard: moving between its pages
     And I open the project "shop" from the list in a new tab
     Then the new tab shows the deployments of "shop"
     And this tab still shows the projects
+
+  Scenario: Where what keeps the answers cannot be loaded, nothing is kept and nobody is told
+    Given octocat is a member of the team
+    And the team has a project "shop" from "acme/shop"
+    And the code that keeps the answers cannot be loaded
+    When I open the dashboard
+    And I sign in with GitHub as "octocat"
+    And I open the project "shop" from the list
+    Then nothing of the team is left in the browser's storage
+    And the page says nothing went wrong
+
+  Scenario: No secret is ever in the browser's storage, and what is left out is not drawn until it comes
+    Given octocat is a member of the team
+    And the team has a project "shop" with a variable, a token, a bucket and a server that is not installed yet
+    When I open the dashboard
+    And I sign in with GitHub as "octocat"
+    And I visit every page and tab of "shop"
+    Then none of them left a secret in the browser's storage
+    When the API is slow to answer
+    Then the servers, reloaded, show that server without its key and its install, and the bucket without its key's id
+    When the API answers
+    Then the servers show how to install that server, and the id of the bucket's key
+
+  Rule: What I have seen is there at once after a reload and in a new tab
+
+    Background:
+      Given octocat is a member of the team
+      And the team has a project "shop" from "acme/shop"
+      And a server "srv_seen" with 128 MB has called in
+      When I open the dashboard
+      And I sign in with GitHub as "octocat"
+      And I have seen the servers, the project "shop" and the projects
+
+    Scenario: The projects, the servers and a project's page are there before the API has answered
+      Then what the browser keeps is under the team that the API named
+      When the API is slow to answer, and the team gets a project "blog"
+      Then the projects show "shop" after a reload and in a new tab, before the API has answered
+      And the servers show "srv_seen" after a reload and in a new tab, before the API has answered
+      And the page of "shop" shows "acme/shop" after a reload and in a new tab, before the API has answered
+      When I open the projects again
+      And the API answers
+      Then then I see the project "blog"
+
+    Scenario: Signing out leaves nothing of the team in the browser
+      When I sign out
+      Then I am asked to sign in
+      And nothing of the team is left in the browser's storage
+
+    Scenario: What a second tab keeps just after I signed out is gone once a page is opened
+      When a second tab waits for its answers as I sign out, and keeps one just after that
+      And I open the dashboard
+      Then nothing of the team is left in the browser's storage
+
+    Scenario: Another person who signs in on the same browser never sees what I saw
+      Given "hubot" is a member of the team
+      When the API is slow to answer
+      And "hubot" signs in on the same browser
+      Then nothing drawn since names "shop"
+      And nothing of the team is left in the browser's storage
+
+    Scenario Outline: Drawn after a reload, the projects go at once when the first answer says I am on <team>
+      When the API is slow to answer
+      Then the projects show "shop" after a reload, before the API has answered
+      When the first answer to come says that I am on <team>
+      Then the project "shop" goes at once
+      And nothing of the team is left in the browser's storage
+
+      Examples:
+        | team         |
+        | another team |
+        | no team      |
+
+    Scenario: A session that ended elsewhere takes down what is drawn, and shows the sign-in page
+      When the API is slow to answer
+      And my session ends elsewhere
+      Then the projects show "shop" after a reload, before the API has answered
+      When the API answers
+      Then I am asked to sign in
+      And nothing of the team is left in the browser's storage
+
+    Scenario: Autoscaling changed elsewhere since is what its choice says, once the API has answered
+      Given the team has a Hetzner account in "nbg1"
+      And I have seen the servers, with autoscaling in hetzner "Off"
+      When the API is slow to answer
+      And autoscaling in hetzner is set to "dry-run" elsewhere
+      Then autoscaling in hetzner shows "Off" after a reload, before the API has answered
+      When the API answers
+      Then autoscaling in hetzner shows "Dry run"
+
+    Scenario: What a server takes, changed elsewhere since, is changed from how it is now
+      When the API is slow to answer
+      And "srv_seen" is set to take "preview" elsewhere
+      Then what "srv_seen" takes, opened after a reload, is not there to change before the API has answered
+      When the API answers
+      Then what "srv_seen" takes is there to change, with only "Previews" chosen
+
+    Scenario: A project's setting, changed elsewhere since, is changed from how it is now
+      Given I have seen the settings of "shop"
+      When the API is slow to answer
+      And the production branch of "shop" is set to "release" elsewhere
+      Then the production branch of "shop", opened after a reload, is not there to change before the API has answered
+      When the API answers
+      Then the production branch is there to change, from "release"
+
+    Scenario: Where a variable applies, changed elsewhere since, is changed from how it is now
+      Given I have seen the variables of "shop", API_KEY among them
+      When the API is slow to answer
+      And API_KEY of "shop" is set to apply only in production elsewhere
+      Then API_KEY of "shop", opened after a reload, is not there to change before the API has answered
+      When the API answers
+      Then API_KEY is there to change, applying only in production
+
+    Scenario: The size of a cloud account's servers, changed elsewhere since, is changed from how it is now
+      Given the team has a Hetzner account in "nbg1"
+      And I have seen the servers, with autoscaling in hetzner "Off"
+      When the API is slow to answer
+      And the server size in hetzner is set to "cx42" elsewhere
+      Then the server size in hetzner, opened after a reload, is not there to change before the API has answered
+      When the API answers
+      Then the server size in hetzner is there to change, from "cx42"
+
+    Scenario: A cloud account's limit, raised elsewhere since, is not lowered by the click that raises it
+      Given the team has a Hetzner account in "nbg1" with a server in it
+      And I have seen the servers, with autoscaling in hetzner "Off"
+      When the API is slow to answer
+      And hetzner is let run up to 6 servers elsewhere
+      Then "Raise to 4" in hetzner's account, after a reload, cannot be pressed before the API has answered
+      When the API answers
+      Then hetzner's account no longer says "Raise to 4"
+      And the API lists hetzner in "nbg1" with up to 6 servers
+
+    Scenario: A browser that signed in before there were marks shows what comes and keeps nothing
+      When the browser has no mark of its sign-in
+      And I have seen the servers, the project "shop" and the projects again
+      Then nothing of the team is left in the browser's storage

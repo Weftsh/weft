@@ -23,6 +23,10 @@ Feature: The dashboard: what a page asks for as it opens
     When I open every page and every tab of "reads" by its address, and who I am is the first answer to come
     Then none asked for anything twice
 
+  Scenario: Nothing is asked for twice by a page that draws what I saw before
+    When I open every page and every tab of "reads" by its address, and each draws what I saw before
+    Then none asked for anything twice
+
   Scenario Outline: Whatever way I come back to <pages>, it asks again for what may have changed
     # Two projects, as the projects link to the networks from the second on.
     Given the team has a project "reads-too" from "acme/reads-too"

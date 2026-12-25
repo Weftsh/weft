@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use weft_domain::{EnvName, EnvTarget, ProjectId};
-use weft_ports::{EnvStore, EnvStoreError, StoredEnv};
+use weft_ports::{EnvStore, EnvStoreError, NamedEnv, StoredEnv};
 
 use crate::lock;
 
@@ -42,6 +42,16 @@ impl EnvStore for MemoryEnv {
     async fn list(&self, project: &ProjectId) -> Result<Vec<StoredEnv>, EnvStoreError> {
         self.reached()?;
         Ok(lock(&self.values).iter().filter(|((p, _, _), _)| p == project).map(|(_, v)| v.clone()).collect())
+    }
+
+    async fn names(&self, project: &ProjectId) -> Result<Vec<NamedEnv>, EnvStoreError> {
+        let named = |StoredEnv { name, target, write_only, updated_at, .. }| NamedEnv {
+            name,
+            target,
+            write_only,
+            updated_at,
+        };
+        Ok(self.list(project).await?.into_iter().map(named).collect())
     }
 }
 
