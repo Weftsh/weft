@@ -50,6 +50,12 @@ its own section, and no other change writes here: [decision 0110](docs/decisions
 - The checks of agent updates, and of a server waiting for a deploy, no longer fail on a slow machine while Weft works
   (#945).
 
+### Known
+
+- A call to another app in the private network is refused for about ten seconds while the app it calls moves to another
+  server, as in the releases before. The app's own visitors are not affected:
+  <https://github.com/Weftsh/weft/issues/1004>.
+
 ## 0.1.18 (2026-12-24)
 
 ### Previews
