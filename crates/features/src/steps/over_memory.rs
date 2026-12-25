@@ -69,10 +69,11 @@ impl Memory {
 async fn the_app_takes_too_much(world: &mut Weft, project: String) {
     let state = world.control_plane.as_ref().expect("the control plane is not running");
     let project = state.projects().get(&TeamId::first(), &project).await.unwrap();
-    super::uptime::kill_all_of(
+    let died = super::uptime::kill_all_of(
         &project.id,
         world.agent_data.as_ref().expect("no server is connected").path(),
     );
+    world.died.extend(died);
     for stops in world.memory.counted().of.values_mut() {
         stops.stopped += 1;
         stops.at_limit += 1;
