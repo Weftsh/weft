@@ -12,7 +12,7 @@ use weft_adapter_fakes::{
     FakeBuckets, FakeCloud, FakeGitHub, ManualClock, MemoryCertificates, MemoryResolver, RecordingAnalytics,
     SequentialIds, TestSealer,
 };
-use weft_adapter_postgres::PgStores;
+use weft_adapter_postgres::{PgStores, Shares};
 use weft_application::ServerKeys;
 use weft_domain::{
     AgentReport, BucketPlace, BuildEnd, CloudKind, CustomDomain, EnvTarget, Fullness, MinuteTotals,
@@ -43,6 +43,10 @@ pub(super) const PROJECT: &str = "app-0";
 /// A control plane on the database at `url`, set up as the hosted one is where that decides what a call reads: it checks
 /// custom domains and publishes its names.
 pub(super) async fn plane(url: &str) -> AppState<Postgres> {
+    plane_sharing(url, Shares::default()).await
+}
+
+async fn plane_sharing(url: &str, shares: Shares) -> AppState<Postgres> {
     let config = Config::from_env(|key| match key {
         "WEFT_TOKEN" => Some(TOKEN.to_owned()),
         "WEFT_AGENT_TOKEN" => Some(AGENT_TOKEN.to_owned()),
@@ -50,7 +54,7 @@ pub(super) async fn plane(url: &str) -> AppState<Postgres> {
         _ => None,
     })
     .unwrap();
-    let stores = PgStores::connect(url).await.unwrap();
+    let stores = PgStores::connect_sharing(url, shares).await.unwrap();
     let every = Postgres::every_store(&stores);
     let state =
         AppState::new(every, SequentialIds::default(), ManualClock::at(NOW), TestSealer::default(), &config)
@@ -66,9 +70,9 @@ pub(super) async fn plane(url: &str) -> AppState<Postgres> {
 }
 
 /// `plane`, with what else the hosted one is set up with that adds a read to a server's calls: analytics, signing in
-/// with GitHub, and its own log lines sent on.
-pub(super) async fn hosted(url: &str) -> AppState<Postgres> {
-    plane(url)
+/// with GitHub, and its own log lines sent on. Its connections are shared as `shares` says.
+pub(super) async fn hosted(url: &str, shares: Shares) -> AppState<Postgres> {
+    plane_sharing(url, shares)
         .await
         .with_analytics(RecordingAnalytics::default())
         .with_github(Arc::new(FakeGitHub::default()))
@@ -146,23 +150,28 @@ pub(super) async fn moved(state: &AppState<Postgres>, size: usize) {
     }
 }
 
-/// Gives `octocat`'s `project` as many as `size` deployments, ten of them previews whose build waits.
-pub(super) async fn deployed(state: &AppState<Postgres>, project: &str, size: usize) {
+/// Gives `octocat`'s `project` as many as `size` deployments, ten of them previews whose build waits: those it made that
+/// wait.
+pub(super) async fn deployed(state: &AppState<Postgres>, project: &str, size: usize) -> Vec<RevisionId> {
     let id = TeamId::parse("team_octocat").unwrap();
     let jar = cookie(&signed_in(state, "octocat").await);
     let team = Team { state, app: router(state.clone()), login: "octocat", id, jar };
     let path = format!("projects/{project}/deployments");
     let project = state.projects().get(&team.id, project).await.unwrap().id;
     let had = state.deployments().list(&project).await.unwrap().revisions.len();
+    let mut waiting = Vec::new();
     for i in had..size {
         let branch = json!({"branch": format!("feature/{i}")});
         let started = team.ask(Method::POST, &path, Some(branch)).await;
+        let revision = RevisionId::parse(started["id"].as_str().unwrap()).unwrap();
         if i + 10 < size {
-            let revision = RevisionId::parse(started["id"].as_str().unwrap()).unwrap();
             let failed = BuildEnd::Failed("It did not build".to_owned());
             state.deployments().finish(&project, &revision, failed, Vec::new(), None, None).await.unwrap();
+        } else {
+            waiting.push(revision);
         }
     }
+    waiting
 }
 
 /// Spreads `octocat`'s `project` from its home to two servers more, which serve it.

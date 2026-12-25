@@ -85,6 +85,7 @@ mod routing_edge_spreads;
 mod routing_memory;
 mod routing_moves;
 mod routing_published;
+mod routing_read;
 mod routing_routers;
 mod routing_spreads;
 mod routing_table;

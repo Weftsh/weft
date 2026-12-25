@@ -11,12 +11,12 @@ use weft_adapter_fakes::MemoryDns;
 use weft_adapter_postgres::Shares;
 use weft_contracts::weft_lines::WEFT_LINES_ROUTE;
 use weft_contracts::{AGENT_ROUTES, Method, VERSION};
-use weft_domain::{MinuteTotals, ServerId, TeamId};
+use weft_domain::{MinuteTotals, RevisionId, RevisionStatus, ServerId, TeamId};
 use weft_ports::{MINUTE_MS, ServerStore};
 
 use super::super::session_tests::send;
-use super::relay::{Counted, Relay, new_database, run};
-use super::{MOST_CALLS, teams, verdict_in};
+use super::relay::{Counted, Relay, Trip, new_database, run};
+use super::{teams, verdict_in};
 use crate::http::router;
 use crate::names::publish_once;
 use crate::state::{AppState, Postgres};
@@ -74,12 +74,18 @@ const NOT_REPEATED: [(Route, &str); 8] = [
 
 #[tokio::test]
 async fn each_call_a_server_repeats_makes_its_numbers_for_a_team_of_one() {
-    hold(1, |(_, _, one, _)| one).await;
+    hold(1, Duration::ZERO, |(_, _, one, _)| one).await;
+}
+
+/// What a call costs is its own, however late its connections are back: the pool opens another where none is.
+#[tokio::test]
+async fn a_database_that_answers_pings_late_changes_no_number() {
+    hold(1, Duration::from_millis(10), |(_, _, one, _)| one).await;
 }
 
 #[tokio::test]
 async fn each_call_a_server_repeats_makes_its_numbers_for_a_team_of_fifty() {
-    hold(50, |(_, _, _, fifty)| fifty).await;
+    hold(50, Duration::ZERO, |(_, _, _, fifty)| fifty).await;
 }
 
 #[test]
@@ -113,8 +119,8 @@ fn a_route_with_neither_is_named() {
     assert_eq!(unnumbered(&[AGENT_ROUTES, &[made_up]].concat()), ["POST /v1/agent/weather"]);
 }
 
-/// Counts every call for a team of `size` and says all that is wrong at once.
-async fn hold(size: usize, numbers: fn(Call) -> Cost) {
+/// Counts every call for a team of `size`, whose database answers each ping `late`, and says all that is wrong at once.
+async fn hold(size: usize, late: Duration, numbers: fn(Call) -> Cost) {
     let database = new_database(&format!("agents_{size}")).await;
     let state = teams::plane(&database).await;
     teams::two_teams(&state, size).await;
@@ -123,13 +129,15 @@ async fn hold(size: usize, numbers: fn(Call) -> Cost) {
     run(&database, nothing_waits).await;
     let mut wrong = String::new();
     println!("a server of a team of {size}: statements and pings");
+    let mut waiting = Vec::new();
     for row in AGENT_CALLS {
         let ((call, route, ..), (statements, pings)) = (row, numbers(row));
         if call == WHILE_ONE_WAITS {
-            teams::deployed(&state, teams::PROJECT, 3).await;
+            waiting = teams::deployed(&state, teams::PROJECT, 3).await;
         }
-        let made = count(&database, call, route).await;
+        let made = count(&database, late, call, route).await;
         if call == WHILE_ONE_WAITS {
+            still_waits(&state, &waiting).await;
             run(&database, nothing_waits).await;
         }
         println!("{call:>32} {:>3} {:>3}", made.trips.len(), made.pings);
@@ -140,16 +148,28 @@ async fn hold(size: usize, numbers: fn(Call) -> Cost) {
     assert!(wrong.is_empty(), "{wrong}");
 }
 
-/// What `call` costs srv_octocat_0 once every connection it gets has prepared its statements, counted until each is back
+/// Without a build that waits to the end, `WHILE_ONE_WAITS` would be `a held claim` once more. One a server took is not
+/// told here but by its answer, which is then not empty.
+async fn still_waits(state: &AppState<Postgres>, builds: &[RevisionId]) {
+    let team = TeamId::parse("team_octocat").unwrap();
+    let project = state.projects().get(&team, teams::PROJECT).await.unwrap().id;
+    let revisions = state.deployments().list(&project).await.unwrap().revisions;
+    let waits = revisions.iter().filter(|r| builds.contains(&r.id) && r.status == RevisionStatus::Building);
+    assert_eq!(waits.count(), 1, "{WHILE_ONE_WAITS}: no build waited to the end: {revisions:?}");
+}
+
+/// What `call` costs srv_octocat_0, but for the statements a connection prepares as it first runs them: which one gets
+/// which is chance, so no number of calls before is sure to have prepared them all. Counted until each connection is back
 /// in the pool.
-async fn count(database: &str, call: &str, (method, path): Route) -> Counted {
-    let relay = Relay::to(database).await;
-    let state = teams::hosted(&relay.url).await;
-    let (key, kept) = (teams::key_of(&state, SERVER), Shares::default().kept());
+async fn count(database: &str, late: Duration, call: &str, (method, path): Route) -> Counted {
+    let relay = Relay::late(database, late).await;
+    // One opened while a call waits is given back unused where another was back first, and its pings would be the call's.
+    let shares = Shares::default().all_kept();
+    let state = teams::hosted(&relay.url, shares).await;
+    let (key, kept) = (teams::key_of(&state, SERVER), shares.kept());
     // Only a batch of Weft's own lines is from a server that is switched on: a claim of such a one is answered with more.
     let (team, server) = (TeamId::parse("team_octocat").unwrap(), ServerId::parse(SERVER).unwrap());
-    let sends_lines = path == WEFT_LINES_ROUTE.1;
-    assert!(state.servers.send_lines(&team, &server, sends_lines).await.unwrap());
+    assert!(state.servers.send_lines(&team, &server, path == WEFT_LINES_ROUTE.1).await.unwrap());
     let app = router(state.clone());
     let ask = async |body: &Option<Value>| {
         relay.all_given_back(kept).await;
@@ -163,7 +183,7 @@ async fn count(database: &str, call: &str, (method, path): Route) -> Counted {
     let table = send(&app, Verb::GET, "/v1/agent/routes", &[(header::AUTHORIZATION, &key)], None).await;
     let etag = table.headers[header::ETAG].to_str().unwrap();
     let body = body(&state, path, etag).await;
-    // A held claim's statements are prepared by one that is answered at once, in place of a second for each.
+    // What only a control plane's first call reads is read by one before, which is not held for a second.
     let mut at_once = body.clone();
     let held = at_once.as_mut().is_some_and(|body| body.get("wait_seconds").is_some());
     if let Some(claim) = at_once.as_mut().filter(|_| held) {
@@ -171,20 +191,13 @@ async fn count(database: &str, call: &str, (method, path): Route) -> Counted {
         let changed = if path == CLAIM.1 { ("routes", json!("another")) } else { ("wait_seconds", json!(0)) };
         claim[changed.0] = changed.1;
     }
-    for _ in 0..MOST_CALLS {
-        if ask(&at_once).await.1.prepares() {
-            continue;
-        }
-        let began = Instant::now();
-        let (answer, made) = ask(&body).await;
-        if made.prepares() {
-            continue;
-        }
-        assert!(!held || began.elapsed() >= Duration::from_secs(1), "{call} was not held");
-        did_its_work(call, path, held, &answer);
-        return made;
-    }
-    panic!("{call} still prepares a statement after {MOST_CALLS} times");
+    ask(&at_once).await;
+    let began = Instant::now();
+    let (answer, mut made) = ask(&body).await;
+    assert!(!held || began.elapsed() >= Duration::from_secs(1), "{call} was not held");
+    did_its_work(call, path, held, &answer);
+    made.trips.retain(|trip| !matches!(trip, Trip::Prepared(_)));
+    made
 }
 
 /// Holds `answer` to what a call that did all its work is told: one that was refused its work costs less.
