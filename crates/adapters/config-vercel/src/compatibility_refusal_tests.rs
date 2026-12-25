@@ -221,7 +221,10 @@ fn leaves_patterns_whose_text_does_not_say_how_long_they_take() {
     let given = |has: Vec<Value>| json!({ "source": "/a", "destination": "/b", "has": has });
     let any_case = "(?i)[\\^A-\u{10ffff}]";
     let behind = format!("{}a{}", "(?<=".repeat(12), "+)b".repeat(12));
+    let again = |item: &str| vec![given(vec![host(format!("(?i)[!-\u{10ffff}{}]", item.repeat(1_000)))])];
     let files = [
+        ("a property again and again in one class", again("\\p{Any}")),
+        ("one class less another again and again", again("--a")),
         ("conditions in any case", vec![given(vec![host(any_case.to_owned()); 1_400])]),
         (
             "sources in any case",
@@ -253,5 +256,18 @@ fn reads_the_patterns_people_write_with_counts_in_them() {
             .collect();
         let report = analyze(&json!({ "redirects": rules }));
         assert_eq!((report.grade, paths(&report.warnings)), (CompatibilityGrade::A, vec![]), "{source}");
+    }
+}
+
+/// The second was "too much to check" by itself, and a deploy takes it.
+#[test]
+fn reads_the_patterns_people_write_for_any_case() {
+    for (value, times) in
+        [("(?i)[\\w.-]+\\.example\\.com", 100), ("(?i)\\w{1,100}", 1), ("(?i)[a-z0-9-]{1,63}", 100)]
+    {
+        let rule =
+            json!({ "source": "/a", "destination": "/b", "has": [{ "type": "host", "value": value }] });
+        let report = analyze(&json!({ "rewrites": vec![rule; times] }));
+        assert_eq!((report.grade, paths(&report.warnings)), (CompatibilityGrade::A, vec![]), "{value}");
     }
 }

@@ -12,8 +12,12 @@ use crate::condition_check::expression;
 const NAMED: usize = 30;
 /// A letter's class (`\w`, `\p{L}`), or one written out that holds one.
 const LETTERS: usize = 300;
-/// A class read in any case that may hold most characters: each of them is looked up.
-const ANY_CASE: usize = 5_000;
+/// Two wide sets of characters in a class put together.
+const PUT_TOGETHER: usize = 60;
+/// Each character of a class looked up in any case: a few, letters (`\w`), or every character there is.
+const FEW: usize = 5;
+const EVERY_LETTER: usize = 1_000;
+const EVERY_CHARACTER: usize = 10_000;
 
 /// The work of compiling a route's `source` and conditions, one for about a microsecond of a release build, and rather
 /// too much than too little.
@@ -62,31 +66,37 @@ fn own_work(expr: &Expr) -> usize {
 }
 
 /// The work of a class: `\w`, or `[...]` with what is in it.
+///
+/// Read in any case, a class is looked up character by character, and not once: at each property, at the end of each
+/// class in it, and twice at each `&&`, `--` or `~~`. So each character that can be part of one of those counts as a
+/// look-up of all the class may hold, and that is every character there is unless it is plain that it holds less. Read
+/// as it is written, what such a character begins is only put together with the rest.
 fn class_work(class: &str, any_case: bool) -> usize {
-    let (mut wide, mut ranges, mut sets, mut before) = (false, false, 0_usize, None);
-    let mut once = class.len().saturating_add(10);
-    for c in class.chars() {
-        match (before, c) {
-            // `\d`, `\s` and what stands for one character are small; `\D`, `\S` and any other letter may not be.
-            (Some('\\'), c) if c.is_ascii_alphabetic() => {
-                once = once.saturating_add(NAMED);
-                wide |= !"dstnrfv".contains(c);
-            }
-            (Some('\\'), _) => {}
-            // A class in a class that is all but what it names. The outermost is turned round after it is read.
-            (Some('['), '^') if sets > 1 => wide = true,
-            (Some(':'), '^') => wide = true,
-            (_, '[' | '&' | '~') => sets += 1,
-            (_, '-') => ranges = true,
-            _ => wide |= ranges && !c.is_ascii(),
+    let (mut letters, mut most) = (false, false);
+    let (mut named, mut look_ups, mut before) = (0_usize, 0_usize, None);
+    for (at, c) in class.char_indices() {
+        if before == Some('\\') && c.is_ascii_alphabetic() {
+            named = named.saturating_add(NAMED);
+            letters |= c == 'w';
+            // `\d`, `\s` and what stands for one character are small. Any other letter may be anything.
+            most |= !"dstnrfvw".contains(c);
+        } else {
+            // A `^` turns round the class it begins. The outermost is turned round after it is looked up.
+            most |= !c.is_ascii() || (c == '^' && at != 1);
         }
+        look_ups = look_ups.saturating_add(usize::from("[\\&-~".contains(c)));
         before = if before == Some('\\') { None } else { Some(c) };
     }
-    match (wide, any_case) {
-        (false, _) => once,
-        (true, false) => once.saturating_add(LETTERS),
-        (true, true) => once.saturating_add(ANY_CASE.saturating_mul(sets.max(1))),
-    }
+    let once = class.len().saturating_add(10).saturating_add(named);
+    let once = if letters || most { once.saturating_add(LETTERS) } else { once };
+    let held = match (most, letters) {
+        (true, _) if !any_case => PUT_TOGETHER,
+        _ if !any_case => 0,
+        (true, _) => EVERY_CHARACTER,
+        (false, true) => EVERY_LETTER,
+        (false, false) => FEW,
+    };
+    once.saturating_add(held.saturating_mul(look_ups))
 }
 
 #[cfg(test)]

@@ -1,6 +1,8 @@
 //! Holds the count of a route's work to what the compiler does: what is repeated, looked behind for or read in any case.
 
-use super::{ANY_CASE, LETTERS, pattern_work, route_work};
+use fancy_regex::Expr;
+
+use super::{EVERY_CHARACTER, LETTERS, PUT_TOGETHER, class_work, pattern_work, route_work};
 use crate::{Conditions, RouteCondition};
 
 const WIDE: &str = "[\\^A-\u{10ffff}]";
@@ -30,10 +32,39 @@ fn a_number_in_a_class_counts_nothing() {
 #[test]
 fn a_wide_class_in_any_case_is_dear_however_it_is_asked_for() {
     for pattern in [format!("(?i){WIDE}"), format!("(?i:{WIDE})"), "(?i)\\W".to_owned()] {
-        assert!(pattern_work(&pattern) > ANY_CASE, "{pattern}");
+        assert!(pattern_work(&pattern) > EVERY_CHARACTER, "{pattern}");
     }
     assert!(pattern_work(WIDE) < 1_000);
     assert!(pattern_work("(?i)[a-z0-9]") < 1_000, "a small one is looked up at once");
+    assert!(pattern_work("(?i)[\\w.-]") < EVERY_CHARACTER, "letters are far from every character");
+}
+
+/// Each reads the whole set again in any case, and 64 KB of `\p{Any}` took 70 s (25 December 2026).
+#[test]
+fn whatever_may_look_a_wide_class_up_again_is_counted_each_time() {
+    let again =
+        ["\\p{Any}", "\\P{L}", "\\pL", "\\p{Any}a", "\\D", "[^a]", "[:^alpha:]", "--a", "&&\\w", "~~[a]"];
+    for item in again {
+        let pattern = format!("(?i)[!-\u{10ffff}{}]", item.repeat(1_000));
+        assert!(Expr::parse_tree(&pattern).is_ok(), "{item}");
+        assert!(pattern_work(&pattern) > 1_000 * EVERY_CHARACTER, "{item}");
+    }
+}
+
+/// 2 KB of it took 25 ms as it is written, three times what was counted.
+#[test]
+fn wide_sets_put_together_are_counted_each_time() {
+    let together = |times: usize| format!("[{}]", "\\pL[^\\w]".repeat(times));
+    assert!(pattern_work(&together(1_000)) > 1_000 * 3 * PUT_TOGETHER);
+}
+
+/// What a letter after `\` means is the compiler's to say: one not known to be small counts as every character.
+#[test]
+fn an_escape_nobody_named_is_dear() {
+    let small = "dstnrfvw";
+    for letter in ('A'..='Z').chain('a'..='z').filter(|letter| !small.contains(*letter)) {
+        assert!(class_work(&format!("[\\{letter}]"), true) > EVERY_CHARACTER, "\\{letter}");
+    }
 }
 
 #[test]
