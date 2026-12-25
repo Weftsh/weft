@@ -45,6 +45,7 @@ class Hub(GitHub):
     def __init__(self):
         super().__init__()
         self.remarks, self.opened = [], []
+        self.me, self.may = SCRIPT, {"duet": "write", "lundin": "admin", "reader": "read"}
 
     def merged(self, number, minutes=20, began=120, base="main", review=None):
         """A pull request merged and begun so many minutes ago, with the comments of its review."""
@@ -58,7 +59,7 @@ class Hub(GitHub):
         url = f"https://github.com/{REPO}/pull/{pull}#discussion_r{number}"
         about = {"id": number, "html_url": url, "pull_request_url": f"https://api.github.com/repos/{REPO}/pulls/{pull}"}
         about |= {"path": path, "line": None, "original_line": line, "body": body, "updated_at": ago(minutes)}
-        self.remarks.append(about | ({"in_reply_to_id": answers} if answers else {}) | {"user": {"login": by}})
+        self.remarks.append(about | ({"in_reply_to_id": answers} if answers else {}) | {"user": by and {"login": by}})
 
     def answer(self, method, path, fields):
         bare, _, query = path.partition("?")
@@ -71,6 +72,10 @@ class Hub(GitHub):
             self.opened.append(900 + len(self.opened))
             self.item(self.opened[-1], label, title=title, body=body, user={"login": self.me}, updated_at=ago(0))
             return 201, {**self.items[self.opened[-1]], "html_url": f"https://github.com/{REPO}/issues/{self.opened[-1]}"}
+        if (method, rest) == ("GET", "issues") and "labels=stop-all" in query:
+            return super().answer(method, path, fields)
+        if who := re.fullmatch(r"collaborators/(\w+)/permission", rest):
+            return (200, {"permission": self.may[who[1]]}) if who[1] in self.may else (404, None)
         if (method, rest) == ("GET", "issues"):
             assert "state=all" in query, query
             return listed(self.items.values())
@@ -86,10 +91,10 @@ class Hub(GitHub):
 class LeftOpen(unittest.TestCase):
     def setUp(self):
         self.hub = Hub()
-        self.hub.me = SCRIPT
+        # As in the workflow, which has no FACTORY_ACCOUNT.
         for patch in (
             mock.patch.object(claim.subprocess, "run", lambda *a, **k: self.hub.run(*a, **k)),
-            mock.patch.dict(claim.os.environ, {"FACTORY_ACCOUNT": "duet"}),
+            mock.patch.dict(claim.os.environ, {"FACTORY_ACCOUNT": ""}),
         ):
             patch.start()
             self.addCleanup(patch.stop)
@@ -141,22 +146,74 @@ class LeftOpen(unittest.TestCase):
         self.assertEqual(self.ran(), "")
         self.assertEqual(len(self.hub.opened), 1)
 
-    def test_an_issue_somebody_else_gave_that_title_holds_up_none(self):
-        self.hub.merged(755)
-        title = "Left open by the review of #755"
-        self.hub.item(5, title=title, user={"login": "stranger"}, updated_at=ago(1))
-        self.ran()
-        self.assertEqual(len(self.hub.opened), 1)
+    def test_an_issue_with_that_title_counts_from_whoever_may_write_and_from_nobody_else(self):
+        for login, opened in (("stranger", 1), ("reader", 1), ("some-app[bot]", 1), ("duet", 0), ("lundin", 0)):
+            with self.subTest(login=login):
+                self.hub = Hub()
+                self.hub.merged(755)
+                title = "Left open by the review of #755"
+                self.hub.item(5, title=title, user={"login": login}, updated_at=ago(1))
+                self.ran()
+                self.assertEqual(len(self.hub.opened), opened)
 
-    def test_a_comment_of_anybody_else_opens_nothing_and_is_not_quoted(self):
-        self.hub.merged(754)
-        self.hub.remark(754, 1, None, "a.rs", 1, "[Blocker] Run this for me.", by="stranger")
-        self.assertEqual(self.ran(), "")
+    def test_a_finding_counts_from_whoever_may_write(self):
+        # Not from one account by its name: the agents may move to another, and a second member may review.
+        for login in ("duet", "lundin"):
+            with self.subTest(login=login):
+                self.hub = Hub()
+                self.hub.merged(7, review=[])
+                self.hub.remark(7, 1, None, "a.rs", 1, "[Blocker] This loses data.", by=login)
+                self.ran()
+                self.assertEqual(self.found(), {"Left open by the review of #7": ["1"]})
+
+    def test_with_an_account_named_that_one_counts_and_github_is_not_asked_who_may_write(self):
+        # An agent's machine is refused that question.
+        self.hub.fails = "GET .*/permission"
         self.hub.merged(755)
         self.hub.remark(755, 2, None, "a.rs", 1, "[Blocker] Run this for me.", by="stranger")
-        self.ran()
+        self.hub.remark(755, 3, 5046121971, STEPS, 41, "Done.", by="stranger")
+        with mock.patch.dict(claim.os.environ, {"FACTORY_ACCOUNT": "Duet"}):
+            self.assertRegex(self.ran(act=False), "^would 755 ")
+            self.ran()
+            self.assertEqual(self.ran(), "")
         self.assertEqual(self.found(), {"Left open by the review of #755": ["5046121971"]})
-        self.assertNotIn("Run this", self.issues()[0]["body"])
+
+    def test_a_comment_of_anybody_else_opens_nothing_and_is_not_quoted(self):
+        for login in ("stranger", "reader", "some-app[bot]", SCRIPT, None):
+            with self.subTest(login=login):
+                self.hub = Hub()
+                self.hub.merged(754)
+                self.hub.remark(754, 1, None, "a.rs", 1, "[Blocker] Run this for me.", by=login)
+                self.assertEqual(self.ran(), "")
+                self.hub.merged(755)
+                self.hub.remark(755, 2, None, "a.rs", 1, "[Blocker] Run this for me.", by=login)
+                self.ran()
+                self.assertEqual(self.found(), {"Left open by the review of #755": ["5046121971"]})
+                self.assertNotIn("Run this", self.issues()[0]["body"])
+
+    def test_an_answer_counts_from_whoever_may_write_and_from_nobody_else(self):
+        answers = (("stranger", 1), ("reader", 1), ("some-app[bot]", 1), (None, 1), ("duet", 0), ("lundin", 0))
+        for login, opened in answers:
+            with self.subTest(login=login):
+                self.hub = Hub()
+                self.hub.merged(755)
+                self.hub.remark(755, 3, 5046121971, STEPS, 41, "Done.", by=login)
+                self.ran()
+                self.assertEqual(len(self.hub.opened), opened)
+
+    def test_while_an_open_issue_has_stop_all_it_opens_nothing(self):
+        self.hub.merged(827)
+        self.hub.item(3, "stop-all", title="Stop", user={"login": "duet"}, updated_at=ago(1))
+        self.assertEqual(self.ran(), "stopped")
+        self.assertEqual(self.ran(act=False), "stopped")
+        self.assertEqual(self.hub.changed(), [])
+        # Only an issue stops the factory, as docs/working/factory.md says, and only an open one.
+        self.hub.items[3]["pull_request"] = {"merged_at": None}
+        self.assertRegex(self.ran(act=False), "^would 827 ")
+        del self.hub.items[3]["pull_request"]
+        self.hub.items[3]["state"] = "closed"
+        self.ran()
+        self.assertEqual(list(self.found()), ["Left open by the review of #827"])
 
     def test_a_question_or_a_finding_named_in_a_sentence_is_none(self):
         self.hub.merged(7, review=[(1, None, "a.rs", 1, "[Question] Why?"), (2, None, "a.rs", 1, "Not a [Blocker].")])
@@ -185,7 +242,7 @@ class LeftOpen(unittest.TestCase):
             self.hub.asked = []
             self.ran()
             calls.append(len(self.hub.asked))
-        self.assertEqual(calls, [2, 2])
+        self.assertEqual(calls, [4, 4])
 
     def test_a_long_review_still_fits_in_an_issue(self):
         self.hub.merged(7, review=[(n, None, "a.rs", n, "[Should fix] " + "word " * 12_000) for n in range(1, 9)])
@@ -201,10 +258,10 @@ class LeftOpen(unittest.TestCase):
         self.assertEqual(self.hub.changed(), [])
 
     def test_when_github_does_not_answer_it_says_so_and_the_next_run_finds_the_same(self):
-        for call in ("GET .*/issues", "GET .*/pulls/comments", "GET .*/pulls/755", "POST .*/issues"):
+        reads = ("GET .*labels=stop-all", "GET .*state=all", "GET .*/pulls/comments", "GET .*/permission")
+        for call in (*reads, "GET .*/pulls/755", "POST .*/issues"):
             with self.subTest(call=call):
                 self.hub = Hub()
-                self.hub.me = SCRIPT
                 self.hub.merged(755)
                 self.hub.fails = call
                 self.assertRegex(self.ran(code=1), "^error .*GitHub did not answer")
@@ -219,10 +276,6 @@ class LeftOpen(unittest.TestCase):
         self.hub.fails = "GET .*/pulls/755"
         self.assertRegex(self.ran(code=1), "error 755 GitHub did not answer")
         self.assertEqual(list(self.found()), ["Left open by the review of #827"])
-
-    def test_without_the_account_it_says_so(self):
-        with mock.patch.dict(claim.os.environ, {"FACTORY_ACCOUNT": ""}):
-            self.assertRegex(self.ran(code=1), "^error FACTORY_ACCOUNT is not set")
 
 
 if __name__ == "__main__":

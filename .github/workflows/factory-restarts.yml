@@ -59,6 +59,4 @@ jobs:
         if: success() || failure()
         env:
           GH_TOKEN: ${{ github.token }}
-          # Whose findings count: the account the factory's agents write as.
-          FACTORY_ACCOUNT: hkd987
         run: python3 tools/factory/left_open.py "$GITHUB_REPOSITORY" --act
