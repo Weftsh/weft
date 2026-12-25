@@ -263,22 +263,26 @@ fn no_other_workflow_reads_what_was_built_to_be_walked() {
     }
 }
 
+/// An older commit, started by hand, has no such scripts: they are of the ref the walk was started from.
 #[test]
 fn the_areas_are_handed_to_runners_by_the_number() {
     let repo = Repo::new("walk-spread");
     repo.write("tools/walk/spread.mjs", include_str!("../../tools/walk/spread.mjs"));
+    repo.write("tools/lib/main-runs.sh", "echo\n");
     repo.commit("The spread");
-    let clone = repo.shallow("main", "1");
+    let clone = repo.shallow("main", "2");
+    let sha = clone.git(&["rev-parse", "HEAD"]);
+    clone.git(&["checkout", "-q", "HEAD^"]);
+    assert!(!clone.dir.join("tools/walk/spread.mjs").exists());
     std::fs::write(clone.dir.join("main-steps.txt"), "ok  shop  it sells  90.0 s\nok  env  it is set  5 s\n")
         .unwrap();
-    let sha = clone.git(&["rev-parse", "HEAD"]);
     let env = [("AREAS", "env shop"), ("MOST", "4"), ("GITHUB_SHA", sha.as_str())];
-    let (code, said, _) = run("Which runner walks which", &clone.dir, &env);
-    assert_eq!(code, Some(0), "{said}");
-    assert_eq!(
-        std::fs::read_to_string(clone.dir.join("out")).unwrap(),
-        "spread=[\"shop\",\"env\"]\nrunners=[1,2]\n"
-    );
+    for step in ["The scripts that spread them", "Which runner walks which"] {
+        let (code, said, _) = run(step, &clone.dir, &env);
+        assert_eq!(code, Some(0), "{said}");
+    }
+    let handed = std::fs::read_to_string(clone.dir.join("out")).unwrap();
+    assert_eq!(handed, "spread=[\"shop\",\"env\"]\nrunners=[1,2]\n");
 }
 
 const ACTION: &str = include_str!("../../.github/actions/walk/action.yml");

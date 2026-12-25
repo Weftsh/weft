@@ -175,6 +175,9 @@ stops no merge and is no reason for `needs-fix`. `gates` and `signed` are asked 
 - **The fixer** reads it when QA's verdict names it.
 - **The merger** leaves it alone, and `merge.py` does not look at it. `brief.py` says on a line of its own how it stands.
 
+The jobs before it, `walk-areas`, `walk-build` and `walk-runner (<n>)`, are the walk's too, and no more CI than it is. `walk`
+holds the whole answer, also of a runner that died, and is there once they are over.
+
 ## A bug is fixed for everyone
 
 A bug's issue names the cause, the same mistake elsewhere, and the earliest check that would have caught it. The builder

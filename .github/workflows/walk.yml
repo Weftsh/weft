@@ -96,6 +96,13 @@ jobs:
           areas=$(tools/walk.sh changed --list)
           areas=${areas//$'\n'/ }
           echo "areas=$areas" >> "$GITHUB_OUTPUT"
+      # The areas are the tree's own to choose. How they are spread and compared is of the ref this was started from, also
+      # where an older commit is walked that has no such scripts.
+      - name: The scripts that spread them
+        if: steps.reached.outputs.areas != ''
+        run: |
+          git fetch -q --no-tags --depth=1 origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD -- tools/walk/spread.mjs tools/lib/main-runs.sh
       # Without it only the `known` marks count, and the answer says so.
       - name: The newest night's walk of main
         if: steps.reached.outputs.areas != ''
@@ -118,10 +125,8 @@ jobs:
           AREAS: ${{ steps.reached.outputs.areas }}
           MOST: "4"
         run: |
-          git fetch -q --no-tags --depth=1 origin "$GITHUB_SHA"
-          git show FETCH_HEAD:tools/walk/spread.mjs > "$RUNNER_TEMP/spread.mjs"
           # shellcheck disable=SC2086 # each area is a word
-          spread=$(node "$RUNNER_TEMP/spread.mjs" "$RUNNER_TEMP/main-steps.txt" "$MOST" $AREAS)
+          spread=$(node tools/walk/spread.mjs "$RUNNER_TEMP/main-steps.txt" "$MOST" $AREAS)
           runners=$(jq -c '[range(length) + 1]' <<< "$spread")
           { echo "spread=$spread"; echo "runners=$runners"; } >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

@@ -65,8 +65,9 @@ down gets paid for again.
   of every red run, what it found and the run that is green again. (Said twice, 4 and 8 December 2026.)
   The one exception is a red check `walk` on a pull request. It tells QA what a machine saw when it used the change, and
   whether the change is at fault is for QA to say: its verdict stops the merge, not the check. So `merge.py`, `brief.py`
-  and `claim.py` leave out the check of exactly that name, red or unfinished. The walk of the night (`heavy.yml` on
-  `main`) is no exception: red, it is fixed like every other run.
+  and `claim.py` leave out the checks of exactly that name and of the jobs before it (`walk-areas`, `walk-build`,
+  `walk-runner (<n>)`), red or unfinished. The walk of the night (`heavy.yml` on `main`) is no exception: red, it is fixed
+  like every other run.
 - Asked whether CI is red, answer from the Actions list itself, every workflow, since the maintainer last looked:
   each red run with its cause and the green run after it, and what is still running; a red run a person meets
   unexplained reads as one nobody watched. Tell them of a red run as soon as it is found, not only once it is
