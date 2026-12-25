@@ -102,6 +102,7 @@ Two kinds of specification live here, and both are executable.
 | `ReleaseSection.tla` | One pull request that brings a release's section back to `main`, opened by several calls at once (`by_pull_request` in `tools/factory/release.py`): each reading the pull requests and the branch, pushing, opening the pull request, reading which labels it had and putting on `needs-qa`, and gone after any of these, while somebody makes a branch of that name and an agent moves the pull request on | **Yes**, every CI run that touches a spec: every state of `ReleaseSectionMC` (1,716 of them: three calls, two of them gone midway), with the pull request handed over in the end. Three naive versions must break: a forced push, no look at what the branch changes, and no look at the labels there were |
 | `ReleaseBranch.tla` | A release's branch, opened by several calls at once (`branch` in `tools/factory/release.py`): each reading the branch, pushing its own commit and hearing of it, and gone between any two of these, while somebody opens the branch by hand, first at the commit to release and then with a section on top | **Yes**, every CI run that touches a spec: every state of `ReleaseBranchMC` (762 of them: three calls, two of them gone midway), with the branch opened in the end. Three naive versions must break: a push as git does it by itself, a forced push, and an answer that does not look for the section |
 | `MainDeploys.tla` | What happens between a push to `main` and weft.sh (decision 0215; `.github/workflows/{ci,deploy-build,deploy}.yml`, `.github/deploy/{find-build,not-older}.sh`): pushes at any moment, for ever or until they stop; CI and the build of each commit, which take any time, end in any order and may fail; a Deploy run after every CI run, whatever its verdict, that waits for the build; and GitHub's queues, where one run goes, one waits, and a newer one takes the place of the one that waits | **Yes**, every CI run that touches a spec: every state of `MainDeploysMC` (7,554 of them: three commits that matter at once), with liveness, and of `MainDeploysAgainMC` (173,416: a person runs CI again twice, on any of them). Five broken versions must break: a push that ends the CI run that is going, one that ends the build of a commit CI passed, a Deploy run with nothing to deploy that takes the place of one that waits, one that ends the Deploy run that is going, and a deploy that does not look at what is live. `MainDeploysJobMC` (284,698 states) has the job that runs a red CI run again (decision 0267, `tools/factory/main_again.py`) with liveness, whether or not GitHub starts a deploy after such a run, and `MainDeploysJobAgainMC` (51,882) a person beside it. Three broken jobs must break: one that does not look for a newer run, one that leaves a newer run it cancelled, and one that leaves the deploy to GitHub |
+| `MacRuns.tla` | The runs of `.github/workflows/mac.yml` on `main`, as #1009 and #1011 build them: pushes at any moment, for ever or until they stop; GitHub's queue, where one run goes, one waits, and a newer one takes the place of the one that waits; each run ending green, red or with no Mac; and a run that no Mac took, which looks for a newer run and then, in a step of its own, starts one of `main`'s newest commit with a count one higher, up to six | **Yes**, every CI run that touches a spec: every state of `MacRunsMC` (358 of them: any number of pushes, six runs in a row), with liveness. Three broken versions must break: a run that asks for its own old commit again, one that forgets the count, and a push that ends the run that is going. `MacRunsBlindMC` (358) asks without a look, and holds too |
 | `ScenarioClouds.tla` | The cloud account a dashboard scenario connects, beside the autoscaler (`noClouds` in `web/dashboard/tests/steps/fixtures.ts`): scenarios one after another in one team, each connecting an account whose autoscaler is on and turned off a call later or left on, the test server going quiet, and passes that read the account at any time and add a server any time after, to whichever account is there by then; a server the scenario makes, removed in two steps by it or its clean-up, and passes that finish it between the two | **Yes**, every CI run that touches a spec: every state of `ScenarioCloudsMC` (122 of them), with liveness. Four naive versions must break: turning the account off and nothing else, an account that stays on after its scenario, a scenario that fails for a server a pass finished, and one that knows only the servers it removed itself |
 | `PreviewComment.tla` | The comment on a pull request that says how its preview stands (decisions 0032 and 0084; `update_comment` in `bins/control-plane/src/pull_requests.rs`): a build and both smoke reports each telling of a change at once, in any control plane, reading the newest deployment, writing the comment for as long as GitHub takes, and looking again | **Yes**, every CI run that touches a spec: every state of `PreviewCommentMC` (3,125 of them), with liveness. Two naive versions must break: each writes once, and each writes twice at most |
 
@@ -2159,6 +2160,31 @@ Taken from GitHub: a CI run that ends starts a Deploy run in seconds, in the ord
 before it began. Taken as given: every run ends, and a deploy that has its build goes live. Not modelled: a push of nothing
 but documents that neither CI nor the build runs for, a deploy or a build started by hand, and what `install.sh` does on the
 server, with its rollback.
+
+## What `MacRuns` claims
+
+- `NewestIsAnswered`: once the pushes stop, a Mac ended a run of the newest one, or an issue says that no Mac came.
+- `StartedRunEnds` and `RunsEnd`: no push ends a run that is going, so runs end also while pushes never stop.
+- `NeverOlder`: what is asked for never checks older code than the run whose place it takes.
+- `CountHolds` and `ToldOnlyThen`: no count goes over six, and the issue is written only after six runs in a row that no
+  Mac took.
+- `RedIsTold`: every run that a Mac took and that failed is told.
+
+`MacRunsMC.must-fail-old.cfg` asks for its own commit again, as GitHub's "run again" does, and takes the place of a push that
+came after the look. `MacRunsMC.must-fail-forgets.cfg` starts each run at 1: no Mac ever comes, and nobody hears of it. In
+`MacRunsMC.must-fail-cancels.cfg` pushes come faster than a run ends, and each ends the one before it.
+
+`MacRunsBlindMC` asks without looking for a newer run, and every claim holds: a push just after the look brings the same. The
+look saves no Mac either, since one run waits with or without it. It is there for the push that came while the run was going:
+that keeps its own six tries, and no issue says that no Mac came while its run waits. A push just after the look may have
+as few as one try left.
+
+Not promised: while pushes never stop and no Mac ever comes, each run may find a newer one, and then nobody is told.
+
+Taken as given, and not tried at GitHub: a push has its run at once, and a run that is asked for is there at once, with the
+commit `main` has then. Were it made later of the commit from before, it could take the place of a newer push. Also taken as
+given: every run ends, GitHub answers its last job, and nothing is held back by `stop-all`. Not modelled, as rare: a person
+who stops a run, or starts one by hand, which counts as 1.
 
 ## What `ScenarioClouds` claims
 
