@@ -14,6 +14,20 @@ The agent runs its apps in containers when it is root and runc is installed, as 
 list` shows them, and `down.sh` removes them. As anyone else it runs them in containers held to no limits, and
 without runc as plain processes (`pgrep -f '^node server.js'` finds those).
 
+`up.sh` starts whole, whatever was run before it, or starts nothing and says why:
+
+- It makes the repositories itself when `$WEFT_E2E/git` is not there, and leaves them as they are when it is, with what a
+  flow has pushed. Running `repos.sh` first still works, and makes them anew.
+- The cloud stand-in keeps its servers and floating IPs in `$WEFT_E2E/cloud.json`, which goes when a new database is made.
+- It stops this checkout's programs, of every profile, as `down.sh` does. A port that something else still holds after five
+  seconds, a stack of another checkout for example, is named with its program and what stops it.
+- What the database holds is sealed under `$WEFT_E2E/secret-key`. Where Postgres runs and that key is gone, it says how to
+  begin with an empty database.
+
+Its last lines say how to sign in to the dashboard (`$W members add octocat`, and reload the page), how to ask the database
+(`psql postgres://weft@127.0.0.1:55432/postgres`), and how to get a second team: start it with `WEFT_OPEN_SIGN_UP=1`
+(before `tools/e2e/up.sh`, or `tools/factory/stack.sh up --keep-data`), then `unset WEFT_TOKEN; $W login` as another login.
+
 `WEFT_E2E_PROFILE=release` on all of them runs release builds (`cargo build --release -p ...` first), which is how
 anything timed is run (flow 22).
 
