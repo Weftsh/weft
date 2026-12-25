@@ -731,3 +731,7 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   with no cloud. Start the agents with `WEFT_CPUS=1`, and have the app keep one thread busy on its home.
 - `the endpoint is not at a public address` when a bucket at moto or `tools/e2e/s3.mjs` is connected on the test stack: `up.sh`
   refuses private addresses for buckets, as production does. Start it with `WEFT_STORAGE_PRIVATE_ENDPOINTS=1 tools/e2e/up.sh`.
+- `no picture of <address> at <width>: page.screenshot: Timeout 20000ms exceeded` in the walk's `website` area, on GitHub's
+  runner alone (#957): Chrome is not stuck. A picture of `/docs/self-hosting` or `/docs/guide`, tens of thousands of pixels
+  tall, is 3 s of one processor, which it did not get among the 27 areas of the first wave. The area is in the second since.
+  What was seen, and how to see it elsewhere: [`docs/solutions/walk-tall-pictures.md`](docs/solutions/walk-tall-pictures.md).

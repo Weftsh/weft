@@ -4,7 +4,7 @@
 import fs from "node:fs";
 import { spawn } from "node:child_process";
 import { area, ask, check, CP, done, E, equal, includes, step, TREE, until, write, titled, together } from "../lib.mjs";
-import { close, person, settled, shot, sideways, words } from "../browser.mjs";
+import { close, lookAtEach, person, settled, shot, sideways, words } from "../browser.mjs";
 import { every } from "../press.mjs";
 
 area("website", "weft.sh, the marketing site", { told: true });
@@ -20,7 +20,8 @@ const PAGES = fs
   .map((name) => `/${name.replace(/\/?index\.html$/, "")}`)
   .sort();
 /** Analytics goes to PostHog, which nothing here reaches; what the site itself asked for must all have worked. */
-const own = (page) => page.met.filter((m) => !/posthog|fonts\.g|cal\.com|ERR_NAME_NOT_RESOLVED|ERR_INTERNET|ERR_CONNECTION/i.test(m));
+const ours = (met) => !/posthog|fonts\.g|cal\.com|ERR_NAME_NOT_RESOLVED|ERR_INTERNET|ERR_CONNECTION/i.test(met);
+const own = (page) => page.met.filter(ours);
 
 /** What came, in short: a page by its title, anything else by its first line. */
 const short = (text, answer) => (/html/.test(answer.headers["content-type"]) ? titled(text) : /^(text|application\/(xml|json))/.test(answer.headers["content-type"]) ? text.split("\n")[0].slice(0, 200) : answer.headers["content-type"]);
@@ -35,20 +36,12 @@ await step("every page answers, and what programs read is there", async () => {
   equal([referral.status, referral.headers.location], [302, "/?ref=abc123"], "a referral link");
 });
 await step("every page looks right at 1280 and 375: no console error, no failed request, nothing scrolling sideways", async () => {
-  const faults = [];
-  await Promise.all([[1280, 900], [375, 800]].map(async ([width, height]) => {
-    const page = await person({ width, height });
-    for (const at of PAGES) {
-      page.met.length = 0;
-      await page.goto(`${AT}${at}`);
-      await settled(page);
-      const over = await sideways(page);
-      if (over > 0) faults.push(`${at} at ${width} scrolls ${over} px sideways`);
-      for (const m of own(page)) faults.push(`${at} at ${width}: ${m}`);
-      await shot(page, `site-${width}${at.replaceAll("/", "-").replace(/-$/, "-home")}`);
-    }
-    await page.context().close();
-  }));
+  const looks = [[1280, 900], [375, 800]].map(async ([width, height]) =>
+    lookAtEach(await person({ width, height }), PAGES.map((at) => [at, `${AT}${at}`]), {
+      counts: ours,
+      look: (page, at) => shot(page, `site-${width}${at.replaceAll("/", "-").replace(/-$/, "-home")}`),
+    }));
+  const faults = (await Promise.all(looks)).flat();
   equal(faults, [], "faults");
 }, { timeout: 120_000 });
 await step("the tools work in the browser: savings, a vercel.json, a server's size, a domain, a Dockerfile, the badge", async () => {
