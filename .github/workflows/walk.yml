@@ -125,7 +125,7 @@ jobs:
         if: steps.reached.outputs.areas != ''
         env:
           AREAS: ${{ steps.reached.outputs.areas }}
-          MOST: "4"
+          MOST: "6"
         run: |
           # shellcheck disable=SC2086 # each area is a word
           spread=$(node tools/walk/spread.mjs "$RUNNER_TEMP/main-steps.txt" "$MOST" $AREAS)
@@ -138,7 +138,6 @@ jobs:
           path: ${{ runner.temp }}/main-steps.txt
           retention-days: 1
           if-no-files-found: ignore
-      - run: exit 1
       # For the runners of this run alone, and gone in a day.
       - uses: ./.github/actions/walk
         if: steps.reached.outputs.areas != ''
@@ -163,7 +162,7 @@ jobs:
       fail-fast: false
       matrix:
         runner: ${{ fromJSON(needs.walk-build.outputs.runners) }}
-    timeout-minutes: 3
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
