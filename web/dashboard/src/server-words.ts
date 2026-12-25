@@ -3,7 +3,7 @@
 
 import type { BucketKeyHeld, Domain, Move, Server, ServerDrained, ServerUndrained } from "@weft/sdk";
 
-import { fits } from "./app-words.ts";
+import { fits } from "./server-apps-words.ts";
 import { stamp } from "./stamp.ts";
 import { ago, iso } from "./when.ts";
 

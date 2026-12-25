@@ -295,8 +295,16 @@ export function read<Id extends SessionOperationId>(
   return readOf(id, inputs, sharing).answer as Promise<Outputs[Id]>;
 }
 
+/** Ends once `auth.whoami` has named a member: at once where it has, or nobody asked. Where it was refused, never: the
+ * page says why, or is the sign-in page, and no part of it is there to say anything of its own. */
+export async function named(): Promise<void> {
+  const { answered, latest } = kept.get(keyOf("auth.whoami", {})) ?? {};
+  if (!answered && latest) await latest.answer.catch(() => new Promise(() => undefined));
+}
+
 /** The same, with the time the answer came: before now, for one that was already in. As `gone` is aborted, a read still
- * on its way is cut short for all who share it: only for a part that nothing else on a page reads the same as. */
+ * on its way is cut short for all who share it: only for a part that nothing else on a page reads the same as. A refusal
+ * waits until it is known who is signed in (`named`): the session may be over, and the page about to go. */
 export async function readWithTime<Id extends SessionOperationId>(
   id: Id,
   inputs: Inputs[Id],
@@ -306,7 +314,10 @@ export async function readWithTime<Id extends SessionOperationId>(
 ): Promise<Answered<Outputs[Id]>> {
   const shared = readOf(id, inputs, sharing, withinMs);
   gone?.addEventListener("abort", () => shared.settled || shared.stop.abort(), { once: true });
-  const data = (await shared.answer) as Outputs[Id];
+  const data = (await shared.answer.catch(async (refused: unknown) => {
+    await named();
+    throw refused;
+  })) as Outputs[Id];
   return { data, at: shared.came ?? Date.now() };
 }
 
