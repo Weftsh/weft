@@ -9,11 +9,12 @@ use weft_domain::{
     WebhookEndpointId, WebhookEventType,
 };
 use weft_ports::{
-    AbuseStore, BypassStore, DeploymentStore, HygieneStore, JobQueue, ProjectStore, ReferralStore,
-    ServerStore, WebhookMessage, WebhookStore,
+    AbuseStore, BypassStore, CloudStore, DeploymentStore, HygieneStore, JobQueue, ProjectStore,
+    ReferralStore, ServerStore, WebhookMessage, WebhookStore,
 };
 use weft_testkit::project_store::project;
 use weft_testkit::referral_store::signed_up;
+use weft_testkit::{heard_on_every_thread, traced_through};
 
 use crate::PgStores;
 use crate::tests::{fresh, run};
@@ -227,6 +228,39 @@ fn a_word_nobody_can_read_costs_its_own_token_or_server_and_no_other() {
         sql(&stores, "UPDATE servers SET standing = 'asleep' WHERE id = 'srv_a'").await;
         let servers = ServerStore::list(&stores, &team).await.unwrap();
         assert_eq!(servers.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["srv_b"]);
+    });
+}
+
+#[test]
+fn a_cloud_account_nobody_can_read_costs_itself_alone_and_its_token_is_never_said() {
+    heard_on_every_thread();
+    run(async {
+        let (stores, ()) = fresh().await;
+        sql(
+            &stores,
+            "INSERT INTO team_cloud_accounts (team, provider, region, max_servers, sealed_token, created_at, scaling) \
+             VALUES ('team_1', 'hetzner', 'fsn1', 3, 'sealed-one', 1, 'by-the-moon'), \
+             ('team_1', 'vultr', 'ams', 3, 'sealed-two', 1, 'on'), \
+             ('team_2', 'hetzner', 'nbg1', 3, 'sealed-three', 1, 'on')",
+        )
+        .await;
+        let teams = ["team_1", "team_2"].map(|team| TeamId::parse(team).unwrap());
+        let (read, said) = traced_through(stores.accounts_of(&teams)).await;
+        let read = read.unwrap();
+        let regions: Vec<_> = read.iter().map(|a| (a.team.as_str(), a.region.as_str())).collect();
+        assert_eq!(regions, [("team_1", "ams"), ("team_2", "nbg1")]);
+
+        let left_out: Vec<_> = said.iter().filter(|line| line.fields.contains_key("left_out")).collect();
+        let [line] = left_out[..] else { panic!("one line: {said:?}") };
+        let error = "a row in `team_cloud_accounts` does not read back: scaling by-the-moon";
+        assert!(line.fields["error"].ends_with(error), "{line:?}");
+        assert_eq!(line.fields["rows"], "team_1");
+        let said = format!("{said:?}");
+        let (text, bytes) = ("sealed-one", format!("{:?}", b"sealed-one"));
+        let hex: String = text.bytes().map(|byte| format!("{byte:02x}")).collect();
+        for token in [text, bytes.trim_matches(['[', ']']), &hex] {
+            assert!(!said.contains(token), "{said}");
+        }
     });
 }
 
