@@ -1,0 +1,77 @@
+id: test-holds-code-to-a-second
+language: Rust
+severity: error
+message: A test holds code to a second or less of real time, which a busy machine uses up while the code is right
+note: |
+  A machine that stops the test for that long turns it red with nothing wrong (#1126, #960). A wider limit alone is no fix:
+  hold what the limit stands for.
+  That things happen at once: a fake that holds its answers until all have arrived
+  (`asks_eight_at_a_time_and_nobody_once_the_time_is_up` in `bins/agent/src/after_release_tests.rs`).
+  A limit of the code's own: a clock the test holds, `#[tokio::test(start_paused = true)]` with tokio's `Instant`, or
+  `ManualClock`.
+  How much work is done: processor time (`crates/domain/src/log_line_work_tests.rs`).
+  That code does not wait: give it a minute to wait, and hold it to far less than that minute.
+  That a wait ends at all (`timeout(..).await.expect(..)`): the clock the test holds, or a net of a minute.
+  A test marked `start_paused` is left out. One that holds tokio's clock some other way takes
+  `// ast-grep-ignore: test-holds-code-to-a-second` on the line before, with that reason.
+utils:
+  a-second-or-less:
+    regex: '^(\w+::)*(from_(micros|nanos)\([^()]*\)|from_millis\((\d{1,3}|1_?000)\)|from_secs\([01]\)|from_secs_f(32|64)\((0?\.\d+|1\.0*)\))'
+  waits-a-second-or-less:
+    kind: call_expression
+    all:
+      - has: { field: function, regex: '(^|::|\.)(recv_)?timeout$' }
+      - has: { field: arguments, has: { nthChild: 1, matches: a-second-or-less } }
+rule:
+  # A limit of two seconds and more is most often a net around a wait for something real, and is let through.
+  any:
+    # `elapsed() < Duration::from_millis(200)`, and the other way round.
+    - kind: macro_invocation
+      regex: |-
+        (?x)^(debug_)?assert!\s*\((?s:.)*(
+          \b(elapsed(\(\))?|took|waited)\s*<=?\s*(\w+::)*(from_(micros|nanos)\([^()]*\)|from_millis\((\d{1,3}|1_?000)\)|from_secs\([01]\)|from_secs_f(32|64)\((0?\.\d+|1\.0*)\))
+          | \b(\w+::)*(from_(micros|nanos)\([^()]*\)|from_millis\((\d{1,3}|1_?000)\)|from_secs\([01]\)|from_secs_f(32|64)\((0?\.\d+|1\.0*)\))\s*>=?[^,;&|]*\b(elapsed(\(\))?|took|waited)
+        )
+    # `elapsed().as_millis() < 200`, and the other way round.
+    - kind: macro_invocation
+      regex: |-
+        (?x)^(debug_)?assert!\s*\((?s:.)*\b(elapsed(\(\))?|took|waited)\.(
+          as_secs\(\)\s*<=?\s*[01]
+          | as_secs_f(32|64)\(\)\s*<=?\s*(0?\.\d+|1\.0*)
+          | as_millis\(\)\s*<=?\s*(\d{1,3}|1_?000)
+          | as_micros\(\)\s*<=?\s*(\d{1,3}(_?\d{3})?|1_?000_?000)
+          | as_nanos\(\)\s*<=?\s*(\d{1,3}(_?\d{3}){0,2}|1_?000_?000_?000)
+        )(_?[uf]\d+)?([^\w.]|$)
+    - kind: macro_invocation
+      regex: |-
+        (?x)^(debug_)?assert!\s*\(((?s:.)*[^\w.])?(
+          [01]\s*>=?[^,;&|]*\b(elapsed(\(\))?|took|waited)\.as_secs\(\)
+          | (0?\.\d+|1\.0*)\s*>=?[^,;&|]*\b(elapsed(\(\))?|took|waited)\.as_secs_f(32|64)\(\)
+          | (\d{1,3}|1_?000)\s*>=?[^,;&|]*\b(elapsed(\(\))?|took|waited)\.as_millis\(\)
+          | (\d{1,3}(_?\d{3})?|1_?000_?000)\s*>=?[^,;&|]*\b(elapsed(\(\))?|took|waited)\.as_micros\(\)
+          | (\d{1,3}(_?\d{3}){0,2}|1_?000_?000_?000)\s*>=?[^,;&|]*\b(elapsed(\(\))?|took|waited)\.as_nanos\(\)
+        )
+    # A wait that is to end within it: `timeout(Duration::from_secs(1), pass).await.expect("..")`. One that is to run out
+    # (`is_err()`) is let through: a slow machine only makes it longer.
+    - kind: macro_invocation
+      regex: |-
+        (?x)^(debug_)?assert!\s*\((?s:.)*\b(recv_)?timeout\s*\(\s*(\w+::)*(from_(micros|nanos)\([^()]*\)|from_millis\((\d{1,3}|1_?000)\)|from_secs\([01]\)|from_secs_f(32|64)\((0?\.\d+|1\.0*)\))[^;&|]*\.is_ok\(\)
+    - kind: call_expression
+      has:
+        field: function
+        kind: field_expression
+        all:
+          - has: { field: field, regex: ^(expect|unwrap)$ }
+          - has:
+              field: value
+              any:
+                - matches: waits-a-second-or-less
+                - { kind: await_expression, has: { matches: waits-a-second-or-less } }
+  not:
+    inside:
+      stopBy: end
+      kind: function_item
+      follows:
+        stopBy: { not: { any: [{ kind: attribute_item }, { kind: line_comment }] } }
+        kind: attribute_item
+        regex: \bstart_paused\s*=\s*true\b

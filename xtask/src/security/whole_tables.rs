@@ -32,6 +32,7 @@ const LISTED: &[Listed] = &[
         "figures_owed",
         "the moves' pass alone: the apps with more set aside than they need, few at once",
     ),
+    ("migrate.rs", "apply", "a start of the control plane: a row for each migration"),
     ("moves.rs", "moving", "members, agents and passes: the moves in flight, few at once"),
     ("pool.rs", "placements", "members, agents and passes: a row for each app that runs"),
     ("projects.rs", "all", "the names', uptime and reputation passes, and the operator"),

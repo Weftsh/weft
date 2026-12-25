@@ -127,7 +127,7 @@ class Asked(unittest.TestCase):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             code = claim.main([REPO, *(str(arg) for arg in args)])
-        no = ("error", "no-reason", "unfinished") if "--to" in args else ("error", "no-reason")
+        no = ("error", "no-reason", "unfinished", "unplaced") if "--to" in args else ("error", "no-reason")
         self.assertEqual(code, 1 if out.getvalue().startswith(no) else 0)
         return out.getvalue().strip()
 

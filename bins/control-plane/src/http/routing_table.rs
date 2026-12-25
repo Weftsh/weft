@@ -15,9 +15,8 @@ use weft_domain::{
     CustomDomain, EnvTarget, OurDomains, Project, ProjectId, RevisionId, ServerId, TeamId, Timestamp,
     app_names,
 };
-use weft_ports::{AbuseStore, Clock, Routed};
+use weft_ports::{Clock, Routed};
 
-use super::agent::unavailable;
 use super::agent_caller::AgentCaller;
 use super::failure::Failure;
 use super::routing_calls::{Places, calls};
@@ -105,7 +104,7 @@ pub(super) fn table_of(read: &TeamReading, asking: Option<&ServerId>, now: Times
     mark_published(&read.published, &mut routes);
     let places = Places { placements, moving: &read.moving, spreads: &read.spreads };
     let calls = calls(projects, &read.routed, places, &read.networks, (servers, now), ours);
-    let team_edge = edge.team_address;
+    let (team_edge, edge_at) = (edge.team_address, edge.at.clone());
     let forwarders = parts.forwarding();
     let (edge, forwarders) = edge.role(&routes, &elsewhere, (&parts.led, servers), forwarders);
     let forwarding = forwarding(&forwarders, servers, now);
@@ -124,8 +123,7 @@ pub(super) fn table_of(read: &TeamReading, asking: Option<&ServerId>, now: Times
         forwarders: forwarders.into_iter().collect(),
         forwarding,
         edge,
-        // Not said yet: what fills it reads the provider again after a move (decision 0210).
-        edge_at: None,
+        edge_at,
         wildcard: read.wildcard.clone(),
         addresses: reachable(asking, servers, team_edge),
         private,
@@ -265,21 +263,6 @@ fn on_domains(
             });
         }
     }
-}
-
-/// The team's projects that have routes, with their ids: a project taken down has none, so no server serves or runs
-/// it, or delivers its jobs (decision 0089).
-pub(super) async fn routed_projects<S: Stores>(
-    state: &AppState<S>,
-    team: &TeamId,
-) -> Result<(Vec<weft_domain::Project>, Vec<weft_domain::ProjectId>), Failure> {
-    let mut projects = state.projects().list(team).await?;
-    let mut ids: Vec<ProjectId> = projects.iter().map(|project| project.id.clone()).collect();
-    let down = state.reports.taken_down_of(&ids).await.map_err(unavailable)?;
-    let up = |id: &ProjectId| !down.iter().any(|takedown| &takedown.project == id);
-    projects.retain(|project| up(&project.id));
-    ids.retain(up);
-    Ok((projects, ids))
 }
 
 /// Each project's access policy, with the share links it revoked (decision 0186), and its firewall, for those that set

@@ -30,6 +30,8 @@ use crate::state::{AppState, Postgres};
 
 #[path = "database_trips_moves_tests.rs"]
 mod moves;
+#[path = "database_trips_claims_teams_tests.rs"]
+mod own_team;
 
 async fn ask(app: &Router, path: &str, body: Value) -> Value {
     let token = if path.starts_with("/v1/agent/") { AGENT_TOKEN } else { TOKEN };

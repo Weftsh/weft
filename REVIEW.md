@@ -131,9 +131,6 @@ differ. It is a few lines in the review's comment:
 - Hygiene host probes are rooted at `collect_from(root, …)` with no absolute `/etc/…` literals
   (`xtask` `hygiene_root`); Available marketplace templates require a `RuntimeSpec`
   (`weft-domain` marketplace tests).
-- Postgres `MIGRATIONS` versions must match each `include_str!` filename prefix and stay sequential `1..=N`
-  (`xtask` `migrations` registry; PR #106 Blocker: a renumbered file left at a stale version permanently skips
-  intermediates because `migrate()` filters `*v > applied`).
 - Sealed-row metadata (#83): an `UPDATE` that writes a sealed column writes nothing of the row that is not about the
   secret (`xtask/src/security/sealed_sql.rs`), and what a store changes of a row leaves what was sealed again
   (`a_metadata_update_keeps_a_resealed_ciphertext`, for each kind with `HAS_METADATA_UPDATE`).
