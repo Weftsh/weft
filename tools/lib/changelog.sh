@@ -9,8 +9,8 @@
 #        tools/lib/changelog.sh check <version> <from> <to> [changelog]
 #          fails when the version's section leaves out a pull request that has a note, or names, as in (#350) or
 #          (#350, #351), one that was not merged between the two
-#        tools/lib/changelog.sh own <from> <to>
-#          the notes of the commits <to> has and <from> does not, one a line: the gate's question
+#        tools/lib/changelog.sh own <from> <to> [released]
+#          the notes of the commits <to> has and <from> does not, nor <released>, one a line: the gate's question
 # Exits 2 when git cannot answer: no such commit, or a clone too shallow to tell.
 set -eu
 tab=$(printf '\t')
@@ -117,7 +117,7 @@ trap 'rm -rf "$dir"' EXIT
 case "$1" in
   own)
     known "$2" "$3"
-    notes /dev/null "$2..$3" > "$dir/notes"
+    notes /dev/null "$2..$3" ${4:+"^$4"} > "$dir/notes"
     cut -f 2- "$dir/notes"
     ;;
   list)
