@@ -14,9 +14,9 @@ export async function chromium(apps = "127.0.0.1") {
 }
 export const close = async () => running && (await running.close());
 /** A browser of someone's own. `page.met` holds what went wrong in it. */
-export async function person({ width = 1280, height = 900 } = {}) {
+export async function person({ width = 1280, height = 900, timezoneId = "UTC" } = {}) {
   const browser = await chromium();
-  const context = await browser.newContext({ viewport: { width, height }, reducedMotion: "reduce", colorScheme: "light", locale: "en-GB", timezoneId: "UTC", ignoreHTTPSErrors: true });
+  const context = await browser.newContext({ viewport: { width, height }, reducedMotion: "reduce", colorScheme: "light", locale: "en-GB", timezoneId, ignoreHTTPSErrors: true });
   // What a page copies is kept by the page: every page of a browser with no window shares one clipboard, and they are
   // looked at side by side.
   await context.addInitScript(() => {

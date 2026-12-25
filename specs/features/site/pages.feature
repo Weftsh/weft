@@ -152,9 +152,28 @@ Feature: weft.sh: what every page of the marketing site promises
     Then there is no section on who deploys with Weft
 
   Scenario: Where a visitor came from goes with them to sign-in
-    Given a visitor arrived from "https://x.com/weft/status/1" with "?utm_source=x&utm_campaign=launch"
+    Given a visitor's browser is in the time zone "America/New_York"
+    And a visitor arrived from "https://x.com/weft/status/1" with "?utm_source=x&utm_campaign=launch"
     When they go on to "/pricing"
     Then every sign-up link carries their source "x", campaign "launch" and where they came from
+
+  # PostHog never starts here, for want of a key: that it keeps nothing either is web/site/src/scripts/analytics.test.ts's.
+  Scenario: Somebody who comes back later still signs in with where they first came from
+    Given a visitor's browser is in the time zone "America/New_York"
+    And a visitor arrived from "https://x.com/weft/status/1" with "?utm_source=x&utm_campaign=launch"
+    When they come back in a new tab, to "/pricing"
+    Then its sign-up links carry the source "x", the campaign "launch" and where they came from
+
+  Scenario: A visitor from the EU is not remembered, and what an earlier visit left is gone
+    Given a visitor's browser is in the time zone "America/New_York"
+    And a visitor arrived from "https://x.com/weft/status/1" with "?utm_source=x&utm_campaign=launch"
+    And PostHog left an ID in their browser
+    When their browser is in the time zone "Europe/Berlin" and they go on to "/?utm_source=hn"
+    Then its sign-up links carry the source "hn" alone
+    And neither its storage nor its cookies hold a source or an ID of PostHog's
+    When they come back in a new tab, to "/pricing"
+    Then its sign-up links carry nothing of where they came from
+    And neither its storage nor its cookies hold a source or an ID of PostHog's
 
   Scenario: A personal referral short link redirects to the landing page with the code
     # Production owns this in `.github/deploy/Caddyfile` (`redir * /?ref=… 302`); the local serve parses that file.
