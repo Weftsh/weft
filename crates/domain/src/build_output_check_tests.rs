@@ -199,6 +199,15 @@ fn a_middleware_route_runs_only_where_its_conditions_hold_and_reads_what_it_left
     assert_eq!(resolution.outcome, function("signed"));
 }
 
+/// The processor time this thread has had, in hundredths of a second, as in `log_line_work_tests.rs`. Linux alone says it.
+#[cfg(target_os = "linux")]
+fn worked() -> u64 {
+    let stat = std::fs::read_to_string("/proc/thread-self/stat").expect("Linux says what a thread has had");
+    // The thread's name comes first, in brackets, and may hold a space. `utime` and `stime` are the 12th and 13th after it.
+    let (_, after) = stat.rsplit_once(") ").expect("a name in brackets");
+    after.split(' ').skip(11).take(2).map(|ticks| ticks.parse::<u64>().expect("a number")).sum()
+}
+
 #[test]
 fn a_pattern_that_calls_itself_or_asks_a_condition_is_left_out_and_named() {
     // The fuzz target's source: it recursed into itself, past ten seconds on one path (decision 0117).
@@ -213,10 +222,15 @@ fn a_pattern_that_calls_itself_or_asks_a_condition_is_left_out_and_named() {
     assert_eq!(skipped.len(), 2, "{skipped:?}");
     assert!(skipped[0].contains("(it uses a subroutine call, which JavaScript's"), "{skipped:?}");
     assert!(skipped[1].contains("(it uses a conditional, which JavaScript's"), "{skipped:?}");
-    // ast-grep-ignore: test-reads-the-clock-in-a-pure-layer — a wall clock holds this until #960
-    let started = std::time::Instant::now();
+    #[cfg(target_os = "linux")]
+    let start = worked();
     for path in ["/", "/Psourcespi", "/sourcespisourcespi", "/%2e%2e/etc"] {
         assert_eq!(walk(&routes, path, &[("x-a", "ab")]).outcome, function("page"), "{path}");
     }
-    assert!(started.elapsed() < std::time::Duration::from_secs(1), "{:?}", started.elapsed());
+    // A second of work, less the two hundredths that `worked` may cut off.
+    #[cfg(target_os = "linux")]
+    {
+        let hundredths = worked() - start;
+        assert!(hundredths < 98, "{hundredths} hundredths of a second of work");
+    }
 }
