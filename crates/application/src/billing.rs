@@ -8,8 +8,8 @@ use std::collections::BTreeSet;
 
 use weft_domain::billing::{ServerCap, may_build, monthly, server_cap};
 use weft_domain::{
-    BranchApp, MonthlyPrice, NeedsPlan, PlanStanding, Revision, RevisionStatus, Standing, TeamBilling,
-    TeamId, Timestamp,
+    BranchApp, MonthlyPrice, NeedsPlan, PlanStanding, Project, Revision, RevisionStatus, Standing,
+    TeamBilling, TeamId, Timestamp,
 };
 use weft_domain::{discounted, running};
 use weft_ports::{
@@ -142,8 +142,13 @@ where
     /// The team's apps that are live: each branch, production's or a preview, with a deployment that was built and so is
     /// served. A project that is deleted has none, and a deployment that was removed is served only as production.
     pub(crate) async fn live_apps(&self, team: &TeamId) -> Result<Vec<BranchApp>, PlanError> {
+        self.live_apps_of(&self.projects.list(team).await.map_err(unavailable)?).await
+    }
+
+    /// Those of `projects` that are live, as `live_apps` counts them.
+    pub(crate) async fn live_apps_of(&self, projects: &[Project]) -> Result<Vec<BranchApp>, PlanError> {
         let mut live = Vec::new();
-        for project in self.projects.list(team).await.map_err(unavailable)? {
+        for project in projects {
             let revisions = self.deployments.revisions(&project.id).await.map_err(unavailable)?;
             let mut serves = None;
             if revisions.iter().any(|r| r.removed.is_some()) {

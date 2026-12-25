@@ -80,6 +80,15 @@ const CLOCK_TOO_LATE = {
     'Timers the page began before this do not follow the clock, and what they do is never seen. Install it before the page is opened, with the step "the page\'s timers run as the scenario says".',
 };
 
+// "opened on a phone, the open tab is in view" reloaded a page that an earlier step had scrolled. Chrome put the old
+// position back once the tab had been brought into view, and the step failed with the page right (issue 1052).
+const LOOKS_AFTER_RELOAD = {
+  selector:
+    "BlockStatement > :statement:has(CallExpression[callee.property.name='reload']) ~ :statement CallExpression[callee.property.name='toBeInViewport']",
+  message:
+    "A reload may put the old scroll position back, and what stands at the page's top is then out of view with nothing wrong. Open the page anew: `await page.goto(page.url())`.",
+};
+
 // The Edit form of a variable ticked its boxes from an answer kept from an earlier visit, and Save, which writes the whole
 // variable, took production's value away again after somebody had set it (decision 0263). Two forms were found so after
 // the others had each been put inside a wrapper that knew: a form now names the read it starts from in its own file.
@@ -165,7 +174,7 @@ export default defineConfig(
   },
   {
     files: ["dashboard/tests/**/*.ts"],
-    rules: { "no-restricted-syntax": ["error", ...PASSES_MINUTES, CLOCK_TOO_LATE] },
+    rules: { "no-restricted-syntax": ["error", ...PASSES_MINUTES, CLOCK_TOO_LATE, LOOKS_AFTER_RELOAD] },
   },
   {
     languageOptions: { globals: { ...globals.browser, ...globals.node } },
