@@ -163,7 +163,7 @@ where
             {
                 let (what, why) = turned_off(ended.address);
                 self.log(what, why).await?;
-                return self.left_if_unpublished(ended).await;
+                return self.left_if_unpublished(*ended).await;
             }
         }
         Err(EdgeError::Busy)

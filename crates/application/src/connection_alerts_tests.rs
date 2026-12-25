@@ -129,6 +129,7 @@ impl World {
             since: Timestamp::from_millis(0),
             ending: None,
             names_left: None,
+            read_at: None,
         };
         assert!(matches!(block_on(self.servers.start_edge(&record)).unwrap(), EdgeWritten::Done(_)));
     }

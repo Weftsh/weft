@@ -9,7 +9,7 @@ use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use weft_adapter_fakes::ManualClock;
 use weft_domain::{MoveId, MovePhase, ServerId, Standing, TeamId};
-use weft_ports::{AbuseStore, Clock, MoveStore, ServerStore};
+use weft_ports::{AbuseStore, Clock, EdgeStore, MoveStore, ServerStore};
 
 use super::router;
 use super::routing_table::challenges_passed_tests::passed_among;
@@ -312,7 +312,6 @@ async fn the_loop_takes_the_move_of_an_app_taken_down_to_its_end() {
 /// The provider hands the address to its next customer, who would answer for a domain still pointed at it.
 #[tokio::test]
 async fn turning_edge_mode_off_says_each_record_to_change_by_hand() {
-    use weft_ports::EdgeStore;
     let plane = plane().await;
     let edge = weft_domain::EdgeRecord {
         team: TeamId::first(),
@@ -327,6 +326,7 @@ async fn turning_edge_mode_off_says_each_record_to_change_by_hand() {
         since: weft_domain::Timestamp::from_millis(1_000),
         ending: None,
         names_left: None,
+        read_at: None,
     };
     plane.state.servers.start_edge(&edge).await.unwrap();
     let (_, shown) = authed(&plane.app, Method::GET, "/v1/edge", None).await;

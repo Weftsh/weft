@@ -146,6 +146,7 @@ async fn a_server_that_only_passes_the_domain_on_as_the_edge_says_nothing_of_its
         since: plane.state.clock.now(),
         ending: None,
         names_left: None,
+        read_at: None,
     };
     plane.state.servers.start_edge(&edge).await.unwrap();
     plane.refused("srv_1", "refused at the edge").await;
