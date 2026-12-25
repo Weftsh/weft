@@ -31,6 +31,7 @@ mod github;
 mod github_app;
 pub mod github_events;
 mod github_settings;
+pub mod gone_builds;
 pub mod hooks;
 mod http;
 mod idempotency;

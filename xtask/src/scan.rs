@@ -19,6 +19,8 @@ pub(crate) use text::{strip_hash_comments, strip_sql_comments, strip_toml_commen
 /// The Unslop bar: a file has one job, and past this many lines it has more than one.
 pub(crate) const MAX_LINES: usize = 400;
 const SIZED_EXTENSIONS: [&str; 6] = ["rs", "ts", "tsx", "tla", "astro", "mjs"];
+/// What the web lint (Unslop) sizes under `web/`.
+const WEB_LINT_EXTENSIONS: [&str; 8] = ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"];
 
 /// Every file git would commit: tracked, plus new files that are not ignored. Asked for with `-z`, as git otherwise
 /// quotes a name with an accent in it, and no check could open what it names.
@@ -36,16 +38,24 @@ pub(crate) fn repo_files(root: &Path) -> Result<Vec<String>> {
 pub(crate) fn oversized_files(root: &Path, files: &[String]) -> Vec<String> {
     files
         .iter()
-        .filter(|file| {
-            Path::new(file).extension().and_then(|ext| ext.to_str()).is_some_and(|ext| SIZED_EXTENSIONS.contains(&ext))
-        })
         .filter_map(|file| {
+            let extension = Path::new(file).extension()?.to_str()?;
+            let web_lint = file.starts_with("web/") && WEB_LINT_EXTENSIONS.contains(&extension);
+            if !web_lint && !SIZED_EXTENSIONS.contains(&extension) {
+                return None;
+            }
             let text = std::fs::read_to_string(root.join(file)).ok()?;
-            // The web lint (Unslop) counts what is after the last newline too. The merger runs only this check on a pull
-            // request joined with main, so a web file this one passes must pass there.
-            let lines = if file.starts_with("web/") { text.split('\n').count() } else { text.lines().count() };
+            // The web lint counts what is after the last newline too. The merger runs only this check on a pull request
+            // joined with main, so a web file this one passes must pass there.
+            let (lines, counted) = if web_lint {
+                (text.split('\n').count(), " as the web lint counts them, with what follows the last newline")
+            } else {
+                (text.lines().count(), "")
+            };
             (lines > MAX_LINES).then(|| {
-                format!("{file} has {lines} lines (limit {MAX_LINES}): split it by responsibility before adding to it")
+                format!(
+                    "{file} has {lines} lines{counted} (limit {MAX_LINES}): split it by responsibility before adding to it"
+                )
             })
         })
         .collect()
@@ -89,20 +99,48 @@ pub(crate) use edges::{Strings, at_the_edges, misled};
 mod tests {
     use super::{forbidden_code, oversized_files};
 
+    /// What `oversized_files` says of each file, written with that many lines and a newline after the last.
+    fn said_of(name: &str, sizes: &[(&str, usize)]) -> Vec<String> {
+        let dir = std::env::temp_dir().join(format!("weft-xtask-scan-{name}-{}", std::process::id()));
+        for (file, lines) in sizes {
+            let path = dir.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "a;\n".repeat(*lines)).unwrap();
+        }
+        let files: Vec<String> = sizes.iter().map(|(file, _)| (*file).to_owned()).collect();
+        let found = oversized_files(&dir, &files);
+        std::fs::remove_dir_all(&dir).unwrap();
+        found
+    }
+
     /// #1053 and #1154 joined: 400 lines and the newline that ends the last, which the web lint calls 401.
     #[test]
     fn counts_a_web_file_as_the_web_lint_does() {
-        let dir = std::env::temp_dir().join(format!("weft-xtask-scan-sizes-{}", std::process::id()));
-        let files = ["web/dashboard/src/at.ts", "web/dashboard/src/under.ts", "crates/domain/src/at.rs"];
-        for (file, lines) in files.iter().zip([400, 399, 400]) {
-            let path = dir.join(file);
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(path, "a;\n".repeat(lines)).unwrap();
+        for extension in ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"] {
+            let [under, at, over] =
+                ["under", "at", "over"].map(|name| format!("web/dashboard/src/{name}.{extension}"));
+            let found = said_of("web-sizes", &[(&under, 399), (&at, 400), (&over, 401)]);
+            assert_eq!(found.len(), 2, "{extension}: {found:?}");
+            let counted = "lines as the web lint counts them, with what follows the last newline (limit 400)";
+            assert!(found[0].starts_with(&format!("{at} has 401 {counted}")), "{}", found[0]);
+            assert!(found[1].starts_with(&format!("{over} has 402 {counted}")), "{}", found[1]);
         }
-        let found = oversized_files(&dir, &files.map(str::to_owned));
-        std::fs::remove_dir_all(&dir).unwrap();
-        assert_eq!(found.len(), 1, "{found:?}");
-        assert!(found[0].starts_with("web/dashboard/src/at.ts has 401 lines (limit 400)"), "{}", found[0]);
+    }
+
+    #[test]
+    fn counts_a_file_the_web_lint_does_not_read_by_its_lines() {
+        let at = ["crates/domain/src/at.rs", "tools/e2e/at.mjs", "web/site/src/pages/at.astro"];
+        assert_eq!(said_of("sizes-at", &at.map(|file| (file, 400))), Vec::<String>::new());
+        let found = said_of("sizes-over", &at.map(|file| (file, 401)));
+        assert_eq!(found.len(), 3, "{found:?}");
+        for (said, file) in found.iter().zip(at) {
+            assert!(said.starts_with(&format!("{file} has 401 lines (limit 400)")), "{said}");
+        }
+        // Never sized outside web/, however long.
+        assert_eq!(
+            said_of("sizes-other", &[("crates/contracts/src/mcp_apps/over.js", 401)]),
+            Vec::<String>::new()
+        );
     }
 
     #[test]

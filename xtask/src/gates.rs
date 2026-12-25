@@ -115,6 +115,7 @@ pub(crate) fn static_checks(root: &Path) -> Result {
     problems.extend(scan::oversized_files(root, &files));
     problems.extend(side_by_side(&[
         &|| crate::secret_shapes::found(root, &files),
+        &|| crate::secret_shapes::minted(root, &files),
         &|| crate::public_leaks::shape(root, &files),
         &|| crate::deploy_scripts::shape(root),
         &|| crate::orphan_kills::shape(root, &files),
