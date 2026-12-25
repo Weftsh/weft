@@ -100,3 +100,15 @@ Feature: Referrals
     Then it prints "2 signed up"
     And it prints "1 paid"
     And Stripe holds one credit of $5
+
+  Scenario: A control plane that starts again goes on with the referrals it has not asked Stripe about
+    Given 10 people sign up with my referral code
+    And another person signs up with my referral code
+    And they pay $5, and Stripe's event of it does not arrive
+    When the control plane asks Stripe who of the referred has paid
+    Then Stripe holds no credit
+    When the control plane starts again and asks Stripe who of the referred has paid
+    And I run `weft referrals` with their saved token
+    Then it prints "11 signed up"
+    And it prints "1 paid"
+    And Stripe holds one credit of $5

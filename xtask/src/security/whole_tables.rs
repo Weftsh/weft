@@ -36,6 +36,11 @@ const LISTED: &[Listed] = &[
     ("pool.rs", "placements", "members, agents and passes: a row for each app that runs"),
     ("projects.rs", "all", "the names', uptime and reputation passes, and the operator"),
     ("rollouts.rs", "current", "agents and the operator: a row for each server"),
+    (
+        "storage.rs",
+        "connected",
+        "the pass over gone previews' builds, every ten minutes: a name for each team's bucket",
+    ),
     ("spreads.rs", "spreads", "members, agents and passes: a row for each app on more than one server"),
 ];
 

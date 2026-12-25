@@ -1,7 +1,9 @@
 //! Referral codes and attributions on Postgres (decision 0198).
 
+use std::time::Duration;
+
 use weft_domain::{GitHubLogin, Referral, ReferralCode, ReferralStanding, TeamId, Timestamp};
-use weft_ports::{ReferralPage, ReferralPlace, ReferralStore, ReferralStoreError};
+use weft_ports::{ReferralStore, ReferralStoreError};
 
 use crate::{PgStores, corrupt, millis, readable, timestamp};
 
@@ -181,33 +183,31 @@ impl ReferralStore for PgStores {
         Ok(readable(rows, referral))
     }
 
-    async fn pending_referrals(
+    /// Whether a row is due is asked again with its lock, of the row as another control plane left it. One that is locked,
+    /// as another takes it or its credit is written, is passed over.
+    async fn take_waiting(
         &self,
-        after: Option<&ReferralPlace>,
+        now: Timestamp,
+        again_after: Duration,
         limit: usize,
-    ) -> Result<ReferralPage, ReferralStoreError> {
-        // One more than asked for says whether there is a next page.
-        let mut rows: Vec<ReferralRow> = sqlx::query_as(concat!(
-            "SELECT ",
+    ) -> Result<Vec<Referral>, ReferralStoreError> {
+        let rows: Vec<ReferralRow> = sqlx::query_as(concat!(
+            "WITH due AS MATERIALIZED (\
+             SELECT id AS due_id, taken_at AS before FROM referrals \
+             WHERE standing = 'pending' AND (taken_at IS NULL OR taken_at + $2 <= $1) \
+             ORDER BY taken_at NULLS FIRST, created_at, id COLLATE \"C\" LIMIT $3 FOR UPDATE SKIP LOCKED), \
+             taken AS (UPDATE referrals SET taken_at = $1 FROM due WHERE id = due_id RETURNING referrals.*, before) \
+             SELECT ",
             referral_columns!(),
-            " FROM referrals WHERE standing = 'pending' \
-             AND ($1::bigint IS NULL OR (created_at, id COLLATE \"C\") > ($1, $2)) \
-             ORDER BY created_at, id COLLATE \"C\" LIMIT $3"
+            " FROM taken ORDER BY before NULLS FIRST, created_at, id COLLATE \"C\""
         ))
-        .bind(after.map(|place| millis(place.created_at)))
-        .bind(after.map(|place| place.id.as_str()))
-        .bind(i64::try_from(limit).unwrap_or(i64::MAX).saturating_add(1))
+        .bind(millis(now))
+        .bind(i64::try_from(again_after.as_millis()).unwrap_or(i64::MAX))
+        .bind(i64::try_from(limit).unwrap_or(i64::MAX))
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        let more = rows.len() > limit;
-        rows.truncate(limit);
-        // Of the rows and not of the referrals read from them, so that a page of rows nobody can read ends no walk.
-        let next = rows.last().filter(|_| more).map(|(id, .., created_at, _)| ReferralPlace {
-            created_at: timestamp(*created_at),
-            id: id.clone(),
-        });
-        Ok(ReferralPage { referrals: readable(rows, referral), next })
+        Ok(readable(rows, referral))
     }
 
     async fn settle_award(

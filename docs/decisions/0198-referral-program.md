@@ -8,7 +8,7 @@ How does a Weft user share a personal referral link, how is a signup attributed 
 
 ## Decision
 
-- **One stable code per GitHub login.** Each person who can act on a team gets a personal `ref_code` (lowercase letters and digits, 8–12 characters), made once and kept. The shareable links are `https://weft.sh/?ref=<code>` and `https://weft.sh/r/<code>` (the latter redirects to `/` with the same query). The marketing site keeps the code in first-touch session storage and a `weft_ref` cookie, and carries it on every sign-in link as the existing attribution key `ref` (decision 0028).
+- **One stable code per GitHub login.** Each person who can act on a team gets a personal `ref_code` (lowercase letters and digits, 8–12 characters), made once and kept. The shareable links are `https://weft.sh/?ref=<code>` and `https://weft.sh/r/<code>` (the latter redirects to `/` with the same query). The marketing site keeps the code in the `weft_ref` cookie, and carries it on every sign-in link as the existing attribution key `ref` (decision 0028).
 - **Attribute on open sign-up only.** When open sign-up makes a team of the person's own (`Accounts::team_of`), and the sign-in's attribution carries a `ref` that names another person's code, the control plane records one referral row: referrer login, referred team, referred login, standing `pending`. Self-referral (same login), an unknown code, or a team that already has a referral are ignored; attribution is idempotent.
 - **Reward on the first paid invoice.** Stripe's `invoice.paid` webhook is a prompt. When `amount_paid > 0` for a customer whose team has a `pending` referral, under ordinary retries: credit the referrer's Stripe customer balance by the plan's base month (`BASE_CENTS`, $5.00) via `POST /v1/customers/{id}/balance_transactions` with a negative amount and an idempotency key tied to the referral id; then mark the row `credited` with the Stripe balance transaction id. A `$0` invoice never awards. A referrer with no Stripe customer yet gets one created (metadata `weft_team`) so the credit can sit until their next invoice. Checkout's `payment_method_collection` rule is unchanged: a card is still required unless a genuine 100% off forever promotion code is applied (decision 0087).
 - **No double credit.** The referral row's standing is unique per referred team; moving `pending` → `credited` is a conditional update; Stripe sees one idempotency key per referral. Webhook retries that find `credited` answer `200` and do nothing further.
@@ -94,3 +94,15 @@ at that one as well before it sends, marks a credit it finds there, and never se
 
 What this costs, and is accepted: if a first try fails and the referrer gets another customer before the next one, the
 credit sits on the earlier customer, where no invoice may use it. The other way round could credit twice.
+
+## Changed 25 December 2026: when each was last asked about is on the referral
+
+The pass kept its place among the waiting referrals in the memory of the control plane, so each start began at the oldest
+again. With more of them than a control plane gets through between two starts, the newest was never asked about, and a
+payment of theirs whose event was lost was never made up for. Now `referrals.taken_at` holds when each was last taken to
+be asked about, written in the statement that takes it (`specs/tla/ReferralPass.tla`). Those never taken go first, the
+oldest made first, then the one taken longest ago, and none within a day of the last time, whichever control plane asks
+and however often one starts again (`must-fail-memory`, `must-fail-split`, `must-fail-oldest`).
+
+It is written before Stripe is asked, whatever comes of it: a referral Stripe refuses, and one a control plane took and
+did not get to before it stopped, is asked about a day later.

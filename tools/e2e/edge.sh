@@ -1,6 +1,6 @@
 #!/bin/bash
 # Every app stays reachable while the edge address moves (decision 0086; docs/e2e.md, flow 200), and while an app moves
-# (decision 0071; flow 213): tools/e2e/up.sh's stack without srv_a, and three servers made in the Hetzner stand-in, each
+# (decision 0071; flow 214): tools/e2e/up.sh's stack without srv_a, and three servers made in the Hetzner stand-in, each
 # this build's agent and router in a network of its own, with its apps' certificates from the ACME stand-in. A visitor
 # asks each app at the edge address, which this machine routes to the server the stand-in says holds it.
 #
@@ -262,7 +262,7 @@ halted() {
   weft servers list; weft edge; weft activity
 }
 
-# ---- apps that move (flow 213) ----------------------------------------------------------------------------------------
+# ---- apps that move (flow 214) ----------------------------------------------------------------------------------------
 moving() { # each move that is not over: its app, from where to where, and how far it is
   "$BIN/weft" servers list --json | python3 -I -c 'import json, sys
 rows = json.load(sys.stdin); number = {r["id"]: r["address"].rsplit(".", 1)[1] for r in rows}

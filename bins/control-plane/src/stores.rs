@@ -8,10 +8,10 @@ use weft_adapter_postgres::PgStores;
 use weft_application::Autoscaling;
 use weft_ports::AppKeyStore;
 use weft_ports::{
-    ActivityStore, AlertStore, AllowanceStore, AppStateStore, BackgroundJobStore, BillingStore, BypassStore,
-    ChallengeStore, Clock, CloudStore, DeletedBranches, DeploymentStore, DiskWriteStore, DomainStore,
-    EdgeStore, EnvStore, HygieneStore, IdempotencyStore, Ids, InstallKeyStore, InvitationStore, JobQueue,
-    KeyedRevisions, KeyedServers, LogStore, MarketplaceStore, MetricStore, MoveStore, NetworkStore,
+    ActivityStore, AlertStore, AllowanceStore, AppStateStore, BackgroundJobStore, BillingStore, BucketPasses,
+    BypassStore, ChallengeStore, Clock, CloudStore, DeletedBranches, DeploymentStore, DiskWriteStore,
+    DomainStore, EdgeStore, EnvStore, HygieneStore, IdempotencyStore, Ids, InstallKeyStore, InvitationStore,
+    JobQueue, KeyedRevisions, KeyedServers, LogStore, MarketplaceStore, MetricStore, MoveStore, NetworkStore,
     ProjectStore, PublishedNameStore, ReferralStore, SealedValues, Sealer, ServerStore, ShareLinkStore,
     SpreadStore, SshInstallStore, StorageStore, StripeEventStore, TellsOfRollout, TellsOfServers,
     TellsOfTakedowns, TellsOfUptime, UploadStore, WebhookStore,
@@ -22,14 +22,16 @@ pub trait Stores:
     + Sync
     + Sized
     + 'static
+    + crate::marketplace_reads::ReadMarketplace
     + crate::project_deletion::DeleteProject
     + crate::project_deployments_reads::ReadProjectDeployments
+    + crate::project_key_reads::ReadProjectKey
     + crate::project_list_reads::ReadProjectList
     + crate::project_metrics_reads::ReadProjectMetrics
     + crate::server_list_reads::ReadServerList
 {
     type Projects: ProjectStore + 'static;
-    type Deployments: DeploymentStore + DeletedBranches + KeyedRevisions + 'static;
+    type Deployments: DeploymentStore + DeletedBranches + BucketPasses + KeyedRevisions + 'static;
     type Jobs: JobQueue + 'static;
     type Servers: ServerStore
         + MoveStore

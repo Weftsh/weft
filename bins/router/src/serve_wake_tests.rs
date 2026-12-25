@@ -384,3 +384,6 @@ async fn tells_the_agent_each_apps_mode_and_last_visit_in_its_load_report() {
         load.apps.iter().map(|(key, app)| (key.as_str(), app.mode.as_str(), app.last_visit)).collect();
     assert_eq!(seen, [("prj_1/rev_0", "open", 31_000), ("prj_1/rev_1", "frozen", 1_000)]);
 }
+
+#[path = "serve_wake_checks_tests.rs"]
+mod checks;

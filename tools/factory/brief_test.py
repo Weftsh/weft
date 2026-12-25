@@ -143,6 +143,17 @@ class PullRequest(Asked):
         self.assertIn("3 files, +9 -3\n| ./: CHANGELOG.md +3 -1\n| src/: a.rs +3 -1, b.rs +3 -1\n", got)
         self.assertTrue(got.splitlines()[-1].startswith("done: read #7, and changed nothing. Next: go on"), got)
 
+    def test_a_sentence_that_says_it_is_not_finished_is_shown_once_it_is_out_of_draft(self):
+        self.assertNotIn("NOT finished", self.ask(7))
+        self.hub[f"{AT}/issues/7"]["body"] = "Closes #5\n\nThis is a draft\nwhile ›it\x1b is measured; the numbers follow.\n"
+        said = self.ask(7)
+        self.assertIn("text says: ‹This is a draft while 'it is measured; the numbers follow.›\n", self.part("facts"))
+        self.assertRegex(said, r"Next: its text has to be finished .*`facts`.*\.\n\Z")
+        for change in ({"draft": True}, {"state": "closed"}, {"state": "closed", "merged": True}):
+            with self.subTest(change=change):
+                self.pull |= {"draft": False, "state": "open", "merged": False} | change
+                self.assertNotIn("NOT finished", self.ask(7))
+
     def test_the_issue_it_closes_comes_with_its_done_when(self):
         self.comments(
             said("## Done when\nAn older list", at="2026-12-23T22:41:54Z"),

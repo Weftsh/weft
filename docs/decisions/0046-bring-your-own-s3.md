@@ -95,8 +95,9 @@ without being pointed at its own network?
 
 - A build is kept once it is live, on a thread of its own, so going live waits for nothing; a server that loses
   its folder in the seconds before that builds the revision again from its commit. Snapshots of frozen apps do not
-  go to the bucket yet. Kept builds are never removed: a lifecycle rule on the bucket's `images/` prefix is the
-  owner's way to age them out until Weft does.
+  go to the bucket yet. Kept builds of production are never removed: a lifecycle rule on the bucket's
+  `images/` prefix is the owner's way to age them out until Weft does. (Changed 25 December 2026: a removed preview's go
+  with it, and what its app cached, decision 0258.)
 - A build the bucket does not take when it is made (the bucket down, out of reach or refusing, or the control plane
   unable to say which bucket) is noted on the server, in `<data>/keeping/`, which outlives a restart, and sent again
   each minute while its build is still there, until the bucket takes it or the team has no bucket; a build the bucket

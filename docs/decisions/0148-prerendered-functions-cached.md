@@ -65,7 +65,8 @@ builders that make one (`@vercel/next`, `@vercel/gatsby-plugin-vercel-builder`):
   render. A revalidation waits for the lock and then renders, so what it keeps was read after it asked.
 - **Who skips it.** A `__prerender_bypass` cookie equal to the token reaches the function, and its answer is not kept
   (`BYPASS`). An `x-prerender-revalidate` header equal to the token renders the answer again and keeps it
-  (`REVALIDATED`). Both are compared with the token in constant time. A config with no token lets nobody skip.
+  (`REVALIDATED`). Both are compared with the token in constant time. A config with no token lets nobody skip. An uptime
+  check renders nothing that is kept (decision 0055).
 - **Groups.** A render that ran because its answer expired, or because the app asked, marks stale the answers of the
   other functions in its group with the same query key, and its own at any other path (22 December 2026). A render
   that a mark started marks nothing, so a page and its data never keep rendering each other (the model's

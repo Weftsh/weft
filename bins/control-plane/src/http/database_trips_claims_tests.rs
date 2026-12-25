@@ -72,8 +72,13 @@ async fn a_claim_reads_what_is_set_aside_only_as_it_hands_a_build_out() {
         }
         assert_eq!(placing(&idle, ""), [""; 0], "{idle:?}");
         // Choosing the build reads the placements and the moves too, and comes before the job is put together, whose
-        // last read was of what production serves.
-        assert_eq!(placing(&giving, "aliases"), ["spreads", "placements", "moves"], "{giving:?}");
+        // last read was of what production serves. Who has the say over the memory is kept with the placements, and is
+        // read before what is set aside.
+        assert_eq!(
+            placing(&giving, "aliases"),
+            ["placements", "spreads", "placements", "moves"],
+            "{giving:?}"
+        );
         return;
     }
     panic!("still prepares a statement after {MOST_CALLS} times");

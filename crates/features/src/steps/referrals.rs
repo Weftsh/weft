@@ -6,7 +6,6 @@ use std::time::Duration;
 
 use cucumber::{given, then, when};
 use weft_adapter_fakes::{FakeStripe, PLAN_PRICE};
-use weft_application::ReferralRound;
 use weft_domain::billing::PlanStanding;
 use weft_domain::{GitHubLogin, TeamBilling, TeamId};
 use weft_ports::{BillingProvider, Clock, NewCheckout};
@@ -207,6 +206,15 @@ async fn refuses_their_invoices(world: &mut Weft) {
     stripe(world).delete_customer(&customer);
 }
 
+#[given(regex = r"^(\d+) people sign up with my referral code$")]
+async fn many_sign_up(world: &mut Weft, people: usize) {
+    run_referrals(world).await;
+    let code = world.referral_code.clone().expect("no referral code");
+    for n in 0..people {
+        attribute(world, Some(&code), &format!("friend{n}")).await;
+    }
+}
+
 #[given("another person signs up with my referral code")]
 async fn another_signs_up(world: &mut Weft) {
     world.clock.as_ref().expect("the control plane is not running").advance(Duration::from_secs(60));
@@ -214,11 +222,12 @@ async fn another_signs_up(world: &mut Weft) {
     attribute(world, Some(&code), "monalisa").await;
 }
 
-/// The pass of a control plane that has just started, which begins at the oldest referral.
+/// One pass. It is given nothing but the stores, so it is that of a control plane that has just started as well.
 #[when("the control plane asks Stripe who of the referred has paid")]
+#[when("the control plane starts again and asks Stripe who of the referred has paid")]
 async fn asks_by_itself(world: &mut Weft) {
     let state = world.control_plane.as_ref().expect("the control plane is not running");
-    weft_control_plane::referral_pass::pass(state, &mut ReferralRound::default()).await;
+    weft_control_plane::referral_pass::pass(state).await;
 }
 
 #[then(regex = r"^Stripe holds one credit of \$(\d+)$")]

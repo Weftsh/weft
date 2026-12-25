@@ -183,7 +183,7 @@ async fn claim_one<S: Stores>(
     if let Some(why) = assigned.work.too_new_for(hello) {
         return refused(state, team, server, &job, why).await;
     }
-    // What is set aside for it on this server, as its routes will say (decision 0257).
+    // What it is held to on this server, as its routes will say (decision 0257).
     let memory =
         super::routing_memory::for_job(state, projects.get(project), server, &job.kind, &told.runs_as)
             .await?;

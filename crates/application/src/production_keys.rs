@@ -29,6 +29,15 @@ pub struct KeyStanding {
     pub held: Option<bool>,
 }
 
+impl KeyStanding {
+    /// How `production`'s key stands where production serves the revision `serves`, which was given the key of generation
+    /// `given`.
+    pub fn of(production: ProductionKey, serves: Option<&RevisionId>, given: Option<u32>) -> Self {
+        let held = serves.map(|_| production.held_by(given));
+        Self { production, held }
+    }
+}
+
 impl<K: AppKeyStore + ?Sized, C: Clock + ?Sized> ProductionKeys<'_, K, C> {
     /// The key a build of `revision` for `environment` is given. Production's is of the generation its revision
     /// records, or of the project's now, which it records first, so a revision built again after a rotation holds
@@ -79,20 +88,6 @@ impl<K: AppKeyStore + ?Sized, C: Clock + ?Sized> ProductionKeys<'_, K, C> {
     /// Rotates the project's production key, by `by` now: from this answer, every older production key is refused.
     pub async fn rotate(&self, id: &ProjectId, by: &str) -> Result<ProductionKey, AppKeyStoreError> {
         self.store.rotate(id, by, self.clock.now()).await
-    }
-
-    /// How production's key stands, with `serves` the revision production serves.
-    pub async fn standing(
-        &self,
-        id: &ProjectId,
-        serves: Option<&RevisionId>,
-    ) -> Result<KeyStanding, AppKeyStoreError> {
-        let production = self.store.production(id).await?;
-        let held = match serves {
-            Some(revision) => Some(production.held_by(self.store.given(id, revision).await?)),
-            None => None,
-        };
-        Ok(KeyStanding { production, held })
     }
 }
 

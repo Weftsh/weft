@@ -2,7 +2,7 @@
 //! changes the links and the variables they wrote in one transaction that holds the service's row, so none is left half
 //! made. A variable a service wrote names it (`env_vars.service`), and nothing here touches one that does not.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use sqlx::{Postgres, Transaction};
 use weft_domain::marketplace::{MarketplaceLink, MarketplaceName, MarketplaceService};
@@ -19,6 +19,21 @@ pub(super) fn read_link(project: &str, target: &str) -> Result<MarketplaceLink, 
     Ok(MarketplaceLink {
         project: ProjectId::parse(project).map_err(|e| bad(&e))?,
         target: EnvTarget::parse(target).map_err(|e| bad(&e))?,
+    })
+}
+
+/// Each of `rows` that reads, with those of the `links` (service, project, environment) that are its own.
+pub(super) fn linked(rows: Vec<ServiceRow>, links: Vec<(String, String, String)>) -> Vec<MarketplaceService> {
+    let mut by_service: BTreeMap<String, BTreeSet<MarketplaceLink>> = BTreeMap::new();
+    let links = readable(links, |(service, project, target)| {
+        read_link(&project, &target).map(|link| (service, link))
+    });
+    for (service, link) in links {
+        by_service.entry(service).or_default().insert(link);
+    }
+    readable(rows, |row| {
+        let links = by_service.remove(&row.id).unwrap_or_default();
+        read_service(row, links)
     })
 }
 

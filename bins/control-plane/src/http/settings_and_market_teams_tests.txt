@@ -1,0 +1,10 @@
+projects/fresh/app-key 200 {"production_holds_it":true,"project":"fresh","rotations":0}
+projects/rotated/app-key 200 {"production_holds_it":false,"project":"rotated","rotated_at":100000000,"rotated_by":"octocat","rotations":1}
+projects/again/app-key 200 {"production_holds_it":true,"project":"again","rotated_at":100000000,"rotated_by":"octocat","rotations":1}
+projects/preview/app-key 200 {"production_holds_it":false,"production_serves_preview":"rev_18","project":"preview","rotated_at":100000000,"rotated_by":"octocat","rotations":1}
+projects/building/app-key 200 {"project":"building","rotations":0}
+projects/nothing/app-key 404 {"code":"not_found","message":"no project called nothing"}
+projects/Not-A-Name/app-key 404 {"code":"not_found","message":"no project called Not-A-Name"}
+projects/mine-octocat/app-key 200 {"project":"mine-octocat","rotations":0}
+projects/mine-hubot/app-key 404 {"code":"not_found","message":"no project called mine-hubot"}
+marketplace/services 200 [{"detail":null,"has_backup_config":false,"id":"svc_octocat_cache","name":"cache","port":null,"projects":[],"server":null,"status":"provisioning","template":"neon"},{"detail":"no room for octocat","has_backup_config":false,"id":"svc_octocat_failed_db","name":"failed-db","port":null,"projects":[],"server":null,"status":"failed","template":"neon"},{"detail":"its server did not say it ended in the time it had","has_backup_config":false,"id":"svc_octocat_old_db","name":"old-db","port":5433,"projects":[],"server":"srv_octocat","status":"failed","template":"neon"},{"detail":null,"has_backup_config":true,"id":"svc_octocat_shop_db","name":"shop-db","port":5432,"projects":["fresh","rotated"],"server":"srv_octocat","status":"running","template":"neon"}]

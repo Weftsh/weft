@@ -31,19 +31,31 @@ impl Agent {
 
     /// Does what the control plane said. True when the agent should now stop, for systemd to start the release
     /// `current` names. A release it could not take is noted, so its next claim says so and halts the rollout.
+    /// Which apps answer is noted before anything changes, for the release to be judged by (`after_release`).
     pub(crate) fn move_agent(&self, update: &Update) -> bool {
+        let replaced = match update {
+            Update::Take { version, .. } if self.releases.updates_itself() => {
+                Some(self.note_what_answers(version))
+            }
+            _ => None,
+        };
         match self.releases.apply(update) {
             Ok(Moved::Took(version)) => {
                 tracing::info!(version, "took a release: stopping for it to start, the apps keep serving");
                 true
             }
             Ok(Moved::WentBack) => {
+                self.answers.replace(None);
                 tracing::info!(
                     "went back to the release before, as the control plane said: stopping for it to start"
                 );
                 true
             }
             Err(why) => {
+                // The release running goes on being judged by its own note.
+                if let Some(replaced) = replaced {
+                    self.answers.replace(replaced.as_ref());
+                }
                 self.did_not_move(update, &why);
                 false
             }
@@ -69,6 +81,7 @@ impl Agent {
         let why = UNANSWERED;
         match self.releases.go_back(Some((&version, why))) {
             Ok(()) => {
+                self.answers.replace(None);
                 tracing::warn!(version, error = why, "went back from a release");
                 true
             }

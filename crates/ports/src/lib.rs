@@ -18,6 +18,7 @@ pub mod billing;
 pub mod billing_events;
 pub mod blobs;
 pub mod bounded;
+pub mod bucket_passes;
 pub mod build_cache;
 pub mod bypass;
 pub mod certificates;
@@ -100,6 +101,7 @@ pub use blobs::{BlobInfo, BlobStore, Listed, SignedFor, SignedUrl, signed_until}
 pub use bounded::{
     AtMost, MOST_ANSWER, MOST_PAGES, MOST_REFUSAL, Unread, at_most, copy_at_most, read_at_most, text_at_most,
 };
+pub use bucket_passes::{BucketPasses, Uncleared};
 pub use build_cache::{BuildCache, BuildCacheError};
 pub use bypass::{BypassStore, BypassStoreError};
 pub use certificates::{CertError, CertificateAuthority, Dns01, Http01, IssuedCertificate, Publishing};
@@ -147,7 +149,7 @@ pub use object_store::{MOST_HELD, ObjectStore, StoreError, StoreOperation};
 pub use projects::{FirewallChanged, ProjectStore, ProjectStoreError, Settings};
 pub use published_names::{PublishedName, PublishedNameStore};
 pub use pull_requests::{PullRequestError, PullRequests};
-pub use referrals::{ReferralPage, ReferralPlace, ReferralStore, ReferralStoreError};
+pub use referrals::{ReferralStore, ReferralStoreError};
 pub use remote::{Credential, MOST_SAID, Ran, Remote, RemoteError, RemoteShell};
 pub use repo_walk::{Met, PastLimit, WalkLimits, walk_repo};
 pub use rollouts::{RolloutStore, RolloutStoreError};

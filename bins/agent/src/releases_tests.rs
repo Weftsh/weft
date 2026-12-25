@@ -11,13 +11,13 @@ use super::*;
 use crate::release_check::target;
 
 /// A server with release 1.3.0 installed and running, and a folder releases are published to.
-struct Server {
-    data: TempDir,
+pub(crate) struct Server {
+    pub(crate) data: TempDir,
     published: TempDir,
     weft: Ed25519Signer,
 }
 
-fn server() -> Server {
+pub(crate) fn server() -> Server {
     let server = Server {
         data: TempDir::new("releases-data"),
         published: TempDir::new("releases-published"),
@@ -35,12 +35,12 @@ impl Server {
         self.data.path().join("releases")
     }
 
-    fn releases(&self) -> Releases {
+    pub(crate) fn releases(&self) -> Releases {
         let exe = self.releases_dir().join(CURRENT).join("weft-agent");
         Releases::new(self.data.path(), Some(self.weft.public_key()), Some(&exe))
     }
 
-    fn url(&self) -> String {
+    pub(crate) fn url(&self) -> String {
         format!("file://{}", self.published.path().display())
     }
 
@@ -56,7 +56,7 @@ impl Server {
         std::fs::write(release.join("SHA256SUMS.sig"), signer.sign(sums.as_bytes())).unwrap();
     }
 
-    fn publish(&self, version: &str) {
+    pub(crate) fn publish(&self, version: &str) {
         self.publish_signed(version, &[("weft-agent", "agent"), ("weft-router", "router")], &self.weft);
     }
 

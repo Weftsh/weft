@@ -20,6 +20,7 @@ pub mod billing;
 pub mod billing_pass;
 pub mod billing_stripe;
 pub mod blobs;
+pub mod bucket_clearing;
 mod build_cache;
 mod build_commands;
 mod build_env;
@@ -213,7 +214,6 @@ pub use processes::{
 };
 pub use production_keys::{KeyStanding, KeyedProject, ProductionKeys};
 pub use projects::{NewProject, ProjectError, Projects};
-pub use referral_pass::ReferralRound;
 pub use referrals::{Awarded, PaidInvoice, ReferralError, ReferralRewards, ReferralShown, Referrals};
 pub use release_command::ReleaseCommand;
 pub use runs::{Run, RunError, Runs};

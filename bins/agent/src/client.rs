@@ -127,7 +127,7 @@ impl Client {
     /// Who is calling, with the memory placement weighs (decision 0024), and whether its server may hold its team's
     /// edge address and which one its router passes for (decision 0086); that it builds ahead for the team's other servers when labelled `build`
     /// (decision 0094); that it takes a folder's build from the bucket alone (decision 0096); whether it runs apps as plain processes (decision 0167); and why the team's bucket does not
-    /// answer it, while it does not (decision 0169).
+    /// answer it, while it does not (decision 0169); and which apps stopped answering after the release it runs (0069).
     pub(crate) fn hello(&self) -> AgentHello {
         AgentHello {
             server: self.server.as_str().into(),
@@ -146,7 +146,7 @@ impl Client {
             edge_ready: crate::edge::ready(std::path::Path::new(crate::edge::TOOL)),
             edge_address: crate::edge::passes_for(&self.data_dir),
             went_back: None,
-            apps_silent: None,
+            apps_silent: crate::after_release::silent(&self.data_dir, now_ms()),
             moves: Vec::new().into(),
             runs: true,
             builds_ahead: true,

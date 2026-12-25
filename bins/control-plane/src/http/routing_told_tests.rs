@@ -1,0 +1,183 @@
+//! What a server is told to hold an app to once a deploy has the say over its memory: `Told` in
+//! `specs/tla/AppMemory.tla` (decision 0257). A deploy gets the say as it is claimed, by the store's own step.
+
+use std::pin::pin;
+use std::task::{Context, Poll, Waker};
+
+use axum::http::{Method, StatusCode};
+use serde_json::json;
+use weft_domain::{MemoryFigure, MemoryFigures, RevisionId, TeamId, Timestamp, Wants};
+use weft_ports::{Clock, FigureStore};
+
+use super::super::routing_table::table_for;
+use super::tests::{Figures, Shop, all, id, production};
+use super::*;
+use crate::http::tests::authed;
+use EnvTarget::{Preview, Production};
+
+const PREVIEW: (&str, Option<u64>) = ("idea--shop", Some(256));
+
+/// What srv_a is told where production has `figure` and the previews what they had.
+fn with_preview(figure: u64) -> Figures {
+    all(&[production(Some(figure)), vec![PREVIEW]].concat())
+}
+
+impl Shop {
+    /// shop on srv_a, 512 set aside for production and 256 for the previews, a build of each live, and nothing less set
+    /// aside from now on, as while the step after a deploy (`Settle`) is still owed. With the two builds.
+    async fn still_owed() -> (Self, [String; 2]) {
+        let (shop, built) = Self::on(("srv_a", 512), ("srv_a", 256)).await;
+        shop.state.servers.fail_settling(true);
+        (shop, built)
+    }
+
+    async fn aside(&self, environment: EnvTarget) -> u64 {
+        let placed = self.state.servers.placements_of(std::slice::from_ref(&self.project)).await.unwrap();
+        placed.iter().find(|p| p.environment == environment).unwrap().memory_mb
+    }
+
+    /// What srv_a asks for as it is handed `deploy`, made at `made_at`, while the project says `memory_mb` for all.
+    fn wants(&self, environment: EnvTarget, deploy: &str, made_at: Timestamp, memory_mb: u64) -> Wants {
+        let figure = MemoryFigure::parse(&memory_mb.to_string()).unwrap();
+        Wants {
+            project: self.project.clone(),
+            environment,
+            server: id("srv_a"),
+            deploy: RevisionId::parse(deploy).unwrap(),
+            made_at,
+            figures: MemoryFigures { production: figure, previews: figure },
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_deploy_with_less_is_built_with_its_figure_and_routed_with_it_once_live() {
+    let (shop, _) = Shop::still_owed().await;
+    shop.says(Production, 128).await;
+    shop.deploys("main").await;
+    let job = shop.claims("srv_a", None).await;
+    assert_eq!(job["work"]["memory_mb"], 128, "its process starts with it: {job}");
+    assert_eq!(shop.told("srv_a").await, with_preview(512), "the version before is live still");
+
+    shop.ends("srv_a", &job).await;
+    assert_eq!(shop.told("srv_a").await, with_preview(128), "on its own name and on its domain");
+    assert_eq!(shop.aside(Production).await, 512, "while more is set aside");
+}
+
+/// `AppMemoryMC.must-fail-raised.cfg`: told what is set aside, the agent would raise the new process to it.
+#[tokio::test]
+async fn a_deploy_that_goes_live_while_a_move_holds_room_is_not_raised_to_what_is_set_aside() {
+    let (shop, _) = Shop::on(("srv_a", 512), ("srv_a", 256)).await;
+    shop.says(Production, 128).await;
+    let deploy = shop.deploys("main").await;
+    let job = shop.claims("srv_a", None).await;
+    shop.books(512).await;
+    shop.ends("srv_a", &job).await;
+    assert_eq!(shop.aside(Production).await, 512, "the move holds the old figure");
+    assert_eq!(shop.told("srv_a").await, with_preview(128));
+    assert_eq!(shop.told("srv_b").await, all(&production(Some(512))), "what the move booked there");
+    assert_eq!(shop.builds_again("srv_b", &deploy).await, Some(512), "and its build there says so too");
+}
+
+#[tokio::test]
+async fn a_production_rolled_back_has_what_is_set_aside() {
+    let (shop, [before, _]) = Shop::still_owed().await;
+    shop.says(Production, 128).await;
+    let after = shop.built("srv_a", "main").await;
+    assert_eq!(shop.told("srv_a").await, with_preview(128));
+    let (_, live) = authed(&shop.app, Method::POST, "/v1/projects/shop/rollback", None).await;
+    assert_eq!(live["id"].as_str(), Some(&*before), "{live}");
+    assert_eq!(shop.told("srv_a").await, with_preview(512));
+    for build in [before, after] {
+        assert_eq!(shop.builds_again("srv_a", &build).await, Some(512), "as its routes say");
+    }
+}
+
+#[tokio::test]
+async fn an_older_deploy_handed_out_after_a_newer_one_is_built_with_what_is_set_aside() {
+    let (shop, _) = Shop::still_owed().await;
+    shop.says(Production, 128).await;
+    shop.deploys("main").await;
+    let later = Timestamp::from_millis(shop.state.clock.now().as_millis() + 60_000);
+    let newer = shop.wants(Production, "rev_newer", later, 128);
+    assert_eq!(shop.state.servers.hand_memory(&newer).await.unwrap(), Ok(128));
+    let job = shop.claims("srv_a", None).await;
+    assert_eq!(job["work"]["memory_mb"], 512, "{job}");
+}
+
+#[tokio::test]
+async fn a_build_of_the_live_deploy_made_again_says_what_its_routes_say() {
+    let (shop, _) = Shop::still_owed().await;
+    shop.says(Production, 128).await;
+    let live = shop.built("srv_a", "main").await;
+    assert_eq!(shop.told("srv_a").await["shop"], Some(128));
+    assert_eq!(shop.builds_again("srv_a", &live).await, Some(128));
+}
+
+/// The previews share one figure, whichever of them was handed it.
+#[tokio::test]
+async fn a_preview_with_less_that_is_ready_changes_the_figure_of_the_previews_alone() {
+    let (shop, [_, idea]) = Shop::still_owed().await;
+    shop.says(Preview, 128).await;
+    shop.deploys("other").await;
+    let job = shop.claims("srv_a", None).await;
+    assert_eq!(job["work"]["memory_mb"], 128, "{job}");
+    assert_eq!(shop.told("srv_a").await, with_preview(512), "it is not ready yet");
+    shop.ends("srv_a", &job).await;
+    let previews = vec![("idea--shop", Some(128)), ("other--shop", Some(128))];
+    assert_eq!(shop.told("srv_a").await, all(&[production(Some(512)), previews].concat()));
+    assert_eq!(shop.aside(Preview).await, 256);
+    assert_eq!(shop.builds_again("srv_a", &idea).await, Some(128), "as its route says");
+}
+
+#[tokio::test]
+async fn a_server_that_production_is_spread_to_says_what_is_set_aside_there() {
+    let (shop, _) = Shop::still_owed().await;
+    shop.spreads("srv_c").await;
+    shop.says(Production, 128).await;
+    let live = shop.built("srv_a", "main").await;
+    assert_eq!(shop.told("srv_a").await, with_preview(128));
+    assert_eq!(shop.told("srv_c").await, all(&production(Some(512))));
+    assert_eq!(shop.builds_again("srv_c", &live).await, Some(512));
+}
+
+/// A preview of 1024 has the say as it is read. Then one of another branch is handed 128, which is set aside, and only
+/// then are the placements read.
+#[tokio::test]
+async fn a_deploy_between_the_two_reads_leads_to_no_more_than_is_set_aside() {
+    for of_a_job in [false, true] {
+        let (shop, _) = Shop::on(("srv_a", 512), ("srv_a", 256)).await;
+        shop.says(Preview, 1024).await;
+        let other = shop.built("srv_a", "other").await;
+        assert_eq!(shop.told("srv_a").await["other--shop"], Some(1024));
+        let less = shop.wants(Preview, "rev_newer", Timestamp::from_millis(u64::MAX), 128);
+        shop.state.servers.after_the_next_read(move |servers| {
+            // The fake answers at once.
+            let mut now = Context::from_waker(Waker::noop());
+            assert!(matches!(pin!(servers.hand_memory(&less)).poll(&mut now), Poll::Ready(Ok(Ok(128)))));
+            let settled = pin!(servers.settle_memory(&less.project, Preview, &less.deploy)).poll(&mut now);
+            assert!(matches!(settled, Poll::Ready(Ok(true))), "less is set aside");
+        });
+        let told = if of_a_job {
+            shop.job_says("srv_a", &other, Preview).await
+        } else {
+            shop.told("srv_a").await["other--shop"]
+        };
+        assert_eq!(told, Some(128), "of a job: {of_a_job}");
+        assert_eq!(shop.aside(Preview).await, 128);
+    }
+}
+
+#[tokio::test]
+async fn a_table_reads_who_has_the_say_once_however_many_projects_there_are() {
+    let (shop, _) = Shop::on(("srv_a", 512), ("srv_a", 256)).await;
+    for more in 0..5 {
+        let new = json!({"name": format!("more-{more}"), "repo": "acme/more"});
+        let (status, made) = authed(&shop.app, Method::POST, "/v1/projects", Some(new)).await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+    }
+    let before = shop.state.servers.says_reads();
+    let table = table_for(&shop.state, &TeamId::first(), Some(&id("srv_a"))).await;
+    assert!(!table.ok().unwrap().routes.is_empty());
+    assert_eq!(shop.state.servers.says_reads(), before + 1);
+}

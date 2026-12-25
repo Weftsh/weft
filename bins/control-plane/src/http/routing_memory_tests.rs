@@ -9,7 +9,8 @@ use axum::Router;
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use weft_domain::{
-    MemoryFigure, MoveCause, MoveEvent, MoveId, MovePhase, SpreadPhase, TeamId, Timestamp, failover,
+    MemoryFigure, MoveCause, MoveEvent, MoveId, MovePhase, Rebuild, RevisionId, SpreadPhase, TeamId,
+    Timestamp, failover,
 };
 use weft_ports::{Clock, ProjectStore, Settings};
 
@@ -20,13 +21,13 @@ use super::*;
 use EnvTarget::{Preview, Production};
 
 /// A project's names, each without its scope and domain, and the figure its route says.
-type Figures = BTreeMap<String, Option<u64>>;
+pub(super) type Figures = BTreeMap<String, Option<u64>>;
 
-fn id(server: &str) -> ServerId {
+pub(super) fn id(server: &str) -> ServerId {
     ServerId::parse(server).unwrap()
 }
 
-fn all(names: &[(&str, Option<u64>)]) -> Figures {
+pub(super) fn all(names: &[(&str, Option<u64>)]) -> Figures {
     names.iter().map(|(name, figure)| ((*name).to_owned(), *figure)).collect()
 }
 
@@ -63,10 +64,10 @@ fn booked(project: &ProjectId, memory_mb: u64) -> Move {
 }
 
 /// shop, on shop.example.com too, in a team of the servers srv_a, srv_b and srv_c.
-struct Shop {
-    state: State,
-    app: Router,
-    project: ProjectId,
+pub(super) struct Shop {
+    pub(super) state: State,
+    pub(super) app: Router,
+    pub(super) project: ProjectId,
 }
 
 impl Shop {
@@ -86,7 +87,7 @@ impl Shop {
     }
 
     /// shop with `production` and `previews` set aside, each on a server, and a build of main and one of idea there.
-    async fn on(production: (&str, u64), previews: (&str, u64)) -> (Self, [String; 2]) {
+    pub(super) async fn on(production: (&str, u64), previews: (&str, u64)) -> (Self, [String; 2]) {
         let shop = Self::new().await;
         shop.sets_aside(Production, production).await;
         shop.sets_aside(Preview, previews).await;
@@ -94,8 +95,8 @@ impl Shop {
         (shop, built)
     }
 
-    /// The app is on `server` with `memory_mb`, which shop says too: a deploy keeps to what its project says.
-    async fn sets_aside(&self, environment: EnvTarget, (server, memory_mb): (&str, u64)) {
+    /// shop's project says `memory_mb` for `environment`, which its next deploy is handed out with.
+    pub(super) async fn says(&self, environment: EnvTarget, memory_mb: u64) {
         let figure = MemoryFigure::parse(&memory_mb.to_string()).unwrap();
         let mut says = |settings: &mut Settings| {
             match environment {
@@ -105,6 +106,11 @@ impl Shop {
             true
         };
         assert!(self.state.projects.change_settings(&self.project, &mut says).await.unwrap().is_some());
+    }
+
+    /// The app is on `server` with `memory_mb`, which shop says too: a deploy keeps to what its project says.
+    async fn sets_aside(&self, environment: EnvTarget, (server, memory_mb): (&str, u64)) {
+        self.says(environment, memory_mb).await;
         let (project, server, placed_at) = (self.project.clone(), id(server), self.state.clock.now());
         let placement = Placement { project, environment, server, memory_mb, placed_at };
         assert_eq!(self.state.servers.place(placement.clone()).await.unwrap(), Some(placement));
@@ -112,7 +118,7 @@ impl Shop {
 
     /// The work `server` is handed, as its agent claims with the build of `missing` gone from its folder. Every agent
     /// takes figures but srv_b's, which holds production to 512 MB.
-    async fn claims(&self, server: &str, missing: Option<&str>) -> Value {
+    pub(super) async fn claims(&self, server: &str, missing: Option<&str>) -> Value {
         let at = format!("203.0.113.{}", server.as_bytes().last().unwrap());
         let missing: Vec<_> =
             missing.iter().map(|gone| json!({"project": self.project.as_str(), "revision": gone})).collect();
@@ -123,30 +129,54 @@ impl Shop {
         claimed["job"].clone()
     }
 
-    async fn deploys(&self, branch: &str) -> String {
+    pub(super) async fn deploys(&self, branch: &str) -> String {
         let path = "/v1/projects/shop/deployments";
         let (_, made) = authed(&self.app, Method::POST, path, Some(json!({"branch": branch}))).await;
         made["id"].as_str().unwrap().to_owned()
     }
 
     /// A deploy of `branch`, built and live on `server`.
-    async fn built(&self, server: &str, branch: &str) -> String {
+    pub(super) async fn built(&self, server: &str, branch: &str) -> String {
         let revision = self.deploys(branch).await;
         let job = self.claims(server, None).await;
-        let report = format!("/v1/agent/jobs/{}/report", job["id"].as_str().unwrap());
-        let done = json!({"server": server, "succeeded": true, "commit": "c".repeat(40)});
-        assert_eq!(agent(&self.app, &report, done).await.0, StatusCode::OK);
+        self.ends(server, &job).await;
         revision
     }
 
+    /// `server` built `job`, which is ready.
+    pub(super) async fn ends(&self, server: &str, job: &Value) {
+        let report = format!("/v1/agent/jobs/{}/report", job["id"].as_str().unwrap());
+        let done = json!({"server": server, "succeeded": true, "commit": "c".repeat(40)});
+        assert_eq!(agent(&self.app, &report, done).await.0, StatusCode::OK);
+    }
+
     /// The figure on the job `server` is handed to build `revision` again.
-    async fn builds_again(&self, server: &str, revision: &str) -> Option<u64> {
+    pub(super) async fn builds_again(&self, server: &str, revision: &str) -> Option<u64> {
         let work = self.claims(server, Some(revision)).await["work"].clone();
         assert_eq!((&work["again"], work["revision"].as_str()), (&json!(true), Some(revision)), "{work}");
         work["memory_mb"].as_u64()
     }
 
-    async fn told(&self, server: &str) -> Figures {
+    /// The figure a build of `revision` made again on `server` would say, with no claim that reads the stores before.
+    pub(super) async fn job_says(&self, server: &str, revision: &str, runs_as: EnvTarget) -> Option<u64> {
+        let project = self.state.projects().get(&TeamId::first(), "shop").await.unwrap();
+        let kind = JobKind::Build {
+            project: project.id.clone(),
+            revision: RevisionId::parse(revision).unwrap(),
+            repo: project.repo.clone(),
+            branch: "main".to_owned(),
+            environment: runs_as,
+            commit: None,
+            root: None,
+            pushed: false,
+            again: Some(Rebuild { server: id(server), folder: "fld_1".to_owned(), round: 0 }),
+            ahead: false,
+        };
+        let figure = for_job(&self.state, Some(&project), &id(server), &kind, &[runs_as]).await;
+        figure.ok().unwrap().map(NonZeroU64::get)
+    }
+
+    pub(super) async fn told(&self, server: &str) -> Figures {
         let path = format!("/v1/agent/routes?server={server}");
         let (status, table) = call(&self.app, Method::GET, &path, None, Some(AGENT_TOKEN)).await;
         assert_eq!(status, StatusCode::OK, "{table}");
@@ -157,14 +187,14 @@ impl Shop {
     }
 
     /// Production spreads to `server`, where the store sets aside what its home has.
-    async fn spreads(&self, server: &str) {
+    pub(super) async fn spreads(&self, server: &str) {
         let now = self.state.clock.now();
         let spread = Spread { made_at: now, ..spread(&self.project, server, 0) };
         assert!(self.state.servers.spread(spread, failover::cutoff(now)).await.unwrap());
     }
 
     /// Production is booked from srv_a to srv_b, whose agent takes no figures, with `memory_mb` held there.
-    async fn books(&self, memory_mb: u64) -> MoveId {
+    pub(super) async fn books(&self, memory_mb: u64) -> MoveId {
         let now = self.state.clock.now();
         let booking = Move { booked_at: now, changed_at: now, ..booked(&self.project, memory_mb) };
         let moving = booking.id.clone();
@@ -192,7 +222,7 @@ impl Shop {
 }
 
 /// Production's names: its own, its custom domain's and its branch's.
-fn production(figure: Option<u64>) -> Vec<(&'static str, Option<u64>)> {
+pub(super) fn production(figure: Option<u64>) -> Vec<(&'static str, Option<u64>)> {
     vec![("shop", figure), ("shop.example.com", figure), ("main--shop", figure)]
 }
 
@@ -343,14 +373,12 @@ async fn a_build_made_again_has_the_figure_of_the_move_or_the_spread_it_is_for()
 #[tokio::test]
 async fn a_switch_between_the_reads_leaves_neither_a_route_nor_a_job_of_the_target_without_a_figure() {
     for of_a_job in [false, true] {
-        let (shop, _) = Shop::on(("srv_a", 300), ("srv_a", 200)).await;
+        let (shop, [live, _]) = Shop::on(("srv_a", 300), ("srv_a", 200)).await;
         let moving = shop.books(512).await;
         shop.takes(&moving, MoveEvent::Stage).await;
         shop.switches_between_two_reads(moving);
         if of_a_job {
-            let project = shop.state.projects().get(&TeamId::first(), "shop").await.unwrap();
-            let figure = aside_for(&shop.state, &project, &id("srv_b"), &[Production]).await.ok().unwrap();
-            assert_eq!(figure, NonZeroU64::new(512));
+            assert_eq!(shop.job_says("srv_b", &live, Production).await, Some(512));
         } else {
             assert_eq!(shop.told("srv_b").await, all(&production(Some(512))));
         }

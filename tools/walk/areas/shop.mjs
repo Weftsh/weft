@@ -9,8 +9,8 @@
 // Covers: crates/*/src/{logs,metrics,runs,uptime,app_key,app_keys,background_jobs}
 // Covers: crates/contracts/src/{jobs,agent_jobs,full_metrics,catalog_logs,catalog_runs,catalog_jobs}
 // Covers: bins/control-plane/src/http/{logs,metrics,runs,uptime,app_key,jobs,production_key,deliveries}
-// Covers: bins/control-plane/src/{uptime,job_upkeep}
-// Covers: crates/adapters/postgres/src/{logs,metrics,uptime,app_keys,background_jobs}
+// Covers: bins/control-plane/src/{uptime,job_upkeep,project_key_reads}
+// Covers: crates/adapters/postgres/src/{logs,metrics,uptime,app_keys,project_key,background_jobs}
 // Covers: bins/cli/src/{logs,metrics,runs,uptime,jobs,app_key,args_jobs,full_metrics}
 // Covers: web/dashboard/src/{logs,log-read,use-log,whole-log,metrics,jobs,job-words,uptime-alerts,uptime-words}
 // Covers: web/dashboard/src/{app-key-words,production-key} web/sdk/src/{job-types,metrics-types,app-key-types}

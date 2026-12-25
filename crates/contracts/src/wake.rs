@@ -17,6 +17,10 @@ pub const LOCAL_KEY_FILE: &str = "local-key";
 /// The header that key goes in; the router takes it off before an app sees the request.
 pub const LOCAL_KEY_HEADER: &str = "x-weft-local-key";
 
+/// On the router's answer to an uptime check, or to the agent's look after a release: the app is asleep, and was left
+/// so (decision 0055).
+pub const FROZEN_HEADER: &str = "x-weft-frozen";
+
 /// From the router. `app` is `<project>/<revision>`, as in `upstreams.json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "command", rename_all = "snake_case")]
