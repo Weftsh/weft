@@ -48,6 +48,7 @@ mod firewall;
 mod github;
 mod github_app;
 mod github_deleted;
+mod gone_builds;
 mod hooks;
 mod hygiene;
 mod import;
