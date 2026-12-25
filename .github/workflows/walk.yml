@@ -135,10 +135,11 @@ jobs:
             echo "::notice title=The walk::$said"
           else
             said=$(node tools/walk/verdict.mjs sum --main "$RUNNER_TEMP/main-steps.txt" walk.json) || code=$?
-            # An area it did not come to is not in the answer, whatever the others said.
+            # An area it did not come to is not in the answer, whatever the others said. A warning: GitHub keeps ten errors a
+            # step, and those of the steps may be ten.
             if [ "$code" -ne 2 ] && [ "$ENDED" != passed ] && [ "$ENDED" != failed ]; then
               said+=$'\n\n'"The walk was stopped before it ended: not every area is in this answer."
-              said+=$'\n'"::error title=The walk was stopped::It ended before every area was walked."
+              said+=$'\n'"::warning title=The walk was stopped::It ended before every area was walked."
               code=2
             fi
           fi

@@ -188,7 +188,12 @@ fn the_check_is_red_for_what_is_held_against_the_change_and_for_no_answer() {
         assert_eq!(ended, Some(code), "{name}: {said}");
         assert!(page.contains(says), "{name}: {page}");
         // GitHub makes the annotations of these lines, and an agent reads those alone.
-        let told = if code == 0 { "::notice title=" } else { "::error title=" };
+        // It keeps ten errors a step, which failed steps may use up, so that a walk was stopped is a warning.
+        let told = match code {
+            0 => "::notice title=",
+            _ if name.starts_with("killed") => "::warning title=The walk was stopped::",
+            _ => "::error title=",
+        };
         assert!(said.lines().any(|line| line.starts_with(told)), "{name}: {said}");
         assert!(
             !page.contains("\n::") && page.starts_with("```text\n") && page.ends_with("\n```\n"),
