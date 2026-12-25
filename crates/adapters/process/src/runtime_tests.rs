@@ -247,7 +247,7 @@ fn reads_what_a_running_process_and_its_children_have_used() {
 }
 
 #[test]
-fn refuses_a_dockerfile_image_instead_running_with_its_entrypoint_on_the_host() {
+fn refuses_a_dockerfile_image_instead_of_running_its_entrypoint_on_the_host() {
     use weft_domain::ImageConfig;
     use weft_ports::ImageProcess;
     let (runtime, dir) = runtime();
