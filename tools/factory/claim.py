@@ -74,6 +74,8 @@ WAITS = "it only waits for #"
 # A line that says so, as builders and fixers write it (docs/working/factory.md, "When a start is lost").
 WAITING = re.compile(r"^(?:\*\*)?(?:Waits|This(?: pull request)? waits) for (#[0-9]+(?:(?:,| and|, and) #[0-9]+)*)", re.M)
 TEAM = ("OWNER", "MEMBER", "COLLABORATOR")
+# The check `walk` and the jobs before it in walk.yml. The same line is in merge.py and brief.py.
+WALK = re.compile(r"walk(-build|-runner( \(\d+\))?)?")
 NOTHING = (
     'no VERDICT or TEST VERDICT is BLOCK since the last "Fixed:", no check failed on the newest commit, and there is no '
     "conflict"
@@ -175,9 +177,8 @@ def failed(runs):
     # `walk` is for QA to read: what the change broke comes to the fixer as QA's BLOCK.
     if newest.get("mac", {}).get("conclusion") == "cancelled":
         del newest["mac"]
-    for name in ("factory", "walk"):
-        newest.pop(name, None)
-    ended = (run["conclusion"] for run in newest.values() if run["status"] == "completed")
+    counted = (run for name, run in newest.items() if name != "factory" and not WALK.fullmatch(name))
+    ended = (run["conclusion"] for run in counted if run["status"] == "completed")
     return any(how not in ("success", "neutral", "skipped") for how in ended)
 
 

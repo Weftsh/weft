@@ -106,8 +106,12 @@ not before the push (decision 0250).
   and that failed opens the issue "The Mac run of main failed", or adds to the open one, and one no Mac took says nothing.
   A step that hangs fails by its own limit, as the job's would end it as `cancelled`, like one no Mac took. On `main`,
   `deploy-build.yml` builds what weft.sh runs beside CI, and `deploy.yml` ships it once CI is green (decision 0215).
-- `walk` (`walk.yml`, decision 0270) uses the app as people do, on one runner, for a pull request out of draft: the areas of
-  the walk that its own change reaches (`tools/walk.sh changed`), again after each push. It does not look at the other
+- `walk` (`walk.yml`, decisions 0270 and 0526) uses the app as people do, for a pull request out of draft: the areas of the walk that
+  its own change reaches (`tools/walk.sh changed`), again after each push. `walk-build` chooses them, places them on at
+  most four runners (`tools/walk/spread.mjs`: the longest first, by the newest night's times) and builds once for all, each
+  `walk-runner (<n>)` walks its share, and `walk` adds up and names every area no runner answered for. Until they are over
+  there is no check `walk`; the factory's scripts leave out all three names. Measured on five merged changes, queue included: 9 to 17
+  minutes, where the longest single area (`buttons`, `meanwhile`) sets the end and a fifth runner brings nothing. It does not look at the other
   areas, nor at what a script cannot judge: whether a screen is good, or whether what is new does what was asked. A step
   marked `known`, or that fails in the newest night's walk of `main`, is not held against the change. It is no job of `gates`,
   no merge waits for it, and QA reads it (`docs/working/factory.md`). The whole answer, with no log and no artifact:
