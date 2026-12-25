@@ -9,9 +9,10 @@ use axum::http::{Method as Verb, header};
 use serde_json::{Value, json};
 use weft_adapter_fakes::MemoryDns;
 use weft_adapter_postgres::Shares;
+use weft_contracts::weft_lines::WEFT_LINES_ROUTE;
 use weft_contracts::{AGENT_ROUTES, Method, VERSION};
-use weft_domain::{MinuteTotals, TeamId};
-use weft_ports::MINUTE_MS;
+use weft_domain::{MinuteTotals, ServerId, TeamId};
+use weft_ports::{MINUTE_MS, ServerStore};
 
 use super::super::session_tests::send;
 use super::relay::{Counted, Relay, new_database, run};
@@ -40,7 +41,7 @@ const WHILE_ONE_WAITS: &str = "a claim held while a build waits";
 /// Each call a server repeats, with what it costs for a team of 1 server and 1 project, and of 50 and 50,
 /// which is the same today. A report is of the one app the server serves: each app more adds to what those of apps,
 /// metrics, disk and log lines cost, whatever the size of the team.
-const AGENT_CALLS: [Call; 11] = [
+const AGENT_CALLS: [Call; 12] = [
     ("the routing table", (Method::Get, "/v1/agent/routes"), (17, 34), (17, 34)),
     ("a held claim", CLAIM, (32, 54), (32, 54)),
     (WHILE_ONE_WAITS, CLAIM, (45, 80), (45, 80)),
@@ -52,6 +53,7 @@ const AGENT_CALLS: [Call; 11] = [
     ("hygiene", weft_contracts::HYGIENE_ROUTE, (6, 4), (6, 4)),
     ("which builds are gone", weft_contracts::gone_builds::GONE_BUILDS_ROUTE, (3, 6), (3, 6)),
     ("the team's bucket", (Method::Get, "/v1/agent/storage"), (2, 4), (2, 4)),
+    ("Weft's own lines", WEFT_LINES_ROUTE, (2, 4), (2, 4)),
 ];
 
 /// What an idle server's turn costs, statements and pings together: it reads its table, and has a claim and a deliveries
@@ -144,6 +146,10 @@ async fn count(database: &str, call: &str, (method, path): Route) -> Counted {
     let relay = Relay::to(database).await;
     let state = teams::hosted(&relay.url).await;
     let (key, kept) = (teams::key_of(&state, SERVER), Shares::default().kept());
+    // Only a batch of Weft's own lines is from a server that is switched on: a claim of such a one is answered with more.
+    let (team, server) = (TeamId::parse("team_octocat").unwrap(), ServerId::parse(SERVER).unwrap());
+    let sends_lines = path == WEFT_LINES_ROUTE.1;
+    assert!(state.servers.send_lines(&team, &server, sends_lines).await.unwrap());
     let app = router(state.clone());
     let ask = async |body: &Option<Value>| {
         relay.all_given_back(kept).await;
@@ -174,15 +180,22 @@ async fn count(database: &str, call: &str, (method, path): Route) -> Counted {
         if made.prepares() {
             continue;
         }
-        if held {
-            assert!(answer == json!({}) || answer == json!({"deliveries": []}), "{call}: {answer}");
-            assert!(began.elapsed() >= Duration::from_secs(1), "{call} was not held");
-        } else if let Some(kept) = answer.get("kept") {
-            assert!(*kept == json!(1) || *kept == json!(true), "{call}: {answer}");
-        }
+        assert!(!held || began.elapsed() >= Duration::from_secs(1), "{call} was not held");
+        did_its_work(call, path, held, &answer);
         return made;
     }
     panic!("{call} still prepares a statement after {MOST_CALLS} times");
+}
+
+/// Holds `answer` to what a call that did all its work is told: one that was refused its work costs less.
+fn did_its_work(call: &str, path: &str, held: bool, answer: &Value) {
+    if held {
+        assert!(*answer == json!({}) || *answer == json!({"deliveries": []}), "{call}: {answer}");
+    } else if path == WEFT_LINES_ROUTE.1 {
+        assert_eq!(*answer, json!({"lines_from": "warn"}), "{call}: its server is not switched on");
+    } else if let Some(kept) = answer.get("kept") {
+        assert!(*kept == json!(1) || *kept == json!(true), "{call}: {answer}");
+    }
 }
 
 /// What srv_octocat_0's agent sends to `path`, where it sends anything: a claim held for a second with the routing table
@@ -215,6 +228,11 @@ async fn body(state: &AppState<Postgres>, path: &str, etag: &str) -> Option<Valu
             let hygiene =
                 json!({"reboot_required": false, "unattended_upgrades": "enabled", "agent_version": VERSION});
             Some(json!({"server": SERVER, "hygiene": hygiene}))
+        }
+        "/v1/agent/weft-lines" => {
+            let line =
+                json!({"at": teams::NOW, "level": "warn", "module": "weft_agent", "message": "a warning"});
+            Some(json!({"server": SERVER, "program": "agent", "release": VERSION, "lines": [line]}))
         }
         _ => None,
     }
