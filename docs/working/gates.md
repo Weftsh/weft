@@ -103,6 +103,20 @@ not before the push (decision 0250).
   `xtask/` also `mac.yml`: the static checks and `xtask`'s tests with a Mac's own bash, Python and tools. It is no job of
   `gates`, and a merge does not wait for a Mac that never comes: red counts only from one that ran. On `main`,
   `deploy-build.yml` builds what weft.sh runs beside CI, and `deploy.yml` ships it once CI is green (decision 0215).
+- `walk` (`walk.yml`, decision 0270) uses the app as people do, on one runner, for a pull request out of draft: the areas of
+  the walk that its own change reaches (`tools/walk.sh changed`), again after each push. It does not look at the other
+  areas, nor at what a script cannot judge: whether a screen is good, or whether what is new does what was asked. A step
+  marked `known`, or that fails in the newest night's walk of `main`, is not held against the change. It is no job of `gates`,
+  no merge waits for it, and QA reads it (`docs/working/factory.md`). The whole answer, with no log and no artifact:
+
+  ```sh
+  gh api 'repos/Weftsh/weft/commits/<commit>/check-runs?check_name=walk' --jq '.check_runs[] | "\(.id) \(.status) \(.conclusion)"'
+  gh api 'repos/Weftsh/weft/check-runs/<id>/annotations?per_page=100' --jq '.[] | "\(.title): \(.message)"'
+  ```
+
+  One area again by hand, where all it heard can be read (`target/walk/said/<area>.txt`): `cargo build -p weft-control-plane
+  -p weft-agent -p weft-router -p weft-cli`, then `sudo env "PATH=$PATH" WALK_ONLY="<area>" tools/walk.sh`; or every area a
+  change reaches, built for you, with `sudo env "PATH=$PATH" tools/walk.sh changed`.
 - Deploying and releasing hold keys, so they follow rules of their own, all held by `cargo xtask check`: an action is
   named by its commit, a checkout keeps no token, a secret goes to the one step that uses it, and no job that can reach
   a key runs a dependency's code or restores a cache. A change to a workflow says in its commit how long it takes on
