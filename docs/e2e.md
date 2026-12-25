@@ -56,6 +56,7 @@ sudo env "PATH=$PATH" tools/walk.sh changed          # only the areas a change r
 sudo env "PATH=$PATH" tools/walk.sh check            # the same as steps, then what answers otherwise than tools/walk/recorded; 1 for that too
 sudo env "PATH=$PATH" WALK_ONLY=shop tools/walk.sh   # one area, or some: WALK_ONLY="shop previews"
 sudo env "PATH=$PATH" tools/walk.sh record           # after a change that means to answer otherwise: records them, to read with git diff
+tools/walk.sh new v0.1.12 origin/main                # what is new between two commits: what is left to try by hand, then what a step walks
 tools/walk.sh calls shop | head -1                   # the recorded calls as lines of JSON, each whole enough to send again
 sudo env "PATH=$PATH" WALK_KEEP=1 WALK_ONLY=shop tools/walk.sh; sudo tools/walk.sh --stop   # leaves the stack up to look at, then stops it
 sudo env "PATH=$PATH" WALK_TREE=../weft-before WALK_OUT=/tmp/before tools/walk.sh; tools/walk.sh compare /tmp/before target/walk   # two trees
@@ -83,6 +84,11 @@ ship and no area covers is named, and walks the core areas, which say `// Core:`
 files or to `tools/e2e/`. Tests, docs and checks walk nothing: with nothing else it says so and exits 0. It builds what it
 walks, and is never written down as a whole walk. A clone with no `origin/main` walks every area. `cargo xtask check`
 refuses an area that names no path, or one that does not exist: a file that moves takes its area's line with it.
+
+What is new comes with its step: a change with a `Changelog:` note says in one of its own commits which step tries it
+(`Walk: <area>: <step>`) or why no machine can (`Not walked: <why>`), and the gates refuse it otherwise. `new` reads those
+lines from git alone and lists, a group for each merge, what is left to try by hand before a release: what no machine can,
+what says nothing, and what names a step that is gone; then what is walked. It walks nothing and needs no root.
 
 Every night `main` is walked on GitHub's runner (the `walk` job of `.github/workflows/heavy.yml`, decision 0243), and any
 branch when asked: `gh api -X POST repos/Weftsh/weft/actions/workflows/heavy.yml/dispatches -f ref=<branch> -f

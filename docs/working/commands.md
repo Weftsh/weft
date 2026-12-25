@@ -31,6 +31,7 @@ tools/vm-test.sh build && tools/vm-test.sh ubuntu-24.04   # a fresh VM of a supp
 tools/conformance-test.sh   # every folder with a vercel.json in tools/conformance/sources.tsv deployed with no edits, held to deployed.txt (`--part k/n`; decision 0131)
 sudo env "PATH=$PATH" tools/walk.sh steps   # all of Weft on this machine, used as people, their agents and a browser do: 1 when a step does not do what it says (docs/e2e.md, "The walk"; every night in heavy.yml, decision 0243)
 sudo env "PATH=$PATH" tools/walk.sh changed   # the same, of only the areas that what differs from origin/main reaches; `tools/walk.sh changed --list` prints them and why, and needs no root
+tools/walk.sh new v0.1.12 origin/main   # what was merged between the two and gives users something: what is left to try by hand first, then what a step walks (decision 0237); needs no root
 WEFT_OPENSSH_USER=root WEFT_OPENSSH_PASSWORD="$(cat password-file)" cargo nextest run -p weft-adapter-ssh --features openssh --test-threads 1 openssh   # a port's contract against its real vendor (decision 0125; .github/workflows/vendors.yml)
 cargo nextest run -p weft-domain    # one crate's tests
 INSTA_UPDATE=always cargo nextest run -p weft-features snapshots   # after changing what the CLI prints or the API answers: rewrite their snapshots, then read the diff (decision 0122)
