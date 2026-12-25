@@ -154,8 +154,8 @@ pub struct Agent {
     caches: caches::Caches,
     /// The floor of free disk kept on this server (decision 0185).
     floor: Arc<disk_floor::FloorWatch>,
-    /// Held while a build here is deleted, and as a job begins to make one (`builds_here`).
-    deleting: Mutex<()>,
+    /// Held while a build here is deleted, and as a job begins to make one or a command to copy one (`builds_here`).
+    deleting: Arc<Mutex<()>>,
     /// The builds of removed previews it asks about, and those it is to delete (decision 0271).
     gone: Mutex<gone_builds::Asking>,
     /// When it last asked for word of a release alone, its routing table being one it could not take (`unread`).
@@ -230,7 +230,7 @@ impl Agent {
             hygiene: hygiene::HygieneSent::default(),
             caches: caches::Caches::default(),
             floor,
-            deleting: Mutex::default(),
+            deleting: Arc::default(),
             gone: Mutex::default(),
             asked_unread: Mutex::default(),
             unbuilt: unbuilt::Unbuilt::default(),

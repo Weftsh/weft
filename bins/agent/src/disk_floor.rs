@@ -208,7 +208,7 @@ impl Agent {
     }
 
     /// Removes builds of revisions the last routing table does not name, made more than an hour ago, run by no
-    /// process and not waiting to be kept in the team's bucket, oldest first, until the disk is above the floor.
+    /// process, copied for no command and not waiting to be kept in the team's bucket, oldest first, until the disk is above the floor.
     /// Whether it removed any. Nothing without a routing table, which says what may go.
     fn free_builds(&self) -> bool {
         // Not told what this server uses, it removes nothing: a build may be the one an app is running from.
@@ -224,8 +224,8 @@ impl Agent {
             }
             let Some((project, revision)) = key.split_once('/') else { continue };
             let _turn = self.deletion_turn();
-            // A job may have begun to make it again since.
-            if self.apps.builds(&key) {
+            // A job may have begun to make it again since, or a command to run in a copy of it.
+            if self.apps.builds(&key) || self.apps.build_logs.printing(project, revision) {
                 continue;
             }
             match remove_build(data, project, revision) {

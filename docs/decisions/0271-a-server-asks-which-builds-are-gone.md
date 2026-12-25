@@ -23,10 +23,13 @@ its disk was nearly full (0185). Who decides that one goes, and how is none dele
   finished by the next.
 - **Another team's deployment is left out of the answer as one that does not exist is.** Whose it is comes from the
   server's key.
+- **A command begins in a turn no build is deleted in** (`weft run`, or a cron's), and only on a whole build. It runs in a
+  copy: made of a build half deleted, a migration that sees some of its files would succeed. So the build stays until the
+  command has ended, under the disk floor too, or the command is refused.
 - **An hour's wait, as under the disk floor, is not needed**: a build just made is not gone, whatever names it.
 
-`specs/tla/PreviewRemovalServer.tla` finds a fault when the second, third or fourth is done otherwise, and
-`bins/agent/src/gone_builds_tests.rs` holds the agent to it.
+`specs/tla/PreviewRemovalServer.tla` finds a fault when the second, third, fourth or sixth is done otherwise, and
+`bins/agent/src/gone_builds_tests.rs` and `one_off_tests.rs` hold the agent to it.
 
 ## What is accepted
 

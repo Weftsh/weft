@@ -1,7 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
 
 use serde_json::{Value, json};
 use weft_adapter_fakes::{ManualClock, MemoryRuntime};
@@ -9,7 +8,7 @@ use weft_ports::{ProcessSpec, Runtime};
 use weft_testkit::{TempDir, traced};
 
 use super::*;
-use crate::claimed::beside_a_job::{assigned, soon};
+use crate::claimed::beside_a_job::{assigned, soon, stays};
 use crate::claimed::tests::answering;
 use crate::tests::calling;
 
@@ -216,15 +215,6 @@ fn waits_while_a_table_is_fetched_an_app_started_a_build_sent_or_a_log_not_sent_
     server.looks();
     assert_eq!(server.left_of("rev_gone"), [""; 0]);
     assert_eq!(server.asked().len(), 1, "asked once");
-}
-
-/// Whether `so` holds for a tenth of a second: what waits for a turn that is not given never makes it untrue.
-fn stays(so: impl Fn() -> bool) -> bool {
-    let since = Instant::now();
-    while so() && since.elapsed() < Duration::from_millis(100) {
-        std::thread::yield_now();
-    }
-    so()
 }
 
 /// "beside-a-job": a job that begins says what it makes in a turn of its own, and the deletion after it sees that.

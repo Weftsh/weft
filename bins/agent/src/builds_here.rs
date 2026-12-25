@@ -1,6 +1,6 @@
 //! The builds this server holds, which of them it uses, and deleting one: what the disk floor (`disk_floor`, decision
 //! 0185) and the deletion of what is gone (`gone_builds`, decision 0271) share. One build is deleted at a time, and no
-//! job begins to make one meanwhile (`specs/tla/PreviewRemovalServer.tla`).
+//! job begins to make one meanwhile, nor a command to run in a copy of one (`specs/tla/PreviewRemovalServer.tla`).
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -21,7 +21,8 @@ pub(crate) fn if_free<T>(lock: &Mutex<T>) -> Option<MutexGuard<'_, T>> {
 }
 
 impl Agent {
-    /// Held while a build here is deleted, and as a job begins to make one.
+    /// Held while a build here is deleted, and as a job begins to make one or a command to run in a copy of one
+    /// (`OneOff::begin`).
     pub(crate) fn deletion_turn(&self) -> MutexGuard<'_, ()> {
         self.deleting.lock().unwrap_or_else(PoisonError::into_inner)
     }
