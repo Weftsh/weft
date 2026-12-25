@@ -68,7 +68,8 @@ given another, which is credited in its place (decision 0087) under a key that n
 
 Only the idempotency key stopped a second credit, and Stripe may forget a key after 24 hours: a credit made and not
 marked would be made again by a try a day later. And only Stripe's event gave the credit, so one that never arrived left
-the referrer without it. These rules hold instead (`specs/tla/ReferralReward.tla`; the code follows in #540 and #542):
+the referrer without it. These rules hold instead (`specs/tla/ReferralReward.tla`; the first four in the code since
+#540, the pass with #542):
 
 1. The customer the credit is for is written on the referral before Stripe is asked. The first one written stands
    (`must-fail-now`).
@@ -86,6 +87,10 @@ drops its lock while its request is still on the way. With a lock, looking at bo
 one, two credits are still made: a try sends its credit and stops, the referrer's customer changes, the next try takes
 the lock, finds no credit on either customer and sends one to the new one, and both land. The billing lock is held as
 before, only while the referrer's customer is read or made.
+
+A credit is told by its description, `Weft referral: <login> signed up`, which every release has sent word for word; the
+amount is not compared. The release before credited the referrer's current customer whoever was written, so a try looks
+at that one as well before it sends, marks a credit it finds there, and never sends one there.
 
 What this costs, and is accepted: if a first try fails and the referrer gets another customer before the next one, the
 credit sits on the earlier customer, where no invoice may use it. The other way round could credit twice.
