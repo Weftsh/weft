@@ -29,6 +29,11 @@ are offered as you type. Install it on more", linking to the stand-in's install 
 390 px. The first run's refusal page led nowhere and the failure only said "this server may
 not read it"; both now say what to do. Last run 3 December 2026.
 
+Uninstalled without Weft being told: `curl -X POST 'http://127.0.0.1:4701/_uninstall?account=acme'` has the stand-in
+forget acme's installation and deliver nothing. Install it on acme again: `github_installations` has two rows for acme,
+the older one dead, and shop still deploys, a project made from it has the repository's own default branch, and its pull
+request gets its comment, each with the newer installation. Last run 25 December 2026.
+
 As it starts, the control plane asks which events the App is subscribed to, and `grep "GitHub App is" $WEFT_E2E/cp.log`
 has "the GitHub App is sent every event Weft acts on: push, pull_request". After `WEFT_E2E_APP_EVENTS=push up.sh` it has
 "the GitHub App is not sent pull_request, which Weft acts on: turn it on under 'Permissions & events' in the App's

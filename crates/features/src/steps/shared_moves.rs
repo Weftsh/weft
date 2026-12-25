@@ -114,5 +114,6 @@ async fn still_runs_previews(world: &mut Weft, id: String) {
 #[when(regex = r"^shop's processes on (srv_\d+) die$")]
 async fn processes_die(world: &mut Weft, id: String) {
     let project = shop(world).await;
-    super::uptime::kill_all_of(&project, server(world, &id).data.path());
+    let died = super::uptime::kill_all_of(&project, server(world, &id).data.path());
+    world.died.extend(died);
 }

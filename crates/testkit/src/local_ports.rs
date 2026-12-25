@@ -8,9 +8,10 @@ use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener};
 use std::os::fd::OwnedFd;
+use std::time::{Duration, Instant};
 
 use rustix::io::{FdFlags, fcntl_setfd};
-use rustix::net::sockopt::set_socket_reuseport;
+use rustix::net::sockopt::{set_socket_reuseaddr, set_socket_reuseport};
 use rustix::net::{AddressFamily, SocketType};
 
 /// Where the ports come from: Weft's range for apps, which no Linux default hands out for `bind(0)` or a connection.
@@ -18,6 +19,9 @@ const RANGE: (u16, u16) = (20_000, 29_999);
 
 /// How many ports are tried before a test is failed for finding none.
 const TRIES: u64 = 1_000;
+
+/// How long a program that was killed has to let go of its port, on however busy a machine.
+const ENDS_WITHIN: Duration = Duration::from_secs(30);
 
 /// A test's own listener on the loopback, on a port of Weft's range chosen at random and held from when it is picked.
 pub fn listener() -> TcpListener {
@@ -110,6 +114,24 @@ pub fn kept_listener() -> (TcpListener, ClosedPort) {
     (listener, ClosedPort { address, _held: held })
 }
 
+/// Holds `address`, whose program was just killed, from the moment it lets go: connections are refused there, as a dead
+/// program's are, and nobody else can listen. A port let go of is anyone's: a second after a scenario's app was killed,
+/// another scenario's app listened on its port, and the router, sending there still, found the dead app answering.
+pub fn port_of_the_killed(address: SocketAddrV4) -> ClosedPort {
+    let deadline = Instant::now() + ENDS_WITHIN;
+    let held = rustix::net::socket(AddressFamily::INET, SocketType::STREAM, None).unwrap();
+    fcntl_setfd(&held, FdFlags::CLOEXEC).unwrap();
+    // To be let in beside the connections the program had, which the kernel keeps for a minute after it.
+    set_socket_reuseaddr(&held, true).unwrap();
+    while let Err(error) = rustix::net::bind(&held, &address) {
+        assert!(Instant::now() < deadline, "{address} is still taken after {ENDS_WITHIN:?}: {error}");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    // And then nobody is let in beside it, as in `closed_port`.
+    set_socket_reuseaddr(&held, false).unwrap();
+    ClosedPort { address: address.into(), _held: held }
+}
+
 /// The ports a test tries: of Weft's range, at random.
 fn at_random() -> impl Iterator<Item = u16> {
     let (low, high) = RANGE;
@@ -178,6 +200,30 @@ mod tests {
         let asked = std::net::TcpStream::connect(kept.address()).unwrap_err();
         assert_eq!(asked.kind(), std::io::ErrorKind::ConnectionRefused);
         assert_eq!(taken(), std::io::ErrorKind::AddrInUse);
+    }
+
+    /// The side that closes a connection first keeps it for a minute, and a bind without `SO_REUSEADDR` is refused
+    /// beside it, so the port of an app that had answered anyone could not be held at all.
+    #[test]
+    fn the_port_of_a_killed_program_refuses_everyone_though_it_had_answered_connections() {
+        let program = listener();
+        let std::net::SocketAddr::V4(address) = program.local_addr().unwrap() else { panic!("not IPv4") };
+        let mut asked = std::net::TcpStream::connect(address).unwrap();
+        drop(program.accept().unwrap());
+        assert_eq!(std::io::Read::read(&mut asked, &mut [0]).unwrap(), 0, "it closed first");
+        drop(asked);
+        let ends = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(50));
+            drop(program);
+        });
+        let held = port_of_the_killed(address);
+        ends.join().unwrap();
+        for _ in 0..3 {
+            let asked = std::net::TcpStream::connect(held.address()).unwrap_err();
+            assert_eq!(asked.kind(), std::io::ErrorKind::ConnectionRefused);
+            let taken = TcpListener::bind(held.address()).unwrap_err();
+            assert_eq!(taken.kind(), std::io::ErrorKind::AddrInUse);
+        }
     }
 
     /// Free at the first address, a port may be taken at the second, where a router's test once bound it unasked.

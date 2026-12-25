@@ -741,3 +741,9 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
 - `tools/lib/e2e-up_test.py` failed on CI, "OSError: [Errno 98] Address already in use" (#1091): several copies of it ran at
   once, and each picked a port, let it go and used it later, so two picked the same. A copy now keeps the number after each
   of its ports bound until it ends, and another copy passes such a port over (`specs/tla/TestPorts.tla`).
+- `Production going down is mailed` failed on CI with `was mailed []`, though the scenario had killed the app and checked
+  production three times (#1093): a killed app's port is anyone's, another scenario's app started on it within the second
+  before the checks, and the router, which sends there until the agent's next turn, had that one answer 200. Seen in 7 of
+  228 runs with 15 ports to choose from and a second before the checks. A step that kills an app keeps its port dead
+  (`weft_testkit::port_of_the_killed`, by `kill_all_of` in `crates/features/src/steps/uptime.rs`). An app that ends as its
+  port was taken by one that does not answer now goes on another port too, where its deploy had failed.

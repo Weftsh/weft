@@ -8,15 +8,14 @@ use axum::extract::{Extension, Query, State};
 use axum::http::{HeaderValue, header};
 use axum::response::{IntoResponse, Response};
 use weft_contracts::{
-    BypassDigest, HostRoute, LARGE_TABLE, PreviewSignIn, ProjectAccess, ProjectFirewall, RouteEnvironment,
-    RouteMove, RoutesFor, RoutingTable,
+    HostRoute, LARGE_TABLE, ProjectAccess, ProjectFirewall, RouteEnvironment, RouteMove, RoutesFor,
+    RoutingTable,
 };
 use weft_domain::{
-    CustomDomain, EnvTarget, OurDomains, Project, ProjectId, RevisionId, ServerId, TeamId, app_names,
+    CustomDomain, EnvTarget, OurDomains, Project, ProjectId, RevisionId, ServerId, TeamId, Timestamp,
+    app_names,
 };
-use weft_ports::{
-    AbuseStore, BypassStore, DeploymentStore, DomainStore, MoveStore, NetworkStore, Routed, ServerStore,
-};
+use weft_ports::{AbuseStore, Clock, Routed};
 
 use super::agent::unavailable;
 use super::agent_caller::AgentCaller;
@@ -25,8 +24,9 @@ use super::routing_calls::{Places, calls};
 use super::routing_edge::EdgeParts;
 use super::routing_moves::Parts;
 use super::routing_published::mark_published;
+use super::routing_read::TeamReading;
 use super::routing_routers::{forwarding, routers};
-use super::routing_spreads::{SpreadParts, team_spreads};
+use super::routing_spreads::SpreadParts;
 use crate::state::{AppState, Stores};
 
 pub(super) async fn routes<S: Stores>(
@@ -62,36 +62,28 @@ pub(super) fn tagged<S: Stores>(state: &AppState<S>, table: &RoutingTable) -> (V
     (body, format!("\"{digest}\""))
 }
 
-/// Production for every project, on its own host and every custom domain, and the newest ready build of
-/// each branch as its preview. A server asking gets only the apps placed on it, those placed nowhere
-/// yet (deployed before placement, decision 0024), and those moving through it, each route saying its part in the
-/// move, or forwarded on from it once moved, on a custom domain on its address (decision 0071). Everything in it is
-/// the team's own (decision 0041), and read in as many reads however many projects the team has and however many
-/// servers ask (decision 0162). A private project's routes are kept apart, with the team's networks and the apps in
-/// them, for calls inside those networks (decision 0167). A production spread across the team's servers is routed on
-/// each of them, each route naming the app's other serving servers (decision 0178).
+/// `table_of` for one server alone, or for none, as its team is now.
 pub(super) async fn table_for<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
     asking: Option<&ServerId>,
 ) -> Result<RoutingTable, Failure> {
-    let (projects, ids) = routed_projects(state, team).await?;
-    // The spreads before the placements: a failover that lands between the two makes a spread's server the home, which
-    // is then read as both, and never as neither, which would stop the app there (`specs/tla/SpreadTable.tla`).
-    let open: Vec<_> = projects.iter().filter(|p| !p.access.private).map(|p| p.id.clone()).collect();
-    let team_spreads = team_spreads(state, team, &open).await?;
-    let placements = state.servers.placements_of(&ids).await.map_err(unavailable)?;
-    let domains = state.custom_domains.of_projects(&ids).await.map_err(unavailable)?;
-    let mut parts = Parts::of(state, team, asking, &domains, (&placements, &team_spreads)).await?;
-    // The team's servers, read once for all that names them, and before the edge (`EdgeParts::of`): as the moves read
-    // them, where one touches this server.
-    let mut servers = match asking {
-        Some(_) if parts.records.is_empty() => state.servers.list(team).await.map_err(unavailable)?,
-        _ => parts.records.clone(),
-    };
-    let edge = EdgeParts::of(state, team, asking, &servers, (&parts.led, &team_spreads)).await?;
-    let spreads =
-        SpreadParts::of(state, team, asking, &servers, (&placements, &team_spreads, &parts.moving)).await?;
+    let read = TeamReading::read(state, team).await?;
+    Ok(table_of(&read, asking, state.clock.now()))
+}
+
+/// Production for every project, on its own host and every custom domain, and the newest ready build of
+/// each branch as its preview. A server asking gets only the apps placed on it, those placed nowhere
+/// yet (deployed before placement, decision 0024), and those moving through it, each route saying its part in the
+/// move, or forwarded on from it once moved, on a custom domain on its address (decision 0071). All of it is of the
+/// one team that was `read`. A private project's routes are kept apart, with the team's networks and the apps in
+/// them, for calls inside those networks (decision 0167). A production spread across the team's servers is routed on
+/// each of them, each route naming the app's other serving servers (decision 0178).
+pub(super) fn table_of(read: &TeamReading, asking: Option<&ServerId>, now: Timestamp) -> RoutingTable {
+    let TeamReading { projects, placements, servers, domains, .. } = read;
+    let parts = Parts::of(read, asking);
+    let edge = EdgeParts::of(read, asking, &parts.led, now);
+    let spreads = SpreadParts::of(read, asking, now);
     let serves = |project: &ProjectId, environment: EnvTarget| {
         let Some(asking) = asking else { return true };
         parts.part(project, environment).is_some()
@@ -101,63 +93,48 @@ pub(super) async fn table_for<S: Stores>(
                 .find(|p| &p.project == project && p.environment == environment)
                 .is_none_or(|p| &p.server == asking)
     };
-    let revoked = state.share_links().named_revoked(&ids).await.map_err(unavailable)?;
-    let (access, firewalls) = guards(&projects, &domains, &revoked);
-    let routed = state.deployments.routed(&ids).await.map_err(unavailable)?;
-    let ours = OurDomains { platform: &state.domains.platform, previews: &state.domains.previews };
+    let (access, firewalls) = guards(projects, domains, &read.revoked);
+    let ours = read.ours();
     let mut sorted = Sorted::default();
-    for (project, list) in projects.iter().zip(&routed) {
-        sorted.add(project, list, ours, &serves, &parts, state.freeze_previews_after);
+    for (project, list) in projects.iter().zip(&read.routed) {
+        sorted.add(project, list, ours, &serves, &parts, read.freeze_previews_after);
     }
     let Sorted { mut routes, private, mut elsewhere, live_of } = sorted;
-    on_domains(domains, &projects, &live_of, (edge.passes(), &parts), &mut routes, &mut elsewhere);
+    on_domains(domains, projects, &live_of, (edge.passes(), &parts), &mut routes, &mut elsewhere);
     spreads.mark(&mut routes);
-    mark_published(state, team, &mut routes).await?;
-    let networks = state.networks.of_team(team).await.map_err(unavailable)?;
-    // For a table no server asks for they and the moves are read only for a team with a network, for its calls.
-    if asking.is_none() && !networks.is_empty() {
-        servers = state.servers.list(team).await.map_err(unavailable)?;
-        parts.moving = state.servers.moving_in(team).await.map_err(unavailable)?;
-    }
-    let now = state.clock.now();
-    let places = Places { placements: &placements, moving: &parts.moving, spreads: &team_spreads };
-    let calls = calls(&projects, &routed, places, &networks, (&servers, now), ours);
-    let (bypass, sign_in) = openers(state, team, &ids).await?;
-    let key = Some(state.signer.public_key());
-    // While the secret key changes, a grant signed under either key is good at every router (decision 0176).
-    let keys = state.secret_keys.as_ref().map(|keys| keys.signer.public_keys()).filter(|keys| keys.len() > 1);
+    mark_published(&read.published, &mut routes);
+    let places = Places { placements, moving: &read.moving, spreads: &read.spreads };
+    let calls = calls(projects, &read.routed, places, &read.networks, (servers, now), ours);
     let team_edge = edge.team_address;
     let forwarders = parts.forwarding();
-    let (edge, forwarders) = edge.role(&routes, &elsewhere, (&parts.led, &servers), forwarders);
-    let wildcard = state.wildcard().offered_to(team, &state.domains.previews);
-    let addresses = reachable(asking, &servers, team_edge);
-    let forwarding = forwarding(&forwarders, &servers, now);
+    let (edge, forwarders) = edge.role(&routes, &elsewhere, (&parts.led, servers), forwarders);
+    let forwarding = forwarding(&forwarders, servers, now);
     let forwarders: BTreeSet<_> = forwarding.iter().filter_map(|server| server.address).collect();
     let here: BTreeSet<&str> = routes.iter().chain(&private).map(|route| route.project.as_str()).collect();
     let named = projects.iter().filter(|project| here.contains(project.id.as_str()));
     let names = named.map(|project| (project.id.to_string(), project.name.to_string())).collect();
     let mut table = RoutingTable {
         routes,
-        bypass,
-        sign_in,
+        bypass: read.bypass.clone(),
+        sign_in: read.sign_in.clone(),
         access,
         firewalls,
-        key,
-        keys: keys.unwrap_or_default(),
+        key: Some(read.key.clone()),
+        keys: read.keys.clone(),
         forwarders: forwarders.into_iter().collect(),
         forwarding,
         edge,
         // Not said yet: what fills it reads the provider again after a move (decision 0210).
         edge_at: None,
-        wildcard,
-        addresses,
+        wildcard: read.wildcard.clone(),
+        addresses: reachable(asking, servers, team_edge),
         private,
         calls,
         routers: Vec::new(),
         names,
     };
-    table.routers = routers(&table, &servers, now);
-    Ok(table)
+    table.routers = routers(&table, servers, now);
+    table
 }
 
 /// Addresses ACME HTTP-01 hits this router at (decision 0210): the asking server's public address and the team's edge
@@ -257,7 +234,7 @@ type Live = std::collections::BTreeMap<ProjectId, (RevisionId, Option<u64>, Opti
 /// with nothing live, or whose production is still to come here, is passed on by an edge server that `passes` them
 /// (decision 0086). A private project has none (decision 0167): were one left over, it would lead nowhere.
 fn on_domains(
-    domains: Vec<(CustomDomain, ProjectId)>,
+    domains: &[(CustomDomain, ProjectId)],
     projects: &[Project],
     live_of: &Live,
     (passes, parts): (bool, &Parts),
@@ -265,15 +242,15 @@ fn on_domains(
     elsewhere: &mut Vec<(String, ProjectId, EnvTarget)>,
 ) {
     for (domain, project) in domains {
-        if !projects.iter().any(|of| of.id == project && !of.access.private) {
+        if !projects.iter().any(|of| &of.id == project && !of.access.private) {
             continue;
         }
         // A project with nothing in production yet answers nowhere, on its domains as on its own host.
-        let answers_here = live_of.contains_key(&project) && !parts.comes(&project, EnvTarget::Production);
+        let answers_here = live_of.contains_key(project) && !parts.comes(project, EnvTarget::Production);
         if passes && !answers_here {
             elsewhere.push((domain.to_string(), project.clone(), EnvTarget::Production));
         }
-        if let Some((live, freeze_after_seconds, moving)) = live_of.get(&project) {
+        if let Some((live, freeze_after_seconds, moving)) = live_of.get(project) {
             routes.push(HostRoute {
                 host: domain.to_string(),
                 project: project.to_string(),
@@ -282,7 +259,7 @@ fn on_domains(
                 freeze_after_seconds: *freeze_after_seconds,
                 moving: moving.clone(),
                 spread_from: None,
-                memory_mb: parts.memory.of(&project, EnvTarget::Production),
+                memory_mb: parts.memory.of(project, EnvTarget::Production),
                 servers: Vec::new(),
                 published: Vec::new(),
             });
@@ -346,43 +323,6 @@ fn guards(
         })
         .collect();
     (access, firewalls)
-}
-
-/// Who may open a preview besides the project's policy: the bypass tokens of the team's own projects (`ours`),
-/// and GitHub sign-in when it is set up.
-async fn openers<S: Stores>(
-    state: &AppState<S>,
-    team: &TeamId,
-    ours: &[weft_domain::ProjectId],
-) -> Result<(Vec<BypassDigest>, Option<PreviewSignIn>), Failure> {
-    let bypass = state
-        .bypass_tokens
-        .of_projects(ours)
-        .await
-        .map_err(unavailable)?
-        .into_iter()
-        .map(|(project, token)| BypassDigest {
-            project: project.to_string(),
-            digest: token.digest,
-            scope: token.scope.as_str().to_owned(),
-        })
-        .collect();
-    let sign_in = match state.github {
-        Some(_) => {
-            let members = state.accounts().members(team).await?;
-            Some(PreviewSignIn {
-                url: state.public_url.clone(),
-                key: state.signer.public_key(),
-                member_ids: members
-                    .iter()
-                    .filter_map(|m| Some((m.login.to_string(), m.github_id?)))
-                    .collect(),
-                members: members.into_iter().map(|m| m.login.to_string()).collect(),
-            })
-        }
-        None => None,
-    };
-    Ok((bypass, sign_in))
 }
 
 #[cfg(test)]

@@ -69,7 +69,7 @@ where
         pinned: &Pinned,
         placements: &[Placement],
     ) -> Result<Vec<Lingering>, ServerStoreError> {
-        // Asked for every routing table: most teams pin nothing, and need no servers read to say so.
+        // Most teams pin nothing, and need no servers read to say so.
         if pinned.is_empty() {
             return Ok(Vec::new());
         }

@@ -127,3 +127,98 @@ fn names_a_repositorys_default_branch_only_from_the_teams_own_installation() {
     assert_eq!(named("team_a", "globex/site"), None, "no installation covers it");
     assert_eq!(named("team_a", "octocat/blog"), None, "a name git would read as an option is not taken");
 }
+
+/// GitHub with acme's App installed as 7, uninstalled without Weft being told, and installed again as 12, both linked
+/// to team_a.
+fn installed_again() -> (FakeGitHubApp, MemoryInstallations) {
+    let (app, installations) = (github(), MemoryInstallations::default());
+    app.install(12, "acme", AccountKind::Organization, &[("acme/shop", false), ("acme/secret", true)]);
+    app.name_default_branch("acme/secret", "trunk");
+    let apps = GitHubApps { app: &app, installations: &installations };
+    for id in [7, 12] {
+        block_on(apps.link(&person("octocat", &["acme"]), &team("team_a"), id)).unwrap();
+    }
+    app.uninstall(7);
+    (app, installations)
+}
+
+/// What a build's token, a comment's token and the default branch of `name` come to for team_a, each asked on its own.
+fn all_three(
+    app: &FakeGitHubApp,
+    installations: &MemoryInstallations,
+    name: &str,
+) -> [Result<Option<String>, AppError>; 3] {
+    let apps = GitHubApps { app, installations };
+    let (team, repo) = (team("team_a"), repo(name));
+    let words = |token: Option<RepoToken>| token.map(|t| t.reveal().to_owned());
+    [
+        block_on(apps.token_for(&team, &repo)).map(words),
+        block_on(apps.comment_token_for(&team, &repo)).map(words),
+        block_on(apps.default_branch(&team, &repo)),
+    ]
+}
+
+fn found(words: &str) -> Result<Option<String>, AppError> {
+    Ok(Some(words.to_owned()))
+}
+
+#[test]
+fn an_older_installation_github_no_longer_knows_hides_nothing_of_the_newer_one() {
+    let (app, installations) = installed_again();
+    let expected = [found("ghs_fake_acme_secret"), found("ghs_fake_comments_acme_secret"), found("trunk")];
+    assert_eq!(all_three(&app, &installations, "acme/secret"), expected);
+    assert_eq!(app.tokens_given(), [(12, repo("acme/secret"))]);
+    assert_eq!(app.comment_tokens_given(), [(12, repo("acme/secret"))]);
+}
+
+#[test]
+fn a_newer_installation_github_no_longer_knows_hides_nothing_of_the_older_one() {
+    let (app, installations) = installed_again();
+    app.install(7, "acme", AccountKind::Organization, &[("acme/secret", true)]);
+    app.uninstall(12);
+    let expected = [found("ghs_fake_acme_secret"), found("ghs_fake_comments_acme_secret"), found("trunk")];
+    assert_eq!(all_three(&app, &installations, "acme/secret"), expected);
+}
+
+#[test]
+fn when_every_installation_refuses_the_newest_ones_words_are_kept() {
+    let (app, installations) = installed_again();
+    let refused = |why: &str| Err(AppError::GitHub(GitHubError::Refused(why.to_owned())));
+    let [build, comment, branch] = all_three(&app, &installations, "acme/wiki");
+    assert_eq!(build, refused("installation 12 does not cover acme/wiki"));
+    assert_eq!(comment, build);
+    assert_eq!(branch, Ok(None), "the newest answered, and does not cover it");
+    app.uninstall(12);
+    let gone = || refused("GitHub has no installation 12 of the App");
+    assert_eq!(all_three(&app, &installations, "acme/secret"), [gone(), gone(), gone()]);
+}
+
+#[test]
+fn github_not_answering_ends_the_asking_at_once() {
+    let (app, installations) = installed_again();
+    app.install(7, "acme", AccountKind::Organization, &[("acme/secret", true)]);
+    app.silence(12);
+    let silent =
+        || Err(AppError::GitHub(GitHubError::Unavailable("no answer about installation 12".to_owned())));
+    assert_eq!(all_three(&app, &installations, "acme/secret"), [silent(), silent(), silent()]);
+    assert!(
+        app.tokens_given().is_empty() && app.comment_tokens_given().is_empty(),
+        "the older one was asked"
+    );
+}
+
+#[test]
+fn only_the_teams_own_installations_on_the_repositorys_account_are_asked() {
+    let (app, installations) = installed_again();
+    app.uninstall(12);
+    app.install(20, "acme", AccountKind::Organization, &[("acme/secret", true)]);
+    let apps = GitHubApps { app: &app, installations: &installations };
+    block_on(apps.link(&person("monalisa", &["acme"]), &team("team_b"), 20)).unwrap();
+    block_on(apps.link(&person("octocat", &[]), &team("team_a"), 9)).unwrap();
+    // Whoever asks either of these hears nothing, instead of the refusal.
+    app.silence(20);
+    app.silence(9);
+    for answer in all_three(&app, &installations, "acme/secret") {
+        assert!(matches!(answer, Err(AppError::GitHub(GitHubError::Refused(_)))), "{answer:?}");
+    }
+}
