@@ -25,6 +25,22 @@ fn passes_the_repos_own_tools_lib() {
     assert_eq!(shape(&repo_root()), Vec::<String>::new());
 }
 
+/// Without it, a path compared as only Linux allows is found first on a Mac, after the merge (issue 887). `cargo test`,
+/// where nextest is missing, has nothing that runs `linked-tmp.sh`.
+#[test]
+fn the_tests_of_what_runs_on_a_mac_get_a_temporary_folder_that_is_a_link() {
+    let tmp = std::env::temp_dir();
+    if std::env::var_os("NEXTEST").is_some() {
+        assert!(tmp.is_symlink(), "{} is no link: .config/nextest.toml runs linked-tmp.sh", tmp.display());
+    }
+    let config = std::fs::read_to_string(repo_root().join(".config/nextest.toml")).unwrap();
+    let filters: Vec<&str> = config.lines().filter(|line| line.starts_with("filter = ")).collect();
+    for krate in ["xtask", "weft-cli", "weft-folders"] {
+        let named = format!("package({krate})");
+        assert!(filters.iter().any(|filter| filter.contains(&named)), "{krate} gets no link: {filters:?}");
+    }
+}
+
 /// What a Mac leaves out is there to be left out, and Linux leaves out nothing.
 #[test]
 fn only_a_mac_leaves_out_a_test_and_only_one_that_is_there() {
