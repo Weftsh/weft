@@ -3,6 +3,8 @@
 
 use cucumber::{given, then, when};
 use weft_contracts::{AgentHello, Claimed, RoutingTable};
+use weft_domain::{MemoryFigure, TeamId};
+use weft_ports::ProjectStore;
 
 use super::projects::weft;
 use crate::world::{AGENT_TOKEN, TOKEN, Weft};
@@ -11,6 +13,19 @@ use crate::world::{AGENT_TOKEN, TOKEN, Weft};
 async fn a_server_of_a_size(world: &mut Weft, memory_mb: u64) {
     world.server_memory_mb = Some(memory_mb);
     super::builds::connect(world).await;
+}
+
+/// Through the store: no command sets an app's memory yet.
+#[given(regex = r"^shop's production is set to (\d+) MB$")]
+async fn shops_production_is_set_to(world: &mut Weft, memory_mb: String) {
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    let shop = state.projects().get(&TeamId::first(), "shop").await.unwrap().id;
+    let production = MemoryFigure::parse(&memory_mb).unwrap();
+    let mut set = |settings: &mut weft_ports::Settings| {
+        settings.memory.production = production;
+        true
+    };
+    state.projects.change_settings(&shop, &mut set).await.unwrap().expect("shop is a project");
 }
 
 /// One call to the control plane's agent API, as `server`'s agent makes it.
