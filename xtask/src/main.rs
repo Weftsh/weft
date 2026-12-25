@@ -23,6 +23,7 @@ mod factory_check_paths_tests;
 #[cfg(test)]
 mod factory_check_tests;
 mod factory_scripts;
+mod font_letters;
 mod fuzz;
 mod gates;
 mod hard_cases;
