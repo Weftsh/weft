@@ -204,14 +204,36 @@ apps of a server passed every stage unless a person halted it.
   that did not call in.
 
 What is left: a server that stops calling, or a control plane that is away, for the rest of the server's hour. Nobody hears
-then that its apps are silent, and it counts as healthy, as before. And no agent says it yet: this is the control plane's
-half. What a server says of itself is still all there is to go by, so it can say so untruly, which does no more than to say
+then that its apps are silent, and it counts as healthy, as before. What a server says of itself is still all there is to go by, so it can say so untruly, which does no more than to say
 untruly that it went back.
 
 `specs/tla/AgentUpdateAppsMC.tla` has releases that run and break the apps of some servers or all: `BrokenNeverPassesCanary`
 and `LateGoesBack`, with an hour that is waited and nobody listened to, and a finished rollout that sends nobody back, as
 the must-fails. `specs/tla/RolloutTold.tla` has two control planes hear the same server: its team is told once and truly, and
 always, with a word written after the save, and one written whether or not the save took, as the must-fails.
+
+## Changed 25 December 2026: the agent says which apps a release broke
+
+- **Before it changes anything**, an agent told to take a release asks each app it serves for `GET /` through the router
+  beside it, and notes those that answer, on disk with the release's version (`bins/agent/src/after_release.rs`). Any status
+  below 500 answers, a redirect or a refusal too; 500 or above, or nothing within 5 seconds, does not. It asks 8 at a time
+  and for 30 seconds in all: an app there was no time for is not noted, and a note that cannot be written holds no release
+  up.
+- **After it**, from the first call answered on the release, it asks the noted apps again once a minute for an hour. One that
+  has answered no look for ten minutes is said in every call until it answers again or the hour is over. The hour and the
+  ten minutes are kept in the note, so no restart begins them again, and an app is said only at a look it did not answer:
+  never because time passed while nobody looked. Then the note goes, as it does when the server goes back.
+- **It asks as the uptime check does** (decision 0055), so it wakes no app and keeps none awake, with the server's own key,
+  which passes sign-in and the firewall and goes to the router beside it alone.
+- **In doubt it says nothing**, since a wrong word sends a team's servers back from a good release. Never counted: an app that
+  did not answer before; one asleep before, or at any look after, though it may be broken by the time it wakes; one deployed
+  again, moving, removed, made private or stopped for filling the disk since; and every app of a server with no note, because
+  the agent before could not make one or Weft was installed by hand.
+- **What is not seen**: certificates and whatever else goes wrong before a request reaches the router, as the agent asks beside
+  it without TLS; private projects, whose apps answer no visitor; workers, crons and background jobs; an app that answers
+  below 500 and is wrong; one whose page the router keeps, for as long as it serves that page; and the first release that has
+  this, which an agent without it takes. And one thing seen wrongly: an app that did not answer the last look before
+  its server was switched off for ten minutes, nor the first look after, is said though it was looked at twice.
 
 ## Consequences
 
@@ -223,8 +245,8 @@ always, with a word written after the save, and one written whether or not the s
 - The router's binary is moved with the agent's, and the running router follows it within seconds, handing its
   listening sockets to the new release's router so nobody is refused (decision 0115).
 - A stage moves on once its servers have run the release for an hour (changed 23 December 2026, above). What no agent
-  says in that hour (an app that no longer starts: the control plane listens for it since 24 December 2026, and no agent
-  says it yet) still gets past the canary unless somebody sees it and halts the rollout.
+  says in that hour (what is not seen, under 25 December 2026) still gets past the canary unless somebody sees it and halts
+  the rollout.
 - Until the release workflow has the signing key, releases cannot be published: the maintainer adds
   `WEFT_RELEASE_SIGNING_KEY` (an Ed25519 private key, PEM) as a secret and `WEFT_RELEASE_PUBLIC_KEY` (its raw public
   key, hex) as a variable.
