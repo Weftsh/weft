@@ -85,13 +85,13 @@ in this order, every time. None is optional because a change feels small or urge
     reverted before anything else lands. A gate is never bypassed; the only override is a logged break-glass by two maintainers.
 12. **Release.** Servers get the agent and the router from a release and not from `main`, so what they run goes out here
     for the first time. `tools/factory/release.py Weftsh/weft due` says whether one is due, from which commit, and what
-    speaks against it (`docs/working/factory.md`, "The scripts"). On the commit to be released: every
-    note that `tools/walk.sh new <last release's tag> HEAD` lists under "To try by hand" used by hand (its last
-    group is what the walk tries), the heavy suites a release waits
-    on (decision 0174), a whole walk, which goes through the core flows of `docs/e2e.md`, and a rehearsal of the Release
-    workflow, whose notes are what `tools/lib/changelog.sh list` prints for the same two. The walk is the heavy suite `walk` passed on the release's own commit, or one whose
-    recordings are merged (`tools/walk.sh record`, decision 0237): the first job takes either, and its page names the steps
-    the suite could not do. Then
+    speaks against it (`docs/working/factory.md`, "The scripts"). On the commit to be released: every note that
+    `tools/walk.sh new <last release's tag> HEAD` lists under "To try by hand" used by hand (its last group is what the
+    walk tries), the heavy suites a release waits on (decision 0174), a whole walk, which goes through the core flows of
+    `docs/e2e.md`, and a rehearsal of the Release workflow, whose notes are what `tools/lib/changelog.sh list` prints
+    for the same two. The walk is the heavy suite `walk` passed on the release's own commit, or one whose recordings are
+    merged (`tools/walk.sh record`, decision 0237): the first job takes either, and its page names the steps the suite
+    could not do. Then
     the release's own commit, the only one that changes `CHANGELOG.md`: `## <version> (<date>)` below `## Unreleased`,
     written from that list in the user's words, with the pull request at each entry, as `(#350)` or `(#350, #351)`. Notes
     that belong together become one entry, and one taken back before the release is named with what took it back. A note
