@@ -310,5 +310,8 @@ mod events_tests;
 #[path = "promo_tests.rs"]
 mod promo_tests;
 #[cfg(test)]
+#[path = "refusal_tests.rs"]
+mod refusal_tests;
+#[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
