@@ -5,6 +5,8 @@ use crate::custom_domain::is_hostname;
 
 #[path = "log_line_encoded_tests.rs"]
 mod encoded;
+#[path = "log_line_team_tests.rs"]
+mod team;
 // Linux alone says what processor time a thread has had.
 #[cfg(target_os = "linux")]
 #[path = "log_line_work_tests.rs"]
@@ -90,8 +92,7 @@ fn numbers_leave_as_they_are() {
 
 #[test]
 fn a_field_with_only_one_of_wefts_ids_is_left_alone() {
-    let longest = format!("team_gh_{}", "a".repeat(39));
-    for id in ["prj_0123456789abcdef", "team_default", "team_gh_mona-lisa", &longest] {
+    for id in ["prj_0123456789abcdef", "srv_mona-lisa", "anon_8259e12ba6d5fdb502b15dd7"] {
         for name in HOLD_IDS {
             assert_eq!(field(name, id).as_deref(), Some(id), "{name}");
         }
@@ -101,6 +102,8 @@ fn a_field_with_only_one_of_wefts_ids_is_left_alone() {
     for (key, out) in [(HEX, "[token]"), ("ghp_madeup", "[token]"), ("a_b.example", "[host]")] {
         assert_eq!(field("project", key).as_deref(), Some(out));
     }
+    let longest = format!("prj_{}", "a".repeat(43));
+    assert_eq!(field("project", &longest).as_deref(), Some(longest.as_str()));
     assert_eq!(field("error", &longest).as_deref(), Some("[token]"), "`error` holds text, not an id");
 }
 
@@ -273,6 +276,8 @@ fn tangled() -> impl Strategy<Value = String> {
             "wsa1.",
             "Bearer ",
             "weft_a=",
+            "team_gh_a",
+            "[team]",
             "[token]",
             "[host]",
             "'s ",

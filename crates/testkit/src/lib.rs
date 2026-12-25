@@ -35,6 +35,7 @@ pub mod domain_store;
 pub mod edge_store;
 pub mod endless;
 pub mod env_store;
+pub mod figure_store;
 pub mod framework_detector;
 pub mod github_app;
 pub mod github_sign_in;

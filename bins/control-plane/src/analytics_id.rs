@@ -48,7 +48,7 @@ impl AnalyticsKey {
     }
 
     /// `anon_` and 24 hexadecimal characters: so short, it is not taken for a key by the rules that clean log lines.
-    fn id_of(&self, team: &TeamId) -> String {
+    pub(crate) fn id_of(&self, team: &TeamId) -> String {
         let digest = sha256_hex(format!("{}{team}", self.0).as_bytes());
         format!("anon_{}", digest.get(..24).unwrap_or_default())
     }

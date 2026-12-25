@@ -121,13 +121,17 @@ up() {
     "$TREE/tools/e2e/up.sh"
 }
 # On a shared machine another program's outgoing connection may hold one of the stack's fixed ports for a moment.
+# Where up.sh started nothing, what answers is another checkout's.
 for try in 1 2 3 4; do
-  up > "$OUT/stack/up.log" 2>&1
-  curl -fs --noproxy '*' -o /dev/null http://127.0.0.1:4700/healthz && break
-  say "the control plane did not start ($(tail -1 "$WEFT_E2E/cp.log" | cut -c1-200)); again"; sleep 5
+  said=$OUT/stack/up.log
+  if up > "$said" 2>&1; then
+    curl -fs --noproxy '*' -o /dev/null http://127.0.0.1:4700/healthz && { try=up; break; }
+    said=$WEFT_E2E/cp.log
+  fi
+  say "the stack did not start ($(tail -1 "$said" | cut -c1-200)); again"; sleep 5
 done
-curl -fs --noproxy '*' -o /dev/null http://127.0.0.1:4700/healthz || { cat "$OUT/stack/up.log"; stop "$TREE" >/dev/null 2>&1; exit 2; }
-say "$(tail -1 "$OUT/stack/up.log")"
+[ "$try" = up ] || { cat "$OUT/stack/up.log"; stop "$TREE" >/dev/null 2>&1; exit 2; }
+say "$(grep '^up: ' "$OUT/stack/up.log")"
 # A stand-in that found its port taken has gone, and what answers there is another run's: of an older tree, or an older key.
 taken=$(grep -l EADDRINUSE "$WEFT_E2E"/*.log 2>/dev/null)
 [ -z "$taken" ] || { echo "something else holds the port of: $(basename -a $taken | tr '\n' ' ')(pgrep -af tools/e2e says what)"; stop "$TREE" > /dev/null 2>&1; exit 2; }

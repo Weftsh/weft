@@ -26,11 +26,15 @@ use weft_ports::{ProcessSpec, ProcessStatus, Runtime, RuntimeError, Usage};
 
 /// Set in every process's environment, so a leftover can be told apart from a stranger with the same pid.
 const MARK: &str = "WEFT_PROCESS";
+/// Set beside it: the runtime's folder. Two agents on one machine may run the same id (a spread on the test stack), and
+/// each counts only its own.
+const FOLDER: &str = "WEFT_PROCESS_DIR";
 /// How long a process gets to stop after `TERM` before it is killed.
 const GRACE: Duration = Duration::from_secs(5);
 
 #[derive(Debug)]
 pub struct ProcessRuntime {
+    /// Absolute and without links, so it is the same folder to the next runtime however that one was given it.
     dir: PathBuf,
     processes: Mutex<BTreeMap<String, Child>>,
     /// Processes a runtime before this one left running, by id.
@@ -52,6 +56,7 @@ impl ProcessRuntime {
     pub fn new(dir: impl Into<PathBuf>) -> std::io::Result<Self> {
         let dir = dir.into();
         std::fs::create_dir_all(&dir)?;
+        let dir = dir.canonicalize()?;
         let taken_over = Mutex::new(take_over(&dir)?);
         Ok(Self { dir, processes: Mutex::default(), taken_over, handed_over: AtomicBool::new(false) })
     }
@@ -93,6 +98,7 @@ impl ProcessRuntime {
             .envs(crate::path_with(&[], &spec.toolchain).map(|path| ("PATH", path)))
             .envs(spec.env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
             .env(MARK, &spec.id)
+            .env(FOLDER, &self.dir)
             .stdin(Stdio::null())
             .stdout(log)
             .stderr(Stdio::null());
@@ -191,15 +197,15 @@ impl Runtime for ProcessRuntime {
         if self.known(id) { tail(&self.log(id)) } else { String::new() }
     }
 
-    /// Every process carrying its mark, found in `/proc`: a scan of every process on the machine, which is
-    /// fine for laptops and tests; containers read their cgroup instead.
+    /// Every process carrying its mark, found in `/proc`, but those of a runtime in another folder: a scan of every
+    /// process on the machine, which is fine for laptops and tests; containers read their cgroup instead.
     fn usage(&self, id: &str) -> Option<Usage> {
         if !self.known(id) {
             return None;
         }
         let pids = std::fs::read_dir("/proc").ok()?.flatten();
         let pids = pids.filter_map(|entry| entry.file_name().to_str()?.parse::<u32>().ok());
-        crate::usage::of(pids.filter(|pid| ours(*pid, id)))
+        crate::usage::of(pids.filter(|pid| ours(*pid, id) && !of_another(*pid, &self.dir)))
     }
 
     /// Every process in its group: the shell's pid is the group's, for those this runtime started and those it took
@@ -315,11 +321,22 @@ fn fingerprint(spec: &ProcessSpec) -> String {
     format!("{hash:016x}")
 }
 
-/// Whether process `pid` carries this runtime's mark for `id` (Linux; elsewhere nothing is ever ours).
+/// Whether process `pid` carries a runtime's mark for `id` (Linux; elsewhere nothing is ever ours).
 fn ours(pid: u32, id: &str) -> bool {
-    let wanted = format!("{MARK}={id}");
-    std::fs::read(format!("/proc/{pid}/environ"))
-        .is_ok_and(|environ| environ.split(|b| *b == 0).any(|entry| entry == wanted.as_bytes()))
+    carried(pid, MARK).is_some_and(|found| found == id.as_bytes())
+}
+
+/// Whether process `pid` says that a runtime in another folder than `dir` started it. One that names no folder was
+/// started by an agent from before they were named, and may be ours.
+fn of_another(pid: u32, dir: &Path) -> bool {
+    carried(pid, FOLDER).is_some_and(|found| found != dir.as_os_str().as_encoded_bytes())
+}
+
+/// What process `pid` was started with as its environment's `name`.
+fn carried(pid: u32, name: &str) -> Option<Vec<u8>> {
+    let environ = std::fs::read(format!("/proc/{pid}/environ")).ok()?;
+    let mut entries = environ.split(|b| *b == 0);
+    entries.find_map(|entry| Some(entry.strip_prefix(name.as_bytes())?.strip_prefix(b"=")?.to_vec()))
 }
 
 #[cfg(test)]

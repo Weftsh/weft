@@ -151,6 +151,9 @@ class Up(unittest.TestCase):
             stub = self.tmp / "bin" / name
             stub.write_text(f'#!/bin/sh\necho "{name} $* url=$WEFT_DATABASE_URL" >>"{self.ran}"\necho listening\n')
             stub.chmod(0o755)
+        # Which ports are free is e2e-up_test.py's: a stack that is up beside this holds them all.
+        (self.tmp / "bin/node").write_text("#!/bin/sh\n")
+        (self.tmp / "bin/node").chmod(0o755)
 
     def up(self, delay):
         env = {name: value for name, value in os.environ.items() if not name.startswith("WEFT_")}
@@ -172,6 +175,9 @@ class Up(unittest.TestCase):
                 self.assertIn(f"a whole number of milliseconds from 0 to 9999, not `{delay}`", up.stderr)
 
     def test_only_a_delay_puts_the_relay_before_the_database(self):
+        # The stub says that Postgres runs: a stack that was up before has its key and its repositories.
+        (self.tmp / "e2e/git").mkdir(parents=True)
+        (self.tmp / "e2e/secret-key").write_text("made before")
         for delay in [None, "", "0", "070"]:
             with self.subTest(delay=delay):
                 self.ran.unlink(missing_ok=True)

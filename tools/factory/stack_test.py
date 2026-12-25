@@ -54,11 +54,13 @@ UP = """#!/bin/bash
 E=$WEFT_E2E; ROOT=$(cd "$(dirname "$0")/../.." && pwd); mkdir -p "$E"; cd "$E"
 PG=@PG@
 echo "up.sh of $ROOT" >>"$FAKE/asked"
+[ ! -e "$FAKE/up-refuses" ] || { cat "$FAKE/up-refuses"; exit 1; }
 [ -e "$FAKE/pg-runs" ] || { rm -rf "$PG"; mkdir -p "$PG/data"; echo 16 >"$PG/data/PG_VERSION"; touch "$FAKE/pg-runs"; }
 for secret in token secret-key; do [ -f $secret ] || echo "$RANDOM$RANDOM" >$secret; done
 (exec -a node "$REAL_BASH" "$ROOT/tools/e2e/github.mjs" "$FAKE/never") >github.log 2>&1 &
 echo "$!" >"$FAKE/github-pid"
 for n in control-plane agent router; do
+  [ "${WEFT_E2E_SRV_A:-1}" != 0 ] || [ $n = control-plane ] || continue
   log=$n-a.log; [ $n != control-plane ] || log=cp.log
   { echo "$n began"; cat "$FAKE/$n-says" 2>/dev/null; } >$log
   [ ! -e "$FAKE/$n-ends" ] || continue
@@ -330,6 +332,25 @@ class Stack(unittest.TestCase):
         self.assertIn("the control plane ended", last)
         self.assertTrue(self.ends(self.pid("agent")))
 
+    def test_what_up_sh_refuses_is_the_reason_that_is_given(self):
+        self.given("up-refuses", "Not started: 4702/tcp is held\n")
+        said, last = self.run_it("up", code=1)
+        self.assertIn("Not started: 4702/tcp is held\n", said)
+        self.assertIn("up.sh did not start the stack", last)
+
+    def test_without_srv_a_no_agent_starts_and_the_control_plane_is_enough(self):
+        self.env["WEFT_E2E_SRV_A"] = "0"
+        self.run_it("up")
+        self.assertTrue(self.alive(self.pid("control-plane")))
+        for name in ("agent", "router"):
+            self.assertFalse((self.fake / f"{name}-pid").exists(), name)
+        del self.env["WEFT_E2E_SRV_A"]
+        self.run_it("up", "--keep-data")
+        self.env["WEFT_E2E_SRV_A"] = "0"
+        _, last = self.run_it("up", code=2)
+        self.assertRegex(last, r"up with an agent, .* Next: `WEFT_E2E_SRV_A=0 bash \S+/stack\.sh up --keep-data`")
+        self.assertTrue(self.alive(self.pid("agent")))
+
     def test_a_control_plane_nothing_reaches_ends_it_within_the_limit(self):
         self.env["WEFT_STACK_WAIT"] = "3"
         self.given("silent")
@@ -395,7 +416,7 @@ class Stack(unittest.TestCase):
 
     def test_help_says_what_it_does(self):
         said, _ = self.run_it("--help")
-        for word in ("stack.sh up ", "--keep-data", "stack.sh down", "180 seconds", "Exit code 0"):
+        for word in ("stack.sh up ", "--keep-data", "stack.sh down", "180 seconds", "WEFT_E2E_SRV_A=0", "Exit code 0"):
             self.assertIn(word, said)
 
     def test_it_starts_postgres_as_up_sh_does(self):

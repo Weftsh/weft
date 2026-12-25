@@ -14,7 +14,7 @@ One pure function decides, `LogLine::leaving` in `crates/domain/src/log_line.rs`
 nowhere else, so what sends lines gets none that was not cleaned. How they are sent is decision 0262.
 
 - **A field leaves only when it is on the list**, `FIELDS` in that file: ids, numbers, fixed words and `error`. No filter
-  knows every variable's value by sight. A new field stays on the server until it is on the list.
+  knows every variable's value by sight.
 - **`reason`, `why` and `version` never leave.** They hold what a build, an app or an agent said, which is the team's own
   output (decision 0172). `host`, `domain`, `login`, `name`, `repo`, `branch` and `path` do not either: they say whose line it
   is.
@@ -28,6 +28,7 @@ nowhere else, so what sends lines gets none that was not cleaned. How they are s
   | A key: by how it starts (Weft's own, GitHub's, PostHog's, Stripe's, DigitalOcean's, AWS's, a JWT), after `Bearer`, as the value of a cookie or setting of Weft's, or 32 characters or more of hexadecimal or base64 | `[token]` |
   | An IP address, with its port | `[address]` |
   | A host's name | `[host]` |
+  | A team's own id: `team_` and all of `a-z0-9_-` after it | `[team]` |
 
 - **In doubt, more is replaced.** `main.rs` becomes `[host]`, a long path `[token]`. An apostrophe opens no quote. A quote
   that does not close on its line, or has an escaped mark in it, hides the rest of that line, and all up to the end of
@@ -35,7 +36,8 @@ nowhere else, so what sends lines gets none that was not cleaned. How they are s
 - **Every rule looks at the same text, before any has replaced a thing**, and what overlaps goes as one. A space
   in a quote ends no URL.
 - **Marks percent-encoded once are read**: each rule reads a text as typed and as decoded, and what either finds goes.
-- **One of Weft's own ids leaves as it is** in a field of ids. In a message it may be replaced.
+- **One of Weft's own ids leaves as it is** in a field of ids, but never a team's, which can hold a GitHub login (0041):
+  what sends the line puts the id of its events (0028) in `team`.
 - **Cleaned until nothing changes**, the cut at 1,000 characters included. A text that still changes after eight more
   rounds leaves as `[quoted]` alone.
 - **weft.sh sends its lines at `info`**, where what led to an error is said (the maintainer's choice, 2026-12-22). By
@@ -54,5 +56,4 @@ nowhere else, so what sends lines gets none that was not cleaned. How they are s
   is read as an apostrophe.
 - After the crate's name, the module of a server's line can hold a plain word, as a message can.
 - Text encoded twice (`%253A`), or escaped as in HTML or JSON.
-- A team's id can hold its GitHub login (`team_gh_…`, decision 0041), and leaves in `team`.
 - The list is only as good as its fields: an app's output put in `error` is sent, cleaned as above and no more.
