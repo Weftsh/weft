@@ -10,6 +10,7 @@ use weft_adapter_fakes::MemoryDns;
 use weft_application::ServerKeys;
 use weft_domain::{ServerId, TeamId};
 
+use super::super::routing_openers_teams_tests::{Opened, signing_in};
 use super::super::routing_places_teams_tests::{Placed, plane};
 use super::super::tests;
 use super::relay::{Counted, Relay, Trip, new_database, run};
@@ -60,7 +61,7 @@ async fn trips(size: usize) -> (usize, usize) {
 
 /// What a server's table costs its team: with nothing that needs a read of its own, once a domain pins a production,
 /// which needs none either, and once a production spreads too (what the servers said of their apps).
-const TABLES: [(&str, usize); 3] = [("plain", 9), ("pinned", 9), ("spread", 10)];
+const TABLES: [(&str, usize); 3] = [("plain", 6), ("pinned", 6), ("spread", 7)];
 
 #[tokio::test]
 async fn a_table_makes_its_number_of_trips_for_one_project_and_for_twenty() {
@@ -88,7 +89,8 @@ async fn a_table_makes_its_number_of_trips_for_one_project_and_for_twenty() {
 /// The code against `specs/tla/SpreadTable.tla`: with two reads, and a failover between them, a server's table could leave
 /// out an app that the store has it run all along (`SpreadTableMC.must-fail-placements.cfg`), and its agent would stop it.
 /// Where apps spread, are placed and move to is in the one statement a table is made of (its text is held to that in
-/// `routing_places_tests.rs` of the adapter), which is asked once, and no other reads any of the three.
+/// `routing_places_tests.rs` of the adapter), which is asked once, and no other reads any of the three. Who may open the
+/// apps is read after it, in one more.
 #[tokio::test]
 async fn a_table_reads_spreads_placements_and_moves_at_one_moment() {
     let database = new_database("one_moment").await;
@@ -98,16 +100,21 @@ async fn a_table_reads_spreads_placements_and_moves_at_one_moment() {
     teams::spread(&state, teams::PROJECT).await;
     let made = asked(&database, "srv_octocat_1").await;
     // A statement is told by its first words and the last table it reads.
-    let reads =
-        |of: &str| made.trips.iter().filter(|t| matches!(t, Trip::Ran(sql) if sql.contains(of))).count();
+    let reads = |of: &str| {
+        let trips = made.trips.iter().enumerate();
+        trips.filter(|(_, t)| matches!(t, Trip::Ran(sql) if sql.contains(of))).map(|(n, _)| n).collect()
+    };
+    let (gathered, places, openers): (Vec<_>, Vec<_>, Vec<_>) =
+        (reads("SELECT (SELECT json_agg("), reads(" FROM cloud_servers "), reads(" FROM network_projects "));
+    assert_eq!((places.len(), openers.len()), (1, 1), "{:?}", made.trips);
     assert_eq!(
-        (reads("SELECT (SELECT json_agg("), reads(" FROM cloud_servers ")),
-        (1, 1),
-        "{:?}",
+        gathered,
+        [places, openers].concat(),
+        "where they are, then who may open them: {:?}",
         made.trips
     );
     for table in ["spreads", "placements", "moves"] {
-        assert_eq!(reads(&format!(" FROM {table} ")), 0, "{table} by itself: {:?}", made.trips);
+        assert!(reads(&format!(" FROM {table} ")).is_empty(), "{table} by itself: {:?}", made.trips);
     }
 }
 
@@ -127,6 +134,29 @@ async fn postgres_makes_every_server_the_table_the_stores_in_memory_do_for_each_
     let (theirs, others) = (Placed::of(&kept, "hubot").await, Placed::of(&memory, "hubot").await);
     assert_eq!(ours.tables().await, alone, "beside another team");
     assert_eq!(theirs.tables().await, others.tables().await);
+}
+
+/// The code against `specs/tla/ShareLinks.tla`: a table made on Postgres names a revoked link until a day after it runs
+/// out, as one made in memory does (`each_of_two_teams_is_opened_by_its_own_alone`), and lets in nobody else.
+#[tokio::test]
+async fn postgres_tells_every_server_who_may_open_its_apps_as_the_stores_in_memory_do() {
+    let alike = tests::state();
+    let mut state = teams::plane(&new_database("openers_two").await).await;
+    state.domains = alike.domains.clone();
+    state.freeze_previews_after = alike.freeze_previews_after;
+    state.public_url.clone_from(&alike.public_url);
+    state.signer = Arc::clone(&alike.signer);
+    state.names_published.store(false, Ordering::Relaxed);
+    let (kept, memory) = (signing_in(state), signing_in(alike));
+    let (ours, expected) = (Opened::of(&kept, "octocat").await, Opened::of(&memory, "octocat").await);
+    let alone = expected.tables().await;
+    let named = |link: &str| alone["home"].contains(&format!("\"shl_octocat_{link}\""));
+    assert!(named("revoked") && named("out") && !named("forgotten") && !named("older") && !named("good"));
+    assert_eq!(ours.tables().await, alone, "alone");
+    let (theirs, others) = (Opened::of(&kept, "hubot").await, Opened::of(&memory, "hubot").await);
+    assert_eq!(ours.tables().await, alone, "beside another team");
+    assert_eq!(theirs.tables().await, others.tables().await);
+    assert_eq!((ours.read().await, theirs.read().await), (expected.read().await, others.read().await));
 }
 
 /// Told of no edge, a server drops its address: one that does not read back is no table.
@@ -154,7 +184,7 @@ async fn a_routing_table_reads_where_names_are_published_once_however_many_proje
 }
 
 /// All that a team's tables are made of, in the tables of the database that hold it.
-const READ: [&str; 17] = [
+const READ: [&str; 18] = [
     "projects",
     "takedowns",
     "spreads",
@@ -172,6 +202,7 @@ const READ: [&str; 17] = [
     "networks",
     "network_projects",
     "bypass_tokens",
+    "members",
 ];
 
 #[tokio::test]

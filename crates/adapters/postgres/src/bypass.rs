@@ -3,13 +3,23 @@ use weft_ports::{BypassStore, BypassStoreError};
 
 use crate::{PgStores, corrupt, millis, readable, timestamp};
 
-type Row = (String, String, String, String, i64);
+/// What is kept of a token: its digest, and never the token itself.
+macro_rules! bypass_columns {
+    () => {
+        "project, id, digest, scope, created_at"
+    };
+}
+pub(crate) use bypass_columns;
+
+pub(crate) type Row = (String, String, String, String, i64);
 
 fn unavailable(error: impl std::fmt::Display) -> BypassStoreError {
     BypassStoreError::Unavailable(error.to_string())
 }
 
-fn read((project, id, digest, scope, created_at): Row) -> Result<(ProjectId, BypassToken), BypassStoreError> {
+pub(crate) fn read(
+    (project, id, digest, scope, created_at): Row,
+) -> Result<(ProjectId, BypassToken), BypassStoreError> {
     let bad = |what: &dyn std::fmt::Display| unavailable(corrupt("bypass_tokens", what));
     let scope = TokenScope::parse(&scope).ok_or_else(|| bad(&format!("scope `{scope}`")))?;
     let project = ProjectId::parse(&project).map_err(|e| bad(&e))?;
@@ -65,10 +75,11 @@ impl BypassStore for PgStores {
     }
 
     async fn list(&self, project: &ProjectId) -> Result<Vec<BypassToken>, BypassStoreError> {
-        let rows: Vec<Row> = sqlx::query_as(
-            "SELECT project, id, digest, scope, created_at FROM bypass_tokens WHERE project = $1 \
-             ORDER BY created_at, id",
-        )
+        let rows: Vec<Row> = sqlx::query_as(concat!(
+            "SELECT ",
+            bypass_columns!(),
+            " FROM bypass_tokens WHERE project = $1 ORDER BY created_at, id"
+        ))
         .bind(project.as_str())
         .fetch_all(&self.pool)
         .await
@@ -77,9 +88,11 @@ impl BypassStore for PgStores {
     }
 
     async fn all(&self) -> Result<Vec<(ProjectId, BypassToken)>, BypassStoreError> {
-        let rows: Vec<Row> = sqlx::query_as(
-            "SELECT project, id, digest, scope, created_at FROM bypass_tokens ORDER BY project, created_at, id",
-        )
+        let rows: Vec<Row> = sqlx::query_as(concat!(
+            "SELECT ",
+            bypass_columns!(),
+            " FROM bypass_tokens ORDER BY project, created_at, id"
+        ))
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
@@ -91,10 +104,11 @@ impl BypassStore for PgStores {
         projects: &[ProjectId],
     ) -> Result<Vec<(ProjectId, BypassToken)>, BypassStoreError> {
         let ids: Vec<&str> = projects.iter().map(ProjectId::as_str).collect();
-        let rows: Vec<Row> = sqlx::query_as(
-            "SELECT project, id, digest, scope, created_at FROM bypass_tokens WHERE project = ANY($1) \
-             ORDER BY project, created_at, id",
-        )
+        let rows: Vec<Row> = sqlx::query_as(concat!(
+            "SELECT ",
+            bypass_columns!(),
+            " FROM bypass_tokens WHERE project = ANY($1) ORDER BY project, created_at, id"
+        ))
         .bind(&ids)
         .fetch_all(&self.pool)
         .await

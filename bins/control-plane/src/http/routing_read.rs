@@ -5,15 +5,15 @@
 use std::collections::BTreeSet;
 use std::sync::atomic::Ordering;
 
-use weft_adapter_postgres::RoutingPlaces;
+use weft_adapter_postgres::{RoutingOpeners, RoutingPlaces};
 use weft_application::{Lingering, lingering_by, pinned_among};
 use weft_contracts::{BypassDigest, PreviewSignIn};
 use weft_domain::network::Network;
 use weft_domain::{
-    AppSay, CloudServer, CustomDomain, EdgeRecord, Move, OurDomains, Placement, Project, ProjectId,
-    ServerApps, ServerId, ServerRecord, Spread, TeamId,
+    AppSay, BypassToken, CloudServer, CustomDomain, EdgeRecord, Member, Move, OurDomains, Placement, Project,
+    ProjectId, ServerApps, ServerId, ServerRecord, Spread, TeamId,
 };
-use weft_ports::{AppStateStore, BypassStore, DeploymentStore, MoveStore, NetworkStore, Routed};
+use weft_ports::{AppStateStore, DeploymentStore, MoveStore, Routed};
 
 use super::agent::unavailable;
 use super::failure::Failure;
@@ -93,11 +93,12 @@ impl TeamReading {
         } else {
             state.app_states.read(team, super::app_states::since(state.clock.now())).await?
         };
-        let revoked = state.share_links().named_revoked(&ids).await.map_err(unavailable)?;
+        let RoutingOpeners { mut revoked, mut bypass, members, networks } =
+            S::routing_openers(state, team).await.map_err(unavailable)?;
+        revoked.retain(|(project, _)| up.contains(project));
+        bypass.retain(|(project, _)| up.contains(project));
         let routed = state.deployments.routed(&ids).await.map_err(unavailable)?;
         let published = published(state, team).await?;
-        let networks = state.networks.of_team(team).await.map_err(unavailable)?;
-        let (bypass, sign_in) = openers(state, team, &ids).await?;
         // While the secret key changes, a grant signed under either key is good at every router (decision 0176).
         let keys = state.secret_keys.as_ref().map(|keys| keys.signer.public_keys());
         Ok(Self {
@@ -115,8 +116,8 @@ impl TeamReading {
             revoked,
             published,
             networks,
-            bypass,
-            sign_in,
+            bypass: bypass.into_iter().map(digest).collect(),
+            sign_in: sign_in(state, members),
             key: state.signer.public_key(),
             keys: keys.filter(|keys| keys.len() > 1).unwrap_or_default(),
             wildcard: state.wildcard().offered_to(team, &state.domains.previews),
@@ -150,39 +151,22 @@ pub(super) async fn lingering<S: Stores>(
     Ok(lingering_by(last_off, &pinned, placements, servers))
 }
 
-/// Who may open a preview besides the project's policy: the bypass tokens of the team's own projects (`ours`),
-/// and GitHub sign-in when it is set up.
-async fn openers<S: Stores>(
-    state: &AppState<S>,
-    team: &TeamId,
-    ours: &[ProjectId],
-) -> Result<(Vec<BypassDigest>, Option<PreviewSignIn>), Failure> {
-    let bypass = state
-        .bypass_tokens
-        .of_projects(ours)
-        .await
-        .map_err(unavailable)?
-        .into_iter()
-        .map(|(project, token)| BypassDigest {
-            project: project.to_string(),
-            digest: token.digest,
-            scope: token.scope.as_str().to_owned(),
-        })
-        .collect();
-    let sign_in = match state.github {
-        Some(_) => {
-            let members = state.accounts().members(team).await?;
-            Some(PreviewSignIn {
-                url: state.public_url.clone(),
-                key: state.signer.public_key(),
-                member_ids: members
-                    .iter()
-                    .filter_map(|m| Some((m.login.to_string(), m.github_id?)))
-                    .collect(),
-                members: members.into_iter().map(|m| m.login.to_string()).collect(),
-            })
-        }
-        None => None,
-    };
-    Ok((bypass, sign_in))
+/// A bypass token of `project`'s, as a router is told of it.
+fn digest((project, token): (ProjectId, BypassToken)) -> BypassDigest {
+    BypassDigest {
+        project: project.to_string(),
+        digest: token.digest,
+        scope: token.scope.as_str().to_owned(),
+    }
+}
+
+/// How the team's `members` sign in at its previews, when GitHub sign-in is set up.
+fn sign_in<S: Stores>(state: &AppState<S>, members: Vec<Member>) -> Option<PreviewSignIn> {
+    state.github.as_ref()?;
+    Some(PreviewSignIn {
+        url: state.public_url.clone(),
+        key: state.signer.public_key(),
+        member_ids: members.iter().filter_map(|m| Some((m.login.to_string(), m.github_id?))).collect(),
+        members: members.into_iter().map(|m| m.login.to_string()).collect(),
+    })
 }
