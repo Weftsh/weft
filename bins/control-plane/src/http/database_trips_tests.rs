@@ -25,6 +25,8 @@ mod teams;
 mod timing;
 #[path = "database_trips_two_copies_tests.rs"]
 mod two_copies;
+#[path = "database_trips_uptime_tests.rs"]
+mod uptime;
 #[path = "database_trips_waits_tests.rs"]
 mod waits;
 
