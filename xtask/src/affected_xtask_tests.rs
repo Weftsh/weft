@@ -138,7 +138,7 @@ fn tests_xtask_for_every_file_that_a_test_of_its_own_names() {
         ("web/site/tests/lighthouse.mjs", "affected_web_tests.rs"),
         ("web/site/tests/serve.mjs", "started_by_path_tests.rs"),
         ("web/dashboard/playwright.config.ts", "workflows_again_tests.rs"),
-        ("web/site/playwright.config.ts", "affected_web_tests.rs"),
+        ("web/site/playwright.config.ts", "affected_web_reads.rs"),
         ("web/site/src/content-starter.ts", "security/reader_copy.rs"),
         ("README.md", "readme_status.rs"),
         (".gitignore", "public_leaks_tests.rs"),
