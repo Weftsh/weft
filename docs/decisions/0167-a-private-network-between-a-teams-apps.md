@@ -139,6 +139,16 @@ yet: it is the team's own, and is to run that app. A spread's server is believed
 preview of the project. A router from before `also_on` reads past it, and believes the home alone. (Changed 24 December
 2026: the table named the home alone, so an app's calls from a spread, or right after a move, were refused.)
 
+A call to an app that moves (decision 0071) is answered all through the move, as a visitor is, when the app that calls is on
+the server it leaves: that router holds the call while it lets go of the app, sends it on once it forwards the app, to
+the server its route names, and the new server's router holds it until the app has arrived there. A call from the
+server the app moves to goes to where the app still runs until the switch. A held call waits as long as a visitor's
+request with the same headers (30 seconds; 2 for one that takes `text/html`), then gets a 503 in words, never a page; and
+one that no network lets in is refused at once, or as soon as its network ends. It still crosses once: a router that lets
+go of an app, or has, refuses a call another router brought (`specs/tla/CallMoves.tla`,
+`bins/router/src/calls_moves_tests.rs`). (Changed 25 December 2026: each of those was a 503, for the ten seconds a move's
+switch takes and, on the server the app moved to, for as long as its build took to get there.)
+
 A router with no key, or serving no HTTPS, answers a call for another server 503 ("cannot be reached right now"). A
 router whose key the other's table does not list is refused in the handshake; TLS 1.3 tells a client its certificate
 was refused only once it sends, so that call is answered 502, "The server this app runs on did not take the call". For
