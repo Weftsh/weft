@@ -81,6 +81,26 @@ impl fmt::Debug for MarketplaceService {
     }
 }
 
+/// A service as its team is shown it: all but its password, for which there is no place here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListedService {
+    pub id: ServiceId,
+    pub name: MarketplaceName,
+    pub template: TemplateId,
+    pub status: ServiceStatus,
+    pub server: Option<ServerId>,
+    pub port: Option<u16>,
+    pub links: BTreeSet<MarketplaceLink>,
+    pub detail: Option<String>,
+}
+
+impl From<MarketplaceService> for ListedService {
+    fn from(service: MarketplaceService) -> Self {
+        let MarketplaceService { id, name, template, status, server, port, links, detail, .. } = service;
+        Self { id, name, template, status, server, port, links, detail }
+    }
+}
+
 impl MarketplaceService {
     /// Takes the change, or says where the service stands, which does not let it.
     pub fn apply(&mut self, change: ServiceChange) -> Result<(), ServiceStatus> {

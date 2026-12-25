@@ -5,6 +5,8 @@
 
 #[path = "database_trips_claims_tests.rs"]
 mod claims;
+#[path = "database_trips_keys_tests.rs"]
+mod keys;
 #[path = "database_trips_links_tests.rs"]
 mod links;
 #[path = "database_trips_pages_tests.rs"]
@@ -40,9 +42,9 @@ use axum::http::{Method, StatusCode, header};
 use self::relay::{Counted, Relay, Trip, new_database};
 use super::session_tests::send;
 
-/// Each call with the trips it makes for a team of 1 server and 1 project, and of 50 and 50. The one exception is
+/// Each call with the trips it makes for a team of 1 server, 1 project and 1 marketplace service, and of 50 of each. The one exception is
 /// `domains.list` where a server says that a certificate is in trouble (`IN_TROUBLE`).
-const CALLS: [(&str, usize, usize); 15] = [
+const CALLS: [(&str, usize, usize); 17] = [
     ("auth.whoami", 1, 1),
     ("servers.list", 3, 3),
     ("projects.list", 2, 2),
@@ -58,6 +60,8 @@ const CALLS: [(&str, usize, usize); 15] = [
     ("metrics.get", 2, 2),
     ("metrics.full", 3, 3),
     ("logs.whole", 3, 3),
+    ("app_key.get", 2, 2),
+    ("marketplace.list", 2, 2),
 ];
 
 /// The calls that make their number on a connection just opened too: the pool prepares what they run as it opens one
@@ -149,7 +153,9 @@ async fn where_projects_stand_is_read_from_the_rows_of_their_own_team() {
 /// Counts every call for a team of `size` and says all that is wrong at once.
 async fn hold(name: &str, size: usize, number: fn((&'static str, usize, usize)) -> (&'static str, usize)) {
     let database = new_database(name).await;
-    let jar = teams::two_teams(&teams::plane(&database).await, size).await;
+    let state = teams::plane(&database).await;
+    let jar = teams::two_teams(&state, size).await;
+    keys::with_services(&state, size).await;
     let mut wrong = String::new();
     println!("a team of {size}: trips once its connections have seen the statements, and on a fresh one");
     for (call, number) in CALLS.map(number) {
