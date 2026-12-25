@@ -22,6 +22,14 @@ operation get an event without anyone remembering, and what does a self-hosted c
   `visitor` id when the link carries one, so the visits before sign-in join the team's events;
   `server_connected` on a server's first call; and `live_url` whenever production goes live, `first` on a
   project's first.
+- **Which teams still run an app** (added 2026-12-24, issue 558): `team_active`, once a UTC day for each team with at least
+  one live production app or a plan that is on, so that a team whose app is stable and rarely deployed is not taken for
+  one that left. It carries, as text, `live_apps`, the projects with something in production that is not taken down, on a
+  server that called within 24 hours and is not retired; `servers`, the team's connected servers as billing counts them;
+  and `paying`, whether the plan is on, `false` where nothing is billed. Every control plane looks a minute after it
+  starts and then every half hour. The team's day is taken in the store of idempotency keys before the event is sent
+  (`specs/tla/TeamActive.tla`), so one that is not sent is logged and not tried again that day. A team with neither, or
+  one that cannot be read, takes no day and is looked at again (`crates/application/src/team_active.rs`).
 - **How long each operation took** (added 2026-12-24, issue 402): its event also carries three numbers, sent as JSON
   numbers so that PostHog can take the slowest twentieth of them: `took_ms`, all of the request from before its token
   is checked; `database_ms`, how long it waited for its statements; and `database_statements`, how many it ran, as sqlx
@@ -35,7 +43,20 @@ operation get an event without anyone remembering, and what does a self-hosted c
   discount that still runs. They are sent as text, which PostHog reads as a number when it sums. They are read on the
   side as the plan moves, so nobody who pays waits for them: what cannot be read is left out, the event is sent without
   it, and the log says so (`bins/control-plane/src/plan_moved.rs`).
-- **By team, never by person**: events go under the team's id; no login, name or address is sent.
+- **By team, never by person**: no login, name or address is sent, and no team's or project's name. A person's own team is
+  named after their login (`team_gh_<login>`), so events go under an id that says nothing of who the team is, and that
+  nobody outside can work out (added 2026-12-24, issue 964): `anon_` and the first 24 hexadecimal characters of SHA-256
+  over a key and the team's id (`bins/control-plane/src/analytics_id.rs`). A property that names a team holds that id too,
+  and one that names a project the project's id. No property holds an error's own words, which may name the address
+  asked: `production_down` says the status that came, or `no_answer`, and the team's activity log says why.
+  - The key is made once, by the migration, and kept in the database (`analytics_key`, one row), so every control plane on
+    it makes the same ids and `WEFT_SECRET_KEY` may change (decision 0176) without changing one. A plain hash would not do:
+    logins are public, so anybody could try them all. A random id kept for each team would need a table of teams, which
+    there is not, and a write as a team's first event is sent.
+  - With a PostHog key and that key unreadable, the control plane does not start: ids of another key would count every
+    team as new. Without a database the key lives as long as the process.
+  - Events sent before stay under the old ids, with no alias to the new ones: an alias would send the login once more.
+  - Whoever runs the control plane finds a team's id with the query in `docs/self-hosting.md`.
 - **Behind a port** (`Analytics`), with a recording fake and a PostHog adapter (`weft-adapter-posthog`, one
   `POST /batch/` per batch with the project's key, which is public by design). Sending is on the side: a
   failure is logged and changes nothing a request does.

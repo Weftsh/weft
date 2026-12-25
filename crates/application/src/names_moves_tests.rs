@@ -39,7 +39,7 @@ impl World {
             environment,
             from: server("srv_a"),
             to: server("srv_b"),
-            memory_mb: 256,
+            memory_mb: weft_domain::Need::for_environment(environment).memory_mb,
             phase: MovePhase::Booked,
             cause: MoveCause::Drain,
             booked_at: NOW,

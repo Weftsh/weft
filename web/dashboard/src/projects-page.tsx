@@ -2,10 +2,11 @@
 
 // The home page: the team's projects, each a row that says whether it is up and opens it, and "New project", which
 // opens a form to make one from a GitHub repository or to bring one over from Vercel (its code loaded only when asked
-// for). A brand-new team sees a guided first-run checklist before a cold empty form. The list never waits for the servers,
-// and what is on screen is not moved by what comes after it: the title is first, and a card comes in one step with the
-// list. The list is read again every few seconds while a build is under way, so a row moves on by itself; one that cannot
-// be read again stays, and says that it is old.
+// for). A brand-new team sees a guided first-run checklist before a cold empty form. The list waits neither for the
+// servers nor for who is signed in, and what is on screen is not moved by what comes after it: the title is first, and a
+// card comes in one step with the list, or under all else where the list was there first. The list is read again every
+// few seconds while a build is under way, so a row moves on by itself; one that cannot be read again stays, and says that
+// it is old.
 
 import type { Project, WhoAmI } from "@weft/sdk";
 import { Badge, Button, Card, Notice, Words } from "@weft/ui";
@@ -169,7 +170,7 @@ function JustDeleted() {
   return said ? <Notice>{said}</Notice> : null;
 }
 
-function Projects({ me }: { me: WhoAmI }) {
+function Projects({ me }: { me: WhoAmI | undefined }) {
   const projects = useOperation("projects.list", {}, untilNext);
   const servers = useOperation("servers.list", {});
   // The last list there was: a read refused since takes nothing off the page.
@@ -177,22 +178,24 @@ function Projects({ me }: { me: WhoAmI }) {
   const [skipped, setSkipped] = useState(false);
 
   const state = firstRunOf(servers.last?.data, data ?? []);
-  // Which card is due is the projects' to say. The servers only say which step of the first is next.
-  const guided = Boolean(data) && !skipped && showFirstRun(state, me, browserStorage());
-  const worthNext = Boolean(data) && showWorthNext(state, me, browserStorage());
+  // Which card is due is the projects' to say, and `me`'s, as each person puts a card away for themselves. The servers
+  // only say which step of the first is next.
+  const guided = data && me && !skipped && showFirstRun(state, me, browserStorage());
+  const worthNext = data && me && showWorthNext(state, me, browserStorage());
   // Open New project by itself only once a server exists and there is still no project — never before a server.
-  const mayOpen = Boolean(data) && !state.hasProject && !guided;
+  const mayOpen = Boolean(data && me) && !state.hasProject && !guided;
   const formThere = useCodeOf(NewProject, mayOpen);
   const opens = mayOpen && Boolean(state.hasServer);
   // "No projects yet" stands under that form, so it comes with it, or once it is known that none opens. Servers that
-  // are refused, or late, hold it back no longer.
+  // are refused, or late, hold it back no longer. Whether one opens is not known before `me` is.
   const serversLate = useUnanswered(servers).slow !== undefined;
   const serversComing = !servers.last && !servers.error && !serversLate;
-  const held = mayOpen && (serversComing || (opens && !formThere));
+  const held = me ? mayOpen && (serversComing || (opens && !formThere)) : !state.hasProject;
   // A list once drawn is never taken back, as by "Skip for now" pressed before the servers have answered.
-  const [drawn, setDrawn] = useState(false);
-  const draws = Boolean(data) && (drawn || !held);
-  if (draws !== drawn) setDrawn(draws);
+  // A card that is due only after that stands under all else, or it would push the list down.
+  const [drawn, setDrawn] = useState<"with its card" | "before it">();
+  const draws = Boolean(data) && (Boolean(drawn) || !held);
+  if (draws && !drawn) setDrawn(me ? "with its card" : "before it");
   const listWaits = Boolean(data) && !draws;
 
   // What stands under the list is drawn with it, or with why there is none.
@@ -206,6 +209,18 @@ function Projects({ me }: { me: WhoAmI }) {
     if (named?.getAttribute("aria-expanded") === "false") named.click();
   }
 
+  const card = guided ? (
+    <FirstRunCard
+      state={state}
+      me={me}
+      bills={Boolean(me.bills)}
+      onOpenProject={openProjectForm}
+      onSkip={() => setSkipped(true)}
+    />
+  ) : worthNext ? (
+    <WorthNextCard me={me} />
+  ) : null;
+
   return (
     // `grid-cols-1` is minmax(0, 1fr): without it an auto column grows to a long free host
     // (`<project>-<scope>.…`) and the page scrolls sideways on a phone (decision 0195).
@@ -216,18 +231,9 @@ function Projects({ me }: { me: WhoAmI }) {
         action="New project"
         openAtFirst={opens && formThere}
       >
-        <NewOrImported onMade={projects.reload} appsDomain={me.apps_domain} />
+        <NewOrImported onMade={projects.reload} appsDomain={me?.apps_domain} />
       </Reveal>
-      {guided ? (
-        <FirstRunCard
-          state={state}
-          me={me}
-          bills={Boolean(me.bills)}
-          onOpenProject={openProjectForm}
-          onSkip={() => setSkipped(true)}
-        />
-      ) : null}
-      {worthNext ? <WorthNextCard me={me} /> : null}
+      {drawn === "before it" ? null : card}
       <ProjectList read={projects} waits={listWaits} />
       {/* A network needs two projects to mean anything. */}
       {data && data.length > 1 ? (
@@ -246,6 +252,7 @@ function Projects({ me }: { me: WhoAmI }) {
           </a>
         </p>
       ) : null}
+      {drawn === "before it" ? card : null}
     </div>
   );
 }

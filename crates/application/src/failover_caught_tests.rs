@@ -86,7 +86,8 @@ fn says_nothing_of_a_move_another_control_planes_failover_ended() {
     let shop = block_on(world.servers.placements()).unwrap().remove(0);
     let now = world.clock.now();
     let to = server("srv_c");
-    let other = world.servers.fail_over(&shop, &to, failover::cutoff(now), now, "srv_b failed");
+    let other =
+        world.servers.fail_over(&shop, &to, shop.memory_mb, failover::cutoff(now), now, "srv_b failed");
     assert!(block_on(other).unwrap(), "another control plane failed shop over first");
     let before = world.told();
     assert!(world.pass().is_empty(), "srv_b holds nothing for this one to do");

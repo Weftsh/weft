@@ -1,0 +1,15 @@
+id: site-test-holds-a-wall-clock
+valid:
+  - |
+    const from = process.cpuUsage();
+    assert.deepEqual(runs("* * 31 2,4,6 *"), []);
+    const { user, system } = process.cpuUsage(from);
+    assert.ok((user + system) / 1_000 < 500);
+  - 'const { now } = clock; assert.equal(now(), 5);'
+invalid:
+  # `env-linter/lint.test.ts` and `compose-to-weft/yaml.test.ts` as they were.
+  - 'const from = performance.now();'
+  - 'assert.ok(performance.now() - from < 3_000, `${performance.now() - from} ms`);'
+  # `cron-healthcheck/cron.test.ts` as it was.
+  - 'assert.ok(performance.now() - from < 500);'
+  - 'const from = globalThis.performance.now();'

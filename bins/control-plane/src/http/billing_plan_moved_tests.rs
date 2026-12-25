@@ -106,7 +106,7 @@ async fn a_plan_that_starts_says_its_price_for_the_teams_servers_and_names_only_
         let started = paid.only_move().await;
         assert_eq!(
             (started.event.as_str(), started.distinct_id.as_str()),
-            ("plan_started", TeamId::first().as_str())
+            ("plan_started", paid.state.analytics_id(&TeamId::first()).as_str())
         );
         assert_eq!(started.properties, properties(&servers.to_string(), monthly_usd, "false"));
         assert_eq!(started.numbers, BTreeMap::new());

@@ -23,6 +23,7 @@ mod factory_check_paths_tests;
 #[cfg(test)]
 mod factory_check_tests;
 mod factory_scripts;
+mod font_letters;
 mod fuzz;
 mod gates;
 mod hard_cases;
@@ -43,6 +44,7 @@ mod other_tree;
 mod parted;
 mod postgres;
 mod posthog;
+mod privacy_page;
 mod public_leaks;
 mod readme_status;
 mod rule_pack;
@@ -99,6 +101,8 @@ cargo xtask <command>
                `file:line name`, and some that use a step it changes; what is left out is said on stderr
   walk-areas   the areas of the walk that the change since --base (default origin/main) reaches, one a line, and on
                stderr what each is walked for: what `tools/walk.sh changed` asks
+  walk-new     <from> <to>: what was merged between the two and gives users something, what is left to try by hand
+               first: what `tools/walk.sh new` prints
   specs        model-check every TLA+ spec in specs/tla (needs Java)
   coverage     each gated crate's own tests measured and held to its layer's floor; name crates to measure only them
   mutants      the domain's mutation score, held to 70% (hours: `--shard k/n` runs a part, `--judge dir...` judges parts)
@@ -112,6 +116,7 @@ cargo xtask <command>
   build-time   this tree and --base built clean, one after the other: more than a tenth slower needs a sign-off
   plan         which legs `ci --base` would run, in how many parts, and what they install, `name=value` a line: the
                outputs of CI's plan job; `--event pull_request` also asks for its changelog note (decision 0110)
+               and what tries it (decision 0237)
 ";
 
 pub(crate) type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -141,6 +146,9 @@ fn main() -> ExitCode {
         Some("map") => map::run(&root, args.get(1).is_some_and(|flag| flag == "--write")),
         Some("scenarios") => scenarios::run(&root, flag(&args, "--base").unwrap_or("origin/main")),
         Some("walk-areas") => walk_changed::run(&root, flag(&args, "--base").unwrap_or("origin/main")),
+        Some("walk-new") => {
+            changelog::list(&root, args.get(1).map(String::as_str), args.get(2).map(String::as_str))
+        }
         Some("specs") => gates::specs(&root, gates::Mode::Ci),
         Some("coverage") => coverage::standalone(&root, args.get(1..).unwrap_or_default()),
         Some("mutants") => mutants::run(&root, args.get(1..).unwrap_or_default()),

@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use weft_domain::moves::busy;
 use weft_domain::{
-    EnvTarget, Move, ProjectId, ServerId, Spread, SpreadEvent, SpreadPhase, Standing, Timestamp,
+    EnvTarget, Move, Need, ProjectId, ServerId, Spread, SpreadEvent, SpreadPhase, Standing, Timestamp,
 };
 use weft_ports::{ServerStoreError, SpreadStore};
 
@@ -61,11 +61,10 @@ impl SpreadStore for MemoryServers {
         if app_moving || busy(&spread.server, &moving) || spreads.contains_key(&key) {
             return Ok(false);
         }
-        if !fits(target, taken(&spread.server, &placements, &moves, &spreads), home.memory_mb) {
-            return Ok(false);
-        }
-        let started =
-            Spread { memory_mb: home.memory_mb, phase: SpreadPhase::Starting, left_at: None, ..spread };
+        let need = Need::running_with(home.environment, home.memory_mb).never_less(target.takes_memory);
+        let there = taken(&spread.server, &placements, &moves, &spreads);
+        let Some(memory_mb) = need.filter(|needed| fits(target, there, *needed)) else { return Ok(false) };
+        let started = Spread { memory_mb, phase: SpreadPhase::Starting, left_at: None, ..spread };
         spreads.insert(key, started);
         Ok(true)
     }

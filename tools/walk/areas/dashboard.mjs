@@ -4,7 +4,7 @@
 // Covers: web/{dashboard,ui,sdk} bins/control-plane/src/http/{dashboard,page_policy,pages,project_list,related}
 // Covers: bins/control-plane/src/{project_list_reads,project_deployments_reads,server_list_reads}
 import { address, also, api, area, built, check, CP, done, equal, includes, lacks, quietly, repo, step, until, write } from "../lib.mjs";
-import { close, github, person, settled, shot, sideways, signIn, words } from "../browser.mjs";
+import { close, github, lookAtEach, person, settled, shot, sideways, signIn, words } from "../browser.mjs";
 import { asked, removing, reveal } from "../forms.mjs";
 import { furnish, pages } from "../furnished.mjs";
 
@@ -33,22 +33,15 @@ const inventory = (page) =>
 async function look(login, width, height, lines) {
   const page = await person({ width, height });
   await quietly(() => signIn(page, login));
-  const faults = [];
-  for (const [name, at] of PAGES) {
-    page.met.length = 0;
-    await page.goto(`${CP}${at}`);
-    await settled(page);
-    if (name !== "not-there") await page.locator("h1").first().waitFor({ timeout: 10_000 }).catch(() => faults.push(`${name}: no heading`));
-    const over = await sideways(page);
-    if (over > 0) faults.push(`${name} at ${width} scrolls ${over} px sideways`);
-    const met = page.met.filter((m) => !(name === "not-there" && /404/.test(m)));
-    faults.push(...met.map((m) => `${name} at ${width}: ${m}`));
-    await shot(page, `dash-${login}-${width}-${name}`);
-    const found = await inventory(page);
-    lines.push(`${name}\n  headings: ${found.headings.join(" | ")}\n  buttons: ${found.buttons.join(" | ")}\n  links: ${found.links.join(" | ")}\n  fields: ${found.fields.join(" | ")}`);
-  }
-  await page.context().close();
-  return faults;
+  return lookAtEach(page, PAGES.map(([name, at]) => [name, `${CP}${at}`]), {
+    counts: (met, name) => !(name === "not-there" && /404/.test(met)),
+    look: async (page, name, say) => {
+      if (name !== "not-there") await page.locator("h1").first().waitFor({ timeout: 10_000 }).catch(() => say("no heading"));
+      await shot(page, `dash-${login}-${width}-${name}`);
+      const found = await inventory(page);
+      lines.push(`${name}\n  headings: ${found.headings.join(" | ")}\n  buttons: ${found.buttons.join(" | ")}\n  links: ${found.links.join(" | ")}\n  fields: ${found.fields.join(" | ")}`);
+    },
+  });
 }
 await step("someone asked onto the team reads who asks and who is on it, says yes, and has the team's first page", async () => {
   const page = await person();

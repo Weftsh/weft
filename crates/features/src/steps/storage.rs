@@ -85,21 +85,18 @@ fn the_policy_allows_everything(world: &mut Weft) {
 }
 
 /// The agent says how the bucket answers it on each call (decision 0169), and notes it from calls made on threads of
-/// their own: take turns, a while at most, until what the control plane keeps of the server says so.
+/// their own: take turns until what the control plane keeps of the server says so.
 #[then(regex = r"^the server comes to say the team's bucket (does not answer|answers) it$")]
 async fn the_server_comes_to_say(world: &mut Weft, answers: String) {
     let away = answers == "does not answer";
     let state = world.control_plane.as_deref().expect("the control plane is not running");
     let agent = std::sync::Arc::clone(world.agent.as_ref().expect("no server is connected"));
-    // ast-grep-ignore: test-wait-counted-in-looks -- limited by turns, not by a time: #924.
-    for _ in 0..250 {
-        let servers = state.servers().list(&weft_domain::TeamId::first()).await.unwrap();
-        if servers.iter().any(|(server, _)| server.bucket_away.is_some() == away) {
-            return;
-        }
+    let look = async || {
         let agent = std::sync::Arc::clone(&agent);
         tokio::task::spawn_blocking(move || agent.run_once()).await.unwrap().unwrap();
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-    }
-    panic!("the server never came to say the team's bucket {answers} it");
+        let servers = state.servers().list(&weft_domain::TeamId::first()).await.unwrap();
+        servers.into_iter().map(|(server, _)| server.bucket_away).collect::<Vec<_>>()
+    };
+    let place = format!("what the servers say of a bucket that {answers} them");
+    comes_to(ANSWERED_WITHIN, &place, look, |said| said.iter().any(|said| said.is_some() == away)).await;
 }

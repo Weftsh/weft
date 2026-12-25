@@ -87,6 +87,37 @@ fn only_stack_sh_waits_for_whichever_job_ends_next() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// The first line is `main-runs_test.sh`'s own (#981): green on Linux, and red on the Mac after `gates` was green.
+#[test]
+fn refuses_braces_an_old_bash_takes_apart() {
+    let root = temp_dir("old-bash");
+    let split = [
+        r#"[ "$(walked "{$all,\"26\":[{\"id\":260,\"expired\":true}]}")" = 250 ] || fail "a walk was taken""#,
+        r#"echo "$(f "z{a, b}")""#,
+        r#"echo "$(f "\"{1..3}")""#,
+    ];
+    let whole = [
+        r#"[ "$(walked "$gone")" = 250 ] || fail "{a,b}""#,
+        r#"gone="{$all,\"26\":[]}"; kept="$(f "{$all,b}")""#,
+        r#"[ -z "$(walked '{"29":[{"id":290}],"24":[]}')" ]"#,
+        r#"echo "$(f "{$a}" "${b:-c,d}")" $(f "{a,b}")"#,
+        r#"# echo "$(f "{a,b}")""#,
+    ];
+    std::fs::write(root.join("tools/lib/whole.sh"), whole.join("\n")).unwrap();
+    assert_eq!(shape(&root), Vec::<String>::new());
+
+    std::fs::write(root.join("tools/factory/split.sh"), split.join("\n")).unwrap();
+    let found = shape(&root);
+    assert_eq!(found.len(), split.len(), "{found:?}");
+    for (number, problem) in found.iter().enumerate() {
+        assert!(
+            problem.starts_with(&format!("tools/factory/split.sh:{}: bash 3.2", number + 1)),
+            "{found:?}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 #[test]
 fn a_passing_tools_lib_test_script_is_silent() {
     let root = temp_dir("passing-test");

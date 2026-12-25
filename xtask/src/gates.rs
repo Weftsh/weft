@@ -116,6 +116,7 @@ pub(crate) fn static_checks(root: &Path) -> Result {
     ]));
     problems.extend(web_rules::violations(root, &files));
     problems.extend(crate::css_layers::violations(root, &files));
+    problems.extend(crate::font_letters::violations(root, &files));
     problems.extend(astro_css::violations(root, &files));
     problems.extend(web_graph::violations(root, &files));
     problems.extend(crate::workflows::shape(root));
@@ -127,6 +128,7 @@ pub(crate) fn static_checks(root: &Path) -> Result {
     problems.extend(crate::tools_schema::shape(root));
     problems.extend(crate::tool_hosts::shape(root));
     problems.extend(crate::posthog::shape(root));
+    problems.extend(crate::privacy_page::shape(root));
     problems.extend(crate::site_cli::shape(root));
     problems.extend(crate::site_prose::shape(root));
     problems.extend(crate::site_copy::shape(root, &files));

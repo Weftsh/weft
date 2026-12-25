@@ -1,5 +1,7 @@
 """What merge.py runs before a merge when main has moved since CI: over real git histories, the made-up GitHub of
-merge_test.py, and a stand-in for `cargo`, a script that says what it was given and does what the test asks of it."""
+merge_test.py, and a stand-in for `cargo`, a script that says what it was given and does what the test asks of it.
+
+What runs there next when both sides changed Rust is in merge_compiled_test.py."""
 
 import json
 import os
@@ -13,7 +15,7 @@ from unittest import mock
 
 sys.dont_write_bytecode = True
 import merge
-from merge_history_test import LINES, History
+from merge_history_test import ENV, LINES, History
 from merge_test import PULL, passed, said
 
 SLEEP, CLOCK, RUN = time.sleep, time.monotonic, subprocess.run
@@ -29,6 +31,7 @@ pathlib.Path("made-by-the-command").touch()
 target = pathlib.Path(os.environ["CARGO_TARGET_DIR"])
 ran["kept"] = target.exists()
 target.mkdir(exist_ok=True)
+ran["built"] = os.listdir(target)
 (here / "writing").write_text(json.dumps(ran))
 (here / "writing").rename(here / f"ran-{{nth}}")
 {then}
@@ -36,16 +39,21 @@ target.mkdir(exist_ok=True)
 
 
 class Joined(History):
-    """A pull request that may merge, and a main that moved since its CI."""
+    """A pull request that may merge, and a main that moved since its CI, but changed no Rust."""
 
     def setUp(self):
+        dates = mock.patch.dict(ENV, {"GIT_COMMITTER_DATE": BEFORE_CI})
+        dates.start()
+        self.addCleanup(dates.stop)
         super().setUp()
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.bin = pathlib.Path(folder.name, "bin")
         self.kept = pathlib.Path(folder.name, "cache", "weft", "merge", "7")
         self.bin.mkdir()
-        self.on_main({"b.rs": LINES + "main\n"})
+        self.on_main({"b.rs": LINES + "before CI\n"})
+        ENV["GIT_COMMITTER_DATE"] = AFTER_CI
+        self.on_main({"b.md": "main\n"})
         self.holds()
         self.assertEqual(self.reasons, [])
         self.moved()
@@ -87,9 +95,9 @@ class Joined(History):
         patch.start()
         self.addCleanup(patch.stop)
 
-    def another(self, name):
+    def another(self, name, text="more\n"):
         """Another pull request is merged."""
-        self.on_main({name: "more\n"})
+        self.on_main({name: text})
         self.moved()
 
     def act(self, answer, runs):
@@ -220,7 +228,7 @@ class WhatItGets(Joined):
         self.assertEqual({(ran["cwd"], *ran["files"]) for ran in self.ran()}, {(self.ran()[0]["cwd"], *self.files())})
 
     def files(self):
-        return sorted({".git", *self.git("ls-files").split()})
+        return sorted({".git", *self.git("ls-files").split(), *self.git("ls-tree", "--name-only", "main").split()})
 
     def test_the_target_stays_while_it_is_the_mergers(self):
         def label(name):
@@ -323,14 +331,14 @@ class WhatComesMeanwhile(Joined):
 
     def test_main_that_moves_once_is_joined_and_run_again(self):
         # specs/tla/FactoryMergeMC.must-fail-blind.cfg: a merger that never asks where main is.
-        self.during(lambda: self.another("c.rs"))
+        self.during(lambda: self.another("c.md"))
         self.act("merged", 2)
-        self.assertEqual(["c.rs" in ran["files"] for ran in self.ran()], [False, True])
+        self.assertEqual(["c.md" in ran["files"] for ran in self.ran()], [False, True])
         self.assertEqual(self.ran()[1]["parents"], [self.git("rev-parse", "main"), self.tested])
         self.assertEqual(self.slept, [])
 
     def test_main_that_moves_twice_is_waited_for(self):
-        self.during(lambda: self.another("c.rs"), lambda: self.another("d.rs"))
+        self.during(lambda: self.another("c.md"), lambda: self.another("d.md"))
         self.act("wait", 2)
         self.assertRegex(self.reasons[0], "main moved again")
         self.assertEqual(self.hub.changed(), [])

@@ -29,7 +29,7 @@ macro_rules! page {
             "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n",
             "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n",
             "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; ",
-            "style-src 'sha256-nNGhPEHhn06IEYxcKHkc9M0c4VqPL+Vq2se7NOltxj0='; ",
+            "style-src 'sha256-wfvvpjdc+TxPE9nbQa5Mbx/K7Mgypdp1B0RnsqMC65o='; ",
             "script-src 'sha256-NP0GNeY/1Dct2RxqfPfFKvSUGpS+cQQ3TMKK1beUfic=' 'sha256-",
             $sum,
             "'; connect-src 'none'; form-action 'none'; base-uri 'none'\">\n",

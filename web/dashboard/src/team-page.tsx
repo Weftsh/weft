@@ -27,9 +27,9 @@ export function TeamPage() {
     <Shell page="Team">
       {(me) => {
         // A control plane that does not bill, as every self-hosted one, has no plan to show; one with no mail relay
-        // has no addresses to mail alerts to.
+        // has no addresses to mail alerts to. So nothing under the title is drawn until `me` says which it is.
         const shown = TEAM_TABS.filter(
-          (t) => ((t.id !== "plan" && t.id !== "referrals") || me.bills) && (t.id !== "alerts" || me.mails),
+          (t) => ((t.id !== "plan" && t.id !== "referrals") || me?.bills) && (t.id !== "alerts" || me?.mails),
         );
         const tab: TeamTab = shown.some((t) => t.id === teamTab) ? teamTab : "members";
         const tabs = shown.map((t) => ({
@@ -41,19 +41,25 @@ export function TeamPage() {
           <div className="grid gap-6">
             <div className="grid gap-1">
               <h1 className="text-2xl font-semibold tracking-tight">Team</h1>
-              <p className="text-sm text-muted-foreground">
-                Your team&apos;s servers and projects are its own: no other team sees them.
-              </p>
+              {me ? (
+                <p className="text-sm text-muted-foreground">
+                  Your team&apos;s servers and projects are its own: no other team sees them.
+                </p>
+              ) : null}
             </div>
-            <TabLinks label="The team's pages" tabs={tabs} current={tab} />
-            {tab === "members" ? <Members me={me.login} /> : null}
-            {tab === "tokens" ? <Tokens /> : null}
-            {tab === "webhooks" ? <Webhooks /> : null}
-            {tab === "alerts" ? <Alerts /> : null}
-            {tab === "activity" ? <Activity /> : null}
-            {tab === "plan" ? <Plan /> : null}
-            {tab === "referrals" ? <Referrals /> : null}
-            {tab === "storage" ? <TeamStorage /> : null}
+            {me ? (
+              <>
+                <TabLinks label="The team's pages" tabs={tabs} current={tab} />
+                {tab === "members" ? <Members me={me.login} /> : null}
+                {tab === "tokens" ? <Tokens /> : null}
+                {tab === "webhooks" ? <Webhooks /> : null}
+                {tab === "alerts" ? <Alerts /> : null}
+                {tab === "activity" ? <Activity /> : null}
+                {tab === "plan" ? <Plan /> : null}
+                {tab === "referrals" ? <Referrals /> : null}
+                {tab === "storage" ? <TeamStorage /> : null}
+              </>
+            ) : null}
           </div>
         );
       }}

@@ -40,6 +40,8 @@ Feature: weft.sh: what every page of the marketing site promises
       | Learn     | Docs, Tools, Server hygiene                     |
       | Open code | Source on GitHub, Changelog, Roadmap            |
     And each page's footer links "FSL licensed" to "https://github.com/weftsh/weft/blob/main/LICENSE.md"
+    And each page's footer links "Privacy" to "/privacy"
+    And each page's footer ends its links with "FSL licensed, Privacy, Report abuse"
 
   Scenario: The name at the end of a page weaves itself once, when a visitor comes to it
     When a visitor opens "/"
@@ -64,6 +66,7 @@ Feature: weft.sh: what every page of the marketing site promises
     When a visitor opens each page
     Then every link on it to sign-in is a call to action that counts a sign-up
 
+  # The privacy page sells nothing, so it has only the header's (#559).
   Scenario: The call to action says the same words everywhere, with no card needed beside it
     When a visitor opens each page
     Then every call to action to deploy says the same words, with the no-card line beside it but in the header
@@ -81,6 +84,31 @@ Feature: weft.sh: what every page of the marketing site promises
   Scenario: Without an analytics key, no page fetches anything from anywhere else
     When a visitor opens each page and waits for it to settle
     Then nothing was fetched from anywhere but the site
+
+  # The words are the ones agreed in #559. That the numbers are the code's is `cargo xtask check`'s to hold.
+  Scenario: The privacy page says what is kept, for how long and who else handles it
+    When a visitor opens "/privacy"
+    Then each of its parts can be linked to
+      | in-short | In short                |
+      | visit    | When you visit weft.sh  |
+      | use      | When you use Weft       |
+      | how-long | How long we keep it     |
+      | who-else | Who else handles it     |
+      | choices  | Your choices            |
+    And each of these stands beside how long it is kept
+      | Sign-in sessions                  |
+      | App logs                          |
+      | Build output                      |
+      | Performance numbers               |
+      | Outage history                    |
+      | PostHog data                      |
+      | Our own service's log lines there |
+      | Everything else                   |
+    And it says the day it was last updated
+    And each address on it to write to opens a mail to it
+    And it fits a phone of 320 pixels and one of 375, even with a longer line than any it has
+    When an agent reads "/llms.txt"
+    Then it links the privacy page
 
   Scenario: An agent reads what Weft is from llms.txt, and every doc it links is served
     When an agent reads "/llms.txt"

@@ -16,6 +16,7 @@ use weft_domain::Timestamp;
 use weft_ports::Signer;
 use weft_testkit::TempDir;
 
+use crate::comes_to::{DONE_WITHIN, comes_to};
 use crate::{RouterState, router};
 
 const NOW: u64 = 1_796_220_185_000;
@@ -224,16 +225,11 @@ async fn open(state: &Arc<RouterState>, signer: &Ed25519Signer) -> Response {
     router(Arc::clone(state)).oneshot(request.body(axum::body::Body::empty()).unwrap()).await.unwrap()
 }
 
-/// How many read a whole log now, once that is `wanted`, or after a second of waiting for it.
-async fn readers(state: &RouterState, wanted: usize) -> usize {
-    let now = || state.whole_logs.reading.lock().unwrap().values().sum::<usize>();
-    for _ in 0..1_000 {
-        if now() == wanted {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(1)).await;
-    }
-    now()
+/// Waits until `wanted` read a whole log.
+async fn readers_come_to(state: &RouterState, wanted: usize) {
+    let now = async || state.whole_logs.reading.lock().unwrap().values().sum::<usize>();
+    let place = format!("the count of readers, for {wanted},");
+    comes_to(DONE_WITHIN, &place, now, |now| *now == wanted).await;
 }
 
 /// Someone who opened a log and read none of it held one of the threads every file is served from, for as long as
@@ -275,7 +271,7 @@ async fn gives_all_of_a_long_log_to_someone_who_reads_it_slowly() {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     assert_eq!(read, lines);
-    assert_eq!(readers(&state, 0).await, 0);
+    readers_come_to(&state, 0).await;
 }
 
 #[tokio::test]
@@ -286,7 +282,8 @@ async fn lets_go_of_a_reader_who_stops_and_never_passes_the_part_it_read_for_the
     state.whole_logs.taken_within = Duration::from_millis(20);
     let state = Arc::new(state);
     let stopped = open(&state, &signer).await;
-    assert_eq!(readers(&state, 0).await, 0, "let go of, its connection still open");
+    // Let go of, its connection still open.
+    readers_come_to(&state, 0).await;
     let cut = axum::body::to_bytes(stopped.into_body(), usize::MAX).await;
     assert!(cut.is_err(), "it is told the rest is missing");
     let again = text(open(&state, &signer).await).await;
@@ -307,6 +304,7 @@ async fn as_many_as_eight_read_a_projects_log_at_a_time_and_the_next_is_asked_to
     assert_eq!(ninth.status(), StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(ninth.headers()["retry-after"], "60");
     open_now.pop();
-    assert_eq!(readers(&state, 7).await, 7, "one that leaves makes room at once");
+    // One that leaves makes room.
+    readers_come_to(&state, 7).await;
     assert_eq!(open(&state, &signer).await.status(), StatusCode::OK);
 }

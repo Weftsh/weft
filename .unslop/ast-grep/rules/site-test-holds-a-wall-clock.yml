@@ -1,0 +1,14 @@
+id: site-test-holds-a-wall-clock
+language: TypeScript
+severity: error
+message: A unit test of the website reads a wall clock, so what it holds depends on how busy the machine is
+note: |
+  Three tests held how much work a reader does by `performance.now()`, with a limit sized on a quiet machine: on a busy
+  one it runs out while the code is right (#960). Hold it by the processor time of the test's process, which waiting for
+  a processor does not add to: `const from = process.cpuUsage();` before the work, and
+  `const { user, system } = process.cpuUsage(from);` after it, both in microseconds.
+files:
+  - web/site/src/**/*.test.ts
+rule:
+  kind: member_expression
+  regex: (^|\.)performance\.now$

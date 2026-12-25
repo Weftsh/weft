@@ -17,12 +17,12 @@ fn server(id: &str, labels: &[&str], online: bool, total: u64, reserved: u64) ->
         online,
         memory_total_mb: total,
         memory_reserved_mb: reserved,
-        takes_memory: false,
+        takes_memory: true,
     }
 }
 
 fn need(name: &str, memory_mb: u64) -> Need {
-    let mut need = Need::set_aside(EnvTarget::Production, memory_mb);
+    let mut need = Need::running_with(EnvTarget::Production, memory_mb);
     need.label = label(name);
     need
 }

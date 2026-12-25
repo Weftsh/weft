@@ -131,7 +131,7 @@ async function comeOneByOne(
   const html = await (await page.request.get(address)).text();
   const pathOf = (route: Route) => new URL(route.request().url()).pathname;
   const isCode = (route: Route) => route.request().resourceType() === "script" && !html.includes(pathOf(route));
-  // Not who is signed in: before that nothing is drawn, so nothing could be seen to jump.
+  // Not who is signed in: a project's page draws nothing by it (first-draw.feature has what does).
   const isAnswer = (route: Route) => /^\/v1\/(?!auth\/|me$)/.test(pathOf(route));
   const isProject = (route: Route) => /^\/v1\/projects\/[^/]+$/.test(pathOf(route));
   let waiting: Route[] = [];
@@ -151,7 +151,8 @@ async function comeOneByOne(
   // Leaves the page before first: what it still asks for would be held too, and never answered once it is gone.
   await page.goto("about:blank");
   await page.route("**/*", hold);
-  await page.goto(address);
+  // Not until all has loaded: the page asks for the tab's code before that, and it is held.
+  await page.goto(address, { waitUntil: "domcontentloaded" });
   const loading = page.getByText(`Loading ${name}…`);
   await expect(loading).toBeVisible();
   await expect.poll(() => waiting.some(isProject), { intervals: [20] }).toBe(true);

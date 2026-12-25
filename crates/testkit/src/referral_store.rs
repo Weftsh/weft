@@ -1,14 +1,14 @@
 //! The `ReferralStore` contract: `weft_testkit::referral_store_contract!((store, guard))`, or `(async make(), run)`.
 
 use weft_domain::{GitHubLogin, Referral, ReferralCode, ReferralStanding, TeamId, Timestamp};
-use weft_ports::ReferralStore;
+use weft_ports::{ReferralPlace, ReferralStore};
 
 fn at(millis: u64) -> Timestamp {
     Timestamp::from_millis(millis)
 }
 
-/// `referred` signed up with octocat's code: the referral `id`, waiting for a paid invoice.
-async fn signed_up(store: &impl ReferralStore, id: &str, referred: &str) -> Referral {
+/// `referred` signed up with octocat's code at `millis`: the referral `id`, waiting for a paid invoice.
+pub async fn signed_up(store: &impl ReferralStore, id: &str, referred: &str, millis: u64) -> Referral {
     let login = |login: &str| GitHubLogin::parse(login).unwrap();
     let code = ReferralCode { login: login("octocat"), code: "abcdefghjk".to_owned(), created_at: at(1) };
     let code = store.ensure_code(&code).await.unwrap();
@@ -21,30 +21,31 @@ async fn signed_up(store: &impl ReferralStore, id: &str, referred: &str) -> Refe
         standing: ReferralStanding::Pending,
         amount_cents: 500,
         award_customer: None,
+        award_moved_to: None,
         stripe_balance_tx: None,
-        created_at: at(2),
+        created_at: at(millis),
         credited_at: None,
     };
     store.attribute(referral).await.unwrap()
 }
 
 pub async fn keeps_a_persons_first_code_and_a_teams_first_referral(store: &impl ReferralStore) {
-    let first = signed_up(store, "rfr_1", "hubot").await;
+    let first = signed_up(store, "rfr_1", "hubot", 2).await;
     let octocat = first.referrer.clone();
     let other = ReferralCode { login: octocat.clone(), code: "zyxwvutsrq".to_owned(), created_at: at(3) };
     assert_eq!(store.ensure_code(&other).await.unwrap().code, first.code);
     assert_eq!(store.by_code(&first.code).await.unwrap().map(|code| code.login), Some(octocat.clone()));
     assert_eq!(store.by_code("zyxwvutsrq").await.unwrap(), None);
-    assert_eq!(signed_up(store, "rfr_2", "hubot").await, first, "the team is referred already");
+    assert_eq!(signed_up(store, "rfr_2", "hubot", 2).await, first, "the team is referred already");
     assert_eq!(store.referral_for_team(&first.referred_team).await.unwrap(), Some(first.clone()));
-    let second = signed_up(store, "rfr_3", "monalisa").await;
+    let second = signed_up(store, "rfr_3", "monalisa", 2).await;
     assert_eq!(store.referrals_of(&octocat).await.unwrap(), [second, first], "the newest first");
 }
 
 /// Every try at Stripe sends the same amount under the referral's key, whatever a later invoice paid and whoever the
 /// referrer has become there since.
 pub async fn settles_what_a_referral_credits_once(store: &impl ReferralStore) {
-    let referral = signed_up(store, "rfr_1", "hubot").await;
+    let referral = signed_up(store, "rfr_1", "hubot", 2).await;
     let settled = store.settle_award("rfr_1", "cus_1", 100, at(3)).await.unwrap().unwrap();
     let first = Some("cus_1".to_owned());
     assert_eq!(settled, Referral { amount_cents: 100, award_customer: first, ..referral });
@@ -54,7 +55,7 @@ pub async fn settles_what_a_referral_credits_once(store: &impl ReferralStore) {
 }
 
 pub async fn marks_a_referral_credited_once_with_what_was_settled(store: &impl ReferralStore) {
-    let referral = signed_up(store, "rfr_1", "hubot").await;
+    let referral = signed_up(store, "rfr_1", "hubot", 2).await;
     store.settle_award("rfr_1", "cus_1", 100, at(3)).await.unwrap().unwrap();
     let credited = store.mark_credited("rfr_1", "cbt_1", at(5)).await.unwrap().unwrap();
     let expected = Referral {
@@ -74,6 +75,71 @@ pub async fn marks_a_referral_credited_once_with_what_was_settled(store: &impl R
     );
 }
 
+/// The ids of the pending referrals on the page after `after`, at most two, and where the next begins.
+async fn two_pending(
+    store: &impl ReferralStore,
+    after: Option<&ReferralPlace>,
+) -> (Vec<String>, Option<ReferralPlace>) {
+    let page = store.pending_referrals(after, 2).await.unwrap();
+    (page.referrals.into_iter().map(|referral| referral.id).collect(), page.next)
+}
+
+/// Two made in the same millisecond, across the end of a page, go by their ids' bytes.
+pub async fn walks_the_pending_referrals_a_page_at_a_time(store: &impl ReferralStore) {
+    assert_eq!(two_pending(store, None).await, (vec![], None));
+    let made = [("rfr_5", 9), ("rfr_a", 4), ("rfr_1", 7), ("rfr_9", 3), ("rfr_B", 4)];
+    for (n, (id, millis)) in made.into_iter().enumerate() {
+        signed_up(store, id, &format!("hubot-{n}"), millis).await;
+    }
+    let (first, next) = two_pending(store, None).await;
+    assert_eq!(first, ["rfr_9", "rfr_B"]);
+    assert_eq!(next, Some(ReferralPlace { created_at: at(4), id: "rfr_B".to_owned() }));
+    let (second, next) = two_pending(store, next.as_ref()).await;
+    assert_eq!(second, ["rfr_a", "rfr_1"]);
+    assert_eq!(two_pending(store, next.as_ref()).await, (vec!["rfr_5".to_owned()], None), "the last page");
+    let whole = store.pending_referrals(None, 5).await.unwrap();
+    assert_eq!((whole.referrals.len(), whole.next), (5, None), "a full page may be the last");
+}
+
+pub async fn walks_past_a_referral_credited_between_two_pages(store: &impl ReferralStore) {
+    for n in 1..=5 {
+        signed_up(store, &format!("rfr_{n}"), &format!("hubot-{n}"), n).await;
+    }
+    let (first, next) = two_pending(store, None).await;
+    assert_eq!(first, ["rfr_1", "rfr_2"]);
+    // The one the next page begins after, and the first that would be on it.
+    for id in ["rfr_2", "rfr_3"] {
+        store.settle_award(id, "cus_1", 100, at(6)).await.unwrap().unwrap();
+        store.mark_credited(id, "cbt_1", at(7)).await.unwrap().unwrap();
+    }
+    let settled = store.settle_award("rfr_4", "cus_1", 100, at(6)).await.unwrap().unwrap();
+    let page = store.pending_referrals(next.as_ref(), 2).await.unwrap();
+    assert_eq!(page.referrals.first(), Some(&settled), "settled and not credited, it still waits");
+    assert_eq!(page.referrals.get(1).map(|referral| referral.id.as_str()), Some("rfr_5"));
+    assert_eq!(page.next, None);
+}
+
+/// As a try writes it once Stripe has a customer no more, before it credits another (`specs/tla/ReferralReward.tla`).
+pub async fn moves_a_credit_once_from_each_customer(store: &impl ReferralStore) {
+    signed_up(store, "rfr_1", "hubot", 2).await;
+    let settled = store.settle_award("rfr_1", "cus_a", 100, at(3)).await.unwrap().unwrap();
+    let to = |customer: &str| Some(Referral { award_moved_to: Some(customer.to_owned()), ..settled.clone() });
+    assert_eq!(store.move_award("rfr_1", "cus_a", "cus_b").await.unwrap(), to("cus_b"));
+    assert_eq!(store.move_award("rfr_1", "cus_a", "cus_c").await.unwrap(), to("cus_b"), "the first stands");
+    assert_eq!(store.referral_for_team(&settled.referred_team).await.unwrap(), to("cus_b"), "and is kept");
+    assert_eq!(store.move_award("rfr_1", "cus_b", "cus_c").await.unwrap(), to("cus_c"));
+}
+
+pub async fn moves_no_credit_that_is_made_or_not_settled(store: &impl ReferralStore) {
+    let waiting = signed_up(store, "rfr_1", "hubot", 2).await;
+    assert_eq!(store.move_award("rfr_1", "cus_a", "cus_b").await.unwrap(), Some(waiting));
+    store.settle_award("rfr_1", "cus_a", 100, at(3)).await.unwrap().unwrap();
+    let credited = store.mark_credited("rfr_1", "cbt_1", at(5)).await.unwrap();
+    assert!(credited.is_some());
+    assert_eq!(store.move_award("rfr_1", "cus_a", "cus_b").await.unwrap(), credited);
+    assert_eq!(store.move_award("rfr_none", "cus_a", "cus_b").await.unwrap(), None);
+}
+
 #[macro_export]
 macro_rules! referral_store_contract {
     (async $make:expr, $run:path) => {
@@ -83,7 +149,11 @@ macro_rules! referral_store_contract {
             $crate::__contract_cases!(referral_store; async $make, $run;
                 keeps_a_persons_first_code_and_a_teams_first_referral,
                 settles_what_a_referral_credits_once,
-                marks_a_referral_credited_once_with_what_was_settled);
+                marks_a_referral_credited_once_with_what_was_settled,
+                walks_the_pending_referrals_a_page_at_a_time,
+                walks_past_a_referral_credited_between_two_pages,
+                moves_a_credit_once_from_each_customer,
+                moves_no_credit_that_is_made_or_not_settled);
         }
     };
     ($make:expr) => {
@@ -93,7 +163,11 @@ macro_rules! referral_store_contract {
             $crate::__contract_cases!(referral_store; sync $make;
                 keeps_a_persons_first_code_and_a_teams_first_referral,
                 settles_what_a_referral_credits_once,
-                marks_a_referral_credited_once_with_what_was_settled);
+                marks_a_referral_credited_once_with_what_was_settled,
+                walks_the_pending_referrals_a_page_at_a_time,
+                walks_past_a_referral_credited_between_two_pages,
+                moves_a_credit_once_from_each_customer,
+                moves_no_credit_that_is_made_or_not_settled);
         }
     };
 }

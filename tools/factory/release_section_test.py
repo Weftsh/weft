@@ -55,8 +55,10 @@ class Opens(Hub):
             return subprocess.CompletedProcess(argv, 1, "", "error connecting to api.github.com")
         if method == "GET" and path == f"repos/{REPO}/pulls":
             asked = dict(part.split("=") for part in query.split("&"))
-            assert asked["state"] == "all", query
-            return self.says(argv, 200, [one for one in self.pulls if one["head"]["label"] == asked["head"]])
+            if "head" in asked:
+                assert asked["state"] == "all", query
+                return self.says(argv, 200, [one for one in self.pulls if one["head"]["label"] == asked["head"]])
+            return self.says(argv, 200, [one for one in self.pulls if one["state"] == asked["state"]])
         if method == "GET":
             return super().run(argv, **how)
         fields = dict(field.split("=", 1) for field in argv[7::2])
@@ -78,6 +80,8 @@ class Opens(Hub):
 
 
 class Section(Due):
+    COMMAND = "section"
+
     def setUp(self):
         with mock.patch("release_test.Hub", Opens):
             super().setUp()
@@ -95,7 +99,7 @@ class Section(Due):
     def said(self, code, *more, version="0.1.15"):
         before, out = self.checkout(), io.StringIO()
         with contextlib.redirect_stdout(out):
-            self.assertEqual(release.main([REPO, "section", version, *more]), code, out.getvalue())
+            self.assertEqual(release.main([REPO, self.COMMAND, version, *more]), code, out.getvalue())
         self.assertEqual(self.checkout(), before)
         return out.getvalue()
 
@@ -136,7 +140,7 @@ class Section(Due):
 
         setattr(self.hub, when, stop)
         with self.assertRaises(KeyboardInterrupt), contextlib.redirect_stdout(io.StringIO()):
-            release.main([REPO, "section", "0.1.15", "--apply"])
+            release.main([REPO, self.COMMAND, "0.1.15", "--apply"])
         setattr(self.hub, when, lambda path: None)
 
 

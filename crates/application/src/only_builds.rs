@@ -16,6 +16,7 @@ use weft_ports::{
 
 use crate::cloud_errors::listed;
 use crate::moving::{MoveError, Moving};
+use crate::moving_target::Next;
 
 /// Where a team's builds are kept, which every booking of a move asks.
 #[derive(Debug)]
@@ -86,9 +87,9 @@ where
         from: &ServerId,
         cause: MoveCause,
         builds: &BuildsKept<'_, R>,
-    ) -> Result<Option<(Placement, ServerId)>, MoveError> {
+    ) -> Result<Option<Next>, MoveError> {
         let target = self.target_for_next(from, cause).await?;
-        self.all_can_go(from, target.iter().map(|(app, _)| app), builds).await?;
+        self.all_can_go(from, target.iter().map(|next| &next.app), builds).await?;
         Ok(target)
     }
 

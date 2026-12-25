@@ -32,7 +32,7 @@ fn a_promise_needs_a_note_in_the_changes_own_commits() {
     assert!(since_main(&repo).is_err(), "main's note is not this branch's");
     assert!(merged(&repo, "mine").is_err());
     repo.git(&["checkout", "-q", "mine"]);
-    repo.commit("Changelog: Mine.");
+    repo.commit("Changelog: Mine.\nNot walked: made up");
     assert_eq!(since_main(&repo), Ok(()));
     assert_eq!(merged(&repo, "mine"), Ok(()));
 }

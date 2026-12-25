@@ -161,16 +161,18 @@ pub(crate) fn kept_by(
     }
 }
 
-/// Whether `to` has room for `app`, would not be the fuller of the two with it, and leaves the warm spare its room.
+/// Whether `to` has room for what `app` needs there, would not be the fuller of the two with it, and leaves the warm
+/// spare its room.
 pub(crate) fn small_enough(
     policy: &ScalingPolicy,
     pool: &Pool,
     (from, to): (&PoolServer, &PoolServer),
     app: &AppLoad,
 ) -> bool {
-    free(to) >= app.memory_mb
-        && not_too_far(from, to, app.memory_mb)
-        && keeps_spare(policy, pool, (from, to), app.memory_mb)
+    to.room_for(app).is_some_and(|there| {
+        let moved = (app.memory_mb, there);
+        not_too_far((from, to), moved) && keeps_spare(policy, pool, (from, to), moved)
+    })
 }
 
 /// The emptiest server and those far enough from it for an app to go there, where there are any.
@@ -206,27 +208,28 @@ fn apart(policy: &ScalingPolicy, from: &PoolServer, to: &PoolServer) -> bool {
     from.id != to.id && full >= empty.saturating_add(points)
 }
 
-/// With `moved` more on `to` and as much less on `from`, `to` is not the fuller.
-fn not_too_far(from: &PoolServer, to: &PoolServer, moved: u64) -> bool {
-    from.memory_reserved_mb.checked_sub(moved).is_some_and(|left| {
-        let there = to.memory_reserved_mb.saturating_add(moved);
+/// With `off` less on `from` and `onto` more on `to`, `to` is not the fuller.
+fn not_too_far((from, to): (&PoolServer, &PoolServer), (off, onto): (u64, u64)) -> bool {
+    from.memory_reserved_mb.checked_sub(off).is_some_and(|left| {
+        let there = to.memory_reserved_mb.saturating_add(onto);
         times(there, from.memory_total_mb) <= times(left, to.memory_total_mb)
     })
 }
 
-/// If some active server has room for one more production app, one has it still with `moved` gone from `from` to `to`:
-/// of all of them, as adding a server asks (`has_spare`), and of those that take productions, where one could be placed.
+/// If some active server has room for one more production app, one has it still with `off` gone from `from` and `onto`
+/// more on `to`: of all of them, as adding a server asks (`has_spare`), and of those that take productions, where one
+/// could be placed.
 fn keeps_spare(
     policy: &ScalingPolicy,
     pool: &Pool,
     (from, to): (&PoolServer, &PoolServer),
-    moved: u64,
+    (off, onto): (u64, u64),
 ) -> bool {
     let after = |s: &PoolServer| {
         if s.id == to.id {
-            free(s).saturating_sub(moved)
+            free(s).saturating_sub(onto)
         } else if s.id == from.id {
-            s.memory_total_mb.saturating_sub(s.memory_reserved_mb.saturating_sub(moved))
+            s.memory_total_mb.saturating_sub(s.memory_reserved_mb.saturating_sub(off))
         } else {
             free(s)
         }

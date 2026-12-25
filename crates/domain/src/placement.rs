@@ -220,7 +220,7 @@ pub fn place_new(
 ) -> Result<ServerId, NoPlacement> {
     let chosen = servers.iter().filter(|server| server.fits(need)).min_by_key(|server| {
         let work = doing(&server.id);
-        let without_its_figure = need.differs_by_agent() && !server.takes_memory;
+        let without_its_figure = need.comes_last_on(server.takes_memory);
         (work == Work::HoldsJob, without_its_figure, work, Reverse(server.free_mb()), &server.id)
     });
     if let Some(server) = chosen {

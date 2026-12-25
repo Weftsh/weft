@@ -98,13 +98,14 @@ impl Shop {
         assert_eq!(self.state.servers.place(placement.clone()).await.unwrap(), Some(placement));
     }
 
-    /// The work `server` is handed, as its agent claims with the build of `missing` gone from its folder.
+    /// The work `server` is handed, as its agent claims with the build of `missing` gone from its folder. Every agent
+    /// takes figures but srv_b's, which holds production to 512 MB.
     async fn claims(&self, server: &str, missing: Option<&str>) -> Value {
         let at = format!("203.0.113.{}", server.as_bytes().last().unwrap());
         let missing: Vec<_> =
             missing.iter().map(|gone| json!({"project": self.project.as_str(), "revision": gone})).collect();
         let hello = json!({"server": server, "memory_mb": 8192, "address": at, "spreads": true,
-                           "folder": "fld_1", "missing": missing});
+                           "takes_memory": server != "srv_b", "folder": "fld_1", "missing": missing});
         let (status, claimed) = agent(&self.app, "/v1/agent/claim", hello).await;
         assert_eq!(status, StatusCode::OK, "{claimed}");
         claimed["job"].clone()
@@ -150,7 +151,7 @@ impl Shop {
         assert!(self.state.servers.spread(spread, failover::cutoff(now)).await.unwrap());
     }
 
-    /// Production is booked from srv_a to srv_b, with `memory_mb` held there.
+    /// Production is booked from srv_a to srv_b, whose agent takes no figures, with `memory_mb` held there.
     async fn books(&self, memory_mb: u64) -> MoveId {
         let now = self.state.clock.now();
         let booking = Move { booked_at: now, changed_at: now, ..booked(&self.project, memory_mb) };
@@ -192,16 +193,16 @@ async fn each_route_says_what_is_set_aside_on_the_asking_server_for_the_app_it_r
     shop.spreads("srv_c").await;
     assert_eq!(shop.told("srv_c").await, all(&production(Some(300))), "where it spreads");
 
-    let moving = shop.books(150).await;
+    let moving = shop.books(512).await;
     assert_eq!(shop.told("srv_a").await, with_previews(Some(300)), "booked: it runs there as before");
-    assert_eq!(shop.told("srv_b").await, all(&production(Some(150))), "what the move booked");
+    assert_eq!(shop.told("srv_b").await, all(&production(Some(512))), "what the move booked");
     shop.takes(&moving, MoveEvent::Stage).await;
     assert_eq!(shop.told("srv_a").await, with_previews(Some(300)), "also while it leaves");
-    assert_eq!(shop.told("srv_b").await, all(&production(Some(150))));
+    assert_eq!(shop.told("srv_b").await, all(&production(Some(512))));
     for event in [MoveEvent::Switch, MoveEvent::Start] {
         shop.takes(&moving, event).await;
         assert_eq!(shop.told("srv_a").await, with_previews(None), "{event:?}: it only passes production on");
-        assert_eq!(shop.told("srv_b").await, all(&production(Some(300))), "{event:?}: it is placed there");
+        assert_eq!(shop.told("srv_b").await, all(&production(Some(512))), "{event:?}: it is placed there");
     }
     assert_eq!(shop.told("srv_c").await, all(&production(Some(300))), "the spread is as it was");
 
@@ -320,8 +321,8 @@ async fn a_figure_the_store_holds_is_the_one_the_job_and_the_routes_say() {
 async fn a_build_made_again_has_the_figure_of_the_move_or_the_spread_it_is_for() {
     let (shop, [live, _]) = Shop::on(("srv_a", 300), ("srv_a", 200)).await;
     shop.spreads("srv_c").await;
-    shop.books(150).await;
-    assert_eq!(shop.builds_again("srv_b", &live).await, Some(150), "production moves there");
+    shop.books(512).await;
+    assert_eq!(shop.builds_again("srv_b", &live).await, Some(512), "production moves there");
     assert_eq!(shop.builds_again("srv_c", &live).await, Some(300), "production spreads there");
     assert_eq!(shop.builds_again("srv_a", &live).await, Some(300), "production is placed there");
 }
@@ -331,15 +332,15 @@ async fn a_build_made_again_has_the_figure_of_the_move_or_the_spread_it_is_for()
 async fn a_switch_between_the_reads_leaves_neither_a_route_nor_a_job_of_the_target_without_a_figure() {
     for of_a_job in [false, true] {
         let (shop, _) = Shop::on(("srv_a", 300), ("srv_a", 200)).await;
-        let moving = shop.books(150).await;
+        let moving = shop.books(512).await;
         shop.takes(&moving, MoveEvent::Stage).await;
         shop.switches_between_two_reads(moving);
         if of_a_job {
             let project = shop.state.projects().get(&TeamId::first(), "shop").await.unwrap();
             let figure = aside_for(&shop.state, &project, &id("srv_b"), &[Production]).await.ok().unwrap();
-            assert_eq!(figure, NonZeroU64::new(150));
+            assert_eq!(figure, NonZeroU64::new(512));
         } else {
-            assert_eq!(shop.told("srv_b").await, all(&production(Some(150))));
+            assert_eq!(shop.told("srv_b").await, all(&production(Some(512))));
         }
         let placed = shop.state.servers.placements_of(std::slice::from_ref(&shop.project)).await.unwrap();
         assert!(placed.iter().any(|p| p.server == id("srv_b")), "it switched meanwhile");
