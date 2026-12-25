@@ -89,6 +89,25 @@ await step("the link to pay at stays while a code is mistyped; one with a code t
   await op("billing", { code: 0 });
   equal((await op("billing checkout")).code, 6, "asking to pay twice");
 });
+await step("while Stripe does not accept the control plane's settings, a checkout and the portal say whom to turn to", async () => {
+  const may = (what) => quietly(() => ask(`${STRIPE}/_stand-in/webhook_endpoints/key`, { method: "POST", body: JSON.stringify({ may: what }) }));
+  const late = new Person("bl-late");
+  await quietly(() => late.through(`${AT}/v1/auth/github?next=%2F`));
+  const words = "Stripe refused: this control plane's Stripe settings need a look from whoever runs it";
+  await may("nothing");
+  try {
+    for (const body of [{}, { promo_code: "EARLY25" }]) {
+      const refused = await late.open(`${AT}/v1/billing/checkout`, { method: "POST", follow: false, body: JSON.stringify(body), headers: { "content-type": "application/json" } });
+      equal([refused.status, refused.json()], [400, { code: "invalid_input", message: words }], "a checkout");
+    }
+    const portal = await op("billing portal");
+    check(portal.code !== 0, "the portal opened");
+    includes(portal.all, words, "the portal");
+  } finally {
+    await may("write");
+  }
+  await op("billing portal", { code: 0 });
+});
 await step("on the plan, another app goes live and a third server is added", async () => {
   await quietly(() => op(["deploy", waits[0]], { code: 0 }));
   equal((await newest(waits[0])).status, "ready", "a second app's deployment");

@@ -4,10 +4,9 @@
 
 use std::path::Path;
 
+use crate::agent_reading::is_a_flow;
 use crate::scan::strip_hash_comments;
 
-/// The flows a person or an agent runs by hand. Its lines are read whole: a `#` starts a heading there.
-const FLOWS: &str = "docs/e2e.md";
 /// The options of `pkill` whose value is the word after them.
 const TAKES_A_VALUE: &str = "FGPUgrstu";
 
@@ -23,11 +22,12 @@ pub(super) fn shape(root: &Path, files: &[String]) -> Vec<String> {
 }
 
 fn scanned(file: &str) -> bool {
-    file.ends_with(".sh") || crate::workflows::holds_steps(file) || file == FLOWS
+    file.ends_with(".sh") || crate::workflows::holds_steps(file) || is_a_flow(file)
 }
 
 fn found_in(file: &str, text: &str) -> Vec<String> {
-    let code = if file == FLOWS { text.to_owned() } else { strip_hash_comments(text) };
+    // The flows a person or an agent runs by hand are read whole: a `#` starts a heading there.
+    let code = if is_a_flow(file) { text.to_owned() } else { strip_hash_comments(text) };
     (1..)
         .zip(code.lines())
         .filter(|(_, line)| ends_its_own_shell(line))

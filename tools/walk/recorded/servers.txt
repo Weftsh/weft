@@ -1,7 +1,7 @@
 # A team's own servers
 
 == a server is connected by its address, and its install script, printed twice, differs in its key alone
-$ weft --json servers connect 127.0.0.2 --user deploy --port 2222
+$ weft --json servers connect 127.0.0.2 --user deploy --port 2222 --keep-key
 $   (as sv-kai)
   {
    "id": "srv_<id>",
@@ -265,7 +265,7 @@ hygiene has {"checked_at":"number","standing":"string","unknown":["string"],"sum
 -> ok       the servers list tells each server's hygiene: its disk, memory, agent and key
 
 == a second server joins, the first is drained, and its app moves without missing a visitor
-$ weft --json servers connect 127.0.0.3 --user deploy --port 2222
+$ weft --json servers connect 127.0.0.3 --user deploy --port 2222 --keep-key
 $   (as sv-kai)
   {
    "id": "srv_<id>",

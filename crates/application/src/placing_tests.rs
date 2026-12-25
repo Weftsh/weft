@@ -245,8 +245,8 @@ fn builds_nothing_of_an_app_another_server_placed_first() {
 fn places_no_new_app_in_the_room_a_booked_move_holds() {
     let (store, clock) = (MemoryServers::default(), ManualClock::at(0));
     for (id, memory_mb) in [("srv_1", 1024), ("srv_2", 1024)] {
-        block_on(store.seen(&server(id), &team(), &AgentReport::new("0.1.0", Some(memory_mb)), clock.now()))
-            .unwrap();
+        let report = AgentReport { takes_memory: true, ..AgentReport::new("0.1.0", Some(memory_mb)) };
+        block_on(store.seen(&server(id), &team(), &report, clock.now())).unwrap();
     }
     let docs = Placement {
         project: ProjectId::parse("docs").unwrap(),

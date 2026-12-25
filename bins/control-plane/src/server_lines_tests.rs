@@ -6,7 +6,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use weft_adapter_fakes::RecordingControlPlaneLog;
-use weft_domain::log_line::{LeavingLine, Level::Debug, Level::Error, Level::Info, Level::Warn};
+use weft_domain::log_line::{
+    LeavingLine, Level::Debug, Level::Error, Level::Info, Level::Warn, Origin, Program,
+};
 use weft_ports::{ControlPlaneLog, ControlPlaneLogError};
 use weft_testkit::{TracedEvent, traced_through};
 
@@ -31,8 +33,7 @@ fn line(level: log_line::Level, message: &str) -> LogLine {
     LogLine {
         at: at(0),
         level,
-        module: "weft_agent",
-        release: "0.1.14",
+        origin: Origin::of_server(Program::Agent, "weft_agent", "0.1.14").unwrap(),
         request_id: None,
         message: message.to_owned(),
         fields: Vec::new(),

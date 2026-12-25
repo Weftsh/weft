@@ -1,5 +1,9 @@
 # Makes a release (decision 0060, staged Apple Silicon CLI in 0216, supply chain in 0215).
-# Started by hand, as the CI budget asks of anything heavy: Actions, Release, Run workflow, with the version to tag.
+# Started by hand, as the CI budget asks of anything heavy, and always on main: Actions, Release, Run workflow, with the
+# version to tag and the commit to release, by its full id. So what signs, publishes and attests is main's own version of
+# this file. The first job takes a commit that is on main, or one that differs by CHANGELOG.md alone from the newest commit
+# of main it holds (tools/lib/release-commit.sh, decision 0215), and every job after it builds, tests, signs and tags the
+# commit it took, whatever is pushed meanwhile. `tools/factory/release.py Weftsh/weft publish <version>` starts it so.
 # It builds static musl binaries for x86-64 and arm64 Linux (the agent and router every server downloads, decision
 # 0016, and the control plane with the CLI and the dashboard, for self-hosting) and, in parallel, the CLI for Apple
 # Silicon macOS only (`aarch64-apple-darwin`; no Intel Mac build). Linux publish does not wait on macOS runners
@@ -11,7 +15,7 @@
 # Silicon CLI with sums and a signature of its own (SHA256SUMS.macos), and touches nothing already published
 # (decision 0216); until then install.sh gives a Mac the release before, and `mac-report` says in an issue when the
 # Mac build did not come. It needs the WEFT_RELEASE_SIGNING_KEY secret (an Ed25519 private key, PEM, kept in the
-# `release` environment, which only main and release/v* may use) and the WEFT_RELEASE_PUBLIC_KEY variable (its raw
+# `release` environment, which this file asks for on main alone) and the WEFT_RELEASE_PUBLIC_KEY variable (its raw
 # public key, hex), and publishes nothing without them. Once the Linux release is out, it publishes the app SDK,
 # @weftsh/app, to npm at the same version with npm's provenance via Trusted Publishing / GitHub OIDC (decision 0105):
 # no long-lived NPM_TOKEN. Bootstrap once (first publish by hand to our npm organization, `weftsh`, then on npmjs.com
@@ -22,11 +26,11 @@
 # A version needs its own section in CHANGELOG.md, which becomes the release's notes (decision 0110): write
 # `## <version> (<date>)` in a commit before starting, from what `tools/lib/changelog.sh list <last tag> HEAD` prints,
 # with the pull request at each entry. The first job refuses one that leaves out a pull request with a note, or names one
-# that is not in this release. It is started on main, or on a branch named release/v<version> (main as it was, with that
-# section written, while main moves on). Right after, `tools/factory/release.py Weftsh/weft section <version> --apply`
+# that is not in this release. That commit is the newest of a branch named release/v<version>: main as it was, with that
+# section written, while main moves on. Right after, `tools/factory/release.py Weftsh/weft section <version> --apply`
 # brings the section back to main, and names what else of the branch has to come back by a pull request of its own
 # (docs/working/flow.md, step 12): a release refuses a changelog without the section of the one before it. And the commit must have passed the heavy suites a release waits on
-# (decision 0174): run Heavy suites on it first with
+# (decision 0174): run Heavy suites on it first, on its branch, with
 # `-f 'inputs[suites]=conformance upgrade load walk'`. The last is not one of those it waits on: what a release ships must
 # also have been walked as people use it, by the suite `walk` on this very commit or by a walk of `tools/walk.sh` that
 # somebody committed (`tools/walk/recorded/walked`, decision 0237), and either is enough (tools/lib/release-walk.sh). The
@@ -36,11 +40,13 @@
 # With `rehearse` ticked it makes, packs, sums and signs everything as a release would, installs the CLI from what it
 # packed, and keeps it all as the run's artifact, publishing nothing: no tag, no release, no attestation, nothing on
 # npm (whose publish it runs with --dry-run). It needs none of the secrets: it signs with Weft's key when it is set,
-# checking it as a release does (from main or a release's branch), and otherwise with a key made for the run; its notes
-# are that list, after what still stands under `## Unreleased`, and the heavy suites a release waits on are not asked
+# checking it as a release does (started on main), and otherwise with a key made for the run; its notes are that list, after what still stands under `## Unreleased`, and the heavy suites a release waits on are not asked
 # for. So the first release is not the first time this workflow runs:
 #   gh api -X POST repos/Weftsh/weft/actions/workflows/release.yml/dispatches -f ref=main \
-#     -f 'inputs[version]=0.0.0-rehearsal' -f 'inputs[rehearse]=true'
+#     -f 'inputs[version]=0.0.0-rehearsal' -f 'inputs[rehearse]=true' -f 'inputs[commit]=<full id>'
+# On main the commit is held to the same rule as a release's, since Weft's key signs it, and without one it is main's
+# newest. On any other branch nothing but a rehearsal starts, which gets no key and takes any commit: that tries a change
+# to this file.
 #
 # One run at a time for a version (`concurrency`). A second one, started by another person or script, waits until the
 # first is over, however it ends, and never ends it: it may be publishing. Its first job then finds the version's tag and
@@ -57,8 +63,9 @@
 # quick is that each target's servers' programs and its people's are built side by side. `cargo xtask check` holds all
 # of it (xtask/src/workflows_supply.rs, xtask/src/workflows_release.rs).
 name: Release
-# What GitHub's lists of runs say, and its API as `display_title`: it gives a run's inputs in no other way.
-run-name: "${{ inputs.rehearse && 'Rehearse' || 'Release' }} ${{ inputs.version }}"
+# What GitHub's lists of runs say, and its API as `display_title`: it gives a run's inputs in no other way, and the
+# commit it shows for one is main's.
+run-name: "${{ inputs.rehearse && 'Rehearse' || 'Release' }} ${{ inputs.version }} at ${{ inputs.commit || github.sha }}"
 
 on:
   workflow_dispatch:
@@ -66,6 +73,9 @@ on:
       version:
         description: "The version, such as 0.1.0: tagged v<version>"
         required: true
+      commit:
+        description: "The commit to release, by its full id: on main, or main's with its changelog's section on top"
+        default: ""
       rehearse:
         description: "Rehearse: make and sign everything, keep it as the run's artifact, and publish nothing"
         type: boolean
@@ -104,6 +114,9 @@ jobs:
     permissions:
       contents: read
       actions: read
+    outputs:
+      # What every job after this one builds, tests, signs and tags.
+      commit: ${{ steps.commit.outputs.commit }}
     steps:
       - name: The version is a version
         run: |
@@ -111,36 +124,52 @@ jobs:
             echo "::error::$VERSION is not a version such as 0.1.0"
             exit 1
           }
-      - name: A release is made from main or its own branch, and once
+      - name: A release is started on main, and made once
         if: ${{ !inputs.rehearse }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          case "$GITHUB_REF" in
-            refs/heads/main | "refs/heads/release/v$VERSION") ;;
-            *)
-              echo "::error::v$VERSION is released from main or release/v$VERSION, not from $GITHUB_REF (a rehearsal runs from any branch)"
-              exit 1
-              ;;
-          esac
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::v$VERSION is released by a run on main that is given the commit, not by one on $GITHUB_REF (a rehearsal runs on any branch)"
+            exit 1
+          fi
           # What a version is never changes once servers may have it: its files are signed, and pinned by their sums.
           tags=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v$VERSION" --jq '.[].ref')
           if grep -qxF "refs/tags/v$VERSION" <<< "$tags"; then
             echo "::error::v$VERSION is already released: a change to it is the next version"
             exit 1
           fi
+      # The run's own commit: no file of the one to release is run in this job.
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           sparse-checkout: |
             CHANGELOG.md
             tools/lib/changelog.sh
             tools/lib/release-before.sh
+            tools/lib/release-commit.sh
             tools/lib/release-walk.sh
             tools/release-notes.sh
             tools/walk/walked.sh
             tools/walk/recorded/walked
           sparse-checkout-cone-mode: false
           persist-credentials: false
+      # With the messages of all commits before it, without their files.
+      - name: The commit is on main, or is main's with its changelog alone changed (decision 0215)
+        id: commit
+        env:
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          git fetch --no-tags --filter=tree:0 --unshallow origin "$GITHUB_SHA"
+          if [ "$REHEARSE" = true ] && [ -z "$COMMIT" ]; then COMMIT=$GITHUB_SHA; fi
+          main=$GITHUB_SHA
+          if [ "$GITHUB_REF" != refs/heads/main ]; then main=any; fi
+          bash tools/lib/release-commit.sh "$COMMIT" "$main"
+          echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
+          # HEAD, the changelog and the walk somebody committed are its own from here on, and the scripts stay the run's.
+          git update-ref --no-deref HEAD "$COMMIT"
+          rm -f CHANGELOG.md tools/walk/recorded/walked
+          git ls-tree -r --name-only HEAD -- CHANGELOG.md tools/walk/recorded/walked |
+            git restore --source=HEAD --pathspec-from-file=-
       - name: The changelog has the section of the release before this one (decision 0110)
         env:
           GH_TOKEN: ${{ github.token }}
@@ -150,12 +179,9 @@ jobs:
           if [ "$REHEARSE" != true ]; then sh tools/lib/release-before.sh CHANGELOG.md $released; fi
           before=$(sh tools/lib/release-before.sh newest $released)
           echo "BEFORE=$before" >> "$GITHUB_ENV"
-      # The messages of the commits since then, without their files.
-      - name: The history since the release before this one
+      - name: The release before this one, to tell what came since
         if: ${{ env.BEFORE != '' }}
-        run: |
-          git fetch --no-tags --filter=tree:0 --unshallow origin "$GITHUB_SHA"
-          git fetch --no-tags --filter=tree:0 origin "refs/tags/$BEFORE:refs/tags/$BEFORE"
+        run: git fetch --no-tags --filter=tree:0 origin "refs/tags/$BEFORE:refs/tags/$BEFORE"
       - name: The version's section names each pull request that has a note, and none from another release (decision 0110)
         if: ${{ !inputs.rehearse && env.BEFORE != '' }}
         run: sh tools/lib/changelog.sh check "$VERSION" "$BEFORE" HEAD
@@ -166,6 +192,7 @@ jobs:
         if: ${{ !inputs.rehearse }}
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_BRANCH: release/v${{ inputs.version }}
         run: bash tools/lib/release-walk.sh "$UNWALKED"
       # A rehearsal has no section yet: its notes are what the section is to be written from.
       - name: The release's notes, its section of the changelog
@@ -208,10 +235,11 @@ jobs:
         if: ${{ !inputs.rehearse }}
         env:
           GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ steps.commit.outputs.commit }}
           WAITS_ON: conformance-judge upgrade load
         run: |
           # Each question on a line of its own: inside `$(for ...)` a failed one would read as "not yet passed".
-          runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/heavy.yml/runs?head_sha=$GITHUB_SHA&per_page=100" --jq '.workflow_runs[].id')
+          runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/heavy.yml/runs?head_sha=$COMMIT&per_page=100" --jq '.workflow_runs[].id')
           passed=""
           for run in $runs; do
             jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" --jq '.jobs[] | select(.conclusion == "success") | .name')
@@ -222,7 +250,7 @@ jobs:
             grep -qxF "$job" <<< "$passed" || missing="$missing ${job%-judge}"
           done
           [ -z "$missing" ] && exit 0
-          echo "::error::not yet passed on $GITHUB_SHA:$missing. Run them on it first: gh api -X POST repos/$GITHUB_REPOSITORY/actions/workflows/heavy.yml/dispatches -f ref=$GITHUB_REF_NAME -f 'inputs[suites]=${missing# }'"
+          echo "::error::not yet passed on $COMMIT:$missing. Run them on it first, on the branch whose newest commit it is: gh api -X POST repos/$GITHUB_REPOSITORY/actions/workflows/heavy.yml/dispatches -f ref=release/v$VERSION -f 'inputs[suites]=${missing# }'"
           exit 1
 
   build-linux:
@@ -253,12 +281,13 @@ jobs:
       PACKAGES: ${{ matrix.packages }}
       # What every binary says it is (weft_contracts::VERSION), and the commit it is built from (release).
       WEFT_VERSION: ${{ inputs.version }}
-      WEFT_COMMIT: ${{ github.sha }}
+      WEFT_COMMIT: ${{ needs.check.outputs.commit }}
       # The key the agent checks every release it takes against (decision 0069): built in, never fetched.
       WEFT_RELEASE_PUBLIC_KEY: ${{ vars.WEFT_RELEASE_PUBLIC_KEY }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          ref: ${{ needs.check.outputs.commit }}
           persist-credentials: false
       - name: The toolchain pinned in rust-toolchain.toml, for the target
         run: rustup show active-toolchain && rustup target add "$TARGET"
@@ -298,11 +327,12 @@ jobs:
     env:
       TARGET: aarch64-apple-darwin
       WEFT_VERSION: ${{ inputs.version }}
-      WEFT_COMMIT: ${{ github.sha }}
+      WEFT_COMMIT: ${{ needs.check.outputs.commit }}
       WEFT_RELEASE_PUBLIC_KEY: ${{ vars.WEFT_RELEASE_PUBLIC_KEY }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          ref: ${{ needs.check.outputs.commit }}
           persist-credentials: false
       - name: The toolchain pinned in rust-toolchain.toml, for Apple Silicon
         run: rustup show active-toolchain && rustup target add "$TARGET"
@@ -331,6 +361,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          ref: ${{ needs.check.outputs.commit }}
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
@@ -357,6 +388,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          ref: ${{ needs.check.outputs.commit }}
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
@@ -381,12 +413,13 @@ jobs:
           if-no-files-found: error
 
   pack:
-    needs: [build-linux, dashboard]
+    needs: [check, build-linux, dashboard]
     runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          ref: ${{ needs.check.outputs.commit }}
           persist-credentials: false
       - run: mkdir -p dist
       - name: An SBOM of every dependency, Rust and JavaScript, from the lockfiles
@@ -461,9 +494,9 @@ jobs:
     needs: pack
     runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
-    # Its settings say who may start this and from which branches, main and release/v* (Settings, Environments,
-    # release); a rehearsal on another branch gets an environment that holds no key.
-    environment: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/v')) && 'release' || 'rehearsal' }}
+    # Its settings say who may start this and from which branches (Settings, Environments, release). On any branch but
+    # main there is only a rehearsal: it gets another environment, and the step below hands it no key either way.
+    environment: ${{ github.ref == 'refs/heads/main' && 'release' || 'rehearsal' }}
     outputs:
       run-key: ${{ steps.sign.outputs.run-key }}
     steps:
@@ -475,7 +508,7 @@ jobs:
         id: sign
         working-directory: dist
         env:
-          WEFT_RELEASE_SIGNING_KEY: ${{ secrets.WEFT_RELEASE_SIGNING_KEY }}
+          WEFT_RELEASE_SIGNING_KEY: ${{ github.ref == 'refs/heads/main' && secrets.WEFT_RELEASE_SIGNING_KEY || '' }}
           WEFT_RELEASE_PUBLIC_KEY: ${{ vars.WEFT_RELEASE_PUBLIC_KEY }}
         run: |
           sha256sum -c SHA256SUMS
@@ -570,7 +603,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: sign
+    needs: [check, sign]
     if: ${{ !inputs.rehearse }}
     runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
@@ -623,12 +656,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PRERELEASE: ${{ contains(inputs.version, '-') }}
+          COMMIT: ${{ needs.check.outputs.commit }}
         run: |
-          gh release create "v$VERSION" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+          gh release create "v$VERSION" dist/* --repo "$GITHUB_REPOSITORY" --target "$COMMIT" \
             --title "v$VERSION" --notes-file notes/NOTES.md --prerelease="$PRERELEASE"
 
   # Installs what is out now as a person does. It runs the program that was just built, so it holds nothing, and nothing
   # waits for it: whoever releases decides what a red one means. GitHub calls no version with a `-` in it the latest.
+  # The script is the run's own, as the workflow is: what it tries is the release.
   try-linux:
     needs: publish
     if: ${{ !inputs.rehearse }}
@@ -654,14 +689,14 @@ jobs:
   # Adds the Apple Silicon CLI once the Linux release (or a rehearsal's stand-in) is out, with sums and a signature of
   # its own: every agent reads the release's SHA256SUMS, which is never replaced (decision 0216).
   publish-macos:
-    needs: [publish, build-macos, rehearsal]
+    needs: [check, publish, build-macos, rehearsal]
     # After the Linux release, or a rehearsal's stand-in for it; never after a job that failed.
     if: >-
       !cancelled() && needs.build-macos.result == 'success' &&
       (needs.publish.result == 'success' || (inputs.rehearse && needs.rehearsal.result == 'success'))
     runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
-    environment: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/v')) && 'release' || 'rehearsal' }}
+    environment: ${{ github.ref == 'refs/heads/main' && 'release' || 'rehearsal' }}
     permissions:
       contents: write
       id-token: write
@@ -670,6 +705,7 @@ jobs:
       # For the commit's time alone.
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          ref: ${{ needs.check.outputs.commit }}
           persist-credentials: false
           sparse-checkout: install
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
@@ -694,7 +730,7 @@ jobs:
       - name: Sign sums of its own for it, with the key the release is signed with
         working-directory: dist
         env:
-          WEFT_RELEASE_SIGNING_KEY: ${{ secrets.WEFT_RELEASE_SIGNING_KEY }}
+          WEFT_RELEASE_SIGNING_KEY: ${{ github.ref == 'refs/heads/main' && secrets.WEFT_RELEASE_SIGNING_KEY || '' }}
           WEFT_RELEASE_PUBLIC_KEY: ${{ vars.WEFT_RELEASE_PUBLIC_KEY }}
         run: |
           keys="$(mktemp -d)"
@@ -815,7 +851,7 @@ jobs:
       (needs.publish.result == 'success' || (inputs.rehearse && needs.rehearsal.result == 'success'))
     runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 10
-    environment: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/v')) && 'release' || 'rehearsal' }}
+    environment: ${{ github.ref == 'refs/heads/main' && 'release' || 'rehearsal' }}
     permissions:
       contents: read
       # OIDC for npm Trusted Publishing and provenance (decision 0105). No long-lived NPM_TOKEN.

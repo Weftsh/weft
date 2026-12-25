@@ -84,6 +84,7 @@ fn the_static_checks_read_the_words_of_every_doc_and_ci_runs_for_each() {
         "docs/decisions/0213-mcp-weft-sh-keyless-and-directory.md",
         "docs/mcp-directory-submissions.md",
         "docs/e2e.md",
+        "docs/e2e/47-a-custom-domains-dns-record.md",
     ] {
         assert!(root.join(doc).exists(), "{doc}");
         assert!(crate::licence_words::read(doc), "{doc} is copy the licence check must read");

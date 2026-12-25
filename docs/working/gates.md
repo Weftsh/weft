@@ -101,7 +101,10 @@ not before the push (decision 0250).
   sign-off's label, and for no other: a workflow that starts on labels and ends the run that is going keeps them apart
   in its `concurrency` group (`xtask/src/workflows_triggers.rs`). For a change to the scripts or
   `xtask/` also `mac.yml`: the static checks and `xtask`'s tests with a Mac's own bash, Python and tools. It is no job of
-  `gates`, and a merge does not wait for a Mac that never comes: red counts only from one that ran. On `main`,
+  `gates`, and a merge does not wait for a Mac that never comes: red counts only from one that ran. So a push to `main` that changes the
+  same folders runs it again, one run at a time, and no merge or deploy waits for that either: a run there that a Mac took
+  and that failed opens the issue "The Mac run of main failed", or adds to the open one, and one no Mac took says nothing.
+  A step that hangs fails by its own limit, as the job's would end it as `cancelled`, like one no Mac took. On `main`,
   `deploy-build.yml` builds what weft.sh runs beside CI, and `deploy.yml` ships it once CI is green (decision 0215).
 - `walk` (`walk.yml`, decision 0270) uses the app as people do, on one runner, for a pull request out of draft: the areas of
   the walk that its own change reaches (`tools/walk.sh changed`), again after each push. It does not look at the other
@@ -119,7 +122,8 @@ not before the push (decision 0250).
   change reaches, built for you, with `sudo env "PATH=$PATH" tools/walk.sh changed`.
 - Deploying and releasing hold keys, so they follow rules of their own, all held by `cargo xtask check`: an action is
   named by its commit, a checkout keeps no token, a secret goes to the one step that uses it, and no job that can reach
-  a key runs a dependency's code or restores a cache. A change to a workflow says in its commit how long it takes on
+  a key runs a dependency's code or restores a cache. A release reaches its key on `main` alone, and builds and tags the
+  commit its first job took (`xtask/src/workflows_release_commit.rs`). A change to a workflow says in its commit how long it takes on
   GitHub, before and after.
 - An action of ours (`.github/actions/<name>`, `walk` for one) is held to what a workflow's steps are: actions named by
   their commit, checkouts that keep no token, `bash` with `pipefail` (each `run` says `shell: bash`, as an action has no

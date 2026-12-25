@@ -214,7 +214,9 @@ fn builds_a_promoted_preview_again_on_the_server_production_fails_over_to() {
     block_on(world.servers.seen(&server("s3"), &TeamId::first(), &report, now)).unwrap();
     let app = block_on(world.servers.placements()).unwrap();
     let app: &Placement = app.iter().find(|p| p.environment == EnvTarget::Production).unwrap();
-    assert!(block_on(world.servers.fail_over(app, &server("s3"), last, now, "s1 failed")).unwrap());
+    assert!(
+        block_on(world.servers.fail_over(app, &server("s3"), app.memory_mb, last, now, "s1 failed")).unwrap()
+    );
     assert_eq!(rebuilt(&world, &preview, "s3"), Some(EnvTarget::Preview));
 }
 

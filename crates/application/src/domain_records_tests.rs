@@ -195,7 +195,7 @@ fn an_apex_says_the_address_production_is_moving_to_from_the_booking() {
         environment: EnvTarget::Production,
         from: ServerId::parse("srv_a").unwrap(),
         to: ServerId::parse("srv_b").unwrap(),
-        memory_mb: 256,
+        memory_mb: 512,
         phase: MovePhase::Booked,
         cause: MoveCause::Drain,
         booked_at: NOW,

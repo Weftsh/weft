@@ -41,7 +41,7 @@ async fn spread_then_home_failed(
 }
 
 async fn fail_over(store: &impl MoveStore, app: &Placement, to: &str) -> bool {
-    store.fail_over(app, &server(to), at(CUTOFF), at(101), WHY).await.unwrap()
+    store.fail_over(app, &server(to), app.memory_mb, at(CUTOFF), at(101), WHY).await.unwrap()
 }
 
 async fn drain(store: &impl ServerStore, from: Standing, to: Standing) -> bool {

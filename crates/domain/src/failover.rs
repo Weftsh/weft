@@ -63,8 +63,8 @@ impl Unanswered {
 /// What a failover pass does with one app placed on a failed server.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Failover {
-    /// Start it on `to`.
-    Move { app: Placement, to: ServerId },
+    /// Start it on `to`, with `memory_mb` set aside for it there.
+    Move { app: Placement, to: ServerId, memory_mb: u64 },
     /// Leave it where it is, for want of a server fit for it: why, as placement says.
     Stay { app: Placement, why: NoPlacement },
 }
@@ -96,10 +96,32 @@ pub fn plan(
     apps.into_iter().map(|app| step(app, spreads, &mut room)).collect()
 }
 
+/// Where an app of a failed server that has `memory_mb` set aside goes among `servers`, and what is set aside for it
+/// there: no less than it has where one has room for that, else what every app of its environment gets, on a server
+/// whose agent takes figures before one that does not. It runs with less rather than not at all (decision 0257).
+pub fn lands(
+    environment: EnvTarget,
+    memory_mb: u64,
+    servers: &[ServerCapacity],
+) -> Result<(ServerId, u64), NoPlacement> {
+    let (need, least) = (Need::running_with(environment, memory_mb), Need::for_environment(environment));
+    let whole: Vec<ServerCapacity> =
+        servers.iter().filter(|c| need.memory_on(c) >= memory_mb).cloned().collect();
+    let kept = place(&need, &whole).map(|to| {
+        let there = whole.iter().find(|c| c.id == to).map_or(memory_mb, |c| need.memory_on(c));
+        (to, there)
+    });
+    if kept.is_ok() || memory_mb <= least.memory_mb {
+        return kept;
+    }
+    let (takes, older): (Vec<_>, Vec<_>) = servers.iter().cloned().partition(|c| c.takes_memory);
+    let to = place(&least, &takes).or_else(|_| place(&least, &older)).or_else(|_| place(&least, servers))?;
+    Ok((to, least.memory_mb))
+}
+
 /// Where `app` goes, its room then taken on `room`: to a serving spread of its own if one may take it, else where
 /// placement would put it among the servers that run no spread of it.
 fn step(app: &Placement, spreads: &[Spread], room: &mut [ServerCapacity]) -> Failover {
-    let need = Need::set_aside(app.environment, app.memory_mb);
     let own: Vec<&Spread> = spreads
         .iter()
         .filter(|s| app.environment == EnvTarget::Production && s.project == app.project && s.phase.runs())
@@ -115,17 +137,17 @@ fn step(app: &Placement, spreads: &[Spread], room: &mut [ServerCapacity]) -> Fai
         })
         .collect();
     let open: Vec<ServerCapacity> = room.iter().filter(|c| spread_on(&c.id).is_none()).cloned().collect();
-    let (chosen, freed) = match place(&need, &serving) {
-        Ok(to) => (Ok(to.clone()), spread_on(&to).map_or(0, |s| s.memory_mb)),
-        Err(_) => (place(&need, &open), 0),
+    let (chosen, freed) = match lands(app.environment, app.memory_mb, &serving) {
+        Ok((to, mb)) => (Ok((to.clone(), mb)), spread_on(&to).map_or(0, |s| s.memory_mb)),
+        Err(_) => (lands(app.environment, app.memory_mb, &open), 0),
     };
     match chosen {
-        Ok(to) => {
+        Ok((to, memory_mb)) => {
             if let Some(target) = room.iter_mut().find(|c| c.id == to) {
                 let held = target.memory_reserved_mb.saturating_sub(freed);
-                target.memory_reserved_mb = held.saturating_add(app.memory_mb);
+                target.memory_reserved_mb = held.saturating_add(memory_mb);
             }
-            Failover::Move { app: app.clone(), to }
+            Failover::Move { app: app.clone(), to, memory_mb }
         }
         Err(why) => Failover::Stay { app: app.clone(), why },
     }
