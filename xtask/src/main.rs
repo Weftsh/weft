@@ -65,6 +65,7 @@ mod site_prose;
 mod specs;
 mod started_by_path;
 mod team_sql;
+mod test_files;
 mod test_programs;
 mod timed_steps;
 mod timed_waits;
@@ -80,6 +81,7 @@ mod walk_changed;
 mod web_graph;
 mod web_lint;
 mod web_rules;
+mod web_tests;
 mod workflows;
 
 use std::path::{Path, PathBuf};

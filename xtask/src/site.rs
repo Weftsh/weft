@@ -11,6 +11,7 @@ use std::process::Command;
 use crate::Result;
 use crate::gates::{self, Mode, has_tool, missing};
 use crate::metadata::cargo;
+use crate::web_tests::Suite;
 
 const CHROME: &str = "/usr/bin/google-chrome";
 
@@ -74,9 +75,9 @@ pub(crate) fn gate(root: &Path, mode: Mode, pages: &Pages) -> Result {
         gates::run(root, &cargo(), &["build", "--locked", "-p", "weft-control-plane"])?;
     }
     pnpm(&web, &["install", "--frozen-lockfile", "--prefer-offline"], &env)?;
-    pnpm(&web.join("guardrails"), &["run", "test"], &[])?;
+    Suite::Guardrails.run(root, &[])?;
     pnpm(&site, &["run", "build"], &env)?;
-    pnpm(&site, &["run", "test"], &env)?;
+    Suite::Site.run(root, &env)?;
     match pages {
         Pages::Every => pnpm(&site, &["run", "lighthouse"], &env),
         Pages::Only(pages) if pages.is_empty() => {

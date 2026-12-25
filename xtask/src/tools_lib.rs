@@ -165,7 +165,9 @@ fn run_tests(root: &Path, pace: &Pace, say: &dyn Fn(&str)) -> Vec<String> {
         Ok(scripts) => scripts,
         Err(error) => return vec![error],
     };
-    let scripts: Vec<&PathBuf> = scripts.iter().filter(|script| runs_with(script).is_some()).collect();
+    let is_a_test =
+        |script: &&PathBuf| script.strip_prefix(root).is_ok_and(|rel| takes(&rel.to_string_lossy()));
+    let scripts: Vec<&PathBuf> = scripts.iter().filter(is_a_test).collect();
     std::thread::scope(|scope| {
         let (ended, ends) = mpsc::channel();
         let running: Vec<_> = scripts
@@ -221,6 +223,12 @@ fn tell(
             Err(RecvTimeoutError::Disconnected) => return,
         }
     }
+}
+
+/// Whether `file`, from the repository's root, is a script test that `run_tests` runs. `test_files.rs` asks it too.
+pub(crate) fn takes(file: &str) -> bool {
+    let path = Path::new(file);
+    DIRS.iter().any(|dir| path.parent() == Some(Path::new(dir))) && runs_with(path).is_some()
 }
 
 /// What runs `script`, and its options, when it is a test.

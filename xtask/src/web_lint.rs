@@ -9,6 +9,7 @@ use std::path::Path;
 use crate::Result;
 use crate::background::Background;
 use crate::gates::{Mode, has_tool, missing};
+use crate::web_tests::Suite;
 
 /// Starts the install and the lint, or says why it cannot.
 pub(crate) fn start(root: &Path, mode: Mode) -> Result<Option<Background>> {
@@ -16,9 +17,10 @@ pub(crate) fn start(root: &Path, mode: Mode) -> Result<Option<Background>> {
         missing("pnpm (Node 22 and `corepack enable`)", mode)?;
         return Ok(None);
     }
-    let script = "pnpm install --frozen-lockfile --prefer-offline && pnpm run lint";
+    let (folder, lint) = Suite::Lint.at();
+    let script = format!("pnpm install --frozen-lockfile --prefer-offline && pnpm run {lint}");
     let env = [("COREPACK_ENABLE_DOWNLOAD_PROMPT", "0")];
-    Background::start(&root.join("web"), "the web lint", "sh", &["-c", script], &env).map(Some)
+    Background::start(&root.join(folder), "the web lint", "sh", &["-c", &script], &env).map(Some)
 }
 
 /// Waits for it, and says what to run when it failed.
@@ -32,4 +34,12 @@ pub(crate) fn finish(lint: Option<Background>) -> Result {
     })?;
     println!("  {:.1}s since it started", took.as_secs_f64());
     Ok(())
+}
+
+/// The walk's tests that open a browser, once the lint has installed the Playwright they take.
+pub(crate) fn browser_tests(root: &Path, mode: Mode) -> Result {
+    match crate::dashboard::tools() {
+        Ok(chrome) => Suite::Walk.run(root, &[("CHROME_PATH", chrome.as_str())]),
+        Err(tool) => missing(tool, mode),
+    }
 }
