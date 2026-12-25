@@ -36,6 +36,11 @@ const LISTED: &[Listed] = &[
         "a team's own upload, looked up first, to its declared size, in room of its own",
     ),
     ("call_signature.rs", "to_bytes(body, BODY_LIMIT)", "a server's own key, 2 MB"),
+    (
+        "weft_lines.rs",
+        "DefaultBodyLimit::max(weft_lines::LARGEST_BATCH)",
+        "a server's own key, 512 KB: below axum's own",
+    ),
     ("mcp_http.rs", "DefaultBodyLimit::max(LARGEST_MESSAGE)", "a known caller, 512 KB"),
     ("mcp_http.rs", "DefaultBodyLimit::max(LARGEST_KEYLESS_MESSAGE)", "anyone, 300 a minute an address"),
     ("mcp_http.rs", "to_bytes(response.into_body(), LARGEST_ANSWER)", "the API's own answer, not a request"),

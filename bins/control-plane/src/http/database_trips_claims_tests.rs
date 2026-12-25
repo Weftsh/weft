@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use axum::Router;
-use axum::http::{Method, header};
+use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 use weft_adapter_fakes::{FakeStripe, PLAN_PRICE};
 use weft_domain::{PlanStanding, ServerId, TeamBilling, TeamId};
@@ -149,4 +149,28 @@ async fn a_job_is_handed_out_though_the_switch_cannot_be_read() {
     ask(&app, "/v1/projects/shop/deployments", json!({})).await;
     let given = ask(&app, "/v1/agent/claim", hello).await;
     assert_eq!((given["job"].is_object(), given.get("lines_from")), (true, None), "{given}");
+}
+
+/// What only the switch lets through is refused, as any call is whose store is away.
+#[tokio::test]
+async fn a_batch_of_lines_is_refused_while_the_switch_cannot_be_read() {
+    let database = new_database("lines_unread_switch").await;
+    let (lines, mut kept) = ServerLines::taken_from(tracing::Level::WARN);
+    let state = plane(&database).await.with_server_lines(lines);
+    let servers = state.servers.clone();
+    let app = router(state);
+    ask(&app, "/v1/agent/claim", json!({"server": "srv_1"})).await;
+    let (team, server) = (TeamId::first(), ServerId::parse("srv_1").unwrap());
+    assert!(servers.send_lines(&team, &server, true).await.unwrap());
+    let line = json!({"at": 1, "level": "warn", "module": "weft_agent", "message": "a warning"});
+    let batch = json!({"server": "srv_1", "program": "agent", "release": "0.1.14", "lines": [line]});
+    assert_eq!(ask(&app, "/v1/agent/weft-lines", batch.clone()).await, json!({"lines_from": "warn"}));
+    assert!(kept.lines.try_recv().is_ok());
+
+    run(&database, "ALTER TABLE servers RENAME COLUMN sends_lines TO gone").await;
+    let bearer = format!("Bearer {AGENT_TOKEN}");
+    let headers = [(header::AUTHORIZATION, bearer.as_str())];
+    let sent = send(&app, Method::POST, "/v1/agent/weft-lines", &headers, Some(batch)).await;
+    assert_eq!(sent.status, StatusCode::SERVICE_UNAVAILABLE, "{:?}", sent.body);
+    assert!(kept.lines.try_recv().is_err(), "nothing is passed on");
 }
