@@ -1,6 +1,6 @@
 //! `MarketplaceStore` on Postgres (decision 0214).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use sqlx::{Postgres, Transaction};
 use weft_domain::marketplace::{
@@ -10,8 +10,8 @@ use weft_domain::marketplace::{
 use weft_domain::{BackupId, EnvTarget, ProjectId, ServerId, ServiceId, ServiceWorkId, TeamId, Timestamp};
 use weft_ports::{MarketplaceStore, MarketplaceStoreError, NewLink, Relinked};
 
-use crate::marketplace_links::{held, links_of, read_link};
-use crate::{PgStores, corrupt, readable};
+use crate::marketplace_links::{held, linked, links_of};
+use crate::{PgStores, corrupt};
 
 /// Reads each field of a row's struct from the column of its name; the row names itself by its `id`.
 macro_rules! from_row {
@@ -33,18 +33,18 @@ pub(super) use from_row;
 
 pub(super) struct ServiceRow {
     pub(super) id: String,
-    team: String,
-    name: String,
-    template: String,
-    status: String,
-    server: Option<String>,
-    port: Option<i32>,
-    work: Option<String>,
-    work_backup: Option<String>,
-    work_until: Option<i64>,
-    sealed_password: Vec<u8>,
-    detail: Option<String>,
-    created_at: i64,
+    pub(super) team: String,
+    pub(super) name: String,
+    pub(super) template: String,
+    pub(super) status: String,
+    pub(super) server: Option<String>,
+    pub(super) port: Option<i32>,
+    pub(super) work: Option<String>,
+    pub(super) work_backup: Option<String>,
+    pub(super) work_until: Option<i64>,
+    pub(super) sealed_password: Vec<u8>,
+    pub(super) detail: Option<String>,
+    pub(super) created_at: i64,
 }
 
 from_row!(ServiceRow: id, team, name, template, status, server, port, work, work_backup, work_until, sealed_password,
@@ -53,8 +53,7 @@ from_row!(ServiceRow: id, team, name, template, status, server, port, work, work
 /// What `ServiceRow` reads, for `concat!` to join into a query's literal.
 macro_rules! service_columns {
     () => {
-        "id, team, name, template, status, server, port, work, work_backup, work_until, sealed_password, detail, \
-         created_at"
+        concat!($crate::marketplace_list::listed_columns!(), ", sealed_password")
     };
 }
 pub(super) use service_columns;
@@ -209,17 +208,7 @@ impl MarketplaceStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        let mut by_service: BTreeMap<String, BTreeSet<MarketplaceLink>> = BTreeMap::new();
-        let links = readable(links, |(service, project, target)| {
-            read_link(&project, &target).map(|link| (service, link))
-        });
-        for (service, link) in links {
-            by_service.entry(service).or_default().insert(link);
-        }
-        Ok(readable(rows, |row| {
-            let links = by_service.remove(&row.id).unwrap_or_default();
-            read_service(row, links)
-        }))
+        Ok(linked(rows, links))
     }
 
     async fn find(

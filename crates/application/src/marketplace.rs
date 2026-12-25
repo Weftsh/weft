@@ -55,21 +55,6 @@ where
         catalog_entries().iter().map(CatalogItem::from).collect()
     }
 
-    pub async fn list(&self, team: &TeamId) -> Result<Vec<ShownService>, MarketplaceError> {
-        let services = self.services.of_team(team).await?;
-        let projects = self.projects.list(team).await.map_err(unavailable)?;
-        let backed = self.services.backup_configured_ids(team).await?;
-        let now = self.clock.now();
-        Ok(services
-            .into_iter()
-            .map(|mut service| {
-                service.settle(now);
-                let has_backup_config = backed.contains(&service.id);
-                Self::shown_with(&projects, service, has_backup_config)
-            })
-            .collect())
-    }
-
     pub async fn show(&self, team: &TeamId, name: &str) -> Result<ShownService, MarketplaceError> {
         let service = self.require(team, name).await?;
         self.shown(team, service).await

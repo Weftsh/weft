@@ -50,6 +50,8 @@ pub(crate) struct Held {
     slow: bool,
     /// What reading a customer's credits is answered with, when it fails.
     pub(crate) unread: Option<BillingError>,
+    /// The one customer whose credits alone are not read, and what that is answered with.
+    pub(crate) unread_of: Option<(String, BillingError)>,
     /// Idempotency key → what was credited under it, and the balance transaction's id (decision 0198).
     pub(crate) balance_credits: BTreeMap<String, (Credited, String)>,
     /// Every credit made, oldest first, whether or not its key is still known.

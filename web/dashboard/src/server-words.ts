@@ -10,8 +10,6 @@ import { ago, iso } from "./when.ts";
 /** The least an app sets aside (a preview's 256 MB; production takes 512): a server with less free takes no more. */
 export const SMALLEST_APP_MB = 256;
 
-const number = new Intl.NumberFormat("en");
-
 export interface Room {
   /** "1,024 MB of 2,048 MB set aside". */
   readonly text: string;
@@ -23,12 +21,17 @@ export interface Room {
   readonly fits?: string;
 }
 
+/** A whole number as it is read, "1,024", without `Intl`, as in when.ts. */
+function grouped(whole: number): string {
+  return String(whole).replace(/\B(?=(\d{3})+$)/g, ",");
+}
+
 export function roomOn(server: Server): Room | undefined {
-  const reserved = `${number.format(server.reserved_mb)} MB`;
+  const reserved = `${grouped(server.reserved_mb)} MB`;
   if (server.memory_mb === undefined || server.memory_mb <= 0) {
     return server.reserved_mb > 0 ? { text: `${reserved} set aside`, full: false } : undefined;
   }
-  const text = `${reserved} of ${number.format(server.memory_mb)} MB set aside`;
+  const text = `${reserved} of ${grouped(server.memory_mb)} MB set aside`;
   const used = Math.min(1, server.reserved_mb / server.memory_mb);
   const room = server.room;
   if (room) {

@@ -100,6 +100,13 @@ const VERIFY_NEEDLES: &[&str] = &[
 /// holds install.sh / deploy.yml / etc-weft.sh to packing, validating, reloading, healing and verifying,
 /// and runs the `tools/lib/` helpers' syntax and `*_test.sh` smoke checks (decision 0208).
 pub(crate) fn shape(root: &Path) -> Vec<String> {
+    let mut problems = of_the_deploy(root);
+    problems.extend(crate::tools_lib::shape(root));
+    problems
+}
+
+/// `shape` without the script tests, which take most of its time: the tests of `tools_lib` run those.
+fn of_the_deploy(root: &Path) -> Vec<String> {
     let mut problems = bash_syntax(root);
     problems.extend(file_has(root, INSTALL, INSTALL_NEEDLES));
     problems.extend(file_has(root, ETC_WEFT, ETC_WEFT_NEEDLES));
@@ -114,7 +121,6 @@ pub(crate) fn shape(root: &Path) -> Vec<String> {
         problems
             .extend(std::fs::read_to_string(root.join(rel)).iter().flat_map(|text| staged_in_tmp(rel, text)));
     }
-    problems.extend(crate::tools_lib::shape(root));
     problems
 }
 

@@ -129,15 +129,30 @@ impl AtWork {
     }
 }
 
-/// The room each of `records` has beside `placements`, what booked moves hold on it and `spreads`.
+/// The room each of `records` has beside `placements`, what booked moves hold on it (decision 0071) and `spreads` (0178).
+/// `asking` is the server that asks for work, if one does (`capacities`).
 pub(crate) fn room_of(
     records: &[ServerRecord],
     placements: &[Placement],
     moving: &[Move],
     spreads: &[Spread],
+    asking: Option<&ServerId>,
     now: Timestamp,
 ) -> Vec<ServerCapacity> {
-    with_spreads(with_bookings(capacities(records, placements, None, now), moving), spreads)
+    with_spreads(with_bookings(capacities(records, placements, asking, now), moving), spreads)
+}
+
+/// The megabytes a new app of `need` takes on `server` as that one asks for work, by the `room` there is then and who is
+/// `at_work` (`AtWork::asked_by`). None when the app goes to another server first, or to none.
+pub(crate) fn taken_by(
+    server: &ServerId,
+    need: &Need,
+    room: &[ServerCapacity],
+    placements: &[Placement],
+    at_work: &AtWork,
+) -> Option<u64> {
+    let first = place_new(need, room, |id| at_work.of_server(id, placements)).ok()?;
+    if &first == server { memory_there(need, server, room) } else { None }
 }
 
 /// Where a team's deploys go, as its servers, placements, spreads and moves were read.
@@ -146,6 +161,8 @@ pub struct WhereTo {
     pub(crate) records: Vec<ServerRecord>,
     pub(crate) placements: Vec<Placement>,
     pub(crate) moving: Vec<Move>,
+    pub(crate) spreads: Vec<Spread>,
+    /// The room there is while no server asks for work.
     pub(crate) room: Vec<ServerCapacity>,
     pub(crate) figures: Figures,
     /// What the team's projects are called.
@@ -164,9 +181,10 @@ impl WhereTo {
         spreads: &[Spread],
         now: Timestamp,
     ) -> Self {
-        let room = room_of(&records, &placements, &moving, spreads, now);
+        let room = room_of(&records, &placements, &moving, spreads, None, now);
         let names = ours.iter().map(|project| (project.id.clone(), project.name.clone())).collect();
-        Self { records, placements, moving, room, figures: Figures::of(ours), names, says: Vec::new() }
+        let (spreads, figures) = (spreads.to_vec(), Figures::of(ours));
+        Self { records, placements, moving, spreads, room, figures, names, says: Vec::new() }
     }
 
     /// The server `app`'s next build goes to, or why it waits: the server it is placed on, or the one placement would
@@ -217,7 +235,7 @@ impl<S: ServerStore + MoveStore + SpreadStore + ?Sized, C: Clock + ?Sized> Placi
     ) -> Result<Vec<ServerCapacity>, ServerStoreError> {
         let records = self.servers.list(team).await?;
         let moving = self.servers.moving_in(team).await?;
-        Ok(room_of(&records, placements, &moving, spreads, self.clock.now()))
+        Ok(room_of(&records, placements, &moving, spreads, None, self.clock.now()))
     }
 
     /// Where the apps `deploys` build are, as `server` asks: placed on it, or nowhere yet, the oldest deploy's first.
@@ -252,20 +270,14 @@ impl<S: ServerStore + MoveStore + SpreadStore + ?Sized, C: Clock + ?Sized> Placi
         let spreads = self.servers.spreads().await?;
         let mut placements = self.servers.placements().await?;
         let records = self.servers.list(team).await?;
-        // The room a booked move holds on its target is not free (decision 0071), nor what a spread holds (0178).
         let moving = self.servers.moving().await?;
         for app in apps {
             if placements.iter().any(|p| is_of(p, app)) {
                 continue;
             }
             let need = figures.need(app);
-            let room = capacities(&records, &placements, Some(server), now);
-            let room = with_spreads(with_bookings(room, &moving), &spreads);
-            let first = place_new(&need, &room, |id| at_work.of_server(id, &placements));
-            let goes_here = first.ok().filter(|first| first == server);
-            let Some(memory_mb) = goes_here.and_then(|here| memory_there(&need, &here, &room)) else {
-                continue;
-            };
+            let room = room_of(&records, &placements, &moving, &spreads, Some(server), now);
+            let Some(memory_mb) = taken_by(server, &need, &room, &placements, at_work) else { continue };
             let mine = Placement {
                 project: app.0.clone(),
                 environment: app.1,

@@ -31,6 +31,91 @@ Feature: The dashboard: moving between its pages
     Then I see the project "shop" before the API has answered
     And then I see the project "blog"
 
+  Scenario: Back on a page I saw hours ago, I am told how old it is while its answer is slow to come
+    Given octocat is a member of the team
+    And a server "srv_hours" with 256 MB has called in
+    And the page's timers run as the scenario says
+    When I open the servers signed in as "octocat"
+    Then the page lists the server "srv_hours"
+    When I go to the marketplace, and 3 hours pass
+    Given the "servers list" is slow to come
+    When I go back to the servers
+    Then the page lists the server "srv_hours"
+    When the page asks for the "servers list"
+    And 2 seconds pass
+    Then I am told that the page is as it was "3 hours ago", and nothing on it has moved
+    And on a phone, that line is one line, also with "59 minutes ago" and "11 hours ago"
+    And axe finds nothing wrong at desktop and phone widths
+    When the "servers list" comes
+    Then I am not told that the page is as it was, and nothing on it has moved
+
+  Scenario: Back on a page I saw seconds ago, I am not told how old it is
+    Given octocat is a member of the team
+    And a server "srv_seconds" with 256 MB has called in
+    And the page's timers run as the scenario says
+    When I open the servers signed in as "octocat"
+    Then the page lists the server "srv_seconds"
+    When I go to the marketplace, and 10 seconds pass
+    Given the "servers list" is slow to come
+    When I go back to the servers
+    Then the page lists the server "srv_seconds"
+    When the page asks for the "servers list"
+    And 2 seconds pass
+    Then I am not told that the page is as it was, and nothing on it has moved
+
+  Scenario: Once all that was old on a page has come, I am not told of an answer from seconds ago
+    Given octocat is a member of the team
+    And a server "srv_mixed" with 256 MB has called in
+    And the page's timers run as the scenario says
+    When I open the servers signed in as "octocat"
+    Then the page lists the server "srv_mixed"
+    When I go to the marketplace, and 3 hours pass
+    # The projects read the servers anew, and not the cloud accounts.
+    And I go to the projects, and 20 seconds pass
+    Given the "servers list" is slow to come
+    And the "cloud accounts" are slow to come
+    When I go back to the servers
+    Then the page lists the server "srv_mixed"
+    When the page asks for the "servers list"
+    And the page asks for the "cloud accounts"
+    And 2 seconds pass
+    Then I am told that the page is as it was "3 hours ago", and nothing on it has moved
+    When the "cloud accounts" come
+    Then I am not told that the page is as it was, and nothing on it has moved
+
+  Scenario: On to a tab I saw seconds ago, I am no longer told of the one from hours ago
+    Given octocat is a member of the team
+    And the team has a project "shop" from "acme/shop"
+    And the page's timers run as the scenario says
+    When I open the project "shop" signed in as "octocat"
+    And I open its "Domains" tab
+    And I go to the projects, and 3 hours pass
+    And I open the project "shop" from the list
+    And I open its variables, and 5 seconds pass once they have come
+    Given the "domains list" is slow to come
+    And the "variables list" is slow to come
+    When I open its "Domains" tab
+    And the page asks for the "domains list"
+    And 2 seconds pass
+    Then I am told that the page is as it was "3 hours ago"
+    When I open its "Variables" tab
+    And the page asks for the "variables list"
+    And 2 seconds pass
+    Then I am not told that the page is as it was
+
+  Scenario: On a page I open for the first time, I am not told how old another page's answer is
+    Given octocat is a member of the team
+    And the page's timers run as the scenario says
+    When I open the dashboard signed in as "octocat"
+    # The marketplace reads the projects too, for a choice it only shows with a service.
+    And I go to the servers, and 3 hours pass
+    Given the "projects list" is slow to come
+    And the "marketplace catalog" is slow to come
+    When I go to the marketplace, whose catalog is still coming
+    And the page asks for the "projects list"
+    And 2 seconds pass
+    Then I am not told that the page is as it was
+
   Scenario: Moved to another team, I am not shown the first one's projects
     Given octocat is a member of the team
     And the team has a project "shop" from "acme/shop"
@@ -65,12 +150,26 @@ Feature: The dashboard: moving between its pages
     And the team has a project "shop" with a variable, a token, a bucket and a server that is not installed yet
     When I open the dashboard
     And I sign in with GitHub as "octocat"
-    And I visit every page and tab of "shop"
+    And I visit every page
     Then none of them left a secret in the browser's storage
     When the API is slow to answer
     Then the servers, reloaded, show that server without its key and its install, and the bucket without its key's id
     When the API answers
     Then the servers show how to install that server, and the id of the bucket's key
+
+  # With the pages above in one scenario they took half of its time, and longer with each tab added (#1127).
+  Scenario Outline: No secret is in the browser's storage once I have seen <pages>
+    Given octocat is a member of the team
+    And the team has a project "shop" with a variable, a token, a bucket and a server that is not installed yet
+    When I open the dashboard
+    And I sign in with GitHub as "octocat"
+    And I visit <pages>
+    Then none of them left a secret in the browser's storage
+
+    Examples:
+      | pages                |
+      | every tab of "shop"  |
+      | every tab of my team |
 
   Rule: What I have seen is there at once after a reload and in a new tab
 

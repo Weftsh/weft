@@ -16,7 +16,7 @@ pub use backup::{
     MAX_BACKUPS_OF_DELETED, MAX_FAILURES_KEPT, MarketplaceBackupConfig, Sha256Hex, to_forget,
 };
 pub use catalog::{Category, TemplateStatus, catalog, catalog_entries, catalog_entry};
-pub use instance::{ExportedEnv, MarketplaceLink, MarketplaceService, ServiceChange};
+pub use instance::{ExportedEnv, ListedService, MarketplaceLink, MarketplaceService, ServiceChange};
 pub use name::{MAX_SERVICE_NAME_LEN, MAX_SERVICES, MarketplaceName, MarketplaceNameError};
 pub use status::{ServiceEvent, ServiceStatus, TRANSITIONS};
 pub use template::{

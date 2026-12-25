@@ -7,9 +7,10 @@ use std::collections::BTreeSet;
 use axum::extract::{Extension, Path, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use weft_application::KeyStanding;
+use weft_adapter_postgres::ProjectKey;
+use weft_application::{KeyStanding, ProjectError};
 use weft_contracts::{AppKeyRotated, AppKeyView};
-use weft_domain::{Caller, EnvTarget, Project, RevisionId};
+use weft_domain::{Caller, EnvTarget, ProjectSlug, Revision, RevisionId};
 use weft_ports::DeploymentStore;
 
 use super::Team;
@@ -23,10 +24,10 @@ pub(super) fn routes<S: Stores>() -> Router<AppState<S>> {
         .route("/v1/projects/{name}/app-key/rotate", post(rotate::<S>))
 }
 
-fn view(project: &Project, standing: KeyStanding, preview: Option<RevisionId>) -> AppKeyView {
+fn view(project: &ProjectSlug, standing: KeyStanding, preview: Option<RevisionId>) -> AppKeyView {
     let rotated = standing.production.rotated;
     AppKeyView {
-        project: project.name.to_string(),
+        project: project.to_string(),
         rotations: standing.production.generation,
         rotated_by: rotated.as_ref().map(|rotation| rotation.by.clone()),
         rotated_at: rotated.as_ref().map(|rotation| rotation.at.as_millis()),
@@ -35,17 +36,10 @@ fn view(project: &Project, standing: KeyStanding, preview: Option<RevisionId>) -
     }
 }
 
-/// The deployment production serves, and the same again if it was made as a preview: promoted before decision 0248, it
-/// holds the previews' key and never production's, whatever is recorded for it.
-async fn serves<S: Stores>(
-    state: &AppState<S>,
-    project: &Project,
-) -> Result<(Option<RevisionId>, Option<RevisionId>), Failure> {
-    let alias = state.deployments.alias(&project.id).await.map_err(unavailable)?;
-    let Some(id) = alias.current() else { return Ok((None, None)) };
-    let revision = state.deployments.revision(&project.id, id).await.map_err(unavailable)?;
-    let preview = revision.filter(|revision| revision.environment == EnvTarget::Preview).map(|r| r.id);
-    Ok((Some(id.clone()), preview))
+/// The deployment production serves if it was made as a preview: promoted before decision 0248, it holds the previews' key
+/// and never production's, whatever is recorded for it.
+fn as_preview(serves: Option<Revision>) -> Option<RevisionId> {
+    serves.filter(|revision| revision.environment == EnvTarget::Preview).map(|revision| revision.id)
 }
 
 async fn show<S: Stores>(
@@ -53,14 +47,16 @@ async fn show<S: Stores>(
     Team(team): Team,
     Path(name): Path<String>,
 ) -> Result<Json<AppKeyView>, Failure> {
-    let project = state.projects().get(&team, &name).await?;
-    let (serves, preview) = serves(&state, &project).await?;
-    let mut standing =
-        state.production_keys().standing(&project.id, serves.as_ref()).await.map_err(unavailable)?;
+    let slug = ProjectSlug::parse(&name).map_err(|_| ProjectError::NotFound(name.clone()))?;
+    let read = S::project_key(&state, &team, &slug).await.map_err(unavailable)?;
+    let Some(read) = read else { return Err(ProjectError::NotFound(name).into()) };
+    let ProjectKey { production, serves, revision, given } = read;
+    let mut standing = KeyStanding::of(production, serves.as_ref(), given);
+    let preview = as_preview(revision);
     if preview.is_some() {
         standing.held = Some(false);
     }
-    Ok(Json(view(&project, standing, preview)))
+    Ok(Json(view(&slug, standing, preview)))
 }
 
 /// Rotates the team's project's production key, by whoever asks, then deploys production again. The rotation stands
@@ -73,15 +69,19 @@ async fn rotate<S: Stores>(
     Path(name): Path<String>,
 ) -> Result<Json<AppKeyRotated>, Failure> {
     let project = state.projects().get(&team, &name).await?;
-    let (serves, preview) = serves(&state, &project).await?;
+    let alias = state.deployments.alias(&project.id).await.map_err(unavailable)?;
+    let preview = match alias.current() {
+        Some(id) => as_preview(state.deployments.revision(&project.id, id).await.map_err(unavailable)?),
+        None => None,
+    };
     let rotated = state.production_keys().rotate(&project.id, &caller.named()).await.map_err(unavailable)?;
     // The key has moved, so nothing after it may fail the answer (decision 0031): what production serves, if it
     // serves anything, was given the one before.
-    let standing = KeyStanding { production: rotated, held: serves.map(|_| false) };
+    let standing = KeyStanding { production: rotated, held: alias.current().map(|_| false) };
     let production = BTreeSet::from([EnvTarget::Production]);
     let again = super::env::redeploy(&state, &team, &project, &production, false).await;
     Ok(Json(AppKeyRotated {
-        key: view(&project, standing, preview),
+        key: view(&project.name, standing, preview),
         redeploys: again.redeploys,
         kept: again.kept,
     }))

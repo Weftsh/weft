@@ -6,7 +6,8 @@
 
 import type { AppView, Deployment, RunsOn } from "@weft/sdk";
 
-import { source } from "./standing.ts";
+import { list } from "./running-words.ts";
+import { source } from "./source.ts";
 
 /** The word a ready deployment's status shows for its app, and how its dot looks. */
 export interface AppStatus {
@@ -45,10 +46,6 @@ type Behind = NonNullable<Deployment["moving_over"]>;
 /** Whether visitors are answered by the server itself with the deployment production points at, unless it is behind. */
 const serves = (on: RunsOn) => on.runs_as === "home" || on.runs_as === "serving";
 
-/** "srv_1", "srv_1 and srv_2", "srv_1, srv_2 and srv_3". */
-const listed = (names: readonly string[]) =>
-  names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
-
 /** What visitors get until each of production's servers that is `behind` has the build of the deployment production
  * points at (decision 0036), named by its branch and commit, as its row is, for no row shows its id; and why a server's
  * last build failed. Servers that say the same are told of together. It is only those servers' visitors where another of
@@ -81,11 +78,11 @@ function stillOnTheOneBefore(
   const { serves: id, failed } = group[0] ?? {};
   const row = deployments.find((d) => d.id === id);
   const before = row === undefined ? id : source(row);
-  const visitors = everyone ? "visitors" : `${listed(names.map((name) => `${name}'s`))} visitors`;
+  const visitors = everyone ? "visitors" : `${list(names.map((name) => `${name}'s`))} visitors`;
   const until = (end: string) => (before === undefined ? "" : ` Until ${end}, ${visitors} get ${before}.`);
-  if (failed === undefined) return `Not built on ${listed(names)} yet.${until("it is")}`;
+  if (failed === undefined) return `Not built on ${list(names)} yet.${until("it is")}`;
   const [tries, can] = names.length === 1 ? ["tries", "it can"] : ["try", "they can"];
-  return `${listed(names)} could not build it, and ${tries} again.${until(can)} Why: ${failed}`;
+  return `${list(names)} could not build it, and ${tries} again.${until(can)} Why: ${failed}`;
 }
 
 /** "Running on srv_1 and srv_2; srv_3 starting.", its home first, as `weft deployments list` says it; nothing for a
@@ -94,6 +91,6 @@ export function runsOn(servers: readonly RunsOn[]): string | undefined {
   const serving = servers.filter(serves).map((on) => on.server);
   const others = servers.filter((on) => !serves(on)).map((on) => `${on.server} ${on.runs_as}`);
   if (serving.length === 0 || servers.length < 2) return undefined;
-  const running = listed(serving);
+  const running = list(serving);
   return others.length === 0 ? `Running on ${running}.` : `Running on ${running}; ${others.join(", ")}.`;
 }

@@ -57,6 +57,8 @@ pnpm --dir web/dashboard build && WEFT_DASHBOARD_DIR=web/dashboard/out WEFT_TOKE
 pnpm --dir web/dashboard test   # its features in Chrome against the real control plane (after the build and `cargo build -p weft-control-plane`)
 node web/dashboard/tests/again.mjs deployments.feature:49   # one scenario or more (the line of `Scenario:` or of a row of `Examples`) ten times, each on a new control plane, and in how many runs each failed: does it hold? `--runs`, `--seconds` (180), `--json <file>` instead of the report; needs what the line above does
 WEFT_E2E_DATABASE_DELAY_MS=70 tools/e2e/up.sh   # the stack with its database 70 ms a trip away, as production's is: what a visitor waits for there (tools/factory/stack.sh up takes it too)
+tools/e2e/server.sh start b   # another server in the stack up.sh started, with all it needs: srv_b at 127.0.0.2:8080, or `start 1` for the one with that number in the Hetzner stand-in; `stop b` (docs/e2e/stack.md)
+node tools/e2e/as-server.mjs <folder> <METHOD> </path?query> [<body file>]   # one call to the agent API as the server whose key is in <folder>/key, signed as curl cannot: the status and the body (docs/e2e/stack.md)
 node web/dashboard/scripts/two-teams.mjs [projects] [servers]   # fills that stack, empty and open to sign-up, with two teams (15 and 5 each) whose servers call in until it is stopped: what the two timings below are run on (docs/e2e/210-*)
 node web/dashboard/scripts/api-timing.mjs [base] [login]   # against that stack: each call a dashboard page makes when it opens, four times, lowest and highest in ms (flow-timing.mjs beside it times the pages)
 pnpm --dir web/app-sdk test && pnpm --dir web/app-sdk typecheck   # @weftsh/app, the SDK an app imports (decision 0105)

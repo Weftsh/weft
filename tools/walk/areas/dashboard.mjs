@@ -62,6 +62,29 @@ await step("every page and tab, as the owner and as someone they added, at 1280 
   for (const l of looks) write(`${l.login} at ${l.width}:\n${l.lines.join("\n")}`);
   equal(faults.flat(), [], "faults");
 }, { timeout: 170_000 });
+await step("a page left for hours and opened again while its answer is slow says how old it is, until that is in", async () => {
+  const back = await person({ width: 375, height: 800 });
+  await back.clock.install();
+  await quietly(() => signIn(back, "da-own"));
+  await back.goto(`${CP}/servers/`);
+  await settled(back);
+  await back.getByRole("link", { name: "Projects", exact: true }).click();
+  await settled(back);
+  await back.clock.fastForward(3 * 3_600_000);
+  const held = Promise.withResolvers();
+  await back.route("**/v1/servers", async (route) => {
+    await held.promise;
+    await route.continue();
+  });
+  await back.getByRole("link", { name: "Servers", exact: true }).click();
+  const line = back.locator("main > div[aria-hidden]", { hasText: "Showing this page as it was 3 hours ago. Catching up…" });
+  await line.waitFor();
+  await shot(back, "servers-as-they-were");
+  equal(await sideways(back), 0, "pixels past the phone's edge");
+  held.resolve();
+  await line.waitFor({ state: "detached" });
+  await back.context().close();
+});
 
 let page;
 const go = async (at) => {

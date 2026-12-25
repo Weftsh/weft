@@ -11,7 +11,7 @@ import type { MetricsView, MinuteView, Project } from "@weft/sdk";
 import { cx, Words } from "@weft/ui";
 
 import { asMinutes } from "./full-metrics.ts";
-import { metricsHref } from "./links.ts";
+import { projectHref } from "./links.ts";
 import { Charts } from "./metrics-chart.tsx";
 import { metricsRead, type Period, PERIODS } from "./metrics-periods.ts";
 import { MissingServers, RoutesAndSlowest } from "./metrics-routes.tsx";
@@ -24,6 +24,12 @@ import { useOperation } from "./use-operation.ts";
 
 /** How long after each answer the tab reads again, in milliseconds. */
 const EVERY_MS = 20_000;
+
+/** A project's metrics, looking back over `hours`: the last one is what the tab opens on. */
+function metricsHref(name: string, hours: number): string {
+  const href = projectHref(name, "metrics");
+  return hours === 1 ? href : `${href}&hours=${hours}`;
+}
 
 function Periods({ name, current }: { name: string; current: Period }) {
   return (

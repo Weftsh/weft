@@ -27,6 +27,15 @@ impl World {
         ProductionKeys { store: &self.store, clock: &self.clock }
     }
 
+    /// How the key stands by what the store keeps, with `serves` the revision production serves.
+    async fn standing(&self, serves: Option<&RevisionId>) -> KeyStanding {
+        let given = match serves {
+            Some(revision) => self.store.given(&self.id, revision).await.unwrap(),
+            None => None,
+        };
+        KeyStanding::of(self.store.production(&self.id).await.unwrap(), serves, given)
+    }
+
     fn project(&self) -> KeyedProject<'_> {
         KeyedProject { team: &self.team, id: &self.id, name: &self.name }
     }
@@ -95,12 +104,12 @@ fn says_whether_production_holds_the_key_in_use_and_who_rotated_it() {
     run(async {
         let world = World::new();
         let keys = world.keys();
-        let before = keys.standing(&world.id, None).await.unwrap();
+        let before = world.standing(None).await;
         assert_eq!(before, KeyStanding { production: ProductionKey::default(), held: None });
         keys.for_build(world.project(), &revision("rev_1"), EnvTarget::Production).await.unwrap();
-        assert_eq!(keys.standing(&world.id, Some(&revision("rev_1"))).await.unwrap().held, Some(true));
+        assert_eq!(world.standing(Some(&revision("rev_1"))).await.held, Some(true));
         keys.rotate(&world.id, "octocat").await.unwrap();
-        let after = keys.standing(&world.id, Some(&revision("rev_1"))).await.unwrap();
+        let after = world.standing(Some(&revision("rev_1"))).await;
         let rotated = Rotation { by: "octocat".to_owned(), at: Timestamp::from_millis(1_000) };
         assert_eq!(
             after,

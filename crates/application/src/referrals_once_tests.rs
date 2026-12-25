@@ -181,6 +181,32 @@ fn a_look_that_fails_credits_nothing_and_the_event_is_tried_again() {
     }
 }
 
+/// The written customer's look works and finds nothing. The release before credited the current one, whose look fails: a
+/// failure that is passed over sends a second credit, to the written one.
+#[test]
+fn a_look_at_the_current_customer_that_fails_sends_nothing_to_the_written_one() {
+    for error in [BillingError::Unreachable("no route".into()), BillingError::Refused("may not read".into())]
+    {
+        let world = World::new();
+        let [a, b, _] = &world.customers;
+        block_on(world.referrals.settle_award("rfr_1", a, 500, world.clock.now())).unwrap();
+        world.octocat_is(b);
+        let made = block_on(world.stripe.credit_balance(b, 500, "rfr_1-b", DESCRIPTION)).unwrap();
+        world.stripe.credits_fail_of(b, Some(error.clone()));
+        assert_eq!(block_on(world.stripe.credits(a)), Ok(vec![]), "the first look works");
+        assert_eq!(block_on(world.reward()), Err(ReferralError::Billing(error)));
+        assert_eq!(
+            world.stripe.credited(),
+            [Credited { customer: b.clone(), cents: 500 }],
+            "nothing was sent"
+        );
+        assert_eq!(world.referral().standing, ReferralStanding::Pending);
+        world.stripe.credits_fail_of(b, None);
+        assert_eq!(block_on(world.reward()).unwrap().unwrap().stripe_balance_tx, made);
+        world.is_credited_once_to(b);
+    }
+}
+
 #[test]
 fn a_deleted_current_customer_does_not_stop_the_credit_to_the_written_one() {
     let world = World::new();

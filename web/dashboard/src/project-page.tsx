@@ -121,7 +121,7 @@ const TAB_ROOM = "min-h-[calc(100dvh-16rem)] sm:min-h-96";
 function Opened({ name, tab, period }: { name: string; tab: Tab; period: Period }) {
   const { data: project, error, reload } = useOperation("projects.get", { name });
   // The Jobs tab only once there is a job to show; the tab reads the same answer, so this costs no second read.
-  const hasJobs = (useOperation("jobs.list", { name }).data?.jobs.length ?? 0) > 0;
+  const hasJobs = (useOperation("jobs.list", { name }, undefined, { drawn: false }).data?.jobs.length ?? 0) > 0;
   if (error) return <Notice tone="error">{error.message}</Notice>;
   const tabs = TABS.filter((t) => t.id !== "jobs" || tab === "jobs" || hasJobs).map((t) => ({
     id: t.id,
