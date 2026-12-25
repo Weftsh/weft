@@ -388,6 +388,7 @@
       ],
       "reads": [
         "bins/cli/src/site_tools.txt",
+        "crates/domain/src/cron_answers.json",
         "skills/weft/",
         "docs/"
       ]
