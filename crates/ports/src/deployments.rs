@@ -119,6 +119,28 @@ pub trait DeploymentStore: Send + Sync {
         named: &BTreeSet<RevisionId>,
     ) -> impl Future<Output = Result<BTreeSet<RevisionId>, DeploymentStoreError>> + Send;
 
+    /// Which of the revisions `named`, each with its project, are gone (`Revision::gone`; `Gone` in
+    /// `specs/tla/PreviewRemoval.tla`): what a server may delete. One that is not of the project it is named with is
+    /// not. This reads what was removed, and after it what each project's production keeps: the other way around, one
+    /// promoted and then removed in between would be taken for gone. A store that can answer in one read does so instead.
+    fn gone(
+        &self,
+        named: &BTreeSet<(ProjectId, RevisionId)>,
+    ) -> impl Future<Output = Result<BTreeSet<(ProjectId, RevisionId)>, DeploymentStoreError>> + Send {
+        async move {
+            let mut gone = BTreeSet::new();
+            let projects: BTreeSet<&ProjectId> = named.iter().map(|(project, _)| project).collect();
+            for project in projects {
+                let its = named.iter().filter(|(of, _)| of == project).map(|(_, id)| id.clone()).collect();
+                let removed = self.removed(std::slice::from_ref(project), &its).await?;
+                let alias = self.alias(project).await?;
+                let left = removed.into_iter().filter(|id| !alias.retains(id));
+                gone.extend(left.map(|id| (project.clone(), id)));
+            }
+            Ok(gone)
+        }
+    }
+
     fn alias(
         &self,
         project: &ProjectId,

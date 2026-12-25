@@ -229,17 +229,7 @@ impl DeploymentStore for PgStores {
         projects: &[ProjectId],
         named: &BTreeSet<RevisionId>,
     ) -> Result<BTreeSet<RevisionId>, DeploymentStoreError> {
-        let projects: Vec<&str> = projects.iter().map(ProjectId::as_str).collect();
-        let ids: Vec<&str> = named.iter().map(RevisionId::as_str).collect();
-        let building: Vec<String> = sqlx::query_scalar(
-            "SELECT id FROM revisions WHERE id = ANY($1) AND project = ANY($2) AND status = 'building'",
-        )
-        .bind(ids)
-        .bind(projects)
-        .fetch_all(&self.pool)
-        .await
-        .map_err(unavailable)?;
-        Ok(named.iter().filter(|id| building.iter().any(|found| found == id.as_str())).cloned().collect())
+        self.building_among(projects, named).await
     }
 
     async fn removed(
@@ -248,6 +238,13 @@ impl DeploymentStore for PgStores {
         named: &BTreeSet<RevisionId>,
     ) -> Result<BTreeSet<RevisionId>, DeploymentStoreError> {
         self.removed_among(projects, named).await
+    }
+
+    async fn gone(
+        &self,
+        named: &BTreeSet<(ProjectId, RevisionId)>,
+    ) -> Result<BTreeSet<(ProjectId, RevisionId)>, DeploymentStoreError> {
+        self.gone_among(named).await
     }
 
     async fn alias(&self, project: &ProjectId) -> Result<ProductionAlias, DeploymentStoreError> {

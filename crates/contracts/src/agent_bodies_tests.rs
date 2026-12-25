@@ -159,6 +159,11 @@ fn bodies() -> Vec<Body> {
         sha256: "0f".repeat(32).into(),
         bytes: 1,
     };
+    let (project, revision) = id();
+    let held = gone_builds::HeldBuilds {
+        server: "srv_a".into(),
+        builds: vec![gone_builds::HeldBuild { project, revision }].into(),
+    };
     let one = |line| Batch::split([line]).remove(0);
     let post = |path| (Method::Post, path);
     vec![
@@ -183,6 +188,7 @@ fn bodies() -> Vec<Body> {
             &DiskReport { server: "srv_a".into(), apps: Batch::split([wrote]).remove(0) },
         ),
         body(HYGIENE_ROUTE, &hygiene()),
+        body(gone_builds::GONE_BUILDS_ROUTE, &held),
         body(
             app_states::APPS_ROUTE,
             &AppsReport {

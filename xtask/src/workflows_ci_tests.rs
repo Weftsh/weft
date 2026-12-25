@@ -26,7 +26,7 @@ fn passes_cis_own_workflow() {
 
 /// The `gates` job's script, run with what GitHub would give it. `said` is the plan's word for each leg that may be
 /// skipped, `ended` how that leg ended.
-fn gates(plan: &str, lint: &str, said: [&str; 6], ended: [&str; 6]) -> bool {
+fn gates(plan: &str, lint: &str, said: [&str; 7], ended: [&str; 7]) -> bool {
     let text = ci();
     let jobs = jobs(&text);
     let step = jobs.iter().find(|job| job.name == "gates").unwrap().steps.first().unwrap();
@@ -35,7 +35,9 @@ fn gates(plan: &str, lint: &str, said: [&str; 6], ended: [&str; 6]) -> bool {
     for (name, value) in &step.env {
         let from = value.trim_start_matches("${{ needs.").trim_end_matches(" }}");
         let leg = |name: &str| {
-            ["rust", "shake", "containers", "coverage", "site", "dashboard"].iter().position(|l| *l == name)
+            ["rust", "shake", "shake_dashboard", "containers", "coverage", "site", "dashboard"]
+                .iter()
+                .position(|l| *l == name)
         };
         let given = match (from.strip_prefix("plan.outputs."), from.strip_suffix(".result")) {
             (Some(output), _) => said[leg(output).unwrap()],
@@ -49,15 +51,15 @@ fn gates(plan: &str, lint: &str, said: [&str; 6], ended: [&str; 6]) -> bool {
     command.output().unwrap().status.success()
 }
 
-const ALL: [&str; 6] = ["true"; 6];
-const PASSED: [&str; 6] = ["success"; 6];
+const ALL: [&str; 7] = ["true"; 7];
+const PASSED: [&str; 7] = ["success"; 7];
 
 #[test]
 fn the_required_check_passes_when_every_leg_did_what_the_plan_said() {
     assert!(gates("success", "success", ALL, PASSED));
-    assert!(gates("success", "success", ["false"; 6], ["skipped"; 6]));
-    let some = ["true", "false", "true", "false", "true", "false"];
-    let ended = ["success", "skipped", "success", "skipped", "success", "skipped"];
+    assert!(gates("success", "success", ["false"; 7], ["skipped"; 7]));
+    let some = ["true", "false", "true", "false", "true", "false", "true"];
+    let ended = ["success", "skipped", "success", "skipped", "success", "skipped", "success"];
     assert!(gates("success", "success", some, ended));
 }
 
@@ -65,7 +67,7 @@ fn the_required_check_passes_when_every_leg_did_what_the_plan_said() {
 /// check, which took any skip, passed.
 #[test]
 fn the_required_check_fails_on_a_leg_skipped_that_the_plan_did_not_say_to_skip() {
-    for at in 0..6 {
+    for at in 0..7 {
         for said in ["", "true", "maybe"] {
             let (mut plan, mut ended) = (ALL, PASSED);
             plan[at] = said;
@@ -92,8 +94,12 @@ fn the_required_check_fails_on_a_leg_skipped_that_the_plan_did_not_say_to_skip()
 fn the_tests_of_a_pull_request_are_shaken_from_the_main_it_is_merged_into() {
     let text = ci();
     let jobs = jobs(&text);
-    let shake = jobs.iter().find(|job| job.name == "shake").unwrap();
-    let run = |part: &str| shake.steps.iter().filter_map(|s| s.run.as_deref()).find(|run| run.contains(part));
+    let run = |job: &str, part: &str| {
+        let job = jobs.iter().find(|one| one.name == job).unwrap();
+        job.steps.iter().filter_map(|s| s.run.clone()).find(|run| run.contains(part))
+    };
+    let fetch = run("shake", "git fetch").unwrap();
+    assert_eq!(run("shake_dashboard", "git fetch").as_ref(), Some(&fetch));
     let repo = Repo::new("shake-job");
     repo.branch("change", "main", &["The change"]);
     let base = repo.git(&["rev-parse", "main"]);
@@ -105,7 +111,7 @@ fn the_tests_of_a_pull_request_are_shaken_from_the_main_it_is_merged_into() {
     let clone = repo.shallow("main", "1");
     let env = clone.dir.join(".git/env");
     let ran = program("bash")
-        .args(["-eo", "pipefail", "-c", run("git fetch").unwrap()])
+        .args(["-eo", "pipefail", "-c", &fetch])
         .current_dir(&clone.dir)
         .env("BASE", &base)
         .env("GITHUB_ENV", &env)
@@ -114,7 +120,20 @@ fn the_tests_of_a_pull_request_are_shaken_from_the_main_it_is_merged_into() {
     assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
     assert_eq!(std::fs::read_to_string(env).unwrap(), format!("MAIN={main}\n"));
     assert_eq!(clone.git(&["cat-file", "-t", &main]), "commit");
-    assert_eq!(run("cargo xtask"), Some("cargo xtask shake --base \"$MAIN\""));
+    let shaken = |job| run(job, "cargo xtask").unwrap();
+    assert_eq!(shaken("shake"), "cargo xtask shake --base \"$MAIN\"");
+    assert_eq!(shaken("shake_dashboard"), "cargo xtask shake --dashboard --base \"$MAIN\"");
+}
+
+/// Anyone may read an artifact, and a page that failed may show a key: this job's log says enough. Its caches are the
+/// `dashboard` job's, which that one saves on main.
+#[test]
+fn the_shaken_dashboard_scenarios_leave_no_file_and_no_cache() {
+    let text = ci();
+    let jobs = jobs(&text);
+    let body = &jobs.iter().find(|job| job.name == "shake_dashboard").unwrap().body;
+    assert!(!body.contains("upload-artifact") && !body.contains("actions/cache@"), "{body}");
+    assert!(body.contains("shared-key: ci-dashboard") && body.contains("save-if: false"), "{body}");
 }
 
 #[test]

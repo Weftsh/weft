@@ -9,7 +9,7 @@ fn root() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap()
 }
 
-fn refused(args: &[&str]) -> String {
+pub(super) fn refused(args: &[&str]) -> String {
     let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
     run(root(), &args).unwrap_err().to_string()
 }
@@ -87,7 +87,8 @@ fn takes_the_tests_of_the_files_the_change_adds_or_edits_and_no_others() {
 
 /// Whether CI shakes a pull request that writes `text` to `file`, as its plan sees it: `HEAD` is the merge GitHub made of
 /// `main` and the branch, and `main` got a Rust test after the branch began, which `pull_request.base.sha` often lacks.
-fn wanted_for(name: &str, file: &str, text: &str) -> bool {
+/// It got a dashboard scenario as well.
+pub(super) fn planned_for(name: &str, file: &str, text: &str) -> Wanted {
     let repo = Repo::new(&format!("shake-{name}"));
     repo.write("Cargo.toml", "[workspace]\nmembers = [\"one\", \"runc\"]\nresolver = \"2\"\n");
     for (dir, package) in [("one", "one"), ("runc", containers::CRATE)] {
@@ -98,6 +99,8 @@ fn wanted_for(name: &str, file: &str, text: &str) -> bool {
     let scripted = "crates/features/src/scripted.rs";
     repo.write(scripted, &std::fs::read_to_string(root().join(scripted)).unwrap());
     repo.write("specs/features/there.feature", "Feature: A\n  Scenario: There\n    Given a shop\n");
+    let page = "@browser\nFeature: B\n  Scenario: Page\n    Given a page\n";
+    repo.write("specs/features/dashboard/there.feature", page);
     repo.commit("Two packages");
     let base = repo.git(&["rev-parse", "main"]);
     repo.git(&["checkout", "-q", "-b", "change"]);
@@ -105,14 +108,19 @@ fn wanted_for(name: &str, file: &str, text: &str) -> bool {
     repo.commit("The change");
     repo.git(&["checkout", "-q", "main"]);
     repo.write("one/src/mains.rs", "#[test] fn of_main() {}");
+    repo.write("specs/features/dashboard/mains.feature", page);
     repo.commit("Main goes on");
     repo.merge("main", 1, "change");
     let behind = changed_files(&repo.dir, &base).unwrap().unwrap();
     assert!(behind.contains(&"one/src/mains.rs".to_owned()), "{behind:?}");
     for event in [None, Some("push"), Some("workflow_dispatch")] {
-        assert!(!wanted(&repo.dir, event).unwrap(), "{event:?}");
+        assert_eq!(wanted(&repo.dir, event).unwrap(), Wanted::default(), "{event:?}");
     }
     wanted(&repo.dir, Some("pull_request")).unwrap()
+}
+
+fn wanted_for(name: &str, file: &str, text: &str) -> bool {
+    planned_for(name, file, text).here
 }
 
 #[test]
@@ -161,8 +169,9 @@ fn ci_shakes_a_pull_request_whose_main_is_not_there() {
     let repo = Repo::new("shake-shallow");
     repo.branch("change", "main", &["The change"]);
     let shallow = repo.shallow("change", "1");
-    assert!(wanted(&shallow.dir, Some("pull_request")).unwrap());
-    assert!(!wanted(&shallow.dir, Some("push")).unwrap());
+    let all = Wanted { here: true, dashboard: true };
+    assert_eq!(wanted(&shallow.dir, Some("pull_request")).unwrap(), all);
+    assert_eq!(wanted(&shallow.dir, Some("push")).unwrap(), Wanted::default());
 }
 
 #[test]

@@ -93,6 +93,14 @@ impl Snapshots {
             .collect()
     }
 
+    /// The processes whose id begins with `prefix` that have an image or a record.
+    pub(crate) fn of(&self, prefix: &str) -> BTreeSet<String> {
+        let entries = std::fs::read_dir(&self.dir).into_iter().flatten().flatten();
+        let names = entries.filter_map(|entry| entry.file_name().into_string().ok());
+        let ids = names.map(|name| name.strip_suffix(".json").map(str::to_owned).unwrap_or(name));
+        ids.filter(|id| id.starts_with(prefix)).collect()
+    }
+
     /// Removes what nothing will restore: images with no record (a checkpoint cut short), and the snapshots of
     /// processes whose app is no longer frozen, each also `forget`ten where the runtime keeps one of its own. What
     /// could not be removed, for the log.

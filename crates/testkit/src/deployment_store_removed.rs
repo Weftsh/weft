@@ -126,6 +126,33 @@ pub async fn says_which_of_the_revisions_named_were_removed(store: &impl Deploym
     assert!(removed(&["prj_a"], &[]).await.is_empty());
 }
 
+/// `Gone`, and "hasty": one production serves or can go back to is not, though it was removed.
+pub async fn says_which_of_the_revisions_named_are_gone(store: &impl DeploymentStore) {
+    let ready = RevisionStatus::Ready;
+    made(store, ["rev_1", "rev_2", "rev_3"].map(|id| preview(id, "prj_a", ready))).await;
+    made(store, [revision("rev_4", "prj_a", ready, 1), preview("rev_5", "prj_b", ready)]).await;
+    let gone = async |named: &[(&str, &str)]| {
+        let named = named.iter().map(|(of, id)| (project(of), rev(id))).collect();
+        let found = store.gone(&named).await.unwrap();
+        found.iter().map(|(of, id)| format!("{of}/{id}")).collect::<Vec<_>>()
+    };
+    let all = ["rev_1", "rev_2", "rev_3", "rev_4", "rev_9"].map(|id| ("prj_a", id));
+    assert!(gone(&all).await.is_empty(), "nothing was removed");
+    promoted(store, "prj_a", &["rev_1", "rev_2"]).await;
+    removes(store, None, at(9, "ada")).await.unwrap();
+    assert_eq!(gone(&all).await, ["prj_a/rev_3"], "production serves rev_2 and can go back to rev_1");
+    // One nobody promoted anything of has no alias yet.
+    store.remove_branch(&project("prj_b"), BRANCH, None, at(9, "ada")).await.unwrap();
+    assert_eq!(gone(&[("prj_a", "rev_3"), ("prj_b", "rev_5")]).await, ["prj_a/rev_3", "prj_b/rev_5"]);
+    assert!(gone(&[("prj_a", "rev_5"), ("prj_b", "rev_3")]).await.is_empty(), "each of its own project");
+    assert!(gone(&[]).await.is_empty());
+    let mut alias = store.alias(&project("prj_a")).await.unwrap();
+    let read = alias.version();
+    alias.rollback(read).unwrap();
+    store.save_alias(&project("prj_a"), &alias, read).await.unwrap();
+    assert_eq!(gone(&all).await, ["prj_a/rev_2", "prj_a/rev_3"], "production let go of rev_2");
+}
+
 /// Its status is its own, and its name stays away.
 pub async fn keeps_a_deployment_removed_whose_build_ends_later(store: &impl DeploymentStore) {
     made(store, [preview("rev_1", "prj_a", RevisionStatus::Building)]).await;
@@ -264,6 +291,7 @@ macro_rules! removed_deployments_contract {
             $crate::__contract_cases!(deployment_store_removed; async $make, $run;
                 removes_every_deployment_of_a_branch_in_one_step,
                 says_which_of_the_revisions_named_were_removed,
+                says_which_of_the_revisions_named_are_gone,
                 keeps_a_deployment_removed_whose_build_ends_later,
                 never_removes_productions_build_of_a_promoted_preview,
                 removes_only_up_to_the_newest_that_is_named,
@@ -281,6 +309,7 @@ macro_rules! removed_deployments_contract {
             $crate::__contract_cases!(deployment_store_removed; sync $make;
                 removes_every_deployment_of_a_branch_in_one_step,
                 says_which_of_the_revisions_named_were_removed,
+                says_which_of_the_revisions_named_are_gone,
                 keeps_a_deployment_removed_whose_build_ends_later,
                 never_removes_productions_build_of_a_promoted_preview,
                 removes_only_up_to_the_newest_that_is_named,

@@ -28,6 +28,8 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
 - **A Rust test or a `weft-features` scenario you add or edit holds on a busy machine**: run `cargo xtask shake` before you
   push it, as CI does; `--scenario <file>:<line>` runs one scenario. One that fails there waits for a time; let it wait
   for what the code itself says, or hold the clock (`ManualClock`). A wider limit is no fix.
+- **So does a dashboard scenario**: `cargo xtask shake --dashboard` when you add or edit one or a step of one, as CI does
+  (`--scenario <file>:<line>` for one alone). Let it wait for what the page itself says.
 - **A test that holds code to a time limit, or counts how often it asks again, has a clock of its own**: a busy machine uses
   up 10 ms, or 2 seconds, while the code is right. In Rust `#[tokio::test(start_paused = true)]` and tokio's `Instant`; over a
   real socket also a blocking task, as tokio moves that clock on while nothing else runs (`client_tests.rs` of
