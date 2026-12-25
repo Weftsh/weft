@@ -87,6 +87,7 @@ pub mod metrics;
 pub mod moves_led;
 pub mod moving;
 mod moving_relief;
+mod moving_reported;
 mod moving_spreads;
 mod moving_target;
 mod moving_undrain;

@@ -209,6 +209,7 @@ async fn in_edge_mode_a_domain_is_verified_at_the_edge_address_and_at_no_server(
         since: plane.state.clock.now(),
         ending: None,
         names_left: None,
+        read_at: None,
     };
     plane.state.servers.start_edge(&edge).await.unwrap();
     plane.add_domains().await;

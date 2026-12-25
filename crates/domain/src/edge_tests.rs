@@ -57,6 +57,7 @@ fn record(holder: Option<&str>, standby: Option<&str>) -> EdgeRecord {
         since: Timestamp::from_millis(0),
         ending: None,
         names_left: None,
+        read_at: None,
     }
 }
 

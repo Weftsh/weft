@@ -274,19 +274,7 @@ where
         let Some(moving) = self.servers.find_move(id).await?.filter(|m| &m.team == self.team) else {
             return Ok(false);
         };
-        let (from_target, event) = match &step {
-            MoveStep::Staged => (true, MoveEvent::Stage),
-            MoveStep::Stopped => (false, MoveEvent::Switch),
-            MoveStep::Running => (true, MoveEvent::Start),
-            MoveStep::Failed(_) => (true, MoveEvent::Cancel),
-        };
-        if server != if from_target { &moving.to } else { &moving.from } {
-            return Ok(false);
-        }
-        if let MoveStep::Failed(why) = &step {
-            return self.cancel(&moving, &format!("{} could not stage its build: {why}", moving.to)).await;
-        }
-        Ok(self.servers.advance(id, event, self.clock.now(), None).await?)
+        self.take_step(&moving, server, &step).await
     }
 
     /// A build again for `server` of a revision of `project` that runs as `apps` failed: if it was for a move onto

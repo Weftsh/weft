@@ -67,11 +67,12 @@ impl ScenarioRouters {
     }
 }
 
-/// Placed there through the store before its deploy, which then keeps to that server and figure: nobody can set an app's
-/// memory yet.
+/// Said by its project and placed there, both through the store, before its deploy, which then keeps to that server and
+/// figure: nobody can set an app's memory yet. Set aside alone, it would be less once the deploy is live (decision 0257).
 #[given(regex = r"^(srv_\d+) with (\d+) MB runs shop's production, with (\d+) MB set aside for it$")]
 async fn runs_shop_with(world: &mut Weft, id: String, has_mb: u64, memory_mb: u64) {
     join(world, &id, has_mb).await;
+    super::placement::shops_production_is_set_to(world, memory_mb.to_string()).await;
     let state = world.control_plane.as_ref().expect("the control plane is not running");
     let project = state.projects().get(&TeamId::first(), "shop").await.unwrap().id;
     let (environment, server) = (EnvTarget::Production, ServerId::parse(&id).unwrap());
