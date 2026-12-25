@@ -10,7 +10,7 @@
 //! writes a stop down and taken again once the disk stays above its floor with it: taken sooner, it would put the disk
 //! back under, and the next look would stop another app for the little it wrote.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
@@ -20,6 +20,7 @@ use weft_domain::{DiskFloor, FreeDisk, Short, Written, grew_most};
 use weft_folders::Folder;
 
 use crate::Agent;
+use crate::builds_here::remove_build;
 
 /// How long a build no routing table here names is kept at least: one just made is reported before any table names it.
 const KEPT_AT_LEAST: Duration = Duration::from_secs(60 * 60);
@@ -207,24 +208,26 @@ impl Agent {
     }
 
     /// Removes builds of revisions the last routing table does not name, made more than an hour ago, run by no
-    /// process and not waiting to be kept in the team's bucket, oldest first, until the disk is above the floor.
+    /// process, copied for no command and not waiting to be kept in the team's bucket, oldest first, until the disk is above the floor.
     /// Whether it removed any. Nothing without a routing table, which says what may go.
     fn free_builds(&self) -> bool {
-        let Some(table) = self.last_routes() else { return false };
-        let routed: BTreeSet<String> =
-            table.every_route().map(|route| Upstreams::key(&route.project, &route.revision)).collect();
+        // Not told what this server uses, it removes nothing: a build may be the one an app is running from.
+        let Some(used) = self.used_builds() else { return false };
         let data = &self.config.data_dir;
-        // Not told what runs, it removes nothing: a build may be the one an app is running from.
-        let Some(running) = self.apps.running_apps() else { return false };
         let mut removed = false;
         for (_, key) in removable_builds(data, SystemTime::now()) {
-            if routed.contains(&key) || running.contains(&key) {
+            if used.contains(&key) {
                 continue;
             }
             if self.floor.short().is_none() {
                 break;
             }
             let Some((project, revision)) = key.split_once('/') else { continue };
+            let _turn = self.deletion_turn();
+            // A job may have begun to make it again since, or a command to run in a copy of it.
+            if self.apps.builds(&key) || self.apps.build_logs.printing(project, revision) {
+                continue;
+            }
             match remove_build(data, project, revision) {
                 Ok(()) => {
                     removed = true;
@@ -263,25 +266,6 @@ fn removable_builds(data_dir: &Path, now: SystemTime) -> Vec<(SystemTime, String
     }
     found.sort();
     found
-}
-
-/// Removes a build: its `<revision>.deploy.json` first, so the agent reads the build as missing from then on, then
-/// its folder, then what was kept beside it (`<revision>.env.json`, its variables, its log and the rest).
-fn remove_build(data_dir: &Path, project: &str, revision: &str) -> std::io::Result<()> {
-    let builds = data_dir.join("builds").join(project);
-    std::fs::remove_file(builds.join(format!("{revision}.deploy.json")))?;
-    weft_folders::remove(&builds.join(revision))?;
-    for file in std::fs::read_dir(&builds)?.flatten() {
-        let name = file.file_name();
-        let beside = name
-            .to_str()
-            .and_then(|name| name.strip_prefix(revision))
-            .is_some_and(|rest| rest.starts_with('.'));
-        if beside && file.file_type().is_ok_and(|kind| kind.is_file()) {
-            std::fs::remove_file(file.path())?;
-        }
-    }
-    Ok(())
 }
 
 /// Keeps the reserve: a file of `RESERVE_BYTES` whose blocks are allocated, not one with holes in it. Where the

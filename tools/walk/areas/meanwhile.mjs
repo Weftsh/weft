@@ -1,12 +1,13 @@
 // What goes on on a server while it builds something that takes minutes, and what its agent waits for no longer than it
 // should: a repository that says nothing, a build it lacks, an app that prints, an agent that stops half way.
 // Covers: bins/agent/src/{building,build_logs,missing,minutes,last_words,restarts,crons,app_states,lines,sealed}
+// Covers: bins/agent/src/{gone_builds,builds_here}
 // Covers: crates/domain/src/{log_line,app_states} crates/contracts/src/app_states crates/ports/src/app_states
 // Covers: crates/application/src/{rebuilds,builds} bins/control-plane/src/http/app_states
 // Covers: crates/adapters/postgres/src/app_states crates/adapters/{git,process}
 import fs from "node:fs";
 import http from "node:http";
-import { address, area, built, check, commit, deploy, done, equal, git, heard, hostOf, includes, lacks, PATIENCE, push, put, quietly, repo, sleep, step, until, write } from "../lib.mjs";
+import { address, area, built, check, commit, deploy, deployments, done, equal, git, heard, hostOf, includes, lacks, PATIENCE, push, put, quietly, repo, run, sleep, step, until, write } from "../lib.mjs";
 import { GITHUB, newcomer, server } from "../team.mjs";
 
 area("meanwhile", "What goes on while a server builds, and what is not waited for", { told: true });
@@ -222,6 +223,28 @@ for (const [signal, words] of [["SIGTERM", "asked to stop"], ["SIGKILL", "stoppe
     });
   }, { timeout: 250_000 });
 }
+await step("a removed preview's build leaves the server once its agent asks, while production answers and keeps its own", async () => {
+  const builds = () => fs.readdirSync(`${box.data}/builds`).flatMap((p) => fs.readdirSync(`${box.data}/builds/${p}`));
+  const has = (id) => builds().some((f) => f.startsWith(id));
+  const production = (await deployments("mw-two", mine())).find((d) => d.production)?.id;
+  await git(two.work, "checkout", "-q", "-b", "leaves");
+  await push(two.work, two.name, "leaves");
+  const one = await deploy(two.name, ["--branch", "leaves"], mine());
+  await git(two.work, "checkout", "-q", "main");
+  check(has(one.id), "the preview's build was never on the server");
+  await bea.weft("previews remove mw-two leaves", { code: 0 });
+  await until("its address to answer nobody", async () => (await at(hostOf(one.url))).status === 404, { timeout: 60_000 });
+  // Its process ends a little after its address, and keeps the build until then.
+  const runs = async () => (await quietly(() => run("runc", ["--root", `${box.data}/containers/state`, "list", "-q"]))).out;
+  await until("its process to end", async () => { const now = await runs(); return now.includes(production) && !now.includes(one.id); }, { timeout: 90_000 });
+  // Its agent asks every ten minutes, and as it starts.
+  await visited(two, async () => {
+    await box.stop(["running"]);
+    await box.starts();
+    await until("its build to leave", async () => !has(one.id), { timeout: 60_000 });
+  });
+  check(has(production), "production's own build left with it");
+}, { timeout: 250_000 });
 await step("a repository that answers nothing fails its deploy in a few minutes, saying so, and the deploy after it goes ahead", async () => {
   await repo(MUTE, files("mute"));
   await bea.weft(`projects create ${MUTE} --repo acme/${MUTE}`, { code: 0 });
