@@ -755,3 +755,7 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   to remove paths: .../unified/weft/..., .../systemd/weft/...". runc cannot delete a container while another's processes are
   in a cgroup it had, in any hierarchy. Give each server its own in all of them, `systemd` and `unified` too, and delete in
   the mount view it was made in (`WEFT_E2E_VIEW`). `ownHierarchies` in `tools/walk/team.mjs` still leaves those two out.
+- `an install key works only on a call signed with the key pair the agent makes`, a 401 when the agent API is called by hand
+  with a server's key: each call is signed (decision 0181), which curl cannot. `node tools/e2e/as-server.mjs <folder> GET
+  /v1/agent/routes` signs and sends one, with the server's key in `<folder>/key` (`docs/e2e/stack.md` says how to get it).
+  The operator's token (`$WEFT_E2E/agent-token`) gets in unsigned, but does not try who may call.
