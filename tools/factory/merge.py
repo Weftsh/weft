@@ -14,13 +14,15 @@ When main has moved since that CI, --act runs `cargo xtask check` on the pull re
 once nothing else stands in the way. When both sides changed Rust or what cargo builds it by, main since that CI and the
 pull request since it left main, it runs `cargo check --locked --workspace --tests` there too, in what is left of the ten
 minutes: some 3 minutes the first time, and the next run goes on from what is built. Then it looks at everything again.
-Both need Rust.
+Both need Rust. When both sides added a migration, it runs neither: main has to be merged in, so that CI tries the two on
+one database.
 
 It prints a line for each thing that stands in the way. The last line is the answer, the number and what to do next:
   yes      it may merge. Nothing was changed
   no       it may not. Nothing was changed
   merged   it is on main: stop
-  repair   its CI or a check failed, or it conflicts. It is still yours: repair it, then run this again
+  repair   its CI or a check failed, it conflicts, or main has a migration that it was not tested with. It is still
+           yours: repair it, then run this again
   handed   the next agent has it, and a comment there says why: stop
   wait     something is not finished yet. It is still yours: run this again
   stopped  an open issue has the label stop-all: stop
@@ -83,6 +85,7 @@ RULES = re.compile(
     r"|tools/[^/]+\.sh$|tools/factory-check|tools/walk/[^/]+$)"
 )
 MIGRATION = re.compile(r"(^|/)migrations/")
+MIGRATIONS = "crates/adapters/postgres/migrations"
 # The check `walk` and the jobs before it in walk.yml, which QA reads. The same line is in claim.py and brief.py.
 WALK = re.compile(r"walk(-build|-runner( \(\d+\))?)?")
 CI_RUNS = "CI is not finished"
@@ -303,21 +306,49 @@ def when(said):
     return datetime.fromisoformat(said.replace("Z", "+00:00"))  # A Mac's own Python 3.9 knows no Z.
 
 
+def changed(since, to, how=(), of=()):
+    # Without renames: a file that got another name is one that went and one that came.
+    return set(must("diff-tree", "-r", "-z", "--no-renames", "--name-only", *how, since, to, "--", *of).split("\0")) - {""}
+
+
+def left_main(seen):
+    return must("merge-base", seen.main, seen.sha).strip()
+
+
+def main_at_ci(seen):
+    """The commit of main that the CI of the commit saw, or None when that cannot be told."""
+    if not seen.until:
+        return None
+    until = f"--min-age={int(seen.until.timestamp())}"
+    return must("rev-list", "--first-parent", "-n", "1", until, seen.main).strip() or None
+
+
 def both_compiled(seen):
     """Whether main since the CI of the commit, and the commit since it left main, both changed what is compiled."""
-
-    def changed(since, to):
-        # Without renames: a file that got another name is one that went and one that came.
-        names = must("diff-tree", "-r", "-z", "--no-renames", "--name-only", since, to).split("\0")
-        return any(COMPILED.search(name) for name in names)
-
-    if not changed(must("merge-base", seen.main, seen.sha).strip(), seen.sha):
+    if not any(map(COMPILED.search, changed(left_main(seen), seen.sha))):
         return False
-    if not seen.until:
-        return True
-    until = f"--min-age={int(seen.until.timestamp())}"
-    saw = must("rev-list", "--first-parent", "-n", "1", until, seen.main).strip()
-    return not saw or changed(saw, seen.main)
+    saw = main_at_ci(seen)
+    return not saw or any(map(COMPILED.search, changed(saw, seen.main)))
+
+
+def migrations_apart(seen):
+    """Why the migrations that both sides added have to run together in CI first, or None. A start with an empty database
+    is the only test of the two, and `cargo xtask check` makes none (decision 0112)."""
+    added = lambda since, to: changed(since, to, ["--diff-filter=A"], [MIGRATIONS])
+    left = left_main(seen)
+    if not (ours := added(left, seen.sha)):
+        return None
+    # What the branch merged in is no news, though its CI may have begun within the minute that `ci_saw` takes off.
+    mains = added(left, seen.main)
+    if mains and (saw := main_at_ci(seen)):
+        mains &= added(saw, seen.main)
+    if not mains:
+        return None
+    return (
+        f"main has a migration that the CI of this one did not see ({', '.join(sorted(mains))}), and this one adds"
+        f" {', '.join(sorted(ours))}: merge main in and push, so that CI runs on the two together. Where both replace the"
+        " same constraint, the new one keeps what main's allows"
+    )
 
 
 def clean_revert(head, main):
@@ -547,6 +578,8 @@ def on_main_now(number, seen, started):
         return "conflicts with main", "repair"
     if made.returncode:
         raise Failed(f"git merge-tree failed: {' '.join(made.stderr.split())[:300]}")
+    if why := migrations_apart(seen):
+        return why, "repair"
     who = ("-c", "user.name=merge.py", "-c", "user.email=merge.py@localhost")
     parents = ("-p", seen.main, "-p", seen.sha)
     both = must(*who, "commit-tree", *parents, "-m", "Joined for a check", made.stdout.split("\0")[0]).strip()
