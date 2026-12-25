@@ -1,7 +1,7 @@
 # 0215: The pipeline gives no key to code it did not write, and gets faster doing it
 
 Date: 2026-12-21. Status: accepted. Amends 0060, 0069, 0105, 0113 and 0208. Which runs wait
-for which changed by decision 0264; how the deploy's control plane is compiled, by decision 0266.
+for which changed by decision 0264; how a release is started, below, on 2026-12-25 (#452); how the deploy's control plane is compiled, by decision 0266.
 
 ## Question
 
@@ -23,9 +23,26 @@ than the one deployed (a re-run of an old CI run did), to unpack anything but pl
 control plane built without the release key. Its scripts are staged in a folder only root can enter, not in `/tmp`.
 
 **A key is reachable from `main` alone.** The deploy key belongs to the `production` environment, the release's
-signing key to `release`, each open to `main` (and `release/v*` for a release) only. The workflows ask for them there;
-moving the secrets into the environments, and protecting `release/v*`, is the maintainer's to do in GitHub's settings.
+signing key to `release`, each open to `main` only. The workflows ask for them there; moving the secrets into the
+environments, and limiting each to `main`, is the maintainer's to do in GitHub's settings.
 A secret is given to the one step that uses it, never to a job. A release refuses a version that already has a tag.
+
+**A release is made by `main`'s own workflow, from a commit `main` has** (amended 2026-12-25, #452). Until then it was
+started on `release/v<version>`, so what signed was that branch's copy of `release.yml`, and nothing compared the branch
+with `main`. Now it is started on `main` alone, with the commit to release as an input, by its full id:
+
+- The first job takes a commit on `main`'s first-parent line, or one that differs by `CHANGELOG.md` alone from the newest
+  commit of that line it holds (`tools/lib/release-commit.sh`). A commit that is only inside a merged branch never passed
+  the gates as `main`, and is held to the same comparison. Any other is refused, naming the files, before anything is
+  built. So a fix, or the recordings of a walk, reach a release through `main`, and its branch then takes `main` in.
+- That job runs its own commit's scripts and none of the other's. Every job after it checks out, builds, signs and tags the
+  commit it took, whatever is pushed meanwhile.
+- A rehearsal on `main` signs with Weft's key, so it is held to the same. On another branch only a rehearsal starts: it
+  gets no key and takes any commit, which is how a change to the workflow is tried.
+- GitHub's own word for a run's commit is `main`'s newest. So the provenance of a release's files and of the npm package
+  names the commit of `main` the run was started on, whose workflow made them, and not the released one. That one is in the
+  run's name, in the tag, and in every program built from it (`WEFT_COMMIT`).
+- `main`'s workflow builds the commit's tree, so a commit from before a change that both need may not build. A newer one does.
 
 **What runs is what was read.** Every action is pinned to a commit, its release beside it (`tools/pin-actions.sh`
 writes them, and moves them on purpose). Every checkout leaves no token behind. Every step runs under

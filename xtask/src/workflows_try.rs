@@ -6,7 +6,7 @@ use super::super::supply::job_grants;
 use super::Job;
 
 const SCRIPT: &str = "tools/lib/try-release.sh";
-const JOBS: [&str; 2] = ["try-linux", "try-macos"];
+pub(super) const JOBS: [&str; 2] = ["try-linux", "try-macos"];
 
 pub(super) fn problems(jobs: &[Job]) -> Vec<(usize, String)> {
     let mut found = Vec::new();

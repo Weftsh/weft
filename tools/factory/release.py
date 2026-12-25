@@ -33,9 +33,10 @@ or one named that is not in the release. A branch of that name that is there is 
            that changes more than CHANGELOG.md
   holds    every pull request in it, with the newest verdict of each. One that came inside another stands under it
   cut      how many lines were left out to stay under 8,000 characters. --all prints them. No `read` is ever left out
-`suites` and `publish` look at the newest commit of the release's branch. A run counts only on that commit, and by its name.
+`suites` and `publish` look at the newest commit of the release's branch. A run counts only on that commit, and by its name:
+the Release workflow is started on main and given the commit, so its run is main's to GitHub, and its name says the commit.
 `suites` prints a line for each suite and for the rehearsal: passed, running, waiting, failed or missing, and the run. It
-starts what is missing, and with --again what failed too. Which suites those are stands in that commit's release.yml.
+starts what is missing, and with --again what failed too. Which suites those are stands in main's release.yml.
 The suite `walk` is one of them: it starts the walk with the others, unless one that somebody committed fits the commit.
 Then it says "walked by hand at <commit>".
 
@@ -646,10 +647,17 @@ def contents(repo, asked):
 
 # What runs on GitHub for a release
 
+RELEASE = "release.yml"
+
+
+def called(kind, version, commit):
+    """The name release.yml gives the run that rehearses or releases the version from the commit."""
+    return f"{kind} {version} at {commit}"
+
 
 def start(repo, asked, workflow, name, inputs):
-    """Starts the workflow on the release's branch, or says that --apply would."""
-    branch = f"release/v{asked.version}"
+    """Starts the workflow, or says that --apply would: the Release workflow on main, another on the release's branch."""
+    branch = "main" if workflow == RELEASE else f"release/v{asked.version}"
     if not asked.apply:
         print(f"would    start {name} on {branch}")
         return
@@ -660,8 +668,8 @@ def start(repo, asked, workflow, name, inputs):
     try:
         github("POST", f"repos/{repo}/actions/workflows/{workflow}/dispatches", f"ref={branch}", *fields)
     except Failed as why:
-        if "Unexpected inputs" in str(why) and "unwalked" in inputs:
-            raise Failed(f"nothing was started: {workflow} on {branch} does not take --unwalked ({why})") from why
+        if "Unexpected inputs" in str(why):
+            raise Failed(f"nothing was started: {workflow} on {branch} does not take what it was given ({why})") from why
         raise
     for _ in range(10):
         time.sleep(3)
@@ -693,13 +701,13 @@ RECORD = "tools/walk/recorded/walked"
 STATES = ("passed", "running", "waiting", "failed")
 
 
-def waits_on(commit):
-    """The jobs of heavy.yml a release waits on, as the workflow itself has them at the commit. The walk is one of them
-    where the workflow takes the suite's, which is not in its list because a committed walk can stand in for it."""
-    workflow = git("show", f"{commit}:.github/workflows/release.yml")
+def waits_on():
+    """The jobs of heavy.yml a release waits on, as the workflow itself has them on main, where it runs. The walk is one of
+    them where the workflow takes the suite's, which is not in its list because a committed walk can stand in for it."""
+    workflow = git("show", f"refs/remotes/origin/main:.github/workflows/{RELEASE}")
     said = re.findall(r"^ +WAITS_ON:(.*)$", workflow, re.M)
     if len(said) != 1 or not re.fullmatch(r"( [a-z0-9-]+)+", said[0]):
-        raise Failed(f"release.yml at {commit[:10]} has no one line WAITS_ON that names the suites a release waits on")
+        raise Failed(f"{RELEASE} on main has no one line WAITS_ON that names the suites a release waits on")
     takes_walk = re.search(r"^[^#\n]*\btools/lib/release-walk\.sh\b", workflow, re.M)
     return said[0].split() + ([WALK] if takes_walk else [])
 
@@ -734,7 +742,7 @@ def unwalked(repo, asked, commit):
     """Why the workflow's first job would refuse the commit for want of a walk, in the words of the script it asks, or ""."""
     with walk_scripts(commit) as tools:
         by = tools / "by"
-        about = {"GITHUB_REPOSITORY": repo, "GITHUB_SHA": commit, "GITHUB_REF_NAME": f"release/v{asked.version}"}
+        about = {"GITHUB_REPOSITORY": repo, "RELEASE_BRANCH": f"release/v{asked.version}"}
         about |= {"GITHUB_OUTPUT": str(by), "GITHUB_STEP_SUMMARY": os.devnull}
         # It ends in 1 when nobody walked it, which is an answer too. Only what it hands on says that somebody did.
         run = 'bash "$0" "$1" 2>&1 || true'
@@ -758,15 +766,12 @@ def state(run, ended):
 def standing(repo, version, commit):
     """For each suite, by the name it is started with, and for the rehearsal: its state, and the run and jobs that say so."""
 
-    def here(workflow):
-        found = [run for run in runs(repo, workflow, f"?head_sha={commit}") if run["head_sha"] == commit]
-        return [(run, jobs_of(repo, run)) for run in found]
-
     def counts(found):
         return min(found, key=lambda one: STATES.index(one[0]), default=("missing", None, []))
 
-    heavy, stand = here("heavy.yml"), {}
-    for job in waits_on(commit):
+    here = [run for run in runs(repo, "heavy.yml", f"?head_sha={commit}") if run["head_sha"] == commit]
+    heavy, stand = [(run, jobs_of(repo, run)) for run in here], {}
+    for job in waits_on():
         suite, found = job.removesuffix("-judge"), []
         for run, jobs in heavy:
             how = state(run, next((one["conclusion"] for one in jobs if one["name"] == job), None))
@@ -776,14 +781,16 @@ def standing(repo, version, commit):
                 found.append((how, run, jobs))
         stand[suite] = counts(found)
     # Some of its jobs are skipped in every rehearsal, so it is the run that has to end well.
-    rehearsals = [(run, jobs) for run, jobs in here("release.yml") if run["display_title"] == f"Rehearse {version}"]
-    stand["rehearsal"] = counts([(state(run, run["conclusion"]), run, jobs) for run, jobs in rehearsals])
+    name = called("Rehearse", version, commit)
+    rehearsals = [run for run in runs(repo, RELEASE) if run["display_title"] == name]
+    stand["rehearsal"] = counts([(state(run, run["conclusion"]), run, jobs_of(repo, run)) for run in rehearsals])
     return stand
 
 
 def suites(repo, asked):
     version = asked.version
-    git("fetch", "--no-tags", "origin", f"+refs/heads/release/v{version}:refs/remotes/origin/release/v{version}")
+    heads = [f"+refs/heads/{name}:refs/remotes/origin/{name}" for name in ("main", f"release/v{version}")]
+    git("fetch", "--no-tags", "origin", *heads)
     commit = git("rev-parse", f"refs/remotes/origin/release/v{version}^{{commit}}").strip()
     stand = standing(repo, version, commit)
     print("commit  ", commit)
@@ -802,7 +809,8 @@ def suites(repo, asked):
     if heavy:
         start(repo, asked, "heavy.yml", f"Heavy suites: {heavy}", {"suites": heavy})
     if "rehearsal" in wanted:
-        start(repo, asked, "release.yml", f"Rehearse {version}", {"version": version, "rehearse": "true"})
+        given = {"version": version, "commit": commit, "rehearse": "true"}
+        start(repo, asked, RELEASE, called("Rehearse", version, commit), given)
     failed = [what for what, how in left.items() if how == "failed" and not (asked.again and asked.apply)]
     if failed:
         return 1, f"Failed: {', '.join(failed)}. See to why, then start it again with --again --apply."
@@ -818,10 +826,9 @@ def tagged(repo, version):
     return github("GET", f"repos/{repo}/git/ref/tags/v{version}", missing_is_fine=True)[0] != 404
 
 
-def against_it(repo, asked):
+def against_it(repo, asked, tip, to_read, names):
     """What speaks against releasing the newest commit of the branch."""
     version = asked.version
-    _, tip, to_read, names, _ = looked_into(repo, version)
     named = " ".join(asked.read).split()
     print("commit  ", tip)
     if named:
@@ -846,9 +853,10 @@ def against_it(repo, asked):
 
 
 def publish(repo, asked):
-    version, name = asked.version, f"Release {asked.version}"
+    version = asked.version
     # The runs first: a release that comes out meanwhile is then one whose run is not over.
-    ours = [run for run in runs(repo, "release.yml") if run["display_title"] == name]
+    # The name of one from before #452 ends with the version.
+    ours = [run for run in runs(repo, RELEASE) if f"{run['display_title']} at ".startswith(called("Release", version, ""))]
     release = next((one for one in every(f"repos/{repo}/releases") if one["tag_name"] == f"v{version}" and not one["draft"]), None)
     mac = release and any(file["name"] == f"weft-cli-{version}-aarch64-apple-darwin.tar.gz" for file in release["assets"])
     is_out = f"v{version} is " + ("out" if mac else "out for Linux and not for the Mac" if release else "not out")
@@ -864,18 +872,19 @@ def publish(repo, asked):
         return 2, f"{is_out}, and its run is not over. Look again later."
     if release:
         if not any(run["conclusion"] == "success" for run in ours):
-            why = "its run failed: see to those jobs" if ours else f"no run is named {name}: see how it was made"
+            why = "its run failed: see to those jobs" if ours else f"no run is named Release {version}: see how it was made"
             return 1, f"{is_out}, and {why}. Nothing starts one more."
         return (0, f"{is_out}, and its run ended well.") if mac else (2, f"{is_out}. Look again later.")
     if ours and not asked.again:
         return 1, f"{is_out}, and its run is over. See to why, then start one more with --again --apply."
-    against = list(against_it(repo, asked))
+    _, tip, to_read, names, _ = looked_into(repo, version)
+    against = list(against_it(repo, asked, tip, to_read, names))
     for why in against:
         print("against ", why)
     if against:
         return 1, f"Nothing was started: see to what stands under \"against\" ({len(against)}), then run this again."
     unwalked = {} if asked.unwalked is None else {"unwalked": asked.unwalked}
-    start(repo, asked, "release.yml", name, {"version": version, **unwalked})
+    start(repo, asked, RELEASE, called("Release", version, tip), {"version": version, "commit": tip, **unwalked})
     if not asked.apply:
         return 2, "Nothing speaks against it, and nothing was started: --apply starts it."
     return 2, f"v{version} is being released. Run this again later: it says when it is out."
