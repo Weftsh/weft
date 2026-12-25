@@ -7,7 +7,7 @@
 //! A header a library reads for something only a platform knows (the visitor's address, above all) joins the table.
 
 use weft_contracts::{
-    BYPASS_HEADER, CALLER_HEADER, IDENTITY_HEADER, LOCAL_KEY_HEADER, SET_BYPASS_COOKIE_HEADER,
+    BYPASS_HEADER, CALLER_HEADER, FROZEN_HEADER, IDENTITY_HEADER, LOCAL_KEY_HEADER, SET_BYPASS_COOKIE_HEADER,
 };
 use weft_domain::cloudflare::CONNECTING_IP;
 
@@ -41,8 +41,6 @@ pub(crate) const JOB_ATTEMPT: &str = "x-weft-job-attempt";
 
 /// On an answer: how a prerendered function's was found, as Vercel says it (decision 0148).
 pub(crate) const CACHE_HEADER: &str = "x-vercel-cache";
-/// On an answer to an uptime check: the app is asleep (decision 0055).
-pub(crate) const FROZEN: &str = "x-weft-frozen";
 
 /// What the app is told of who asked and how: their address, by each name it is read by, and what they asked.
 pub(crate) const FORWARDED_FOR: &str = "x-forwarded-for";
@@ -78,12 +76,13 @@ pub(crate) enum Whose {
 }
 
 /// The names, whole.
-const NAMED: [(&str, Whose); 35] = [
+const NAMED: [(&str, Whose); 36] = [
     (IDENTITY_HEADER, Whose::Weft),
     (CALLER_HEADER, Whose::Weft),
     (BYPASS_HEADER, Whose::Weft),
     (SET_BYPASS_COOKIE_HEADER, Whose::Weft),
     (LOCAL_KEY_HEADER, Whose::Weft),
+    (FROZEN_HEADER, Whose::Weft),
     (FUNCTION_HEADER, Whose::Weft),
     (HOP_CALLER, Whose::Weft),
     (HOP_VISITOR, Whose::Weft),

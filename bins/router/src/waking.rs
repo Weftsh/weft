@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use weft_contracts::FROZEN_HEADER;
 
-use crate::names::FROZEN;
 use crate::proxy::plain;
 
 /// How long a browser waits on a waking app before it is shown the waking page.
@@ -127,7 +127,7 @@ pub(crate) fn filled_disk() -> Response {
 /// An uptime check of an app that is asleep (decision 0055): answered here, as up, so the check never wakes it.
 pub(crate) fn asleep() -> Response {
     let mut response = plain(StatusCode::OK, "This app is asleep; a visitor's request wakes it.");
-    response.headers_mut().insert(FROZEN, HeaderValue::from_static("1"));
+    response.headers_mut().insert(FROZEN_HEADER, HeaderValue::from_static("1"));
     response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     response
 }
