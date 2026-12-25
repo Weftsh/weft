@@ -25,7 +25,7 @@ pub(super) struct Parts {
     pub(super) led: Vec<Placement>,
     /// Each app that moves to the asking server and is led to the one it leaves still, with that one.
     coming: BTreeMap<(ProjectId, EnvTarget), ServerId>,
-    /// What the asking server sets aside for each app; nothing for a table no server asks for.
+    /// What the asking server holds each app to; nothing for a table no server asks for.
     pub(super) memory: Memory,
 }
 
@@ -34,8 +34,8 @@ impl Parts {
     /// for. A server forwards to the target's address, so a target that never said where it is is forwarded to by none.
     pub(super) fn of(read: &TeamReading, asking: Option<&ServerId>) -> Self {
         let Some(asking) = asking else { return Self::default() };
-        let TeamReading { placements, spreads, servers: records, moving: all, .. } = read;
-        let memory = Memory::on(asking, placements, spreads, all);
+        let TeamReading { routed, says, placements, spreads, servers: records, moving: all, .. } = read;
+        let memory = Memory::on(asking, placements, spreads, all).told(asking, placements, says, routed);
         let led = as_led(placements.clone(), all);
         let mine: Vec<_> = all.iter().filter(|m| m.touches(asking)).collect();
         // Whoever forwards a production's domains follows it wherever it goes, by a table that says so before the one

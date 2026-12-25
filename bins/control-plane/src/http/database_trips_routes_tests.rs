@@ -55,7 +55,7 @@ async fn trips(size: usize) -> (usize, usize) {
 
 /// What a server's table costs its team: with nothing that needs a read of its own, once a domain pins a production
 /// (the newest moves off its servers), and once a production spreads too (what the servers said of their apps).
-const TABLES: [(&str, usize); 3] = [("plain", 16), ("pinned", 17), ("spread", 18)];
+const TABLES: [(&str, usize); 3] = [("plain", 17), ("pinned", 18), ("spread", 19)];
 
 #[tokio::test]
 async fn a_table_makes_its_number_of_trips_for_one_project_and_for_twenty() {
