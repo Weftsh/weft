@@ -23,7 +23,8 @@ TOOLS = pathlib.Path(__file__).resolve().parent.parent
 COPY = tempfile.TemporaryDirectory(prefix="a copy of tools ")
 # Not when this file's tests are over: other files' tests use it too, and may come after them in the same process.
 atexit.register(COPY.cleanup)
-for part in ("factory", "lib", "release-notes.sh"):
+pathlib.Path(COPY.name, "walk").mkdir()
+for part in ("factory", "lib", "release-notes.sh", "walk/walked.sh"):
     (shutil.copytree if (TOOLS / part).is_dir() else shutil.copy)(TOOLS / part, pathlib.Path(COPY.name, part))
 sys.path.insert(0, f"{COPY.name}/factory")
 import claim
