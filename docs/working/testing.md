@@ -33,9 +33,14 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
 - **A test that holds code to a time limit, or counts how often it asks again, has a clock of its own**: a busy machine uses
   up 10 ms, or 2 seconds, while the code is right. In Rust `#[tokio::test(start_paused = true)]` and tokio's `Instant`; over a
   real socket also a blocking task, as tokio moves that clock on while nothing else runs (`client_tests.rs` of
-  `weft-adapter-nameserver`). The rule pack refuses a limit of a second or less on the real clock,
-  written where a test measures or waits (`test-holds-code-to-a-second`), and its note says what to hold instead. One
-  that has a name, or is given to the code under test, it cannot see.
+  `weft-adapter-nameserver`). The rule pack refuses a limit of a second or less on the real clock
+  (`test-holds-code-to-a-second`), and its note says what to hold instead. It reads two shapes:
+  - a wait, `timeout(..)` or `recv_timeout(..)`, with `.expect(..)` or `.unwrap()` on the wait itself (after `.await` too),
+    or with `.is_ok()` on it inside an `assert!`. One judged any other way it does not see, such as `assert_eq!` on the
+    wait, or its result looked at on a later line;
+  - a measured time, only inside `assert!` and under the names `elapsed`, `took` and `waited`.
+
+  A limit that has a name, or is given to the code under test, it cannot see.
   In a script, a `date` and a `sleep` put first in its `PATH` (`tools/lib/try-release_test.sh`).
 - **A step you change is tried in scenarios that use it**: `cargo xtask scenarios` names them after those the change adds
   or edits, at most 12 of `weft-features` and 4 of the dashboard. A step is its words, its function and the comments
