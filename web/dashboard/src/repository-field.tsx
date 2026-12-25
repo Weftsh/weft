@@ -33,7 +33,7 @@ export function RepositoryField({
   onPicked?: (choice: RepoChoice) => void;
 }) {
   const listId = useId();
-  const app = useOperation("github.repositories", {}).data;
+  const app = useOperation("github.repositories", {}, undefined, { drawn: false }).data;
   const offered = app && app.repositories.length > 0 ? app.repositories : undefined;
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState<string>();

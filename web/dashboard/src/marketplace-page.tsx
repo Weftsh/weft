@@ -69,7 +69,7 @@ function ServiceList({ read, team }: { read: Read<readonly MarketplaceService[]>
 function Marketplace() {
   const catalog = useOperation("marketplace.catalog", {});
   const services = useOperation("marketplace.list", {});
-  const projects = useOperation("projects.list", {});
+  const projects = useOperation("projects.list", {}, undefined, { drawn: false });
   const team = (projects.data ?? []).map((project) => project.name);
   return (
     <div className="grid gap-8">

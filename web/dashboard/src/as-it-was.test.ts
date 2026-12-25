@@ -44,6 +44,19 @@ test("an answer is not called old before it is a minute old", (t) => {
   waits();
 });
 
+test("once the old answers are in, one of seconds ago is not named, and the line comes again when that is a minute old", (t) => {
+  clockAt(t, OPENED);
+  const older = reads("clouds.list", false, OPENED - 3 * HOUR);
+  const newer = reads("servers.list", false, OPENED - 20 * SECOND);
+  t.mock.timers.setTime(OPENED + 3 * SECOND);
+  older();
+  assert.equal(asItWas(oldestAt(OPENED) ?? 0, Date.now()), undefined);
+  assert.equal(sayAt(OPENED), OPENED + 40 * SECOND);
+  t.mock.timers.setTime(OPENED + 40 * SECOND);
+  assert.equal(asItWas(oldestAt(OPENED) ?? 0, Date.now()), "Showing this page as it was 1 minute ago. Catching up…");
+  newer();
+});
+
 test("nothing is said of a part with nothing to show, nor of one that has its own answer and reads again", () => {
   const parts = [reads("servers.list", false), reads("clouds.list", true)];
   assert.equal(sayAt(Date.now()), undefined);

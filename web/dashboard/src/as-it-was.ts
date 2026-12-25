@@ -1,7 +1,7 @@
 // When a page opened on answers from before says how old they are: once one of them has waited a second for its new one.
 // Not for a part opened later on a page that is there, such as a form: the page around it is not as it was then.
 
-import { onOldAnswers } from "./answered.ts";
+import { type Part, partsNow } from "./answered.ts";
 import { pageOpenedAt } from "./page-opened.ts";
 import { ago } from "./when.ts";
 
@@ -14,7 +14,9 @@ const OPENING_MS = 10_000;
 /** What the page, drawn since `drawnAt`, was opened on and still waits to have anew. */
 function waiting(drawnAt: number) {
   const opened = Math.max(drawnAt, pageOpenedAt());
-  return onOldAnswers().filter(({ begun }) => begun - opened <= OPENING_MS);
+  const old = (part: Part): part is Part & { readonly keptAt: number } =>
+    part.keptAt !== undefined && part.begun - opened <= OPENING_MS;
+  return partsNow().filter(old);
 }
 
 const least = (times: number[]) => (times.length > 0 ? Math.min(...times) : undefined);
@@ -29,6 +31,8 @@ export function oldestAt(drawnAt: number): number | undefined {
   return least(waiting(drawnAt).map(({ keptAt }) => keptAt));
 }
 
-export function asItWas(at: number, now: number): string {
+/** The line's words for an answer from `at`: none while it is as good as new. */
+export function asItWas(at: number, now: number): string | undefined {
+  if (now - at < OLD_MS) return undefined;
   return `Showing this page as it was ${ago(at, now)}. Catching up…`;
 }

@@ -39,10 +39,12 @@ function Who({ allowed }: { allowed: readonly string[] }) {
 export function Access({ project, onChanged }: { project: Project; onChanged: () => void }) {
   const name = project.name;
   const access = useOperation("access.show", { name });
-  const bypass = useOperation("bypass.list", { name });
-  const firewall = useOperation("firewall.show", { name });
-  const links = useOperation("share_links.list", { name });
-  const networks = useOperation("networks.list", {});
+  // Nothing is drawn before the first of them is in.
+  const shown = { drawn: Boolean(access.data) };
+  const bypass = useOperation("bypass.list", { name }, undefined, shown);
+  const firewall = useOperation("firewall.show", { name }, undefined, shown);
+  const links = useOperation("share_links.list", { name }, undefined, shown);
+  const networks = useOperation("networks.list", {}, undefined, shown);
   if (access.error) return <Notice tone="error">{access.error.message}</Notice>;
   if (!access.data) return <Loading />;
   const { allowed, protect_production: protect, private: isPrivate } = access.data;

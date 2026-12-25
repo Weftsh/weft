@@ -2,7 +2,7 @@
 // that reads says so here (`useOperation`), so a form is told by the name of the read it starts from (`current.tsx`),
 // wherever on the page that is made, and the page can say how old what it draws is (`as-it-was.ts`).
 
-interface Part {
+export interface Part {
   readonly id: string;
   readonly current: boolean;
   /** When the answer it was opened on came, while nothing has answered or refused it since. */
@@ -33,10 +33,8 @@ export function answered(id: string): boolean {
   return those.length > 0 && those.every((part) => part.current);
 }
 
-/** The parts that draw an answer from before while their first own one is on its way. */
-export function onOldAnswers(): readonly { readonly keptAt: number; readonly begun: number }[] {
-  return [...parts].flatMap(({ keptAt, begun }) => (keptAt === undefined ? [] : [{ keptAt, begun }]));
-}
+/** Every part there is now. */
+export const partsNow = (): readonly Part[] => [...parts];
 
 /** Calls `each` whenever a part comes, is answered or goes, until what it returns is called. */
 export function whenAnswered(each: () => void): () => void {

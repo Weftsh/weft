@@ -26,16 +26,38 @@ async function whereAll(page: Page): Promise<readonly number[]> {
   return Promise.all(parts.map((part) => part.evaluate((at) => at.getBoundingClientRect().top + window.scrollY)));
 }
 
-async function goToProjects(page: Page, passMs: number): Promise<void> {
-  await page.getByRole("link", { name: "Projects", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Projects", level: 1 })).toBeVisible();
-  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+/** Goes to the page called `name` and lets time pass there, once what this page and that one read has come. */
+async function goTo(page: Page, name: string, passMs: number): Promise<void> {
+  const quiet = () => expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+  await quiet();
+  await page.getByRole("link", { name, exact: true }).click();
+  await expect(page.getByRole("heading", { name, level: 1 })).toBeVisible();
+  await quiet();
   await page.clock.fastForward(passMs);
 }
 
-When("I go to the projects, and {int} hours pass", ({ page }, hours: number) => goToProjects(page, hours * HOUR_MS));
+// The marketplace reads nothing that the servers show, so what they are opened on again is as old as the scenario says.
+When("I go to the marketplace, and {int} hours pass", ({ page }, hours: number) =>
+  goTo(page, "Marketplace", hours * HOUR_MS),
+);
 
-When("I go to the projects, and {int} seconds pass", ({ page }, seconds: number) => goToProjects(page, seconds * 1000));
+When("I go to the marketplace, and {int} seconds pass", ({ page }, seconds: number) =>
+  goTo(page, "Marketplace", seconds * 1000),
+);
+
+When("I go to the servers, and {int} hours pass", ({ page }, hours: number) => goTo(page, "Servers", hours * HOUR_MS));
+
+When("I go to the projects, and {int} seconds pass", async ({ page }, seconds: number) => {
+  const read = page.waitForResponse((answer) => new URL(answer.url()).pathname === "/v1/servers");
+  await goTo(page, "Projects", 0);
+  await (await read).finished();
+  await page.clock.fastForward(seconds * 1000);
+});
+
+When("I go to the marketplace, whose catalog is still coming", async ({ page }) => {
+  await page.getByRole("link", { name: "Marketplace", exact: true }).click();
+  await expect(page.getByText("Loading catalog…")).toBeVisible();
+});
 
 When("I go back to the servers", async ({ page }) => {
   await page.getByRole("link", { name: "Servers", exact: true }).click();
@@ -87,4 +109,8 @@ Then(
 Then("I am not told that the page is as it was, and nothing on it has moved", async ({ page }) => {
   await expect(page.getByText(SAYS)).toHaveCount(0);
   expect(await whereAll(page)).toEqual(stood.get(page));
+});
+
+Then("I am not told that the page is as it was", async ({ page }) => {
+  await expect(page.getByText(SAYS)).toHaveCount(0);
 });

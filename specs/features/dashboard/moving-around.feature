@@ -36,7 +36,8 @@ Feature: The dashboard: moving between its pages
     And a server "srv_hours" with 256 MB has called in
     And the page's timers run as the scenario says
     When I open the servers signed in as "octocat"
-    And I go to the projects, and 3 hours pass
+    Then the page lists the server "srv_hours"
+    When I go to the marketplace, and 3 hours pass
     Given the "servers list" is slow to come
     When I go back to the servers
     Then the page lists the server "srv_hours"
@@ -53,13 +54,47 @@ Feature: The dashboard: moving between its pages
     And a server "srv_seconds" with 256 MB has called in
     And the page's timers run as the scenario says
     When I open the servers signed in as "octocat"
-    And I go to the projects, and 10 seconds pass
+    Then the page lists the server "srv_seconds"
+    When I go to the marketplace, and 10 seconds pass
     Given the "servers list" is slow to come
     When I go back to the servers
     Then the page lists the server "srv_seconds"
     When the page asks for the "servers list"
     And 2 seconds pass
     Then I am not told that the page is as it was, and nothing on it has moved
+
+  Scenario: Once all that was old on a page has come, I am not told of an answer from seconds ago
+    Given octocat is a member of the team
+    And a server "srv_mixed" with 256 MB has called in
+    And the page's timers run as the scenario says
+    When I open the servers signed in as "octocat"
+    Then the page lists the server "srv_mixed"
+    When I go to the marketplace, and 3 hours pass
+    # The projects read the servers anew, and not the cloud accounts.
+    And I go to the projects, and 20 seconds pass
+    Given the "servers list" is slow to come
+    And the "cloud accounts" are slow to come
+    When I go back to the servers
+    Then the page lists the server "srv_mixed"
+    When the page asks for the "servers list"
+    And the page asks for the "cloud accounts"
+    And 2 seconds pass
+    Then I am told that the page is as it was "3 hours ago", and nothing on it has moved
+    When the "cloud accounts" come
+    Then I am not told that the page is as it was, and nothing on it has moved
+
+  Scenario: On a page I open for the first time, I am not told how old another page's answer is
+    Given octocat is a member of the team
+    And the page's timers run as the scenario says
+    When I open the dashboard signed in as "octocat"
+    # The marketplace reads the projects too, for a choice it only shows with a service.
+    And I go to the servers, and 3 hours pass
+    Given the "projects list" is slow to come
+    And the "marketplace catalog" is slow to come
+    When I go to the marketplace, whose catalog is still coming
+    And the page asks for the "projects list"
+    And 2 seconds pass
+    Then I am not told that the page is as it was
 
   Scenario: Moved to another team, I am not shown the first one's projects
     Given octocat is a member of the team

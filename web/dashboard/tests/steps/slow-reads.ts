@@ -22,6 +22,7 @@ const READS: Readonly<Record<string, RegExp>> = {
   "deployments list": /\/v1\/projects\/[^/]+\/deployments$/,
   "cloud accounts": /\/v1\/clouds$/,
   "edge address": /\/v1\/edge$/,
+  "marketplace catalog": /\/v1\/marketplace\/catalog$/,
   storage: /\/v1\/storage$/,
   metrics: /\/v1\/projects\/[^/]+\/metrics(\?|$)/,
   "links to the servers": /\/v1\/projects\/[^/]+\/metrics\/full$/,

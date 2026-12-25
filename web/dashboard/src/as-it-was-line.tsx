@@ -21,10 +21,11 @@ export function AsItWas() {
   useEffect(() => {
     if (due === undefined || oldest === undefined) return;
     const say = () => {
-      const now = asItWas(oldest, Date.now());
-      setLine((was) => ({ now, first: was?.first ?? now }));
+      // A timer may be a moment early: the first time it is said, it is as of when it was due.
+      const now = asItWas(oldest, said ? Date.now() : Math.max(Date.now(), due));
+      setLine((was) => (now ? { now, first: was?.first ?? now } : undefined));
     };
-    // Once said it stays until every answer is in, also while those left are not late yet.
+    // Once said it stays while an old answer is waited for, also one not late yet.
     const timer = setTimeout(say, said ? 0 : due - Date.now());
     const every = said ? setInterval(say, 60_000) : undefined;
     return () => {
