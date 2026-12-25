@@ -28,6 +28,9 @@ use crate::http::router;
 use crate::server_lines::ServerLines;
 use crate::state::{AppState, Postgres};
 
+#[path = "database_trips_moves_tests.rs"]
+mod moves;
+
 async fn ask(app: &Router, path: &str, body: Value) -> Value {
     let token = if path.starts_with("/v1/agent/") { AGENT_TOKEN } else { TOKEN };
     let bearer = format!("Bearer {token}");
