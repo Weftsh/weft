@@ -64,7 +64,10 @@ with no edits in ten parts and judged together, failing on any entry `tools/conf
 deploy (`tools/conformance-test.sh`, decision 0131, its scenario
 `@conformance` in `specs/features/conformance.feature`), the lockfile against
 RustSec's advisories as they are today, the Zola pins, every Zola archive an agent would fetch that GitHub keeps no
-digest of summed again as GitHub serves it and held to `zola.sums` (`tools/program-pins.sh`, decision 0157), and the
+digest of summed again as GitHub serves it and held to `zola.sums` (`tools/program-pins.sh`, decision 0157), what
+GitHub asks of a merge to `main`, a setting made by hand, held to the checks and rules this repository counts on
+(`tools/branch-rules.sh`, which runs by hand too and changes no setting: its list is the one to change when a check becomes
+required or no longer is), and the
 walk, all of Weft on one machine used as people and their agents use it, failing on any step that does not do what it says
 (`tools/walk.sh steps`, decision 0243; the run's page says which, its artifact `walk` holds what each said, and
 `walk-steps` how each ended). Each runs alone with `-f 'inputs[suites]=<name>'`. A release waits on three
@@ -85,8 +88,8 @@ not before the push (decision 0250).
   scenarios on a busy machine), `shake_dashboard` (the same for its dashboard scenarios), `containers`, `coverage`,
   `site`, and `dashboard` (two runners of three shards each, split scenario by scenario,
   `web/dashboard/tests/shards.mjs`). `cargo xtask plan --base <commit>` says once which of them the change
-  reaches, and the rest do not start. The required job is still named `gates`, for the ruleset that requires `gates`
-  and `signed`: it always runs, and passes a skipped leg only where the plan said `false`. A new leg is judged there,
+  reaches, and the rest do not start. The required job is still named `gates`, for the ruleset that requires it
+  (`tools/branch-rules.sh` has the whole list): it always runs, and passes a skipped leg only where the plan said `false`. A new leg is judged there,
   or `cargo xtask check` fails. The rust step has eighteen minutes when it runs crate tests, fourteen otherwise, and
   its job twenty-five, so that a green run is never killed for the time its caches take (run 50892613474); the check
   holds both floors. A laptop still runs every gate in one process (`cargo xtask gates` / `affected`). Linux jobs take

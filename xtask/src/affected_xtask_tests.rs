@@ -133,6 +133,7 @@ fn tests_xtask_for_every_file_that_a_test_of_its_own_names() {
         ("tools/cla-check.sh", "changelog_tests.rs"),
         ("tools/release-notes.sh", "changelog_tests.rs"),
         ("tools/pin-actions.sh", "workflows_supply_tests.rs"),
+        ("tools/branch-rules.sh", "branch_rules_tests.rs"),
         ("web/site/src/docs-links.mjs", "affected_docs_tests.rs"),
         ("web/site/tests/steps/licence.ts", "affected_docs_tests.rs"),
         ("web/site/tests/lighthouse.mjs", "affected_web_tests.rs"),
