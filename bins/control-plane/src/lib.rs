@@ -57,6 +57,7 @@ mod project_metrics_reads;
 mod pull_requests;
 mod quotas;
 mod readers;
+pub mod referral_pass;
 mod refusals;
 pub mod rekeying;
 pub mod release_key;
