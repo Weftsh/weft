@@ -31,7 +31,7 @@ pub(super) fn in_the_way<'a>(pool: &Pool, from: &'a PoolServer) -> Option<InTheW
         if app.passed_over == Some(PassedOver::Folder) {
             return Some(InTheWay::Folder(app));
         }
-        let need = Need::set_aside(app.environment, app.memory_mb);
+        let need = Need::running_with(app.environment, app.memory_mb);
         // The store refuses a move onto a server with a spread of it, in whichever phase (decision 0178).
         let spread_on = |id: &ServerId| {
             app.environment == EnvTarget::Production
@@ -52,7 +52,7 @@ pub(super) fn in_the_way<'a>(pool: &Pool, from: &'a PoolServer) -> Option<InTheW
             return Some(InTheWay::Processors(to));
         }
         for taken in room.iter_mut().filter(|c| c.id == to) {
-            taken.memory_reserved_mb = taken.memory_reserved_mb.saturating_add(app.memory_mb);
+            taken.memory_reserved_mb = taken.memory_reserved_mb.saturating_add(need.memory_on(taken));
         }
     }
     None
@@ -65,7 +65,6 @@ fn capacity(server: &PoolServer) -> ServerCapacity {
         online: server.state == PoolState::Active,
         memory_total_mb: server.memory_total_mb,
         memory_reserved_mb: server.memory_reserved_mb,
-        // Decides nothing here: `Need::set_aside` asks for the same on every server.
-        takes_memory: false,
+        takes_memory: server.takes_memory,
     }
 }

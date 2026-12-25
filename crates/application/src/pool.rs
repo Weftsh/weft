@@ -73,6 +73,7 @@ pub fn pool_of(
             apps: u32::try_from(apps_on(&c.id, whereabouts)).unwrap_or(u32::MAX),
             takes_spreads: record.takes_spreads
                 && record.labels.contains(&Need::for_environment(EnvTarget::Production).label),
+            takes_memory: c.takes_memory,
             labels: c.labels.clone(),
             arch: record.arch,
             load: ServerLoad::default(),
@@ -92,6 +93,7 @@ pub fn pool_of(
         memory_reserved_mb: 0,
         apps: 0,
         takes_spreads: false,
+        takes_memory: false,
         labels: ServerLabel::every(),
         arch: None,
         load: ServerLoad::default(),

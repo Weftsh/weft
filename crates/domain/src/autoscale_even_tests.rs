@@ -29,10 +29,16 @@ fn productions(names: &[&str]) -> Vec<AppLoad> {
     names.iter().map(|name| app(name, Production)).collect()
 }
 
-/// An active server of `total` MB whose processors are idle, with what `apps` set aside.
+/// An active server of `total` MB whose processors are idle, with what `apps` set aside: any figure, so its agent takes
+/// them.
 pub(crate) fn holding(name: &str, total: u64, apps: Vec<AppLoad>) -> PoolServer {
     let reserved = apps.iter().map(|a| a.memory_mb).sum();
-    PoolServer { memory_total_mb: total, memory_reserved_mb: reserved, ..loaded(name, 2, &[0, 0, 0], apps) }
+    PoolServer {
+        memory_total_mb: total,
+        memory_reserved_mb: reserved,
+        takes_memory: true,
+        ..loaded(name, 2, &[0, 0, 0], apps)
+    }
 }
 
 pub(crate) fn pool(servers: Vec<PoolServer>) -> Pool {

@@ -39,14 +39,38 @@ impl Need {
         Self { memory_mb, older_agent_mb: memory_mb, ..Self::for_environment(environment) }
     }
 
+    /// What an app that runs with `memory_mb` set aside needs on another server: that where the agent takes figures,
+    /// and what an agent from before them holds it to elsewhere.
+    #[must_use]
+    pub fn running_with(environment: EnvTarget, memory_mb: u64) -> Self {
+        Self { memory_mb, ..Self::for_environment(environment) }
+    }
+
     /// The megabytes it needs on `server`.
     #[must_use]
     pub const fn memory_on(&self, server: &ServerCapacity) -> u64 {
-        if server.takes_memory { self.memory_mb } else { self.older_agent_mb }
+        self.memory_by_agent(server.takes_memory)
+    }
+
+    /// The megabytes it needs on a server whose agent takes figures, or does not.
+    const fn memory_by_agent(&self, takes_memory: bool) -> u64 {
+        if takes_memory { self.memory_mb } else { self.older_agent_mb }
+    }
+
+    /// The same where the autoscaler moves or spreads it: `None` where the agent would hold it to less than it has,
+    /// since no balance of load is worth that (decision 0257, choice 7).
+    #[must_use]
+    pub fn never_less(&self, takes_memory: bool) -> Option<u64> {
+        Some(self.memory_by_agent(takes_memory)).filter(|there| *there >= self.memory_mb)
+    }
+
+    /// Whether it goes to such a server only where none that takes its figure has room for it.
+    pub(crate) const fn comes_last_on(&self, takes_memory: bool) -> bool {
+        self.differs_by_agent() && !takes_memory
     }
 
     /// Whether it needs another amount on an agent that takes figures than on one that does not.
-    pub(super) const fn differs_by_agent(&self) -> bool {
+    const fn differs_by_agent(&self) -> bool {
         self.memory_mb != self.older_agent_mb
     }
 

@@ -63,7 +63,7 @@ pub(super) async fn copied<S: Stores>(
         "referral_link_copied",
         BTreeMap::from([
             ("code".to_owned(), shown.code.clone()),
-            ("by".to_owned(), login.to_string()),
+            ("by".to_owned(), "member".to_owned()),
             ("product".to_owned(), "weft".to_owned()),
             ("source".to_owned(), "weft-frontend".to_owned()),
             ("surface".to_owned(), "dashboard".to_owned()),

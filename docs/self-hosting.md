@@ -365,6 +365,19 @@ A hosted control plane given `WEFT_POSTHOG_KEY` sends product analytics to PostH
 operation by its contract id, and the funnel's sign-in (with the site's UTM and referrer), first server and
 live URL, by team and never by person. Without the key nothing is sent anywhere.
 
+PostHog knows a team by an id that says nothing of who it is, such as `anon_8259e12ba6d5fdb502b15dd7`: `anon_` and the
+first 24 hexadecimal characters of SHA-256 over a key and the team's own id. The key is made once, with the database, and
+kept in its table `analytics_key`. A change of `WEFT_SECRET_KEY` changes no id. Whoever has the key can work out whose an
+id is, so treat it as a secret. A control plane given `WEFT_POSTHOG_KEY` that cannot read it does not start, and says why.
+To find a team's id, for one team or to filter your own out, ask the database for each team beside its id:
+
+```sql
+SELECT DISTINCT team, 'anon_' || left(encode(sha256(convert_to(key || team, 'UTF8')), 'hex'), 24) AS posthog_id
+FROM members, analytics_key ORDER BY team;
+```
+
+Events sent by a release from before these ids stay under the team's own id, and are not joined with the new ones.
+
 A hosted control plane given Stripe's keys bills each team for its plan (decision 0087): `WEFT_STRIPE_SECRET_KEY`,
 `WEFT_STRIPE_WEBHOOK_SECRET` (the signing secret of a webhook endpoint made in Stripe's Dashboard at
 `{WEFT_PUBLIC_URL}/v1/webhooks/stripe`) and `WEFT_STRIPE_PRICE`, a monthly price by connected servers ($5.00 for the

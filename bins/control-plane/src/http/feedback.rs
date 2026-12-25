@@ -1,7 +1,7 @@
 //! In-app dashboard feedback (`POST /v1/feedback`): posted same origin by a signed-in member and forwarded to
 //! PostHog as `weft_feedback_submitted` with `product: weft`, `source: weft-frontend` and `surface: dashboard`.
-//! Off unless the operator set a PostHog key (decision 0028). Events go under the team's id, never a person's login,
-//! name or address.
+//! Off unless the operator set a PostHog key (decision 0028). Events go under the id analytics knows the team by,
+//! never a person's login, name or address.
 
 use std::collections::BTreeMap;
 
@@ -122,6 +122,7 @@ pub(super) async fn submit<S: Stores>(
             Caller::Reader { .. } => "reader",
             Caller::App(_) => "app",
         };
+        let team = state.analytics_id(&team);
         let properties = BTreeMap::from([
             ("product".to_owned(), APP.to_owned()),
             ("source".to_owned(), FRONTEND.to_owned()),
@@ -129,12 +130,12 @@ pub(super) async fn submit<S: Stores>(
             ("category".to_owned(), category.to_owned()),
             ("message".to_owned(), message),
             ("page".to_owned(), page),
-            ("team".to_owned(), team.to_string()),
+            ("team".to_owned(), team.clone()),
             ("by".to_owned(), by.to_owned()),
         ]);
         let event = Captured {
             event: EVENT_NAME.to_owned(),
-            distinct_id: team.to_string(),
+            distinct_id: team,
             properties,
             numbers: BTreeMap::new(),
             at: now,

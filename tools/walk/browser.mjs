@@ -1,5 +1,6 @@
 // A person's browser: Chromium through Playwright, reaching *.weft.localhost through srv_a's router, with every console
 // error, failed request and page error it met kept.
+import { stripVTControlCharacters } from "node:util";
 import { OUT, playwright, until, write } from "./lib.mjs";
 
 let running;
@@ -21,6 +22,10 @@ export async function person({ width = 1280, height = 900 } = {}) {
   await context.addInitScript(() => {
     Clipboard.prototype.writeText = async (text) => void (globalThis.walkCopied = text);
   });
+  return tab(context);
+}
+/** A new tab of `context`, watched. */
+async function tab(context) {
   const page = await context.newPage();
   page.setDefaultTimeout(20_000);
   watch(page);
@@ -104,6 +109,44 @@ export async function still(page) {
   }
 }
 export const words = async (page) => (await page.locator("body").innerText()).replace(/\s+\n/g, "\n").replace(/[ \t]+/g, " ");
-export const shot = (page, name, options = {}) => page.screenshot({ path: `${OUT}/shots/${name}.png`, fullPage: true, animations: "disabled", ...options });
+/** A picture of the whole page. One that does not come fails with the address and the width it was to be of. */
+export async function shot(page, name, options = {}) {
+  try {
+    return await page.screenshot({ path: `${OUT}/shots/${name}.png`, fullPage: true, animations: "disabled", ...options });
+  } catch (error) {
+    throw new Error(`no picture of ${page.url()} at ${page.viewportSize()?.width}: ${briefly(error)}`, { cause: error });
+  }
+}
+/** What went wrong, without the colours and the log a browser's error comes with. */
+const briefly = (error) => stripVTControlCharacters(String(error?.message ?? error)).split("\n")[0];
 /** How far the page scrolls sideways: nothing should. */
 export const sideways = (page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+/**
+ * Looks at each of `pages`, by name and address, in the browser of `page`, and answers what is wrong with each, with its
+ * name and the width: it scrolls sideways, it met something that `counts`, `look` says so, or `look` failed. What fails at
+ * one page is that page's fault: the others are looked at all the same, in a new tab, as the old one may give no more.
+ */
+export async function lookAtEach(page, pages, { look, counts = () => true }) {
+  const { width } = page.viewportSize();
+  const faults = [];
+  for (const [name, at] of pages) {
+    const say = (fault) => faults.push(`${name} at ${width}: ${fault}`);
+    const looked = page;
+    looked.met.length = 0;
+    try {
+      await looked.goto(at);
+      await settled(looked);
+      const over = await sideways(looked);
+      if (over > 0) say(`scrolls ${over} px sideways`);
+      await look(looked, name, say);
+    } catch (error) {
+      say(briefly(error));
+      page = await tab(looked.context());
+      // Not waited for: a tab that gives no picture may not close either.
+      looked.close().catch(() => {});
+    }
+    for (const met of looked.met) if (counts(met, name)) say(met);
+  }
+  await page.context().close();
+  return faults;
+}
