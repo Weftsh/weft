@@ -104,6 +104,7 @@ Two kinds of specification live here, and both are executable.
 | `MainDeploys.tla` | What happens between a push to `main` and weft.sh (decision 0215; `.github/workflows/{ci,deploy-build,deploy}.yml`, `.github/deploy/{find-build,not-older}.sh`): pushes at any moment, for ever or until they stop; CI and the build of each commit, which take any time, end in any order and may fail; a Deploy run after every CI run, whatever its verdict, that waits for the build; and GitHub's queues, where one run goes, one waits, and a newer one takes the place of the one that waits | **Yes**, every CI run that touches a spec: every state of `MainDeploysMC` (7,554 of them: three commits that matter at once), with liveness, and of `MainDeploysAgainMC` (173,416: a person runs CI again twice, on any of them). Five broken versions must break: a push that ends the CI run that is going, one that ends the build of a commit CI passed, a Deploy run with nothing to deploy that takes the place of one that waits, one that ends the Deploy run that is going, and a deploy that does not look at what is live. `MainDeploysJobMC` (284,698 states) has the job that runs a red CI run again (decision 0267, `tools/factory/main_again.py`) with liveness, whether or not GitHub starts a deploy after such a run, and `MainDeploysJobAgainMC` (51,882) a person beside it. Three broken jobs must break: one that does not look for a newer run, one that leaves a newer run it cancelled, and one that leaves the deploy to GitHub |
 | `ScenarioClouds.tla` | The cloud account a dashboard scenario connects, beside the autoscaler (`noClouds` in `web/dashboard/tests/steps/fixtures.ts`): scenarios one after another in one team, each connecting an account whose autoscaler is on and turned off a call later or left on, the test server going quiet, and passes that read the account at any time and add a server any time after, to whichever account is there by then; a server the scenario makes, removed in two steps by it or its clean-up, and passes that finish it between the two | **Yes**, every CI run that touches a spec: every state of `ScenarioCloudsMC` (122 of them), with liveness. Four naive versions must break: turning the account off and nothing else, an account that stays on after its scenario, a scenario that fails for a server a pass finished, and one that knows only the servers it removed itself |
 | `PreviewComment.tla` | The comment on a pull request that says how its preview stands (decisions 0032 and 0084; `update_comment` in `bins/control-plane/src/pull_requests.rs`): a build and both smoke reports each telling of a change at once, in any control plane, reading the newest deployment, writing the comment for as long as GitHub takes, and looking again | **Yes**, every CI run that touches a spec: every state of `PreviewCommentMC` (3,125 of them), with liveness. Two naive versions must break: each writes once, and each writes twice at most |
+| `TeamActive.tla` | The event that says a team still runs an app, once a UTC day (decision 0028; `crates/application/src/team_active.rs`, `bins/control-plane/src/team_active.rs`): control planes looking at one team with no lock between them, each reading whether it is active and which day it is, taking the day in the store in one step and sending; midnight, the store dropping what was taken a day ago, a stop or a send that fails between any two steps; the team turning active and not | **Yes**, every CI run that touches a spec: every state of `TeamActiveMC` (39,076 of them: two control planes, three days, two stops), with liveness. Three naive versions must break: what was sent kept in the process alone, looking for the day and writing it in two steps, and sending after midnight what was taken before it |
 
 ## What `Idempotency` claims
 
@@ -2193,3 +2194,17 @@ turn.
 Taken as given: GitHub takes a write before it answers it, and answers. One that times out and is taken later, or a writer
 that is stopped or refused before it looks again, leaves the comment as it was until the branch is next told of. Not
 modelled: two first comments added at the same moment, which decision 0032 accepts.
+
+## What `TeamActive` claims
+
+- `AtMostOneADay`: however many control planes look, stop and start again, no two events of a team carry one day.
+- `HeardOf`: a team that is active and stays so is heard of that day, unless the control plane that took the day stopped
+  before it sent, could not send, or took it just before midnight.
+
+`TeamActiveMC.must-fail-memory.cfg` keeps what was sent in the process: another control plane, or the same one started
+again, sends the day once more. `TeamActiveMC.must-fail-twosteps.cfg` looks whether the day is taken and then writes that
+it is: two see it free and both send. `TeamActiveMC.must-fail-late.cfg` sends whatever it took: an event carries the time it
+is sent, so one taken just before midnight falls on the new day, which then has two.
+
+Taken as given: one clock for all control planes, and that no midnight falls between the last look at the clock and the
+stamp on the event, which nothing is waited for between.

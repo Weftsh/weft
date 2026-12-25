@@ -44,6 +44,11 @@ impl IdempotencyScope {
         Self("asked-at-github".to_owned())
     }
 
+    /// The days a team was said to be active (decision 0028), each taken once by one control plane.
+    pub fn active_days() -> Self {
+        Self("team-active".to_owned())
+    }
+
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -85,6 +90,7 @@ mod tests {
             IdempotencyScope::used_cli_codes(),
             IdempotencyScope::used_confirms(),
             IdempotencyScope::asked_at_github(),
+            IdempotencyScope::active_days(),
         ];
         let apart: std::collections::BTreeSet<&str> = scopes.iter().map(IdempotencyScope::as_str).collect();
         assert_eq!(apart.len(), scopes.len(), "{apart:?}");
