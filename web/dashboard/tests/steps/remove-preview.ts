@@ -5,12 +5,12 @@ import { expect, type Locator, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
 import { onScreen, startConfirming, staysShutUntilTyped, typeAndConfirm } from "./confirm.ts";
+import { rows } from "./deployment-details.ts";
 import { asOperator, test } from "./fixtures.ts";
 
 const { Given, When, Then } = createBdd(test);
 
 const VERB = "Remove preview";
-const rows = (page: Page) => page.getByRole("list", { name: "Deployments" }).getByRole("listitem");
 const offers = (at: Page | Locator) => at.getByRole("button", { name: /^Remove preview / });
 const dialog = (page: Page) => page.getByRole("alertdialog");
 
@@ -53,10 +53,10 @@ Then("the dialog still has {string} typed to confirm {string}", async ({ page },
 
 // The page behind an open dialog is hidden from a screen reader, so the rows are looked for as hidden ones.
 Then("the newest deployment has the preview's address and its button, behind the dialog", async ({ page }) => {
-  const list = page.getByRole("list", { name: "Deployments", includeHidden: true });
+  const behind = rows(page, { includeHidden: true });
   const offered = (at: Locator) => at.getByRole("button", { name: /^Remove preview /, includeHidden: true });
-  await expect(offered(list.getByRole("listitem", { includeHidden: true }).first())).toHaveCount(1);
-  await expect(offered(list)).toHaveCount(1);
+  await expect(offered(behind.first())).toHaveCount(1);
+  await expect(offered(behind)).toHaveCount(1);
 });
 
 When("I cancel", async ({ page }) => {

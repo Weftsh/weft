@@ -2,15 +2,14 @@
 // decision 0082): the test server, played through the agent API, says what a deployment's app wrote to its folder,
 // as a server's agent does once a minute (`POST /v1/agent/disk`).
 
-import { expect, type Page } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
-import { detailsOf } from "./deployment-details.ts";
+import { detailsOf, rows } from "./deployment-details.ts";
 import { asAgent, asOperator, SERVER, test } from "./fixtures.ts";
 
 const { Given, Then } = createBdd(test);
 
-const rows = (page: Page) => page.getByRole("list", { name: "Deployments" }).getByRole("listitem");
 const warning = (row: ReturnType<typeof rows>) => row.getByText(/^Writes to its server's disk: /);
 
 Given(

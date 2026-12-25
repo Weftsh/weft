@@ -261,6 +261,7 @@ Feature: The dashboard: a project's deployments
     When GitHub says that "fix-update-express-and-all-of-its-middleware-to-latest-major" of "acme/larder" was pushed
     And I load the page again
     Then the newest deployment is of "fix-update-express-and-all-of-its-middleware-to-latest-major" and "building"
+    And the newest deployment's run steps are drawn
     And the deployment before the newest shows its preview's address
     And no deployment says a day it goes
 
