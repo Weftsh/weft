@@ -323,3 +323,51 @@ fn never_passes_for_want_of_results() {
         assert!(!passed && !said.contains("none failed"), "{said}");
     }
 }
+
+/// `tools/factory/brief.py` reads there what failed, and its own test reads the same file.
+#[test]
+fn says_what_failed_in_the_lines_the_factorys_brief_reads() {
+    let file = std::fs::read_to_string(root().join("tools/factory/shake_lines_test.txt")).unwrap();
+    let (red, quiet) = file.split_once("# Nothing did:\n").unwrap();
+    let [red, quiet] =
+        [red, quiet].map(|part| part.lines().filter(|line| !line.starts_with('#')).collect::<Vec<_>>());
+
+    // One that failed in so many of its runs, stopped at the limit or not.
+    let said = |of, package: &str, name: &str, (failed, runs), stopped: bool| {
+        let test = (package.to_owned(), name.to_owned());
+        let listed = BTreeSet::from([test.clone()]);
+        let ran = [(test, results::Ran { runs, failed, words: "why".to_owned() })].into();
+        let stopped = stopped.then_some(LIMIT);
+        results::Runs { of, ran, runner: "nextest", log: "", stopped, success: failed == 0 }.judge(&listed)
+    };
+    let script = |file, ran, stopped| said(Of::Scripts, file, "", ran, stopped);
+    let browser = |failed: usize| {
+        let place = "specs/features/dashboard/toy.feature";
+        let one = serde_json::json!({"file": place, "line": 11, "runs": 2, "failed": failed, "first": "why"});
+        let answer = serde_json::json!({"trouble": "a port is taken", "scenarios": [one]});
+        in_a_browser::judge(&answer, LIMIT, &tests(&[(&format!("{place}:11"), "It opens")]))
+    };
+    // No folder can be made under a file.
+    let no_folder = root().join("Cargo.toml/run");
+    let all = [
+        said(Of::Tests, "weft-toy", "tests::bad", (6, 6), true),
+        said(Of::Scenarios, "specs/features/toy.feature:49", "It waits, until it is built", (9, 10), false),
+        said(Of::Scenarios, "weft-features", in_scenarios::THE_RUN, (1, 10), false),
+        said(Of::Tests, "weft-toy", "tests::slow", (0, 0), true),
+        ended("", false, false).judge(&tests(&[("weft-toy", "tests::slow")])),
+        browser(1),
+        browser(0),
+        script("tools/lib/x_test.sh", (6, 6), true),
+        script("tools/factory/x_test.py", (1, 10), false),
+        script("tools/walk/x.test.mjs", (2, 10), false),
+        in_scripts::all(root(), &["tools/lib/off_test.sh".to_owned()], &no_folder, &|_, _| false),
+        script("tools/lib/x_test.sh", (0, 10), false),
+        script("tools/lib/x_test.sh", (0, 0), true),
+    ];
+    for (said, passed) in &all {
+        assert_eq!(said.lines().any(|line| red.contains(&line)), !passed, "{said}");
+    }
+    for line in red.iter().chain(&quiet) {
+        assert!(all.iter().any(|(said, _)| said.lines().any(|one| one == *line)), "shake never says: {line}");
+    }
+}

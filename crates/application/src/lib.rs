@@ -169,6 +169,7 @@ pub use billing::{Billing, PlanError, PlanMoved, PlanShown, STRIPE};
 pub use billing_pass::{Passed, Rereads};
 pub use billing_stripe::{Checkout, Kept, Prompt, plan_words, plan_words_discounted};
 pub use blobs::{Blob, BlobListing, Blobs, BlobsError};
+pub use build_starts::ReadToDeploy;
 pub use builds::{BuildError, BuildPolicy, Builds, Claim, ClaimFailed, DeployPlan};
 pub use bypass::{Bypass, BypassError};
 pub use challenges::{CHALLENGE_LEASE, ChallengeError, ChallengeRequests, ChallengesPass, Wildcard};

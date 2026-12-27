@@ -3,59 +3,58 @@
 //! 0035), and learning from how an app's replicas answered how many requests one takes (decision 0170).
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use cucumber::{given, then, when};
 
 use super::builds::ask;
 use super::https::ANSWERED_WITHIN;
+use super::traffic::{Traffic, reported};
 use crate::world::Weft;
 
-/// Sends `count` slow requests to `host` and waits until the router reports them all in flight at once.
-async fn send_slow_requests(world: &mut Weft, count: u32, host: &str) {
+/// `clients` at once at `host`, each asking for `path` and its own number again and again until a step ends them.
+async fn keep_asking(world: &Weft, clients: u32, host: &str, path: &'static str) -> Traffic {
     let host = super::hosts::scoped_host(world, host).await;
     let state = world.router_state.clone().expect("no server is connected");
-    for n in 0..count {
-        let state = Arc::clone(&state);
-        let url = format!("{host}/slow/{n}");
-        world.requests.push(tokio::spawn(async move { ask(state, &url, &[]).await }));
-    }
-    let since = Instant::now();
-    loop {
-        let busiest = router_load(world).peaks.values().max().copied().unwrap_or(0);
-        if busiest >= count {
-            return;
-        }
-        assert!(since.elapsed() < ANSWERED_WITHIN, "the router saw {busiest} in flight at most");
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+    Traffic::keep(clients, move |client| {
+        let (state, url) = (Arc::clone(&state), format!("{host}/{path}{client}"));
+        async move { ask(state, &url, &[]).await }
+    })
 }
 
-/// The router's newest report of an app's answers that `enough` accepts, waited for (it writes one a second).
-async fn answers_reported(
-    world: &Weft,
-    sent: &str,
+/// Where the router writes its load, for the agent.
+fn load_file(world: &Weft) -> std::path::PathBuf {
+    world.agent_data.as_ref().expect("no server is connected").path().join("load.json")
+}
+
+/// Keeps `count` slow requests to `host` in flight, once the router reports them all in flight at once.
+async fn send_slow_requests(world: &mut Weft, count: u32, host: &str) {
+    let slow = keep_asking(world, count, host, "slow/").await;
+    let sent = || format!("{count} slow requests at once, {} answered", slow.answered());
+    let enough = |report: &weft_contracts::RouterLoad| report.peaks.values().any(|peak| *peak >= count);
+    reported(&load_file(world), ANSWERED_WITHIN, sent, enough).await;
+    world.traffic.push(slow);
+}
+
+/// Sends requests to `host`, `clients` at a time, until the router reports answers that `enough` accepts and `count`
+/// were answered; they keep arriving, so that it still does whenever the agent takes its turn. Those that kept arriving
+/// before are ended first.
+async fn keep_answering(
+    world: &mut Weft,
+    (count, host, clients): (u64, &str, u32),
+    path: &'static str,
     enough: impl Fn(&weft_domain::Answers) -> bool,
-) -> weft_domain::Answers {
-    let since = Instant::now();
-    loop {
-        let report = router_load(world);
-        if let Some(answers) = report.answers.values().find(|answers| enough(answers)) {
-            return *answers;
-        }
-        assert!(since.elapsed() < ANSWERED_WITHIN, "{sent}; the router reported {:?}", report.answers);
-        tokio::time::sleep(Duration::from_millis(20)).await;
+) {
+    for before in &mut world.traffic {
+        before.end().await;
     }
-}
-
-/// What the router last reported of its apps' load, as the agent reads it: nothing before its first report.
-fn router_load(world: &Weft) -> weft_contracts::RouterLoad {
-    let load = world.agent_data.as_ref().expect("no server is connected").path().join("load.json");
-    std::fs::read(&load)
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<weft_contracts::RouterLoad>(&bytes).ok())
-        .unwrap_or_default()
+    let traffic = keep_asking(world, clients, host, path).await;
+    let sent = || format!("{count} or more sent {clients} at a time, {} answered", traffic.answered());
+    reported(&load_file(world), ANSWERED_WITHIN, sent, |report| {
+        traffic.answered() >= count && report.answers.values().any(&enough)
+    })
+    .await;
+    world.traffic.push(traffic);
 }
 
 /// An HTTP server on `$PORT` that answers one request at a time, each after 0.3 s: long enough that seven waiting
@@ -101,72 +100,29 @@ const CALM_UNDER: Duration = Duration::from_millis(800);
 /// nothing.
 const LEAVING: u64 = 3;
 
-/// `count` requests to `host`, each sent once the last was answered, so no replica ever has two; and then more, the
-/// same way, until the router counts `count` and `LEAVING` more given one at a time, the middle one under
-/// `CALM_UNDER`. It counts the answers of its last ten seconds, which is all the agent learns an app's calm speed
-/// from, and on a busy run ten answers one after another took longer than that (18 s, beside four busy processors).
+/// `count` requests to `host` and then more, each sent once the last was answered, so no replica ever has two: until
+/// the router counts `count` and `LEAVING` more given one at a time, the middle one under `CALM_UNDER`, and on from
+/// there. It counts the answers of its last ten seconds, which is all the agent learns an app's calm speed from, and on
+/// a busy run ten answers one after another took longer than that (18 s, beside four busy processors).
 #[when(regex = r"^(\d+) requests to (\S+) are answered one after another$")]
 async fn answered_one_after_another(world: &mut Weft, count: u64, host: String) {
-    let host = super::hosts::scoped_host(world, &host).await;
-    let state = world.router_state.clone().expect("no server is connected");
     let calm_under = u64::try_from(CALM_UNDER.as_micros()).unwrap();
-    let enough = |answers: &weft_domain::Answers| {
+    keep_answering(world, (count, &host, 1), "calm/", |answers| {
         answers.answered >= count + LEAVING && answers.busiest_replica == 1 && answers.median_us < calm_under
-    };
-    let mut took = Vec::new();
-    let since = Instant::now();
-    for n in 0.. {
-        if n >= count && router_load(world).answers.values().any(enough) || since.elapsed() > ANSWERED_WITHIN
-        {
-            break;
-        }
-        let started = Instant::now();
-        let answer = ask(Arc::clone(&state), &format!("{host}/calm/{n}"), &[]).await;
-        took.push((answer.0, started.elapsed().as_millis()));
-        world.requests.push(tokio::spawn(async move { answer }));
-    }
-    let sent = format!("{} sent one after another, each answered (status, ms) {took:?}", took.len());
-    answers_reported(world, &sent, enough).await;
+    })
+    .await;
 }
 
-/// `clients` each sending a request as soon as its last is answered, until `count` have been sent; then waits until
-/// the router counts at least ten answers (what the agent believes, decision 0170) with a replica as busy as
-/// `clients`. Send enough that their answers outlast the router's ten seconds, so what it counts then is theirs
-/// alone, not the calm answers before them.
+/// `count` requests to `host` and then more, from `clients` that each send one once their last is answered: until the
+/// router counts at least ten answers (what the agent believes, decision 0170) with a replica as busy as `clients`,
+/// the middle one twice as slow as any calm the step above accepts, so not one of the calm answers before them; and
+/// on from there.
 #[when(regex = r"^(\d+) requests to (\S+) arrive (\d+) at a time$")]
 async fn requests_at_a_time(world: &mut Weft, count: u64, host: String, clients: u32) {
-    let host = super::hosts::scoped_host(world, &host).await;
-    let state = world.router_state.clone().expect("no server is connected");
-    let left = Arc::new(AtomicU64::new(count));
-    let take =
-        |left: &AtomicU64| left.try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1)).is_ok();
-    let sending: Vec<_> = (0..clients)
-        .map(|client| {
-            let (state, host, left) = (Arc::clone(&state), host.clone(), Arc::clone(&left));
-            tokio::spawn(async move {
-                let mut answers = Vec::new();
-                while take(&left) {
-                    answers.push(ask(Arc::clone(&state), &format!("{host}/busy/{client}"), &[]).await);
-                }
-                answers
-            })
-        })
-        .collect();
-    let mut answered = Vec::new();
-    for client in sending {
-        answered.extend(client.await.unwrap());
-    }
-    let mut statuses: std::collections::BTreeMap<u16, usize> = std::collections::BTreeMap::new();
-    for (status, _) in &answered {
-        *statuses.entry(*status).or_default() += 1;
-    }
-    let said = format!("{count} sent {clients} at a time, answered {statuses:?}: {:?}", answered.first());
-    for answer in answered {
-        world.requests.push(tokio::spawn(async move { answer }));
-    }
+    let slower_than = 2 * u64::try_from(CALM_UNDER.as_micros()).unwrap();
     let counted = count.min(weft_domain::MIN_ANSWERED);
-    answers_reported(world, &said, |answers| {
-        answers.answered >= counted && answers.busiest_replica >= clients
+    keep_answering(world, (count, &host, clients), "busy/", |answers| {
+        answers.answered >= counted && answers.busiest_replica >= clients && answers.median_us >= slower_than
     })
     .await;
 }
@@ -185,6 +141,7 @@ async fn slow_requests_in_flight(world: &mut Weft, count: u32, host: String) {
 async fn slow_requests_were_in_flight(world: &mut Weft, count: u32, host: String) {
     send_slow_requests(world, count, &host).await;
     take_a_turn(world).await;
+    world.traffic.iter().for_each(Traffic::stop);
 }
 
 #[when("the server takes its next turn")]
@@ -192,33 +149,18 @@ async fn the_server_takes_its_next_turn(world: &mut Weft) {
     take_a_turn(world).await;
 }
 
-/// A request every 10 ms until `every request was answered` stops them.
+/// A request 10 ms after each answer until `every request was answered` ends them.
 #[given(regex = r"^requests to (\S+) keep arriving$")]
 async fn requests_keep_arriving(world: &mut Weft, host: String) {
-    let host = super::hosts::scoped_host(world, &host).await;
-    let state = world.router_state.clone().expect("no server is connected");
-    let stop = Arc::new(AtomicBool::new(false));
-    let stopped = Arc::clone(&stop);
-    let traffic = tokio::spawn(async move {
-        let mut answers = Vec::new();
-        while !stopped.load(Ordering::SeqCst) {
-            answers.push(ask(Arc::clone(&state), &format!("{host}/"), &[]).await);
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        answers
-    });
-    world.traffic = Some((stop, traffic));
+    let traffic = keep_asking(world, 1, &host, "").await;
+    world.traffic.push(traffic);
 }
 
 #[then("every request was answered")]
 async fn every_request_was_answered(world: &mut Weft) {
     let mut answers = Vec::new();
-    for request in world.requests.drain(..) {
-        answers.push(request.await.unwrap());
-    }
-    if let Some((stop, traffic)) = world.traffic.take() {
-        stop.store(true, Ordering::SeqCst);
-        answers.extend(traffic.await.unwrap());
+    for traffic in &mut world.traffic {
+        answers.extend_from_slice(traffic.end().await);
     }
     assert!(!answers.is_empty(), "no request was sent");
     let failed: Vec<_> = answers.iter().filter(|(status, _)| *status != 200).collect();

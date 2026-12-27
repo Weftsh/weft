@@ -14,6 +14,7 @@ use weft_ports::{
     SpreadStore,
 };
 
+use crate::build_starts::{ReadToDeploy, room_among};
 use crate::builds_figures::SpreadChanged;
 use crate::builds_kept::kept_message;
 use crate::deployments::{DeployError, Deployments, check};
@@ -72,19 +73,31 @@ impl<
         Deployments { store: self.deployments, ids: self.ids, clock: self.clock }
     }
 
-    /// A deploy someone asked for (decision 0068): keeps GitHub's word of its commit (0142) and that commit's
-    /// message when an earlier revision of it has one (0199).
+    /// A deploy someone asked for (`deploy_from`), for whoever has read nothing of the project yet.
     pub async fn deploy(
         &self,
         project: &Project,
         branch: &str,
         commit: Option<String>,
     ) -> Result<(Revision, Job), BuildError> {
-        let revisions = self.deployments().list(&project.id).await?.revisions;
-        let github = GitHubIds::kept(&revisions, branch, commit.as_deref());
-        let message = kept_message(&revisions, branch, commit.as_deref());
+        let made = self.deployments().list(&project.id).await?.revisions;
+        let open = self.jobs.open(&project.id).await?;
+        self.deploy_from(project, branch, commit, ReadToDeploy { made: &made, open }).await
+    }
+
+    /// A deploy someone asked for (decision 0068): keeps GitHub's word of its commit (0142) and that commit's
+    /// message when an earlier revision of it has one (0199). What was `read` only refuses it early (`room_among`).
+    pub async fn deploy_from(
+        &self,
+        project: &Project,
+        branch: &str,
+        commit: Option<String>,
+        read: ReadToDeploy<'_>,
+    ) -> Result<(Revision, Job), BuildError> {
+        room_among(read.open)?;
+        let github = GitHubIds::kept(read.made, branch, commit.as_deref());
+        let message = kept_message(read.made, branch, commit.as_deref());
         let id = self.deployments().next_id()?;
-        self.room_for(project).await?;
         self.start_as(project, branch, commit, id, github, message).await
     }
 

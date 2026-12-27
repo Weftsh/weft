@@ -162,10 +162,8 @@ pub(crate) struct Weft {
     pub(crate) policy: Option<AccessPolicy>,
     pub(crate) app: Option<AppState>,
     pub(crate) action: Option<RouterAction>,
-    /// Requests sent through the router that may still be in flight, and what each was answered.
-    pub(crate) requests: Vec<tokio::task::JoinHandle<(u16, String)>>,
-    /// Requests that keep arriving until a step stops them.
-    pub(crate) traffic: Option<Traffic>,
+    /// Requests that keep arriving until a step ends them, and what each was answered.
+    pub(crate) traffic: Vec<crate::steps::traffic::Traffic>,
     /// Weft's GitHub App in memory, and what its scenario keeps.
     pub(crate) github_app: Option<crate::steps::github_app::AppScenario>,
     /// The release the control plane names, when a scenario gives one (`WEFT_RELEASE_VERSION`).
@@ -224,9 +222,6 @@ impl Drop for Weft {
         self.running = None;
     }
 }
-
-/// Requests that keep arriving: the flag that stops them, and what they were answered.
-pub(crate) type Traffic = (Arc<std::sync::atomic::AtomicBool>, tokio::task::JoinHandle<Vec<(u16, String)>>);
 
 impl Weft {
     pub(crate) fn last(&self) -> &Outcome {
