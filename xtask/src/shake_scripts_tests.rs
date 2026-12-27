@@ -61,7 +61,8 @@ fn refuses_a_file_that_is_no_such_test_and_says_which_are() {
 fn runs_a_script_ten_times_and_tells_how_often_it_failed_and_what_it_said_first() {
     let file = "tools/lib/some_test.sh";
     // It fails in its third run and its fifth, and in any whose temporary folder is not new.
-    let text = "echo >>runs; run=$(wc -l <runs)\n[ -z \"$(ls -A \"$TMPDIR\")\" ] || exit 1\ntouch \"$TMPDIR/used\"\n\
+    // The sum takes away the spaces a Mac's `wc` puts before its number.
+    let text = "echo >>runs; run=$(($(wc -l <runs)))\n[ -z \"$(ls -A \"$TMPDIR\")\" ] || exit 1\ntouch \"$TMPDIR/used\"\n\
                 [ $run = 3 ] || [ $run = 5 ] || exit 0\nseq 100; echo \"run $run\" >&2; exit 1\n";
     let root = holding(file, text);
     let (said, passed) = shaken(&root, file, &|_, _| false);
