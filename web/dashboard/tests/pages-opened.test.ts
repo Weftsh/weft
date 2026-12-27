@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 
 import { AXE_AT_MOST, LISTED, PAGES_AT_MOST, refusal } from "./pages-opened.ts";
@@ -60,4 +61,21 @@ test("every listed scenario is there, and above the limit", () => {
     );
     assert.ok(pages > PAGES_AT_MOST, `"${title}" needs no place on LISTED`);
   }
+});
+
+/** Whether a test's code runs axe itself, by the package it comes from too: an import may give it any name. */
+const runsAxe = (code: string) => /AxeBuilder|axe-core/.test(code);
+
+test("only the shared step runs axe, as it alone adds to the count that is limited", () => {
+  assert.ok(runsAxe("const { violations } = await new AxeBuilder({ page }).analyze();"));
+  assert.ok(runsAxe('import Axe from "@axe-core/playwright";'));
+  assert.ok(!runsAxe("opened.axe += 1;"));
+  const running = readdirSync(import.meta.dirname, { recursive: true, encoding: "utf8" })
+    .filter((file) => /\.(ts|mjs)$/.test(file) && file !== "pages-opened.test.ts")
+    .filter((file) => runsAxe(readFileSync(join(import.meta.dirname, file), "utf8")));
+  assert.deepEqual(
+    running,
+    [join("steps", "common.ts")],
+    'a run of axe outside tests/steps/common.ts is not counted: say "axe finds nothing wrong at desktop and phone widths"',
+  );
 });

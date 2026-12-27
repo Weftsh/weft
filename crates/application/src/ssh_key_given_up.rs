@@ -86,6 +86,7 @@ where
         }
         let what = format!("gave up its SSH key to {server}");
         let entry = Activity { team, at: self.clock.now(), by: BY.to_owned(), what, why, done: true };
+        // ast-grep-ignore: entry-written-apart -- a lost entry is in this log (#1393, "Out").
         if let Err(error) = self.activity.record(entry.clone()).await {
             tracing::error!(
                 team = %entry.team, %error,

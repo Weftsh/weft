@@ -74,7 +74,8 @@ test("an older read answering late never replaces a newer one's answer", async (
   assert.deepEqual(keptAnswer("projects.get", { name: "late" }), { name: "late", revision: 2 });
 });
 
-test("a read is waited for since the oldest one nothing has answered since, and no more once one answers", async () => {
+test("a read is waited for since the oldest one nothing has answered since, and no more once one answers", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
   const sent = controlPlane();
   const inputs = { name: "waited-for" };
   assert.equal(waitedSince("projects.get", inputs), undefined, "nothing was asked");
@@ -82,7 +83,7 @@ test("a read is waited for since the oldest one nothing has answered since, and 
   const first = read("projects.get", inputs, "on-its-way");
   const since = waitedSince("projects.get", inputs);
   assert.ok(since !== undefined && since >= before);
-  await new Promise((resolve) => setTimeout(resolve, 5));
+  t.mock.timers.tick(5);
   const second = read("projects.get", inputs, "never");
   assert.equal(waitedSince("projects.get", inputs), since, "asking again does not start the wait again");
   sent[0]?.answer({ name: "waited-for" });

@@ -5,14 +5,15 @@
 
 use weft_domain::failover::cutoff;
 use weft_domain::{
-    Activity, EnvTarget, Pool, ProjectId, Scaling, ServerId, ServerRecord, Spread, SpreadEvent, SpreadPhase,
-    Standing, explain, spreading,
+    Activity, EnvTarget, Pool, ProjectId, Scaling, ServerId, Spread, SpreadEvent, SpreadPhase, Standing,
+    explain, spreading,
 };
 use weft_ports::{
     ActivityStore, AlertStore, Clock, CloudStore, DeploymentStore, DomainStore, EdgeStore, Ids, JobQueue,
     MetricStore, MoveStore, ProjectStore, Sealer, ServerStore, SpreadStore,
 };
 
+use crate::autoscale_reads::PoolRows;
 use crate::autoscaling::{AUTOSCALER, AutoscaleError, Autoscaling};
 use crate::pool::{Waiting, pool_of};
 use crate::pool_load::{Minutes, add_loads};
@@ -31,36 +32,35 @@ where
     I: Ids + ?Sized,
     C: Clock + ?Sized,
 {
-    /// One look at the pool of a team with no cloud connected: a spread made or ended, in the activity log, or
+    /// One look, by `rows`, at the pool of a team with no cloud connected: a spread made or ended, in the activity log, or
     /// nothing. A team with fewer than two servers, or none whose agent takes spreads and no spread, is not read
     /// further.
-    pub(crate) async fn tick_spreading(
-        &self,
-        records: &[ServerRecord],
-        recent: &[Activity],
-    ) -> Result<Option<Activity>, AutoscaleError> {
+    pub(crate) async fn tick_spreading(&self, rows: PoolRows) -> Result<Option<Activity>, AutoscaleError> {
+        let PoolRows { records, recent, apps, .. } = rows;
         if records.iter().filter(|r| r.standing != Standing::Retired).count() < 2 {
             return Ok(None);
         }
         if !records.iter().any(|r| r.takes_spreads) {
-            let spreads = self.servers.spreads().await?;
-            if !spreads.iter().any(|s| &s.team == self.team) {
+            let none = match &apps {
+                Some(apps) => apps.spreads.is_empty(),
+                None => self.servers.spreads_in(self.team).await?.is_empty(),
+            };
+            if none {
                 return Ok(None);
             }
         }
         let now = self.clock.now();
-        let projects = self.projects.list(self.team).await?;
-        let whereabouts = self.whereabouts(&projects).await?;
-        let mut pool = pool_of(0, &[], records, &whereabouts, None, Waiting::default(), now);
+        let (projects, whereabouts) = self.located(apps).await?;
+        let mut pool = pool_of(0, &[], &records, &whereabouts, None, Waiting::default(), now);
         let minutes =
             Minutes::read((self.metrics, self.deployments), &self.policy, &projects, &whereabouts, now)
                 .await?;
-        add_loads(&mut pool, records, &whereabouts, &minutes, &self.policy, now);
+        add_loads(&mut pool, &records, &whereabouts, &minutes, &self.policy, now);
         let last_action = recent.iter().find(|e| e.by == AUTOSCALER && e.done).map(|e| e.at);
         let decision = spreading(&self.policy, &pool, last_action, now);
         let Some((what, done)) = self.spread_act(&decision, &pool).await? else { return Ok(None) };
         let why = explain(&decision, &self.policy, &pool);
-        self.write(recent, (what, why, done), false).await
+        self.write(&recent, (what, why, done), false).await
     }
 
     /// Does what a spread or a spread's end says: what it did, in the activity log's words, or `None` when the store
