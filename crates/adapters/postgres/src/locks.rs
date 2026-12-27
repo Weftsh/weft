@@ -13,6 +13,7 @@ use sqlx::{Postgres, Transaction};
 use tokio::sync::{Mutex as Turn, OwnedMutexGuard, OwnedSemaphorePermit, Semaphore};
 
 use crate::connections::Connections;
+use crate::places::{PastTheShare, past_the_share, without_a_place};
 use crate::shares::Shares;
 
 /// How long one who wants a team's lock waits for it in all: for its turn here, for one of the locks' places, and for the lock
@@ -35,6 +36,9 @@ pub struct PgLock {
     tx: Transaction<'static, Postgres>,
     _place: OwnedSemaphorePermit,
     _turn: OwnedMutexGuard<()>,
+    /// Where a claim has it: what that asks meanwhile waits for no place of the claims' (decision 1412). Last, so that the
+    /// claim is in line again only once it has given the lock up.
+    _past: Option<PastTheShare>,
 }
 
 impl std::fmt::Debug for PgLock {
@@ -86,6 +90,12 @@ impl Locks {
         most_waiting: usize,
         within: Duration,
     ) -> Result<PgLock, NotHad> {
+        // A lock's connection is of the locks' own share, and a claim that waits for one keeps no place of the claims'.
+        let had = without_a_place(self.had(name, most_waiting, within)).await?;
+        Ok(PgLock { _past: past_the_share(), ..had })
+    }
+
+    async fn had(&self, name: &str, most_waiting: usize, within: Duration) -> Result<PgLock, NotHad> {
         let until = tokio::time::Instant::now() + within;
         let failed = |error: sqlx::Error| NotHad::Failed(error.to_string());
         let turn = self.turn(name, most_waiting).ok_or(NotHad::Busy)?;
@@ -108,7 +118,7 @@ impl Locks {
             .execute(&mut *tx)
             .await
             .map_err(|error| if ran_out(&error) { NotHad::Busy } else { failed(error) })?;
-        Ok(PgLock { tx, _place: place, _turn: turn })
+        Ok(PgLock { tx, _place: place, _turn: turn, _past: None })
     }
 
     /// The turn of those here who want `name`, none when `most_waiting` wait for it beside the one that has it; names
