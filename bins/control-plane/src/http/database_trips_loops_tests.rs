@@ -2,6 +2,8 @@
 //! dashboard's calls are. A loop looks after every team at once, every half minute or so: a read for each project, or for
 //! each team, is a pass that gets slower with every customer, and nobody waits for it on a page to see that.
 
+#[path = "database_trips_loops_history_tests.rs"]
+mod history;
 #[path = "database_trips_loops_passes_tests.rs"]
 mod passes;
 #[path = "database_trips_loops_reputation_tests.rs"]
