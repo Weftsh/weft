@@ -114,10 +114,28 @@ fn phases_and_causes_read_back_as_written() {
     for phase in MovePhase::ALL {
         assert_eq!(MovePhase::parse(phase.as_str()), Some(phase));
     }
-    for cause in [MoveCause::Drain, MoveCause::Autoscaler] {
+    for cause in [MoveCause::Drain, MoveCause::Autoscaler, MoveCause::Memory] {
         assert_eq!(MoveCause::parse(cause.as_str()), Some(cause));
     }
     assert_eq!(MovePhase::parse("moving"), None);
+}
+
+/// `BookForMemory` in `specs/tla/AppMemory.tla` books what the app does not have; the others what it has.
+#[test]
+fn a_move_for_memory_holds_more_than_is_set_aside_and_only_where_the_agent_takes_figures() {
+    let holds = |cause, memory_mb, set_aside, takes_memory| {
+        Move { cause, memory_mb, ..a_move(MovePhase::Booked) }.holds_what_it_needs(set_aside, takes_memory)
+    };
+    for (memory_mb, more) in [(1023, false), (1024, false), (1025, true), (2048, true)] {
+        assert_eq!(holds(MoveCause::Memory, memory_mb, 1024, true), more, "{memory_mb}");
+        assert!(!holds(MoveCause::Memory, memory_mb, 1024, false), "{memory_mb}: held to 512 there");
+    }
+    assert!(!holds(MoveCause::Memory, 512, 128, false), "what that agent holds any app to is no figure");
+    for cause in [MoveCause::Drain, MoveCause::Autoscaler] {
+        assert!(holds(cause, 1024, 1024, true) && !holds(cause, 1025, 1024, true), "{cause:?}");
+        assert!(holds(cause, 512, 128, false), "{cause:?}");
+        assert_eq!(holds(cause, 512, 1024, false), cause == MoveCause::Drain, "{cause:?}");
+    }
 }
 
 #[test]

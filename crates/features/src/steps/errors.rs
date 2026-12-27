@@ -24,6 +24,8 @@ pub(crate) struct Errors {
     /// `WEFT_POSTHOG_LOGS`, once a scenario set it, and the lines PostHog got.
     logs_setting: Option<String>,
     pub(super) posthog_logs: RecordingControlPlaneLog,
+    /// What the server's agent keeps of its own lines, once a scenario has it send them.
+    pub(super) agents_lines: Option<weft_agent::LinesLeaving>,
     status: u16,
     lines: Vec<TracedEvent>,
 }
@@ -116,7 +118,7 @@ fn one_line_says_why(world: &mut Weft) {
 async fn posthog_has_the_same_id(world: &mut Weft) {
     let (_, id) = world.errors.line();
     let error = world.errors.exception().await;
-    assert_eq!(error.properties["request_id"], id);
+    assert_eq!(error.properties["request_id"].as_str(), id);
     assert!(!format!("{error:?}").contains(WHY), "{error:?}");
 }
 

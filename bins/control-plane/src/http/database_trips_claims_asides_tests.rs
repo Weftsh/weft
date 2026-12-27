@@ -36,14 +36,15 @@ async fn a_server_whose_first_calls_arrive_at_once_is_said_to_connect_once_and_f
         assert_eq!((a, b), (c, d), "a team's two are answered alike");
         let (whose, answers) = if a == StatusCode::OK { (&ours, [a, b]) } else { (&theirs, [b, a]) };
         assert_eq!(answers, [StatusCode::OK, StatusCode::FORBIDDEN]);
-        first.push((server.to_string(), state.analytics_id(whose)));
+        first.push((server.to_string(), state.analytics_id(whose).to_string()));
     }
     // One thread: what was sent on the side runs before this goes on.
     for _ in 0..50 {
         tokio::task::yield_now().await;
     }
     let connected = analytics.captured().into_iter().filter(|event| event.event == "server_connected");
-    let mut said: Vec<_> = connected.map(|e| (e.properties["server"].clone(), e.distinct_id)).collect();
+    let mut said: Vec<_> =
+        connected.map(|e| (e.properties["server"].as_str().to_owned(), e.distinct_id)).collect();
     said.sort();
     assert_eq!(said, first);
 }

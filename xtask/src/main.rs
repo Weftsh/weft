@@ -46,6 +46,9 @@ mod migrations;
 mod mutants;
 mod orphan_kills;
 mod other_tree;
+#[cfg(test)]
+mod own_tree;
+mod own_tree_ways;
 mod parted;
 mod postgres;
 mod posthog;

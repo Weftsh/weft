@@ -6,7 +6,7 @@
 # WEFT_E2E_DATABASE_DELAY_MS=70 puts the control plane's database 70 ms a trip away, as far as production's is.
 # Tokens are made here and kept in files only this user can read; nothing secret goes on a command line.
 # It starts nothing, ends in 1 and says why when something else holds one of its ports, or when the key of the database that
-# is there is gone; and it starts nothing more when its Postgres does not start.
+# is there is gone; and it starts nothing more when its Postgres does not start or stop.
 set -u
 DELAY=${WEFT_E2E_DATABASE_DELAY_MS:-0}
 [[ $DELAY =~ ^[0-9]{1,4}$ ]] || {
@@ -31,8 +31,14 @@ if postgres_runs && [ ! -s secret-key ]; then
   exit 1
 fi
 weft_e2e_stop_programs; weft_e2e_stop_stand_ins; sleep 0.5
-# Every port something is started on below. Not Postgres's: it is meant to stay up.
+# Every port something is started on below. Not Postgres's, which is meant to stay up, unless it moves.
 PORTS="4700/tcp 4701/tcp 4702/tcp 4703/tcp 5354/udp 5354/tcp 4708/tcp 4709/tcp"
+# Another commit's up.sh started it, on a port of its own (55432 before issue 1381): the same data, on this one. Looked at
+# before it is stopped: a run that finds none running begins with an empty database.
+MOVES=
+if postgres_runs && at=$(sed -n 4p $PG/data/postmaster.pid 2>/dev/null) && [ -n "$at" ] && [ "$at" != 13432 ]; then
+  MOVES=1 PORTS+=" 13432/tcp"
+fi
 case ${WEFT_E2E_DNS:-answer} in
   route53) PORTS+=" 4705/tcp" ;;
   cloudflare) PORTS+=" 4704/tcp" ;;
@@ -71,13 +77,17 @@ if ! postgres_runs; then
   rm -f cloud.json
   rm -rf $PG && mkdir -p $PG && chown postgres $PG
   runuser -u postgres -- $PGBIN/initdb -D $PG/data -U weft --auth=trust -E UTF8 --no-sync --no-instructions >/dev/null
-elif at=$(sed -n 4p $PG/data/postmaster.pid 2>/dev/null) && [ -n "$at" ] && [ "$at" != 13432 ]; then
-  # Another commit's up.sh started it, on a port of its own (55432 before issue 1381): the same data, on this one.
-  runuser -u postgres -- $PGBIN/pg_ctl -D $PG/data -m fast -w -s stop
+elif [ -n "$MOVES" ]; then
+  runuser -u postgres -- $PGBIN/pg_ctl -D $PG/data -m fast -w -s stop || {
+    echo "Not started: the stack's Postgres is on port $at and did not stop, to go on at 13432, for the reason above. Its data is as it was. Next: put that right and run $ROOT/tools/factory/stack.sh up --keep-data, which keeps the data also if it has stopped by then" >&2
+    exit 1; }
 fi
 postgres_runs || runuser -u postgres -- $PGBIN/pg_ctl -D $PG/data -o "-p 13432 -k $PG -c listen_addresses=127.0.0.1" -l $PG/log -w -s start || {
+  again="this again"
+  # Stopped above, with its data: this again would find none running, and remove it.
+  [ -z "$MOVES" ] || again="$ROOT/tools/factory/stack.sh up --keep-data, which keeps the data it moved with"
   { tail -n 20 $PG/log
-    echo "Not started: the stack's Postgres did not start, for the reason above; all it said is in $PG/log. Next: put that right and run this again (\"Address already in use\": \`ss -tanp 'sport = :13432'\` says who has its port)"; } >&2
+    echo "Not started: the stack's Postgres did not start, for the reason above; all it said is in $PG/log. Next: put that right and run $again (\"Address already in use\": \`ss -tanp 'sport = :13432'\` says who has its port)"; } >&2
   exit 1; }
 export WEFT_TOKEN=$(cat token) WEFT_AGENT_TOKEN=$(cat agent-token) WEFT_SECRET_KEY=$(cat secret-key) \
   WEFT_GITHUB_WEBHOOK_SECRET=$(cat webhook-secret)

@@ -213,6 +213,15 @@ impl MoveStore for PgStores {
         booking::last_move(self, project, environment).await
     }
 
+    async fn cancelled_for_memory(
+        &self,
+        project: &ProjectId,
+        environment: EnvTarget,
+        since: Timestamp,
+    ) -> Result<Vec<Move>, ServerStoreError> {
+        of_team::cancelled_for_memory(self, project, environment, since).await
+    }
+
     async fn advance(
         &self,
         id: &MoveId,

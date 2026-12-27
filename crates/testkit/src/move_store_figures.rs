@@ -13,18 +13,18 @@ use super::{at, booking, id};
 use crate::server_store::{ours, server};
 
 /// The agent of `name` calls at `ms`, with `memory_mb`, and says whether it takes memory figures.
-async fn calls(store: &impl ServerStore, name: &str, ms: u64, memory_mb: u64, takes_memory: bool) {
+pub(super) async fn calls(store: &impl ServerStore, name: &str, ms: u64, memory_mb: u64, takes_memory: bool) {
     let report = AgentReport { takes_memory, ..AgentReport::new("0.1.0", Some(memory_mb)) };
     assert!(store.seen(&server(name), &ours(), &report, at(ms)).await.unwrap());
 }
 
 /// shop's production, placed on srv_1 with `memory_mb` set aside. srv_1 last called at 10.
-async fn shop_with(store: &impl ServerStore, memory_mb: u64) -> Placement {
+pub(super) async fn shop_with(store: &impl ServerStore, memory_mb: u64) -> Placement {
     calls(store, "srv_1", 10, 4096, true).await;
     placed(store, "shop", memory_mb).await
 }
 
-async fn placed(store: &impl ServerStore, name: &str, memory_mb: u64) -> Placement {
+pub(super) async fn placed(store: &impl ServerStore, name: &str, memory_mb: u64) -> Placement {
     let project = ProjectId::parse(name).unwrap();
     let (environment, server, placed_at) = (EnvTarget::Production, server("srv_1"), at(2));
     let app = Placement { project, environment, server, memory_mb, placed_at };
@@ -32,17 +32,17 @@ async fn placed(store: &impl ServerStore, name: &str, memory_mb: u64) -> Placeme
 }
 
 /// Where shop is, and what is set aside for it there.
-async fn shop_has(store: &impl ServerStore) -> (String, u64) {
+pub(super) async fn shop_has(store: &impl ServerStore) -> (String, u64) {
     let shop = store.placements().await.unwrap().remove(0);
     (shop.server.to_string(), shop.memory_mb)
 }
 
-fn on(server: &str, memory_mb: u64) -> (String, u64) {
+pub(super) fn on(server: &str, memory_mb: u64) -> (String, u64) {
     (server.to_owned(), memory_mb)
 }
 
 /// Whether shop fails over to srv_2 with `memory_mb`, planned while it was as `planned`.
-async fn fails_over(store: &impl MoveStore, planned: &Placement, memory_mb: u64) -> bool {
+pub(super) async fn fails_over(store: &impl MoveStore, planned: &Placement, memory_mb: u64) -> bool {
     store.fail_over(planned, &server("srv_2"), memory_mb, at(50), at(101), "srv_1 failed").await.unwrap()
 }
 
@@ -139,7 +139,7 @@ async fn shop_and_blog(store: &impl ServerStore, memory_mb: u64) {
 }
 
 /// `on` asks for deploy rev_5 of `name`, whose project says `figure`: what it is handed out with.
-async fn hands(store: &impl ServerStore, name: &str, on: &str, figure: &str) -> u64 {
+pub(super) async fn hands(store: &impl ServerStore, name: &str, on: &str, figure: &str) -> u64 {
     let production = MemoryFigure::parse(figure).unwrap();
     let wants = Wants {
         project: ProjectId::parse(name).unwrap(),
@@ -153,7 +153,7 @@ async fn hands(store: &impl ServerStore, name: &str, on: &str, figure: &str) -> 
 }
 
 /// Where `name` is, what is set aside for it there, and who has the say over it.
-async fn has(store: &impl ServerStore, name: &str) -> (Placement, Option<Say>) {
+pub(super) async fn has(store: &impl ServerStore, name: &str) -> (Placement, Option<Say>) {
     let app = [ProjectId::parse(name).unwrap()];
     let placement = store.placements_of(&app).await.unwrap().remove(0);
     (placement, store.says_of(&app).await.unwrap().pop().map(|app| app.say))

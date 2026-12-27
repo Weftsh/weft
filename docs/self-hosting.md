@@ -377,8 +377,16 @@ weft servers list                   # says under each server that is on that it 
   above: a plain word that a line of Weft's holds outside quotes passes.
 - `on` is refused while `WEFT_POSTHOG_LOGS` is not `1`. `off` always works. Should you take the setting away, nothing is
   sent, and a server that was on is on again once you put it back.
-- A server whose agent is older sends nothing until it has taken a newer release. No release of Weft's agent or router sends
-  these lines yet: a server sends nothing until it has taken one that does.
+- The agent sends the time, level, module and message of each line, and of its fields only ids, numbers, fixed words and
+  `error`: which job it was about, never why a build failed. It cleans them on the server, before they leave it. Lines of
+  the libraries it is made of are never sent, nor any of the runtime service beside it, which runs as root.
+- It sends nothing until the control plane has asked for it, nor anything from before that. Told to stop, it lets go of
+  what waited.
+- No app and no deploy waits for it. Up to 1,024 lines wait in memory, never on disk; a line past those, one over 16 KB,
+  and a batch that the control plane does not take within 10 seconds are dropped and not sent again. The agent's journal
+  (`journalctl -u weft-agent`) has every line, and says how many were dropped and why, at most once a minute.
+- A server whose agent is older sends nothing until it has taken a newer release. No release of Weft's router sends its
+  lines yet: a server sends only its agent's.
 - Any member of the team may turn it on or off. So may the operator's token, for the servers of the team it acts for and no
   other team's. An agent's token may not. `weft activity` says who did it, for which server, and which way.
 

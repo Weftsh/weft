@@ -84,7 +84,8 @@ class Up(unittest.TestCase):
     def __init__(self, *args):
         """Every test is made before the first one runs."""
         super().__init__(*args)
-        self.ports = {port: str(free()) for port in set(re.findall(PORT, UP))}
+        # Postgres's port is there also for an up.sh that never looks at it: a test then shows what that one does wrong.
+        self.ports = {port: str(free()) for port in set(re.findall(PORT, UP)) | {"13432"}}
 
     def setUp(self):
         self.tmp = Path(os.path.realpath(tempfile.mkdtemp(prefix="up-test-")))
@@ -163,13 +164,13 @@ class Up(unittest.TestCase):
     def test_every_port_it_starts_something_on_is_looked_at(self):
         """A stand-in added to up.sh and not to its ports would find its port taken, and go without a word."""
         started = set(re.findall(r"\.mjs (\d{4,5})\b(?: (\d{4,5})\b)?", UP))
-        looked = {port for pair in started for port in pair if port} - {"13432"}
+        looked = {port for pair in started for port in pair if port}
         looked |= set(re.findall(r"(?:WEFT_LISTEN|WEFT_DNS_LISTEN)=127\.0\.0\.1:(\d+)", UP))
         self.assertGreater(len(looked), 9)
         self.assertLessEqual(looked, set(self.ports))
-        self.assertNotIn("13432", self.ports)
         asked_for = {self.ports[port] for port in ("4706", "4707", "14000", "13433")}
-        holders = [socket.create_server(("127.0.0.1", int(port))) for port in asked_for]
+        # Postgres's own is not asked for: nothing moves to it here.
+        holders = [socket.create_server(("127.0.0.1", int(port))) for port in asked_for | {self.ports["13432"]}]
         said = self.up(code=1, **ALL)
         self.up()
         for holder in holders:
@@ -238,24 +239,66 @@ esac
         self.assertIn(said_by_postgres, said)
         self.assertRegex(said.splitlines()[-1], "^Not started: .*Postgres.* Next: ")
 
+    def postgres_on(self, port, stop="rm", start="true"):
+        """A Postgres that runs on `port` with something in it, ends by `stop <its postmaster.pid>` and begins by `start`."""
+        (self.e2e / "secret-key").write_text("made before")
+        (self.pg / "data").mkdir(parents=True, exist_ok=True)
+        (self.pg / "data/kept").touch()
+        pid = self.pg / "data/postmaster.pid"
+        pid.write_text(f"1\n{self.pg}/data\n1\n{port}\n{self.pg}\n127.0.0.1\n")
+        self.program(self.tmp / "bin/runuser", f"""case "$*" in *" status") exec test -e {pid} ;; esac
+echo "runuser $*" >>{self.ran}
+case "$*" in *" stop") {stop} {pid} ;; *" start") {start} ;; esac
+""")
+
+    def asked_of_postgres(self):
+        """And what was in it is still there."""
+        self.assertTrue((self.pg / "data/kept").exists())
+        return re.findall(r"initdb|(?:stop|start)$", self.ran.read_text(), re.M)
+
     def test_a_postgres_that_an_older_tree_started_moves_to_this_ones_port_with_its_data(self):
         """Else `stack.sh up --keep-data` on what another commit left asks a port where nobody listens."""
-        (self.e2e / "secret-key").write_text("made before")
-        for port, moves in (("55432", True), (re.search(r"DB_PORT=(\d+)", UP)[1], False)):
-            with self.subTest(port=port):
-                (self.pg / "data").mkdir(parents=True, exist_ok=True)
-                pid = self.pg / "data/postmaster.pid"
-                pid.write_text(f"1\n{self.pg}/data\n1\n{port}\n{self.pg}\n127.0.0.1\n")
-                self.program(self.tmp / "bin/runuser", f"""case "$*" in
-  *" status") exec test -e {pid} ;;
-  *" stop") rm {pid} ;;
-esac
-echo "runuser $*" >>{self.ran}
-""")
-                self.up()
-                asked = re.findall(r"initdb|(?:stop|start)$", self.ran.read_text(), re.M)
-                self.assertEqual(asked, ["stop", "start"] if moves else [])
-                self.assertTrue((self.pg / "data").is_dir())
+        self.postgres_on("55432")
+        self.up()
+        self.assertEqual(self.asked_of_postgres(), ["stop", "start"])
+
+    def test_a_postgres_on_this_ones_port_is_left_running(self):
+        port = self.ports["13432"]
+        self.postgres_on(port)
+        with socket.create_server(("127.0.0.1", int(port))):
+            self.up()
+        self.assertEqual(self.asked_of_postgres(), [])
+
+    def test_a_postgres_is_not_stopped_while_the_port_it_moves_to_is_held(self):
+        """The next run would find none running, and begin with an empty database."""
+        port = self.ports["13432"]
+        self.postgres_on("55432")
+        with socket.create_server(("127.0.0.1", int(port))):
+            said = self.up(code=1)
+        self.assertEqual(self.asked_of_postgres(), [])
+        self.nothing_began()
+        self.assertRegex(said, rf"(?m)^Not started: .*\n  {port}/tcp: .* Next: ")
+        self.up()
+        self.assertEqual(self.asked_of_postgres(), ["stop", "start"])
+
+    def test_a_postgres_that_does_not_stop_is_said_and_nothing_else_starts(self):
+        self.postgres_on("55432", stop="echo 'pg_ctl: server does not shut down' >&2; false")
+        said = self.up(code=1)
+        self.assertEqual(self.asked_of_postgres(), ["stop"])
+        self.nothing_began()
+        self.assertIn("pg_ctl: server does not shut down", said)
+        self.assertRegex(said.splitlines()[-1], rf"^Not started: .*Postgres.* Next: .*{self.tree}/tools/factory/stack\.sh up --keep-data")
+
+    def test_a_postgres_that_stopped_to_move_and_does_not_start_is_said_with_what_keeps_its_data(self):
+        """up.sh run again would find none running, and begin with an empty database."""
+        self.postgres_on("55432", start=f"echo 'Address already in use' >{self.pg}/log; false")
+        said = self.up(code=1)
+        self.assertEqual(self.asked_of_postgres(), ["stop", "start"])
+        self.assertNotIn("nohup", self.ran.read_text())
+        self.assertIn("Address already in use", said)
+        last = said.splitlines()[-1]
+        self.assertRegex(last, rf"^Not started: .*Postgres.* Next: .*{self.tree}/tools/factory/stack\.sh up --keep-data")
+        self.assertNotIn("run this again", last)
 
     def test_it_ends_with_how_to_sign_in_get_a_second_team_and_ask_the_database(self):
         for server in ("0", "1"):
@@ -266,7 +309,7 @@ echo "runuser $*" >>{self.ran}
                 last = said.splitlines()[-1]
                 self.assertIn(f"source {self.tree}/tools/e2e/env.sh", last)
                 self.assertIn("$W members add octocat", last)
-                self.assertIn("psql postgres://weft@127.0.0.1:13432/postgres", last)
+                self.assertIn(f"psql postgres://weft@127.0.0.1:{self.ports['13432']}/postgres", last)
 
 
 class SideBySide(unittest.TestSuite):

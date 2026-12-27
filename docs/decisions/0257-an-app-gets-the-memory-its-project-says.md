@@ -44,7 +44,7 @@ the newest handed out, is kept with it. The rule as planned failed in four place
 - **An agent is told the live deploy's own figure while that deploy has the say, else what is set aside** (`must-fail-raised`).
   Until the first step here that is the old, larger one: the agent would raise the new process to it, and might never lower
   it (choice 4).
-- **A move for memory gives the say to the deploy it is for** (`must-fail-returned`). The one before, reported again, would set
-  its smaller figure, and another app could take the room.
+- **A move for memory leaves the say where it is, with the booked figure, not marked as its own** (`must-fail-returned`): with
+  its old one, its next report would give the room back.
 - **An older deploy handed out again** gets what is set aside once a newer one has the say: it never raises it or moves the
   app. While none has it yet, the older one takes it, and can raise what is set aside or be refused for room.

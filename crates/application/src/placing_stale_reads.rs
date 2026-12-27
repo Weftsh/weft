@@ -143,6 +143,14 @@ impl MoveStore for ReadBeforeAnotherPlaced {
     ) -> Result<Option<Move>, ServerStoreError> {
         self.0.last_move(p, e).await
     }
+    async fn cancelled_for_memory(
+        &self,
+        p: &ProjectId,
+        e: weft_domain::EnvTarget,
+        since: Timestamp,
+    ) -> Result<Vec<Move>, ServerStoreError> {
+        self.0.cancelled_for_memory(p, e, since).await
+    }
     async fn advance(
         &self,
         id: &MoveId,

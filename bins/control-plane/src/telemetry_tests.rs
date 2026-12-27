@@ -11,7 +11,7 @@ use super::*;
 use crate::fixtures::project;
 
 /// What `forward` sent: the team, the event and what it carried.
-type Sent = Vec<(String, String, BTreeMap<String, String>)>;
+type Sent = Vec<(String, String, BTreeMap<String, Property>)>;
 
 /// Runs `code` under the control plane's subscriber, then forwards what it passed on with `projects` known.
 async fn sent_after(projects: &MemoryProjects, code: impl FnOnce()) -> Sent {
@@ -55,7 +55,7 @@ async fn sends_a_finished_job_under_its_projects_team_with_what_it_carries_and_n
             ("project", "prj_shop"),
             ("seconds", "34"),
         ]
-        .map(|(k, v)| (k.to_owned(), v.to_owned())),
+        .map(|(k, v)| (k.to_owned(), v.into())),
     );
     assert_eq!(sent, [("team_a".to_owned(), "job.finished".to_owned(), carried)]);
 }
