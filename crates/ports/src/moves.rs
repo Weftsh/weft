@@ -5,7 +5,9 @@ use std::collections::BTreeSet;
 use std::future::Future;
 
 use weft_domain::autoscale_even::EvenSeen;
-use weft_domain::{EnvTarget, Move, MoveEvent, MoveId, Placement, ProjectId, ServerId, TeamId, Timestamp};
+use weft_domain::{
+    EnvTarget, Move, MoveCause, MoveEvent, MoveId, Placement, ProjectId, ServerId, TeamId, Timestamp,
+};
 
 use crate::ServerStoreError;
 
@@ -40,9 +42,11 @@ use crate::ServerStoreError;
 /// - `lead` records since when visitors are led to the target, once, and says whether it did: only of a move that is
 ///   switched or started, so one before its switch, and one that is over, stays as it is.
 /// - `moving` lists the moves in flight, oldest booking first; `find_move` finds any move, over or not; and
-///   `moves_off` every move booked off a server, over or not, newest booking first: the newest but one for memory
-///   says who drains it between two moves, and those that are over which productions it still forwards for.
+///   `moves_off` every move booked off a server, over or not, newest booking first: those that are over say which
+///   productions it still forwards for.
 ///   `moving_in` and `last_off` are those of them a server's routing table needs.
+/// - `drained_by` says who drains a server, as `ServerStore::stand` recorded it: `Drain` for a person, or `Autoscaler`.
+///   `None` of a server that is not draining, that is not there, or whose drain an older control plane began.
 /// - `fail_over` places `app` on `to` at once, with no move and with `memory_mb` set aside there, for a server that
 ///   has failed (decision 0177, `specs/tla/ServerFailover.tla`): only while the app is still placed on the server
 ///   `app` names with the memory `app` says (else the next pass plans it again), that server is not retired and its
@@ -131,6 +135,11 @@ pub trait MoveStore: Send + Sync {
         &self,
         server: &ServerId,
     ) -> impl Future<Output = Result<Vec<Move>, ServerStoreError>> + Send;
+
+    fn drained_by(
+        &self,
+        server: &ServerId,
+    ) -> impl Future<Output = Result<Option<MoveCause>, ServerStoreError>> + Send;
 
     /// The newest move of each of `projects`' productions off each of `servers`, over or not, by server, then project:
     /// what those servers may still forward for. This reads each server's `moves_off`; a store that can read only the

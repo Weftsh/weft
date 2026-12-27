@@ -2,8 +2,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 
 use weft_domain::{
-    AgentReport, BucketAway, ConnectionKey, EnvTarget, Held, Move, MoveId, NeedsPlan, Placement, ProjectId,
-    ServerCap, ServerConnection, ServerId, ServerLabel, ServerRecord, Standing, TeamId, Timestamp,
+    AgentReport, BucketAway, ConnectionKey, EnvTarget, Held, Move, MoveCause, MoveId, NeedsPlan, Placement,
+    ProjectId, ServerCap, ServerConnection, ServerId, ServerLabel, ServerRecord, Standing, TeamId, Timestamp,
     without_nul,
 };
 use weft_ports::{Heartbeat, KeySeen, ServerStore, ServerStoreError};
@@ -55,6 +55,8 @@ pub struct MemoryServers(
     pub(crate) crate::reads::Reads,
     /// The activity log kept in the same store (`MemoryServers::beside`), taken last.
     pub(crate) crate::figures::LogBeside,
+    /// Who drains each draining server (`crate::standing`), taken after the spreads.
+    pub(crate) Mutex<BTreeMap<ServerId, MoveCause>>,
 );
 
 /// A placement's key, in the order `placements` lists them: by project, then environment by name.
@@ -211,22 +213,9 @@ impl ServerStore for MemoryServers {
         server: &ServerId,
         from: Standing,
         to: Standing,
-        keep_one_active: bool,
+        autoscaler: bool,
     ) -> Result<bool, ServerStoreError> {
-        let mut servers = lock(&self.0);
-        let mut spreads = lock(&self.7);
-        let Some(team) = servers.get(server).map(|s| s.team.clone()) else { return Ok(false) };
-        let others_active =
-            servers.values().any(|s| &s.id != server && s.team == team && s.standing == Standing::Active);
-        let Some(record) = servers.get_mut(server) else { return Ok(false) };
-        if record.standing != from || (keep_one_active && !others_active) {
-            return Ok(false);
-        }
-        record.standing = to;
-        if from == Standing::Active && to == Standing::Draining {
-            crate::spreads::drain(&mut spreads, server);
-        }
-        Ok(true)
+        Ok(self.stands(server, from, to, autoscaler))
     }
 
     async fn label(

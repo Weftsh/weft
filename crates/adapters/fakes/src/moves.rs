@@ -213,6 +213,12 @@ impl MoveStore for MemoryServers {
         Ok(off)
     }
 
+    async fn drained_by(&self, server: &ServerId) -> Result<Option<MoveCause>, ServerStoreError> {
+        let servers = lock(&self.0);
+        let drains = servers.get(server).is_some_and(|s| s.standing == Standing::Draining);
+        Ok(lock(&self.22).get(server).copied().filter(|_| drains))
+    }
+
     async fn fail_over(
         &self,
         app: &Placement,

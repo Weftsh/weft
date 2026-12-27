@@ -175,6 +175,9 @@ impl MoveStore for ReadBeforeAnotherPlaced {
     async fn moves_off(&self, s: &ServerId) -> Result<Vec<Move>, ServerStoreError> {
         self.0.moves_off(s).await
     }
+    async fn drained_by(&self, s: &ServerId) -> Result<Option<weft_domain::MoveCause>, ServerStoreError> {
+        self.0.drained_by(s).await
+    }
     async fn fail_over(
         &self,
         app: &Placement,

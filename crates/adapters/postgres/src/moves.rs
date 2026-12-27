@@ -321,6 +321,10 @@ impl MoveStore for PgStores {
         Ok(readable(rows, read))
     }
 
+    async fn drained_by(&self, server: &ServerId) -> Result<Option<MoveCause>, ServerStoreError> {
+        crate::stand::drained_by(self, server).await
+    }
+
     async fn moving_in(&self, team: &TeamId) -> Result<Vec<Move>, ServerStoreError> {
         of_team::moving_in(self, team).await
     }

@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use weft_domain::CustomDomain;
+use weft_domain::{CustomDomain, Spread, SpreadEvent, SpreadPhase};
 use weft_ports::DomainStore;
 
 use super::*;
@@ -54,6 +54,21 @@ impl World {
         let moving = for_memory(app, self.clock.now());
         assert!(block_on(self.servers.book(moving.clone())).unwrap());
         moving.id
+    }
+
+    fn serves_on_srv_1_too(&self, app: &str) {
+        let (project, on) = (ProjectId::parse(app).unwrap(), server("srv_1"));
+        let spread = Spread {
+            team: TeamId::first(),
+            project: project.clone(),
+            server: on.clone(),
+            memory_mb: 512,
+            phase: SpreadPhase::Starting,
+            made_at: self.clock.now(),
+            left_at: None,
+        };
+        assert!(block_on(self.servers.spread(spread, Timestamp::from_millis(0))).unwrap());
+        assert!(block_on(self.servers.advance_spread(&project, &on, SpreadEvent::Serve)).unwrap());
     }
 
     fn pins(&self, app: &str) {
@@ -192,14 +207,133 @@ fn the_autoscaler_begins_no_drain_until_the_app_that_leaves_for_memory_runs_on_i
     assert_eq!(world.standing("srv_1"), Standing::Draining);
 }
 
-/// Another control plane books the move between the autoscaler's look and its own booking: left draining, the server
-/// would go on as a person's drain, pinned productions and all.
+/// Another control plane books the move between the autoscaler's look and its drain (`Stand` in
+/// `specs/tla/WhoDrains.tla`): nothing began, so there is nothing to take back, and no spread ended.
 #[test]
-fn the_autoscaler_takes_back_a_drain_when_an_app_began_to_leave_for_memory_meanwhile() {
+fn the_autoscaler_begins_no_drain_when_an_app_began_to_leave_for_memory_since_it_looked() {
     let world = running(&["docs", "shop"]);
+    world.runs("wiki", "srv_2");
+    world.serves_on_srv_1_too("wiki");
     let moving = for_memory("shop", world.clock.now());
-    world.servers.before_the_next_booking(move |servers| assert!(block_on(servers.book(moving)).unwrap()));
+    world.servers.after_the_next_read(move |servers| assert!(block_on(servers.book(moving)).unwrap()));
     assert_eq!(world.autoscaler_drains(), None);
     assert_eq!(world.leaving(), Some(("shop".to_owned(), MoveCause::Memory)));
     assert_eq!((world.standing("srv_1"), world.log()), (Standing::Active, vec![]));
+    let phases: Vec<_> = block_on(world.servers.spreads()).unwrap().iter().map(|s| s.phase).collect();
+    assert_eq!(phases, [SpreadPhase::Serving], "wiki still serves from srv_1");
+}
+
+/// `WhoDrainsMC.must-fail-takes-back.cfg`: the move is booked and a person drains the server, both
+/// once the autoscaler's drain has begun.
+#[test]
+fn a_persons_drain_stays_when_an_app_leaves_for_memory_as_the_autoscaler_begins_its_own() {
+    let world = running(&["docs", "shop"]);
+    world.pins("shop");
+    let moving = for_memory("docs", world.clock.now());
+    let docs = moving.id.clone();
+    world.servers.before_the_next_booking(move |servers| {
+        assert!(block_on(servers.book(moving)).unwrap());
+        let draining = Standing::Draining;
+        assert!(block_on(servers.stand(&server("srv_1"), draining, draining, false)).unwrap());
+    });
+    assert_eq!(world.autoscaler_drains(), None);
+    assert_eq!(world.standing("srv_1"), Standing::Draining, "the person's");
+    world.switches(&docs);
+    assert!(world.step());
+    assert_eq!(world.leaving(), Some(("shop".to_owned(), MoveCause::Drain)));
+}
+
+/// The move is booked once the server drains: the drain goes on, as the autoscaler's.
+#[test]
+fn the_autoscalers_drain_is_its_own_when_an_app_leaves_for_memory_before_its_first_move() {
+    let world = running(&["docs", "shop"]);
+    world.pins("shop");
+    let moving = for_memory("docs", world.clock.now());
+    let docs = moving.id.clone();
+    world.servers.before_the_next_booking(move |servers| assert!(block_on(servers.book(moving)).unwrap()));
+    assert_eq!(world.autoscaler_drains(), None);
+    assert_eq!(world.standing("srv_1"), Standing::Draining);
+    world.switches(&docs);
+    assert!(world.step());
+    assert_eq!((world.leaving(), world.standing("srv_1")), (None, Standing::Active), "shop is pinned");
+    let said = world.log().last().unwrap().clone();
+    assert!(said.starts_with("autoscaler: stopped draining srv_1 (shop's production has a custom"), "{said}");
+}
+
+/// `WhoDrainsMC.must-fail-guesses.cfg`: the autoscaler relieved the server of an app long before.
+#[test]
+fn an_old_move_of_the_autoscalers_makes_no_persons_drain_its_own() {
+    let world = running(&["blog", "docs", "shop"]);
+    world.pins("shop");
+    let relief = Move {
+        id: MoveId::parse("mov_relief").unwrap(),
+        cause: MoveCause::Autoscaler,
+        memory_mb: 512,
+        ..for_memory("blog", world.clock.now())
+    };
+    assert!(block_on(world.servers.book(relief.clone())).unwrap());
+    world.switches(&relief.id);
+    world.clock.advance(Duration::from_secs(3 * 24 * 3600));
+    call_in(&world);
+    world.step();
+    let docs = world.leaves_for_memory("docs");
+    assert_eq!(world.drain("srv_1").unwrap().moving, None);
+    world.switches(&docs);
+    assert!(world.step());
+    assert_eq!(world.leaving(), Some(("shop".to_owned(), MoveCause::Drain)), "{:?}", world.log());
+}
+
+/// An older control plane began the drain, and recorded nobody: the newest move off the server says, as before.
+#[test]
+fn a_drain_with_nobody_recorded_is_told_by_the_moves_off_the_server() {
+    let world = running(&["docs", "shop"]);
+    world.pins("shop");
+    let docs = world.autoscaler_drains().expect("docs moves first").id;
+    world.servers.forget_who_drains();
+    world.switches(&docs);
+    assert!(world.step());
+    assert_eq!((world.leaving(), world.standing("srv_1")), (None, Standing::Active), "{:?}", world.log());
+}
+
+/// `WhoDrainsMC.must-fail-unsaid.cfg`: draining a server that the autoscaler drains makes the drain the person's.
+#[test]
+fn a_person_takes_over_the_autoscalers_drain() {
+    let world = running(&["docs", "shop"]);
+    world.pins("shop");
+    let docs = world.autoscaler_drains().expect("docs moves first").id;
+    assert_eq!(world.drain("srv_1").unwrap().moving, None, "one app leaves at a time");
+    world.switches(&docs);
+    assert!(world.step());
+    assert_eq!(world.leaving(), Some(("shop".to_owned(), MoveCause::Drain)), "its domain keeps it from none");
+}
+
+/// `WhoDrainsMC.must-fail-cancels-any.cfg`.
+#[test]
+fn a_cancelled_move_of_the_autoscalers_stops_no_drain_a_person_took_over() {
+    let world = running(&["docs", "shop"]);
+    let docs = world.autoscaler_drains().expect("docs moves first").id;
+    world.drain("srv_1").unwrap();
+    assert!(world.report("srv_2", &docs, MoveStep::Failed("npm ci failed".to_owned())));
+    assert_eq!(world.standing("srv_1"), Standing::Draining);
+    assert!(world.log().last().unwrap().ends_with("npm ci failed)"), "{:?}", world.log());
+}
+
+/// `WhoDrainsMC.must-fail-stops-any.cfg`: a person drains the server while the autoscaler's turn is at an app it may not
+/// move.
+#[test]
+fn the_autoscalers_turn_stops_no_drain_a_person_took_over_meanwhile() {
+    let world = running(&["docs", "shop"]);
+    world.pins("shop");
+    let docs = world.autoscaler_drains().expect("docs moves first").id;
+    world.switches(&docs);
+    let draining = Standing::Draining;
+    let turn = async {
+        let cause = world.moving().cause_of(&server("srv_1")).await.unwrap();
+        assert!(world.servers.stand(&server("srv_1"), draining, draining, false).await.unwrap());
+        world.moving().next(&server("srv_1"), cause, "autoscaler", &world.builds()).await
+    };
+    assert_eq!(block_on(turn), Ok(None));
+    assert_eq!(world.standing("srv_1"), draining);
+    assert!(world.step());
+    assert_eq!(world.leaving(), Some(("shop".to_owned(), MoveCause::Drain)));
 }

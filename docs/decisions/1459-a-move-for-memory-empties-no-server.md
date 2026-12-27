@@ -9,10 +9,17 @@ move for memory leaves a server that nobody may be draining. What does it say of
 
 ## Decision
 
-- **It never says who drains the server.** The newest move with another cause does; with none, a person.
+- **It never says who drains the server.** The server's row does: who began the drain is written in the step that begins
+  it, and gone once the server takes apps again. No other move says it either, since the autoscaler may have relieved the
+  server of an app days before a person drains it. Only of a drain that an older control plane began, which writes
+  nothing, does the newest move with another cause say it; with none, a person.
+- **A person who drains a server that the autoscaler drains takes the drain over**, never the other way: from then on
+  pinned productions move too, and nothing of the autoscaler's ends the drain, neither a move it cancelled nor an app it
+  may not move.
 - **Cancelled, it stops no drain.** One that began meanwhile goes on, and may book the same app again (`Cancel` in
   `specs/tla/Moves.tla`).
 - **The autoscaler begins no drain of a server while an app is leaving it for memory**, until that app runs on its target.
-  A server leaves one app at a time, so such a drain would have no move of its own, and would go on as a person's, which
-  moves the productions that custom domains pin. Where the move was booked between its look and its drain, it takes the
-  drain back. A person may drain the server at any time.
+  A server leaves one app at a time, so such a drain could book nothing yet. The step that begins the drain refuses it,
+  under the lock that a move is booked under. Taking the drain back afterwards would end the server's spreads for
+  nothing, and could undo a drain that a person asked for meanwhile (`specs/tla/WhoDrains.tla`). A person may drain the
+  server at any time.
