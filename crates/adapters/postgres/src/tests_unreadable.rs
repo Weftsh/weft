@@ -264,6 +264,55 @@ fn a_cloud_account_nobody_can_read_costs_itself_alone_and_its_token_is_never_sai
     });
 }
 
+/// Holds what `said` has of rows left out to one line, of the row `name` alone.
+fn one_left_out(said: &[weft_testkit::TracedEvent], name: &str, error: &str) {
+    let left_out: Vec<_> = said.iter().filter(|line| line.fields.contains_key("left_out")).collect();
+    let [line] = left_out[..] else { panic!("one line: {said:?}") };
+    assert!(line.fields["error"].ends_with(error), "{line:?}");
+    assert_eq!((line.fields["rows"].as_str(), line.fields["left_out"].as_str()), (name, "1"));
+}
+
+#[test]
+fn a_server_nobody_can_read_costs_no_other_of_the_teams_asked_for() {
+    heard_on_every_thread();
+    run(async {
+        let (stores, ()) = fresh().await;
+        sql(
+            &stores,
+            "INSERT INTO servers (id, team, agent_version, first_seen, last_seen, standing) VALUES \
+             ('srv_many_1', 'team_1', '0.1.0', 1, 1, 'dozing'), ('srv_many_2', 'team_1', '0.1.0', 1, 1, 'active'), \
+             ('srv_many_3', 'team_2', '0.1.0', 1, 1, 'active')",
+        )
+        .await;
+        let teams = ["team_1", "team_2"].map(|team| TeamId::parse(team).unwrap());
+        let (read, said) = traced_through(stores.list_of(&teams)).await;
+        let read = read.unwrap();
+        assert_eq!(read.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["srv_many_2", "srv_many_3"]);
+        one_left_out(&said, "srv_many_1", "a row in `servers` does not read back: standing dozing");
+    });
+}
+
+#[test]
+fn a_server_made_in_a_cloud_nobody_can_read_costs_no_other_of_the_teams_asked_for() {
+    heard_on_every_thread();
+    run(async {
+        let (stores, ()) = fresh().await;
+        sql(
+            &stores,
+            "INSERT INTO cloud_servers (id, team, provider, machine, region, created_at) VALUES \
+             ('srv_made_1', 'team_1', 'the-moon', '1', 'fsn1', 1), ('srv_made_2', 'team_1', 'hetzner', '2', 'fsn1', 1), \
+             ('srv_made_3', 'team_2', 'hetzner', '3', 'fsn1', 1)",
+        )
+        .await;
+        let teams = ["team_1", "team_2"].map(|team| TeamId::parse(team).unwrap());
+        let (read, said) = traced_through(stores.servers_of(&teams)).await;
+        let read = read.unwrap();
+        assert_eq!(read.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["srv_made_2", "srv_made_3"]);
+        let error = "`the-moon` is not a cloud Weft creates servers in: digitalocean, hetzner or vultr";
+        one_left_out(&said, "srv_made_1", error);
+    });
+}
+
 /// An endpoint asking for an event of a later release, and a delivery of one.
 #[test]
 fn an_event_nobody_can_read_costs_itself_and_no_other_event_endpoint_or_team() {

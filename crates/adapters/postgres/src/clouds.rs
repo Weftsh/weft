@@ -9,6 +9,9 @@ use weft_ports::{CloudStore, CloudStoreError, Disconnected, LimitSet, Reserved};
 use crate::server_cap::one_more;
 use crate::{PgStores, corrupt, millis, readable, timestamp};
 
+#[path = "clouds_of_teams.rs"]
+mod of_teams;
+
 pub(crate) fn unavailable(error: impl std::fmt::Display) -> CloudStoreError {
     CloudStoreError::Unavailable(error.to_string())
 }
@@ -373,6 +376,10 @@ impl CloudStore for PgStores {
         .await
         .map_err(unavailable)?;
         Ok(readable(rows, server))
+    }
+
+    async fn servers_of(&self, teams: &[TeamId]) -> Result<Vec<CloudServer>, CloudStoreError> {
+        of_teams::servers_of(self, teams).await
     }
 
     async fn forget(&self, team_id: &TeamId, server: &ServerId) -> Result<bool, CloudStoreError> {

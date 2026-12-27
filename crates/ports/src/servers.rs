@@ -37,6 +37,9 @@ pub enum KeySeen<'a> {
 /// - `list` returns a team's servers, sorted by id. `fleet` returns every team's servers that called in at
 ///   `since` or later and are not retired, sorted by id: what an agent rollout counts (decision 0069), and only the
 ///   operator's.
+/// - `list_of` returns what `list` returns for each of many teams, by team, then by id: retired and buried servers
+///   too, a team named twice once, and no other team's. It is for a pass over every team: whoever works for one team
+///   asks for that team's `list`.
 /// - `connect` keeps a server connected over SSH but not installed yet (decision 0016), as its team's. With a `cap` it
 ///   is a compare-and-set (`specs/tla/Allowance.tla`'s count and insert in one step): kept only while the team holds
 ///   fewer servers than that, called in and not retired, connected, or reserved in its cloud accounts, each counted
@@ -91,6 +94,20 @@ pub trait ServerStore: FigureStore {
 
     fn list(&self, team: &TeamId)
     -> impl Future<Output = Result<Vec<ServerRecord>, ServerStoreError>> + Send;
+
+    /// This reads each team's `list`; a store that can answer in one read does so instead.
+    fn list_of(
+        &self,
+        teams: &[TeamId],
+    ) -> impl Future<Output = Result<Vec<ServerRecord>, ServerStoreError>> + Send {
+        async move {
+            let mut all = Vec::new();
+            for team in teams.iter().collect::<BTreeSet<_>>() {
+                all.extend(self.list(team).await?);
+            }
+            Ok(all)
+        }
+    }
 
     fn fleet(
         &self,

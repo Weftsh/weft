@@ -50,5 +50,5 @@ another's page?
 - A project's page (#409): `projects.get` is the statement of `projects.list`, as a build waits for others'.
   `deployments.list` asks it and one more, as its tabs `domains.list` and `uptime.get` do (#410). `metrics.get`,
   `app_key.get` and `marketplace.list` have their own.
-- A routing table reads where apps are so (#1060): `SpreadTable.tla` needs one moment. An edge that does not read back
+- A routing table is one statement (#1066): `SpreadTable.tla` needs one moment. An edge that does not read back
   fails it: told of none, a server drops it.

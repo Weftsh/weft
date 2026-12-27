@@ -8,8 +8,9 @@ use weft_ports::{
 };
 use weft_testkit::{heard_on_every_thread, traced_through};
 
-use super::{PLACES, RoutingPlaces};
+use super::RoutingPlaces;
 use crate::PgStores;
+use crate::routing_look::tests::{PLACES, SINCE, explained, unread};
 use crate::server_list::tests::fill;
 use crate::tests::{fresh, run};
 
@@ -73,8 +74,8 @@ fn reads_what_each_table_s_own_read_does_for_one_team_alone_and_says_the_rows_it
     heard_on_every_thread();
     run(async {
         let (stores, team) = two_teams().await;
-        let (places, said) = traced_through(stores.routing_places(&team)).await;
-        let places = places.unwrap();
+        let (places, said) = traced_through(stores.routing_read(&team, SINCE)).await;
+        let places = places.unwrap().places;
         let shown = format!("{places:?}");
         assert!(!shown.contains("bad"), "{shown}");
         // Every id and name of the other team has its number.
@@ -90,12 +91,8 @@ fn reads_what_each_table_s_own_read_does_for_one_team_alone_and_says_the_rows_it
             edge.as_ref().is_some_and(|edge| edge.standby.is_some() && edge.routes.len() == 2),
             "{shown}"
         );
-        let mut tables: Vec<&str> =
-            said.iter().filter_map(|s| s.fields.get("error")?.split('`').nth(1)).collect();
-        tables.sort_unstable();
-        tables.dedup();
         let read = ["cloud_servers", "domains", "moves", "placements", "projects", "servers", "spreads"];
-        assert_eq!(tables, read, "{said:?}");
+        assert_eq!(unread(&said, &read), read, "{said:?}");
         assert_eq!(places, one_by_one(&stores, &team).await);
     });
 }
@@ -119,7 +116,7 @@ fn a_server_made_in_an_account_that_does_not_read_back_is_read_all_the_same() {
         let (stores, team) = two_teams().await;
         let accounts = CloudStore::accounts(&stores, &team).await.unwrap();
         assert!(accounts.iter().all(|account| account.kind.as_str() != "digitalocean"), "{accounts:?}");
-        let made = stores.routing_places(&team).await.unwrap().made;
+        let made = stores.routing_read(&team, SINCE).await.unwrap().places.made;
         let ids: Vec<_> = made.iter().map(|made| made.id.as_str()).collect();
         assert_eq!(ids, ["srv_1new", "srv_1other", "srv_1there"]);
     });
@@ -134,9 +131,9 @@ fn an_edge_that_does_not_read_back_fails_it_all() {
             .execute(&stores.pool)
             .await
             .unwrap();
-        let said = stores.routing_places(&team).await.unwrap_err().to_string();
+        let said = stores.routing_read(&team, SINCE).await.unwrap_err();
         assert!(said.contains("edges"), "{said}");
-        assert!(stores.routing_places(&TeamId::parse("team_2").unwrap()).await.is_ok(), "the other team's");
+        assert!(stores.routing_read(&TeamId::parse("team_2").unwrap(), SINCE).await.is_ok(), "the other's");
     });
 }
 
@@ -145,7 +142,7 @@ fn a_team_with_nothing_is_read_as_nothing() {
     run(async {
         let (stores, _) = two_teams().await;
         let nobody = TeamId::parse("team_3").unwrap();
-        let places = stores.routing_places(&nobody).await.unwrap();
+        let places = stores.routing_read(&nobody, SINCE).await.unwrap().places;
         assert_eq!(places, one_by_one(&stores, &nobody).await);
         assert_eq!((places.projects, places.servers, places.edge), (Vec::new(), Vec::new(), None));
     });
@@ -169,19 +166,7 @@ fn every_table_is_asked_for_the_team_s_rows_alone() {
 fn every_table_is_read_by_an_index() {
     run(async {
         let (stores, ()) = fresh().await;
-        let mut asked = stores.pool.pool().acquire().await.unwrap();
-        // An empty table is read whole: that says nothing of what a full one does.
-        sqlx::query("SET enable_seqscan = off").execute(&mut *asked).await.unwrap();
-        // nosemgrep: sql-built-at-run-time -- this module's own statement, explained
-        let explained = sqlx::AssertSqlSafe(format!("EXPLAIN {PLACES}"));
-        let plan: Vec<String> = sqlx::query_scalar(explained)
-            .bind("team_1")
-            .bind("production")
-            .bind("retired")
-            .fetch_all(&mut *asked)
-            .await
-            .unwrap();
-        assert!(!plan.iter().any(|line| line.contains("Seq Scan")), "{plan:#?}");
+        let plan = explained(&stores).await;
         for index in ["servers_by_team", "cloud_servers_by_team", "moves_in_flight", "domains_by_project"] {
             assert!(plan.iter().any(|line| line.contains(index)), "{index}: {plan:#?}");
         }
