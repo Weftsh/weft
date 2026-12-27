@@ -5,13 +5,13 @@ use axum::extract::rejection::JsonRejection;
 use axum::extract::{Extension, Path, State};
 use std::time::Duration;
 
-use weft_application::{BuildError, Ended, MoveStep};
+use weft_application::{BuildError, Claim, Ended, MoveStep};
 use weft_contracts::{AgentHello, AssignedJob, Claimed, ErrorCode, LinesFrom, MAX_HOLD_SECONDS, MoveReached};
 use weft_domain::{
     BuildEnd, DeployUrls, EnvTarget, JobId, JobKind, LeaseError, OurDomains, Project, RevisionId, ServerId,
     TeamId, previous_commit,
 };
-use weft_ports::{Heartbeat, JobQueueError, ServerStore};
+use weft_ports::{ActivityStore, Heartbeat, JobQueueError, ServerStore};
 
 use super::agent_caller::AgentCaller;
 use super::agent_report::move_failed;
@@ -135,11 +135,9 @@ async fn claim_one<S: Stores>(
     bucket: bool,
 ) -> Result<Option<AssignedJob>, Failure> {
     let ours = state.projects().list(team).await?;
-    let claim = state.builds().claim_for(server, team, bucket, &ours, hello.runs).await?;
-    crate::hooks::found_ended(state, claim.ended).await;
-    if claim.queued_ahead || claim.new_app_waits || claim.deploy_waits {
-        state.changes.announce(Some(team)).await;
-    }
+    let mut claim = state.builds().claim_for(server, team, bucket, &ours, hello.runs).await?;
+    crate::hooks::found_ended(state, std::mem::take(&mut claim.ended)).await;
+    tell_team(state, team, &claim, &ours).await;
     let Some(job) = claim.job else {
         return Ok(None);
     };
@@ -199,6 +197,21 @@ async fn claim_one<S: Stores>(
         crate::hooks::deploy_started(state, found, revision.as_str(), branch, target.as_str()).await;
     }
     Ok(Some(assigned.with_memory(memory).reached_at(told.urls, told.previous).with_github(told.github)))
+}
+
+/// Tells the team's other servers what `claim` left or changed for them, and its activity log of each spread that ended
+/// for the memory of a deploy.
+async fn tell_team<S: Stores>(state: &AppState<S>, team: &TeamId, claim: &Claim, ours: &[Project]) {
+    let now = state.clock.now();
+    for entry in claim.spreads.iter().filter_map(|changed| changed.entry(team, ours, now)) {
+        let what = entry.what.clone();
+        if let Err(error) = state.activity.record(entry).await {
+            tracing::error!(%team, what, %error, "the activity log does not say that a spread ended");
+        }
+    }
+    if claim.queued_ahead || claim.new_app_waits || claim.deploy_waits || !claim.spreads.is_empty() {
+        state.changes.announce(Some(team)).await;
+    }
 }
 
 /// `job`, claimed by `server` and not handed to it, for `why`: it ends as one its agent reports failed.

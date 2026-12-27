@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use sqlx::{Postgres, Transaction};
 use weft_domain::{ProjectId, without_nul};
 use weft_ports::{
@@ -21,26 +23,49 @@ fn number(value: usize) -> i64 {
     i64::try_from(value).unwrap_or(i64::MAX)
 }
 
+/// Each column of a batch of lines, in the order sent, for one `UNNEST`.
+#[derive(Default)]
+struct Columns<'a> {
+    projects: Vec<&'a str>,
+    revisions: Vec<&'a str>,
+    processes: Vec<&'a str>,
+    at: Vec<i64>,
+    texts: Vec<&'a str>,
+}
+
+impl<'a> Columns<'a> {
+    fn of(lines: impl Iterator<Item = &'a (ProjectId, NewLogLine)>) -> Self {
+        let mut columns = Self::default();
+        for (project, line) in lines {
+            columns.projects.push(project.as_str());
+            columns.revisions.push(&line.revision);
+            columns.processes.push(&line.process);
+            columns.at.push(millis(line.at));
+            columns.texts.push(&line.text);
+        }
+        columns
+    }
+}
+
 impl LogStore for PgStores {
-    /// One statement for the whole batch, numbered in the order given, then the oldest beyond what is kept
-    /// go, in the same transaction.
-    async fn append(&self, project: &ProjectId, lines: Vec<NewLogLine>) -> Result<(), LogStoreError> {
+    /// One statement for the whole batch, numbered in the order given, then the oldest of each project beyond what is
+    /// kept go, in the same transaction. It holds the lines it deletes until it ends, so it passes by those another batch
+    /// is deleting: Postgres would end one of two that wait for each other (`specs/tla/LogBatches.tla`).
+    async fn append_projects(&self, lines: Vec<(ProjectId, NewLogLine)>) -> Result<(), LogStoreError> {
         if lines.is_empty() {
             return Ok(());
         }
-        let lines: Vec<NewLogLine> =
-            lines.into_iter().map(|line| NewLogLine { text: without_nul(line.text), ..line }).collect();
-        let revisions: Vec<&str> = lines.iter().map(|l| l.revision.as_str()).collect();
-        let processes: Vec<&str> = lines.iter().map(|l| l.process.as_str()).collect();
-        let at: Vec<i64> = lines.iter().map(|l| millis(l.at)).collect();
-        let texts: Vec<&str> = lines.iter().map(|l| l.text.as_str()).collect();
+        let clean = |line: NewLogLine| NewLogLine { text: without_nul(line.text), ..line };
+        let lines: Vec<_> = lines.into_iter().map(|(project, line)| (project, clean(line))).collect();
+        let Columns { projects, revisions, processes, at, texts } = Columns::of(lines.iter());
+        let named: BTreeSet<&str> = projects.iter().copied().collect();
         let mut tx = self.pool.begin().await.map_err(unavailable)?;
         sqlx::query(
             "INSERT INTO log_lines (project, revision, process, at, text) \
-             SELECT $1, r, p, a, t FROM UNNEST($2::text[], $3::text[], $4::bigint[], $5::text[]) \
-             WITH ORDINALITY AS batch(r, p, a, t, n) ORDER BY n",
+             SELECT o, r, p, a, t FROM UNNEST($1::text[], $2::text[], $3::text[], $4::bigint[], $5::text[]) \
+             WITH ORDINALITY AS batch(o, r, p, a, t, n) ORDER BY n",
         )
-        .bind(project.as_str())
+        .bind(projects)
         .bind(revisions)
         .bind(processes)
         .bind(at)
@@ -48,18 +73,22 @@ impl LogStore for PgStores {
         .execute(&mut *tx)
         .await
         .map_err(unavailable)?;
+        // One look through the index for each project, whatever Postgres thinks of the table's size.
         sqlx::query(
-            "DELETE FROM log_lines WHERE project = $1 AND seq <= \
-             (SELECT seq FROM log_lines WHERE project = $1 ORDER BY seq DESC OFFSET $2 LIMIT 1)",
+            "DELETE FROM log_lines WHERE seq = ANY(ARRAY(SELECT old.seq FROM UNNEST($1::text[]) AS named(project) \
+             CROSS JOIN LATERAL (SELECT seq FROM log_lines WHERE project = named.project \
+              ORDER BY seq DESC OFFSET $2 LIMIT 1) AS newest_to_go \
+             CROSS JOIN LATERAL (SELECT seq FROM log_lines WHERE project = named.project \
+              AND seq <= newest_to_go.seq FOR UPDATE SKIP LOCKED) AS old))",
         )
-        .bind(project.as_str())
+        .bind(Vec::from_iter(named))
         .bind(number(KEPT_LOG_LINES))
         .execute(&mut *tx)
         .await
         .map_err(unavailable)?;
-        let builds: Vec<&NewLogLine> = lines.iter().filter(|l| l.process == BUILD_PROCESS).collect();
-        if !builds.is_empty() {
-            keep_builds(&mut tx, project, &builds).await?;
+        let builds = Columns::of(lines.iter().filter(|(_, line)| line.process == BUILD_PROCESS));
+        if !builds.projects.is_empty() {
+            keep_builds(&mut tx, builds).await?;
         }
         tx.commit().await.map_err(unavailable)
     }
@@ -118,58 +147,58 @@ impl LogStore for PgStores {
     }
 }
 
-/// Keeps build lines a second time, as their revisions' build logs: each revision's newest lines, and, when the
-/// batch starts a build, only the builds written to last.
-async fn keep_builds(
-    tx: &mut Transaction<'_, Postgres>,
-    project: &ProjectId,
-    lines: &[&NewLogLine],
-) -> Result<(), LogStoreError> {
-    let revisions: Vec<&str> = lines.iter().map(|l| l.revision.as_str()).collect();
-    let at: Vec<i64> = lines.iter().map(|l| millis(l.at)).collect();
-    let texts: Vec<&str> = lines.iter().map(|l| l.text.as_str()).collect();
-    let mut touched = revisions.clone();
-    touched.sort_unstable();
-    touched.dedup();
-    let known: i64 = sqlx::query_scalar(
-        "SELECT count(DISTINCT revision) FROM build_log_lines WHERE project = $1 AND revision = ANY($2)",
+/// Keeps build lines a second time, as their revisions' build logs: each revision's newest lines, and, of each project
+/// the batch starts a build of, only the builds written to last.
+async fn keep_builds(tx: &mut Transaction<'_, Postgres>, lines: Columns<'_>) -> Result<(), LogStoreError> {
+    let Columns { projects, revisions, at, texts, .. } = lines;
+    let named: BTreeSet<(&str, &str)> = projects.iter().copied().zip(revisions.iter().copied()).collect();
+    let (of, builds): (Vec<&str>, Vec<&str>) = named.into_iter().unzip();
+    let starting: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT project FROM UNNEST($1::text[], $2::text[]) AS named(project, revision) \
+         WHERE NOT EXISTS (SELECT 1 FROM build_log_lines AS kept \
+          WHERE kept.project = named.project AND kept.revision = named.revision)",
     )
-    .bind(project.as_str())
-    .bind(&touched)
-    .fetch_one(&mut **tx)
+    .bind(&of)
+    .bind(&builds)
+    .fetch_all(&mut **tx)
     .await
     .map_err(unavailable)?;
     sqlx::query(
         "INSERT INTO build_log_lines (project, revision, at, text) \
-         SELECT $1, r, a, t FROM UNNEST($2::text[], $3::bigint[], $4::text[]) \
-         WITH ORDINALITY AS batch(r, a, t, n) ORDER BY n",
+         SELECT o, r, a, t FROM UNNEST($1::text[], $2::text[], $3::bigint[], $4::text[]) \
+         WITH ORDINALITY AS batch(o, r, a, t, n) ORDER BY n",
     )
-    .bind(project.as_str())
-    .bind(&revisions)
+    .bind(projects)
+    .bind(revisions)
     .bind(at)
     .bind(texts)
     .execute(&mut **tx)
     .await
     .map_err(unavailable)?;
     sqlx::query(
-        "DELETE FROM build_log_lines USING \
-         (SELECT seq, row_number() OVER (PARTITION BY revision ORDER BY seq DESC) AS newer FROM build_log_lines \
-          WHERE project = $1 AND revision = ANY($2)) ranked \
-         WHERE build_log_lines.seq = ranked.seq AND ranked.newer > $3",
+        "DELETE FROM build_log_lines WHERE seq = ANY(ARRAY(SELECT old.seq \
+         FROM UNNEST($1::text[], $2::text[]) AS named(project, revision) \
+         CROSS JOIN LATERAL (SELECT seq FROM build_log_lines WHERE project = named.project \
+          AND revision = named.revision ORDER BY seq DESC OFFSET $3 LIMIT 1) AS newest_to_go \
+         CROSS JOIN LATERAL (SELECT seq FROM build_log_lines WHERE project = named.project \
+          AND revision = named.revision AND seq <= newest_to_go.seq FOR UPDATE SKIP LOCKED) AS old))",
     )
-    .bind(project.as_str())
-    .bind(&touched)
+    .bind(of)
+    .bind(builds)
     .bind(number(KEPT_BUILD_LINES))
     .execute(&mut **tx)
     .await
     .map_err(unavailable)?;
-    if usize::try_from(known).unwrap_or(0) < touched.len() {
+    if !starting.is_empty() {
         sqlx::query(
-            "DELETE FROM build_log_lines WHERE project = $1 AND revision IN \
-             (SELECT revision FROM build_log_lines WHERE project = $1 \
-              GROUP BY revision ORDER BY max(seq) DESC OFFSET $2)",
+            "DELETE FROM build_log_lines WHERE seq = ANY(ARRAY(SELECT old.seq \
+             FROM UNNEST($1::text[]) AS starting(project) \
+             CROSS JOIN LATERAL (SELECT revision FROM build_log_lines WHERE project = starting.project \
+              GROUP BY revision ORDER BY max(seq) DESC OFFSET $2) AS gone \
+             CROSS JOIN LATERAL (SELECT seq FROM build_log_lines WHERE project = starting.project \
+              AND revision = gone.revision FOR UPDATE SKIP LOCKED) AS old))",
         )
-        .bind(project.as_str())
+        .bind(starting)
         .bind(number(KEPT_BUILDS))
         .execute(&mut **tx)
         .await

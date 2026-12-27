@@ -80,6 +80,14 @@ while the app's names still point at the server it is leaving?
   as it does when the target cannot stage it. And a target that has not said the app runs there 15 minutes after the
   switch (`START_DEADLINE`), as when it crashes at every start, is waited for no longer: the app is placed there, the
   activity log says it has not started, and the move goes on to its end.
+- **One look at every team finds who takes a turn.** Decided 27 December 2026 (issue 1232). Nearly every turn found
+  nothing to do, and cost its team's reads all the same, so a pass grew with every team. The loop now reads the moves,
+  the servers and the spreads of all teams once, and what is routed of the apps that move
+  (`crates/application/src/moves_due.rs`). Only a team with something due by that takes its turn, and the turn reads for
+  itself, as before: the look is old by the last team, so it hands nothing on (`UnroutedMoves.tla`). What becomes due
+  after the look waits for the next pass, half a minute later. Where the look cannot tell what is due, every team takes
+  its turn. A new step of a turn needs its reason in the look, or it is never taken: a property test in
+  `bins/control-plane/src/moving_tests.rs` finds a turn that does something the look passed over.
 - **On the wire.** Each route of a moving app in a server's routing table says that server's part in the move, by
   its phase: `arriving` (booked or staged: get the build, run nothing), `leaving` (staged: hold, stop, report),
   `arrived` (switched: run it, holding what comes first) or `forwarding` with the target's address (from the switch

@@ -53,3 +53,15 @@ async fn a_read_that_fails_is_said_and_leaves_every_production_to_the_next_pass(
     let pass = crate::reputation::pass(&state, &mut BTreeMap::new()).await.unwrap();
     assert_eq!(pass.asked.len(), 4);
 }
+
+/// With nothing listed, a pass reads no deployment, so it costs the same however many are kept.
+#[tokio::test]
+async fn a_pass_asks_about_every_production_without_reading_a_deployment() {
+    let url = new_database("reputation_aliases_alone").await;
+    let state = teams::plane(&url).await.with_reputation(Arc::new(FakeReputation::default()));
+    teams::two_teams(&state, 2).await;
+
+    run(&url, "ALTER TABLE revisions RENAME TO revisions_away").await;
+    let pass = crate::reputation::pass(&state, &mut BTreeMap::new()).await.unwrap();
+    assert_eq!(pass.asked.len(), 4, "{pass:?}");
+}

@@ -46,19 +46,30 @@ pub enum LogStoreError {
 
 /// A project's log stream.
 ///
-/// - `append` keeps lines in the order given, each with a `seq` above every earlier line of the project,
-///   and drops the oldest beyond `KEPT_LOG_LINES`. Lines from `BUILD_PROCESS` are kept a second time, as their
-///   revision's build log: its newest `KEPT_BUILD_LINES`, for the `KEPT_BUILDS` revisions written to last.
+/// - `append_projects` keeps each line for the project beside it, in the order given, each with a `seq` above every
+///   earlier line of its project, and drops the oldest of those projects, and of no other, beyond `KEPT_LOG_LINES` each.
+///   Lines from `BUILD_PROCESS` are kept a second time, as their revision's build log: its newest `KEPT_BUILD_LINES`, for
+///   the `KEPT_BUILDS` revisions of each project written to last. All of it or nothing. Batches of the same projects at
+///   the same moment, in whatever order each names them, never stop each other (`specs/tla/LogBatches.tla`): an old line
+///   that one is dropping already is left to it, and what is then left over goes with the project's next lines.
+/// - `append` does the same for one project.
 /// - `tail` returns the newest `limit` lines, oldest first; `after` returns the lines after `seq`, oldest
 ///   first, at most `limit`.
 /// - `build_log` returns a revision's build log after `seq`, oldest first, at most `limit`, numbered as
 ///   `append` numbers the stream (rising, so a reader can ask for what came after).
 pub trait LogStore: Send + Sync {
+    fn append_projects(
+        &self,
+        lines: Vec<(ProjectId, NewLogLine)>,
+    ) -> impl Future<Output = Result<(), LogStoreError>> + Send;
+
     fn append(
         &self,
         project: &ProjectId,
         lines: Vec<NewLogLine>,
-    ) -> impl Future<Output = Result<(), LogStoreError>> + Send;
+    ) -> impl Future<Output = Result<(), LogStoreError>> + Send {
+        self.append_projects(lines.into_iter().map(|line| (project.clone(), line)).collect())
+    }
 
     fn tail(
         &self,

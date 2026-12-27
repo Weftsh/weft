@@ -11,9 +11,9 @@ use std::time::{Duration, Instant};
 use cucumber::{given, then, when};
 use weft_contracts::{HostRoute, RouteEnvironment, RoutingTable};
 use weft_domain::{
-    Awake, EnvTarget, ProjectId, ServerApps, ServerId, Spread, SpreadPhase, TeamId, Timestamp,
+    Awake, EnvTarget, MemoryFigure, ProjectId, ServerApps, ServerId, Spread, SpreadPhase, TeamId, Timestamp,
 };
-use weft_ports::{AppStateStore, Clock as _, ServerStore, SpreadStore};
+use weft_ports::{AppStateStore, Clock as _, ProjectStore, ServerStore, Settings, SpreadStore};
 
 use super::builds::{answer_from, ask};
 use super::moves::{ANSWER, SHOP, deploy_shop};
@@ -296,6 +296,30 @@ async fn the_list_says_under(world: &mut Weft, text: String, id: String) {
     // Each line names an app, then what runs of it and how much room is left, each after a semicolon.
     let named = lines.iter().any(|line| line.split("; ").next() == Some(text.as_str()));
     assert!(named, "under {id}: {lines:?}");
+}
+
+#[given(regex = r"^`weft servers list` says that (srv_\d+) and (srv_\d+) each set (\d+ of \d+) MB aside$")]
+#[then(regex = r"^`weft servers list` says that (srv_\d+) and (srv_\d+) each set (\d+ of \d+) MB aside$")]
+async fn the_list_says_set_aside(world: &mut Weft, home: String, spread: String, aside: String) {
+    let memory = format!("  {} MB", aside.replace(" of ", "/"));
+    let outcome = weft(world, "weft servers list", TOKEN).await;
+    for id in [home, spread] {
+        let line = outcome.stdout.lines().find(|line| line.starts_with(&format!("{id} ")));
+        assert!(line.is_some_and(|line| line.contains(&memory)), "{id}: {}", outcome.stdout);
+    }
+}
+
+/// Put into the store: no command or page sets it yet.
+#[given(regex = r"^shop's production is to have (\d+) MB from its next deploy on$")]
+async fn is_to_have(world: &mut Weft, memory_mb: String) {
+    let production = MemoryFigure::parse(&memory_mb).unwrap();
+    let project = shop(world).await;
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    let mut sets = |settings: &mut Settings| {
+        settings.memory.production = production;
+        true
+    };
+    assert!(state.projects.change_settings(&project, &mut sets).await.unwrap().is_some());
 }
 
 #[then(regex = r"^`weft servers list` says nothing of shop under (srv_\d+)$")]

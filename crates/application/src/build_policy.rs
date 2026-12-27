@@ -21,6 +21,8 @@ pub struct Claim {
     pub built_ahead: bool,
     /// The deployments it failed.
     pub ended: crate::Ended,
+    /// The spreads that the memory of a deploy changed or ended, whose servers should hear of it (decision 1028).
+    pub spreads: Vec<crate::builds_figures::SpreadChanged>,
 }
 
 /// How builds are leased: how long a lease lasts, how often a build is tried, how long it may take.
