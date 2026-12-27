@@ -34,6 +34,11 @@ fn checked(first: &str, ps: Option<&str>) -> (String, bool) {
 
 /// The same of one `part` of those configs.
 fn checked_part(part: &str, first: &str, ps: Option<&str>) -> (String, bool) {
+    run(&["--part", part, "CloudLimitMC"], first, ps, None)
+}
+
+/// What the script says to `args`, and whether it is content, with `WEFT_SPECS` as `specs` where there is one.
+fn run(args: &[&str], first: &str, ps: Option<&str>, specs: Option<&Path>) -> (String, bool) {
     let dir = TempFolder::new("check-specs");
     let bin = dir.join("bin");
     std::fs::create_dir_all(dir.join("weft")).unwrap();
@@ -47,8 +52,13 @@ fn checked_part(part: &str, first: &str, ps: Option<&str>) -> (String, bool) {
         put(&bin, "ps", ps);
     }
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
-    let Output { status, stdout, stderr } = program("bash")
-        .args([SCRIPT, "--part", part, "CloudLimitMC"])
+    let mut script = program("bash");
+    if let Some(specs) = specs {
+        script.env("WEFT_SPECS", specs);
+    }
+    let Output { status, stdout, stderr } = script
+        .arg(SCRIPT)
+        .args(args)
         .env("PATH", path)
         .env("JAVA", bin.join("java"))
         .env("SCRIPT", SCRIPT)
@@ -71,6 +81,19 @@ fn a_model_that_holds_and_its_configs_that_break_are_content() {
     let (said, content) = checked("", None);
     assert!(content && said.contains("CloudLimitMC: holds"), "{said}");
     assert!(!said.contains("stood still"), "{said}");
+}
+
+/// `WEFT_SPECS` is for `--drop`. Left set in a shell, it made the gate pass without a look at `specs/tla` (#1473).
+#[test]
+fn the_gate_checks_the_models_of_specs_tla_whatever_folder_weft_specs_names() {
+    let empty = TempFolder::new("check-specs-empty");
+    for folder in [empty.to_path_buf(), empty.join("missing")] {
+        for args in [&["CloudLimitMC"][..], &["--part", "1/1", "CloudLimitMC"]] {
+            let (said, content) = run(args, "", None, Some(&folder));
+            assert!(content && said.contains("CloudLimitMC: holds"), "{args:?} {folder:?}: {said}");
+            assert!(!said.contains("no TLA+ models"), "{args:?} {folder:?}: {said}");
+        }
+    }
 }
 
 /// CI gives each part a runner of its own: a config in none would never be checked, and nothing would say so.

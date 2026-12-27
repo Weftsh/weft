@@ -111,6 +111,35 @@ class DropRules(unittest.TestCase):
             "Shapes.tla:38: Next: guard made TRUE: a = b",
         ])
 
+    def test_finds_the_same_rules_in_a_model_indented_with_tabs(self):
+        # TLC's parser counts a tab up to the next multiple of 8, and a rule is cut out by the columns it gives.
+        spaces = """---- MODULE Tabs ----
+EXTENDS Naturals
+VARIABLE a
+Init == a = 0
+Up ==
+        /\\ a < 3
+        /\\ IF a = 1  THEN a' = 3
+                    ELSE a' = (a + 1) % 4
+Next == Up \\/ (a = 3 /\\ UNCHANGED a)
+====
+"""
+        # One begins a line, one stands within it after two spaces, and one before a rule.
+        tabs = spaces.replace("        /\\ a", "\t/\\ a").replace("        /\\ IF", "  \t/\\\tIF").replace(
+            "                    ELSE", "\t\t    ELSE")
+        self.assertEqual(tabs.count("\t"), 5)
+        files = {"TabsMC.tla": "---- MODULE TabsMC ----\nEXTENDS Tabs\n====\n", "TabsMC.cfg": "INIT Init\nNEXT Next\n"}
+        said = self.drop("TabsMC", {**files, "Tabs.tla": tabs})
+        self.assertEqual(said, self.drop("TabsMC", {**files, "Tabs.tla": spaces}))
+        self.assertEqual(said[3:], [
+            "Tabs.tla:6: Up: guard made TRUE: a < 3",
+            "Tabs.tla:7: Up: IF made FALSE: a = 1",
+            "Tabs.tla:7: Up: IF made TRUE: a = 1",
+            "Tabs.tla:9: Next: guard made TRUE: a = 3",
+            "",
+            "4 tried: 0 noticed, 4 unnoticed, 0 not known",
+        ])
+
     def test_keeps_what_follows_a_rule_in_its_column(self):
         def without(source, begin, end):
             return drop_rules.without(source, drop_rules.Rule(begin, end, "A", "IF", "TRUE", ""))
