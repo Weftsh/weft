@@ -1,6 +1,6 @@
-// What /privacy says, the text Lundin agreed to in #559 and #1095: a change to it is theirs to agree to, and changes `updated`.
-// `cargo xtask check` holds the numbers, row by row as they are written here, and what a team is sent to PostHog as to
-// the code's (xtask/src/privacy_page.rs).
+// What /privacy says, the text Lundin agreed to in #559, #1095 and #1338: a change to it is theirs to agree to, and
+// changes `updated`. `cargo xtask check` holds the numbers, row by row as they are written here, and what a team is sent
+// to PostHog as to the code's (xtask/src/privacy_page.rs).
 
 export const PRIVACY_PAGE = {
   path: "/privacy",
@@ -26,7 +26,7 @@ export type Piece =
 
 export const PRIVACY = {
   headline: "Privacy",
-  updated: "25 December 2026",
+  updated: "27 December 2026",
   lead: [
     "Weft is run by AdminRemix LLC. Questions, or a request about your data: support@weft.sh.",
     "This page covers weft.sh and the hosted Weft at app.weft.sh. If you run Weft yourself, it sends us nothing.",
@@ -85,6 +85,9 @@ export const PRIVACY = {
         },
         {
           text: "We also send PostHog the log lines of our own service, to find faults. They name your team by that same ID and can hold a project's ID. An error's words in them can still name a project or a GitHub repository. We clean keys, addresses and quoted text out of them first. What we sent up to 25 December 2026 can hold a GitHub username, a project's name or a domain, until PostHog drops it: log lines after 14 days, the rest after 12 months.",
+        },
+        {
+          text: "If you switch it on for one of your servers, we also send PostHog the log lines of Weft's own agent and router on that server, cleaned the same way. Your apps' logs, build output, variables, request paths and visitors' addresses are not among them.",
         },
       ],
     },

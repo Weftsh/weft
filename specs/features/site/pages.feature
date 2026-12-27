@@ -104,6 +104,8 @@ Feature: weft.sh: what every page of the marketing site promises
       | PostHog data                      |
       | Our own service's log lines there |
       | Everything else                   |
+    And the page says "If you switch it on for one of your servers, we also send PostHog the log lines of Weft's own agent and router on that server, cleaned the same way."
+    And the page says "Your apps' logs, build output, variables, request paths and visitors' addresses are not among them."
     And it says the day it was last updated
     And each address on it to write to opens a mail to it
     And it fits a phone of 320 pixels and one of 375, even with a longer line than any it has
