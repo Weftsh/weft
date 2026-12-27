@@ -33,13 +33,19 @@ const later = (...ports) => {
     return has ? Buffer.from(body.toString("utf8").replace(JSON.stringify(has), JSON.stringify(has.replace(/\w/g, "0")))) : body;
   };
 };
+/** What the newest claim at each port is answered on: the control plane may hold it for 20 s. */
+const claimed = {};
+/** Answers the claim held at `port` now, as the control plane does when a hold ends (`{}`) or the server's table has moved. */
+const answerClaim = (port, said) => claimed[port]?.headersSent === false && claimed[port].writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(said));
 const passes = () => http.createServer((q, r) => {
+  if (q.url === "/v1/agent/claim") claimed[q.socket.localPort] = r;
   const chunks = [];
   q.on("data", (d) => chunks.push(d)).on("end", () => {
     const body = wire.sends(q, Buffer.concat(chunks));
     const other = wire.answers(q);
     if (other !== undefined) return void r.writeHead(200, { "content-type": "application/json" }).end(other);
     const on = http.request(`${AT}${q.url}`, { method: q.method, headers: q.headers, agent: false }, (back) => {
+      if (r.headersSent) return void back.destroy();
       r.writeHead(back.statusCode, back.headers);
       back.on("error", () => r.destroy()).pipe(r);
     });
@@ -183,25 +189,42 @@ await step("an app moves off a server though its next server, and then its own, 
   await op("projects delete aside", { code: 0 });
   const other = await server({ weft: op }, { name: "cuu", address: "127.0.0.40", cgroups: true, env: { WEFT_CONTROL_PLANE: `http://127.0.0.1:${OTHER}` } });
   const holds = async (one) => { const list = (await quietly(() => op("--json servers list", { code: 0 }))).json(); return ((list.servers ?? list).find((s) => s.id === one.id).apps ?? []).length; };
+  const unread = {};
+  wire.asked = (q, body) => { if (q.url === "/v1/agent/claim") unread[q.socket.localPort] ??= JSON.parse(body).routes_unread; };
+  // `one`, behind `port`, cannot read its table until 20 s after its last heartbeat, and has read it 5 s later. Quiet for 30 s it
+  // would have failed, as nothing asks a router at a loopback address, and its apps be started elsewhere (decision 0177). Its
+  // last heartbeat may be 20 s old as its turn comes, so the claim it holds is ended first, and it makes another.
+  const cannotRead = async (one, port, meanwhile = async () => {}) => {
+    const beat = async () => Number(await psql(`SELECT last_seen FROM servers WHERE id = '${one.id}'`));
+    const from = Date.now();
+    answerClaim(port, {});
+    await until("its agent to call in", async () => (await beat()) >= from, { timeout: 30_000, every: 100 });
+    delete unread[port];
+    later(port);
+    answerClaim(port, { changed: true });
+    await until("its agent to say that it cannot read its table", async () => unread[port], { timeout: 30_000, every: 100 });
+    includes(unread[port], "cannot read its routing table", "why it says it asks");
+    await meanwhile();
+    await sleep(Math.max(0, (await beat()) + 20_000 - Date.now()));
+  };
   let [end, missed] = [false, []];
   const visitor = (async () => { while (!end) { for (const h of hosts) { const a = await quietly(() => box.visit(h, "/", { timeout: 40_000 })).catch((e) => ({ status: String(e.message) })); if (a.status !== 200) missed.push(`${h.split("-")[0]} ${a.status} ${String(a.text ?? "").slice(0, 80).trim()}`); } await sleep(80); } })();
   try {
-    later(OTHER);
     // Which of the two goes first is as their projects' ids fell, made up for the run.
-    await op(["servers", "drain", box.id], { code: 0, short: (out) => out.replace(/^Moving \S+ from/, "Moving one of its apps from") });
-    await sleep(20_000);
+    await cannotRead(other, OTHER, () => op(["servers", "drain", box.id], { code: 0, short: (out) => out.replace(/^Moving \S+ from/, "Moving one of its apps from") }));
     equal(await holds(other), 0, "apps on the server that cannot read its table");
-    later(WIRE);
-    await sleep(20_000);
+    await cannotRead(box, WIRE);
     later();
     await until("both apps to be on the other server", async () => (await holds(other)) === 2, { timeout: 150_000, every: 1000 });
     await until("the other server to answer for both", async () => (await Promise.all(hosts.map((h) => quietly(() => other.visit(h))))).every((a) => a.status === 200), { timeout: 60_000 });
   } finally {
     later();
+    wire.asked = () => {};
     end = true;
     await visitor;
   }
   equal([...new Set(missed)], [], "what visitors were answered beside the apps' own");
+  equal(await psql("SELECT what FROM activity WHERE what ~ '^started (moves|follows).* again'"), "", "apps started elsewhere as of a server that failed, and not moved");
   await other.stop();
   write("both moved once each side could read its table again, and every visitor was answered");
 }, { timeout: 400_000 });
