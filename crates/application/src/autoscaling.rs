@@ -11,8 +11,7 @@ use std::future::Future;
 use std::slice::from_ref;
 use weft_domain::{
     Activity, CloudAccount, CloudKind, CloudServer, Headroom, HoldReason, Job, NeedsPlan, Placement, Pool,
-    Project, ProjectId, Scaling, ScalingMode, ScalingPolicy, ServerCap, ServerRecord, Standing, TeamId,
-    Timestamp,
+    Project, ProjectId, Scaling, ScalingMode, ScalingPolicy, ServerCap, Standing, TeamId, Timestamp,
 };
 use weft_ports::{
     ActivityStore, ActivityStoreError, AlertStore, Clock, CloudStore, ComputeProvider, DeploymentStore,
@@ -132,16 +131,16 @@ where
     ) -> Result<LookedAfter, AutoscaleError> {
         let read =
             || PoolRows::read(self.clouds, self.servers, self.activity, self.clock, from_ref(self.team));
-        self.tick_on(read().await?, read, provider_for, release).await
+        self.tick_on(&read().await?, read, provider_for, release).await
     }
 
-    /// One look at the team's servers, going by `rows`, the team's part of what a pass read: the upkeep of every account,
+    /// One look at the team's servers, going by its part of `rows`, which may be many teams': the upkeep of every account,
     /// then the pool, in the one account it scales. What upkeep changed is read afresh, so the pool is weighed at the next
     /// look; what it could not do is said, and the pool weighed all the same. Old rows are read `again`, as the look
     /// begins and before the pool is weighed: the upkeep asks clouds, which may be slow.
     pub async fn tick_on<'p, P: ComputeProvider + 'p, F>(
         &self,
-        rows: PoolRows,
+        rows: &PoolRows,
         again: impl Fn() -> F,
         provider_for: impl Fn(CloudKind) -> Option<&'p P>,
         release: &Release<'_>,
@@ -149,10 +148,12 @@ where
     where
         F: Future<Output = Result<PoolRows, AutoscaleError>>,
     {
-        let mut rows = rows.fresh(self.clock, &again).await?;
+        // Cut down here and nowhere else, so that no caller can hand a look another team's apps to add a server for.
+        let again = || async { Ok(again().await?.of(self.team)) };
+        let mut rows = rows.of(self.team).fresh(self.clock, &again).await?;
         let mut unread = rows.bucket_unread(self.team);
         if rows.accounts.is_empty() {
-            let wrote = self.going_by(&rows).tick_spreading(&rows.records, &rows.recent).await?;
+            let wrote = self.going_by(&rows).tick_spreading(rows).await?;
             return Ok(LookedAfter { wrote: Vec::from_iter(wrote), failed: Vec::from_iter(unread) });
         }
         let PoolRows { accounts, made, records, recent, .. } = &mut rows;
@@ -168,8 +169,7 @@ where
                 // Another one, or none, where a person changed that in the meantime.
                 let Some((account, provider)) = scaled(&rows.accounts) else { return Ok(None) };
                 rows.made.retain(|server| server.kind == account.kind);
-                let look = self.going_by(&rows);
-                look.scale(&account, provider, (&rows.made, &rows.records), &rows.recent, release).await
+                self.going_by(&rows).scale(&account, provider, rows, release).await
             };
             match weighed.await {
                 Ok(entry) => looked.wrote.extend(entry),
@@ -185,31 +185,30 @@ where
         Self { bucket: rows.bucket(self.team, self.bucket), ..*self }
     }
 
-    /// One look at the pool of the account it scales: the entry it wrote in the activity log, if it wrote one.
+    /// One look, by `rows`, at the pool of the account it scales: the entry it wrote in the activity log, if it wrote one.
     async fn scale<P: ComputeProvider>(
         &self,
         account: &CloudAccount,
         provider: &P,
-        (made, records): (&[CloudServer], &[ServerRecord]),
-        recent: &[Activity],
+        PoolRows { made, records, recent, apps, .. }: PoolRows,
         release: &Release<'_>,
     ) -> Result<Option<Activity>, AutoscaleError> {
         let now = self.clock.now();
-        let projects = self.projects.list(self.team).await?;
+        let (projects, whereabouts) = self.located(apps).await?;
         let jobs = self.waiting(&projects, now).await?;
         let waiting = Waiting { jobs: &jobs, projects: &projects, stranded: self.stranded };
-        let whereabouts = self.whereabouts(&projects).await?;
         let edge = self.servers.edge(self.team).await?;
-        let mut pool = pool_of(account.max_servers, made, records, &whereabouts, edge.as_ref(), waiting, now);
+        let mut pool =
+            pool_of(account.max_servers, &made, &records, &whereabouts, edge.as_ref(), waiting, now);
         let minutes =
             Minutes::read((self.metrics, self.deployments), &self.policy, &projects, &whereabouts, now)
                 .await?;
-        add_loads(&mut pool, records, &whereabouts, &minutes, &self.policy, now);
+        add_loads(&mut pool, &records, &whereabouts, &minutes, &self.policy, now);
         let last_action = recent.iter().find(|e| e.by == AUTOSCALER && e.done).map(|e| e.at);
         let decision = self.decided(&mut pool, last_action, now).await?;
         let why = self.why(&decision, account, &pool);
         let what = match account.scaling {
-            ScalingMode::On => self.act(&decision, account, &pool, made, provider, release).await?,
+            ScalingMode::On => self.act(&decision, account, &pool, &made, provider, release).await?,
             _ => Some((would(&decision, account.kind.as_str()), false)),
         };
         let Some((what, done)) =
@@ -225,7 +224,7 @@ where
                 Scaling::ScaleOut => done && Headroom::of(kept, account.max_servers) != Headroom::Room,
                 _ => false,
             };
-        self.write(recent, (what, why, done), alert).await
+        self.write(&recent, (what, why, done), alert).await
     }
 
     /// Does what `decision` says, through the store's compare-and-sets: what it did, in the activity log's
