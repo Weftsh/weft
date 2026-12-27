@@ -7,6 +7,40 @@ use weft_contracts::{HostRoute, RouteEnvironment, Upstreams};
 
 use super::RouterState;
 
+/// Looks at `state`'s table with `look` on a thread of its own while another caller reads a change, or would: what it
+/// found, or nothing when it waited for that caller.
+pub(crate) fn while_another_reads<R: Send>(
+    state: &RouterState,
+    look: impl FnOnce() -> R + Send,
+) -> Option<R> {
+    let reading = state.routes.hold_reading();
+    let (sent, found) = mpsc::channel();
+    std::thread::scope(|scope| {
+        scope.spawn(move || sent.send(look()));
+        let found = found.recv_timeout(Duration::from_secs(5)).ok();
+        drop(reading);
+        found
+    })
+}
+
+/// What `look`, begun while another caller reads the change last written to `state`'s table, finds in the end.
+pub(crate) fn once_another_has_read<R: Send>(state: &RouterState, look: impl FnOnce() -> R + Send) -> R {
+    let reading = state.routes.hold_reading();
+    let (sent, found) = mpsc::channel();
+    std::thread::scope(|scope| {
+        scope.spawn(move || sent.send(look()));
+        let early = found.recv_timeout(Duration::from_millis(200));
+        drop(reading);
+        early.unwrap_or_else(|_| found.recv().unwrap())
+    })
+}
+
+/// `answer`, waited for on a thread and a runtime of its own: what a look above gives of one that is async.
+pub(crate) fn waited_for<R: Send>(answer: impl Future<Output = R> + Send) -> R {
+    let runtime = || tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    std::thread::scope(|scope| scope.spawn(|| runtime().block_on(answer)).join().unwrap())
+}
+
 fn route() -> HostRoute {
     HostRoute {
         host: "shop.weft.test".into(),
@@ -122,6 +156,39 @@ fn lets_in_over_the_channel_a_peer_a_change_another_is_reading_adds() {
         let taken = early.unwrap_or_else(|_| answer.recv().unwrap());
         assert!(taken, "the peer the change adds is let in");
     });
+}
+
+/// The visitor of a request from `peer`, with the `X-Forwarded-For` it says, or none, as the router notes it.
+fn visitor(state: &RouterState, peer: &str, says: Option<&str>) -> String {
+    let peer = std::net::SocketAddr::new(peer.parse().unwrap(), 50_000);
+    let mut request = axum::extract::Request::new(axum::body::Body::empty());
+    request.extensions_mut().insert(axum::extract::ConnectInfo(peer));
+    if let Some(says) = says {
+        request.headers_mut().insert("x-forwarded-for", says.parse().unwrap());
+    }
+    let trusted = state.trusted(&request);
+    crate::firewall::note_visitor(&mut request, &trusted);
+    request.extensions().get::<crate::firewall::Visitor>().unwrap().0.to_string()
+}
+
+/// A forwarder with no key is believed by its address: by the table before the change that adds it, its visitors were
+/// all taken for that server, by the project's firewall, its rate limit and its log.
+#[test]
+fn believes_who_a_forwarder_a_change_another_is_reading_adds_says_its_visitor_is() {
+    let dir = weft_testkit::TempDir::new("router-state");
+    let state = RouterState::new(dir.path());
+    let routes = dir.path().join("routes.json");
+    let (forwarder, stranger, says) = ("203.0.113.30", "203.0.113.31", Some("198.51.100.7"));
+    std::fs::write(&routes, r#"{"routes": []}"#).unwrap();
+    assert_eq!(visitor(&state, forwarder, says), forwarder, "not listed yet");
+
+    std::fs::write(&routes, r#"{"routes": [], "forwarders": ["203.0.113.30"]}"#).unwrap();
+    let plain = while_another_reads(&state, || visitor(&state, stranger, None));
+    assert_eq!(plain.as_deref(), Some(stranger), "a request without one waits for no change");
+    let named = once_another_has_read(&state, || visitor(&state, forwarder, says));
+    assert_eq!(named, "198.51.100.7");
+    let unlisted = while_another_reads(&state, || visitor(&state, stranger, says));
+    assert_eq!(unlisted.as_deref(), Some(stranger), "who no table lists, with no wait once it is read");
 }
 
 /// Has the routing table in `dir` name `keys` as a control plane changing its secret key does (decision 0176): the

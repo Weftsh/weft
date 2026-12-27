@@ -18,6 +18,7 @@ use weft_testkit::TempDir;
 use super::tests::{HOST, app, from, get, passes_shop, server, shop, visit};
 use crate::challenges::{First, first};
 use crate::crossing::tests::{HERE, THERE, key as kept, router_at, serve_there};
+use crate::state::tests::{once_another_has_read, waited_for, while_another_reads};
 use crate::{Certificates, Forwarder, RouterState, proxy_v2, router, signed_pass};
 
 const VISITOR: [u8; 4] = [198, 51, 100, 7];
@@ -95,10 +96,7 @@ fn passes_shop_nowhere() -> Value {
 async fn asks_the_server_an_app_runs_on_for_a_challenge_by_the_table_that_no_longer_has_its_route() {
     let (port, _runs) = runs_shop().await;
     let (edge, _dir) = edge(&json!({"routes": [], "edge": passes_shop()}), port);
-    let challenge = Request::get("/.well-known/acme-challenge/theirs").header("host", HOST);
-    let answered = first(&edge, challenge.body(Body::empty()).unwrap(), HOST).await;
-    let First::Answered(answer) = answered else { panic!("a challenge is answered before anything else") };
-    assert_eq!(answer.status(), StatusCode::OK);
+    assert_eq!(challenged(&edge, HOST).await, StatusCode::OK);
 }
 
 /// This router, by a table that lists the key of the one that runs shop, at 127.0.0.2, and its data and that key.
@@ -184,14 +182,21 @@ async fn sends_a_request_over_the_channel_to_where_its_app_is_spread_whatever_th
 /// The router shop runs behind, over HTTPS, by a table that lists no edge server yet: what it knows, its port and data.
 async fn lists_nobody(authority: &Arc<TestCa>) -> (Arc<RouterState>, u16, TempDir) {
     let dir = server(&json!({"routes": [shop()]}), Some(&app("srv_2").await));
+    let (state, port) = over_https(&dir, authority, Forwarder::plain(80)).await;
+    (state, port, dir)
+}
+
+/// A router over HTTPS at `dir`, which reaches the others with `forwarder`: what it knows, and its port.
+async fn over_https(dir: &TempDir, authority: &Arc<TestCa>, forwarder: Forwarder) -> (Arc<RouterState>, u16) {
     let certificates = Certificates::load(dir.path().join("certs"), Arc::clone(authority));
     let certificates = Arc::new(certificates.with_dns(crate::tls::AlwaysResolves));
-    let state = Arc::new(RouterState::new(dir.path()).with_tls(Arc::clone(&certificates)));
+    let state = RouterState::new(dir.path()).with_tls(Arc::clone(&certificates)).with_forwarder(forwarder);
+    let state = Arc::new(state);
     state.issue_certificates().await;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     tokio::spawn(crate::https::serve(listener, Arc::clone(&state), certificates));
-    (state, port, dir)
+    (state, port)
 }
 
 /// What an edge server says first of a visitor it passes on.
@@ -217,19 +222,6 @@ async fn answers_what_an_edge_server_passes_on_while_another_caller_reads_the_ta
     assert_eq!(answer.await.unwrap().as_deref(), Ok("srv_2 | / | 198.51.100.7"));
 }
 
-/// Looks at `state`'s table with `look` on a thread of its own while another caller reads a change, or would: what it
-/// found, or nothing when it waited for that caller.
-fn while_another_reads<R: Send>(state: &RouterState, look: impl FnOnce() -> R + Send) -> Option<R> {
-    let reading = state.routes.hold_reading();
-    let (sent, found) = std::sync::mpsc::channel();
-    std::thread::scope(|scope| {
-        scope.spawn(move || sent.send(look()));
-        let found = found.recv_timeout(Duration::from_secs(5)).ok();
-        drop(reading);
-        found
-    })
-}
-
 #[test]
 fn turns_a_stranger_away_without_a_wait_where_the_table_has_not_changed() {
     let dir = server(&json!({"routes": [shop()], "forwarders": ["127.0.0.1"]}), None);
@@ -246,9 +238,58 @@ fn a_visitors_request_for_an_app_here_waits_for_no_change_being_read() {
     assert!(state.match_route(HOST, false).is_ok());
     write(&dir, &json!({"routes": [shop()], "forwarders": ["127.0.0.1"], "edge": passes_shop_nowhere()}));
     let found = while_another_reads(&state, || {
-        (super::to_pass(&state, HOST, &asked()), state.match_route(HOST, false).is_ok())
+        let passed = (super::to_pass(&state, HOST, &asked()), super::passed_on(&state, HOST));
+        (passed, state.match_route(HOST, false).is_ok())
     });
-    assert_eq!(found, Some((None, true)));
+    assert_eq!(found, Some(((None, None), true)));
+}
+
+/// The first visitors after edge mode is switched on, at the server that is the edge from now on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn passes_on_a_connection_for_a_host_while_another_caller_reads_the_table_that_passes_it_on() {
+    let authority = Arc::new(TestCa::new().unwrap());
+    let (runs, target, runs_dir) = lists_nobody(&authority).await;
+    let dir = server(&json!({"routes": []}), None);
+    let (state, port) = over_https(&dir, &Arc::new(TestCa::new().unwrap()), super::tests::on(target)).await;
+    let early = get(from([127, 0, 0, 2], port).await, &authority, b"").await;
+    assert!(early.is_err(), "no table passes it on yet: {early:?}");
+
+    write(&runs_dir, &json!({"routes": [shop()], "forwarders": ["127.0.0.1"]}));
+    assert!(super::passes_here(&runs, "127.0.0.1".parse().unwrap()));
+    write(&dir, &json!({"routes": [], "edge": passes_shop()}));
+    let reading = state.routes.hold_reading();
+    let answer = tokio::spawn(async move { get(from([127, 0, 0, 2], port).await, &authority, b"").await });
+    // Long enough for the router to read the ClientHello and look for its host.
+    std::thread::sleep(Duration::from_millis(300));
+    drop(reading);
+    assert_eq!(answer.await.unwrap().as_deref(), Ok("srv_2 | / | 127.0.0.1"));
+    let unknown = while_another_reads(&state, || super::passed_on(&state, "nobody.example.com"));
+    assert_eq!(unknown, Some(None), "a host no table passes on, with no wait once it is read");
+}
+
+/// What an authority's challenge for `host` gets at `state`.
+async fn challenged(state: &RouterState, host: &str) -> StatusCode {
+    let challenge = Request::get("/.well-known/acme-challenge/theirs").header("host", host);
+    match first(state, challenge.body(Body::empty()).unwrap(), host).await {
+        First::Answered(answer) => answer.status(),
+        First::Carry(_) => panic!("a challenge is answered before anything else"),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn asks_the_server_a_change_another_caller_is_reading_passes_a_host_on_to_for_a_challenge() {
+    let (port, _runs) = runs_shop().await;
+    let (edge, dir) = edge(&json!({"routes": []}), port);
+    assert_eq!(challenged(&edge, HOST).await, StatusCode::NOT_FOUND, "no table passes it on yet");
+    write(&dir, &json!({"routes": [], "edge": passes_shop()}));
+    let answer = once_another_has_read(&edge, || waited_for(challenged(&edge, HOST)));
+    assert_eq!(answer, StatusCode::OK);
+    let unknown = while_another_reads(&edge, || waited_for(challenged(&edge, "nobody.example.com")));
+    assert_eq!(
+        unknown,
+        Some(StatusCode::NOT_FOUND),
+        "a host no table passes on, with no wait once it is read"
+    );
 }
 
 /// What the router writes to its log, kept.

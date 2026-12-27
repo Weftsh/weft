@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll};
 
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+use weft_contracts::RoutingTable;
 use weft_domain::{Timestamp, cloudflare, rate_key};
 
 use crate::state::RouterState;
@@ -117,10 +118,15 @@ fn carries_others(state: &RouterState, peer: IpAddr) -> bool {
     (peer.is_loopback() && !state.connections.counts_itself)
         || cloudflare::is_cloudflare(peer)
         || state.trusted_proxies.iter().any(|proxy| proxy.contains(peer))
-        || state.table(|table| {
-            table.forwarders.iter().any(|address| address.to_canonical() == peer)
-                || crate::peers::listed(table).any(|server| server.address.to_canonical() == peer)
-        })
+        || state.table(|table| of_the_team(table, peer))
+        // A change another caller is reading may add the server (`specs/tla/TableLooks.tla`).
+        || state.fresh_table(|table| of_the_team(table, peer))
+}
+
+/// Whether `table` lists a server of the team's at `peer`.
+fn of_the_team(table: &RoutingTable, peer: IpAddr) -> bool {
+    table.forwarders.iter().any(|address| address.to_canonical() == peer)
+        || crate::peers::listed(table).any(|server| server.address.to_canonical() == peer)
 }
 
 /// One connection's place among its address's, given back when dropped.

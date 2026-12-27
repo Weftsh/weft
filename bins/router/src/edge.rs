@@ -20,7 +20,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use weft_contracts::{HostRoute, RouteMove, RoutingTable};
 
-use crate::firewall;
+use crate::firewall::{self, Loaded};
 use crate::https::Secure;
 use crate::peers::Peer;
 use crate::prefixed::Prefixed;
@@ -113,13 +113,9 @@ async fn decide(
         let visitor = visitor.map_or(peer, |visitor| peers::named_by(visitor, peer));
         return Some(Decision::Here { visitor, passed: true });
     }
-    let passes_any = state.table(|table| table.edge.as_ref().is_some_and(|edge| !edge.passes.is_empty()));
-    let to = match passes_any {
-        true => server_name(stream, read)
-            .await?
-            .and_then(|host| passed_to(state, &host).filter(|to| !sent_on_by(state, to, &host, peer.ip()))),
-        false => None,
-    };
+    let to = server_name(stream, read)
+        .await?
+        .and_then(|host| passed_on(state, &host).filter(|to| !sent_on_by(state, to, &host, peer.ip())));
     Some(
         to.map_or(Decision::Here { visitor: peer, passed: false }, |to| Decision::Pass { visitor: peer, to }),
     )
@@ -260,6 +256,20 @@ pub(crate) fn passed_to(state: &RouterState, host: &str) -> Option<Peer> {
     turn_of(state, &state.table(|table| pass_for(table, host))?)
 }
 
+/// `passed_to` for a connection, answered here with no certificate for `host` when it is not passed on: a host the table
+/// neither passes on nor has a route for is looked for in a change another caller is reading, which may begin to pass it
+/// on (`specs/tla/TableLooks.tla`).
+fn passed_on(state: &RouterState, host: &str) -> Option<Peer> {
+    let known = |table: &Loaded| {
+        (pass_for(table, host), table.routes.iter().any(|route| route.host.eq_ignore_ascii_case(host)))
+    };
+    let pass = match state.table(known) {
+        (None, false) => state.fresh_table(|table| pass_for(table, host)),
+        (pass, _) => pass,
+    };
+    turn_of(state, &pass?)
+}
+
 /// What `table` has this router do with `host`'s visitors as an edge server.
 fn pass_for(table: &RoutingTable, host: &str) -> Option<Passing> {
     let pass = table.edge.as_ref()?.passes.iter().find(|pass| pass.host.eq_ignore_ascii_case(host))?;
@@ -349,7 +359,8 @@ fn may_pass(state: &RouterState, host: &str, request: &Request) -> bool {
 /// `request` for `host` sent on to the server `to` that runs its app, with who sent it; over HTTPS when it came
 /// over HTTPS, else over plain HTTP, as an authority's challenges come.
 pub(crate) async fn send_on(state: &RouterState, to: &Peer, host: &str, mut request: Request) -> Response {
-    firewall::note_visitor(&mut request, &state.trusted());
+    let trusted = state.trusted(&request);
+    firewall::note_visitor(&mut request, &trusted);
     let plain = request.extensions().get::<Secure>().is_none();
     match crate::hopped::connect(state, to, host, plain).await {
         Ok(connected) => crate::hopped::send_on(connected, host, request).await,
