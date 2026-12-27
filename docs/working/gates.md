@@ -28,9 +28,9 @@
 
 "Affected crates" means the crates a change touches and every crate that depends on them, tests included.
 A change to a global input runs everything: `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `rustfmt.toml`,
-`.cargo/`, `.unslop/`, `.github/workflows/ci.yml`, `xtask/`, except the web gates and TLC, which a Rust-wide input
-leaves alone: they build with Node, and TLC reads the specs and nothing else. How the web gates run is `ci.yml` and
-the part of xtask that runs them (`gates.rs`, `site.rs`, `dashboard.rs`, `app_sdk.rs`, `web_rules.rs`,
+`.cargo/`, `.config/`, `.unslop/`, `.github/workflows/ci.yml`, `xtask/`, except the web gates and TLC, which a
+Rust-wide input leaves alone: they build with Node, and TLC reads the specs and nothing else. How the web gates run is
+`ci.yml` and the part of xtask that runs them (`gates.rs`, `site.rs`, `dashboard.rs`, `app_sdk.rs`, `web_rules.rs`,
 `web_tests.rs`, `background.rs`; `web_lint.rs` runs the web lint alone), not its fuzz, mutants or coverage commands; of those, the
 files that run web gates alone (`site.rs`, `dashboard.rs`, `app_sdk.rs`, `web_rules.rs`, `web_lint.rs`, `web_tests.rs`) change nothing
 a Rust test sees, so they run xtask's own tests and the web gates, not every crate's. A change to a static rule
