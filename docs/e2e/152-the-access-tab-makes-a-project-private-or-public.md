@@ -5,6 +5,7 @@ Chrome at 127.0.0.1:4700, signed in with the GitHub stand-in as octocat, at 1280
 and, between each step, ask the router for shop as a visitor:
 
 ```sh
+source tools/e2e/env.sh
 curl -s -o /dev/null -w '%{http_code}\n' -H "Host: $(host shop.weft.localhost)" http://127.0.0.1:8080/   # 404 while private
 ```
 

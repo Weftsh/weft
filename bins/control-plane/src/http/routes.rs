@@ -16,6 +16,7 @@ use super::{
     secret_key, server_list, servers, share_links, sign_in, smoke, ssh_keys, storage, tokens, tools, uploads,
     uptime, weft_lines,
 };
+use crate::claim_places::in_their_share;
 use crate::state::{AppState, Stores};
 
 /// The most a stranger may send, unless a route says otherwise for itself: a sign-in's or a report's form, or a client's
@@ -56,6 +57,8 @@ fn agent_routes<S: Stores>(state: &AppState<S>) -> Router<AppState<S>> {
             put(challenges::keep::<S>).delete(challenges::take_back::<S>),
         )
         .route_layer(middleware::from_fn_with_state(state.clone(), agent_caller::require_agent::<S>))
+        // Added after the key's check, so it is around it: a claim's is asked in the claims' share too.
+        .route_layer(middleware::from_fn_with_state(state.clone(), in_their_share::<S>))
 }
 
 /// The cloud accounts' routes: connecting, disconnecting, scaling, the limit, and the server size.

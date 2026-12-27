@@ -298,12 +298,12 @@ impl Place {
     }
 }
 
-/// Just enough of a Postgres client to make a database, and to send the relay messages whose number is known. sqlx is
-/// its adapter's alone.
-struct Client(TcpStream);
+/// Just enough of a Postgres client to make a database, to hold a lock in it, and to send the relay messages whose number
+/// is known. sqlx is its adapter's alone.
+pub(super) struct Client(TcpStream);
 
 impl Client {
-    async fn connect(url: &str) -> Self {
+    pub(super) async fn connect(url: &str) -> Self {
         let place = Place::of(url);
         let mut stream = TcpStream::connect(&place.server).await.unwrap();
         let named = format!("user\0{}\0database\0{}\0\0", place.user, place.database);
@@ -317,7 +317,7 @@ impl Client {
 
     /// Sends `messages` together, the last of them one that has Postgres answer, and waits until it has: the
     /// rows it gave, a NULL as an empty text.
-    async fn send(&mut self, messages: &[(u8, &str)]) -> Vec<Vec<String>> {
+    pub(super) async fn send(&mut self, messages: &[(u8, &str)]) -> Vec<Vec<String>> {
         let mut bytes = Vec::new();
         for (kind, body) in messages {
             bytes.push(*kind);

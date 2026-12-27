@@ -5,6 +5,8 @@
 
 #[path = "database_trips_agents_tests.rs"]
 mod agents;
+#[path = "database_trips_claim_places_tests.rs"]
+mod claim_places;
 #[path = "database_trips_claims_tests.rs"]
 mod claims;
 #[path = "database_trips_deliveries_tests.rs"]

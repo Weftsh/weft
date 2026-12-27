@@ -1,0 +1,159 @@
+//! When a place is taken, and when it is free again.
+
+use std::time::Duration;
+
+use tokio::time::timeout;
+use weft_domain::TeamId;
+use weft_ports::EdgeStore as _;
+
+use super::*;
+use crate::connections::on_one_connection;
+use crate::connections::tests::{all_idle, idle, who};
+use crate::tests::run;
+
+/// One place, to look at and to wait in.
+fn one_place() -> (Arc<Semaphore>, Places) {
+    let free = Arc::new(Semaphore::new(1));
+    (Arc::clone(&free), Places::of(free))
+}
+
+#[test]
+fn what_is_asked_in_a_row_has_one_connection_and_one_place_until_something_else_is_waited_for() {
+    run(async {
+        let stores = all_idle().await;
+        let (all, (free, places)) = (idle(&stores), one_place());
+        in_places(&places, async {
+            let first = who(&stores).await;
+            assert_eq!((who(&stores).await, free.available_permits(), idle(&stores)), (first, 0, all - 1));
+            // Its place comes free, and not before its connection is back.
+            let waited = without_a_place(async {
+                let place = free.acquire().await.unwrap();
+                assert_eq!(idle(&stores), all);
+                drop(place);
+                // Back as this ends: one that nobody waits for may still be on its way as the idle ones are counted.
+                on_one_connection(who(&stores)).await;
+                free.available_permits()
+            });
+            assert_eq!(waited.await, 1, "what is asked in there takes a place");
+            who(&stores).await;
+            assert_eq!(free.available_permits(), 0);
+        })
+        .await;
+        drop(free.acquire().await.unwrap());
+        assert_eq!(idle(&stores), all);
+    });
+}
+
+/// Who has a transaction ends it without a word to `Connections`.
+#[test]
+fn a_transaction_keeps_its_place_until_something_else_is_asked_or_waited_for() {
+    run(async {
+        let stores = all_idle().await;
+        let (free, places) = one_place();
+        let begins = async || {
+            let mut tx = stores.pool.begin().await.unwrap();
+            assert_eq!(free.available_permits(), 0);
+            sqlx::query("SELECT 1").execute(&mut *tx).await.unwrap();
+            tx.commit().await.unwrap();
+        };
+        in_places(&places, async {
+            who(&stores).await;
+            begins().await;
+            who(&stores).await;
+            begins().await;
+            without_a_place(async { assert_eq!(free.available_permits(), 1) }).await;
+            begins().await;
+        })
+        .await;
+        assert_eq!(free.available_permits(), 1);
+    });
+}
+
+#[test]
+fn a_statement_that_fails_leaves_its_place_and_the_next_has_one_again() {
+    run(async {
+        let stores = all_idle().await;
+        let (free, places) = one_place();
+        in_places(&places, async {
+            sqlx::query("SELECT 1 / 0").execute(&stores.pool).await.unwrap_err();
+            who(&stores).await;
+        })
+        .await;
+        drop(free.acquire().await.unwrap());
+    });
+}
+
+#[test]
+fn what_waits_for_a_place_goes_on_without_one_once_they_are_closed() {
+    run(async {
+        let stores = all_idle().await;
+        let (free, places) = one_place();
+        let taken = free.acquire().await.unwrap();
+        let (first, second) = (in_places(&places, who(&stores)), in_places(&places, who(&stores)));
+        let mut both = std::pin::pin!(async { tokio::join!(first, second) });
+        assert!(timeout(Duration::from_millis(50), both.as_mut()).await.is_err());
+        places.close();
+        timeout(Duration::from_secs(5), both).await.expect("one waits for a place still");
+        drop(taken);
+    });
+}
+
+/// Else whoever waits for that lock waits in the line for places too. Nor does it go on past the share afterwards.
+#[test]
+fn who_has_a_teams_lock_asks_without_a_place_until_the_lock_is_given_up() {
+    run(async {
+        let stores = all_idle().await;
+        let (free, places) = one_place();
+        let team = TeamId::parse("team_a").unwrap();
+        in_places(&places, async {
+            for given_back in [true, false] {
+                who(&stores).await;
+                let lock = stores.lock_edge(&team).await.unwrap();
+                let taken = free.acquire().await.unwrap();
+                let asks = async { (who(&stores).await, who(&stores).await) };
+                let (first, second) = timeout(Duration::from_secs(5), asks).await.expect("it is in line");
+                assert_eq!(first, second, "what it asks in a row has one connection here too");
+                match given_back {
+                    true => stores.unlock_edge(lock).await,
+                    false => drop(lock),
+                }
+                let mut next = std::pin::pin!(who(&stores));
+                assert!(timeout(Duration::from_millis(50), next.as_mut()).await.is_err(), "it has no place");
+                drop(taken);
+                next.await;
+                assert_eq!(free.available_permits(), 0);
+            }
+        })
+        .await;
+        drop(free.acquire().await.unwrap());
+    });
+}
+
+/// It has one to go before it, and not all that have not begun.
+#[test]
+fn what_is_begun_waits_behind_one_that_is_not_however_many_there_are() {
+    run(async {
+        let stores = all_idle().await;
+        let (free, places) = one_place();
+        let answered = std::sync::Mutex::new(Vec::new());
+        let asks = async |name: &'static str| {
+            who(&stores).await;
+            answered.lock().unwrap().push(name);
+            without_a_place(async {}).await;
+        };
+        let new = async |name| in_places(&places, asks(name)).await;
+        let mut new = std::pin::pin!(async { tokio::join!(new("one"), new("two"), new("three")) });
+        in_places(&places, async {
+            who(&stores).await;
+            // Nobody has the place until all of them wait for it, the one that is begun last.
+            let taken = without_a_place(async { free.acquire().await.unwrap() }).await;
+            assert!(timeout(Duration::from_millis(50), new.as_mut()).await.is_err());
+            let mut begun = std::pin::pin!(asks("begun"));
+            assert!(timeout(Duration::from_millis(50), begun.as_mut()).await.is_err());
+            drop(taken);
+            tokio::join!(begun, new);
+        })
+        .await;
+        assert_eq!(*answered.lock().unwrap(), ["one", "begun", "two", "three"]);
+    });
+}
