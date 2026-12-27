@@ -20,9 +20,11 @@ First, for any of them:
   on this one for those from before the flows had files of their own).
 - Where the walk runs the flow, its last run may be the date, the walk's area and the commit walked, and no retelling.
 - A new flow takes the next free number, a file `docs/e2e/<number>-<a few words>.md` made like the others, and a line below.
-  A number never changes: code, models and decisions name flows by it.
-- No dates and no results here, so that a run changes one file. `cargo xtask check` holds each file, and this one, to
-  30,000 bytes, and refuses a link to nothing, a file with no line here, and a flow written into this file.
+  A number never changes: code, models and decisions name flows by it. If another branch was merged with that number
+  first, yours takes the next one.
+- No dates and no results here, so that a run changes one file. `cargo xtask check` holds each file to 30,000
+  bytes and this one to 60,000, and refuses a link to nothing, a file with no line here, two files with one number, and
+  a flow written into this file.
 
 ## The flows
 
