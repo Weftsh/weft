@@ -78,8 +78,9 @@ test("a list that holds the operator's server is told from one with a server who
 /** The lines of `lines` from `at` to the end of what begins there, and the number of the last. */
 function whole(lines, at) {
   const indent = /^ */.exec(lines[at])[0];
+  // A line that ends with a comma goes on: `}).listen(3000);\n`,` is the end of a string, not of the step it stands in.
   // `=>` at the end of its line: what it answers is on the next, two spaces in.
-  const ends = lines[at].endsWith("=>") ? (other) => other.endsWith(";") && /^ */.exec(other)[0].length <= indent.length + 2 : (other) => other.startsWith(`${indent}}`);
+  const ends = lines[at].endsWith("=>") ? (other) => other.endsWith(";") && /^ */.exec(other)[0].length <= indent.length + 2 : (other) => other.startsWith(`${indent}}`) && !other.endsWith(",");
   const last = /[;}]$/.test(lines[at]) ? at : lines.findIndex((other, i) => i > at && ends(other));
   return [lines.slice(at, last + 1).join("\n"), last];
 }
@@ -128,12 +129,15 @@ test("a step that waits for a deployment has a longer limit than the deployment"
   // As it stood in cutoff.mjs: the wait is in a helper of the area, and has a time of its own.
   const ends = `const ends = (one, status) => built("cut", { id: one, status, ...there, timeout: 120_000 });\n`;
   const helper = `const live = async (name, args = []) => {\n  await deploy(name, args);\n};\n`;
+  // As it stood in kinds.mjs: a line of a file the step writes begins as the step's own end does.
+  const server = 'repo("box", {\n    "server.js": `createServer((req, res) => {\n}).listen(3000);\\n`,\n  });\n  await deploy("box")';
   const refused = [
     step(short),
     step(short, `deploy("attic", [], { timeout: 60_000 })`),
     step(short, `built("attic", { id: idOf(one), timeout: 200_000 })`),
     ends + step(short, `ends(id(await deployed()), "ready")`),
     helper + step(short, `live("attic")`),
+    step(short, server),
   ];
   assert.deepEqual(refused.map((text) => endsBeforeItsDeploy(text).length), refused.map(() => 1));
   const fine = [
