@@ -8,13 +8,16 @@ use weft_domain::autoscale_even::EvenSeen;
 use weft_domain::moves::busy;
 use weft_domain::{
     EnvTarget, Move, MoveCause, MoveEvent, MoveId, MovePhase, Need, Placement, ProjectId, ServerId,
-    SpreadPhase, Standing, TeamId, Timestamp, without_nul,
+    SpreadPhase, Standing, TeamId, Timestamp,
 };
 use weft_ports::{MoveStore, ServerStoreError};
 
 use crate::lock;
 use crate::room::{fits, taken};
 use crate::servers::MemoryServers;
+
+#[path = "moves_told.rs"]
+mod told;
 
 /// The moves in flight that `ours` takes, oldest booking first.
 fn in_flight(moves: &BTreeMap<MoveId, Move>, ours: impl Fn(&Move) -> bool) -> Vec<Move> {
@@ -160,29 +163,7 @@ impl MoveStore for MemoryServers {
         now: Timestamp,
         why: Option<&str>,
     ) -> Result<bool, ServerStoreError> {
-        let servers = lock(&self.0);
-        let mut placements = lock(&self.2);
-        let mut moves = lock(&self.3);
-        let Some(moving) = moves.get_mut(id) else { return Ok(false) };
-        let Some(next) =
-            moving.phase.after(event).filter(|_| !matches!(event, MoveEvent::Book | MoveEvent::Fail))
-        else {
-            return Ok(false);
-        };
-        if event == MoveEvent::Switch {
-            let Some(placement) = placements.values_mut().find(|p| moving.of(p) && p.server == moving.from)
-            else {
-                return Ok(false);
-            };
-            let takes_memory = servers.get(&moving.to).is_some_and(|server| server.takes_memory);
-            self.land(placement, (&moving.to, takes_memory), moving.memory_mb, now);
-        }
-        moving.phase = next;
-        moving.changed_at = now;
-        if event == MoveEvent::Cancel {
-            moving.why = why.map(without_nul);
-        }
-        Ok(true)
+        self.step(id, event, now, why, None)
     }
 
     async fn names_moved(&self, id: &MoveId, at: Timestamp) -> Result<bool, ServerStoreError> {

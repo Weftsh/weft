@@ -3,7 +3,10 @@
 use weft_domain::moves::{busy, with_bookings};
 use weft_domain::spreads::with_spreads;
 use weft_domain::{EnvTarget, MoveCause, Need, Placement, ServerId, capacities, known_to_differ, place};
-use weft_ports::{ActivityStore, Clock, DomainStore, Ids, MoveStore, ProjectStore, ServerStore, SpreadStore};
+use weft_ports::{
+    ActivityStore, Clock, DomainStore, Ids, MoveStore, ProjectStore, ServerStore, SpreadStore, TellsOfMoves,
+    TellsOfServers,
+};
 
 use crate::moving::{MoveError, Moving};
 use crate::pinned::pinned_productions;
@@ -18,7 +21,7 @@ pub(crate) struct Next {
 
 impl<S, P, A, D, I, C> Moving<'_, S, P, A, D, I, C>
 where
-    S: ServerStore + MoveStore + SpreadStore + ?Sized,
+    S: ServerStore + MoveStore + SpreadStore + TellsOfMoves<A> + TellsOfServers<A> + ?Sized,
     P: ProjectStore + ?Sized,
     A: ActivityStore + ?Sized,
     D: DomainStore + ?Sized,

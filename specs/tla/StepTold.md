@@ -1,0 +1,34 @@
+# `StepTold.tla`
+
+## What it models
+
+A step of something a store keeps, saved with the entry that tells its team of it (`TellsOfMoves` in
+`crates/ports/src/tells_of_moves.rs`, both stores): control planes that each read where the thing stands and take a step
+that is due there by compare-and-set, side by side, while writes fail and control planes stop between any two actions.
+The table is a move's in small. A step brings no entry, one or two: a failover that also ends a move brings two
+
+## What was checked
+
+**Yes**, every CI run that touches a spec: every state of `StepToldMC` (6,576 of them: two control planes, two faults),
+deadlock checking on. Two naive versions must break: the step first and its entries after it, and the entries written
+whether or not the step took
+
+## What `StepTold` claims
+
+- `NeverUntold`: no step is taken without all of its entries. Whoever looks right after it finds them.
+- `NeverUntrue`: no entry tells of a step that was not taken.
+- `NeverTwice`: no step is told twice.
+- `DueIsTold`: where a step is due, the thing goes on from there in the end, and the step it went by is told whole.
+
+The store judges the step against the thing as it holds it then, and writes the entries in the same step, all or none.
+`StepToldMC.must-fail-split.cfg` takes the step first: a control plane that stops before the entry leaves a step nobody is
+ever told of, since every later look finds the thing gone on already
+(`leaves_the_move_as_it_was_when_the_word_cannot_be_written` in the store's contract).
+`StepToldMC.must-fail-blind.cfg` writes the entries whether or not the step took: of a move switched by one control plane
+and called off by another at once, the team reads both (`of_two_callers_at_once_one_alone_takes_the_step_and_tells` and
+`a_step_that_is_not_taken_writes_nothing` there).
+
+What it does not claim: when a step is due and what its entry says, which are its caller's, and what a move's steps are,
+which is `Moves`'s. A thing never comes back to a place it left, as a move does not; a server that goes offline again is
+`ServerOffline`'s. An entry no store can ever write is not modelled: it would hold its step up for ever, so the stores
+write an entry's text without the one character that Postgres refuses, NUL.
