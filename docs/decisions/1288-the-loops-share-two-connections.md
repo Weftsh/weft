@@ -13,7 +13,7 @@ opened a page waited for the pass. How many may the loops have?
 - **One set of places for these loops together: two, and one where the control plane may open fewer than ten
   connections** (`Database::loop_places`, a `Places` in `bins/control-plane/src/loop_places.rs`). The uptime checks keep
   two of their own (0055), since they have to be done within their minute.
-- **Who shares it**: the uploads' sweep now; then the SSH keys given up (#1289), the webhooks' deliveries (#1290), the
+- **Who shares it**: the uploads' sweep and the SSH keys given up (#1289) now; then the webhooks' deliveries (#1290), the
   builds of gone previews (#1291) and the autoscaler (#1292).
 - **What is left of ten with all of them at work**: one listens, the uptime checks have two, these loops two. Five are
   left, as many as teams' and deploys' locks may take at most. With every lock held too, none is free for a moment.
@@ -24,6 +24,11 @@ opened a page waited for the pass. How many may the loops have?
 - **A place covers its connection until that is back in the pool**, its last ping with it (`on_one_connection`).
 - **Waiting for a place is nobody's fault.** The 20 seconds a team's bucket has in the sweep count only while the bucket
   is asked. What it let go of has its record removed in the same pass, however long that waits.
+- **What is begun goes before what is not.** Where a crash between two steps leaves something nobody is told of, as a key
+  that is forgotten and still let in by its server (0251), only one piece of work not yet begun waits for a place at a
+  time (`Places::place_to_begin`). What is begun and asks again waits behind that one, not behind all that is due.
+- **A control plane that is stopped waits for no place** with what it has to write down before it leaves: the teams of
+  the servers it signed in to are told at once, over what connections there are.
 - **A new loop that works for many teams side by side takes these places**, and brings a test that counts the most
   connections its pass has at once, through the relay of `database_trips_relay_tests.rs`. A loop that does one thing after
   another has one connection at a time and takes none.

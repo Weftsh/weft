@@ -139,6 +139,86 @@ pub async fn takes_text_whatever_a_program_put_in_it(store: &impl LogStore) {
     assert_eq!(texts(&store.build_log(&shop, "rev_1", 0, 10).await.unwrap()), [crate::HOSTILE_KEPT]);
 }
 
+/// Keeps lines of several projects in calls of a thousand.
+async fn in_batches(store: &impl LogStore, lines: impl Iterator<Item = (ProjectId, NewLogLine)>) {
+    let lines: Vec<_> = lines.collect();
+    for batch in lines.chunks(1_000) {
+        store.append_projects(batch.to_vec()).await.unwrap();
+    }
+}
+
+pub async fn keeps_the_lines_of_several_projects_at_once_in_the_order_sent(store: &impl LogStore) {
+    let [a, b, c] = ["prj_a", "prj_b", "prj_c"].map(project);
+    store.append(&b, vec![line("b0", 9)]).await.unwrap();
+    let sent = [(&c, "c1", 5), (&a, "a1", 4), (&b, "b1", 3), (&a, "a2", 2), (&c, "c2", 1), (&a, "a3", 4)];
+    let sent = sent.map(|(project, text, at)| (project.clone(), line(text, at)));
+    store.append_projects(sent.to_vec()).await.unwrap();
+    for (project, said) in [(&a, &["a1", "a2", "a3"][..]), (&b, &["b0", "b1"]), (&c, &["c1", "c2"])] {
+        let kept = store.tail(project, 10).await.unwrap();
+        assert_eq!(texts(&kept), said, "{project}");
+        assert!(kept.windows(2).all(|pair| pair[0].seq < pair[1].seq), "{project}: {kept:?}");
+    }
+}
+
+pub async fn drops_the_oldest_lines_of_each_project_by_itself(store: &impl LogStore) {
+    let [loud, quiet, new] = ["prj_loud", "prj_quiet", "prj_new"].map(project);
+    // The quiet one's are older than any the loud one keeps.
+    store.append(&quiet, (0..3).map(|n| line(&format!("quiet {n}"), n)).collect()).await.unwrap();
+    in_batches(store, (0..KEPT_LOG_LINES).map(|n| (loud.clone(), line(&format!("line {n}"), 1)))).await;
+    let sent = [(&loud, "loud"), (&quiet, "quiet 3"), (&new, "new"), (&loud, "louder")];
+    store.append_projects(sent.map(|(of, text)| (of.clone(), line(text, 2))).to_vec()).await.unwrap();
+    let kept = store.after(&loud, 0, KEPT_LOG_LINES * 2).await.unwrap();
+    assert_eq!((kept.len(), kept[0].text.as_str()), (KEPT_LOG_LINES, "line 2"));
+    assert_eq!(texts(&kept[KEPT_LOG_LINES - 2..]), ["loud", "louder"]);
+    let all = ["quiet 0", "quiet 1", "quiet 2", "quiet 3"];
+    assert_eq!(texts(&store.tail(&quiet, 10).await.unwrap()), all);
+    assert_eq!(texts(&store.tail(&new, 10).await.unwrap()), ["new"]);
+}
+
+pub async fn keeps_the_newest_lines_of_each_build_by_itself(store: &impl LogStore) {
+    let [a, b] = ["prj_a", "prj_b"].map(project);
+    // Of two builds of one project and one of another, two are full, and two have one name.
+    let builds = [(&a, "rev_1", KEPT_BUILD_LINES), (&a, "rev_2", 3), (&b, "rev_1", KEPT_BUILD_LINES)];
+    let before = builds.into_iter().rev().flat_map(|(project, revision, lines)| {
+        (0..lines).map(move |n| (project.clone(), build_line(revision, &format!("line {n}"), 1)))
+    });
+    in_batches(store, before).await;
+    let sent = [(&a, "rev_1"), (&b, "rev_1"), (&a, "rev_2"), (&a, "rev_1")];
+    let sent = sent.map(|(project, revision)| (project.clone(), build_line(revision, "last", 2)));
+    store.append_projects(sent.to_vec()).await.unwrap();
+    for ((project, revision, _), (lines, first)) in
+        builds.into_iter().zip([(KEPT_BUILD_LINES, "line 2"), (4, "line 0"), (KEPT_BUILD_LINES, "line 1")])
+    {
+        let kept = store.build_log(project, revision, 0, KEPT_BUILD_LINES * 2).await.unwrap();
+        assert_eq!((kept.len(), kept[0].text.as_str()), (lines, first), "{revision} of {project}");
+        assert_eq!(kept[lines - 1].text, "last", "{revision} of {project}");
+    }
+}
+
+pub async fn keeps_the_builds_written_to_last_of_each_project(store: &impl LogStore) {
+    let [a, b] = ["prj_a", "prj_b"].map(project);
+    let built =
+        |project: &ProjectId, n: usize| (project.clone(), build_line(&format!("rev_{n}"), "built", 1));
+    // All of one project's are older than the other's.
+    in_batches(store, [&b, &a].into_iter().flat_map(|of| (0..KEPT_BUILDS).map(move |n| built(of, n)))).await;
+    let kept = async |project: &ProjectId| {
+        let mut kept = Vec::new();
+        for n in 0..KEPT_BUILDS + 2 {
+            let lines = store.build_log(project, &format!("rev_{n}"), 0, 10).await.unwrap();
+            kept.extend((!lines.is_empty()).then_some(n));
+        }
+        kept
+    };
+    // A new build of one, beside a line more of an old build of the other.
+    store.append_projects(vec![built(&a, KEPT_BUILDS), built(&b, 0)]).await.unwrap();
+    assert_eq!(kept(&a).await, Vec::from_iter(1..=KEPT_BUILDS));
+    assert_eq!(kept(&b).await, Vec::from_iter(0..KEPT_BUILDS), "a build of another project took one");
+    // One of each: each loses its own oldest, which of the second is not the first any more.
+    store.append_projects(vec![built(&b, KEPT_BUILDS), built(&a, KEPT_BUILDS + 1)]).await.unwrap();
+    assert_eq!(kept(&a).await, Vec::from_iter(2..KEPT_BUILDS + 2));
+    assert_eq!(kept(&b).await, Vec::from_iter((0..=KEPT_BUILDS).filter(|n| *n != 1)));
+}
+
 #[macro_export]
 macro_rules! log_store_contract {
     (async $make:expr, $run:path) => {
@@ -148,7 +228,11 @@ macro_rules! log_store_contract {
             $crate::__contract_cases!(log_store; async $make, $run; takes_text_whatever_a_program_put_in_it, keeps_lines_in_order_with_rising_numbers,
                 gives_the_newest_lines_and_what_came_after_a_line, keeps_projects_apart,
                 drops_the_oldest_lines_beyond_what_it_keeps, keeps_each_builds_output_with_its_revision,
-                keeps_the_newest_lines_of_each_build, keeps_the_builds_written_to_last);
+                keeps_the_newest_lines_of_each_build, keeps_the_builds_written_to_last,
+                keeps_the_lines_of_several_projects_at_once_in_the_order_sent,
+                drops_the_oldest_lines_of_each_project_by_itself,
+                keeps_the_newest_lines_of_each_build_by_itself,
+                keeps_the_builds_written_to_last_of_each_project);
         }
     };
     ($make:expr) => {
@@ -158,7 +242,11 @@ macro_rules! log_store_contract {
             $crate::__contract_cases!(log_store; sync $make; takes_text_whatever_a_program_put_in_it, keeps_lines_in_order_with_rising_numbers,
                 gives_the_newest_lines_and_what_came_after_a_line, keeps_projects_apart,
                 drops_the_oldest_lines_beyond_what_it_keeps, keeps_each_builds_output_with_its_revision,
-                keeps_the_newest_lines_of_each_build, keeps_the_builds_written_to_last);
+                keeps_the_newest_lines_of_each_build, keeps_the_builds_written_to_last,
+                keeps_the_lines_of_several_projects_at_once_in_the_order_sent,
+                drops_the_oldest_lines_of_each_project_by_itself,
+                keeps_the_newest_lines_of_each_build_by_itself,
+                keeps_the_builds_written_to_last_of_each_project);
         }
     };
 }

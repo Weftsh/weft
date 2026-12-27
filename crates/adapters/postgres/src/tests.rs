@@ -39,6 +39,8 @@ mod failover;
 mod gone_projects;
 #[path = "tests_install_keys.rs"]
 mod install_keys;
+#[path = "tests_logs.rs"]
+mod logs;
 #[path = "tests_metrics.rs"]
 mod metrics;
 #[path = "tests_migrations.rs"]
@@ -137,10 +139,8 @@ fn keeps_projects_deployments_and_jobs_across_a_restart() {
         assert_eq!(after.list(&team).await.unwrap().len(), 1);
         assert_eq!(after.revisions(&project).await.unwrap(), [ready]);
         assert_eq!(after.alias(&project).await.unwrap(), alias);
-        assert_eq!(
-            after.alias(&project).await.unwrap().current(),
-            Some(&RevisionId::parse("rev_1").unwrap())
-        );
+        let live = RevisionId::parse("rev_1").unwrap();
+        assert_eq!(after.alias(&project).await.unwrap().current(), Some(&live));
         assert_eq!(after.get(&job.id).await.unwrap(), Some(job));
     });
 }

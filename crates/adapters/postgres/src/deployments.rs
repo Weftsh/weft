@@ -339,20 +339,17 @@ impl DeploymentStore for PgStores {
         crate::deployments_standing::in_production(self, projects).await
     }
 
+    async fn promoted(&self, projects: &[ProjectId]) -> Result<BTreeSet<ProjectId>, DeploymentStoreError> {
+        crate::deployments_standing::promoted(self, projects).await
+    }
+
     /// Two reads whatever the number of projects: the newest deployment of each of their branches (`routed!`), and what
     /// each one's alias serves.
     async fn routed(&self, projects: &[ProjectId]) -> Result<Vec<Routed>, DeploymentStoreError> {
         let ids: Vec<&str> = projects.iter().map(ProjectId::as_str).collect();
         let ready: Vec<Row> =
             sqlx::query_as(routed!()).bind(&ids).fetch_all(&self.pool).await.map_err(unavailable)?;
-        let serving: Vec<(String, String)> = sqlx::query_as(
-            "SELECT project, current FROM aliases WHERE project = ANY($1) AND current IS NOT NULL",
-        )
-        .bind(&ids)
-        .fetch_all(&self.pool)
-        .await
-        .map_err(unavailable)?;
-        Ok(routed(projects, ready, serving))
+        Ok(routed(projects, ready, crate::deployments_standing::serving(self, projects).await?))
     }
 }
 
