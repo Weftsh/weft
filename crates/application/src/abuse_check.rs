@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use weft_domain::abuse::{Takedown, TakenDownBy};
 use weft_domain::reputation::{check_due, listing_reason};
-use weft_domain::{Activity, OurDomains, ProjectId, Timestamp};
+use weft_domain::{Activity, OurDomains, Project, ProjectId, Timestamp};
 use weft_ports::{Clock, DeploymentStore, ProjectStore, TellsOfTakedowns, UrlReputation, Word};
 
 use crate::abuse::AbuseError;
@@ -44,7 +44,8 @@ where
     /// One pass over every project with something in production and not taken down, asking about each name that is
     /// due. `checked` is when each was last asked about, which the caller keeps in memory: a control plane that
     /// starts again asks about every name once. Web Risk refusing or not answering ends the pass, as a takedown that
-    /// could not be kept does, and the next asks again about what this one did not see to the end.
+    /// could not be kept does, and the next asks again about what this one did not see to the end. What is in production
+    /// is read once for all that are due, and once more for one that is listed: it may be gone by the time it is asked about.
     pub async fn run(
         &self,
         checked: &mut BTreeMap<ProjectId, Timestamp>,
@@ -55,17 +56,12 @@ where
         let projects = self.projects.all().await?;
         checked.retain(|id, _| projects.iter().any(|p| &p.id == id));
         let platform = self.ours.platform.trim_end_matches('.');
+        let due =
+            |p: &Project| !down.contains(&p.id) && check_due(p.created_at, checked.get(&p.id).copied(), now);
+        let due: Vec<Project> = projects.into_iter().filter(due).collect();
+        let live = self.live(&due).await?;
         let mut pass = ReputationPass::default();
-        for project in projects {
-            if down.contains(&project.id)
-                || !check_due(project.created_at, checked.get(&project.id).copied(), now)
-            {
-                continue;
-            }
-            let alias = self.deployments.alias(&project.id).await.map_err(unavailable)?;
-            if alias.current().is_none() {
-                continue;
-            }
+        for project in due.into_iter().filter(|project| live.contains(&project.id)) {
             let scope = weft_domain::project_scope(&project.id);
             let host = weft_domain::production_host(&project.name, &scope, platform);
             let url = format!("https://{host}/");
@@ -73,6 +69,9 @@ where
             pass.asked.push(url.clone());
             if threats.is_empty() {
                 checked.insert(project.id, now);
+                continue;
+            }
+            if self.live(std::slice::from_ref(&project)).await?.is_empty() {
                 continue;
             }
             let reason = listing_reason(&url, &threats);
@@ -91,6 +90,17 @@ where
             checked.insert(project.id, now);
         }
         Ok(pass)
+    }
+
+    /// Those of `projects` with something in production. One whose alias does not read back is not among them, which the
+    /// store says in its log; one whose deployment there does not is, since it may still be served.
+    async fn live(&self, projects: &[Project]) -> Result<BTreeSet<ProjectId>, AbuseError> {
+        if projects.is_empty() {
+            return Ok(BTreeSet::new());
+        }
+        let ids: Vec<ProjectId> = projects.iter().map(|project| project.id.clone()).collect();
+        let routed = self.deployments.routed(&ids).await.map_err(unavailable)?;
+        Ok(routed.into_iter().filter(|of| of.production.is_some()).map(|of| of.project).collect())
     }
 }
 
