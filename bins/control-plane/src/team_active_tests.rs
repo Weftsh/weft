@@ -79,7 +79,7 @@ async fn an_event_goes_under_its_teams_id_and_says_three_things_as_text() {
     pass(&state).await;
     let said = sent(&heard).await;
     let properties = [("live_apps", "1"), ("paying", "false"), ("servers", "1")]
-        .map(|(name, value)| (name.to_owned(), value.to_owned()));
+        .map(|(name, value)| (name.to_owned(), value.into()));
     for event in &said {
         assert_eq!(event.event, "team_active");
         assert_eq!(event.properties, BTreeMap::from(properties.clone()));

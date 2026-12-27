@@ -116,7 +116,7 @@ fn one_line_says_why(world: &mut Weft) {
 async fn posthog_has_the_same_id(world: &mut Weft) {
     let (_, id) = world.errors.line();
     let error = world.errors.exception().await;
-    assert_eq!(error.properties["request_id"], id);
+    assert_eq!(error.properties["request_id"].as_str(), id);
     assert!(!format!("{error:?}").contains(WHY), "{error:?}");
 }
 
