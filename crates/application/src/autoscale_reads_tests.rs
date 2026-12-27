@@ -378,3 +378,22 @@ fn a_look_goes_by_what_waited_until_that_is_five_seconds_old() {
         assert_eq!(world.machines(), usize::from(read_again), "after {passed:?}");
     }
 }
+
+/// The other team's servers have room to spare: weighed with them, its pool would be steady.
+#[test]
+fn rows_read_again_for_many_teams_are_cut_down_to_the_one_looked_at() {
+    let look = |others: &[TeamId]| {
+        let world = World::new(1024, "2", ScalingMode::On);
+        world.place("prj_1", 1000);
+        block_on(world.runs_everywhere(&TeamId::parse("team_other").unwrap(), [600, 1000, 50]));
+        let (rows, teams) = (world.read(), [from_ref(&world.team), others].concat());
+        world.clock.advance(OLD_AFTER);
+        let again = || world.read_with_apps(&teams);
+        let on = |_| Some(&world.cloud);
+        let looked = block_on(world.autoscaling().tick_on(&rows, again, on, &test_release())).unwrap();
+        (looked.wrote, looked.failed)
+    };
+    let alone = look(&[]);
+    assert_eq!((alone.0.len(), alone.1.len()), (1, 0), "{alone:?}");
+    assert_eq!(look(&[TeamId::parse("team_other").unwrap()]), alone);
+}
