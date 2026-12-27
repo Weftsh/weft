@@ -62,8 +62,8 @@ where
         environment: EnvTarget,
         builds: &BuildsKept<'_, R>,
     ) -> Result<Option<Move>, MoveError> {
-        let placements = self.servers.placements().await?;
-        let placed = placements.iter().find(|p| &p.project == project && p.environment == environment);
+        let placements = self.servers.placements_of(std::slice::from_ref(project)).await?;
+        let placed = placements.iter().find(|p| p.environment == environment);
         let Some(placement) = placed.filter(|p| &p.server == from) else { return Ok(None) };
         if builds.only_here(project, environment).await? != Some(false) {
             return Ok(None);
