@@ -9,6 +9,9 @@ use crate::gates::{Mode, has_tool, missing, run, skip};
 use crate::legs::Part;
 use crate::specs::{self, Specs};
 
+/// The test of `tools/check-specs.sh --drop`: it needs TLC, so it is run here and not with the scripts' other tests.
+pub(crate) const DROP_RULES_TEST: &str = "tools/drop-rules/drop_rules_test.py";
+
 const SPECS: &str = "specs/tla";
 /// How many configs CI gives one runner at most when it checks every model: at 2.5 s each there, some six minutes of the
 /// leg's fifteen. More models get more runners, where one job for all of them outgrew its limit unseen (#1377).
@@ -50,6 +53,15 @@ fn command(root: &Path, mode: Mode, which: &Specs, part: Part) -> Result<Option<
 pub(crate) fn check(root: &Path, mode: Mode, which: &Specs, part: Part) -> Result {
     let Some(args) = command(root, mode, which, part)? else { return Ok(()) };
     run(root, "bash", &args.iter().map(String::as_str).collect::<Vec<_>>())
+}
+
+/// The test of `tools/check-specs.sh --drop`, which lists the rules of a model that no claim would miss: that is run by
+/// hand, so CI only tests it, when it changed. Half a minute, so it stays in the lint leg.
+pub(crate) fn drop_rules(root: &Path, mode: Mode) -> Result {
+    if !has_tool("java", &["-version"]) {
+        return missing("java (for TLC)", mode);
+    }
+    run(root, "python3", &[DROP_RULES_TEST])
 }
 
 #[cfg(test)]

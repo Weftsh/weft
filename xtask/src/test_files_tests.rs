@@ -130,6 +130,7 @@ fn refuses_a_test_where_nothing_looks_and_says_where_to_put_it() {
         ("tools/walk/areas_test.sh", "tools/lib/ or tools/factory/"),
         ("tools/lib/deeper/a_test.py", "tools/lib/ or tools/factory/"),
         ("tools/lib/test_a.py", "tools/lib/ or tools/factory/"),
+        ("tools/drop-rules/other_test.py", "tools/lib/ or tools/factory/"),
         ("tools/e2e/pay.test.js", "`.test.mjs`"),
         ("install/a.test.cjs", "anywhere under tools/"),
     ] {

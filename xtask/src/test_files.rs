@@ -4,6 +4,7 @@
 
 use std::path::Path;
 
+use crate::tlc::DROP_RULES_TEST;
 use crate::tools_lib;
 use crate::web_tests::{Pattern, Suite};
 
@@ -18,7 +19,9 @@ pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
         Ok(web) => web,
         Err(problem) => return vec![problem],
     };
-    let unrun = unrun(files, &[&tools_lib::takes, &is_of_the_tools, &|file| is_of_the_web(file, &web)]);
+    let by_tlc = |file: &str| file == DROP_RULES_TEST;
+    let unrun =
+        unrun(files, &[&tools_lib::takes, &is_of_the_tools, &by_tlc, &|file| is_of_the_web(file, &web)]);
     unrun.into_iter().map(|file| refusal(file, &web)).collect()
 }
 

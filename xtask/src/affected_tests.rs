@@ -60,24 +60,27 @@ fn tells_nested_crates_apart() {
     assert_eq!(plan.rust, crates(&["weft-adapter-fakes", "weft-application"]));
 }
 
+/// A plan in which no gate runs: each test below says which do.
+fn idle() -> Plan {
+    Plan {
+        rust: crates(&[]),
+        specs: Specs::Skip,
+        drop_rules: false,
+        deny: false,
+        site: None,
+        dashboard: false,
+        app_sdk: false,
+        web_lint: false,
+        measure: nothing(),
+        semgrep: Lint::Files(Vec::new()),
+    }
+}
+
 #[test]
 fn runs_nothing_rust_for_a_docs_or_architecture_change() {
     let plan =
         plan_for(&files(&["docs/decisions/0003-x.md", "architecture.json", "CLAUDE.md"]), &workspace());
-    assert_eq!(
-        plan,
-        Plan {
-            rust: crates(&[]),
-            specs: Specs::Skip,
-            deny: false,
-            site: None,
-            dashboard: false,
-            app_sdk: false,
-            web_lint: false,
-            measure: nothing(),
-            semgrep: Lint::Files(Vec::new()),
-        }
-    );
+    assert_eq!(plan, idle());
 }
 
 #[test]
@@ -111,7 +114,8 @@ fn runs_everything_when_a_global_input_changes() {
         [(".github/workflows/ci.yml", nothing()), ("xtask/src/gates.rs", measure(&["xtask"]))]
     {
         let read = Lint::Files(files(&[global]));
-        let every_gate = Plan { specs: smoke(&[]), measure: own, semgrep: read, ..Plan::EVERYTHING };
+        let gates = Plan { specs: smoke(&[]), drop_rules: false, ..Plan::EVERYTHING };
+        let every_gate = Plan { measure: own, semgrep: read, ..gates };
         assert_eq!(plan_for(&files(&[global]), &workspace()), every_gate, "{global}");
     }
     // A Rust-wide input runs every Rust gate, but not the web ones, which build with Node, nor TLC, which reads
@@ -124,6 +128,7 @@ fn runs_everything_when_a_global_input_changes() {
             app_sdk: false,
             web_lint: false,
             specs: Specs::Skip,
+            drop_rules: false,
             measure: nothing(),
             semgrep: Lint::Files(Vec::new()),
             ..Plan::EVERYTHING
@@ -174,20 +179,25 @@ fn checks_every_model_only_when_how_tlc_checks_them_changes() {
 }
 
 #[test]
+fn tests_the_dropping_of_rules_only_when_it_or_how_tlc_checks_changes() {
+    let plan = plan_for(&files(&["tools/drop-rules/drop_rules.py"]), &workspace());
+    assert!(plan.drop_rules && !plan.specs.runs(), "no model's answer depends on it");
+    assert!(plan_for(&files(&["tools/check-specs.sh"]), &workspace()).drop_rules);
+    for other in ["specs/tla/Lifecycle.tla", "xtask/src/tlc.rs", "tools/drop.sh", "Cargo.lock"] {
+        assert!(!plan_for(&files(&[other]), &workspace()).drop_rules, "{other}");
+    }
+}
+
+#[test]
 fn runs_only_the_site_gate_when_only_the_site_changes() {
     let plan = plan_for(&files(&["web/site/src/pages/index.astro"]), &workspace());
     assert_eq!(
         plan,
         Plan {
-            rust: crates(&[]),
-            specs: Specs::Skip,
-            deny: false,
             site: Some(Pages::Every),
-            dashboard: false,
-            app_sdk: false,
             web_lint: true,
-            measure: nothing(),
             semgrep: Lint::Files(files(&["web/site/src/pages/index.astro"])),
+            ..idle()
         }
     );
     // Its scenarios are read by the Rust runner too, which leaves them to Playwright.
@@ -203,17 +213,8 @@ fn runs_only_the_dashboards_gate_when_only_the_dashboard_changes() {
     // site gate reads (see `checks_the_site_again_for_licence_copy_outside_rendered_guides`).
     for changed in ["web/sdk/src/client.ts", "web/dashboard/app/page.tsx", "web/ui/src/button.tsx"] {
         let plan = plan_for(&files(&[changed]), &workspace());
-        let only_dashboard = Plan {
-            rust: crates(&[]),
-            specs: Specs::Skip,
-            deny: false,
-            site: None,
-            dashboard: true,
-            app_sdk: false,
-            web_lint: true,
-            measure: nothing(),
-            semgrep: Lint::Files(files(&[changed])),
-        };
+        let only_dashboard =
+            Plan { dashboard: true, web_lint: true, semgrep: Lint::Files(files(&[changed])), ..idle() };
         assert_eq!(plan, only_dashboard, "{changed}");
     }
     // What its browser features run against: the control plane's wire, the contract, the stand-ins.
@@ -297,17 +298,7 @@ fn runs_both_web_gates_when_what_they_share_changes() {
 #[test]
 fn runs_the_app_sdks_gate_when_the_package_or_the_operations_it_is_held_to_change() {
     let plan = plan_for(&files(&["web/app-sdk/README.md"]), &workspace());
-    let only_app_sdk = Plan {
-        rust: crates(&[]),
-        specs: Specs::Skip,
-        deny: false,
-        site: None,
-        dashboard: false,
-        app_sdk: true,
-        web_lint: true,
-        measure: nothing(),
-        semgrep: Lint::Files(Vec::new()),
-    };
+    let only_app_sdk = Plan { app_sdk: true, web_lint: true, ..idle() };
     assert_eq!(plan, only_app_sdk);
     let plan = plan_for(&files(&["web/sdk/src/operations.ts"]), &workspace());
     assert!(plan.app_sdk && plan.dashboard && plan.site.is_none());

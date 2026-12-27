@@ -6,6 +6,8 @@
 #   tools/check-specs.sh            (or: cargo xtask specs)
 #   tools/check-specs.sh CloudLimitMC UptimeMC   (only these models, with their must-fail configs: what CI
 #                                                 checks when only the specs they reach changed)
+#   tools/check-specs.sh --drop CloudLimitMC     (each rule of CloudLimit.tla taken away once: which losses no
+#                                                 claim notices, a list to read. tools/drop-rules/drop_rules.py)
 #   tools/check-specs.sh --part 2/5 [<model>...]   (of their configs only every fifth, from the second on: what each
 #                                                 of CI's runners checks when this script changed)
 #
@@ -78,7 +80,7 @@ fi
 VERSION=1.7.4
 SHA256=936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88
 root=$(cd "$(dirname "$0")/.." && pwd)
-specs="$root/specs/tla"
+specs="${WEFT_SPECS:-$root/specs/tla}" # another folder: a small model of a test, or an older commit's
 jar="${XDG_CACHE_HOME:-$HOME/.cache}/weft/tla2tools-$VERSION.jar"
 java="${JAVA:-java}"
 nth=1 of=1
@@ -91,9 +93,14 @@ if [ "${1:-}" = "--part" ]; then
   shift 2
 fi
 
+if [ "${1:-}" = "--drop" ] && [ $# -ne 2 ]; then
+  echo "usage: tools/check-specs.sh --drop <Name>MC" >&2
+  exit 2
+fi
+
 shopt -s nullglob
 models=("$specs"/*MC.cfg)
-if [ ${#models[@]} -eq 0 ]; then
+if [ ${#models[@]} -eq 0 ] && [ "${1:-}" != "--drop" ]; then
   echo "no TLA+ models in specs/tla yet"
   exit 0
 fi
@@ -113,6 +120,10 @@ if [ ! -f "$jar" ] || [ "$(sha "$jar")" != "$SHA256" ]; then
     exit 1
   fi
   mv "$jar.part" "$jar"
+fi
+
+if [ "${1:-}" = "--drop" ]; then
+  WEFT_TLC_JAVA="$java" WEFT_TLC_JAR="$jar" exec python3 "$root/tools/drop-rules/drop_rules.py" "$specs" "$2"
 fi
 
 # TLC writes state files beside the spec, so it works on a copy and nothing lands in the repo.
