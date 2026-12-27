@@ -8,7 +8,7 @@ use weft_ports::{FirewallChanged, ProjectStore, ProjectStoreError, Settings};
 use crate::lock;
 
 /// Projects in memory, keyed by (team, name) so uniqueness is checked and enforced under one lock. Every clone is the
-/// same store. `fail` makes finding one by its scope or id, and listing a team's, fail, as a database out of reach.
+/// same store. `fail` makes finding one by its scope or id, and listing a team's or all, fail, as a database out of reach.
 #[derive(Debug, Clone, Default)]
 pub struct MemoryProjects(pub(crate) Arc<Mutex<BTreeMap<(TeamId, ProjectSlug), Project>>>, Arc<AtomicBool>);
 
@@ -49,6 +49,7 @@ impl ProjectStore for MemoryProjects {
     }
 
     async fn all(&self) -> Result<Vec<Project>, ProjectStoreError> {
+        self.reached()?;
         let mut all: Vec<Project> = lock(&self.0).values().cloned().collect();
         all.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(all)
