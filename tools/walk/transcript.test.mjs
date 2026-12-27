@@ -149,10 +149,15 @@ const CASES = {
     steps: `await step("a step", () => until("an answer", () => new Promise(() => {}), { timeout: 10_000 }), { timeout: 60_000 });`,
     says: [stillAsking("an answer", 0.5, 3)],
   },
-  // Twenty, since a timer may fire a moment before the time it was set for, by the clock that a step reads.
+  // Twenty, since a timer may fire a moment before the time it was set for, by the clock that a step reads: each begins a
+  // moment after the one before, or their timers would fire as one. A second each: a busy Mac held a step for its whole
+  // 0.1 s before its wait began, and such a wait has its own time.
   "a wait that is caught, in a step that goes on past its limit": {
-    steps: `for (let i = 0; i < 20; i++) await step("a step", () => until("it to have gone", () => false).catch(() => {}), { timeout: 2_000 });`,
-    says: [/^(\[one\] FAIL +a step: took longer than 0\.1 s; it to have gone: not within [\d.]+ s, when the step's 0\.1 s were over.*(\n|$)){20}$/],
+    steps: `await Promise.all(Array.from({ length: 20 }, async (_, i) => {
+        await passes(i / 4);
+        await step("a step", () => until("it to have gone", () => false).catch(() => {}), { timeout: 20_000 });
+      }));`,
+    says: [/^(\[one\] FAIL +a step: took longer than 1 s; it to have gone: not within [\d.]+ s, when the step's 1 s were over.*(\n|$)){20}$/],
   },
   "a wait that is caught, in a step that then says it cannot work here": {
     steps: `await step("a step", () => until("it", () => false).catch(() => notHere("no containers")), { timeout: 20_000 });`,
