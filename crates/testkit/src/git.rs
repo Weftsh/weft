@@ -14,14 +14,16 @@ static NAMES: LazyLock<Vec<String>> = LazyLock::new(|| {
     String::from_utf8_lossy(&told.stdout).lines().map(str::to_owned).collect()
 });
 
-/// `git` in `folder`, which reaches no repository its caller's variables name. `cargo xtask check` refuses a test that
-/// starts git otherwise.
+/// `git` in `folder`, which reaches no repository its caller's variables name, and has none of its caller's global and
+/// system settings: with `commit.gpgsign` a commit asks for their signature, and the test fails when that cannot be had
+/// (#1564). `cargo xtask check` refuses a test that starts git otherwise.
 pub fn git(folder: &Path) -> Command {
     let mut git = Command::new("git");
     git.current_dir(folder);
     for name in NAMES.iter() {
         git.env_remove(name);
     }
+    git.env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_SYSTEM", "/dev/null");
     git
 }
 
@@ -29,8 +31,9 @@ pub fn git(folder: &Path) -> Command {
 const AGAIN: &str = "WEFT_GIT_OF_A_CALLER";
 
 /// Holds that `commits`, which makes a repository in the folder it is given and commits a file there, leaves alone the
-/// one its caller's variables name: runs the calling test, whose full name is `test`, once more with them naming a
-/// repository made for this. A process cannot safely set variables of its own.
+/// one its caller's variables name, and needs no signature its caller's settings ask for: runs the calling test, whose
+/// full name is `test`, once more with them naming a repository made for this, and settings whose signer fails. A process
+/// cannot safely set variables of its own.
 pub fn spares_the_callers_repository(test: &str, commits: impl FnOnce(&Path)) {
     if std::env::var_os(AGAIN).is_some() {
         let own = TempDir::new("git-own");
@@ -43,13 +46,17 @@ pub fn spares_the_callers_repository(test: &str, commits: impl FnOnce(&Path)) {
     printed(at, &["init", "--quiet"]);
     std::fs::write(at.join("ours"), "ours").unwrap();
     printed(at, &["add", "."]);
-    let who = ["-c", "user.name=a", "-c", "user.email=a@example.com", "-c", "commit.gpgsign=false"];
+    let who = ["-c", "user.name=a", "-c", "user.email=a@example.com"];
     printed(at, &[&who[..], &["commit", "--quiet", "-m", "ours"]].concat());
     let state = || (printed(at, &["log", "--all", "--format=%H %s"]), printed(at, &["ls-files", "--stage"]));
     let before = state();
+    let settings = TempDir::new("git-settings");
+    let signs = settings.path().join("gitconfig");
+    std::fs::write(&signs, "[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = false\n").unwrap();
     let ran = Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "--nocapture", test])
         .envs([("GIT_DIR", at.join(".git")), ("GIT_INDEX_FILE", at.join(".git/index"))])
+        .env("GIT_CONFIG_GLOBAL", &signs)
         .env(AGAIN, "1")
         .output()
         .unwrap();
@@ -76,7 +83,7 @@ mod tests {
             std::fs::write(folder.join("theirs"), "theirs").unwrap();
             printed(folder, &["init", "--quiet"]);
             printed(folder, &["add", "."]);
-            let who = ["-c", "user.name=b", "-c", "user.email=b@example.com", "-c", "commit.gpgsign=false"];
+            let who = ["-c", "user.name=b", "-c", "user.email=b@example.com"];
             printed(folder, &[&who[..], &["commit", "--quiet", "-m", "theirs"]].concat());
         });
     }

@@ -224,7 +224,7 @@ where
             AlertEnd::GaveUp => delivered.gave_up += 1,
             AlertEnd::Retry(_) => {}
         }
-        self.store.end_alert(alert, end).await?;
+        self.store.end_alert(alert, end).await?; // conditional-write-dropped: claim already ended or retaken under another turn; this pass already counted Sent/Held/GaveUp/Retry
         Ok(())
     }
 

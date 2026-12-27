@@ -11,7 +11,7 @@ $W servers list            # srv_one forwards its requests until its names point
 # stop srv_two's whole machine as in 167, then about half a minute later:
 $W activity   # stopped moving shop's production from srv_one to srv_two (srv_two failed: …)
               # started shop's production again on srv_three: srv_two stopped answering
-dig +short @127.0.0.1 -p 5355 shop.weft.localhost   # 127.0.0.3
+dig +short @127.0.0.1 -p 5355 $(host shop.weft.localhost)   # 127.0.0.3
 ```
 
 Last run 11 December 2026: see below.

@@ -30,9 +30,9 @@ fn load_file(world: &Weft) -> std::path::PathBuf {
 /// Keeps `count` slow requests to `host` in flight, once the router reports them all in flight at once.
 async fn send_slow_requests(world: &mut Weft, count: u32, host: &str) {
     let slow = keep_asking(world, count, host, "slow/").await;
-    let sent = || format!("{count} slow requests at once, {} answered", slow.answered());
+    let sent = format!("{count} slow requests at once");
     let enough = |report: &weft_contracts::RouterLoad| report.peaks.values().any(|peak| *peak >= count);
-    reported(&load_file(world), ANSWERED_WITHIN, sent, enough).await;
+    reported(&load_file(world), ANSWERED_WITHIN, (&sent, &slow), enough).await;
     world.traffic.push(slow);
 }
 
@@ -49,8 +49,8 @@ async fn keep_answering(
         before.end().await;
     }
     let traffic = keep_asking(world, clients, host, path).await;
-    let sent = || format!("{count} or more sent {clients} at a time, {} answered", traffic.answered());
-    reported(&load_file(world), ANSWERED_WITHIN, sent, |report| {
+    let sent = format!("{count} or more sent {clients} at a time");
+    reported(&load_file(world), ANSWERED_WITHIN, (&sent, &traffic), |report| {
         traffic.answered() >= count && report.answers.values().any(&enough)
     })
     .await;
@@ -160,7 +160,7 @@ async fn requests_keep_arriving(world: &mut Weft, host: String) {
 async fn every_request_was_answered(world: &mut Weft) {
     let mut answers = Vec::new();
     for traffic in &mut world.traffic {
-        answers.extend_from_slice(traffic.end().await);
+        answers.extend(traffic.end().await);
     }
     assert!(!answers.is_empty(), "no request was sent");
     let failed: Vec<_> = answers.iter().filter(|(status, _)| *status != 200).collect();

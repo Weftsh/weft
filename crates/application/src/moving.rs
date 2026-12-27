@@ -201,7 +201,7 @@ where
             } else if moving.start_overdue(now) {
                 changed |= self.start_unreported(moving).await?;
             } else if moving.led_at.is_some() && moving.names_at.is_none() && !names_published {
-                self.servers.names_moved(&moving.id, moving.changed_at).await?;
+                self.servers.names_moved(&moving.id, moving.changed_at).await?; // conditional-write-dropped: already stamped, or the move ended; a later turn reads again
             } else if moving.window_over(now)
                 && self.servers.advance(&moving.id, MoveEvent::End, now, None).await?
             {
