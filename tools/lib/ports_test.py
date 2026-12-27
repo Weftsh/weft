@@ -10,7 +10,8 @@ ROOT = Path(__file__).resolve().parents[2]
 # Linux's own `net.ipv4.ip_local_port_range`.
 OUTGOING = range(32768, 61000)
 # A bare number of five digits. One with a `_` in it (60_000) is no port, nor is a part of a longer word or a fraction.
-NUMBER = re.compile(r"(?<![\w.])\d{5}(?!\w|\.\d)")
+# The one letter it may follow is the flag `-p`.
+NUMBER = re.compile(r"(?:(?<![\w.])|(?<=-p))\d{5}(?!\w|\.\d)")
 COMMENT = {"#": re.compile(r"(?:^|\s)#.*"), "//": re.compile(r"(?:^|\s)//.*|^\s*/?\*.*")}
 TEST = re.compile(r"_test\.(?:sh|py)$|\.test\.[cm]?js$")
 # Numbers of that range that are no port, by the script that has them: lines that an app or a build prints.
@@ -49,10 +50,11 @@ class Ports(unittest.TestCase):
         self.assertEqual(found, [], "\n" + "\n".join(found))
 
     def test_each_way_a_script_named_such_a_port_is_refused(self):
-        """The lines as they stood before issue 1381."""
+        """The lines as they stood before issue 1381, and one that could have."""
         for name, line in (
             ("a.sh", "CP=4785 ROUTERS=8400 PGPORT=55485"),
             ("a.sh", "DB_PORT=55432 TRIES=50"),
+            ("a.sh", "psql -p55432"),
             ("a.sh", '[ "$DELAY" -gt 0 ] && PORTS+=" 55433/tcp"'),
             ("a.sh", '  pg_ctl -D $PG/data -o "-p 55432 -k $PG -c listen_addresses=127.0.0.1" -l $PG/log -w -s start'),
             ("a.sh", '  nohup node $ROOT/tools/e2e/far-database.mjs 55433 5432 "$DELAY" > far-database.log 2>&1 &'),
