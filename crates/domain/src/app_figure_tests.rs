@@ -309,14 +309,16 @@ fn lands_as(file: &str, row: &str) -> Result<(), String> {
 }
 
 /// What the models take a change of server to do to the say (`Lands`) is what the code does. `tools/check-specs.sh` holds
-/// the files to the models.
+/// the files to the models, and writes a new one: each that is there is read, so none waits for a line here (#1540).
 #[test]
 fn a_say_lands_on_another_server_as_in_every_row_of_the_models() {
-    let files = [
-        ("SpreadMemoryMovesMC.rows", include_str!("../../../specs/tla/SpreadMemoryMovesMC.rows")),
-        ("AppMemoryMC.rows", include_str!("../../../specs/tla/AppMemoryMC.rows")),
-    ];
-    for (file, rows) in files {
+    let specs = std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../../specs/tla")).unwrap();
+    let paths = specs.map(|entry| entry.unwrap().path());
+    let files: Vec<_> = paths.filter(|path| path.extension().is_some_and(|kind| kind == "rows")).collect();
+    assert!(!files.is_empty(), "no model has rows");
+    for path in files {
+        let file = path.file_name().unwrap().to_str().unwrap();
+        let rows = std::fs::read_to_string(&path).unwrap();
         assert!(!rows.is_empty(), "{file} has no row");
         let differ: Vec<_> = rows.lines().filter_map(|row| lands_as(file, row).err()).collect();
         assert!(differ.is_empty(), "{}", differ.join("\n"));
