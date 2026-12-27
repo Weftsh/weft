@@ -43,17 +43,18 @@ const DELIVERIES: Route = (Method::Post, "/v1/agent/deliveries/claim");
 const WHILE_ONE_WAITS: &str = "a claim held while a build waits";
 /// The same where the control plane bills, and the team's plan is on.
 const WHILE_ONE_WAITS_BILLED: &str = "the same with a plan on";
+/// Log lines of each app and of its build, which are kept a second time with their deployment.
+const LINES_OF_BUILDS: &str = "log lines, of builds too";
 /// How many builds wait during each of the two: as many cost what one does.
 const WAITING: [usize; 2] = [1, 20];
 
 /// Each call a server repeats, with what it costs for a team of 1 server and 1 project, and of 50 and 50. A report names
-/// every app of the team. One still keeps what it says project by project, so it costs more for fifty: the log lines
-/// until #1102.
+/// every app of the team, and is kept in as many statements for fifty as for one.
 ///
 /// Of what a held claim costs, one statement is its look, one its key's check and one the switch for log lines. The other
 /// three are the heartbeat, the agent's release and, as that goes out in stages here, the fleet it goes to. While a
 /// build waits that is not its server's to take, two reads more say so, and a third what the team's plan is.
-const AGENT_CALLS: [Call; 13] = [
+const AGENT_CALLS: [Call; 14] = [
     ("the routing table", (Method::Get, "/v1/agent/routes"), (2, 2), (2, 2)),
     ("a held claim", CLAIM, (6, 6), (6, 6)),
     (WHILE_ONE_WAITS, CLAIM, (8, 8), (8, 8)),
@@ -62,7 +63,8 @@ const AGENT_CALLS: [Call; 13] = [
     ("the apps' states", weft_contracts::APPS_ROUTE, (10, 7), (10, 7)),
     ("metrics", (Method::Post, "/v1/agent/metrics"), (7, 5), (7, 5)),
     ("disk", (Method::Post, "/v1/agent/disk"), (7, 5), (7, 5)),
-    ("log lines", (Method::Post, "/v1/agent/logs"), (6, 4), (202, 102)),
+    ("log lines", (Method::Post, "/v1/agent/logs"), (6, 4), (6, 4)),
+    (LINES_OF_BUILDS, (Method::Post, "/v1/agent/logs"), (9, 4), (9, 4)),
     ("hygiene", weft_contracts::HYGIENE_ROUTE, (6, 3), (6, 3)),
     ("which builds are gone", weft_contracts::gone_builds::GONE_BUILDS_ROUTE, (3, 3), (3, 3)),
     ("the team's bucket", (Method::Get, "/v1/agent/storage"), (2, 2), (2, 2)),
@@ -109,7 +111,7 @@ async fn a_report_of_disks_that_fails_half_way_is_answered_503_and_keeps_nothing
     teams::two_teams(&state, 3).await;
     let (app, key) = (router(state.clone()), teams::key_of(&state, SERVER));
     let path = "/v1/agent/disk";
-    let mut report = body(&state, path, "").await.unwrap();
+    let mut report = body(&state, "disk", path, "").await.unwrap();
     let projects: Vec<_> =
         report["apps"].as_array().unwrap().iter().map(|app| app["project"].clone()).collect();
     let sent = async |report: &Value| {
@@ -251,7 +253,7 @@ async fn count(database: &str, size: usize, late: Duration, call: &str, (method,
     };
     let table = send(&app, Verb::GET, "/v1/agent/routes", &[(header::AUTHORIZATION, &key)], None).await;
     let etag = table.headers[header::ETAG].to_str().unwrap();
-    let body = body(&state, path, etag).await;
+    let body = body(&state, call, path, etag).await;
     // What only a control plane's first call reads is read by one before, which is not held for a second.
     let mut at_once = body.clone();
     let held = at_once.as_mut().is_some_and(|body| body.get("wait_seconds").is_some());
@@ -277,13 +279,15 @@ fn did_its_work(call: &str, path: &str, held: bool, size: usize, answer: &Value)
     } else if path == WEFT_LINES_ROUTE.1 {
         assert_eq!(*answer, json!({"lines_from": "warn"}), "{call}: its server is not switched on");
     } else if let Some(kept) = answer.get("kept") {
+        let size = if call == LINES_OF_BUILDS { 2 * size } else { size };
         assert!(*kept == json!(size) || *kept == json!(true), "{call}: {answer}");
     }
 }
 
 /// What srv_octocat_0's agent sends to `path`, where it sends anything: a claim held for a second with the routing table
-/// `etag` names, or a report of the team's apps, each by its production.
-async fn body(state: &AppState<Postgres>, path: &str, etag: &str) -> Option<Value> {
+/// `etag` names, or a report of the team's apps, each by its production. The lines of builds are sent after all the others,
+/// so that each project is named in two places.
+async fn body(state: &AppState<Postgres>, call: &str, path: &str, etag: &str) -> Option<Value> {
     let team = TeamId::parse("team_octocat").unwrap();
     let mut apps = Vec::new();
     for project in state.projects().list(&team).await.unwrap() {
@@ -313,7 +317,15 @@ async fn body(state: &AppState<Postgres>, path: &str, etag: &str) -> Option<Valu
         }
         "/v1/agent/builds/gone" => of_apps("builds", json!({})),
         "/v1/agent/disk" => of_apps("apps", json!({"writes": {"files": 1, "bytes": 1}})),
-        "/v1/agent/logs" => of_apps("lines", json!({"process": "web", "at": teams::NOW, "text": "ready"})),
+        "/v1/agent/logs" => {
+            let of =
+                |process| of_apps("lines", json!({"process": process, "at": teams::NOW, "text": "ready"}));
+            let (mut sent, builds) = (of("web")?, of("build")?);
+            if call == LINES_OF_BUILDS {
+                sent["lines"].as_array_mut()?.extend(builds["lines"].as_array()?.iter().cloned());
+            }
+            Some(sent)
+        }
         "/v1/agent/hygiene" => {
             let hygiene =
                 json!({"reboot_required": false, "unattended_upgrades": "enabled", "agent_version": VERSION});

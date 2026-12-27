@@ -1,6 +1,7 @@
 //! The installs over SSH of each server, in `ssh_installs`, and giving its key up by them (decision 0251). Beginning an
 //! install and giving a key up both take the lock on the connection's row first, as the install is a row elsewhere.
 
+use sqlx::{Postgres, Transaction};
 use weft_domain::connect::INSTALL_RUNS_AT_MOST;
 use weft_domain::{ServerConnection, ServerId, Timestamp};
 use weft_ports::{InstallBegun, ServerStoreError, SshInstallStore};
@@ -70,48 +71,62 @@ impl SshInstallStore for PgStores {
         Ok(readable(due, |(id,)| ServerId::parse(&id).map_err(|e| corrupt("server_connections", e))))
     }
 
-    /// The rule is judged in a statement of its own once the lock is held, so it sees an install that began while this
-    /// waited: one statement would judge the installs as they were when it started. The lock is held until the key is gone.
+    /// On one connection with what comes after, for a caller that lets only so many be out (decision 1288).
     async fn give_up_key(
         &self,
         server: &ServerId,
         now: Timestamp,
     ) -> Result<Option<ServerConnection>, ServerStoreError> {
-        let mut tx = self.pool.begin().await.map_err(unavailable)?;
-        let held: Option<ConnectionRow> = sqlx::query_as(concat!(
-            "SELECT ",
-            connection_columns!(),
-            " FROM server_connections WHERE id = $1 FOR UPDATE"
-        ))
-        .bind(server.as_str())
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(unavailable)?;
-        let Some(held) = held.map(connection).transpose()? else { return Ok(None) };
-        let due: bool = sqlx::query_scalar(concat!(
-            "SELECT EXISTS (SELECT 1 FROM server_connections c WHERE c.id = $2 AND ",
-            due!(),
-            ")"
-        ))
-        .bind(overdue(now))
-        .bind(server.as_str())
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(unavailable)?;
-        if !due {
-            return Ok(None);
-        }
-        sqlx::query(
-            "UPDATE server_connections SET public_key = NULL, sealed_key = NULL WHERE id = $1 AND team = $2",
-        )
-        .bind(server.as_str())
-        .bind(held.team.as_str())
-        .execute(&mut *tx)
-        .await
-        .map_err(unavailable)?;
-        tx.commit().await.map_err(unavailable)?;
-        Ok(Some(held))
+        let given_up = self.pool.in_transaction(async |tx| forget_if_due(tx, server, now).await).await;
+        given_up.map_err(unavailable)?
     }
+}
+
+/// What `give_up_key` does in `tx`. The rule is judged in a statement of its own once the lock is held, so it sees an
+/// install that began while this waited: one statement would judge the installs as they were when it started. The lock is
+/// held until the key is gone.
+async fn forget_if_due(
+    mut tx: Transaction<'_, Postgres>,
+    server: &ServerId,
+    now: Timestamp,
+) -> Result<Option<ServerConnection>, ServerStoreError> {
+    let held: Option<ConnectionRow> = sqlx::query_as(concat!(
+        "SELECT ",
+        connection_columns!(),
+        " FROM server_connections WHERE id = $1 FOR UPDATE"
+    ))
+    .bind(server.as_str())
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(unavailable)?;
+    let Some(held) = held.map(connection).transpose()? else {
+        tx.rollback().await.map_err(unavailable)?;
+        return Ok(None);
+    };
+    let due: bool = sqlx::query_scalar(concat!(
+        "SELECT EXISTS (SELECT 1 FROM server_connections c WHERE c.id = $2 AND ",
+        due!(),
+        ")"
+    ))
+    .bind(overdue(now))
+    .bind(server.as_str())
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(unavailable)?;
+    if !due {
+        tx.rollback().await.map_err(unavailable)?;
+        return Ok(None);
+    }
+    sqlx::query(
+        "UPDATE server_connections SET public_key = NULL, sealed_key = NULL WHERE id = $1 AND team = $2",
+    )
+    .bind(server.as_str())
+    .bind(held.team.as_str())
+    .execute(&mut *tx)
+    .await
+    .map_err(unavailable)?;
+    tx.commit().await.map_err(unavailable)?;
+    Ok(Some(held))
 }
 
 #[cfg(test)]

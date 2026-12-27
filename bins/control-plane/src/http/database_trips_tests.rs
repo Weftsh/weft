@@ -9,6 +9,8 @@ mod agents;
 mod claims;
 #[path = "database_trips_deliveries_tests.rs"]
 mod deliveries;
+#[path = "database_trips_given_up_places_tests.rs"]
+mod given_up_places;
 #[path = "database_trips_keys_tests.rs"]
 mod keys;
 #[path = "database_trips_links_tests.rs"]

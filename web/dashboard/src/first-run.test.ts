@@ -103,6 +103,24 @@ test("what is worth doing next leads to the first project it can be done for, an
   ]);
 });
 
+test("what is worth doing next passes over a live project that answers no visitors", () => {
+  // Decision 0206: its address answers 404, and it never freezes.
+  const jobs = project("jobs", { worker_only: true });
+  const mailer = project("mailer", { production: { id: "d1", running: { site: { kind: "files" }, no_site: true } } });
+  const inner = project("inner", { private: true });
+  assert.deepEqual(worthDoing([jobs, mailer, inner, project("shop")], APPS), [
+    { title: DOMAIN, href: "/project/?name=shop&tab=domains" },
+    { title: FREEZE, href: "/project/?name=inner&tab=settings" },
+    { title: INVITE, href: "/team/?tab=members" },
+  ]);
+  assert.deepEqual(titles([jobs, mailer], APPS), [INVITE]);
+  assert.deepEqual(titles([jobs, mailer, inner], APPS), [FREEZE, INVITE]);
+  // It is live all the same, and what it has already is not asked for again.
+  assert.equal(firstRunOf([{ id: "srv_1" } as never], [jobs]).step, "live");
+  const named = project("named", { worker_only: true, url: "https://jobs.example" });
+  assert.deepEqual(titles([named, project("shop")], APPS), [FREEZE, INVITE]);
+});
+
 test("a custom domain is not worth adding once a project answers at one, or while none in public is live", () => {
   const own = project("own", { url: "https://shop.example" });
   assert.deepEqual(titles([project("shop"), own], APPS), [FREEZE, INVITE]);
