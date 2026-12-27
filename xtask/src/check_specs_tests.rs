@@ -1,6 +1,8 @@
 //! `tools/check-specs.sh` with a `java` of the test's own: what it does with a run of TLC that stands still (#1377).
-//! TLC 1.7.4 can lose a wake-up, and then waits for itself for ever at no processor time.
+//! TLC 1.7.4 can lose a wake-up, and then waits for itself for ever at no processor time. And what it does with the rows
+//! that a model prints (#1480).
 
+use std::ffi::OsStr;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Output;
@@ -39,12 +41,24 @@ fn checked_part(part: &str, first: &str, ps: Option<&str>) -> (String, bool) {
 
 /// What the script says to `args`, and whether it is content, with `WEFT_SPECS` as `specs` where there is one.
 fn run(args: &[&str], first: &str, ps: Option<&str>, specs: Option<&Path>) -> (String, bool) {
+    let specs: Vec<_> = specs.map(|specs| ("WEFT_SPECS", specs.as_os_str())).into_iter().collect();
+    run_as(Path::new(SCRIPT), args, first, ps, &specs)
+}
+
+/// What `script` says to `args`, and whether it is content, with `variables` set.
+fn run_as(
+    script: &Path,
+    args: &[&str],
+    first: &str,
+    ps: Option<&str>,
+    variables: &[(&str, &OsStr)],
+) -> (String, bool) {
     let dir = TempFolder::new("check-specs");
     let bin = dir.join("bin");
     std::fs::create_dir_all(dir.join("weft")).unwrap();
     std::fs::create_dir(&bin).unwrap();
-    let script = std::fs::read_to_string(SCRIPT).unwrap();
-    let version = script.lines().find_map(|line| line.strip_prefix("VERSION=")).unwrap();
+    let text = std::fs::read_to_string(script).unwrap();
+    let version = text.lines().find_map(|line| line.strip_prefix("VERSION=")).unwrap();
     std::fs::write(dir.join(format!("weft/tla2tools-{version}.jar")), "").unwrap();
     put(&bin, "java", JAVA);
     put(&bin, "sha256sum", SHA256SUM);
@@ -52,12 +66,10 @@ fn run(args: &[&str], first: &str, ps: Option<&str>, specs: Option<&Path>) -> (S
         put(&bin, "ps", ps);
     }
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
-    let mut script = program("bash");
-    if let Some(specs) = specs {
-        script.env("WEFT_SPECS", specs);
-    }
-    let Output { status, stdout, stderr } = script
-        .arg(SCRIPT)
+    let Output { status, stdout, stderr } = program("bash")
+        .env_remove("WEFT_WRITE")
+        .envs(variables.iter().copied())
+        .arg(script)
         .args(args)
         .env("PATH", path)
         .env("JAVA", bin.join("java"))
@@ -173,4 +185,81 @@ fn a_run_that_works_on_is_left_alone_however_long_it_takes() {
         "#!/bin/sh\necho x >>\"$STATE/looks\"\necho \"00:00:$(wc -l <\"$STATE/looks\" | tr -d ' ')\"\n";
     let (said, content) = checked(r#"[ "$config" != CloudLimitMC ] || sleep 7"#, Some(works));
     assert!(content && !said.contains("stood still"), "{said}");
+}
+
+/// A copy of the script beside a model of its own, `SayMC`, whose `.rows` file has `kept` where there is one: what the
+/// script says once the model printed `printed`, whether it is content, and what the file has then.
+fn rows(kept: Option<&str>, printed: &str, write: bool) -> (String, bool, Option<String>) {
+    let root = TempFolder::new("check-specs-rows");
+    let (script, specs) = (root.join("tools/check-specs.sh"), root.join("specs/tla"));
+    std::fs::create_dir_all(&specs).unwrap();
+    std::fs::create_dir(root.join("tools")).unwrap();
+    std::fs::copy(SCRIPT, &script).unwrap();
+    for file in ["SayMC.tla", "SayMC.cfg"] {
+        std::fs::write(specs.join(file), "").unwrap();
+    }
+    let file = specs.join("SayMC.rows");
+    if let Some(kept) = kept {
+        std::fs::write(&file, kept).unwrap();
+    }
+    let first = format!("cat <<'END'\n{printed}END");
+    let variables = [("WEFT_WRITE", OsStr::new("1"))];
+    let (said, content) = run_as(&script, &["SayMC"], &first, None, &variables[..usize::from(write)]);
+    (said, content, std::fs::read_to_string(&file).ok())
+}
+
+const TWO_ROWS: &str = "<<\"ROW\", 1, TRUE>>\n<<\"ROW\", 2, TRUE>>\n";
+const WHAT_TO_DO: &str = "read the step beside the function it stands for; when the model is right, \
+     `WEFT_WRITE=1 tools/check-specs.sh SayMC` writes the file, and the test in weft-domain says whether the code agrees";
+
+#[test]
+fn rows_printed_in_any_order_and_more_than_once_are_those_of_the_file() {
+    let printed = "<<\"ROW\", 2, TRUE>>\n<<\"ROW\", 1, TRUE>>\n<<\"ROW\", 2, TRUE>>\n";
+    let (said, content, _) = rows(Some(TWO_ROWS), printed, false);
+    assert!(content, "{said}");
+    assert_eq!(said, "SayMC: holds (9 distinct states found)\n");
+}
+
+#[test]
+fn a_model_that_answers_otherwise_than_its_file_is_refused_with_the_rows_that_differ() {
+    let printed = "<<\"ROW\", 1, TRUE>>\n<<\"ROW\", 2, FALSE>>\n";
+    let (said, content, kept) = rows(Some(TWO_ROWS), printed, false);
+    assert!(!content && said.contains("its rows are not those of specs/tla/SayMC.rows"), "{said}");
+    assert!(said.contains("\n- <<\"ROW\", 2, TRUE>>\n+ <<\"ROW\", 2, FALSE>>\n"), "{said}");
+    assert!(!said.contains("<<\"ROW\", 1, TRUE>>"), "that one is in both: {said}");
+    assert!(said.contains(WHAT_TO_DO), "{said}");
+    assert_eq!(kept.as_deref(), Some(TWO_ROWS), "written only when asked");
+}
+
+#[test]
+fn a_model_that_prints_rows_and_has_no_file_is_refused() {
+    let (said, content, kept) = rows(None, TWO_ROWS, false);
+    assert!(!content && said.contains("prints rows, and there is no specs/tla/SayMC.rows"), "{said}");
+    assert!(said.contains("\n+ <<\"ROW\", 1, TRUE>>\n+ <<\"ROW\", 2, TRUE>>\n"), "{said}");
+    assert!(said.contains(WHAT_TO_DO) && kept.is_none(), "{said}");
+    // As TLC prints one that is too long for a line.
+    let (said, content, _) = rows(None, "<< \"ROW\",\n   1 >>\n", false);
+    assert!(!content && said.contains("\n+ << \"ROW\",\n"), "{said}");
+}
+
+/// Its constraint was taken out, and the file and its test would stand for nothing. Writing does not hide that.
+#[test]
+fn a_model_that_prints_no_rows_and_has_a_file_is_refused() {
+    for write in [false, true] {
+        let (said, content, kept) = rows(Some(TWO_ROWS), "", write);
+        assert!(!content && said.contains("prints no rows, and there is a specs/tla/SayMC.rows"), "{said}");
+        assert!(said.contains("\n- <<\"ROW\", 1, TRUE>>\n- <<\"ROW\", 2, TRUE>>\n"), "{said}");
+        assert!(said.contains(WHAT_TO_DO), "{said}");
+        assert_eq!(kept.as_deref(), Some(TWO_ROWS));
+    }
+}
+
+#[test]
+fn the_rows_are_written_when_asked_each_once_and_in_order() {
+    let printed = "<<\"ROW\", 2, TRUE>>\n<<\"ROW\", 1, TRUE>>\n<<\"ROW\", 2, TRUE>>\n";
+    for before in [None, Some("<<\"ROW\", 3, TRUE>>\n")] {
+        let (said, content, kept) = rows(before, printed, true);
+        assert!(content && said.contains("SayMC: wrote specs/tla/SayMC.rows"), "{said}");
+        assert_eq!(kept.as_deref(), Some(TWO_ROWS));
+    }
 }

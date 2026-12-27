@@ -285,3 +285,55 @@ fn the_live_deploys_own_figure_is_that_of_each_spread_with_more() {
     let came = AppMemory { say: Some(Say { own: false, ..say(5, 512) }), ..shop(0) };
     assert_eq!(came.settled(live, &[serving(2048, 0)]), None, "`SpreadMemoryMC.must-fail-landed.cfg`");
 }
+
+/// Whether `Say::landed` answers as `row` does, which a model printed (`Rows` in the `.tla` of the `file`): if not, the
+/// file, the row and what the function said. The rows of `AppMemory` have no mark, and every agent there takes figures.
+fn lands_as(file: &str, row: &str) -> Result<(), String> {
+    let fields = row.strip_prefix("<<\"ROW\", ").and_then(|row| row.strip_suffix(">>"));
+    let fields: Vec<&str> = fields.map(|fields| fields.split(", ").collect()).unwrap_or_default();
+    let (given, own, had, has, takes, figure, mark, same) = match fields[..] {
+        [given, own, had, has, takes, figure, mark, same] => {
+            (given, own, had, has, takes, figure, Some(mark), same)
+        }
+        [given, had, has, figure, same] => (given, "TRUE", had, has, "TRUE", figure, None, same),
+        _ => return Err(format!("{file}: {row} is no row this test can read")),
+    };
+    let mb = |field: &str| field.parse::<u64>().unwrap();
+    let yes = |field: &str| field.to_lowercase().parse::<bool>().unwrap();
+    let before = Say { own: yes(own), ..say(1, mb(given)) };
+    let after = before.clone().landed(mb(had), mb(has), yes(takes));
+    let agrees = after.memory_mb == mb(figure)
+        && mark.is_none_or(|mark| after.own == yes(mark))
+        && (after.deploy == before.deploy) == yes(same);
+    if agrees { Ok(()) } else { Err(format!("{file}: {row}, and Say::landed said {after:?}")) }
+}
+
+/// What the models take a change of server to do to the say (`Lands`) is what the code does. `tools/check-specs.sh` holds
+/// the files to the models.
+#[test]
+fn a_say_lands_on_another_server_as_in_every_row_of_the_models() {
+    let files = [
+        ("SpreadMemoryMovesMC.rows", include_str!("../../../specs/tla/SpreadMemoryMovesMC.rows")),
+        ("AppMemoryMC.rows", include_str!("../../../specs/tla/AppMemoryMC.rows")),
+    ];
+    for (file, rows) in files {
+        assert!(!rows.is_empty(), "{file} has no row");
+        let differ: Vec<_> = rows.lines().filter_map(|row| lands_as(file, row).err()).collect();
+        assert!(differ.is_empty(), "{}", differ.join("\n"));
+    }
+}
+
+/// `SpreadMemory` looked at every deploy's figure until #1432, and `AppMemory` gave the say away and left the figure as it
+/// was until #1470. Both held.
+#[test]
+fn the_rows_of_the_models_that_answered_otherwise_are_refused() {
+    let past = [
+        ("SpreadMemoryMovesMC.rows", r#"<<"ROW", 2, TRUE, 2, 2, FALSE, 2, FALSE, TRUE>>"#, "own: true"),
+        ("AppMemoryMC.rows", r#"<<"ROW", 1, 1, 2, 1, TRUE>>"#, "memory_mb: 2"),
+        ("AppMemoryMC.rows", r#"<< "ROW","#, "is no row this test can read"),
+    ];
+    for (file, row, why) in past {
+        let said = lands_as(file, row).unwrap_err();
+        assert!(said.starts_with(&format!("{file}: {row}")) && said.contains(why), "{said}");
+    }
+}
