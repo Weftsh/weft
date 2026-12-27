@@ -92,6 +92,30 @@ pub(super) async fn two_teams(state: &AppState<Postgres>, size: usize) -> String
     ours.jar
 }
 
+/// The same for ten teams, each of one server and one project.
+pub(super) async fn ten_teams(state: &AppState<Postgres>) {
+    for login in TEN {
+        Team::of(state, login, 1).await;
+    }
+}
+
+/// Whose the teams of `ten_teams` are.
+pub(super) const TEN: [&str; 10] =
+    ["octocat", "hubot", "ada", "grace", "linus", "edsger", "barbara", "donald", "frances", "ken"];
+
+/// Books a move of each of `login`'s `size` productions to a server of its own, which no agent has begun on.
+pub(super) async fn booked(state: &AppState<Postgres>, login: &str, size: usize) {
+    let id = TeamId::parse(&format!("team_{login}")).unwrap();
+    let jar = cookie(&signed_in(state, login).await);
+    let team = Team { state, app: router(state.clone()), login, id, jar };
+    for i in 0..size {
+        let to = team.add_server(size + i).await;
+        let project = state.projects().get(&team.id, &format!("app-{i}")).await.unwrap().id;
+        let from = ServerId::parse(&format!("srv_{login}_{i}")).unwrap();
+        moves(state, &team.id, &project, (&from, &to), Timestamp::from_millis(NOW), &[]).await;
+    }
+}
+
 /// Leaves `octocat`'s account at its limit, with an empty server beside `size` that are three quarters full, and no app
 /// that may go there: it takes no previews, and each production came from a folder, with no bucket to keep its build
 /// (decision 0254).

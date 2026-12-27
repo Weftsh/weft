@@ -82,6 +82,25 @@ async fn keeps_nothing_for_a_revision_that_is_not_one_of_the_projects_deployment
     assert_eq!(kept["kept"].as_u64(), Some(1), "{kept}");
 }
 
+/// Both projects are the team's own, so only the pair says that a deployment is not the project's.
+#[tokio::test]
+async fn keeps_nothing_of_a_deployment_named_under_another_project_of_the_team() {
+    let (app, ids) = project_with_builds(&[("main", true)]).await;
+    authed(&app, Method::POST, "/v1/projects", Some(json!({"name": "blog", "repo": "acme/blog"}))).await;
+    let (_, started) = authed(&app, Method::POST, "/v1/projects/blog/deployments", None).await;
+    let (shop, blog) = (project_id(&app, "shop").await, project_id(&app, "blog").await);
+    let post = started["id"].as_str().unwrap();
+    let apps = [
+        measure(&blog, &ids[0], 5, &["x/"]),
+        measure(&shop, post, 6, &["x/"]),
+        measure(&shop, &ids[0], 7, &["data/"]),
+        measure(&blog, post, 8, &["data/"]),
+    ];
+    let (_, kept) = agent(&app, "/v1/agent/disk", json!({"server": "srv_1", "apps": apps})).await;
+    assert_eq!(kept["kept"].as_u64(), Some(2), "{kept}");
+    assert_eq!(writes(&app).await[0].1["files"].as_u64(), Some(7));
+}
+
 #[tokio::test]
 async fn another_teams_server_says_nothing_of_this_teams_deployments() {
     let state = state();

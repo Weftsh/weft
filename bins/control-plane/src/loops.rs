@@ -80,6 +80,12 @@ impl Loops {
         loops
     }
 
+    /// What each loop started is called.
+    #[cfg(test)]
+    pub(crate) fn names(&self) -> std::collections::BTreeSet<&'static str> {
+        self.names.values().copied().collect()
+    }
+
     /// Starts `work` on the runtime as the loop called `name`.
     pub fn start(&mut self, name: &'static str, work: impl Future<Output = ()> + Send + 'static) {
         let started = self.running.spawn(work);

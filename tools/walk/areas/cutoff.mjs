@@ -110,6 +110,8 @@ await step("one that stops once a build is kept as ready, and before production 
   const holding = psql("BEGIN; LOCK TABLE aliases IN EXCLUSIVE MODE; SELECT pg_sleep(3600)").catch(() => {});
   const one = id(await deployed());
   await until("the build to be kept as ready", async () => (await psql(`SELECT status FROM revisions WHERE id = '${one}'`)) === "ready", { timeout: 60_000 });
+  const { status, production, going_live } = (await deployments("cut", there)).find((d) => d.id === one);
+  equal(JSON.stringify([status, production, going_live]), '["ready",false,true]', "what the list says of it meanwhile");
   await stop("SIGKILL");
   await psql("SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid()");
   await holding;

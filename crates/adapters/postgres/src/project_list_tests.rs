@@ -1,5 +1,7 @@
 //! The list read in one go against each table read by itself, with rows beside the rest that this release cannot read.
 
+use std::collections::BTreeMap;
+
 use weft_domain::{Project, ProjectId, RevisionId, TeamId, Timestamp};
 use weft_ports::{
     AbuseStore, DeploymentStore, DomainStore, EdgeStore, JobQueue, MoveStore, ProjectStore, ServerStore,
@@ -87,7 +89,15 @@ async fn one_by_one(stores: &PgStores, team: &TeamId) -> ProjectList {
     let leased = JobQueue::leased(stores, &ids, NOW).await.unwrap();
     let builds: Vec<RevisionId> =
         waiting.iter().chain(&leased).map(|job| job.kind.revision().clone()).collect();
+    let mut aliases = BTreeMap::new();
+    for id in &ids {
+        // One that does not read back is refused by itself, and left out of the list.
+        if let Some(alias) = stores.alias(id).await.ok().filter(|alias| alias.version() > 0) {
+            aliases.insert(id.clone(), alias);
+        }
+    }
     ProjectList {
+        aliases,
         stands: stores.standing(&shown).await.unwrap(),
         projects,
         takedowns: stores.taken_down_of(&ids).await.unwrap(),
@@ -124,7 +134,7 @@ fn reads_what_each_table_s_own_read_does_for_one_team_alone_and_says_the_rows_it
         let ProjectList { spreads, moving, routed, waiting, leased, prebuilds, building, .. } = &list;
         let sizes = [spreads.len(), moving.len(), routed.len(), waiting.len(), leased.len()];
         assert_eq!((sizes, prebuilds.len(), building.len()), ([1, 1, 1, 2, 1], 1, 1), "{list:?}");
-        assert!(list.edge.is_some() && list.bucket, "{list:?}");
+        assert!(list.edge.is_some() && list.bucket && list.aliases.len() == 2, "{list:?}");
         let stood = |stands: &weft_ports::Standing| {
             let id = |revision: &Option<weft_domain::Revision>| revision.as_ref().map(|r| r.id.to_string());
             (id(&stands.newest), id(&stands.production))
@@ -137,7 +147,17 @@ fn reads_what_each_table_s_own_read_does_for_one_team_alone_and_says_the_rows_it
             said.iter().filter_map(|s| s.fields.get("error")?.split('`').nth(1)).collect();
         tables.sort_unstable();
         tables.dedup();
-        let read = ["domains", "jobs", "moves", "placements", "projects", "revisions", "servers", "spreads"];
+        let read = [
+            "aliases",
+            "domains",
+            "jobs",
+            "moves",
+            "placements",
+            "projects",
+            "revisions",
+            "servers",
+            "spreads",
+        ];
         assert_eq!(tables, read, "{said:?}");
         assert_eq!(list, one_by_one(&stores, &team).await);
     });
@@ -182,7 +202,7 @@ fn every_table_is_asked_for_the_team_s_rows_alone() {
         asked = asked.replace(own, "team = $1");
     }
     let tables: Vec<&str> = asked.split(" FROM ").skip(1).filter(|read| !read.starts_with('(')).collect();
-    assert_eq!(tables.len(), 17, "{tables:#?}");
+    assert_eq!(tables.len(), 18, "{tables:#?}");
     for table in tables {
         assert!(table.contains("team = $1"), "{table}");
     }

@@ -49,6 +49,9 @@ fn a_deployment_stands_as_its_own_line_of_the_list_says() {
     assert_eq!(deployment().standing(list("building")), Some(Standing::Working("for a server".to_owned())));
     let Some(Standing::Ended { answer, failed }) = deployment().standing(list("ready")) else { panic!() };
     assert!(!failed && answer["id"] == "rev_2");
+    // Ready, and production still to move to it: its last word is not said yet.
+    let going = json!([{"id": "rev_2", "status": "ready", "production": false, "going_live": true}]);
+    assert_eq!(deployment().standing(going), Some(Standing::Working("going live".to_owned())));
     assert!(matches!(deployment().standing(list("failed")), Some(Standing::Ended { failed: true, .. })));
     assert_eq!(deployment().standing(json!([{"id": "rev_3", "status": "ready"}])), None, "it is gone");
 }

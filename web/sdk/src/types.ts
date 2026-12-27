@@ -108,10 +108,8 @@ export type Cron =
   | { readonly path: string; readonly command?: never; readonly schedule: string }
   | { readonly command: string; readonly path?: never; readonly schedule: string };
 
-/**
- * `Toolchain`: a Node release and the package manager beside it, where none means npm, which comes with Node; and the
- * Bun release its app runs on beside a package manager that is not Bun (`vercel.json`'s `bunVersion`).
- */
+/** `Toolchain`: a Node release and the package manager beside it, where none means npm, which comes with Node; and the
+ * Bun release its app runs on beside a package manager that is not Bun (`vercel.json`'s `bunVersion`). */
 export interface Toolchain {
   readonly node: string;
   readonly manager?: { readonly tool: "pnpm" | "yarn" | "yarn-berry" | "bun"; readonly version: string };
@@ -159,6 +157,8 @@ export interface Deployment {
   readonly smoke?: SmokeTest;
   /** Whether production serves it now. */
   readonly production: boolean;
+  /** Its build is ready, and production moves to it by itself within moments. */
+  readonly going_live?: boolean;
   readonly rolled_back?: boolean;
   readonly url: string;
   readonly created_at: number;
