@@ -118,7 +118,7 @@ export default defineConfig({
     trace: "off",
     launchOptions: {
       executablePath: process.env.CHROME_PATH || undefined,
-      args: ["--no-sandbox", `--remote-debugging-port=${CHROME}`],
+      args: ["--no-sandbox", `--remote-debugging-port=${CHROME}`, ...(process.env.FLAG ? [process.env.FLAG] : [])],
     },
   },
   webServer: [
