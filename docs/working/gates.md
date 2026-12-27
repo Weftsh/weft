@@ -87,7 +87,7 @@ not before the push (decision 0250).
   runs no Rust test and no browser), `rust` (the crates' tests, in two parts, each with its share of the scenarios
   beside its other tests, `xtask/src/parted.rs`), `shake` (on a pull request alone: its own Rust tests and
   scenarios on a busy machine), `shake_dashboard` (the same for its dashboard scenarios), `containers`, `coverage`,
-  `specs` (every TLA+ model, only when how TLC checks them changed, on a runner for each 200 configs,
+  `specs` (every TLA+ model, only when how TLC checks them changed, on a runner for each 150 configs,
   `xtask/src/tlc.rs`), `site`, and `dashboard` (two runners of three shards each, split scenario by scenario,
   `web/dashboard/tests/shards.mjs`). `cargo xtask plan --base <commit>` says once which of them the change
   reaches, and the rest do not start. The required job is still named `gates`, for the ruleset that requires it

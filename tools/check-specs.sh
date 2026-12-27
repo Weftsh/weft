@@ -6,6 +6,8 @@
 #   tools/check-specs.sh            (or: cargo xtask specs)
 #   tools/check-specs.sh CloudLimitMC UptimeMC   (only these models, with their must-fail configs: what CI
 #                                                 checks when only the specs they reach changed)
+#   tools/check-specs.sh --part 2/5 [<model>...]   (of their configs only every fifth, from the second on: what each
+#                                                 of CI's runners checks when this script changed)
 #
 # Configurations are checked side by side, one per processor (`TLC_JOBS=1` for one at a time), and reported in
 # order. Needs Java 11 or later (`JAVA=/path/to/java` to choose one; a script there ends with `exec`, or it looks like a
@@ -42,8 +44,8 @@ watch() {
 # FiniteSets) there, and two runs writing the same /tmp/Naturals.tla at once read it half written. Most runs are a JVM
 # starting up for a model checked in seconds, so it starts light: one garbage collector thread, and the quick compiler
 # alone (with 134 configs, 74 s where it took 91, and a quarter less processor time, with the same answers). The 684 of
-# December 2026 take 16 minutes on four processors, SpreadsMC alone almost three: CI divides them over runners
-# (`xtask/src/tlc.rs`).
+# December 2026 take 16 minutes on four processors, SpreadsMC alone almost three, and 28 on a runner of GitHub's: CI
+# divides them over several (`xtask/src/tlc.rs`).
 #
 # A run that stood still gave no answer, so it is started again, once: that hides none.
 if [ "${1:-}" = "--one" ]; then
@@ -79,6 +81,15 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 specs="$root/specs/tla"
 jar="${XDG_CACHE_HOME:-$HOME/.cache}/weft/tla2tools-$VERSION.jar"
 java="${JAVA:-java}"
+nth=1 of=1
+if [ "${1:-}" = "--part" ]; then
+  if [[ ! "${2:-}" =~ ^[1-9][0-9]?/[1-9][0-9]?$ ]] || [ "${2%/*}" -gt "${2#*/}" ]; then
+    echo "--part ${2:-}: want one like 1/2" >&2
+    exit 2
+  fi
+  nth=${2%/*} of=${2#*/}
+  shift 2
+fi
 
 shopt -s nullglob
 models=("$specs"/*MC.cfg)
@@ -123,8 +134,28 @@ else
   holds=("$work"/*MC.cfg)
   breaks=("$work"/*MC.must-fail*.cfg)
 fi
+# This part's, dealt out one by one: the configs of one model, which take about as long as each other, stand side by side,
+# and whole models left one runner with 13 minutes of work where another had 4.
+at=0
+mine=()
+deal() {
+  mine=()
+  local cfg
+  for cfg in "$@"; do
+    at=$((at % of + 1))
+    if [ "$at" = "$nth" ]; then mine+=("$cfg"); fi
+  done
+}
+deal "${holds[@]}"
+holds=(${mine[@]+"${mine[@]}"})
+deal ${breaks[@]+"${breaks[@]}"}
+breaks=(${mine[@]+"${mine[@]}"})
+if [ $((${#holds[@]} + ${#breaks[@]})) -eq 0 ]; then
+  echo "no config falls in part $nth/$of"
+  exit 0
+fi
 # Every configuration at once, as many at a time as there are processors: each is a JVM of its own.
-for cfg in "${holds[@]}" ${breaks[@]+"${breaks[@]}"}; do
+for cfg in ${holds[@]+"${holds[@]}"} ${breaks[@]+"${breaks[@]}"}; do
   config=$(basename "$cfg" .cfg)
   printf '%s %s\n' "$config" "${config%%.*}"
 done | WEFT_TLC_WORK="$work" WEFT_TLC_JAVA="$java" WEFT_TLC_JAR="$jar" \
@@ -137,7 +168,7 @@ no_answer() {
   echo "$1: NO ANSWER: TLC stood still 2 times, which says nothing of the model" >&2
   failed=1
 }
-for cfg in "${holds[@]}"; do
+for cfg in ${holds[@]+"${holds[@]}"}; do
   name=$(basename "$cfg" .cfg)
   if no_answer "$name"; then continue; fi
   if [ "$(cat "$work/$name.code")" = 0 ] && grep -q "No error has been found" "$work/$name.out"; then

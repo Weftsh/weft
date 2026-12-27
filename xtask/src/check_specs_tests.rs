@@ -29,6 +29,11 @@ const SHA256SUM: &str = "#!/bin/sh\nsed -n 's/^SHA256=//p' \"$SCRIPT\"\n";
 /// What the script says of `CloudLimitMC` and its must-fail configs, and whether it is content, when each run of TLC does
 /// `first` before it answers. `ps` is a program to stand in the system's place.
 fn checked(first: &str, ps: Option<&str>) -> (String, bool) {
+    checked_part("1/1", first, ps)
+}
+
+/// The same of one `part` of those configs.
+fn checked_part(part: &str, first: &str, ps: Option<&str>) -> (String, bool) {
     let dir = TempFolder::new("check-specs");
     let bin = dir.join("bin");
     std::fs::create_dir_all(dir.join("weft")).unwrap();
@@ -43,7 +48,7 @@ fn checked(first: &str, ps: Option<&str>) -> (String, bool) {
     }
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
     let Output { status, stdout, stderr } = program("bash")
-        .args([SCRIPT, "CloudLimitMC"])
+        .args([SCRIPT, "--part", part, "CloudLimitMC"])
         .env("PATH", path)
         .env("JAVA", bin.join("java"))
         .env("SCRIPT", SCRIPT)
@@ -66,6 +71,34 @@ fn a_model_that_holds_and_its_configs_that_break_are_content() {
     let (said, content) = checked("", None);
     assert!(content && said.contains("CloudLimitMC: holds"), "{said}");
     assert!(!said.contains("stood still"), "{said}");
+}
+
+/// CI gives each part a runner of its own: a config in none would never be checked, and nothing would say so.
+#[test]
+fn every_config_is_checked_in_one_part_and_in_no_other() {
+    let lines = |said: &str| said.lines().map(str::to_owned).collect::<Vec<_>>();
+    let mut whole = lines(&checked("", None).0);
+    whole.sort();
+    assert!(whole.len() > 2, "{whole:?}");
+    // One more than there are configs: the last has none, and is content.
+    let of = whole.len() + 1;
+    for of in [2, 3, of] {
+        let mut told = Vec::new();
+        for nth in 1..=of {
+            let (said, content) = checked_part(&format!("{nth}/{of}"), "", None);
+            assert!(content, "{said}");
+            told.extend(lines(&said).into_iter().filter(|line| !line.starts_with("no config falls in")));
+        }
+        told.sort();
+        assert_eq!(told, whole, "in {of} parts");
+    }
+}
+
+#[test]
+fn a_part_that_is_none_is_refused_rather_than_taken_for_all() {
+    for wrong in ["", "3", "0/2", "3/2", "a/b"] {
+        assert!(!checked_part(wrong, "", None).1, "{wrong}");
+    }
 }
 
 /// Before, the script waited as long as such a run did, and GitHub ended the job without a word of which it was.

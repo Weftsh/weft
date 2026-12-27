@@ -60,18 +60,13 @@ impl Specs {
     }
 }
 
-/// The model of each config in `dir` (`CloudLimitMC` for `CloudLimitMC.must-fail-stale.cfg`), a name for each config, in
-/// order.
-pub(crate) fn configs(dir: &Path) -> Result<Vec<String>> {
-    let mut models = Vec::new();
+/// How many configs `dir` holds, those that must break too.
+pub(crate) fn configs(dir: &Path) -> Result<usize> {
+    let mut configs = 0;
     for entry in std::fs::read_dir(dir)? {
-        let name = entry?.file_name().to_string_lossy().into_owned();
-        if name.ends_with(".cfg") {
-            models.extend(name.split('.').next().map(str::to_owned));
-        }
+        configs += usize::from(entry?.path().extension().is_some_and(|e| e == "cfg"));
     }
-    models.sort();
-    Ok(models)
+    Ok(configs)
 }
 
 /// The modules each `.tla` source names after `EXTENDS` or `INSTANCE`, by module name.

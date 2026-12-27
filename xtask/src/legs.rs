@@ -84,11 +84,6 @@ impl Part {
     pub(crate) fn all(of: u8) -> Vec<Self> {
         (1..=of).map(|nth| Self { nth, of }).collect()
     }
-
-    /// This part's own of `whole`, dealt out one by one, so that neighbours fall in different parts.
-    pub(crate) fn share<T>(self, whole: Vec<T>) -> Vec<T> {
-        whole.into_iter().skip(usize::from(self.nth) - 1).step_by(usize::from(self.of)).collect()
-    }
 }
 
 impl std::fmt::Display for Part {

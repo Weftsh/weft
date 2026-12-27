@@ -10,24 +10,17 @@ use crate::legs::Part;
 use crate::specs::{self, Specs};
 
 const SPECS: &str = "specs/tla";
-/// How many configs CI gives one runner when it checks every model: about five minutes of the leg's fifteen. A model more
-/// makes a part more in time, where one job for all of them outgrew its limit unseen (#1377).
-const CONFIGS_A_PART: usize = 200;
+/// How many configs CI gives one runner at most when it checks every model: at 2.5 s each there, some six minutes of the
+/// leg's fifteen. More models get more runners, where one job for all of them outgrew its limit unseen (#1377).
+const CONFIGS_A_PART: usize = 150;
 
 /// How many runners CI checks every model on.
 pub(crate) fn parts(root: &Path) -> Result<u8> {
-    parts_for(specs::configs(&root.join(SPECS))?.len())
+    parts_for(specs::configs(&root.join(SPECS))?)
 }
 
 fn parts_for(configs: usize) -> Result<u8> {
     Ok(u8::try_from(configs.div_ceil(CONFIGS_A_PART).max(1))?)
-}
-
-/// The names of all models, or the `part` of them.
-fn every_model(root: &Path, part: Part) -> Result<Vec<String>> {
-    let mut models = specs::configs(&root.join(SPECS))?;
-    models.dedup();
-    Ok(part.share(models))
 }
 
 /// The arguments to `bash` that check the models `which` asks for, or the `part` of them, or `None` when there is nothing
@@ -35,13 +28,7 @@ fn every_model(root: &Path, part: Part) -> Result<Vec<String>> {
 fn command(root: &Path, mode: Mode, which: &Specs, part: Part) -> Result<Option<Vec<String>>> {
     let models = match which {
         Specs::Skip => return skip("no spec changed").map(|()| None),
-        Specs::All => {
-            let models = every_model(root, part)?;
-            if models.is_empty() {
-                return skip("no model falls in this part").map(|()| None);
-            }
-            models
-        }
+        Specs::All => Vec::new(),
         Specs::Touching(touched) => {
             let uses = specs::uses(&specs::sources(&root.join(SPECS))?);
             let models = specs::models_touching(&uses, touched);
@@ -55,7 +42,8 @@ fn command(root: &Path, mode: Mode, which: &Specs, part: Part) -> Result<Option<
     if !has_tool("java", &["-version"]) {
         return missing("java (for TLC)", mode).map(|()| None);
     }
-    Ok(Some(std::iter::once("tools/check-specs.sh".to_owned()).chain(models).collect()))
+    let script = ["tools/check-specs.sh".to_owned(), "--part".to_owned(), part.to_string()];
+    Ok(Some(script.into_iter().chain(models).collect()))
 }
 
 /// The models `which` asks for, or the `part` of them, checked now.
