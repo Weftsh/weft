@@ -5,7 +5,9 @@
 A step of something a store keeps, saved with the entry that tells its team of it (`TellsOfMoves` in
 `crates/ports/src/tells_of_moves.rs`, both stores): control planes that each read where the thing stands and take a step
 that is due there by compare-and-set, side by side, while writes fail and control planes stop between any two actions.
-The table is a move's in small. A step brings no entry, one or two: a failover that also ends a move brings two
+The table is a move's in small. A step brings no entry, one or two: a failover that also ends a move brings two. Leading a
+move's visitors to its new server (`lead_telling`) is such a step too: from not led to led, once, with one entry where that
+server lacks a certificate for a name and with none where it does not
 
 ## What was checked
 
