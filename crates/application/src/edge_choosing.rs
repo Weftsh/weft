@@ -67,6 +67,7 @@ impl EdgeRows {
             whose.insert(server.id.clone(), server.team.clone());
             each.entry(server.team.clone()).or_default().servers.push(server);
         }
+        // ast-grep-ignore: every-teams-rows-for-one -- once for every team whose edge is on.
         for placement in servers.placements().await? {
             // On a server of a team whose edge is off, most of them.
             let Some(team) = whose.get(&placement.server) else { continue };

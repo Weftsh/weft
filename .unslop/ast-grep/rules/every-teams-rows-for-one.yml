@@ -1,0 +1,49 @@
+id: every-teams-rows-for-one
+language: rust
+severity: error
+message: What is done for one team or one server reads every team's rows.
+note: |
+  A read that names no team brings back every customer's rows, so what one team adds slows all of them (decision 0162).
+  In a test with one team it looks the same. Ask for the team's rows (`moving_in`, `placements_in`, `spreads_in`,
+  `last_off`) or the projects' (`placements_of`, `spreads_of`, `of_projects`, `taken_down_of`). Where every team is meant,
+  as in a pass on a timer, read once for all of them, outside any loop over them, and say so on the line before:
+  `// ast-grep-ignore: every-teams-rows-for-one -- <why every team's>`.
+files:
+  - crates/application/src/**/*.rs
+  - bins/control-plane/src/**/*.rs
+ignores:
+  - '**/*_tests.rs'
+  - '**/tests.rs'
+  # One pass over the names of every team, and nothing in it works for one.
+  - crates/application/src/names.rs
+  # A stand-in for the store in the tests of placing, compiled for them alone.
+  - crates/application/src/placing_stale_reads.rs
+rule:
+  any:
+    # The call, and not its `.await`: a read is as often handed on, bound first or mapped, and awaited there.
+    - any:
+        - pattern: $STORE.all()
+        - pattern: $STORE.moving()
+        - pattern: $STORE.placements()
+        - pattern: $STORE.spreads()
+        - pattern: $STORE.taken_down()
+      not:
+        any:
+          # A use case made, which reads nothing by that.
+          - pattern: self.moving()
+            not:
+              inside:
+                kind: await_expression
+          # The sum of the database's connections, which is no store's.
+          - pattern: $STORES.shares().all()
+          - pattern: Shares::default().all()
+    # In a macro, as `tokio::try_join!`, nothing is parsed: the name, between a dot and `()`.
+    - kind: identifier
+      regex: ^(all|moving|placements|spreads|taken_down)$
+      inside:
+        kind: token_tree
+      follows:
+        regex: ^\.$
+      precedes:
+        kind: token_tree
+        regex: ^\(\)$

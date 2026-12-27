@@ -236,7 +236,7 @@ async fn moves_production_and_refuses_as_ever_where_not_all_that_is_shown_can_be
             (status, &answer["id"], &answer["production"]),
             (StatusCode::OK, &json!(id), &json!(true))
         );
-        assert_eq!(answer["switching"], "srv_1", "no server's word was read: {answer}");
+        assert_eq!(answer["switching"], "srv_1", "no server has said it serves it: {answer}");
     }
     let takedown = Some(json!({"reason": "Phishing"}));
     assert!(shop.ask(Method::POST, "/v1/abuse/takedowns/shop", takedown).await.0.is_success());
@@ -352,3 +352,9 @@ async fn refuses_a_preview_of_a_team_without_the_plan_and_still_moves_production
     shop.moves(&promote(&second), &second).await;
     shop.moves(ROLLBACK, &first).await;
 }
+
+#[path = "promote_unread_tests.rs"]
+mod promote_unread_tests;
+
+#[path = "deploy_answer_tests.rs"]
+mod deploy_answer_tests;

@@ -13,6 +13,11 @@
 #                                                 variable says otherwise: one left set would pass for the gate)
 #   tools/check-specs.sh --part 2/5 [<model>...]   (of their configs only every fifth, from the second on: what each
 #                                                 of CI's runners checks when this script changed)
+#   WEFT_WRITE=1 tools/check-specs.sh AppMemoryMC   (writes the rows it prints, see below)
+#
+# A model whose step stands for one pure function prints what that step answers: `ACTION_CONSTRAINT Rows` in its
+# `<Name>MC.cfg`, `<<"ROW", ...>>` in its output. Those rows must be the ones of `<Name>MC.rows`, which a test in
+# weft-domain asks the function for (#1480).
 #
 # Configurations are checked side by side, one per processor (`TLC_JOBS=1` for one at a time), and reported in
 # order. Needs Java 11 or later (`JAVA=/path/to/java` to choose one; a script there ends with `exec`, or it looks like a
@@ -179,6 +184,38 @@ done | WEFT_TLC_WORK="$work" WEFT_TLC_JAVA="$java" WEFT_TLC_JAR="$jar" \
   xargs -P "${TLC_JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)}" -n 2 bash "$root/tools/check-specs.sh" --one
 
 failed=0
+# Whether the rows that the config $1 printed, each once, are those of its file. A row too long for one line of TLC's
+# begins `<< "ROW"`: it is taken as it stands, and the test in weft-domain refuses it, so none is passed over.
+rows_agree() {
+  local file="$specs/$1.rows" printed="$work/$1.printed" kept="$work/$1.kept" what
+  { grep -E '^<< ?"ROW"' "$work/$1.out" || true; } | LC_ALL=C sort -u >"$printed"
+  if [ -n "${WEFT_WRITE:-}" ] && [ -s "$printed" ]; then
+    if cmp -s "$printed" "$file"; then return 0; fi
+    cp "$printed" "$file" || return 1
+    echo "$1: wrote specs/tla/$1.rows"
+    return 0
+  fi
+  if [ ! -f "$file" ]; then
+    [ -s "$printed" ] || return 0
+    : >"$kept"
+    what="prints rows, and there is no specs/tla/$1.rows"
+  else
+    LC_ALL=C sort -u "$file" >"$kept"
+    if [ ! -s "$printed" ]; then
+      what="prints no rows, and there is a specs/tla/$1.rows"
+    elif cmp -s "$kept" "$printed"; then
+      return 0
+    else
+      what="its rows are not those of specs/tla/$1.rows"
+    fi
+  fi
+  echo "$1: $what (- in the file, + printed):"
+  LC_ALL=C comm -23 "$kept" "$printed" | sed 's/^/- /'
+  LC_ALL=C comm -13 "$kept" "$printed" | sed 's/^/+ /'
+  echo "read the step beside the function it stands for; when the model is right," \
+    "\`WEFT_WRITE=1 tools/check-specs.sh $1\` writes the file, and the test in weft-domain says whether the code agrees"
+  return 1
+}
 # Whether the last run of the config $1 stood still too: nothing is known of its model then.
 no_answer() {
   [ -f "$work/$1.still" ] || return 1
@@ -191,6 +228,7 @@ for cfg in ${holds[@]+"${holds[@]}"}; do
   if [ "$(cat "$work/$name.code")" = 0 ] && grep -q "No error has been found" "$work/$name.out"; then
     states=$(grep -oE '[0-9,]+ distinct states found' "$work/$name.out" | tail -1 || true)
     echo "$name: holds ($states)"
+    rows_agree "$name" >&2 || failed=1
   else
     echo "$name: FAILS" >&2
     grep -E "^Error|violated" "$work/$name.out" >&2 || true

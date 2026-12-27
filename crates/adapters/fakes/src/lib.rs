@@ -79,6 +79,7 @@ mod signatures;
 mod spreads;
 mod ssh_installs;
 mod ssh_keys;
+mod standing;
 mod storage;
 mod stripe_events;
 mod tells;

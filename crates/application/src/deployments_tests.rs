@@ -342,7 +342,8 @@ fn keeps_what_a_ready_build_runs_held_to_what_a_deployment_keeps() {
     let world = World::new();
     let ready = world.built("main", true);
     let many = Running { functions: vec!["fn".to_owned(); 500], ..a_web_process() };
-    block_on(world.deployments().describe(&project().id, &ready, many)).unwrap();
+    let of = block_on(world.deployments().find(&project().id, &ready)).unwrap();
+    block_on(world.deployments().describe(&of, many)).unwrap();
     let kept = block_on(world.store.revision(&project().id, &ready)).unwrap().unwrap().running.unwrap();
     assert_eq!((kept.site, kept.functions.len()), (a_web_process().site, weft_domain::RUNNING_LIST_LIMIT));
 }
@@ -351,7 +352,8 @@ fn keeps_what_a_ready_build_runs_held_to_what_a_deployment_keeps() {
 fn keeps_nothing_of_what_a_failed_build_would_have_run() {
     let world = World::new();
     let failed = world.built("main", false);
-    block_on(world.deployments().describe(&project().id, &failed, a_web_process())).unwrap();
+    let of = block_on(world.deployments().find(&project().id, &failed)).unwrap();
+    block_on(world.deployments().describe(&of, a_web_process())).unwrap();
     assert_eq!(block_on(world.store.revision(&project().id, &failed)).unwrap().unwrap().running, None);
 }
 

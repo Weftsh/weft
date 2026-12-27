@@ -25,7 +25,7 @@ use weft_domain::{
 use weft_ports::{
     ActivityStore, ActivityStoreError, AlertStore, Clock, DomainStore, DomainStoreError, EdgeStore,
     MoveStore, ProjectStore, ProjectStoreError, RolloutStore, ServerStore, ServerStoreError, SpreadStore,
-    TellsOfServers, UptimeProbe, Word,
+    TellsOfMoves, TellsOfServers, UptimeProbe, Word,
 };
 
 use crate::connection_alerts::{self, ConnectionAlertError};
@@ -111,7 +111,7 @@ pub struct FailingOver<'a, S: ?Sized, P: ?Sized, A: ?Sized, D: ?Sized, U: ?Sized
 
 impl<S, P, A, D, U, C, R> FailingOver<'_, S, P, A, D, U, C, R>
 where
-    S: ServerStore + MoveStore + SpreadStore + EdgeStore + TellsOfServers<A> + ?Sized,
+    S: ServerStore + MoveStore + SpreadStore + EdgeStore + TellsOfMoves<A> + TellsOfServers<A> + ?Sized,
     P: ProjectStore + ?Sized,
     A: ActivityStore + AlertStore + ?Sized,
     D: DomainStore + ?Sized,
@@ -135,7 +135,9 @@ where
         if quiet.is_empty() {
             return Ok(Vec::new());
         }
+        // ast-grep-ignore: every-teams-rows-for-one -- the pass looks at the quiet servers of every team.
         let spreads = self.servers.spreads().await?;
+        // ast-grep-ignore: every-teams-rows-for-one -- the same pass, and the moves with them.
         let (placements, moves) = (self.servers.placements().await?, self.servers.moving().await?);
         let holds = |server: &ServerRecord| {
             placements.iter().any(|p| p.server == server.id)

@@ -112,6 +112,7 @@ mod ssh_keys_given_up;
 mod storage;
 mod stripe_endpoint;
 pub(crate) mod taking;
+pub(crate) mod traffic;
 mod turns;
 mod uptime;
 mod vercel_servers;

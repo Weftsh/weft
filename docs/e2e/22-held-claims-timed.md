@@ -4,12 +4,12 @@ On a stack started with `WEFT_E2E_PROFILE=release`, after flows 1 and 2 have mad
 exported:
 
 ```sh
-tools/bench/turnaround.py deploy site site.weft.localhost "site v1"        # served at about 0.1 s (was 4.9 s)
-tools/bench/turnaround.py deploy shop shop.weft.localhost hello /cart      # about 0.5 s, most of it Node starting
+tools/bench/turnaround.py deploy site "site v1"                              # served at about 0.1 s (was 4.9 s)
+tools/bench/turnaround.py deploy shop hello /cart                            # about 0.5 s, most of it Node starting
 # Commit "site v2" to $WEFT_E2E/work/site, push it to $WEFT_E2E/git/acme/site.git, deploy it, then with V1 the oldest:
-tools/bench/turnaround.py switch site.weft.localhost "site v1" -- promote site $V1   # about 0.02 s (was 5.0 s)
-tools/bench/turnaround.py switch site.weft.localhost "site v2" -- rollback site      # about 0.02 s (was 1.05 s)
-tools/bench/turnaround.py logs shop shop.weft.localhost /cart              # under a second (was up to 5 s)
+tools/bench/turnaround.py switch site "site v1" -- promote site $V1          # about 0.02 s (was 5.0 s)
+tools/bench/turnaround.py switch site "site v2" -- rollback site             # about 0.02 s (was 1.05 s)
+tools/bench/turnaround.py logs shop /cart                                    # under a second (was up to 5 s)
 ```
 
 Then start a second control plane on :4710 with the same environment as the first (`WEFT_LISTEN=127.0.0.1:4710`)

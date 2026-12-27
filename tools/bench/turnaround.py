@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """How long the e2e stack (docs/e2e.md) takes to do what a person asks, timed from the outside.
 
-  turnaround.py deploy PROJECT HOST TEXT [PATH]   `weft deploy`, until srv_a's router answers PATH with TEXT
-  turnaround.py switch HOST TEXT -- ARGS...       `weft ARGS` (a promote, a rollback), until the router answers TEXT
-  turnaround.py logs PROJECT HOST PATH            a request through the router, until `weft logs` has its line
+  turnaround.py deploy PROJECT TEXT [PATH]      `weft deploy`, until srv_a's router answers PATH with TEXT
+  turnaround.py switch PROJECT TEXT -- ARGS...  `weft ARGS` (a promote, a rollback), until the router answers TEXT
+  turnaround.py logs PROJECT PATH               a request through the router, until `weft logs` has its line
 
-The CLI is $W (`source tools/e2e/env.sh` sets it; export it too), with the operator's token from the environment.
-ROUTER is another server's router, `http://127.0.0.2:8080` for srv_b's.
+The router is asked for the address the control plane says PROJECT has. The CLI is $W (`source tools/e2e/env.sh` sets it;
+export it too), with the operator's token from the environment. ROUTER is another server's router, `http://127.0.0.2:8080`
+for srv_b's, and LIMIT how many seconds to wait before giving up: 120 for a deploy, 30 for the others.
 """
 
 import json
@@ -14,8 +15,10 @@ import os
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 import uuid
+from urllib.parse import urlparse
 
 W = os.environ["W"]
 ROUTER = os.environ.get("ROUTER", "http://127.0.0.1:8080")
@@ -25,23 +28,52 @@ def weft(*args):
     return subprocess.run([W, *args], capture_output=True, text=True)
 
 
-def answers(host, path, text):
+def address(project):
+    found = weft("--json", "projects", "get", project)
+    if found.returncode != 0:
+        sys.exit(f"no address for {project}: {found.stderr.strip()}")
+    return urlparse(json.loads(found.stdout)["url"]).hostname
+
+
+def ask(host, path):
+    """What the router answers, for people, and the page when it is one."""
     request = urllib.request.Request(ROUTER + path, headers={"Host": host})
     try:
-        return text in urllib.request.urlopen(request, timeout=5).read().decode(errors="replace")
-    except OSError:
-        return False
+        with urllib.request.urlopen(request, timeout=5) as answer:
+            return f"{answer.status} at {host}", answer.read().decode(errors="replace")
+    except urllib.error.HTTPError as error:
+        return f"{error.code} at {host}", ""
+    except OSError as error:
+        return f"no answer at {host} ({error})", ""
 
 
-def until(started, done, limit=120):
-    while time.time() - started < limit:
-        if done():
-            return round(time.time() - started, 3)
+def until(started, done, limit):
+    """When `done` was, looked at once at least; nothing when it was not before the limit."""
+    limit = float(os.environ.get("LIMIT", limit))
+    while not done():
+        if time.time() - started > limit:
+            return None
         time.sleep(0.005)
-    return None
+    return round(time.time() - started, 3)
 
 
-def deploy(project, host, text, path="/"):
+def served(started, host, path, text, limit):
+    """Whether the router answers `path` with `text` before the limit, and the words for it."""
+    last = None
+
+    def done():
+        nonlocal last
+        last, page = ask(host, path)
+        return text in page
+
+    took = until(started, done, limit)
+    if took is None:
+        return False, f"gave up on {text!r}, the last answer {last}"
+    return True, f"served at {took} s"
+
+
+def deploy(project, text, path="/"):
+    host = address(project)
     started = time.time()
     weft("deploy", project)
     called = round(time.time() - started, 3)
@@ -52,38 +84,46 @@ def deploy(project, host, text, path="/"):
         statuses.setdefault(status, round(time.time() - started, 3))
         return status in ("ready", "failed")
 
-    until(started, finished)
-    served = until(started, lambda: answers(host, path, text))
-    print(f"deploy {project}: answered in {called} s, statuses {statuses}, served at {served} s")
+    until(started, finished, 120)
+    well, said = served(started, host, path, text, 120)
+    print(f"deploy {project}: answered in {called} s, statuses {statuses}, {said}")
+    return well
 
 
-def switch(host, text, args):
+def switch(project, text, args):
+    host = address(project)
     started = time.time()
     called = weft(*args)
     took = round(time.time() - started, 3)
-    served = until(started, lambda: answers(host, "/", text), limit=30)
-    print(f"{' '.join(args)}: answered in {took} s, served at {served} s {called.stderr.strip()[:80]}")
+    well, said = served(started, host, "/", text, 30)
+    print(f"{' '.join(args)}: answered in {took} s, {said} {called.stderr.strip()[:80]}")
+    return well
 
 
-def logs(project, host, path):
+def logs(project, path):
+    host = address(project)
     mark = uuid.uuid4().hex[:12]
     started = time.time()
-    answers(host, f"{path}?mark={mark}", "")
-    arrived = until(started, lambda: mark in weft("logs", project).stdout, limit=30)
+    last, _ = ask(host, f"{path}?mark={mark}")
+    arrived = until(started, lambda: mark in weft("logs", project).stdout, 30)
+    if arrived is None:
+        print(f"logs {project}: gave up on a request's line at the control plane, the router's answer {last}")
+        return False
     print(f"logs {project}: a request's line at the control plane after {arrived} s")
+    return True
 
 
 def main(argv):
-    if argv[:1] == ["deploy"] and len(argv) in (4, 5):
-        deploy(*argv[1:])
+    if argv[:1] == ["deploy"] and len(argv) in (3, 4):
+        well = deploy(*argv[1:])
     elif argv[:1] == ["switch"] and len(argv) > 4 and argv[3] == "--":
-        switch(argv[1], argv[2], argv[4:])
-    elif argv[:1] == ["logs"] and len(argv) == 4:
-        logs(*argv[1:])
+        well = switch(argv[1], argv[2], argv[4:])
+    elif argv[:1] == ["logs"] and len(argv) == 3:
+        well = logs(*argv[1:])
     else:
         print(__doc__, file=sys.stderr)
         return 2
-    return 0
+    return 0 if well else 1
 
 
 if __name__ == "__main__":

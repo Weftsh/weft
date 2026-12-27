@@ -22,6 +22,9 @@
 # runc, Chromium and what builds them (docs/e2e.md, "The walk"), and about fifteen minutes; one area takes one to four.
 # Two walks must not run at once: the stack's ports are fixed.
 set -u
+# A git hook's variables name the hook's own repository, and the walk and its own tests commit in folders of their own.
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
 ROOT=$(cd "$(dirname "$0")/.." && pwd); WALK=$ROOT/tools/walk; RECORDED=$WALK/recorded
 TREE=$(cd "${WALK_TREE:-$ROOT}" && pwd) || exit 2
 OUT=${WALK_OUT:-$TREE/target/walk}

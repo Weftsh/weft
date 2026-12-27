@@ -26,7 +26,8 @@ there are four processors or more. With the switch there was no hang in 44,714 l
 ## Another stack, from addresses to names
 
 When a page does not answer, `web/dashboard/tests/unanswered.ts` prints a line `threads:` for each place where threads of
-the pages', the drawing and the browser's processes stand. Idle threads share a few lines. Look for the renderer whose
+the pages', the drawing and the browser's processes stand. The look at the live site (`web/site/tests/live.mjs`) prints
+the same when Chrome gives no picture of a page. Idle threads share a few lines. Look for the renderer whose
 main thread, called `chrome`, has a line of its own, then for its `Compositor`.
 
 Google publishes the names of each version. Its server cannot be reached from the factory's machines, so do this in a

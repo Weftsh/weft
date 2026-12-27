@@ -265,22 +265,19 @@ pub(crate) async fn deploy_started<S: Stores>(
     note(state, &project.team, WebhookEventType::DeployStarted, deployment, &data).await;
 }
 
-/// `deploy.succeeded` or `deploy.failed` once the deploy `revision` has ended; one still building or skipped queues
-/// nothing. Answers whether that is done: `false` when a store failed, and it is to be asked again.
-pub(crate) async fn deploy_ended<S: Stores>(state: &AppState<S>, revision: &Revision) -> bool {
-    let event = match revision.status {
-        RevisionStatus::Ready => WebhookEventType::DeploySucceeded,
-        RevisionStatus::Failed => WebhookEventType::DeployFailed,
-        RevisionStatus::Building | RevisionStatus::Skipped => return true,
-    };
-    let project = match state.projects.by_id(&revision.project).await {
-        Ok(Some(project)) => project,
-        Ok(None) => return true,
-        Err(error) => {
-            tracing::error!(%event, %error, "a webhook's event was not queued");
-            return false;
-        }
-    };
+/// What a team is told of the deploy `revision`, which ended: nothing of one still building or skipped.
+const fn event_of(revision: &Revision) -> Option<WebhookEventType> {
+    match revision.status {
+        RevisionStatus::Ready => Some(WebhookEventType::DeploySucceeded),
+        RevisionStatus::Failed => Some(WebhookEventType::DeployFailed),
+        RevisionStatus::Building | RevisionStatus::Skipped => None,
+    }
+}
+
+/// `deploy.succeeded` or `deploy.failed` once the deploy `revision` of `project` has ended. Answers whether that is done:
+/// `false` when a store failed, and it is to be asked again.
+async fn deploy_ended<S: Stores>(state: &AppState<S>, project: &Project, revision: &Revision) -> bool {
+    let Some(event) = event_of(revision) else { return true };
     let deployment = revision.id.as_str();
     let environment = revision.environment.as_str();
     let data = deploy_data(project.name.as_str(), deployment, &revision.branch, environment);
@@ -291,30 +288,64 @@ pub(crate) async fn deploy_ended<S: Stores>(state: &AppState<S>, revision: &Revi
 /// stops before that, or a store that failed for any of them, leaves them to the next look, which tells their teams once
 /// all the same, by the message's id.
 pub(crate) async fn deploys_ended<S: Stores>(state: &AppState<S>, ended: Ended) {
-    let mut every_team_told = true;
+    let projects = projects_of(state, &ended).await;
+    tell_of(state, &ended, projects).await;
+}
+
+/// `deploys_ended` for the one deploy a report ended, whose `project` it may have read.
+pub(crate) async fn deploy_reported<S: Stores>(state: &AppState<S>, ended: Ended, project: Option<Project>) {
+    match project {
+        Some(project) => tell_of(state, &ended, vec![Ok(Some(project))]).await,
+        None => deploys_ended(state, ended).await,
+    }
+}
+
+/// A deployment's project, or none once it is deleted.
+type ProjectRead = Result<Option<Project>, weft_ports::ProjectStoreError>;
+
+/// The project of each of `ended`, read once for all that follows its end.
+async fn projects_of<S: Stores>(state: &AppState<S>, ended: &Ended) -> Vec<ProjectRead> {
+    let mut projects = Vec::with_capacity(ended.0.len());
     for revision in &ended.0 {
-        every_team_told &= deploy_ended(state, revision).await;
-        if let Ok(Some(project)) = state.projects.by_id(&revision.project).await {
-            crate::http::deploy_over(state, &project.team, revision).await;
-        }
+        projects.push(state.projects.by_id(&revision.project).await);
     }
-    if !every_team_told {
-        return;
+    projects
+}
+
+async fn tell_of<S: Stores>(state: &AppState<S>, ended: &Ended, projects: Vec<ProjectRead>) {
+    let mut every_team_told = true;
+    for (revision, project) in ended.0.iter().zip(projects) {
+        every_team_told &= told_of(state, revision, project).await;
     }
-    if let Err(error) = state.builds().let_go(&ended).await {
+    if every_team_told && let Err(error) = state.builds().let_go(ended).await {
         tracing::error!(%error, "deploys whose webhooks are queued were not let go of");
+    }
+}
+
+/// Does all that follows the end of `revision`, and answers whether its team was told: `false` is asked again.
+async fn told_of<S: Stores>(state: &AppState<S>, revision: &Revision, project: ProjectRead) -> bool {
+    match project {
+        Ok(Some(project)) => {
+            let told = deploy_ended(state, &project, revision).await;
+            crate::http::deploy_over(state, &project.team, revision).await;
+            told
+        }
+        Ok(None) => true,
+        Err(error) => event_of(revision).is_none_or(|event| {
+            tracing::error!(%event, %error, "a webhook's event was not queued");
+            false
+        }),
     }
 }
 
 /// `deploys_ended` for what a look at the queue ended, no report being there to follow: its team's servers read their
 /// routing tables again, for one that went live.
 pub(crate) async fn found_ended<S: Stores>(state: &AppState<S>, ended: Ended) {
-    for revision in &ended.0 {
-        if let Ok(Some(project)) = state.projects.by_id(&revision.project).await {
-            state.changes.announce(Some(&project.team)).await;
-        }
+    let projects = projects_of(state, &ended).await;
+    for project in projects.iter().flatten().flatten() {
+        state.changes.announce(Some(&project.team)).await;
     }
-    deploys_ended(state, ended).await;
+    tell_of(state, &ended, projects).await;
 }
 
 /// `deploys_ended` for the deploy whose build `job` was just ended at its time limit, a prebuild's included.

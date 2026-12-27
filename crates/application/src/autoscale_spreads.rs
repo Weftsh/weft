@@ -10,7 +10,7 @@ use weft_domain::{
 };
 use weft_ports::{
     ActivityStore, AlertStore, Clock, CloudStore, DeploymentStore, DomainStore, EdgeStore, Ids, JobQueue,
-    MetricStore, MoveStore, ProjectStore, Sealer, ServerStore, SpreadStore,
+    MetricStore, MoveStore, ProjectStore, Sealer, ServerStore, SpreadStore, TellsOfMoves, TellsOfServers,
 };
 
 use crate::autoscale_reads::PoolRows;
@@ -19,7 +19,7 @@ use crate::pool::{Waiting, pool_of};
 
 impl<Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C> Autoscaling<'_, Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C>
 where
-    Sv: ServerStore + MoveStore + SpreadStore + EdgeStore,
+    Sv: ServerStore + MoveStore + SpreadStore + EdgeStore + TellsOfMoves<A> + TellsOfServers<A>,
     Cl: CloudStore,
     Q: JobQueue,
     A: ActivityStore + AlertStore,
@@ -89,6 +89,7 @@ where
         project: &ProjectId,
     ) -> Result<Option<(String, bool)>, AutoscaleError> {
         let busy = pool.servers.iter().find(|s| &s.id == from);
+        // ast-grep-ignore: every-teams-rows-for-one -- what one app's load says of itself: no store is read.
         let Some(app) = busy.and_then(|s| s.load.apps.iter().find(|a| &a.project == project && a.spreads()))
         else {
             return Ok(None);

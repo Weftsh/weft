@@ -115,7 +115,7 @@ fn shake(root: &Path, file: &str, dir: &Path, is_over: &dyn Fn(Duration, bool) -
         if failed {
             ran.failed += 1;
             if ran.failed == 1 {
-                ran.words = end(&said);
+                ran.words = first_words(file, &said);
             }
         }
         if stopped.is_some() {
@@ -157,7 +157,7 @@ fn once(root: &Path, file: &str, dir: &Path, over: &dyn Fn() -> Option<Duration>
             test.wait()?;
             let said = said?;
             // The other kinds say how it went by how they end alone.
-            let failed = file.ends_with(".test.mjs") && names_a_failure(&said);
+            let failed = is_nodes(file) && !failed_cases(&said).is_empty();
             return Ok(One { stopped: Some(spent), failed, said });
         }
         std::thread::sleep(Duration::from_millis(20));
@@ -167,20 +167,35 @@ fn once(root: &Path, file: &str, dir: &Path, over: &dyn Fn() -> Option<Duration>
 /// As its own runner starts it: `tools_lib` knows none of node's.
 fn command(root: &Path, file: &str) -> Command {
     let nodes = || test_files::command(root, "node", &[file.to_owned()]);
-    tools_lib::command(root, file).map_or_else(nodes, |(command, _)| command)
+    tools_lib::command(root, file).unwrap_or_else(nodes).0
 }
 
-/// Whether node's report names a failed case, which it does as soon as one ends: `✖ keeps its order (1.5ms)`, further in
-/// under a suite, and in colours when the caller's environment asks for them. One marked as to do fails nothing, and has
-/// `# TODO` after the time.
-fn names_a_failure(report: &str) -> bool {
-    report.lines().any(|line| {
+fn is_nodes(file: &str) -> bool {
+    file.ends_with(".test.mjs")
+}
+
+/// What to tell of a failed run that printed `said`: its last lines, and ahead of them the failed cases of a file of
+/// node's, which names each where it ended, however far above.
+fn first_words(file: &str, said: &str) -> String {
+    let failed = if is_nodes(file) { failed_cases(said) } else { Vec::new() };
+    if failed.is_empty() { end(said) } else { format!("{}\n\n{}", failed.join("\n"), end(said)) }
+}
+
+/// The failed cases node's report names, each once, which it does as soon as one ends and again in its summary:
+/// `✖ keeps its order (1.5ms)`, further in under a suite, and read with colours in it too. One marked as to do fails
+/// nothing, and has `# TODO` after the time.
+fn failed_cases(report: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    for line in report.lines() {
         let mut parts = line.split('\u{1b}');
         let first = parts.next().unwrap_or_default().to_owned();
         let bare = parts.fold(first, |bare, part| bare + part.split_once('m').map_or(part, |(_, text)| text));
         let bare = bare.trim();
-        bare.starts_with("✖ ") && bare.ends_with("ms)")
-    })
+        if bare.starts_with("✖ ") && bare.ends_with("ms)") && !found.iter().any(|one| one == bare) {
+            found.push(bare.to_owned());
+        }
+    }
+    found
 }
 
 #[cfg(test)]

@@ -17,7 +17,9 @@ in this order, every time. None is optional because a change feels small or urge
    between two writes that belong together, and a second one of whatever can be left behind (an answer, a server): where
    the only one is overwritten in the same step, a claim that the old one never shows holds whatever the design does.
    Read each step beside the function it stands for: one step for what the code does over time (a promote that waits for
-   a build) hides all that can happen meanwhile. A claim reads a history of its own, never a mark the rule itself writes:
+   a build) hides all that can happen meanwhile. A step that stands for one pure function prints its rows, which
+   `tools/check-specs.sh` holds to a `.rows` file and a test asks the function for (`Rows` in `SpreadMemoryMovesMC.tla`,
+   `app_figure_tests.rs`). A claim reads a history of its own, never a mark the rule itself writes:
    a rule that writes the mark wrongly moves such a claim with it, and passes. Once it holds, get each clause of the rule
    wrong in turn, both ways (more and less, always and never): one that still holds is a claim that is missing, unless it
    is the same rule in other words. **`tools/check-specs.sh --drop <Name>MC` does the plainest of these for you**, on a new

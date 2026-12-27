@@ -17,6 +17,7 @@ use weft_domain::{
 };
 use weft_ports::{
     ActivityStore, Clock, DeploymentStore, DomainStore, MoveStore, ProjectStore, ServerStoreError,
+    TellsOfMoves,
 };
 
 use crate::moving::MoveError;
@@ -50,7 +51,7 @@ pub enum LedBy {
 
 impl<S, P, R, D, A, C> MovesLed<'_, S, P, R, D, A, C>
 where
-    S: MoveStore + ?Sized,
+    S: MoveStore + TellsOfMoves<A> + ?Sized,
     P: ProjectStore + ?Sized,
     R: DeploymentStore + ?Sized,
     D: DomainStore + ?Sized,

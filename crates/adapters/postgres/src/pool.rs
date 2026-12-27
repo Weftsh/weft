@@ -1,6 +1,6 @@
 //! The pool's compare-and-sets on Postgres (`specs/tla/Placement.tla`, `specs/tla/Autoscaler.tla`,
-//! `specs/tla/Moves.tla`, `specs/tla/Spreads.tla`): placing an app, a server's standing changing (a drain ending its
-//! spreads) or its labels, a server retiring, booking or advancing a move (`crate::moves`), handing a deploy its memory
+//! `specs/tla/Moves.tla`, `specs/tla/Spreads.tla`): placing an app, a server's standing changing (`crate::stand`) or its
+//! labels, a server retiring, booking or advancing a move (`crate::moves`), handing a deploy its memory
 //! (`crate::figures`) and each change to a spread (`crate::spreads`) run in a transaction that holds one advisory lock,
 //! so none of them reads what another is half-way through changing.
 
@@ -78,7 +78,7 @@ pub(crate) async fn locked_for(
     Ok(Some(tx))
 }
 
-async fn standing_of(
+pub(crate) async fn standing_of(
     tx: &mut sqlx::Transaction<'static, sqlx::Postgres>,
     server: &ServerId,
 ) -> Result<Option<Standing>, ServerStoreError> {
@@ -133,38 +133,6 @@ pub(crate) async fn place(
     .map_err(unavailable)?;
     tx.commit().await.map_err(unavailable)?;
     Ok(Some(placement))
-}
-
-pub(crate) async fn stand(
-    stores: &PgStores,
-    server: &ServerId,
-    from: Standing,
-    to: Standing,
-    keep_one_active: bool,
-) -> Result<bool, ServerStoreError> {
-    let mut tx = locked(stores).await?;
-    let (others,): (i64,) = sqlx::query_as(
-        "SELECT count(*) FROM servers WHERE standing = 'active' AND id <> $1 \
-             AND team = (SELECT team FROM servers WHERE id = $1)",
-    )
-    .bind(server.as_str())
-    .fetch_one(&mut *tx)
-    .await
-    .map_err(unavailable)?;
-    let allowed = standing_of(&mut tx, server).await? == Some(from) && (!keep_one_active || others > 0);
-    if allowed {
-        sqlx::query("UPDATE servers SET standing = $2 WHERE id = $1")
-            .bind(server.as_str())
-            .bind(to.as_str())
-            .execute(&mut *tx)
-            .await
-            .map_err(unavailable)?;
-        if from == Standing::Active && to == Standing::Draining {
-            crate::spreads::drain(&mut tx, server).await?;
-        }
-    }
-    tx.commit().await.map_err(unavailable)?;
-    Ok(allowed)
 }
 
 /// What a server said of itself, which is nobody's once it is removed: its hosts and its patch state would otherwise

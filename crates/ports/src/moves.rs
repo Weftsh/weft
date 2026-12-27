@@ -5,7 +5,9 @@ use std::collections::BTreeSet;
 use std::future::Future;
 
 use weft_domain::autoscale_even::EvenSeen;
-use weft_domain::{EnvTarget, Move, MoveEvent, MoveId, Placement, ProjectId, ServerId, TeamId, Timestamp};
+use weft_domain::{
+    EnvTarget, Move, MoveCause, MoveEvent, MoveId, Placement, ProjectId, ServerId, TeamId, Timestamp,
+};
 
 use crate::ServerStoreError;
 
@@ -18,6 +20,10 @@ use crate::ServerStoreError;
 ///   is set aside for it then (`Move::holds_what_it_needs`; more than that, where the move is for memory), and no spread
 ///   of the app runs on its target (`SpreadStore`). It says whether it did. A booking holds the target's room from then on
 ///   (`weft_domain::moves::with_bookings`).
+/// - `book_drain` books the next move of a drain (decision 1459, `Book` in `specs/tla/WhoDrains.tla`): as `book`, and only
+///   while the server it leaves drains for the move's `cause`, judged in the same step. So what was read of the drain
+///   before is no promise: one that was stopped or taken over since books nothing more. Where nobody is recorded
+///   (`drained_by`), the drain counts as for whatever cause the caller found.
 /// - `book_even` books a move that evens two servers out (decision 0246, `specs/tla/Autoscaler.tla`): as `book`, and only
 ///   while the pool is as `seen` when it was decided, judged in the same step. No move of the team is under way, the
 ///   app's newest move last changed at `seen.rested_since` or before, and each server of `seen` is the team's, stands
@@ -40,9 +46,11 @@ use crate::ServerStoreError;
 /// - `lead` records since when visitors are led to the target, once, and says whether it did: only of a move that is
 ///   switched or started, so one before its switch, and one that is over, stays as it is.
 /// - `moving` lists the moves in flight, oldest booking first; `find_move` finds any move, over or not; and
-///   `moves_off` every move booked off a server, over or not, newest booking first: the newest says who drains it
-///   between two moves, and those that are over which productions it still forwards for. `moving_in` and `last_off`
-///   are those of them a server's routing table needs.
+///   `moves_off` every move booked off a server, over or not, newest booking first: those that are over say which
+///   productions it still forwards for.
+///   `moving_in` and `last_off` are those of them a server's routing table needs.
+/// - `drained_by` says who drains a server, as `ServerStore::stand` recorded it: `Drain` for a person, or `Autoscaler`.
+///   `None` of a server that is not draining, that is not there, or whose drain an older control plane began.
 /// - `fail_over` places `app` on `to` at once, with no move and with `memory_mb` set aside there, for a server that
 ///   has failed (decision 0177, `specs/tla/ServerFailover.tla`): only while the app is still placed on the server
 ///   `app` names with the memory `app` says (else the next pass plans it again), that server is not retired and its
@@ -59,6 +67,8 @@ use crate::ServerStoreError;
 /// - A server that a move in flight leaves or takes is never retired (`ServerStore::retire`).
 pub trait MoveStore: Send + Sync {
     fn book(&self, booking: Move) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
+
+    fn book_drain(&self, booking: Move) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
 
     fn book_even(
         &self,
@@ -131,6 +141,11 @@ pub trait MoveStore: Send + Sync {
         &self,
         server: &ServerId,
     ) -> impl Future<Output = Result<Vec<Move>, ServerStoreError>> + Send;
+
+    fn drained_by(
+        &self,
+        server: &ServerId,
+    ) -> impl Future<Output = Result<Option<MoveCause>, ServerStoreError>> + Send;
 
     /// The newest move of each of `projects`' productions off each of `servers`, over or not, by server, then project:
     /// what those servers may still forward for. This reads each server's `moves_off`; a store that can read only the

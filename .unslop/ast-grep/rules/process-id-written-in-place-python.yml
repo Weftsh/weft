@@ -11,4 +11,4 @@ note: |
   It reads the shell inside a Python string, with `$$` or `$!`, and takes a line whose next command is `mv`.
 rule:
   kind: string
-  regex: 'echo +(\\?")?\$[$!](\\?")? *>[^;&|\n]*(\n|$|(;|&&?|\|\|?) *([^m ;&|]|m[^v]))'
+  regex: 'echo +(\\?")?\$[$!](\\?")? *>\|?[^;&|\n][^;&|\n]*(\n|$|(;;?|&&?|\|\|?) *([^m ;&|]|m[^v]))'

@@ -39,8 +39,11 @@ pub(super) async fn start<S: Stores>(
         serde_json::from_slice(&body)
             .map_err(|e| Failure::new(ErrorCode::InvalidInput, format!("invalid deploy request: {e}")))?
     };
-    let project = state.projects().get(&team, &name).await?;
-    super::abuse::refuse_taken_down(&state, &project).await?;
+    let (project, page) = Page::to_deploy_by(&state, &team, &name).await?;
+    match &page {
+        Some(page) => page.refuse_taken_down()?,
+        None => super::abuse::refuse_taken_down(&state, &project).await?,
+    }
     let branch = input.branch.unwrap_or_else(|| project.production_branch.clone());
     // A team whose first app is live needs the plan for a new build, a dry run's included (decision 0087).
     state.may_build(&team).await?;
@@ -53,17 +56,25 @@ pub(super) async fn start<S: Stores>(
         return Ok((Extension(DryRun), Json(plan)).into_response());
     }
     // A folder uploaded to deploy (decision 0096), or the branch from the repository.
-    let revision = match &input.upload {
-        Some(upload) => writing(super::uploads::deploy(&state, &project, &branch, upload)).await?,
-        None => writing(state.builds().deploy(&project, &branch, input.commit)).await?.0,
+    let builds = state.builds();
+    let revision = match (&input.upload, &page) {
+        (Some(upload), _) => writing(super::uploads::deploy(&state, &project, &branch, upload)).await?,
+        (None, Some(page)) => {
+            writing(builds.deploy_from(&project, &branch, input.commit, page.to_deploy())).await?.0
+        }
+        (None, None) => writing(builds.deploy(&project, &branch, input.commit)).await?.0,
     };
     let mut view = DeploymentView::of(&project, &revision, false, &state.domains);
     // A deploy of the production branch is production's once ready: say where production is served, at its name on
     // the platform's domain where its own cannot be read now.
-    if branch == project.production_branch
-        && let Ok(Some(domain)) = super::canonical::verified_domain(&state, &project).await
-    {
-        view.url = format!("https://{domain}");
+    if branch == project.production_branch {
+        let domain = match &page {
+            Some(page) => page.verified_domain(&state).await,
+            None => super::canonical::verified_domain(&state, &project).await.unwrap_or_default(),
+        };
+        if let Some(domain) = domain {
+            view.url = format!("https://{domain}");
+        }
     }
     Ok((StatusCode::ACCEPTED, Json(view)).into_response())
 }
@@ -135,9 +146,7 @@ async fn promote_preview<S: Stores>(
     preview: &Revision,
 ) -> Result<Json<DeploymentView>, Failure> {
     let project = &page.project;
-    if let Some(down) = page.read.takedowns.iter().find(|takedown| takedown.project == project.id) {
-        return Err(Failure::new(ErrorCode::Forbidden, down.refusal(project.name.as_str())));
-    }
+    page.refuse_taken_down()?;
     state.may_build(&project.team).await?;
     let stood = page.to_move().stood;
     let build = writing(state.builds().promote_preview(project, preview, stood)).await?;
@@ -164,10 +173,17 @@ async fn live<S: Stores>(state: &AppState<S>, mut page: Page, moved: Moved) -> J
     for stands in page.read.stands.iter_mut().filter(|stands| stands.project == page.project.id) {
         stands.production = Some(moved.revision.clone());
     }
-    if moved.in_between
-        && let Ok(again) = Page::read(state, &page.project.team, page.project.name.as_str()).await
-    {
-        page = again;
+    if moved.in_between {
+        let (team, name) = (&page.project.team, page.project.name.as_str());
+        match Page::read(state, team, name).await {
+            Ok(again) => page = again,
+            Err(error) => tracing::warn!(
+                %team,
+                project = %page.project.id,
+                error = error.message(),
+                "could not read production again after somebody else moved it too, so the answer is as before"
+            ),
+        }
     }
     // Production is ready, so it waits for no server.
     let all = page.views(state, BTreeMap::new()).await;
@@ -211,10 +227,17 @@ impl Page {
     /// The same for a promote or a rollback, which go by little of it: where the whole cannot be read, that little alone,
     /// table by table. What only its answer shows does not keep production where it is (decision 0031).
     async fn to_move_by<S: Stores>(state: &AppState<S>, team: &TeamId, name: &str) -> Result<Self, Failure> {
-        if let Ok(whole) = Self::read(state, team, name).await {
-            return Ok(whole);
-        }
+        let unread = match Self::read(state, team, name).await {
+            Ok(whole) => return Ok(whole),
+            Err(error) => error,
+        };
         let project = state.projects().get(team, name).await?;
+        tracing::warn!(
+            %team,
+            project = %project.id,
+            error = unread.message(),
+            "could not read all that a move of production shows, so it goes by the little it needs"
+        );
         let its = std::slice::from_ref(&project.id);
         let read = ProjectList {
             projects: state.projects().list(team).await?,
@@ -223,8 +246,27 @@ impl Page {
             ..ProjectList::default()
         };
         let (alias, revisions) = state.deployments.history(&project.id).await.map_err(unavailable)?;
-        let own = ProjectDeployments { revisions, alias, ..ProjectDeployments::default() };
+        // By these the answer says whether production's server serves it yet.
+        let words = super::app_states::fresh(state, team).await.unwrap_or_else(|error| {
+            tracing::warn!(
+                %team,
+                project = %project.id,
+                error = error.message(),
+                "could not read what the servers say they serve, so a move of production answers without it"
+            );
+            Vec::new()
+        });
+        let own = ProjectDeployments { revisions, alias, words, ..ProjectDeployments::default() };
         Ok(Self { now: state.clock.now(), project, read, own })
+    }
+
+    /// Refuses to build a project that is taken down, saying why and by whom (decision 0089).
+    fn refuse_taken_down(&self) -> Result<(), Failure> {
+        let project = &self.project;
+        let down = self.read.takedowns.iter().find(|takedown| takedown.project == project.id);
+        down.map_or(Ok(()), |down| {
+            Err(Failure::new(ErrorCode::Forbidden, down.refusal(project.name.as_str())))
+        })
     }
 
     /// What a promote or a rollback goes by.
@@ -335,6 +377,8 @@ fn unknown(id: &str) -> Failure {
     Failure::new(ErrorCode::NotFound, format!("no deployment {id} in this project"))
 }
 
+#[path = "deploy_reads.rs"]
+mod deploy_reads;
 #[cfg(test)]
 #[path = "promote_answer_tests.rs"]
 mod promote_answer_tests;

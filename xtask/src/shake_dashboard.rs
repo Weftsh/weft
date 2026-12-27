@@ -80,7 +80,7 @@ pub(super) fn run(root: &Path, program: &Path, args: &[&str]) -> Result {
 }
 
 /// What to tell of `answer`, which `again.mjs` wrote after `spent`, and whether that is a pass.
-fn judge(answer: &Value, spent: Duration, listed: &BTreeSet<Test>) -> (String, bool) {
+pub(super) fn judge(answer: &Value, spent: Duration, listed: &BTreeSet<Test>) -> (String, bool) {
     let trouble = field(answer, "trouble").as_str();
     let stopped = field(answer, "stopped").is_string().then_some(spent);
     let ran = ran(answer, listed);

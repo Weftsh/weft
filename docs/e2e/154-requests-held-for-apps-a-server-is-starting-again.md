@@ -8,7 +8,7 @@ through the router every 0.1 s, stop the agent and everything a restart stops:
 ```sh
 kill -TERM <agent>; ss -ltnpH 'sport = :<front port>'   # pasta and the holder it starts: kill -KILL both
 runc --root /tmp/weft-e2e/data-a/containers/state kill <front container> KILL
-curl -s -H 'Host: front.weft.localhost' http://127.0.0.1:8080/   # 502 while no agent runs
+curl -s -H "Host: $(host front.weft.localhost)" http://127.0.0.1:8080/   # 502 while no agent runs
 ```
 
 Start the agent with the environment it had (`/proc/<agent>/environ`), and read its first lines, `upstreams.json`'s

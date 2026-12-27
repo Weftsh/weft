@@ -1,5 +1,12 @@
 # 7–8. The control plane down, then back on Postgres
 
+Take the three addresses first, as `r` cannot ask for them while the control plane is down, and give it these:
+
+```sh
+SITE=$(host site.weft.localhost) SHOP=$(host shop.weft.localhost)
+PREVIEW=$(host feature-login--shop.preview.weft.localhost)
+```
+
 Stop `weft-control-plane`: both apps still answer through the router, the preview still answers 401, and the
 CLI says it cannot reach the control plane. Start it again with `WEFT_FREEZE_PREVIEWS_AFTER=1`: projects and
 deployments are all there. After a minute idle the preview's process stops; a request without sign-in does not

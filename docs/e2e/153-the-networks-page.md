@@ -5,7 +5,7 @@ signed in with the GitHub stand-in as octocat, at 1280 and 390 wide, change the 
 change, have front call shop through the router (acme/front's `/call/<project>/<path>`, flow 144):
 
 ```sh
-curl -s -H 'Host: front.weft.localhost' http://127.0.0.1:8080/call/shop/caller   # "shop answered 200: called by ..." or 403
+curl -s -H "Host: $(host front.weft.localhost)" http://127.0.0.1:8080/call/shop/caller   # "shop answered 200: called by ..." or 403
 ```
 
 Take front out of `shop` (403); make `pair` with "New network", put front and shop in it (200); let its previews reach

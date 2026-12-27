@@ -1,7 +1,7 @@
 //! The autoscaler and apps moving off the servers it made (decision 0071).
 
 use weft_domain::{Arch, CustomDomain, Move, MoveCause, MoveEvent, MoveId, MovePhase};
-use weft_ports::DomainStore;
+use weft_ports::{DomainStore, MoveStore};
 use weft_testkit::deployment_store::revision;
 
 use super::*;
@@ -170,6 +170,34 @@ fn refuses_to_move_an_app_with_its_only_build_there_that_came_from_a_folder_sinc
     assert!(drained.is_some_and(|(_, done)| done), "the bucket has its build");
 }
 
+/// An app leaves the server for more memory (decision 0257): each look finds the same and says nothing, and the first once
+/// the app runs on srv_own acts.
+#[test]
+fn says_nothing_of_a_server_an_app_leaves_for_memory_and_looks_again() {
+    let world = World::new(8192, "2", ScalingMode::On);
+    let report = AgentReport { takes_memory: true, ..AgentReport::new("0.1.0", Some(8192)) };
+    block_on(world.servers.seen(&id("srv_own"), &world.team, &report, world.clock.now())).unwrap();
+    let made = world.made_running_an_app().id;
+    let step = world.booked_off(&made, MoveCause::Memory, 1024);
+    let kept = |after: &str| {
+        assert_eq!(world.tick(), None, "{after}");
+        let log = block_on(world.activity.recent(&world.team, 5)).unwrap();
+        assert!(
+            log.iter().all(|e| !e.what.contains(made.as_str()) || e.what.starts_with("added")),
+            "{log:?}"
+        );
+        assert_eq!(world.standing(&made), Standing::Active, "{after}");
+    };
+    kept("booked");
+    for event in [MoveEvent::Stage, MoveEvent::Switch] {
+        assert!(step(event));
+        kept(event.as_str());
+    }
+    assert!(step(MoveEvent::Start));
+    world.tick();
+    assert_eq!(world.standing(&made), Standing::Draining);
+}
+
 /// The server an app moved off forwards to it until the move is over: it is not destroyed before (decision 0071).
 #[test]
 fn destroys_no_server_an_app_has_moved_off_until_its_move_is_over() {
@@ -212,6 +240,16 @@ impl World {
     /// `server`, draining, with prj_1's production booked to srv_own for `cause`: each step taken through `step`.
     fn drained_by<'w>(&'w self, server: &ServerId, cause: MoveCause) -> impl Fn(MoveEvent) -> bool + 'w {
         block_on(self.servers.stand(server, Standing::Active, Standing::Draining, true)).unwrap();
+        self.booked_off(server, cause, 512)
+    }
+
+    /// prj_1's production booked off `server` to srv_own for `cause`, with `memory_mb` there.
+    fn booked_off(
+        &self,
+        server: &ServerId,
+        cause: MoveCause,
+        memory_mb: u64,
+    ) -> impl Fn(MoveEvent) -> bool + '_ {
         let moving = Move {
             id: MoveId::parse("mov_1").unwrap(),
             team: TeamId::first(),
@@ -219,7 +257,7 @@ impl World {
             environment: EnvTarget::Production,
             from: server.clone(),
             to: id("srv_own"),
-            memory_mb: 512,
+            memory_mb,
             phase: MovePhase::Booked,
             cause,
             booked_at: self.clock.now(),

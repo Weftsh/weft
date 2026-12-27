@@ -8,13 +8,16 @@ use weft_domain::autoscale_even::EvenSeen;
 use weft_domain::moves::busy;
 use weft_domain::{
     EnvTarget, Move, MoveCause, MoveEvent, MoveId, MovePhase, Need, Placement, ProjectId, ServerId,
-    SpreadPhase, Standing, TeamId, Timestamp, without_nul,
+    SpreadPhase, Standing, TeamId, Timestamp,
 };
 use weft_ports::{MoveStore, ServerStoreError};
 
 use crate::lock;
 use crate::room::{fits, taken};
 use crate::servers::MemoryServers;
+
+#[path = "moves_told.rs"]
+mod told;
 
 /// The moves in flight that `ours` takes, oldest booking first.
 fn in_flight(moves: &BTreeMap<MoveId, Move>, ours: impl Fn(&Move) -> bool) -> Vec<Move> {
@@ -24,8 +27,9 @@ fn in_flight(moves: &BTreeMap<MoveId, Move>, ours: impl Fn(&Move) -> bool) -> Ve
 }
 
 impl MemoryServers {
-    /// Books `booking` if it may be; one that evens servers out only while the pool is as `seen` when it was decided.
-    fn book_if(&self, booking: Move, seen: Option<&EvenSeen>) -> bool {
+    /// Books `booking` if it may be; one of a drain (`drained`) only while the server it leaves drains for its cause or for
+    /// nobody recorded, and one that evens servers out only while the pool is as `seen` when it was decided.
+    fn book_if(&self, booking: Move, drained: bool, seen: Option<&EvenSeen>) -> bool {
         self.about_to_book();
         let deleted = lock(&self.12);
         if deleted.contains(&booking.project) {
@@ -52,12 +56,15 @@ impl MemoryServers {
         let app_moving = moving.iter().any(|m| {
             m.phase.in_flight() && m.project == booking.project && m.environment == booking.environment
         });
+        let drains_for = servers.get(&booking.from).is_some_and(|s| s.standing == Standing::Draining)
+            && lock(&self.22).get(&booking.from).is_none_or(|by| *by == booking.cause);
         if spread_there
             || !target_takes_it
             || app_moving
             || busy(&booking.from, &moving)
             || busy(&booking.to, &moving)
             || moves.contains_key(&booking.id)
+            || (drained && !drains_for)
         {
             return false;
         }
@@ -112,11 +119,15 @@ impl MemoryServers {
 
 impl MoveStore for MemoryServers {
     async fn book(&self, booking: Move) -> Result<bool, ServerStoreError> {
-        Ok(self.book_if(booking, None))
+        Ok(self.book_if(booking, false, None))
+    }
+
+    async fn book_drain(&self, booking: Move) -> Result<bool, ServerStoreError> {
+        Ok(self.book_if(booking, true, None))
     }
 
     async fn book_even(&self, booking: Move, seen: &EvenSeen) -> Result<bool, ServerStoreError> {
-        Ok(self.book_if(booking, Some(seen)))
+        Ok(self.book_if(booking, false, Some(seen)))
     }
 
     async fn last_move(
@@ -152,29 +163,7 @@ impl MoveStore for MemoryServers {
         now: Timestamp,
         why: Option<&str>,
     ) -> Result<bool, ServerStoreError> {
-        let servers = lock(&self.0);
-        let mut placements = lock(&self.2);
-        let mut moves = lock(&self.3);
-        let Some(moving) = moves.get_mut(id) else { return Ok(false) };
-        let Some(next) =
-            moving.phase.after(event).filter(|_| !matches!(event, MoveEvent::Book | MoveEvent::Fail))
-        else {
-            return Ok(false);
-        };
-        if event == MoveEvent::Switch {
-            let Some(placement) = placements.values_mut().find(|p| moving.of(p) && p.server == moving.from)
-            else {
-                return Ok(false);
-            };
-            let takes_memory = servers.get(&moving.to).is_some_and(|server| server.takes_memory);
-            self.land(placement, (&moving.to, takes_memory), moving.memory_mb, now);
-        }
-        moving.phase = next;
-        moving.changed_at = now;
-        if event == MoveEvent::Cancel {
-            moving.why = why.map(without_nul);
-        }
-        Ok(true)
+        self.step(id, event, now, why, None)
     }
 
     async fn names_moved(&self, id: &MoveId, at: Timestamp) -> Result<bool, ServerStoreError> {
@@ -211,6 +200,12 @@ impl MoveStore for MemoryServers {
         let mut off: Vec<Move> = lock(&self.3).values().filter(|m| &m.from == server).cloned().collect();
         off.sort_by(|a, b| b.booked_at.cmp(&a.booked_at).then_with(|| b.id.cmp(&a.id)));
         Ok(off)
+    }
+
+    async fn drained_by(&self, server: &ServerId) -> Result<Option<MoveCause>, ServerStoreError> {
+        let servers = lock(&self.0);
+        let drains = servers.get(server).is_some_and(|s| s.standing == Standing::Draining);
+        Ok(lock(&self.22).get(server).copied().filter(|_| drains))
     }
 
     async fn fail_over(

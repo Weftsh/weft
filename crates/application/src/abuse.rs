@@ -149,12 +149,14 @@ where
     /// deleted since stays until the operator closes it, so an app made again under a new id is not a first offence.
     pub async fn overview(&self) -> Result<AbuseOverview, AbuseError> {
         let projects: BTreeMap<ProjectId, Project> =
+            // ast-grep-ignore: every-teams-rows-for-one -- the operator's overview, of every team.
             self.projects.all().await?.into_iter().map(|p| (p.id.clone(), p)).collect();
         let reports = self.store.open_reports().await?.into_iter().filter_map(|report| {
             let live = projects.get(&report.project).map(|project| project.name.clone());
             let project = live.or_else(|| report.deleted_as.clone())?;
             Some(ReportOf { report, project })
         });
+        // ast-grep-ignore: every-teams-rows-for-one -- the operator's overview, of every team.
         let taken_down = self.store.taken_down().await?.into_iter().filter_map(|takedown| {
             let project = projects.get(&takedown.project)?;
             Some(TakedownOf { project: project.name.clone(), team: project.team.clone(), takedown })
@@ -215,6 +217,7 @@ where
             return self.projects.by_id(&id).await?.ok_or_else(missing);
         }
         let name = ProjectSlug::parse(said).map_err(|_| missing())?;
+        // ast-grep-ignore: every-teams-rows-for-one -- the operator names a project and no team.
         let mut of_name = self.projects.all().await?;
         of_name.retain(|project| project.name == name);
         if of_name.len() > 1 {

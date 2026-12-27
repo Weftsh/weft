@@ -5,7 +5,8 @@
 use weft_domain::{CloudServer, Connection, ServerRecord, Standing, unsettled};
 use weft_ports::{
     ActivityStore, AlertStore, Clock, CloudStore, ComputeProvider, DeploymentStore, DomainStore, EdgeStore,
-    Ids, JobQueue, MetricStore, MoveStore, ProjectStore, Sealer, ServerStore, SpreadStore,
+    Ids, JobQueue, MetricStore, MoveStore, ProjectStore, Sealer, ServerStore, SpreadStore, TellsOfMoves,
+    TellsOfServers,
 };
 
 use crate::autoscaling::{AutoscaleError, Autoscaling};
@@ -14,7 +15,7 @@ use crate::server_removal::{Kept, drain_empty, retire_drained, retire_empty};
 
 impl<Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C> Autoscaling<'_, Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C>
 where
-    Sv: ServerStore + MoveStore + SpreadStore + EdgeStore,
+    Sv: ServerStore + MoveStore + SpreadStore + EdgeStore + TellsOfMoves<A> + TellsOfServers<A>,
     Cl: CloudStore,
     Q: JobQueue,
     A: ActivityStore + AlertStore,

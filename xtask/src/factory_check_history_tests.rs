@@ -2,9 +2,9 @@
 //! can do to a merge beyond these is in `tools/factory/merge_history_test.py`: both ask the same function.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use super::factory_check_tests::{NOT_SOUND, Said, check, comment, file, refused, without_git};
+use super::test_programs::program;
 
 const QA_IS_OLDER: &str = "QA looked at an older commit, and the reviewer looked at an older commit";
 
@@ -42,7 +42,7 @@ impl History {
     }
 
     fn run(&self, args: &[&str]) -> (bool, String) {
-        let mut git = Command::new("git");
+        let mut git = program("git");
         without_git(&mut git).args(["-c", "user.name=x", "-c", "user.email=x@example.com"]);
         let ran = git.args(args).current_dir(self.dir.join("github")).output().unwrap();
         (ran.status.success(), String::from_utf8(ran.stdout).unwrap().trim().to_owned())

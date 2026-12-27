@@ -14,9 +14,11 @@ use weft_ports::{
     SpreadStore,
 };
 
+use crate::build_starts::{ReadToDeploy, room_among};
 use crate::builds_figures::SpreadChanged;
 use crate::builds_kept::kept_message;
 use crate::deployments::{DeployError, Deployments, check};
+use crate::ended::{BuildNotes, Reported};
 use crate::free_gate::PlanGate;
 use crate::offers::Offer;
 use crate::placing::{Placed, Placing, app_of, booked_away, ids_of};
@@ -71,19 +73,31 @@ impl<
         Deployments { store: self.deployments, ids: self.ids, clock: self.clock }
     }
 
-    /// A deploy someone asked for (decision 0068): keeps GitHub's word of its commit (0142) and that commit's
-    /// message when an earlier revision of it has one (0199).
+    /// A deploy someone asked for (`deploy_from`), for whoever has read nothing of the project yet.
     pub async fn deploy(
         &self,
         project: &Project,
         branch: &str,
         commit: Option<String>,
     ) -> Result<(Revision, Job), BuildError> {
-        let revisions = self.deployments().list(&project.id).await?.revisions;
-        let github = GitHubIds::kept(&revisions, branch, commit.as_deref());
-        let message = kept_message(&revisions, branch, commit.as_deref());
+        let made = self.deployments().list(&project.id).await?.revisions;
+        let open = self.jobs.open(&project.id).await?;
+        self.deploy_from(project, branch, commit, ReadToDeploy { made: &made, open }).await
+    }
+
+    /// A deploy someone asked for (decision 0068): keeps GitHub's word of its commit (0142) and that commit's
+    /// message when an earlier revision of it has one (0199). What was `read` only refuses it early (`room_among`).
+    pub async fn deploy_from(
+        &self,
+        project: &Project,
+        branch: &str,
+        commit: Option<String>,
+        read: ReadToDeploy<'_>,
+    ) -> Result<(Revision, Job), BuildError> {
+        room_among(read.open)?;
+        let github = GitHubIds::kept(read.made, branch, commit.as_deref());
+        let message = kept_message(read.made, branch, commit.as_deref());
         let id = self.deployments().next_id()?;
-        self.room_for(project).await?;
         self.start_as(project, branch, commit, id, github, message).await
     }
 
@@ -223,7 +237,7 @@ impl<
                     .await
                 {
                     Ok(finished) => {
-                        self.apply(&finished, None, Vec::new(), None, None).await?;
+                        self.apply(&finished, None, BuildNotes::default(), None).await?;
                     }
                     Err(JobQueueError::Lease(LeaseError::Finished | LeaseError::NotHolder)) => {}
                     Err(error) => return Err(error.into()),
@@ -301,27 +315,27 @@ impl<
 
     /// Ends the job a server reported on and what it was a job of, in its team's turn where it needs one (`report`).
     /// A skipped build's job succeeded: it did what it was asked (decision 0068). A prebuild that failed says which
-    /// build server it failed on (decision 0094).
+    /// build server it failed on (decision 0094). `building` was read before the job ended, so it serves only the report
+    /// that ends it: one that comes again reads what became of the deployment since.
     pub(crate) async fn take_report(
         &self,
-        id: &JobId,
+        reported: &Job,
         server: &ServerId,
         end: BuildEnd,
-        warnings: Vec<String>,
-        built: Option<String>,
-        commit_message: Option<String>,
-    ) -> Result<Revision, BuildError> {
+        said: BuildNotes,
+        mut building: Option<Revision>,
+    ) -> Result<Reported, BuildError> {
+        let id = &reported.id;
         let outcome = match &end {
-            BuildEnd::Failed(reason) => {
-                let ahead = self.jobs.get(id).await?.is_some_and(|job| job.kind.is_ahead());
-                Err(if ahead { built_on(server, reason) } else { reason.clone() })
-            }
+            BuildEnd::Failed(reason) if reported.kind.is_ahead() => Err(built_on(server, reason)),
+            BuildEnd::Failed(reason) => Err(reason.clone()),
             BuildEnd::Ready | BuildEnd::Skipped(_) => Ok(()),
         };
         let job =
             match crate::traced_jobs::Traced(self.jobs).finish(id, server, self.clock.now(), outcome).await {
                 Ok(job) => job,
                 Err(JobQueueError::Lease(LeaseError::Finished)) => {
+                    building = None;
                     let job =
                         self.jobs.get(id).await?.ok_or_else(|| JobQueueError::UnknownJob(id.clone()))?;
                     if end.succeeded() != (job.lease.state == JobState::Succeeded) {
@@ -331,7 +345,7 @@ impl<
                         let stands = self.deployments().find(job.kind.app().0, job.kind.revision()).await?;
                         // Still building, it was ended by the release before this one, which marks no job.
                         if stands.status != RevisionStatus::Building {
-                            return Ok(stands);
+                            return Ok(stands.into());
                         }
                     }
                     job
@@ -342,33 +356,33 @@ impl<
             BuildEnd::Skipped(reason) => Some(reason),
             BuildEnd::Ready | BuildEnd::Failed(_) => None,
         };
-        self.apply(&job, skipped, warnings, built, commit_message).await
+        self.apply(&job, skipped, said, building).await
     }
 
     /// Ends a job's revision as its job ended: ready, or `skipped` when its server said the project's rules
-    /// skipped it, if it succeeded; failed if not.
+    /// skipped it, if it succeeded; failed if not. `building` as in `goes_live`.
     pub(crate) async fn apply(
         &self,
         job: &Job,
         skipped: Option<String>,
-        warnings: Vec<String>,
-        built: Option<String>,
-        commit_message: Option<String>,
-    ) -> Result<Revision, BuildError> {
+        said: BuildNotes,
+        building: Option<Revision>,
+    ) -> Result<Reported, BuildError> {
         if job.kind.is_ahead() {
-            return self.apply_ahead(job, skipped, warnings, built, self.clock.now()).await;
+            let now = self.clock.now();
+            return Ok(self.apply_ahead(job, skipped, said.warnings, said.commit, now).await?.into());
         }
         let (project, revision) = (job.kind.app().0, job.kind.revision());
         if !job.kind.is_deploy() {
             // Built again on a server that lacked it, or a command run against it: the deployment is as it was.
-            return Ok(self.deployments().find(project, revision).await?);
+            return Ok(self.deployments().find(project, revision).await?.into());
         }
         let end = match &job.lease.state {
             JobState::Succeeded => skipped.map_or(BuildEnd::Ready, BuildEnd::Skipped),
             JobState::Failed { reason } => BuildEnd::Failed(reason.clone()),
             other => BuildEnd::Failed(format!("the build ended in an unexpected state: {other:?}")),
         };
-        self.end_as(job, end, warnings, built, commit_message).await
+        self.end_as(job, end, said, building).await
     }
 }
 

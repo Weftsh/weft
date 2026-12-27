@@ -6,7 +6,7 @@
 use weft_domain::autoscale_even::EvenSeen;
 use weft_domain::{
     EnvTarget, Move, MoveCause, MoveEvent, MoveId, MovePhase, Placement, ProjectId, ServerId, SpreadPhase,
-    TeamId, Timestamp, without_nul,
+    TeamId, Timestamp,
 };
 use weft_ports::{MoveStore, ServerStoreError};
 
@@ -59,8 +59,11 @@ pub(crate) use move_columns;
 
 #[path = "moves_booking.rs"]
 mod booking;
+use booking::OnlyWhile;
 #[path = "moves_of_team.rs"]
 mod of_team;
+#[path = "moves_told.rs"]
+mod told;
 
 pub(crate) type MoveRow = (
     String,
@@ -198,11 +201,15 @@ async fn end_caught(tx: &mut Tx, app: &Placement, now: Timestamp, why: &str) -> 
 
 impl MoveStore for PgStores {
     async fn book(&self, booking: Move) -> Result<bool, ServerStoreError> {
-        booking::book(self, booking, None).await
+        booking::book(self, booking, OnlyWhile::Allowed).await
+    }
+
+    async fn book_drain(&self, booking: Move) -> Result<bool, ServerStoreError> {
+        booking::book(self, booking, OnlyWhile::Drained).await
     }
 
     async fn book_even(&self, booking: Move, seen: &EvenSeen) -> Result<bool, ServerStoreError> {
-        booking::book(self, booking, Some(seen)).await
+        booking::book(self, booking, OnlyWhile::Seen(seen)).await
     }
 
     async fn last_move(
@@ -229,37 +236,7 @@ impl MoveStore for PgStores {
         now: Timestamp,
         why: Option<&str>,
     ) -> Result<bool, ServerStoreError> {
-        let mut tx = locked(self).await?;
-        let row: Option<MoveRow> =
-            sqlx::query_as(concat!("SELECT ", move_columns!(), " FROM moves WHERE id = $1"))
-                .bind(id.as_str())
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(unavailable)?;
-        let moving = row.map(read).transpose()?;
-        let next = moving
-            .as_ref()
-            .and_then(|m| m.phase.after(event))
-            .filter(|_| !matches!(event, MoveEvent::Book | MoveEvent::Fail));
-        let (Some(moving), Some(next)) = (moving, next) else {
-            tx.rollback().await.map_err(unavailable)?;
-            return Ok(false);
-        };
-        if event == MoveEvent::Switch && !switch_placement(&mut tx, &moving, now).await? {
-            tx.rollback().await.map_err(unavailable)?;
-            return Ok(false);
-        }
-        let why = if event == MoveEvent::Cancel { why } else { moving.why.as_deref() }.map(without_nul);
-        sqlx::query("UPDATE moves SET phase = $2, changed_at = $3, why = $4 WHERE id = $1")
-            .bind(id.as_str())
-            .bind(next.as_str())
-            .bind(millis(now))
-            .bind(why)
-            .execute(&mut *tx)
-            .await
-            .map_err(unavailable)?;
-        tx.commit().await.map_err(unavailable)?;
-        Ok(true)
+        told::step(self, id, event, now, why, None).await
     }
 
     async fn names_moved(&self, id: &MoveId, at: Timestamp) -> Result<bool, ServerStoreError> {
@@ -319,6 +296,10 @@ impl MoveStore for PgStores {
         .await
         .map_err(unavailable)?;
         Ok(readable(rows, read))
+    }
+
+    async fn drained_by(&self, server: &ServerId) -> Result<Option<MoveCause>, ServerStoreError> {
+        crate::stand::drained_by(self, server).await
     }
 
     async fn moving_in(&self, team: &TeamId) -> Result<Vec<Move>, ServerStoreError> {

@@ -16,8 +16,8 @@ use weft_domain::{
 use weft_ports::{
     ActivityStore, ActivityStoreError, AlertStore, Clock, CloudStore, ComputeProvider, DeploymentStore,
     DeploymentStoreError, DomainStore, DomainStoreError, EdgeStore, Ids, JobQueue, JobQueueError, Machine,
-    MetricStore, MetricStoreError, MoveStore, ProjectStore, ProjectStoreError, Sealer, ServerStore,
-    ServerStoreError, SpreadStore,
+    MetricStore, MetricStoreError, ProjectStore, ProjectStoreError, Sealer, ServerStore, ServerStoreError,
+    SpreadStore, TellsOfMoves, TellsOfServers,
 };
 
 use crate::autoscale_reads::PoolRows;
@@ -97,7 +97,7 @@ pub struct Autoscaling<'a, Sv, Cl, Q, A, Pr, D, Me, Dp, X: ?Sized, I: ?Sized, C:
 
 impl<Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C> Autoscaling<'_, Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C>
 where
-    Sv: ServerStore + MoveStore + SpreadStore + EdgeStore,
+    Sv: ServerStore + SpreadStore + EdgeStore + TellsOfMoves<A> + TellsOfServers<A>,
     Cl: CloudStore,
     Q: JobQueue,
     A: ActivityStore + AlertStore,

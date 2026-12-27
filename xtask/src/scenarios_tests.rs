@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use super::*;
+use crate::test_programs::program;
 
 const SHOP: &str = r#"@shop
 Feature: A shop
@@ -259,7 +259,7 @@ impl Repo {
 
     fn git(&self, args: &[&str]) {
         let who = ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"];
-        let done = Command::new("git").args(who).args(args).current_dir(&self.0).output().unwrap();
+        let done = program("git").args(who).args(args).current_dir(&self.0).output().unwrap();
         assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
     }
 

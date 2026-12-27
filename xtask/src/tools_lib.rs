@@ -2,7 +2,8 @@
 //! every `*.sh`, and every `*_test.sh` and `*_test.py` must pass (decision 0208). Nothing else ran those smoke tests, so a
 //! regression in `prebuilt-bins.sh` could sit green in CI while the helper itself was broken. None may hold what a Mac's
 //! bash takes apart. No script under `tools/` but one may ask bash for whichever job ends next, and none may take a process
-//! for ended because its command line reads empty, or start a program for each process to learn its folder.
+//! for ended because its command line reads empty, or start a program for each process to learn its folder,
+//! and one that writes to a repository may not reach its caller's (`tools_lib_git.rs`).
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -12,6 +13,9 @@ use std::time::{Duration, Instant};
 use regex_lite::Regex;
 
 use crate::scan::strip_hash_comments;
+
+#[path = "tools_lib_git.rs"]
+mod git;
 
 /// Where scripts with tests beside them live.
 const DIRS: [&str; 2] = ["tools/lib", "tools/factory"];
@@ -29,9 +33,9 @@ const LINUX_ONLY: &[(&str, &str)] = &[
     ("warm_test.sh", "warm.sh sets up a Linux cloud session, with GNU's stat, sha256sum and timeout"),
 ];
 
-/// Every variable a script test gets: the caller's own where there is no value here, if it is set there. One that needs
-/// another sets it itself, or it is added here with the reason. Whatever else a shell, a commit hook or an agent has set
-/// stays out, as it made tests fail, or write to the commit being made, for a reason CI never saw.
+/// Every variable a test of a script gets, node's too: the caller's own where there is no value here, if it is set there.
+/// One that needs another sets it itself, or it is added here with the reason. Whatever else a shell, a commit hook or an
+/// agent has set stays out, as it made tests fail, or write to the commit being made, for a reason CI never saw.
 const VARIABLES: [(&str, Option<&str>); 4] =
     [("PATH", None), ("HOME", None), ("TMPDIR", None), ("LC_ALL", Some("C"))];
 
@@ -68,8 +72,8 @@ const EMPTY_IN_AN_EXEC: &str =
 /// A `readlink` of `cwd` in a folder that a variable names, as a loop over the machine's processes asks for each.
 const FOLDER_OF_EACH: &str = r"\breadlink\s[^;|&)]*\$\{?[A-Za-z_][^\s;|&)]*/cwd\b";
 
-/// Each `wait -n` in a `*.sh` in `dir` or below it, but for the script that may, each `EMPTY_IN_AN_EXEC`, and each
-/// `FOLDER_OF_EACH`.
+/// Each `wait -n` in a `*.sh` in `dir` or below it, but for the script that may, each `EMPTY_IN_AN_EXEC`, each
+/// `FOLDER_OF_EACH`, and what `git::refused` finds.
 fn refused_lines(root: &Path, dir: &Path) -> Vec<String> {
     let Ok(empty) = Regex::new(EMPTY_IN_AN_EXEC) else {
         return vec!["EMPTY_IN_AN_EXEC is no pattern".to_owned()];
@@ -95,7 +99,9 @@ fn refused_lines(root: &Path, dir: &Path) -> Vec<String> {
             continue;
         }
         let Ok(text) = std::fs::read_to_string(&path) else { continue };
-        for (number, line) in strip_hash_comments(&text).lines().enumerate() {
+        let text = strip_hash_comments(&text);
+        problems.extend(git::refused(&rel, &text));
+        for (number, line) in text.lines().enumerate() {
             if empty.is_match(line) {
                 problems.push(format!(
                     "{rel}:{}: a process that runs has an empty command line and environment for a moment in every \
@@ -279,7 +285,16 @@ fn runs_with(script: &Path) -> Option<(&'static str, &'static [&'static str])> {
 pub(crate) fn command(root: &Path, rel: &str) -> Option<(Command, String)> {
     let (program, options) = runs_with(Path::new(rel))?;
     let mut test = Command::new(program);
-    test.args(options).arg(rel).current_dir(root).env_clear();
+    test.args(options).arg(rel).current_dir(root);
+    let by_hand = only_what_is_named(&mut test);
+    let words = [&[program], options, &[rel]].concat().join(" ");
+    Some((test, format!("{by_hand} {words}")))
+}
+
+/// Leaves `test` the `VARIABLES` and no other; what does the same by hand, ahead of its words. `test_files.rs` starts
+/// node's tests with it.
+pub(crate) fn only_what_is_named(test: &mut Command) -> String {
+    test.env_clear();
     let mut by_hand = "env -i".to_owned();
     for (name, value) in VARIABLES {
         if let Some(value) = value {
@@ -290,8 +305,7 @@ pub(crate) fn command(root: &Path, rel: &str) -> Option<(Command, String)> {
             by_hand.push_str(&format!(" {name}=\"${name}\""));
         }
     }
-    let words = [&[program], options, &[rel]].concat().join(" ");
-    Some((test, format!("{by_hand} {words}")))
+    by_hand
 }
 
 /// What is wrong when `script` is a test that does not pass.
