@@ -108,6 +108,7 @@ branch, index and files as they are, and fetches origin's main, the release's ta
 
 import argparse
 import contextlib
+import functools
 import json
 import os
 import re
@@ -157,12 +158,20 @@ class Ended(Failed):
         self.code, self.told = code, told
 
 
+@functools.cache
+def names_a_repository():
+    """The variables that name the repository git works in. A commit hook sets them, and git heeds them before the folder."""
+    return frozenset(ask("git", "rev-parse", "--local-env-vars").split())
+
+
 def ask(*asked, cwd=None, name=None, raw=False, **env):
-    """What a program prints, `raw` as bytes. After a minute it is ended with all it started: a `gh` left behind would hold
-    its output."""
+    """What a program prints, `raw` as bytes. One that is given a folder works there, whatever repository our caller named.
+    After a minute it is ended with all it started: a `gh` left behind would hold its output."""
     asked = [str(part) for part in asked]
     name = name or " ".join(Path(part).name for part in asked[:2])
-    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", **env}
+    callers = names_a_repository() if cwd else ()
+    ours = {key: value for key, value in os.environ.items() if key not in callers}
+    env = {**ours, "GIT_TERMINAL_PROMPT": "0", **env}
     pipes = {"stdin": subprocess.DEVNULL, "stdout": subprocess.PIPE, "stderr": subprocess.PIPE}
     try:
         ran = subprocess.Popen(asked, cwd=cwd, env=env, start_new_session=True, **pipes)
@@ -763,7 +772,7 @@ def waits_on():
 def of_its_own():
     """A repository made for one call, that has every commit of the one we are in."""
     with tempfile.TemporaryDirectory() as folder:
-        git("init", "-q", "--template=", folder)
+        git("init", "-q", "--template=", cwd=folder)
         objects = git("rev-parse", "--path-format=absolute", "--git-path", "objects")
         Path(folder, ".git/objects/info").mkdir(exist_ok=True)
         Path(folder, ".git/objects/info/alternates").write_text(objects)
@@ -798,7 +807,7 @@ def walk_scripts(commit):
 def walked_by_hand(commit):
     """The commit whose committed walk was of all this one ships, or ""."""
     with walk_scripts(commit) as tools:
-        return ask("sh", tools / "walk/walked.sh", "at").strip()
+        return ask("sh", tools / "walk/walked.sh", "at", cwd=tools).strip()
 
 
 def unwalked(repo, asked, commit):
@@ -809,7 +818,8 @@ def unwalked(repo, asked, commit):
         about |= {"GITHUB_OUTPUT": str(by), "GITHUB_STEP_SUMMARY": os.devnull}
         # It ends in 1 when nobody walked it, which is an answer too. Only what it hands on says that somebody did.
         run = 'bash "$0" "$1" 2>&1 || true'
-        said = ask("bash", "-c", run, tools / "lib/release-walk.sh", asked.unwalked or "", name="release-walk.sh", **about)
+        script = tools / "lib/release-walk.sh"
+        said = ask("bash", "-c", run, script, asked.unwalked or "", cwd=tools, name="release-walk.sh", **about)
         if by.exists() and by.read_text().startswith("by="):
             return ""
     if silent := re.search("^::warning::(.*)$", said, re.M):

@@ -25,6 +25,8 @@
 # target/release (or CARGO_TARGET_DIR); logs to target/cost-test/log. Needs Postgres (initdb, pg_ctl, psql), git,
 # python3, openssl, curl and ss.
 set -eEuo pipefail
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 U=${WEFT_COST_DIR:-$ROOT/target/cost-test}
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$ROOT/target}
