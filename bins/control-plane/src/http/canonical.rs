@@ -106,6 +106,19 @@ pub(crate) async fn verified_domain<S: Stores>(
     Ok(looked_at(state, project, &own, now).await)
 }
 
+/// `verified_domain` by what was read already: `domains`, the project's among them, and where productions were `reached` at
+/// `read_at`. A domain is looked at in DNS all the same.
+pub(super) async fn verified_among<S: Stores>(
+    state: &AppState<S>,
+    project: &Project,
+    domains: &[(CustomDomain, ProjectId)],
+    reached: &Reached,
+    read_at: Timestamp,
+) -> Option<String> {
+    let own = own_among(state, from_ref(project), domains, reached, read_at);
+    looked_at(state, project, &own, state.clock.now()).await
+}
+
 /// The verified one of `own`, `project`'s domains, if any is, looked at now unless it was within the last seconds.
 async fn looked_at<S: Stores>(
     state: &AppState<S>,
@@ -179,8 +192,7 @@ impl<S: Stores> CanonicalProduction for ReadAhead<S> {
     async fn verified_domain(&self, project: &Project) -> Result<Option<String>, UptimeError> {
         let of = (self.domains.get(&project.id), self.reached.get(&project.team));
         let (Some(domains), Some(reached)) = of else { return Ok(None) };
-        let own = own_among(&self.state, from_ref(project), domains, reached, self.read_at);
-        Ok(looked_at(&self.state, project, &own, self.state.clock.now()).await)
+        Ok(verified_among(&self.state, project, domains, reached, self.read_at).await)
     }
 }
 

@@ -53,7 +53,7 @@ const REMOVE: &str = "a blob removed by its app";
 /// control plane bills and the team's plan is on. The line above each row keeps two changes to neighbours apart for git.
 pub(super) const WRITES: &[Write] = &[
     // `weft deploy`, the dashboard's button, or CI.
-    (DEPLOY, (Method::Post, "/v1/projects/{name}/deployments"), 19, 19),
+    (DEPLOY, (Method::Post, "/v1/projects/{name}/deployments"), 12, 12),
     // Production moves to a build that is there.
     (PROMOTE, (Method::Post, "/v1/projects/{name}/deployments/{id}/promote"), 5, 5),
     // Beside the promote's own: the key taken, and the answer kept under it.

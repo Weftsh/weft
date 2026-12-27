@@ -69,6 +69,28 @@ fn fails_the_revision_of_a_deploy_the_queue_turns_away() {
     assert_eq!(failed[0].failure, Some(full.to_string()));
 }
 
+/// What a deploy goes by was read before it, so two at once both find the last place free, whichever is queued first.
+#[test]
+fn queues_one_of_two_deploys_that_both_read_the_last_place_free() {
+    let world = World::new();
+    let (project, builds) = (project(), world.builds());
+    for _ in 1..MOST_WAITING_JOBS {
+        block_on(builds.deploy(&project, "main", None)).unwrap();
+    }
+    let made = block_on(world.deployments.revisions(&project.id)).unwrap();
+    let read = ReadToDeploy { made: &made, open: block_on(world.jobs.open(&project.id)).unwrap() };
+    let (queued, _) = block_on(builds.deploy_from(&project, "main", None, read)).unwrap();
+    let full = JobQueueError::Full(MOST_WAITING_JOBS);
+    let refused = block_on(builds.deploy_from(&project, "main", None, read));
+    assert_eq!(refused, Err(BuildError::Queue(full.clone())));
+    assert_eq!(block_on(world.jobs.open(&project.id)), Ok(MOST_WAITING_JOBS), "the most there may be");
+    let after = block_on(world.deployments.revisions(&project.id)).unwrap();
+    assert_eq!(after.len(), MOST_WAITING_JOBS + 1);
+    let stands = (after[0].status, after[0].failure.clone());
+    assert_eq!(stands, (RevisionStatus::Failed, Some(full.to_string())), "and nobody waits for it");
+    assert_eq!((&after[1].id, after[1].status), (&queued.id, RevisionStatus::Building));
+}
+
 /// srv_a is cut off while it builds, srv_b builds the same job and reports it, and srv_a comes back with a build of its
 /// own: told its report was taken, it put its build in the team's bucket over the one that is live.
 #[test]
