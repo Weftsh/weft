@@ -113,17 +113,32 @@ fn a_red_night_opens_one_issue_and_the_next_one_adds_to_it() {
 fn a_walk_that_failed_says_what_failed_on_its_own_run_and_keeps_no_keys() {
     let (_, walk) = HEAVY.split_once("\n  walk:\n").unwrap();
     let (walk, _) = walk.split_once("\n  report:\n").unwrap();
+    // Beside the checkout's, the one permission to read what earlier runs kept.
+    assert!(
+        walk.contains("\n    permissions:\n      contents: read\n      actions: read\n    steps:\n"),
+        "{walk}"
+    );
     let (_, after) = walk.split_once("uses: ./.github/actions/walk").unwrap();
     let steps: Vec<&str> = after.split("\n      - ").skip(1).collect();
-    let [page, kept, ended] = steps[..] else { panic!("the page and what is kept: {steps:?}") };
+    let [page, otherwise, kept, answers, ended] = steps[..] else {
+        panic!("the page, the comparison and what is kept: {steps:?}")
+    };
     assert!(page.contains("if: always()") && page.contains("tools/walk/page.mjs"), "{page}");
     assert!(page.contains(">> \"$GITHUB_STEP_SUMMARY\""), "{page}");
+    // Compared before `walk` is kept, which holds what was found, and never what makes the job red.
+    let compares = "run: node tools/walk/otherwise.mjs \"$KEPT\" >> \"$GITHUB_STEP_SUMMARY\"";
+    for part in ["if: always()", "continue-on-error: true", "timeout-minutes: 2", compares] {
+        assert!(otherwise.contains(part), "{part}: {otherwise}");
+    }
     assert!(kept.contains("if: always()") && kept.contains("retention-days: 14"), "{kept}");
     let folders: Vec<&str> = kept
         .lines()
         .filter_map(|line| line.trim().strip_prefix("${{ steps.walked.outputs.kept }}/"))
         .collect();
-    assert_eq!(folders, ["steps.txt", "said", "norm", "shots", "stack"]);
+    assert_eq!(folders, ["steps.txt", "said", "norm", "shots", "stack", "otherwise.txt"]);
+    // What the next walks are compared with, also when a step failed.
+    let norm_alone = "if: always()\n        with:\n          name: walk-answers\n          path: ${{ steps.walked.outputs.kept }}/norm\n          retention-days: 14\n";
+    assert!(answers.contains(norm_alone), "{answers}");
     // What a release reads of a walk that passed (`tools/lib/release-walk.sh`), kept as long as the rest and nothing more.
     let steps_alone = "name: walk-steps\n          path: ${{ steps.walked.outputs.kept }}/steps.txt\n          retention-days: 14\n";
     assert!(ended.contains(steps_alone), "{ended}");
