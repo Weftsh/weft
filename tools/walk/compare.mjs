@@ -21,7 +21,8 @@ export function comparable(before, after) {
   const kept = ({ head, steps: all }) => head + all.filter((s) => !(skipped.has(s.name) && both(s.name))).map((s) => s.text).join("");
   return { before: kept(a), after: kept(b), skipped: [...skipped].filter(both) };
 }
-function difference(area, before, after) {
+/** What differs between two transcripts of an area, as `diff -u` writes it. */
+export function difference(area, before, after) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "weft-walk-"));
   try {
     fs.writeFileSync(`${dir}/before`, before);
@@ -32,7 +33,7 @@ function difference(area, before, after) {
   }
 }
 /** The transcripts of a walk, or of the recordings. */
-const transcripts = (at) => {
+export const transcripts = (at) => {
   const dir = fs.existsSync(`${at}/norm`) ? `${at}/norm` : at;
   return Object.fromEntries((fs.existsSync(dir) ? fs.readdirSync(dir) : []).filter((f) => f.endsWith(".txt")).map((f) => [path.basename(f, ".txt"), fs.readFileSync(`${dir}/${f}`, "utf8")]));
 };
