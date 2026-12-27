@@ -100,6 +100,9 @@ fn refuses_an_empty_command_line_as_the_sign_that_a_process_has_ended() {
         r#"ended() { [ ! -e "/proc/$1" ] || [ "$(cut -d' ' -f3 "/proc/$1/stat" 2>/dev/null)" = Z ]; }"#,
         r#"until grep -qa ^app "/proc/$!/cmdline"; do sleep 0.02; done"#,
         r#"[ -z "$pid" ] || tr '\0' ' ' <"/proc/$pid/cmdline""#,
+        r#"[ -z "$(pgrep -f x)" ] || tr '\0' ' ' <"/proc/$pid/cmdline""#,
+        r#"[ -n "$(pgrep -f x)" ] && tr '\0' ' ' <"/proc/$pid/cmdline""#,
+        r#"if [ -n "$(pgrep -f x)" ]; then tr '\0' ' ' <"/proc/$pid/environ"; fi"#,
         r#"# [ -z "$(cat "/proc/$pid/cmdline")" ]"#,
     ];
     std::fs::create_dir_all(root.join("tools/e2e")).unwrap();

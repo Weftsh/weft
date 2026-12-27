@@ -60,8 +60,10 @@ pub(crate) fn shape(root: &Path) -> Vec<String> {
     problems
 }
 
-/// A test of whether a process's command line or environment is empty, which both are for a moment in every `exec`.
-const EMPTY_IN_AN_EXEC: &str = r#"(?:\[|\btest)\s+(?:!\s+)?-[nz]\s+"?\$\(.*/proc/.*/(?:cmdline|environ)\b"#;
+/// A test of whether a process's command line or environment is empty, which both are for a moment in every `exec`. What
+/// comes after a `;`, `|` or `&` is no longer that test, but a command that may read them.
+const EMPTY_IN_AN_EXEC: &str =
+    r#"(?:\[|\btest)\s+(?:!\s+)?-[nz]\s+"?\$\([^;|&]*/proc/[^;|&]*/(?:cmdline|environ)\b"#;
 
 /// Each `wait -n` in a `*.sh` in `dir` or below it, but for the script that may, and each `EMPTY_IN_AN_EXEC`.
 fn refused_lines(root: &Path, dir: &Path) -> Vec<String> {
