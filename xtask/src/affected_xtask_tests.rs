@@ -73,6 +73,28 @@ fn tests_xtask_for_every_script_of_the_walk() {
     }
 }
 
+/// `.config/nextest.toml` says how every crate's tests are run. A `retries` in it, or a line that breaks it, was green on
+/// its own, and failed the next change that ran a test.
+#[test]
+fn tests_every_crate_for_the_settings_its_tests_are_run_with() {
+    let plan = plan_for(&files(&[".config/nextest.toml"]), &workspace());
+    assert_eq!(plan.rust, Scope::Everything);
+    assert!(plan.site.is_none() && !plan.dashboard && !plan.app_sdk && plan.specs == Specs::Skip);
+}
+
+/// nextest runs `linked-tmp.sh` before the tests of the crates its settings name, and a change to it ran xtask's alone.
+#[test]
+fn tests_every_crate_whose_tests_start_with_the_linked_tmpdir() {
+    let named: BTreeSet<String> = include_str!("../../.config/nextest.toml")
+        .split("package(")
+        .skip(1)
+        .filter_map(|rest| rest.split(')').next().map(str::to_owned))
+        .collect();
+    assert_eq!(Scope::Packages(named.clone()), crates(&["weft-cli", "weft-folders", "xtask"]));
+    let plan = plan_for(&files(&["tools/lib/linked-tmp.sh"]), &workspace());
+    assert_eq!(plan.rust, Scope::Packages(named));
+}
+
 /// `cargo xtask check` takes one of node's tests anywhere under `tools/`, so adding or changing it has to run it.
 #[test]
 fn tests_xtask_for_a_test_in_node_anywhere_under_tools() {
