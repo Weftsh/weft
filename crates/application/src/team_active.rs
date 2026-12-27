@@ -123,9 +123,7 @@ where
             .collect();
         let taken_down = self.reports.taken_down_of(&ids).await?;
         let taken_down: BTreeSet<&ProjectId> = taken_down.iter().map(|t| &t.project).collect();
-        let routed = self.deployments.routed(&ids).await?;
-        let serving: BTreeSet<&ProjectId> =
-            routed.iter().filter(|r| r.production.is_some()).map(|r| &r.project).collect();
+        let serving = self.deployments.in_production(&ids).await?;
         let calling = || servers.iter().filter(|s| now.since(s.last_seen) <= CALLED_WITHIN);
         let on: BTreeSet<(&TeamId, &ServerId)> = calling().map(|s| (&s.team, &s.id)).collect();
         let anywhere: BTreeSet<&TeamId> = calling().map(|s| &s.team).collect();

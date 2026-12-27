@@ -6,10 +6,10 @@ use weft_adapter_fakes::{
 };
 use weft_domain::{
     AccessPolicy, AgentReport, FreezePolicy, Placement, PlanStanding, ProductionAlias, Project, ProjectId,
-    ProjectSlug, RepoRef, RevisionId, Standing, TeamBilling,
+    ProjectSlug, RepoRef, RevisionStatus, Standing, TeamBilling,
     abuse::{Takedown, TakenDownBy},
 };
-use weft_testkit::block_on;
+use weft_testkit::{block_on, deployment_store::revision};
 
 use super::*;
 
@@ -123,8 +123,9 @@ impl World {
         change(&mut project);
         block_on(self.projects.create(project)).unwrap();
         if live {
-            let current = Some(RevisionId::parse(&format!("rev_{name}")).unwrap());
-            let alias = ProductionAlias::from_parts(current, Vec::new(), 1, 1, false);
+            let build = revision(&format!("rev_{name}"), id.as_str(), RevisionStatus::Ready, 1);
+            let alias = ProductionAlias::from_parts(Some(build.id.clone()), Vec::new(), 1, 1, false);
+            block_on(self.deployments.add_revision(build)).unwrap();
             block_on(self.deployments.save_alias(&id, &alias, 0)).unwrap();
         }
         id
@@ -216,6 +217,23 @@ fn counts_what_is_in_production_private_worker_only_and_frozen_and_not_what_is_t
     };
     block_on(world.reports.take_down(&takedown)).unwrap();
     assert_eq!(world.at(NOON, "team_a"), has(3, 1, false));
+}
+
+/// What a project deployed before only grows, so only what its alias serves is asked for: a build that is ready counts
+/// nowhere by itself, and neither does an alias whose build is not there.
+#[test]
+fn an_app_counts_by_what_its_alias_serves_and_not_by_what_it_ever_built() {
+    let world = World::default();
+    world.calls("team_a", "srv_1", NOON);
+    let shop = world.project("team_a", "shop", false, |_| {});
+    let build = |id: &str| revision(id, shop.as_str(), RevisionStatus::Ready, 1);
+    block_on(world.deployments.add_revision(build("rev_ready"))).unwrap();
+    assert_eq!(world.at(NOON, "team_a"), Ok(None), "ready, and not in production");
+    let gone = ProductionAlias::from_parts(Some(build("rev_gone").id), Vec::new(), 1, 1, false);
+    block_on(world.deployments.save_alias(&shop, &gone, 0)).unwrap();
+    assert_eq!(world.at(NOON, "team_a"), Ok(None), "its alias serves a build that is not there");
+    block_on(world.deployments.add_revision(build("rev_gone"))).unwrap();
+    assert_eq!(world.at(NOON, "team_a"), has(1, 1, false));
 }
 
 #[test]

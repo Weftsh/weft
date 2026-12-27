@@ -3,9 +3,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use weft_adapter_fakes::{ManualClock, RecordingAnalytics};
 use weft_application::NewProject;
-use weft_domain::{AgentReport, Captured, ProductionAlias, RevisionId, ServerId, TeamId};
+use weft_domain::{AgentReport, Captured, ProductionAlias, RevisionStatus, ServerId, TeamId};
 use weft_ports::{Analytics, AnalyticsError, DeploymentStore, ServerStore};
-use weft_testkit::{heard_on_every_thread, traced_through};
+use weft_testkit::{deployment_store::revision, heard_on_every_thread, traced_through};
 
 use super::*;
 use crate::http::tests::state;
@@ -29,8 +29,9 @@ async fn control_plane() -> (AppState<InMemory>, Arc<ManualClock>) {
             node_version: None,
         };
         let project = state.projects().create(&TeamId::parse(team).unwrap(), &new).await.unwrap();
-        let live = Some(RevisionId::parse("rev_1").unwrap());
-        let alias = ProductionAlias::from_parts(live, Vec::new(), 1, 1, false);
+        let live = revision(&format!("rev_{name}"), project.id.as_str(), RevisionStatus::Ready, 1);
+        let alias = ProductionAlias::from_parts(Some(live.id.clone()), Vec::new(), 1, 1, false);
+        state.deployments.add_revision(live).await.unwrap();
         state.deployments.save_alias(&project.id, &alias, 0).await.unwrap();
     }
     call(&state).await;
