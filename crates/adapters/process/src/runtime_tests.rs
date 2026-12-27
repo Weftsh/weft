@@ -1,3 +1,5 @@
+use std::io::Read;
+
 use weft_testkit::TempDir;
 
 use super::*;
@@ -234,12 +236,15 @@ fn takes_over_the_processes_of_a_runtime_that_died_and_stops_them_when_dropped()
 #[test]
 fn never_stops_a_stranger_that_took_a_recorded_pid() {
     let (_runtime, dir) = runtime();
-    let mut stranger = Command::new("sleep").arg("60").process_group(0).spawn().unwrap();
+    let mut stranger = Command::new("sh");
+    stranger.args(["-c", "echo; read _"]).stdin(Stdio::piped()).stdout(Stdio::piped()).process_group(0);
+    let mut stranger = stranger.spawn().unwrap();
+    // Once it has said that it runs: until then its environment is empty, and no mark is compared.
+    stranger.stdout.as_mut().unwrap().read_exact(&mut [0]).unwrap();
     std::fs::write(dir.path().join("run/p.r.web.pid"), stranger.id().to_string()).unwrap();
     let _next = ProcessRuntime::new(dir.path().join("run")).unwrap();
-    assert!(matches!(stranger.try_wait(), Ok(None)), "the stranger was killed");
-    stranger.kill().unwrap();
-    stranger.wait().unwrap();
+    // `wait` closes its stdin, so `read` fails and it ends by itself; one that was killed has no exit code.
+    assert_eq!(stranger.wait().unwrap().code(), Some(1), "the stranger was killed");
 }
 
 #[test]
