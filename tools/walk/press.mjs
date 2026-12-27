@@ -206,12 +206,15 @@ function inOrder(results) {
   end();
   return out;
 }
-/** What came of each button by mouse, and what of it was otherwise by keyboard: `{ button, said }` each. */
+/** What came of each button by mouse, and what of it was otherwise by keyboard: `{ button, said }` each. Buttons of one name
+ * are numbered as they are written down here: `nth` is the page's order, which made-up ids decide. */
 export function told(mouse, keyboard) {
-  const said = [];
+  const [said, count] = [[], new Map()];
   inOrder(mouse).forEach(({ button, said: by }) => {
     const other = keyboard.find((r) => named(r.button) === named(button))?.said ?? ["is not there"];
-    said.push(`  "${button.name}"${button.nth > 1 ? ` (${button.nth})` : ""}${button.agent ? ` [a person's: ${button.agent}]` : ""}`);
+    const number = (count.get(button.name) ?? 0) + 1;
+    count.set(button.name, number);
+    said.push(`  "${button.name}"${number > 1 ? ` (${number})` : ""}${button.agent ? ` [a person's: ${button.agent}]` : ""}`);
     said.push(...by.map((line) => `    ${line}`));
     // How long ago a thing was is another by the time it is pressed again.
     if (normalise(other.join("\n")) === normalise(by.join("\n"))) said.push("    and the same by keyboard");

@@ -54,6 +54,16 @@ test("a button whose name has no id is of the server's row it stands in, and one
     await close();
   }
 });
+test("two rows that each have a button of one name number it in the order they are written down in, whichever id came first", () => {
+  const row = (id, does, nth) => [button(`${does} srv_${id}`, "shows: Hide"), { button: { name: "Details", nth, reachable: true, row: `srv_${id}` }, said: [`shows: to ${does}`] }];
+  const page = (first, second) => [button("Details", "shows: the page's own"), ...row(LOW, first, 2), ...row(HIGH, second, 3)];
+  const [one, other] = [page("Diagnose", "Remove"), page("Remove", "Diagnose")];
+  const said = normalise(told(one, one).join("\n"));
+  assert.equal(said, normalise(told(other, other).join("\n")));
+  assert.deepEqual(said.match(/^ {2}".*/gm).map((line) => line.trim()), ['"Details"', '"Diagnose srv_<id>"', '"Details" (2)', '"Remove srv_<id>"', '"Details" (3)']);
+  // By keyboard it is still the same button that is looked up, not the one that has the number written down.
+  assert.ok(!said.includes("by keyboard shows"), said);
+});
 test("a button does the same by keyboard though a clock went on meanwhile, and otherwise when it does", () => {
   const by = (said) => [button("Details", said)];
   assert.ok(told(by("shows: made 5s ago"), by("shows: made 7s ago")).includes("    and the same by keyboard"));
