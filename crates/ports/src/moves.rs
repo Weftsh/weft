@@ -40,9 +40,9 @@ use crate::ServerStoreError;
 /// - `lead` records since when visitors are led to the target, once, and says whether it did: only of a move that is
 ///   switched or started, so one before its switch, and one that is over, stays as it is.
 /// - `moving` lists the moves in flight, oldest booking first; `find_move` finds any move, over or not; and
-///   `moves_off` every move booked off a server, over or not, newest booking first: the newest says who drains it
-///   between two moves, and those that are over which productions it still forwards for. `moving_in` and `last_off`
-///   are those of them a server's routing table needs.
+///   `moves_off` every move booked off a server, over or not, newest booking first: the newest but one for memory
+///   says who drains it between two moves, and those that are over which productions it still forwards for.
+///   `moving_in` and `last_off` are those of them a server's routing table needs.
 /// - `fail_over` places `app` on `to` at once, with no move and with `memory_mb` set aside there, for a server that
 ///   has failed (decision 0177, `specs/tla/ServerFailover.tla`): only while the app is still placed on the server
 ///   `app` names with the memory `app` says (else the next pass plans it again), that server is not retired and its

@@ -131,8 +131,8 @@ where
         self.drain_for(server, MoveCause::Drain, by, builds).await
     }
 
-    /// A drain for `cause`. The autoscaler's never drains the team's last active server (and then does nothing),
-    /// and moves no production a custom domain pins.
+    /// A drain for `cause`. The autoscaler's never drains the team's last active server, or one an app is leaving for
+    /// memory (and then does nothing), and moves no production a custom domain pins.
     pub async fn drain_for<R: DeploymentStore + ?Sized>(
         &self,
         server: &str,
@@ -149,6 +149,10 @@ where
         }
         let placed = self.apps_on(&record.id).await?;
         let apps = placed.len();
+        let keep_one = cause == MoveCause::Autoscaler;
+        if keep_one && leaves_for_memory(&record.id, &moving) {
+            return Ok(Drained { server: record.id, apps, moving: None });
+        }
         if record.standing == Standing::Active && apps > 0 {
             // Refused before it stops taking apps: a drain that could move nothing would only strand it.
             self.target_for_next(&record.id, cause).await?;
@@ -157,7 +161,6 @@ where
             self.all_can_go(&record.id, placed.iter().filter(|p| !leaving(p)), builds).await?;
         }
         if record.standing == Standing::Active {
-            let keep_one = cause == MoveCause::Autoscaler;
             let stood =
                 self.servers.stand(&record.id, Standing::Active, Standing::Draining, keep_one).await?;
             if keep_one && !stood {
@@ -165,6 +168,14 @@ where
             }
         }
         let moving = if apps > 0 { self.next(&record.id, cause, by, builds).await? } else { None };
+        let begun = keep_one && record.standing == Standing::Active && apps > 0;
+        // One booked since the look above: with no move of its own, this drain would go on as a person's (`cause_of`).
+        if begun
+            && moving.is_none()
+            && leaves_for_memory(&record.id, &self.servers.moving_in(self.team).await?)
+        {
+            self.servers.stand(&record.id, Standing::Draining, Standing::Active, false).await?;
+        }
         if apps == 0 {
             self.log(by, format!("drained {}, which runs no apps", record.id), String::new()).await?;
         }
@@ -295,13 +306,15 @@ where
     }
 
     /// Cancels `moving`, which stops the drain it was part of, if any, as an app that fits nowhere does: the server it
-    /// was leaving runs it again and takes apps again. Draining it again tries once more.
+    /// was leaving runs it again and takes apps again. Draining it again tries once more. One for memory is part of none:
+    /// a drain that began meanwhile goes on.
     pub(crate) async fn cancel(&self, moving: &Move, why: &str) -> Result<bool, MoveError> {
         if !self.servers.advance(&moving.id, MoveEvent::Cancel, self.clock.now(), Some(why)).await? {
             return Ok(false);
         }
         // A move off a busy server (decision 0093) left it taking apps: only a drain's stops.
-        let stopped = self.servers.stand(&moving.from, Standing::Draining, Standing::Active, false).await?;
+        let stopped = moving.cause != MoveCause::Memory
+            && self.servers.stand(&moving.from, Standing::Draining, Standing::Active, false).await?;
         let app = self.app(&moving.project, moving.environment).await?;
         let what = format!("stopped moving {app} to {}: it stays on {}", moving.to, moving.from);
         let why = if stopped { format!("{why}; {} takes apps again", moving.from) } else { why.to_owned() };
@@ -309,10 +322,11 @@ where
         Ok(true)
     }
 
-    /// Who began the drain of `server`: the newest move booked off it, over or not, since a drain books its first
-    /// move as it begins; a person, if none was.
+    /// Who began the drain of `server`: the newest move booked off it but for memory, over or not, since a drain books its
+    /// first move as it begins; a person, if none was.
     pub(crate) async fn cause_of(&self, server: &ServerId) -> Result<MoveCause, MoveError> {
-        Ok(self.servers.moves_off(server).await?.first().map_or(MoveCause::Drain, |m| m.cause))
+        let off = self.servers.moves_off(server).await?;
+        Ok(off.iter().map(|m| m.cause).find(|c| *c != MoveCause::Memory).unwrap_or(MoveCause::Drain))
     }
 
     pub(crate) async fn record(&self, server: &str) -> Result<ServerRecord, MoveError> {
@@ -349,6 +363,11 @@ where
         };
         Ok(self.activity.record(entry).await?)
     }
+}
+
+/// Whether an app is leaving `server` for more memory, and does not run on its target yet.
+fn leaves_for_memory(server: &ServerId, moves: &[Move]) -> bool {
+    moves.iter().any(|m| m.cause == MoveCause::Memory && &m.from == server && m.phase.under_way())
 }
 
 /// What the log says once `moving`, of `app`, is over.

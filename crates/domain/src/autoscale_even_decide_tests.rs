@@ -83,16 +83,19 @@ fn waits_out_the_cooldown_and_says_no_hold_while_an_app_is_left_to_move() {
     assert_eq!(after(&passing(full, |_| true), 1), Scaling::Hold(HoldReason::AtMaxServers));
 }
 
-/// Whoever asked for the move. Once no app is left to, a drain of a person's keeps no hold back, and a move the
-/// autoscaler began does: it may make the room that is short.
+/// Whoever asked for the move. Once no app is left to, a drain of a person's or a move for memory keeps no hold
+/// back, and a move the autoscaler began does: it may make the room that is short.
 #[test]
 fn moves_nothing_while_another_move_of_the_team_is_under_way() {
     let with = |cause, pool: Pool| Pool { under_way: vec![cause], ..pool };
-    for cause in [MoveCause::Drain, MoveCause::Autoscaler] {
+    for cause in [MoveCause::Drain, MoveCause::Autoscaler, MoveCause::Memory] {
         assert_eq!(decided(&with(cause, previews_wait())), Scaling::Hold(HoldReason::Moving), "{cause:?}");
     }
     let none_left = passing(previews_wait(), |_| true);
-    assert_eq!(decided(&with(MoveCause::Drain, none_left.clone())), Scaling::Hold(HoldReason::AtMaxServers));
+    for cause in [MoveCause::Drain, MoveCause::Memory] {
+        let left = with(cause, none_left.clone());
+        assert_eq!(decided(&left), Scaling::Hold(HoldReason::AtMaxServers), "{cause:?}");
+    }
     assert_eq!(decided(&with(MoveCause::Autoscaler, none_left)), Scaling::Hold(HoldReason::Moving));
 }
 
