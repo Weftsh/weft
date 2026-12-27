@@ -72,7 +72,10 @@ pub(super) struct Shop {
 
 impl Shop {
     async fn new() -> Self {
-        let state = state();
+        Self::in_state(state()).await
+    }
+
+    async fn in_state(state: State) -> Self {
         let app = super::super::router(state.clone());
         let new = json!({"name": "shop", "repo": "acme/shop"});
         let (_, made) = authed(&app, Method::POST, "/v1/projects", Some(new)).await;
@@ -386,3 +389,6 @@ async fn a_switch_between_the_reads_leaves_neither_a_route_nor_a_job_of_the_targ
         assert!(placed.iter().any(|p| p.server == id("srv_b")), "it switched meanwhile");
     }
 }
+
+#[path = "failover_memory_tests.rs"]
+mod of_a_failed_server;
