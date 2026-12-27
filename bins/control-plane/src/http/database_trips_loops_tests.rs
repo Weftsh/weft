@@ -52,7 +52,7 @@ const LOOPS: [Row; 21] = [
     ("deleted projects' sweep", [30, 30, 30], None),
     ("SSH keys given up", [1, 1, 1], None),
     ("deleted branches' previews", [1, 1, 1], None),
-    ("moves", [7, 7, 7], None),
+    ("moves", [9, 9, 9], None),
     ("servers' standing", [3, 3, 3], None),
     ("alerts", [1, 1, 1], None),
     ("active teams", [7, 7, 7], None),
