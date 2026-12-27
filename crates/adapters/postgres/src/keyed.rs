@@ -17,17 +17,20 @@ fn key_id(table: &str, text: &str) -> Result<KeyId, String> {
 
 /// Every team's deployments in service, by production's alias or a branch's name, whose app is not on the key `$1`. The
 /// newest of each branch are found as `newest_routed!` finds them, but going from project to project too, by what was
-/// deployed: a project whose row is gone is not left out. As an array, so each is looked up by its id.
+/// deployed: a project whose row is gone is not left out. Each comes with its key, so none is looked up a second time.
 pub(crate) const IN_SERVICE_OFF: &str = concat!(
-    "SELECT project, id FROM revisions WHERE app_key IS DISTINCT FROM $1 AND id = ANY (ARRAY(",
-    "SELECT current FROM aliases WHERE current IS NOT NULL UNION ALL (WITH RECURSIVE branches AS (",
-    "(SELECT id, project, branch FROM revisions WHERE ",
+    "SELECT project, id FROM (",
+    "SELECT project, id, app_key FROM revisions",
+    " WHERE id = ANY (ARRAY(SELECT current FROM aliases WHERE current IS NOT NULL))",
+    " UNION (WITH RECURSIVE branches AS (",
+    "(SELECT project, branch, id, app_key FROM revisions WHERE ",
     answers_for_its_branch!(),
     " ORDER BY project, branch, seq DESC LIMIT 1) UNION ALL ",
     "SELECT next.* FROM branches last CROSS JOIN LATERAL ",
-    "(SELECT id, project, branch FROM revisions WHERE (project, branch) > (last.project, last.branch) AND ",
+    "(SELECT project, branch, id, app_key FROM revisions WHERE (project, branch) > (last.project, last.branch) AND ",
     answers_for_its_branch!(),
-    " ORDER BY project, branch, seq DESC LIMIT 1) next) SELECT id FROM branches))) ORDER BY project, id"
+    " ORDER BY project, branch, seq DESC LIMIT 1) next) SELECT project, id, app_key FROM branches)",
+    ") in_service WHERE app_key IS DISTINCT FROM $1 ORDER BY project, id"
 );
 
 impl KeyedServers for PgStores {
