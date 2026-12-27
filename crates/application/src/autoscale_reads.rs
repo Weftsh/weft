@@ -8,16 +8,19 @@ use std::future::Future;
 use std::time::Duration;
 
 use weft_domain::{
-    Activity, CloudAccount, CloudServer, Move, Placement, Project, ProjectId, ServerId, ServerRecord, Spread,
-    TeamId, Timestamp,
+    Activity, CloudAccount, CloudServer, EdgeRecord, Job, Move, Placement, Project, ProjectId, ServerId,
+    ServerRecord, Spread, TeamId, Timestamp,
 };
 use weft_ports::{
-    ActivityStore, Clock, CloudStore, MoveStore, ProjectStore, ServerStore, StorageStore, StorageStoreError,
+    ActivityStore, Clock, CloudStore, DomainStore, EdgeOfEach, EdgeStore, JobQueue, JobQueueError, MoveStore,
+    ProjectStore, ServerStore, ServerStoreError, StorageStore, StorageStoreError,
 };
 
 use crate::autoscaling::{AUTOSCALER, AutoscaleError};
 use crate::clouds::CloudError;
+use crate::lingering::{Lingering, lingering_off};
 use crate::moving::MoveError;
+use crate::pinned::{Pinned, pinned_productions};
 
 /// The age at which rows are read again before a look goes by them.
 pub const OLD_AFTER: Duration = Duration::from_secs(5);
@@ -42,6 +45,10 @@ pub struct PoolRows {
     pub(crate) recent: Vec<Activity>,
     /// Where apps are; `None` when it was not asked, and a look that needs it reads its own team's.
     pub(crate) apps: Option<AppRows>,
+    /// The jobs of those apps that wait for a server, oldest first; `None` when it was not asked.
+    waiting: Option<Vec<Job>>,
+    /// The edge of each team it was asked for.
+    edges: EdgeOfEach,
     buckets: Buckets,
 }
 
@@ -54,6 +61,40 @@ pub struct AppRows {
     pub(crate) placements: Vec<Placement>,
     /// The moves in flight.
     pub(crate) moving: Vec<Move>,
+    /// `None` when it was not asked, and a look that needs it reads its own team's.
+    pub(crate) pins: Option<Pins>,
+}
+
+/// What custom domains on a server's address hold in place.
+#[derive(Debug, Clone)]
+pub(crate) struct Pins {
+    pub(crate) pinned: Pinned,
+    pub(crate) lingering: Vec<Lingering>,
+}
+
+impl Pins {
+    /// The productions of `apps` that custom domains pin, and what `records`, their teams' servers, still forward for them.
+    pub(crate) async fn read(
+        domains: &(impl DomainStore + ?Sized),
+        servers: &(impl MoveStore + ?Sized),
+        published: bool,
+        apps: &AppRows,
+        records: &[ServerRecord],
+    ) -> Result<Self, MoveError> {
+        let ids: Vec<ProjectId> = apps.projects.iter().map(|project| project.id.clone()).collect();
+        let pinned = pinned_productions(domains, &ids, published).await?;
+        let lingering = lingering_off(servers, &pinned, &apps.placements, records).await?;
+        Ok(Self { pinned, lingering })
+    }
+
+    /// Those of the projects in `theirs`.
+    fn of(&self, theirs: &BTreeSet<&ProjectId>) -> Self {
+        let pinned = self.pinned.iter().filter(|(project, _)| theirs.contains(project));
+        Self {
+            pinned: pinned.map(|(project, domains)| (project.clone(), domains.clone())).collect(),
+            lingering: self.lingering.iter().filter(|one| theirs.contains(&one.project)).cloned().collect(),
+        }
+    }
 }
 
 impl AppRows {
@@ -74,7 +115,7 @@ impl AppRows {
         };
         let placements = servers.placements().await?;
         let moving = servers.moving().await?;
-        Ok(Self { projects, spreads, placements, moving })
+        Ok(Self { projects, spreads, placements, moving, pins: None })
     }
 
     /// `team`'s part, `servers` being its servers: an app is its own by its project, and by the server it is on, where it
@@ -85,6 +126,7 @@ impl AppRows {
         let on: BTreeSet<&ServerId> = servers.iter().map(|server| &server.id).collect();
         let ours = |placed: &&Placement| on.contains(&placed.server) || theirs.contains(&placed.project);
         Self {
+            pins: self.pins.as_ref().map(|pins| pins.of(&theirs)),
             spreads: self.spreads.iter().filter(|spread| &spread.team == team).cloned().collect(),
             placements: self.placements.iter().filter(ours).cloned().collect(),
             moving: self.moving.iter().filter(|moving| &moving.team == team).cloned().collect(),
@@ -126,13 +168,41 @@ impl PoolRows {
         let made = clouds.servers_of(teams).await.map_err(CloudError::from)?;
         let records = servers.list_of(teams).await?;
         let recent = activity.recent_by_of(teams, AUTOSCALER, LAST_ENTRIES).await?;
-        Ok(Self { read_at, accounts, made, records, recent, apps: None, buckets: Buckets::Unasked })
+        let (apps, waiting, edges, buckets) = (None, None, EdgeOfEach::new(), Buckets::Unasked);
+        Ok(Self { read_at, accounts, made, records, recent, apps, waiting, edges, buckets })
     }
 
     /// These, and where apps are. The first read of all, that of the spreads, began at `since`: every row is as old.
     #[must_use]
     pub fn with_apps(self, apps: AppRows, since: Timestamp) -> Self {
         Self { read_at: since, apps: Some(apps), ..self }
+    }
+
+    /// These, and what hangs on where apps are, which was read before: the productions custom domains pin (`published` as
+    /// `Autoscaling` has it), and the jobs that wait for a server.
+    pub async fn with_pins_and_waiting(
+        mut self,
+        domains: &impl DomainStore,
+        servers: &impl MoveStore,
+        published: bool,
+        jobs: &impl JobQueue,
+        clock: &(impl Clock + ?Sized),
+    ) -> Result<Self, AutoscaleError> {
+        let Some(apps) = &mut self.apps else { return Ok(self) };
+        apps.pins = Some(Pins::read(domains, servers, published, apps, &self.records).await?);
+        let ids: Vec<ProjectId> = apps.projects.iter().map(|project| project.id.clone()).collect();
+        self.waiting = Some(jobs.waiting(&ids, clock.now()).await?);
+        Ok(self)
+    }
+
+    /// These, and the edge of each of `teams`, those they were read for. One that does not read back is that team's own
+    /// failure, never "none", with which its server would look free to remove.
+    pub async fn with_edges(
+        self,
+        servers: &impl EdgeStore,
+        teams: &[TeamId],
+    ) -> Result<Self, ServerStoreError> {
+        Ok(Self { edges: servers.edges_of(teams).await?, ..self })
     }
 
     /// These, and which of `teams`, those they were read for, have a bucket. A read that fails stops no look: each goes on
@@ -173,13 +243,52 @@ impl PoolRows {
         each.get(team)?.as_ref().err().map(ToString::to_string)
     }
 
+    /// The jobs that wait for a server and are of `projects`, all of the one team's these are for: another team's apps are
+    /// never placed on its servers, so they are no reason to add one (`specs/tla/Placement.tla`). Read now where it was not
+    /// asked.
+    pub(crate) async fn waiting(
+        &mut self,
+        jobs: &impl JobQueue,
+        projects: &[Project],
+        now: Timestamp,
+    ) -> Result<Vec<Job>, JobQueueError> {
+        if let Some(read) = self.waiting.take() {
+            return Ok(read);
+        }
+        let ours: Vec<ProjectId> = projects.iter().map(|project| project.id.clone()).collect();
+        jobs.waiting(&ours, now).await
+    }
+
+    /// `team`'s edge, or why it could not be read. Read now where it was not asked.
+    pub(crate) async fn edge(
+        &mut self,
+        servers: &impl EdgeStore,
+        team: &TeamId,
+    ) -> Result<Option<EdgeRecord>, ServerStoreError> {
+        match self.edges.remove(team) {
+            Some(read) => read,
+            None => servers.edge(team).await,
+        }
+    }
+
     /// `team`'s part, as old as the whole.
     pub(crate) fn of(&self, team: &TeamId) -> Self {
         let records: Vec<ServerRecord> =
             self.records.iter().filter(|record| &record.team == team).cloned().collect();
+        let apps = self.apps.as_ref().map(|apps| apps.of(team, &records));
+        let projects = apps.iter().flat_map(|apps| &apps.projects);
+        let theirs: BTreeSet<&ProjectId> = projects.map(|project| &project.id).collect();
+        let ours = |job: &&Job| theirs.contains(job.kind.app().0);
         Self {
             read_at: self.read_at,
-            apps: self.apps.as_ref().map(|apps| apps.of(team, &records)),
+            waiting: self.waiting.as_ref().map(|jobs| jobs.iter().filter(ours).cloned().collect()),
+            edges: self
+                .edges
+                .get_key_value(team)
+                .map(|(t, edge)| (t.clone(), edge.clone()))
+                .into_iter()
+                .collect(),
+            apps,
             accounts: self.accounts.iter().filter(|account| &account.team == team).cloned().collect(),
             made: self.made.iter().filter(|server| &server.team == team).cloned().collect(),
             records,

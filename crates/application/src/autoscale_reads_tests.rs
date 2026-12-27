@@ -4,9 +4,10 @@
 use std::slice::from_ref;
 use std::sync::Arc;
 
-use weft_domain::{Move, Spread, machine_name};
-use weft_ports::{MoveStore, ProviderError, SpreadStore};
+use weft_domain::{CustomDomain, MemoryFigure, Move, Spread, machine_name};
+use weft_ports::{DomainStore, MoveStore, ProviderError, SpreadStore};
 use weft_testkit::gone_projects::{booking, spreading};
+use weft_testkit::job_queue::build_job;
 use weft_testkit::project_store::project;
 
 use super::*;
@@ -38,6 +39,25 @@ impl World {
         let rows = self.read_at(&self.clock, teams).await?;
         let apps = AppRows::read(&self.projects, &self.servers, spreads, teams).await?;
         Ok(rows.with_apps(apps, since))
+    }
+
+    /// `read_with_apps`, with what waits, what is pinned, and the edges, as a pass reads them.
+    pub(super) async fn read_with_edges(&self, teams: &[TeamId]) -> Result<PoolRows, AutoscaleError> {
+        let (domains, servers, jobs) = (&self.domains, &self.servers, &self.jobs);
+        let rows = self.read_with_apps(teams).await?;
+        let rows = rows.with_pins_and_waiting(domains, servers, false, jobs, &self.clock).await?;
+        Ok(rows.with_edges(servers, teams).await?)
+    }
+
+    /// A build of `team`'s new app `name`, which needs 8192 MB, waits for a server.
+    fn waits(&self, team: &TeamId, name: &str) {
+        let mut app = project(&format!("prj_{name}"), team.as_str(), &format!("app-{name}"));
+        app.memory.production = MemoryFigure::parse("8192").unwrap();
+        let mut job = build_job(&format!("job_{name}"), &format!("rev_{name}"), 1);
+        let JobKind::Build { project, .. } = &mut job.kind else { panic!("{job:?}") };
+        project.clone_from(&app.id);
+        block_on(self.projects.create(app)).unwrap();
+        block_on(self.jobs.enqueue(job)).unwrap();
     }
 
     /// `team` has `srv_own_*`, `srv_to_*` and `srv_spread_*`. The first runs `[mover, spreads, stray]` MB: an app booked to
@@ -262,5 +282,53 @@ fn a_look_goes_by_where_apps_were_until_that_is_five_seconds_old() {
                 .unwrap();
         assert_eq!((looked.wrote.len(), looked.failed.len()), (usize::from(!read_again), 0), "{looked:?}");
         assert_eq!(world.machines(), usize::from(!read_again), "after {passed:?}");
+    }
+}
+
+/// Builds of the two teams wait in turn. A look needs no store for what was read, so this asks ones with nothing in them.
+#[test]
+fn each_team_is_handed_what_waits_in_its_order_and_what_its_own_domains_pin() {
+    let world = World::new(4096, "2", ScalingMode::On);
+    let teams = ["team_b", "team_a", "team_none"].map(|id| TeamId::parse(id).unwrap());
+    for (i, team) in [0, 1, 1, 0, 1].map(|of| &teams[of]).into_iter().enumerate() {
+        // Named against the order they wait in.
+        world.waits(team, &format!("{}", 9 - i));
+    }
+    for (team, app) in teams.iter().zip(["prj_9", "prj_8"]) {
+        let domain = CustomDomain::parse(&format!("{team}.example").replace('_', "-"), &[]).unwrap();
+        block_on(world.domains.add(&ProjectId::parse(app).unwrap(), &domain)).unwrap();
+    }
+    let rows = block_on(world.read_with_edges(&teams)).unwrap();
+    let nothing = MemoryJobs::default();
+    let waits: [&[&str]; 3] = [&["job_9", "job_6"], &["job_8", "job_7", "job_5"], &[]];
+    let pins: [&[&str]; 3] = [&["prj_9"], &["prj_8"], &[]];
+    for ((team, waits), pins) in teams.iter().zip(waits).zip(pins) {
+        let mut part = rows.of(team);
+        let projects = part.apps.as_ref().unwrap().projects.clone();
+        let jobs = block_on(part.waiting(&nothing, &projects, world.clock.now())).unwrap();
+        assert_eq!(jobs.iter().map(|job| job.id.to_string()).collect::<Vec<_>>(), waits, "{team}");
+        let pinned = part.apps.unwrap().pins.unwrap().pinned;
+        assert_eq!(pinned.keys().map(ToString::to_string).collect::<Vec<_>>(), pins, "{team}");
+    }
+}
+
+/// A build that fits nowhere starts to wait after the pass read.
+#[test]
+fn a_look_goes_by_what_waited_until_that_is_five_seconds_old() {
+    for (passed, read_again) in [(FRESH, false), (OLD_AFTER, true)] {
+        let world = World::new(4096, "2", ScalingMode::On);
+        let report = AgentReport { takes_memory: true, ..AgentReport::new("0.5.0", Some(4096)) };
+        assert!(
+            block_on(world.servers.seen(&id("srv_own"), &world.team, &report, world.clock.now())).unwrap()
+        );
+        let rows = block_on(world.read_with_edges(from_ref(&world.team))).unwrap();
+        world.waits(&world.team, "large");
+        world.clock.advance(passed);
+        let again = || world.read_with_edges(from_ref(&world.team));
+        let looked =
+            block_on(world.autoscaling().tick_on(&rows, again, |_| Some(&world.cloud), &test_release()))
+                .unwrap();
+        assert_eq!((looked.wrote.len(), looked.failed.len()), (usize::from(read_again), 0), "{looked:?}");
+        assert_eq!(world.machines(), usize::from(read_again), "after {passed:?}");
     }
 }

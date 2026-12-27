@@ -1,7 +1,7 @@
 //! Where the control plane keeps each team's edge (decision 0086, `specs/tla/EdgeAddress.tla`), beside the servers
 //! whose standings a change of it is judged against: whatever keeps servers keeps edges, under the same lock.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 
 use weft_domain::{EdgeAsked, EdgeRecord, ServerId, TeamId, Timestamp};
@@ -21,9 +21,14 @@ pub enum EdgeWritten {
     NotActive(ServerId),
 }
 
+/// What each of some teams has: its edge, none, or why it could not be read.
+pub type EdgeOfEach = BTreeMap<TeamId, Result<Option<EdgeRecord>, ServerStoreError>>;
+
 /// Each team's edge, by team.
 ///
-/// - `edge` reads a team's; `edges` every team's, by team.
+/// - `edge` reads a team's; `edges` every team's, by team, without one that does not read back.
+/// - `edges_of` answers for each of many teams what `edge` does, and for no other team. One that does not read back is that
+///   team's own failure, never "none", which would leave its servers free to remove, and costs no other team its answer.
 /// - `start_edge` records `record` at revision 1, only if its team has none and each server it names stands active
 ///   as the team's. No pass has read its address yet, whatever `record` says (`EdgeRecord::read_at`).
 /// - `choose_edge` writes a new holder and standby, only if the team's edge is at `revision`, is not ending, and
@@ -55,6 +60,21 @@ pub trait EdgeStore: Send + Sync {
     ) -> impl Future<Output = Result<Option<EdgeRecord>, ServerStoreError>> + Send;
 
     fn edges(&self) -> impl Future<Output = Result<Vec<EdgeRecord>, ServerStoreError>> + Send;
+
+    /// This reads each team's `edge`; a store that can answer in one read does so instead, and fails as a whole where that
+    /// read does.
+    fn edges_of(
+        &self,
+        teams: &[TeamId],
+    ) -> impl Future<Output = Result<EdgeOfEach, ServerStoreError>> + Send {
+        async move {
+            let mut each = EdgeOfEach::new();
+            for team in teams {
+                each.insert(team.clone(), self.edge(team).await);
+            }
+            Ok(each)
+        }
+    }
 
     fn start_edge(
         &self,

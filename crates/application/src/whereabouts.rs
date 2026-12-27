@@ -6,13 +6,13 @@
 use std::collections::BTreeSet;
 use std::slice::from_ref;
 
-use weft_domain::{EnvTarget, Move, Placement, Project, ProjectId, Spread};
+use weft_domain::{EnvTarget, Move, Placement, Project, ProjectId, ServerRecord, Spread};
 use weft_ports::{ActivityStore, Clock, DomainStore, Ids, MoveStore, ProjectStore, ServerStore, SpreadStore};
 
-use crate::autoscale_reads::AppRows;
+use crate::autoscale_reads::{AppRows, Pins};
 use crate::lingering::Lingering;
 use crate::moving::{MoveError, Moving};
-use crate::pinned::{Pinned, pinned_productions};
+use crate::pinned::Pinned;
 
 #[derive(Debug, Clone, Default)]
 pub struct Whereabouts {
@@ -51,19 +51,25 @@ where
         let spreads = self.servers.spreads_in(self.team).await?;
         let servers = self.servers.list(self.team).await?;
         let apps = AppRows::read(self.projects, self.servers, spreads, from_ref(self.team)).await?;
-        let apps = apps.of(self.team, &servers);
+        let mut apps = apps.of(self.team, &servers);
+        apps.pins = Some(self.pins(&apps, &servers).await?);
         Ok(self.whereabouts_by(apps).await?.1)
+    }
+
+    async fn pins(&self, apps: &AppRows, servers: &[ServerRecord]) -> Result<Pins, MoveError> {
+        Pins::read(self.domains, self.servers, self.published, apps, servers).await
     }
 
     /// The team's projects, and where their apps are, by `apps`, its part of what was read.
     pub(crate) async fn whereabouts_by(
         &self,
-        apps: AppRows,
+        mut apps: AppRows,
     ) -> Result<(Vec<Project>, Whereabouts), MoveError> {
-        let AppRows { projects, spreads, placements, moving } = apps;
-        let ids: Vec<ProjectId> = projects.iter().map(|project| project.id.clone()).collect();
-        let pinned = pinned_productions(self.domains, &ids, self.published).await?;
-        let lingering = self.lingering_among(&pinned, &placements).await?;
+        let Pins { pinned, lingering } = match apps.pins.take() {
+            Some(read) => read,
+            None => self.pins(&apps, &self.servers.list(self.team).await?).await?,
+        };
+        let AppRows { projects, spreads, placements, moving, .. } = apps;
         let only_builds = BTreeSet::new();
         Ok((projects, Whereabouts { placements, moving, pinned, lingering, spreads, only_builds }))
     }

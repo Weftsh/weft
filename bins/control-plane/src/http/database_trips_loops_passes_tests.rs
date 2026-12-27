@@ -9,7 +9,7 @@ use weft_adapter_fakes::{ManualClock, MemoryDns};
 use weft_application::{LookedAfter, NewProject, Rereads};
 use weft_domain::billing::quantity;
 use weft_domain::{
-    AgentReport, CloudKind, Found, PlanStanding, ProjectSlug, TeamBilling, TeamId, Timestamp,
+    AgentReport, CloudKind, CustomDomain, Found, PlanStanding, ProjectSlug, TeamBilling, TeamId, Timestamp,
     WebhookEventType,
 };
 use weft_ports::{Clock as _, ServerStore as _, UptimeProbe};
@@ -270,6 +270,27 @@ async fn a_look_whose_webhooks_have_every_event_costs_the_same_for_ten_servers_a
     let (few, many) = tokio::join!(a_look_with_all_told(1), a_look_with_all_told(10));
     assert!(few.1 >= 1 && many.1 >= few.1 + 9, "{} and {} offline", few.1, many.1);
     assert_eq!(many.0.trips.len(), few.0.trips.len(), "{:?}", many.0.trips);
+}
+
+/// What a pass of the autoscaler makes for `teams` teams of one, whose productions a domain pins to their server or not.
+async fn a_pass_over_pools(teams: usize, pinned: bool) -> usize {
+    let url = new_database(&format!("pools_{teams}_{pinned}")).await;
+    let world = World::on(&url, teams, 1).await;
+    for login in world.logins.iter().filter(|_| pinned) {
+        let project = world.state.projects().get(&team(login), teams::PROJECT).await.unwrap().id;
+        let apex = CustomDomain::parse(&format!("{login}.example"), &[]).unwrap();
+        weft_ports::DomainStore::add(&*world.state.custom_domains, &project, &apex).await.unwrap();
+    }
+    world.count("autoscaler").await.trips.len()
+}
+
+/// Each team with a domain at its server's address had its servers listed once more, and the moves off them read.
+#[tokio::test]
+async fn a_team_whose_production_is_pinned_costs_a_pass_no_more_than_one_whose_is_not() {
+    let (two, ten) = tokio::join!(a_pass_over_pools(2, false), a_pass_over_pools(10, false));
+    let (two_pinned, ten_pinned) = tokio::join!(a_pass_over_pools(2, true), a_pass_over_pools(10, true));
+    assert!(two_pinned > two, "{two_pinned} and {two}: what a server forwards was not asked");
+    assert_eq!(ten_pinned - two_pinned, ten - two, "{two} and {ten}, pinned {two_pinned} and {ten_pinned}");
 }
 
 /// Whether `trip` is a check's claim of its minute (`UptimeStore::claim`), which is all that a check does once the minute

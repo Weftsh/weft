@@ -29,10 +29,10 @@ which servers are destroyed: how old may a row be when a look goes by it, and wh
   moves. Retired servers are among the records: without its record, a server made in a cloud reads as one that never
   called in.
 
-`PoolRows` (`crates/application/src/autoscale_reads.rs`) holds what a pass read, when, and one team's part. Servers,
-those made in a cloud, cloud accounts, the autoscaler's last entries, buckets and where apps are (#1241) are read so now;
-#1242, #1243 and #1245 bring the rest. The spreads come first, and the age of all rows is counted from there. An app is a
-team's by its project or by its server.
+`PoolRows` (`crates/application/src/autoscale_reads.rs`) holds what a pass read, when, and one team's part. All but what
+#1243 and #1245 bring is there. The spreads come first, and the age of all rows is counted from there. An app is a
+team's by its project or by its server. A team whose edge does not read back has its upkeep, which asks for the edge itself,
+and its pool is not weighed (#1242).
 
 `specs/tla/Autoscaler.tla` and `specs/tla/ServerLifecycle.tla` hold as they are: a decision may be applied later than it was
 made, because the store judges it again, and a pass settles and destroys only its own team's.

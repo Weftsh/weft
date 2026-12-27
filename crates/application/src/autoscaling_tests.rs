@@ -5,8 +5,8 @@ use weft_adapter_fakes::{
     MemoryMetrics, MemoryProjects, MemoryServers, SequentialIds, TestSealer,
 };
 use weft_domain::{
-    AgentReport, CloudKind, EnvTarget, JobId, JobKind, Lease, Placement, Project, ProjectSlug, RepoRef,
-    RevisionId, ServerId, Standing, TeamId,
+    AgentReport, CloudKind, EnvTarget, Job, JobId, JobKind, Lease, Placement, Project, ProjectId,
+    ProjectSlug, RepoRef, RevisionId, ServerId, Standing, TeamId, Timestamp,
 };
 use weft_ports::ProjectStore;
 use weft_testkit::block_on;
