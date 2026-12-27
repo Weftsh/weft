@@ -57,9 +57,12 @@ fn the_count_that_decides_is_the_one_under_the_teams_lock() {
     let (world, [_, b]) = two_on_the_plan();
     world.call_in("srv_b2");
     let (team, now) = (b.clone(), world.clock.now());
+    // The fake looks once for each team, `team_b` last: the server calls in when the pass has read both.
     world.servers.after_the_next_look(move |servers| {
-        let late = ServerId::parse("srv_b3").unwrap();
-        block_on(servers.seen(&late, &team, &AgentReport::new("0.1.0", Some(4096)), now)).unwrap();
+        servers.after_the_next_look(move |servers| {
+            let late = ServerId::parse("srv_b3").unwrap();
+            block_on(servers.seen(&late, &team, &AgentReport::new("0.1.0", Some(4096)), now)).unwrap();
+        });
     });
     assert_eq!(world.pass(), [(b.clone(), set_to(3))]);
     assert_eq!(paid_for(&world, &b), (3, 3));
