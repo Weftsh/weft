@@ -82,3 +82,15 @@ arrive at once?
 A write told that too many wait before it (`429`, decision 0087) has changed nothing, and its answer says when to send it
 again. Kept under the key, that answer would be the retry's for a day. So a `429` gives the key back as a failure does,
 where nothing was written.
+
+## Changed 27 December 2026: taking a key is one statement, and tidying up never waits
+
+`take` deleted the caller's expired keys and then inserted the new one, so every write with a key waited for the database
+once more than it had to. Now one statement does both: `INSERT … ON CONFLICT DO UPDATE`, which changes the row there only
+where it has expired and clears its answer, and then the deletion of the caller's other expired keys. It is still the one
+atomic step of `specs/tla/Idempotency.tla`.
+
+The order matters. A statement has its own key first, and then deletes only the expired rows that no other request holds
+(`FOR UPDATE SKIP LOCKED`). With a plain `DELETE` beside the insert, two requests of one caller that each took an expired
+key and tidied up the other's waited for each other, and Postgres refused one of them (`deadlock detected`). What is
+passed over goes with the caller's next key, or with the sweep.

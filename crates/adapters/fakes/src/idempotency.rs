@@ -47,9 +47,10 @@ impl IdempotencyStore for MemoryIdempotency {
             return Err(IdempotencyStoreError::Unavailable("the fake keys were told to fail".to_owned()));
         }
         let mut records = lock(&self.0);
+        records.retain(|(whose, _), record| whose != scope || record.taken_at >= expired_before);
         let id = (scope.to_owned(), key.to_owned());
         match records.get(&id) {
-            Some(record) if record.taken_at >= expired_before => Ok(match &record.answer {
+            Some(record) => Ok(match &record.answer {
                 None => Taken::InFlight,
                 Some((status, body)) => Taken::Answered {
                     fingerprint: record.fingerprint.clone(),
@@ -57,7 +58,7 @@ impl IdempotencyStore for MemoryIdempotency {
                     sealed_body: body.clone(),
                 },
             }),
-            _ => {
+            None => {
                 records
                     .insert(id, Record { fingerprint: fingerprint.to_owned(), taken_at: now, answer: None });
                 Ok(Taken::Fresh)
