@@ -7,8 +7,8 @@ use std::sync::atomic::Ordering;
 use weft_domain::autoscale_even::EvenSeen;
 use weft_domain::moves::busy;
 use weft_domain::{
-    EnvTarget, Move, MoveEvent, MoveId, MovePhase, Need, Placement, ProjectId, ServerId, SpreadPhase,
-    Standing, TeamId, Timestamp, without_nul,
+    EnvTarget, Move, MoveCause, MoveEvent, MoveId, MovePhase, Need, Placement, ProjectId, ServerId,
+    SpreadPhase, Standing, TeamId, Timestamp, without_nul,
 };
 use weft_ports::{MoveStore, ServerStoreError};
 
@@ -128,6 +128,21 @@ impl MoveStore for MemoryServers {
         let moves = lock(&self.3);
         let its = moves.values().filter(|m| &m.project == project && m.environment == environment);
         Ok(its.max_by(|a, b| a.booked_at.cmp(&b.booked_at).then_with(|| a.id.cmp(&b.id))).cloned())
+    }
+
+    async fn cancelled_for_memory(
+        &self,
+        project: &ProjectId,
+        environment: EnvTarget,
+        since: Timestamp,
+    ) -> Result<Vec<Move>, ServerStoreError> {
+        let moves = lock(&self.3);
+        let its = moves.values().filter(|m| &m.project == project && m.environment == environment);
+        let refused = |m: &&Move| m.cause == MoveCause::Memory && m.phase == MovePhase::Cancelled;
+        let mut cancelled: Vec<Move> =
+            its.filter(refused).filter(|m| m.changed_at >= since).cloned().collect();
+        cancelled.sort_by(|a, b| b.changed_at.cmp(&a.changed_at).then_with(|| b.id.cmp(&a.id)));
+        Ok(cancelled)
     }
 
     async fn advance(

@@ -146,6 +146,8 @@ pub enum MoveCause {
     Drain,
     /// The autoscaler draining a server it made, as load drops.
     Autoscaler,
+    /// A deploy of the app needs more memory than its server has left (`BookForMemory` in `specs/tla/AppMemory.tla`).
+    Memory,
 }
 
 impl MoveCause {
@@ -153,11 +155,12 @@ impl MoveCause {
         match self {
             Self::Drain => "drain",
             Self::Autoscaler => "autoscaler",
+            Self::Memory => "memory",
         }
     }
 
     pub fn parse(text: &str) -> Option<Self> {
-        [Self::Drain, Self::Autoscaler].into_iter().find(|cause| cause.as_str() == text)
+        [Self::Drain, Self::Autoscaler, Self::Memory].into_iter().find(|cause| cause.as_str() == text)
     }
 }
 
@@ -205,14 +208,15 @@ impl Move {
     }
 
     /// Whether it holds on its target what the app needs there, by what it has `set_aside` where it is and whether the
-    /// target's agent takes figures (decision 0257). The autoscaler's never gives an app less than it has.
+    /// target's agent takes figures (decision 0257). The autoscaler's never gives an app less than it has. One for
+    /// memory gives it more, which only an agent that takes figures does.
     pub fn holds_what_it_needs(&self, set_aside: u64, takes_memory: bool) -> bool {
         let need = Need::running_with(self.environment, set_aside);
-        let there = match self.cause {
-            MoveCause::Autoscaler => need.never_less(takes_memory),
-            MoveCause::Drain => Some(need.memory_by_agent(takes_memory)),
-        };
-        there == Some(self.memory_mb)
+        match self.cause {
+            MoveCause::Autoscaler => need.never_less(takes_memory) == Some(self.memory_mb),
+            MoveCause::Drain => need.memory_by_agent(takes_memory) == self.memory_mb,
+            MoveCause::Memory => takes_memory && self.memory_mb > set_aside,
+        }
     }
 
     /// Whether the move touches `server`, leaving it or arriving.
