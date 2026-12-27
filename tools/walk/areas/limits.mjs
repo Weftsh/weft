@@ -101,7 +101,7 @@ await step("a server's own Weft lines reach the operator's PostHog only while it
   const on = await op("servers weft-logs srv_limits on", { code: 0 });
   includes(on.all, "PostHog project of whoever runs it");
   await sends("an app was slow to freeze first");
-  includes((await op("servers list", { code: 0 })).all, "sends Weft's own log lines");
+  includes((await op("servers list", { code: 0 })).all, "switched on to send Weft's own log lines");
   await op("servers weft-logs srv_limits off", { code: 0 });
   await sends("an app was slow to freeze between");
   await op("servers weft-logs srv_limits on", { code: 0 });
