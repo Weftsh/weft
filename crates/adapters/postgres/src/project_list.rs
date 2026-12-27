@@ -103,11 +103,7 @@ pub(crate) const LIST: &str = concat!(
     ", ",
     gathered!(
         revision_columns!(),
-        newest_routed!(concat!(
-            "project = ANY (ARRAY(SELECT project FROM moves WHERE team = $1 AND ",
-            holds_room!(),
-            "))"
-        )),
+        newest_routed!(concat!("SELECT project FROM moves WHERE team = $1 AND ", holds_room!())),
         "seq DESC"
     ),
     ", ",

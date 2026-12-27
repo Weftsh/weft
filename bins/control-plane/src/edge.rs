@@ -11,7 +11,7 @@ use tokio::sync::{Semaphore, watch};
 use tokio::time::{Instant, MissedTickBehavior};
 use weft_adapter_fetch::HttpProbe;
 use weft_adapter_postgres::Shares;
-use weft_application::{Answers, Brought, Edge, Look, ask_routers};
+use weft_application::{Answers, Brought, Edge, EdgeRead, Look, ask_routers};
 use weft_domain::{Activity, CloudKind, EdgeAsked, TeamId, Timestamp};
 use weft_ports::{Clock, EdgeStore, Ids, Sealer, UptimeProbe};
 
@@ -142,7 +142,8 @@ impl Default for EdgePlaces {
     }
 }
 
-/// The other half, for the teams whose address is in `cloud`: the provider brought to each record, then asked of every
+/// The other half, for the teams whose address is in `cloud`: the provider brought to each record, with no lock where the
+/// address rests by what is read here once for all of them (`EdgeRead`, decision 1253), then asked of every
 /// address that was asked of it and that no edge holds (`Edge::settle`). What each wrote in its team's activity log, or
 /// why it could not. A few teams at once (`EdgePlaces`), so one whose account is slow to answer for keeps the others from no look.
 /// `moving` is told of each team whose move the provider said yes to, at once. A team whose routing tables now say
@@ -156,13 +157,20 @@ async fn bring_every_team_in<S: Stores>(
         Ok(edges) => edges,
         Err(error) => return vec![(None, Err(error.to_string()))],
     };
-    let teams = edges.into_iter().filter(|edge| edge.cloud == cloud).map(|edge| edge.team).collect();
+    let edges = edges.into_iter().filter(|edge| edge.cloud == cloud).collect();
+    let (read, unread) = match EdgeRead::all(&*state.clouds, edges).await {
+        Ok(read) => (read, None),
+        Err(error) => (Vec::new(), Some((None, Err(error.to_string())))),
+    };
+    let teams = read.iter().map(|read| read.team().clone()).collect();
+    let mut read = read.into_iter();
     let brought = teams_together(state.database.edge_places.each, teams, |team| {
-        let (state, moving) = (state.clone(), moving.clone());
+        let (state, moving, read) = (state.clone(), moving.clone(), read.next());
         async move {
+            let Some(read) = read else { return Ok(Vec::new()) };
             let place =
                 state.database.edge_places.all.acquire().await.map_err(|closed| closed.to_string())?;
-            let brought = state.edge(&team).bring_provider(state.provider_in(cloud)?).await;
+            let brought = state.edge(&team).bring_unless_at_rest(state.provider_in(cloud)?, &read).await;
             drop(place);
             let Brought { changed, moving: moves, told } = brought;
             if moves {
@@ -176,6 +184,7 @@ async fn bring_every_team_in<S: Stores>(
         }
     });
     let mut done: Vec<Looked> = brought.await.into_iter().map(|(team, told)| (Some(team), told)).collect();
+    done.extend(unread);
     match state.servers.addresses_asked().await {
         Ok(mut asked) => {
             asked.retain(|asked| asked.cloud == cloud);

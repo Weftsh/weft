@@ -63,7 +63,8 @@ impl Drop for HeldBilling {
 }
 
 impl MemoryBilling {
-    /// Makes every later read of `team`'s billing fail (`true`), or work again (`false`).
+    /// Makes every later read of `team`'s billing fail (`true`), or work again (`false`): `billing`, and `billings`,
+    /// which holds it too.
     pub fn fail(&self, team: &TeamId, failing: bool) {
         let mut unread = lock(&self.unread);
         if failing {
@@ -89,6 +90,9 @@ impl BillingStore for MemoryBilling {
     }
 
     async fn billings(&self) -> Result<Vec<TeamBilling>, BillingStoreError> {
+        if !lock(&self.unread).is_empty() {
+            return Err(BillingStoreError::Unavailable("the fake billing was told to fail".to_owned()));
+        }
         Ok(lock(&self.billings).values().filter(|b| b.subscription.is_some()).cloned().collect())
     }
 

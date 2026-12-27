@@ -6,6 +6,7 @@ use weft_ports::{
     DeploymentStoreError, InService, KeyId, KeyedRevisions, KeyedServers, ServerOnKey, ServerStoreError,
 };
 
+use crate::deployments::answers_for_its_branch;
 use crate::deployments_row::unavailable as revisions_away;
 use crate::servers::unavailable as servers_away;
 use crate::{PgStores, corrupt};
@@ -13,6 +14,24 @@ use crate::{PgStores, corrupt};
 fn key_id(table: &str, text: &str) -> Result<KeyId, String> {
     KeyId::parse(text).ok_or_else(|| corrupt(table, format!("a key id that is not one: {text:?}")))
 }
+
+/// Every team's deployments in service, by production's alias or a branch's name, whose app is not on the key `$1`. The
+/// newest of each branch are found as `newest_routed!` finds them, but going from project to project too, by what was
+/// deployed: a project whose row is gone is not left out. Each comes with its key, so none is looked up a second time.
+pub(crate) const IN_SERVICE_OFF: &str = concat!(
+    "SELECT project, id FROM (",
+    "SELECT project, id, app_key FROM revisions",
+    " WHERE id = ANY (ARRAY(SELECT current FROM aliases WHERE current IS NOT NULL))",
+    " UNION (WITH RECURSIVE branches AS (",
+    "(SELECT project, branch, id, app_key FROM revisions WHERE ",
+    answers_for_its_branch!(),
+    " ORDER BY project, branch, seq DESC LIMIT 1) UNION ALL ",
+    "SELECT next.* FROM branches last CROSS JOIN LATERAL ",
+    "(SELECT project, branch, id, app_key FROM revisions WHERE (project, branch) > (last.project, last.branch) AND ",
+    answers_for_its_branch!(),
+    " ORDER BY project, branch, seq DESC LIMIT 1) next) SELECT project, id, app_key FROM branches)",
+    ") in_service WHERE app_key IS DISTINCT FROM $1 ORDER BY project, id"
+);
 
 impl KeyedServers for PgStores {
     async fn key_server(&self, server: &ServerId, key: &KeyId) -> Result<bool, ServerStoreError> {
@@ -81,16 +100,11 @@ impl KeyedRevisions for PgStores {
     }
 
     async fn in_service_off(&self, key: &KeyId) -> Result<Vec<InService>, DeploymentStoreError> {
-        let rows: Vec<(String, String)> = sqlx::query_as(concat!(
-            "SELECT project, id FROM revisions WHERE app_key IS DISTINCT FROM $1 AND (",
-            " id IN (SELECT current FROM aliases WHERE current IS NOT NULL)",
-            " OR id IN (SELECT DISTINCT ON (project, branch) id FROM revisions WHERE status = 'ready'",
-            " AND promoted_from IS NULL AND removed_at IS NULL ORDER BY project, branch, seq DESC)) ORDER BY project, id"
-        ))
-        .bind(key.as_str())
-        .fetch_all(&self.pool)
-        .await
-        .map_err(revisions_away)?;
+        let rows: Vec<(String, String)> = sqlx::query_as(IN_SERVICE_OFF)
+            .bind(key.as_str())
+            .fetch_all(&self.pool)
+            .await
+            .map_err(revisions_away)?;
         let bad = |e: &dyn std::fmt::Display| revisions_away(corrupt("revisions", e));
         // ast-grep-ignore: list-read-fails-whole
         rows.into_iter()

@@ -1,6 +1,8 @@
 //! The `IdempotencyStore` contract: `weft_testkit::idempotency_store_contract!((store, guard))`, or
 //! `(async make(), run)`.
 
+use std::collections::BTreeSet;
+
 use weft_domain::Timestamp;
 use weft_ports::{IdempotencyStore, Taken};
 
@@ -62,6 +64,22 @@ pub async fn forgets_what_is_past_its_time_though_its_caller_never_asks_again(st
     assert_eq!(store.take("alice", "new", "fp", at(21), NONE_EXPIRED).await.unwrap(), Taken::InFlight);
 }
 
+pub async fn says_which_of_many_keys_are_taken_in_one_scope(store: &impl IdempotencyStore) {
+    store.take("alice", "old", "fp", at(10), NONE_EXPIRED).await.unwrap();
+    for key in ["running", "answered", "given back", "not asked for"] {
+        store.take("alice", key, "fp", at(20), NONE_EXPIRED).await.unwrap();
+    }
+    store.answer("alice", "answered", 200, b"done".to_vec()).await.unwrap();
+    store.give_back("alice", "given back").await.unwrap();
+    store.take("bob", "free", "fp", at(20), NONE_EXPIRED).await.unwrap();
+    let asked = ["old", "running", "answered", "given back", "free"].map(str::to_owned);
+    let taken = store.taken("alice", &asked, at(20)).await.unwrap();
+    assert_eq!(taken, BTreeSet::from(["running", "answered"].map(str::to_owned)), "bob's is his own");
+    assert_eq!(store.taken("alice", &[], NONE_EXPIRED).await.unwrap(), BTreeSet::new());
+    // Asking took nothing.
+    assert_eq!(store.take("alice", "free", "fp", at(21), NONE_EXPIRED).await.unwrap(), Taken::Fresh);
+}
+
 #[macro_export]
 macro_rules! idempotency_store_contract {
     (async $make:expr, $run:path) => {
@@ -74,7 +92,8 @@ macro_rules! idempotency_store_contract {
                 keeps_keys_apart_by_scope,
                 frees_a_key_given_back_but_never_an_answered_one,
                 takes_a_key_afresh_once_its_record_expired,
-                forgets_what_is_past_its_time_though_its_caller_never_asks_again);
+                forgets_what_is_past_its_time_though_its_caller_never_asks_again,
+                says_which_of_many_keys_are_taken_in_one_scope);
         }
     };
     ($make:expr) => {
@@ -87,7 +106,8 @@ macro_rules! idempotency_store_contract {
                 keeps_keys_apart_by_scope,
                 frees_a_key_given_back_but_never_an_answered_one,
                 takes_a_key_afresh_once_its_record_expired,
-                forgets_what_is_past_its_time_though_its_caller_never_asks_again);
+                forgets_what_is_past_its_time_though_its_caller_never_asks_again,
+                says_which_of_many_keys_are_taken_in_one_scope);
         }
     };
 }

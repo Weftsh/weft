@@ -6,16 +6,16 @@ use std::collections::BTreeSet;
 use weft_domain::ProjectId;
 use weft_ports::{DeploymentStoreError, Standing};
 
-use crate::deployments::{joined_revision_columns, revision_columns};
+use crate::deployments::joined_revision_columns;
 use crate::deployments_row::{Row, revision, stood, unavailable};
 use crate::{PgStores, readable};
 
-/// The newest deployment of each of the projects `$1` names. It goes through all they ever deployed, so it is for the
-/// projects of a list, never for those of every team.
-const NEWEST: &str = concat!(
-    "SELECT DISTINCT ON (project) ",
-    revision_columns!(),
-    " FROM revisions WHERE project = ANY($1) ORDER BY project, seq DESC"
+/// The newest deployment of each of the projects `$1` names, looked up for each: of all its deployments only that is read.
+pub(crate) const NEWEST: &str = concat!(
+    "SELECT ",
+    joined_revision_columns!(),
+    " FROM (SELECT DISTINCT unnest($1::text[])) named (project) CROSS JOIN LATERAL ",
+    "(SELECT * FROM revisions WHERE project = named.project ORDER BY seq DESC LIMIT 1) r"
 );
 
 /// What the alias of each of the projects `$1` names serves: one deployment of each, whatever they deployed before. A

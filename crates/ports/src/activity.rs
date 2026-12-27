@@ -1,5 +1,6 @@
 //! Where the control plane keeps the activity log: what the platform did on its own, and why.
 
+use std::collections::BTreeSet;
 use std::future::Future;
 
 use weft_domain::{Activity, TeamId};
@@ -18,6 +19,8 @@ pub enum ActivityStoreError {
 ///   team's entries are never among them.
 /// - `recent_done_and_not` returns the newest `limit` of what was done and the newest `limit` of what was not (a dry
 ///   run, a request refused), together newest first: however many of one there are, the other's are among them.
+/// - `recent_by_of` gives what `recent_by` answers for each of many teams, by team, and newest first within each: the
+///   newest `limit` of each, however many another has. A team named twice is read once, and no other team's are given.
 pub trait ActivityStore: Send + Sync {
     fn record(&self, entry: Activity) -> impl Future<Output = Result<(), ActivityStoreError>> + Send;
 
@@ -39,4 +42,20 @@ pub trait ActivityStore: Send + Sync {
         by: &str,
         limit: usize,
     ) -> impl Future<Output = Result<Vec<Activity>, ActivityStoreError>> + Send;
+
+    /// This reads each team's `recent_by`; a store that can answer in one read does so instead.
+    fn recent_by_of(
+        &self,
+        teams: &[TeamId],
+        by: &str,
+        limit: usize,
+    ) -> impl Future<Output = Result<Vec<Activity>, ActivityStoreError>> + Send {
+        async move {
+            let mut all = Vec::new();
+            for team in teams.iter().collect::<BTreeSet<_>>() {
+                all.extend(self.recent_by(team, by, limit).await?);
+            }
+            Ok(all)
+        }
+    }
 }

@@ -236,7 +236,8 @@ pub trait DeploymentStore: Send + Sync {
     }
 
     /// What each of `projects` routes, for the routing tables servers ask for every few seconds. This reads each
-    /// one's revisions and alias in turn; a store that can answer in one read does so instead.
+    /// one's revisions and alias in turn; a store that can answer in one read does so instead. It goes through all they
+    /// ever deployed, so never for a pass over every team's projects: `in_production` says which of those are live.
     fn routed(
         &self,
         projects: &[ProjectId],

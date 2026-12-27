@@ -12,12 +12,12 @@ use std::future::ready;
 use std::sync::Arc;
 
 use weft_adapter_fakes::{
-    FakeGitHubApp, FakeReputation, FakeStripe, MemoryChangeFeed, MemoryInstallations, MemoryMailer,
-    PLAN_PRICE, RecordingAnalytics,
+    CannedProbe, FakeGitHubApp, FakeReputation, FakeStripe, MemoryChangeFeed, MemoryInstallations,
+    MemoryMailer, PLAN_PRICE, RecordingAnalytics,
 };
 use weft_adapter_fetch::HttpProbe;
-use weft_domain::{AgentReport, CloudKind, ServerId, Standing, TeamId};
-use weft_ports::ServerStore as _;
+use weft_domain::{AgentReport, CloudKind, EdgeAsked, ServerId, Standing, TeamId, Timestamp};
+use weft_ports::{ComputeProvider as _, EdgeStore as _, ServerStore as _};
 use weft_testkit::{heard_on_every_thread, traced_through};
 
 use self::passes::{Now, World};
@@ -39,11 +39,11 @@ const SIZES: [(usize, usize); 3] = [(2, 1), (2, 50), (10, 1)];
 /// Each loop that goes to the database by itself. A pass is one with something to look at and nothing to change. What a
 /// loop then does for an item that is due is no part of it: a webhook sent, an upload swept, a check of a production.
 const LOOPS: [Row; 21] = [
-    ("autoscaler", [31, 31, 135], Some(1239)),
+    ("autoscaler", [28, 28, 108], Some(1239)),
     ("billing", [3, 3, 11], Some(1229)),
     ("Stripe's events", [1, 1, 1], None),
     ("referrals", [1, 1, 1], None),
-    ("edge", [31, 31, 127], Some(1252)),
+    ("edge", [17, 17, 49], Some(1252)),
     ("background jobs' upkeep", [3, 3, 3], None),
     ("uploads' sweep", [1, 1, 1], None),
     ("gone previews' builds", [3, 3, 3], None),
@@ -53,7 +53,7 @@ const LOOPS: [Row; 21] = [
     ("moves", [7, 7, 7], None),
     ("servers' standing", [3, 3, 3], None),
     ("alerts", [1, 1, 1], None),
-    ("active teams", [20, 118, 92], Some(1234)),
+    ("active teams", [7, 7, 7], None),
     ("webhooks", [5, 5, 5], None),
     ("failover", [4, 4, 4], None),
     ("uptime", [8, 8, 8], None),
@@ -163,6 +163,43 @@ async fn a_pass_over_moves_that_cannot_look_is_left_to_the_next() {
         assert!(!turns.is_empty() && turns.iter().all(|(_, turn)| turn.is_err()), "{table}: {turns:?}");
         run(&url, &format!("ALTER TABLE away RENAME TO {table}")).await;
         assert_eq!(crate::moving::step_every_team(&state).await, still, "{table}");
+    }
+}
+
+/// An edge whose account or servers a pass cannot read waits for the next pass, said once and of no team, and an address
+/// that was asked for and that no edge holds is looked at all the same: given back, or said to be there still.
+#[tokio::test]
+async fn edges_whose_accounts_or_servers_cannot_be_read_wait_and_other_addresses_do_not() {
+    for (table, became) in [("cloud_servers", "gave "), ("team_cloud_accounts", "hetzner still holds ")] {
+        let url = new_database("edges_unreadable").await;
+        let state = teams::plane(&url).await;
+        teams::two_teams(&state, 1).await;
+        let team = TeamId::parse("team_octocat").unwrap();
+        let (cloud, kind) = (state.provider(CloudKind::Hetzner).unwrap(), CloudKind::Hetzner);
+        let release = super::super::servers::release(&state, &team);
+        let (made, _) = state.clouds(&team).create_server(cloud, kind, &release, None).await.unwrap();
+        let report = AgentReport { edge_ready: true, ..AgentReport::new("0.3.0", Some(4_096)) };
+        assert!(state.servers.seen(&made.id, &team, &report, state.clock.now()).await.unwrap());
+        state.edge(&team).enable(cloud, kind).await.unwrap();
+        let left = cloud.create_address("provider-token", "fra1", "left over").await.unwrap();
+        let asked = EdgeAsked {
+            team: team.clone(),
+            cloud: kind,
+            label: "left over".to_owned(),
+            at: Timestamp::from_millis(0),
+            before: Vec::new(),
+            made: Some((left.id, left.address)),
+            told: false,
+        };
+        state.servers.ask_address(&asked).await.unwrap();
+        run(&url, &format!("ALTER TABLE {table} RENAME TO {table}_away")).await;
+
+        let (probe, long_ago) = (CannedProbe::default(), Timestamp::from_millis(0));
+        let looked = crate::edge::edge_every_team(&state, &probe, long_ago).await;
+        let unread: Vec<_> = looked.iter().filter(|(whose, _)| whose.is_none()).collect();
+        assert!(unread.len() == 1 && unread[0].1.is_err(), "{table}: {looked:?}");
+        let wrote: Vec<_> = looked.iter().filter_map(|(_, told)| told.as_ref().ok()).flatten().collect();
+        assert!(wrote.len() == 1 && wrote[0].what.starts_with(became), "{table}: {looked:?}");
     }
 }
 

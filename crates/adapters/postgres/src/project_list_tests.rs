@@ -12,6 +12,7 @@ use weft_testkit::{heard_on_every_thread, traced_through};
 
 use super::{LIST, ProjectList};
 use crate::PgStores;
+use crate::deployments::newest_routed;
 use crate::tests::{fresh, run};
 
 const NOW: Timestamp = Timestamp::from_millis(50);
@@ -194,7 +195,7 @@ fn every_table_is_asked_for_the_team_s_rows_alone() {
     let mut asked = LIST.to_owned();
     for own in [
         "project = ANY (ARRAY(SELECT id FROM projects WHERE team = $1))",
-        "project = ANY (ARRAY(SELECT project FROM moves WHERE team = $1 AND phase IN ('booked', 'staged')))",
+        newest_routed!("SELECT project FROM moves WHERE team = $1 AND phase IN ('booked', 'staged')"),
         "projects p CROSS JOIN LATERAL (SELECT * FROM revisions WHERE project = p.id ORDER BY seq DESC LIMIT 1) r \
          WHERE p.team = $1",
     ] {
