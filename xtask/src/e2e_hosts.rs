@@ -52,7 +52,8 @@ pub(crate) fn problems_in(file: &str, text: &str) -> Vec<String> {
             }
             problems.push(format!(
                 "{file}:{number}: bare project host `{host}` in a shell command: take it from \
-                 `$(host {host})` or `H=$(host {host})` then `$H` (decision 0195, docs/e2e/stack.md)"
+                 `$(host {host})` or `H=$(host {host})` then `$H` (decision 0195, docs/e2e/stack.md), or end \
+                 the line with `# {BARE_OK} <why>` when it is meant as written"
             ));
         }
     }
@@ -122,11 +123,12 @@ fn split_comment(line: &str) -> (&str, &str) {
     let mut i = 0;
     let mut quote: Option<u8> = None;
     while let Some(&c) = bytes.get(i) {
+        // A backslash quotes the next character, except inside single quotes.
+        if c == b'\\' && quote != Some(b'\'') {
+            i += 2;
+            continue;
+        }
         if let Some(q) = quote {
-            if c == b'\\' && (q == b'"' || q == b'\'') && bytes.get(i + 1).is_some() {
-                i += 2;
-                continue;
-            }
             if c == q {
                 quote = None;
             }
@@ -186,7 +188,7 @@ fn production_at(code: &str, lower: &str, end: usize) -> Option<(usize, String)>
     if !is_bare_production(label) {
         return None;
     }
-    Some((start, format!("{}{FREE}", code.get(start..end)?)))
+    Some((start, format!("{}{}{FREE}", dollar(code, start), code.get(start..end)?)))
 }
 
 fn preview_at(code: &str, lower: &str, end: usize) -> Option<(usize, String)> {
@@ -195,11 +197,20 @@ fn preview_at(code: &str, lower: &str, end: usize) -> Option<(usize, String)> {
     if !is_bare_preview(label) {
         return None;
     }
-    Some((start, format!("{}{PREVIEW}", code.get(start..end)?)))
+    Some((start, format!("{}{}{PREVIEW}", dollar(code, start), code.get(start..end)?)))
+}
+
+/// The `$` of a label that begins with a variable, so that the fix an error names keeps it.
+fn dollar(code: &str, start: usize) -> &'static str {
+    if code.get(..start).is_some_and(|before| before.ends_with('$')) { "$" } else { "" }
 }
 
 fn label_start(lower: &str, end: usize) -> usize {
-    lower.get(..end).and_then(|before| before.rfind(|c: char| !label_char(c))).map_or(0, |i| i + 1)
+    let start =
+        lower.get(..end).and_then(|before| before.rfind(|c: char| !label_char(c))).map_or(0, |i| i + 1);
+    // `${X:-shop.weft.localhost}`: that hyphen is the shell's.
+    let falls_back = lower.get(..=start).is_some_and(|before| before.ends_with(":-"));
+    if falls_back { start + 1 } else { start }
 }
 
 fn label_char(c: char) -> bool {
@@ -245,9 +256,14 @@ fn resolved(code: &str, start: usize) -> bool {
         || command_takes(unquoted, "r")
 }
 
-/// `$name` / `${name}` before `.weft.localhost` after host/r: drop the `$` / `${` so the command is seen.
+/// `$name`, `${name}` or `${name:-` before the host, after host/r: dropped, so the command is seen.
 fn strip_shell_var(before: &str) -> &str {
     let before = before.trim_end_matches([' ', '\t', '"', '\'']);
+    if let Some((command, name)) = before.strip_suffix(":-").and_then(|rest| rest.rsplit_once("${"))
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+    {
+        return command;
+    }
     before.strip_suffix("${").or_else(|| before.strip_suffix('$')).unwrap_or(before)
 }
 

@@ -46,6 +46,9 @@ fn passes_host_r_wildcards_comments_markers_and_platform_hosts() {
         r#"r "$name.weft.localhost" /"#,
         r#"H=$(host "$n.weft.localhost")"#,
         "H=$(host $branch--shop.preview.weft.localhost)",
+        "curl https://$(host shop-checkout.weft.localhost)/",
+        "curl https://$(host ${X:-shop.weft.localhost})/",
+        r#"r "${X:-main--shop.preview.weft.localhost}" /"#,
         "# a certificate for hot.weft.localhost from the stack's authority",
         "curl --resolve $H:8443:127.0.0.1 https://$H:8443/burn  # was hot.weft.localhost",
         "MAP *.preview.weft.localhost 127.0.0.1:8443",
@@ -56,6 +59,38 @@ fn passes_host_r_wildcards_comments_markers_and_platform_hosts() {
         "curl http://www.weft.localhost/",
     ] {
         assert_eq!(bare_hosts(line), Vec::<String>::new(), "should pass: {line}");
+    }
+}
+
+#[test]
+fn flags_the_host_a_variable_falls_back_to() {
+    for (line, host) in [
+        ("curl https://${X:-shop.weft.localhost}/", "shop.weft.localhost"),
+        ("curl https://${X:-main--shop.preview.weft.localhost}/", "main--shop.preview.weft.localhost"),
+    ] {
+        assert_eq!(bare_hosts(line), [host], "{line}");
+    }
+}
+
+#[test]
+fn names_the_variable_in_a_host_it_refuses() {
+    for (line, host) in [
+        ("curl https://$n.weft.localhost/", "$n.weft.localhost"),
+        ("curl https://$b--shop.preview.weft.localhost/", "$b--shop.preview.weft.localhost"),
+    ] {
+        assert_eq!(bare_hosts(line), [host], "{line}");
+    }
+}
+
+/// A backslash quotes the next character, but none does inside single quotes.
+#[test]
+fn reads_quotes_as_a_shell_does() {
+    for line in [r"echo 'a\' '#' ; curl shop.weft.localhost", r"echo it\'s ; curl shop.weft.localhost # it's"]
+    {
+        assert_eq!(bare_hosts(line), ["shop.weft.localhost"], "{line}");
+    }
+    for line in [r"echo 'a\' # shop.weft.localhost", r"echo it\'s # shop.weft.localhost"] {
+        assert_eq!(bare_hosts(line), Vec::<String>::new(), "{line}");
     }
 }
 
@@ -73,7 +108,8 @@ fn regression_flow_90_resolve_before_1573_is_refused() {
     assert_eq!(found.len(), 2, "{found:?}");
     assert!(
         found[0].contains("main--shop.preview.weft.localhost")
-            && found[0].contains("$(host main--shop.preview.weft.localhost)"),
+            && found[0].contains("$(host main--shop.preview.weft.localhost)")
+            && found[0].contains("# weft-bare-host: <why>"),
         "{found:?}"
     );
 }
