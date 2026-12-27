@@ -1,6 +1,7 @@
 use std::path::Path;
 
-use super::{Body, SECRET_SETTINGS, SHAPES, found, lines};
+use super::{Body, MINTING, SECRET_SETTINGS, SHAPES, found, lines, minted, unknown};
+use crate::scan::{Strings, at_the_edges};
 
 const HEX: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
@@ -89,44 +90,64 @@ fn a_file_that_is_not_text_or_has_an_accent_in_its_name_is_read_too() {
     assert!(problems[0].starts_with("clé.log:2: "), "{}", problems[0]);
 }
 
-/// A new kind of key minted anywhere in the code needs its shape above, or a line here that says it is public.
+/// A tree whose code mints the five kinds there are, each as it is written there, and `more` in one more file.
+fn refused(file: &str, more: &str) -> Vec<String> {
+    let known = "const A: &str = \"wak1\";\nconst B: &str = \"wak2\";\nconst C: &str = \"wsa1.\";\n\
+                 const D: &str = \"wse1\";\nfn token() -> String {\n    format!(\"wbt_{}\", hex())\n}\n";
+    let tree = [("crates/domain/src/known.rs", known), (file, more)];
+    let files = tree.map(|(file, _)| file.to_owned());
+    unknown(&files, |file| Some(tree.iter().find(|(there, _)| *there == file)?.1.to_owned()))
+}
+
+/// The two forms keys are minted in, of kinds there are not.
+const NEW: [&str; 2] =
+    ["const KIND: &str = \"wzz1.\";", "fn new() -> String {\n    format!(\"wzz_{}\", hex())\n}"];
+
 #[test]
-fn mints_no_key_this_cannot_see() {
+fn a_kind_of_key_it_does_not_know_is_refused_wherever_keys_are_minted() {
+    for (new, kind) in NEW.into_iter().chain(["const KIND: &str = \"wzz1\";"]).zip(["wzz1", "wzz", "wzz1"]) {
+        for dir in MINTING {
+            let file = format!("{dir}new.rs");
+            let said = format!(
+                "{file}: mints keys that start with `{kind}`: add their shape to xtask/src/secret_shapes.rs"
+            );
+            assert_eq!(refused(&file, new), [said]);
+            let in_tests = format!("fn a() {{}}\n\n#[cfg(test)]\nmod tests {{\n    {new}\n}}\n");
+            assert!(refused(&file, &in_tests).is_empty(), "{in_tests}");
+        }
+        assert!(refused("crates/domain/src/new_tests.rs", new).is_empty());
+        assert!(refused("crates/ports/src/new.rs", new).is_empty());
+    }
+    let public = "const CLIENT_PREFIX: &str = \"wmc1.\";";
+    assert!(refused("crates/domain/src/oauth.rs", public).is_empty());
+}
+
+#[test]
+fn finding_too_few_kinds_is_refused_as_reading_none() {
+    let files = ["crates/domain/src/a.rs".to_owned()];
+    let four = "[\"wak1\", \"wak2\", \"wsa1\", \"wse1\", \"wmc1\"]";
+    for (text, found) in [("fn a() {}", "found 0 kinds"), (four, "found 4 kinds")] {
+        let problems = unknown(&files, |_| Some(text.to_owned()));
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].contains(found) && problems[0].contains("no longer reads"), "{problems:?}");
+    }
+}
+
+#[test]
+fn is_asked_the_hard_cases() {
+    for new in NEW {
+        at_the_edges(new, Strings::Read("a key's kind is written in a string"), |text| {
+            !refused("crates/domain/src/new.rs", text).is_empty()
+        });
+    }
+}
+
+/// `cargo xtask check` takes this look at every change, so none has to start this test.
+#[test]
+fn every_kind_weft_mints_is_known() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-    let public = ["wmc1"];
-    let mut kinds: Vec<(String, String)> = Vec::new();
-    for file in crate::scan::repo_files(root).unwrap() {
-        let minting = ["crates/domain/src/", "crates/adapters/crypto/src/", "crates/application/src/"];
-        if !file.ends_with(".rs")
-            || file.ends_with("_tests.rs")
-            || !minting.iter().any(|dir| file.starts_with(dir))
-        {
-            continue;
-        }
-        let text = std::fs::read_to_string(root.join(&file)).unwrap();
-        let text = crate::security::without_tests(&text);
-        for (at, _) in text.match_indices("\"w") {
-            let word: String = text[at + 1..].chars().take_while(char::is_ascii_alphanumeric).collect();
-            let next = text[at + 1 + word.len()..].chars().next();
-            let versioned = word.len() == 4
-                && word.ends_with(|c: char| c.is_ascii_digit())
-                && matches!(next, Some('"' | '.'));
-            let filled = word.len() == 3 && text[at + 1 + word.len()..].starts_with("_{");
-            if (versioned || filled) && !public.contains(&word.as_str()) {
-                kinds.push((word, file.clone()));
-            }
-        }
-    }
-    kinds.sort();
-    kinds.dedup_by(|a, b| a.0 == b.0);
-    assert!(kinds.len() >= 5, "the kinds Weft mints were not found: {kinds:?}");
-    for (kind, file) in kinds {
-        let known = SHAPES.iter().any(|(prefix, _)| prefix.trim_end_matches(['.', '_']) == kind);
-        assert!(
-            known,
-            "{file} mints keys that start with `{kind}`: add their shape to xtask/src/secret_shapes.rs"
-        );
-    }
+    let problems = minted(root, &crate::scan::repo_files(root).unwrap());
+    assert!(problems.is_empty(), "{problems:?}");
 }
 
 /// The rules that read code for a secret printed, or compared with `==`, know a secret by its name. One list, so that

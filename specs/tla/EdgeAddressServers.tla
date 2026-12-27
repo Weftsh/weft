@@ -32,6 +32,7 @@ VARIABLES
     want,       \* want[p]: the holder and the standby it chose
     faults,     \* faults[p]: what must never happen, that its choice would do
     target,     \* target[p]: the holder plane p read, to route the address to ("unlocked" only)
+    again,      \* the `routes` and `read` a read after a yes is about to write while the record is as it was, or Unasked
     going,      \* servers whose destroy has checked and not yet acted ("unlocked" only)
     building,   \* servers whose table is being built, the record read and with no part for them ("edgefirst" only)
     wrong       \* what must never happen and did
@@ -39,11 +40,12 @@ VARIABLES
 serverVars == <<agent, answers, phase>>
 recordVars == <<holder, standby>>
 placeVars == <<routes, read>>
-planeVars == <<pc, seen, want, faults, target>>
+planeVars == <<pc, seen, want, faults, target, again>>
 providerVars == <<provider, moving>>
 vars == <<serverVars, table, budget, recordVars, placeVars, providerVars, planeVars, going, building, wrong>>
 
 Nobody == <<None, None>>
+Unasked == <<>>
 
 Named(s) == s = holder \/ s = standby
 

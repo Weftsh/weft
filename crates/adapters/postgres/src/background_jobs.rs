@@ -22,7 +22,23 @@ macro_rules! columns {
     };
 }
 
-fn unavailable(error: impl std::fmt::Display) -> BackgroundJobError {
+/// The jobs that are neither done nor dead, in the words of the index `background_jobs_open`.
+macro_rules! still_open {
+    () => {
+        "state IN ('waiting', 'delivering')"
+    };
+}
+pub(crate) use still_open;
+
+/// Of the open jobs asked for, when the first comes due or its delivery's lease runs out.
+macro_rules! next_time {
+    () => {
+        "min(CASE WHEN state = 'waiting' THEN due ELSE lease_until END)"
+    };
+}
+pub(crate) use next_time;
+
+pub(crate) fn unavailable(error: impl std::fmt::Display) -> BackgroundJobError {
     BackgroundJobError::Unavailable(error.to_string())
 }
 
@@ -273,10 +289,12 @@ impl BackgroundJobStore for PgStores {
     }
 
     async fn next_due(&self, projects: &[ProjectId]) -> Result<Option<Timestamp>, BackgroundJobError> {
-        let next: Option<i64> = sqlx::query_scalar(
-            "SELECT min(CASE WHEN state = 'waiting' THEN due ELSE lease_until END) FROM background_jobs \
-             WHERE project = ANY($1) AND state IN ('waiting', 'delivering')",
-        )
+        let next: Option<i64> = sqlx::query_scalar(concat!(
+            "SELECT ",
+            next_time!(),
+            " FROM background_jobs WHERE project = ANY($1) AND ",
+            still_open!()
+        ))
         .bind(names(projects))
         .fetch_one(&self.pool)
         .await

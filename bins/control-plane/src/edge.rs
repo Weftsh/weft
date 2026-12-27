@@ -6,14 +6,18 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use tokio::sync::{Semaphore, watch};
 use tokio::time::{Instant, MissedTickBehavior};
 use weft_adapter_fetch::HttpProbe;
-use weft_application::{Answers, Edge, Look, ask_routers};
+use weft_adapter_postgres::Shares;
+use weft_application::{Answers, Brought, Edge, Look, ask_routers};
 use weft_domain::{Activity, CloudKind, EdgeAsked, TeamId, Timestamp};
 use weft_ports::{Clock, EdgeStore, Ids, Sealer, UptimeProbe};
 
 use crate::autoscaler::EVERY;
+use crate::cloud::Cloud;
+use crate::edge_again::read_again;
 use crate::side_by_side::teams_together;
 use crate::state::{AppState, Stores};
 
@@ -42,11 +46,17 @@ impl<S: Stores> AppState<S> {
             published: self.names_published.load(std::sync::atomic::Ordering::Relaxed),
         }
     }
+
+    /// `cloud`'s provider, or that there is none, as whoever looks at an edge there says it.
+    pub(crate) fn provider_in(&self, cloud: CloudKind) -> Result<&Cloud, String> {
+        self.provider(cloud)
+            .ok_or_else(|| format!("this control plane reaches no {} account", cloud.as_str()))
+    }
 }
 
 /// What one look came to: whose edge it was, or no team's where the store itself could not be read, with what it wrote in
 /// that team's activity log or why it could not look.
-type Looked = (Option<TeamId>, Result<Vec<Activity>, String>);
+pub(crate) type Looked = (Option<TeamId>, Result<Vec<Activity>, String>);
 
 /// The first half of a look at every team's edge: what each wrote in its activity log, or why it could not look. It
 /// asks no provider, so none can keep a team waiting, and one team's failure never keeps the others from their look. The
@@ -126,30 +136,43 @@ impl EdgePlaces {
 }
 
 impl Default for EdgePlaces {
+    /// What a control plane has that is told nothing of its database, so that tests in memory have no more.
     fn default() -> Self {
-        Self::among(16)
+        Self::among(Shares::default().locks())
     }
 }
 
 /// The other half, for the teams whose address is in `cloud`: the provider brought to each record, then asked of every
 /// address that was asked of it and that no edge holds (`Edge::settle`). What each wrote in its team's activity log, or
 /// why it could not. A few teams at once (`EdgePlaces`), so one whose account is slow to answer for keeps the others from no look.
-async fn bring_every_team_in<S: Stores>(state: &AppState<S>, cloud: CloudKind) -> Vec<Looked> {
+/// `moving` is told of each team whose move the provider said yes to, at once. A team whose routing tables now say
+/// another server of the address is announced: its servers fetch them.
+async fn bring_every_team_in<S: Stores>(
+    state: &AppState<S>,
+    cloud: CloudKind,
+    moving: &UnboundedSender<TeamId>,
+) -> Vec<Looked> {
     let edges = match state.servers.edges().await {
         Ok(edges) => edges,
         Err(error) => return vec![(None, Err(error.to_string()))],
     };
     let teams = edges.into_iter().filter(|edge| edge.cloud == cloud).map(|edge| edge.team).collect();
     let brought = teams_together(state.database.edge_places.each, teams, |team| {
-        let state = state.clone();
+        let (state, moving) = (state.clone(), moving.clone());
         async move {
-            let _place =
+            let place =
                 state.database.edge_places.all.acquire().await.map_err(|closed| closed.to_string())?;
-            let provider = state
-                .provider(cloud)
-                .ok_or_else(|| format!("this control plane reaches no {} account", cloud.as_str()))?;
-            let brought = state.edge(&team).bring_provider(provider).await;
-            brought.map(|told| told.into_iter().collect()).map_err(|e| e.to_string())
+            let brought = state.edge(&team).bring_provider(state.provider_in(cloud)?).await;
+            drop(place);
+            let Brought { changed, moving: moves, told } = brought;
+            if moves {
+                // Nobody listens where one look is taken by itself (`edge_every_team`).
+                let _ = moving.send(team.clone());
+            }
+            if changed {
+                state.changes.announce(Some(&team)).await;
+            }
+            told.map(|told| told.into_iter().collect()).map_err(|e| e.to_string())
         }
     });
     let mut done: Vec<Looked> = brought.await.into_iter().map(|(team, told)| (Some(team), told)).collect();
@@ -182,15 +205,16 @@ async fn settle_each<S: Stores>(state: &AppState<S>, asked: Vec<EdgeAsked>) -> V
 }
 
 /// One look at every team's edge, both halves of it and one cloud after another, for whoever takes the loop's turn
-/// itself: what each team wrote in its activity log, and why any could not look.
+/// itself: what each team wrote in its activity log, and why any could not look. No address is read again after it.
 pub async fn edge_every_team<S: Stores, U: UptimeProbe>(
     state: &AppState<S>,
     probe: &U,
     started: Timestamp,
 ) -> Vec<Looked> {
     let mut done = choose_every_team(state, probe, started, || ()).await;
+    let (moving, _) = unbounded_channel();
     for cloud in CloudKind::ALL {
-        done.extend(bring_every_team_in(state, cloud).await);
+        done.extend(bring_every_team_in(state, cloud, &moving).await);
     }
     done
 }
@@ -218,7 +242,7 @@ pub(crate) async fn run_every<S: Stores, U: UptimeProbe>(
 }
 
 /// Says what each look changed or why it failed, the team named where it was one's.
-fn say(looked: Vec<Looked>) {
+pub(crate) fn say(looked: Vec<Looked>) {
     for (whose, outcome) in looked {
         let team = whose.as_ref().map(tracing::field::display);
         match outcome {
@@ -248,10 +272,15 @@ async fn choose<S: Stores, U: UptimeProbe>(
     }
 }
 
+/// `cloud`'s own loop, and beside it the reads after each move it asked for, which it never waits for.
 async fn bring<S: Stores>(state: &AppState<S>, cloud: CloudKind, mut chosen: watch::Receiver<()>) {
-    while chosen.changed().await.is_ok() {
-        say(bring_every_team_in(state, cloud).await);
-    }
+    let (moving, named) = unbounded_channel();
+    let looks = async move {
+        while chosen.changed().await.is_ok() {
+            say(bring_every_team_in(state, cloud, &moving).await);
+        }
+    };
+    tokio::join!(looks, read_again(state, cloud, named));
 }
 
 #[cfg(test)]

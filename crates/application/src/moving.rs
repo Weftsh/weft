@@ -286,7 +286,7 @@ where
         apps: &[EnvTarget],
         why: &str,
     ) -> Result<bool, MoveError> {
-        let moving = self.servers.moving().await?;
+        let moving = self.servers.moving_in(self.team).await?;
         let arriving = moving.into_iter().find(|m| {
             m.phase.holds_room() && &m.to == server && &m.project == project && apps.contains(&m.environment)
         });

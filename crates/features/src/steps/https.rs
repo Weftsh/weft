@@ -15,7 +15,7 @@ async fn asks_for_certificates(world: &mut Weft) {
     world.router_state.clone().expect("no server is connected").issue_certificates().await;
 }
 
-/// Writes in the router's table which server the edge address is at, as nothing on the control plane says it yet (#480).
+/// Writes in the router's table which server the edge address is at, in place of the control plane.
 /// Every name leads to 127.0.0.1 here (`AlwaysResolves`), so that is the address.
 fn edge_address_at(world: &Weft, server: &str) {
     let routes = world.agent_data.as_ref().expect("no server is connected").path().join("routes.json");

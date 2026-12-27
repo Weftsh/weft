@@ -37,6 +37,29 @@ pub struct ServerList {
     pub hygiene: Vec<ServerHygiene>,
 }
 
+/// The newest move of each production with a domain off each of the team's servers not removed, over or not, gathered.
+/// `$production` and `$retired` are the parameters with those two words.
+macro_rules! last_off {
+    ($production:literal, $retired:literal) => {
+        gathered!(
+            move_columns!(),
+            concat!(
+                "(SELECT DISTINCT ON (from_server, project) ",
+                move_columns!(),
+                " FROM moves WHERE environment = ",
+                $production,
+                " AND project = ANY (ARRAY(SELECT project FROM domains WHERE ",
+                of_the_team!(),
+                ")) AND from_server IN (SELECT id FROM servers WHERE team = $1 AND standing <> ",
+                $retired,
+                ") ORDER BY from_server, project, booked_at DESC, id DESC) newest"
+            ),
+            "from_server, project"
+        )
+    };
+}
+pub(crate) use last_off;
+
 /// The team is `$1`. Whether Weft holds a key for a connected server is asked as yes or no: neither the sealed key nor
 /// the server's own leaves the database for a list.
 pub(crate) const LIST: &str = concat!(
@@ -51,19 +74,7 @@ pub(crate) const LIST: &str = concat!(
     ", ",
     gathered!("domain, project", concat!("domains WHERE ", of_the_team!()), "domain"),
     ", ",
-    gathered!(
-        move_columns!(),
-        concat!(
-            "(SELECT DISTINCT ON (from_server, project) ",
-            move_columns!(),
-            " FROM moves WHERE environment = $4 \
-              AND project = ANY (ARRAY(SELECT project FROM domains WHERE ",
-            of_the_team!(),
-            ")) AND from_server IN (SELECT id FROM servers WHERE team = $1 AND standing <> $5) \
-              ORDER BY from_server, project, booked_at DESC, id DESC) newest"
-        ),
-        "from_server, project"
-    ),
+    last_off!("$4", "$5"),
     ", ",
     gathered!(move_columns!(), concat!("moves WHERE team = $1 AND ", in_flight!()), "booked_at, id"),
     ", ",
@@ -186,4 +197,4 @@ fn listed(all: &Gathered) -> Result<ServerList, serde_json::Error> {
 
 #[cfg(test)]
 #[path = "server_list_tests.rs"]
-mod tests;
+pub(crate) mod tests;

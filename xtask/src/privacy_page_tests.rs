@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use super::{PAGE, REFERRAL, SOURCE, problems, value};
+use super::{ANALYTICS_ID, LOG_LINES, PAGE, REFERRAL, SOURCE, function, problems, value};
 use crate::scan::{Strings, at_the_edges};
 
 const PAGE_ROWS: &str = r#"
@@ -12,8 +12,42 @@ const PAGE_ROWS: &str = r#"
     { name: "PostHog data", period: "12 months" },
   "If you follow somebody's referral link, a cookie remembers their code for 90 days.",
   "We remember where you first came from for 90 days.",
+  "We also send PostHog the actions a team takes in Weft, under an ID that does not say who the team is.",
+  "They name your team by that same ID and can hold a project's ID.",
 "#;
 const COOKIE: &str = "document.cookie = `${name}=${value};path=/;max-age=${60 * 60 * 24 * 90};samesite=lax`;";
+
+const MAKES_THE_ID: &str = r#"
+impl AnalyticsKey {
+    /// `anon_` and 24 hexadecimal characters.
+    pub(crate) fn id_of(&self, team: &TeamId) -> String {
+        let digest = sha256_hex(format!("{}{team}", self.0).as_bytes());
+        format!("anon_{}", digest.get(..24).unwrap_or_default())
+    }
+}
+
+impl<S: Stores> AppState<S> {
+    pub(crate) fn analytics_id(&self, team: &TeamId) -> String {
+        self.database.analytics_key.id_of(team)
+    }
+}
+"#;
+const NAMES_BY_THE_ID: &str = r#"
+impl Kept {
+    /// What may leave of `line`, with its team under the id PostHog knows it by.
+    fn leaving(&self, mut line: LogLine) -> LeavingLine {
+        for (name, value) in &mut line.fields {
+            if name == "team"
+                && let (Some(key), FieldValue::Text(team)) = (&self.teams, value)
+                && let Ok(own) = TeamId::parse(team)
+            {
+                *team = key.id_of(&own);
+            }
+        }
+        line.leaving()
+    }
+}
+"#;
 
 /// The tree as it was when the page was written, with `changed` in place of one file.
 fn read(changed: (&str, Option<&str>)) -> impl Fn(&str) -> Option<String> {
@@ -25,6 +59,8 @@ fn read(changed: (&str, Option<&str>)) -> impl Fn(&str) -> Option<String> {
             PAGE => PAGE_ROWS,
             REFERRAL => COOKIE,
             SOURCE => "const KEPT_DAYS: number = 90;",
+            ANALYTICS_ID => MAKES_THE_ID,
+            LOG_LINES => NAMES_BY_THE_ID,
             "crates/domain/src/session.rs" => {
                 "pub const SESSION_LENGTH: Duration = Duration::from_secs(12 * 60 * 60);"
             }
@@ -112,6 +148,51 @@ fn refuses_a_page_that_changed_while_the_code_did_not() {
     assert_eq!(found.len(), 1, "{found:?}");
 }
 
+/// The page said for a day that the id can hold a GitHub username, after it no longer could (#1095). The other way round is
+/// the one that misleads: the id says who the team is again, and the page still says that it does not.
+#[test]
+fn refuses_a_team_sent_by_name_while_the_page_says_it_is_not() {
+    for (file, text, was, is) in [
+        // The id as it was before #988: the team's own, which holds a login.
+        (ANALYTICS_ID, MAKES_THE_ID, "self.database.analytics_key.id_of(team)", "team.to_string()"),
+        // Made without the key, anybody can try every login.
+        (ANALYTICS_ID, MAKES_THE_ID, r#"format!("{}{team}", self.0)"#, r#"format!("{team}")"#),
+        (ANALYTICS_ID, MAKES_THE_ID, r#""anon_{}", "#, r#""anon_{team}_{}", "#),
+        (
+            ANALYTICS_ID,
+            MAKES_THE_ID,
+            "let digest",
+            "if team.is_shared() { return team.to_string(); }\n        let digest",
+        ),
+        // A line as it was before #1070: its team as it was written.
+        (LOG_LINES, NAMES_BY_THE_ID, "*team = key.id_of(&own);", ""),
+        (LOG_LINES, NAMES_BY_THE_ID, "*team = key.id_of(&own);", "// *team = key.id_of(&own);"),
+        (LOG_LINES, NAMES_BY_THE_ID, r#"name == "team""#, r#"name == "teams""#),
+    ] {
+        assert!(text.contains(was), "{was}");
+        let found = with(file, &text.replace(was, is));
+        assert_eq!(found.len(), 1, "{is}: {found:?}");
+        assert!(found[0].contains(file) && found[0].contains(PAGE), "{found:?}");
+    }
+}
+
+#[test]
+fn refuses_a_page_that_no_longer_says_what_a_team_is_sent_as() {
+    let old = PAGE_ROWS.replace("under an ID that does not say who the team is.", "under a team ID.");
+    let found = with(PAGE, &old);
+    assert_eq!(found.len(), 1, "{found:?}");
+    let old = PAGE_ROWS.replace("They name your team by that same ID", "They can name your team and project");
+    let found = with(PAGE, &old);
+    assert_eq!(found.len(), 1, "{found:?}");
+}
+
+/// How rustfmt breaks a line and what a comment says change nothing that is sent.
+#[test]
+fn passes_code_that_is_only_laid_out_anew() {
+    let anew = MAKES_THE_ID.replace("let digest = ", "// The key first.\n        let digest =\n            ");
+    assert_eq!(with(ANALYTICS_ID, &anew), Vec::<String>::new());
+}
+
 #[test]
 fn refuses_what_it_cannot_read() {
     for (file, text) in [
@@ -123,6 +204,9 @@ fn refuses_what_it_cannot_read() {
         (REFERRAL, "`${name};path=/`"),
         (SOURCE, "const KEPT_DAYS: number = lasting();"),
         (REFERRAL, "`max-age=${60 * 60 * 24 * 90};` + `max-age=${60};`"),
+        (LOG_LINES, "fn leaves(&self) {}"),
+        (LOG_LINES, "    fn leaving(&self, mut line: LogLine) -> LeavingLine {"),
+        (LOG_LINES, &NAMES_BY_THE_ID.repeat(2)),
     ] {
         assert_eq!(with(file, text).len(), 1, "{text}");
     }
@@ -131,6 +215,8 @@ fn refuses_what_it_cannot_read() {
         ("crates/ports/src/metrics.rs", 1),
         (REFERRAL, 1),
         (SOURCE, 1),
+        (ANALYTICS_ID, 2),
+        (LOG_LINES, 1),
         (PAGE, 1),
     ] {
         assert_eq!(problems(read((file, None))).len(), facts, "{file}");
@@ -141,4 +227,7 @@ fn refuses_what_it_cannot_read() {
 fn is_asked_the_hard_cases() {
     let bad = "pub const KEPT_METRIC_MINUTES: u64 = 48 * 60;";
     at_the_edges(bad, Strings::Skipped, |text| value(text, "KEPT_METRIC_MINUTES") == Some(48 * 60));
+    let bad = "fn id_of(&self) -> String {\n    self.0.clone()\n}";
+    let read = Strings::Read("what an id is made of stands in a string");
+    at_the_edges(bad, read, |text| function(text, "id_of").is_some());
 }

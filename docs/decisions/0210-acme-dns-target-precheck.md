@@ -172,11 +172,14 @@ A failover starts an app on another server at once, and the edge address (decisi
 router there asks for the app's certificate, the name leads to an address still routed to the dead server, and the
 authority refuses. The name leads to the same address before and after the move, so nothing told the router that it was
 worth asking again: walked on the real programs, visitors waited 48 seconds after the address had moved, and with waits
-of 20 minutes it could be that long. The rule is now as follows; issues #480 (the control plane) and #477 (the router)
-build it.
+of 20 minutes it could be that long. The rule is now as follows.
 
 - **Every server's routing table says where the edge address is** (`RoutingTable.edge_at`): the address, and the server
-  the provider was last read to have it at. While the address is being moved it names no server.
+  the provider was last read to have it at. While the address is being moved it names no server. After the provider's
+  yes to a move, the control plane that asked reads the address again every 2 seconds, for at most 20, and the team's
+  servers are told as soon as what the table says of it changes. Such a read asks for no move and takes no lock: a
+  provider may take half a minute to answer, and the lock is one of a few connections to the database (0244). What it
+  found is written only while the edge's record is as it was before.
 - **A refusal remembers the server the table named when the order began**, or that it named none.
 - **When the table names a server, and another than that, the name is asked for at the router's next look.** If that is
   refused too, it counts on in the row. A table that names no server ends no wait.

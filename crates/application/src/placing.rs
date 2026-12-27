@@ -19,6 +19,8 @@ use weft_domain::{
 };
 use weft_ports::{Clock, MoveStore, ServerStore, ServerStoreError, SpreadStore};
 
+use crate::prebuilds::projects_of;
+
 /// An app: a project's production, or its previews.
 pub type App = (ProjectId, EnvTarget);
 
@@ -238,9 +240,10 @@ impl<S: ServerStore + MoveStore + SpreadStore + ?Sized, C: Clock + ?Sized> Placi
         Ok(room_of(&records, placements, &moving, spreads, None, self.clock.now()))
     }
 
-    /// Where the apps `deploys` build are, as `server` asks: placed on it, or nowhere yet, the oldest deploy's first.
+    /// Where the apps `deploys` build are, as `server` asks: placed on it, or nowhere yet, the oldest deploy's first. The
+    /// placements of those apps' projects alone are read.
     pub async fn placed(&self, server: &ServerId, deploys: &[&Job]) -> Result<Placed, ServerStoreError> {
-        let placements = self.servers.placements().await?;
+        let placements = self.servers.placements_of(&projects_of(deploys)).await?;
         let mut placed = Placed::default();
         for app in deploys.iter().map(|job| app_of(job)) {
             match placements.iter().find(|p| is_of(p, &app)) {
@@ -257,7 +260,8 @@ impl<S: ServerStore + MoveStore + SpreadStore + ?Sized, C: Clock + ?Sized> Placi
 
     /// Places on `server`, one of `team`'s, the first of `apps` that goes to it before the team's other servers, and
     /// says which: one app at most, since it builds one at a time (`Placement.tla`'s `must-fail-all`). None when each
-    /// goes elsewhere, or another server placed it first. `ours` are the team's projects, whose figures the apps take.
+    /// goes elsewhere, or another server placed it first. `ours` are the team's projects, every one of them, as `where_to`
+    /// takes them: the apps are theirs, and so is all that takes room on the team's servers.
     pub async fn place_one(
         &self,
         server: &ServerId,
@@ -266,11 +270,11 @@ impl<S: ServerStore + MoveStore + SpreadStore + ?Sized, C: Clock + ?Sized> Placi
         apps: &[App],
         at_work: &AtWork,
     ) -> Result<Option<App>, ServerStoreError> {
-        let (now, figures) = (self.clock.now(), Figures::of(ours));
-        let spreads = self.servers.spreads().await?;
-        let mut placements = self.servers.placements().await?;
+        let (now, figures, ids) = (self.clock.now(), Figures::of(ours), ids_of(ours));
+        let spreads = self.servers.spreads_of(&ids).await?;
+        let mut placements = self.servers.placements_of(&ids).await?;
         let records = self.servers.list(team).await?;
-        let moving = self.servers.moving().await?;
+        let moving = self.servers.moving_in(team).await?;
         for app in apps {
             if placements.iter().any(|p| is_of(p, app)) {
                 continue;

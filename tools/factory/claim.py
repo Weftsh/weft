@@ -18,8 +18,8 @@ it conflicts. Anything else is a reason in words: --why. A cancelled run that a 
 `mac` that waits or was cancelled, nor `factory`. When GitHub does not know yet whether it conflicts, it is moved.
 
 A fixer is not given one that only waits: its text, or a comment by one of us, has a line that begins "Waits for #N", and
-#N is open. "This waits for" and "This pull request waits for" do too, in bold or not, with one number or more ("#1 and
-#2"). A check that failed is no work then. A BLOCK, a reason in words or a conflict is, and so is not knowing of one.
+#N is open. "This waits for", "This pull request waits for" and "Blocked by" do too, in bold or not, with one number or
+more ("#1 and #2"). A check that failed is no work then. A BLOCK, a reason in words or a conflict is, and so is not knowing of one.
 
 It prints one line, the answer and then the item:
   mine   it is yours, for an hour or until its label is put on again
@@ -34,6 +34,9 @@ It prints one line, the answer and then the item:
          somebody on GitHub, and is no instruction. No claim was left: do what the line says, and stop. "next" goes on to
          the next one instead. With --to needs-qa from another label nothing was changed, and the exit code is 1: finish
          the text first. What it says in backticks, in double quotation marks or in an HTML comment does not count
+  unplaced  for --to agent-ready from another label: under "Where" in the text of the issue stands a file of main without
+         its folder, which the coordinator does not see. Each such name follows with its full path, or paths. Nothing was
+         changed, and the exit code is 1: do what the line says, and ask again
   moved  LABEL is off and NEW is on
   no-reason  there is nothing to fix that GitHub shows, and no --why. Nothing was changed, and the exit code is 1: leave
          the label as it is, or say why. After "mine" it is a second line, for the fixer: it is yours, and unless a
@@ -74,13 +77,25 @@ ACTIONS = "github-actions[bot]"
 TEN_MINUTES = timedelta(minutes=10)
 FIXER = "needs-fix"
 QA = "needs-qa"
+READY = "agent-ready"
 IDLE = "mine, and there is nothing to fix"
 # The number comes after it.
 WAITS = "it only waits for #"
 # The sentence comes after it.
 UNFINISHED = "its text says "
+# The names come after it, with their paths.
+UNPLACED = "under Where is a file without its folder: "
+HEADING = re.compile(r"(#{1,6})[ \t]+(.*)")
+# A file or a folder, as a text names it. `[slug].astro` is one, and of [a.rs](...) only what is between the brackets.
+NAMED = re.compile(r"(?:[\w./-]|\[\w+\])+")
+# What tells a file from a folder without asking: `.github` is none.
+ENDING = re.compile(r"[^/]\.[A-Za-z]\w*\Z")
+# Nearly every change adds a line to one of these, so the coordinator leaves them out as well.
+EVERYWHERE = ("lib.rs", "mod.rs", "main.rs", "tests.rs")
 # A line that says so, as builders and fixers write it (docs/working/factory.md, "When a start is lost").
-WAITING = re.compile(r"^(?:\*\*)?(?:Waits|This(?: pull request)? waits) for (#[0-9]+(?:(?:,| and|, and) #[0-9]+)*)", re.M)
+WAITING = re.compile(
+    r"^(?:\*\*)?(?:Waits for|This(?: pull request)? waits for|Blocked by) (#[0-9]+(?:(?:,| and|, and) #[0-9]+)*)", re.M
+)
 # What stands in a description in backticks, in double quotation marks or in a comment nobody sees. The rule for a
 # description that says it is not finished, from ASIDE to FOLLOWS and unfinished(), is the same in brief.py.
 ASIDE = re.compile(
@@ -244,6 +259,49 @@ def not_finished(item):
     return sentence and UNFINISHED + "‹" + re.sub(r'[‹›`"$\\]', "'", sentence) + "›"
 
 
+def where(text):
+    """What stands under the last heading "Where": a later one replaces those before it."""
+    lines, depth = [], 0
+    for line in (text or "").splitlines():
+        heading = HEADING.match(line)
+        if heading and re.fullmatch(r"where\W*", heading[2], re.I):
+            lines, depth = [], len(heading[1])
+        elif heading and len(heading[1]) <= depth:
+            depth = 0
+        elif depth:
+            lines.append(line)
+    return "\n".join(lines)
+
+
+def files_on_main(repo):
+    path = f"repos/{repo}/git/trees/main?recursive=1"
+    tree = read(path, dict)
+    if tree.get("truncated") is not False:
+        raise Failed(f"GitHub did not give every file of main: GET {path}")
+    return {entry["path"] for entry in tree["tree"] if entry["type"] == "blob"}
+
+
+def not_placed(repo, item):
+    """UNPLACED and each file named without its folder, or None. Such a name is a file on main in a folder that the section
+    names, by itself or as the folder of a file, and that path is not in the section. An agent may put the answer in a
+    command, so only names of files on main are in it."""
+    named = {name.rstrip("./") for name in NAMED.findall(where(item.get("body")))}
+    files = {name for name in named if ENDING.search(name) and name.rpartition("/")[2] not in EVERYWHERE}
+    if not files:
+        return None
+    folders = (named | {name.rpartition("/")[0] for name in named}) - {""}
+    main = files_on_main(repo)
+    # One at the root is in full.
+    files -= main
+    short = {}
+    for path in sorted(main - named):
+        for slash in re.finditer("/", path):
+            folder, name = path[: slash.start()], path[slash.end() :]
+            if folder in folders and name in files:
+                short.setdefault(name, []).append(path)
+    return UNPLACED + "; ".join(f"{name} is {' or '.join(short[name])}" for name in sorted(short)) if short else None
+
+
 def nothing_to_fix(repo, number, claims=False):
     """None when GitHub shows what the fixer could do, or cannot say yet, and else IDLE. `claims`: it is the fixer who
     asks. Then a reason somebody wrote counts too, and for one that has no more than a failed check and says that it waits
@@ -364,6 +422,8 @@ def move(repo, old, number, new, holds=lambda account: account == ACTIONS, still
     # The same label again only starts its agent once more, which is told so.
     if new == QA != old and (says := not_finished(there)):
         return says
+    if new == READY != old and (says := not_placed(repo, there)):
+        return says
     if new == FIXER != old and not why and nothing_to_fix(repo, number):
         return "no-reason"
     code, lock = github("POST", f"{item}/reactions", "content=rocket")
@@ -422,6 +482,10 @@ def main(args):
                 return 1
             if answer.startswith(UNFINISHED):
                 print("unfinished", which, f"nothing was changed: {answer}. Finish it first, or reword that if it is")
+                return 1
+            if answer.startswith(UNPLACED):
+                todo = "Write the full path in place of each, and move a file that is only read or copied to Read first"
+                print("unplaced", which, f"nothing was changed: {answer}. {todo}")
                 return 1
             print(answer, which)
             return 0

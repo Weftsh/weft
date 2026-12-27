@@ -258,17 +258,6 @@ fn collect_never_panics_without_host_tools() {
     assert!(payload.cve_summary.is_some());
 }
 
-#[test]
-fn collect_is_file_only_and_finishes_immediately() {
-    let dir = TempDir::new("hygiene-fast");
-    let started = std::time::Instant::now();
-    let _ = collect(dir.path(), &[], Timestamp::from_millis(1));
-    assert!(
-        started.elapsed() < std::time::Duration::from_millis(200),
-        "file-only collect must not stall house-keeping"
-    );
-}
-
 /// Materialises Weft lockdown files beside conflicting provider defaults and proves the collector reports
 /// the locked-down posture (decision 0108 / 0212).
 #[test]

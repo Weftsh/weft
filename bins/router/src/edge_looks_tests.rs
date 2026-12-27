@@ -6,15 +6,18 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::body::Body;
-use axum::extract::Request;
+use axum::extract::{ConnectInfo, Request};
 use axum::http::StatusCode;
+use axum::response::Response;
+use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use weft_adapter_fakes::TestCa;
 use weft_testkit::TempDir;
 
 use super::tests::{HOST, app, passes_shop, server, shop, visit};
 use crate::challenges::{First, first};
-use crate::{Certificates, Forwarder, RouterState, router};
+use crate::crossing::tests::{HERE, THERE, key as kept, router_at, serve_there};
+use crate::{Certificates, Forwarder, RouterState, router, signed_pass};
 
 const VISITOR: [u8; 4] = [198, 51, 100, 7];
 
@@ -95,4 +98,84 @@ async fn asks_the_server_an_app_runs_on_for_a_challenge_by_the_table_that_no_lon
     let answered = first(&edge, challenge.body(Body::empty()).unwrap(), HOST).await;
     let First::Answered(answer) = answered else { panic!("a challenge is answered before anything else") };
     assert_eq!(answer.status(), StatusCode::OK);
+}
+
+/// This router, by a table that lists the key of the one that runs shop, at 127.0.0.2, and its data and that key.
+async fn beside_srv_2(mut table: Value) -> (Arc<RouterState>, TempDir, String, [TempDir; 2]) {
+    let keys = TempDir::new("router-edge-keys");
+    let ((here, here_says), there_keys) = (kept(&keys), TempDir::new("router-edge-keys"));
+    let (there, there_says) = kept(&there_keys);
+    let forwards = [json!({"id": "srv_1", "address": HERE, "router_key": here_says})];
+    let runs = json!({"routes": [shop()], "forwarders": [HERE], "routers": forwards});
+    let there_dir = server(&runs, Some(&app("srv_2").await));
+    let port = serve_there(&there_dir, router_at(&there_dir, 1, Some(&there))).await;
+    table["routers"] = json!([{"id": "srv_2", "address": THERE, "router_key": there_says}]);
+    let dir = server(&table, None);
+    (router_at(&dir, port, Some(&here)), dir, there_says, [there_dir, keys])
+}
+
+/// The table after a change: nothing of shop, and no other server's key.
+fn forgets(dir: &TempDir) {
+    write(dir, &json!({"routes": []}));
+}
+
+/// A visitor's request for shop, as `serve::handle` hands it on.
+fn asked() -> Request {
+    let mut request = Request::get("/cart").header("host", HOST).body(Body::empty()).unwrap();
+    request.extensions_mut().insert(ConnectInfo(SocketAddr::from((VISITOR, 50_000))));
+    crate::firewall::note_visitor(&mut request, &[]);
+    request
+}
+
+/// shop's own answer, from srv_2, to the visitor it was told of over the channel.
+async fn answered(response: Response) {
+    let status = response.status();
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    let body = String::from_utf8_lossy(&body);
+    assert_eq!((status, &*body), (StatusCode::OK, "srv_2 | /cart | 198.51.100.7"));
+}
+
+fn passes_shop_there() -> Value {
+    json!({"routes": [], "edge": {"address": "203.0.113.10", "passes": [{"host": HOST, "to": THERE}]}})
+}
+
+/// As visitors of an app that moved are led to its new server, the table changes between the look that chose the old one
+/// and the word said to it: unsigned, that server closed the visitor's connection (CI run 51787918895).
+#[tokio::test]
+async fn signs_a_connection_for_the_server_it_chose_whatever_the_table_says_by_then() {
+    let (here, dir, there_says, _kept) = beside_srv_2(passes_shop_there()).await;
+    let to = super::passed_to(&here, HOST).unwrap();
+    forgets(&dir);
+    let (visitor, reached) = ("198.51.100.7:50000".parse().unwrap(), "203.0.113.10:443".parse().unwrap());
+    let header = super::said(&here, (visitor, reached), &to);
+    let own = here.forwarder.hop().unwrap().public_key();
+    assert_eq!(signed_pass::check(&header, &own, &there_says, super::second(&here)), Ok(()));
+}
+
+#[tokio::test]
+async fn sends_a_plain_request_over_the_channel_to_the_server_it_chose_whatever_the_table_says_by_then() {
+    let (here, dir, _, _kept) = beside_srv_2(passes_shop_there()).await;
+    let to = super::to_pass(&here, HOST, &asked()).unwrap();
+    forgets(&dir);
+    answered(super::send_on(&here, &to, HOST, asked()).await).await;
+}
+
+#[tokio::test]
+async fn sends_a_request_over_the_channel_to_where_its_app_moved_whatever_the_table_says_by_then() {
+    let mut left = shop();
+    left["moving"] = json!({"part": "forwarding", "id": "mov_1", "to": THERE});
+    let (here, dir, _, _kept) = beside_srv_2(json!({"routes": [left]})).await;
+    let (route, _, _, to) = here.match_route(HOST, false).unwrap();
+    forgets(&dir);
+    answered(crate::moving::answer(&here, HOST, (route, to), asked()).await.0).await;
+}
+
+#[tokio::test]
+async fn sends_a_request_over_the_channel_to_where_its_app_is_spread_whatever_the_table_says_by_then() {
+    let mut spread = shop();
+    spread["servers"] = json!([{"id": "srv_2", "address": THERE, "runs": ["rev_1"]}]);
+    let (here, dir, _, _kept) = beside_srv_2(json!({"routes": [spread]})).await;
+    let (route, matched, _, to) = here.match_route(HOST, false).unwrap();
+    forgets(&dir);
+    answered(crate::spread_on::answer(&here, HOST, (route, to), matched.unwrap(), asked()).await.0).await;
 }

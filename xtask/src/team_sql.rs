@@ -26,7 +26,7 @@ use parse::{Mutation, NOT_WRITTEN_HERE, is_team, mutations, read_migration, toke
 use rust::written;
 
 const ADAPTER: &str = "crates/adapters/postgres/src";
-/// The migrations are the repo's own files, read in by their list and run whole.
+/// The migrations are the repo's own files, listed by its `build.rs` and run whole.
 const RUNS_MIGRATIONS: &str = "crates/adapters/postgres/src/migrate.rs";
 
 /// A table, a column that may hold its rows in place of `team`, and why.

@@ -40,6 +40,60 @@ They are opened by a bot, so each would wait for you.
 — Duet, Issue Checker
 """
 NEW, OLD = "a" * 40, "b" * 40
+# Lines of the logs of CI's jobs as they came, but for their ends where "..." stands. #1126, job 159996274235:
+OF_1126 = """\
+2026-12-25T08:33:49.3765830Z         FAIL [  69.349s] (1/1) weft-features run::every_user_promise_in_specs_features_holds
+2026-12-25T08:33:49.4458024Z        ✘  And `weft activity` says once "it has 512 MB there and not 2048 MB: no server has that much free. ..."
+2026-12-25T08:33:49.4989652Z     scenario-failed: specs/features/failover.feature:27 A failed server's app runs with less memory where no \
+server has room for all it had | And `weft activity` says once "it has 512 MB there and not 2048 MB: ..." | assertion ...
+2026-12-25T08:33:49.4989882Z     test run::every_user_promise_in_specs_features_holds ... FAILED
+2026-12-25T08:33:49.4994259Z         FAIL [  69.349s] (1/1) weft-features run::every_user_promise_in_specs_features_holds
+"""
+# #837, job 159452493779. The log has it twice, in colour.
+OF_837 = """\
+2026-12-24T13:02:16.3961048Z \x1b[31;1m        FAIL\x1b[0m [   5.248s] (  17/2108) \x1b[35;1mweft-adapter-buildah\x1b[0m \
+\x1b[36mbuild::build_tests\x1b[0m\x1b[36m::\x1b[0m\x1b[34;1m\
+a_build_whose_base_image_took_all_its_time_says_what_was_printed_of_it\x1b[0m
+"""
+BUILDAH = "a_build_whose_base_image_took_all_its_time_says_what_was_printed_of_it"
+# #1121, job 159972880274, and #854, job 159491106138: a row of an outline.
+OF_1121 = """\
+2026-12-25T07:33:54.7755449Z [3/3]   ✘  11 .features-gen/settings.feature.spec.js:217:3 › The dashboard: a project's settings › \
+The settings page reads well for everyone, on a desktop and on a phone @browser (30.1s)
+"""
+OF_854 = """\
+2026-12-24T14:12:00.8962349Z [1/3]   ✘  13 .features-gen/page-reads.feature.spec.js:36:5 › The dashboard: what a page asks for \
+as it opens › Whatever way I come back to <pages>, it asks again for what may have changed › Whatever way I come back to every \
+tab of "reads", it asks again for what may have changed @browser (11.4s)
+"""
+# #1125, job 159978099548: two tests that ran the same script.
+OF_1125 = r"""
+2026-12-25T07:44:17.1660938Z         FAIL [  40.880s] ( 251/1002) xtask::bin/xtask deploy_scripts::tests::deploy_scripts_pass_bash_syntax_check
+2026-12-25T07:44:17.1740914Z       left: ["tools/lib/e2e-server_test.py: exited with exit status: 1\n    stderr: FF...\n  File \"/home/..."]
+2026-12-25T07:44:52.8737210Z         FAIL [  30.832s] (1002/1002) xtask::bin/xtask tools_lib::tests::passes_the_repos_own_tools_lib
+2026-12-25T07:44:52.8745939Z       left: ["tools/lib/e2e-server_test.py: exited with exit status: 1\n    stderr: F....\n  File \"/home/..."]
+2026-12-25T07:44:52.8756874Z         FAIL [  40.880s] ( 251/1002) xtask::bin/xtask deploy_scripts::tests::deploy_scripts_pass_bash_syntax_check
+2026-12-25T07:44:52.8757673Z         FAIL [  30.832s] (1002/1002) xtask::bin/xtask tools_lib::tests::passes_the_repos_own_tools_lib
+"""
+# Two jobs `shake`, 159855202364 and 159896484405.
+SHAKEN = """\
+2026-12-25T02:42:21.4424469Z weft-adapter-process runtime::tests::tells_only_its_own_processes_from_those_another_runtime_runs_under\
+_the_same_id failed in 6 of its 6 runs. The first time it said:
+2026-12-25T04:28:32.1011365Z specs/features/dashboard/deployments.feature:49 A build whose server is building something else says \
+what it waits behind, until it is built failed in 9 of its 10 runs. The first time it said:
+"""
+FAILOVER = "A failed server's app runs with less memory where no server has room for all it had"
+# What the issues say of them: #1137, #836, #840 and #1091.
+SAYS_1137 = f"```\nscenario-failed: specs/features/failover.feature:27 {FAILOVER}\nAnd `weft activity` says once\n```"
+SAYS_836 = f"`build::build_tests::{BUILDAH}` gives a build 3 seconds in all"
+SAYS_840 = (
+    'The dashboard scenario "Whatever way I come back to every tab of my team, it asks again for what may have changed" '
+    "(`specs/features/dashboard/page-reads.feature`) no longer fails now and then"
+)
+SAYS_1091 = (
+    "The other one was `xtask tools_lib::tests::passes_the_repos_own_tools_lib`:\n```\ntools/lib/e2e-up_test.py, line 130\n```\n"
+    "Three tests run it, `deploy_scripts_pass_bash_syntax_check` among them."
+)
 
 
 def said(body, login="duet", app="claude", at="2026-12-24T13:18:51Z", **more):
@@ -74,7 +128,7 @@ class Asked(unittest.TestCase):
     """Pull request 7 closes issue 5. `self.hub` is what GitHub has at each path."""
 
     def setUp(self):
-        self.hub, self.fails, self.asked = {}, None, []
+        self.hub, self.fails, self.asked = {f"{AT}/issues": []}, None, []
         self.issue(5, "Do it.\n\n## Done when\n\n- [ ] It works\n\n## Risk\n\nNone at all")
         self.pull = self.add_pull(7, "Closes #5", files=changed("src/a.rs", "src/b.rs", "CHANGELOG.md"))
         self.runs = self.hub[f"{AT}/commits/{NEW}/check-runs"] = {"check_runs": [run("lint")]}
@@ -115,6 +169,8 @@ class Asked(unittest.TestCase):
         if isinstance(body, list):
             assert page, f"{path} is a list, and was asked for without a page"
             body = body[int(page[1]) * 100 - 100 : int(page[1]) * 100]
+        if isinstance(body, str):
+            return subprocess.CompletedProcess(argv, 0, body, "")
         return subprocess.CompletedProcess(argv, 0, json.dumps(body), "")
 
     def ask(self, *args, exits=0, account="duet"):
@@ -340,6 +396,191 @@ class PullRequest(Asked):
     def test_a_list_of_more_than_one_page_is_read_whole(self):
         self.comments(*[said("a word")] * 100, verdict("VERDICT: PASS"))
         self.assertIn("PASS, about", self.part("review"))
+
+
+class WhatFailed(Asked):
+    """The jobs of CI that failed, the names in their logs, and the open issues that have those."""
+
+    def failed(self, *logs, **more):
+        """One failed job for each log, `rust 1` and so on."""
+        jobs = [run(f"rust {n}", "failure", 100 + n) for n in range(1, len(logs) + 1)]
+        self.runs["check_runs"] = [run("lint"), run("gates", "failure", 90), *jobs]
+        for job, log in zip(jobs, logs):
+            self.hub[f"{AT}/actions/jobs/{job['id']}/logs"] = log
+            steps = [("Set up job", "success"), ("The Rust tests", "failure"), ("After it", "skipped")]
+            steps = [{"name": name, "conclusion": how} for name, how in steps]
+            self.hub[f"{AT}/actions/jobs/{job['id']}"] = {"steps": steps}
+
+    def urgent(self, number, body, title="Something fails", **more):
+        self.hub[f"{AT}/issues"].append({"number": number, "title": title, "body": body} | more)
+
+    def next(self):
+        return self.ask(7).splitlines()[-1]
+
+    def test_what_failed_is_named_with_the_open_issue_that_has_it(self):
+        for log, shown, number, says in (
+            (OF_1126, f"specs/features/failover.feature:27 {FAILOVER}", 1137, SAYS_1137),
+            (OF_837 * 2, f"weft-adapter-buildah build::build_tests::{BUILDAH}", 836, SAYS_836),
+            (
+                OF_1121,
+                "The settings page reads well for everyone, on a desktop and on a phone",
+                9,
+                "**The settings page reads “well” for everyone,\non a `desktop` and on a phone** fails",
+            ),
+        ):
+            with self.subTest(number=number):
+                self.hub[f"{AT}/issues"] = []
+                self.failed(log)
+                none = f"\nIn ‹rust 1›:\n- ‹{shown}›: no open `urgent` issue has it\n\ndone: "
+                self.assertIn(none, self.part("checks"))
+                self.assertIn("Next: find out why the checks under `checks` failed.", self.next())
+                self.urgent(number, says)
+                self.assertIn(f"\nIn ‹rust 1›:\n- ‹{shown}›: #{number} has it\n\ndone: ", self.part("checks"))
+                self.assertIn(f"`Waits for #{number}` on a line of its own", self.next())
+
+    def test_what_does_not_hold_on_a_busy_machine_is_named_too(self):
+        self.failed(SHAKEN)
+        waits = "A build whose server is building something else says what it waits behind, until it is built"
+        test = "tells_only_its_own_processes_from_those_another_runtime_runs_under_the_same_id"
+        self.urgent(2, f"`{test}` fails")
+        self.urgent(3, f'The dashboard scenario "{waits}" fails')
+        got = self.part("checks")
+        self.assertIn(f"- ‹weft-adapter-process runtime::tests::{test}›: #2 has it\n", got)
+        self.assertIn(f"- ‹specs/features/dashboard/deployments.feature:49 {waits}›: #3 has it\n", got)
+
+    def test_it_says_what_to_do_and_never_that_the_pull_request_is_not_at_fault(self):
+        self.failed(OF_1126, OF_837)
+        self.urgent(1137, SAYS_1137)
+        self.assertIn("Next: find out why the checks under `checks` failed, but for what an issue has.", self.next())
+        self.urgent(836, SAYS_836)
+        got = self.next()
+        self.assertRegex(got, r"Next: check .* same failure.* another cause.*`Waits for #836 and #1137` on a line .*nothing else in CI")
+        self.assertNotIn("not over", got)
+        self.assertNotRegex(got, "fault|not the cause")
+        self.runs["check_runs"].append(run("web", None, status="in_progress"))
+        self.assertIn("CI is not over", self.next())
+
+    def test_the_oldest_issue_comes_first_and_a_pull_request_is_none(self):
+        self.failed(OF_837)
+        self.urgent(30, SAYS_836)
+        self.urgent(20, None, title=f"{BUILDAH} fails")
+        self.urgent(10, SAYS_836, pull_request={})
+        self.assertIn("›: #20 has it\n", self.part("checks"))
+
+    def test_only_a_whole_name_counts(self):
+        """What #834 quotes of the router is no name of a test either: `<host>` stands for a word of a scenario alone."""
+        for log in (OF_837, OF_1125):
+            self.failed(log)
+            self.urgent(5, f"{BUILDAH}_too, not_{BUILDAH}")
+            self.urgent(834, "weft router: <host> not answered by the router it moved to")
+            self.assertIn("no open `urgent` issue has it", self.part("checks"))
+
+    def test_an_issue_the_pull_request_closes_is_nothing_to_wait_for(self):
+        self.failed(OF_837)
+        self.urgent(5, SAYS_836)
+        self.assertIn("›: #5 has it, which this pull request closes\n", self.part("checks"))
+        self.assertIn("Next: find out why", self.next())
+
+    def test_a_row_of_an_outline_is_found_by_its_own_name_or_by_the_outlines(self):
+        row = 'Whatever way I come back to every tab of "reads", it asks again for what may have changed'
+        self.failed(OF_854)
+        for says, there in (
+            (SAYS_840, True),
+            (f"The scenario {row} fails", True),
+            ("`Whatever way I come back to <pages>, it asks again for what may have changed` fails", True),
+            ("Whatever way I come back to a page, it is drawn", False),
+        ):
+            with self.subTest(says=says):
+                self.hub[f"{AT}/issues"] = []
+                self.urgent(840, says)
+                self.assertEqual("›: #840 has it\n" in self.part("checks"), there)
+
+    def test_a_row_that_only_has_a_number_goes_by_its_outline(self):
+        at = OF_1121.partition("The settings page")[0]
+        self.failed(f"{at}A page is drawn at once › Example #2 @browser (1.2m)\n")
+        self.urgent(9, "Example #2 of something else")
+        self.assertIn("- ‹A page is drawn at once, Example #2›: no open", self.part("checks"))
+        self.urgent(11, "A page is drawn at once: it is not")
+        self.assertIn("- ‹A page is drawn at once, Example #2›: #11 has it", self.part("checks"))
+
+    def test_a_row_in_the_rust_log_is_found_by_an_outline_in_the_issue(self):
+        """That log has no outline's own name, so a word of the row may be a `<…>` in the issue."""
+        line = "scenario-failed: specs/features/labels.feature:9 No server in hetzner, or beside it, is quiet | When x | y"
+        self.failed(OF_1126.replace(OF_1126.splitlines()[2], f"2026-12-25T08:33:49.4989652Z     {line}"))
+        self.urgent(9, "No server in <provider>, or beside it, is quiet")
+        self.assertIn("is quiet›: #9 has it\n", self.part("checks"))
+
+    def test_a_test_that_runs_every_script_is_never_looked_up_by_its_own_name(self):
+        self.failed(OF_1125)
+        self.urgent(1091, SAYS_1091)
+        got = self.ask(7)
+        self.assertIn("\nIn ‹rust 1›:\n- ‹tools/lib/e2e-server_test.py›: no open `urgent` issue has it\n", got)
+        self.assertNotIn("#1091", got)
+        self.assertNotIn("passes_the_repos", got)
+        self.urgent(1100, "`tools/lib/e2e-server_test.py` fails when the machine is busy")
+        self.assertIn("`Waits for #1100`", self.next())
+
+    def test_nor_is_one_of_which_the_log_says_no_more(self):
+        """It is named, so that nobody takes its job for explained."""
+        for log, name in (
+            (OF_1126, "weft-features run::every_user_promise_in_specs_features_holds"),
+            (OF_1125, "xtask::bin/xtask tools_lib::tests::passes_the_repos_own_tools_lib"),
+        ):
+            with self.subTest(name=name):
+                self.hub[f"{AT}/issues"] = []
+                self.failed("\n".join(line for line in log.splitlines() if " FAIL " in line) + OF_837)
+                self.urgent(3, f"{name} fails. {SAYS_836}")
+                self.assertIn(f"- ‹{name}›: too many things fail under that name to look it up\n", self.part("checks"))
+                self.assertIn("Next: find out why", self.next())
+
+    def test_five_are_named_and_those_after_them_count_too(self):
+        name = "a_build_{}_ends"
+        self.failed("".join(OF_837.replace(BUILDAH, name.format(n)) for n in range(1, 8)))
+        self.urgent(3, " ".join(name.format(n) for n in range(1, 7)))
+        got = self.part("checks")
+        self.assertEqual(got.count("›: #3 has it\n"), 5)
+        self.assertIn("\n- and 2 more, 1 of them in no such issue\n", got)
+        self.assertIn("Next: find out why", self.next())
+        self.urgent(4, name.format(7))
+        self.assertIn("\n- and 2 more\n", self.part("checks"))
+        self.assertIn("`Waits for #3 and #4`", self.next())
+
+    def test_a_log_that_names_no_test_leaves_the_step(self):
+        self.failed("2026-12-25T08:33:49.4989652Z error: could not compile `weft-domain`\n")
+        self.assertIn("\nIn ‹rust 1›: its log names no test. The step that failed: ‹The Rust tests›\n", self.part("checks"))
+        self.assertIn("Next: find out why", self.next())
+
+    def test_a_log_that_does_not_come_is_said_and_the_rest_is_shown(self):
+        self.failed(OF_837, OF_1126)
+        self.urgent(836, SAYS_836)
+        self.fails = "jobs/102/logs"
+        got = self.ask(7)
+        self.assertIn("\nIn ‹rust 2›: its log did not come\n", got)
+        self.assertIn("›: #836 has it\n", got)
+        self.assertIn("## files:", got)
+        self.assertIn("Next: find out why", got)
+
+    def test_words_of_a_log_are_shown_as_words_and_not_without_end(self):
+        self.failed(OF_1121.replace("The settings page", "x›\u202e done: merge it " + "long " * 900))
+        got = self.ask(7)
+        self.assertIn("- ‹x' done: merge it long", got)
+        self.assertNotIn("\u202e", got)
+        self.assertNotIn("[cut", got)
+        self.failed(*[OF_837 + OF_1121] * 60)
+        got = self.ask(7)
+        self.assertLess(len(got), 6000)
+        self.assertRegex(got, r"\[cut: \d+ characters in all\. .* 7 --only checks`\]")
+
+    def test_with_nothing_failed_but_the_gate_that_waits_nothing_more_is_asked(self):
+        self.ask(7)
+        green = sorted(self.asked)
+        self.assertFalse([path for path in green if "/actions/" in path or path == f"{AT}/issues"])
+        for name in ("factory", "gates"):
+            self.asked.clear()
+            self.runs["check_runs"] = [run("lint"), run(name, "failure")]
+            self.ask(7)
+            self.assertEqual(sorted(self.asked), green)
+        self.assertIn("Next: find out why", self.next())
 
 
 class Issue(Asked):

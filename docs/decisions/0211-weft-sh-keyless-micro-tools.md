@@ -16,7 +16,9 @@ agents, and what may a keyless domain tool never do?
 - **Source tagging.** Callers send `X-Weft-Tool-Source: web-widget` from site widgets, or omit it (default
   `agent-api`). Every 200 body echoes `source`. PostHog events (`weft_tool_*`) carry `source`, a truncated
   `user_agent`, and only non-sensitive properties (counts, grades, droplet slug — never domains, Dockerfile text,
-  or PII).
+  or PII). Of a `vercel.json`'s unsupported keys only the settings' names go: a `functions` pattern is a `*`, and a name
+  not spelled as Vercel spells a setting (letters alone, the first small) is left out, since it may be a file or a
+  domain. The answer to the visitor names each key in full.
 - **Discovery.** `/llms.txt` documents every keyless route, request schema, and response shape. xtask holds those
   paths equal to `bins/control-plane/src/http/tools/mod.rs` and the Caddyfile. No handlers under `web/site/api/`.
 - **Domain check is advice only.** `POST /api/tools/domain-check` parses the name with the domain layer and returns
@@ -100,3 +102,21 @@ none of its apps answer. The CNAME now ends in `WEFT_PLATFORM_DOMAIN`, names at 
 are refused (as `weft.sh` and `weft.page` are everywhere), and a control plane that publishes no names in DNS advises an
 A record to the server that runs production, as `weft domains list` gives (decision 0064). It is advice only, as before:
 it reads settings, and looks nothing up.
+
+## Changed 25 December 2026: the checker refuses what a deploy refuses
+
+It graded a file by its keys' names, so a cron schedule `daily` was "Fully compatible" and stopped the deploy. It now
+reads a file as a deploy does: `services`, each key by the deploy's own reader, then the routes compiled as the router
+compiles them. What a deploy stops at is `fatal`, in its words, and the grade is F.
+
+- **Never a private value.** A condition's value that cannot be read is said without why, and a test Vercel does not
+  name without its name: either may quote a host or a secret.
+- **A limit on the work.** Compiling is slow for what anyone may post: 64 KB of `(\w{100})` took a minute. So the work is
+  counted before a pattern is compiled, to half a second or so for a file, and on the tree the compiler itself reads:
+  what the text says is too little for some patterns and too much for others (`route_work`, in the domain). The count
+  is the same on every machine. It is the most a pattern can cost, never a list of what is known to be dear: in a class
+  read in any case, only a few plain things are cheap, and all else counts as a look-up of every character.
+  Past it the report warns that a deploy may still refuse a route, so such a file is never "Fully compatible".
+- **Away from the server's own threads.** Two files are checked at once, for everyone together, each on a thread of its
+  own. One that gets no turn within five seconds is answered 503 and asked to try again.
+- **Held to a deploy** by a refused value for every supported key, and by the deploy files' fuzz target for any file.

@@ -60,14 +60,14 @@ impl<S: ServerStore + MoveStore + SpreadStore, C: Clock> Placing<'_, S, C> {
         environment: EnvTarget,
         at_work: &AtWork,
     ) -> Result<Result<ServerId, NoPlacement>, ServerStoreError> {
-        let placed: Vec<_> = self
-            .servers
-            .placements()
-            .await?
-            .into_iter()
-            .map(|p| project_of(p.project.as_str(), "team_a", "shop"))
-            .collect();
-        Ok(self.where_to(team, &placed).await?.server_for(&(project.clone(), environment), at_work))
+        let ours = self.placed_projects().await?;
+        Ok(self.where_to(team, &ours).await?.server_for(&(project.clone(), environment), at_work))
+    }
+
+    /// The projects of everything placed.
+    async fn placed_projects(&self) -> Result<Vec<Project>, ServerStoreError> {
+        let placed = self.servers.placements().await?;
+        Ok(placed.iter().map(|p| project_of(p.project.as_str(), "team_a", "shop")).collect())
     }
 
     /// The apps of `waiting` that are `server`'s after one claim, while no server is at work.
@@ -88,7 +88,8 @@ impl<S: ServerStore + MoveStore + SpreadStore, C: Clock> Placing<'_, S, C> {
         waiting: &[Job],
     ) -> Result<BTreeSet<App>, ServerStoreError> {
         let Placed { mut here, nowhere } = self.placed(server, &waiting.iter().collect::<Vec<_>>()).await?;
-        here.extend(self.place_one(server, team, &[], &nowhere, at_work).await?);
+        let ours = self.placed_projects().await?;
+        here.extend(self.place_one(server, team, &ours, &nowhere, at_work).await?);
         Ok(here)
     }
 }

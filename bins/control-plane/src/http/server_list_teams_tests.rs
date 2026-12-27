@@ -141,7 +141,7 @@ impl<'a, S: Stores> Team<'a, S> {
         assert_eq!(self.state.servers.place(placement.clone()).await.unwrap(), Some(placement));
     }
 
-    async fn moves(&self, project: &ProjectId, from: &str, to: &str, steps: &[MoveEvent]) {
+    pub(super) async fn moves(&self, project: &ProjectId, from: &str, to: &str, steps: &[MoveEvent]) {
         let (from, to) = (self.server(from), self.server(to));
         moves(self.state, &self.id, project, (&from, &to), NOW, steps).await;
     }

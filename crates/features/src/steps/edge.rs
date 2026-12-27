@@ -191,6 +191,13 @@ async fn knows_routers(world: &mut Weft, memory_mb: u64, one: u64, two: u64) {
     }
 }
 
+#[then(regex = r"^the (\d+) MB server's routing table says the edge address is at (no|the \d+ MB) server$")]
+async fn says_where(world: &mut Weft, memory_mb: u64, whose: String) {
+    let at = whose.split(' ').nth(1).map(|mb| of(world, mb.parse().unwrap()));
+    let said = table_of(world, memory_mb).await.edge_at.expect("edge mode is on");
+    assert_eq!(said.server, at);
+}
+
 /// The key the server that calls in with `memory_mb` says its router proves itself with.
 fn router_key(memory_mb: u64) -> String {
     format!("ed25519:{:064x}", memory_mb)

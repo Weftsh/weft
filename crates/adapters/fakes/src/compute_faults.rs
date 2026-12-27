@@ -1,6 +1,7 @@
 //! What a provider can do to a caller, which a test has [`FakeCloud`] do.
 
 use std::collections::BTreeMap;
+use std::task::{Poll, Waker};
 
 use weft_ports::ProviderError;
 
@@ -15,6 +16,8 @@ pub(super) struct Faults {
     unanswered: Option<String>,
     /// Whether anyone has asked for it, and waits.
     kept_waiting: bool,
+    /// Who waits for its answer.
+    waiting: Vec<Waker>,
     /// The token that opens the account in place of the one it was made with.
     renewed: Option<String>,
     /// The servers it will not destroy, by name, and what it says.
@@ -25,8 +28,8 @@ pub(super) struct Faults {
     lose_move: bool,
     /// It takes its time over every move it is asked for.
     slow_moves: bool,
-    /// The address on its way to a server, by the provider's ids.
-    moving: Option<(String, String)>,
+    /// Each address on its way, and to which server, by the provider's ids.
+    moving: BTreeMap<String, String>,
     /// The next address is made, and the answer saying so lost.
     lose_address: bool,
     /// What it says when it is asked to take an address back.
@@ -88,7 +91,7 @@ impl FakeCloud {
     }
 
     /// It says yes to every move from now on, as DigitalOcean and Hetzner do, before it has made it, and refuses another
-    /// until that one is over (`end_move`).
+    /// of the same address until that one is over (`end_move`).
     pub fn take_time_to_move(&self) {
         lock(&self.faults).slow_moves = true;
     }
@@ -96,22 +99,22 @@ impl FakeCloud {
     /// Whether it only begins to route the address `id` to `machine`.
     pub(super) fn begins_to_move(&self, id: &str, machine: &str) -> Result<bool, ProviderError> {
         let mut faults = lock(&self.faults);
-        if faults.moving.is_some() {
+        if faults.moving.contains_key(id) {
             return Err(ProviderError::Rejected("the address is locked".to_owned()));
         }
         if faults.slow_moves {
-            faults.moving = Some((id.to_owned(), machine.to_owned()));
+            faults.moving.insert(id.to_owned(), machine.to_owned());
         }
         Ok(faults.slow_moves)
     }
 
-    /// The move it said yes to is over: the address is routed to the new server if it `succeeded`.
+    /// Every move it said yes to is over: each address is routed to its new server if they `succeeded`.
     pub fn end_move(&self, succeeded: bool) {
-        let moving = lock(&self.faults).moving.take();
-        if let Some((id, machine)) = moving.filter(|_| succeeded)
-            && let Some((address, _)) = lock(&self.addresses).kept.get_mut(&id)
-        {
-            address.routed_to = Some(machine);
+        let moving = std::mem::take(&mut lock(&self.faults).moving);
+        for (id, machine) in moving.into_iter().filter(|_| succeeded) {
+            if let Some((address, _)) = lock(&self.addresses).kept.get_mut(&id) {
+                address.routed_to = Some(machine);
+            }
         }
     }
 
@@ -154,17 +157,30 @@ impl FakeCloud {
         lock(&self.faults).unanswered = Some(id.to_owned());
     }
 
+    /// Whoever waits for an address is answered after all, with where it was when they asked.
+    pub fn answer_after_all(&self) {
+        let mut faults = lock(&self.faults);
+        faults.unanswered = None;
+        faults.waiting.drain(..).for_each(Waker::wake);
+    }
+
     /// Whether anyone has asked for the address that is never answered for.
     pub fn keeps_someone_waiting(&self) -> bool {
         lock(&self.faults).kept_waiting
     }
 
-    /// Whether asking for `id`, as now, is never answered.
-    pub(super) fn hangs_on(&self, id: &str) -> bool {
-        let mut faults = lock(&self.faults);
-        let hangs = faults.unanswered.as_deref() == Some(id);
-        faults.kept_waiting |= hangs;
-        hangs
+    /// Once asking for `id` is answered.
+    pub(super) async fn answers_for(&self, id: &str) {
+        std::future::poll_fn(|asks| {
+            let mut faults = lock(&self.faults);
+            if faults.unanswered.as_deref() != Some(id) {
+                return Poll::Ready(());
+            }
+            faults.kept_waiting = true;
+            faults.waiting.push(asks.waker().clone());
+            Poll::Pending
+        })
+        .await;
     }
 
     /// The server the list asked for now leaves out, if it leaves one out.

@@ -265,6 +265,26 @@ pub async fn lists_spreads_oldest_first(store: &(impl ServerStore + MoveStore + 
     assert_eq!(some, ["blog", "shop"], "a team's projects alone, oldest first");
 }
 
+pub async fn lists_a_teams_own_spreads_alone(store: &(impl ServerStore + MoveStore + SpreadStore)) {
+    pool(store).await;
+    let theirs = team("team_b");
+    for id in ["srv_4", "srv_5"] {
+        calls(store, id, &theirs, 100, Some(4096)).await;
+    }
+    placed(store, "news", "srv_4").await;
+    placed(store, "wiki", "srv_4").await;
+    let their = |name: &str, ms: u64| Spread { team: theirs.clone(), ..spread_of(name, "srv_5", ms) };
+    assert!(spread(store, "shop", "srv_2", 9).await);
+    assert!(store.spread(their("wiki", 8), at(CUTOFF)).await.unwrap());
+    assert!(spread(store, "blog", "srv_2", 5).await);
+    assert!(store.spread(their("news", 7), at(CUTOFF)).await.unwrap());
+    for (of, own) in [(ours(), &["blog", "shop"][..]), (theirs, &["news", "wiki"]), (team("team_c"), &[])] {
+        let some = store.spreads_in(&of).await.unwrap();
+        let some: Vec<&str> = some.iter().map(|s| s.project.as_str()).collect();
+        assert_eq!(some, own, "{of}'s alone, oldest first");
+    }
+}
+
 #[macro_export]
 macro_rules! spread_store_contract {
     (async $make:expr, $run:path) => {
@@ -282,6 +302,7 @@ macro_rules! spread_store_contract {
                 records_when_the_names_left_a_spread_once_and_only_while_it_leaves,
                 drops_the_spreads_on_a_quiet_server_alone,
                 lists_spreads_oldest_first,
+                lists_a_teams_own_spreads_alone,
                 a_drain_ends_a_starting_spread_and_makes_a_serving_one_leave,
                 a_drain_leaves_a_leaving_spread_as_it_was_and_an_undrain_brings_none_back,
                 retires_no_server_a_spread_runs_on,
@@ -310,6 +331,7 @@ macro_rules! spread_store_contract {
                 records_when_the_names_left_a_spread_once_and_only_while_it_leaves,
                 drops_the_spreads_on_a_quiet_server_alone,
                 lists_spreads_oldest_first,
+                lists_a_teams_own_spreads_alone,
                 a_drain_ends_a_starting_spread_and_makes_a_serving_one_leave,
                 a_drain_leaves_a_leaving_spread_as_it_was_and_an_undrain_brings_none_back,
                 retires_no_server_a_spread_runs_on,

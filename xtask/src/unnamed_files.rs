@@ -1,5 +1,6 @@
 //! Static gate: every `.rs` file under a crate's `src` is named by a `mod`. Rust ignores one that is not without a word,
-//! so its tests never run and nobody is told: four tests of promotion codes at checkout had never run (#700).
+//! so its tests never run and nobody is told: four tests of promotion codes at checkout had never run (#700). The tests
+//! in other languages are held to what runs them beside it (`test_files.rs`).
 
 use std::collections::HashSet;
 use std::path::Path;
@@ -12,15 +13,14 @@ pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
         .filter(|file| file.ends_with(".rs") && file.contains("/src/"))
         .filter_map(|file| Some((file.as_str(), std::fs::read_to_string(root.join(file)).ok()?)))
         .collect();
-    unnamed(&sources)
-        .into_iter()
-        .map(|file| {
-            format!(
-                "{file}: no `mod` names this file, so Rust never compiles it and its tests never run: name it in \
-                 the module it belongs to, or delete it"
-            )
-        })
-        .collect()
+    let mut problems = crate::test_files::shape(root, files);
+    problems.extend(unnamed(&sources).into_iter().map(|file| {
+        format!(
+            "{file}: no `mod` names this file, so Rust never compiles it and its tests never run: name it in the module \
+             it belongs to, or delete it"
+        )
+    }));
+    problems
 }
 
 /// The files of `sources`, each with its text, that no `mod` in another of them names.

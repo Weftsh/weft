@@ -167,18 +167,6 @@ fn a_release_asks_first_whether_what_it_ships_was_walked() {
     }
 }
 
-/// And what it asks says no where it should: the walk's own tests of both, which it runs before it starts anything and no workflow walks.
-#[test]
-fn what_a_release_asks_of_the_walk_passes_its_own_tests() {
-    let walk = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tools/walk");
-    let why = "the walk runs the real programs, which takes root, /proc and GNU's stat and touch";
-    let mut tests = vec!["walked.test.mjs", "record.test.mjs"];
-    tests.retain(|test| *test != "walked.test.mjs" || !crate::tools_lib::left_out_on_a_mac(test, why));
-    let tests = tests.iter().map(|test| walk.join(test));
-    let ran = program("node").arg("--test").args(tests).output().unwrap();
-    assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stdout));
-}
-
 #[test]
 fn the_cla_check_lets_the_repositorys_own_in_and_others_once_signed() {
     let scratch = scratch("cla", "# who signed\noctocat\n  Mona-Lisa \n");

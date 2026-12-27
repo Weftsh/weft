@@ -292,3 +292,6 @@ fn a_pass_writes_where_it_read_the_address_once() {
     world.pass();
     assert_eq!((world.record(), world.servers.edge_routes_written()), (read, writes), "nothing to write");
 }
+
+#[path = "edge_read_again_tests.rs"]
+mod read_again;

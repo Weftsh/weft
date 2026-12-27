@@ -2,24 +2,22 @@
 //! table is then built from it with no store (`routing_table::table_of`). Everything in it is the team's own (decision
 //! 0041), and read in as many reads however many projects the team has and however many servers ask (decision 0162).
 
+use std::collections::BTreeSet;
 use std::sync::atomic::Ordering;
 
-use weft_application::{CloudError, Lingering, lingering_by, pinned_among};
+use weft_adapter_postgres::RoutingPlaces;
+use weft_application::{Lingering, lingering_by, pinned_among};
 use weft_contracts::{BypassDigest, PreviewSignIn};
 use weft_domain::network::Network;
 use weft_domain::{
     AppSay, CloudServer, CustomDomain, EdgeRecord, Move, OurDomains, Placement, Project, ProjectId,
     ServerApps, ServerId, ServerRecord, Spread, TeamId,
 };
-use weft_ports::{
-    AppStateStore, BypassStore, CloudStore, DeploymentStore, DomainStore, EdgeStore, FigureStore, MoveStore,
-    NetworkStore, Routed, ServerStore, SpreadStore,
-};
+use weft_ports::{AppStateStore, BypassStore, DeploymentStore, MoveStore, NetworkStore, Routed};
 
 use super::agent::unavailable;
 use super::failure::Failure;
 use super::routing_published::{Published, published};
-use super::routing_table::routed_projects;
 use crate::state::{AppState, Stores};
 
 /// What is known of one team at one time, for the tables of all its servers.
@@ -61,28 +59,35 @@ pub(super) struct TeamReading {
 }
 
 impl TeamReading {
-    /// Reads `team`. What only some teams need is read for those alone: the newest moves off its servers where a domain
-    /// pins a production, the servers Weft made where it has an edge, and its servers' words where a production spreads.
+    /// Reads `team`: where its apps are first and at one moment, then who may open them and what they serve. What its
+    /// servers said of their apps is read only where a production spreads.
     pub(super) async fn read<S: Stores>(state: &AppState<S>, team: &TeamId) -> Result<Self, Failure> {
-        let (projects, ids) = routed_projects(state, team).await?;
-        // Who has the say over an app's memory before what is set aside for it, which it never adds to (`Memory::told`).
-        let says = state.servers.says_of(&ids).await.map_err(unavailable)?;
-        // The spreads before the placements: a failover that lands between the two makes a spread's server the home, which
-        // is then read as both, and never as neither, which would stop the app there (`specs/tla/SpreadTable.tla`). And
-        // the moves after both.
-        let spreads = team_spreads(state, team, &projects).await?;
-        let placements = state.servers.placements_of(&ids).await.map_err(unavailable)?;
-        let domains = state.custom_domains.of_projects(&ids).await.map_err(unavailable)?;
-        let moving = state.servers.moving_in(team).await.map_err(unavailable)?;
-        // The team's servers before its edge: read after it, one that took the address in between and then left the pool
-        // would seem to have no part in the edge while the address is routed to it (`weft_domain::edge::with_a_part`,
-        // `EdgeAddressToldMC.must-fail-edgefirst`).
-        let servers = state.servers.list(team).await.map_err(unavailable)?;
-        let edge = match state.servers.edge(team).await.map_err(unavailable)? {
-            Some(edge) => Some((edge, state.clouds.servers(team).await.map_err(CloudError::from)?)),
-            None => None,
-        };
-        let lingering = lingering(state, &domains, &placements, &servers).await?;
+        let RoutingPlaces {
+            mut projects,
+            takedowns,
+            mut domains,
+            mut says,
+            mut placements,
+            mut spreads,
+            moving,
+            last_off,
+            servers,
+            edge,
+            made,
+        } = S::routing_places(state, team).await.map_err(unavailable)?;
+        // A project taken down has no routes, so no server serves or runs it (decision 0089).
+        projects.retain(|project| !takedowns.iter().any(|takedown| takedown.project == project.id));
+        let ids: Vec<ProjectId> = projects.iter().map(|project| project.id.clone()).collect();
+        let up: BTreeSet<&ProjectId> = ids.iter().collect();
+        domains.retain(|(_, project)| up.contains(project));
+        says.retain(|app| up.contains(&app.project));
+        placements.retain(|placement| up.contains(&placement.project));
+        // A private project never spreads (decision 0167): were a spread of one left over, it would run nowhere but its
+        // home.
+        let open: BTreeSet<_> = projects.iter().filter(|p| !p.access.private).map(|p| &p.id).collect();
+        spreads.retain(|spread| &spread.team == team && open.contains(&spread.project));
+        let pinned = pinned_among(&domains, state.names_published.load(Ordering::Relaxed));
+        let lingering = lingering_by(last_off, &pinned, &placements, &servers);
         let words = if spreads.is_empty() {
             Vec::new()
         } else {
@@ -105,7 +110,7 @@ impl TeamReading {
             moving,
             servers,
             lingering,
-            edge,
+            edge: edge.map(|edge| (edge, made)),
             words,
             revoked,
             published,
@@ -125,19 +130,6 @@ impl TeamReading {
     pub(super) fn ours(&self) -> OurDomains<'_> {
         OurDomains { platform: &self.platform, previews: &self.previews }
     }
-}
-
-/// The spreads of those of `team`'s `projects` that are not private. A private project never spreads (decision 0167):
-/// were a spread of one left over, it would run nowhere but its home.
-async fn team_spreads<S: Stores>(
-    state: &AppState<S>,
-    team: &TeamId,
-    projects: &[Project],
-) -> Result<Vec<Spread>, Failure> {
-    let open: Vec<_> = projects.iter().filter(|p| !p.access.private).map(|p| p.id.clone()).collect();
-    let mut spreads = state.servers.spreads_of(&open).await.map_err(unavailable)?;
-    spreads.retain(|spread| &spread.team == team);
-    Ok(spreads)
 }
 
 /// The productions that `servers` forward still, of those `domains` pin. Most teams pin nothing, and need no read to say

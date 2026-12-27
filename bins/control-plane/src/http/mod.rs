@@ -108,6 +108,7 @@ pub(crate) mod tools;
 mod uploads;
 mod uptime;
 mod waits;
+mod weft_lines;
 
 pub(crate) use self::agent_report::deploy_over;
 pub(crate) use self::app_states::lead_moves;
@@ -278,6 +279,8 @@ mod project_tabs_teams_tests;
 #[cfg(test)]
 mod router_links_tests;
 #[cfg(test)]
+mod routing_places_teams_tests;
+#[cfg(test)]
 mod runs_tests;
 #[cfg(test)]
 mod scope_attack_tests;
@@ -301,3 +304,5 @@ mod timing_tests;
 mod uploads_tests;
 #[cfg(test)]
 mod uptime_tests;
+#[cfg(test)]
+mod weft_lines_tests;

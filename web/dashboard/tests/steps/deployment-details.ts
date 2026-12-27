@@ -9,9 +9,11 @@ import { getRunningBuild } from "./live-run-timeline-job.ts";
 
 const { Given, When, Then } = createBdd(test);
 
-// Direct children only: an opened row nests lists of its own.
-const row = (page: Page, nth: number) =>
-  page.getByRole("list", { name: "Deployments" }).locator(":scope > li").nth(nth);
+/** The deployments listed, the newest first. Direct children only: a row holds lists of its own, such as its run steps,
+ * and they are drawn a moment after it. Behind an open dialog the list is hidden, and found only with `includeHidden`. */
+export const rows = (page: Page, hidden: { readonly includeHidden?: true } = {}) =>
+  page.getByRole("list", { name: "Deployments", ...hidden }).locator(":scope > li");
+const row = (page: Page, nth: number) => rows(page).nth(nth);
 
 /** The row's folded line and all under it; its configuration warnings are a line of their own. */
 export const detailsOf = (deployment: Locator) =>

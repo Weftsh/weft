@@ -22,7 +22,7 @@ use crate::posthog_logs::{Kept, send_on};
 use crate::telemetry::subscriber;
 
 /// A plain word, which no rule for a key, an address or a name would take out by itself.
-const MARKER: &str = "zebrafinch";
+pub(super) const MARKER: &str = "zebrafinch";
 
 /// Runs `work` with every line from level `from` kept, those of what it leaves on the side too, for the loop to send.
 async fn kept_of(from: Level, work: impl Future<Output = ()>) -> Kept {
@@ -196,7 +196,7 @@ async fn never_sends_a_domain_an_address_for_alerts_or_a_session_though_the_stor
 }
 
 /// A PostHog on this machine that answers every call with `answer`, or, with none, never.
-fn posthog_that(answer: Option<&'static str>) -> String {
+pub(super) fn posthog_that(answer: Option<&'static str>) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let host = format!("http://{}", listener.local_addr().unwrap());
     std::thread::spawn(move || {

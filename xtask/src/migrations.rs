@@ -10,11 +10,16 @@ use std::process::Command;
 
 use crate::scan::strip_sql_comments;
 
-#[path = "migrations_registry.rs"]
-mod registry;
-
 /// Where the control plane's migrations are.
 pub(crate) const DIR: &str = "crates/adapters/postgres/migrations";
+
+/// The last migration of those numbered one after the other, which all took the next number. It stays what it is.
+const LAST_IN_A_ROW: u32 = 135;
+/// Where the numbers of issues begin for a migration. One between the two is somebody who went on counting.
+const FIRST_OF_AN_ISSUE: u32 = 200;
+
+const TAKES: &str = "a new migration takes the number of its issue, or of its pull request (decision 0112), so that two \
+                     open pull requests never take the same one";
 
 /// Migrations written before this lint that it would refuse, each with why it was safe. They are in databases
 /// already, so they are never edited to say so themselves.
@@ -25,6 +30,9 @@ const BEFORE_THE_LINT: &[(&str, &str)] = &[(
 
 const AT: &str = "migrations expand, then contract: keep what the release before reads and writes, and change it in a \
                   later migration that says `-- contract: <the release that stopped needing it>`";
+
+/// Words with which a statement passes whatever is there, and does something else where that differs.
+const EITHER_WAY: [&str; 3] = ["IF EXISTS", "IF NOT EXISTS", "CREATE OR REPLACE"];
 
 /// What is wrong with the migrations in `DIR`: their names and numbers, a first line that says why, and any
 /// statement that narrows what the release before may do, outside a contract migration.
@@ -43,9 +51,7 @@ pub(crate) fn shape(root: &Path) -> Vec<String> {
         }
     }
     files.sort();
-    let names: Vec<String> = files.iter().map(|(name, _)| name.clone()).collect();
-    found.extend(numbering(&names.iter().map(String::as_str).collect::<Vec<_>>()));
-    found.extend(registry::registry(root, &names));
+    found.extend(numbering(&files.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), LAST_IN_A_ROW));
     for (name, text) in &files {
         found.extend(problems(name, text).into_iter().map(|problem| format!("{DIR}/{name}: {problem}")));
     }
@@ -79,29 +85,29 @@ pub(crate) fn edit(line: &str, base: &str) -> Option<String> {
     ))
 }
 
-/// Names are `NNNN_words.sql`, numbered from 0001 with none missing and none twice.
-pub(crate) fn numbering(names: &[&str]) -> Vec<String> {
+/// Names are `NNNN_words.sql`, each number there once: every one from 0001 to `last`, and past it those of issues and
+/// pull requests, in which any may be missing.
+pub(crate) fn numbering(names: &[&str], last: u32) -> Vec<String> {
     let mut problems = Vec::new();
-    let mut numbers = Vec::new();
+    let mut numbers = BTreeSet::new();
     for name in names {
-        match number(name) {
-            Some(number) => numbers.push(number),
-            None => problems.push(format!(
-                "{DIR}/{name} is not named `NNNN_words.sql` (four digits, then lower-case words joined by `_`)"
-            )),
-        }
-    }
-    numbers.sort_unstable();
-    for (at, number) in numbers.iter().enumerate() {
-        let expected = u32::try_from(at).unwrap_or(u32::MAX).saturating_add(1);
-        if *number != expected {
+        let Some(number) = number(name) else {
             problems.push(format!(
-                "{DIR}: migration {expected:04} is {}: number them in order, from 0001, one each",
-                if *number < expected { "there twice" } else { "missing" }
+                "{DIR}/{name} is not named `NNNN_words.sql` (four digits, then lower-case words joined by `_`)"
             ));
-            break;
+            continue;
+        };
+        if !numbers.insert(number) {
+            problems.push(format!("{DIR}/{name}: migration {number:04} is there twice: {TAKES}"));
+        } else if number == 0 || (number > last && number < FIRST_OF_AN_ISSUE) {
+            problems.push(format!(
+                "{DIR}/{name}: {number:04} goes on counting, and {last:04} was the last to: {TAKES}"
+            ));
         }
     }
+    problems.extend((1..=last).filter(|number| !numbers.contains(number)).map(|number| {
+        format!("{DIR}: migration {number:04} is missing: 0001 to {last:04} are numbered in a row, one each")
+    }));
     problems
 }
 
@@ -114,8 +120,8 @@ fn number(name: &str) -> Option<u32> {
         .then(|| digits.parse().ok())?
 }
 
-/// What is wrong with one migration: no comment first to say why, or a statement that narrows what the release
-/// before may do while the migration says no `-- contract:`.
+/// What is wrong with one migration: no comment first to say why, a statement past the numbers in a row that passes
+/// whatever is there, or one that narrows what the release before may do while the migration says no `-- contract:`.
 pub(crate) fn problems(name: &str, text: &str) -> Vec<String> {
     let mut found = Vec::new();
     if !text
@@ -125,21 +131,41 @@ pub(crate) fn problems(name: &str, text: &str) -> Vec<String> {
     {
         found.push("its first line is a `--` comment that says what it is for and why".to_owned());
     }
+    let statements = statements(text);
+    if number(name).is_some_and(|number| number > LAST_IN_A_ROW) {
+        found.extend(statements.iter().filter_map(|statement| either_way(statement)));
+    }
     let contract = text
         .lines()
         .any(|line| line.trim_start().strip_prefix("-- contract:").is_some_and(|why| !why.trim().is_empty()));
     if contract || BEFORE_THE_LINT.iter().any(|(known, _)| *known == name) {
         return found;
     }
-    let statements = statements(text);
     let made = Made::from(&statements);
     for statement in &statements {
         if let Some(why) = narrows(statement, &made) {
-            let shown: String = statement.chars().take(90).collect();
-            found.push(format!("`{shown}` {why}: {AT}"));
+            found.push(format!("`{}` {why}: {AT}", shown(statement)));
         }
     }
     found
+}
+
+fn shown(statement: &str) -> String {
+    statement.chars().take(90).collect()
+}
+
+/// What is wrong with a statement that passes whether or not what it names is there.
+fn either_way(statement: &str) -> Option<String> {
+    let words: Vec<&str> =
+        statement.split(|c: char| !c.is_alphanumeric() && c != '_').filter(|word| !word.is_empty()).collect();
+    let line = format!(" {} ", words.join(" "));
+    let said = EITHER_WAY.iter().find(|said| line.contains(&format!(" {said} ")))?;
+    Some(format!(
+        "`{}` says `{said}`: a live database runs migrations in the order they were merged and an empty one in the order \
+         of their numbers, so a statement that passes whatever is there can leave the two with other schemas and fail no \
+         test. Say it without, so that it fails where they differ (decision 0112)",
+        shown(statement)
+    ))
 }
 
 /// The statements of a migration, comments taken out, each on one line in upper case.

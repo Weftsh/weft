@@ -2,14 +2,25 @@
 
 use std::sync::{Arc, PoisonError};
 
-use weft_contracts::{EdgePass, HostRoute, Upstreams};
+use weft_contracts::{HostRoute, RouteMove, RoutingTable, Upstreams};
 
 use super::RouterState;
+use crate::edge::Passing;
 use crate::firewall::{Guard, Loaded};
 use crate::load::{InFlight, Matched};
+use crate::peers::Peer;
 
-/// A request's route, the request counted as matched to its app where this server serves it, and its project's firewall.
-type Match = (HostRoute, Option<Matched>, Option<Arc<Guard>>);
+/// A request's route, the request counted as matched to its app where this server serves it, its project's firewall, and
+/// the servers its route names.
+type Match = (HostRoute, Option<Matched>, Option<Arc<Guard>>, Vec<Peer>);
+
+/// The servers `route` of `table` names: the one its app moved to, or those its app is spread across.
+fn named(table: &RoutingTable, route: &HostRoute) -> Vec<Peer> {
+    match route.moving {
+        Some(RouteMove::Forwarding { to, .. }) => vec![Peer::of(table, to)],
+        _ => route.servers.iter().map(|server| Peer::of(table, server.address)).collect(),
+    }
+}
 
 impl RouterState {
     /// The route for `host` from the newest routes.json, with its project's firewall if it has one, and, when this
@@ -20,15 +31,16 @@ impl RouterState {
     /// before it lack the names it adds, and would tell those who ask just after a first deploy "No app is deployed".
     /// With no route, the pass the same table has for the name: it may have changed since the request was looked at for
     /// one (`edge::to_pass`), as when the app's move ended (`specs/tla/EdgeLooks.tla`).
-    pub(crate) fn match_route(&self, host: &str, ours: bool) -> Result<Match, Option<EdgePass>> {
+    pub(crate) fn match_route(&self, host: &str, ours: bool) -> Result<Match, Option<Passing>> {
         let find = |table: &Loaded| {
             let private = || table.private.iter().find(|r| ours && r.host.eq_ignore_ascii_case(host));
             let route = crate::edge::route_or_pass(table, host).or_else(|pass| private().ok_or(pass));
-            let route = route.map_err(Option::<&EdgePass>::cloned)?.clone();
+            let route = route?.clone();
             let guard = table.guard(&route.project);
             let matched = crate::moving::served_here(&route)
                 .then(|| self.load.matching(&Upstreams::key(&route.project, &route.revision)));
-            Ok((route, matched, guard))
+            let named = named(table, &route);
+            Ok((route, matched, guard, named))
         };
         let path = self.data_dir.join("routes.json");
         find(&self.routes.current(&path)).or_else(|_| find(&self.routes.fresh(&path)))

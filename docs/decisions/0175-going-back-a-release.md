@@ -17,8 +17,8 @@ router following it back, and the apps serving through it. What is going back, a
   before's control plane on the same database.
   - Its migrations already ran there, and those since are expand-only (decision 0112), so it reads and writes the
     rows the newer one wrote.
-  - Its migrator runs only the migrations numbered after the newest the database has. It refuses none it does not
-    know.
+  - Its migrator runs only the migrations it has and the database does not (changed 25 December 2026, decision 0112;
+    before, those numbered after the newest there). It refuses none it does not know.
 - **Its servers follow it back on their own.** A control plane names its own release (decision 0069), so every
   server's agent takes the release before as it takes any release:
   - in stages;

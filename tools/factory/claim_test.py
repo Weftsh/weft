@@ -127,7 +127,7 @@ class Asked(unittest.TestCase):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             code = claim.main([REPO, *(str(arg) for arg in args)])
-        no = ("error", "no-reason", "unfinished") if "--to" in args else ("error", "no-reason")
+        no = ("error", "no-reason", "unfinished", "unplaced") if "--to" in args else ("error", "no-reason")
         self.assertEqual(code, 1 if out.getvalue().startswith(no) else 0)
         return out.getvalue().strip()
 
@@ -439,6 +439,13 @@ class WithoutAnAnswer(Asked):
         for raised in (FileNotFoundError("gh"), subprocess.TimeoutExpired("gh", 60)):
             with mock.patch.object(claim.subprocess, "run", side_effect=raised):
                 self.assertRegex(self.ask("building", 7), "^error 7 GitHub did not answer")
+
+
+class WhatItWaitsFor(unittest.TestCase):
+    def test_blocked_by_is_read_as_waits_for(self):
+        """The first lines of the builder's comment on #1126. A fixer was started for nothing."""
+        line = "Blocked by #1137\n\n`rust (2/2)` is red for a cause that is not in this pull request."
+        self.assertEqual(claim.waits_for(line), ["1137"])
 
 
 class Help(unittest.TestCase):

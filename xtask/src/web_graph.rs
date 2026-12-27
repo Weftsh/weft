@@ -296,7 +296,7 @@ fn package_name(specifier: &str) -> String {
 }
 
 /// The path with `.` and `..` taken out, from the repo's root; None when it climbs above it.
-fn normal(path: &Path) -> Option<String> {
+pub(crate) fn normal(path: &Path) -> Option<String> {
     let mut parts: Vec<&std::ffi::OsStr> = Vec::new();
     for component in path.components() {
         match component {

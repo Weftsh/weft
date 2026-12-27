@@ -69,8 +69,9 @@ X-Weft-Tool-Source: agent-api
 Classify a \`vercel.json\` against Weft's real deploy key map: supported features, mapped features (with Weft
 equivalents such as autoscaling for \`regions\` / function memory), warnings, and unsupported keys, plus an
 overall grade (\`A\`–\`F\`) and summary. Stateless and keyless. When the document uses unsupported keys, Weft
-records an anonymized PostHog event whose \`unsupported_paths\` property lists **only** those key/feature
-paths (never env values, domains, URLs, or PII), tagged with \`source\` and \`user_agent\`.
+records an anonymized PostHog event whose \`unsupported_paths\` property lists **only** the names of
+those settings, a \`functions\` pattern as \`*\` (never env values, file names, domains, URLs, or PII), tagged with
+\`source\` and \`user_agent\`.
 
 UI: ${site}/tools/vercel-json-check
 

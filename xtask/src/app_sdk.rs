@@ -10,6 +10,7 @@ use serde_json::Value;
 use crate::Result;
 use crate::gates::{Mode, has_tool, missing};
 use crate::site::pnpm;
+use crate::web_tests::Suite;
 
 /// Our npm organisation, the only scope the release can publish to: `weft` on npm is not ours to publish under.
 const SCOPE: &str = "@weftsh/";
@@ -33,7 +34,7 @@ pub(crate) fn gate(root: &Path, mode: Mode) -> Result {
     pnpm(&web, &["install", "--frozen-lockfile", "--prefer-offline"], &[])?;
     let sdk = web.join("app-sdk");
     pnpm(&sdk, &["run", "typecheck"], &[])?;
-    pnpm(&sdk, &["run", "test"], &[])?;
+    Suite::AppSdk.run(root, &[])?;
     let packed = Command::new("npm").args(["pack", "--dry-run", "--json"]).current_dir(&sdk).output()?;
     if !packed.status.success() {
         return Err(

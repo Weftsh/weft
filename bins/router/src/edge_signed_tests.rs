@@ -14,6 +14,7 @@ use weft_testkit::TempDir;
 use super::tests::{HOST, app, from, get, https, https_at, on, passes_shop, server, shop, visit};
 use crate::crossing::tests::{HERE, THERE, key as kept, router_at, serve_there};
 use crate::hop::HopKey;
+use crate::peers::Peer;
 use crate::{Forwarder, RouterState, proxy_v2, signed_pass};
 
 /// A router's key, made in a folder of its own.
@@ -94,10 +95,10 @@ fn the_header_an_edge_server_writes_names_the_visitor_it_saw_signed_for_the_rout
     let dir = server(&json!({"routes": [], "edge": passes_shop(), "routers": routers}), None);
     let state = RouterState::new(dir.path()).with_forwarder(on(1).with_hop(hop(&edge)));
     let (visitor, reached) = ("198.51.100.7:50000".parse().unwrap(), "203.0.113.10:443".parse().unwrap());
-    let header = super::said(&state, (visitor, reached), "127.0.0.1".parse().unwrap());
+    let header = super::said(&state, (visitor, reached), &Peer::now(&state, "127.0.0.1".parse().unwrap()));
     assert_eq!(proxy_v2::read(&header), Ok(Some((header.len(), Some(visitor)))));
     assert_eq!(signed_pass::check(&header, &edge.public_key(), &own.public_key(), now()), Ok(()));
-    let unlisted = super::said(&state, (visitor, reached), "127.0.0.9".parse().unwrap());
+    let unlisted = super::said(&state, (visitor, reached), &Peer::now(&state, "127.0.0.9".parse().unwrap()));
     assert_eq!(
         unlisted,
         proxy_v2::header(visitor, reached),

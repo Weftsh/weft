@@ -86,10 +86,10 @@ async fn an_answer_without_the_expected_text_or_none_at_all_is_counted_as_such()
 
 #[tokio::test]
 async fn a_request_past_its_limit_counts_as_unanswered() {
-    let (address, _, _) = server("shop", Duration::from_secs(3)).await;
+    let (address, _, _) = server("shop", Duration::from_secs(60)).await;
     let mut slow = ask(&address, None);
     slow.limit = Duration::from_millis(100);
     let answers = storm(&slow, 1).await;
     assert_eq!(answers[0].status, 0);
-    assert!(answers[0].took < Duration::from_secs(1));
+    assert!(answers[0].took < Duration::from_secs(30), "it waited for the answer: {:?}", answers[0].took);
 }

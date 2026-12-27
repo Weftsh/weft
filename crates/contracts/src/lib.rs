@@ -118,6 +118,7 @@ pub mod uptime;
 mod version;
 pub mod wake;
 pub mod webhooks;
+pub mod weft_lines;
 pub mod whole_log;
 mod work;
 mod work_needs;

@@ -1,7 +1,9 @@
 //! Static gate: the periods weft.sh's privacy page promises are the ones the code keeps to (#559). A constant that
 //! changes, or that is no longer where this looks, is refused until the page says the same. The page's 12 months and
-//! 14 days are PostHog's settings and its 30 days to answer are a promise: no code holds those.
+//! 14 days are PostHog's settings and its 30 days to answer are a promise: no code holds those. What the page says a team
+//! is sent to PostHog as is held to the functions that make it so, word for word (#1095).
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use crate::scan::{blank_literals, strip_comments_preserving_newlines};
@@ -12,6 +14,11 @@ const PAGE: &str = "web/site/src/content-privacy.ts";
 const REFERRAL: &str = "web/site/src/scripts/analytics.ts";
 /// Where the source a visitor first came from is written, and for how many days.
 const SOURCE: &str = "web/site/src/scripts/first-touch.ts";
+
+/// Where the id PostHog knows a team by is made.
+const ANALYTICS_ID: &str = "bins/control-plane/src/analytics_id.rs";
+/// Where a log line's team is put under that id, on its way to PostHog.
+const LOG_LINES: &str = "bins/control-plane/src/posthog_logs.rs";
 
 const HOUR: u64 = 60 * 60;
 const DAY: u64 = 24 * HOUR;
@@ -59,6 +66,51 @@ const KEPT: [Kept; 5] = [
     },
 ];
 
+/// What the page says of what is sent, and the function that makes it true, as it was when the page was last read
+/// against it. Any other body may send something else, and no check can tell: somebody reads the page again.
+struct Sent {
+    file: &'static str,
+    name: &'static str,
+    body: &'static str,
+    says: &'static str,
+}
+
+const NOT_WHO: &str = "under an ID that does not say who the team is.";
+
+const SENT: [Sent; 3] = [
+    Sent {
+        file: ANALYTICS_ID,
+        name: "id_of",
+        body: r#"
+            let digest = sha256_hex(format!("{}{team}", self.0).as_bytes());
+            format!("anon_{}", digest.get(..24).unwrap_or_default())
+        "#,
+        says: NOT_WHO,
+    },
+    Sent {
+        file: ANALYTICS_ID,
+        name: "analytics_id",
+        body: "self.database.analytics_key.id_of(team)",
+        says: NOT_WHO,
+    },
+    Sent {
+        file: LOG_LINES,
+        name: "leaving",
+        body: r#"
+            for (name, value) in &mut line.fields {
+                if name == "team"
+                    && let (Some(key), FieldValue::Text(team)) = (&self.teams, value)
+                    && let Ok(own) = TeamId::parse(team)
+                {
+                    *team = key.id_of(&own);
+                }
+            }
+            line.leaving()
+        "#,
+        says: "They name your team by that same ID",
+    },
+];
+
 pub(crate) fn shape(root: &Path) -> Vec<String> {
     problems(|file| std::fs::read_to_string(root.join(file)).ok())
 }
@@ -100,6 +152,27 @@ fn problems(read: impl Fn(&str) -> Option<String>) -> Vec<String> {
         }
         Some(_) => {}
     }
+    for Sent { file, name, body, says } in SENT {
+        match read(file).and_then(|text| function(&text, name)) {
+            None => problems.push(format!(
+                "{file}: cannot read `fn {name}`, which the privacy page describes: teach \
+                 xtask/src/privacy_page.rs where it is now"
+            )),
+            Some(now) if now != unspaced(body) => problems.push(format!(
+                "{file}: `fn {name}` changed, and {PAGE} says \"{says}\" of what it does: read the page against it, \
+                 change the page and its date if that is no longer true, then put the new body in \
+                 xtask/src/privacy_page.rs"
+            )),
+            Some(_) => {}
+        }
+    }
+    for says in SENT.iter().map(|sent| sent.says).collect::<BTreeSet<_>>() {
+        if !page.contains(says) {
+            problems.push(format!(
+                "{PAGE}: the page does not say \"{says}\", which is what the code sends to PostHog of a team"
+            ));
+        }
+    }
     problems
 }
 
@@ -120,6 +193,33 @@ fn value(text: &str, name: &str) -> Option<u64> {
         .and_then(|seconds| seconds.strip_suffix(')'))
         .unwrap_or(given);
     product(given)
+}
+
+/// The body of the one function `name` in the Rust `text` that ships, with no comments and no spaces. It ends at the brace
+/// that rustfmt puts under the first letter of its line.
+fn function(text: &str, name: &str) -> Option<String> {
+    let code = without_tests(&strip_comments_preserving_newlines(text));
+    let head = format!("fn {name}(");
+    let mut lines = code.lines().skip_while(|line| !line.contains(&head));
+    let first = lines.next()?;
+    let end = format!("{}}}", first.get(..first.len() - first.trim_start().len())?);
+    let mut body = String::new();
+    // The head may be broken over lines, up to the one that opens the body.
+    if !first.ends_with('{') {
+        lines.by_ref().find(|line| line.ends_with('{'))?;
+    }
+    loop {
+        match lines.next()? {
+            line if line == end => break,
+            line => body.push_str(line),
+        }
+    }
+    // With two of the name, nothing says which of them the page is about.
+    lines.all(|line| !line.contains(&head)).then(|| unspaced(&body))
+}
+
+fn unspaced(code: &str) -> String {
+    code.split_whitespace().collect()
 }
 
 /// How many seconds the site's script keeps its cookie. With two in it, nothing says which of them is `weft_ref`'s.

@@ -30,6 +30,13 @@ fn machine_id(text: &str) -> Result<Option<MachineId>, CloudStoreError> {
     MachineId::parse(text).map(Some).map_err(|e| unavailable(corrupt("cloud_servers", &e)))
 }
 
+/// The columns an account is read from, in `AccountRow`'s order.
+macro_rules! account_columns {
+    () => {
+        "team, provider, region, max_servers, sealed_token, created_at, scaling, price_cents, price_currency, size"
+    };
+}
+
 pub(crate) type AccountRow =
     (String, String, String, i32, Vec<u8>, i64, String, Option<i64>, Option<String>, Option<String>);
 
@@ -153,11 +160,26 @@ impl CloudStore for PgStores {
     }
 
     async fn accounts(&self, team_id: &TeamId) -> Result<Vec<CloudAccount>, CloudStoreError> {
-        let rows: Vec<AccountRow> = sqlx::query_as(
-            "SELECT team, provider, region, max_servers, sealed_token, created_at, scaling, price_cents, \
-             price_currency, size FROM team_cloud_accounts WHERE team = $1 ORDER BY provider",
-        )
+        let rows: Vec<AccountRow> = sqlx::query_as(concat!(
+            "SELECT ",
+            account_columns!(),
+            " FROM team_cloud_accounts WHERE team = $1 ORDER BY provider"
+        ))
         .bind(team_id.as_str())
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(readable(rows, account))
+    }
+
+    async fn accounts_of(&self, teams: &[TeamId]) -> Result<Vec<CloudAccount>, CloudStoreError> {
+        let ids: Vec<&str> = teams.iter().map(TeamId::as_str).collect();
+        let rows: Vec<AccountRow> = sqlx::query_as(concat!(
+            "SELECT ",
+            account_columns!(),
+            " FROM team_cloud_accounts WHERE team = ANY($1) ORDER BY team COLLATE \"C\", provider"
+        ))
+        .bind(&ids)
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;

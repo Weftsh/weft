@@ -57,7 +57,8 @@ const ROWS: [&str; 12] = [
      ('srv_#other', 'team_#', 'digitalocean', '', 'fra1', 1), ('srv_#cloudbad', 'team_#', 'mainframe', '', 'fra1', 1)",
 ];
 
-async fn fill(stores: &PgStores, number: &str) {
+/// Two projects that read back and one that does not, and `ROWS`, for the team of this `number`.
+pub(crate) async fn fill(stores: &PgStores, number: &str) {
     for (id, name) in [("a", "shop"), ("b", "docs"), ("bad", "wiki")] {
         let made: Project = project(&format!("prj_{number}{id}"), &format!("team_{number}"), name);
         ProjectStore::create(stores, made).await.unwrap();

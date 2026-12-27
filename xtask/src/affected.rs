@@ -14,8 +14,10 @@ use crate::specs::Specs;
 
 #[path = "affected_web.rs"]
 mod web;
+#[path = "affected_web_reads.rs"]
+pub(crate) mod web_reads;
 
-use web::{APP_SDK_INPUTS, DASHBOARD_INPUTS, SITE_INPUTS, WEB_LINT_INPUTS, WEB_SHARED};
+use web::{APP_SDK_INPUTS, DASHBOARD_INPUTS, SITE_INPUTS, WEB_LINT_INPUTS, reached};
 
 /// The workflow that runs the gates. GitHub's other workflows (the heavy suites, releases, the CLA check) run on
 /// their own: the static checks read them, and a few tests do (`READ_BY_TESTS`).
@@ -26,11 +28,12 @@ const GLOBAL_DIRS: [&str; 4] = [".cargo/", ".unslop/", CI_WORKFLOW, "xtask/"];
 /// What only the static checks and the rule pack read, both of which every run starts with on every file: a change to
 /// a rule runs xtask's own tests, which hold each rule to what broke it, and no crate's, which it cannot move. Before,
 /// a new rule cost a full run, which is a reason not to write one (decision 0215).
-const RULES_ALONE: [&str; 28] = [
+const RULES_ALONE: [&str; 30] = [
     ".unslop/ast-grep/",
     ".unslop/sgconfig.yml",
     ".unslop/requirements.txt",
     "xtask/build.rs",
+    "xtask/src/affected_web_reads",
     "xtask/src/astro_css",
     "xtask/src/changelog",
     "xtask/src/cursor_paths",
@@ -49,6 +52,7 @@ const RULES_ALONE: [&str; 28] = [
     "xtask/src/site_copy",
     "xtask/src/site_prose",
     "xtask/src/team_sql",
+    "xtask/src/test_files",
     "xtask/src/tool_hosts",
     "xtask/src/tools_",
     "xtask/src/upgrade_wiring",
@@ -60,12 +64,13 @@ const RULES_ALONE: [&str; 28] = [
 /// The parts of xtask that run the web gates and nothing else (the dashboard's static rules among them): a change to
 /// one changes how those gates run and nothing a Rust test sees, so it is not a global input, and runs xtask's own
 /// tests and the web gates it reaches.
-const RUNS_WEB_GATES_ONLY: [&str; 5] = [
+const RUNS_WEB_GATES_ONLY: [&str; 6] = [
     "xtask/src/site.rs",
     "xtask/src/dashboard.rs",
     "xtask/src/app_sdk.rs",
     "xtask/src/web_rules.rs",
     "xtask/src/web_lint.rs",
+    "xtask/src/web_tests.rs",
 ];
 /// What decides how every gate runs, the TLA+ one included; the other global inputs are Rust's alone.
 const HOW_GATES_RUN: [&str; 2] = [CI_WORKFLOW, "xtask/"];
@@ -99,7 +104,7 @@ const READ_BY: [(&str, &str); 13] = [
 ];
 
 /// Files only a crate's own tests read: that crate is tested, and nothing that depends on it.
-const READ_BY_TESTS: [(&str, &str); 20] = [
+const READ_BY_TESTS: [(&str, &str); 33] = [
     // Its lines on what a browser's session is given and refused are held to the contract's lists.
     ("docs/decisions/0042-the-dashboard.md", "weft-contracts"),
     // The domain's cron parser, written again for weft.sh: the site's test holds it to `cron_answers.json`, and the
@@ -110,16 +115,11 @@ const READ_BY_TESTS: [(&str, &str); 20] = [
     (".github/workflows/heavy.yml", "weft-cli"),
     // Its seeds test holds the heavy suites' list of fuzz targets to the ones there are.
     (".github/workflows/heavy.yml", "weft-fuzz"),
-    // xtask's run what a workflow or a deploy runs, against stand-ins.
+    // xtask's run what a workflow or a deploy runs, against stand-ins, and the scripts' own tests. Both folders whole, so
+    // that no script is forgotten.
     (".github/", "xtask"),
-    ("tools/ci-wait.sh", "xtask"),
-    ("tools/factory-check.sh", "xtask"),
-    ("tools/lib/", "xtask"),
-    ("tools/factory/", "xtask"),
-    // They run the walk's tests, for no workflow of a change walks (decision 0237); needs.sh there reads the last two.
-    ("tools/walk.sh", "xtask"),
-    ("tools/walk/", "xtask"),
-    ("tools/e2e/stripe", "xtask"),
+    ("tools/", "xtask"),
+    // `tools/walk/needs.sh` reads these two.
     ("crates/adapters/runc/src/network_version.rs", "xtask"),
     ("crates/application/src/install_pasta_keepalive.rs", "xtask"),
     // The test that runs the scenarios, and the part it is told: `parted.rs` names both.
@@ -130,6 +130,26 @@ const READ_BY_TESTS: [(&str, &str); 20] = [
     // The steps' code, which it reads too: one written in a way it does not know is red where it is written.
     ("crates/features/src/steps/", "xtask"),
     ("web/dashboard/tests/steps/", "xtask"),
+    // What else a test of xtask's reads or runs by name: `affected_xtask_tests.rs` says which test.
+    ("web/site/src/docs-links.mjs", "xtask"),
+    ("web/site/src/content-starter.ts", "xtask"),
+    ("web/site/tests/steps/licence.ts", "xtask"),
+    ("web/site/tests/lighthouse.mjs", "xtask"),
+    ("web/site/tests/serve.mjs", "xtask"),
+    ("web/site/playwright.config.ts", "xtask"),
+    ("web/dashboard/playwright.config.ts", "xtask"),
+    ("README.md", "xtask"),
+    (".gitignore", "xtask"),
+    (".semgrep/secret-compared-with-eq.yml", "xtask"),
+    (".unslop/ast-grep/rules/secret-in-log.yml", "xtask"),
+    (".unslop/ast-grep/rules/test-wait-counted-in-looks.yml", "xtask"),
+    ("docs/decisions/0526-the-walk-of-a-pull-request-is-spread.md", "xtask"),
+    ("bins/control-plane/src/http/mod.rs", "xtask"),
+    ("bins/cli/src/args.rs", "xtask"),
+    ("crates/features/src/failed.rs", "xtask"),
+    ("fuzz/fuzz_targets/", "xtask"),
+    ("specs/features/replicas.feature", "xtask"),
+    ("specs/features/dashboard/deployments.feature", "xtask"),
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -273,13 +293,8 @@ pub(crate) fn plan_for(changed: &[String], packages: &[Package]) -> Plan {
             GLOBAL_FILES.contains(&file.as_str()) || GLOBAL_DIRS.iter().any(|dir| file.starts_with(dir))
         });
     // The web gates build with Node, not Cargo: a Rust-wide input leaves them alone.
-    let reaches = |inputs: &[&str]| {
-        changed.iter().any(|file| inputs.iter().chain(&WEB_SHARED).any(|dir| file.starts_with(dir)))
-    };
-    let to_site: Vec<&String> = changed
-        .iter()
-        .filter(|file| SITE_INPUTS.iter().chain(&WEB_SHARED).any(|dir| file.starts_with(dir)))
-        .collect();
+    let reaches = |inputs: &[&str]| changed.iter().any(|file| reached(file, inputs));
+    let to_site: Vec<&String> = changed.iter().filter(|file| reached(file, &SITE_INPUTS)).collect();
     let site = (!to_site.is_empty()).then(|| Pages::of(to_site));
     let (dashboard, app_sdk, web_lint) =
         (reaches(&DASHBOARD_INPUTS), reaches(&APP_SDK_INPUTS), reaches(&WEB_LINT_INPUTS));

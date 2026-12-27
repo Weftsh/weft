@@ -52,3 +52,22 @@ async fn one_that_panics_gives_its_turn_back() {
     });
     assert_eq!(side_by_side(&[Arc::new(Semaphore::new(1))], work).await, [None, Some(1), Some(2)]);
 }
+
+#[tokio::test]
+async fn looks_end_each_in_their_own_time_and_a_team_has_one_at_once() {
+    let [slow, panics, quick] = ["team_1", "team_2", "team_3"].map(|id| TeamId::parse(id).unwrap());
+    let mut looks = LooksUnderWay::at_most(2);
+    assert_eq!(looks.next().await, None);
+    looks.begin(slow.clone(), std::future::pending());
+    looks.begin(slow.clone(), async { Ok(1) });
+    looks.begin(panics.clone(), async { panic!("this one") });
+    assert_eq!(looks.next().await, Some((panics.clone(), Err("its look panicked".to_owned()))));
+    assert!(looks.has(&slow) && !looks.has(&panics));
+    looks.begin(quick.clone(), async { Ok(3) });
+    assert_eq!(looks.next().await, Some((quick, Ok(3))), "in the turn of the one that panicked");
+    looks.begin(panics.clone(), std::future::pending());
+    looks.begin(TeamId::parse("team_4").unwrap(), async { Ok(4) });
+    let waited = tokio::time::timeout(Duration::from_millis(50), looks.next()).await;
+    assert!(waited.is_err(), "both turns are taken: {waited:?}");
+    assert!(looks.has(&panics) && looks.has(&TeamId::parse("team_4").unwrap()));
+}

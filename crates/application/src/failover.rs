@@ -16,13 +16,11 @@
 //! seen through ends its own part of the pass and no other's.
 
 use core::future::Future;
-use core::net::IpAddr;
-use std::collections::BTreeMap;
 
 use weft_domain::failover::{self, Failover, Unanswered};
 use weft_domain::{
-    Activity, EnvTarget, Found, Move, MoveEvent, NoPlacement, Placement, Project, ServerId, ServerRecord,
-    Spread, SpreadPhase, TeamId, Timestamp, points_by_address, went_offline,
+    Activity, EnvTarget, Move, MoveEvent, NoPlacement, Placement, Project, ServerId, ServerRecord, Spread,
+    SpreadPhase, TeamId, Timestamp, points_by_address, went_offline,
 };
 use weft_ports::{
     ActivityStore, ActivityStoreError, AlertStore, Clock, DomainStore, DomainStoreError, EdgeStore,
@@ -35,6 +33,7 @@ use crate::less_memory::less_memory;
 use crate::moving::in_words;
 use crate::moving_words::repoint;
 use crate::offline::{WATCHER, not_reached};
+use crate::routers_asked::{MOST_ASKED, a_turn_each, ask_router};
 use crate::together::together;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -194,15 +193,16 @@ where
         let projects = self.projects.list(&failed.team).await?;
         let why = why_failed(failed, now, unanswered);
         done.dropped = self.drop_spreads(failed, now, &projects, &why).await?;
-        let stuck = self.servers.moving().await?;
+        let stuck = self.servers.moving_in(&failed.team).await?;
         let cancelled = format!("{} failed: {why}", failed.id);
         for moving in stuck.iter().filter(|m| m.phase.holds_room() && m.touches(&failed.id)) {
             if self.servers.advance(&moving.id, MoveEvent::Cancel, now, Some(&cancelled)).await? {
                 self.stopped(&failed.team, &projects, moving, &cancelled).await?;
             }
         }
-        let spreads = self.servers.spreads().await?;
-        let (placements, moves) = (self.servers.placements().await?, self.servers.moving().await?);
+        let spreads = self.servers.spreads_in(&failed.team).await?;
+        let (placements, moves) =
+            (self.servers.placements_in(&failed.team).await?, self.servers.moving_in(&failed.team).await?);
         for step in failover::plan(failed, fleet, &placements, &moves, &spreads, now) {
             match step {
                 Failover::Move { app, to, memory_mb } => {
@@ -243,7 +243,7 @@ where
         }
         let (servers, activity, rollouts, last) =
             (self.servers, self.activity, self.rollouts, failed.last_seen);
-        let apps = not_reached(&servers.placements().await?, &failed.id, unanswered.clone());
+        let apps = not_reached(&servers.placements_in(&failed.team).await?, &failed.id, unanswered.clone());
         let (what, why) = went_offline(&failed.id, last, now, apps);
         let entry =
             Activity { team: failed.team.clone(), at: now, by: WATCHER.to_owned(), what, why, done: true };
@@ -263,8 +263,8 @@ where
         projects: &[Project],
         why: &str,
     ) -> Result<Vec<Spread>, FailoverError> {
-        let on: Vec<Spread> =
-            self.servers.spreads().await?.into_iter().filter(|s| s.server == failed.id).collect();
+        let spreads = self.servers.spreads_in(&failed.team).await?;
+        let on: Vec<Spread> = spreads.into_iter().filter(|s| s.server == failed.id).collect();
         if on.is_empty() || self.servers.drop_on(&failed.id, failover::cutoff(now)).await? == 0 {
             return Ok(Vec::new());
         }
@@ -345,40 +345,6 @@ fn serves(spread: &Spread, app: &Placement, to: &ServerId) -> bool {
 /// Whether `moving` had switched `app` onto the server it is placed on, so that its failover there ends it.
 fn caught_by(moving: &Move, app: &Placement) -> bool {
     moving.of(app) && moving.to == app.server && moving.phase.after(MoveEvent::Fail).is_some()
-}
-
-/// The most routers one pass asks at once: each that is silent takes a socket for as long as the probe waits.
-pub(crate) const MOST_ASKED: usize = 256;
-
-/// `servers` in the order their routers are asked: each team's first, then each one's second and so on, so a team with a
-/// great many silent servers waits for its own.
-pub(crate) fn a_turn_each<'s>(servers: impl IntoIterator<Item = &'s ServerRecord>) -> Vec<&'s ServerRecord> {
-    let mut of_team: BTreeMap<&TeamId, usize> = BTreeMap::new();
-    let mut turns: Vec<(usize, &ServerRecord)> = Vec::new();
-    for server in servers {
-        let turn = of_team.entry(&server.team).or_default();
-        turns.push((*turn, server));
-        *turn += 1;
-    }
-    turns.sort_by_key(|(turn, _)| *turn);
-    turns.into_iter().map(|(_, server)| server).collect()
-}
-
-/// Asks `server`'s router, through `probe`, for its address on port 80: any answer at all is one. Why none came, when
-/// none did, in the probe's words; a server whose agent did not say where it is reached is never asked.
-pub(crate) async fn ask_router<U: UptimeProbe + ?Sized>(
-    probe: &U,
-    server: &ServerRecord,
-) -> Result<(), Unanswered> {
-    let Some(address) = server.address else { return Err(Unanswered::NoAddress) };
-    let url = match address {
-        IpAddr::V4(address) => format!("http://{address}/"),
-        IpAddr::V6(address) => format!("http://[{address}]/"),
-    };
-    match probe.check(&url).await {
-        Found::Answered { .. } => Ok(()),
-        Found::Failed { why, .. } => Err(Unanswered::Failed(why)),
-    }
 }
 
 /// Why `failed` counts as failed at `now`, in words, its router not reached for `unanswered`.

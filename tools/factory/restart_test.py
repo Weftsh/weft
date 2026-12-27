@@ -184,7 +184,8 @@ class LeftAlone(Restarting):
             self.assertEqual(self.ran(), "again 7 needs-fix")
 
     def test_the_line_may_begin_with_this_or_be_bold_or_name_more_than_one(self):
-        for line in ("**This waits for #5**, whose fix is #6.", "This pull request waits for #5.", "Waits for #404 and #5"):
+        this = ("**This waits for #5**, whose fix is #6.", "This pull request waits for #5.")
+        for line in (*this, "Waits for #404 and #5", "Blocked by #5"):
             with self.subTest(line=line):
                 self.hub.item(5, "bug")
                 self.hub.pull(7, "needs-fix")

@@ -19,8 +19,8 @@ use crate::{
 pub(crate) enum Leg {
     /// Every gate, in order (local `gates` / `affected`, and CI without `--leg`).
     All,
-    /// Every gate that runs no Rust test and no browser: format, static checks, the rule pack, Semgrep, clippy, the
-    /// web lint, unused dependencies, cargo-deny, TLC, the app SDK.
+    /// Every gate that runs no Rust test and no page of ours: format, static checks, the rule pack, Semgrep, clippy, the
+    /// web lint and the walk's browser tests, unused dependencies, cargo-deny, TLC, the app SDK.
     Lint,
     /// The crates' tests, but for those that make containers and those coverage measures.
     Rust,
@@ -163,6 +163,7 @@ fn last(root: &Path, mode: Mode, plan: &Plan, beside: Beside) -> Result {
     }
     if beside.web_lint.is_some() {
         step("web lint", || web_lint::finish(beside.web_lint))?;
+        step("the walk's browser tests", || web_lint::browser_tests(root, mode))?;
     }
     if plan.deny {
         step("licences, advisories, bans", || gates::deny(root, mode))?;

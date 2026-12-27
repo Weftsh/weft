@@ -28,6 +28,11 @@ pub(crate) enum Judged {
     Unsure,
 }
 
+/// The regular expression a condition's `pattern` is compiled as, to match a whole value.
+pub(crate) fn expression(pattern: &str) -> String {
+    format!("^(?:{pattern})$")
+}
+
 impl Check {
     /// `pattern`, if any, compiled to match a whole value; or the pattern that could not be read and why.
     pub(crate) fn compile(
@@ -37,7 +42,7 @@ impl Check {
         pattern: Option<&str>,
     ) -> Result<Self, (String, String)> {
         let compile = |pattern: &str| {
-            crate::deploy_regex::compile(&format!("^(?:{pattern})$"))
+            crate::deploy_regex::compile(&expression(pattern))
                 .map_err(|error| (pattern.to_owned(), why(&error)))
         };
         let pattern = pattern.map(compile).transpose()?;

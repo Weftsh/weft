@@ -20,6 +20,7 @@ use crate::firewall::Visitor;
 use crate::forward::Sender;
 use crate::https::Secure;
 use crate::load::{InFlight, Matched};
+use crate::peers::Peer;
 use crate::proxy::{self, plain as text};
 use crate::serve;
 use crate::state::RouterState;
@@ -51,12 +52,12 @@ pub(crate) fn held_until(state: &RouterState, request: &Request) -> tokio::time:
     tokio::time::Instant::now() + if serve::wants_a_page(request) { page_after } else { hard_limit }
 }
 
-/// What a request for `route`, which this server does not serve, gets; and whether it was in the end served here
+/// What a request for `route`, which this server does not serve, gets, by a table that has the server it names; and whether it was in the end served here
 /// (a move cancelled while it was held), so counted as this server's.
 pub(crate) async fn answer(
     state: &Arc<RouterState>,
     host: &str,
-    route: HostRoute,
+    (route, mut others): (HostRoute, Vec<Peer>),
     request: Request,
 ) -> (Response, bool) {
     let browser = serve::wants_a_page(&request);
@@ -66,7 +67,7 @@ pub(crate) async fn answer(
     let mut moving = route.moving;
     loop {
         match moving {
-            Some(RouteMove::Forwarding { to, .. }) => {
+            Some(RouteMove::Forwarding { .. }) if let Some(to) = others.first() => {
                 match crate::hopped::connect(state, to, host, false).await {
                     Ok(connected) => return (crate::hopped::send_on(connected, host, request).await, false),
                     Err(why) if tokio::time::Instant::now() >= deadline => {
@@ -75,7 +76,7 @@ pub(crate) async fn answer(
                             host,
                             project,
                             revision,
-                            %to,
+                            to = %to.address,
                             error = why,
                             "the server an app moved to did not answer"
                         );
@@ -95,10 +96,10 @@ pub(crate) async fn answer(
             // The move ended while the request waited: an edge server passes the app's visitors on from then on.
             Err(pass) => return (crate::edge::pass_late(state, pass, host, request).await, false),
             // The move was cancelled while the request waited: the app runs here again.
-            Ok((route, Some(matched), _)) => {
+            Ok((route, Some(matched), ..)) => {
                 return (serve::for_route(state, host, route, matched, request).await, true);
             }
-            Ok((route, None, _)) => moving = route.moving,
+            Ok((route, None, _, named)) => (moving, others) = (route.moving, named),
         }
     }
     let response = if browser { waking::moving_page(host) } else { waking::still_moving() };

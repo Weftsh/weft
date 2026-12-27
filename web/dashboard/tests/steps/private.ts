@@ -4,11 +4,12 @@
 import { expect, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
+import { rows } from "./deployment-details.ts";
 import { asOperator, test } from "./fixtures.ts";
 
 const { Given, Then } = createBdd(test);
 
-const newest = (page: Page) => page.getByRole("list", { name: "Deployments" }).getByRole("listitem").first();
+const newest = (page: Page) => rows(page).first();
 
 Given("{string} is private", async ({ request }, name: string) => {
   await asOperator(request, "PUT", `/v1/projects/${name}/access/private`, { private: "on" });

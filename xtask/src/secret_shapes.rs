@@ -4,7 +4,11 @@
 //! A file is read once, as bytes, and only a run of 20 or more characters a key can hold is looked at any closer, so
 //! that a shape added here costs the check nothing a person would notice.
 
+use std::collections::BTreeMap;
 use std::path::Path;
+
+use crate::scan::strip_comments_preserving_newlines;
+use crate::security::without_tests;
 
 /// What follows a prefix, and at least how much of it: real keys' lengths, so that a test's short stand-in passes.
 enum Body {
@@ -20,8 +24,8 @@ enum Body {
 
 use Body::{Alphanumeric, Capitals, Hex, Signed, UrlSafe};
 
-/// A key of a kind Weft mints is caught whole; `mints_no_key_this_cannot_see` reads the kinds from the code.
-/// Left out because they are public: PostHog's project key (`phc_`) and an MCP client's id (`wmc1.`).
+/// A key of a kind Weft mints is caught whole; `minted` reads the kinds from the code, and refuses one not here.
+/// Left out because they are public: PostHog's project key (`phc_`) and an MCP client's id (`PUBLIC`).
 const SHAPES: [(&str, Body); 40] = [
     (concat!("wb", "t_"), Hex(64)),
     (concat!("wa", "k1."), Signed),
@@ -68,6 +72,13 @@ const SHAPES: [(&str, Body); 40] = [
 /// Weft's settings whose value is 64 hex digits and secret. Not every `WEFT_*_KEY`: the release's public key is public.
 const SECRET_SETTINGS: [&str; 3] = ["WEFT_TOKEN", "WEFT_SECRET_KEY", "WEFT_AGENT_TOKEN"];
 
+/// Where Weft mints its keys.
+const MINTING: [&str; 3] = ["crates/domain/src/", "crates/adapters/crypto/src/", "crates/application/src/"];
+/// The kinds Weft mints that are public on purpose, so that no shape above has to catch them.
+const PUBLIC: [&str; 1] = ["wmc1"];
+/// How many kinds that are not public there are at least. Fewer found, and `kinds` no longer reads how they are minted.
+const KINDS: usize = 5;
+
 /// The shortest run of characters that can be any of them.
 const LEAST: usize = 20;
 
@@ -85,6 +96,60 @@ pub(crate) fn found(root: &Path, files: &[String]) -> Vec<String> {
         }
     }
     problems
+}
+
+/// Each kind of key minted in `MINTING` that `SHAPES` does not know, so that a key of it could be committed unseen.
+pub(crate) fn minted(root: &Path, files: &[String]) -> Vec<String> {
+    unknown(files, |file| std::fs::read_to_string(root.join(file)).ok())
+}
+
+/// `minted`, of `files` whose texts `read` gives.
+fn unknown(files: &[String], read: impl Fn(&str) -> Option<String>) -> Vec<String> {
+    let mut found = BTreeMap::new();
+    for file in files.iter().filter(|file| {
+        file.ends_with(".rs")
+            && !file.ends_with("_tests.rs")
+            && MINTING.iter().any(|dir| file.starts_with(dir))
+    }) {
+        for kind in kinds(&read(file).unwrap_or_default()) {
+            found.entry(kind).or_insert(file);
+        }
+    }
+    let mut problems = Vec::new();
+    if found.len() < KINDS {
+        problems.push(format!(
+            "xtask/src/secret_shapes.rs: found {} kinds of key minted in {}, and there are at least {KINDS}: `kinds` no \
+             longer reads how keys are minted, so a new kind would go unseen",
+            found.len(),
+            MINTING.join(", ")
+        ));
+    }
+    let known = |kind: &str| SHAPES.iter().any(|(prefix, _)| prefix.trim_end_matches(['.', '_']) == kind);
+    problems.extend(found.iter().filter(|(kind, _)| !known(kind)).map(|(kind, file)| {
+        format!("{file}: mints keys that start with `{kind}`: add their shape to xtask/src/secret_shapes.rs")
+    }));
+    problems
+}
+
+/// The kinds of key the code of `text` mints, but for the public ones: `"wak1"` or `"wak1.`, and `"wbt_{`.
+fn kinds(text: &str) -> Vec<String> {
+    let written = |text: &str| -> Vec<String> {
+        text.match_indices("\"w").filter_map(|(at, _)| kind(text.get(at + 1..)?)).collect()
+    };
+    // Few files hold any, and reading comments out of every one would take most of the check's time.
+    if written(text).is_empty() {
+        return Vec::new();
+    }
+    written(&without_tests(&strip_comments_preserving_newlines(text)))
+}
+
+/// The kind of key that `string`, what follows an opening quote, begins with.
+fn kind(string: &str) -> Option<String> {
+    let (word, rest) = string.split_at(string.find(|c: char| !c.is_ascii_alphanumeric())?);
+    let versioned =
+        word.len() == 4 && word.ends_with(|c: char| c.is_ascii_digit()) && rest.starts_with(['"', '.']);
+    let filled = word.len() == 3 && rest.starts_with("_{");
+    ((versioned || filled) && !PUBLIC.contains(&word)).then(|| word.to_owned())
 }
 
 /// The numbers of the lines that hold a credential, whatever else the bytes are.

@@ -69,9 +69,13 @@ fn a_call_to_a_service_that_never_comes_back_fails_and_the_next_fails_at_once() 
     let refused = runtime.stop("prj_a.rev_1.web").unwrap_err().to_string();
     assert!(refused.contains("did not answer"), "{refused}");
     assert!(started.elapsed() >= Duration::from_millis(500), "{:?}", started.elapsed());
+    assert!(runtime.down.load(Ordering::Relaxed));
+    // One that would wait a minute: far less than that is no wait at all, however busy this machine is.
+    let mut patient = ServiceRuntime::on(socket.clone(), Duration::from_secs(60));
+    patient.down = AtomicBool::new(true);
     let again = Instant::now();
-    assert!(runtime.stop("prj_a.rev_1.web").is_err());
-    assert!(again.elapsed() < Duration::from_millis(400), "failed at once: {:?}", again.elapsed());
+    assert!(patient.stop("prj_a.rev_1.web").is_err());
+    assert!(again.elapsed() < Duration::from_secs(30), "failed at once: {:?}", again.elapsed());
     // Back, it is waited for again.
     service_from(&socket, Duration::ZERO, Answer::Done);
     let back = Instant::now();

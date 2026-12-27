@@ -1,11 +1,11 @@
-//! What starts each web gate. These lists are written by hand; `affected_web_tests.rs` holds the dashboard's and the
-//! site's to the files that say what those gates start and read.
+//! What starts each web gate. These lists are written by hand; `affected_web_tests.rs` holds the dashboard's to the files
+//! that say what its gate starts, and `affected_web_reads.rs`, in every run of the static checks, the site's.
 
 use super::CI_WORKFLOW;
 
 /// What every web package shares, and how the web gates run (the workflow, and the part of xtask that runs them,
 /// not its fuzz, mutants or coverage commands): inputs of every web gate.
-pub(super) const WEB_SHARED: [&str; 14] = [
+pub(super) const WEB_SHARED: [&str; 15] = [
     // The root's: pnpm's version for whoever starts it there.
     "package.json",
     "web/package.json",
@@ -22,10 +22,22 @@ pub(super) const WEB_SHARED: [&str; 14] = [
     "xtask/src/site.rs",
     "xtask/src/dashboard.rs",
     "xtask/src/app_sdk.rs",
+    "xtask/src/web_tests.rs",
 ];
 /// Inputs of ESLint and Prettier (decision 0128) beyond what every web package shares: everything they read is in
-/// `web/`, their configuration with it, and the xtask code that runs them alone.
-pub(super) const WEB_LINT_INPUTS: [&str; 2] = ["web/", "xtask/src/web_lint.rs"];
+/// `web/`, their configuration with it, and the xtask code that runs them alone. And what the walk's browser tests, which
+/// run once the lint has installed Playwright, are and import.
+pub(super) const WEB_LINT_INPUTS: [&str; 9] = [
+    "web/",
+    "xtask/src/web_lint.rs",
+    "tools/walk/browser.",
+    "tools/walk/press.",
+    "tools/walk/lib.mjs",
+    "tools/walk/normalise.mjs",
+    "tools/walk/send.mjs",
+    "tools/walk/stack.mjs",
+    "tools/walk/transcript.mjs",
+];
 /// Inputs of the marketing site's gate beyond what every web package shares: the site, its scenarios, the agent skill
 /// it serves, the guides it renders at /docs (decision 0104), production's Caddyfile, whose redirects its server reads,
 /// what its tests hold its pages to (the API's document, the commands its tools give, and what the domain answers for a
@@ -74,3 +86,8 @@ pub(super) const DASHBOARD_INPUTS: [&str; 13] = [
     // stripe.mjs and the module it imports (stripe-invoices.mjs).
     "tools/e2e/stripe",
 ];
+
+/// Whether a change to `file` alone runs the web gate with these `inputs`.
+pub(super) fn reached(file: &str, inputs: &[&str]) -> bool {
+    inputs.iter().chain(&WEB_SHARED).any(|input| file.starts_with(input))
+}

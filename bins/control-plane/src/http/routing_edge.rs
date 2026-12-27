@@ -11,7 +11,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::IpAddr;
 
-use weft_contracts::{EdgePass, EdgeRole, HostRoute, RouteEnvironment};
+use weft_contracts::{EdgeAt, EdgePass, EdgeRole, HostRoute, RouteEnvironment};
 use weft_domain::edge::with_a_part;
 use weft_domain::{EnvTarget, Placement, ProjectId, ServerId, ServerRecord, Timestamp};
 
@@ -26,6 +26,9 @@ pub(super) struct EdgeParts {
     /// The team's edge address whenever edge mode is on (decision 0086 / 0210): every server's ACME
     /// `addresses` must include it, even when this server has no part in the edge.
     pub(super) team_address: Option<IpAddr>,
+    /// Where the team's edge address is while edge mode is on, for every server of the team: at the server a pass last
+    /// read it at, and at none from before a move is asked for until it is read there (`EdgeRecord::rests_at`).
+    pub(super) at: Option<EdgeAt>,
     /// The servers with a part in the edge, but for the asking one.
     forwarders: BTreeSet<ServerId>,
     /// The asking server, while it has a part in the edge.
@@ -46,13 +49,15 @@ impl EdgeParts {
         let (Some(asking), Some((edge, made))) = (asking, &read.edge) else { return Self::default() };
         let mut forwarders = with_a_part(edge, &read.servers, made);
         let team_address = Some(edge.address);
+        let server = edge.rests_at().map(ToString::to_string);
+        let at = edge.on().then_some(EdgeAt { address: edge.address, server });
         let asking = forwarders.take(asking);
         let address = asking.as_ref().map(|_| edge.address);
         let serving = match &asking {
             Some(asking) => Serving::of(asking, &read.servers, led, &read.spreads, now),
             None => Serving::default(),
         };
-        Self { address, team_address, forwarders, asking, serving }
+        Self { address, team_address, at, forwarders, asking, serving }
     }
 
     /// Whether the asking server has a part in its team's edge.

@@ -10,6 +10,7 @@ use crate::builds::{BuildError, Builds};
 use crate::free_gate::PlanGate;
 use crate::offers::Offer;
 use crate::placing::{AtWork, app_of, is_of};
+use crate::prebuilds::projects_of;
 use crate::traced_jobs::Traced;
 use crate::turns::Turn;
 
@@ -40,7 +41,8 @@ impl<
             return Ok(None);
         }
         let at_work = AtWork::of(offer.waiting, offer.leased, &offer.ahead.held, now).asked_by(offer.server);
-        let (moving, placements) = (self.servers.moving().await?, self.servers.placements().await?);
+        let moving = self.servers.moving_in(&asking.team).await?;
+        let placements = self.servers.placements_of(&projects_of(&deploys)).await?;
         let on = |job: &Job| {
             let placed = placements.iter().find(|placement| is_of(placement, &app_of(job)))?;
             records.iter().find(|record| record.id == placed.server)

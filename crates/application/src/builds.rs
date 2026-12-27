@@ -148,10 +148,10 @@ impl<
         // A rebuild is for the one server that asked for it, and a prebuild for any build server: neither places.
         let deploys: Vec<&Job> = waiting.iter().filter(|job| job.kind.is_deploy()).collect();
         let mut placed = Placed::default();
-        // Where every team's apps are is read for a deploy alone: another job may wait long for a server that is away.
+        // Where the apps are is read for a deploy alone: another job may wait long for a server that is away.
         if !deploys.is_empty() {
             placed = placing.placed(server, &deploys).await?;
-            self.hand_to_move_target(server, &deploys, &mut placed.here).await?;
+            self.hand_to_move_target(server, team, &deploys, &mut placed.here).await?;
         }
         let leased = if deploys.is_empty() { Vec::new() } else { self.jobs.leased(projects, now).await? };
         let records = self.servers.list(team).await?;
@@ -217,14 +217,15 @@ impl<
 
     /// An app with nothing routed yet that is moving builds on the server it moves to, not the one it leaves, so a
     /// target that stages nothing still gets its first build and the move can go on. An app already routed keeps
-    /// building where it is placed until the switch.
+    /// building where it is placed until the switch. `deploys` are of `team`, and so is every move that can be theirs.
     async fn hand_to_move_target(
         &self,
         server: &ServerId,
+        team: &TeamId,
         deploys: &[&Job],
         mine: &mut BTreeSet<(ProjectId, EnvTarget)>,
     ) -> Result<(), BuildError> {
-        let moving = self.servers.moving().await?;
+        let moving = self.servers.moving_in(team).await?;
         let holding: Vec<_> = moving.iter().filter(|m| m.phase.holds_room()).collect();
         if holding.is_empty() {
             return Ok(());
@@ -241,7 +242,7 @@ impl<
                 continue;
             }
             // Read again for each app: one switched meanwhile is where its placement says, and no move's to hand over.
-            let placements = self.servers.placements().await?;
+            let placements = self.servers.placements_of(std::slice::from_ref(&app.0)).await?;
             match self.server_of(&app, &placements, &moving).await? {
                 Some(on) if on == *server => mine.insert(app),
                 _ => mine.remove(&app),
