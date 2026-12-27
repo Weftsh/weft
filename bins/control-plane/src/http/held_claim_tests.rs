@@ -10,10 +10,11 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use weft_application::ServerKeys;
-use weft_domain::{ServerId, TeamId};
+use weft_domain::{ServerId, TeamId, Timestamp};
 
 use super::router;
 use super::tests::{TOKEN, call, state};
+use crate::changes::{HeldFor, held_for};
 use crate::state::{AppState, InMemory};
 
 type State = AppState<InMemory>;
@@ -29,6 +30,13 @@ fn key_for(state: &State, team_id: &str) -> String {
 fn key_of(state: &State, team_id: &str, server: &str) -> String {
     let keys = ServerKeys { auth: state.server_keys.as_ref() };
     keys.issue(&team(team_id), &ServerId::parse(server).unwrap())
+}
+
+/// The first moment from `from` on at which a claim of `server`'s is held for all of the 20 seconds.
+pub(super) fn moment_of(server: &str, held: HeldFor, from: Timestamp) -> Timestamp {
+    let (server, whole) = (ServerId::parse(server).unwrap(), Duration::from_secs(20));
+    let mut turn = (0..20_000).map(|ms| from.plus(Duration::from_millis(ms)));
+    turn.find(|at| held_for(&server, held, 20, *at) == whole).unwrap()
 }
 
 /// The `ETag` and body of the routing table srv_1 is sent.
@@ -242,7 +250,7 @@ async fn a_look_that_hands_out_nothing_wakes_nobody_while_a_new_app_waits() {
     let heard = state.changes.hold(
         &team("team_default"),
         &ServerId::parse("srv_listens").unwrap(),
-        crate::changes::HeldFor::Work,
+        HeldFor::Work,
         Duration::from_secs(1),
     );
     let hello = json!({"server": "srv_small", "memory_mb": 128});
@@ -318,5 +326,7 @@ async fn a_routing_table_carries_only_its_own_teams_bypass_tokens() {
 
 #[path = "held_claim_ahead_tests.rs"]
 mod ahead;
+#[path = "held_claim_apart_tests.rs"]
+mod apart;
 #[path = "held_claim_waits_tests.rs"]
 mod waits;

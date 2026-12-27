@@ -1,10 +1,9 @@
-use std::path::Path;
-
 use super::{
     RUST_JOB_HEADROOM_MINUTES, RUST_STEP_MINUTES_FLOOR, ends_yaml_block, problems, rust_job_timeout_minutes,
     rust_timeout_budget, shape,
 };
 use crate::affected::Plan;
+use crate::own_tree::{file, whole};
 
 /// Deploy run 50524990188's marketing-site step, as it was before the fix: `pnpm --dir site run build` from the
 /// repo's root.
@@ -36,8 +35,7 @@ const FIXED: &str = r#"jobs:
 
 #[test]
 fn passes_the_repos_own_workflows() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    assert_eq!(shape(&root), Vec::<String>::new());
+    assert_eq!(shape(whole()), Vec::<String>::new());
 }
 
 #[test]
@@ -94,8 +92,7 @@ fn ignores_pnpm_named_outside_a_command() {
 fn holds_the_rust_job_timeout_above_the_gates_step_budget() {
     // Run 50892613474: every gate green in 11m56s, then the 12-minute step timeout killed CI.
     assert!(Plan::EVERYTHING.gate_minutes() >= RUST_STEP_MINUTES_FLOOR);
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    let ci = std::fs::read_to_string(root.join(".github/workflows/ci.yml")).expect("ci.yml");
+    let ci = std::fs::read_to_string(file(".github/workflows/ci.yml")).expect("ci.yml");
     let job = rust_job_timeout_minutes(&ci).expect("rust job timeout-minutes");
     assert!(
         job >= Plan::EVERYTHING.gate_minutes().saturating_add(RUST_JOB_HEADROOM_MINUTES),

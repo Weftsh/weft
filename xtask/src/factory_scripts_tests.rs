@@ -1,6 +1,5 @@
-use std::path::Path;
-
 use super::{differences, shape};
+use crate::own_tree::whole;
 
 const GUIDE: &str = "\
 | `needs-qa` | pull request | QA tester |
@@ -24,10 +23,10 @@ fn found(files: &[&str]) -> Vec<String> {
 
 #[test]
 fn the_repos_own_table_and_scripts_agree() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    let files = crate::scan::repo_files(&root).unwrap();
+    let root = whole();
+    let files = crate::scan::repo_files(root).unwrap();
     assert!(files.iter().any(|file| file == "tools/factory/claim.py"));
-    assert_eq!(shape(&root, &files), Vec::<String>::new());
+    assert_eq!(shape(root, &files), Vec::<String>::new());
 }
 
 #[test]

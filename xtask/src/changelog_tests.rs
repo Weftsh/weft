@@ -1,5 +1,6 @@
+use crate::own_tree::{file, whole};
 use crate::test_programs::program;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use super::{FILE, problems, promised};
 
@@ -27,8 +28,7 @@ fn a_changelog_without_unreleased_first_or_with_an_undated_release_is_refused() 
 
 #[test]
 fn the_repositorys_own_changelog_has_the_right_shape() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    assert!(super::shape(&root).is_empty(), "{:?}", super::shape(&root));
+    assert!(super::shape(whole()).is_empty(), "{:?}", super::shape(whole()));
 }
 
 #[test]
@@ -45,8 +45,7 @@ fn a_changed_scenario_or_operation_is_a_promise_and_nothing_else_is() {
 
 /// Runs one of `tools/`'s scripts with `args`, answering its output and whether it succeeded.
 fn tool(script: &str, args: &[&str]) -> (String, String, bool) {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    let ran = program("sh").arg(root.join("tools").join(script)).args(args).output().unwrap();
+    let ran = program("sh").arg(file(&format!("tools/{script}"))).args(args).output().unwrap();
     let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
     (text(&ran.stdout), text(&ran.stderr), ran.status.success())
 }
@@ -153,8 +152,7 @@ fn release_notes_refuse_a_version_the_changelog_has_no_section_for() {
 /// `workflows_first_job_tests.rs`, and what it asks GitHub in `tools/lib/release-walk_test.sh`.
 #[test]
 fn a_release_asks_first_whether_what_it_ships_was_walked() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    let workflow = std::fs::read_to_string(root.join(".github/workflows/release.yml")).unwrap();
+    let workflow = std::fs::read_to_string(file(".github/workflows/release.yml")).unwrap();
     let (first, _) = workflow.split_once("\n  build-linux:").unwrap();
     for asked in [
         "\n            tools/lib/release-walk.sh\n",

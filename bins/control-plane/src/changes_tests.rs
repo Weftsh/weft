@@ -120,3 +120,41 @@ async fn a_hold_looks_again_when_something_comes_due_and_ends_when_it_runs_out()
     assert!(hold.again(Some(started + Duration::from_secs(60))).await.is_none());
     assert_eq!(started.elapsed(), Duration::from_secs(20));
 }
+
+/// Whatever the moment a claim is made at, on every server.
+#[test]
+fn a_claim_is_held_for_at_least_two_seconds_and_never_longer_than_it_asked() {
+    for (n, ms) in (0..20_000).step_by(7).enumerate() {
+        let (server, now) =
+            (server(&format!("srv_{}", n % 50)), Timestamp::from_millis(1_800_000_000_000 + ms));
+        for held in [HeldFor::Work, HeldFor::Deliveries] {
+            for seconds in [3, 20, 60] {
+                let most = Duration::from_secs(seconds.min(MAX_HOLD_SECONDS));
+                let hold = held_for(&server, held, seconds, now);
+                assert!(
+                    (Duration::from_secs(2)..=most).contains(&hold),
+                    "{server} at {ms}: {hold:?} of {most:?}"
+                );
+            }
+            for seconds in [0, 1, 2] {
+                assert_eq!(held_for(&server, held, seconds, now), Duration::from_secs(seconds));
+            }
+        }
+    }
+}
+
+/// Two control planes answer one server in turn, and the clock of the second is behind.
+#[test]
+fn a_claim_that_comes_just_before_its_servers_moment_by_another_clock_is_held_for_the_whole_turn() {
+    let (server, now) = (server("srv_1"), Timestamp::from_millis(1_800_000_000_000));
+    // After two holds at most a server is at its moment.
+    let mut moment = now;
+    for _ in 0..2 {
+        moment = moment.plus(held_for(&server, HeldFor::Work, 20, moment));
+    }
+    let hold = |at| held_for(&server, HeldFor::Work, 20, Timestamp::from_millis(at));
+    let moment = moment.as_millis();
+    assert_eq!(hold(moment), Duration::from_secs(20));
+    assert_eq!(hold(moment - 250), Duration::from_secs(20), "by a clock that is behind");
+    assert_eq!(hold(moment + 250), Duration::from_millis(19_750), "after a trip to its server and back");
+}

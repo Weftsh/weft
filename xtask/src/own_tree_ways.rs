@@ -1,5 +1,8 @@
 //! Static gate: a test of xtask's gets at this repository through `own_tree.rs` alone, which refuses a file whose change
 //! does not start the test. A path that `include_str!` and its like name is asked the same here, where it is written.
+//!
+//! Not seen: a relative path that a test reads, such as `read_to_string("../crates/domain/src/lib.rs")`. Cargo runs the
+//! tests in `xtask/`, so it finds the file, and a change to that may start no test.
 
 use std::path::Path;
 
@@ -8,16 +11,20 @@ use crate::scan::{blank_literals, strip_comments_preserving_newlines};
 use crate::security::{included, line_of};
 
 /// The files that may name their own folder.
-const LEFT_OUT: [(&str, &str); 3] = [
+const LEFT_OUT: [(&str, &str); 5] = [
     ("xtask/src/own_tree.rs", "the one way there is"),
     ("xtask/src/main.rs", "the program's own root, which every gate is given"),
+    (
+        "xtask/src/other_tree.rs",
+        "it asks cargo which tree this runs in, to compare that with the one it was built in",
+    ),
+    ("xtask/build.rs", "it runs before there is an `own_tree.rs` to ask, and is no test"),
     ("xtask/tests/started_by_path.rs", "another crate, which cannot use `own_tree.rs`, and it reads nothing"),
 ];
 
-/// How many places are not moved to `own_tree.rs` yet (#1189, #1190), by how the file's name starts: the first that
-/// fits counts it, and the last fits any. It only gets shorter.
-const NOT_MOVED: [(&str, usize); 5] =
-    [("workflows", 15), ("deploy_scripts", 1), ("changelog", 4), ("factory", 6), ("", 56)];
+/// How many places are not moved to `own_tree.rs` yet (#1190), by how the file's name starts: the first that fits
+/// counts it, and the last fits any. It only gets shorter.
+const NOT_MOVED: [(&str, usize); 1] = [("", 56)];
 
 pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
     let sources: Vec<(&str, String)> = files
@@ -48,7 +55,7 @@ fn problems(
     let mut places = vec![Vec::new(); not_moved.len()];
     for (file, text) in sources {
         // Reading comments out of every file is most of what this check would take, and most files have none of these.
-        if !["env!", "include", "workspace_root"].iter().any(|word| text.contains(word)) {
+        if !["env!", "include", "workspace_root", OWN_NAME].iter().any(|word| text.contains(word)) {
             continue;
         }
         let said = strip_comments_preserving_newlines(text);
@@ -78,16 +85,27 @@ fn problems(
     problems
 }
 
+const OWN_NAME: &str = "\"CARGO_MANIFEST_DIR\"";
 const OWN_FOLDER: &str = "env!(\"CARGO_MANIFEST_DIR\")";
 const INSTEAD: &str = "gets a test at a file whose change may not start it: ask `crate::own_tree::file(\"<path from the \
-                       root>\")` for it, or `crate::own_tree::whole()`, whose comment says who may";
+                       root>\")` for it, or `crate::own_tree::whole()`, whose comment says who may. Code \
+                       that is not a test joins the root it is given";
+/// What asks for the same folder when the program runs, and how it is said.
+const RUNNING: [(&str, &str); 2] =
+    [("var", "var(\"CARGO_MANIFEST_DIR\")"), ("var_os", "var_os(\"CARGO_MANIFEST_DIR\")")];
 
 /// Each place in `said`, a text without its comments, that gets at the repository in a way of its own, and which way.
 fn ways_around(said: &str) -> Vec<(usize, &'static str)> {
     let after = |at: usize, word: &str| said.get(at + word.len()..).unwrap_or_default();
     let own_folder = said.match_indices("env!").filter(|(at, word)| {
         let asked = after(*at, word).trim_start().trim_start_matches(['(', '[', '{']).trim_start();
-        asked.starts_with("\"CARGO_MANIFEST_DIR\"")
+        asked.starts_with(OWN_NAME)
+    });
+    let running = said.match_indices(OWN_NAME).filter_map(|(at, _)| {
+        let called = said.get(..at)?.trim_end().strip_suffix('(')?.trim_end();
+        let start = called.trim_end_matches(|c: char| c.is_alphanumeric() || c == '_').len();
+        let (_, way) = RUNNING.iter().find(|(name, _)| called.get(start..) == Some(*name))?;
+        Some((start, *way))
     });
     // A variable of that name is none: the program's own is called, or named by its path.
     let programs = said.match_indices("workspace_root").filter(|(at, word)| {
@@ -96,8 +114,10 @@ fn ways_around(said: &str) -> Vec<(usize, &'static str)> {
         let called = after(*at, word).starts_with('(');
         whole_word && (called || (before.ends_with("::") && !after(*at, word).starts_with('_')))
     });
-    let found =
-        own_folder.map(|(at, _)| (at, OWN_FOLDER)).chain(programs.map(|(at, _)| (at, "workspace_root")));
+    let found = own_folder
+        .map(|(at, _)| (at, OWN_FOLDER))
+        .chain(programs.map(|(at, _)| (at, "workspace_root")))
+        .chain(running);
     found.filter(|(at, _)| is_code(said, *at)).collect()
 }
 

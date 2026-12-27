@@ -278,6 +278,13 @@ impl DeploymentStore for PgStores {
         row.map(alias).transpose().map(Option::unwrap_or_default)
     }
 
+    async fn history(
+        &self,
+        project: &ProjectId,
+    ) -> Result<(ProductionAlias, Vec<Revision>), DeploymentStoreError> {
+        crate::deployments_history::history(self, project).await
+    }
+
     /// The compare-and-set: written only if the stored version is still `read_at` (no row counts as 0).
     async fn save_alias(
         &self,
