@@ -12,6 +12,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const STARTS = /^(> [A-Z]+ http|\$ (?! )|mcp> |== |-> |# )/;
+/** How a command ended: its code, or the signal that ended it and, where that was its limit, that it was (send.mjs, `run`). */
+const EXIT = /^ {2}= (\S+)(?: \(its limit of [\d.]+ s ended it\))?$/;
 const unindented = (lines) => lines.map((line) => line.replace(/^ {2}/, "")).join("\n").replace(/^\n+|\n+$/g, "");
 const some = (object) => Object.fromEntries(Object.entries(object).filter(([, value]) => value !== undefined && value !== ""));
 
@@ -53,8 +55,8 @@ function request(lines) {
 function command(lines) {
   const typed = lines[0].slice(2);
   const beside = lines.filter((line) => line.startsWith("$   ")).map((line) => line.slice(4));
-  const ended = lines.findLastIndex((line) => /^ {2}= \S+$/.test(line));
-  const code = ended < 0 ? undefined : lines[ended].slice(4);
+  const ended = lines.findLastIndex((line) => EXIT.test(line));
+  const code = ended < 0 ? undefined : EXIT.exec(lines[ended])[1];
   return some({
     call: typed.startsWith("weft ") ? "weft" : "command", command: typed, ...besides(beside),
     exit: /^-?\d+$/.test(code ?? "") ? Number(code) : code,

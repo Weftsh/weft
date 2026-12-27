@@ -167,7 +167,8 @@ export const typed = (arg) => {
 };
 /**
  * Runs a program to its end; writes down the command, what it printed and its exit code. `beside` is what else it
- * needs, a line each; `short` says what it printed in a few words of its own, where that is long.
+ * needs, a line each; `short` says what it printed in a few words of its own, where that is long. One still running after
+ * `timeout` is killed, and its exit line and `all` say so.
  */
 export function run(command, args, { env = {}, cwd = SCRATCH, stdin, shown, beside = [], timeout = 120_000, short, max = 12_000 } = {}) {
   return new Promise((yes) => {
@@ -180,22 +181,26 @@ export function run(command, args, { env = {}, cwd = SCRATCH, stdin, shown, besi
       child.stdin.on("error", () => {});
       child.stdin.end(stdin);
     }
-    const timer = setTimeout(() => child.kill("SIGKILL"), timeout * PATIENCE);
+    timeout *= PATIENCE;
+    let killed = false;
+    const timer = setTimeout(() => (killed = child.kill("SIGKILL")), timeout);
     child.on("error", (error) => {
       clearTimeout(timer);
       yes({ code: -1, out, err: String(error), all: String(error) });
     });
     child.on("close", (code, signal) => {
       clearTimeout(timer);
+      // One that had ended by itself as its limit came has its own code.
+      const why = killed && signal === "SIGKILL" ? `its limit of ${timeout / 1000} s ended it` : "";
       const said = short && code === 0 ? [inShort(short(out))] : [out, err].filter((text) => text.trim()).map((text) => shownBody(text, max));
       write([
         `$ ${shown ?? [command, ...args].map(typed).join(" ")}`,
         ...(cwd === SCRATCH ? [] : [`$   (in ${cwd})`]),
         ...beside.map((line) => `$   (${line})`),
         ...said,
-        `  = ${code ?? signal}`,
+        `  = ${code ?? signal}${why && ` (${why})`}`,
       ].join("\n"));
-      yes({ code, out, err, all: out + err, json: () => JSON.parse(out) });
+      yes({ code, signal, out, err, all: `${why && `${why}: `}${out}${err}`, json: () => JSON.parse(out) });
     });
   });
 }
@@ -212,7 +217,7 @@ export async function weft(args, { token = operator(), as = "the operator", code
   ];
   const ran = await run(W, list, { shown: `weft ${list.map(typed).join(" ")}`, beside, env: vars, ...rest });
   if (code !== undefined && ran.code !== code) {
-    throw new Failed(`\`weft ${list.slice(0, 4).join(" ")}\` ended ${ran.code}, not ${code}: ${ran.all.slice(0, 400)}`);
+    throw new Failed(`\`weft ${list.slice(0, 4).join(" ")}\` ended ${ran.code ?? ran.signal}, not ${code}: ${ran.all.slice(0, 400)}`);
   }
   return ran;
 }
@@ -250,7 +255,10 @@ export async function until(what, fn, { timeout = 60_000, every = 500 } = {}) {
     end = () => {
       cut = true;
       const waited = Number(((Date.now() - from) / 1000).toFixed(1));
-      const error = stepIsFirst ? ranOut(waited, `, when the step's ${its.limit / 1000} s were over: give the step more than its waits, or no limit of its own`) : ranOut(timeout / 1000);
+      const over = `when the step's ${its.limit / 1000} s were over`;
+      const error = stepIsFirst
+        ? ranOut(waited, `, ${over}: give the step more than its waits, or no limit of its own`)
+        : ranOut(timeout / 1000, `, and was still asking after ${waited} s, ${over}`);
       its.said ??= error.message;
       no(error);
     };

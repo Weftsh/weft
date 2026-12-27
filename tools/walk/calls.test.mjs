@@ -61,6 +61,10 @@ test("a command is read back as it was typed, with who ran it, its input and its
   assert.deepEqual([deploy.call, deploy.tool, deploy.arguments, deploy.error, deploy.text], ["mcp", "deploy", { name: "shop" }, true, "no"]);
   assert.deepEqual([push.call, push.command, push.exit], ["command", "git push", 0]);
 });
+test("a command that its limit ended is read back with the signal, and what it printed alone", () => {
+  const [hung] = calls("shop", "== a step\n$ weft logs shop --follow\n  a line\n  = SIGKILL (its limit of 4.5 s ended it)\n");
+  assert.deepEqual([hung.exit, hung.text], ["SIGKILL", "a line"]);
+});
 test("a call made before the first step stands under the area's own name", () => {
   const [made, stepped] = calls("shop", "# An area\n$ weft whoami\n  ann\n  = 0\n\n== a step\n$ weft whoami\n  ann\n  = 0\n");
   assert.deepEqual([made.step, stepped.step], ["An area", "a step"]);
