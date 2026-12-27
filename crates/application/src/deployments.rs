@@ -204,18 +204,17 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
     /// in the same compare-and-set, in the order the store keeps deploys (`specs/tla/Deploys.tla`'s
     /// `must-fail-stale` judges it against an earlier read, and an older build replaces a newer one). Production's
     /// as it was deployed, whatever the project's branch is now (decision 0065); any other does nothing, nor does one
-    /// that is gone, looked at after the alias as `promotable` does.
+    /// that is gone, looked at with the alias or after it (`DeploymentStore::history`).
     async fn go_live_if_newest(&self, built: &Revision) -> Result<(), DeployError> {
         if built.status != RevisionStatus::Ready || built.environment != weft_domain::EnvTarget::Production {
             return Ok(());
         }
         let (project, revision) = (&built.project, &built.id);
         for _ in 0..ATTEMPTS {
-            let mut alias = self.store.alias(project).await?;
-            let read = alias.version();
             // Newest first: `revision` was deployed after what production serves if it comes before that, or if the store
             // no longer has that one, which is older than anything it has.
-            let made = self.store.revisions(project).await?;
+            let (mut alias, made) = self.store.history(project).await?;
+            let read = alias.version();
             if !made.iter().any(|r| &r.id == revision && !r.gone(&alias)) {
                 return Ok(());
             }
@@ -237,10 +236,9 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
     pub(crate) async fn await_build(&self, build: &Revision) -> Result<(), DeployError> {
         let project = &build.project;
         for _ in 0..ATTEMPTS {
-            let mut alias = self.store.alias(project).await?;
+            let (mut alias, made) = self.store.history(project).await?;
             let read = alias.version();
             alias.await_build(read)?;
-            let made = self.store.revisions(project).await?;
             let older = made.into_iter().skip_while(|r| r.id != build.id).skip(1);
             let passed = older.filter(|r| r.environment == EnvTarget::Production).map(|r| r.id);
             match self.store.save_alias(project, &alias.passing_over(passed), read).await {
@@ -344,8 +342,7 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
     }
 
     pub async fn list(&self, project: &ProjectId) -> Result<DeploymentList, DeployError> {
-        let revisions = self.store.revisions(project).await?;
-        let alias = self.store.alias(project).await?;
+        let (alias, revisions) = self.store.history(project).await?;
         Ok(DeploymentList {
             revisions,
             production: alias.current().cloned(),
