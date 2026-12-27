@@ -137,3 +137,6 @@ async fn a_bypass_token_for_something_it_does_not_know_opens_nothing() {
         assert_eq!((scope, opened), (scope, production));
     }
 }
+
+#[path = "serve_looks_tests.rs"]
+mod looks;

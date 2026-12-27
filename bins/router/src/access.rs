@@ -50,6 +50,24 @@ pub(crate) enum Seen {
 }
 
 impl Seen {
+    /// Whether it let the request in.
+    pub(crate) const fn allowed(&self) -> bool {
+        match self {
+            Self::Person(_)
+            | Self::ShareLink(_)
+            | Self::BypassToken
+            | Self::ThisServer
+            | Self::Network(_) => true,
+            Self::Refused(_)
+            | Self::RefusedCall { .. }
+            | Self::SentToSignIn
+            | Self::NoCredential
+            | Self::BadShareLink
+            | Self::BadSignInLink
+            | Self::BadBypassToken => false,
+        }
+    }
+
     fn said(&self) -> String {
         match self {
             Self::Person(login) => format!("allowed {login} (GitHub)"),

@@ -19,6 +19,7 @@ use weft_ports::{SignatureCheck, Tokens};
 
 use crate::access::{At, Seen};
 use crate::cookies::{cookie, own};
+use crate::firewall::Loaded;
 use crate::percent::{self, Malformed};
 use crate::proxy::plain as text;
 use crate::state::RouterState;
@@ -31,6 +32,9 @@ const PENDING_SECONDS: u64 = 600;
 /// How old a grant the policy keeps out is before its bearer is asked to sign in again: one just signed is refused, so
 /// a router a moment behind the control plane never sends a browser round and round.
 const SETTLED_MS: u64 = 60_000;
+
+/// The router, and the one routing table a request is judged by.
+type By<'a> = (&'a RouterState, &'a Loaded);
 
 /// A parameter of a sign-in request (where to send someone back), a malformed escape kept as written.
 pub fn query(uri: &Uri, name: &str) -> Option<String> {
@@ -65,7 +69,7 @@ fn redirect(to: &str, cookies: &[String]) -> Response {
 /// The grant in `text`, if the control plane signed it for this host and project, it was current at `at`, and
 /// `verifier` is the one its challenge was made from.
 fn valid(
-    state: &RouterState,
+    table: &Loaded,
     sign_in: &PreviewSignIn,
     route: &HostRoute,
     (text, verifier): (&str, &str),
@@ -73,7 +77,7 @@ fn valid(
 ) -> Option<PreviewGrant> {
     // Signed under the key sign-in names, or, while the control plane's secret key changes, any it checks under.
     let signed = |json: &[u8], signature: &[u8]| {
-        Ed25519Check.verify(&sign_in.key, json, signature) || state.signed(json, signature)
+        Ed25519Check.verify(&sign_in.key, json, signature) || table.signed(json, signature)
     };
     let grant = PreviewGrant::decode(text, signed)?;
     let current = at.as_millis() < grant.expires_at;
@@ -114,14 +118,28 @@ pub(crate) struct Passed {
     pub(crate) person: Option<String>,
 }
 
-/// Lets the request through, or answers it here, and counts what it decided in the access log (decision 0059).
+/// Lets the request through, or answers it here, and counts what it decided in the access log (decision 0059). Whom the
+/// table does not let in is judged again, waiting for a change another caller is reading, which may add them
+/// (`specs/tla/TableLooks.tla`). Only a table that has the project at this host judges who may come to it.
 pub(crate) fn gate(
     state: &RouterState,
     route: &HostRoute,
     asked: &Asked<'_>,
     address: Option<IpAddr>,
 ) -> Result<Passed, Response> {
-    let (seen, decided) = judge(state, route, asked);
+    let ours = asked.this_server || asked.internal.is_some();
+    let by = |table: &Loaded| {
+        (ours || table.has(&route.host, &route.project)).then(|| judge((state, table), route, asked))
+    };
+    let lets_in = |(seen, _): &Judged| seen.as_ref().is_none_or(Seen::allowed);
+    let first = state.table(by);
+    let judged = if first.as_ref().is_some_and(lets_in) { first } else { state.fresh_table(by).or(first) };
+    let Some((seen, decided)) = judged else {
+        return Err(text(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "This address is changing. Try again in a moment.",
+        ));
+    };
     if let Some(seen) = seen {
         let at = At { project: &route.project, revision: &route.revision, host: &route.host };
         state.access.saw(state.clock.now().as_millis(), at, &seen, address);
@@ -144,14 +162,14 @@ pub(crate) struct Asked<'a> {
 /// What the gate decided, and on whose word: none for a host that asks nobody.
 type Judged = (Option<Seen>, Result<Passed, Response>);
 
-/// What the gate decides about a request.
-fn judge(state: &RouterState, route: &HostRoute, asked: &Asked<'_>) -> Judged {
+/// What the gate decides about a request by `table`.
+fn judge((state, table): By<'_>, route: &HostRoute, asked: &Asked<'_>) -> Judged {
     let Asked { headers, this_server, internal, .. } = *asked;
     // A call between the team's apps, which its networks decided: sign-in is for people.
     if let Some(caller) = internal {
         return (Some(Seen::Network(caller.to_owned())), Ok(Passed::default()));
     }
-    let policy = state.access_of(&route.project);
+    let policy = table.access_of(&route.project);
     let production = route.environment == RouteEnvironment::Production;
     if production && !policy.protect_production {
         return (None, Ok(Passed::default()));
@@ -161,20 +179,20 @@ fn judge(state: &RouterState, route: &HostRoute, asked: &Asked<'_>) -> Judged {
         return (Some(Seen::ThisServer), Ok(Passed::default()));
     }
     // Share links open previews only, never a protected production (decision 0020).
-    if let Some(judged) = (!production).then(|| by_share(state, route, &policy, asked)).flatten() {
+    if let Some(judged) = (!production).then(|| by_share((state, table), route, &policy, asked)).flatten() {
         return judged;
     }
-    let sign_in = state.sign_in();
+    let sign_in = table.sign_in.as_ref();
     if let Some(judged) =
-        sign_in.as_ref().and_then(|sign_in| by_session(state, sign_in, route, &policy, asked))
+        sign_in.and_then(|sign_in| by_session((state, table), sign_in, route, &policy, asked))
     {
         return judged;
     }
-    if let Some(cookies) = bypass(state, route, headers, production) {
+    if let Some(cookies) = bypass((state, table), route, headers, production) {
         return (Some(Seen::BypassToken), Ok(Passed { cookies, person: None }));
     }
     match sign_in {
-        Some(sign_in) if browser(asked) => send_to_sign_in(state, &sign_in, route, asked),
+        Some(sign_in) if browser(asked) => send_to_sign_in(state, sign_in, route, asked),
         _ => {
             let seen =
                 if headers.contains_key(BYPASS_HEADER) { Seen::BadBypassToken } else { Seen::NoCredential };
@@ -199,13 +217,13 @@ fn browser(asked: &Asked<'_>) -> bool {
 
 /// A share link being taken, or one this browser keeps that still works.
 fn by_share(
-    state: &RouterState,
+    (state, table): By<'_>,
     route: &HostRoute,
     policy: &AccessPolicy,
     asked: &Asked<'_>,
 ) -> Option<Judged> {
     if asked.uri.path() == SHARE_PATH {
-        return Some(match take_share(state, route, policy, asked.uri) {
+        return Some(match take_share((state, table), route, policy, asked.uri) {
             Some((taken, id)) => (Some(Seen::ShareLink(id)), Err(taken)),
             None => (
                 Some(Seen::BadShareLink),
@@ -218,24 +236,25 @@ fn by_share(
         });
     }
     let kept = cookie(asked.headers, &own(state, SHARE_COOKIE))?;
-    shared(state, route, policy, kept).map(|link| (Some(Seen::ShareLink(link.id)), Ok(Passed::default())))
+    shared((state, table), route, policy, kept)
+        .map(|link| (Some(Seen::ShareLink(link.id)), Ok(Passed::default())))
 }
 
 /// The session a sign-in left in this browser, if it was good at `at`.
 fn session(
-    state: &RouterState,
+    (state, table): By<'_>,
     sign_in: &PreviewSignIn,
     route: &HostRoute,
     headers: &HeaderMap,
     at: weft_domain::Timestamp,
 ) -> Option<PreviewGrant> {
     let kept = cookie(headers, &own(state, PREVIEW_COOKIE))?;
-    valid(state, sign_in, route, kept.rsplit_once('~')?, at)
+    valid(table, sign_in, route, kept.rsplit_once('~')?, at)
 }
 
 /// A grant from sign-in being taken, or the session it left in this browser, judged by the policy as it is now.
 fn by_session(
-    state: &RouterState,
+    (state, table): By<'_>,
     sign_in: &PreviewSignIn,
     route: &HostRoute,
     policy: &AccessPolicy,
@@ -244,7 +263,7 @@ fn by_session(
     if asked.uri.path() == PREVIEW_AUTH_PATH {
         // A grant that does not hold here is never answered with another trip to sign in, which could loop: the
         // person is told, and starts again from the preview.
-        return Some(match take_grant(state, sign_in, route, asked.uri, asked.headers) {
+        return Some(match take_grant((state, table), sign_in, route, asked.uri, asked.headers) {
             Some((taken, login)) => (Some(Seen::Person(login)), Err(taken)),
             None => (
                 Some(Seen::BadSignInLink),
@@ -256,7 +275,7 @@ fn by_session(
             ),
         });
     }
-    let grant = session(state, sign_in, route, asked.headers, state.clock.now())?;
+    let grant = session((state, table), sign_in, route, asked.headers, state.clock.now())?;
     Some(match decision(state, sign_in, route, &grant, policy) {
         Decision::Allow(_) => (
             Some(Seen::Person(grant.login.clone())),
@@ -286,7 +305,7 @@ fn by_session(
 
 /// A bypass token from the header or the cookie it set: the cookies to set if it opens this preview.
 fn bypass(
-    state: &RouterState,
+    (state, table): By<'_>,
     route: &HostRoute,
     headers: &HeaderMap,
     production: bool,
@@ -294,7 +313,7 @@ fn bypass(
     let sent = headers.get(BYPASS_HEADER).and_then(|v| v.to_str().ok()).map(str::to_owned);
     let kept = cookie(headers, &own(state, BYPASS_COOKIE)).map(str::to_owned);
     let token = sent.clone().or(kept)?;
-    if !state.bypass_allows(&route.project, &token, production) {
+    if !table.bypass_allows(&route.project, &token, production) {
         return None;
     }
     let wants_cookie = headers.get(SET_BYPASS_COOKIE_HEADER).and_then(|v| v.to_str().ok()) == Some("true");
@@ -310,8 +329,8 @@ fn bypass(
 
 /// The share link in `text`, if the control plane signed it for this route's project, it has not run out, it was not
 /// revoked (decision 0186), and the project's policy lets share links in.
-fn shared(state: &RouterState, route: &HostRoute, policy: &AccessPolicy, text: &str) -> Option<ShareLink> {
-    let link = ShareLink::decode(text, |json, signature| state.signed(json, signature))?;
+fn shared((state, table): By<'_>, route: &HostRoute, policy: &AccessPolicy, text: &str) -> Option<ShareLink> {
+    let link = ShareLink::decode(text, |json, signature| table.signed(json, signature))?;
     let project = ProjectId::parse(&route.project).ok()?;
     let visitor = Visitor::ShareLink {
         project: ProjectId::parse(&link.project).ok()?,
@@ -325,13 +344,13 @@ fn shared(state: &RouterState, route: &HostRoute, policy: &AccessPolicy, text: &
 /// `/.weft/share?link=…`: keeps a good link in this browser until it runs out, and goes to the preview; with the
 /// link's id, for the access log.
 fn take_share(
-    state: &RouterState,
+    (state, table): By<'_>,
     route: &HostRoute,
     policy: &AccessPolicy,
     uri: &Uri,
 ) -> Option<(Response, Option<String>)> {
     let text = query(uri, "link")?;
-    let link = shared(state, route, policy, &text)?;
+    let link = shared((state, table), route, policy, &text)?;
     let seconds = link.expires_at.saturating_sub(state.clock.now().as_millis()) / 1_000;
     Some((redirect("/", &[set_cookie(state, SHARE_COOKIE, &text, seconds)]), link.id))
 }
@@ -362,7 +381,7 @@ fn send_to_sign_in(
 
 /// `/.weft/auth`: keeps the grant for this browser and goes on to the path, if it is good, with whom it lets in.
 fn take_grant(
-    state: &RouterState,
+    (state, table): By<'_>,
     sign_in: &PreviewSignIn,
     route: &HostRoute,
     uri: &Uri,
@@ -370,7 +389,7 @@ fn take_grant(
 ) -> Option<(Response, String)> {
     let verifier = cookie(headers, &own(state, PENDING_COOKIE))?;
     let grant_text = query(uri, "grant")?;
-    let grant = valid(state, sign_in, route, (&grant_text, verifier), state.clock.now())?;
+    let grant = valid(table, sign_in, route, (&grant_text, verifier), state.clock.now())?;
     let path = query(uri, "path").and_then(|path| LocalPath::parse(&path)).unwrap_or_else(LocalPath::root);
     let seconds = grant.expires_at.saturating_sub(state.clock.now().as_millis()) / 1_000;
     let session = set_cookie(state, PREVIEW_COOKIE, &format!("{grant_text}~{verifier}"), seconds);
