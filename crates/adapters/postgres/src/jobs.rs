@@ -37,6 +37,8 @@ mod told;
 #[path = "jobs_unended.rs"]
 mod unended;
 
+pub(crate) use told::untold_before;
+
 /// The rebuild a row is, if it is one: the server it is for, the data folder that asked and the round it
 /// asked in (0 for one queued before rounds).
 fn again<R: Columns>(row: &R) -> Result<Option<Rebuild>, JobQueueError> {

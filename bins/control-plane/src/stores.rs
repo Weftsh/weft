@@ -29,9 +29,7 @@ pub trait Stores:
     + crate::project_key_reads::ReadProjectKey
     + crate::project_list_reads::ReadProjectList
     + crate::project_metrics_reads::ReadProjectMetrics
-    + crate::routing_openers_reads::ReadRoutingOpeners
-    + crate::routing_reads::ReadRoutingPlaces
-    + crate::routing_serving_reads::ReadRoutingServing
+    + crate::routing_reads::ReadRouting
     + crate::server_list_reads::ReadServerList
 {
     type Projects: ProjectStore + 'static;

@@ -130,8 +130,8 @@ async fn a_claim_reads_its_teams_plan_once_however_many_deploys_wait_and_not_at_
         of_the_plan(&relay.take())
     };
     ask(&app, "/v1/projects", json!({"name": "shop", "repo": "acme/shop"})).await;
-    // The claim itself reads the team's projects once.
-    assert_eq!(claim().await, [0, 0, 1], "nothing waits");
+    // A claim with something to do reads the team's projects once itself, and its look has them with the rest.
+    assert_eq!(claim().await, [0, 0, 0], "nothing waits");
     let mut waiting = 0;
     for many in [1, 20] {
         while waiting < many {

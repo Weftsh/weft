@@ -109,7 +109,7 @@ impl<'a, S: Stores> Opened<'a, S> {
 
     /// Who may open its apps, as its stores say it.
     pub(super) async fn read(&self) -> RoutingOpeners {
-        S::routing_openers(self.0.team.state, &self.0.team.id).await.unwrap()
+        S::routing_read(self.0.team.state, &self.0.team.id, NOW).await.unwrap().openers
     }
 
     /// What `GET /v1/agent/routes` answers each of the team's servers, by its name.
