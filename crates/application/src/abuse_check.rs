@@ -52,7 +52,9 @@ where
     ) -> Result<ReputationPass, AbuseError> {
         let now = self.clock.now();
         let down: BTreeSet<ProjectId> =
+            // ast-grep-ignore: every-teams-rows-for-one -- the pass asks about the names of every team.
             self.store.taken_down().await?.into_iter().map(|t| t.project).collect();
+        // ast-grep-ignore: every-teams-rows-for-one -- the pass asks about the names of every team.
         let projects = self.projects.all().await?;
         checked.retain(|id, _| projects.iter().any(|p| &p.id == id));
         let platform = self.ours.platform.trim_end_matches('.');

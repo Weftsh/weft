@@ -1,0 +1,63 @@
+id: every-teams-rows-for-one
+valid:
+  # The list of a team's servers, as it is (e1c56d66).
+  - |
+    async fn f() {
+        let spreads = state.servers.spreads_of(&ids).await.map_err(unavailable)?;
+        let placements = state.servers.placements_of(&ids).await.map_err(unavailable)?;
+        let moving = state.servers.moving_in(team).await.map_err(unavailable)?;
+    }
+  # A team's projects, a domain's records and a deploy's place, as they are (79380f60).
+  - fn f() { let down = state.reports.taken_down_of(&ids).await.map_err(AbuseError::from)?; }
+  - |
+    async fn f() {
+        let placements = self.servers.placements_of(projects).await.map_err(|e| unavailable(&e))?;
+        let moving = self.servers.moving_in(team).await.map_err(|e| unavailable(&e))?;
+    }
+  - |
+    async fn f() {
+        let spreads = self.servers.spreads_of(ours).await?;
+        let placements = self.servers.placements_of(ours).await?;
+    }
+  # A move that a deploy waits for, as it is (bcf551fb).
+  - fn f() { let moving = self.servers.moving_in(self.team).await?; }
+  - fn f() { let domains = state.custom_domains.of_projects(&ids).await.map_err(unavailable)?; }
+  # A use case made, which reads nothing by that, and an iterator's `all`.
+  - fn f() { let found = self.moving().whereabouts().await?; }
+  - fn f() { let moving = self.moving(); }
+  - fn f() { let plain = folder.chars().all(|c| c.is_ascii_alphanumeric()); }
+invalid:
+  # As they were before e1c56d66.
+  - fn f() { let spreads = state.servers.spreads().await.map_err(unavailable)?; }
+  - fn f() { let placements = state.servers.placements().await.map_err(unavailable)?; }
+  - fn f() { let moving = state.servers.moving().await.map_err(unavailable)?; }
+  # As they were before 79380f60, the first over several lines.
+  - |
+    async fn f() {
+        let down: BTreeMap<ProjectId, Takedown> = state
+            .reports
+            .taken_down()
+            .await
+            .map_err(AbuseError::from)?
+            .into_iter()
+            .map(|t| (t.project.clone(), t))
+            .collect();
+    }
+  - fn f() { let placements = self.servers.placements().await.map_err(|e| unavailable(&e))?; }
+  - fn f() { let moving = self.servers.moving().await.map_err(|e| unavailable(&e))?; }
+  - fn f() { let spreads = self.servers.spreads().await?; }
+  - |
+    async fn place_production(&self, team: &TeamId, project: &ProjectId) -> Result<(), ServerStoreError> {
+        let placements = self.servers.placements().await?;
+        let mut its = placements.iter().filter(|p| &p.project == project);
+    }
+  # As it was before bcf551fb.
+  - fn f() { let moving = self.servers.moving().await?; }
+  - fn f() { for (domain, project) in domains.all().await? {} }
+  # Once for each team, which is every team's rows as many times as there are teams.
+  - |
+    async fn pass(&self, teams: &[TeamId]) -> Result<(), MoveError> {
+        for team in teams {
+            let theirs = self.servers.moving().await?.into_iter().filter(|m| &m.team == team);
+        }
+    }

@@ -154,6 +154,7 @@ impl<S: Stores> AppState<S> {
         let ids: Vec<ProjectId> = ahead.domains.keys().cloned().collect();
         let edges = self.servers.edges().await?;
         let placements = self.servers.placements_of(&ids).await?;
+        // ast-grep-ignore: every-teams-rows-for-one -- the uptime pass's, once for the projects of every team.
         let moving = self.servers.moving().await?;
         // Whenever a server was last heard from: an app placed on a quiet one is still reached there.
         // ast-grep-ignore: fleet-read-for-a-call -- the uptime pass's, once a minute for every team: no call asks for it.

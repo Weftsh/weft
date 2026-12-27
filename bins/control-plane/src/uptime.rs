@@ -138,6 +138,7 @@ async fn to_check<S: Stores>(state: &AppState<S>) -> Result<Vec<Project>, Uptime
     // A project taken down (decision 0089) has no name in DNS and no route: a check would find it down and tell its
     // team so, when they were already told why. It is checked again once it is put back.
     let taken_down: BTreeSet<ProjectId> =
+        // ast-grep-ignore: every-teams-rows-for-one -- the pass checks the productions of every team.
         state.reports.taken_down().await?.into_iter().map(|takedown| takedown.project).collect();
     // A private project (decision 0167) has no public address: outside, its names are not in DNS and the router answers
     // them 404, so a check from there would say nothing true of it, and could tell its team it is down.
