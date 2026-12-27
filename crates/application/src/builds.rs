@@ -236,7 +236,8 @@ impl<
 
     /// An app with nothing routed yet that is moving builds on the server it moves to, not the one it leaves, so a
     /// target that stages nothing still gets its first build and the move can go on. An app already routed keeps
-    /// building where it is placed until the switch. `deploys` are of `team`, and so is every move that can be theirs.
+    /// building where it is placed until the switch, but while it moves for memory its deploys wait: the store refuses
+    /// them to the server it leaves (`weft_domain::hand`). `deploys` are of `team`, and so is every move that can be theirs.
     async fn hand_to_move_target(
         &self,
         server: &ServerId,

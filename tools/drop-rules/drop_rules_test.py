@@ -43,8 +43,8 @@ class DropRules(unittest.TestCase):
         for name, text in files.items():
             (self.specs / name).write_text(text)
         ran = subprocess.run(
-            ["bash", CHECK_SPECS, "--drop", model], capture_output=True, text=True,
-            env={**os.environ, "WEFT_SPECS": str(self.specs), **env},
+            ["bash", CHECK_SPECS, "--drop", model, self.specs], capture_output=True, text=True,
+            env={**os.environ, **env},
         )
         self.assertEqual(ran.returncode, code, ran.stdout + ran.stderr)
         return (ran.stdout if code == 0 else ran.stderr).replace(f"{self.specs}/", "").splitlines()

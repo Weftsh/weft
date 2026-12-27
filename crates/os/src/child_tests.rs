@@ -52,16 +52,27 @@ fn holds_little_more_of_what_a_program_prints_than_its_most_and_lets_it_end() {
 fn stops_a_program_at_its_limit_with_everything_it_started() {
     let dir = TempDir::new("os-child-limit");
     let pid = dir.path().join("pid");
-    let script = format!("sleep 60 & echo $! > {}; wait", pid.display());
-    let started = Instant::now();
-    let error = output_within(&mut sh(&script), Duration::from_millis(100)).unwrap_err();
-    assert_eq!(error.kind(), ErrorKind::TimedOut);
-    assert_eq!(error.to_string(), "sh had not ended after 100 ms, and was stopped");
-    assert!(started.elapsed() < Duration::from_secs(10), "it waited {:?}", started.elapsed());
-    eventually(|| gone(&pid));
-    let error = status_within(&mut sh(&script), Duration::from_millis(100)).unwrap_err();
-    assert_eq!(error.kind(), ErrorKind::TimedOut);
-    eventually(|| gone(&pid));
+    let script = format!("sleep 60 & echo $! > {0}.half; mv {0}.half {0}; wait", pid.display());
+    // On a busy machine the first limit may end it before it started anything, which tries nothing.
+    let stopped = |run: &dyn Fn(Duration) -> std::io::Error| {
+        for (limit, named) in [(100, "100 ms"), (1000, "1 s"), (9000, "9 s")] {
+            let limit = Duration::from_millis(limit);
+            let started = Instant::now();
+            let error = run(limit);
+            assert_eq!(error.kind(), ErrorKind::TimedOut);
+            assert_eq!(error.to_string(), format!("sh had not ended after {named}, and was stopped"));
+            let took = started.elapsed();
+            assert!(took < limit + Duration::from_secs(10), "it waited {took:?}");
+            if pid.exists() {
+                eventually(|| gone(&pid));
+                std::fs::remove_file(&pid).unwrap();
+                return;
+            }
+        }
+        panic!("it started nothing in 9 seconds");
+    };
+    stopped(&|limit| output_within(&mut sh(&script), limit).unwrap_err());
+    stopped(&|limit| status_within(&mut sh(&script), limit).unwrap_err());
 }
 
 /// That it was stopped is the first line, all that a pull request's comment shows of a failure, and the last, all that

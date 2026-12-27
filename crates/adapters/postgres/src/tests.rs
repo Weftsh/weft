@@ -89,7 +89,7 @@ pub(super) async fn fresh() -> (PgStores, ()) {
 /// A new database with nothing in it, not even the schema: its address.
 pub(super) async fn empty() -> String {
     let admin = std::env::var("WEFT_TEST_DATABASE_URL")
-        .expect("set WEFT_TEST_DATABASE_URL to a Postgres where databases can be created (`cargo xtask` does this for you)");
+        .unwrap_or_else(|_| panic!("WEFT_TEST_DATABASE_URL is not set. This starts a Postgres: tools/factory/gates.sh --database cargo nextest run -p weft-adapter-postgres"));
     let name = format!("weft_test_{}", weft_testkit::real::random_hex(8));
     let pool = sqlx::PgPool::connect(&admin).await.unwrap();
     // The name is ours (a prefix and random hex), so building the statement is safe.
