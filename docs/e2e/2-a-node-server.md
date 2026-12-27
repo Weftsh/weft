@@ -4,7 +4,7 @@
 $W projects create shop --repo acme/shop && $W env set shop GREETING hello && $W deploy shop && ready shop
 r shop.weft.localhost /cart                # "shop v1 greeting=hello path=/cart"
 sleep 70 && $W logs shop                   # "GET /cart" under web; "GET /api/tick answered 200" under cron
-node tools/e2e/ws.mjs shop.weft.localhost /live ping "and again"
+node tools/e2e/ws.mjs $(host shop.weft.localhost) /live ping "and again"
 ```
 
 `tools/e2e/ws.mjs` is a WebSocket client as a browser speaks it (a checked handshake, masked text frames) over a raw socket to

@@ -6,8 +6,8 @@ matches a private project's names for those requests alone.
 
 ```sh
 $W access private shop on                       # acme/shop's vercel.json runs /api/tick every minute
-r shop.weft.localhost /api/tick                 # 404 "No app is deployed at shop.weft.localhost."
-curl -H 'Host: shop.weft.localhost' -H "x-weft-local-key: $(openssl rand -hex 32)" 127.0.0.1:8080/api/tick   # 404
+r shop.weft.localhost /api/tick                 # 404 "No app is deployed at shop-<scope>.weft.localhost."
+curl -H "Host: $(host shop.weft.localhost)" -H "x-weft-local-key: $(openssl rand -hex 32)" 127.0.0.1:8080/api/tick   # 404
 $W logs shop | grep cron                        # "cron ... GET /api/tick answered 200", once a minute
 $W jobs enqueue shop --path /api/email && $W jobs list shop    # done, 1 of 5
 ```

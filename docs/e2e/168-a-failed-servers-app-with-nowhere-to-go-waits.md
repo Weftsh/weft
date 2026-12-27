@@ -14,7 +14,7 @@ kill -KILL $SRV_ONE_AGENT $SRV_ONE_ROUTER $(pgrep -P $SRV_ONE_AGENT pasta)   # a
 $W activity     # autoscaler: added srv_… in hetzner … apps waiting for a server need 512 MB
 # start an agent and router as the server it added, at 127.0.0.3, as its first boot would:
 $W activity     # started shop's production again on srv_…: srv_one stopped answering
-curl -s -H 'Host: shop.weft.localhost' http://127.0.0.3/
+curl -s -H "Host: $(host shop.weft.localhost)" http://127.0.0.3/
 dig +short @127.0.0.1 -p 5355 shop.weft.localhost   # 127.0.0.3
 ```
 

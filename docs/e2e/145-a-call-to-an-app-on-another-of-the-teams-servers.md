@@ -14,7 +14,7 @@ $W projects create billing --repo acme/shop && $W deploy billing && ready billin
 r front.weft.localhost /call/billing/caller          # 403: front shares no network with billing (decided on srv_a)
 $W networks add shop billing && r front.weft.localhost /call/billing/caller   # 200, crossed to srv_b
 openssl s_client -connect 127.0.0.2:8443 -servername hop.weft.internal -tls1_3   # no certificate: refused
-curl -H 'Host: billing.weft.localhost' -H 'x-weft-hop-caller: <front's revision>' http://127.0.0.2:8080/caller
+curl -H "Host: $(host billing.weft.localhost)" -H 'x-weft-hop-caller: <front's revision>' http://127.0.0.2:8080/caller
                                                      # "called by no app": a visitor's header never reaches it
 kill <srv_b's router> && r front.weft.localhost /call/billing/caller   # 503, at once; 200 once it is back
 $W networks remove shop billing && r front.weft.localhost /call/billing/caller   # 403 within 2 s

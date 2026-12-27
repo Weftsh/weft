@@ -10,7 +10,7 @@ $W deploy chatter && ready chatter && r chatter.weft.localhost /hello
 $W deployments logs chatter <id> | wc -l; $W logs chatter --lines 1000 | grep -c first-line
 WEFT_LINKS_VIA=http://127.0.0.1:8080 $W logs chatter --whole | wc -l
 $W --json logs chatter --whole
-curl -H 'Host: chatter.weft.localhost' 'http://127.0.0.1:8080/.weft/logs?grant=<the link's>'   # GET, HEAD, POST, then changed
+curl -H "Host: $(host chatter.weft.localhost)" 'http://127.0.0.1:8080/.weft/logs?grant=<the link's>'   # GET, HEAD, POST, then changed
 weft mcp                                     # get_whole_log for chatter, then for a project that does not exist
 $W logs chatter --whole                      # no WEFT_LINKS_VIA: chatter.weft.localhost resolves to nothing here
 $W projects create quiet --repo acme/chatter && $W logs quiet --whole

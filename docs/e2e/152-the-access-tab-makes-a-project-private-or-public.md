@@ -5,7 +5,7 @@ Chrome at 127.0.0.1:4700, signed in with the GitHub stand-in as octocat, at 1280
 and, between each step, ask the router for shop as a visitor:
 
 ```sh
-curl -s -o /dev/null -w '%{http_code}\n' -H 'Host: shop.weft.localhost' http://127.0.0.1:8080/   # 404 while private
+curl -s -o /dev/null -w '%{http_code}\n' -H "Host: $(host shop.weft.localhost)" http://127.0.0.1:8080/   # 404 while private
 ```
 
 Press "Make public" (marked for a person to confirm), read the row and the header, ask the router (200); press "Make

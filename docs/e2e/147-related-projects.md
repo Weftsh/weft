@@ -13,7 +13,7 @@ then and now, and the variable itself. Its `feature` and `other` branches are it
 $W projects create relweb --repo acme/relweb && $W deploy relweb && ready relweb   # warns of prj_nowhere
 r relweb.weft.localhost /                       # front at https://front.weft.localhost, at build and run time
 $W deploy relweb --branch feature && ready relweb   # front has a preview of feature
-curl -H 'Host: feature--relweb.preview.weft.localhost' -H "x-weft-protection-bypass: $T" 127.0.0.1:8080/
+curl -H "Host: $(host feature--relweb.preview.weft.localhost)" -H "x-weft-protection-bypass: $T" 127.0.0.1:8080/
                                                 # front at https://feature--front.preview.weft.localhost
 $W deploy relweb --branch other && ...          # front has none: the app's default, "preview":{}
 $W access private front on && $W deploy relweb && ready relweb && r relweb.weft.localhost /   # []
