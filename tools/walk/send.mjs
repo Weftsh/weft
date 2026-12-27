@@ -6,7 +6,7 @@ import http from "node:http";
 import https from "node:https";
 import { CP, operator, PATIENCE, SCRATCH, sleep, W } from "./stack.mjs";
 import { normalise } from "./normalise.mjs";
-import { Failed, quietly, write } from "./transcript.mjs";
+import { Failed, quietly, within, write } from "./transcript.mjs";
 
 const HIDDEN = new Set(["date", "connection", "keep-alive", "transfer-encoding", "etag", "last-modified", "content-length", "age"]);
 const printable = (text) => !/[\u0000-\u0008\ufffd]/.test(text.slice(0, 400));
@@ -218,20 +218,47 @@ export async function weft(args, { token = operator(), as = "the operator", code
 }
 /** A wait of `until` that ran out, told apart from a check that failed. */
 export class RanOut extends Failed {}
-/** Asks `fn` again until it answers something true, writing nothing down; the time runs out as a failure. */
+/**
+ * Asks `fn` again until it answers something true, writing nothing down; the time runs out as a failure. In a step it ends
+ * with the step's limit at the latest, whatever `fn` is at, so that the step can say what was waited for. One begun after
+ * that limit has its own time: it puts back what the step had changed.
+ */
 export async function until(what, fn, { timeout = 60_000, every = 500 } = {}) {
   timeout *= PATIENCE;
-  const by = Date.now() + timeout;
-  let last;
-  for (;;) {
-    try {
-      const held = await quietly(fn);
-      if (held) return held;
-      last = undefined;
-    } catch (error) {
-      last = error;
+  const [from, its] = [Date.now(), within.getStore()];
+  const inStep = its && !its.over && !its.past();
+  // Which of the two limits is the first is known here: a clock read later may be late for both.
+  const stepIsFirst = inStep && its.by < from + timeout;
+  let [last, cut] = [undefined, false];
+  const ranOut = (seconds, why = "") => new RanOut(`${what}: not within ${seconds} s${why}${last ? ` (${String(last.message ?? last).slice(0, 300)})` : ""}`);
+  const asking = async () => {
+    while (!cut) {
+      try {
+        const held = await quietly(fn);
+        if (held) return held;
+        last = undefined;
+      } catch (error) {
+        last = error;
+      }
+      if (Date.now() > from + timeout && (its?.over || !stepIsFirst)) throw ranOut(timeout / 1000);
+      await sleep(every);
     }
-    if (Date.now() > by) throw new RanOut(`${what}: not within ${timeout / 1000} s${last ? ` (${String(last.message ?? last).slice(0, 300)})` : ""}`);
-    await sleep(every);
+  };
+  if (!inStep) return asking();
+  let end;
+  const stepEnds = new Promise((_, no) => {
+    end = () => {
+      cut = true;
+      const waited = Number(((Date.now() - from) / 1000).toFixed(1));
+      const error = stepIsFirst ? ranOut(waited, `, when the step's ${its.limit / 1000} s were over: give the step more than its waits, or no limit of its own`) : ranOut(timeout / 1000);
+      its.said ??= error.message;
+      no(error);
+    };
+  });
+  its.waits.add(end);
+  try {
+    return await Promise.race([asking(), stepEnds]);
+  } finally {
+    its.waits.delete(end);
   }
 }

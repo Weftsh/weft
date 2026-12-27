@@ -377,7 +377,8 @@ weft servers list                   # says under each server that is on that it 
   above: a plain word that a line of Weft's holds outside quotes passes.
 - `on` is refused while `WEFT_POSTHOG_LOGS` is not `1`. `off` always works. Should you take the setting away, nothing is
   sent, and a server that was on is on again once you put it back.
-- A server whose agent is older sends nothing until it has taken a newer release.
+- A server whose agent is older sends nothing until it has taken a newer release. No release of Weft's agent or router sends
+  these lines yet: a server sends nothing until it has taken one that does.
 - Any member of the team may turn it on or off. So may the operator's token, for the servers of the team it acts for and no
   other team's. An agent's token may not. `weft activity` says who did it, for which server, and which way.
 

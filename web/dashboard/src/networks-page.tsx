@@ -6,16 +6,17 @@
 // project's Access tab lead here, not the header.
 
 import type { Network } from "@weft/sdk";
-import { Card, Notice, Words } from "@weft/ui";
+import { Card, Words } from "@weft/ui";
 
 import { NO_NETWORKS } from "./network-words.ts";
+import { NotRead } from "./old-answer.tsx";
 import { Reveal } from "./reveal.tsx";
 import { Shell } from "./session.tsx";
 import { NetworkCard, NewNetwork } from "./tab-code.ts";
 import { useOperation, type Read } from "./use-operation.ts";
 
 function NetworkList({ read, team }: { read: Read<readonly Network[]>; team: readonly string[] }) {
-  if (read.error) return <Notice tone="error">{read.error.message}</Notice>;
+  if (read.error) return <NotRead read={read} what="the networks" />;
   if (!read.data) {
     return (
       <p aria-busy="true" className="text-sm text-muted-foreground">

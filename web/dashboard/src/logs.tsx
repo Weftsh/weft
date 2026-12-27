@@ -12,6 +12,7 @@ import { useMemo, useState } from "react";
 
 import { clock } from "./log-clock.ts";
 import { firstLines } from "./log-read.ts";
+import { OrAgain } from "./old-answer.tsx";
 import { withoutProgress } from "./run-timeline.ts";
 import { useLog, useNewestInView } from "./use-log.ts";
 import { readWithTime } from "./use-operation.ts";
@@ -47,7 +48,8 @@ export function Logs({ project }: { project: Project }) {
     signal.throwIfAborted();
     return first.data;
   };
-  const { lines: all, error } = useLog(name, readLog, following);
+  const log = useLog(name, readLog, following);
+  const { lines: all, error } = log;
   const lines = useMemo(() => all && withoutProgress(all), [all]);
   const { box, onScroll } = useNewestInView(lines);
 
@@ -67,7 +69,11 @@ export function Logs({ project }: { project: Project }) {
           </Button>
         </div>
       </div>
-      {error ? <Notice tone="error">{error}</Notice> : null}
+      {error ? (
+        <OrAgain of={log} what="the logs">
+          <Notice tone="error">{error}</Notice>
+        </OrAgain>
+      ) : null}
       {!lines && !error ? (
         <p aria-busy="true" className="text-sm text-muted-foreground">
           Loading logs…

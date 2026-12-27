@@ -17,6 +17,8 @@ mod links;
 mod looks;
 #[path = "database_trips_loops_tests.rs"]
 mod loops;
+#[path = "database_trips_names_tests.rs"]
+mod names;
 #[path = "database_trips_pages_tests.rs"]
 mod pages;
 #[path = "database_trips_projects_tests.rs"]

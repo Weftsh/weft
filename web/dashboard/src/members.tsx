@@ -11,6 +11,7 @@ import { ADD_MEMBER_URL, call, type Member } from "@weft/sdk";
 import { Badge, Button, Card, Confirm, Notice, TextField, Words } from "@weft/ui";
 import { useState } from "react";
 
+import { NotRead } from "./old-answer.tsx";
 import { Reveal } from "./reveal.tsx";
 import { useOperation } from "./use-operation.ts";
 import { ago, at } from "./when.ts";
@@ -111,7 +112,7 @@ export function Members({ me }: { me: string | undefined }) {
           <AddMember />
         </Card>
       </Reveal>
-      {list.error ? <Notice tone="error">{list.error.message}</Notice> : null}
+      <NotRead read={list} what="the members" />
       {said ? <Notice>{said}</Notice> : null}
       {!list.data && !list.error ? (
         <p aria-busy="true" className="text-sm text-muted-foreground">

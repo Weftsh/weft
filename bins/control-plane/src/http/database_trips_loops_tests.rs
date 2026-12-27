@@ -48,7 +48,7 @@ const LOOPS: [Row; 21] = [
     ("deleted projects' sweep", [30, 30, 30], None),
     ("SSH keys given up", [1, 1, 1], None),
     ("deleted branches' previews", [1, 1, 1], None),
-    ("moves", [28, 322, 124], Some(1232)),
+    ("moves", [28, 28, 124], Some(1232)),
     ("servers' standing", [8, 204, 32], Some(1233)),
     ("alerts", [1, 1, 1], None),
     ("active teams", [20, 118, 92], Some(1234)),
@@ -57,7 +57,7 @@ const LOOPS: [Row; 21] = [
     ("uptime", [8, 8, 8], None),
     ("reputation", [4, 102, 12], Some(1235)),
     ("secret key's pass", [8, 8, 8], None),
-    ("names", [18, 214, 50], Some(1236)),
+    ("names", [14, 14, 14], None),
 ];
 
 /// Each loop that needs no number, and why.

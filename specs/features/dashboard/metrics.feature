@@ -235,6 +235,18 @@ Feature: The dashboard: a project's metrics
     And the "router's answer" comes
     Then the figures say "900" requests
 
+  Scenario: Servers of which none answered are asked again once "Try again" is pressed
+    Given the server counted 7 requests to "metrics-again" a minute ago
+    And the page's timers run as the scenario says
+    And the server's router does not answer
+    When I open the metrics of "metrics-again" signed in as "octocat"
+    And I look back over "14 days"
+    Then I see "Left out of what is shown: srv_browser (its router did not answer)"
+    Given the server's router kept 900 requests ten days ago
+    When I press "Try again to read the metrics"
+    Then the figures say "900" requests
+    And I do not see "Try again"
+
   Scenario: Figures from a server whose router stops answering stay, and say that they are old
     Given the server counted 7 requests to "metrics-quiet" a minute ago
     And the server's router kept 900 requests ten days ago

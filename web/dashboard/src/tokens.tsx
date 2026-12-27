@@ -10,6 +10,7 @@ import { Card, Confirm, Notice } from "@weft/ui";
 import { useState } from "react";
 
 import { MakeToken } from "./make-token.tsx";
+import { NotRead } from "./old-answer.tsx";
 import { Reveal } from "./reveal.tsx";
 import { reaches, stops } from "./token-words.ts";
 import { useOperation } from "./use-operation.ts";
@@ -78,7 +79,7 @@ export function Tokens() {
           <MakeToken />
         </Card>
       </Reveal>
-      {list.error ? <Notice tone="error">{list.error.message}</Notice> : null}
+      <NotRead read={list} what="the tokens" />
       {said ? <Notice>{said}</Notice> : null}
       {!list.data && !list.error ? (
         <p aria-busy="true" className="text-sm text-muted-foreground">

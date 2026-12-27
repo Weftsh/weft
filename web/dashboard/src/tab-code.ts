@@ -11,6 +11,9 @@ export const Jobs = later(() => import("./jobs.tsx").then((m) => m.Jobs));
 export const Access = later(() => import("./access.tsx").then((m) => m.Access));
 export const Settings = later(() => import("./settings.tsx").then((m) => m.Settings));
 
+// Beside a project's address, which is there without it.
+export const Uptime = later(() => import("./uptime.tsx").then((m) => m.Uptime), true);
+
 export const Members = later(() => import("./members.tsx").then((m) => m.Members));
 export const Tokens = later(() => import("./tokens.tsx").then((m) => m.Tokens));
 export const Webhooks = later(() => import("./webhooks.tsx").then((m) => m.Webhooks));

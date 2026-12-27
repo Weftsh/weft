@@ -4358,7 +4358,7 @@
             ]
           },
           "weft_logs": {
-            "description": "Whether the log lines of Weft's own agent and router on it go to whoever runs the control plane, as\n`servers.weft_logs` turned on. Absent when they do not.",
+            "description": "Whether `servers.weft_logs` switched it on to send the log lines of Weft's own agent and router to whoever runs\nthe control plane. A release that sends none sends none then either. Absent when it is off.",
             "type": "boolean"
           }
         },
@@ -4372,7 +4372,7 @@
         "type": "object"
       },
       "ServerWeftLogs": {
-        "description": "Whether the log lines of Weft's own agent and router on a server go to whoever runs the control plane.",
+        "description": "Whether a server is switched on to send the log lines of Weft's own agent and router to whoever runs the control\nplane.",
         "properties": {
           "id": {
             "type": "string"

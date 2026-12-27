@@ -16,7 +16,7 @@ import { Charts } from "./metrics-chart.tsx";
 import { metricsRead, type Period, PERIODS } from "./metrics-periods.ts";
 import { MissingServers, RoutesAndSlowest } from "./metrics-routes.tsx";
 import { Table } from "./metrics-table.tsx";
-import { Coming, isOld, Old, useUnanswered, type Unanswered } from "./old-answer.tsx";
+import { Coming, isOld, Old, OrAgain, useUnanswered, type Unanswered } from "./old-answer.tsx";
 import { bars, count, cpu, edges, latency, memoryNote, share, size, totals, type Totals } from "./metrics-words.ts";
 import { useFullMetrics } from "./use-full-metrics.ts";
 import { useNow } from "./use-now.ts";
@@ -130,7 +130,7 @@ function Counted({ project, period }: { project: Project; period: Period }) {
   return (
     <>
       {minutes || read.error ? (
-        <Old of={going} what="These figures are" />
+        <Old of={going} what="These figures are" reads="the metrics" />
       ) : (
         <Coming what="metrics" slow={going.slow} />
       )}
@@ -159,7 +159,7 @@ function Kept({ project, period }: { project: Project; period: Period }) {
   const read = useFullMetrics(project.name, minutes);
   const { metrics } = read;
   const points = metrics ? asMinutes(metrics) : undefined;
-  const old = <Old of={read} what="These figures are" />;
+  const old = <Old of={read} what="These figures are" reads="the metrics" />;
   if (read.servers === undefined) return read.error ? old : <Coming what="metrics" slow={read.slow} />;
   if (read.servers === 0) {
     return (
@@ -172,7 +172,10 @@ function Kept({ project, period }: { project: Project; period: Period }) {
   return (
     <>
       {old}
-      <MissingServers missing={read.missing} what="what is shown" />
+      {/* Where no server answered at all this is what was read, unless `old` says more of it. */}
+      <OrAgain of={read.error === undefined ? read : {}} what="the metrics">
+        <MissingServers missing={read.missing} what="what is shown" />
+      </OrAgain>
       {points?.length === 0 ? (
         <Nothing
           text={`Nothing counted for ${project.name} in ${period.phrase}. Each of its servers keeps two weeks of what its router counted; \`weft metrics ${project.name} --full --minutes ${minutes}\` reads the same.`}
