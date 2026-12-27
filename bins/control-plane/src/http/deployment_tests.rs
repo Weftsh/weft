@@ -3,6 +3,7 @@
 use axum::http::{Method, StatusCode};
 
 use serde_json::json;
+use weft_domain::alias::MOST_PASSED_OVER;
 use weft_domain::{BuildEnd, Removed, RevisionId, RevisionStatus, TeamId, Timestamp};
 use weft_ports::DeploymentStore;
 
@@ -110,6 +111,50 @@ async fn says_that_a_ready_build_is_still_to_go_live_until_production_has_moved_
     let (deployment, project) = read().await;
     assert_eq!((&deployment["status"], &deployment["production"]), (&json!("ready"), &json!(false)));
     assert!(deployment.get("going_live").is_none() && project["newest"].get("going_live").is_none());
+}
+
+/// An alias remembers so many builds as passed over and no more. One older than all of those is left where it is as they
+/// are: it is not said to be on its way for ever, and its end told again moves nothing. One still building as the person
+/// promoted was not passed over: it goes live, and is said to until it has.
+#[tokio::test]
+async fn says_of_no_build_a_person_passed_over_that_it_is_still_to_go_live() {
+    let state = state();
+    let app = router(state.clone());
+    authed(&app, Method::POST, "/v1/projects", Some(json!({"name": "shop", "repo": "acme/shop"}))).await;
+    let shop = state.projects().get(&TeamId::first(), "shop").await.unwrap().id;
+    let deploys = "/v1/projects/shop/deployments";
+    let going = async || {
+        let (_, list) = authed(&app, Method::GET, deploys, None).await;
+        let on_its_way = |d: &&serde_json::Value| d.get("going_live").is_some();
+        list.as_array().unwrap().iter().filter(on_its_way).map(|d| d["id"].clone()).collect::<Vec<_>>()
+    };
+    let ready = async |id: &RevisionId| {
+        state.deployments().finish(&shop, id, BuildEnd::Ready, Vec::new(), None, None).await.unwrap();
+    };
+    for (after, still_building) in [(MOST_PASSED_OVER + 2, None), (3, Some(1))] {
+        let mut made = Vec::new();
+        for n in 0..=after {
+            let (_, one) = authed(&app, Method::POST, deploys, None).await;
+            made.push(RevisionId::parse(one["id"].as_str().unwrap()).unwrap());
+            if Some(n) != still_building {
+                ready(&made[n]).await;
+            }
+        }
+        let promote = format!("{deploys}/{}/promote", made[0]);
+        assert_eq!(authed(&app, Method::POST, &promote, None).await.0, StatusCode::OK);
+        assert_eq!(going().await, Vec::<serde_json::Value>::new(), "a person passed over every one of them");
+        let next = &made[1];
+        if still_building.is_some() {
+            let kept =
+                state.deployments.set_status(&shop, next, RevisionStatus::Ready, None, vec![], None, None);
+            kept.await.unwrap();
+            assert_eq!(going().await, [json!(next.as_str())], "it was not ready to be passed over");
+        }
+        ready(next).await;
+        let serves = if still_building.is_some() { next } else { &made[0] };
+        assert_eq!(state.deployments.alias(&shop).await.unwrap().current(), Some(serves));
+        assert_eq!(going().await, Vec::<serde_json::Value>::new());
+    }
 }
 
 #[tokio::test]

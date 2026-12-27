@@ -61,13 +61,14 @@ Feature: The dashboard: signing in and projects
     Given octocat is a member of the team
     And the team has a project "up-soon" from "acme/up-soon"
     And "up-soon" is building "main"
-    And "up-soon" is first read as ready before production has moved
+    And "up-soon" is read as ready before production has moved
     When I open the dashboard
     And I sign in with GitHub as "octocat"
     Then the project "up-soon" says "Waiting for a server"
     When a server builds every waiting deployment
     Then the project "up-soon" says "Not in production yet"
-    And the project "up-soon" says "Live"
+    When production has moved
+    Then the project "up-soon" says "Live"
 
   Scenario: A list of projects refused at first is asked for again, and shown when it comes
     Given octocat is a member of the team

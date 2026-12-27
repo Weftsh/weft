@@ -183,11 +183,11 @@ async fn views<S: Stores>(
     let mut waits = project_list::waits(state, &read, caller, revisions.iter(), now).await?;
     let going = weft_domain::going(&waiting, &revisions, alias.current(), &project.production_branch);
     let mut views = Vec::with_capacity(revisions.len());
-    // The newest first: those before the one production serves were deployed after it.
+    // The newest first, as `go_live_if_newest` judges it.
     let mut newer = true;
     for r in &revisions {
         let production = alias.current() == Some(&r.id);
-        newer &= !production;
+        newer &= !alias.ends_newer(&r.id);
         let mut view = DeploymentView::of(project, r, production, &state.domains);
         view.going_live = r.going_live(&alias, newer);
         view.rolled_back = production && alias.rolled_back();

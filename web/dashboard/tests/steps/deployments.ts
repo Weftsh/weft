@@ -154,17 +154,20 @@ When("a server builds every waiting deployment", async ({ request }) => {
   expect(await buildEverything(request)).toBeGreaterThan(0);
 });
 
-/** The first answer of each list that has the newest deployment of `name` in production is put as one read a moment
- * before is, between the store keeping its build and production moving to it (`deployment_tests.rs` in the control
- * plane holds what the API says then). Every other answer is as it comes. */
-Given("{string} is first read as ready before production has moved", async ({ page }, name: string) => {
+/** The pages on which production is still to move, as the scenario has it. */
+const yetToMove = new WeakSet<Page>();
+
+/** Until `production has moved`, each list that has the newest deployment of `name` in production is put as one read
+ * between the store keeping its build and production moving to it (`deployment_tests.rs` in the control plane holds what
+ * the API says then). The scenario ends it, not the page's next read: a slow machine may look after that one. */
+Given("{string} is read as ready before production has moved", async ({ page }, name: string) => {
   const before = (live: Deployment) => ({ ...live, production: false, going_live: true });
+  yetToMove.add(page);
   await page.route(`**/v1/projects/${name}/deployments`, async (route) => {
     if (route.request().method() !== "GET") return route.fallback();
     const response = await route.fetch();
     const [newest, ...others] = response.ok() ? ((await response.json()) as Deployment[]) : [];
-    if (!newest?.production) return route.fulfill({ response });
-    await page.unroute(`**/v1/projects/${name}/deployments`);
+    if (!newest?.production || !yetToMove.has(page)) return route.fulfill({ response });
     return route.fulfill({ response, json: [before(newest), ...others] });
   });
   await page.route("**/v1/projects", async (route) => {
@@ -172,13 +175,16 @@ Given("{string} is first read as ready before production has moved", async ({ pa
     const response = await route.fetch();
     const all = response.ok() ? ((await response.json()) as Project[]) : [];
     const live = all.find((project) => project.name === name)?.production;
-    if (!live) return route.fulfill({ response });
-    await page.unroute("**/v1/projects");
+    if (!live || !yetToMove.has(page)) return route.fulfill({ response });
     const json = all.map(({ production, ...project }) =>
       project.name === name ? { ...project, newest: before(live) } : { ...project, production },
     );
     return route.fulfill({ response, json });
   });
+});
+
+When("production has moved", ({ page }) => {
+  yetToMove.delete(page);
 });
 
 When("I roll back production", async ({ page }) => {
