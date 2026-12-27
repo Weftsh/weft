@@ -7,8 +7,8 @@
 // goes on calling in as them after it says `ready`, so that they stay online, until it is stopped (Ctrl-C). Each call of
 // theirs that is refused or cut off from then on is a line with its time and `agent:`.
 // `apart` as the last word: cut off, as when the control plane is started again, each server asks again at a moment of
-// its own. A real one asks again after five seconds, and so all of them at the same moment, each time their holds run
-// out.
+// its own. A real one asks again after five seconds, and so all of them at the same moment; the control plane then ends
+// the claim of each at another one (decision 0043).
 
 import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import { readFileSync } from "node:fs";
