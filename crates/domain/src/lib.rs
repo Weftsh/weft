@@ -202,7 +202,7 @@ pub use api_functions::{
     FUNCTION_HOST, OUTPUT_HOST_BUN_COMMAND, OUTPUT_HOST_COMMAND, platform_file,
 };
 pub use api_routes::{ApiHit, ApiRoutes, merge_query};
-pub use app_figure::{AppMemory, AppSay, Handed, NotHanded, Say, Wants, hand};
+pub use app_figure::{AppMemory, AppSay, Handed, NotHanded, Say, SpreadMemory, SpreadStep, Wants, hand};
 pub use app_key::{
     API_VARIABLE, AppAsks, AppKey, AppRefused, KEY_VARIABLE, PLAIN_VARIABLES, PROJECT_VARIABLE,
     ProductionKey, Rotation,

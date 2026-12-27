@@ -84,7 +84,12 @@ async fn owed(store: &impl ServerStore) -> Vec<String> {
 
 /// What deploy `n` of shop is handed out with.
 async fn hands(store: &impl ServerStore, n: u64, figure: &str) -> Result<u64, NotHanded> {
-    store.hand_memory(&wants("shop", n, figure)).await.unwrap()
+    handed(store, &wants("shop", n, figure)).await
+}
+
+/// The figure the deploy `wants` names is handed out with.
+async fn handed(store: &impl ServerStore, wants: &Wants) -> Result<u64, NotHanded> {
+    store.hand_memory(wants).await.unwrap().map(|handed| handed.memory_mb)
 }
 
 /// What is set aside for `name`, and the deploy that has the say with its figure.
@@ -124,7 +129,7 @@ pub async fn gives_an_app_that_a_drain_moves_what_it_has(store: &(impl ServerSto
     assert!(store.book(drain()).await.unwrap());
     assert_eq!(hands(store, 5, "2048").await, Ok(512));
     let on_its_way = Wants { server: server("srv_2"), ..wants("shop", 5, "2048") };
-    assert_eq!(store.hand_memory(&on_its_way).await.unwrap(), Ok(512), "it is built there too");
+    assert_eq!(handed(store, &on_its_way).await, Ok(512), "it is built there too");
     assert_eq!(has(store, "shop").await, (512, None));
 }
 
@@ -134,8 +139,7 @@ pub async fn of_two_apps_that_want_the_last_room_at_once_one_gets_it(store: &(im
     placed(store, "shop", 512).await;
     placed(store, "blog", 512).await;
     let asks = [wants("shop", 5, "2048"), wants("blog", 6, "2048")];
-    let answers = crate::all_at_once(asks.iter().map(|wants| store.hand_memory(wants)).collect()).await;
-    let mut answers: Vec<_> = answers.into_iter().map(Result::unwrap).collect();
+    let mut answers = crate::all_at_once(asks.iter().map(|wants| handed(store, wants)).collect()).await;
     answers.sort_by_key(Result::is_err);
     assert_eq!(answers, [Ok(2048), Err(NotHanded::NoRoom { room_mb: 512 })]);
     let aside: u64 = store.placements().await.unwrap().iter().map(|app| app.memory_mb).sum();
@@ -220,11 +224,11 @@ pub async fn lists_who_has_the_say_for_the_projects_asked_for(store: &(impl Serv
         placed(store, name, 512).await;
     }
     for (n, name) in [(5, "shop"), (6, "blog"), (7, "docs")] {
-        assert_eq!(store.hand_memory(&wants(name, n, "128")).await.unwrap(), Ok(128));
+        assert_eq!(handed(store, &wants(name, n, "128")).await, Ok(128));
     }
     let app = |name: &str, n| {
         let Wants { project, environment, deploy, made_at, .. } = wants(name, n, "128");
-        AppSay { project, environment, say: Say { deploy, made_at, memory_mb: 128 } }
+        AppSay { project, environment, say: Say { deploy, made_at, memory_mb: 128, own: true } }
     };
     let asked = ["shop", "blog", "quiet", "nowhere"].map(project);
     assert_eq!(store.says_of(&asked).await.unwrap(), [app("blog", 6), app("shop", 5)]);

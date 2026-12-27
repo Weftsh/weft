@@ -35,7 +35,7 @@ impl Parts {
     pub(super) fn of(read: &TeamReading, asking: Option<&ServerId>) -> Self {
         let Some(asking) = asking else { return Self::default() };
         let TeamReading { routed, says, placements, spreads, servers: records, moving: all, .. } = read;
-        let memory = Memory::on(asking, placements, spreads, all).told(asking, placements, says, routed);
+        let memory = Memory::on(asking, placements, spreads, all).told(says, routed);
         let led = as_led(placements.clone(), all);
         let mine: Vec<_> = all.iter().filter(|m| m.touches(asking)).collect();
         // Whoever forwards a production's domains follows it wherever it goes, by a table that says so before the one
