@@ -38,6 +38,8 @@ in this order, every time. None is optional because a change feels small or urge
    desktop and phone widths, before they are called done. For what a program uses (an agent on the MCP server,
    a script on the API), drive the real program once. Each core flow is scripted in a file of
    its own, listed in `docs/e2e.md`: run the ones a change touches, and record each run in its flow's file.
+   **Follow a flow as its file is written**, every pass of it, in one fresh shell: QA does. When a stand-in in
+   `tools/e2e/` answers otherwise than before, `git grep` the old answer in `docs/e2e/` too.
 8. **Commit one change**, with a message that says why. In the same commit, fix any doc the change makes untrue:
    `CLAUDE.md` (its map is generated), `docs/working/`, `README.md`, `specs/README.md`, `docs/`. **A rule that changes is
    changed everywhere at once**: `git grep` the old one's command and words, and give the decision that holds it a dated
