@@ -1,6 +1,6 @@
 //! Reading all that `projects.list` shows of a team (decision 0265): in Postgres in one statement, in memory store by store.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use weft_adapter_postgres::ProjectList;
 use weft_domain::{CustomDomain, Job, ProjectId, RevisionId, TeamId, Timestamp};
@@ -67,6 +67,11 @@ impl ReadProjectList for InMemory {
         let booked: BTreeSet<ProjectId> =
             moving.iter().filter(|m| m.phase.holds_room()).map(|m| m.project.clone()).collect();
         let booked: Vec<ProjectId> = booked.into_iter().collect();
+        // Before where each stands: production that moves between the two is then said to have moved, or to be about to.
+        let mut aliases = BTreeMap::new();
+        for id in &ids {
+            aliases.insert(id.clone(), state.deployments.alias(id).await.map_err(said)?);
+        }
         let routed = state.deployments.routed(&booked).await.map_err(said)?;
         // Those that wait first: one handed out between the two is then among both.
         let waiting = state.jobs.waiting(&ids, now).await.map_err(said)?;
@@ -80,6 +85,7 @@ impl ReadProjectList for InMemory {
             None => Vec::new(),
         };
         Ok(ProjectList {
+            aliases,
             stands: state.deployments.standing(&ids).await.map_err(said)?,
             takedowns: state.reports.taken_down_of(&ids).await.map_err(said)?,
             domains,

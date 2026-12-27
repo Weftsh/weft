@@ -116,6 +116,8 @@ test("ids, times and hashes are written as what they are", () => {
     ["up to date, audited 1 package in 800ms", "up to date, audited 1 package in <a while>"],
     ["added 12 packages, and audited 13 packages in 2s", "added 12 packages, and audited 13 packages in <a while>"],
     ["Max-Age=599; retry-after: 41", "Max-Age=<n>; retry-after: <n>"],
+    ['server-timing: total;dur=61.5, db;dur=0.0;desc="0 statements"', 'server-timing: total;dur=<n>, db;dur=<n>;desc="0 statements"'],
+    ['server-timing: total;dur=15.5, db;dur=3.2;desc="6 statements"', 'server-timing: total;dur=<n>, db;dur=<n>;desc="6 statements"'],
     // What is left of a token's life, asked just before or just after a second had gone.
     ['"expires_in": 7775999,', '"expires_in": <n>,'],
     ['{"expires_in":7776000}', '{"expires_in":<n>}'],
@@ -132,5 +134,7 @@ test("what an app and its author say is left as it is", () => {
     "x-vercel-cache: PRERENDER", "GREETING=hello", "content-type: text/html; charset=utf-8", "20 of 100 requests", "node:22-alpine",
     "what production's last build kept on this server", "Node 22.24.0 is what it asks for", "the lever, pulled twice",
     "3 running, 1 idle",
+    // An app's own timing is what the app says.
+    'server-timing: total;dur=61.5, render;dur=12.0', 'server-timing: db;dur=3.2;desc="6 statements"',
   ]) assert.equal(normalise(said), said);
 });

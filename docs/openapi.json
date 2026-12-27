@@ -1118,6 +1118,10 @@
               "null"
             ]
           },
+          "going_live": {
+            "description": "Its build is ready and production is still to move to it, by itself and within moments: read it again to see it\nlive. Absent on one that waits for a person to promote it.",
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },

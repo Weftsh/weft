@@ -65,6 +65,7 @@ const quiet = {
   warnings: ["vercel.json: not applied"],
   running: { site: { kind: "output" } },
   production: true,
+  going_live: true,
   rolled_back: true,
   url: "https://shop.test",
   created_at: 1,
