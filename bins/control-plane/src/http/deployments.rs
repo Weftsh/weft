@@ -1,18 +1,22 @@
 //! `deployments.create`, `deployments.list`, `deployments.promote`, `projects.rollback`.
 
+use std::collections::BTreeMap;
+
 use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use weft_adapter_postgres::{ProjectDeployments, ProjectList};
-use weft_application::ProjectError;
-use weft_contracts::{DeployPlan, DeploymentView, MovingOverView, RunsOnView, StartDeploy, url_of};
-use weft_domain::{
-    Awake, Caller, EnvTarget, Placement, Project, ProjectId, ProjectSlug, Revision, RevisionId,
-    RevisionStatus, ServerApps, ServerId, Spread, SpreadPhase, TeamId,
+use weft_application::{Moved, ProjectError, ReadToMove};
+use weft_contracts::{
+    DeployPlan, DeploymentView, ErrorCode, MovingOverView, RunsOnView, StartDeploy, url_of,
 };
-use weft_ports::Clock;
+use weft_domain::{
+    Awake, Caller, EnvTarget, Placement, Project, ProjectId, ProjectSlug, Revision, RevisionId, ServerApps,
+    ServerId, Spread, SpreadPhase, TeamId, Timestamp,
+};
+use weft_ports::{AbuseStore, Clock, DeploymentStore, ServerStore};
 
 use super::Team;
 use super::agent::unavailable;
@@ -32,9 +36,8 @@ pub(super) async fn start<S: Stores>(
     let input: StartDeploy = if body.is_empty() {
         StartDeploy::default()
     } else {
-        serde_json::from_slice(&body).map_err(|e| {
-            Failure::new(weft_contracts::ErrorCode::InvalidInput, format!("invalid deploy request: {e}"))
-        })?
+        serde_json::from_slice(&body)
+            .map_err(|e| Failure::new(ErrorCode::InvalidInput, format!("invalid deploy request: {e}")))?
     };
     let project = state.projects().get(&team, &name).await?;
     super::abuse::refuse_taken_down(&state, &project).await?;
@@ -103,115 +106,178 @@ pub(super) async fn list<S: Stores>(
     Extension(caller): Extension<Caller>,
     Path(name): Path<String>,
 ) -> Result<Json<Vec<DeploymentView>>, Failure> {
-    Ok(Json(views(&state, &team, &name, &caller).await?))
+    let page = Page::read(&state, &team, &name).await?;
+    let revisions = page.own.revisions.iter();
+    let waits = project_list::waits(&state, &page.read, &caller, revisions, page.now).await?;
+    Ok(Json(page.views(&state, waits).await))
 }
 
 pub(super) async fn promote<S: Stores>(
     State(state): State<AppState<S>>,
     Team(team): Team,
-    Extension(caller): Extension<Caller>,
     Path((name, id)): Path<(String, String)>,
 ) -> Result<Json<DeploymentView>, Failure> {
-    let project = state.projects().get(&team, &name).await?;
+    let page = Page::to_move_by(&state, &team, &name).await?;
     let id = RevisionId::parse(&id).map_err(|_| unknown(&id))?;
-    let ours = state.projects().list(&team).await?;
-    let (_, found) = state.deployments().promotable(&project.id, &id).await?;
+    let read = page.to_move();
+    let found = state.deployments().promotable(&page.project.id, &id, read.stood).await?;
     if found.environment == EnvTarget::Preview {
-        // Promoting a preview is a new build (decision 0248), refused as any is.
-        super::abuse::refuse_taken_down(&state, &project).await?;
-        state.may_build(&team).await?;
+        return promote_preview(&state, &page, &found).await;
     }
-    let promoted = writing(state.builds().promote(&ours, &project, &id)).await?;
-    if promoted.status == RevisionStatus::Building {
-        return Ok(Json(DeploymentView::of(&project, &promoted, false, &state.domains)));
+    let moved = writing(state.builds().promote_from(read, &found)).await?;
+    Ok(live(&state, page, moved).await)
+}
+
+/// Promoting a preview is a new build (decision 0248), refused as any is.
+async fn promote_preview<S: Stores>(
+    state: &AppState<S>,
+    page: &Page,
+    preview: &Revision,
+) -> Result<Json<DeploymentView>, Failure> {
+    let project = &page.project;
+    if let Some(down) = page.read.takedowns.iter().find(|takedown| takedown.project == project.id) {
+        return Err(Failure::new(ErrorCode::Forbidden, down.refusal(project.name.as_str())));
     }
-    Ok(live(&state, &project, &caller, &promoted, false).await)
+    state.may_build(&project.team).await?;
+    let stood = page.to_move().stood;
+    let build = writing(state.builds().promote_preview(project, preview, stood)).await?;
+    Ok(Json(DeploymentView::of(project, &build, false, &state.domains)))
 }
 
 pub(super) async fn rollback<S: Stores>(
     State(state): State<AppState<S>>,
     Team(team): Team,
-    Extension(caller): Extension<Caller>,
     Path(name): Path<String>,
 ) -> Result<Json<DeploymentView>, Failure> {
-    let project = state.projects().get(&team, &name).await?;
-    let ours = state.projects().list(&team).await?;
-    let target = writing(state.builds().rollback(&ours, &project)).await?;
-    Ok(live(&state, &project, &caller, &target, true).await)
+    let page = Page::to_move_by(&state, &team, &name).await?;
+    let moved = writing(state.builds().rollback_from(page.to_move())).await?;
+    Ok(live(&state, page, moved).await)
 }
 
-/// The deployment production points at now that it was moved to `moved`, and whether its server serves it yet. It has
-/// moved, so an answer there is: where the rest about it cannot be read, what it was pointed at (decision 0031).
-async fn live<S: Stores>(
-    state: &AppState<S>,
-    project: &Project,
-    caller: &Caller,
-    moved: &Revision,
-    rolled_back: bool,
-) -> Json<DeploymentView> {
-    let all = views(state, &project.team, project.name.as_str(), caller).await.unwrap_or_default();
+/// The deployment production points at now that it `moved`, and whether its server serves it yet: by the `page` as it was
+/// read before, with the alias as it was written. Read again only where somebody else moved production in between. It has
+/// moved, so an answer there is: where that cannot be read, by what was (decision 0031).
+async fn live<S: Stores>(state: &AppState<S>, mut page: Page, moved: Moved) -> Json<DeploymentView> {
+    let rolled_back = moved.alias.rolled_back();
+    page.own.alias = moved.alias;
+    page.read.placements.extend(moved.placed);
+    for stands in page.read.stands.iter_mut().filter(|stands| stands.project == page.project.id) {
+        stands.production = Some(moved.revision.clone());
+    }
+    if moved.in_between
+        && let Ok(again) = Page::read(state, &page.project.team, page.project.name.as_str()).await
+    {
+        page = again;
+    }
+    // Production is ready, so it waits for no server.
+    let all = page.views(state, BTreeMap::new()).await;
     let mut view = all.into_iter().find(|d| d.production).unwrap_or_else(|| {
-        let mut view = DeploymentView::of(project, moved, true, &state.domains);
+        let mut view = DeploymentView::of(&page.project, &moved.revision, true, &state.domains);
         view.rolled_back = rolled_back;
         view
     });
-    // What cannot be read of its server is left out, as the rest is.
-    let _ = super::standing_in::pointed(state, project, moved, &mut view).await;
+    super::standing_in::pointed(&page.read.placements, &page.own.words, &moved.revision, &mut view);
     Json(view)
 }
 
-/// Every deployment of `team`'s project called `name`, the newest first.
-async fn views<S: Stores>(
-    state: &AppState<S>,
-    team: &TeamId,
-    name: &str,
-    caller: &Caller,
-) -> Result<Vec<DeploymentView>, Failure> {
-    let slug = ProjectSlug::parse(name).map_err(|_| ProjectError::NotFound(name.to_owned()))?;
-    let now = state.clock.now();
-    let (words_since, writes_since) = (super::app_states::since(now), super::disk::since(now));
-    // Asked at once: neither waits for the other.
-    let (read, own) = tokio::join!(
-        S::project_list(state, team, now),
-        S::project_deployments(state, team, &slug, words_since, writes_since)
-    );
-    let read = read.map_err(unavailable)?;
-    let project = project_list::named(state, team, &read, name).await?;
-    let ProjectDeployments { revisions, alias, mut writes, waiting, words } = own.map_err(unavailable)?;
-    let words = super::app_states::fresh_among(words, &read.servers, now);
-    let mut apps = super::app_states::apps_of(&words, &project.id, now);
-    let mut waits = project_list::waits(state, &read, caller, revisions.iter(), now).await?;
-    let going = weft_domain::going(&waiting, &revisions, alias.current(), &project.production_branch);
-    let mut views = Vec::with_capacity(revisions.len());
-    // The newest first, as `go_live_if_newest` judges it.
-    let mut newer = true;
-    for r in &revisions {
-        let production = alias.current() == Some(&r.id);
-        newer &= !alias.ends_newer(&r.id);
-        let mut view = DeploymentView::of(project, r, production, &state.domains);
-        view.going_live = r.going_live(&alias, newer);
-        view.rolled_back = production && alias.rolled_back();
-        view.goes_at = going.get(&r.id).map(|due| due.as_millis());
-        view.waits = waits.remove(&r.id);
-        view.refresh_timeline(now);
-        view.disk_writes = writes.remove(r.id.as_str()).filter(|w| !w.is_empty());
-        view.app = apps.remove(r.id.as_str());
-        if production {
-            view.runs_on = runs_on(&read, &project.id, &r.id, &words);
-            let behind = MovingOverView::all(&words, &project.id, r.id.as_str());
-            (view.moving_over, view.also_moving_over) =
-                super::standing_in::of_production(behind, &view.runs_on);
-        }
-        views.push(view);
+/// All that the deployments of one project are shown by, read at `now`.
+struct Page {
+    now: Timestamp,
+    project: Project,
+    /// The list of the team's projects.
+    read: ProjectList,
+    /// The project's own, with those of the servers' words that are fresh.
+    own: ProjectDeployments,
+}
+
+impl Page {
+    /// That of `team`'s project called `name`.
+    async fn read<S: Stores>(state: &AppState<S>, team: &TeamId, name: &str) -> Result<Self, Failure> {
+        let slug = ProjectSlug::parse(name).map_err(|_| ProjectError::NotFound(name.to_owned()))?;
+        let now = state.clock.now();
+        let (words_since, writes_since) = (super::app_states::since(now), super::disk::since(now));
+        // Asked at once: neither waits for the other.
+        let (read, own) = tokio::join!(
+            S::project_list(state, team, now),
+            S::project_deployments(state, team, &slug, words_since, writes_since)
+        );
+        let read = read.map_err(unavailable)?;
+        let project = project_list::named(state, team, &read, name).await?.clone();
+        let mut own = own.map_err(unavailable)?;
+        own.words = super::app_states::fresh_among(own.words, &read.servers, now);
+        Ok(Self { now, project, read, own })
     }
-    if let Some(domain) =
-        project_list::last_known(state, &read, std::slice::from_ref(project), now).await.get(&project.id)
-    {
-        for view in &mut views {
-            view.serve_at(domain);
+
+    /// The same for a promote or a rollback, which go by little of it: where the whole cannot be read, that little alone,
+    /// table by table. What only its answer shows does not keep production where it is (decision 0031).
+    async fn to_move_by<S: Stores>(state: &AppState<S>, team: &TeamId, name: &str) -> Result<Self, Failure> {
+        if let Ok(whole) = Self::read(state, team, name).await {
+            return Ok(whole);
+        }
+        let project = state.projects().get(team, name).await?;
+        let its = std::slice::from_ref(&project.id);
+        let read = ProjectList {
+            projects: state.projects().list(team).await?,
+            takedowns: state.reports.taken_down_of(its).await.map_err(unavailable)?,
+            placements: state.servers.placements_of(its).await.map_err(unavailable)?,
+            ..ProjectList::default()
+        };
+        let (alias, revisions) = state.deployments.history(&project.id).await.map_err(unavailable)?;
+        let own = ProjectDeployments { revisions, alias, ..ProjectDeployments::default() };
+        Ok(Self { now: state.clock.now(), project, read, own })
+    }
+
+    /// What a promote or a rollback goes by.
+    fn to_move(&self) -> ReadToMove<'_> {
+        let its = |p: &Placement| p.project == self.project.id && p.environment == EnvTarget::Production;
+        ReadToMove {
+            ours: &self.read.projects,
+            project: &self.project,
+            placed: self.read.placements.iter().any(its),
+            stood: (&self.own.alias, &self.own.revisions),
         }
     }
-    Ok(views)
+
+    /// Every deployment, the newest first, with why it `waits` where it does.
+    async fn views<S: Stores>(
+        &self,
+        state: &AppState<S>,
+        mut waits: BTreeMap<RevisionId, String>,
+    ) -> Vec<DeploymentView> {
+        let Self { now, project, read, own } = self;
+        let ProjectDeployments { revisions, alias, writes, waiting, words } = own;
+        let mut apps = super::app_states::apps_of(words, &project.id, *now);
+        let going = weft_domain::going(waiting, revisions, alias.current(), &project.production_branch);
+        let mut views = Vec::with_capacity(revisions.len());
+        // The newest first, as `go_live_if_newest` judges it.
+        let mut newer = true;
+        for r in revisions {
+            let production = alias.current() == Some(&r.id);
+            newer &= !alias.ends_newer(&r.id);
+            let mut view = DeploymentView::of(project, r, production, &state.domains);
+            view.going_live = r.going_live(alias, newer);
+            view.rolled_back = production && alias.rolled_back();
+            view.goes_at = going.get(&r.id).map(|due| due.as_millis());
+            view.waits = waits.remove(&r.id);
+            view.refresh_timeline(*now);
+            view.disk_writes = writes.get(r.id.as_str()).filter(|w| !w.is_empty()).cloned();
+            view.app = apps.remove(r.id.as_str());
+            if production {
+                view.runs_on = runs_on(read, &project.id, &r.id, words);
+                let behind = MovingOverView::all(words, &project.id, r.id.as_str());
+                (view.moving_over, view.also_moving_over) =
+                    super::standing_in::of_production(behind, &view.runs_on);
+            }
+            views.push(view);
+        }
+        let known = project_list::last_known(state, read, std::slice::from_ref(project), *now).await;
+        if let Some(domain) = known.get(&project.id) {
+            for view in &mut views {
+                view.serve_at(domain);
+            }
+        }
+        views
+    }
 }
 
 /// The servers `project`'s production runs on while it is spread across them (decision 0178): its home, then each
@@ -266,5 +332,9 @@ fn stands_in(words: &[ServerApps], server: &ServerId, project: &ProjectId, live:
 }
 
 fn unknown(id: &str) -> Failure {
-    Failure::new(weft_contracts::ErrorCode::NotFound, format!("no deployment {id} in this project"))
+    Failure::new(ErrorCode::NotFound, format!("no deployment {id} in this project"))
 }
+
+#[cfg(test)]
+#[path = "promote_answer_tests.rs"]
+mod promote_answer_tests;

@@ -67,10 +67,10 @@ fn promotes_and_rolls_back_to_a_removed_one_production_can_still_go_back_to() {
     assert_eq!(world.production(), Some(second));
 }
 
-/// A promote reads the alias, the deployment, and what it passes over, then writes.
+/// A promote reads the alias, then the deployments, then writes.
 #[test]
 fn refuses_a_promote_whose_deployment_is_removed_between_any_two_of_its_steps() {
-    for read in 1..=3 {
+    for read in 1..=2 {
         let world = World::new();
         let old = of_a_former_production_branch(&world, true);
         let live = world.built("main", true);

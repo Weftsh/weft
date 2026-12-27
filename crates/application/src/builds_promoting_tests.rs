@@ -2,13 +2,49 @@
 //! live once it is ready unless a person chose something else since; the preview stays the preview it was.
 
 use weft_domain::redeploys::Redeploy;
-use weft_domain::{AliasError, BuildEnd, EnvTarget, JobKind, Revision, RevisionId, RevisionStatus, TeamId};
-use weft_ports::DeploymentStore;
+use weft_domain::{
+    AliasError, BuildEnd, EnvTarget, JobKind, ProductionAlias, Project, Removed, Revision, RevisionId,
+    RevisionStatus, TeamId, Timestamp,
+};
+use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, MoveStore, ServerStore, SpreadStore};
 use weft_testkit::block_on;
 
 use super::{NEXT, PUSHED, World, project, server};
-use crate::builds::BuildError;
+use crate::builds::{BuildError, Builds};
 use crate::deployments::DeployError;
+use crate::free_gate::PlanGate;
+use crate::promoting::{Moved, ReadToMove};
+
+/// A promote and a rollback as the API makes them, with all they go by read right before.
+impl<Q: JobQueue, D: DeploymentStore, S: ServerStore + MoveStore + SpreadStore, I: Ids, C: Clock, G: PlanGate>
+    Builds<'_, Q, D, S, I, C, G>
+{
+    pub(crate) async fn promote(
+        &self,
+        ours: &[Project],
+        project: &Project,
+        revision: &RevisionId,
+    ) -> Result<Revision, BuildError> {
+        let (alias, made) = self.deployments.history(&project.id).await.unwrap();
+        let read = ReadToMove { ours, project, placed: self.placed(project).await, stood: (&alias, &made) };
+        let found = self.deployments().promotable(&project.id, revision, read.stood).await?;
+        if found.environment == EnvTarget::Preview {
+            return self.promote_preview(project, &found, read.stood).await;
+        }
+        Ok(self.promote_from(read, &found).await?.revision)
+    }
+
+    pub(crate) async fn rollback(&self, ours: &[Project], project: &Project) -> Result<Revision, BuildError> {
+        let (alias, made) = self.deployments.history(&project.id).await.unwrap();
+        let read = ReadToMove { ours, project, placed: self.placed(project).await, stood: (&alias, &made) };
+        Ok(self.rollback_from(read).await?.revision)
+    }
+
+    async fn placed(&self, project: &Project) -> bool {
+        let placed = self.servers.placements_of(std::slice::from_ref(&project.id)).await.unwrap();
+        placed.iter().any(|p| p.environment == EnvTarget::Production)
+    }
+}
 
 /// s1 builds what waits, the oldest first, which ends as `end`: the revision it built, and what as.
 fn builds(world: &World, end: BuildEnd) -> (RevisionId, EnvTarget) {
@@ -203,4 +239,91 @@ fn a_preview_production_serves_itself_is_built_as_productions_when_it_is_promote
     assert_eq!(done.made[0].1.promoted_from, Some(preview));
     assert_eq!(builds(&world, BuildEnd::Ready), (done.made[0].1.id.clone(), EnvTarget::Production));
     assert_eq!(world.production(), Some(done.made[0].1.id.clone()));
+}
+
+/// Production on the last of `main`'s three deploys, after one of `release` that was made as production's and never served.
+fn on_its_third() -> (World, [RevisionId; 4]) {
+    let world = World::new();
+    let before = Project { production_branch: "release".to_owned(), ..project() };
+    let release = block_on(world.builds().deployments().start(&before, "release", None)).unwrap().id;
+    let (shop, ready) = (project().id, RevisionStatus::Ready);
+    block_on(world.deployments.set_status(&shop, &release, ready, None, Vec::new(), None, None)).unwrap();
+    let [first, second, third] = [(); 3].map(|()| deployed(&world, "main", Some(PUSHED)));
+    (world, [release, first, second, third])
+}
+
+/// Production moved to `to`, or rolled back, by what was `read` of it.
+fn moves(
+    world: &World,
+    to: Option<&RevisionId>,
+    (alias, made): &(ProductionAlias, Vec<Revision>),
+) -> Result<Moved, BuildError> {
+    let (ours, builds) = ([project()], world.builds());
+    let read = ReadToMove { ours: &ours, project: &ours[0], placed: true, stood: (alias, made) };
+    let Some(to) = to else { return block_on(builds.rollback_from(read)) };
+    let found = block_on(builds.deployments().promotable(&ours[0].id, to, read.stood))?;
+    block_on(builds.promote_from(read, &found))
+}
+
+/// The write is refused where the alias moved on since the read (`AliasSwap.tla`, `PreviewRemoval.tla`): with another
+/// promote, a rollback or a removal once between the two, it all is read again, and ends as if it was asked for after.
+#[test]
+fn a_move_of_production_ends_as_if_asked_after_what_happened_between_its_read_and_its_write() {
+    type Meanwhile = fn(&World, &[RevisionId; 4]);
+    fn removes(world: &World, branch: &str) {
+        let removed = Removed { at: Timestamp::from_millis(9), by: "ana".to_owned() };
+        block_on(world.deployments.remove_branch(&project().id, branch, None, removed)).unwrap();
+    }
+    let meanwhile: [Meanwhile; 5] = [
+        |world, [_, first, ..]| drop(promote(world, first).unwrap()),
+        |world, [_, _, second, _]| drop(promote(world, second).unwrap()),
+        |world, _| rollback(world),
+        |world, _| removes(world, "release"),
+        |world, _| removes(world, "main"),
+    ];
+    let read = |world: &World| block_on(world.deployments.history(&project().id)).unwrap();
+    let mut refused = Vec::new();
+    for happens in meanwhile {
+        for to in [Some(0), Some(1), None] {
+            let ((world, made), (asked_after, _)) = (on_its_third(), on_its_third());
+            let to = to.map(|n: usize| &made[n]);
+            let before = read(&world);
+            happens(&world, &made);
+            happens(&asked_after, &made);
+            let ended = moves(&world, to, &before);
+            let expected = moves(&asked_after, to, &read(&asked_after));
+            assert_eq!(read(&world), read(&asked_after));
+            match ended {
+                Ok(moved) => {
+                    assert!(moved.in_between, "{moved:?}");
+                    assert_eq!(moved.alias, read(&world).0, "the alias as it was written");
+                    assert_eq!(Moved { in_between: false, ..moved }, expected.unwrap());
+                }
+                Err(why) => {
+                    assert_eq!(why, expected.unwrap_err());
+                    refused.push(why);
+                }
+            }
+        }
+    }
+    let [release, first, ..] = on_its_third().1;
+    let expected = [DeployError::from(AliasError::AlreadyCurrent(first)), DeployError::Gone(release)];
+    assert_eq!(refused, expected.map(BuildError::from));
+}
+
+#[test]
+fn a_move_of_production_nobody_came_between_goes_by_what_was_read_alone() {
+    let (world, [_, first, second, _]) = on_its_third();
+    let before = block_on(world.deployments.history(&project().id)).unwrap();
+    let reads = world.deployments.times_read();
+    let moved = moves(&world, Some(&first), &before).unwrap();
+    assert_eq!((moved.revision.id, moved.in_between), (first, false));
+    let before = (moved.alias, before.1);
+    let back = moves(&world, None, &before).unwrap();
+    assert_eq!(
+        (back.revision.id != second, back.in_between),
+        (true, false),
+        "to the third, which it served last"
+    );
+    assert_eq!(world.deployments.times_read(), reads);
 }

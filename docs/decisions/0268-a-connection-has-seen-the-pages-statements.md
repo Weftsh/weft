@@ -14,6 +14,9 @@ theirs, and three trips became six. How is a call on a connection just opened as
   `crates/adapters/postgres/src/prepared.rs`): the sign-in check, `servers.list`, `projects.list`, `projects.get` and
   `deployments.list`. What is prepared and what is run is one constant. The count of trips (`FRESH` in
   `bins/control-plane/src/http/database_trips_tests.rs`) finds one that is missing.
+- **So are the two writes of a promote and a rollback** (#1425): the alias, and the activity log's entry, which every
+  call that writes makes. Their reads are those of `projects.list` and `deployments.list`. `FRESH_WRITES` in
+  `database_trips_writes_fresh_tests.rs` beside it holds them to it.
 - **At start, the connection that migrates is readied after it did**, and every other waits for that schema. The ones the
   pool keeps are opened while it migrates, so all are ready at about the same time, and only once it is there: where the
   database allows few connections, they would have them all and wait for one that is never let in.
@@ -37,5 +40,5 @@ theirs, and three trips became six. How is a call on a connection just opened as
 
 ## Consequences
 
-- Opening a connection takes seven trips more. Under load, when none is given back sooner, a call waits for them. So only
-  what a visitor waits for goes into `AHEAD`.
+- Opening a connection takes nine trips more, seven before #1425. Under load, when none is given back sooner, a call
+  waits for them. So only what a visitor waits for goes into `AHEAD`.

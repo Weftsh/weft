@@ -50,9 +50,11 @@ impl ReadProjectDeployments for InMemory {
         let Some(project) = state.projects.find(team, name).await.map_err(said)? else {
             return Ok(ProjectDeployments { words, ..ProjectDeployments::default() });
         };
+        // A promote goes by these two.
+        let (alias, revisions) = state.deployments.history(&project.id).await.map_err(said)?;
         Ok(ProjectDeployments {
-            revisions: state.deployments.revisions(&project.id).await.map_err(said)?,
-            alias: state.deployments.alias(&project.id).await.map_err(said)?,
+            revisions,
+            alias,
             writes: state.disk_writes.read(&project.id, writes_since.as_millis()).await.map_err(said)?,
             waiting: state.deployments.waiting_removals(&project.id).await.map_err(said)?,
             words,

@@ -28,7 +28,7 @@ use crate::{PgStores, corrupt, readable};
 use crate::{abuse, deployments_row, domains, edges, moves, pool, projects, server_rows, spreads};
 
 /// What a team's list of projects is made of, all of it the team's.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ProjectList {
     pub projects: Vec<Project>,
     /// Where each of `projects` stands, in their order.
