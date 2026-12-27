@@ -23,6 +23,7 @@ weft_testkit::invitation_store_contract!(async fresh(), run);
 weft_testkit::deployment_store_contract!(async fresh(), run);
 weft_testkit::removed_deployments_contract!(async fresh(), run);
 weft_testkit::named_deployments_contract!(async fresh(), run);
+weft_testkit::deployment_history_contract!(async fresh(), run);
 weft_testkit::deleted_branches_contract!(async fresh(), run);
 weft_testkit::bucket_passes_contract!(async fresh(), run);
 weft_testkit::job_queue_contract!(async fresh(), run);

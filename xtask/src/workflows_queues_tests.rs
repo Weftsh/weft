@@ -1,17 +1,12 @@
 //! `specs/tla/MainDeploys.tla`, held by the workflows it is about: each rule against the `concurrency` block that broke
 //! it, as it stood in this repository until decision 0264, and against what the model's other broken versions do.
 
-use std::path::Path;
-
 use super::problems;
-
-fn root() -> std::path::PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
-}
+use crate::own_tree::file;
 
 /// The repository's own workflow.
 fn own(name: &str) -> String {
-    std::fs::read_to_string(root().join(".github/workflows").join(name)).expect(name)
+    std::fs::read_to_string(file(&format!(".github/workflows/{name}"))).expect(name)
 }
 
 /// The repository's own workflow with `block` for its `concurrency`.
@@ -28,7 +23,7 @@ fn refused(name: &str, block: &str, why: &[(&str, &str)]) {
     assert_eq!(found.len(), why.len(), "{name}, {block}: {found:?}");
     for ((_, said), (config, instead)) in found.iter().zip(why) {
         assert!(said.contains(config) && said.contains(instead), "{name}, {block}: {said}");
-        assert!(root().join("specs/tla").join(config).exists(), "{config} is not there");
+        assert!(file(&format!("specs/tla/{config}")).exists(), "{config} is not there");
     }
 }
 
@@ -76,7 +71,7 @@ fn refuses_a_deploy_that_ends_another() {
     let found =
         problems("deploy.yml", &text.replace("cancel-in-progress: false", "cancel-in-progress: true"));
     assert!(found.len() == 1 && found[0].1.contains(SUPERSEDE), "{found:?}");
-    assert!(root().join("specs/tla").join(SUPERSEDE).exists());
+    assert!(file(&format!("specs/tla/{SUPERSEDE}")).exists());
 }
 
 /// The queue and the job ask the same: a run one lets deploy and the other does not would deploy beside another, or

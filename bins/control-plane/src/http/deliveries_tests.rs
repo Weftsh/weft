@@ -8,10 +8,12 @@ use serde_json::{Value, json};
 use weft_adapter_fakes::ManualClock;
 use weft_application::ServerKeys;
 use weft_domain::background_job::BACKOFF;
-use weft_domain::{ServerId, TeamId};
+use weft_domain::{ServerId, TeamId, Timestamp};
 
 use super::app_key_tests::{claimed_env_in, key_in};
+use super::held_claim_tests::moment_of;
 use super::tests::{State, TOKEN, call, state};
+use crate::changes::HeldFor;
 
 const JOBS: &str = "/v1/projects/shop/jobs";
 const DEPLOYMENTS: &str = "/v1/projects/shop/deployments";
@@ -207,7 +209,9 @@ async fn a_held_claim_is_answered_when_a_job_is_queued() {
 #[tokio::test(start_paused = true)]
 async fn a_held_claim_is_answered_as_the_next_job_comes_due_and_not_before() {
     let mut state = state();
-    let clock = Arc::new(ManualClock::at(1_000));
+    // At the server's own moment, so that its hold does not run out before the job comes due.
+    let moment = moment_of("srv_1", HeldFor::Deliveries, Timestamp::from_millis(1_000));
+    let clock = Arc::new(ManualClock::at(moment.as_millis()));
     state.clock = clock.clone();
     let (app, _) = claimed_env_in(state.clone(), "main").await;
     let key = server_key(&state, "srv_1");

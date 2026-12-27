@@ -217,7 +217,7 @@ fn one_run_at_a_time_keeps_the_warm_dependencies() {
 
 #[test]
 fn holds_this_repositorys_own_workflows() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.github/workflows");
+    let dir = crate::own_tree::file(".github/workflows");
     let mut read = 0;
     for entry in std::fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();

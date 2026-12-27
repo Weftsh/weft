@@ -33,8 +33,8 @@ jobs:
 "#;
 
 fn workflow(file: &str) -> String {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.github/workflows");
-    std::fs::read_to_string(root.join(file)).expect(file)
+    let own = crate::own_tree::file(&format!(".github/workflows/{file}"));
+    std::fs::read_to_string(own).expect(file)
 }
 
 #[test]
