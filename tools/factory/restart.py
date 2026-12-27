@@ -8,9 +8,9 @@ Putting a label on a pull request starts its next agent. One that has needs-qa, 
 that no agent claimed since, gets that label taken off and put on again, and so every hour until one does. After three
 such tries an open issue labeled needs-lundin names it.
 
-It leaves alone: a draft, one from a fork, one labeled hold, one with a line "Waits for #N" (in its text or in a comment
-by one of us; `claim.py --help` says how it may begin) while #N is open, a label somebody else took off, and everything
-while an open issue has stop-all.
+It leaves alone: a draft, one from a fork, one labeled hold, one with a line "Waits for #N" or "Blocked by #N" (in its
+text or in a comment by one of us; `claim.py --help` says how it may begin) while #N is open, a label somebody else took
+off, and everything while an open issue has stop-all.
 
 It prints a line for each pull request it does something with, the answer first:
   would    without --act: what it would do

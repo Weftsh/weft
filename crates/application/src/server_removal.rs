@@ -129,9 +129,9 @@ async fn apps_on<S: ServerStore + MoveStore>(
     record: &ServerRecord,
 ) -> Result<usize, ServerStoreError> {
     let id = &record.id;
-    let placed = store.placements().await?.iter().filter(|p| p.server == *id).count();
+    let placed = store.placements_in(&record.team).await?.iter().filter(|p| p.server == *id).count();
     // Moved off it but still forwarded to: placed elsewhere since the switch.
-    let moving = store.moving().await?;
+    let moving = store.moving_in(&record.team).await?;
     let forwarding = moving.iter().filter(|m| m.from == *id && !m.phase.holds_room() && m.phase.in_flight());
     Ok(placed + forwarding.count())
 }

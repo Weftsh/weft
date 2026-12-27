@@ -18,8 +18,8 @@ it conflicts. Anything else is a reason in words: --why. A cancelled run that a 
 `mac` that waits or was cancelled, nor `factory`. When GitHub does not know yet whether it conflicts, it is moved.
 
 A fixer is not given one that only waits: its text, or a comment by one of us, has a line that begins "Waits for #N", and
-#N is open. "This waits for" and "This pull request waits for" do too, in bold or not, with one number or more ("#1 and
-#2"). A check that failed is no work then. A BLOCK, a reason in words or a conflict is, and so is not knowing of one.
+#N is open. "This waits for", "This pull request waits for" and "Blocked by" do too, in bold or not, with one number or
+more ("#1 and #2"). A check that failed is no work then. A BLOCK, a reason in words or a conflict is, and so is not knowing of one.
 
 It prints one line, the answer and then the item:
   mine   it is yours, for an hour or until its label is put on again
@@ -93,7 +93,9 @@ ENDING = re.compile(r"[^/]\.[A-Za-z]\w*\Z")
 # Nearly every change adds a line to one of these, so the coordinator leaves them out as well.
 EVERYWHERE = ("lib.rs", "mod.rs", "main.rs", "tests.rs")
 # A line that says so, as builders and fixers write it (docs/working/factory.md, "When a start is lost").
-WAITING = re.compile(r"^(?:\*\*)?(?:Waits|This(?: pull request)? waits) for (#[0-9]+(?:(?:,| and|, and) #[0-9]+)*)", re.M)
+WAITING = re.compile(
+    r"^(?:\*\*)?(?:Waits for|This(?: pull request)? waits for|Blocked by) (#[0-9]+(?:(?:,| and|, and) #[0-9]+)*)", re.M
+)
 # What stands in a description in backticks, in double quotation marks or in a comment nobody sees. The rule for a
 # description that says it is not finished, from ASIDE to FOLLOWS and unfinished(), is the same in brief.py.
 ASIDE = re.compile(

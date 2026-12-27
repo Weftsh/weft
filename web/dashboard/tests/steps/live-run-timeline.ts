@@ -5,15 +5,14 @@ import { expect, type Locator, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
 import { minutesPass } from "../page-clock.ts";
+import { rows } from "./deployment-details.ts";
 import { asAgent, type Claimed, SERVER, test } from "./fixtures.ts";
 import { getRunningBuild } from "./live-run-timeline-job.ts";
 import { installOverSsh, row as serverRow, thatServer } from "./servers.ts";
 
 const { When, Then } = createBdd(test);
 
-// Direct children only: an expanded Run details timeline nests its own step listitems.
-const deployRows = (page: Page) => page.getByRole("list", { name: "Deployments" }).locator(":scope > li");
-const newestDeploy = (page: Page) => deployRows(page).first();
+const newestDeploy = (page: Page) => rows(page).first();
 const deployTimeline = (page: Page) => newestDeploy(page).locator('[data-live-run-timeline="deploy"]');
 
 const serverRows = (page: Page) => page.getByRole("list", { name: "Servers" }).getByRole("listitem");
@@ -75,6 +74,11 @@ Then("the newest deployment's timer stands still, however long no list comes", a
   await expect(deployTimer(page)).toHaveText(before);
 });
 
+// Drawn, not seen: they come with their code, a moment after the row, in a panel that is still closed.
+Then("the newest deployment's run steps are drawn", async ({ page }) => {
+  await expect(newestDeploy(page).getByRole("list", { name: "Run steps" }).getByRole("listitem")).not.toHaveCount(0);
+});
+
 When("I expand the live deploy timeline on the newest deployment", async ({ page }) => {
   await expand(deployTimeline(page));
 });
@@ -124,7 +128,7 @@ Then("the newest deployment's build output is open", async ({ page }) => {
 });
 
 Then("no live run timeline is on the deployments list", async ({ page }) => {
-  await expect(page.getByRole("list", { name: "Deployments" }).locator("[data-live-run-timeline]")).toHaveCount(0);
+  await expect(rows(page).locator("[data-live-run-timeline]")).toHaveCount(0);
 });
 
 When("I open Run details on the newest deployment", async ({ page }) => {
@@ -198,7 +202,7 @@ Then("Roll back on the newest deployment is top-aligned with the row header", as
 
 Then("Promote on the older deployment is top-aligned with the row header", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await assertTopAligned(deployRows(page).nth(1), /^Promote /, "Promote");
+  await assertTopAligned(rows(page).nth(1), /^Promote /, "Promote");
 });
 
 Then(

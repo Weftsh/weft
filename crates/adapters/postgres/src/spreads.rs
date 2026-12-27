@@ -291,4 +291,17 @@ impl SpreadStore for PgStores {
         .map_err(unavailable)?;
         Ok(readable(rows, read))
     }
+
+    async fn spreads_in(&self, team: &TeamId) -> Result<Vec<Spread>, ServerStoreError> {
+        let rows: Vec<SpreadRow> = sqlx::query_as(concat!(
+            "SELECT ",
+            spread_columns!(),
+            " FROM spreads WHERE team = $1 ORDER BY made_at, project, server"
+        ))
+        .bind(team.as_str())
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(readable(rows, read))
+    }
 }

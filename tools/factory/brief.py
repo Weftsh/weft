@@ -17,7 +17,9 @@ Run it first, in place of asking GitHub for each of these. Its parts:
   qa        the same of QA
   findings  comments on a line of the code by the factory's account that nobody answered
   others    the same by anybody else
-  checks    CI on the newest commit: what failed, what is still running. `walk` is not CI and has a line of its own
+  checks    CI on the newest commit: what failed, what is still running. `walk` is not CI and has a line of its own.
+            Of each job that failed, the tests and scenarios its log names, at most five, and behind each the oldest open
+            issue labeled `urgent` that has its name. That can still be another cause
   overlap   other open pull requests that change the same files. Generated files and CHANGELOG.md do not count
   files     what it changes, by folder
   blockers  what an issue is blocked by, and whether that is still open
@@ -80,6 +82,24 @@ ENDS = re.compile(rf"(?<=[.!?])[\s)_]+|\n\s*(?=\n|[-+*|>#]|\d+[.)]\s)|\n(?=[ \t_
 DRAFT = re.compile(rf"(?:[^\w…]|_)*{SAYS}", re.I)
 PROOF = re.compile(r"(?<![^\W_])(?:numbers|results|runs|links|times|medians|pictures|measurements)\b", re.I)
 FOLLOWS = re.compile(r"(?<![^\W_])follow…?[\s)_.!]*\Z", re.I)
+COLOUR = re.compile(r"\x1b\[[0-9;]*m")
+# How cargo-nextest names a test that failed, and Playwright one. TESTS in main_again.py is both in one, and takes a step
+# of a scenario for a test: here each is looked up, so it has to be the name alone.
+RUST = re.compile(r"^\S+ +(?:FAIL|TIMEOUT|ABORT|SIG[A-Z]+) \[[^]]*\] +(?:\([^)]*\) +)?(\S+ (?:\S+::)?(\w+))\s*$", re.M)
+BROWSER = re.compile(r"^\S+ +(?:\[\d+/\d+\] +)?✘ +\d+ \S+:\d+:\d+ › (.*?)(?: @\S+)*(?: \([\d.]+(?:ms|s|m|h)\))?\s*$", re.M)
+# What crates/features/src/failed.rs prints: its place, its name, the step.
+SCENARIO = re.compile(r"^\S+ +scenario-failed: ((?:\S+) (.+?)) \| ", re.M)
+# As `cargo xtask shake` names either (xtask/src/shake_results.rs).
+SHAKEN = re.compile(r"^\S+ ((?:\S+\.feature:\d+ |\S+ (?:\S+::)?(?=\w+ failed in ))(.+?)) failed in \d+ of its \d+ runs\. ", re.M)
+# The start of a problem in a list of them, as Rust prints it (xtask/src/tools_lib.rs).
+SCRIPT = re.compile(r'(?:\[|, )"(([\w./-]+\.(?:sh|py))):')
+# Tests that run many others: what failed is in what they print, and their own name says nothing.
+MANY = {
+    "every_user_promise_in_specs_features_holds": SCENARIO,
+    "passes_the_repos_own_tools_lib": SCRIPT,
+    "deploy_scripts_pass_bash_syntax_check": SCRIPT,
+}
+SHOWN = 5
 OUTSIDE = "from outside the team"
 NOTHING = "go on with your own job: nothing here is in its way"
 
@@ -125,6 +145,16 @@ def every(path, inside=None):
         if len(got) < 100:
             return rows
         page += 1
+
+
+def log_of(repo, job):
+    """What the job printed, without colours, or None when GitHub does not give it."""
+    argv = ["gh", "api", f"repos/{repo}/actions/jobs/{job['id']}/logs"]
+    try:
+        ran = subprocess.run(argv, capture_output=True, encoding="utf-8", errors="replace", timeout=60, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return COLOUR.sub("", ran.stdout) if ran.returncode == 0 else None
 
 
 def plain(text):
@@ -258,9 +288,87 @@ def remarks(comments):
     return "\n".join(lines) or "None."
 
 
+def bare(text):
+    """In one line, without backticks and quotation marks: how a log and an issue write one name."""
+    return " ".join(re.sub("[`\"'“”‘’]", "", text or "").split())
+
+
+def names(name, outline=None):
+    """What finds a scenario or a test in the text of an issue: its name, where the issue may have a `<…>` of the outline
+    for a word of the row, or the outline's name, where the issue may have any words for a `<…>`."""
+    words = bare(name).split()
+    # The name of a test is one word, and any `<…>` would do for it.
+    row = "|<[^<>]+>[^\\w\\s<>]*" if len(words) > 2 else ""
+    ways = [" ".join(f"(?:{re.escape(word)}{row})" for word in words)]
+    if outline:
+        ways.append(".{1,100}?".join(map(re.escape, re.split("<[^<>]+>", bare(outline)))))
+    return re.compile(rf"(?<!\w)(?:{'|'.join(ways)})(?!\w)")
+
+
+def what_failed(log):
+    """The tests and scenarios a log says failed, each once: how it is shown, and what finds it in an issue, or None."""
+    found, printed = {}, defaultdict(str)
+    tests = list(RUST.finditer(log))
+    for test, after in zip(tests, [*tests[1:], None]):
+        if test[2] in MANY:
+            # nextest names it again at the end, with nothing behind it.
+            printed[test[1], MANY[test[2]]] += log[test.end() : after.start() if after else len(log)]
+        else:
+            found[test[1]] = names(test[2])
+    for (test, inside), text in printed.items():
+        found |= {one[1]: names(one[2]) for one in inside.finditer(text)} or {test: None}
+    found |= {test[1]: names(test[2]) for test in SHAKEN.finditer(log)}
+    for test in BROWSER.finditer(log):
+        *_, above, name = ["", *test[1].split(" › ")]
+        if re.fullmatch(r"Example #\d+", name):
+            found[f"{above}, {name}"] = names(above, above)
+        else:
+            found[name] = names(name, above if "<" in above else None)
+    return found
+
+
+def causes(repo, jobs, closes, side):
+    """For each job that failed, what its log names, with the open issue labeled `urgent` that has it. And the numbers of
+    those issues, and whether they have all of it. One that this pull request `closes` is nothing to wait for."""
+    logs = side.map(lambda job: log_of(repo, job), jobs)
+    issues = [i for i in every(f"repos/{repo}/issues?state=open&labels=urgent") if "pull_request" not in i]
+    texts = [(i["number"], bare(f"{i['title']}\n{i['body'] or ''}")) for i in sorted(issues, key=lambda i: i["number"])]
+    lines, waits, whole = [], set(), True
+    for job, log in zip(jobs, logs):
+        found = what_failed(log or "")
+        if not found:
+            whole, said = False, "its log did not come"
+            if log is not None:
+                steps = read(f"repos/{repo}/actions/jobs/{job['id']}")["steps"]
+                bad = [quoted(step["name"]) for step in steps if step["conclusion"] in ("failure", "timed_out", "cancelled")]
+                said = f"its log names no test. The step that failed: {', '.join(bad[:SHOWN]) or 'GitHub names none'}"
+            lines.append(f"In {quoted(job['name'])}: {said}")
+            continue
+        lines.append(f"In {quoted(job['name'])}:")
+        alone = []
+        for at, (name, sought) in enumerate(found.items()):
+            number = next((n for n, text in texts if sought and sought.search(text)), None)
+            says = f"#{number} has it" if number else "no open `urgent` issue has it"
+            if number in closes:
+                says += ", which this pull request closes"
+            elif number:
+                waits.add(number)
+            elif not sought:
+                says = "too many things fail under that name to look it up"
+            if not number or number in closes:
+                alone.append(at)
+            if at < SHOWN:
+                lines.append(f"- {quoted(name[:200])}: {says}")
+        if len(found) > SHOWN:
+            more = sum(at >= SHOWN for at in alone)
+            lines.append(f"- and {len(found) - SHOWN} more" + (f", {more} of them in no such issue" if more else ""))
+        whole = whole and not alone
+    return lines, sorted(waits), whole
+
+
 def checked(say, runs):
-    """Says what CI does, and answers whether a check failed and whether all are over. Of one that ran more than once,
-    the newest run counts."""
+    """Says what CI does, and answers whether a check failed, whether all are over, and the jobs whose logs can say why.
+    Of one that ran more than once, the newest run counts."""
     newest = {run["name"]: run for run in sorted(runs, key=lambda run: run["id"])}
     # As in merge.py: GitHub can be out of Macs, and ends a job no Mac took as cancelled.
     mac = newest.get("mac")
@@ -290,7 +398,9 @@ def checked(say, runs):
         stands = f"ended: {walk['conclusion']}" if walk["status"] == "completed" else "is still running or waiting"
         lines.append(f"`walk` {stands}. QA reads it: it is not CI, and no merge waits for it.")
     say("checks", "Checks", *lines)
-    return bool(bad.keys() - {"factory"}), bool(newest) and not running
+    # `gates` fails because another did.
+    jobs = [newest[name] for name in bad if name not in ("gates", "factory")]
+    return bool(bad.keys() - {"factory"}), bool(newest) and not running, jobs
 
 
 def paths(files):
@@ -374,7 +484,10 @@ def of_pull(say, repo, number, item, account, side):
     findings = [c for c in remarked if ours(c, account)]
     say("findings", "Open findings on a line", remarks(findings))
     say("others", "Unanswered comments of others on a line", remarks([c for c in remarked if not ours(c, account)]))
-    failed, over = checked(say, runs.result())
+    failed, over, jobs = checked(say, runs.result())
+    lines, waits, whole = causes(repo, jobs, closes, side) if jobs else ([], [], False)
+    if lines:
+        say("checks", "What failed in them", *lines)
     shared = overlap(files.result(), [(p, t.result()) for p, t in zip(rest, theirs)])
     say("overlap", "Other open pull requests that change the same files", shared)
     total = f"{pull['changed_files']} files, +{pull['additions']} -{pull['deletions']}"
@@ -385,8 +498,13 @@ def of_pull(say, repo, number, item, account, side):
         return f"merge {base} into it before anything else, because CI does not run on a conflict"
     if pull["mergeable"] is None:
         return f"run this again in a minute, because GitHub does not know yet whether it conflicts with {base}"
+    if failed and whole:
+        line = " and ".join(f"#{n}" for n in waits)
+        check = f"check in {line} that it is the same failure, because one of the same name can have another cause"
+        rest = "" if over else ". CI is not over, and what fails after this is not in it"
+        return f"{check}. If so, write `Waits for {line}` on a line of its own, and look for nothing else in CI{rest}"
     if failed:
-        return "find out why the checks under `checks` failed"
+        return "find out why the checks under `checks` failed" + (", but for what an issue has" if waits else "")
     if findings or any(v and not v[0] and v[1] == newest for v in (review, qa)):
         return "settle what `review`, `qa` and `findings` say is open"
     if says:

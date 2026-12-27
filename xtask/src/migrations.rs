@@ -31,6 +31,9 @@ const BEFORE_THE_LINT: &[(&str, &str)] = &[(
 const AT: &str = "migrations expand, then contract: keep what the release before reads and writes, and change it in a \
                   later migration that says `-- contract: <the release that stopped needing it>`";
 
+/// Words with which a statement passes whatever is there, and does something else where that differs.
+const EITHER_WAY: [&str; 3] = ["IF EXISTS", "IF NOT EXISTS", "CREATE OR REPLACE"];
+
 /// What is wrong with the migrations in `DIR`: their names and numbers, a first line that says why, and any
 /// statement that narrows what the release before may do, outside a contract migration.
 pub(crate) fn shape(root: &Path) -> Vec<String> {
@@ -117,8 +120,8 @@ fn number(name: &str) -> Option<u32> {
         .then(|| digits.parse().ok())?
 }
 
-/// What is wrong with one migration: no comment first to say why, or a statement that narrows what the release
-/// before may do while the migration says no `-- contract:`.
+/// What is wrong with one migration: no comment first to say why, a statement past the numbers in a row that passes
+/// whatever is there, or one that narrows what the release before may do while the migration says no `-- contract:`.
 pub(crate) fn problems(name: &str, text: &str) -> Vec<String> {
     let mut found = Vec::new();
     if !text
@@ -128,21 +131,41 @@ pub(crate) fn problems(name: &str, text: &str) -> Vec<String> {
     {
         found.push("its first line is a `--` comment that says what it is for and why".to_owned());
     }
+    let statements = statements(text);
+    if number(name).is_some_and(|number| number > LAST_IN_A_ROW) {
+        found.extend(statements.iter().filter_map(|statement| either_way(statement)));
+    }
     let contract = text
         .lines()
         .any(|line| line.trim_start().strip_prefix("-- contract:").is_some_and(|why| !why.trim().is_empty()));
     if contract || BEFORE_THE_LINT.iter().any(|(known, _)| *known == name) {
         return found;
     }
-    let statements = statements(text);
     let made = Made::from(&statements);
     for statement in &statements {
         if let Some(why) = narrows(statement, &made) {
-            let shown: String = statement.chars().take(90).collect();
-            found.push(format!("`{shown}` {why}: {AT}"));
+            found.push(format!("`{}` {why}: {AT}", shown(statement)));
         }
     }
     found
+}
+
+fn shown(statement: &str) -> String {
+    statement.chars().take(90).collect()
+}
+
+/// What is wrong with a statement that passes whether or not what it names is there.
+fn either_way(statement: &str) -> Option<String> {
+    let words: Vec<&str> =
+        statement.split(|c: char| !c.is_alphanumeric() && c != '_').filter(|word| !word.is_empty()).collect();
+    let line = format!(" {} ", words.join(" "));
+    let said = EITHER_WAY.iter().find(|said| line.contains(&format!(" {said} ")))?;
+    Some(format!(
+        "`{}` says `{said}`: a live database runs migrations in the order they were merged and an empty one in the order \
+         of their numbers, so a statement that passes whatever is there can leave the two with other schemas and fail no \
+         test. Say it without, so that it fails where they differ (decision 0112)",
+        shown(statement)
+    ))
 }
 
 /// The statements of a migration, comments taken out, each on one line in upper case.

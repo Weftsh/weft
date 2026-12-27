@@ -130,6 +130,7 @@ pub(crate) fn static_checks(root: &Path) -> Result {
     problems.extend(crate::font_letters::violations(root, &files));
     problems.extend(astro_css::violations(root, &files));
     problems.extend(web_graph::violations(root, &files));
+    problems.extend(affected::web_reads::shape(root, &files));
     problems.extend(crate::workflows::shape(root));
     problems.extend(crate::workflows::trusts_a_forks_run(root, &files));
     problems.extend(crate::workflows::loses_githubs_answer(root, &files));

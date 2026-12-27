@@ -25,6 +25,10 @@ pub use room::*;
 mod spreads;
 pub use spreads::*;
 
+#[path = "server_store_teams.rs"]
+mod teams;
+pub use teams::*;
+
 pub(crate) fn server(id: &str) -> ServerId {
     ServerId::parse(id).unwrap()
 }
@@ -324,6 +328,7 @@ macro_rules! server_store_contract {
                 swaps_a_key_only_from_the_one_it_holds,
                 rotates_revokes_and_makes_a_key_anew_by_compare_and_set, a_key_stored_where_none_was_held_counts_afresh,
                 keeps_the_first_placement_of_an_app_and_says_which_won,
+                lists_the_placements_on_a_teams_own_servers_alone,
                 places_nothing_on_a_server_that_does_not_stand_active,
                 places_an_app_only_where_its_server_has_room, places_any_app_where_its_server_has_not_said_its_memory,
                 keeps_a_placement_however_full_its_server_is, places_regardless_of_room_only_on_an_active_server,
@@ -360,6 +365,7 @@ macro_rules! server_store_contract {
                 swaps_a_key_only_from_the_one_it_holds,
                 rotates_revokes_and_makes_a_key_anew_by_compare_and_set, a_key_stored_where_none_was_held_counts_afresh,
                 keeps_the_first_placement_of_an_app_and_says_which_won,
+                lists_the_placements_on_a_teams_own_servers_alone,
                 places_nothing_on_a_server_that_does_not_stand_active,
                 places_an_app_only_where_its_server_has_room, places_any_app_where_its_server_has_not_said_its_memory,
                 keeps_a_placement_however_full_its_server_is, places_regardless_of_room_only_on_an_active_server,

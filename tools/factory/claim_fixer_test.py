@@ -70,6 +70,7 @@ WAITING = {
     "#847": ("**This waits for #834**, whose fix is #844. Nothing here needs changing for it.", 834),
     "#847, in its text": ("**Waits for #834.** Two of the six scenarios found a bug in the programs", 834),
     "#854": ("**This waits for #840.** CI is red on `e786cda0` for a cause that is not in this pull request", 840),
+    "#1126": ("Blocked by #1137", 1137),
 }
 
 
@@ -392,6 +393,7 @@ class TheLine(unittest.TestCase):
             "Waits for #649 and #650": ["649", "650"],
             "**This waits for #1, #2 and #3**, whose fix is #4": ["1", "2", "3"],
             "This pull request waits for #1, and #2.\nWaits for #3": ["1", "2", "3"],
+            "**Blocked by #1 and #2.**": ["1", "2"],
         }.items():
             self.assertEqual(claim.waits_for(line), others, line)
 
@@ -405,6 +407,8 @@ class TheLine(unittest.TestCase):
             "This fixer's round is over. It waits for #834, whose fix is #844",
             "This waits for nothing. Waits for #5 is what the other said.",
             "Waits for CI on #5",
+            "This was blocked by #5",
+            "Blocked by nothing. #5 is done",
         ):
             self.assertEqual(claim.waits_for(text), [], text)
 

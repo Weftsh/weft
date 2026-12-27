@@ -174,6 +174,25 @@ Then(
   },
 );
 
+Then(
+  "the vercel.json check gives grade {string} for {string}, saying {string}",
+  async ({}, grade: string, key: string, words: string) => {
+    const { status, body } = JSON.parse(state.read) as {
+      status: number;
+      body: { grade: string; fatal: { path: string; message: string } | null };
+    };
+    expect(status).toBe(200);
+    expect(body.grade).toBe(grade);
+    expect(body.fatal?.path).toBe(key);
+    expect(body.fatal?.message).toContain(words);
+  },
+);
+
+Then("it still lists {string} as supported", async ({}, key: string) => {
+  const { body } = JSON.parse(state.read) as { body: { supported: { path: string }[] } };
+  expect(body.supported.map((note) => note.path)).toEqual([key]);
+});
+
 When("a visitor opens the vercel.json checker with preset {string} on a desktop", async ({ page }, preset: string) => {
   await page.setViewportSize(DESKTOP);
   await page.goto(`/tools/vercel-json-check?preset=${preset}`);

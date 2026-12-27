@@ -3,16 +3,16 @@
 
 import { createHmac } from "node:crypto";
 
-import { expect, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, type APIRequestContext } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
+import { rows } from "./deployment-details.ts";
 import { asOperator, test, URL } from "./fixtures.ts";
 
 const { When, Then } = createBdd(test);
 
 const COMMIT = "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d";
 const DAY = 24 * 60 * 60 * 1000;
-const rows = (page: Page) => page.getByRole("list", { name: "Deployments" }).getByRole("listitem");
 
 async function delivers(request: APIRequestContext, repo: string, branch: string, deleted: boolean) {
   const after = deleted ? "0".repeat(40) : COMMIT;

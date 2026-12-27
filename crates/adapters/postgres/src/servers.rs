@@ -368,6 +368,10 @@ impl ServerStore for PgStores {
     async fn placements_of(&self, projects: &[ProjectId]) -> Result<Vec<Placement>, ServerStoreError> {
         crate::pool::placements_of(self, projects).await
     }
+
+    async fn placements_in(&self, team: &TeamId) -> Result<Vec<Placement>, ServerStoreError> {
+        crate::pool::placements_in(self, team).await
+    }
 }
 
 #[cfg(test)]

@@ -52,6 +52,8 @@
 #   serves it and held to the sums Weft pins in crates/adapters/toolchains/src/zola.sums: a sum that changed, an archive
 #   gone or one not pinned fails it (tools/program-pins.sh, decision 0157). While the file pins nothing, it prints the
 #   lines to commit there.
+# - Branch rules: what GitHub asks of a merge to `main`, a setting made by hand, held to what this repository counts on
+#   (tools/branch-rules.sh): the checks it names required, a pull request asked for, no force-push and no deletion.
 # - Walk: the whole of Weft run on one machine and used as people, their agents and their apps' visitors use it, in a
 #   browser too (tools/walk.sh, docs/e2e.md, "The walk"); a step that does not do what it says fails it. The run's
 #   summary says which, and its transcripts, pictures and logs are kept as an artifact, without those that hold keys.
@@ -65,7 +67,7 @@ on:
   workflow_dispatch:
     inputs:
       suites:
-        description: "The suites to run, space-separated (mutants fuzz upgrade load cost chaos timed vms zap advisories conformance pins walk), or all"
+        description: "The suites to run, space-separated (mutants fuzz upgrade load cost chaos timed vms zap advisories conformance pins branch-rules walk), or all"
         required: false
         default: all
       from:
@@ -700,6 +702,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: tools/program-pins.sh
 
+  branch-rules:
+    if: inputs.suites == 'all' || contains(inputs.suites, 'branch-rules')
+    runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: What GitHub asks of a merge to main, against what this repository counts on
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/branch-rules.sh
+
   walk:
     if: inputs.suites == 'all' || contains(inputs.suites, 'walk')
     runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
@@ -739,7 +755,7 @@ jobs:
   # what they found, since the issue is what an agent reads and a finding may be a way in. A job over its time counts as
   # cancelled, a run a person cancels does not.
   report:
-    needs: [release-bins, mutants, mutation-score, fuzz, upgrade, load, cost, chaos, timed, vms, vms-arm64-release, vms-arm64, zap, conformance, conformance-judge, advisories, pins, walk]
+    needs: [release-bins, mutants, mutation-score, fuzz, upgrade, load, cost, chaos, timed, vms, vms-arm64-release, vms-arm64, zap, conformance, conformance-judge, advisories, pins, branch-rules, walk]
     if: >-
       !cancelled() && github.ref == 'refs/heads/main' &&
       (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))

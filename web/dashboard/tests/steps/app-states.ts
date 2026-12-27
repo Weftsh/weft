@@ -5,12 +5,12 @@
 import { type APIRequestContext, expect, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
+import { rows } from "./deployment-details.ts";
 import { asAgent, asOperator, SERVER, test } from "./fixtures.ts";
 import { row } from "./servers.ts";
 
 const { Given, Then } = createBdd(test);
 
-const rows = (page: Page) => page.getByRole("list", { name: "Deployments" }).getByRole("listitem");
 const MINUTE = 60_000;
 
 Given(
