@@ -7,6 +7,7 @@ use axum::http::{Method, StatusCode};
 use serde_json::json;
 use weft_adapter_fakes::{MemoryCertificates, MemoryResolver};
 use weft_domain::{Resolved, TeamId};
+use weft_ports::DomainStore as _;
 
 use super::router;
 use super::tests::{authed, state};
@@ -113,6 +114,64 @@ async fn a_preview_keeps_its_preview_address_while_production_shows_the_custom_d
         }
     }
 }
+
+/// Where a deploy of shop's production branch is until it is live, on the platform's own domain.
+const OWN: &str = "https://main--shop-1757ems0.preview.test";
+
+/// What a deploy of shop's production branch says its address is.
+async fn deployed_at(app: &axum::Router) -> serde_json::Value {
+    let (status, started) = authed(app, Method::POST, "/v1/projects/shop/deployments", None).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{started}");
+    started["url"].clone()
+}
+
+/// The pages show what was last known of a domain; a deploy has it looked at.
+#[tokio::test]
+async fn a_deploy_looks_its_domain_up_in_dns_and_not_only_at_what_was_last_known() {
+    let (mut state, _, resolver) = plane().await;
+    let clock = Arc::new(weft_adapter_fakes::ManualClock::at(1_000));
+    state.clock = clock.clone();
+    let app = router(state);
+    assert_eq!(deployed_at(&app).await, "https://www.shop.example");
+    resolver.answer("www.shop.example", Resolved { aliases: Vec::new(), addresses: Vec::new() });
+    // A look is kept for twenty seconds.
+    clock.advance(std::time::Duration::from_secs(21));
+    assert_eq!(deployed_at(&app).await, OWN, "it leads nowhere now");
+    let back = Resolved { aliases: vec!["shop-1757ems0.weft.test".to_owned()], addresses: Vec::new() };
+    resolver.answer("www.shop.example", back);
+    clock.advance(std::time::Duration::from_secs(21));
+    assert_eq!(deployed_at(&app).await, "https://www.shop.example");
+}
+
+/// A deploy that cannot read all it would go by goes by less, and says the same.
+#[tokio::test]
+async fn a_deploy_is_taken_and_says_its_address_where_not_all_can_be_read() {
+    let (state, app, _) = plane().await;
+    state.app_states.fail(true);
+    assert_eq!(deployed_at(&app).await, "https://www.shop.example", "its domains can be read");
+    state.app_states.fail(false);
+    state.custom_domains.fail(true);
+    assert_eq!(deployed_at(&app).await, OWN);
+}
+
+/// None is added to a private project, and none is made private while it has one, but the two may be asked for at once.
+#[tokio::test]
+async fn a_deploy_of_a_private_project_says_no_custom_domain() {
+    let (state, app, _) = plane().await;
+    let shop = state.projects().get(&TeamId::first(), "shop").await.unwrap().id;
+    let domains = state.custom_domains.list(&shop).await.unwrap();
+    for domain in &domains {
+        assert!(state.custom_domains.remove(&shop, domain).await.unwrap());
+    }
+    let on = Some(json!({"private": "on"}));
+    let (status, made) = authed(&app, Method::PUT, "/v1/projects/shop/access/private", on).await;
+    assert_eq!(status, StatusCode::OK, "{made}");
+    for domain in &domains {
+        state.custom_domains.add(&shop, domain).await.unwrap();
+    }
+    assert_eq!(deployed_at(&app).await, "http://shop.internal");
+}
+
 #[tokio::test]
 async fn a_private_project_keeps_the_address_its_networks_reach_it_at() {
     let (_, app, _) = plane().await;

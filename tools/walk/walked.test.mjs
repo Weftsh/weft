@@ -35,7 +35,8 @@ function tree() {
   const commit = (say) => { git("add", "-A"); git("commit", "-q", "-m", say); };
   const read = (file) => fs.readFileSync(path.join(at, file), "utf8");
   const { NODE_TEST_CONTEXT, SUDO_USER, WALK_ONLY, WALK_TREE, WALK_OUT, WALK_CARGO, ...own } = process.env;
-  const env = { ...own, PATH: `${at}/stand-ins:${process.env.PATH}`, BUILT: path.join(at, "target/built") };
+  // Without a NODE_PATH each walk asks npm for one, for half a second: record.test.mjs.
+  const env = { ...own, NODE_PATH: at, PATH: `${at}/stand-ins:${process.env.PATH}`, BUILT: path.join(at, "target/built") };
   const start = (shell, script, args, more) => { const ran = spawnSync(shell, [path.join(at, script), ...args], { cwd: at, encoding: "utf8", env: { ...env, ...more } }); return { code: ran.status, said: ran.stdout + ran.stderr }; };
   const run = (...args) => start("sh", "tools/walk/walked.sh", args);
   const walk = (more = {}, mode = "record") => start("bash", "tools/walk.sh", mode.split(" "), more);

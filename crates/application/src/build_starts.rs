@@ -9,6 +9,24 @@ use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, JobQueueError, MoveStore
 use crate::builds::{BuildError, Builds};
 use crate::free_gate::PlanGate;
 
+/// What whoever deploys a project has read of it, so that nothing of it is read twice.
+#[derive(Debug, Clone, Copy)]
+pub struct ReadToDeploy<'a> {
+    /// Its deployments, the newest first.
+    pub made: &'a [Revision],
+    /// How much of the work asked for in it had not ended, as `JobQueue::open` counts it.
+    pub open: usize,
+}
+
+/// Refuses a deploy of a project whose queue was full, with `open` in it, before anything of it is made. Two asked for at
+/// once may both find the last place free: the queue gives it to one, and the other's revision fails with why.
+pub(crate) fn room_among(open: usize) -> Result<(), BuildError> {
+    if open < MOST_WAITING_JOBS {
+        return Ok(());
+    }
+    Err(JobQueueError::Full(MOST_WAITING_JOBS).into())
+}
+
 impl<
     Q: JobQueue,
     D: DeploymentStore,
@@ -18,13 +36,9 @@ impl<
     G: PlanGate,
 > Builds<'_, Q, D, S, I, C, G>
 {
-    /// Refuses a deploy of a project whose queue is full, before anything of it is made. Two asked for at once may
-    /// both find the last place free: the queue gives it to one, and the other's revision fails with why.
+    /// `room_among` by the queue as it is now.
     pub(crate) async fn room_for(&self, project: &Project) -> Result<(), BuildError> {
-        if self.jobs.open(&project.id).await? < MOST_WAITING_JOBS {
-            return Ok(());
-        }
-        Err(JobQueueError::Full(MOST_WAITING_JOBS).into())
+        room_among(self.jobs.open(&project.id).await?)
     }
 
     /// A deploy as the revision `id`, made beforehand, of a project just found to have room for it (`room_for`).

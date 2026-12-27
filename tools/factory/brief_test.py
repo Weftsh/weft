@@ -448,6 +448,40 @@ class WhatFailed(Asked):
         self.assertIn(f"- ‹weft-adapter-process runtime::tests::{test}›: #2 has it\n", got)
         self.assertIn(f"- ‹specs/features/dashboard/deployments.feature:49 {waits}›: #3 has it\n", got)
 
+    def shaken(self):
+        """What `cargo xtask shake` prints when something failed, and when nothing did, each line as a log has it."""
+        text = (Path(__file__).parent / "shake_lines_test.txt").read_text(encoding="utf-8")
+        parts = text.split("# Nothing did:\n")
+        return [[f"2026-12-25T02:42:21.4424469Z {line}\n" for line in part.splitlines() if line[0] != "#"] for part in parts]
+
+    def test_each_way_shake_says_that_something_failed_is_read_and_nothing_else_it_says(self):
+        red, quiet = self.shaken()
+        for line in red:
+            with self.subTest(line=line):
+                self.assertEqual(len(brief.what_failed(line)), 1)
+        self.assertEqual(brief.what_failed("".join(quiet)), {})
+
+    def test_a_script_that_does_not_hold_on_a_busy_machine_is_named_with_the_issue_that_has_it(self):
+        log = "".join(self.shaken()[0])
+        for file in ("tools/lib/x_test.sh", "tools/factory/x_test.py", "tools/walk/x.test.mjs", "tools/lib/off_test.sh"):
+            with self.subTest(file=file):
+                self.hub[f"{AT}/issues"] = []
+                self.failed("".join(line for line in log.splitlines(True) if f" {file}" in line))
+                self.assertIn(f"\nIn ‹rust 1›:\n- ‹{file}›: no open `urgent` issue has it\n\ndone: ", self.part("checks"))
+                self.urgent(4, f"`{file}` fails when the machine is busy")
+                self.assertIn(f"- ‹{file}›: #4 has it\n", self.part("checks"))
+                self.assertIn("`Waits for #4`", self.next())
+
+    def test_nothing_shake_says_failed_is_left_out_beside_a_test_that_an_issue_has(self):
+        known, *others = self.shaken()[0]
+        self.urgent(2, "`tests::bad` fails")
+        self.failed(known)
+        self.assertIn("nothing else in CI", self.next())
+        for line in others:
+            with self.subTest(line=line):
+                self.failed(known + line)
+                self.assertIn("Next: find out why the checks under `checks` failed, but for what an issue has.", self.next())
+
     def test_it_says_what_to_do_and_never_that_the_pull_request_is_not_at_fault(self):
         self.failed(OF_1126, OF_837)
         self.urgent(1137, SAYS_1137)

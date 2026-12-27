@@ -227,7 +227,7 @@ test("a walk that cannot start leaves why, and nothing of the walk before it", (
   for (const mode of ["steps", "check", "record", "changed"]) {
     for (const lacks of mode === "changed" ? ["areas"] : ["machine", "build", "browser", "tests"]) {
       out = older();
-      const ran = start("bash", [path.join(tree, "tools/walk.sh"), mode], { LACKS: lacks, WALK_OUT: out, WALK_CARGO: path.join(tree, "cargo") });
+      const ran = start("bash", [path.join(tree, "tools/walk.sh"), mode], { LACKS: lacks, NODE_PATH: tree, WALK_OUT: out, WALK_CARGO: path.join(tree, "cargo") });
       never(ran, out, lacks === "tests" ? /./ : /nothing walked: /);
       assert.match(fs.readFileSync(path.join(out, "why.txt"), "utf8"), /nothing walked: |failed/, `${mode} without ${lacks}`);
     }

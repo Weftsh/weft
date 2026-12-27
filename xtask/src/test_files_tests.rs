@@ -1,8 +1,11 @@
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use super::{
     Taken, by_the_web, command, is_of_the_tools, is_of_the_web, of_the_tools, refusal, shape, unrun,
 };
+use crate::temp_folder::TempFolder;
+use crate::test_programs::program;
 use crate::tools_lib;
 
 fn root() -> PathBuf {
@@ -31,14 +34,18 @@ fn run(root: &Path, node: &str, tests: &[String]) -> Result<(), String> {
     if tests.is_empty() {
         return Err("no test of node's was found under tools/".to_owned());
     }
-    let ran = command(root, node, tests).output();
+    let (mut nodes, by_hand) = command(root, node, tests);
+    let ran = nodes.output();
     let ran = ran.map_err(|error| format!("{node} does not start: {error}"))?;
     if ran.status.success() {
         return Ok(());
     }
     let said = String::from_utf8_lossy(&ran.stdout);
     let failed = said.split_once("failing tests:").map_or(said.as_ref(), |(_, failed)| failed);
-    Err(format!("{}{failed}", String::from_utf8_lossy(&ran.stderr)))
+    let failed = format!("{}{failed}", String::from_utf8_lossy(&ran.stderr));
+    let named: Vec<&str> = tests.iter().map(String::as_str).filter(|test| failed.contains(test)).collect();
+    let named = if named.is_empty() { tests.join(" ") } else { named.join(" ") };
+    Err(format!("{failed}\nthe same by hand, from the top of the repository:\n{by_hand} {named}"))
 }
 
 #[test]
@@ -52,12 +59,36 @@ fn the_tools_own_tests_in_node_pass() {
     }
 }
 
-/// As #1524 found: with it node writes a colour code between a case's name and its time, and what waits for both to be in
-/// the report waits forever. Held here, as nothing sets it in CI.
+/// With a commit hook's `GIT_DIR` such a test made its commits on the branch that was checked out, and with its
+/// `GIT_INDEX_FILE` wrote to the index of the commit being made (#1531). With `FORCE_COLOR` node writes a colour code
+/// between a case's name and its time, and what waits for both to be in the report waits forever (#1524).
 #[test]
-fn keeps_the_callers_colours_out_of_nodes_report() {
-    let command = command(&root(), "node", &[]);
-    assert!(command.get_envs().any(|(name, value)| name == "FORCE_COLOR" && value.is_none()), "{command:?}");
+fn a_test_of_nodes_gets_what_is_named_and_nothing_else_of_its_caller() {
+    // No test may set a variable of its own process, so this one starts itself again as the caller.
+    if let Some(root) = std::env::var_os("WEFT_MADE_UP") {
+        assert_eq!(run(Path::new(&root), "node", &["sees.test.mjs".to_owned()]), Ok(()));
+        return;
+    }
+    let root = TempFolder::new("node-caller");
+    // Left out are the names node gives every test file, a second one since node 24, and the one a Mac gives a program.
+    let sees = r#"import assert from "node:assert";
+import test from "node:test";
+test("sees", () => {
+  const own = /^(NODE_TEST_(CONTEXT|WORKER_ID)|__CF_USER_TEXT_ENCODING)$/;
+  const got = Object.keys(process.env).filter((name) => !own.test(name));
+  assert.deepEqual(got.sort(), ["HOME", "LC_ALL", "PATH", "TMPDIR"]);
+  assert.equal(process.env.LC_ALL, "C");
+});
+"#;
+    std::fs::write(root.join("sees.test.mjs"), sees).unwrap();
+    let name = "test_files::tests::a_test_of_nodes_gets_what_is_named_and_nothing_else_of_its_caller";
+    let mut caller = Command::new(std::env::current_exe().unwrap());
+    caller.args(["--exact", name]).env("WEFT_MADE_UP", &*root).env("LANG", "sv_SE.UTF-8");
+    caller.env("GIT_DIR", root.join("git")).env("GIT_INDEX_FILE", root.join("index"));
+    caller.env("FORCE_COLOR", "1").env("HOME", &*root).env("TMPDIR", &*root);
+    let ran = caller.output().unwrap();
+    let said = String::from_utf8_lossy(&ran.stdout).into_owned() + &String::from_utf8_lossy(&ran.stderr);
+    assert!(ran.status.success() && said.contains("1 passed"), "{said}");
 }
 
 #[test]
@@ -74,6 +105,12 @@ fn says_what_node_said_of_the_test_that_failed_and_of_no_other() {
     let said = run(&dir, "node", &[good.clone(), bad]).unwrap_err();
     assert!(said.contains("breaks") && said.contains("a deliberate failure"), "{said}");
     assert!(!said.contains("holds"), "{said}");
+    let by_hand = said.lines().last().unwrap();
+    assert!(by_hand.starts_with("env -i PATH=\"$PATH\" "), "{by_hand}");
+    assert!(by_hand.ends_with(" LC_ALL=C node --test breaks.test.mjs"), "{by_hand}");
+    let ran = program("bash").args(["-c", by_hand]).current_dir(&dir).output().unwrap();
+    let by_hand = String::from_utf8_lossy(&ran.stdout);
+    assert!(!ran.status.success() && by_hand.contains("a deliberate failure"), "{by_hand}");
     assert!(run(&dir, "no-such-node", &[good]).unwrap_err().contains("does not start"));
     assert!(run(&dir, "node", &[]).unwrap_err().contains("no test"));
     std::fs::remove_dir_all(&dir).unwrap();

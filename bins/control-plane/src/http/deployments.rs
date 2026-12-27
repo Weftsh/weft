@@ -39,8 +39,11 @@ pub(super) async fn start<S: Stores>(
         serde_json::from_slice(&body)
             .map_err(|e| Failure::new(ErrorCode::InvalidInput, format!("invalid deploy request: {e}")))?
     };
-    let project = state.projects().get(&team, &name).await?;
-    super::abuse::refuse_taken_down(&state, &project).await?;
+    let (project, page) = Page::to_deploy_by(&state, &team, &name).await?;
+    match &page {
+        Some(page) => page.refuse_taken_down()?,
+        None => super::abuse::refuse_taken_down(&state, &project).await?,
+    }
     let branch = input.branch.unwrap_or_else(|| project.production_branch.clone());
     // A team whose first app is live needs the plan for a new build, a dry run's included (decision 0087).
     state.may_build(&team).await?;
@@ -53,17 +56,25 @@ pub(super) async fn start<S: Stores>(
         return Ok((Extension(DryRun), Json(plan)).into_response());
     }
     // A folder uploaded to deploy (decision 0096), or the branch from the repository.
-    let revision = match &input.upload {
-        Some(upload) => writing(super::uploads::deploy(&state, &project, &branch, upload)).await?,
-        None => writing(state.builds().deploy(&project, &branch, input.commit)).await?.0,
+    let builds = state.builds();
+    let revision = match (&input.upload, &page) {
+        (Some(upload), _) => writing(super::uploads::deploy(&state, &project, &branch, upload)).await?,
+        (None, Some(page)) => {
+            writing(builds.deploy_from(&project, &branch, input.commit, page.to_deploy())).await?.0
+        }
+        (None, None) => writing(builds.deploy(&project, &branch, input.commit)).await?.0,
     };
     let mut view = DeploymentView::of(&project, &revision, false, &state.domains);
     // A deploy of the production branch is production's once ready: say where production is served, at its name on
     // the platform's domain where its own cannot be read now.
-    if branch == project.production_branch
-        && let Ok(Some(domain)) = super::canonical::verified_domain(&state, &project).await
-    {
-        view.url = format!("https://{domain}");
+    if branch == project.production_branch {
+        let domain = match &page {
+            Some(page) => page.verified_domain(&state).await,
+            None => super::canonical::verified_domain(&state, &project).await.unwrap_or_default(),
+        };
+        if let Some(domain) = domain {
+            view.url = format!("https://{domain}");
+        }
     }
     Ok((StatusCode::ACCEPTED, Json(view)).into_response())
 }
@@ -135,9 +146,7 @@ async fn promote_preview<S: Stores>(
     preview: &Revision,
 ) -> Result<Json<DeploymentView>, Failure> {
     let project = &page.project;
-    if let Some(down) = page.read.takedowns.iter().find(|takedown| takedown.project == project.id) {
-        return Err(Failure::new(ErrorCode::Forbidden, down.refusal(project.name.as_str())));
-    }
+    page.refuse_taken_down()?;
     state.may_build(&project.team).await?;
     let stood = page.to_move().stood;
     let build = writing(state.builds().promote_preview(project, preview, stood)).await?;
@@ -251,6 +260,15 @@ impl Page {
         Ok(Self { now: state.clock.now(), project, read, own })
     }
 
+    /// Refuses to build a project that is taken down, saying why and by whom (decision 0089).
+    fn refuse_taken_down(&self) -> Result<(), Failure> {
+        let project = &self.project;
+        let down = self.read.takedowns.iter().find(|takedown| takedown.project == project.id);
+        down.map_or(Ok(()), |down| {
+            Err(Failure::new(ErrorCode::Forbidden, down.refusal(project.name.as_str())))
+        })
+    }
+
     /// What a promote or a rollback goes by.
     fn to_move(&self) -> ReadToMove<'_> {
         let its = |p: &Placement| p.project == self.project.id && p.environment == EnvTarget::Production;
@@ -359,6 +377,8 @@ fn unknown(id: &str) -> Failure {
     Failure::new(ErrorCode::NotFound, format!("no deployment {id} in this project"))
 }
 
+#[path = "deploy_reads.rs"]
+mod deploy_reads;
 #[cfg(test)]
 #[path = "promote_answer_tests.rs"]
 mod promote_answer_tests;

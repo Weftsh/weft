@@ -1,0 +1,20 @@
+# Lines that `cargo xtask shake` prints. A test in xtask/src/shake_tests.rs holds them against what it says, and the test
+# of brief.py reads them: a new way to say that something failed is a line here, and neither can miss it alone.
+# Something failed:
+weft-toy tests::bad failed in 6 of its 6 runs. The first time it said:
+specs/features/toy.feature:49 It waits, until it is built failed in 9 of its 10 runs. The first time it said:
+specs/features/dashboard/toy.feature:11 It opens failed in 1 of its 2 runs. The first time it said:
+tools/lib/x_test.sh failed in 6 of its 6 runs. The first time it said:
+tools/factory/x_test.py failed in 1 of its 10 runs. The first time it said:
+tools/walk/x.test.mjs failed in 2 of its 10 runs. The first time it said:
+tools/lib/off_test.sh: its runs broke off: Not a directory (os error 20)
+no scenario failed, but at its end the run itself failed in 1 of its 10 runs. The first time it said:
+no run came to its end, so none of them was tried: take a part of them by itself, in a change of its own, or make the slowest quicker
+nextest ended with no answer for every test: its last lines are above
+again.mjs ended with no answer for every test: its last lines are above
+The last run ended without its result:
+# Nothing did:
+1 file ran, 10 times each
+none failed
+never got to its end: weft-toy tests::slow
+not tried, as it never got to its end: tools/lib/x_test.sh

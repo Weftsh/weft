@@ -29,9 +29,9 @@ const LINUX_ONLY: &[(&str, &str)] = &[
     ("warm_test.sh", "warm.sh sets up a Linux cloud session, with GNU's stat, sha256sum and timeout"),
 ];
 
-/// Every variable a script test gets: the caller's own where there is no value here, if it is set there. One that needs
-/// another sets it itself, or it is added here with the reason. Whatever else a shell, a commit hook or an agent has set
-/// stays out, as it made tests fail, or write to the commit being made, for a reason CI never saw.
+/// Every variable a test of a script gets, node's too: the caller's own where there is no value here, if it is set there.
+/// One that needs another sets it itself, or it is added here with the reason. Whatever else a shell, a commit hook or an
+/// agent has set stays out, as it made tests fail, or write to the commit being made, for a reason CI never saw.
 const VARIABLES: [(&str, Option<&str>); 4] =
     [("PATH", None), ("HOME", None), ("TMPDIR", None), ("LC_ALL", Some("C"))];
 
@@ -279,7 +279,16 @@ fn runs_with(script: &Path) -> Option<(&'static str, &'static [&'static str])> {
 pub(crate) fn command(root: &Path, rel: &str) -> Option<(Command, String)> {
     let (program, options) = runs_with(Path::new(rel))?;
     let mut test = Command::new(program);
-    test.args(options).arg(rel).current_dir(root).env_clear();
+    test.args(options).arg(rel).current_dir(root);
+    let by_hand = only_what_is_named(&mut test);
+    let words = [&[program], options, &[rel]].concat().join(" ");
+    Some((test, format!("{by_hand} {words}")))
+}
+
+/// Leaves `test` the `VARIABLES` and no other; what does the same by hand, ahead of its words. `test_files.rs` starts
+/// node's tests with it.
+pub(crate) fn only_what_is_named(test: &mut Command) -> String {
+    test.env_clear();
     let mut by_hand = "env -i".to_owned();
     for (name, value) in VARIABLES {
         if let Some(value) = value {
@@ -290,8 +299,7 @@ pub(crate) fn command(root: &Path, rel: &str) -> Option<(Command, String)> {
             by_hand.push_str(&format!(" {name}=\"${name}\""));
         }
     }
-    let words = [&[program], options, &[rel]].concat().join(" ");
-    Some((test, format!("{by_hand} {words}")))
+    by_hand
 }
 
 /// What is wrong when `script` is a test that does not pass.
