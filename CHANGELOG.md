@@ -5,6 +5,42 @@ its own section, and no other change writes here: [decision 0110](docs/decisions
 
 ## Unreleased
 
+## 0.1.25 (2026-12-27)
+
+### Servers
+
+- **In the moment a server learns of a change, it no longer turns away what that change lets in.** Before, a call
+  between your apps, a first visit or a certificate check could be refused now and then just as a new app, server or
+  edge address was added (#1312).
+- `weft servers weft-logs <server> on` lets a server's own Weft agent and router send their log lines to whoever runs
+  your control plane, to help find why a deploy or a freeze went wrong. `off` stops it, and every server is off until
+  your team turns it on. **No release sends such lines yet, this one included**: until a server has taken one that
+  does, it sends nothing, and `weft servers list` says only that it is switched on (#1319, #1339).
+
+### Apps
+
+- Somebody you just let into a project, by name, bypass token, share link or address, is no longer refused in the
+  moment a server learns of it (#1325).
+
+### Dashboard
+
+- **A page that could not be read says why and has a "Try again" button beside it**, so you no longer have to load the
+  whole page again (#1317).
+- Pages no longer load slowly for a second or two each minute while the uptime of every production is checked, nor
+  while many uploaded folders that were never deployed are removed (#1295, #1346).
+
+### Control plane
+
+- The address of a new app or preview answers as soon on a control plane with many projects as on one with a few
+  (#1343).
+- Weft's own log lines sent to PostHog no longer keep a part of a token in a rare case where they did (#1337).
+
+### Weft's own checks
+
+- An app deployed with less memory than before is now tried through a deploy that works, one that fails and a move to
+  another server: it answers all through, and your other apps get the difference. Nothing sets an app's memory yet
+  (#1316).
+
 ## 0.1.24 (2026-12-27)
 
 ### Servers
