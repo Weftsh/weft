@@ -8,8 +8,10 @@
 //! new conditional write on a port is covered when its answer is bool alone. Shipping code scanned: `crates/application`
 //! (where ports are called). The control plane goes through application use cases that already match on the bool.
 //!
-//! A binding named `_…` (rustc does not warn) or an empty / comment-only `if` on the answer is the same discard: use a
-//! real branch, or mark a deliberate drop with `// conditional-write-dropped: <reason>`.
+//! A binding named `_…` (rustc does not warn), `_ = …`, an empty / comment-only `if`, `.map(|_| …)`, `.map_err(…)?` as a
+//! statement, or `.unwrap_or*` that drops the bool is the same discard: use a real branch, or mark a deliberate drop with
+//! `// conditional-write-dropped: <reason>` on the call's line or the line above. The marker is read from the file as
+//! written: `cargo xtask check` blanks comment-only lines before shape sees the code.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -20,7 +22,7 @@ use crate::scan::{blank_literals, strip_comments_preserving_newlines};
 const PORTS: &str = "crates/ports/src/";
 const APPLICATION: &str = "crates/application/src/";
 /// On the call's line (trailing) or the line before: why the bool may be dropped. Prefer a match; this is for the rare
-/// case a discard is deliberate. Same-line survives `without_comment_lines` (which blanks comment-only lines).
+/// case a discard is deliberate. Read from the file on disk so a line-above marker survives `without_comment_lines`.
 const ALLOW: &str = "conditional-write-dropped:";
 
 const MESSAGE: &str = "drops the bool answer of a conditional write: match on it — act on a refusal (look again, \
@@ -32,7 +34,7 @@ pub(super) fn shape(root: &Path, files: &[String], code: &[Code]) -> Vec<String>
         return vec![format!("{PORTS}: no trait method answering Result<bool, _> was found")];
     }
     let shipping = code.iter().filter(|(file, _)| ships(file));
-    shipping.flat_map(|(file, text)| dropped(file, text, &methods)).collect()
+    shipping.flat_map(|(file, text)| dropped(root, file, text, &methods)).collect()
 }
 
 fn ships(file: &str) -> bool {
@@ -82,9 +84,19 @@ fn results_of(code: &str) -> Vec<(String, String)> {
 }
 
 /// Each discarded call of a conditional-write method in `text`, with its file and line.
-fn dropped(file: &str, text: &str, methods: &BTreeSet<String>) -> Vec<String> {
+///
+/// `text` is what check hands shape (comment-only lines already blank). Allow markers are read from the file on disk
+/// when `root` joins `file`, so a line-above `// conditional-write-dropped:` still counts.
+fn dropped(root: &Path, file: &str, text: &str, methods: &BTreeSet<String>) -> Vec<String> {
+    let allows = std::fs::read_to_string(root.join(file))
+        .ok()
+        .as_deref()
+        .map_or_else(|| allowed_lines(text), allowed_lines);
+    dropped_with(file, text, methods, &allows)
+}
+
+fn dropped_with(file: &str, text: &str, methods: &BTreeSet<String>, allows: &BTreeSet<usize>) -> Vec<String> {
     let code = blank_literals(&strip_comments_preserving_newlines(text));
-    let allows = allowed_lines(text);
     let mut problems = Vec::new();
     for method in methods {
         let needle = format!(".{method}(");
@@ -120,6 +132,14 @@ fn discard_of(code: &str, at: usize, needle: &str) -> Option<&'static str> {
     if let Some(after_ok) = rest.strip_prefix(".ok()") {
         return after_ok.trim_start().starts_with(';').then_some("ok");
     }
+    if unwrap_or_discard(rest) {
+        return Some("unwrap_or");
+    }
+    // `.map(|_| …)` throws the bool away; `.map_err(…)` alone does not, but `.map_err(…)?` as a statement does.
+    let (rest, mapped_away) = skip_result_adapters(rest);
+    if mapped_away {
+        return Some("map");
+    }
     let rest = rest.strip_prefix('?').unwrap_or(rest).trim_start();
     let head = statement_head(code, at);
 
@@ -131,7 +151,7 @@ fn discard_of(code: &str, at: usize, needle: &str) -> Option<&'static str> {
         return None;
     }
 
-    if underscore_binding(&flat(head)) {
+    if underscore_binding(&flat(head)) || underscore_assign(&flat(head)) {
         return Some("let_");
     }
     if let Some(name) = plain_binding(&flat(head)) {
@@ -154,6 +174,54 @@ fn drop_call(code: &str, at: usize) -> bool {
     head.starts_with("drop(") || head.starts_with("drop (")
 }
 
+/// `.await.unwrap_or(…)`, `.unwrap_or_default()`, `.unwrap_or_else(…)` then a statement end.
+fn unwrap_or_discard(rest: &str) -> bool {
+    for name in [".unwrap_or_else", ".unwrap_or_default", ".unwrap_or"] {
+        let Some(after) = rest.strip_prefix(name) else { continue };
+        // Each form is a call (`()` / `(false)` / `(|| …)`); skip to the statement end.
+        return skip_call(after.trim_start()).trim_start().starts_with(';');
+    }
+    false
+}
+
+/// Skip `.map_err(…)` and `.map(|_| …)` / `.map(|_x| …)` chains after `.await`. `mapped_away` when a `.map` ignored the Ok.
+fn skip_result_adapters(rest: &str) -> (&str, bool) {
+    let mut rest = rest.trim_start();
+    let mut mapped_away = false;
+    loop {
+        if let Some(after) = rest.strip_prefix(".map_err") {
+            rest = skip_call(after).trim_start();
+            continue;
+        }
+        let Some(after_map) = rest.strip_prefix(".map") else { break };
+        let after_map = after_map.trim_start();
+        // `.map(|_| …)` / `.map(| _ | …)` / `.map(|_x| …)`: the Ok bool is ignored.
+        if ignores_ok(after_map) {
+            mapped_away = true;
+            rest = skip_call(after_map).trim_start();
+            continue;
+        }
+        break;
+    }
+    (rest, mapped_away)
+}
+
+fn ignores_ok(after_map: &str) -> bool {
+    let Some(rest) = after_map.strip_prefix('(').map(str::trim_start) else { return false };
+    let Some(rest) = rest.strip_prefix('|').map(str::trim_start) else { return false };
+    // `|_|` or `|_name|` (no use of the bool).
+    rest.starts_with('_')
+}
+
+/// The argument list that starts at `rest` (which begins at `(` or at the callee's args); returns the text after `)`.
+fn skip_call(rest: &str) -> &str {
+    let rest = rest.trim_start();
+    if !rest.starts_with('(') {
+        return rest;
+    }
+    after_call(rest)
+}
+
 /// What stands between the previous statement end and the call at `at`.
 fn statement_head(code: &str, at: usize) -> &str {
     let before = &code[..at];
@@ -170,6 +238,11 @@ fn flat(head: &str) -> String {
 fn underscore_binding(flat: &str) -> bool {
     let rest = flat.strip_prefix("let ").map(|r| r.strip_prefix("mut ").unwrap_or(r));
     rest.is_some_and(|r| r.starts_with('_'))
+}
+
+/// `_ = call…` — assignment discard, not a `let`.
+fn underscore_assign(flat: &str) -> bool {
+    flat.starts_with("_ =") || flat.starts_with("_=")
 }
 
 /// The name in `let name =` / `let mut name =`, when it is not `_…`.
@@ -189,6 +262,9 @@ fn uses_answer(flat: &str) -> bool {
     if flat.starts_with("let ") {
         // Underscore bindings are discards; plain bindings are checked for an empty-if follow-up separately.
         return !underscore_binding(flat);
+    }
+    if underscore_assign(flat) {
+        return false;
     }
     for word in ["if ", "while ", "match ", "return "] {
         if flat.contains(word) || flat.starts_with(word.trim()) {

@@ -1,5 +1,6 @@
-use super::{dropped, methods_of, shape, ships};
+use super::{allowed_lines, dropped_with, methods_of, shape, ships};
 use crate::scan::{Strings, at_the_edges};
+use crate::security::without_comment_lines;
 
 use std::collections::BTreeSet;
 
@@ -11,7 +12,15 @@ fn methods(names: &[&str]) -> BTreeSet<String> {
 }
 
 fn found(text: &str) -> Vec<String> {
-    dropped("crates/application/src/x.rs", text, &methods(&["stand", "advance", "book_drain"]))
+    let methods = methods(&["stand", "advance", "book_drain", "forget_edge", "end_alert"]);
+    dropped_with("crates/application/src/x.rs", text, &methods, &allowed_lines(text))
+}
+
+/// As `cargo xtask check` hands shape: comment-only lines blanked, allows still from the raw file text.
+fn found_as_check(raw: &str) -> Vec<String> {
+    let blanked = without_comment_lines(raw);
+    let methods = methods(&["stand", "advance", "book_drain", "forget_edge", "end_alert"]);
+    dropped_with("crates/application/src/x.rs", &blanked, &methods, &allowed_lines(raw))
 }
 
 #[test]
@@ -29,8 +38,23 @@ fn refuses_let_underscore_ok_and_drop() {
         "async fn f() { let _ = self.servers.stand(&id, from, to, false).await?; }",
         "async fn f() { let _moved = self.servers.advance(&id, event, now, None).await?; }",
         "async fn f() { let mut _moved = self.servers.advance(&id, event, now, None).await?; }",
+        "async fn f() { _ = self.servers.stand(&id, from, to, false).await?; }",
         "async fn f() { self.servers.advance(&id, event, now, None).await.ok(); }",
         "async fn f() { drop(self.moves.book_drain(booking).await); }",
+    ] {
+        let problems = found(bad);
+        assert_eq!(problems.len(), 1, "{bad} -> {problems:?}");
+    }
+}
+
+#[test]
+fn refuses_map_err_unwrap_or_and_map_away() {
+    for bad in [
+        "async fn f() { self.store.end_alert(alert, end).await.map_err(Into::into)?; }",
+        "async fn f() { self.servers.stand(&id, from, to, false).await.unwrap_or(false); }",
+        "async fn f() { self.servers.stand(&id, from, to, false).await.unwrap_or_default(); }",
+        "async fn f() { self.servers.forget_edge(team, rev).await.map(|_| ()).map_err(EdgeError::from) }",
+        "async fn f() { self.servers.forget_edge(team, rev).await.map(|_ok| ()).map_err(EdgeError::from)?; }",
     ] {
         let problems = found(bad);
         assert_eq!(problems.len(), 1, "{bad} -> {problems:?}");
@@ -72,12 +96,28 @@ fn passes_a_match_on_the_answer_as_moving_drain_does() {
 }
 
 #[test]
+fn accepts_line_above_allow_as_check_hands_shape() {
+    // `without_comment_lines` blanks the marker line; allows must still come from the raw text (as shape reads disk).
+    let raw = format!(
+        "async fn f() {{\n    // conditional-write-dropped: already Active when false\n    {SEEN}\n}}\n"
+    );
+    assert_eq!(found_as_check(&raw), Vec::<String>::new(), "{raw}");
+    let raw_map = "async fn f() {\n    // conditional-write-dropped: already forgotten at this revision\n    self.servers.forget_edge(team, rev).await.map(|_| ()).map_err(EdgeError::from)\n}\n";
+    assert_eq!(found_as_check(raw_map), Vec::<String>::new(), "{raw_map}");
+    // A bare call under a blanked marker with no raw allow still fails — proves the blanking path is used.
+    let bare = format!("async fn f() {{\n    {SEEN}\n}}\n");
+    assert_eq!(found_as_check(&bare).len(), 1, "{bare}");
+}
+
+#[test]
 fn derives_bool_only_methods_from_ports() {
     // The check's shape on this tree: every port is in scope, as `cargo xtask check` runs it.
     let root = crate::own_tree::whole();
     let files = crate::scan::repo_files(root).expect("ls-files");
     let methods = methods_of(root, &files);
-    for needed in ["stand", "advance", "book_drain", "book", "book_even", "names_moved", "retire"] {
+    for needed in
+        ["stand", "advance", "book_drain", "book", "book_even", "names_moved", "retire", "forget_edge"]
+    {
         assert!(methods.contains(needed), "{needed} missing from {methods:?}");
     }
     // Shared names that also answer Result<(), _> elsewhere must not pollute the set.
@@ -95,7 +135,7 @@ fn the_application_tree_matches_on_every_conditional_write() {
         .iter()
         .filter(|file| ships(file))
         .filter_map(|file| Some((file.clone(), std::fs::read_to_string(root.join(file)).ok()?)))
-        .map(|(file, text)| (file, crate::security::without_tests(&text)))
+        .map(|(file, text)| (file, without_comment_lines(&text)))
         .collect::<Vec<_>>();
     let problems = shape(root, &files, &code);
     assert_eq!(problems, Vec::<String>::new(), "{problems:?}");

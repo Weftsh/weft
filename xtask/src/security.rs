@@ -36,7 +36,7 @@ fn code(root: &Path, files: &[String]) -> Vec<Code> {
 /// `text` without the lines that are a comment and nothing else, nor its test items. By its lines alone, so a line of a
 /// string that starts with `//` goes too: a check that reads strings takes the comments out first, by
 /// `strip_comments_preserving_newlines`, and then asks `without_tests`.
-fn without_comment_lines(text: &str) -> String {
+pub(crate) fn without_comment_lines(text: &str) -> String {
     let ships = without_tests(text);
     let lines =
         ships.lines().map(|line| if line.trim_start().starts_with("//") { "" } else { line.trim_end() });
