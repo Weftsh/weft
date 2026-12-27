@@ -1,6 +1,6 @@
-// Holds that the parts are joined as "What the dashboard has to keep" in specs/README.md says: the browser's storage,
-// lock and mark, what a page asks and is answered, and what a page just loaded draws. A visit is the modules loaded
-// anew, as a page has them.
+// Holds that the parts are joined as "What the dashboard has to keep" in specs/tla/KeptAnswers.md says: the browser's
+// storage, lock and mark, what a page asks and is answered, and what a page just loaded draws. A visit is the modules
+// loaded anew, as a page has them.
 
 import assert from "node:assert/strict";
 import { register } from "node:module";

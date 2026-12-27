@@ -21,6 +21,8 @@ use crate::state::InMemory;
 
 #[path = "autoscaler_apps_tests.rs"]
 mod apps;
+#[path = "autoscaler_plans_tests.rs"]
+mod plans;
 
 const HETZNER: CloudKind = CloudKind::Hetzner;
 

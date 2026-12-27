@@ -37,13 +37,17 @@ where
         &self,
         apps: Option<AppRows>,
     ) -> Result<(Vec<Project>, Whereabouts), AutoscaleError> {
-        let Some(apps) = apps else {
+        let Some(mut apps) = apps else {
             let projects = self.projects.list(self.team).await?;
             let whereabouts = self.whereabouts(&projects).await?;
             return Ok((projects, whereabouts));
         };
+        let only_builds = apps.only_builds.take();
         let (projects, whereabouts) = self.moving().whereabouts_by(apps).await?;
-        let whereabouts = self.with_only_builds(&projects, whereabouts).await?;
+        let whereabouts = match only_builds {
+            Some(only_builds) => Whereabouts { only_builds, ..whereabouts },
+            None => self.with_only_builds(&projects, whereabouts).await?,
+        };
         Ok((projects, whereabouts))
     }
 

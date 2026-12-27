@@ -10,10 +10,6 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 
-pub(super) fn repo_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
-}
-
 pub(super) fn temp_dir(label: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "weft-deploy-test-{label}-{}-{}",
@@ -178,7 +174,7 @@ impl Sandbox {
     }
 
     pub(super) fn run_install(&self, health_url: &str, commit: &str) -> Output {
-        let script = repo_root().join(".github/deploy/install.sh");
+        let script = crate::own_tree::file(".github/deploy/install.sh");
         let mut cmd = self.bash(&script);
         cmd.arg(&self.stage).arg(commit).env("WEFT_DEPLOY_HEALTH_URL", health_url);
         cmd.output().expect("run install.sh")

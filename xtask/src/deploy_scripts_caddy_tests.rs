@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use super::sandbox::{repo_root, temp_dir};
+use super::sandbox::temp_dir;
 
 /// weft.sh's (its deploys' logs), which `.github/workflows/ci.yml` installs.
 const CADDY: &str = "2.6.";
@@ -50,7 +50,7 @@ fn made_after_cleaning(log: &str, name: &str) -> bool {
 }
 
 fn caddyfile() -> String {
-    std::fs::read_to_string(repo_root().join(".github/deploy/Caddyfile")).expect("the Caddyfile")
+    std::fs::read_to_string(crate::own_tree::file(".github/deploy/Caddyfile")).expect("the Caddyfile")
 }
 
 /// The one address a Mac has, once no other test has it. Until the process ends, which is the test's (cargo-nextest):

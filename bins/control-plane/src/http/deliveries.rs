@@ -12,7 +12,7 @@ use axum::extract::rejection::JsonRejection;
 use axum::extract::{Extension, Path, State};
 use weft_application::{AppKeys, JobsError};
 use weft_contracts::{
-    AssignedDelivery, Deliveries, DeliveryClaim, DeliveryReport, ErrorCode, MAX_HOLD_SECONDS, MOST_DELIVERING,
+    AssignedDelivery, Deliveries, DeliveryClaim, DeliveryReport, ErrorCode, MOST_DELIVERING,
 };
 use weft_domain::{
     BackgroundJob, BackgroundJobId, DELIVERY_LEASE, Outcome, ProjectId, ProjectSlug, production_host,
@@ -22,7 +22,7 @@ use weft_ports::BackgroundJobStore;
 use super::agent::unavailable;
 use super::agent_caller::AgentCaller;
 use super::failure::Failure;
-use crate::changes::HeldFor;
+use crate::changes::{HeldFor, held_for};
 use crate::state::{AppState, Stores};
 
 /// The least a held claim waits before looking again, so a job that is due and not handed out here, as another server's
@@ -45,7 +45,8 @@ async fn claim<S: Stores>(
     let server = agent.as_server(&claim.server)?;
     let most = claim.most.min(MOST_DELIVERING);
     // Subscribed before anything is read, so a job queued in between still wakes the claim.
-    let hold = claim.wait_seconds.map(|seconds| Duration::from_secs(seconds.min(MAX_HOLD_SECONDS)));
+    let asked = state.clock.now();
+    let hold = claim.wait_seconds.map(|seconds| held_for(&server, HeldFor::Deliveries, seconds, asked));
     let mut held = hold.map(|hold| state.changes.hold(&agent.team, &server, HeldFor::Deliveries, hold));
     loop {
         let look = S::delivery_look(&state, &agent.team, &server).await.map_err(unavailable)?;

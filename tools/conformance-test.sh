@@ -30,8 +30,8 @@
 set -eEuo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 U=${WEFT_CONFORMANCE_DIR:-$ROOT/target/conformance}
-SOURCES=${CONFORMANCE_SOURCES:-$ROOT/tools/conformance/sources.tsv}
-DEPLOYED=${CONFORMANCE_DEPLOYED:-$ROOT/tools/conformance/deployed.txt}
+SOURCES=$ROOT/tools/conformance/sources.tsv
+DEPLOYED=$ROOT/tools/conformance/deployed.txt
 MINUTES=${CONFORMANCE_MINUTES:-10}
 TARGET=90
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$ROOT/target}

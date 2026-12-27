@@ -34,7 +34,7 @@
 (* Mode "correct": the write is judged against the servers as they stand   *)
 (* (a server that started draining is never written in), and the provider  *)
 (* call and the destroy are each taken under the team's edge lock, so each *)
-(* reads and acts as one step. The naive versions, which specs/README.md   *)
+(* reads and acts as one step. The naive versions, which EdgeAddress.md    *)
 (* tells apart: "unchecked": the write is judged against the servers as    *)
 (* the plane read them. "unlocked": the provider call and the destroy each *)
 (* read, then act. "sticky": a pass keeps the holder it read. "anyregion": *)

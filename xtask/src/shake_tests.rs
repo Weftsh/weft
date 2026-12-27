@@ -1,11 +1,12 @@
 use super::*;
 use crate::changelog::repo::Repo;
+use crate::web_tests::Suite;
 
 fn tests<C: FromIterator<Test>>(names: &[(&str, &str)]) -> C {
     names.iter().map(|(package, name)| ((*package).to_owned(), (*name).to_owned())).collect()
 }
 
-fn root() -> &'static Path {
+pub(super) fn root() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap()
 }
 
@@ -80,15 +81,19 @@ fn takes_the_tests_of_the_files_the_change_adds_or_edits_and_no_others() {
         git(step);
     }
     write("one/src/new.rs", "#[test] fn added() {}");
-    let found = since(&root, "main").unwrap();
+    let found = tests_of(&root, &since(&root, "main").unwrap()).unwrap();
     std::fs::remove_dir_all(&root).unwrap();
     assert_eq!(found, tests(&[("one", "added"), ("one", "edited")]));
 }
 
 /// Whether CI shakes a pull request that writes `text` to `file`, as its plan sees it: `HEAD` is the merge GitHub made of
 /// `main` and the branch, and `main` got a Rust test after the branch began, which `pull_request.base.sha` often lacks.
-/// It got a dashboard scenario as well.
+/// It got a dashboard scenario and a script's test as well.
 pub(super) fn planned_for(name: &str, file: &str, text: &str) -> Wanted {
+    planned_after(name, &|repo| repo.write(file, text))
+}
+
+fn planned_after(name: &str, change: &dyn Fn(&Repo)) -> Wanted {
     let repo = Repo::new(&format!("shake-{name}"));
     repo.write("Cargo.toml", "[workspace]\nmembers = [\"one\", \"runc\"]\nresolver = \"2\"\n");
     for (dir, package) in [("one", "one"), ("runc", containers::CRATE)] {
@@ -101,14 +106,16 @@ pub(super) fn planned_for(name: &str, file: &str, text: &str) -> Wanted {
     repo.write("specs/features/there.feature", "Feature: A\n  Scenario: There\n    Given a shop\n");
     let page = "@browser\nFeature: B\n  Scenario: Page\n    Given a page\n";
     repo.write("specs/features/dashboard/there.feature", page);
+    with_script_tests(&repo);
     repo.commit("Two packages");
     let base = repo.git(&["rev-parse", "main"]);
     repo.git(&["checkout", "-q", "-b", "change"]);
-    repo.write(file, text);
+    change(&repo);
     repo.commit("The change");
     repo.git(&["checkout", "-q", "main"]);
     repo.write("one/src/mains.rs", "#[test] fn of_main() {}");
     repo.write("specs/features/dashboard/mains.feature", page);
+    repo.write("tools/lib/mains_test.sh", "true\n");
     repo.commit("Main goes on");
     repo.merge("main", 1, "change");
     let behind = changed_files(&repo.dir, &base).unwrap().unwrap();
@@ -117,6 +124,17 @@ pub(super) fn planned_for(name: &str, file: &str, text: &str) -> Wanted {
         assert_eq!(wanted(&repo.dir, event).unwrap(), Wanted::default(), "{event:?}");
     }
     wanted(&repo.dir, Some("pull_request")).unwrap()
+}
+
+/// Gives `repo` a script with its test, one of node's that a script under `web/` runs, and what says so.
+pub(super) fn with_script_tests(repo: &Repo) {
+    for (folder, _) in Suite::ALL.map(Suite::at) {
+        let manifest = format!("{folder}/package.json");
+        repo.write(&manifest, &std::fs::read_to_string(root().join(&manifest)).unwrap());
+    }
+    for file in ["tools/lib/there.sh", "tools/lib/there_test.sh", "tools/walk/browser.test.mjs"] {
+        repo.write(file, "");
+    }
 }
 
 fn wanted_for(name: &str, file: &str, text: &str) -> bool {
@@ -161,6 +179,18 @@ fn ci_shakes_a_pull_request_that_changes_only_a_step_for_a_scenario_that_uses_it
     let step = |words: &str| format!("#[given(\"{words}\")]\nfn a() {{}}\n");
     assert!(wanted_for("step", "crates/features/src/steps/shop.rs", &step("a shop")));
     assert!(!wanted_for("unused", "crates/features/src/steps/shop.rs", &step("a cellar")));
+}
+
+#[test]
+fn ci_shakes_a_pull_request_for_a_scripts_test_it_adds_or_edits_and_not_for_the_script_alone() {
+    let edited = "true\n";
+    assert!(wanted_for("script-adds", "tools/factory/new_test.py", edited));
+    assert!(wanted_for("script-edits", "tools/lib/there_test.sh", edited));
+    assert!(wanted_for("script-node", "tools/walk/new.test.mjs", edited));
+    assert!(!wanted_for("script-alone", "tools/lib/there.sh", edited));
+    assert!(!wanted_for("script-web", "tools/walk/browser.test.mjs", edited));
+    let gone = |repo: &Repo| std::fs::remove_file(repo.dir.join("tools/lib/there_test.sh")).unwrap();
+    assert!(!planned_after("script-gone", &gone).here);
 }
 
 /// The job then stops on the commit it has not, and says so.
@@ -256,7 +286,7 @@ fn a_test_stopped_at_the_limit_has_not_failed_and_one_that_failed_before_it_has(
 #[test]
 fn is_stopped_at_the_limit_or_once_something_came_to_its_end_and_never_after_the_ceiling() {
     let begun = "{\"type\":\"suite\",\"event\":\"started\"}\n{\"type\":\"test\",\"event\":\"started\"}\n{\"type\":\"te";
-    let over = |spent, json| is_over(Duration::from_secs(spent), LIMIT, CEILING, json);
+    let over = |spent, json| is_over(Duration::from_secs(spent), LIMIT, CEILING, results::any(json));
     assert!(!over(44, JSON) && over(45, JSON));
     for none_ended in ["", begun] {
         assert!(!over(45, none_ended) && !over(179, none_ended) && over(180, none_ended));

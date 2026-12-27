@@ -1,6 +1,7 @@
 //! Hosted billing (decision 0087): Stripe behind `BillingProvider`, and each team's billing, with its billing lock,
 //! kept by `BillingStore`.
 
+use std::collections::BTreeMap;
 use std::future::Future;
 
 use weft_domain::{PriceTiers, TeamBilling, TeamId, Timestamp};
@@ -190,10 +191,16 @@ pub enum BillingStoreError {
 /// what a team's own events and deploys come to at once; past these, whoever asks is told to ask again.
 pub const MOST_WAIT_FOR_BILLING: usize = 8;
 
+/// What each of some teams has: its billing, none, or why it could not be read.
+pub type BillingOfEach = BTreeMap<TeamId, Result<Option<TeamBilling>, BillingStoreError>>;
+
 /// Each team's billing, by team (decision 0041: another team's is never read or written).
 ///
 /// - `billing` reads a team's, if it has any; `billings` every team's that has a subscription, for the pass that
 ///   keeps each quantity to its servers.
+/// - `billings_of` answers for each of many teams what `billing` does, and for no other team. One that does not read back is
+///   that team's own failure, never "none", as which a lapsed plan would let its team have two servers, and costs no other
+///   team its answer.
 /// - `save_billing` keeps a team's, replacing what it kept before, for a caller that holds the team's billing lock and
 ///   read what it changes under it; another team's lock is refused.
 /// - `lock_billing` takes the team's billing lock, waiting while another holds it, until `unlock_billing` gives it
@@ -214,6 +221,21 @@ pub trait BillingStore: Send + Sync {
     ) -> impl Future<Output = Result<Option<TeamBilling>, BillingStoreError>> + Send;
 
     fn billings(&self) -> impl Future<Output = Result<Vec<TeamBilling>, BillingStoreError>> + Send;
+
+    /// This reads each team's `billing`; a store that can answer in one read does so instead, and fails as a whole where
+    /// that read does.
+    fn billings_of(
+        &self,
+        teams: &[TeamId],
+    ) -> impl Future<Output = Result<BillingOfEach, BillingStoreError>> + Send {
+        async move {
+            let mut each = BillingOfEach::new();
+            for team in teams {
+                each.insert(team.clone(), self.billing(team).await);
+            }
+            Ok(each)
+        }
+    }
 
     /// The team whose Stripe customer is `customer`, if any (decision 0197: `invoice.paid` looks the team up).
     fn billing_for_customer(

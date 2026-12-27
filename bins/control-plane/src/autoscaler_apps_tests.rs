@@ -163,3 +163,29 @@ async fn a_read_of_every_teams_domains_or_edges_that_fails_skips_the_pass_and_sa
         assert_eq!(world.log(team).await, [format!("destroyed {server} in hetzner")]);
     }
 }
+
+/// Both teams have the same apps on the same servers, and only one's did anything. With the other's minutes among its
+/// own, the idle team's servers would read as busy, and with none the busy one's as idle.
+#[tokio::test]
+async fn what_one_teams_apps_did_is_never_on_the_others_servers() {
+    for busy in [0, 1] {
+        let world = World::new().await;
+        for team in &world.teams {
+            world.busy(team).await;
+        }
+        let idle = &world.teams[1 - busy];
+        for name in ["shop", "blog"] {
+            let project = ProjectId::parse(&format!("prj_{name}_{idle}")).unwrap();
+            world.state.metrics.forget_project(&project);
+        }
+        assert_eq!(world.errors_of_a_pass().await, []);
+        let (busy, own) = (&world.teams[busy], format!("srv_own_{}", world.teams[busy]));
+        let why = "'s apps used 90%, 90% and 90% of its 2 processors in the last 3 minutes, above 80%; ";
+        let entries = world.state.activity.recent(busy, 50).await.unwrap();
+        let [entry] = entries.as_slice() else { panic!("{busy}: {entries:?}") };
+        assert!(entry.why.starts_with(&format!("{own}{why}")), "{entry:?}");
+        assert_eq!(world.log(idle).await, [""; 0], "{idle} did nothing");
+        let moving = world.state.servers.moving().await.unwrap();
+        assert_eq!(moving.iter().map(|one| one.from.as_str()).collect::<Vec<_>>(), [own]);
+    }
+}

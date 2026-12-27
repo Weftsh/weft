@@ -204,7 +204,7 @@ pub use marketplace::{
     CatalogItem, ConfigureBackup, Marketplace, MarketplaceError, Rewired, ShownService, TeamMarketplace,
 };
 pub use metrics::{DEFAULT_MINUTES, MAX_ROWS_PER_BATCH, Metrics, MetricsError, Minute};
-pub use moves_due::MovesLook;
+pub use moves_due::{MovesLook, short_of_memory};
 pub use moves_led::{LedBy, MovesLed};
 pub use moving::{Drained, MoveError, MoveStep, Moving};
 pub use moving_undrain::Undrained;

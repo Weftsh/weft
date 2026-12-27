@@ -7,7 +7,7 @@ use std::path::Path;
 use std::process::{Command, Output};
 
 use super::super::VERIFY_LIVE;
-use super::super::sandbox::{repo_root, temp_dir, write_executable};
+use super::super::sandbox::{temp_dir, write_executable};
 use super::{Front, NAMES, caddyfile, control_plane};
 
 /// `verify-live.sh`'s check of every name's headers, its requests led to `front`.
@@ -36,7 +36,7 @@ fn run(dir: &Path, call: &str) -> Output {
         .args(["-c", &script])
         .env("PATH", format!("{}:{}", dir.display(), std::env::var("PATH").unwrap_or_default()))
         .env("DIR", dir)
-        .env("SCRIPT", repo_root().join(VERIFY_LIVE))
+        .env("SCRIPT", crate::own_tree::file(VERIFY_LIVE))
         .output()
         .expect("run bash")
 }

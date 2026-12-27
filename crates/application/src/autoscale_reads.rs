@@ -8,19 +8,23 @@ use std::future::Future;
 use std::time::Duration;
 
 use weft_domain::{
-    Activity, CloudAccount, CloudServer, EdgeRecord, Job, Move, Placement, Project, ProjectId, ServerId,
-    ServerRecord, Spread, TeamId, Timestamp,
+    Activity, CloudAccount, CloudServer, EdgeRecord, Job, Move, Placement, Project, ProjectId, ScalingPolicy,
+    ServerId, ServerRecord, Spread, TeamId, Timestamp,
 };
 use weft_ports::{
-    ActivityStore, Clock, CloudStore, DomainStore, EdgeOfEach, EdgeStore, JobQueue, JobQueueError, MoveStore,
-    ProjectStore, ServerStore, ServerStoreError, StorageStore, StorageStoreError,
+    ActivityStore, Clock, CloudStore, DeploymentStore, DomainStore, EdgeOfEach, EdgeStore, JobQueue,
+    JobQueueError, MetricStore, MoveStore, ProjectStore, ServerStore, ServerStoreError, StorageStore,
+    StorageStoreError,
 };
 
 use crate::autoscaling::{AUTOSCALER, AutoscaleError};
+use crate::billing::PlanOfEach;
 use crate::clouds::CloudError;
 use crate::lingering::{Lingering, lingering_off};
 use crate::moving::MoveError;
+use crate::only_builds::{BuildsKept, OnlyBuilds};
 use crate::pinned::{Pinned, pinned_productions};
+use crate::pool_load::Did;
 
 /// The age at which rows are read again before a look goes by them.
 pub const OLD_AFTER: Duration = Duration::from_secs(5);
@@ -50,6 +54,10 @@ pub struct PoolRows {
     /// The edge of each team it was asked for.
     edges: EdgeOfEach,
     buckets: Buckets,
+    /// What those apps did by the minute; `None` when it was not asked.
+    did: Option<Did>,
+    /// Whether each team with a cloud account may add a server; `None` where no plan was read (`Billing::with_plans`).
+    pub(crate) plans: Option<PlanOfEach>,
 }
 
 /// Where apps are, as the stores had it.
@@ -63,6 +71,9 @@ pub struct AppRows {
     pub(crate) moving: Vec<Move>,
     /// `None` when it was not asked, and a look that needs it reads its own team's.
     pub(crate) pins: Option<Pins>,
+    /// Those with their only build where they run; `None` when it was not asked, and a look that needs it reads its own
+    /// team's. For choosing alone: a move or a spread reads it again as it is booked.
+    pub(crate) only_builds: Option<OnlyBuilds>,
 }
 
 /// What custom domains on a server's address hold in place.
@@ -115,7 +126,7 @@ impl AppRows {
         };
         let placements = servers.placements().await?;
         let moving = servers.moving().await?;
-        Ok(Self { projects, spreads, placements, moving, pins: None })
+        Ok(Self { projects, spreads, placements, moving, pins: None, only_builds: None })
     }
 
     /// `team`'s part, `servers` being its servers: an app is its own by its project, and by the server it is on, where it
@@ -127,6 +138,10 @@ impl AppRows {
         let ours = |placed: &&Placement| on.contains(&placed.server) || theirs.contains(&placed.project);
         Self {
             pins: self.pins.as_ref().map(|pins| pins.of(&theirs)),
+            only_builds: self
+                .only_builds
+                .as_ref()
+                .map(|apps| apps.iter().filter(|(project, _)| theirs.contains(project)).cloned().collect()),
             spreads: self.spreads.iter().filter(|spread| &spread.team == team).cloned().collect(),
             placements: self.placements.iter().filter(ours).cloned().collect(),
             moving: self.moving.iter().filter(|moving| &moving.team == team).cloned().collect(),
@@ -143,6 +158,11 @@ enum Buckets {
     Each(BTreeMap<TeamId, Result<bool, StorageStoreError>>),
     /// The read for all of them failed.
     Unread(StorageStoreError),
+}
+
+/// `team`'s part of what was read of each of some teams.
+fn only<T: Clone>(each: &BTreeMap<TeamId, T>, team: &TeamId) -> BTreeMap<TeamId, T> {
+    each.get(team).map(|one| (team.clone(), one.clone())).into_iter().collect()
 }
 
 /// Without what it holds, which is many teams' sealed tokens among others.
@@ -168,8 +188,9 @@ impl PoolRows {
         let made = clouds.servers_of(teams).await.map_err(CloudError::from)?;
         let records = servers.list_of(teams).await?;
         let recent = activity.recent_by_of(teams, AUTOSCALER, LAST_ENTRIES).await?;
-        let (apps, waiting, edges, buckets) = (None, None, EdgeOfEach::new(), Buckets::Unasked);
-        Ok(Self { read_at, accounts, made, records, recent, apps, waiting, edges, buckets })
+        let (apps, waiting, edges) = (None, None, EdgeOfEach::new());
+        let (buckets, did, plans) = (Buckets::Unasked, None, None);
+        Ok(Self { read_at, accounts, made, records, recent, apps, waiting, edges, buckets, did, plans })
     }
 
     /// These, and where apps are. The first read of all, that of the spreads, began at `since`: every row is as old.
@@ -220,6 +241,32 @@ impl PoolRows {
         Self { buckets, ..self }
     }
 
+    /// These, and what hangs on where apps are and on the buckets, both read before: what the placed apps of `teams`, those
+    /// they were read for, did by the minute, and which have their only build where they run. Of a team with a bucket none
+    /// does, and none of its builds is read.
+    pub async fn with_loads_and_only_builds(
+        mut self,
+        (metrics, deployments): (&impl MetricStore, &impl DeploymentStore),
+        policy: &ScalingPolicy,
+        clock: &(impl Clock + ?Sized),
+        teams: &[TeamId],
+    ) -> Result<Self, AutoscaleError> {
+        let Some(mut apps) = self.apps.take() else { return Ok(self) };
+        let without = teams.iter().filter(|team| self.bucket(team, None) != Some(true)).collect();
+        let of = |teams: BTreeSet<&TeamId>| {
+            apps.projects.iter().filter(|project| teams.contains(&project.team)).collect::<Vec<_>>()
+        };
+        if !matches!(self.buckets, Buckets::Unasked) {
+            // An app that has its only build there and one that may have it are the same to a look: it chooses neither.
+            let builds = BuildsKept { deployments, bucket: None };
+            let only_builds = builds.only_builds(of(without), &apps.placements).await?;
+            apps.only_builds = Some(only_builds);
+        }
+        let looked_at = of(teams.iter().collect());
+        let did = Did::read((metrics, deployments), policy, looked_at, &apps.placements, clock.now()).await?;
+        Ok(Self { apps: Some(apps), did: Some(did), ..self })
+    }
+
     /// Why it could not be read of any team whether it has a bucket: for whoever read these to say once, as no look does.
     pub fn buckets_unread(&self) -> Option<&StorageStoreError> {
         match &self.buckets {
@@ -259,6 +306,22 @@ impl PoolRows {
         jobs.waiting(&ours, now).await
     }
 
+    /// What `projects`, all of the one team's these are for, did where `placements` have them. Read now where it was not
+    /// asked.
+    pub(crate) async fn did(
+        &mut self,
+        stores: (&impl MetricStore, &impl DeploymentStore),
+        policy: &ScalingPolicy,
+        projects: &[Project],
+        placements: &[Placement],
+        now: Timestamp,
+    ) -> Result<Did, AutoscaleError> {
+        match self.did.take() {
+            Some(read) => Ok(read),
+            None => Did::read(stores, policy, projects, placements, now).await,
+        }
+    }
+
     /// `team`'s edge, or why it could not be read. Read now where it was not asked.
     pub(crate) async fn edge(
         &mut self,
@@ -281,22 +344,17 @@ impl PoolRows {
         let ours = |job: &&Job| theirs.contains(job.kind.app().0);
         Self {
             read_at: self.read_at,
+            did: self.did.as_ref().map(|did| did.of(&theirs)),
             waiting: self.waiting.as_ref().map(|jobs| jobs.iter().filter(ours).cloned().collect()),
-            edges: self
-                .edges
-                .get_key_value(team)
-                .map(|(t, edge)| (t.clone(), edge.clone()))
-                .into_iter()
-                .collect(),
+            edges: only(&self.edges, team),
+            plans: self.plans.as_ref().map(|plans| only(plans, team)),
             apps,
             accounts: self.accounts.iter().filter(|account| &account.team == team).cloned().collect(),
             made: self.made.iter().filter(|server| &server.team == team).cloned().collect(),
             records,
             recent: self.recent.iter().filter(|entry| &entry.team == team).cloned().collect(),
             buckets: match &self.buckets {
-                Buckets::Each(each) => Buckets::Each(
-                    each.get_key_value(team).map(|(t, one)| (t.clone(), one.clone())).into_iter().collect(),
-                ),
+                Buckets::Each(each) => Buckets::Each(only(each, team)),
                 other => other.clone(),
             },
         }

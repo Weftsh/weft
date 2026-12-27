@@ -3,7 +3,6 @@
 
 use crate::temp_folder::TempFolder;
 use crate::test_programs::program;
-use std::path::Path;
 use std::process::Command;
 
 pub(crate) struct Repo {
@@ -28,8 +27,7 @@ impl Repo {
             "tools/walk/walked.sh",
         ];
         for script in scripts {
-            let own = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(script);
-            repo.write(script, &std::fs::read_to_string(own).unwrap());
+            repo.write(script, &std::fs::read_to_string(crate::own_tree::file(script)).unwrap());
         }
         repo.write("CHANGELOG.md", CHANGELOG);
         repo.commit("Start");

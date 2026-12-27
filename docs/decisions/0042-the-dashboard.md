@@ -138,7 +138,14 @@ and what makes it safe and easy for an agent in a browser to drive?
   | nothing waits, the agents' release has gone out | 147, 204 ms | 146, 216 ms | 0 of 86 |
   | a build waits in each team, a release goes out in stages (two runs) | 183–195, 403–817 ms | 211–216, 431–864 ms | 20 of 238 (#1412) |
   | the same, just after a control plane started: all call in at once | 461 ms, 3.7 s | 501 ms, 3.6 s | 59 of 110 (#1411) |
+  | the same on another machine, as it was | 444 ms, 3.4 s | 372 ms, 3.0 s | 52 of 108 |
+  | there, with claims that end at moments of their own (#1411, two runs) | 221–287 ms, 4.1–4.4 s | 247–341 ms, 3.9–4.1 s | 65 of 198 |
 
+  The last two rows are one stack on 27 December, the control plane alone changed. As it was, deliveries claims came in 10
+  of the 20 seconds of a turn, in the third minute too; now claims of both kinds come in all 20 from the second minute on
+  (decision 0043), and are as many: 300 a minute of each. After the first minute 37 calls were over 400 ms before, and 22
+  and 9 in the two runs since. In the first minute nothing is won, 15 before and 16 and 18 since: every server still asks
+  again within five seconds of the start, and those are the calls that took seconds.
   Nine of the ten connections answer. An idle server's turn, every 20 seconds, holds one for 14 trips (`IDLE_TURN`), so a
   hundred keep five busy, and no page waits. While a build waits that none of the team's servers takes, and a release goes
   out in stages, it is 20 trips, or 22 where the control plane bills: 7.6 were busy, and all nine for half of the time, on

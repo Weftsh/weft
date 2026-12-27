@@ -2,6 +2,7 @@
 //! sends them, in every kind of answer, and nothing to any other. What the switch costs, and a claim whose switch cannot
 //! be read, are beside the database's trips (`database_trips_claims_tests.rs`).
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
@@ -9,13 +10,16 @@ use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 use tokio::task::JoinHandle;
 use tracing::Level;
+use weft_adapter_fakes::ManualClock;
 use weft_application::ServerKeys;
 use weft_domain::{ServerId, Standing, TeamId};
 use weft_ports::ServerStore as _;
 
+use super::held_claim_tests::moment_of;
 use super::router;
 use super::session_tests::send;
 use super::tests::{AGENT_TOKEN, State, TOKEN, call, state};
+use crate::changes::HeldFor;
 use crate::server_lines::ServerLines;
 
 fn server(id: &str) -> ServerId {
@@ -116,7 +120,10 @@ async fn held(state: &State, app: &Router) -> JoinHandle<Value> {
 #[tokio::test(start_paused = true)]
 async fn a_held_claim_says_how_the_switch_stands_as_it_is_answered_and_no_switch_ends_it() {
     for (on, answer) in [(true, json!({"lines_from": "info"})), (false, json!({}))] {
-        let state = sending_from(Level::INFO);
+        let mut state = sending_from(Level::INFO);
+        // At the server's own moment, so that nothing but a switch would end its hold before 20 seconds.
+        let moment = moment_of("srv_1", HeldFor::Work, state.clock.now());
+        state.clock = Arc::new(ManualClock::at(moment.as_millis()));
         let app = switched_on(&state).await;
         switch(&state, "srv_1", !on).await;
         let started = tokio::time::Instant::now();

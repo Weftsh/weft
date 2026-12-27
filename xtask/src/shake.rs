@@ -1,12 +1,12 @@
-//! `cargo xtask shake`: the Rust tests and the scenarios of `weft-features` a change adds or edits, each run ten times
-//! while loops want every processor.
+//! `cargo xtask shake`: the Rust tests, the scenarios of `weft-features` and the tests of scripts under `tools/` a change
+//! adds or edits, each run ten times while loops want every processor.
 //!
 //! A test that waits for a time and not for what it needs passes on a quiet machine, for its author and in CI, and stops
 //! somebody else's change on a busy one. The causes differ, so no lint sees them; what they share is that this shows them.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fs::File;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -16,35 +16,38 @@ use crate::affected::{changed_files, owner};
 use crate::gates::{command, has_tool};
 use crate::metadata::{cargo, field, workspace_packages};
 use crate::scan::{blank_literals, strip_comments_preserving_newlines};
-use crate::scenarios::to_run;
+use crate::scenarios::{Named, to_run};
 use crate::shake_loops::{self, Loops};
 use crate::{Result, containers, images, postgres};
 
 const RUNS: usize = 10;
-/// For the tests and the scenarios together. In CI this is a job beside the others, and with more it would be the longest of a small change (#769).
+/// For the tests, the scenarios and the scripts' tests together. In CI this is a job beside the others, and with more it would be the longest of a small change (#769).
 const LIMIT: Duration = Duration::from_secs(45);
 /// Until when what has not come to its end once may go on past its limit, all together: stopped before that, it would not
-/// have been tried at all. The scenarios are one process, so of them that is all or nothing.
+/// have been tried at all. The scenarios are one process, so of them that is all or nothing; a script's test is by itself.
 const CEILING: Duration = Duration::from_secs(180);
 const LOOPS_A_PROCESSOR: usize = 10;
-/// How many names one filter of nextest's holds: the system takes no argument over 128 KiB.
-const NAMES: usize = 500;
 
 const SCENARIOS: &str = "every_user_promise_in_specs_features_holds";
 const USAGE: &str = "`shake` takes `--base <commit>` (default origin/main), `--test <name>`, or `--scenario \
                      <file>:<line>` as often as you like; with `--dashboard`, which runs the scenarios that need a \
-                     browser, no `--test`";
+                     browser, no `--test`; or `--script <file>`, one test of a script under tools/, and nothing else";
 
 #[path = "shake_dashboard.rs"]
 mod in_a_browser;
 #[path = "shake_scenarios.rs"]
 mod in_scenarios;
+#[path = "shake_scripts.rs"]
+mod in_scripts;
 #[path = "shake_leftovers.rs"]
 mod leftovers;
 #[path = "shake_results.rs"]
 mod results;
+#[path = "shake_selection.rs"]
+mod selection;
 
 use results::{Ended, Of};
+use selection::{everywhere, selection};
 
 /// A package and a test of it: by its function's name as found in a file, by its whole path as nextest lists it.
 type Test = (String, String);
@@ -63,33 +66,27 @@ pub(crate) fn run(root: &Path, args: &[String]) -> Result {
     // Before the build, which may put another program in this one's place.
     let program = std::env::current_exe()?;
     let mut args: Vec<&str> = args.iter().map(String::as_str).collect();
+    if args.contains(&"--script") {
+        return in_scripts::run(root, &program, &args);
+    }
     if let Some(at) = args.iter().position(|arg| *arg == "--dashboard") {
         args.remove(at);
         return in_a_browser::run(root, &program, &args);
     }
-    let changed = |base| {
-        let tests = since(root, base)?;
-        let (scenarios, browser) = to_run(root, base)?;
-        if !browser.is_empty() {
-            println!(
-                "{} of the dashboard not run here: `cargo xtask shake --dashboard --base {base}` runs them",
-                Of::Dashboard.count(browser.len())
-            );
+    let ((found, scenarios, scripts), one) = match args.as_slice() {
+        [] => (of_the_change(root, "origin/main")?, None),
+        ["--base", base] => (of_the_change(root, base)?, None),
+        ["--test", name] if !function(name).is_empty() => {
+            ((named(root, name)?, Vec::new(), Vec::new()), Some(*name))
         }
-        Ok::<_, Box<dyn std::error::Error>>((tests, scenarios))
-    };
-    let ((found, scenarios), one) = match args.as_slice() {
-        [] => (changed("origin/main")?, None),
-        ["--base", base] => (changed(base)?, None),
-        ["--test", name] if !function(name).is_empty() => ((named(root, name)?, Vec::new()), Some(*name)),
-        _ => ((BTreeSet::new(), in_scenarios::named(root, &args, false)?), None),
+        _ => ((BTreeSet::new(), in_scenarios::named(root, &args, false)?, Vec::new()), None),
     };
     let mut batches: Vec<Batch> = tests(root, found, one)?.into_iter().collect();
     if !scenarios.is_empty() {
         batches.push(in_scenarios::batch(root, scenarios)?);
     }
-    if batches.is_empty() {
-        println!("the change adds or edits no Rust test and no scenario that runs here");
+    if batches.is_empty() && scripts.is_empty() {
+        println!("the change adds or edits no Rust test, no scenario and no test of a script that runs here");
         return Ok(());
     }
 
@@ -103,18 +100,29 @@ pub(crate) fn run(root: &Path, args: &[String]) -> Result {
         batch.env.extend(database.as_ref().map(|database| (postgres::URL_VAR, database.url.clone())));
     }
     let count = LOOPS_A_PROCESSOR * std::thread::available_parallelism()?.get();
-    let limit = LIMIT / u32::try_from(batches.len())?;
-    let loops = Loops::start(count, &program, &[shake_loops::COMMAND])?;
-    let started = Instant::now();
-    let mut all = Vec::new();
-    for (batch, left) in batches.iter().zip((1..=u32::try_from(batches.len())?).rev()) {
-        let (what, seconds) = (batch.of.count(batch.listed.len()), limit.as_secs_f32());
+    let kinds = u32::try_from(batches.len())? + u32::from(!scripts.is_empty());
+    let limit = LIMIT / kinds;
+    let tell = |what: String| {
+        let seconds = limit.as_secs_f32();
         println!(
             "{what}: {RUNS} runs of each, or as many as fit in {seconds} seconds and one at least, beside {count} \
              loops"
         );
+    };
+    let loops = Loops::start(count, &program, &[shake_loops::COMMAND])?;
+    let started = Instant::now();
+    let mut all = Vec::new();
+    for (batch, left) in batches.iter().zip((1..=kinds).rev()) {
+        tell(batch.of.count(batch.listed.len()));
         let ceiling = CEILING.saturating_sub(started.elapsed()) / left;
         all.push(shake(root, batch, limit, ceiling)?.judge(&batch.listed));
+    }
+    if !scripts.is_empty() {
+        tell(format!("{} of scripts, side by side", Of::Scripts.count(scripts.len())));
+        let ceiling = CEILING.saturating_sub(started.elapsed());
+        all.push(in_scripts::all(root, &scripts, &folder(), &|spent, any| {
+            is_over(spent, limit, ceiling, any)
+        }));
     }
     drop(loops);
     for (said, _) in &all {
@@ -125,6 +133,19 @@ pub(crate) fn run(root: &Path, args: &[String]) -> Result {
     } else {
         Err("the tests do not hold on a busy machine, or did not run: see above".into())
     }
+}
+
+/// The Rust tests, the scenarios and the tests of scripts of the change since `base`.
+fn of_the_change(root: &Path, base: &str) -> Result<(BTreeSet<Test>, Vec<Named>, Vec<String>)> {
+    let files = since(root, base)?;
+    let (scenarios, browser) = to_run(root, base)?;
+    if !browser.is_empty() {
+        println!(
+            "{} of the dashboard not run here: `cargo xtask shake --dashboard --base {base}` runs them",
+            Of::Dashboard.count(browser.len())
+        );
+    }
+    Ok((tests_of(root, &files)?, scenarios, in_scripts::among(root, &files)?))
 }
 
 /// Builds the tests of those `found` that run here, or those of the `one` name asked for; nothing when there is none.
@@ -157,7 +178,7 @@ fn tests(root: &Path, found: BTreeSet<Test>, one: Option<&str>) -> Result<Option
 /// What CI shakes of a change.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Wanted {
-    /// Its Rust tests and its scenarios of `weft-features`.
+    /// Its Rust tests, its scenarios of `weft-features` and its tests of scripts.
     pub(crate) here: bool,
     /// Its scenarios that need a browser.
     pub(crate) dashboard: bool,
@@ -174,10 +195,12 @@ pub(crate) fn wanted(root: &Path, event: Option<&str>) -> Result<Wanted> {
     let Some(files) = changed_files(root, "HEAD^1")? else {
         return Ok(Wanted { here: true, dashboard: true });
     };
+    let scripts = in_scripts::among(root, &files)?;
     let tests = tests_of(root, &files)?;
     let runs = |(package, name): &Test| left_out(package, name).is_none() && !by_a_macro(name);
     let (scenarios, browser) = to_run(root, "HEAD^1")?;
-    Ok(Wanted { here: tests.iter().any(runs) || !scenarios.is_empty(), dashboard: !browser.is_empty() })
+    let here = tests.iter().any(runs) || !scenarios.is_empty() || !scripts.is_empty();
+    Ok(Wanted { here, dashboard: !browser.is_empty() })
 }
 
 /// Why a test does not run here, if it does not.
@@ -197,17 +220,14 @@ fn plural(count: usize, one: &str) -> String {
     format!("{count} {one}{}", if count == 1 { "" } else { "s" })
 }
 
-/// The tests in the Rust files that differ from where the change began, so not in those `main` got since.
-fn since(root: &Path, base: &str) -> Result<BTreeSet<Test>> {
+/// The files that differ from where the change began, so not those `main` got since.
+fn since(root: &Path, base: &str) -> Result<Vec<String>> {
     let began = Command::new("git").args(["merge-base", base, "HEAD"]).current_dir(root).output()?;
     let began = String::from_utf8_lossy(&began.stdout).trim().to_owned();
     // A clone too shallow to say where that was compares with the base itself.
-    let Some(files) = changed_files(root, if began.is_empty() { base } else { &began })? else {
-        return Err(
-            format!("{base} is no commit this clone has: `git fetch` it, or give another --base").into()
-        );
-    };
-    tests_of(root, &files)
+    changed_files(root, if began.is_empty() { base } else { &began })?.ok_or_else(|| {
+        format!("{base} is no commit this clone has: `git fetch` it, or give another --base").into()
+    })
 }
 
 /// A test's own name: nextest prints it with the path of its module, and that is what gets pasted.
@@ -291,32 +311,6 @@ fn is(listed: &Test, found: &Test) -> bool {
     listed.0 == found.0 && function(&listed.1) == found.1
 }
 
-/// nextest's arguments for these tests, wherever in their package they are: a module's path does not follow its file's.
-fn selection(tests: &[Test]) -> Vec<String> {
-    let mut packages: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
-    for (package, name) in tests {
-        let name = Some(name.as_str()).filter(|name| !by_a_macro(name));
-        packages.entry(package).or_default().extend(name);
-    }
-    packages.retain(|_, names| !names.is_empty());
-    let mut args = Vec::new();
-    for (package, names) in packages {
-        args.extend(["-p".to_owned(), package.to_owned()]);
-        for names in names.chunks(NAMES) {
-            let filter = format!("package(={package}) and test(/(^|::)({})$/)", names.join("|"));
-            args.extend(["-E".to_owned(), filter]);
-        }
-    }
-    args
-}
-
-/// nextest's arguments for the tests of that name in every package but those left out.
-fn everywhere(name: &str) -> Vec<String> {
-    let filter = format!("test(/(^|::){name}$/)");
-    let args = ["--workspace", "--exclude", containers::CRATE, "--exclude", images::CRATE, "-E", &filter];
-    args.map(str::to_owned).to_vec()
-}
-
 /// Builds the tests, and says which of them nextest has.
 fn list(root: &Path, selected: &[String]) -> Result<BTreeSet<Test>> {
     if selected.is_empty() {
@@ -344,14 +338,19 @@ fn list(root: &Path, selected: &[String]) -> Result<BTreeSet<Test>> {
     Ok(listed)
 }
 
-/// Whether a batch is stopped now: at its limit, or later when nothing of it had come to its end by then.
-fn is_over(spent: Duration, limit: Duration, ceiling: Duration, json: &str) -> bool {
-    spent >= limit && (spent >= ceiling || results::any(json))
+/// Whether a batch is stopped now: at its limit, or later when not `any` of it had come to its end by then.
+fn is_over(spent: Duration, limit: Duration, ceiling: Duration, any: bool) -> bool {
+    spent >= limit && (spent >= ceiling || any)
+}
+
+/// Where what runs has its files: a name of this process's own.
+fn folder() -> PathBuf {
+    std::env::temp_dir().join(format!("weft-shake-{}", std::process::id()))
 }
 
 /// Runs a batch until each of it had its runs or its time is over, and ends whatever it left running.
 fn shake(root: &Path, batch: &Batch, limit: Duration, ceiling: Duration) -> Result<Ended> {
-    let dir = std::env::temp_dir().join(format!("weft-shake-{}", std::process::id()));
+    let dir = folder();
     std::fs::create_dir_all(&dir)?;
     let (json, log) = (dir.join("json"), dir.join("log"));
     let runs = RUNS.to_string();
@@ -375,7 +374,8 @@ fn shake(root: &Path, batch: &Batch, limit: Duration, ceiling: Duration) -> Resu
             break status;
         }
         let spent = started.elapsed();
-        if stopped.is_none() && spent >= limit && is_over(spent, limit, ceiling, &read(&json)?) {
+        if stopped.is_none() && spent >= limit && is_over(spent, limit, ceiling, results::any(&read(&json)?))
+        {
             // nextest stops its tests, and kills those that do not end in ten seconds.
             let asked = Command::new("kill").args(["-TERM", &nextest.id().to_string()]).status()?;
             stopped = asked.success().then_some(spent);

@@ -34,7 +34,7 @@ use crate::domain_checks::DomainChecking;
 use crate::server_lines::ServerLines;
 use crate::state::{AppState, Postgres};
 
-const HERE: &str = "http://cp.weft.test";
+pub(super) const HERE: &str = "http://cp.weft.test";
 pub(super) const NOW: u64 = 1_000_000;
 
 /// The project a call about one project asks for: it has a domain of its own, a production and a build that waits.

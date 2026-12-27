@@ -1,4 +1,4 @@
-# 215. An agent's own log lines in PostHog
+# 215. An agent's and a router's own log lines in PostHog
 
 A team switches a server on, and why a deploy went wrong there is in the operator's PostHog by the job's id, without what the
 build, the branch or the repository is called (decision 0939). Start the PostHog stand-in, then the stack:
@@ -24,7 +24,23 @@ Then a control plane that takes a batch and never answers it: a proxy before `:4
 `$W deploy shop`, a request's line in `$W logs shop`, and a frozen app's first request, with the server `off` and then `on`: the
 same. `agent-a.log` says how many lines were dropped and why, at most once a minute.
 
-The walk tries the first half (`limits`: "an agent asked for its own lines …").
+**The router's lines** go through the same agent (issue #269). With the server on, stop shop's process and ask for it at once
+through the router; then switch the server off:
+
+```sh
+D=$WEFT_E2E/data-a; ls -l $D/lines.sock                                  # srw-------: there because the server is on
+HOST=$($W --json projects get shop | jq -r .url | sed 's|.*//||;s|/$||')
+ask() { curl -s "$@" -H "Host: $HOST" -H 'Cookie: hunter2=1' 'localhost:8080/hunter2?hunter2' -o /dev/null -w '%{http_code} %{time_total}\n'; }
+kill -9 "$(curl -s -H "Host: $HOST" localhost:8080/whoami)"; ask        # 502, until the agent starts it again
+sleep 10; grep weft-router /tmp/posthog.jsonl | jq -c '[.log.body.stringValue, .log.attributes]'
+grep weft-router /tmp/posthog.jsonl | grep -c -e hunter2 -e "$HOST"      # 0
+$W servers weft-logs srv_a off; sleep 35; ls $D/lines.sock                # no such file
+```
+
+The line "an app did not answer" has `project`, `revision` and `server`, and `router-a.log` has the host beside them.
+
+The walk tries the first half and this (`limits`: "an agent asked for its own lines …", "a router beside an agent asked for
+its lines …").
 
 Last run 27 December 2026: see below.
 
@@ -32,4 +48,7 @@ Last run 27 December 2026: see below.
 
 - Date: 2026-12-27
 - Flow: An agent's own lines in its control plane's operator's PostHog (decision 0939): the e2e stack on Postgres, apps as plain processes, from level `info`. While the server was off, a build of a branch that does not exist failed and nothing of `weft-agent` reached the stand-in. Switched on, the same deploy gave "taken" and "failed" and the next one "taken" and "succeeded", each with its job's `id`, `kind`, `project` and `revision`; neither the branch nor the repository was in any of them, and `agent-a.log` had why. Then behind a proxy that held every batch unanswered: four deploys took 565 to 686 ms with the server on and 919 to 1,068 ms with it off, just before; a request's line was in `weft logs` within 1.1 s in both; edge, frozen after its idle minute, answered its first request in 0.12 s in both. `agent-a.log` said once "this agent's own lines were dropped, not sent to the control plane lines=8 why=8: cannot reach the control plane at http://127.0.0.1:4799: timeout: global"
+- Result: Pass
+- Date: 2026-12-27
+- Flow: The router's own lines through the agent (decision 1336): the same stack, from level `info`. Switched on, `lines.sock` was there, `srw-------`. shop's process was killed and its next visitor got a 502 in 1.7 ms; the stand-in had one line of `weft-router`, "an app did not answer", with shop's `project`, its `revision`, `server` srv_a and `error` "client error (Connect): tcp connect error: Connection refused (os error 111)". The path, query, cookie and host of that request were in none of it, and `router-a.log` had the host. Switched off, the socket was gone within 16 s
 - Result: Pass

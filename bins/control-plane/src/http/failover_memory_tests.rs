@@ -62,7 +62,9 @@ async fn a_deploy_its_failed_server_reports_late_raises_nothing_where_the_app_st
     for passes in 0..2 {
         assert_eq!(aside(&shop).await, kept, "after {passes} passes");
         assert_eq!(shop.told("srv_c").await, all(&production(Some(512))), "after {passes} passes");
-        assert_eq!(crate::moving::step_every_team(&shop.state).await, []);
+        // Its deploy waits for more than it has, which is a reason to look, and there is nothing to do.
+        let looked = vec![(TeamId::first(), Ok(false))];
+        assert_eq!(crate::moving::step_every_team(&shop.state).await, looked, "after {passes} passes");
     }
 
     // srv_c looks for room for that deploy before it is handed it.

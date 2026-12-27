@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::{bash_shebang, problems, sh_invoked_script, shebang_is_bash};
+use crate::own_tree::{file, whole};
 
 fn temp_root(label: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
@@ -127,8 +128,7 @@ fn bash_shebang_reads_the_file() {
 
 #[test]
 fn the_repos_own_workflows_pass() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    let dir = root.join(".github/workflows");
+    let dir = file(".github/workflows");
     let mut found = Vec::new();
     for entry in std::fs::read_dir(&dir).unwrap() {
         let entry = entry.unwrap();
@@ -138,7 +138,7 @@ fn the_repos_own_workflows_pass() {
         }
         let text = std::fs::read_to_string(entry.path()).unwrap();
         found.extend(
-            problems(&root, &text).into_iter().map(|(line, problem)| format!("{name}:{line}: {problem}")),
+            problems(whole(), &text).into_iter().map(|(line, problem)| format!("{name}:{line}: {problem}")),
         );
     }
     assert_eq!(found, Vec::<String>::new(), "{found:?}");

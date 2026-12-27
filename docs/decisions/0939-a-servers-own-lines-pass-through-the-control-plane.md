@@ -28,7 +28,7 @@ server's get there, and who says that they may?
   longer reads as one.
 - **The limits**: 100 lines and 512 KB a batch, 2,400 lines a minute for a server, 1,024 lines waiting for PostHog, in a
   buffer apart from the control plane's own.
-- **Lines are dropped, never sent again**, by the control plane or by the agent. A batch is answered once its lines are in
+- **Lines are dropped, never sent again**, here or by the agent. A batch is answered once its lines are in
   the buffer, or dropped, and never waits for PostHog. Taking one writes no line of its own.
 
 ## The agent (2026-12-27, issue #268)
@@ -36,8 +36,9 @@ server's get there, and who says that they may?
 - **Off until a claim's answer names a level**, after a restart too; a batch's can only stop it (`LinesSwitch.tla`).
 - **Sent**: its own lines, with the job's ids, cleaned first (0252). **Never**: libraries', the runtime service's, a panic's
   text, why a build failed.
-- **Nothing waits.** It holds 1,024 lines in memory, none over 16 KB, and a call ends after 10 seconds. The journal alone
+- **Nothing waits.** It holds 1,024 lines in memory, none over 16 KB, and a call ends after 10 s. The journal alone
   says what was dropped.
+- **The router's lines** too: 1336.
 
 ## What is left
 

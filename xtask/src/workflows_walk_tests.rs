@@ -174,8 +174,7 @@ fn answer(name: &str, how: &str, main: &str, env: &[(&str, &str)]) -> (Option<i3
     let dir = std::env::temp_dir().join(format!("xtask-walk-answer-{}-{name}", std::process::id()));
     drop(std::fs::remove_dir_all(&dir));
     std::fs::create_dir_all(&dir).unwrap();
-    let tools = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tools");
-    std::os::unix::fs::symlink(tools, dir.join("tools")).unwrap();
+    std::os::unix::fs::symlink(crate::own_tree::file("tools"), dir.join("tools")).unwrap();
     std::fs::create_dir_all(dir.join("answers/walk-answer-main")).unwrap();
     std::fs::create_dir_all(dir.join("answers/walk-answer-1")).unwrap();
     std::fs::write(dir.join("answers/walk-answer-main/main-steps.txt"), main).unwrap();
@@ -265,7 +264,7 @@ fn a_walk_of_main_that_cannot_be_had_stops_nothing() {
 /// A stranger's programs are for the walk of their own pull request, and for no other workflow to start.
 #[test]
 fn no_other_workflow_reads_what_was_built_to_be_walked() {
-    let own = Path::new(env!("CARGO_MANIFEST_DIR")).join("../.github/workflows");
+    let own = crate::own_tree::file(".github/workflows");
     for file in std::fs::read_dir(own).unwrap().map(|file| file.unwrap().path()) {
         let reads = std::fs::read_to_string(&file).unwrap().contains("walk-programs");
         assert_eq!(reads, file.ends_with("walk.yml"), "{}", file.display());

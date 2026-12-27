@@ -12,6 +12,9 @@ use weft_domain::{
 
 use super::*;
 
+#[path = "moves_due_memory_tests.rs"]
+mod memory;
+
 const NOW: Timestamp = Timestamp::from_millis(1_000_000_000);
 const SECOND: Duration = Duration::from_secs(1);
 
@@ -37,6 +40,7 @@ struct Read {
     spreads: Vec<Spread>,
     projects: Vec<Project>,
     taken_down: Vec<Takedown>,
+    waiting: Vec<Job>,
     names_published: bool,
 }
 
@@ -78,6 +82,7 @@ fn read() -> Read {
         spreads: Vec::new(),
         projects: vec![shop(project)],
         taken_down: Vec::new(),
+        waiting: Vec::new(),
         names_published: true,
     }
 }
@@ -145,6 +150,8 @@ impl Read {
             spreads: &self.spreads,
             projects: &self.projects,
             taken_down: &self.taken_down,
+            short: &short_of_memory(&self.fleet, &self.placements, &self.projects),
+            waiting: &self.waiting,
         };
         look.due(NOW, self.names_published).iter().map(ToString::to_string).collect()
     }

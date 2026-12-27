@@ -4,8 +4,7 @@
 use super::jobs;
 
 fn read(file: &str) -> String {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    std::fs::read_to_string(root.join(file)).expect(file)
+    std::fs::read_to_string(crate::own_tree::file(file)).expect(file)
 }
 
 /// It may start any workflow of ours, so nothing but `main`'s script is there for it to run, and it opens no issue.

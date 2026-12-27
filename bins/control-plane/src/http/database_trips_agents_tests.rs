@@ -21,12 +21,13 @@ use weft_ports::{DiskWriteStore, MINUTE_MS, RolloutStore, ServerStore};
 use super::super::billing::tests::SECRET;
 use super::super::session_tests::send;
 use super::relay::{Counted, Relay, Trip, new_database, run};
+use super::writes::WRITES;
 use super::{teams, verdict_in};
 use crate::http::router;
 use crate::names::publish_once;
 use crate::state::{AppState, Postgres};
 
-type Route = (Method, &'static str);
+pub(super) type Route = (Method, &'static str);
 
 /// The statements a call makes, and the pings.
 type Cost = (usize, usize);
@@ -35,9 +36,9 @@ type Cost = (usize, usize);
 type Call = (&'static str, Route, Cost, Cost);
 
 /// The server that calls: `teams::PROJECT`'s production is on it.
-const SERVER: &str = "srv_octocat_0";
+pub(super) const SERVER: &str = "srv_octocat_0";
 
-const CLAIM: Route = (Method::Post, "/v1/agent/claim");
+pub(super) const CLAIM: Route = (Method::Post, "/v1/agent/claim");
 const DELIVERIES: Route = (Method::Post, "/v1/agent/deliveries/claim");
 
 /// The claim an idle server has held, but for the hours in which a release goes out to the servers.
@@ -82,9 +83,7 @@ const AGENT_CALLS: [Call; 15] = [
 const IDLE_TURN: usize = 14;
 
 /// The routes that need no number, and why.
-const NOT_REPEATED: [(Route, &str); 8] = [
-    ((Method::Post, "/v1/agent/jobs/{id}/renew"), "made only while a job of the server's runs"),
-    ((Method::Post, "/v1/agent/jobs/{id}/report"), "made once a job, as it ends"),
+const NOT_REPEATED: [(Route, &str); 6] = [
     ((Method::Post, "/v1/agent/deliveries/{id}/report"), "made once each time a background job is delivered"),
     ((Method::Post, "/v1/agent/smoke-tests"), "made once a preview, as it goes live"),
     (weft_contracts::seals::SEAL_ROUTE, "made once an object kept in the team's bucket"),
@@ -155,7 +154,9 @@ fn an_idle_turn_is_a_held_claim_and_a_held_deliveries_claim() {
 
 /// Those of `routes` with neither a number nor a reason to need none.
 fn unnumbered(routes: &[Route]) -> Vec<String> {
-    let numbered = |route: &Route| AGENT_CALLS.iter().any(|(_, of, ..)| of == route);
+    let numbered = |route: &Route| {
+        AGENT_CALLS.iter().any(|(_, of, ..)| of == route) || WRITES.iter().any(|(_, of, ..)| of == route)
+    };
     let excused = |route: &Route| NOT_REPEATED.iter().any(|(of, _)| of == route);
     let without = routes.iter().filter(|route| !numbered(route) && !excused(route));
     without.map(|(method, path)| format!("{} {path}", method.as_str())).collect()
@@ -164,7 +165,10 @@ fn unnumbered(routes: &[Route]) -> Vec<String> {
 #[test]
 fn every_route_of_an_agent_has_its_numbers_or_a_reason_to_need_none() {
     let without = unnumbered(AGENT_ROUTES);
-    assert!(without.is_empty(), "give each a row in AGENT_CALLS, or a reason in NOT_REPEATED: {without:?}");
+    assert!(
+        without.is_empty(),
+        "give each a row in AGENT_CALLS or WRITES, or a reason in NOT_REPEATED: {without:?}"
+    );
     let gone: Vec<_> = NOT_REPEATED.iter().filter(|(route, _)| !AGENT_ROUTES.contains(route)).collect();
     assert!(gone.is_empty(), "no agent calls these: take them out of NOT_REPEATED: {gone:?}");
 }
@@ -303,7 +307,7 @@ fn did_its_work(call: &str, path: &str, held: bool, size: usize, answer: &Value)
 /// What srv_octocat_0's agent sends to `path`, where it sends anything: a claim held for a second with the routing table
 /// `etag` names, or a report of the team's apps, each by its production. The lines of builds are sent after all the others,
 /// so that each project is named in two places.
-async fn body(state: &AppState<Postgres>, call: &str, path: &str, etag: &str) -> Option<Value> {
+pub(super) async fn body(state: &AppState<Postgres>, call: &str, path: &str, etag: &str) -> Option<Value> {
     let team = TeamId::parse("team_octocat").unwrap();
     let mut apps = Vec::new();
     for project in state.projects().list(&team).await.unwrap() {
