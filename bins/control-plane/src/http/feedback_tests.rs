@@ -88,18 +88,20 @@ async fn signed_in_member_feedback_forwards_to_posthog_with_weft_tags_and_no_pii
     let feedback: Vec<&Captured> = events.iter().filter(|e| e.event == EVENT_NAME).collect();
     assert_eq!(feedback.len(), 1);
     let event = feedback[0];
-    assert_eq!(event.distinct_id, known_by);
+    assert_eq!(event.distinct_id, known_by.to_string());
     assert_eq!(event.properties["product"], "weft");
     assert_eq!(event.properties["source"], "weft-frontend");
     assert_eq!(event.properties["surface"], "dashboard");
     assert_eq!(event.properties["category"], "bug");
     assert_eq!(event.properties["message"], "Deploy button clipped on mobile");
     assert_eq!(event.properties["page"], "/project/");
-    assert_eq!(event.properties["team"], known_by);
+    assert_eq!(event.properties["team"], known_by.to_string().as_str());
     assert_eq!(event.properties["by"], "member");
     // Decision 0028: never send a person's login, name, or address.
-    assert!(!event.properties.values().any(|v| v.contains("octocat") || v.contains("Octo")));
-    assert!(!event.properties.values().any(|v| v.contains("secret")));
+    assert!(
+        !event.properties.values().any(|v| v.as_str().contains("octocat") || v.as_str().contains("Octo"))
+    );
+    assert!(!event.properties.values().any(|v| v.as_str().contains("secret")));
 }
 
 #[tokio::test]

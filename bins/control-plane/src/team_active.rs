@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use weft_application::{Active, TeamActive};
+use weft_domain::Property;
 use weft_ports::Clock;
 
 use crate::state::{AppState, Stores};
@@ -74,11 +75,11 @@ pub(crate) async fn pass<S: Stores>(state: &AppState<S>) {
     }
 }
 
-fn about(active: Active) -> BTreeMap<String, String> {
+fn about(active: Active) -> BTreeMap<String, Property> {
     BTreeMap::from([
-        ("live_apps".to_owned(), active.live_apps.to_string()),
-        ("servers".to_owned(), active.servers.to_string()),
-        ("paying".to_owned(), active.paying.to_string()),
+        ("live_apps".to_owned(), active.live_apps.into()),
+        ("servers".to_owned(), active.servers.into()),
+        ("paying".to_owned(), active.paying.into()),
     ])
 }
 

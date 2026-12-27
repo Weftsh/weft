@@ -8,7 +8,7 @@ use std::time::Duration;
 use tokio::time::Instant;
 use tracing::Level;
 use weft_adapter_fakes::{FakeStripe, ManualClock, PLAN_PRICE, RecordingAnalytics, RecordingControlPlaneLog};
-use weft_domain::{GitHubLogin, TeamBilling, TeamId};
+use weft_domain::{GitHubLogin, Outside, Property, TeamBilling, TeamId};
 use weft_ports::{BillingError, BillingProvider, Clock};
 use weft_testkit::billing_store::save;
 
@@ -110,12 +110,12 @@ async fn a_credit_is_told_as_the_events_is() {
     let known_by = |name: &str| world.state.analytics_id(&TeamId::own(&login(name)));
     let made = world.stripe.balance_credits().into_values().next().unwrap();
     let properties = [
-        ("referred_team", known_by("hubot")),
-        ("amount_cents", "500".to_owned()),
-        ("stripe_balance_tx", made),
+        ("referred_team", known_by("hubot").into()),
+        ("amount_cents", "500".into()),
+        ("stripe_balance_tx", Property::outside(Outside::StripePayment, made)),
     ];
     let properties: BTreeMap<_, _> = properties.map(|(name, value)| (name.to_owned(), value)).into();
-    assert_eq!((&told.distinct_id, &told.properties), (&known_by("octocat"), &properties));
+    assert_eq!((&told.distinct_id, &told.properties), (&known_by("octocat").to_string(), &properties));
 }
 
 #[tokio::test(start_paused = true)]

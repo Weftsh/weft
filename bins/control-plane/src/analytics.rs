@@ -16,7 +16,7 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use weft_contracts::secrets::handed_out_by;
 use weft_contracts::{Method, operation_at};
-use weft_domain::{Caller, Captured, TeamId, Through};
+use weft_domain::{Caller, Captured, Property, TeamId, Through};
 use weft_ports::{Analytics, AnalyticsError};
 
 use crate::audit::{self, AlsoNamed, Asked, Done, Refused};
@@ -43,7 +43,7 @@ impl<T: Analytics> Capture for T {
 
 impl<S: Stores> AppState<S> {
     /// Sends `event` for `team`, with `properties`, on the side.
-    pub(crate) fn capture(&self, team: &TeamId, event: &str, properties: BTreeMap<String, String>) {
+    pub(crate) fn capture(&self, team: &TeamId, event: &str, properties: BTreeMap<String, Property>) {
         self.capture_with(team, event, properties, BTreeMap::new());
     }
 
@@ -52,13 +52,13 @@ impl<S: Stores> AppState<S> {
         &self,
         team: &TeamId,
         event: &str,
-        properties: BTreeMap<String, String>,
+        properties: BTreeMap<String, Property>,
         numbers: BTreeMap<String, u64>,
     ) {
         let Some(analytics) = self.analytics.clone() else { return };
         let captured = Captured {
             event: event.to_owned(),
-            distinct_id: self.analytics_id(team),
+            distinct_id: self.analytics_id(team).to_string(),
             properties,
             numbers,
             at: self.clock.now(),
@@ -132,9 +132,9 @@ pub(crate) async fn capture_operations<S: Stores>(
         Caller::Reader { .. } => "reader",
         Caller::App(_) => "app",
     };
-    let mut properties = BTreeMap::from([("by".to_owned(), by.to_owned())]);
+    let mut properties = BTreeMap::from([("by".to_owned(), by.into())]);
     if dry_run {
-        properties.insert("dry_run".to_owned(), "true".to_owned());
+        properties.insert("dry_run".to_owned(), true.into());
     }
     // Sent once all the request asks of the database is counted, the audit trail's own write below with it.
     response.extensions_mut().insert(Untimed { team: team.clone(), event: operation.id, properties });

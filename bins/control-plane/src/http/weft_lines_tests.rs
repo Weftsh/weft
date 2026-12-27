@@ -106,7 +106,7 @@ async fn a_line_reaches_posthog_with_its_server_team_program_and_release() {
     assert_eq!(of(&resource["resource"], "service.name"), "weft-router");
     assert_eq!(of(&resource["resource"], "service.version"), "0.1.14");
     assert_eq!(of(record, "server"), "srv_1");
-    assert_eq!(of(record, "team"), json!(state.database.analytics_key.id_of(&TeamId::first())));
+    assert_eq!(of(record, "team"), json!(state.database.analytics_key.id_of(&TeamId::first()).to_string()));
     assert_eq!(of(record, "outcome"), "late");
 }
 
@@ -143,7 +143,10 @@ async fn whose_a_line_is_comes_from_the_key_and_not_from_the_line() {
     let (lines, _) = sent(kept).await;
     let text = |text: &str| FieldValue::Text(text.to_owned());
     assert_eq!(field(&lines[0], "server"), [&text("srv_1")]);
-    assert_eq!(field(&lines[0], "team"), [&text(&state.database.analytics_key.id_of(&TeamId::first()))]);
+    assert_eq!(
+        field(&lines[0], "team"),
+        [&text(&state.database.analytics_key.id_of(&TeamId::first()).to_string())]
+    );
     assert_eq!(field(&lines[0], "project"), [&text("prj_1")]);
 }
 

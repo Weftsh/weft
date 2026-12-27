@@ -15,7 +15,10 @@ fn team(id: &str) -> TeamId {
 /// The same answer the query in `docs/self-hosting.md` gives on Postgres (`tests_analytics_key.rs`).
 #[test]
 fn makes_the_id_the_query_in_the_guide_finds() {
-    assert_eq!(AnalyticsKey::new(KEY).id_of(&team("team_gh_alice")), "anon_faba32f2f6a3989a24b65c06");
+    assert_eq!(
+        AnalyticsKey::new(KEY).id_of(&team("team_gh_alice")).to_string(),
+        "anon_faba32f2f6a3989a24b65c06"
+    );
 }
 
 #[test]
