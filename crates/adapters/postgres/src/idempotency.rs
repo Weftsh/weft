@@ -9,8 +9,24 @@ use weft_ports::{IdempotencyStore, IdempotencyStoreError, Taken};
 
 use crate::{PgStores, millis};
 
+/// The key first, and only then the caller's other expired records, but for those another request holds: a statement that
+/// waited for one of those while it held its own could wait for one that waits for it.
+const TAKE: &str = "WITH taken AS (INSERT INTO idempotency_keys AS held (scope, key, fingerprint, taken_at) \
+     VALUES ($1, $2, $3, $4) ON CONFLICT (scope, key) DO UPDATE SET fingerprint = excluded.fingerprint, \
+     taken_at = excluded.taken_at, status = NULL, body = NULL WHERE held.taken_at < $5 RETURNING 1), \
+     expired AS MATERIALIZED (SELECT key AS expired_key FROM idempotency_keys \
+     WHERE (SELECT count(*) FROM taken) >= 0 AND scope = $1 AND taken_at < $5 AND key <> $2 \
+     FOR UPDATE SKIP LOCKED), \
+     tidied AS (DELETE FROM idempotency_keys USING expired WHERE scope = $1 AND key = expired_key) \
+     SELECT count(*) FROM taken";
+
 fn unavailable(error: impl std::fmt::Display) -> IdempotencyStoreError {
     IdempotencyStoreError::Unavailable(error.to_string())
+}
+
+/// Whether Postgres refused a statement to end a deadlock (`deadlock_detected`).
+fn deadlocked(error: &sqlx::Error) -> bool {
+    matches!(error, sqlx::Error::Database(db) if db.code().as_deref() == Some("40P01"))
 }
 
 impl IdempotencyStore for PgStores {
@@ -22,25 +38,21 @@ impl IdempotencyStore for PgStores {
         now: Timestamp,
         expired_before: Timestamp,
     ) -> Result<Taken, IdempotencyStoreError> {
-        // The key first, and only then the caller's other expired records, but for those another request holds: a
-        // statement that waited for one of those while it held its own could wait for one that waits for it.
-        let taken: i64 = sqlx::query_scalar(
-            "WITH taken AS (INSERT INTO idempotency_keys AS held (scope, key, fingerprint, taken_at) \
-             VALUES ($1, $2, $3, $4) ON CONFLICT (scope, key) DO UPDATE SET fingerprint = excluded.fingerprint, \
-             taken_at = excluded.taken_at, status = NULL, body = NULL WHERE held.taken_at < $5 RETURNING 1), \
-             expired AS MATERIALIZED (SELECT key AS expired_key FROM idempotency_keys \
-             WHERE (SELECT count(*) FROM taken) >= 0 AND scope = $1 AND taken_at < $5 AND key <> $2 \
-             FOR UPDATE SKIP LOCKED), \
-             tidied AS (DELETE FROM idempotency_keys USING expired WHERE scope = $1 AND key = expired_key) \
-             SELECT count(*) FROM taken",
-        )
-        .bind(scope)
-        .bind(key)
-        .bind(fingerprint)
-        .bind(millis(now))
-        .bind(millis(expired_before))
-        .fetch_one(&self.pool)
-        .await
+        let statement = || {
+            sqlx::query_scalar::<_, i64>(TAKE)
+                .bind(scope)
+                .bind(key)
+                .bind(fingerprint)
+                .bind(millis(now))
+                .bind(millis(expired_before))
+                .fetch_one(&self.pool)
+        };
+        // `SKIP LOCKED` still waits for a row updated since the statement began, so it can meet the sweep in a deadlock.
+        // Nothing stands of a statement that was refused: it is run once more.
+        let taken = match statement().await {
+            Err(error) if deadlocked(&error) => statement().await,
+            first => first,
+        }
         .map_err(unavailable)?;
         if taken == 1 {
             return Ok(Taken::Fresh);

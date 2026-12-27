@@ -17,7 +17,9 @@ it in a second step, giving a crashed request's key back, and giving the key bac
 
 - `AtMostOnce`: however many requests carry one key, and however they interleave, it changes something once at
   most. Taking the key must be one atomic insert-if-absent; `IdempotencyMC.must-fail.cfg` checks first and
-  takes later, and two requests both run.
+  takes later, and two requests both run. `Take` is one step though Postgres may refuse its statement for a deadlock
+  with the sweep: a refused statement left nothing and is asked again, so all another request can see is the run that
+  went through.
 - `FreshIsTheRun`, `ReplayIsTheRun`: a fresh answer is a run that changed something, and a replay is that
   run's answer, for the same request.
 - `MismatchNeverRuns`: a different request under a used key never runs.
