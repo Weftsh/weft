@@ -19,6 +19,9 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
   server, because the guarantees the models need are its locks.
 - **Each dashboard call has a number of trips to the database** (`CALLS` in `bins/control-plane/src/http/database_trips_tests.rs`),
   counted on that Postgres. Above it: ask in fewer statements, or raise it and say why. Below it: lower it.
+- **So does one pass of each of the control plane's loops** (`LOOPS` in `database_trips_loops_tests.rs` beside it), for two
+  teams of one project, two of fifty, and ten of one. The three are the same, or the row names the issue that mends it. A
+  loop with no row is refused, unless `UNCOUNTED` says why it needs none.
 - **A new adapter passes the port's contract unchanged**: one line, `weft_testkit::object_store_contract!(make())`,
   generates a `#[test]` per case. If the contract must change, it changes for every
   adapter in the same commit.
