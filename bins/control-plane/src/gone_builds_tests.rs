@@ -1,11 +1,12 @@
 use std::sync::Arc;
 
 use tracing::Level;
-use weft_adapter_fakes::{FakeBuckets, ManualClock, MemoryStore, RecordingControlPlaneLog};
+use weft_adapter_fakes::{FakeBuckets, HeldOnTo, ManualClock, MemoryStore, RecordingControlPlaneLog};
 use weft_application::bucket_clearing::MOST_DEPLOYMENTS;
 use weft_domain::{BucketPlace, ObjectKey, Removed, Revision, RevisionId, RevisionStatus, Timestamp};
 use weft_ports::{BucketPasses, DeploymentStore, ObjectStore, ProjectStore};
 use weft_testkit::deployment_store::revision;
+use weft_testkit::traced::traced_through;
 
 use super::*;
 use crate::http::tests::state;
@@ -205,4 +206,79 @@ async fn two_control_planes_at_once_make_two_passes_a_day_apart() {
     clock.advance(Duration::from_millis(DAY));
     tokio::join!(look(&state), look(&state));
     assert_eq!((held(&bucket).await.len(), waiting(&state, "prj_a").await), (0, 0));
+}
+
+/// One team with a bucket and the builds of `prj_a`'s removed previews `ids` in it.
+async fn acme_with(ids: &[&str]) -> (State, Arc<MemoryStore>) {
+    let (state, _, [bucket]) = plane(["acme"]).await;
+    removed(&state, "acme", "prj_a", ids).await;
+    for id in ids {
+        holds(&bucket, &[build(id).as_str()]).await;
+    }
+    (state, bucket)
+}
+
+fn build(id: &str) -> ObjectKey {
+    ObjectKey::parse(&format!("images/prj_a/{id}.tar.gz")).unwrap()
+}
+
+/// Why a pass said that a team's builds are left.
+async fn left_for(state: &State) -> Vec<String> {
+    let ((), said) = traced_through(look(state)).await;
+    said.iter().filter_map(|event| event.fields.get("error").cloned()).collect()
+}
+
+/// The deployments of `prj_a` no pass over was noted of yet.
+async fn not_noted(state: &State) -> Vec<String> {
+    let of = [ProjectId::parse("prj_a").unwrap()];
+    let left = state.deployments.uncleared(&of, Timestamp::from_millis(0), 999).await.unwrap();
+    left.iter().map(|one| one.revision.to_string()).collect()
+}
+
+/// `specs/tla/PreviewRemoval.tla`: `SweepNotes` comes only after `SweepClears`, and a day later each is looked at again
+/// (`PreviewRemovalBucketMC.must-fail-once.cfg`).
+#[tokio::test]
+async fn of_two_deployments_the_one_its_bucket_holds_on_to_is_not_noted() {
+    let (state, bucket) = acme_with(&["rev_1", "rev_2"]).await;
+    bucket.holds_on_to(&build("rev_1"), HeldOnTo::Refused);
+    assert_eq!(left_for(&state).await.len(), 1);
+    assert_eq!(bucket.list("").await.unwrap(), [build("rev_1")]);
+    assert_eq!(not_noted(&state).await, ["rev_1"]);
+    assert_eq!(waiting(&state, "prj_a").await, 2, "the other has its last pass to come");
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_went_before_its_bucket_fell_silent_is_noted_in_the_same_pass() {
+    let (state, bucket) = acme_with(&["rev_1", "rev_2", "rev_3"]).await;
+    bucket.holds_on_to(&build("rev_2"), HeldOnTo::Silent);
+    let (began, asked) = (Instant::now(), bucket.deletes_asked());
+    let said = left_for(&state).await;
+    assert!(matches!(said.as_slice(), [one] if one.ends_with("took longer than 60 s")), "{said:?}");
+    assert_eq!(not_noted(&state).await, ["rev_2", "rev_3"]);
+    assert_eq!(began.elapsed().as_secs(), A_TEAMS_TIME.as_secs());
+    assert_eq!(bucket.deletes_asked() - asked, 2, "asked nothing once its time was up");
+}
+
+/// Others hold every place for three minutes at a time, so each thing the pass asks the database waits three times as
+/// long as a bucket may take.
+#[tokio::test(start_paused = true)]
+async fn a_wait_for_the_database_is_not_called_a_slow_bucket() {
+    let (state, bucket) = acme_with(&["rev_1", "rev_2"]).await;
+    let places = state.database.loop_places.clone();
+    let others = (0..places.most()).map(|_| {
+        let places = places.clone();
+        tokio::spawn(async move {
+            loop {
+                places.ask(tokio::time::sleep(3 * A_TEAMS_TIME)).await;
+            }
+        })
+    });
+    let others: Vec<_> = others.collect();
+    tokio::task::yield_now().await;
+    let began = Instant::now();
+    assert_eq!(left_for(&state).await, [""; 0]);
+    // Three reads for every team, two for this one, and a note of each deployment.
+    assert!(began.elapsed() >= 21 * A_TEAMS_TIME, "{:?}: it waited for no place", began.elapsed());
+    assert_eq!((not_noted(&state).await, bucket.list("").await.unwrap()), (Vec::new(), Vec::new()));
+    others.iter().for_each(tokio::task::JoinHandle::abort);
 }
