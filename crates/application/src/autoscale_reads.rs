@@ -122,9 +122,12 @@ impl AppRows {
     ) -> Result<Self, MoveError> {
         let projects = match teams {
             [team] => projects.list(team).await?,
+            // ast-grep-ignore: every-teams-rows-for-one -- a pass's, once for every team.
             _ => projects.all().await?,
         };
+        // ast-grep-ignore: every-teams-rows-for-one -- every team's look goes by them (decision 1240).
         let placements = servers.placements().await?;
+        // ast-grep-ignore: every-teams-rows-for-one -- as the placements.
         let moving = servers.moving().await?;
         Ok(Self { projects, spreads, placements, moving, pins: None, only_builds: None })
     }

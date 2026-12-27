@@ -85,8 +85,12 @@ them on a larger control plane, so the cost of each server falls as servers are 
   the team or its projects now (`MoveStore::moving_in` and `last_off`, `AbuseStore::taken_down_of`, `spreads_of`,
   `placements_of`), the forwarding of domains whose production moved off a server in one query where it was one for each
   server. What holds it is no longer only the cost suite: the fakes count each read of a whole table, and a test finds
-  none in what an agent asks every few seconds; and ast-grep's `every-teams-rows-in-an-agents-call` refuses such a read
-  in the files that answer it.
+  none in what an agent asks every few seconds; and ast-grep's `every-teams-rows-for-one` refuses such a read.
+
+  Changed 27 December 2026: that rule named nine places, and the same mistake was mended three times outside them. It
+  reads every file of the application and the control plane now, tests apart. A read that is meant for every team, as a
+  pass on a timer makes, says why on the line before it. It refuses the call and not its `.await`, so a read that is
+  handed on, bound first or put in a `try_join!` is refused too.
 
   Changed 22 December 2026: a claim that names a build its server lacks (decision 0036) read every team's placements,
   moves and spreads where it first had to place a production placed nowhere, and again with each claim while that fitted

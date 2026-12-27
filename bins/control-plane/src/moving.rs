@@ -114,8 +114,10 @@ struct Looked {
 /// Looks once for every team. It says only who takes a turn, and hands on nothing it read: the look is old by the last
 /// team's turn (`specs/tla/UnroutedMoves.tla`). Where what is due cannot be told, every team takes its turn.
 async fn look<S: Stores>(state: &AppState<S>, names_published: bool) -> Result<Looked, String> {
+    // ast-grep-ignore: every-teams-rows-for-one -- one look for every team, to tell which of them take a turn.
     let moves = state.servers.moving().await.map_err(|e| e.to_string())?;
     let fleet = state.servers.fleet(Timestamp::from_millis(0)).await.map_err(|e| e.to_string())?;
+    // ast-grep-ignore: every-teams-rows-for-one -- the same look.
     let spreads = state.servers.spreads().await.map_err(|e| e.to_string())?;
     let mut teams = moving_teams(&moves, &fleet, &spreads);
     let due = teams_due(state, (&moves, &fleet, &spreads), names_published).await.unwrap_or_else(|error| {
@@ -137,7 +139,9 @@ async fn teams_due<S: Stores>(
 ) -> Result<BTreeSet<TeamId>, String> {
     let unrouted =
         unrouted_of(moves, &*state.deployments, &*state.reports).await.map_err(|e| e.to_string())?;
+    // ast-grep-ignore: every-teams-rows-for-one -- the same look: where every app is.
     let placements = state.servers.placements().await.map_err(|e| e.to_string())?;
+    // ast-grep-ignore: every-teams-rows-for-one -- the same look: the memory every project says.
     let projects = state.projects.all().await.map_err(|e| e.to_string())?;
     let now = state.clock.now();
     let short = short_of_memory(fleet, &placements, &projects);
