@@ -15,7 +15,7 @@ CUT = ["1. all calling", "2. two cut off", "3. the third too", "4. all back"]
 STOP = ["1. all calling", "5. two servers stop"]
 
 
-def run(titles, change=lambda app, second, row: row, leave_out=()):
+def run(titles, change=lambda app, second, row: row, leave_out=(), names=APPS):
     """A run with 60 s for each step and a request a second; `change` gives a request's (took, said), or None for none."""
     with tempfile.TemporaryDirectory() as folder:
         at = pathlib.Path(folder)
@@ -25,7 +25,7 @@ def run(titles, change=lambda app, second, row: row, leave_out=()):
             text = "".join(f"{s * 1000 + 500} {row[0]} {row[1]}\n" for s, row in rows if row)
             if app not in leave_out:
                 (at / f"asked-{app}").write_text(text)
-        done = subprocess.run([sys.executable, "-I", SCRIPT, folder, *APPS], capture_output=True, text=True, check=False)
+        done = subprocess.run([sys.executable, "-I", SCRIPT, folder, *names], capture_output=True, text=True, check=False)
         return done.returncode, done.stdout + done.stderr
 
 
@@ -77,6 +77,20 @@ class EdgeRequests(unittest.TestCase):
         self.assertEqual(code, 0, said)
         self.assertIn("site: 59 of 59 answered 200", said)
         self.assertIn("site: 60 of 61 answered 200", said)
+
+    def test_counts_the_connections_and_those_refused_apart_from_errors(self):
+        said_502 = lambda app, s, row: (900, REFUSED) if (app, s) == ("shop", 70) else (3, "502 bad gateway") if s == 80 else row
+        code, said = run(CUT, said_502)
+        self.assertEqual(code, 1, said)
+        self.assertIn("shop: 58 of 60 answered 200 with its own page, 1 refused, the slowest in 900 ms", said)
+        self.assertIn("site: 59 of 60 answered 200 with its own page, 0 refused", said)
+        self.assertIn("in all: 180 connections, 1 refused, the slowest request in 900 ms", said)
+
+    def test_a_name_may_show_another_apps_page(self):
+        code, said = run(CUT, names=("site=shop", "shop=shop"))
+        self.assertEqual(code, 1, said)
+        self.assertIn("site: 0 of 60 answered 200", said)
+        self.assertIn("shop: 60 of 60 answered 200", said)
 
 
 if __name__ == "__main__":

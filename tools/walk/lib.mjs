@@ -54,7 +54,9 @@ export async function built(project, { logs = {}, ...options } = {}) {
     throw new Failed(parts.join("; ").replace(/\s*\n\s*/g, " | "));
   }
 }
-async function ended(project, { id, status = "ready", timeout = 140_000, ...options }) {
+/** How long a deployment gets to end. A step that waits for one gets longer, or it fails before the deployment can say why. */
+export const DEPLOY_ENDS = 140_000;
+async function ended(project, { id, status = "ready", timeout = DEPLOY_ENDS, ...options }) {
   const found = await until(
     `${project}'s deployment to end`,
     async () => {

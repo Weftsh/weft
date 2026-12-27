@@ -24,6 +24,12 @@ impl MemoryJobs {
             lock(&self.1).insert(job.id.clone(), now);
         }
     }
+
+    /// Whether `expire` or `untold` would hand out a job at `now`.
+    pub fn to_carry_on(&self, now: Timestamp) -> bool {
+        lock(&self.0).iter().any(|job| job.lease.ran_out(now))
+            || lock(&self.1).values().any(|since| now.since(*since) >= UNTOLD_AFTER)
+    }
 }
 
 fn pending(job: &&Job) -> bool {

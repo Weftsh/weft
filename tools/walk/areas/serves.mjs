@@ -83,7 +83,7 @@ await step("a Procfile with only a cron runs it, and answers no visitor", async 
   await nobodyThere(await address("wkc"), ["/Procfile", "/nightly.js"]);
   await ranIt("wkc");
   write("weft logs wkc: cron: ran");
-}, { timeout: 120_000 });
+});
 await step("a platform.json with only a command to run at a time answers no visitor, and hands out none of the repository", async () => {
   await repo("wkp", { ...kept, "nightly.js": `console.log("cron: ran")\n`, "platform.json": { crons: [{ command: "node nightly.js", schedule: "* * * * *" }] } });
   await weft("projects create wkp --repo acme/wkp", { code: 0 });
@@ -94,7 +94,7 @@ await step("a platform.json with only a command to run at a time answers no visi
   const given = [];
   for (const path of ["/", "/nightly.js", "/worker.js", "/notes.txt", "/config/keys.json", "/package.json", "/platform.json"]) if ((await visit(host, path)).status === 200) given.push(path);
   equal([given, one.running?.no_site], [[], true], "of the repository's files, those handed out, and no_site");
-}, { timeout: 120_000 });
+});
 await step("a site beside such a schedule is served once platform.json names the project's own folder, with a dot", async () => {
   const schedule = { crons: [{ command: "node nightly.js", schedule: "* * * * *" }] };
   const work = await repo("wks-dot", { "index.html": "<h1>a site with a schedule</h1>\n", "style.css": "h1 { color: teal }\n", "nightly.js": `console.log("cron: ran")\n`, "platform.json": { ...schedule, outputDirectory: "." } });

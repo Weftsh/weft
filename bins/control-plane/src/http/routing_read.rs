@@ -1,11 +1,11 @@
 //! All that a team's routing tables are made of, read once for as many of its servers as are asked about: each server's
 //! table is then built from it with no store (`routing_table::table_of`). Everything in it is the team's own (decision
-//! 0041), and read in as many reads however many projects the team has and however many servers ask (decision 0162).
+//! 0041), and read in one statement however many projects the team has and however many servers ask (decision 0162).
 
 use std::collections::BTreeSet;
 use std::sync::atomic::Ordering;
 
-use weft_adapter_postgres::{RoutingOpeners, RoutingPlaces, RoutingServing};
+use weft_adapter_postgres::{QueueLook, RoutingOpeners, RoutingPlaces, RoutingRead, RoutingServing};
 use weft_application::{Lingering, lingering_by, pinned_among};
 use weft_contracts::{BypassDigest, PreviewSignIn};
 use weft_domain::network::Network;
@@ -59,8 +59,26 @@ pub(super) struct TeamReading {
 }
 
 impl TeamReading {
-    /// Reads `team`: where its apps are first and at one moment, then who may open them, then what they serve.
+    /// Reads `team`, all of it at one moment.
     pub(super) async fn read<S: Stores>(state: &AppState<S>, team: &TeamId) -> Result<Self, Failure> {
+        let words = super::app_states::since(state.clock.now());
+        let read = S::routing_read(state, team, words).await.map_err(unavailable)?;
+        Ok(Self::of(state, team, read))
+    }
+
+    /// The same, with what the queue has for a claim of one of its servers.
+    pub(super) async fn look<S: Stores>(
+        state: &AppState<S>,
+        team: &TeamId,
+    ) -> Result<(Self, QueueLook), Failure> {
+        let words = super::app_states::since(state.clock.now());
+        let (read, queue) = S::routing_look(state, team, words).await.map_err(unavailable)?;
+        Ok((Self::of(state, team, read), queue))
+    }
+
+    /// What `read` says of `team`, with what this control plane adds.
+    fn of<S: Stores>(state: &AppState<S>, team: &TeamId, read: RoutingRead) -> Self {
+        let RoutingRead { places, openers, serving } = read;
         let RoutingPlaces {
             mut projects,
             takedowns,
@@ -73,11 +91,10 @@ impl TeamReading {
             servers,
             edge,
             made,
-        } = S::routing_places(state, team).await.map_err(unavailable)?;
+        } = places;
         // A project taken down has no routes, so no server serves or runs it (decision 0089).
         projects.retain(|project| !takedowns.iter().any(|takedown| takedown.project == project.id));
-        let ids: Vec<ProjectId> = projects.iter().map(|project| project.id.clone()).collect();
-        let up: BTreeSet<&ProjectId> = ids.iter().collect();
+        let up: BTreeSet<&ProjectId> = projects.iter().map(|project| &project.id).collect();
         domains.retain(|(_, project)| up.contains(project));
         says.retain(|app| up.contains(&app.project));
         placements.retain(|placement| up.contains(&placement.project));
@@ -87,16 +104,14 @@ impl TeamReading {
         spreads.retain(|spread| &spread.team == team && open.contains(&spread.project));
         let pinned = pinned_among(&domains, state.names_published.load(Ordering::Relaxed));
         let lingering = lingering_by(last_off, &pinned, &placements, &servers);
-        let RoutingOpeners { mut revoked, mut bypass, members, networks } =
-            S::routing_openers(state, team).await.map_err(unavailable)?;
+        let RoutingOpeners { mut revoked, mut bypass, members, networks } = openers;
         revoked.retain(|(project, _)| up.contains(project));
         bypass.retain(|(project, _)| up.contains(project));
-        let since = super::app_states::since(state.clock.now());
-        let RoutingServing { routed, names, words } =
-            S::routing_serving(state, team, &ids, since).await.map_err(unavailable)?;
+        let RoutingServing { mut routed, names, words } = serving;
+        routed.retain(|of| up.contains(&of.project));
         // While the secret key changes, a grant signed under either key is good at every router (decision 0176).
         let keys = state.secret_keys.as_ref().map(|keys| keys.signer.public_keys());
-        Ok(Self {
+        Self {
             projects,
             routed,
             says,
@@ -119,7 +134,7 @@ impl TeamReading {
             freeze_previews_after: state.freeze_previews_after,
             platform: state.domains.platform.clone(),
             previews: state.domains.previews.clone(),
-        })
+        }
     }
 
     /// The domains whose names Weft gives out.

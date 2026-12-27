@@ -106,11 +106,10 @@ impl<'a, S: Stores> Served<'a, S> {
         self.placed.id(project).await
     }
 
-    /// What its projects that are up serve, as its stores say it.
+    /// What its projects serve, as its stores say it.
     pub(super) async fn read(&self) -> RoutingServing {
-        let up = [self.id("shop").await, self.id("blog").await, self.id("docs").await];
         let team = &self.placed.team;
-        let mut read = S::routing_serving(team.state, &team.id, &up, since(NOW)).await.unwrap();
+        let mut read = S::routing_read(team.state, &team.id, since(NOW)).await.unwrap().serving;
         // Postgres forgets the word of a server as it is removed, and the store in memory does not: no table sends to one.
         read.words.retain(|word| word.server != team.server("gone"));
         read

@@ -95,7 +95,7 @@ async fn decide(
 ) -> Option<Decision> {
     more(stream, read).await?;
     if read.starts_with(proxy_v2::SIGNATURE.get(..1).unwrap_or_default()) {
-        if !from_edge_server(state, peer.ip()) {
+        if !passes_here(state, peer.ip()) {
             return None;
         }
         let (taken, visitor) = loop {
@@ -224,10 +224,26 @@ async fn pass(mut stream: TcpStream, read: Vec<u8>, mut first: Vec<u8>, to: Sock
     }
 }
 
-/// Whether `peer` is one of the team's edge servers, which this router believes about who connected.
+/// Whether the PROXY header a connection from `peer` starts with is an edge server's: one the table does not list is
+/// looked for in a change another caller is reading, which may add it, before the connection is closed
+/// (`specs/tla/TableLooks.tla`).
+fn passes_here(state: &RouterState, peer: IpAddr) -> bool {
+    let passes = from_edge_server(state, peer) || state.fresh_table(|table| lists(table, peer));
+    if !passes && state.connections.strangers.due(state.clock.now()) {
+        tracing::warn!(%peer, "closed a connection passed on with a PROXY header by a server the table does not list");
+    }
+    passes
+}
+
+/// Whether `peer` is one of the team's edge servers, which this router believes about who connected. Asked of every
+/// request, so it waits for nobody: one a change being read adds is not known yet.
 fn from_edge_server(state: &RouterState, peer: IpAddr) -> bool {
-    let peer = peer.to_canonical();
-    state.table(|table| table.forwarders.contains(&peer))
+    state.table(|table| lists(table, peer))
+}
+
+/// Whether `table` lists `peer` as one of the team's edge servers.
+fn lists(table: &RoutingTable, peer: IpAddr) -> bool {
+    table.forwarders.contains(&peer.to_canonical())
 }
 
 /// The servers a table has an edge server pass a host on to, each as that table has it, and whether it takes a turn too.

@@ -6,7 +6,7 @@
 (* in one step. Here where apps are placed and where they spread are read  *)
 (* one after the other, as bins/control-plane/src/routing_reads.rs reads   *)
 (* the stores in memory; Postgres is asked for both in one statement       *)
-(* (decision 0265, crates/adapters/postgres/src/routing_places.rs), so     *)
+(* (decision 0265, crates/adapters/postgres/src/routing_look.rs), so       *)
 (* there nothing lands between them. The failover changes both in one      *)
 (* transaction when it makes a serving spread the home. What the table     *)
 (* says is what the server's agent does: an app it does not name is        *)
