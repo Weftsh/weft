@@ -146,7 +146,7 @@ and what makes it safe and easy for an agent in a browser to drive?
   (decision 0043), and are as many: 300 a minute of each. After the first minute 37 calls were over 400 ms before, and 22
   and 9 in the two runs since. In the first minute nothing is won, 15 before and 16 and 18 since: every server still asks
   again within five seconds of the start, and those are the calls that took seconds.
-  Nine of the ten connections answer. An idle server's turn, every 20 seconds, holds one for 14 trips (`IDLE_TURN`), so a
+  Nine of the ten connections answer. An idle server's turn, every 20 seconds, holds one for 14 trips, so a
   hundred keep five busy, and no page waits. While a build waits that none of the team's servers takes, and a release goes
   out in stages, it is 20 trips, or 22 where the control plane bills: 7.6 were busy, and all nine for half of the time, on
   a stack that did not bill. By that count about seventy servers keep five busy then, or sixty-five where it bills. A

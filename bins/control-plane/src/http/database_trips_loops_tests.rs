@@ -10,16 +10,16 @@ mod history;
 mod passes;
 #[path = "database_trips_loops_reputation_tests.rs"]
 mod reputation;
+#[path = "database_trips_loops_started_tests.rs"]
+mod started;
 
-use std::collections::BTreeSet;
 use std::future::ready;
 use std::sync::Arc;
 
 use weft_adapter_fakes::{
-    CannedProbe, FakeGitHubApp, FakeReputation, FakeStripe, MemoryChangeFeed, MemoryInstallations,
-    MemoryMailer, PLAN_PRICE, RecordingAnalytics,
+    CannedProbe, FakeGitHubApp, FakeReputation, FakeStripe, MemoryInstallations, MemoryMailer, PLAN_PRICE,
+    RecordingAnalytics,
 };
-use weft_adapter_fetch::HttpProbe;
 use weft_domain::{AgentReport, CloudKind, EdgeAsked, ServerId, Standing, TeamId, Timestamp};
 use weft_ports::{ComputeProvider as _, EdgeStore as _, ServerStore as _};
 use weft_testkit::{heard_on_every_thread, traced_through};
@@ -27,9 +27,6 @@ use weft_testkit::{heard_on_every_thread, traced_through};
 use self::passes::{Now, World};
 use super::relay::{Trip, new_database, run};
 use super::{teams, verdict_in};
-use crate::changes::Changes;
-use crate::config::Config;
-use crate::loops::Loops;
 use crate::secret_keys::{BEFORE, SecretKeys};
 use crate::state::{AppState, Stores};
 
@@ -42,27 +39,48 @@ const SIZES: [(usize, usize); 3] = [(2, 1), (2, 50), (10, 1)];
 
 /// Each loop that goes to the database by itself. A pass is one with something to look at and nothing to change. What a
 /// loop then does for an item that is due is no part of it: a webhook sent, an upload swept, a check of a production.
-const LOOPS: [Row; 21] = [
+/// A line between any two rows keeps two changes to neighbours apart for git.
+const LOOPS: &[Row] = &[
     ("autoscaler", [16, 16, 16], None),
+    // Each plan's quantity, kept to the team's connected servers.
     ("billing", [2, 2, 2], None),
+    // Those kept and not yet handled.
     ("Stripe's events", [1, 1, 1], None),
+    // Those whose paid invoice was never heard of.
     ("referrals", [1, 1, 1], None),
+    // Each team's edge, and who holds its address.
     ("edge", [12, 12, 12], None),
+    // What is past its keeping: jobs, answers under idempotency keys, and sessions.
     ("background jobs' upkeep", [3, 3, 3], None),
+    // Folders that were uploaded and are due to go.
     ("uploads' sweep", [1, 1, 1], None),
+    // What is left in the teams' buckets of deployments that are gone.
     ("gone previews' builds", [3, 3, 3], None),
+    // Rows written for a project after it was deleted.
     ("deleted projects' sweep", [30, 30, 30], None),
+    // Weft's own, once a server's agent has called in after the install.
     ("SSH keys given up", [1, 1, 1], None),
+    // Those whose branch went from GitHub a week ago.
     ("deleted branches' previews", [1, 1, 1], None),
+    // Apps on their way between servers, drains and spreads.
     ("moves", [9, 9, 9], None),
+    // Which servers went offline or came back.
     ("servers' standing", [3, 3, 3], None),
+    // The emails that wait.
     ("alerts", [1, 1, 1], None),
+    // Which teams still run an app or pay, said once a day.
     ("active teams", [7, 7, 7], None),
+    // The deliveries that are due.
     ("webhooks", [5, 5, 5], None),
+    // The apps of servers that went quiet.
     ("failover", [4, 4, 4], None),
+    // Each production, checked from outside.
     ("uptime", [8, 8, 8], None),
+    // The productions to ask Google's Web Risk about.
     ("reputation", [3, 3, 3], None),
+    // What is still sealed under the key before.
     ("secret key's pass", [8, 8, 8], None),
+    // The zone, brought to where apps run.
     ("names", [14, 14, 14], None),
 ];
 
@@ -95,7 +113,7 @@ async fn each_loop_makes_its_number_of_trips_for_ten_teams_of_one() {
 async fn hold(size: usize) {
     let (teams, each) = SIZES[size];
     let mut world = World::of(teams, each).await;
-    let mut rows = LOOPS;
+    let mut rows = LOOPS.to_vec();
     rows.sort_by_key(|(name, ..)| Now::of(name));
     let mut wrong = String::new();
     println!("a pass over {teams} teams of {each}");
@@ -302,82 +320,9 @@ fn ill_kept(rows: &[Row]) -> Vec<String> {
     wrong
 }
 
-/// What is wrong with the loops `started`, if anything: one with no number and no reason, and a row nothing starts.
-fn unknown(started: &BTreeSet<&str>) -> Vec<String> {
-    let listed = || LOOPS.iter().map(|(name, ..)| *name).chain(UNCOUNTED.iter().map(|(name, _)| *name));
-    let mut wrong: Vec<String> = started
-        .iter()
-        .filter(|name| listed().filter(|one| one == *name).count() != 1)
-        .map(|name| {
-            format!(
-                "the {name} loop is to be in LOOPS, with the trips of one pass, or in UNCOUNTED, with the reason it \
-                 needs no number, and not in both"
-            )
-        })
-        .collect();
-    wrong.extend(
-        listed().filter(|name| !started.contains(name)).map(|name| format!("nothing starts a {name} loop")),
-    );
-    wrong
-}
-
-/// Every loop a control plane starts with every setting on, asked of the loops themselves.
-async fn started() -> BTreeSet<&'static str> {
-    let config = Config::from_env(|key| match key {
-        "WEFT_TOKEN" => Some("made-up-".repeat(8)),
-        "WEFT_PUBLIC_URL" => Some("https://cp.weft.test".to_owned()),
-        _ => None,
-    })
-    .unwrap();
-    let changes = Changes::shared(MemoryChangeFeed::default()).await.unwrap();
-    let state = crate::http::tests::state().with_secret_keys(switched()).with_changes(changes);
-    let state = everything_on(state);
-    let mut loops = Loops::of(&state, HttpProbe::new().unwrap());
-    crate::telemetry::start(&state, crate::telemetry::subscriber().1, &mut loops);
-    let mut names = BTreeSet::new();
-    // Nobody listens there: a provider asked by a loop that gets its turn refuses the connection.
-    let nowhere = "http://127.0.0.1:1";
-    for publisher in [
-        vec![("WEFT_DNS_LISTEN", "127.0.0.1:0")],
-        vec![("WEFT_CLOUDFLARE_TOKEN", "made-up"), ("WEFT_CLOUDFLARE_API_URL", nowhere)],
-        vec![
-            ("WEFT_ROUTE53_ACCESS_KEY_ID", "made-up"),
-            ("WEFT_ROUTE53_SECRET_ACCESS_KEY", "made-up"),
-            ("WEFT_ROUTE53_API_URL", nowhere),
-        ],
-        vec![("WEFT_DIGITALOCEAN_DNS_TOKEN", "made-up"), ("WEFT_DIGITALOCEAN_DNS_API_URL", nowhere)],
-    ] {
-        let env = |key: &str| publisher.iter().find(|(set, _)| *set == key).map(|(_, to)| (*to).to_owned());
-        let mut publishing = Loops::default();
-        let answering =
-            crate::names_publish::publish_names(&state, &config, env, &mut publishing).await.unwrap();
-        assert!(!publishing.names().is_empty(), "{publisher:?} publishes nothing");
-        names.extend(publishing.names().into_iter().chain(answering.names()));
-    }
-    names.extend(loops.names());
-    names
-}
-
-#[tokio::test]
-async fn every_loop_that_is_started_has_a_number_or_a_reason_for_none() {
-    let wrong = unknown(&started().await);
-    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-}
-
-#[tokio::test]
-async fn a_loop_nobody_counted_is_named() {
-    let mut loops = Loops::default();
-    loops.start("previews' gardener", std::future::pending());
-    let mut started = started().await;
-    started.extend(loops.names());
-    let wrong = unknown(&started);
-    assert_eq!(wrong.len(), 1, "{wrong:?}");
-    assert!(wrong[0].starts_with("the previews' gardener loop is to be in LOOPS"), "{wrong:?}");
-}
-
 #[test]
 fn a_loop_that_grows_with_projects_or_teams_names_the_issue_that_mends_it() {
-    assert_eq!(ill_kept(&LOOPS), [""; 0]);
+    assert_eq!(ill_kept(LOOPS), [""; 0]);
 }
 
 #[test]
