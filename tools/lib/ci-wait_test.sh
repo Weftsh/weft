@@ -83,6 +83,19 @@ waits 1 "✘  And monalisa is on 7 teams"
 waits 1 "Defined: specs/features/abuse-controls.feature:25:5"
 waits 1 "the scenarios of specs/features, part 2/2, exited with"
 
+# Each way nextest says that a test failed, which are those it lists after its `Summary`, and no test that passed.
+lines=$root/tools/factory/nextest_lines_test.txt
+{
+  echo "$at ##[group]Run cargo xtask ci --leg rust"
+  sed "s/^/$at /" "$lines"
+  echo "$at ##[error]exit code 1"
+} >"$tmp/log"
+listed=$(awk '/^ +Summary \[/ {after = 1; next} after && /\[/' "$lines")
+[ -n "$listed" ] || fail "no failed test in $lines"
+while IFS= read -r line; do waits 1 "    $line"; done <<<"$listed"
+if said=$(bash "$root/tools/ci-wait.sh" 2>&1); then fail "it passed: $said"; fi
+if grep -E ' (PASS|LEAK) \[' <<<"$said" | grep -vF 'FAIL + LEAK ['; then fail "it says that a test failed which passed"; fi
+
 # On main a push waits while a run is going, and a newer push takes its place: the wait goes on with that one's run, which
 # checked this commit too (decision 0264).
 newer=0123456789012345678901234567890123456789

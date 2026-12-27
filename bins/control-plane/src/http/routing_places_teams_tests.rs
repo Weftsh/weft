@@ -44,8 +44,8 @@ pub(super) fn plane<S: Stores>(mut state: AppState<S>) -> (AppState<S>, Router) 
 /// - `inner`, which is private, on `home`, and `wiki`, which is taken down, there too, with a domain;
 /// - an edge at `home`, with `more` to stand by.
 pub(super) struct Placed<'a, S: Stores> {
-    team: Team<'a, S>,
-    app: &'a Router,
+    pub(super) team: Team<'a, S>,
+    pub(super) app: &'a Router,
 }
 
 impl<'a, S: Stores> Placed<'a, S> {
@@ -75,7 +75,7 @@ impl<'a, S: Stores> Placed<'a, S> {
         placed
     }
 
-    async fn ask(&self, method: Method, path: &str, body: Value) -> Value {
+    pub(super) async fn ask(&self, method: Method, path: &str, body: Value) -> Value {
         let path = format!("/v1/projects/{}", self.team.called(path));
         let (status, said) = call(self.app, method, &path, Some(body), Some(&self.team.token)).await;
         assert!(status.is_success() && status != StatusCode::NO_CONTENT, "{path}: {said}");
@@ -92,7 +92,7 @@ impl<'a, S: Stores> Placed<'a, S> {
         live
     }
 
-    async fn id(&self, project: &str) -> ProjectId {
+    pub(super) async fn id(&self, project: &str) -> ProjectId {
         self.team.state.projects().get(&self.team.id, &self.team.called(project)).await.unwrap().id
     }
 

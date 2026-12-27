@@ -25,6 +25,22 @@ fn passes_the_repos_own_tools_lib() {
     assert_eq!(shape(&repo_root()), Vec::<String>::new());
 }
 
+/// Without it, a path compared as only Linux allows is found first on a Mac, after the merge (issue 887). `cargo test`,
+/// where nextest is missing, has nothing that runs `linked-tmp.sh`.
+#[test]
+fn the_tests_of_what_runs_on_a_mac_get_a_temporary_folder_that_is_a_link() {
+    let tmp = std::env::temp_dir();
+    if std::env::var_os("NEXTEST").is_some() {
+        assert!(tmp.is_symlink(), "{} is no link: .config/nextest.toml runs linked-tmp.sh", tmp.display());
+    }
+    let config = std::fs::read_to_string(repo_root().join(".config/nextest.toml")).unwrap();
+    let filters: Vec<&str> = config.lines().filter(|line| line.starts_with("filter = ")).collect();
+    for krate in ["xtask", "weft-cli", "weft-folders"] {
+        let named = format!("package({krate})");
+        assert!(filters.iter().any(|filter| filter.contains(&named)), "{krate} gets no link: {filters:?}");
+    }
+}
+
 /// What a Mac leaves out is there to be left out, and Linux leaves out nothing.
 #[test]
 fn only_a_mac_leaves_out_a_test_and_only_one_that_is_there() {
@@ -84,6 +100,38 @@ fn only_stack_sh_waits_for_whichever_job_ends_next() {
     assert_eq!(found.len(), 2, "{found:?}");
     assert!(found[0].starts_with("tools/top.sh:1: `wait -n`"), "{found:?}");
     assert!(found[1].starts_with("tools/walk/any.sh:2: `wait -n`"), "{found:?}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The first line is `server.sh`'s own (#1267): it gave up on an agent that ran, and CI on `main` was red.
+#[test]
+fn refuses_an_empty_command_line_as_the_sign_that_a_process_has_ended() {
+    let root = temp_dir("no-command-line");
+    let taken_for_ended = [
+        r#"ended() { [ -z "$(tr -d '\0' 2>/dev/null <"/proc/$(cat "$E/agent-$NAME.pid")/cmdline")" ]; }"#,
+        r#"while [[ -n $(cat "/proc/$pid/environ") ]]; do sleep 1; done"#,
+        r#"test ! -n "$(cat /proc/$pid/cmdline)" && exit"#,
+    ];
+    let told_apart = [
+        r#"ended() { [ ! -e "/proc/$1" ] || [ "$(cut -d' ' -f3 "/proc/$1/stat" 2>/dev/null)" = Z ]; }"#,
+        r#"until grep -qa ^app "/proc/$!/cmdline"; do sleep 0.02; done"#,
+        r#"[ -z "$pid" ] || tr '\0' ' ' <"/proc/$pid/cmdline""#,
+        r#"[ -z "$(pgrep -f x)" ] || tr '\0' ' ' <"/proc/$pid/cmdline""#,
+        r#"[ -n "$(pgrep -f x)" ] && tr '\0' ' ' <"/proc/$pid/cmdline""#,
+        r#"if [ -n "$(pgrep -f x)" ]; then tr '\0' ' ' <"/proc/$pid/environ"; fi"#,
+        r#"# [ -z "$(cat "/proc/$pid/cmdline")" ]"#,
+    ];
+    std::fs::create_dir_all(root.join("tools/e2e")).unwrap();
+    std::fs::write(root.join("tools/e2e/told.sh"), told_apart.join("\n")).unwrap();
+    assert_eq!(shape(&root), Vec::<String>::new());
+
+    std::fs::write(root.join("tools/e2e/taken.sh"), taken_for_ended.join("\n")).unwrap();
+    let found = shape(&root);
+    assert_eq!(found.len(), taken_for_ended.len(), "{found:?}");
+    for (number, problem) in found.iter().enumerate() {
+        let start = format!("tools/e2e/taken.sh:{}: a process that runs", number + 1);
+        assert!(problem.starts_with(&start), "{problem}");
+    }
     let _ = std::fs::remove_dir_all(&root);
 }
 

@@ -202,6 +202,15 @@ class Gates(unittest.TestCase):
         self.assertEqual(ended, [1, 1, 1], asked)
         self.assertRegex(asked, r"(?s)^cargo .*-p weft-domain .*\ndatabase: none\n.*-p weft-adapter-postgres .*\ndatabase: postgres://weft@127\.0\.0\.1:\d+/postgres\n$")
 
+    def test_each_way_nextest_says_that_a_test_failed_is_read(self):
+        lines = (HERE / "nextest_lines_test.txt").read_text(encoding="utf-8")
+        listed = [line.split(") ")[1] for line in lines[lines.index("     Summary [") :].splitlines()[1:-1]]
+        code, said = self.run_it(f"▶ tests\n{lines}\nxtask: gate `tests` failed: `cargo nextest run` exited with exit status: 100\n", 1)
+        self.assertEqual(code, 1)
+        for test in listed:
+            self.assertIn(f"\nFAILED tests: {test}\n  |     said by {test.split('::')[1]}\n  again: ", said)
+        self.assertEqual(said.count("\nFAILED "), len(listed), said)
+
     def test_a_test_that_fails_in_a_gates_second_run_is_said_with_why(self):
         # The coverage gate runs the domain's tests and then the rest, the tests gate the container tests apart.
         first = "▶ coverage\n────────────\n     Summary [   0.025s] 9 tests run: 9 passed, 0 skipped\n    Starting 12 tests across 1 binary\n"

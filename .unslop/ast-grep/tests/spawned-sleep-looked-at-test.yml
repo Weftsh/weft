@@ -1,0 +1,10 @@
+id: spawned-sleep-looked-at
+valid:
+  - 'fn t() { let mut other = Command::new("sleep").arg("10").spawn().unwrap(); }'
+  - 'fn t() { let app = Command::new("sh").args(["-c", "echo; read _"]).env(MARK, of).process_group(0).spawn()?; }'
+  - 'fn t() { Command::new("sleep").arg("1").process_group(0).status().unwrap(); }'
+invalid:
+  # As they stood on main (#1263).
+  - 'fn t() { let sleep = |of: &Path| { Command::new("sleep").arg("600").env_clear().env(MARK, of).process_group(0).spawn().unwrap() }; }'
+  - 'fn t() { let mut stranger = Command::new("sleep").arg("60").process_group(0).spawn().unwrap(); }'
+  - 'fn t() { let app = std::process::Command::new("sleep").arg("60").env(MARK, id).spawn()?; }'
