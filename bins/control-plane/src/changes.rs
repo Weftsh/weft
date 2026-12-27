@@ -96,9 +96,10 @@ const CLOCKS_APART_MS: u64 = 250;
 
 /// How long a claim of `server`'s is held that asks at `now` for `seconds`: until the server's own moment, which comes
 /// round once in as long as it asked for. Held for one time all the same, servers cut off together (a control plane that
-/// starts again) would call in together from then on. A server's next claim comes just after its moment, so it is held for
-/// nearly all it asked. The moment is made from the server's id, so every control plane has the same one; one built with
-/// another hash costs each server a turn more.
+/// starts again) would call in together from then on. A claim after a hold that ran to its server's moment comes just
+/// after it, so it is held for nearly all it asked. One after a claim that a change or a job answered comes anywhere in
+/// the turn, and is held for some part of it, never under `LEAST_HOLD_MS`. The moment is made from the server's id, so
+/// every control plane has the same one; one built with another hash costs each server a turn more.
 pub fn held_for(server: &ServerId, held: HeldFor, seconds: u64, now: Timestamp) -> Duration {
     let turn = seconds.min(MAX_HOLD_SECONDS) * 1_000;
     if turn <= LEAST_HOLD_MS {
