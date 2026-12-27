@@ -12,7 +12,7 @@ on the npm registry (`@oven/bun-linux-x64`), through this sandbox's proxy as a s
 $W projects create vbunfn --repo acme/vbunfn && $W deploy vbunfn && $W deployments list vbunfn
 r vbunfn.weft.localhost '/api/hello?name=Ada' && r vbunfn.weft.localhost /api/users/7 && r vbunfn.weft.localhost /
 r vbunfn.weft.localhost /api/hello.ts && r vbunfn.weft.localhost /api/_lib/greet.ts
-curl -s --noproxy '*' -H 'Host: vbunfn.weft.localhost' -H 'content-type: application/json' -d '{"items":2}' \
+curl -s --noproxy '*' -H "Host: $(host vbunfn.weft.localhost)" -H 'content-type: application/json' -d '{"items":2}' \
   http://127.0.0.1:8080/api/echo                 # and a body cut short: 400
 $W projects create vbunfnpkg --repo acme/vbunfnpkg && $W deploy vbunfnpkg && r vbunfnpkg.weft.localhost /api/who
 $W projects create vbunsite --repo acme/vbunsite && $W deploy vbunsite && $W deployments list vbunsite

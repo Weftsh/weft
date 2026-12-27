@@ -15,6 +15,9 @@ The agent runs its apps in containers when it is root and runc is installed, as 
 list` shows them, and `down.sh` removes them. As anyone else it runs them in containers held to no limits, and
 without runc as plain processes (`pgrep -f '^node server.js'` finds those).
 
+`r` and `host` take a project's bare host, `shop.weft.localhost` or `feature--shop.preview.weft.localhost`, for the address it
+has, with its scope or its custom domain (decision 0195), and any other host as it is; `curl` needs `$(host shop.weft.localhost)`.
+
 `up.sh` starts whole, whatever was run before it, or starts nothing and says why:
 
 - It makes the repositories itself when `$WEFT_E2E/git` is not there, and leaves them as they are when it is, with what a
