@@ -10,13 +10,14 @@ sudo env "PATH=$PATH" tools/e2e/edge.sh cut    # steps 1 to 4, about fourteen mi
 sudo env "PATH=$PATH" tools/e2e/edge.sh stop   # steps 1 and 5, about four
 ```
 
-It needs root, `ip` (iproute2) and Postgres, wipes `$WEFT_E2E` first, prints each command and what came back, says `ok` or
-`WRONG` of each thing that must hold, and exits 1 if one did not. `KEEP=1` leaves it all up, `tools/e2e/edge.sh down` stops
-it.
+It needs root, `ip` (iproute2) and Postgres, prints each command and what came back, says `ok` or `WRONG` of each thing that
+must hold, and exits 1 if one did not. Two may run at once, also beside a stack of `up.sh`: each makes itself a view of the
+machine, with networks, processes and a `/tmp` of its own. `KEEP=1` runs it on the machine itself instead, wipes `$WEFT_E2E`
+first and leaves it all up; `tools/e2e/edge.sh down` stops it.
 
 - **The servers** are made with `weft servers create hetzner` in the stand-in, and each boots by the user data it was made
   with: its id, its install key and the unit's program that adds the edge address (`/usr/local/lib/weft/edge-addresses`,
-  put on this machine for as long as the run lasts). Each is this build's agent and router in a network namespace of its
+  put in the run's own view). Each is this build's agent and router in a network namespace of its
   own, with its own interface and address, 95.217.0.1 to 95.217.0.3, the router on 80 and 443. The addresses look public
   because Weft asks no router at one that is not (decision 0177); nothing sent to 95.217.0.0/24 leaves the machine
   meanwhile. `WEFT_E2E_CLOUD_NET=95.217.0` has the stand-in give them.

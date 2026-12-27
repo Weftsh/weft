@@ -74,7 +74,9 @@ while the app's names still point at the server it is leaving?
   out the 45 minutes, which stopped the drain, so a server that held such an app could be neither drained nor removed by
   the autoscaler; one taken down after the switch kept both servers from every other move for good. Nothing of such an
   app runs, so the control plane takes its move to the end itself at its next turn, waiting only for a build that is
-  under way. One whose only build is on the server it leaves (it came from a folder, and the team has no bucket) stays,
+  under way. Since 27 December 2026 a turn looks at all of the team's moves in one read and asks again of each app that
+  read says nothing routes, before its move is taken on, so one put back in between is left to the agents
+  (`CarriesOnlyTheUnrouted`). One whose only build is on the server it leaves (it came from a folder, and the team has no bucket) stays,
   as it does when the target cannot stage it. And a target that has not said the app runs there 15 minutes after the
   switch (`START_DEADLINE`), as when it crashes at every start, is waited for no longer: the app is placed there, the
   activity log says it has not started, and the move goes on to its end.

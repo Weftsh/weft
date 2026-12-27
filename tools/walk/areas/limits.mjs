@@ -3,7 +3,7 @@
 // Covers: bins/control-plane/src/{config,api_limits,quotas,egress,stripe_settings,cookie_reach,database_settings}
 // Covers: bins/control-plane/src/http/{api_limits,allowance,tools/vercel_json} crates/application/src/allowances
 // Covers: bins/control-plane/src/{posthog_logs,posthog_log_settings,server_lines,analytics_id} crates/adapters/posthog
-// Covers: crates/domain/src/{allowance,sign_up,host_checks,limits} crates/ports/src/allowances crates/adapters/fakes
+// Covers: crates/domain/src/{allowance,sign_up,host_checks,limits,log_line} crates/ports/src/allowances crates/adapters/fakes
 import crypto from "node:crypto";
 import fs from "node:fs";
 import { api, area, ask, check, done, E, equal, includes, quietly, run, step, TREE, until, write } from "../lib.mjs";
@@ -101,7 +101,7 @@ await step("a server's own Weft lines reach the operator's PostHog only while it
   const on = await op("servers weft-logs srv_limits on", { code: 0 });
   includes(on.all, "PostHog project of whoever runs it");
   await sends("an app was slow to freeze first");
-  includes((await op("servers list", { code: 0 })).all, "sends Weft's own log lines");
+  includes((await op("servers list", { code: 0 })).all, "switched on to send Weft's own log lines");
   await op("servers weft-logs srv_limits off", { code: 0 });
   await sends("an app was slow to freeze between");
   await op("servers weft-logs srv_limits on", { code: 0 });
@@ -111,6 +111,18 @@ await step("a server's own Weft lines reach the operator's PostHog only while it
   equal(["before", "first", "between", "last"].filter((when) => got(`slow to freeze ${when}`)), ["first", "last"], "what PostHog has");
   await op("servers weft-logs srv_9 on", { code: 5 });
   await op("servers weft-logs srv_limits maybe", { code: 3 });
+});
+await step("a credential after a percent sign in a log line is in nothing that reaches PostHog", async () => {
+  const headers = { authorization: `Bearer ${POSTHOG.agent}`, "content-type": "application/json" };
+  const said = ["ada@example.com%5Bearer %60a b%60hunter2%3At", "load 5%5bearer%20hunter2", "load %2eyJhbGci%2Bhunter2", "that was all of them"];
+  const lines = said.map((message) => ({ at: Date.now(), level: "warn", module: "weft_agent::freeze", message }));
+  const body = JSON.stringify({ server: "srv_limits", program: "agent", release: "0.1.20", lines });
+  equal((await ask(`${AT}/v1/agent/weft-lines`, { method: "POST", who: "an agent", headers, body })).status, 200, "the lines");
+  const got = () => fs.readFileSync(POSTHOG.got, "utf8");
+  await until("the last line to reach PostHog", async () => got().includes("that was all of them"), { timeout: 20_000 });
+  includes(got(), "[email] [token]");
+  includes(got(), "load 5%5bearer%20[token]");
+  check(!got().includes("hunter2"), "a part of a credential was sent");
 });
 await step("the vercel.json check tells PostHog which settings Weft does not support, and no file or domain", async () => {
   const theirs = { functions: { "api/li-billing.ts": { runtime: "edge" } }, "shop.li-corp.com": 1 };

@@ -12,9 +12,11 @@
 # Each starts from nothing, prints each command and what came back, says how long each app was not answered, and exits 1
 # if something that must hold did not. `cut` takes about fourteen minutes, `stop` about four, `moves` about an hour and
 # `moves 1` a quarter of one: the waits are Weft's own. WEFT_E2E_PROFILE=<folder> takes the programs in target/<folder>.
-# As root, with iproute2 and Postgres; it wipes $WEFT_E2E first and stops what it started. KEEP=1 leaves it all up, and
-# `tools/e2e/edge.sh down` then stops it. 95.217.0.0/24 is this machine's own meanwhile: Weft asks no router at an
-# address that is not public (decision 0177), so the servers have addresses that look it.
+# As root, with iproute2 and Postgres. Two may run at once, and one beside a stack of up.sh: each has a view of the
+# machine of its own (`own_view`), with its stack in the /tmp/weft-e2e there, and all of it goes as the script ends.
+# KEEP=1 runs it on the machine itself, one at a time, wipes $WEFT_E2E there first and leaves it all up, and
+# `tools/e2e/edge.sh down` then stops it. 95.217.0.0/24 is its own meanwhile: Weft asks no router at an address that is
+# not public (decision 0177), so the servers have addresses that look it.
 set -u
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 export WEFT_E2E=${WEFT_E2E:-/tmp/weft-e2e}
@@ -337,14 +339,53 @@ moves() { # [1]: the first move alone
   weft servers list; weft edge; weft activity
 }
 
+# ---- a view of the machine of its own ---------------------------------------------------------------------------------
+own_view() { # <argument>...: runs this script in one: networks, processes, shared memory and mounts, all gone with its first program
+  local kinds=(--net --mount --pid --ipc --fork --mount-proc --kill-child --propagation private) why
+  why=$(unshare "${kinds[@]}" true 2>&1) || { no_view "$why"; exit 2; }
+  # The first program there takes no signal but this from outside, and `unshare` none at all while it waits for it.
+  trap 'for view in $(jobs -p); do pkill -KILL -P "$view" || kill -KILL "$view"; wait "$view"; done 2>/dev/null' EXIT
+  # `unshare` complains of itself when what it waits for is killed: only the script there says its errors.
+  WEFT_E2E_OWN_VIEW=1 unshare "${kinds[@]}" "$ROOT/tools/e2e/edge.sh" "$@" 3>&2 2>/dev/null &
+  wait $!; exit
+}
+no_view() { echo "tools/e2e/edge.sh makes a view of the machine of its own, and cannot here, so nothing was started: $1"; } # <why>
+furnish() { # what is this run's alone there: /tmp but for the programs, /dev/shm, and the folders the loop below names
+  local keep=("$ROOT") held=() programs at one
+  programs=$(readlink -f "$BIN") && case $programs in "$ROOT"/*) ;; /tmp/*) [ ! -d "$programs" ] || keep+=("$programs") ;; esac
+  # Held open, they are still there to be mounted once the new /tmp is over them.
+  for at in "${!keep[@]}"; do exec {one}<"${keep[at]}" && held[at]=$one || return; done
+  mount -t tmpfs tmpfs /dev/shm && mount -t tmpfs -o mode=1777 tmpfs /tmp || return
+  for at in "${!keep[@]}"; do
+    case ${keep[at]} in /tmp/*) mkdir -p "${keep[at]}" && mount -c --bind "/proc/self/fd/${held[at]}" "${keep[at]}" || return ;; esac
+    one=${held[at]}; exec {one}<&-
+  done
+  # The networks' names, the edge's program, and the units an agent of root's writes to. The folder may not be there, and
+  # nothing is to be made on the machine: what is beside it shows through.
+  for at in /run/netns /usr/local/lib/weft /etc/systemd/system; do
+    [ -d "${at%/*}" ] || continue
+    one=/tmp/.view$at; mkdir -p "$one/upper" "$one/work" &&
+      mount -t overlay -o "lowerdir=${at%/*},upperdir=$one/upper,workdir=$one/work" overlay "${at%/*}" &&
+      mkdir -p "$at" && mount -t tmpfs -o mode=0755 tmpfs "$at" || return
+  done
+  ip link set lo up
+}
+
 case "${1:-}" in
   cut | stop | moves) ;;
   down) down; exit ;;
   *) sed -n '2,20s/^# \{0,1\}//p' "$0"; exit 2 ;;
 esac
 [ "$(id -u)" = 0 ] || { echo "tools/e2e/edge.sh needs root: it makes networks for the servers"; exit 2; }
-[ "${KEEP:-0}" = 1 ] || trap down EXIT
 trap 'exit 143' INT TERM
+if [ "${KEEP:-0}" != 1 ]; then
+  [ "$$ ${WEFT_E2E_OWN_VIEW:-}" = "1 1" ] || { ROOT=$(cd "$ROOT" && pwd -P); own_view "$@"; }
+  exec 2>&3 3>&-
+  unset WEFT_E2E_OWN_VIEW TMPDIR
+  # The machine's own settings for git may name a program in its /tmp, as a cloud session's do to sign commits.
+  export WEFT_E2E=/tmp/weft-e2e GIT_CONFIG_GLOBAL=/dev/null; E=$WEFT_E2E
+  why=$( (furnish) 2>&1) || { no_view "$why"; exit 2; }
+fi
 start "$1"
 case "$1" in cut) cut ;; stop) halted ;; moves) moves "${2:-}" ;; esac
 summary

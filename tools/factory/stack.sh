@@ -61,10 +61,11 @@ exec 9>"$PG.lock"
 flock -n 9 || refuse "another stack.sh is at work on this machine. Next: wait for it to end, and run this again"
 
 # What runs of the stack, whichever checkout it is from: `<pid> <checkout> <folder of its programs> <name>`. up.sh starts
-# everything in $E and by its full path, which stays the same when a build puts a new file there.
+# everything in $E and by its full path, which stays the same when a build puts a new file there. Of this process namespace
+# alone: tools/e2e/edge.sh runs a stack in one of its own.
 running() {
   local pid cwd path args
-  for pid in $(pgrep -f '^(node )?/[^ ]*/(target/[^ /]+/weft-(control-plane|agent|router)|tools/e2e/[a-z0-9-]+\.mjs)( |$)'); do
+  for pid in $(pgrep --ns=$$ --nslist=pid -f '^(node )?/[^ ]*/(target/[^ /]+/weft-(control-plane|agent|router)|tools/e2e/[a-z0-9-]+\.mjs)( |$)'); do
     cwd=$(readlink "/proc/$pid/cwd") && [ "${cwd% (deleted)}" = "$E" ] && mapfile -d '' args <"/proc/$pid/cmdline" || continue
     path=${args[0]:-}
     case $path in
