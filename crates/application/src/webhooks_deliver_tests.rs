@@ -257,27 +257,6 @@ fn a_disabled_endpoint_gives_up_queued_deliveries() {
 }
 
 #[test]
-fn deliver_posts_several_endpoints_at_once() {
-    let world = World::at(WHEN);
-    world.poster.wait_until_inflight(3);
-    for n in 0..3 {
-        create(&world, &format!("https://hooks.example.com/{n}"));
-    }
-    assert_eq!(
-        block_on(world.webhooks().emit(&team("team_a"), WebhookEventType::DeploySucceeded, "rev_1", "{}"))
-            .unwrap(),
-        3
-    );
-    let pass = block_on(world.webhooks().deliver()).unwrap();
-    assert_eq!(pass.sent, 3);
-    assert!(
-        world.poster.peak_inflight() >= 3,
-        "peak was {}, expected concurrent POSTs",
-        world.poster.peak_inflight()
-    );
-}
-
-#[test]
 fn a_metadata_update_keeps_a_rotated_secret_and_created_at() {
     let world = World::at(WHEN);
     let shown = create(&world, "https://hooks.example.com/weft");

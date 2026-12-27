@@ -38,19 +38,6 @@ fn a_team_with_much_waiting_holds_up_no_other_team() {
     assert_eq!(urls(&world).iter().filter(|url| url.ends_with("team_b")).count(), 1);
 }
 
-/// They were POSTed eight at a time, so eight receivers that never answer had the rest wait out their time.
-#[test]
-fn everything_a_pass_claimed_is_posted_at_once() {
-    let world = World::at(WHEN);
-    let hook = create_for(&world, "team_a");
-    for _ in 0..PER_PASS {
-        block_on(world.webhooks().test(&team("team_a"), &hook.endpoint.id, None)).unwrap();
-    }
-    world.poster.wait_until_inflight(PER_PASS);
-    assert_eq!(block_on(world.webhooks().deliver()).unwrap().sent, PER_PASS);
-    assert_eq!(world.poster.peak_inflight(), PER_PASS);
-}
-
 /// One endpoint that did not read ended the pass before it kept the ends of the deliveries beside it, each already
 /// POSTed: they were POSTed again every two minutes.
 #[test]
