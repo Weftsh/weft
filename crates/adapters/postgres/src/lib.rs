@@ -22,6 +22,7 @@ mod connections;
 mod deleted_branches;
 mod delivery_look;
 mod deployments;
+mod deployments_history;
 mod deployments_named;
 mod deployments_removed;
 mod deployments_row;

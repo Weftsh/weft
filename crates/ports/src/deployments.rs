@@ -172,6 +172,20 @@ pub trait DeploymentStore: Send + Sync {
         project: &ProjectId,
     ) -> impl Future<Output = Result<ProductionAlias, DeploymentStoreError>> + Send;
 
+    /// A project's alias with its deployments, newest first, as `alias` and `revisions` give them. This reads the alias
+    /// first and then the deployments, never the other way around: a removal in between has moved the alias on already,
+    /// so a write that rests on both would go through (`must-fail-read-first` of `specs/tla/PreviewRemoval.tla`). A store
+    /// that can answer in one read does so instead. An alias that cannot be read fails it: never nothing in production.
+    fn history(
+        &self,
+        project: &ProjectId,
+    ) -> impl Future<Output = Result<(ProductionAlias, Vec<Revision>), DeploymentStoreError>> + Send {
+        async move {
+            let alias = self.alias(project).await?;
+            Ok((alias, self.revisions(project).await?))
+        }
+    }
+
     fn save_alias(
         &self,
         project: &ProjectId,
