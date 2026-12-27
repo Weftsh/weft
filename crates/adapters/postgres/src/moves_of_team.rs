@@ -1,12 +1,12 @@
 //! A team's moves, each read in one query of its rows alone: those a server's routing table needs (decision 0162), and
-//! the newest of each app (decision 0246).
+//! the newest of each app (decision 0246). And one app's moves for memory that were cancelled (decision 0257).
 
-use weft_domain::{EnvTarget, Move, ProjectId, ServerId, TeamId};
+use weft_domain::{EnvTarget, Move, MoveCause, ProjectId, ServerId, TeamId, Timestamp};
 use weft_ports::ServerStoreError;
 
 use super::{MoveRow, read};
 use crate::servers::unavailable;
-use crate::{PgStores, readable};
+use crate::{PgStores, millis, readable};
 
 pub(super) async fn moving_in(stores: &PgStores, team: &TeamId) -> Result<Vec<Move>, ServerStoreError> {
     let rows: Vec<MoveRow> = sqlx::query_as(concat!(
@@ -61,3 +61,32 @@ pub(super) async fn last_moves(
     .map_err(unavailable)?;
     Ok(readable(rows, read))
 }
+
+/// Found by the index `moves_of_app`: an app has few moves, over or not.
+const CANCELLED: &str = concat!(
+    "SELECT ",
+    move_columns!(),
+    " FROM moves WHERE project = $1 AND environment = $2 AND cause = $3 AND phase = 'cancelled' \
+     AND changed_at >= $4 ORDER BY changed_at DESC, id DESC"
+);
+
+pub(super) async fn cancelled_for_memory(
+    stores: &PgStores,
+    project: &ProjectId,
+    environment: EnvTarget,
+    since: Timestamp,
+) -> Result<Vec<Move>, ServerStoreError> {
+    let rows: Vec<MoveRow> = sqlx::query_as(CANCELLED)
+        .bind(project.as_str())
+        .bind(environment.as_str())
+        .bind(MoveCause::Memory.as_str())
+        .bind(millis(since))
+        .fetch_all(&stores.pool)
+        .await
+        .map_err(unavailable)?;
+    Ok(readable(rows, read))
+}
+
+#[cfg(test)]
+#[path = "moves_of_team_tests.rs"]
+mod tests;
