@@ -16,7 +16,7 @@ use weft_ports::{AppStateStore, AppStateStoreError, Clock, ServerStore};
 
 use super::agent_caller::AgentCaller;
 use super::failure::Failure;
-use super::metrics::known_deployments;
+use super::metrics::{known_deployments, pair};
 use crate::state::{AppState, Stores};
 
 /// How long a server's word on its apps holds: three times how often an agent says it all, changed or not.
@@ -40,29 +40,21 @@ pub(super) async fn record<S: Stores>(
 ) -> Result<Json<serde_json::Value>, Failure> {
     let Json(report) = body?;
     let server = agent.speaking_for(&state, &report.server).await?;
-    let mut by_project: BTreeMap<String, Vec<weft_contracts::ReportedApp>> = BTreeMap::new();
-    for app in report.apps {
-        by_project.entry(app.project.to_string()).or_default().push(app);
-    }
     let ours = state.projects().list(&agent.team).await?;
+    let named = report.apps.iter().filter_map(|app| pair(&app.project, &app.revision));
+    let known = known_deployments(&state, &ours, named).await?;
     let mut apps = Vec::new();
-    for (project, said) in by_project {
-        let Some(project) = ProjectId::parse(&project).ok().filter(|id| ours.iter().any(|p| p.id == *id))
-        else {
-            continue;
-        };
-        let known = known_deployments(&state, &project, said.iter().map(|a| a.revision.as_str())).await?;
-        for app in said.into_iter().filter(|a| known.contains(a.revision.as_str())) {
-            let Some(awake) = Awake::parse(&app.state) else { continue };
-            apps.push(ServerApp {
-                project: project.clone(),
-                revision: app.revision.into(),
-                awake,
-                last_visit: app.last_visit.map(Timestamp::from_millis),
-                freeze_after: app.freeze_after_seconds.map(std::time::Duration::from_secs),
-                stands_in_for: app.stands_in_for.and_then(weft_contracts::ReportedStandIn::kept),
-            });
-        }
+    for app in report.apps {
+        let named = pair(&app.project, &app.revision).filter(|pair| known.contains(pair));
+        let (Some((project, revision)), Some(awake)) = (named, Awake::parse(&app.state)) else { continue };
+        apps.push(ServerApp {
+            project,
+            revision: revision.to_string(),
+            awake,
+            last_visit: app.last_visit.map(Timestamp::from_millis),
+            freeze_after: app.freeze_after_seconds.map(std::time::Duration::from_secs),
+            stands_in_for: app.stands_in_for.and_then(weft_contracts::ReportedStandIn::kept),
+        });
     }
     let kept = apps.len();
     let said = ServerApps { server, at: state.clock.now(), apps, tls: report.tls };

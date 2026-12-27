@@ -12,7 +12,7 @@ use weft_ports::{Clock, DiskWriteStore, DiskWriteStoreError};
 
 use super::agent_caller::AgentCaller;
 use super::failure::Failure;
-use super::metrics::known_deployments;
+use super::metrics::{known_deployments, pair};
 use crate::state::{AppState, Stores};
 
 /// How long a server's word on its apps holds: twice how often an agent sends all it has.
@@ -34,21 +34,18 @@ pub(super) async fn record<S: Stores>(
 ) -> Result<Json<serde_json::Value>, Failure> {
     let Json(report) = body?;
     agent.as_server(&report.server)?;
-    let mut by_project: BTreeMap<String, Vec<(String, DiskWrites)>> = BTreeMap::new();
-    for app in report.apps {
-        by_project.entry(app.project.into()).or_default().push((app.revision.into(), app.writes));
-    }
     let ours = state.projects().list(&agent.team).await?;
+    let named = report.apps.iter().filter_map(|app| pair(&app.project, &app.revision));
+    let known = known_deployments(&state, &ours, named).await?;
+    let mut by_project: BTreeMap<ProjectId, Vec<(String, DiskWrites)>> = BTreeMap::new();
+    for app in report.apps {
+        let named = pair(&app.project, &app.revision).filter(|pair| known.contains(pair));
+        let Some((project, revision)) = named else { continue };
+        by_project.entry(project).or_default().push((revision.to_string(), app.writes));
+    }
     let now = state.clock.now().as_millis();
     let mut kept = 0;
     for (project, measured) in by_project {
-        let Some(project) = ProjectId::parse(&project).ok().filter(|id| ours.iter().any(|p| p.id == *id))
-        else {
-            continue;
-        };
-        let known = known_deployments(&state, &project, measured.iter().map(|(r, _)| r.as_str())).await?;
-        let measured: Vec<_> =
-            measured.into_iter().filter(|(revision, _)| known.contains(revision)).collect();
         kept += measured.len();
         state.disk_writes.record(&project, &report.server, measured, now).await?;
     }

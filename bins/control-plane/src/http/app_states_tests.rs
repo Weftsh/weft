@@ -162,6 +162,24 @@ async fn keeps_nothing_of_a_revision_not_the_projects_or_a_state_that_is_not_one
     assert_eq!(app_of(&app).await, Value::Null);
 }
 
+/// Both projects are the team's own, so only the pair says that a deployment is not the project's.
+#[tokio::test]
+async fn keeps_nothing_of_a_deployment_named_under_another_project_of_the_team() {
+    let (app, shop, revision, _) = shop(&Arc::new(ManualClock::at(1_000_000))).await;
+    let made = json!({"name": "blog", "repo": "acme/blog"});
+    let (_, blog) = authed(&app, Method::POST, "/v1/projects", Some(made)).await;
+    let (_, started) = authed(&app, Method::POST, "/v1/projects/blog/deployments", None).await;
+    let (blog, post) = (blog["id"].as_str().unwrap(), started["id"].as_str().unwrap());
+    let apps = [
+        said(blog, &revision, "running", None, None),
+        said(&shop, post, "running", None, None),
+        said(&shop, &revision, "frozen", None, None),
+    ];
+    let (_, kept) = agent(&app, "/v1/agent/apps", json!({"server": "srv_1", "apps": apps})).await;
+    assert_eq!(kept["kept"].as_u64(), Some(1), "{kept}");
+    assert_eq!(app_of(&app).await["state"], "frozen");
+}
+
 #[tokio::test]
 async fn another_teams_server_says_nothing_of_this_teams_deployments() {
     let clock = Arc::new(ManualClock::at(1_000_000));

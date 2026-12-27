@@ -22,6 +22,13 @@ async fn project_id(app: &axum::Router, name: &str) -> String {
     project["id"].as_str().unwrap().to_owned()
 }
 
+/// A second project of the team, `blog`, with a deployment: their ids.
+async fn blog(app: &axum::Router) -> (String, String) {
+    authed(app, Method::POST, "/v1/projects", Some(json!({"name": "blog", "repo": "acme/blog"}))).await;
+    let (_, started) = authed(app, Method::POST, "/v1/projects/blog/deployments", None).await;
+    (project_id(app, "blog").await, started["id"].as_str().unwrap().to_owned())
+}
+
 fn minute(project: &str, revision: &str, at: u64, requests: u64) -> Value {
     json!({"project": project, "revision": revision, "minute": at, "totals": {
         "requests": requests, "ok": requests, "redirects": 0, "client_errors": 0, "server_errors": 0,
@@ -114,6 +121,25 @@ async fn keeps_no_minutes_for_a_revision_that_is_not_one_of_the_projects_deploym
         made_up.chain([minute(&shop, "not an id", NOW, 1), minute(&shop, &ids[0], NOW, 7)]).collect();
     let (_, kept) = agent(&app, "/v1/agent/metrics", json!({"server": "srv_1", "minutes": minutes})).await;
     assert_eq!(kept["kept"].as_u64(), Some(1));
+}
+
+/// Both projects are the team's own, so only the pair says that a deployment is not the project's.
+#[tokio::test]
+async fn keeps_no_minutes_of_a_deployment_named_under_another_project_of_the_team() {
+    let (app, ids) = project_with_builds(&[("main", true)]).await;
+    let (shop, (blog, post)) = (project_id(&app, "shop").await, blog(&app).await);
+    let minutes = [
+        minute(&blog, &ids[0], NOW, 5),
+        minute(&shop, &post, NOW, 6),
+        minute(&shop, &ids[0], NOW, 7),
+        minute(&blog, &post, NOW, 8),
+    ];
+    let (_, kept) = agent(&app, "/v1/agent/metrics", json!({"server": "srv_1", "minutes": minutes})).await;
+    assert_eq!(kept["kept"].as_u64(), Some(2), "{kept}");
+    for (name, its) in [("shop", 7), ("blog", 8)] {
+        let (_, view) = authed(&app, Method::GET, &format!("/v1/projects/{name}/metrics"), None).await;
+        assert_eq!(requests(&view), [(NOW, its)], "{name}");
+    }
 }
 
 /// A server's clock decides nothing of what is kept: only this control plane's does.

@@ -9,7 +9,7 @@ use serde::Deserialize;
 use weft_adapter_postgres::ProjectMetrics;
 use weft_application::{DeployError, Metrics, ProjectError, metrics};
 use weft_contracts::{ErrorCode, FullestView, MetricBatch, MetricsView, MinuteView};
-use weft_domain::{EnvTarget, ProjectId, ProjectSlug, Revision, RevisionId, routed_as};
+use weft_domain::{EnvTarget, Project, ProjectId, ProjectSlug, Revision, RevisionId, routed_as};
 use weft_ports::{Clock, DeploymentStore, MetricRow};
 
 use super::Team;
@@ -84,38 +84,41 @@ pub(super) async fn record<S: Stores>(
 ) -> Result<Json<serde_json::Value>, Failure> {
     let Json(batch) = body?;
     agent.as_server(&batch.server)?;
-    let mut by_project: BTreeMap<String, Vec<MetricRow>> = BTreeMap::new();
+    let ours = state.projects().list(&agent.team).await?;
+    let named = batch.minutes.iter().filter_map(|minute| pair(&minute.project, &minute.revision));
+    let known = known_deployments(&state, &ours, named).await?;
+    let mut by_project: BTreeMap<ProjectId, Vec<MetricRow>> = BTreeMap::new();
     for minute in batch.minutes {
-        by_project.entry(minute.project.into()).or_default().push(MetricRow {
-            revision: minute.revision.into(),
+        let named = pair(&minute.project, &minute.revision).filter(|pair| known.contains(pair));
+        let Some((project, revision)) = named else { continue };
+        by_project.entry(project).or_default().push(MetricRow {
+            revision: revision.to_string(),
             server: batch.server.to_string(),
             minute: minute.minute,
             totals: minute.totals,
         });
     }
-    let ours = state.projects().list(&agent.team).await?;
     let metrics = Metrics { store: &*state.metrics };
     let mut kept = 0;
     for (project, rows) in by_project {
-        let Some(project) = ProjectId::parse(&project).ok().filter(|id| ours.iter().any(|p| p.id == *id))
-        else {
-            continue;
-        };
-        let known = known_deployments(&state, &project, rows.iter().map(|row| row.revision.as_str())).await?;
-        let rows: Vec<MetricRow> = rows.into_iter().filter(|row| known.contains(&row.revision)).collect();
         kept += metrics.record(&project, rows, state.clock.now()).await?;
     }
     Ok(Json(serde_json::json!({ "kept": kept })))
 }
 
-/// The revisions among `revisions` that are deployments of `project`, asked of the store once however many a server
-/// names.
+/// The project and the deployment that a line of a server's report names, where both are ids.
+pub(super) fn pair(project: &str, revision: &str) -> Option<(ProjectId, RevisionId)> {
+    ProjectId::parse(project).ok().zip(RevisionId::parse(revision).ok())
+}
+
+/// Those of `named` that are one of the projects `ours` and a deployment of that project, asked of the store once
+/// however many projects and deployments a server's report names.
 pub(super) async fn known_deployments<S: Stores>(
     state: &AppState<S>,
-    project: &ProjectId,
-    revisions: impl Iterator<Item = &str>,
-) -> Result<BTreeSet<String>, Failure> {
-    let named: BTreeSet<RevisionId> = revisions.filter_map(|id| RevisionId::parse(id).ok()).collect();
-    let known = state.deployments.known(project, &named).await.map_err(DeployError::from)?;
-    Ok(known.iter().map(ToString::to_string).collect())
+    ours: &[Project],
+    named: impl Iterator<Item = (ProjectId, RevisionId)>,
+) -> Result<BTreeSet<(ProjectId, RevisionId)>, Failure> {
+    let ours: BTreeSet<&ProjectId> = ours.iter().map(|project| &project.id).collect();
+    let named = named.filter(|(project, _)| ours.contains(project)).collect();
+    Ok(state.deployments.known(&named).await.map_err(DeployError::from)?)
 }

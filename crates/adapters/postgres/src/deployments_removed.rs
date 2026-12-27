@@ -1,4 +1,5 @@
-//! Removing a branch's deployments (decision 0258; `Remove` in `specs/tla/PreviewRemoval.tla`).
+//! Removing a branch's deployments (decision 0258; `Remove` in `specs/tla/PreviewRemoval.tla`), and which of the many
+//! that a server names are building, removed, gone, or their project's at all.
 
 use std::collections::BTreeSet;
 
@@ -26,6 +27,10 @@ const GONE: &str = "SELECT r.project, r.id FROM unnest($1::text[], $2::text[]) A
      LEFT JOIN aliases a ON a.project = r.project \
      WHERE r.removed_at IS NOT NULL AND a.current IS DISTINCT FROM r.id AND r.id <> ALL (COALESCE(a.previous, '{}'))";
 
+/// Those of the pairs `$1` and `$2` name that are a project and a deployment of it.
+const KNOWN: &str = "SELECT r.project, r.id FROM unnest($1::text[], $2::text[]) AS named (project, id) \
+     JOIN revisions r ON r.project = named.project AND r.id = named.id";
+
 impl PgStores {
     /// Which of `named`, each of one of `projects`, are still building.
     pub(crate) async fn building_among(
@@ -51,20 +56,36 @@ impl PgStores {
         &self,
         named: &BTreeSet<(ProjectId, RevisionId)>,
     ) -> Result<BTreeSet<(ProjectId, RevisionId)>, DeploymentStoreError> {
+        self.pairs_among(GONE, named).await
+    }
+
+    /// Which of `named`, each with its project, are that project's: one statement, or none where nothing is named.
+    pub(crate) async fn known_among(
+        &self,
+        named: &BTreeSet<(ProjectId, RevisionId)>,
+    ) -> Result<BTreeSet<(ProjectId, RevisionId)>, DeploymentStoreError> {
+        if named.is_empty() {
+            return Ok(BTreeSet::new());
+        }
+        self.pairs_among(KNOWN, named).await
+    }
+
+    /// Those of `named` that `asked` answers, which takes their projects and their ids as two lists.
+    async fn pairs_among(
+        &self,
+        asked: &'static str,
+        named: &BTreeSet<(ProjectId, RevisionId)>,
+    ) -> Result<BTreeSet<(ProjectId, RevisionId)>, DeploymentStoreError> {
         let (projects, ids): (Vec<&str>, Vec<&str>) =
             named.iter().map(|(project, id)| (project.as_str(), id.as_str())).unzip();
-        let gone: BTreeSet<(String, String)> = sqlx::query_as(GONE)
+        let rows: Vec<(String, String)> = sqlx::query_as(asked)
             .bind(projects)
             .bind(ids)
             .fetch_all(&self.pool)
             .await
-            .map_err(unavailable)?
-            .into_iter()
-            .collect();
-        let is_gone = |(project, id): &&(ProjectId, RevisionId)| {
-            gone.iter().any(|(of, found)| of == project.as_str() && found == id.as_str())
-        };
-        Ok(named.iter().filter(is_gone).cloned().collect())
+            .map_err(unavailable)?;
+        let found: BTreeSet<(&str, &str)> = rows.iter().map(|(of, id)| (of.as_str(), id.as_str())).collect();
+        Ok(named.iter().filter(|(of, id)| found.contains(&(of.as_str(), id.as_str()))).cloned().collect())
     }
 
     /// Which of `named`, each of one of `projects`, were removed.

@@ -38,18 +38,18 @@ const DELIVERIES: Route = (Method::Post, "/v1/agent/deliveries/claim");
 /// The claim that is held while a build of the team waits that its server cannot take.
 const WHILE_ONE_WAITS: &str = "a claim held while a build waits";
 
-/// Each call a server repeats, with what it costs for a team of 1 server and 1 project, and of 50 and 50,
-/// which is the same today. A report is of the one app the server serves: each app more adds to what those of apps,
-/// metrics, disk and log lines cost, whatever the size of the team.
+/// Each call a server repeats, with what it costs for a team of 1 server and 1 project, and of 50 and 50. A report names
+/// every app of the team. Three still keep what it says project by project, so they cost more for fifty: the disk's
+/// measures until #1100, the minutes until #1101 and the log lines until #1102.
 const AGENT_CALLS: [Call; 12] = [
     ("the routing table", (Method::Get, "/v1/agent/routes"), (4, 4), (4, 4)),
     ("a held claim", CLAIM, (19, 16), (19, 16)),
     (WHILE_ONE_WAITS, CLAIM, (31, 28), (31, 28)),
     ("a held deliveries claim", DELIVERIES, (2, 2), (2, 2)),
     ("the apps' states", weft_contracts::APPS_ROUTE, (10, 7), (10, 7)),
-    ("metrics", (Method::Post, "/v1/agent/metrics"), (7, 5), (7, 5)),
-    ("disk", (Method::Post, "/v1/agent/disk"), (7, 5), (7, 5)),
-    ("log lines", (Method::Post, "/v1/agent/logs"), (6, 4), (6, 4)),
+    ("metrics", (Method::Post, "/v1/agent/metrics"), (7, 5), (203, 103)),
+    ("disk", (Method::Post, "/v1/agent/disk"), (7, 5), (203, 103)),
+    ("log lines", (Method::Post, "/v1/agent/logs"), (6, 4), (202, 102)),
     ("hygiene", weft_contracts::HYGIENE_ROUTE, (6, 3), (6, 3)),
     ("which builds are gone", weft_contracts::gone_builds::GONE_BUILDS_ROUTE, (3, 3), (3, 3)),
     ("the team's bucket", (Method::Get, "/v1/agent/storage"), (2, 2), (2, 2)),
@@ -135,7 +135,7 @@ async fn hold(size: usize, late: Duration, numbers: fn(Call) -> Cost) {
         if call == WHILE_ONE_WAITS {
             waiting = teams::deployed(&state, teams::PROJECT, 3).await;
         }
-        let made = count(&database, late, call, route).await;
+        let made = count(&database, size, late, call, route).await;
         if call == WHILE_ONE_WAITS {
             still_waits(&state, &waiting).await;
             run(&database, nothing_waits).await;
@@ -161,7 +161,7 @@ async fn still_waits(state: &AppState<Postgres>, builds: &[RevisionId]) {
 /// What `call` costs srv_octocat_0, but for the statements a connection prepares as it first runs them: which one gets
 /// which is chance, so no number of calls before is sure to have prepared them all. Counted until each connection is back
 /// in the pool.
-async fn count(database: &str, late: Duration, call: &str, (method, path): Route) -> Counted {
+async fn count(database: &str, size: usize, late: Duration, call: &str, (method, path): Route) -> Counted {
     let relay = Relay::late(database, late).await;
     // One opened while a call waits is given back unused where another was back first, and its pings would be the call's.
     let shares = Shares::default().all_kept();
@@ -195,32 +195,40 @@ async fn count(database: &str, late: Duration, call: &str, (method, path): Route
     let began = Instant::now();
     let (answer, mut made) = ask(&body).await;
     assert!(!held || began.elapsed() >= Duration::from_secs(1), "{call} was not held");
-    did_its_work(call, path, held, &answer);
+    did_its_work(call, path, held, size, &answer);
     made.trips.retain(|trip| !matches!(trip, Trip::Prepared(_)));
     made
 }
 
-/// Holds `answer` to what a call that did all its work is told: one that was refused its work costs less.
-fn did_its_work(call: &str, path: &str, held: bool, answer: &Value) {
+/// Holds `answer` to what a call that did all its work is told, of a team of `size`: one that was refused its work, or
+/// a part of it, costs less.
+fn did_its_work(call: &str, path: &str, held: bool, size: usize, answer: &Value) {
     if held {
         assert!(*answer == json!({}) || *answer == json!({"deliveries": []}), "{call}: {answer}");
     } else if path == WEFT_LINES_ROUTE.1 {
         assert_eq!(*answer, json!({"lines_from": "warn"}), "{call}: its server is not switched on");
     } else if let Some(kept) = answer.get("kept") {
-        assert!(*kept == json!(1) || *kept == json!(true), "{call}: {answer}");
+        assert!(*kept == json!(size) || *kept == json!(true), "{call}: {answer}");
     }
 }
 
 /// What srv_octocat_0's agent sends to `path`, where it sends anything: a claim held for a second with the routing table
-/// `etag` names, or a report of the one app it serves.
+/// `etag` names, or a report of the team's apps, each by its production.
 async fn body(state: &AppState<Postgres>, path: &str, etag: &str) -> Option<Value> {
     let team = TeamId::parse("team_octocat").unwrap();
-    let project = state.projects().get(&team, teams::PROJECT).await.unwrap().id;
-    let revision = state.deployments().list(&project).await.unwrap().production.unwrap();
-    let of_app = |list: &str, mut said: Value| {
-        said["project"] = json!(project.as_str());
-        said["revision"] = json!(revision.as_str());
-        Some(json!({"server": SERVER, list: [said]}))
+    let mut apps = Vec::new();
+    for project in state.projects().list(&team).await.unwrap() {
+        let production = state.deployments().list(&project.id).await.unwrap().production.unwrap();
+        apps.push((project.id.to_string(), production.to_string()));
+    }
+    let of_apps = |list: &str, said: Value| {
+        let of = |(project, revision): &(String, String)| {
+            let mut said = said.clone();
+            said["project"] = json!(project);
+            said["revision"] = json!(revision);
+            said
+        };
+        Some(json!({"server": SERVER, list: apps.iter().map(of).collect::<Vec<_>>()}))
     };
     match path {
         "/v1/agent/claim" => Some(json!({
@@ -229,14 +237,14 @@ async fn body(state: &AppState<Postgres>, path: &str, etag: &str) -> Option<Valu
             "takes_folders": true, "takes_memory": true, "spreads": true, "wait_seconds": 1, "routes": etag,
         })),
         "/v1/agent/deliveries/claim" => Some(json!({"server": SERVER, "most": 4, "wait_seconds": 1})),
-        "/v1/agent/apps" => of_app("apps", json!({"state": "running"})),
+        "/v1/agent/apps" => of_apps("apps", json!({"state": "running"})),
         "/v1/agent/metrics" => {
             let totals = MinuteTotals { requests: 1, ok: 1, ..MinuteTotals::default() };
-            of_app("minutes", json!({"minute": teams::NOW - teams::NOW % MINUTE_MS, "totals": totals}))
+            of_apps("minutes", json!({"minute": teams::NOW - teams::NOW % MINUTE_MS, "totals": totals}))
         }
-        "/v1/agent/builds/gone" => of_app("builds", json!({})),
-        "/v1/agent/disk" => of_app("apps", json!({"writes": {"files": 1, "bytes": 1}})),
-        "/v1/agent/logs" => of_app("lines", json!({"process": "web", "at": teams::NOW, "text": "ready"})),
+        "/v1/agent/builds/gone" => of_apps("builds", json!({})),
+        "/v1/agent/disk" => of_apps("apps", json!({"writes": {"files": 1, "bytes": 1}})),
+        "/v1/agent/logs" => of_apps("lines", json!({"process": "web", "at": teams::NOW, "text": "ready"})),
         "/v1/agent/hygiene" => {
             let hygiene =
                 json!({"reboot_required": false, "unattended_upgrades": "enabled", "agent_version": VERSION});
