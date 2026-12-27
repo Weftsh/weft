@@ -1,12 +1,15 @@
 // What is written down of a page's buttons is the same from one walk to the next, though the ids of what it lists, and so
 // its order, and the clock are not.
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import test from "node:test";
+import test, { after } from "node:test";
 
-process.env.WALK_OUT ??= path.join(os.tmpdir(), "walk-press");
-process.env.WEFT_E2E ??= path.join(os.tmpdir(), "walk-press-e2e");
+// A folder of this run alone, as `browser.test.mjs` has: one with a name may be another user's.
+const out = fs.mkdtempSync(path.join(os.tmpdir(), "walk-press-"));
+after(() => fs.rmSync(out, { recursive: true, force: true }));
+Object.assign(process.env, { WALK_OUT: path.join(out, "walk"), WEFT_E2E: path.join(out, "e2e") });
 const { caught, named, pressed, timeless, told } = await import("./press.mjs");
 const { close, person } = await import("./browser.mjs");
 const { normalise } = await import("./normalise.mjs");

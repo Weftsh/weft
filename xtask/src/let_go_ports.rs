@@ -41,7 +41,7 @@ pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
 
 /// `text` as code alone, without its comments and what its strings hold, and with nothing but the newlines of what
 /// ships.
-fn test_code(file: &str, text: &str) -> String {
+pub(crate) fn test_code(file: &str, text: &str) -> String {
     let code = blank_literals(&strip_comments_preserving_newlines(text));
     if a_tests_file(file) { code } else { only_tests(&code) }
 }

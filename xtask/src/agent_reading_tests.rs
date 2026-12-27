@@ -1,8 +1,8 @@
 use super::*;
+use crate::temp_folder::TempFolder;
 
-fn root_with(file: &str, text: &str) -> std::path::PathBuf {
-    let root =
-        std::env::temp_dir().join(format!("weft-reading-{}-{}", std::process::id(), file.replace('/', "-")));
+fn root_with(file: &str, text: &str) -> TempFolder {
+    let root = TempFolder::new("reading");
     let path = root.join(file);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, text).unwrap();
@@ -10,10 +10,7 @@ fn root_with(file: &str, text: &str) -> std::path::PathBuf {
 }
 
 fn found(file: &str, text: &str) -> Vec<String> {
-    let root = root_with(file, text);
-    let found = shape(&root, &[file.to_owned()]);
-    std::fs::remove_dir_all(root).unwrap();
-    found
+    shape(&root_with(file, text), &[file.to_owned()])
 }
 
 #[test]
@@ -75,7 +72,6 @@ fn refuses_a_skill_that_names_a_script_that_is_not_there() {
     std::fs::create_dir_all(root.join("tools/factory")).unwrap();
     std::fs::write(root.join("tools/factory/stack.sh"), "").unwrap();
     let missing = shape(&root, &[file.to_owned()]);
-    std::fs::remove_dir_all(root).unwrap();
     assert_eq!(missing, [format!("{file} names tools/factory/pictures.py, which is not there")]);
     for named in
         ["Run ./tools/gone.sh.", "git show origin/main:tools/gone.sh", "tools/gone.sh; tools/gone.sh"]
@@ -115,17 +111,13 @@ fn refuses_two_decisions_with_one_number() {
 
 /// What `shape` says of a repository with these files, by their names and what they hold.
 fn found_in(files: &[(&str, &str)]) -> Vec<String> {
-    static ROOTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let at = ROOTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let root = std::env::temp_dir().join(format!("weft-flows-{}-{at}", std::process::id()));
+    let root = TempFolder::new("flows");
     for (file, text) in files {
         let path = root.join(file);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     }
-    let found = shape(&root, &files.iter().map(|(file, _)| (*file).to_owned()).collect::<Vec<_>>());
-    std::fs::remove_dir_all(root).unwrap();
-    found
+    shape(&root, &files.iter().map(|(file, _)| (*file).to_owned()).collect::<Vec<_>>())
 }
 
 const FLOW_47: &str = "docs/e2e/47-a-custom-domains-dns-record.md";
