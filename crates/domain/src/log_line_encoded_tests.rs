@@ -132,6 +132,32 @@ fn a_percent_sign_that_encodes_nothing_is_left_alone() {
     becomes(&[("50%22", "50[quoted]"), ("50%27", "50%27")]);
 }
 
+#[test]
+fn a_line_that_is_told_by_neither_reading_alone_is_replaced() {
+    // Drawn by a random test below: decoded, `%5B` is a bracket and no `Bearer` follows it, and as it is typed the space
+    // in the quote ends what follows the `Bearer`.
+    becomes(&[("ada@example.com%5Bearer %60a b%60hunter2%3At", "[email] [token]")]);
+}
+
+#[test]
+fn a_percent_sign_before_a_word_does_not_take_its_first_letter_away() {
+    becomes_in_either_case(&[
+        ("load 5%5Bearer%20hunter2", "load 5%5Bearer%20[token]"),
+        ("load 5%5bearer%3Dhunter2", "load 5%5bearer%3D[token]"),
+        // The last byte of a character of two.
+        ("load %C3%Bearer%20hunter2", "load %C3%Bearer%20[token]"),
+        // The start of a key, and what is encoded in the rest of it.
+        ("load %2eyJhbGci%2Bhunter2", "load %2[token]"),
+        ("load 5%5dop_v1_0011%2Fhunter2", "load 5%5[token]"),
+        ("a%5Bearer.example%5D", "a%[host]%5D"),
+    ]);
+    // Only in this case: `%3a` starts no key, and `%3d` before `op_v1_` does.
+    becomes(&[
+        ("load 5%3AKIA0011%2Fhunter2", "load 5%3[token]"),
+        ("WEFT_TOKEN%3Dop_v1_0011 refused", "WEFT_TOKEN%3D[token] refused"),
+    ]);
+}
+
 /// A mark that quotes, as it is typed and as a URL writes it, or none.
 const MARK: &str = "([\"'`]|%22|%27|%60)?";
 /// The same, or a whole quote with a space in it.
@@ -158,6 +184,14 @@ fn known() -> impl Strategy<Value = String> {
         "\"[a-z ]{0,4}\"",
         "https?://[a-z]{1,4}",
         "WEFT_A=[a-z]{1,4}",
+    ]
+}
+
+/// What tells that a credential follows, starting with what can be a digit of an encoded byte.
+fn told_of() -> impl Strategy<Value = String> {
+    prop_oneof![
+        ("Bearer |bearer%20|BEARER%3D", AGAIN).prop_map(|(word, again)| word + &again),
+        "(eyJ|dop_v1_|AKIA)[a-z0-9]{1,9}(%2B|%2f)",
     ]
 }
 
@@ -192,6 +226,14 @@ proptest! {
         word in "Bearer |bearer%20|WEFT_A=|weft_a%3D|__Host-weft_session=", again in AGAIN, after in any_text(),
     ) {
         let once = message(&format!("{before}{mark}{between}{word}{again}hunter2{after}"));
+        prop_assert!(!once.contains("hunter2"), "{once:?}");
+    }
+
+    #[test]
+    fn a_credential_is_never_in_what_comes_out_when_a_percent_sign_takes_its_first_letter(
+        before in any_text(), sign in "(%C3)?%[0-9a-fA-F]?", told in told_of(), after in any_text(),
+    ) {
+        let once = message(&format!("{before}{sign}{told}hunter2{after}"));
         prop_assert!(!once.contains("hunter2"), "{once:?}");
     }
 

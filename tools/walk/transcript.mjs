@@ -94,6 +94,15 @@ const record = (how, what, why, took, guarded) => {
   save();
 };
 /**
+ * The step that runs, for the waits in it (`until`): `by` is when its limit is over and `past` whether it is, `waits` ends
+ * each wait that is on at that moment, `said` is what the first of those was for, and `over` that the step has ended. A wait
+ * that it only begins, for a later step to look at, outlives it.
+ */
+export const within = new AsyncLocalStorage();
+const oneLine = (text) => text.replace(/\s*\n\s*/g, " | ");
+/** How long after its limit a step is ended all the same: `built` asks in that time what became of its deployment. */
+const GRACE = 15_000;
+/**
  * One step: what it checks in plain words, and what does it. `known`: broken on main already, with why; the step
  * still runs, and says so if it now works. `guarded`: it is about who may read, reach or do something, or what must stay
  * hidden, and its name alone is told of it.
@@ -106,25 +115,43 @@ export async function step(what, fn, { known, timeout = 150_000, guarded = false
   state.raw.push("", `== ${what}`);
   const from = Date.now();
   timeout *= PATIENCE;
-  let timer;
-  const late = new Promise((_, no) => {
-    timer = setTimeout(() => no(new Failed(`took longer than ${timeout / 1000} s`)), timeout);
+  let ran = false;
+  // A timer may fire a moment before its time by the clock, and a busy process looks at its timers late: so both are asked.
+  const past = () => ran || Date.now() > its.by;
+  const its = { by: from + timeout, limit: timeout, past, waits: new Set(), said: undefined, over: false };
+  const late = () => new Failed(`took longer than ${timeout / 1000} s${its.said ? `; ${its.said}` : ""}`);
+  const limit = setTimeout(() => {
+    ran = true;
+    for (const end of its.waits) end();
+  }, timeout);
+  let last;
+  const hangs = new Promise((_, no) => {
+    last = setTimeout(() => no(late()), timeout + GRACE * PATIENCE);
   });
   try {
-    const answer = await Promise.race([fn(), late]);
+    const answer = await Promise.race([within.run(its, fn), hangs]);
+    // The time after its limit is for saying why, not for going on.
+    if (past()) throw late();
     record(known ? "ok-now" : "ok", what, known ? `known broken on main (${known}), and it works here` : "", Date.now() - from, guarded);
     return answer;
-  } catch (error) {
+  } catch (thrown) {
+    // What cannot be done here is found out in time: after its limit a step has failed, whatever it says then.
+    const error = thrown instanceof NotHere && past() ? late() : thrown;
     if (error?.whole) write(error.whole);
     if (error instanceof NotHere) record("not-here", what, `not run here: ${error.message}`, Date.now() - from, guarded);
     else {
-      const why = (error instanceof Failed ? error.message : (error.stack ?? String(error))).split("\n").slice(0, 6).join(" | ");
+      const text = error instanceof Failed ? error.message : (error.stack ?? String(error));
+      // What failed after the limit, in a `finally` for one, does not take the place of what the step had waited for.
+      const first = its.said && !oneLine(text).includes(oneLine(its.said)) ? `${its.said}; ` : "";
+      const why = `${first}${text}`.split("\n").slice(0, 6).join(" | ");
       if (known) record("known", what, `known broken on main: ${known} [${why}]`, Date.now() - from, guarded);
       else record("FAIL", what, why, Date.now() - from, guarded);
     }
     return undefined;
   } finally {
-    clearTimeout(timer);
+    its.over = true;
+    clearTimeout(limit);
+    clearTimeout(last);
   }
 }
 export function done() {
