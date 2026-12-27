@@ -39,7 +39,9 @@ in this order, every time. None is optional because a change feels small or urge
    a script on the API), drive the real program once. Each core flow is scripted in a file of
    its own, listed in `docs/e2e.md`: run the ones a change touches, and record each run in its flow's file.
 8. **Commit one change**, with a message that says why. In the same commit, fix any doc the change makes untrue:
-   `CLAUDE.md` (its map is generated), `docs/working/`, `README.md`, `specs/README.md`, `docs/`. A change to what a user can do (a
+   `CLAUDE.md` (its map is generated), `docs/working/`, `README.md`, `specs/README.md`, `docs/`. **A rule that changes is
+   changed everywhere at once**: `git grep` the old one's command and words, and give the decision that holds it a dated
+   section, or write the one that replaces it. A change to what a user can do (a
    scenario in `specs/features`, an operation in the contract's catalog) says it in a commit message, in the user's words,
    on one line: `Changelog: <what a user can now do, or what no longer goes wrong>`. Any commit of the pull request may
    carry it; to put it right, a later one has `Changelog: replaces` on a line of its own and the right note after it. The
