@@ -27,6 +27,16 @@ pub enum ClearingError {
     Bucket(#[from] StoreError),
 }
 
+/// A team's bucket as a pass empties it. Whoever waits only so long for one has a type of its own for it.
+pub trait Emptied: Send + Sync {
+    /// Whether it holds nothing more of `one`, once at most `files` of what its app cached are deleted.
+    fn let_go(
+        &self,
+        one: &Uncleared,
+        files: &mut usize,
+    ) -> impl Future<Output = Result<bool, StoreError>> + Send;
+}
+
 #[derive(Debug)]
 pub struct Clearing<'a, D: ?Sized, C: ?Sized> {
     pub deployments: &'a D,
@@ -60,10 +70,10 @@ impl<D: BucketPasses + ?Sized, C: Clock + ?Sized> Clearing<'_, D, C> {
 
     /// Deletes what `bucket`, their team's, holds of the deployments `gone`, and notes each as it is done. One the bucket
     /// does not let go of is not noted, holds up none after it, and is what this says at the end.
-    pub async fn clear<B: BlobStore>(&self, bucket: &B, gone: &[Uncleared]) -> Result<(), ClearingError> {
+    pub async fn clear<B: Emptied>(&self, bucket: &B, gone: &[Uncleared]) -> Result<(), ClearingError> {
         let (mut files, mut left) = (MOST_FILES, Ok(()));
         for one in gone {
-            match clear_one(bucket, one, &mut files).await {
+            match bucket.let_go(one, &mut files).await {
                 Ok(true) => self.deployments.note_pass(one, self.clock.now()).await?,
                 // As many as one pass deletes: the next one goes on from there.
                 Ok(false) => break,
@@ -74,24 +84,25 @@ impl<D: BucketPasses + ?Sized, C: Clock + ?Sized> Clearing<'_, D, C> {
     }
 }
 
-/// Whether `bucket` holds nothing more of `one`, once at most `files` of what its app cached are deleted.
-async fn clear_one<B: BlobStore>(bucket: &B, one: &Uncleared, files: &mut usize) -> Result<bool, StoreError> {
-    for own in KeptObject::each_of(&one.project, &one.revision) {
-        let Some(folder) = own.folder() else {
-            bucket.delete(&own.key()).await?;
-            continue;
-        };
-        let listed = bucket.list_sized(&folder, *files).await?;
-        // Whatever the bucket answers, nothing outside the folder it was asked for.
-        for file in listed.blobs.iter().filter(|file| file.key.as_str().starts_with(&folder)) {
-            bucket.delete(&file.key).await?;
-            *files = files.saturating_sub(1);
+impl<B: BlobStore> Emptied for B {
+    async fn let_go(&self, one: &Uncleared, files: &mut usize) -> Result<bool, StoreError> {
+        for own in KeptObject::each_of(&one.project, &one.revision) {
+            let Some(folder) = own.folder() else {
+                self.delete(&own.key()).await?;
+                continue;
+            };
+            let listed = self.list_sized(&folder, *files).await?;
+            // Whatever the bucket answers, nothing outside the folder it was asked for.
+            for file in listed.blobs.iter().filter(|file| file.key.as_str().starts_with(&folder)) {
+                self.delete(&file.key).await?;
+                *files = files.saturating_sub(1);
+            }
+            if listed.more {
+                return Ok(false);
+            }
         }
-        if listed.more {
-            return Ok(false);
-        }
+        Ok(true)
     }
-    Ok(true)
 }
 
 #[cfg(test)]
