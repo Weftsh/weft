@@ -35,8 +35,8 @@ nowhere else, so what sends lines gets none uncleaned. How they are sent: 0262.
   the last line with a mark that could close it.
 - **Every rule looks at the same text, before any has replaced a thing**, and what overlaps goes as one. A space
   in a quote ends no URL.
-- **Marks percent-encoded once are read**: each rule reads a text as typed, as decoded, and as decoded but for a
-  `%5B` that takes the `B` of `Bearer`. What any finds goes.
+- **Marks percent-encoded once are read**: a rule reads a text typed, decoded, and decoded but for what
+  takes the first letter of `Bearer` or a key. What any finds goes.
 - **One of Weft's own ids leaves as it is** in a field of ids, but never a team's, which can hold a GitHub login (0041):
   what sends the line puts the id of its events (0028) in `team`.
 - **Cleaned until nothing changes**, the cut at 1,000 characters included. A text that still changes after eight more
