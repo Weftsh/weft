@@ -8,8 +8,8 @@
 // Covers: bins/router/src/{moving,handover,hop,hopped,spread_on,crossing} bins/control-plane/src/moving
 // Covers: crates/contracts/src/{agent_moves,agent_spreads,moves} tools/e2e/spread.sh web/dashboard/src/drain-server
 import fs from "node:fs";
-import { address, area, ask, built, check, commit, CP, deploy, done, equal, git, heard, includes, lacks, push, put, quietly, repo, run, sleep, step, until, write } from "../lib.mjs";
-import { newcomer, server } from "../team.mjs";
+import { address, area, built, check, commit, CP, deploy, done, equal, git, heard, includes, lacks, push, put, quietly, repo, run, SCRATCH, sleep, step, TREE, until, write } from "../lib.mjs";
+import { installKey, newcomer, server } from "../team.mjs";
 
 area("drains", "A server drained, with production on a promoted preview", { told: true });
 const app = (version) => `require("http").createServer((q, r) => r.end("${version}\\n")).listen(process.env.PORT);\n`;
@@ -122,8 +122,19 @@ await step("a person drains a server the autoscaler drains: the drain is theirs,
 await hal?.from.stop();
 await hal?.to.stop();
 await step("a day after a move began, its visitors go to a server without a certificate only once the activity log can say so", async () => {
-  // Their agents are stopped, and spoken for here: no server here has a certificate for a name nobody owns.
-  const says = async (at, path, body) => equal((await quietly(() => ask(`${CP}/v1/agent/${path}`, { method: "POST", who: "an agent", headers: { authorization: `Bearer ${at.held()}`, "x-weft-server": at.id, "content-type": "application/json" }, body: JSON.stringify({ server: at.id, ...body }) }))).status, 200, path);
+  // Their agents are stopped, and spoken for here: no server here has a certificate for a name nobody owns. A server's key
+  // is taken only on a call signed with its agent's key pair (decision 0181), so each is installed anew, with a pair of its own.
+  const as = (at) => `${SCRATCH}/as-${at.name}`;
+  for (const at of [hal.to, hal.from]) {
+    const { key } = await installKey(hal.who, at.id);
+    fs.mkdirSync(as(at), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(`${as(at)}/key`, key, { mode: 0o600 });
+  }
+  const says = async (at, path, body) => {
+    fs.writeFileSync(`${as(at)}/body`, JSON.stringify({ server: at.id, ...body }));
+    const { out, all } = await quietly(() => run("node", [`${TREE}/tools/e2e/as-server.mjs`, as(at), "POST", `/v1/agent/${path}`, `${as(at)}/body`], { env: { WEFT_API_URL: CP } }));
+    check(out.startsWith("200\n"), `${path}, as ${at.id}: ${all}`);
+  };
   const host = "dr-bap.example";
   const speak = () => Promise.all([[hal.to, { state: "active", not_after: Date.now() + 9e9 }], [hal.from, { state: "refused", failures: 3, detail: "too many orders" }]].map(async ([at, tls]) => {
     await says(at, "apps", { apps: [], tls: [{ host, ...tls }] });
