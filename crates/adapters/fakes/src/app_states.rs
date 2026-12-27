@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use weft_domain::{ServerApps, ServerId, TeamId, Timestamp};
 use weft_ports::{AppStateStore, AppStateStoreError};
@@ -10,6 +11,8 @@ use crate::lock;
 #[derive(Debug, Default)]
 pub struct MemoryAppStates {
     servers: Mutex<BTreeMap<ServerId, (TeamId, ServerApps)>>,
+    /// Whether they cannot be read (`fail`).
+    unread: AtomicBool,
 }
 
 impl AppStateStore for MemoryAppStates {
@@ -26,6 +29,9 @@ impl AppStateStore for MemoryAppStates {
     }
 
     async fn read(&self, team: &TeamId, since: Timestamp) -> Result<Vec<ServerApps>, AppStateStoreError> {
+        if self.unread.load(Ordering::SeqCst) {
+            return Err(AppStateStoreError::Unavailable("the fake app states were told to fail".to_owned()));
+        }
         let servers = lock(&self.servers);
         Ok(servers
             .values()
@@ -36,6 +42,11 @@ impl AppStateStore for MemoryAppStates {
 }
 
 impl MemoryAppStates {
+    /// Makes every later `read` fail (`true`), or work again (`false`).
+    pub fn fail(&self, failing: bool) {
+        self.unread.store(failing, Ordering::SeqCst);
+    }
+
     /// Forgets what servers said of the project's apps, for deleting it (decision 0193).
     pub fn forget_project(&self, project: &weft_domain::ProjectId) {
         for (_, said) in lock(&self.servers).values_mut() {

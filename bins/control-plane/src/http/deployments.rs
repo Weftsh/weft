@@ -164,10 +164,17 @@ async fn live<S: Stores>(state: &AppState<S>, mut page: Page, moved: Moved) -> J
     for stands in page.read.stands.iter_mut().filter(|stands| stands.project == page.project.id) {
         stands.production = Some(moved.revision.clone());
     }
-    if moved.in_between
-        && let Ok(again) = Page::read(state, &page.project.team, page.project.name.as_str()).await
-    {
-        page = again;
+    if moved.in_between {
+        let (team, name) = (&page.project.team, page.project.name.as_str());
+        match Page::read(state, team, name).await {
+            Ok(again) => page = again,
+            Err(error) => tracing::warn!(
+                %team,
+                project = %page.project.id,
+                error = error.message(),
+                "could not read production again after somebody else moved it too, so the answer is as before"
+            ),
+        }
     }
     // Production is ready, so it waits for no server.
     let all = page.views(state, BTreeMap::new()).await;
@@ -211,10 +218,17 @@ impl Page {
     /// The same for a promote or a rollback, which go by little of it: where the whole cannot be read, that little alone,
     /// table by table. What only its answer shows does not keep production where it is (decision 0031).
     async fn to_move_by<S: Stores>(state: &AppState<S>, team: &TeamId, name: &str) -> Result<Self, Failure> {
-        if let Ok(whole) = Self::read(state, team, name).await {
-            return Ok(whole);
-        }
+        let unread = match Self::read(state, team, name).await {
+            Ok(whole) => return Ok(whole),
+            Err(error) => error,
+        };
         let project = state.projects().get(team, name).await?;
+        tracing::warn!(
+            %team,
+            project = %project.id,
+            error = unread.message(),
+            "could not read all that a move of production shows, so it goes by the little it needs"
+        );
         let its = std::slice::from_ref(&project.id);
         let read = ProjectList {
             projects: state.projects().list(team).await?,
@@ -223,7 +237,17 @@ impl Page {
             ..ProjectList::default()
         };
         let (alias, revisions) = state.deployments.history(&project.id).await.map_err(unavailable)?;
-        let own = ProjectDeployments { revisions, alias, ..ProjectDeployments::default() };
+        // By these the answer says whether production's server serves it yet.
+        let words = super::app_states::fresh(state, team).await.unwrap_or_else(|error| {
+            tracing::warn!(
+                %team,
+                project = %project.id,
+                error = error.message(),
+                "could not read what the servers say they serve, so a move of production answers without it"
+            );
+            Vec::new()
+        });
+        let own = ProjectDeployments { revisions, alias, words, ..ProjectDeployments::default() };
         Ok(Self { now: state.clock.now(), project, read, own })
     }
 
