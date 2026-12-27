@@ -239,7 +239,12 @@ mkdirSync(OUT, { recursive: true });
 for (const old of readdirSync(OUT)) if (/^[\w-]+-(1280|375)\.png$/.test(old)) rmSync(join(OUT, old));
 const browser = await chromium.launch({
   executablePath: process.env.CHROME_PATH ?? "/usr/bin/google-chrome",
-  args: ["--no-sandbox", `--host-resolver-rules=MAP ${ANALYTICS_HOSTS} ~NOTFOUND`],
+  // The last keeps Chrome from hanging when a page is resized (docs/solutions/chrome-page-answers-nothing.md).
+  args: [
+    "--no-sandbox",
+    `--host-resolver-rules=MAP ${ANALYTICS_HOSTS} ~NOTFOUND`,
+    "--disable-main-frame-before-activation",
+  ],
   ...(process.env.HTTPS_PROXY && {
     proxy: { server: process.env.HTTPS_PROXY, bypass: `127.0.0.1,localhost,${ANALYTICS_HOSTS}` },
   }),

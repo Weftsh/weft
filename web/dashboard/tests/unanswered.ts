@@ -10,9 +10,15 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import type { Reporter, TestCase, TestResult } from "@playwright/test/reporter";
 
+import { whereThreadsStand } from "./thread-stacks.ts";
+
+/** What a page needs to answer: its own process, the one that draws for it, and the browser. */
+const NEEDED = ["renderer", "gpu-process", undefined];
+
 /** How long before a scenario's time is up it asks: the two answers it waits for, one after the other. */
 const ASKED_BEFORE_MS = 2_000;
 const ANSWER_MS = 1_000;
+const NO_ANSWER = "no answer";
 /** The part of the time, in percent, that a thread has to want a processor for its process to count as busy. */
 const BUSY = 50;
 
@@ -66,16 +72,24 @@ export default class Unanswered implements Reporter {
   }
 }
 
-/** The version of the Chrome whose debugging port is `port`, whether it and its pages answer, and what its processes use. */
+/**
+ * The version of the Chrome whose debugging port is `port`, whether it and its pages answer, and what its processes use.
+ * When one does not answer, also where the threads of its processes stand: that a page waits does not say on what.
+ */
 export async function whatChromeDoes(port: number): Promise<string[]> {
-  const [version, answers, processes] = await Promise.all([versionOf(port), whoAnswers(port), whatIsBusy(port)]);
-  return [`version: ${version}`, ...answers, `processes: ${processes}`];
+  const [version, answers, [busy, stand]] = await Promise.all([versionOf(port), whoAnswers(port), whatIsBusy(port)]);
+  return [`version: ${version}`, ...answers, `processes: ${busy}`, ...standing(answers, stand)];
+}
+
+/** The lines of where threads `stand`, for the log: none when all of `answers` came, as they then say nothing. */
+export function standing(answers: readonly string[], stand: readonly string[]): string[] {
+  return answers.some((line) => line.includes(NO_ANSWER)) ? stand.map((at) => `threads: ${at}`) : [];
 }
 
 async function whoAnswers(port: number): Promise<string[]> {
   const began = Date.now();
   const said = (who: string, method: string, ms: number | undefined) =>
-    `${who}: ${ms === undefined ? `no answer to ${method} within ${ANSWER_MS} ms` : `answers ${method} in ${ms} ms`}`;
+    `${who}: ${ms === undefined ? `${NO_ANSWER} to ${method} within ${ANSWER_MS} ms` : `answers ${method} in ${ms} ms`}`;
   const signal = AbortSignal.timeout(ANSWER_MS);
   const read = async (what: string) => (await fetch(`http://127.0.0.1:${port}/json/${what}`, { signal })).json();
   let browser: { webSocketDebuggerUrl: string };
@@ -180,18 +194,22 @@ function processes(port: number): Process[] {
  * Busy is a process with a thread that wants a processor most of the time, whether it gets one or not: how much it gets
  * says as much of what else runs here, and a page in an endless loop got under half of one beside six other loops.
  */
-async function whatIsBusy(port: number): Promise<string> {
-  if (!existsSync("/proc/self/schedstat")) return "not known, as only Linux counts it, in /proc/<pid>/schedstat";
+async function whatIsBusy(port: number): Promise<[busy: string, stand: string[]]> {
+  if (!existsSync("/proc/self/schedstat")) return ["not known, as only Linux counts it, in /proc/<pid>/schedstat", []];
   const before = new Map(processes(port).map((one) => [one.pid, one]));
   await sleep(ANSWER_MS);
-  const said = processes(port).flatMap((one) => {
+  const now = processes(port);
+  // Read whether or not all answer, which is not known yet: once the scenario's time is up its page may be gone.
+  const needed = now.filter(({ type }) => NEEDED.includes(type));
+  const stand = whereThreadsStand(new Map(needed.map(({ pid, type }) => [`${type ?? "browser"} ${pid}`, pid])));
+  const said = now.flatMap((one) => {
     const was = before.get(one.pid);
     if (!was || one.type === "zygote") return [];
     let [wants, gets] = [0, 0];
-    for (const [id, now] of one.threads) {
+    for (const [id, counted] of one.threads) {
       const then = was.threads.get(id) ?? { ran: 0, queued: 0 };
-      const ran = now.ran - then.ran;
-      wants = Math.max(wants, ran + now.queued - then.queued);
+      const ran = counted.ran - then.ran;
+      wants = Math.max(wants, ran + counted.queued - then.queued);
       gets += ran;
     }
     const percent = (ms: number) => Math.round((ms / (one.at - was.at)) * 100);
@@ -200,7 +218,7 @@ async function whatIsBusy(port: number): Promise<string> {
       `${one.type ?? "browser"} ${one.pid} ${state} (wants a processor ${percent(wants)}%, gets ${percent(gets)}%)`,
     ];
   });
-  return said.join(", ") || "none is left";
+  return [said.join(", ") || "none is left", stand];
 }
 
 function versionOf(port: number): Promise<string> {

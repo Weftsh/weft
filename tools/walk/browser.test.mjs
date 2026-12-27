@@ -12,6 +12,16 @@ after(() => fs.rmSync(out, { recursive: true, force: true }));
 Object.assign(process.env, { WALK_OUT: path.join(out, "walk"), WEFT_E2E: path.join(out, "e2e") });
 const { chromium, close, lookAtEach, person, shot } = await import("./browser.mjs");
 
+// CI run 52131748093: `page.setViewportSize: Test ended.`, about once in 1,800 loads (docs/solutions/chrome-page-answers-nothing.md).
+// Here and not beside the dashboard's own test of it: a change to any of these files runs this one.
+test("every Chrome whose pages are resized is started with the switch that keeps it from hanging", () => {
+  const root = path.join(import.meta.dirname, "../..");
+  for (const file of ["web/dashboard/tests/chrome-args.ts", "web/site/playwright.config.ts", "web/site/tests/live.mjs", "tools/walk/browser.mjs"]) {
+    const code = fs.readFileSync(path.join(root, file), "utf8").replace(/^\s*(\/\/|\*).*$/gm, "");
+    assert.ok(code.includes('"--disable-main-frame-before-activation"'), `${file} starts Chrome without it`);
+  }
+});
+
 // Busy for ever from the moment its picture is begun: the browser makes the window as tall as the page for it.
 const STUCK = '<p style="height: 3000px">Here</p><script>addEventListener("resize", () => { for (;;); })</script>';
 const PAGES = {

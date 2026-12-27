@@ -2,6 +2,8 @@ id: process-id-written-in-place-rust
 valid:
   - 'fn t() { runtime.start(&spec("p.r.pids", "sleep 60 & echo $! > half; mv half child.txt; wait", &dir)); }'
   - 'fn t() { let script = format!("sleep 60 & echo $! > {0}.half; mv {0}.half {0}; wait", pid.display()); }'
+  # Printed, not kept in a file.
+  - 'fn t() { let script = r#"sleep 60 & echo "$!" >&2; wait"#; }'
   # Into a group of the kernel's.
   - 'fn t() { steps.push(format!("echo $$ >{}", file("cgroup.procs"))); }'
 invalid:
@@ -9,3 +11,7 @@ invalid:
   - 'fn t() { let script = format!("sleep 60 & echo $! > {}; wait", pid.display()); }'
   - 'fn t() { runtime.start(&spec("p.r.pids", "sleep 60 & echo $! > child.txt; wait", &dir)); }'
   - 'fn t() { let script = r#"sleep 60 & echo "$!" >"$FAKE/pid""#; }'
+  # The last command of a case arm, with nothing but `;;` after it.
+  - 'fn t() { let script = r#"case "$x" in *) sleep 60 & echo "$!" >"$FAKE/pid" ;; esac"#; }'
+  # Over a file that is there.
+  - 'fn t() { let script = r#"sleep 60 & echo "$!" >|"$FAKE/pid"; wait"#; }'

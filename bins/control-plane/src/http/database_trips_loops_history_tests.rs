@@ -5,8 +5,8 @@
 use std::collections::BTreeMap;
 
 use super::super::relay::{WITH_POSTGRES, new_database, rows, run};
+use super::LOOPS;
 use super::passes::{Now, World};
-use super::{LOOPS, Row};
 
 /// The blocks each statement touched in one pass, by the number Postgres has for it, or by its words.
 type Blocks = BTreeMap<String, u64>;
@@ -68,7 +68,7 @@ async fn no_pass_reads_more_for_projects_that_deployed_more() {
     run(&database, &format!("ALTER DATABASE {name} SET plan_cache_mode = force_custom_plan")).await;
     let mut world = World::on(&database, TEAMS.0, TEAMS.1).await;
     let counts = Counts::of(&database).await;
-    let mut names = LOOPS.map(|(name, ..): Row| name);
+    let mut names: Vec<_> = LOOPS.iter().map(|(name, ..)| *name).collect();
     names.sort_by_key(|name| Now::of(name));
     let mut both = Vec::new();
     for alike in names.chunk_by(|one, next| Now::of(one) == Now::of(next)) {
