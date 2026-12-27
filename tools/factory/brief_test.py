@@ -510,6 +510,12 @@ class WhatFailed(Asked):
         self.urgent(9, "No server in <provider>, or beside it, is quiet")
         self.assertIn("is quiet›: #9 has it\n", self.part("checks"))
 
+    def test_each_way_nextest_says_that_a_test_failed_is_read(self):
+        lines = (Path(__file__).parent / "nextest_lines_test.txt").read_text(encoding="utf-8").splitlines()
+        listed = lines[next(at for at, line in enumerate(lines) if line.startswith("     Summary [")) + 1 : -1]
+        found = brief.what_failed("".join(f"2026-12-25T08:33:49.4994259Z {line}\n" for line in lines))
+        self.assertEqual(list(found), [line.split(") ")[1] for line in listed])
+
     def test_a_test_that_runs_every_script_is_never_looked_up_by_its_own_name(self):
         self.failed(OF_1125)
         self.urgent(1091, SAYS_1091)
