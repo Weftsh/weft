@@ -39,11 +39,13 @@ made, because the store judges it again, and a pass settles and destroys only it
 
 ## What is accepted
 
-- A look can go by rows up to five seconds old, or older where one cloud after another is slow within the upkeep, as
+- A look can go by rows up to five seconds old, or older where one cloud after another is slow in the upkeep, as
   before. Every change is still a compare-and-set in the store.
-- The cooldown is no compare-and-set. It goes by the last entries, which are up to five seconds old as the look begins,
-  and older after a slow upkeep. So of two control planes, the second can miss the server the first has just added, and
-  its entry, and add another that is billed. The account's limit still holds: the store counts it as the server is made.
-- Reading again where one team's apps are lists its projects alone, and reads every team's spreads, placements and
-  moves, as each look did before. The look keeps its own team's part of whatever it is handed (`tick_on`).
-- Such a skipped pass costs every team half a minute, where one failed read cost one team its look before.
+- The plan is as old, and not read again: a team whose plan lapses in those seconds can get one server, uncapped.
+- The cooldown is no compare-and-set. It goes by the last entries, up to five seconds old as the look begins, older
+  after a slow upkeep. So one of two control planes can miss the server the other just added, and its entry, and add
+  another that is billed.
+- The account's limit holds in both: the store counts as a server is made.
+- Reading again where a team's apps are lists its projects alone, and every team's spreads, placements and moves, as
+  before. The look keeps its own team's part (`tick_on`).
+- A skipped pass costs every team half a minute; a failed read cost one team its look before.
