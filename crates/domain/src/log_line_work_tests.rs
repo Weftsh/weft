@@ -50,6 +50,8 @@ fn a_long_line_is_cleaned_in_time_that_grows_with_its_length() {
         "a%27 ",
         "%20",
         "bearer%20",
+        "%5Bearer%20",
+        "%2eyJ",
         "%3D",
         "weft_a%3D",
         "aaaaaa%3A",

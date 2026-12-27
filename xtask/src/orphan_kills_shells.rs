@@ -1,6 +1,9 @@
 //! Static gate: a script, a workflow or a flow never runs `pkill -f` with a pattern that may stand anywhere in a command
 //! line. The shell that runs it is `bash -c "<the whole script>"` for an agent and for some of CI, so its own command line
 //! holds the pattern and it is ended too: exit code 143, and nothing said (issue 450).
+//!
+//! Nor do the scripts that stop the test stack look for its programs past their own process namespace: `pkill` and `pgrep`
+//! see those of every namespace below it, and ended the stack of a run in a view of its own (issue 1315).
 
 use std::path::Path;
 
@@ -17,6 +20,7 @@ pub(super) fn shape(root: &Path, files: &[String]) -> Vec<String> {
         if text.contains("pkill") {
             problems.extend(found_in(file, &text));
         }
+        problems.extend(past_its_namespace(file, &text));
     }
     problems
 }
@@ -41,18 +45,64 @@ fn found_in(file: &str, text: &str) -> Vec<String> {
         .collect()
 }
 
+/// The scripts that stop the test stack.
+const STOPS: [&str; 3] = [STOPS_ALL, "tools/factory/stack.sh", "tools/walk/run.sh"];
+/// The one whose every `pkill` and `pgrep` looks for the stack's programs. The others look for more: run.sh also for what
+/// runc and pasta left, some of it in namespaces of its own.
+const STOPS_ALL: &str = "tools/lib/e2e-stop.sh";
+/// What `STOPS_ALL` keeps to its own process namespace with, where the machine has any.
+const HERE: &str = "weft_e2e_here ";
+
+/// The lines of a script in `STOPS` that look for the stack's programs in every process namespace below their own.
+fn past_its_namespace(file: &str, text: &str) -> Vec<String> {
+    if !STOPS.contains(&file) {
+        return Vec::new();
+    }
+    let of_the_stack =
+        |pattern: &str| file == STOPS_ALL || pattern.contains("weft-") || pattern.contains("tools/e2e/");
+    (1..)
+        .zip(strip_hash_comments(text).lines())
+        .filter(|(_, line)| {
+            ["pkill", "pgrep"].iter().flat_map(|name| runs_of(line, name)).any(|(before, after)| {
+                let words = words(after);
+                // `pgrep -a` in a message is for a person, who sees what is whose.
+                let ends = by_command_line(&words).is_some_and(|pattern| pattern.is_none_or(&of_the_stack))
+                    && !words.iter().any(|word| word == "-af");
+                let kept = before.ends_with(HERE) || words.iter().any(|word| word.starts_with("--ns="));
+                ends && !kept
+            })
+        })
+        .map(|(at, _)| {
+            format!(
+                "{file}:{at}: this also finds the programs of a stack that runs in a process namespace of its own, as \
+                 tools/e2e/edge.sh makes one, and ends it: `weft_e2e_here pkill` after tools/lib/e2e-stop.sh, or `pkill \
+                 --ns=$$ --nslist=pid`"
+            )
+        })
+        .collect()
+}
+
+/// Where a line runs the program `name`: what stands before it, and after.
+fn runs_of<'a>(line: &'a str, name: &'a str) -> impl Iterator<Item = (&'a str, &'a str)> {
+    line.match_indices(name)
+        .map(move |(at, _)| (line.get(..at).unwrap_or(""), line.get(at + name.len()..).unwrap_or("")))
+        .filter(|(before, after)| {
+            !before.ends_with(|c: char| c.is_alphanumeric() || "-_.".contains(c))
+                && after.starts_with(char::is_whitespace)
+        })
+}
+
 /// Whether a line runs `pkill` on whole command lines with a pattern that does not start with `^`.
 fn ends_its_own_shell(line: &str) -> bool {
-    line.match_indices("pkill").any(|(at, name)| {
-        let (before, after) = (line.get(..at).unwrap_or(""), line.get(at + name.len()..).unwrap_or(""));
-        let is_a_command = !before.ends_with(|c: char| c.is_alphanumeric() || "-_.".contains(c))
-            && after.starts_with(char::is_whitespace);
-        is_a_command && matches_anywhere(&words(after))
+    runs_of(line, "pkill").any(|(_, after)| {
+        by_command_line(&words(after)).is_some_and(|pattern| {
+            !pattern.is_some_and(|pattern| pattern.trim_start_matches(['"', '\'']).starts_with('^'))
+        })
     })
 }
 
-/// Whether these arguments of `pkill` have `-f` and no pattern that starts with `^`.
-fn matches_anywhere(words: &[String]) -> bool {
+/// The pattern among these arguments of `pkill` or `pgrep`, if they have `-f`, and none if they have `-f` without one.
+fn by_command_line(words: &[String]) -> Option<Option<&str>> {
     let (mut full, mut pattern) = (false, None);
     let mut words = words.iter();
     while let Some(word) = words.next() {
@@ -68,10 +118,10 @@ fn matches_anywhere(words: &[String]) -> bool {
                 words.next();
             }
         } else {
-            pattern = pattern.or(Some(word));
+            pattern = pattern.or(Some(word.as_str()));
         }
     }
-    full && !pattern.is_some_and(|pattern| pattern.trim_start_matches(['"', '\'']).starts_with('^'))
+    full.then_some(pattern)
 }
 
 /// The words up to the end of the command, without their quotes.

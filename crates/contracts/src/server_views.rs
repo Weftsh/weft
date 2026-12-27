@@ -76,8 +76,8 @@ pub struct ServerView {
     /// You own your server's security; this is informational posture, not managed security.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hygiene: Option<crate::HygieneView>,
-    /// Whether the log lines of Weft's own agent and router on it go to whoever runs the control plane, as
-    /// `servers.weft_logs` turned on. Absent when they do not.
+    /// Whether `servers.weft_logs` switched it on to send the log lines of Weft's own agent and router to whoever runs
+    /// the control plane. A release that sends none sends none then either. Absent when it is off.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub weft_logs: bool,
 }
@@ -89,7 +89,8 @@ pub struct SendWeftLogs {
     pub weft_logs: String,
 }
 
-/// Whether the log lines of Weft's own agent and router on a server go to whoever runs the control plane.
+/// Whether a server is switched on to send the log lines of Weft's own agent and router to whoever runs the control
+/// plane.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct ServerWeftLogs {
     pub id: String,

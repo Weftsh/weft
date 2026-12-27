@@ -318,3 +318,5 @@ async fn a_routing_table_carries_only_its_own_teams_bypass_tokens() {
 
 #[path = "held_claim_ahead_tests.rs"]
 mod ahead;
+#[path = "held_claim_waits_tests.rs"]
+mod waits;

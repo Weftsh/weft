@@ -109,6 +109,34 @@ fn refuses_two_decisions_with_one_number() {
     assert!(share_a_number(&files[..2]).is_empty());
 }
 
+#[test]
+fn refuses_two_flows_with_one_number() {
+    let flows = |names: &[&str]| -> Vec<String> {
+        share_a_number(&names.iter().map(|name| format!("docs/e2e/{name}.md")).collect::<Vec<_>>())
+    };
+    let shared = flows(&["208-c", "209-a", "209-b"]);
+    assert!(
+        matches!(shared.as_slice(), [one] if one.starts_with("docs/e2e/209-b.md: docs/e2e/209-a.md has")),
+        "{shared:?}"
+    );
+    for inside in ["4-a", "5-a", "6-a", "3-4-a", "6-7-a"] {
+        assert_eq!(flows(&["4-6-rollback", inside]).len(), 1, "4-6 and {inside}");
+    }
+    let apart = [
+        "3-a",
+        "4-6-rollback",
+        "7-8-the-control-plane-down",
+        "9-a",
+        "215-404-pages",
+        "216-a",
+        "stack",
+        "walk",
+    ];
+    assert_eq!(flows(&apart), [""; 0]);
+    let decision = "docs/decisions/0209-a.md".to_owned();
+    assert!(share_a_number(&[decision, "docs/e2e/209-a.md".to_owned()]).is_empty(), "a flow is no decision");
+}
+
 /// What `shape` says of a repository with these files, by their names and what they hold.
 fn found_in(files: &[(&str, &str)]) -> Vec<String> {
     let root = TempFolder::new("flows");
@@ -131,8 +159,10 @@ fn refuses_a_flow_or_their_index_as_large_as_it_had_grown() {
     let index = format!("{INDEX}- [The stack](./e2e/stack.md)\n");
     assert_eq!(found_in(&[("docs/e2e.md", &index), (FLOW_47, flow), stack]), [""; 0]);
     let grown = "What a run showed.\n".repeat(1_600);
+    let many = format!("{index}{grown}");
+    assert_eq!(found_in(&[("docs/e2e.md", &many), (FLOW_47, flow), stack]), [""; 0], "room for more flows");
     for (index, flow, large) in [
-        (format!("{index}{grown}"), flow.to_owned(), "docs/e2e.md: 30"),
+        (format!("{many}{grown}"), flow.to_owned(), "docs/e2e.md: 60"),
         (index, format!("{flow}{grown}"), "docs/e2e/47-a-custom-domains-dns-record.md: 30"),
     ] {
         let found = found_in(&[("docs/e2e.md", &index), (FLOW_47, &flow), stack]);

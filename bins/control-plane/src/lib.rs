@@ -95,6 +95,7 @@ pub mod telemetry;
 mod timing;
 pub mod upload_sweep;
 pub mod uptime;
+mod uptime_places;
 pub mod visitors;
 mod web_risk_settings;
 mod writing;

@@ -89,10 +89,11 @@ pub(crate) fn servers(list: &[ServerView], now: u64) -> String {
                 s.id
             ));
         }
+        // What was switched on, not what is sent: a server's release may be one that sends no lines.
         if s.weft_logs {
             row.push_str(&format!(
-                "\n    sends Weft's own log lines to whoever runs the control plane: `weft servers weft-logs {} off` \
-                 stops it",
+                "\n    switched on to send Weft's own log lines to whoever runs the control plane: \
+                 `weft servers weft-logs {} off` stops it",
                 s.id
             ));
         }
