@@ -129,7 +129,7 @@ CHROME = "CHROME_PATH=" + shlex.quote(os.environ.get("CHROME_PATH", "/usr/bin/go
 # The line that names the fault, the surest first.
 FAULT = [r"^\s*✘", r"panicked at", r"^Diff in ", r"^error\b", r"^Error: ", r"^✖ (?!\d+ problem)|^\s*not ok ", r"\berror\b|\bError\b|\[warn\]|FAIL"]
 # nextest: `FAIL [   0.008s] ( 3/12) weft-domain abuse::tests::name`, or another word of nextest_lines_test.txt.
-TEST = re.compile(r"^ *(?:FAIL \+ LEAK|[A-Z][A-Z0-9-]+) \[[^]]*\] +(?:\([^)]*\) +)?(\S+) +(\S.*)$")
+TEST = re.compile(r"^ *(?:FAIL \+ LEAK|ABORT SIG \d+|[A-Z][A-Z0-9-]+) \[[^]]*\] +(?:\([^)]*\) +)?(\S+) +(\S.*)$")
 # Playwright: `  ✘  1 [project] › file.spec.js:21:3 › Feature › Scenario @tag (5.9s)`, and later what it said, after
 # `  1) [project] › file.spec.js:21:3 › Feature › Scenario @tag › the step ────`. A shard puts `[2/3] ` before each.
 SHARD = re.compile(r"^\[\d+/\d+\] ")

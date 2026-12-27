@@ -41,7 +41,7 @@ MISSES, GRACE = 5, 2
 RED = ("failure", "timed_out")
 # As cargo-nextest, and as Playwright and the scenarios' own runner, name what failed. nextest's words are in nextest_lines_test.txt.
 TESTS = re.compile(
-    r"^\S+ +(?:(?:FAIL(?: \+ LEAK)?|LEAK-FAIL|TIMEOUT|ABORT|SIG[A-Z]+) \[[^]]*\] +(?:\([^)]*\) +)?"
+    r"^\S+ +(?:(?:FAIL(?: \+ LEAK)?|LEAK-FAIL|TIMEOUT|ABORT(?: SIG \d+)?|SIG[A-Z]+) \[[^]]*\] +(?:\([^)]*\) +)?"
     r"|(?:\[\d+/\d+\] +)?✘ +)(\S.*)$",
     re.M,
 )
