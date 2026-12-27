@@ -141,6 +141,35 @@ When("I dismiss worth doing next", async ({ page }) => {
   await page.getByRole("button", { name: "Dismiss", exact: true }).click();
 });
 
+const worthNext = (page: Page) =>
+  page.locator("section").filter({ has: page.getByRole("heading", { name: "Worth doing next", exact: true }) });
+
+Then("worth doing next lists {string}", async ({ page }, titles: string) => {
+  // Each a link: a line that cannot be pressed is not one of them.
+  await expect(worthNext(page).getByRole("listitem").getByRole("link")).toHaveText(titles.split(", "));
+  await expect(worthNext(page).getByRole("listitem")).toHaveCount(titles.split(", ").length);
+});
+
+Then(
+  "under worth doing next, {string} leads to the {string} tab of {string}",
+  async ({ page }, title: string, tab: string, project: string) => {
+    await page.goto("/");
+    await worthNext(page).getByRole("link", { name: title, exact: true }).click();
+    await expect(page.getByRole("heading", { name: project, level: 1 })).toBeVisible();
+    await expect(page.getByRole("link", { name: tab, exact: true })).toHaveAttribute("aria-current", "page");
+  },
+);
+
+Then("under worth doing next, {string} leads to the team's members", async ({ page }, title: string) => {
+  await page.goto("/");
+  await worthNext(page).getByRole("link", { name: title, exact: true }).click();
+  await expect(page.getByRole("link", { name: "Members", exact: true })).toHaveAttribute("aria-current", "page");
+});
+
+Given("production of {string} freezes after {int} idle minutes", async ({ request }, name: string, minutes: number) => {
+  await asOperator(request, "PUT", `/v1/projects/${name}`, { freeze_production: String(minutes) });
+});
+
 When("I pick the repository {string} on the new project form", async ({ page }, repo: string) => {
   await reveal(page, "New project");
   await page

@@ -62,6 +62,19 @@ await step("every page and tab, as the owner and as someone they added, at 1280 
   for (const l of looks) write(`${l.login} at ${l.width}:\n${l.lines.join("\n")}`);
   equal(faults.flat(), [], "faults");
 }, { timeout: 170_000 });
+await step("each line under Worth doing next leads to the place it is done: the project's domains, its settings, the team's members", async () => {
+  const page = await person();
+  await quietly(() => signIn(page, "da-own"));
+  for (const [line, at] of [["Add a custom domain", "/project/?name=gallery&tab=domains"], ["Freeze production when idle", "/project/?name=gallery&tab=settings"], ["Invite a teammate", "/team/?tab=members"]]) {
+    await page.goto(`${CP}/`);
+    await page.locator("section", { hasText: "Worth doing next" }).getByRole("link", { name: line, exact: true }).click();
+    await page.waitForURL(`${CP}${at}`);
+    await settled(page);
+    equal(await page.locator("main h1").count(), 1, `headings of the page "${line}" leads to`);
+  }
+  equal(page.met, [], "what went wrong in the browser");
+  await page.context().close();
+});
 await step("a page left for hours and opened again while its answer is slow says how old it is, until that is in", async () => {
   const back = await person({ width: 375, height: 800 });
   await back.clock.install();

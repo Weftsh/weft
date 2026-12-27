@@ -7,6 +7,7 @@ import {
   showFirstRun,
   showWorthNext,
   skipFirstRun,
+  worthDoing,
   type FirstRunState,
 } from "./first-run.ts";
 
@@ -75,4 +76,51 @@ test("worth doing next shows only once live, and dismiss sticks per login", () =
   dismissWorthNext(me, storage);
   assert.equal(showWorthNext(live, me, storage), false);
   assert.equal(showWorthNext(live, { login: "monalisa", operator: false }, storage), true);
+});
+
+const APPS = "weft.example";
+/** A project in production at the address Weft gave it, but for what `other` says. */
+const project = (name: string, other: object = {}) =>
+  ({ name, url: `https://${name}-ab12.${APPS}`, production: { id: "d1" }, ...other }) as never;
+const titles = (projects: readonly never[], appsDomain: string | undefined) =>
+  worthDoing(projects, appsDomain).map(({ title }) => title);
+const DOMAIN = "Add a custom domain";
+const FREEZE = "Freeze production when idle";
+const INVITE = "Invite a teammate";
+
+test("what is worth doing next leads to the first project it can be done for, and to the team's members", () => {
+  const down = project("down", { taken_down: { said: "x" } });
+  const projects = [
+    project("new", { production: undefined }),
+    down,
+    project("inner", { private: true }),
+    project("shop"),
+  ];
+  assert.deepEqual(worthDoing([...projects, project("blog")], APPS), [
+    { title: DOMAIN, href: "/project/?name=shop&tab=domains" },
+    { title: FREEZE, href: "/project/?name=inner&tab=settings" },
+    { title: INVITE, href: "/team/?tab=members" },
+  ]);
+});
+
+test("a custom domain is not worth adding once a project answers at one, or while none in public is live", () => {
+  const own = project("own", { url: "https://shop.example" });
+  assert.deepEqual(titles([project("shop"), own], APPS), [FREEZE, INVITE]);
+  assert.deepEqual(titles([project("shop"), project("near", { url: `https://not${APPS}` })], APPS), [FREEZE, INVITE]);
+  assert.deepEqual(titles([project("inner", { private: true })], APPS), [FREEZE, INVITE]);
+  // A private one's address is no domain of the team's own.
+  const inner = project("inner", { private: true, url: "http://inner.internal" });
+  assert.deepEqual(titles([project("shop"), inner], APPS), [DOMAIN, FREEZE, INVITE]);
+});
+
+test("a custom domain stays listed where the control plane does not say its own", () => {
+  const own = project("own", { url: "https://shop.example" });
+  assert.deepEqual(titles([own], undefined), [DOMAIN, FREEZE, INVITE]);
+});
+
+test("freezing production is not worth doing once a project does it, and is while only previews freeze", () => {
+  const previews = project("shop", { freeze: { previews: "30", production: "never", previews_after_minutes: 30 } });
+  assert.deepEqual(titles([previews], APPS), [DOMAIN, FREEZE, INVITE]);
+  const both = project("blog", { freeze: { previews: "never", production: "30", production_after_minutes: 30 } });
+  assert.deepEqual(titles([previews, both], APPS), [DOMAIN, INVITE]);
 });

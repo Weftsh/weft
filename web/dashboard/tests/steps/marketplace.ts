@@ -32,13 +32,6 @@ When("I open the dashboard signed in as {string}", async ({ page }, login: strin
   await expect(page.getByRole("heading", { name: "Projects", level: 1 })).toBeVisible();
 });
 
-Then("the list of projects leads to the marketplace", async ({ page }) => {
-  const marketplace = page.getByRole("main").getByRole("link", { name: "Marketplace", exact: true });
-  await expect(marketplace).toHaveAttribute("href", "/marketplace/");
-  await marketplace.click();
-  await expect(page.getByRole("heading", { name: "Marketplace", level: 1 })).toBeVisible();
-});
-
 Then("the main nav leads to the marketplace", async ({ page }) => {
   const marketplace = page.getByRole("navigation", { name: "Main" }).getByRole("link", {
     name: "Marketplace",
