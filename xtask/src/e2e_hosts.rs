@@ -207,10 +207,9 @@ fn label_char(c: char) -> bool {
 }
 
 fn is_bare_production(label: &str) -> bool {
-    if label.is_empty() || label.contains('*') || label.contains("--") {
-        return false;
-    }
-    if ALLOWED_LABELS.contains(&label) || split_scope(label).is_some() {
+    // Do not treat a trailing `-<8 alnum>` as a scope: `shop-checkout` and `my-frontend` are
+    // legal project names, and a literal scoped address needs `# weft-bare-host:` if intentional.
+    if label.is_empty() || label.contains('*') || label.contains("--") || ALLOWED_LABELS.contains(&label) {
         return false;
     }
     let mut chars = label.chars();
@@ -229,22 +228,7 @@ fn is_bare_preview(label: &str) -> bool {
     let Some((branch, project)) = label.split_once("--") else {
         return false;
     };
-    if branch.is_empty() || project.is_empty() {
-        return false;
-    }
-    split_scope(project).is_none()
-}
-
-fn split_scope(label: &str) -> Option<(&str, &str)> {
-    let (project, scope) = label.rsplit_once('-')?;
-    if scope.len() == 8
-        && scope.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
-        && !project.is_empty()
-    {
-        Some((project, scope))
-    } else {
-        None
-    }
+    !branch.is_empty() && !project.is_empty()
 }
 
 /// Whether the host at `start` is the argument of `$(host …)`, `host …`, or `r …`.

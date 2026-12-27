@@ -21,6 +21,14 @@ fn flags_each_form_a_network_command_takes_a_bare_host() {
         "echo $# ; curl shop.weft.localhost",
         "echo ${#x}; curl shop.weft.localhost",
         "echo a#b; curl shop.weft.localhost",
+        // A trailing eight letters is a project name, not a scope (`shop-checkout`, `my-frontend`).
+        "curl https://shop-checkout.weft.localhost/",
+        "curl https://my-frontend.weft.localhost/",
+        "curl https://shop-database.weft.localhost/",
+        "curl https://main--shop-checkout.preview.weft.localhost/",
+        "curl https://main--shop-database.preview.weft.localhost/",
+        // A literal scoped address is refused too; mark it if intentional.
+        "curl --resolve shop-1757ems0.weft.localhost:8443:127.0.0.1 https://shop-1757ems0.weft.localhost/",
     ] {
         assert!(!bare_hosts(line).is_empty(), "should flag: {line}");
     }
@@ -41,8 +49,8 @@ fn passes_host_r_wildcards_comments_markers_and_platform_hosts() {
         "# a certificate for hot.weft.localhost from the stack's authority",
         "curl --resolve $H:8443:127.0.0.1 https://$H:8443/burn  # was hot.weft.localhost",
         "MAP *.preview.weft.localhost 127.0.0.1:8443",
-        "curl --resolve shop-1757ems0.weft.localhost:8443:127.0.0.1 https://shop-1757ems0.weft.localhost/",
-        "curl -H \"Host: feature--shop-a1b2c3d4.preview.weft.localhost\" http://127.0.0.1:8080/",
+        "curl --resolve shop-1757ems0.weft.localhost:8443:127.0.0.1 https://shop-1757ems0.weft.localhost/  # weft-bare-host: literal scoped address",
+        "curl -H \"Host: feature--shop-a1b2c3d4.preview.weft.localhost\" http://127.0.0.1:8080/  # weft-bare-host: literal scoped address",
         "curl -H 'Host: shop.weft.localhost' http://127.0.0.1/  # weft-bare-host: own control plane",
         "curl http://app.weft.localhost/",
         "curl http://www.weft.localhost/",
