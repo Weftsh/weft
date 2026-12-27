@@ -38,6 +38,14 @@ await step("a dry run packs the folder, says what it would send and deploy, and 
   includes((await weft("deploy laptop --folder . --dry-run", { code: 0, cwd: folder })).all, /Packed 5 files/, "in a git checkout, what git would commit");
   equal((await weft("--json deployments list laptop", { code: 0 })).json().length, 0, "deployments");
 });
+await step("started where git's variables name another repository, as in a hook, weft packs its folder by that folder's own rules", async () => {
+  const other = `${folder}-other`;
+  fs.mkdirSync(other, { recursive: true });
+  await git(other, "init", "-q");
+  fs.writeFileSync(`${other}/.git/info/exclude`, "message.txt\n");
+  const env = { GIT_DIR: `${other}/.git`, GIT_INDEX_FILE: `${other}/.git/index` };
+  includes((await weft("deploy laptop --folder . --dry-run", { code: 0, cwd: folder, env })).all, /Packed 5 files/, "what git would commit there");
+});
 await step("started by a program in another folder than its shell's, weft packs the folder it runs in", async () => {
   const elsewhere = `${folder}-not`;
   fs.mkdirSync(elsewhere, { recursive: true });
