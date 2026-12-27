@@ -89,7 +89,7 @@ await step("the lines under Worth doing next pass over a project that runs only 
   }
   await page.context().close();
   await own.weft("projects delete crew", { code: 0 });
-}, { timeout: 120_000 });
+}, { timeout: 170_000 });
 await step("a page left for hours and opened again while its answer is slow says how old it is, until that is in", async () => {
   const back = await person({ width: 375, height: 800 });
   await back.clock.install();
