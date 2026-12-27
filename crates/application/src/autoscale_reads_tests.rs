@@ -118,6 +118,52 @@ fn a_look_goes_by_the_rows_it_is_handed_until_they_are_five_seconds_old() {
     }
 }
 
+/// `team_other` has a server of its own and one Weft made, which runs no apps: its own look drains that one, and
+/// destroys it once it drains. Handed a read of both teams, this team's look does nothing to it.
+#[test]
+fn a_look_leaves_another_teams_servers_alone_in_the_rows_it_is_handed() {
+    for standing in [Standing::Active, Standing::Draining] {
+        let world = World::new(4096, "2", ScalingMode::On);
+        let other = TeamId::parse("team_other").unwrap();
+        let teams = [other.clone(), world.team.clone()];
+        let theirs = Autoscaling { team: &other, ..world.autoscaling() };
+        let (clouds, kind) = (theirs.cloud(), CloudKind::Hetzner);
+        block_on(clouds.connect(&world.cloud, kind, "fra1", "2", "provider-token")).unwrap();
+        block_on(clouds.set_scaling(kind, ScalingMode::On)).unwrap();
+        let (made, _) = block_on(clouds.create_server(&world.cloud, kind, &test_release(), None)).unwrap();
+        let report = AgentReport::new("0.1.0", Some(4096));
+        for server in [&id("srv_theirs"), &made.id] {
+            assert!(block_on(world.servers.seen(server, &other, &report, world.clock.now())).unwrap());
+        }
+        if standing == Standing::Draining {
+            drained(&world.servers, &made.id);
+        }
+        let stands = || {
+            let servers = block_on(world.servers.list(&other)).unwrap();
+            servers.into_iter().find(|server| server.id == made.id).unwrap().standing
+        };
+        let rows = block_on(world.read_at(&world.clock, &teams)).unwrap();
+        let look = |team: &TeamId| {
+            let autoscaling = Autoscaling { team, ..world.autoscaling() };
+            let again = || world.read_at(&world.clock, &teams);
+            let looked = block_on(autoscaling.tick_on(&rows, again, |_| Some(&world.cloud), &test_release()));
+            let looked = looked.unwrap();
+            assert_eq!(looked.failed, [""; 0], "{standing:?}");
+            looked.wrote.into_iter().map(|entry| entry.what).collect::<Vec<_>>()
+        };
+        assert_eq!(look(&world.team), [""; 0], "{standing:?}");
+        assert_eq!(
+            (stands(), world.machines()),
+            (standing, 1),
+            "a destroy that is asked for takes the machine"
+        );
+        // The same rows have its own team act on it.
+        let own = look(&other);
+        assert!(own.len() == 1 && own[0].contains(made.id.as_str()), "{standing:?}: {own:?}");
+        assert_ne!(stands(), standing);
+    }
+}
+
 /// A clock set back since says nothing of how old the rows are.
 #[test]
 fn rows_from_after_now_are_read_again() {
