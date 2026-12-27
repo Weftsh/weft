@@ -49,7 +49,7 @@ const LOOPS: [Row; 21] = [
     ("active teams", [20, 118, 92], Some(1234)),
     ("webhooks", [5, 5, 5], None),
     ("failover", [4, 4, 4], None),
-    ("uptime", [4, 102, 12], Some(1078)),
+    ("uptime", [8, 8, 8], None),
     ("reputation", [4, 102, 12], Some(1235)),
     ("secret key's pass", [8, 8, 8], None),
     ("names", [18, 214, 50], Some(1236)),
