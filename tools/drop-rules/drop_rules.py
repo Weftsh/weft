@@ -196,7 +196,7 @@ class Runs:
         self.limit, self.going, self.stopped, self.lock = limit, set(), False, threading.Lock()
 
     def tlc(self, folder, config):
-        """The exit code of TLC on `config` in `folder` and what it wrote, or None when the limit came first."""
+        """The exit code of TLC on `config` in `folder` and what it wrote, or None and why it gave no answer."""
         with self.lock:
             if self.stopped:
                 raise Refused("stopped")
@@ -208,12 +208,15 @@ class Runs:
         try:
             run.wait(self.limit)
         except subprocess.TimeoutExpired:
-            return None
+            return None, f"{config} took longer than {self.limit:g} s"
         finally:
             self.end(run)
         code = folder / f"{config}.code"
         if not code.exists():
             raise Refused(f"the run of {config} was ended from outside")
+        # `--one` ended it, twice, as it used no processor: that says nothing of the model.
+        if (folder / f"{config}.still").exists():
+            return None, f"TLC stood still 2 times on {config}"
         return int(code.read_text()), (folder / f"{config}.out").read_text(errors="replace")
 
     def end(self, run):
@@ -281,11 +284,11 @@ class Question:
     def unchanged(self, folder, config):
         """How long `config` takes on the model as it is, which must hold: else every loss would look noticed."""
         began = time.monotonic()
-        answer = self.runs.tlc(folder, config)
-        if answer is None:
-            raise Refused(f"{config} takes longer than {self.runs.limit:g} s as it is: give a run more with TLC_LIMIT")
-        if not holds(*answer):
-            raise Refused(f"{config} does not hold as it is, so no loss could be told from that:\n{answer[1][-3000:]}")
+        code, out = self.runs.tlc(folder, config)
+        if code is None:
+            raise Refused(f"{out} as it is: run it again, or give a run more time with TLC_LIMIT")
+        if not holds(code, out):
+            raise Refused(f"{config} does not hold as it is, so no loss could be told from that:\n{out[-3000:]}")
         return time.monotonic() - began
 
     def ask(self, number, rule):
@@ -293,15 +296,15 @@ class Question:
         folder = self.copy(f"rule-{number}", without(self.source, rule))
         unknown = []
         for config in self.configs:
-            answer = self.runs.tlc(folder, config)
-            if answer is None:
-                unknown.append(f"{config} took longer than {self.runs.limit:g} s")
-            elif answer[0] in NOTICED and not NO_MEMORY.search(answer[1]):
+            code, out = self.runs.tlc(folder, config)
+            if code is None:
+                unknown.append(out)
+            elif code in NOTICED and not NO_MEMORY.search(out):
                 break
-            elif answer[0] in DOES_NOT_PARSE:
-                raise Refused(f"a mistake of this tool: without {rule.text!r} the model does not parse:\n{answer[1][-3000:]}")
-            elif not holds(*answer):
-                unknown.append(f"TLC stopped with {answer[0]} on {config}")
+            elif code in DOES_NOT_PARSE:
+                raise Refused(f"a mistake of this tool: without {rule.text!r} the model does not parse:\n{out[-3000:]}")
+            elif not holds(code, out):
+                unknown.append(f"TLC stopped with {code} on {config}")
         else:
             shutil.rmtree(folder)
             return "; ".join(unknown) or "unnoticed"

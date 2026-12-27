@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Holds `tools/check-specs.sh --drop` to small models, with the real TLC. It needs Java, so it is no part of `cargo xtask
-check`: CI runs it in the step "TLA+ specs", when this folder or `tools/check-specs.sh` changed."""
+check`: CI runs it in the lint leg, after "TLA+ specs", when this folder or `tools/check-specs.sh` changed."""
 
 import os
 import pathlib
@@ -139,10 +139,20 @@ Next == n < 3 /\\ n' = n + 1
             "", "1 tried: 0 noticed, 0 unnoticed, 1 not known",
         ])
 
+    def test_prints_a_run_that_stood_still_apart_and_never_as_noticed(self):
+        # What `--one` leaves of a run its watcher ended, both times (`xtask/src/check_specs_tests.rs` tries the watcher).
+        java = self.java("still", """if grep -q 'IF TRUE' Door.tla; then touch DoorMC.still; exit 137; fi""")
+        said = self.drop("DoorMC", {"DoorMC.tla": EXTENDS_DOOR, "DoorMC.cfg": BARE}, JAVA=java)
+        self.assertEqual(said[-4:], [
+            "Not known:", "Door.tla:31: End: IF made TRUE: keeps (TLC stood still 2 times on DoorMC)", "",
+            "4 tried: 1 noticed, 2 unnoticed, 1 not known",
+        ])
+
     def test_refuses_what_it_cannot_answer(self):
         door = {"DoorMC.tla": EXTENDS_DOOR, "DoorMC.cfg": BARE}
         still = "---- MODULE StillMC ----\nVARIABLE n\nInit == n = 0\nNext == UNCHANGED n\n====\n"
         broken = self.java("broken", """if grep -q 'IF TRUE' Door.tla; then sed -i.was 's/IF TRUE/IF IF/' Door.tla; fi""")
+        still_java = self.java("still", "touch DoorMC.still; exit 137")
         for model, files, code, env, why in [
             ("GoneMC", door, 1, {}, "no model Gone.tla"),
             ("Shapes", door, 1, {}, "no config"),
@@ -151,6 +161,7 @@ Next == n < 3 /\\ n' = n + 1
             ("DoorMC", {**door, "DoorMC.cfg": BARE + "INVARIANT NeverLive\n",
                         "DoorMC.tla": EXTENDS_DOOR.replace("====", "NeverLive == live = 0\n====")}, 1, {}, "does not hold as it is"),
             ("DoorMC", door, 1, {"TLC_LIMIT": "0.01"}, "longer than 0.01 s as it is"),
+            ("DoorMC", door, 1, {"JAVA": still_java}, "TLC stood still 2 times on DoorMC as it is"),
             ("DoorMC", door, 1, {"JAVA": broken}, "a mistake of this tool"),
             ("", door, 1, {}, "no model .tla"),
         ]:
