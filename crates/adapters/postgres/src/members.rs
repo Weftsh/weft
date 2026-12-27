@@ -120,22 +120,31 @@ pub(crate) async fn remove_unless_last(
     Ok(if remove(tx, from, name).await? { Removal::Done } else { Removal::NotThere })
 }
 
+macro_rules! member_columns {
+    () => {
+        "login, github_id, added_at"
+    };
+}
+pub(crate) use member_columns;
+
+pub(crate) type MemberRow = (String, Option<i64>, i64);
+
+pub(crate) fn member((name, id, at): MemberRow) -> Result<Member> {
+    let github_id = id.map(u64::try_from).transpose().map_err(|e| unavailable(corrupt("members", e)))?;
+    Ok(Member { login: login("members", &name)?, github_id, added_at: timestamp(at) })
+}
+
 pub(crate) async fn of(on: impl PgExecutor<'_>, of: &TeamId) -> Result<Vec<Member>> {
-    let rows: Vec<(String, Option<i64>, i64)> = sqlx::query_as(
-        "SELECT login, github_id, added_at FROM members WHERE team = $1 ORDER BY login COLLATE \"C\"",
-    )
+    let rows: Vec<MemberRow> = sqlx::query_as(concat!(
+        "SELECT ",
+        member_columns!(),
+        " FROM members WHERE team = $1 ORDER BY login COLLATE \"C\""
+    ))
     .bind(of.as_str())
     .fetch_all(on)
     .await
     .map_err(unavailable)?;
-    Ok(readable(rows, |(name, id, at)| {
-        let github_id = id.map(u64::try_from).transpose().map_err(|e| unavailable(corrupt("members", e)))?;
-        Ok::<_, AccountStoreError>(Member {
-            login: login("members", &name)?,
-            github_id,
-            added_at: timestamp(at),
-        })
-    }))
+    Ok(readable(rows, member))
 }
 
 /// The teams `account` is on, the one it joined first first: by its id, or by login where nobody has signed in under
