@@ -70,7 +70,22 @@ fn two_things_asked_at_once_are_both_answered_and_both_connections_come_back() {
     run(async {
         let stores = all_idle().await;
         let all = idle(&stores);
-        let (one, other) = on_one_connection(async { tokio::join!(who(&stores), who(&stores)) }).await;
+        // The first has its answer only once the second has: else it may be done before the second asks.
+        let mut held = stores.pool.pool().begin().await.unwrap();
+        sqlx::query("SELECT pg_advisory_xact_lock(1)").execute(&mut *held).await.unwrap();
+        let (one, other) = on_one_connection(async {
+            let waits = async {
+                let waits = "SELECT pg_backend_pid() FROM pg_advisory_xact_lock(1)";
+                sqlx::query_scalar::<_, i32>(waits).fetch_one(&stores.pool).await.unwrap()
+            };
+            let lets_go = async {
+                let other = who(&stores).await;
+                held.commit().await.unwrap();
+                other
+            };
+            tokio::join!(waits, lets_go)
+        })
+        .await;
         assert_ne!(one, other);
         while idle(&stores) < all {
             sleep(LOOKS_AGAIN).await;

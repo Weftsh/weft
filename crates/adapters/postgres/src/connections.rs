@@ -45,7 +45,7 @@ pub async fn on_one_connection<T>(work: impl Future<Output = T>) -> T {
 /// A connection somebody asks through, to be given back with `Connections::give_back`.
 #[derive(Debug)]
 // ast-grep-ignore: pool-asked-in-a-transaction -- whoever has this asks everything through it, or gives it back first
-pub(crate) struct InHand {
+struct InHand {
     connection: PoolConnection<Postgres>,
     /// Whether a transaction was begun on it.
     begun: bool,
@@ -135,17 +135,24 @@ impl Connections {
         answered(self.gives_up, Transaction::begin(connection, None)).await
     }
 
-    /// The same on `lent`, which its caller gives back.
-    pub(crate) async fn begin_on<'a>(
+    /// Runs `work` in a transaction on one connection, and gives that one back: `on_one_connection` has it for what comes
+    /// next. `work` ends the transaction itself, and asks everything through it: a store never has the connection.
+    pub(crate) async fn in_transaction<T, E>(
         &self,
-        lent: &'a mut InHand,
-    ) -> Result<Transaction<'a, Postgres>, Error> {
+        work: impl AsyncFnOnce(Transaction<'_, Postgres>) -> Result<T, E>,
+    ) -> Result<Result<T, E>, Error> {
+        let mut lent = self.acquire().await?;
         lent.begun = true;
-        answered(self.gives_up, Connection::begin(&mut *lent.connection)).await
+        let done = match answered(self.gives_up, Connection::begin(&mut *lent.connection)).await {
+            Ok(tx) => Ok(work(tx).await),
+            Err(error) => Err(error),
+        };
+        self.give_back(lent, matches!(done, Ok(Ok(_))));
+        done
     }
 
     /// One to ask through: in `on_one_connection` the one it has, unless that one failed.
-    pub(crate) async fn acquire(&self) -> Result<InHand, Error> {
+    async fn acquire(&self) -> Result<InHand, Error> {
         match IN_HAND.try_with(Cell::take).ok().flatten() {
             Some(lent) if lent.sound => return Ok(lent),
             Some(failed) => failed.back().await,
@@ -180,7 +187,7 @@ impl Connections {
 
     /// Gives `lent` back, `sound` if all it was asked was answered, in a task of its own: whoever asked does not wait for
     /// it. `on_one_connection` has it for its next statement instead.
-    pub(crate) fn give_back(&self, mut lent: InHand, sound: bool) {
+    fn give_back(&self, mut lent: InHand, sound: bool) {
         lent.sound = sound;
         let mut lent = Some(lent);
         // One there already would be of two statements asked at once: it goes back as this one would have.

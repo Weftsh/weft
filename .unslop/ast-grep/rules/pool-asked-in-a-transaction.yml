@@ -16,7 +16,7 @@ rule:
   any:
     - all:
         - kind: function_item
-        - has: { stopBy: end, any: [{ pattern: $OWNER.pool.begin() }, { pattern: pool.begin() }, { pattern: locked($$$) }] }
+        - has: { stopBy: end, any: [{ pattern: $OWNER.pool.begin() }, { pattern: pool.begin() }, { pattern: $OWNER.pool.in_transaction($$$) }, { pattern: locked($$$) }] }
         - has: { stopBy: end, any: [{ pattern: "&$OTHER.pool" }, { pattern: $OTHER.pool.acquire() }] }
     - all:
         - kind: struct_item

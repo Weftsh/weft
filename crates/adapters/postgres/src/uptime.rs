@@ -240,13 +240,8 @@ impl PgStores {
         check: &Check,
         told: Option<&(UptimeChange, Word)>,
     ) -> Result<Recorded, UptimeStoreError> {
-        let mut lent = self.pool.acquire().await.map_err(unavailable)?;
-        let kept = match self.pool.begin_on(&mut lent).await {
-            Ok(tx) => keep_all(tx, project, check, told).await,
-            Err(error) => Err(unavailable(error)),
-        };
-        self.pool.give_back(lent, kept.is_ok());
-        kept
+        let kept = self.pool.in_transaction(async |tx| keep_all(tx, project, check, told).await).await;
+        kept.map_err(unavailable)?
     }
 }
 
