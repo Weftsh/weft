@@ -34,7 +34,8 @@ pub(crate) struct Looks {
 }
 
 impl MemoryServers {
-    /// Has `change` happen right after the next read of a team's servers or of its edge, whichever comes first.
+    /// Has `change` happen right after the next read of a team's servers, of its edge or of the whole fleet,
+    /// whichever comes first.
     pub fn after_the_next_look(&self, change: impl FnOnce(&Self) + Send + 'static) {
         *lock(&self.11.between.0) = Some(Box::new(change));
     }
@@ -52,7 +53,7 @@ impl MemoryServers {
         }
     }
 
-    /// How often one team's servers or its edge were read.
+    /// How often one team's servers, its edge or the whole fleet were read.
     pub fn looks(&self) -> usize {
         self.11.reads.so_far()
     }
@@ -62,7 +63,8 @@ impl MemoryServers {
         self.11.last_moves.so_far()
     }
 
-    /// `read`, of a team's servers or its edge, counted, once whatever a test has happen after it has happened.
+    /// `read`, of a team's servers or its edge, or of the whole fleet, counted, once whatever a test has happen after it
+    /// has happened.
     pub(crate) fn looked<T>(&self, read: T) -> T {
         self.11.reads.one_more();
         let change = lock(&self.11.between.0).take();
