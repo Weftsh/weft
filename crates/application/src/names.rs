@@ -234,7 +234,9 @@ where
         let mut projects = self.projects.all().await?;
         projects.retain(|project| !down.contains(&project.id) && !project.access.private);
         let mut servers: BTreeMap<TeamId, Vec<ServerRecord>> = BTreeMap::new();
-        for server in self.servers.fleet(Timestamp::from_millis(0)).await? {
+        let teams: BTreeSet<&TeamId> = projects.iter().map(|project| &project.team).collect();
+        let teams: Vec<TeamId> = teams.into_iter().cloned().collect();
+        for server in self.servers.list_of(&teams).await? {
             servers.entry(server.team.clone()).or_default().push(server);
         }
         let edges = self.servers.edges().await?.into_iter().filter(EdgeRecord::has_names);
