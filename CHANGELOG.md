@@ -5,6 +5,33 @@ its own section, and no other change writes here: [decision 0110](docs/decisions
 
 ## Unreleased
 
+## 0.1.23 (2026-12-27)
+
+### Servers
+
+- **After a server fails, an app started again on another server opens over HTTPS within seconds of the edge address
+  leading there.** Every server is told where the address is about two seconds after the cloud has moved it. Before, that
+  could take half a minute more (#1177).
+
+### Apps
+
+- A visitor who opens a site just as its app finishes moving to another server is no longer refused a secure connection
+  now and then (#1218).
+
+### weft.sh
+
+- **The vercel.json checker says when a deploy would refuse your file, which key stops it and why.** Before, it could call
+  such a file fully compatible. It also reads route patterns with counts in them, such as dates and UUIDs, and answers
+  others while it checks a large file (#1207).
+- The privacy page says that what your team does in Weft goes to PostHog under an ID that does not say who you are, and
+  what was sent before that. The vercel.json checker tells our analytics only the names of settings Weft does not support,
+  never a file's name or a domain from your file (#1200).
+
+### Weft's own checks
+
+- That the deployment before the newest still shows its preview's address is checked as before, now also once the newest
+  one's run steps are drawn (#1265).
+
 ## 0.1.22 (2026-12-25)
 
 ### Servers
