@@ -10,34 +10,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        with: { persist-credentials: false }
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with: { node-version-file: web/.node-version }
-      - run: corepack enable && cd web && pnpm install --frozen-lockfile | tail -2
-      - name: The reader under this kernel's rules
-        env: { CHROME_PATH: /usr/bin/google-chrome }
-        run: |
-          cat /proc/sys/kernel/yama/ptrace_scope; id -u
-          cd web/dashboard
-          cat > show.mjs <<'X'
-          import { chromium } from "@playwright/test";
-          import { whatChromeDoes } from "./tests/unanswered.ts";
-          const b = await chromium.launch({ executablePath: process.env.CHROME_PATH, args: ["--no-sandbox", "--remote-debugging-port=4699"] });
-          const p = await b.newPage();
-          await p.route("**/*", (r) => r.request().url().endsWith("/never") ? undefined : r.fulfill({ contentType: "text/html", body: "<title>x</title>" }));
-          await p.goto("http://made.up/");
-          const asked = p.waitForRequest("**/never");
-          p.evaluate("const r = new XMLHttpRequest(); r.open('GET', '/never', false); r.send();").catch(() => {});
-          await asked;
-          for (const l of await whatChromeDoes(4699)) console.log(l);
-          await b.close();
-          X
-          node show.mjs | tee said.txt
-          node --test tests/browser/unanswered.test.ts | tail -60
       - name: Names for the addresses
         if: always()
         run: |
           v=$(google-chrome --version | grep -oE '[0-9.]+' | head -1)
           curl -sSfLO "https://edgedl.me.gvt1.com/chrome/linux/symbols/google-chrome-debug-info-linux64-$v.zip" && unzip -qj google-chrome-debug-info-linux64-$v.zip debug-info/chrome.debug
-          grep -E '^threads: (renderer|gpu-process) [0-9]* chrome' web/dashboard/said.txt | while read -r l; do echo "== ${l:0:70}"; time (grep -o 'chrome+0x[0-9a-f]*' <<<"$l" | cut -d+ -f2 | xargs addr2line -Cfse chrome.debug | paste - - | cut -c1-170); done
+          echo "== main"; addr2line -Cfie chrome.debug 0x3c2e172 0x3c2bfc5 0x3c2b8ae 0x4b6a41f 0x4b6ad9f 0x4b6e7c5 0x4966658 0x5de11d1 0xf5e00cc 0x537f12a 0x537eb6b 0x4d147ab 0x4d11e1e 0x42eb1ab 0x48c32bf 0x48c1cfd 0x48b8ccd 0x4a44500 0x4a3d214 0x76554ca 0x4a35277 0x6977dbc 0xff8a560 0xf64cb15 0xf658a12 0xf646f46 0x75d913f 0x3c218dc 0x3c233f7 0x3acdfed  | paste - - | sed 's#/proc/self/cwd/##; s#\.\./\.\./##' | cut -c1-260
+          echo "== others"; addr2line -aCfse chrome.debug 0x3c2be13 0x41d80f7 0x53cd32e 0x53ce722 0x580e358 0x580e49c 0x580edd4 0x581537d 0x6993f22 0x6ccd920 0x6ccf0f2 0x6ccfe66 0x78ed9ca  | paste - - - | cut -c1-200
