@@ -2,6 +2,8 @@ Feature: Servers
   A server's agent calls the control plane every few seconds; that is how Weft knows the server is there.
   A server that stops calling shows as offline, and its apps keep serving. Its team is told once, in the
   activity log, when it goes offline, and once more when it is back.
+  Why a deploy or a freeze went wrong is often only in the lines of Weft's own agent and router on that server. Its team
+  can have them sent to whoever runs the control plane, and stop it again; until somebody does, none are (decision 0939).
 
   Background:
     Given the control plane is running
@@ -38,3 +40,43 @@ Feature: Servers
     And Weft looks at its servers
     And Weft looks at its servers
     Then `weft activity` says once "srv_1 is back online after 2 minutes"
+
+  Scenario: A team has a server send Weft's own log lines to whoever runs the control plane, and stops it
+    Given the control plane sends its own log lines to PostHog
+    When I run `weft servers weft-logs srv_1 on`
+    Then the command succeeds
+    And it prints "Weft's own agent and router on srv_1 send their log lines (warnings and errors) to this control plane"
+    And it prints "to the PostHog project of whoever runs it"
+    And it prints "Not sent: your apps' logs, build output, variables, request paths and visitors' addresses."
+    And it prints "A server whose agent is older sends nothing until it has taken a newer release."
+    When srv_1's agent sends the line "an app did not freeze" of its own
+    And I run `weft servers list`
+    Then it prints "sends Weft's own log lines to whoever runs the control plane"
+    When I run `weft servers weft-logs srv_1 off`
+    Then the command succeeds
+    And it prints "None of the log lines of Weft's own agent and router on srv_1 are passed on."
+    When srv_1's agent sends the line "an app did not wake" of its own
+    And I run `weft servers list`
+    Then it does not print "sends Weft's own log lines"
+    When I run `weft servers weft-logs srv_1 on`
+    And srv_1's agent sends the line "an app did not stop" of its own
+    Then PostHog has the lines "an app did not freeze" and "an app did not stop" of srv_1, and no other
+    And `weft activity` says once "switched off"
+
+  Scenario: What cannot be switched on is refused, and says what to do
+    When I run `weft servers weft-logs srv_1 on`
+    Then the command fails with exit code 6
+    And it fails with "whoever runs it turns that on with WEFT_POSTHOG_LOGS=1"
+    When I run `weft servers weft-logs srv_1 off`
+    Then the command succeeds
+    Given the control plane sends its own log lines to PostHog
+    When I run `weft servers weft-logs srv_1 maybe`
+    Then the command fails with exit code 3
+    And it fails with "`maybe` is not on or off"
+    When I run `weft servers weft-logs srv_9 on`
+    Then the command fails with exit code 5
+    And it fails with "no server srv_9 of this team has called in"
+    Given I ran `weft servers remove srv_1`
+    When I run `weft servers weft-logs srv_1 on`
+    Then the command fails with exit code 6
+    And it fails with "connect it again with `weft servers connect <host>` first"

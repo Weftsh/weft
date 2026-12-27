@@ -80,6 +80,16 @@ pub enum ServersCommand {
         /// prod, preview or build, comma separated
         labels: String,
     },
+    /// Send the log lines of Weft's own agent and router on a server to whoever runs the control plane, or stop
+    ///
+    /// They go to the PostHog project of whoever runs it. Never the logs of your apps. Every server is off until this
+    /// turns it on.
+    WeftLogs {
+        /// The server's id, from `weft servers list`
+        id: String,
+        /// on or off
+        weft_logs: String,
+    },
     /// Destroy a server Weft created in a cloud account
     Destroy {
         /// The server's id, from `weft servers list`

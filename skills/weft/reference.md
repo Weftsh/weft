@@ -364,6 +364,19 @@ Set what a server takes: production apps (prod), previews (preview) and builds (
 | `id` | required | The server's id, from `weft servers list` |
 | `labels` | required | prod, preview or build, comma separated |
 
+## `weft servers weft-logs`
+
+Send the log lines of Weft's own agent and router on a server to the PostHog project of whoever runs this control plane (on), or stop (off): never the logs of its apps. Every server is off until this turns it on.
+
+- HTTP: `PUT /v1/servers/{id}/weft-logs`
+- MCP tool: `send_weft_logs`
+- Token: a person's or the operator's; never an agent token
+
+| Input | | What it is |
+| --- | --- | --- |
+| `id` | required | The server's id, from `weft servers list` |
+| `weft_logs` | required | on or off |
+
 ## `weft servers create`
 
 Create a server in a connected cloud account; it installs Weft on its first boot.

@@ -120,7 +120,7 @@ pub(super) async fn views<S: Stores>(state: &AppState<S>, team: &TeamId) -> Resu
     );
     let read = read.map_err(unavailable)?;
     let mut held = held(state, &read);
-    let ServerList { servers, connections, words, hygiene, .. } = read;
+    let ServerList { servers, connections, words, hygiene, sending, .. } = read;
     let ssh = |id: &ServerId| connections.iter().find(|c| c.id == *id);
     let words = super::app_states::fresh_among(words, &servers, now);
     let mut states = super::app_states::states_of(&words, now);
@@ -131,6 +131,7 @@ pub(super) async fn views<S: Stores>(state: &AppState<S>, team: &TeamId) -> Resu
             let held = held.remove(&record.id).unwrap_or_default();
             let mut view = of_record(record, record.connection(now), ssh(&record.id), held);
             view.states = states.remove(&view.id);
+            view.weft_logs = sending.contains(&record.id);
             view.hygiene = hygiene.remove(&record.id).filter(|_| record.standing != Standing::Retired);
             view
         })
@@ -192,6 +193,7 @@ fn of_record(
         states: None,
         timeline,
         hygiene: None,
+        weft_logs: false,
     }
 }
 
@@ -237,6 +239,7 @@ fn not_installed(c: &ShownConnection) -> ServerView {
         room: None,
         timeline: provision_view(&c.id.to_string(), status, false, false, c.created_at, c.created_at),
         hygiene: None,
+        weft_logs: false,
     }
 }
 
@@ -267,6 +270,7 @@ fn provisioning(c: &CloudServer) -> ServerView {
         room: None,
         timeline: provision_view(&c.id.to_string(), status, has_address, false, c.created_at, c.created_at),
         hygiene: None,
+        weft_logs: false,
     }
 }
 

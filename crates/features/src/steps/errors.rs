@@ -23,7 +23,7 @@ pub(crate) struct Errors {
     posthog: RecordingAnalytics,
     /// `WEFT_POSTHOG_LOGS`, once a scenario set it, and the lines PostHog got.
     logs_setting: Option<String>,
-    posthog_logs: RecordingControlPlaneLog,
+    pub(super) posthog_logs: RecordingControlPlaneLog,
     status: u16,
     lines: Vec<TracedEvent>,
 }
