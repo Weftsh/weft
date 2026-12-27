@@ -14,7 +14,7 @@ read the unfinished parts as whole ones. How is the run cut, so that it still fi
 - **The count decides the parts.** `cargo xtask mutants --plan` counts the mutants, in seconds, and `heavy.yml` makes as
   many parts as that takes at 400 each. A part takes every nth mutant, not a run of files, so no part gets all the slow
   ones.
-- **A part has 120 minutes.** GitHub's runners differ: the first parts of run 52135942674 took 46 to 80 minutes for as
+- **A part has 120 minutes.** GitHub's runners differ: the 17 parts of run 52135942674 took 46 to 80 minutes for as
   many mutants each. The slowest must still end with a quarter of its limit to spare. More time costs nothing when a part
   ends by itself, and smaller parts would each build everything once more.
 - **Three runners at most** (`max-parallel`), however late GitHub starts the run.
@@ -29,6 +29,19 @@ read the unfinished parts as whole ones. How is the run cut, so that it still fi
   that left nothing is refused as before, for every part the plan made.
 
 Every mutant is still tried every Sunday, none is left out, and the floor stays at 70%.
+
+## What it took
+
+| | Before: run 52116809984 | After: run 52135942674 |
+| --- | --- | --- |
+| Mutants | 6,725, about half of them tried | 6,769, all tried |
+| Parts | 10 at once, 9 stopped at 75 minutes, 1 lost its runner | 17, three at a time, all ended |
+| The longest part | its limit | 80 minutes, of 120 now |
+| Runner time | 11.8 hours, unfinished; about 25 for a whole run | 18.2 hours |
+| Wall time | 1 hour 49 minutes, unfinished | 6 hours 28 minutes |
+| Score | none | 90.3% |
+
+The limit was still 100 minutes in the run after, and 7 of its parts had less than a quarter of that to spare.
 
 ## What is accepted
 
