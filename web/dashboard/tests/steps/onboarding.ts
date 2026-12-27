@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { expect, type Page, type Route } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
-import { asOperator, reveal, test } from "./fixtures.ts";
+import { asOperator, claim, report, reveal, test } from "./fixtures.ts";
 
 const { Given, When, Then } = createBdd(test);
 
@@ -173,6 +173,17 @@ Given("production of {string} freezes after {int} idle minutes", async ({ reques
 Given("{string} runs only a worker", async ({ request }, name: string) => {
   await asOperator(request, "PUT", `/v1/projects/${name}`, { worker_only: "on" });
 });
+
+// What it runs is in the build's report, as a server's agent says it, so the page reads it from the control plane.
+Given(
+  "{string} was built from {string} as static files with no functions",
+  async ({ request }, name: string, branch: string) => {
+    await asOperator(request, "POST", `/v1/projects/${name}/deployments`, { branch });
+    const job = await claim(request);
+    if (!job) throw new Error("no build was waiting");
+    await report(request, job, { succeeded: true, commit: "f".repeat(40), running: { site: { kind: "files" } } });
+  },
+);
 
 When("I pick the repository {string} on the new project form", async ({ page }, repo: string) => {
   await reveal(page, "New project");
