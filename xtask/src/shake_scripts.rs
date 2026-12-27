@@ -182,8 +182,8 @@ fn first_words(file: &str, said: &str) -> String {
 }
 
 /// The failed cases node's report names, each once, which it does as soon as one ends and again in its summary:
-/// `✖ keeps its order (1.5ms)`, further in under a suite, and in colours when the caller's environment asks for them. One
-/// marked as to do fails nothing, and has `# TODO` after the time.
+/// `✖ keeps its order (1.5ms)`, further in under a suite, and read with colours in it too. One marked as to do fails
+/// nothing, and has `# TODO` after the time.
 fn failed_cases(report: &str) -> Vec<String> {
     let mut found = Vec::new();
     for line in report.lines() {
