@@ -3,7 +3,7 @@
 //! more, so it would refuse every app deployed since while visitors went on arriving there.
 
 use weft_domain::edge::with_a_part;
-use weft_ports::{EdgeStore, ProviderError};
+use weft_ports::{EdgeStore, EdgeWritten, ProviderError};
 
 use super::*;
 use crate::edge::Edge;
@@ -150,6 +150,36 @@ fn a_person_removes_no_server_the_address_is_on_its_way_to() {
     assert!(is_in_the_edge(&refused) && world.is_told(&made[1]), "{refused:?}");
     world.cloud.end_move(true);
     assert!(is_in_the_edge(&world.removes(&made[1])), "it arrived");
+}
+
+/// `leaving` asks for the edge afresh under its lock, however new the rows a look goes by are: what the pass read of the
+/// edge is where the address was then.
+#[test]
+fn a_server_the_address_came_to_after_the_pass_read_is_kept() {
+    for came in [false, true] {
+        let (world, made) = World::on_the_edge(&[8192, 4096, 2048]);
+        world.passes();
+        world.drains(&made[2]);
+        let rows = block_on(world.read_with_edges(from_ref(&world.team))).unwrap();
+        if came {
+            let (from, to) = (Standing::Draining, Standing::Active);
+            assert!(block_on(world.servers.stand(&made[2].id, from, to, false)).unwrap());
+            let edge = block_on(world.servers.edge(&world.team)).unwrap().unwrap();
+            let chosen =
+                world.servers.choose_edge(&world.team, edge.revision, Some(&made[2].id), Some(&made[0].id));
+            assert!(matches!(block_on(chosen).unwrap(), EdgeWritten::Done(_)));
+            world.drains(&made[2]);
+        }
+        let again = || async { panic!("the rows are new") };
+        let looked =
+            block_on(world.autoscaling().tick_on(&rows, again, |_| Some(&world.cloud), &test_release()))
+                .unwrap();
+        let said: Vec<_> = looked.wrote.into_iter().map(|entry| entry.what).collect();
+        let destroyed = format!("destroyed {} in hetzner", made[2].id);
+        let (expected, machines): (&[_], _) = if came { (&[], 3) } else { (&[destroyed], 2) };
+        assert_eq!((said.as_slice(), world.machines()), (expected, machines), "came: {came}");
+        assert_eq!(looked.failed, [""; 0], "came: {came}");
+    }
 }
 
 /// The apps are what a person can do something about, so they are told of those and not of the edge.

@@ -29,6 +29,8 @@ CP=4775 CP_RELAY=4776 S3=4777 S3_RELAY=4778 ROUTER=8175 PGPORT=13475
 LOG=$C/log
 # shellcheck source=tools/lib/moto.sh
 . "$ROOT/tools/lib/moto.sh"
+# shellcheck source=tools/lib/e2e-stop.sh
+. "$ROOT/tools/lib/e2e-stop.sh"
 MOTO=$(weft_moto_server) || exit 2
 for port in $CP $CP_RELAY $S3 $S3_RELAY $ROUTER $PGPORT; do
   if ss -ltnH "sport = :$port" | grep -q .; then echo "port $port is taken: is another chaos test running?" >&2; exit 1; fi
@@ -72,9 +74,10 @@ apps_killed() { # everything of the server's apps, killed at once: containers' p
       runc --root "$D/containers/state" kill "$id" KILL 2> /dev/null || true
     done
   fi
-  for pid in $(pgrep -u "$(id -u)" . 2> /dev/null); do
-    case "$(readlink "/proc/$pid/cwd" 2> /dev/null)" in "$D"/*) kill -KILL "$pid" 2> /dev/null || true ;; esac
-  done
+  # shellcheck disable=SC2046
+  while read -r pid cwd; do
+    case "$cwd" in "$D"/*) kill -KILL "$pid" 2> /dev/null || true ;; esac
+  done < <(weft_e2e_folders $(pgrep -u "$(id -u)" . 2> /dev/null) || true)
 }
 cleanup() {
   local status=$?

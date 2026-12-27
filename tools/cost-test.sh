@@ -58,6 +58,8 @@ stop() { # <pid>...: asked to stop, then waited for (a zombie counts as gone), a
 
 # shellcheck source=tools/lib/prebuilt-bins.sh
 . "$ROOT/tools/lib/prebuilt-bins.sh"
+# shellcheck source=tools/lib/e2e-stop.sh
+. "$ROOT/tools/lib/e2e-stop.sh"
 B=$(weft_release_bins weft-control-plane weft-agent weft-router weft)
 
 # The run's own folder, short enough for each agent's sockets, which apps in containers (another user) can reach.
@@ -71,9 +73,10 @@ cleanup() {
     [ -d "$state" ] || continue
     for id in $(runc --root "$state" list -q 2> /dev/null); do runc --root "$state" delete --force "$id" 2> /dev/null; done
   done
-  for pid in $(pgrep -u "$(id -u)" . 2> /dev/null); do
-    case "$(readlink "/proc/$pid/cwd" 2> /dev/null)" in "$R"/s*) kill "$pid" 2> /dev/null || true ;; esac
-  done
+  # shellcheck disable=SC2046
+  while read -r pid cwd; do
+    case "$cwd" in "$R"/s*) kill "$pid" 2> /dev/null || true ;; esac
+  done < <(weft_e2e_folders $(pgrep -u "$(id -u)" . 2> /dev/null) || true)
   if [ -d "$R/pg/data" ]; then as_pg "$PGBIN/pg_ctl" -D "$R/pg/data" -m fast -w -s stop 2> /dev/null || true; fi
   cp "$R/pg/log" "$LOG/postgres.log" 2> /dev/null || true
   if [ "$status" = 0 ]; then rm -rf "$R"; else echo "the run's folder is kept for reading: $R" >&2; fi

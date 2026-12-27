@@ -140,6 +140,37 @@ fn refuses_an_empty_command_line_as_the_sign_that_a_process_has_ended() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// The first is how eight scripts looked for their own processes, the second `promoted.sh`'s (#1415): a program started for
+/// every process of the machine, which took a test past its 60 seconds (#1406).
+#[test]
+fn refuses_a_readlink_for_the_folder_of_each_process() {
+    let root = temp_dir("folder-of-each");
+    let one_for_each = [
+        r#"case "$(readlink "/proc/$pid/cwd" 2> /dev/null)" in "$D"/*) kill "$pid" 2> /dev/null || true ;; esac"#,
+        r#"case "$(readlink "$proc/cwd")" in "$W"/[ab]/builds/*) kill "${proc#/proc/}" 2>/dev/null ;; esac"#,
+        r#"at=$(readlink -f /proc/${pid}/cwd)"#,
+    ];
+    let others = [
+        r#"ROOT=$(dirname "$(readlink -f "$0")")"#,
+        r#"basename "$(dirname "$(readlink "/proc/$pid/exe")")""#,
+        r#"readlink "$link"; ls "$folder/cwd""#,
+        r#"(cd /proc && find "${pids[@]/%//cwd}" -maxdepth 0 -printf '%h %l\n')"#,
+        r#"# readlink "/proc/$pid/cwd""#,
+    ];
+    std::fs::create_dir_all(root.join("tools/e2e")).unwrap();
+    std::fs::write(root.join("tools/e2e/others.sh"), others.join("\n")).unwrap();
+    assert_eq!(shape(&root), Vec::<String>::new());
+
+    std::fs::write(root.join("tools/e2e/each.sh"), one_for_each.join("\n")).unwrap();
+    let found = shape(&root);
+    assert_eq!(found.len(), one_for_each.len(), "{found:?}");
+    for (number, problem) in found.iter().enumerate() {
+        let start = format!("tools/e2e/each.sh:{}: a `readlink` for each process", number + 1);
+        assert!(problem.starts_with(&start), "{problem}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// The first line is `main-runs_test.sh`'s own (#981): green on Linux, and red on the Mac after `gates` was green.
 #[test]
 fn refuses_braces_an_old_bash_takes_apart() {

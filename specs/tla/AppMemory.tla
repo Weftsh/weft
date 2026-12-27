@@ -26,8 +26,10 @@
 (* figure is set aside in a later step (Settle), for the control plane may *)
 (* stop between the two: by the server's report, repeated or late, or by   *)
 (* the next look at the apps, which is owed. Only the deploy that has the  *)
-(* say does that, `by`: the newest one handed out, or the one a move for   *)
-(* memory was made for. While a move holds room it waits.                  *)
+(* say does that, `by`: the newest one handed out. While a move holds room *)
+(* it waits. A move for memory leaves the say where it is, and the booked  *)
+(* figure is from then on that deploy's too, so its report gives no room   *)
+(* back (Lands).                                                           *)
 (*                                                                         *)
 (* An agent hears what to hold the live version to (Told), raises its      *)
 (* process at once, and lowers it only while it uses less. The process a   *)
@@ -49,8 +51,9 @@
 (*                still more than the live deploy was given                *)
 (*   once         sets the live deploy's figure aside as it goes live or   *)
 (*                never, though a move held room just then                 *)
-(*   returned     leaves the say with the deploy before when a move for    *)
-(*                memory switches, so the room it moved for is given back  *)
+(*   returned     leaves the figure of the deploy with the say as it was   *)
+(*                when a move for memory switches, so its next report gives *)
+(*                back the room the app moved for                          *)
 (*   restored     sets the live deploy's figure aside again after the app  *)
 (*                got another server with the default                       *)
 (*   ignored      hands a deploy out with the figure the app has, not the  *)
@@ -97,12 +100,12 @@ VARIABLES
     given,      \* given[d]: the figure d was last handed out with, or 0
     live,       \* the deploy that serves
     back,       \* a person rolled back: no deploy goes live by itself since
-    by,         \* the deploy that has the say over the figure
+    by,         \* the deploy that has the say over the figure: the newest one handed out, whatever moves the app
     place,      \* the server the app is on
     aside,      \* what is set aside for it there
     floor,      \* what the live version may count on: what it went live with, or was given by a change of server since
     move,       \* the move that holds room: its target, the figure booked there, whether it is for memory,
-                \* and if not, whether that is another figure than the app had
+                \* and whether that is another figure than the app had, which one for memory always is
     refused,    \* the servers that cancelled a move for memory since the newest deploy was made
     waited,     \* a move for memory has switched, and its deploy is still to be handed out
     leaves, lapses,
@@ -241,7 +244,7 @@ Target(s) == s # place /\ HasRoom(s, wanted) /\ (s \notin refused \/ Mode = "aga
 
 BookForMemory ==
     /\ ~Moving /\ Short
-    /\ \E s \in Servers : Target(s) /\ move' = [to |-> s, figure |-> wanted, memory |-> TRUE, another |-> FALSE]
+    /\ \E s \in Servers : Target(s) /\ move' = [to |-> s, figure |-> wanted, memory |-> TRUE, another |-> TRUE]
     /\ UNCHANGED <<wanted, deploys, by, place, aside, floor, refused, waited, budgets, other, process, looked>>
 
 \* What another server will hold the app to, when it gets one for another cause than memory: what it has, or the
@@ -260,24 +263,22 @@ Cancel ==
     /\ move' = NoMove
     /\ UNCHANGED <<wanted, deploys, by, place, aside, floor, waited, budgets, other, process, looked>>
 
-\* The app is on server s now, not for want of memory. Another figure than it had is from then on the figure of every
-\* deploy handed out before, so that no report and no later look brings back what one of them was handed out with. Room
-\* that a move for memory found is given up with it, and the deploy looks again from there.
+\* The app is on server s now. Another figure than it had is from then on the figure of every deploy handed out before,
+\* so that no report and no later look brings back what one of them was handed out with, and the say stays where it is.
+\* Room that a move for memory found waits for its deploy; another figure that comes with a later server gives it up, and
+\* the deploy looks again from there.
 Lands(s, f, another) ==
     /\ place' = s /\ aside' = f
-    /\ given' = IF another /\ Mode # "restored" THEN [d \in Deploys |-> IF given[d] = 0 THEN 0 ELSE f] ELSE given
+    /\ given' = IF another /\ Mode # "restored" /\ ~(Mode = "returned" /\ ForMemory)
+                    THEN [d \in Deploys |-> IF given[d] = 0 THEN 0 ELSE f] ELSE given
     /\ floor' = IF another THEN f ELSE floor
-    /\ waited' = (waited /\ ~another)
+    /\ waited' = (ForMemory \/ (waited /\ ~another))
     /\ UNCHANGED by
 
 \* The app is on the target with what was booked there, and its process starts there with what the agent is told.
 Switch ==
     /\ Moving /\ move' = NoMove
-    /\ IF ForMemory
-          THEN /\ place' = move.to /\ aside' = move.figure /\ waited' = TRUE
-               /\ by' = IF Mode = "returned" THEN by ELSE made
-               /\ UNCHANGED <<given, floor>>
-          ELSE Lands(move.to, move.figure, move.another)
+    /\ Lands(move.to, move.figure, move.another)
     /\ UNCHANGED <<wanted, made, state, live, back, refused, budgets, other, looked>>
     /\ limit' = Told' /\ used' = 0
 

@@ -1,23 +1,37 @@
 // Two teams as large as each other for the timings (decision 0042, "Fast by construction"): what one has must not cost
-// the other. `node web/dashboard/scripts/two-teams.mjs [projects] [servers] [base]`, 15 and 5 when left out, fills an
+// the other. `node web/dashboard/scripts/two-teams.mjs [projects] [servers] [base] [apart]`, 15 and 5 when left out, fills an
 // empty e2e stack that is open to sign-up and has no server of its own (`WEFT_OPEN_SIGN_UP=1 WEFT_E2E_SRV_A=0
 // tools/e2e/up.sh`; docs/e2e/210-*) with the teams of `mona` and `hubot`.
 // Each has that many projects live on that many servers, a domain of its own on the first three, and a preview whose
 // build waits, since no server takes previews. No server runs anything: this plays their agents, builds and all, and
-// goes on calling in as them after it says `ready`, so that they stay online, until it is stopped (Ctrl-C).
+// goes on calling in as them after it says `ready`, so that they stay online, until it is stopped (Ctrl-C). Each call of
+// theirs that is refused or cut off from then on is a line with its time and `agent:`.
+// `apart` as the last word: cut off, as when the control plane is started again, each server asks again at a moment of
+// its own. A real one asks again after five seconds, and so all of them at the same moment, each time their holds run
+// out.
 
 import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 
 import { chromium } from "@playwright/test";
 
-const [projects, servers] = [process.argv[2] ?? 15, process.argv[3] ?? 5].map(Number);
-const base = (process.argv[4] ?? "http://127.0.0.1:4700").replace(/\/$/, "");
+const apart = process.argv.at(-1) === "apart";
+const given = process.argv.slice(2, apart ? -1 : undefined);
+const [projects, servers] = [given[0] ?? 15, given[1] ?? 5].map(Number);
+const base = (given[2] ?? "http://127.0.0.1:4700").replace(/\/$/, "");
 const HOLD_SECONDS = 20;
+// How long an agent waits after a call that failed (`WEFT_POLL_SECONDS`).
+const POLL_MS = 5_000;
 const PATIENCE_MS = 60_000;
+// The release the agents say they run, which has each claim ask about theirs: this tree's own.
+const VERSION = /^version = "(.+)"$/m.exec(readFileSync(new URL("../../../Cargo.toml", import.meta.url), "utf8"))[1];
+// What a real one that delivers nothing asks for (`MOST_DELIVERING`).
+const DELIVERIES = 8;
 // A port of this machine that nothing listens on.
 const NOBODY = "4799";
 
+let ready = false;
 const numbers = (count) => Array.from({ length: count }, (_, i) => i);
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
@@ -84,21 +98,41 @@ async function server(ask, address) {
   const agent = (path, body) =>
     send("POST", `/v1/agent/${path}`, signing(key, "POST", `/v1/agent/${path}`), { server: id, ...body });
   const table = `/v1/agent/routes?server=${id}`;
-  const claim = (more) => agent("claim", { memory_mb: 65_536, cpus: 4, arch: "x86_64", address, ...more });
+  const hello = {
+    version: VERSION,
+    memory_mb: 65_536,
+    cpus: 4,
+    arch: "x86_64",
+    address,
+    runs: true,
+    builds_ahead: true,
+  };
+  const claim = (more) => agent("claim", { ...hello, ...more });
   await claim();
   await ask("PUT", `servers/${id}/labels`, { labels: "build,prod" });
+  // The table this server has, while the claim before was held with it until the hold ran out: only then is it not read
+  // again (decision 0043).
+  let routes;
   const work = async () => {
-    // A claim is held only from an agent that has its table as it is now: it reads that first, as a real one does.
-    const { etag } = await send("GET", table, signing(key, "GET", table));
-    const { job } = await claim({ wait_seconds: HOLD_SECONDS, routes: etag });
+    const has = routes ?? (await send("GET", table, signing(key, "GET", table))).etag;
+    routes = undefined;
+    const asked = Date.now();
+    const { job, changed, update } = await claim({ wait_seconds: HOLD_SECONDS, routes: has });
     if (job) await agent(`jobs/${job.id}/report`, { succeeded: true, commit: "a".repeat(40) });
+    else if (!changed && !update && Date.now() - asked >= 1000) routes = has;
   };
-  // Cut off, as when the control plane is started again, it asks again: each server at a moment of its own from then on,
-  // as those that were not set up together do.
-  const forGood = async () => {
-    for (;;) await work().catch(() => sleep(Math.random() * HOLD_SECONDS * 1000));
+  // Beside it, as a real one's thread of its own does; no app here queues a job, so none is ever handed out.
+  const deliveries = () => agent("deliveries/claim", { most: DELIVERIES, wait_seconds: HOLD_SECONDS });
+  const forGood = async (turn) => {
+    for (;;) {
+      await turn().catch((error) => {
+        if (ready) console.log(`${new Date().toISOString()} agent: ${error.message}`);
+        return sleep(apart ? Math.random() * HOLD_SECONDS * 1000 : POLL_MS);
+      });
+    }
   };
-  void forGood();
+  void forGood(work);
+  void forGood(deliveries);
 }
 
 async function fill(browser, login, network) {
@@ -128,6 +162,7 @@ const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath
 createServer((_, answer) => answer.end("up")).listen(8080, "127.0.0.1");
 await Promise.all([fill(browser, "mona", "127.0.1"), fill(browser, "hubot", "127.0.2")]);
 await browser.close();
+ready = true;
 console.log(
   `ready: mona and hubot, each with ${projects} projects on ${servers} servers, which call in until this stops`,
 );

@@ -53,37 +53,25 @@ where
     ) -> Result<Vec<Lingering>, MoveError> {
         let ids: Vec<ProjectId> = projects.iter().map(|project| project.id.clone()).collect();
         let pinned = pinned_productions(self.domains, &ids, self.published).await?;
-        Ok(self.lingering_off(&pinned, placements, servers).await?)
+        Ok(lingering_off(self.servers, &pinned, placements, servers).await?)
     }
+}
 
-    /// `lingering`, given the team's productions custom domains pin and where its apps are placed.
-    pub async fn lingering_among(
-        &self,
-        pinned: &Pinned,
-        placements: &[Placement],
-    ) -> Result<Vec<Lingering>, ServerStoreError> {
-        // Most teams pin nothing, and need no servers read to say so.
-        if pinned.is_empty() {
-            return Ok(Vec::new());
-        }
-        self.lingering_off(pinned, placements, &self.servers.list(self.team).await?).await
+/// `Moving::lingering`, given the productions custom domains pin, of one team or of many: `placements` are where their
+/// apps are, and `servers` all of theirs.
+pub(crate) async fn lingering_off(
+    moves: &(impl MoveStore + ?Sized),
+    pinned: &Pinned,
+    placements: &[Placement],
+    servers: &[ServerRecord],
+) -> Result<Vec<Lingering>, ServerStoreError> {
+    // Most teams pin nothing.
+    if pinned.is_empty() {
+        return Ok(Vec::new());
     }
-
-    /// `lingering_among`, given the team's servers too.
-    async fn lingering_off(
-        &self,
-        pinned: &Pinned,
-        placements: &[Placement],
-        servers: &[ServerRecord],
-    ) -> Result<Vec<Lingering>, ServerStoreError> {
-        if pinned.is_empty() {
-            return Ok(Vec::new());
-        }
-        let kept: Vec<ServerId> = kept(servers).cloned().collect();
-        let ids: Vec<ProjectId> = pinned.keys().cloned().collect();
-        let last_off = self.servers.last_off(&kept, &ids).await?;
-        Ok(lingering_by(last_off, pinned, placements, servers))
-    }
+    let kept: Vec<ServerId> = kept(servers).cloned().collect();
+    let ids: Vec<ProjectId> = pinned.keys().cloned().collect();
+    Ok(lingering_by(moves.last_off(&kept, &ids).await?, pinned, placements, servers))
 }
 
 /// The servers not removed: only those forward.

@@ -106,3 +106,60 @@ async fn a_build_that_waits_gets_a_server_in_its_own_teams_account_however_old_t
         assert_eq!((world.machines(0).await.len(), world.machines(1).await.len()), (0, 1), "{passed:?}");
     }
 }
+
+/// Nine builds of 512 MB are more than a server of 4096 MB takes. Counted for `team_a` as well, they would have it add
+/// one (`specs/tla/Placement.tla`).
+#[tokio::test]
+async fn as_many_builds_of_one_team_as_no_server_takes_add_none_to_the_others_pool() {
+    let world = World::new().await;
+    let [a, b] = &world.teams;
+    for i in 0..9 {
+        let waits = project(&format!("prj_waits_{i}"), b.as_str(), &format!("waits-{i}"));
+        let mut job = build_job(&format!("job_{i}"), &format!("rev_{i}"), 1);
+        let JobKind::Build { project, .. } = &mut job.kind else { panic!("{job:?}") };
+        project.clone_from(&waits.id);
+        world.state.projects.create(waits).await.unwrap();
+        world.state.jobs.enqueue(job).await.unwrap();
+    }
+    assert_eq!(world.errors_of_a_pass().await, []);
+    assert_eq!((world.log(a).await, world.log(b).await.len()), (vec![], 1));
+    assert_eq!((world.machines(0).await.len(), world.machines(1).await.len()), (0, 1));
+}
+
+/// Read as "none", its edge would leave a server that visitors reach free to remove.
+#[tokio::test]
+async fn a_team_whose_edge_does_not_read_back_has_no_look_at_its_pool_and_the_other_has_its_own() {
+    let world = World::new().await;
+    let [a, b] = &world.teams;
+    let (kept, idle) = (world.made(a).await, world.made(b).await);
+    world.state.servers.fail_edge_of(a);
+    let unread = "the server registry is unavailable: the edge does not read back";
+    assert_eq!(world.errors_of_a_pass().await, [(a.to_string(), unread.to_owned())]);
+    assert_eq!((world.log(a).await, world.machines(0).await), (vec![], vec![machine_name(&kept)]));
+    let records = world.state.servers.list(a).await.unwrap();
+    assert!(records.iter().all(|record| record.standing == Standing::Active), "{records:?}");
+    assert_eq!(world.log(b).await, [format!("draining {idle}, which runs no apps, to remove it")]);
+}
+
+#[tokio::test]
+async fn a_read_of_every_teams_domains_or_edges_that_fails_skips_the_pass_and_says_so_once() {
+    let world = World::new().await;
+    let retired = [world.retired(&world.teams[0]).await, world.retired(&world.teams[1]).await];
+    for (domains, unread) in [(true, "the fake domains were told to fail"), (false, "it does not answer")] {
+        let fails = |failing| match domains {
+            true => world.state.custom_domains.fail(failing),
+            false => world.state.servers.fail_edges(failing),
+        };
+        fails(true);
+        let said = world.errors_of_a_pass().await;
+        assert!(said.len() == 1 && said[0].1.ends_with(unread), "{said:?}");
+        for team in &world.teams {
+            assert_eq!(world.log(team).await, [""; 0], "no team was looked at");
+        }
+        fails(false);
+    }
+    assert_eq!(world.errors_of_a_pass().await, []);
+    for (team, server) in world.teams.iter().zip(retired) {
+        assert_eq!(world.log(team).await, [format!("destroyed {server} in hetzner")]);
+    }
+}

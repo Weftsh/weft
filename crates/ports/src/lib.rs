@@ -119,7 +119,7 @@ pub use disk_writes::{DiskWriteStore, DiskWriteStoreError};
 pub use dns::{Allowance, Dns, DnsError, DnsListing};
 pub use domain_check::{CertificateProbe, DomainResolver};
 pub use domains::{DomainStore, DomainStoreError};
-pub use edges::{EdgeStore, EdgeWritten};
+pub use edges::{EdgeOfEach, EdgeStore, EdgeWritten};
 pub use env::{EnvStore, EnvStoreError, NamedEnv, StoredEnv};
 pub use figures::{FigureStore, WordOfSpread};
 pub use github::{GitHubError, GitHubSignIn, SentFor};

@@ -178,6 +178,9 @@ fn last(root: &Path, mode: Mode, plan: &Plan, specs: &Specs, beside: Beside) -> 
     if specs.runs() {
         step("TLA+ specs", || tlc::check(root, mode, specs, Part::WHOLE))?;
     }
+    if plan.drop_rules {
+        step("TLA+ specs, the test of --drop", || tlc::drop_rules(root, mode))?;
+    }
     if plan.app_sdk {
         step("app SDK", || app_sdk::gate(root, mode))?;
     }
@@ -295,7 +298,7 @@ pub(crate) fn describe(changed: Option<&[String]>, plan: &Plan, leg: Leg, part: 
         "      Semgrep: {}; cargo-deny: {}; TLA+: {}; web lint: {}; app SDK: {}; marketing site: {}; dashboard: {}",
         ran(plan.semgrep.runs()),
         ran(plan.deny),
-        ran(plan.specs.runs()),
+        ran(plan.specs.runs() || plan.drop_rules),
         ran(plan.web_lint),
         ran(plan.app_sdk),
         ran(plan.site.is_some()),

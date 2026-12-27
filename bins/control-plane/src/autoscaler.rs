@@ -8,6 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::slice::from_ref;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use weft_application::{AppRows, AutoscaleError, LookedAfter, PoolRows, Release};
@@ -52,7 +53,11 @@ async fn pool_rows<S: Stores>(
     let (clouds, servers, activity) = (&*state.clouds, &*state.servers, &*state.activity);
     let rows = PoolRows::read(clouds, servers, activity, &*state.clock, teams).await?;
     let apps = AppRows::read(&*state.projects, servers, spreads, teams).await?;
-    Ok(rows.with_apps(apps, since).with_buckets(&*state.storage, teams).await)
+    let (domains, jobs) = (&*state.custom_domains, &*state.jobs);
+    let published = state.names_published.load(Ordering::Relaxed);
+    let rows = rows.with_apps(apps, since);
+    let rows = rows.with_pins_and_waiting(domains, servers, published, jobs, &*state.clock).await?;
+    Ok(rows.with_edges(servers, teams).await?.with_buckets(&*state.storage, teams).await)
 }
 
 /// What a server made for `team` installs, and calls home with.

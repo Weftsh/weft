@@ -1,6 +1,6 @@
 # 0244: One number covers every connection to the database, and a 503 says what failed
 
-Date: 2026-12-22. Status: accepted. It amends 0086 and 0087 on which connections a team's lock is held on.
+Date: 2026-12-22. Status: accepted. Amends 0086 and 0087 on where a team's lock is held.
 
 ## Question
 
@@ -27,9 +27,9 @@ and calls got 503. How are they shared, and how does the next failure say what i
 - **Looks at edges take 9/16 of the teams' locks** (`EdgePlaces` in `edge.rs`), and never the last. From about
   fifteen connections on, one that hangs leaves the others theirs. Below, looks may wait, 30 seconds each.
   Choosing a holder, or a read after a move (0210), needs none.
-- **A connection is pinged before use only after 30 seconds without any** (#400). A dead or silent one is then replaced,
-  unseen by its caller. One that dies or falls silent sooner may fail one call, never two: each is pinged as it is
-  given back, for 2.5 seconds at most, then closed, and the pool opens another, up to what it keeps.
+- **A connection is pinged before use only after 30 seconds without any** (#400). A dead or silent one is then
+  replaced. One that dies or falls silent sooner may fail one call, never two: each is pinged as it is given back,
+  for 2.5 seconds at most, then closed, and the pool opens another, up to what it keeps.
 - **A statement by itself holds its connection for two trips** (#1059): itself, and sqlx's ping, once its caller is
   answered. That ping cannot be turned off and has no limit: `Connections::give_back` sets it. After a transaction there
   are two: the adapter's, with the limit, then sqlx's.
@@ -50,10 +50,11 @@ and calls got 503. How are they shared, and how does the next failure say what i
 
 - **A pool for each use** would keep the locks' connections from the stores while no lock is held.
 - A lock's holder asks the stores while it holds the lock, so locks may never hold them all.
-- The kind is read from the error's words, all a store's error keeps of its cause. A test makes each kind happen.
+- The kind is read from the error's words, all a store's error keeps of its cause.
 - `no_connection_given` is read as the call fails, when another may have the place: look at `no_connection_free` too.
 
 ## Consequences
 
 - While one control plane replaces another, the database must allow twice the number, or the new one waits.
-- One with many teams paying or in edge mode wants more: thirty gives the locks about what they had.
+- Ten carry 100 idle servers at 70 ms a trip, fewer while a build waits (0042).
+- Many teams paying or in edge mode want more: thirty gives locks about what they had.

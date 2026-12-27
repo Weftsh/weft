@@ -10,8 +10,8 @@
 use std::future::Future;
 use std::slice::from_ref;
 use weft_domain::{
-    Activity, CloudAccount, CloudKind, CloudServer, Headroom, HoldReason, Job, NeedsPlan, Placement, Pool,
-    Project, ProjectId, Scaling, ScalingMode, ScalingPolicy, ServerCap, Standing, TeamId, Timestamp,
+    Activity, CloudAccount, CloudKind, CloudServer, Headroom, HoldReason, NeedsPlan, Placement, Pool,
+    Scaling, ScalingMode, ScalingPolicy, ServerCap, Standing, TeamId,
 };
 use weft_ports::{
     ActivityStore, ActivityStoreError, AlertStore, Clock, CloudStore, ComputeProvider, DeploymentStore,
@@ -190,14 +190,15 @@ where
         &self,
         account: &CloudAccount,
         provider: &P,
-        PoolRows { made, records, recent, apps, .. }: PoolRows,
+        mut rows: PoolRows,
         release: &Release<'_>,
     ) -> Result<Option<Activity>, AutoscaleError> {
         let now = self.clock.now();
-        let (projects, whereabouts) = self.located(apps).await?;
-        let jobs = self.waiting(&projects, now).await?;
+        let (projects, whereabouts) = self.located(rows.apps.take()).await?;
+        let jobs = rows.waiting(self.jobs, &projects, now).await?;
         let waiting = Waiting { jobs: &jobs, projects: &projects, stranded: self.stranded };
-        let edge = self.servers.edge(self.team).await?;
+        let edge = rows.edge(self.servers, self.team).await?;
+        let PoolRows { made, records, recent, .. } = rows;
         let mut pool =
             pool_of(account.max_servers, &made, &records, &whereabouts, edge.as_ref(), waiting, now);
         let minutes =
@@ -304,13 +305,6 @@ where
         release: &Release<'_>,
     ) -> Result<(CloudServer, Machine), CloudError> {
         self.cloud().create_server(provider, kind, release, self.plan?).await
-    }
-
-    /// The jobs waiting for a server that are the team's: another team's apps are never placed on its servers,
-    /// so they are no reason to add one (`specs/tla/Placement.tla`).
-    async fn waiting(&self, projects: &[Project], now: Timestamp) -> Result<Vec<Job>, AutoscaleError> {
-        let ours: Vec<ProjectId> = projects.iter().map(|project| project.id.clone()).collect();
-        Ok(self.jobs.waiting(&ours, now).await?)
     }
 
     /// Writes an entry, unless it is a hold or a dry run that says what the newest entry but a move's end says already.

@@ -90,11 +90,12 @@ boot() { # <server>: as its first boot does, by the user data the cloud made it 
   )
 }
 halt() { # <server>...: all of each at once, its apps too, as when a machine goes
-  local n proc
+  local n pid cwd all
   for n; do end "$n" agent router addresses calls orders; done
-  for proc in /proc/[0-9]*; do
-    for n; do case "$(readlink "$proc/cwd")" in "$E/data-$n"/*) kill -KILL "${proc#/proc/}" 2>/dev/null ;; esac; done
-  done
+  all=(/proc/[0-9]*)
+  while read -r pid cwd; do
+    for n; do case "$cwd" in "$E/data-$n"/*) kill -KILL "$pid" 2>/dev/null ;; esac; done
+  done < <(weft_e2e_folders "${all[@]#/proc/}")
 }
 down() {
   local pid n

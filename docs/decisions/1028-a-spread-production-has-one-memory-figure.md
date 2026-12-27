@@ -40,6 +40,7 @@ TLC broke three lines of the rule as planned:
   a spread with more for good (`must-fail-forgets`).
 - **A drain's move does what a failover does.** It may give the home another figure too. After either, a spread may have less
   than the home until a deploy sets the mark again.
+  2026-12-27: a move for memory does at its switch what a drain's does (`must-fail-returned`).
 - **What a server is told does not hang on what the home has** (`must-fail-told`). As planned, a server heard the live
   deploy's figure only while the home had more set aside. Where the home has just that and a spread has more, the new version
   would start there with more, and by 0257's choice 4 might never be lowered. So while the deploy with the say is live and has
