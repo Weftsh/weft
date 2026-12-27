@@ -64,15 +64,19 @@ flock -n 9 || refuse "another stack.sh is at work on this machine. Next: wait fo
 # everything in $E and by its full path, which stays the same when a build puts a new file there. Of this process namespace
 # alone: tools/e2e/edge.sh runs a stack in one of its own.
 running() {
-  local pid cwd path args
-  for pid in $(pgrep --ns=$$ --nslist=pid -f '^(node )?/[^ ]*/(target/[^ /]+/weft-(control-plane|agent|router)|tools/e2e/[a-z0-9-]+\.mjs)( |$)'); do
-    cwd=$(readlink "/proc/$pid/cwd") && [ "${cwd% (deleted)}" = "$E" ] && mapfile -d '' args <"/proc/$pid/cmdline" || continue
+  local pids pid cwd path args
+  mapfile -t pids < <(pgrep --ns=$$ --nslist=pid -f '^(node )?/[^ ]*/(target/[^ /]+/weft-(control-plane|agent|router)|tools/e2e/[a-z0-9-]+\.mjs)( |$)')
+  [ ${#pids[@]} != 0 ] || return 0
+  # One `find` for the folders of them all. A `readlink` for each, at every look, took most of a minute beside other
+  # stacks on a busy machine (issue 1406).
+  while read -r pid cwd; do
+    [ "${cwd% (deleted)}" = "$E" ] && mapfile -d '' args <"/proc/$pid/cmdline" || continue
     path=${args[0]:-}
     case $path in
       node) path=${args[1]}; echo "$pid ${path%/tools/e2e/*} ${path%/tools/e2e/*}/target/$profile ${path##*/}" ;;
       */target/*) echo "$pid ${path%/target/*} ${path%/*} ${path##*/}" ;;
     esac
-  done 2>/dev/null
+  done 2>/dev/null < <(cd /proc && find "${pids[@]/%//cwd}" -maxdepth 0 -printf '%h %l\n' 2>/dev/null)
 }
 programs() { running | grep ' weft-[a-z-]*$'; }
 runs() { programs | grep -q " weft-$1\$"; }

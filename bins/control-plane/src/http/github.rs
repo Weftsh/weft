@@ -191,6 +191,7 @@ async fn skip<S: Stores>(
         why: why.to_owned(),
         done: true,
     };
+    // ast-grep-ignore: entry-written-apart -- a push that was skipped: nothing is saved.
     state.activity.record(entry).await.map_err(|e| {
         Failure::new(ErrorCode::Unavailable, format!("could not record the skipped push: {e}"))
     })?;

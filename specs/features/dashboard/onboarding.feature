@@ -90,6 +90,20 @@ Feature: The dashboard: new-user onboarding
     And under worth doing next, "Freeze production when idle" leads to the "Settings" tab of "onward"
     And under worth doing next, "Invite a teammate" leads to the team's members
 
+  Scenario: "Worth doing next" passes over a project that answers no visitors
+    Given octocat is a member of the team
+    And onboarding guidance is fresh
+    And the team has a project "aside" from "acme/aside"
+    And "aside" runs only a worker
+    And "aside" has a ready deployment of "main"
+    And the team has a project "onward" from "acme/onward"
+    And "onward" has a ready deployment of "main"
+    When I open the dashboard
+    And I sign in with GitHub as "octocat"
+    Then worth doing next lists "Add a custom domain, Freeze production when idle, Invite a teammate"
+    And under worth doing next, "Add a custom domain" leads to the "Domains" tab of "onward"
+    And under worth doing next, "Freeze production when idle" leads to the "Settings" tab of "onward"
+
   Scenario: What is done already is not worth doing next
     Given octocat is a member of the team
     And onboarding guidance is fresh

@@ -33,7 +33,7 @@ pub struct Unrouted<'a, R: ?Sized, B: ?Sized> {
 /// two questions, however many there are, and none for none. It may name one that is routed after all, as `routed` holds
 /// each branch's newest deployment and production may serve another, and never misses one that is not. So whoever acts on
 /// a move it names asks again of that app first (`CarriesOnlyTheUnrouted`).
-pub(crate) async fn unrouted_of<'m, R, B>(
+pub async fn unrouted_of<'m, R, B>(
     moves: &'m [Move],
     deployments: &R,
     abuse: &B,

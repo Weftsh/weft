@@ -2,16 +2,22 @@
 //! that team's part. A look may begin long after its pass read, or wait for a slow cloud, so it never goes by rows that
 //! have grown old: it reads its own team's again.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::future::Future;
 use std::time::Duration;
 
-use weft_domain::{Activity, CloudAccount, CloudServer, ServerRecord, TeamId, Timestamp};
-use weft_ports::{ActivityStore, Clock, CloudStore, ServerStore, StorageStore, StorageStoreError};
+use weft_domain::{
+    Activity, CloudAccount, CloudServer, Move, Placement, Project, ProjectId, ServerId, ServerRecord, Spread,
+    TeamId, Timestamp,
+};
+use weft_ports::{
+    ActivityStore, Clock, CloudStore, MoveStore, ProjectStore, ServerStore, StorageStore, StorageStoreError,
+};
 
 use crate::autoscaling::{AUTOSCALER, AutoscaleError};
 use crate::clouds::CloudError;
+use crate::moving::MoveError;
 
 /// The age at which rows are read again before a look goes by them.
 pub const OLD_AFTER: Duration = Duration::from_secs(5);
@@ -34,7 +40,57 @@ pub struct PoolRows {
     /// The autoscaler's own last entries, newest first within a team: people's changes share the log (decision 0029), and
     /// must not push its last action out of sight of the cooldown.
     pub(crate) recent: Vec<Activity>,
+    /// Where apps are; `None` when it was not asked, and a look that needs it reads its own team's.
+    pub(crate) apps: Option<AppRows>,
     buckets: Buckets,
+}
+
+/// Where apps are, as the stores had it.
+#[derive(Debug, Clone)]
+pub struct AppRows {
+    pub(crate) projects: Vec<Project>,
+    /// Productions' spreads across servers (decision 0178).
+    pub(crate) spreads: Vec<Spread>,
+    pub(crate) placements: Vec<Placement>,
+    /// The moves in flight.
+    pub(crate) moving: Vec<Move>,
+}
+
+impl AppRows {
+    /// Those of `teams`: the projects of one alone where only one is read for, and every team's of all the rest, for `of`
+    /// to cut down. `spreads`, every team's too, were read before: a failover makes a spread the app's home in one
+    /// transaction, so with the placements read first the app would be on neither server (`must-fail-placements` of
+    /// `specs/tla/SpreadTable.tla`). The moves come last, so that an app that switches in between is still on the server it
+    /// leaves.
+    pub async fn read(
+        projects: &(impl ProjectStore + ?Sized),
+        servers: &(impl ServerStore + MoveStore + ?Sized),
+        spreads: Vec<Spread>,
+        teams: &[TeamId],
+    ) -> Result<Self, MoveError> {
+        let projects = match teams {
+            [team] => projects.list(team).await?,
+            _ => projects.all().await?,
+        };
+        let placements = servers.placements().await?;
+        let moving = servers.moving().await?;
+        Ok(Self { projects, spreads, placements, moving })
+    }
+
+    /// `team`'s part, `servers` being its servers: an app is its own by its project, and by the server it is on, where it
+    /// takes room whatever is known of its project.
+    pub(crate) fn of(&self, team: &TeamId, servers: &[ServerRecord]) -> Self {
+        let projects: Vec<Project> = self.projects.iter().filter(|p| &p.team == team).cloned().collect();
+        let theirs: BTreeSet<&ProjectId> = projects.iter().map(|project| &project.id).collect();
+        let on: BTreeSet<&ServerId> = servers.iter().map(|server| &server.id).collect();
+        let ours = |placed: &&Placement| on.contains(&placed.server) || theirs.contains(&placed.project);
+        Self {
+            spreads: self.spreads.iter().filter(|spread| &spread.team == team).cloned().collect(),
+            placements: self.placements.iter().filter(ours).cloned().collect(),
+            moving: self.moving.iter().filter(|moving| &moving.team == team).cloned().collect(),
+            projects,
+        }
+    }
 }
 
 /// Which teams have a bucket, as far as it was read. Nothing else of a bucket is kept.
@@ -55,9 +111,9 @@ impl fmt::Debug for PoolRows {
 }
 
 impl PoolRows {
-    /// Those of `teams`, but for their buckets. What a cloud has made is read before the servers' records: one that calls
-    /// in between the two then has its record, and is not taken for one that never did. What the autoscaler did comes
-    /// after both: of a change made in between, a look then sees at least that it has to cool down.
+    /// Those of `teams`, but for where their apps are and their buckets. What a cloud has made is read before the servers'
+    /// records: one that calls in between the two then has its record, and is not taken for one that never did. What the
+    /// autoscaler did comes after both: of a change made in between, a look then sees at least that it has to cool down.
     pub async fn read(
         clouds: &impl CloudStore,
         servers: &impl ServerStore,
@@ -70,7 +126,13 @@ impl PoolRows {
         let made = clouds.servers_of(teams).await.map_err(CloudError::from)?;
         let records = servers.list_of(teams).await?;
         let recent = activity.recent_by_of(teams, AUTOSCALER, LAST_ENTRIES).await?;
-        Ok(Self { read_at, accounts, made, records, recent, buckets: Buckets::Unasked })
+        Ok(Self { read_at, accounts, made, records, recent, apps: None, buckets: Buckets::Unasked })
+    }
+
+    /// These, and where apps are. The first read of all, that of the spreads, began at `since`: every row is as old.
+    #[must_use]
+    pub fn with_apps(self, apps: AppRows, since: Timestamp) -> Self {
+        Self { read_at: since, apps: Some(apps), ..self }
     }
 
     /// These, and which of `teams`, those they were read for, have a bucket. A read that fails stops no look: each goes on
@@ -112,12 +174,15 @@ impl PoolRows {
     }
 
     /// `team`'s part, as old as the whole.
-    pub fn of(&self, team: &TeamId) -> Self {
+    pub(crate) fn of(&self, team: &TeamId) -> Self {
+        let records: Vec<ServerRecord> =
+            self.records.iter().filter(|record| &record.team == team).cloned().collect();
         Self {
             read_at: self.read_at,
+            apps: self.apps.as_ref().map(|apps| apps.of(team, &records)),
             accounts: self.accounts.iter().filter(|account| &account.team == team).cloned().collect(),
             made: self.made.iter().filter(|server| &server.team == team).cloned().collect(),
-            records: self.records.iter().filter(|record| &record.team == team).cloned().collect(),
+            records,
             recent: self.recent.iter().filter(|entry| &entry.team == team).cloned().collect(),
             buckets: match &self.buckets {
                 Buckets::Each(each) => Buckets::Each(

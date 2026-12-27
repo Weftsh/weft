@@ -2,7 +2,8 @@
 //! what a lint over one expression cannot see, such as a value named as a secret in a log line, or a lock taken in an
 //! `if let`'s condition and again in its block. Each rule is tested against its cases, then every Rust, TypeScript,
 //! JavaScript and Python file is read, with the rules of its own language: seconds for the whole tree, so it runs with
-//! the static checks, before each commit and in every run.
+//! the static checks, before each commit and in every run. A file a rule leaves out under an issue (`# #1390` in its
+//! `ignores`) is read as well: once the rule finds nothing in it, it has to come off that list.
 
 use std::path::Path;
 use std::process::Command;
@@ -38,12 +39,94 @@ pub(crate) fn check(root: &Path, mode: Mode) -> Result {
         .args(["scan", "--config", CONFIG, "--error", "."])
         .current_dir(root)
         .status()?;
-    if scanned.success() {
-        return Ok(());
+    if !scanned.success() {
+        let how = "change it, or put `// ast-grep-ignore: <rule>` (in Python `# ast-grep-ignore: <rule>`) on the \
+                   line before with why (decision 0130)";
+        return Err(format!("a rule of the pack found the code above: {how}").into());
     }
-    Err("a rule of the pack found the code above: change it, or put `// ast-grep-ignore: <rule>` (in Python \
-         `# ast-grep-ignore: <rule>`) on the line before with why (decision 0130)"
-        .into())
+    for rule in stems(&root.join(RULES))? {
+        let text = std::fs::read_to_string(root.join(RULES).join(format!("{rule}.yml")))?;
+        let mended = mended(&text, |whole, files| found(root, &program, whole, files))?;
+        if !mended.is_empty() {
+            return Err(format!(
+                "{RULES}/{rule}.yml leaves out files under an issue, and finds nothing in these any more: take them \
+                 off its `ignores`, so that it holds them too: {}",
+                mended.join(", ")
+            )
+            .into());
+        }
+    }
+    Ok(())
+}
+
+/// The files `rule` leaves out under an issue in which it finds nothing: they are mended, or gone. `found` says in
+/// which of the files it is given the rule it is given finds something.
+fn mended(rule: &str, found: impl Fn(&str, &[String]) -> Result<Vec<String>>) -> Result<Vec<String>> {
+    let (whole, mut listed) = without_listed(rule);
+    if !listed.is_empty() {
+        let left = found(&whole, &listed)?;
+        listed.retain(|file| !left.contains(file));
+    }
+    Ok(listed)
+}
+
+/// `rule` without the entries of its `ignores` that stand under a comment with an issue (`# #1390`), and those entries.
+/// A comment is of every entry up to the next one.
+fn without_listed(rule: &str) -> (String, Vec<String>) {
+    let (mut whole, mut listed) = (String::new(), Vec::new());
+    let (mut ignores, mut comment, mut issue) = (false, false, false);
+    for line in rule.lines() {
+        let said = line.trim_start();
+        if said.len() == line.len() && !said.is_empty() && !said.starts_with('#') {
+            (ignores, comment, issue) = (said.starts_with("ignores:"), false, false);
+        } else if let Some(words) = said.strip_prefix('#') {
+            issue = (comment && issue) || names_an_issue(words);
+            comment = true;
+        } else if let Some(entry) = said.strip_prefix("- ") {
+            comment = false;
+            if ignores && issue {
+                listed.push(entry.trim().trim_matches(['"', '\'']).to_owned());
+                continue;
+            }
+        }
+        whole.push_str(line);
+        whole.push('\n');
+    }
+    (whole, listed)
+}
+
+/// Whether `words` hold an issue's number, as `#1390`.
+fn names_an_issue(words: &str) -> bool {
+    words.split('#').skip(1).any(|after| after.starts_with(|first: char| first.is_ascii_digit()))
+}
+
+/// Those of `files` in which `rule`, a rule's whole text, finds something. One that is not there holds nothing.
+fn found(root: &Path, program: &str, rule: &str, files: &[String]) -> Result<Vec<String>> {
+    let there: Vec<_> = files.iter().filter(|file| root.join(file).is_file()).collect();
+    if there.is_empty() {
+        return Ok(Vec::new());
+    }
+    let output = Command::new(program)
+        .args(["scan", "--inline-rules", rule, "--json=stream"])
+        .args(there)
+        .current_dir(root)
+        .output()?;
+    // 1 says that it found something of severity `error`; anything above, that it could not look.
+    if !matches!(output.status.code(), Some(0 | 1)) {
+        eprint!("{}", String::from_utf8_lossy(&output.stderr));
+        return Err(format!("`{program} scan --inline-rules` exited with {}", output.status).into());
+    }
+    files_of(&String::from_utf8_lossy(&output.stdout))
+}
+
+/// The file of each thing found, from what `ast-grep scan --json=stream` prints: one on each line.
+fn files_of(stream: &str) -> Result<Vec<String>> {
+    let file = |line: &str| -> Result<String> {
+        let hit: serde_json::Value = serde_json::from_str(line)?;
+        let file = hit.get("file").and_then(serde_json::Value::as_str);
+        Ok(file.ok_or("ast-grep found something and names no file")?.to_owned())
+    };
+    stream.lines().filter(|line| !line.trim().is_empty()).map(file).collect()
 }
 
 /// ast-grep to run: in CI the release the pack pins, installed in the virtualenv CI caches when it is not there yet;

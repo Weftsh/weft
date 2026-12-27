@@ -23,6 +23,9 @@ more or less change there, and when?
    spread the live deploy's figure.
 5. **A leaving spread keeps what it has**, and one that starts has what its home has then. While a move of the app holds room,
    no spread's figure changes.
+6. **A deploy with another figure than the default has the say, also where that is set aside already.** 0257 gave it to none
+   then. But a spread that starts later on an older agent has 512, and only a deploy with the say lets step 2 lower it.
+7. **A spread that ends for a deploy says so in the team's activity log**, with what it needed and why it could not have it.
 
 ## What the model changed
 

@@ -129,14 +129,18 @@ pub(crate) fn stood<'a>(
     projects.into_iter().map(stands).collect()
 }
 
+/// The deployment each alias names, by its project's id, from rows of the two.
+pub(crate) fn served_by(aliases: Vec<(String, String)>) -> HashMap<String, RevisionId> {
+    let named = readable(aliases, |(project, current)| {
+        RevisionId::parse(&current).map(|current| (project, current)).map_err(|e| corrupt("aliases", e))
+    });
+    named.into_iter().collect()
+}
+
 /// What each of `projects` routes, in their order, by the rows of the `ready` builds, newest first, and of what each
 /// production's alias names as `serving`, whether or not that build's row reads back. Rows of another project are left out.
 pub(crate) fn routed(projects: &[ProjectId], ready: Vec<Row>, serving: Vec<(String, String)>) -> Vec<Routed> {
-    let production: HashMap<String, RevisionId> = readable(serving, |(project, current)| {
-        RevisionId::parse(&current).map(|current| (project, current)).map_err(|e| corrupt("aliases", e))
-    })
-    .into_iter()
-    .collect();
+    let production = served_by(serving);
     let mut by_project: HashMap<ProjectId, Vec<Revision>> = HashMap::new();
     for revision in readable(ready, revision) {
         by_project.entry(revision.project.clone()).or_default().push(revision);

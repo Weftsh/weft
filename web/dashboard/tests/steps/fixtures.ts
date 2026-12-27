@@ -2,9 +2,10 @@
 // playwright.config.ts), and calls to the API as the operator, for what a scenario's Given sets up and its Then
 // checks behind the page.
 
-import { expect, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { expect, type APIRequestContext, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { test as base } from "playwright-bdd";
 
+import { refusal } from "../pages-opened.ts";
 import { autoscalerDid, clearClouds, type Call } from "../scenario-clouds.ts";
 import { listening, type Program } from "./program.ts";
 import { NOTHING_KEPT, routersKeep } from "./routers.ts";
@@ -31,6 +32,10 @@ export interface Fixtures {
   readonly policy: Refused;
   /** What a page draws first is what its file holds: a scenario fails once React had to throw that away, in any tab. */
   readonly hydrated: void;
+  /** How much the scenario opened, in every tab and browser context: it fails at its end on too much for one limit of
+   * 30 s (tests/pages-opened.ts). The pages are counted by themselves; axe is run, and counted, in
+   * common.ts alone (tests/pages-opened.test.ts). */
+  readonly opened: { pages: number; axe: number };
   /** Narrows what the test server takes ("preview,build") for this scenario alone. */
   readonly narrowServer: (labels: string) => Promise<void>;
   /** Leaves the team without a cloud account, the test server just called in: call it before connecting one. */
@@ -85,6 +90,26 @@ export const test = base.extend<Fixtures>({
       context.on("console", (message) => message.type() === "error" && hear(message.text()));
       await use();
       expect(thrown, "what React threw away of a page's file").toEqual([]);
+    },
+    { auto: true },
+  ],
+  opened: [
+    async ({ browser, context }, use, testInfo) => {
+      const opened = { pages: 0, axe: 0 };
+      const countPage = (page: Page) => page.on("domcontentloaded", () => (opened.pages += 1));
+      const count = (made: BrowserContext) => {
+        made.pages().forEach(countPage);
+        made.on("page", countPage);
+        return made;
+      };
+      count(context);
+      // The browser outlives the scenario, so it gets its own way of making a context back.
+      const { newContext } = browser;
+      browser.newContext = async (options) => count(await newContext.call(browser, options));
+      await use(opened);
+      browser.newContext = newContext;
+      const refused = refusal({ titles: testInfo.titlePath, ...opened, passed: testInfo.status === "passed" });
+      if (refused) throw new Error(refused);
     },
     { auto: true },
   ],

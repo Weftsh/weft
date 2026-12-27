@@ -103,6 +103,56 @@ test("what is worth doing next leads to the first project it can be done for, an
   ]);
 });
 
+test("what is worth doing next passes over a live project that answers no visitors", () => {
+  // Decision 0206: its address answers 404, and it never freezes.
+  const jobs = project("jobs", { worker_only: true });
+  const mailer = project("mailer", { production: { id: "d1", running: { site: { kind: "files" }, no_site: true } } });
+  const inner = project("inner", { private: true });
+  assert.deepEqual(worthDoing([jobs, mailer, inner, project("shop")], APPS), [
+    { title: DOMAIN, href: "/project/?name=shop&tab=domains" },
+    { title: FREEZE, href: "/project/?name=inner&tab=settings" },
+    { title: INVITE, href: "/team/?tab=members" },
+  ]);
+  assert.deepEqual(titles([jobs, mailer], APPS), [INVITE]);
+  assert.deepEqual(titles([jobs, mailer, inner], APPS), [FREEZE, INVITE]);
+  // It is live all the same, and what it has already is not asked for again.
+  assert.equal(firstRunOf([{ id: "srv_1" } as never], [jobs]).step, "live");
+  const named = project("named", { worker_only: true, url: "https://jobs.example" });
+  assert.deepEqual(titles([named, project("shop")], APPS), [FREEZE, INVITE]);
+});
+
+test("freezing production is worth doing only where a web process runs, and a static site still gets a domain", () => {
+  // The router freezes only an app with a web process (`freeze_idle_apps` in bins/router/src/state.rs).
+  const runs = (running: object) => project("site", { production: { id: "d1", running } });
+  const cron = { path: "/tick", schedule: "0 3 * * *" };
+  const worker = { name: "mail", command: "node mail.js" };
+  const domain = { title: DOMAIN, href: "/project/?name=site&tab=domains" };
+  const invite = { title: INVITE, href: "/team/?tab=members" };
+  for (const running of [
+    { site: { kind: "files", directory: "out" } },
+    { site: { kind: "files" }, functions: [] },
+    { site: { kind: "files" }, crons: [cron], workers: [worker] },
+    { site: { kind: "output" } },
+    { site: { kind: "output" }, functions: [], crons: [cron] },
+  ]) {
+    const said = JSON.stringify(running);
+    const freeze = { title: FREEZE, href: "/project/?name=shop&tab=settings" };
+    assert.deepEqual(worthDoing([runs(running), project("shop")], APPS), [domain, freeze, invite], said);
+    assert.deepEqual(worthDoing([runs(running)], APPS), [domain, invite], said);
+  }
+  for (const running of [
+    { site: { kind: "files" }, functions: ["api/hello"] },
+    { site: { kind: "output" }, functions: ["fn"] },
+    { site: { kind: "server", command: "node server.js" } },
+    { site: { kind: "image", dockerfile: "Dockerfile" } },
+    undefined,
+  ]) {
+    const freeze = { title: FREEZE, href: "/project/?name=site&tab=settings" };
+    const site = running ? runs(running) : project("site");
+    assert.deepEqual(worthDoing([site, project("shop")], APPS), [domain, freeze, invite], JSON.stringify(running));
+  }
+});
+
 test("a custom domain is not worth adding once a project answers at one, or while none in public is live", () => {
   const own = project("own", { url: "https://shop.example" });
   assert.deepEqual(titles([project("shop"), own], APPS), [FREEZE, INVITE]);

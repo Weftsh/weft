@@ -11,6 +11,8 @@ mod claims;
 mod deliveries;
 #[path = "database_trips_given_up_places_tests.rs"]
 mod given_up_places;
+#[path = "database_trips_gone_builds_places_tests.rs"]
+mod gone_builds_places;
 #[path = "database_trips_keys_tests.rs"]
 mod keys;
 #[path = "database_trips_links_tests.rs"]

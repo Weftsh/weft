@@ -4,7 +4,8 @@
 //! lock (`crate::pool`, `crate::moves`).
 
 use weft_domain::{
-    EnvTarget, Need, ProjectId, ServerId, Spread, SpreadEvent, SpreadPhase, TeamId, Timestamp,
+    EnvTarget, Need, ProjectId, ServerId, Spread, SpreadEvent, SpreadMemory, SpreadPhase, SpreadStep, TeamId,
+    Timestamp,
 };
 use weft_ports::{ServerStoreError, SpreadStore};
 
@@ -66,8 +67,8 @@ pub(crate) async fn spread_there(
         .transpose()
 }
 
-/// Ends the spread of `project` on `server` in `tx`, as the failover does to the spread it makes the home.
-pub(crate) async fn promote(
+/// Keeps no spread of `project` on `server` any more, in `tx`: the failover makes it the home, or it only started.
+pub(crate) async fn gone(
     tx: &mut Tx,
     project: &ProjectId,
     server: &ServerId,
@@ -96,6 +97,80 @@ pub(crate) async fn drain(tx: &mut Tx, server: &ServerId) -> Result<(), ServerSt
     .execute(&mut **tx)
     .await
     .map_err(unavailable)?;
+    Ok(())
+}
+
+/// The phases of a spread whose memory a deploy changes: one that leaves keeps what it has.
+macro_rules! counts {
+    () => {
+        "phase IN ('starting', 'serving')"
+    };
+}
+pub(crate) use counts;
+
+/// The spreads that start or serve of the app, and the room beside each, read under the pool's lock. A preview has none.
+pub(crate) async fn counting(
+    tx: &mut Tx,
+    project: &ProjectId,
+    environment: EnvTarget,
+) -> Result<Vec<SpreadMemory>, ServerStoreError> {
+    if environment != EnvTarget::Production {
+        return Ok(Vec::new());
+    }
+    let rows: Vec<(String, bool, i64, bool, Option<i64>)> = sqlx::query_as(concat!(
+        "WITH its AS (SELECT * FROM spreads WHERE project = $1 AND ",
+        counts!(),
+        ") SELECT its.server, its.phase = 'serving', its.memory_mb, COALESCE(t.takes_memory, false), \
+         (t.memory_mb - ",
+        taken!("its.server"),
+        ")::bigint FROM its LEFT JOIN servers t ON t.id = its.server ORDER BY its.server"
+    ))
+    .bind(project.as_str())
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(unavailable)?;
+    let bad = |e: &dyn std::fmt::Display| unavailable(corrupt("spreads", e));
+    Ok(readable(rows, |(server, serves, aside, takes_memory, free)| {
+        Ok::<_, ServerStoreError>(SpreadMemory {
+            server: ServerId::parse(&server).map_err(|e| bad(&e))?,
+            serves,
+            aside_mb: u64::try_from(aside).map_err(|e| bad(&e))?,
+            takes_memory,
+            free_mb: free.map(|mb| u64::try_from(mb).unwrap_or(0)),
+        })
+    }))
+}
+
+/// Does what a deploy changes of `project`'s spreads, in the step that changes what its home has set aside.
+pub(crate) async fn take(
+    tx: &mut Tx,
+    project: &ProjectId,
+    steps: &[SpreadStep],
+) -> Result<(), ServerStoreError> {
+    for step in steps {
+        match step {
+            SpreadStep::Gets { server, memory_mb } => {
+                sqlx::query("UPDATE spreads SET memory_mb = $3 WHERE project = $1 AND server = $2")
+                    .bind(project.as_str())
+                    .bind(server.as_str())
+                    .bind(megabytes(*memory_mb))
+                    .execute(&mut **tx)
+                    .await
+                    .map_err(unavailable)?;
+            }
+            SpreadStep::Ends { server, served: false, .. } => gone(tx, project, server).await?,
+            SpreadStep::Ends { server, served: true, .. } => {
+                sqlx::query(
+                    "UPDATE spreads SET phase = 'leaving', left_at = NULL WHERE project = $1 AND server = $2",
+                )
+                .bind(project.as_str())
+                .bind(server.as_str())
+                .execute(&mut **tx)
+                .await
+                .map_err(unavailable)?;
+            }
+        }
+    }
     Ok(())
 }
 
