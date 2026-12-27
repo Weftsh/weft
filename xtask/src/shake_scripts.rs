@@ -1,15 +1,15 @@
-//! One test of a script under `tools/` under `shake --script`: a `_test.sh` or `_test.py` that `cargo xtask check` runs, or
-//! one of node's that xtask's own tests do. It is started as they start it, again and again beside the loops, and needs
-//! no build.
+//! The tests of scripts under `tools/` under `shake`, those a change adds or edits or the one `--script` names: a
+//! `_test.sh` or `_test.py` that `cargo xtask check` runs, or one of node's that xtask's own tests do. Each is started as
+//! they start it, again and again beside the loops, and needs no build.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use super::results::{Of, Ran, Runs, end};
-use super::{CEILING, LIMIT, LOOPS_A_PROCESSOR, RUNS, USAGE, is_over, leftovers};
+use super::{CEILING, LIMIT, LOOPS_A_PROCESSOR, RUNS, USAGE, folder, is_over, leftovers};
 use crate::shake_loops::{self, Loops};
 use crate::{Result, scan, test_files, tools_lib};
 
@@ -23,8 +23,7 @@ pub(super) fn run(root: &Path, program: &Path, args: &[&str]) -> Result {
     let count = LOOPS_A_PROCESSOR * std::thread::available_parallelism()?.get();
     println!("{file}: {RUNS} runs, or as many as fit in {} seconds, beside {count} loops", LIMIT.as_secs());
     let loops = Loops::start(count, program, &[shake_loops::COMMAND])?;
-    let dir = std::env::temp_dir().join(format!("weft-shake-{}", std::process::id()));
-    let ran = shake(root, file, &dir, &|spent, any| is_over(spent, LIMIT, CEILING, any));
+    let ran = shake(root, file, &folder(), &|spent, any| is_over(spent, LIMIT, CEILING, any));
     drop(loops);
     let (said, passed) = judge(file, ran?);
     println!("\n{said}");
@@ -34,7 +33,7 @@ pub(super) fn run(root: &Path, program: &Path, args: &[&str]) -> Result {
 /// Fails when `file` is none of those tests. git says what is there, so that each has one name, with no `..` in it.
 fn refuse_any_other(root: &Path, file: &str) -> Result {
     let there = root.join(file).is_file() && scan::repo_files(root)?.iter().any(|one| one == file);
-    if there && (tools_lib::takes(file) || !test_files::of_the_tools(root, &[file.to_owned()])?.is_empty()) {
+    if there && !among(root, &[file.to_owned()])?.is_empty() {
         return Ok(());
     }
     let why = if there { "is no test that `--script` runs" } else { "is no file of this repository" };
@@ -43,6 +42,42 @@ fn refuse_any_other(root: &Path, file: &str) -> Result {
          under tools/ that no script under web/ runs, by its path from the top of the repository"
     )
     .into())
+}
+
+/// Those of `files` that are there and are one of those tests.
+pub(super) fn among(root: &Path, files: &[String]) -> Result<Vec<String>> {
+    let there = files.iter().filter(|file| root.join(file).is_file()).cloned();
+    let (mut found, others): (Vec<_>, Vec<_>) = there.partition(|file| tools_lib::takes(file));
+    // Only then, as it reads what the scripts under `web/` run.
+    if others.iter().any(|file| test_files::is_of_the_tools(file)) {
+        found.extend(test_files::of_the_tools(root, &others)?);
+    }
+    Ok(found)
+}
+
+/// Runs `files` side by side, each in a folder of its own beside `dir` until it had its runs or `is_over` says so of it,
+/// as one after another would leave the later ones untried. What to tell of them, and whether none failed.
+pub(super) fn all(
+    root: &Path,
+    files: &[String],
+    dir: &Path,
+    is_over: &(dyn Fn(Duration, bool) -> bool + Sync),
+) -> (String, bool) {
+    let one = |at: usize, file: &str| {
+        let dir = PathBuf::from(format!("{}-{at}", dir.display()));
+        shake(root, file, &dir, is_over)
+            .map_or_else(|error| (format!("its runs broke off: {error}"), false), |ran| judge(file, ran))
+    };
+    let ended: Vec<(String, bool)> = std::thread::scope(|scope| {
+        let one = &one;
+        let running: Vec<_> =
+            files.iter().enumerate().map(|(at, file)| scope.spawn(move || one(at, file))).collect();
+        let broke_off = |_| ("its runs broke off".to_owned(), false);
+        running.into_iter().map(|file| file.join().unwrap_or_else(broke_off)).collect()
+    });
+    let said: Vec<String> =
+        files.iter().zip(&ended).map(|(file, (said, _))| format!("{file}: {said}")).collect();
+    (said.join("\n\n"), ended.iter().all(|(_, passed)| *passed))
 }
 
 /// How often the file came to its end, and after how long it was stopped, if it was.
@@ -64,6 +99,9 @@ fn shake(root: &Path, file: &str, dir: &Path, is_over: &dyn Fn(Duration, bool) -
     while ran.runs < RUNS {
         let any = ran.runs > 0;
         let over = || Some(started.elapsed()).filter(|spent| is_over(*spent, any));
+        if let Some(spent) = over() {
+            return Ok((ran, Some(spent)));
+        }
         // A killed run that had the same process id may have left its own.
         drop(std::fs::remove_dir_all(dir));
         std::fs::create_dir_all(dir)?;

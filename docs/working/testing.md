@@ -37,6 +37,9 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
 - **A Rust test or a `weft-features` scenario you add or edit holds on a busy machine**: run `cargo xtask shake` before you
   push it, as CI does; `--scenario <file>:<line>` runs one scenario. One that fails there waits for a time; let it wait
   for what the code itself says, or hold the clock (`ManualClock`). A wider limit is no fix.
+- **So does a test of a script under `tools/`**: `cargo xtask shake` runs those you add or edit too, as CI does, and
+  `--script <file>` one alone. Let it wait for what the script says, or hold the clock: a `date` and a `sleep` of the test's
+  own first in `PATH`, node's mocked timers and `Date.now`.
 - **So does a dashboard scenario**: `cargo xtask shake --dashboard` when you add or edit one or a step of one, as CI does
   (`--scenario <file>:<line>` for one alone). Let it wait for what the page itself says.
 - **A test that holds code to a time limit, or counts how often it asks again, has a clock of its own**: a busy machine uses
