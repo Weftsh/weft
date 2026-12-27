@@ -12,8 +12,10 @@ use futures_util::stream::{self, BoxStream, TryStreamExt};
 use sqlx::pool::PoolConnection;
 use sqlx::postgres::{PgListener, PgQueryResult, PgRow, PgStatement, PgTypeInfo};
 use sqlx::{Connection, Either, Error, Execute, Executor, PgPool, Postgres, SqlStr, Transaction};
-use tokio::sync::oneshot;
+use tokio::sync::{OwnedSemaphorePermit, oneshot};
 use tokio::time::{sleep, timeout};
+
+use crate::places;
 
 /// How often a caller who waits for a connection looks whether one was given back.
 const LOOKS_AGAIN: Duration = Duration::from_millis(5);
@@ -45,20 +47,22 @@ pub async fn on_one_connection<T>(work: impl Future<Output = T>) -> T {
 /// A connection somebody asks through, to be given back with `Connections::give_back`.
 #[derive(Debug)]
 // ast-grep-ignore: pool-asked-in-a-transaction -- whoever has this asks everything through it, or gives it back first
-struct InHand {
+pub(crate) struct InHand {
     connection: PoolConnection<Postgres>,
     /// Whether a transaction was begun on it.
     begun: bool,
     /// Whether all it was asked was answered: one that was not is given back before anything else is asked.
-    sound: bool,
+    pub(crate) sound: bool,
     /// How long it may take to go back.
     within: Duration,
+    /// Its place, where it is asked for in a share. Last, so that it is free after the connection.
+    place: Option<OwnedSemaphorePermit>,
 }
 
 impl InHand {
     /// Gives it back to the pool. sqlx pings it once, and here is the limit that ping has not. One that is silent past it
     /// is closed. After a transaction it is asked twice, the first time by the pool's `after_release`.
-    fn back(mut self) -> impl Future<Output = ()> + Send + 'static {
+    pub(crate) fn back(mut self) -> impl Future<Output = ()> + Send + 'static {
         // From here on its place is free as soon as this is dropped.
         let back = self.connection.return_to_pool();
         async move {
@@ -74,6 +78,7 @@ impl InHand {
             // Only now: as what is left of it goes, sqlx opens another where the pool has fewer than it keeps, and has
             // all the time it needs for that.
             drop(self.connection);
+            drop(self.place);
         }
     }
 }
@@ -131,8 +136,10 @@ impl Connections {
     /// A transaction on a connection that has answered: what silences it later is met as it would be with a ping
     /// before.
     pub(crate) async fn begin(&self) -> Result<Transaction<'static, Postgres>, Error> {
-        let connection = self.acquire().await?.connection;
-        answered(self.gives_up, Transaction::begin(connection, None)).await
+        let InHand { connection, place, .. } = self.acquire().await?;
+        let begun = answered(self.gives_up, Transaction::begin(connection, None)).await?;
+        places::leave(place);
+        Ok(begun)
     }
 
     /// Runs `work` in a transaction on one connection, and gives that one back: `on_one_connection` has it for what comes
@@ -151,15 +158,19 @@ impl Connections {
         done
     }
 
-    /// One to ask through: in `on_one_connection` the one it has, unless that one failed.
+    /// One to ask through: in `on_one_connection` the one it has, unless that one failed, and in `in_places` too.
     async fn acquire(&self) -> Result<InHand, Error> {
         match IN_HAND.try_with(Cell::take).ok().flatten() {
             Some(lent) if lent.sound => return Ok(lent),
             Some(failed) => failed.back().await,
             None => {}
         }
+        if let Some(lent) = places::in_hand() {
+            return Ok(lent);
+        }
+        let place = places::next().await;
         let connection = self.one_of_the_pool().await?;
-        Ok(InHand { connection, begun: false, sound: true, within: ping_within(self.gives_up) })
+        Ok(InHand { connection, begun: false, sound: true, within: ping_within(self.gives_up), place })
     }
 
     /// One of the pool's. Where none is idle, whichever is first: one that is given back, which takes a trip or two, or
@@ -186,13 +197,13 @@ impl Connections {
     }
 
     /// Gives `lent` back, `sound` if all it was asked was answered, in a task of its own: whoever asked does not wait for
-    /// it. `on_one_connection` has it for its next statement instead.
+    /// it. `on_one_connection` has it for its next statement instead, and so has `in_places`.
     fn give_back(&self, mut lent: InHand, sound: bool) {
         lent.sound = sound;
         let mut lent = Some(lent);
         // One there already would be of two statements asked at once: it goes back as this one would have.
         let _ = IN_HAND.try_with(|in_hand| lent = in_hand.replace(lent.take()));
-        if let Some(lent) = lent {
+        if let Some(lent) = lent.and_then(places::keep) {
             // It ends by itself, within the limit.
             // ast-grep-ignore: task-nobody-holds
             tokio::spawn(lent.back());
@@ -302,4 +313,4 @@ impl<'c> Executor<'c> for &'c Connections {
 
 #[cfg(test)]
 #[path = "connections_tests.rs"]
-mod tests;
+pub(crate) mod tests;

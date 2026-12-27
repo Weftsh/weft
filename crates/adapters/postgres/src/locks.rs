@@ -13,6 +13,7 @@ use sqlx::{Postgres, Transaction};
 use tokio::sync::{Mutex as Turn, OwnedMutexGuard, OwnedSemaphorePermit, Semaphore};
 
 use crate::connections::Connections;
+use crate::places::without_a_place;
 use crate::shares::Shares;
 
 /// How long one who wants a team's lock waits for it in all: for its turn here, for one of the locks' places, and for the lock
@@ -86,6 +87,11 @@ impl Locks {
         most_waiting: usize,
         within: Duration,
     ) -> Result<PgLock, NotHad> {
+        // A lock's connection is of the locks' own share, and a claim that waits for one keeps no place of the claims'.
+        without_a_place(self.had(name, most_waiting, within)).await
+    }
+
+    async fn had(&self, name: &str, most_waiting: usize, within: Duration) -> Result<PgLock, NotHad> {
         let until = tokio::time::Instant::now() + within;
         let failed = |error: sqlx::Error| NotHad::Failed(error.to_string());
         let turn = self.turn(name, most_waiting).ok_or(NotHad::Busy)?;

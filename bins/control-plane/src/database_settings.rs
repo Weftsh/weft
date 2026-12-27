@@ -8,6 +8,7 @@ use std::sync::Arc;
 use weft_adapter_postgres::{PgStores, Shares};
 
 use crate::analytics_id::AnalyticsKey;
+use crate::claim_places::ClaimPlaces;
 use crate::edge::EdgePlaces;
 use crate::errors::TroubleOf;
 use crate::loop_places::Places;
@@ -44,6 +45,8 @@ pub(crate) struct Database {
     pub(crate) uptime_places: Places,
     /// How many the loops that work for many teams side by side may have at once, all of them together (decision 1288).
     pub(crate) loop_places: Places,
+    /// How many agents' claims may have at once, all of them together.
+    pub(crate) claim_places: ClaimPlaces,
     /// Which kind of failure a store's error is, by its words; `None` with everything in memory.
     pub(crate) trouble: Option<TroubleOf>,
     /// The key kept in it that teams' ids in product analytics are made with (decision 0028); without a database, or with
@@ -56,9 +59,10 @@ impl Database {
     pub(crate) fn of(stores: &PgStores, analytics_key: AnalyticsKey) -> Self {
         let edge_places = EdgePlaces::among(stores.shares().locks());
         let [uptime_places, loop_places] = [(); 2].map(|()| Places::among(stores.shares().all()));
+        let claim_places = ClaimPlaces::among(stores.shares());
         let stores = stores.clone();
         let trouble: Option<TroubleOf> = Some(Arc::new(move |said| stores.trouble(said)));
-        Self { edge_places, uptime_places, loop_places, trouble, analytics_key }
+        Self { edge_places, uptime_places, loop_places, claim_places, trouble, analytics_key }
     }
 }
 

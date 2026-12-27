@@ -54,6 +54,7 @@ mod metrics;
 mod migrate;
 mod moves;
 mod networks;
+mod places;
 mod pool;
 mod prepared;
 mod project_deletion;
@@ -102,6 +103,7 @@ use connections::{Connections, answered, asks_first, gives_back_in_time, ping_wi
 pub use delivery_look::DeliveryLook;
 pub use locks::PgLock;
 pub use marketplace_list::MarketplaceList;
+pub use places::{Places, in_places, without_a_place};
 pub use project_deletion::Deletion;
 pub use project_deployments::ProjectDeployments;
 pub use project_key::ProjectKey;

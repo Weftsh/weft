@@ -1,0 +1,216 @@
+---------------------------- MODULE ClaimPlaces ----------------------------
+(***************************************************************************)
+(* Agents' claims that ask the database in a share of its connections      *)
+(* (decision 1412, `crates/adapters/postgres/src/places.rs`), beside       *)
+(* `HeldClaim.tla`, which has one claim that never waits for a connection. *)
+(*                                                                         *)
+(* A claim arrives, has its key checked, subscribes to its team's changes  *)
+(* and takes its server's spot from an older claim. Then it looks: it      *)
+(* reads the store, and asks more under its team's lock, which stands for  *)
+(* whatever else it waits for on its way (GitHub, a bucket). For all that  *)
+(* it asks in a row, up to the lock and under it, it has a place of the    *)
+(* share, asked for in line and given back with the last answer, so none   *)
+(* is held while a claim waits for a lock, for GitHub or for a change. Of  *)
+(* the claims that have asked nothing yet one alone is in line, the others *)
+(* at the door: what is begun waits behind one that is not, however many   *)
+(* there are. A look that finds nothing new waits for one with the spot,   *)
+(* and looks again. Its hold may run out at any moment, and nothing relies *)
+(* on that. An agent answered claims again.                                *)
+(*                                                                         *)
+(* A control plane that stops wakes every claim and lets all of them past  *)
+(* the share: each looks once more at most, and is answered.               *)
+(*                                                                         *)
+(* Mode "each": as above. The naive versions: "holds" keeps its place from *)
+(* what it asks first until it is answered, "after" subscribes once it has *)
+(* looked, as one might who waits for a place first, and "any" gives a     *)
+(* free place to whichever claim, not to the first in line.                *)
+(***************************************************************************)
+EXTENDS Naturals, Sequences, FiniteSets
+
+CONSTANTS
+    Claims,     \* who claims, each one claim after another
+    Server,     \* each one's server: two of one server are its agent and a copy of it
+    Places,     \* how many of the connections claims may have at once
+    MaxNews,    \* how many changes of the team the model makes
+    Mode
+
+VARIABLES
+    news,       \* changes in the store
+    heard,      \* those announced: the counter that held claims watch
+    pc,         \* each claim: "away", "door", "asks", "runs", "wants" (the lock), "waits" (for a change)
+    part,       \* what it is at: 0 its key's check, 1 its look at the store, 2 what it asks under the lock
+    known,      \* the changes in the table its agent has
+    read,       \* the changes its look found
+    sub,        \* the counter it recorded
+    has,        \* the claims that have a place
+    door,       \* those that have had none yet, in the order they arrived
+    line,       \* those that ask for one, in the order they asked
+    fresh,      \* of those, the ones that came in from the door
+    lock,       \* the claims that have the team's lock: one at most
+    spot,       \* each server: the claim that looks again as something changes
+    stopping
+
+vars == <<news, heard, pc, part, known, read, sub, has, door, line, fresh, lock, spot, stopping>>
+
+Servers == {Server[c] : c \in Claims}
+Newest(c) == spot[Server[c]] = c
+
+TypeOK ==
+    /\ news \in 0..MaxNews /\ heard \in 0..MaxNews
+    /\ pc \in [Claims -> {"away", "door", "asks", "runs", "wants", "waits"}]
+    /\ part \in [Claims -> 0..2]
+    /\ known \in [Claims -> 0..MaxNews] /\ read \in [Claims -> 0..MaxNews] /\ sub \in [Claims -> 0..MaxNews]
+    /\ has \subseteq Claims /\ lock \subseteq Claims
+    /\ door \in Seq(Claims) /\ line \in Seq(Claims) /\ Len(door) + Len(line) <= Cardinality(Claims)
+    /\ fresh \subseteq Claims
+    /\ spot \in [Servers -> Claims]
+    /\ stopping \in BOOLEAN
+
+Init ==
+    /\ news = 0 /\ heard = 0
+    /\ pc = [c \in Claims |-> "away"] /\ part = [c \in Claims |-> 0]
+    /\ known = [c \in Claims |-> 0] /\ read = [c \in Claims |-> 0] /\ sub = [c \in Claims |-> 0]
+    /\ has = {} /\ door = <<>> /\ line = <<>> /\ fresh = {} /\ lock = {}
+    /\ spot \in {s \in [Servers -> Claims] : \A of \in Servers : Server[s[of]] = of}
+    /\ stopping = FALSE
+
+(* Something of the team changes: the store first, then whoever watches the counter. *)
+Write ==
+    /\ news < MaxNews /\ news' = news + 1
+    /\ UNCHANGED <<heard, pc, part, known, read, sub, has, door, line, fresh, lock, spot, stopping>>
+Announce ==
+    /\ heard < news /\ heard' = heard + 1
+    /\ UNCHANGED <<news, pc, part, known, read, sub, has, door, line, fresh, lock, spot, stopping>>
+
+(* An agent claims, with the table it has or one it has just read. *)
+Arrive(c) ==
+    /\ pc[c] = "away" /\ ~stopping
+    /\ known' = [known EXCEPT ![c] = news] \/ known' = known
+    /\ pc' = [pc EXCEPT ![c] = "door"]
+    /\ door' = Append(door, c)
+    /\ UNCHANGED <<news, heard, part, read, sub, has, line, fresh, lock, spot, stopping>>
+
+Without(c, all) == SelectSeq(all, LAMBDA other : other # c)
+
+(* The first at the door gets in line once the one before it has its place. *)
+Enter(c) ==
+    /\ pc[c] = "door"
+    /\ stopping \/ (c = Head(door) /\ fresh = {})
+    /\ pc' = [pc EXCEPT ![c] = "asks"]
+    /\ door' = Without(c, door) /\ line' = Append(line, c) /\ fresh' = fresh \cup {c}
+    /\ UNCHANGED <<news, heard, part, known, read, sub, has, lock, spot, stopping>>
+
+(* The first in line has a place as soon as one is free, or without one once the control plane stops. *)
+GetPlace(c) ==
+    /\ pc[c] = "asks"
+    /\ \/ stopping \/ c \in has
+       \/ Cardinality(has) < Places /\ (Mode = "any" \/ c = Head(line))
+    /\ has' = IF stopping THEN has ELSE has \cup {c}
+    /\ line' = Without(c, line) /\ fresh' = fresh \ {c}
+    /\ pc' = [pc EXCEPT ![c] = "runs"]
+    /\ UNCHANGED <<news, heard, part, known, read, sub, door, lock, spot, stopping>>
+
+GivesBack(c) == has' = IF Mode = "holds" /\ pc'[c] # "away" THEN has ELSE has \ {c}
+
+(* What a claim that is answered recorded is gone. *)
+Forgets(c) == read' = [read EXCEPT ![c] = 0] /\ sub' = [sub EXCEPT ![c] = 0] /\ part' = [part EXCEPT ![c] = 0]
+
+(* Its key is good. It subscribes, and takes its server's spot, before it reads anything. *)
+Subscribe(c) ==
+    /\ pc[c] = "runs" /\ part[c] = 0
+    /\ sub' = [sub EXCEPT ![c] = heard]
+    /\ spot' = [spot EXCEPT ![Server[c]] = c]
+    /\ part' = [part EXCEPT ![c] = 1]
+    /\ UNCHANGED <<news, heard, pc, known, read, has, door, line, fresh, lock, stopping>>
+
+(* The first half of its look is answered. It read the store, and the claim wants the lock next. *)
+Read(c) ==
+    /\ pc[c] = "runs" /\ part[c] = 1
+    /\ read' = [read EXCEPT ![c] = news]
+    /\ pc' = [pc EXCEPT ![c] = "wants"] /\ part' = [part EXCEPT ![c] = 2]
+    /\ GivesBack(c)
+    /\ UNCHANGED <<news, heard, known, sub, door, line, fresh, lock, spot, stopping>>
+
+Lock(c) ==
+    /\ pc[c] = "wants" /\ lock = {}
+    /\ lock' = lock \cup {c}
+    /\ pc' = [pc EXCEPT ![c] = "asks"] /\ line' = Append(line, c)
+    /\ UNCHANGED <<news, heard, part, known, read, sub, has, door, fresh, spot, stopping>>
+
+(* The second is, and the look is over: the claim is answered, or waits for a change. *)
+Looked(c) ==
+    /\ pc[c] = "runs" /\ part[c] = 2
+    /\ lock' = lock \ {c}
+    /\ IF stopping \/ read[c] > known[c]
+       THEN pc' = [pc EXCEPT ![c] = "away"] /\ Forgets(c)
+       ELSE /\ pc' = [pc EXCEPT ![c] = "waits"]
+            /\ sub' = IF Mode = "after" THEN [sub EXCEPT ![c] = heard] ELSE sub
+            /\ UNCHANGED <<read, part>>
+    /\ GivesBack(c)
+    /\ UNCHANGED <<news, heard, known, door, line, fresh, spot, stopping>>
+
+(* Something changed: the server's newest claim looks again, watching from there. *)
+Wake(c) ==
+    /\ pc[c] = "waits" /\ Newest(c) /\ (heard > sub[c] \/ stopping)
+    /\ sub' = [sub EXCEPT ![c] = heard]
+    /\ pc' = [pc EXCEPT ![c] = "asks"] /\ part' = [part EXCEPT ![c] = 1]
+    /\ line' = Append(line, c)
+    /\ UNCHANGED <<news, heard, known, read, has, door, fresh, lock, spot, stopping>>
+
+(* One whose spot was taken is answered as the control plane stops, without another look. *)
+LetGo(c) ==
+    /\ pc[c] = "waits" /\ ~Newest(c) /\ stopping
+    /\ pc' = [pc EXCEPT ![c] = "away"] /\ Forgets(c) /\ GivesBack(c)
+    /\ UNCHANGED <<news, heard, known, door, line, fresh, lock, spot, stopping>>
+
+RunsOut(c) ==
+    /\ pc[c] = "waits"
+    /\ pc' = [pc EXCEPT ![c] = "away"] /\ Forgets(c) /\ GivesBack(c)
+    /\ UNCHANGED <<news, heard, known, door, line, fresh, lock, spot, stopping>>
+
+Stop ==
+    /\ ~stopping /\ stopping' = TRUE
+    /\ UNCHANGED <<news, heard, pc, part, known, read, sub, has, door, line, fresh, lock, spot>>
+
+Rest == stopping /\ news = MaxNews /\ heard = news /\ (\A c \in Claims : pc[c] = "away") /\ UNCHANGED vars
+
+Next ==
+    \/ Write \/ Announce \/ Stop \/ Rest
+    \/ \E c \in Claims :
+        Arrive(c) \/ Enter(c) \/ GetPlace(c) \/ Subscribe(c) \/ Read(c) \/ Lock(c) \/ Looked(c) \/ Wake(c) \/ LetGo(c) \/ RunsOut(c)
+
+(* Fair to what the control plane does, and to no agent, no hold and no stop. Who has the lock next is as fair. *)
+Fairness ==
+    /\ WF_vars(Announce)
+    /\ WF_vars(\E c \in Claims : Enter(c)) /\ WF_vars(\E c \in Claims : GetPlace(c))
+    /\ \A c \in Claims :
+        /\ WF_vars(Subscribe(c)) /\ WF_vars(Read(c)) /\ SF_vars(Lock(c)) /\ WF_vars(Looked(c)) /\ WF_vars(Wake(c)) /\ WF_vars(LetGo(c))
+
+Spec == Init /\ [][Next]_vars /\ Fairness
+
+(* No more claims have a place than there are, and one that has a place is asking the database. *)
+ShareKept == Cardinality(has) <= Places
+OnlyWhileItRuns == \A c \in has : pc[c] = "runs"
+RunsInAPlace == \A c \in Claims : pc[c] = "runs" => c \in has \/ stopping
+OneInLineIsNew == Cardinality(fresh) <= 1 \/ stopping
+OneHasTheLock == Cardinality(lock) <= 1 /\ \A c \in lock : pc[c] \in {"asks", "runs"} /\ part[c] = 2
+
+(* However long a claim waited for its place, it never sleeps through a change made after it read. *)
+NeverSleepsOnNews == \A c \in Claims : (pc[c] = "waits" /\ news > read[c]) => heard > sub[c] \/ heard < news
+
+(* A claim that found nothing new is held, and looks again only once something changed. *)
+HeldForNews ==
+    [][\A c \in Claims :
+        /\ (pc[c] = "runs" /\ pc'[c] = "away") => (read[c] > known[c] \/ stopping)
+        /\ (pc[c] = "waits" /\ pc'[c] = "asks") => (heard > sub[c] \/ stopping)]_vars
+(* One whose spot a newer one took never does. *)
+OnlyTheNewestLooksAgain == [][\A c \in Claims : (pc[c] = "waits" /\ pc'[c] = "asks") => Newest(c)]_vars
+TheNewestHasTheSpot == [][\A c \in Claims : (part[c] = 0 /\ part'[c] = 1) => spot'[Server[c]] = c]_vars
+
+(* Each claim that asks for a place has one in the end, whatever the others do. *)
+EachHasItsPlace == \A c \in Claims : (pc[c] \in {"door", "asks"}) ~> (pc[c] = "runs")
+(* A change reaches the claim that waits for one, unless a newer one took its spot. *)
+EveryChangeSeen == \A c \in Claims : (pc[c] = "waits" /\ news > known[c]) ~> (pc[c] = "away" \/ ~Newest(c))
+(* And a control plane that stops has answered every claim in the end. *)
+AllAnswered == stopping ~> (\A c \in Claims : pc[c] = "away")
+=============================================================================

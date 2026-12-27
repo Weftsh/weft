@@ -16,7 +16,8 @@ opened a page waited for the pass. How many may the loops have?
 - **Who shares it**: the uploads' sweep, the SSH keys given up (#1289), the builds of gone previews (#1291) and the
   webhooks' deliveries (#1290) now; then the autoscaler (#1292).
 - **What is left of ten with all of them at work**: one listens, the uptime checks have two, these loops two. Five are
-  left, as many as teams' and deploys' locks may take at most. With every lock held too, none is free for a moment.
+  left, as many as teams' and deploys' locks may take at most. With every lock held too, none is free for a moment. Since
+  27 December 2026 agents' claims have at most four of the five (1412), so one is left to a page while no lock is held.
 - **No place is held while anything but the database is waited for**: no bucket, server, cloud or endpoint, no team's
   lock and no second place. So no loop can stop another for good, and one slow bucket costs nobody a place.
   `Places::ask` has a place for one thing asked: before a bucket is asked it is given back, and after it one is taken
