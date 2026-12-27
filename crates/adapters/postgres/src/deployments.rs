@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 
 use weft_domain::{
     ProductionAlias, ProjectId, Removed, Revision, RevisionId, RevisionStatus, Running, SmokeTest,
@@ -6,7 +6,9 @@ use weft_domain::{
 };
 use weft_ports::{DeploymentStore, DeploymentStoreError, Named, Routed, Standing};
 
-use crate::deployments_row::{Row, github_json, json, revision, smoke_json, status_text, unavailable};
+use crate::deployments_row::{
+    Row, github_json, json, revision, routed, smoke_json, status_text, unavailable,
+};
 use crate::{PgStores, corrupt, millis, readable};
 
 /// The columns a revision is read from, as a macro so every query stays a literal `concat!` builds.
@@ -335,23 +337,7 @@ impl DeploymentStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        let production: HashMap<String, RevisionId> = readable(serving, |(project, current)| {
-            RevisionId::parse(&current).map(|current| (project, current)).map_err(|e| corrupt("aliases", e))
-        })
-        .into_iter()
-        .collect();
-        let mut by_project: HashMap<ProjectId, Vec<Revision>> = HashMap::new();
-        for revision in readable(ready, revision) {
-            by_project.entry(revision.project.clone()).or_default().push(revision);
-        }
-        Ok(projects
-            .iter()
-            .map(|project| Routed {
-                project: project.clone(),
-                production: production.get(project.as_str()).cloned(),
-                ready: by_project.remove(project).unwrap_or_default(),
-            })
-            .collect())
+        Ok(routed(projects, ready, serving))
     }
 }
 

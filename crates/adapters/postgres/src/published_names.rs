@@ -11,9 +11,16 @@ fn unavailable(error: impl std::fmt::Display) -> ServerStoreError {
     ServerStoreError::Unavailable(error.to_string())
 }
 
-type Row = (String, String, Vec<String>);
+pub(crate) type Row = (String, String, Vec<String>);
 
-fn read(rows: Vec<Row>) -> Vec<PublishedName> {
+macro_rules! columns {
+    () => {
+        "name, team, addresses"
+    };
+}
+pub(crate) use columns as published_name_columns;
+
+pub(crate) fn read(rows: Vec<Row>) -> Vec<PublishedName> {
     readable(rows, |(name, team, said)| {
         let team = TeamId::parse(&team).map_err(|e| corrupt("published_names", e))?;
         let mut addresses = BTreeSet::new();
@@ -26,16 +33,20 @@ fn read(rows: Vec<Row>) -> Vec<PublishedName> {
 
 impl PublishedNameStore for PgStores {
     async fn published_names(&self) -> Result<Vec<PublishedName>, ServerStoreError> {
-        let rows = sqlx::query_as(
-            "SELECT name, team, addresses FROM published_names ORDER BY name COLLATE \"C\", team COLLATE \"C\"",
-        );
+        let rows = sqlx::query_as(concat!(
+            "SELECT ",
+            columns!(),
+            " FROM published_names ORDER BY name COLLATE \"C\", team COLLATE \"C\""
+        ));
         rows.fetch_all(&self.pool).await.map(read).map_err(unavailable)
     }
 
     async fn published_names_of(&self, team: &TeamId) -> Result<Vec<PublishedName>, ServerStoreError> {
-        let rows = sqlx::query_as(
-            "SELECT name, team, addresses FROM published_names WHERE team = $1 ORDER BY name COLLATE \"C\"",
-        );
+        let rows = sqlx::query_as(concat!(
+            "SELECT ",
+            columns!(),
+            " FROM published_names WHERE team = $1 ORDER BY name COLLATE \"C\""
+        ));
         rows.bind(team.as_str()).fetch_all(&self.pool).await.map(read).map_err(unavailable)
     }
 
