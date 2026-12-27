@@ -49,6 +49,9 @@ const KEYS: [&str; 25] = [
     "eyJ",
 ];
 
+/// The word that a credential follows, in either case.
+const BEARER: &str = "bearer";
+
 /// How a team's own id starts. The rest of it can be its GitHub login.
 const A_TEAM: &str = "team_";
 
@@ -87,7 +90,12 @@ pub(super) fn reads_as_a_key(text: &str) -> bool {
 
 /// `text` with what the rules know in it replaced once, and cut.
 fn round(text: &str) -> String {
-    kept_chars(&without(text, read_both_ways(text, all_known)), MOST_CHARS)
+    kept_chars(&without(text, read_both_ways(text, starts_a_credential, all_known)), MOST_CHARS)
+}
+
+/// Whether `text` starts with a word that tells of a credential and that a digit of an encoded byte can be the start of.
+fn starts_a_credential(text: &str) -> bool {
+    part(text, 0, BEARER.len()).eq_ignore_ascii_case(BEARER) || KEYS.iter().any(|kind| text.starts_with(kind))
 }
 
 /// What every rule finds, each in the text as it was written: none goes before another, or it could take away what that
@@ -201,10 +209,9 @@ fn email(text: &str, from: usize) -> Option<Span> {
 
 /// What follows the word `Bearer`, to the next space, and on when that ends with the word as well.
 fn bearer(text: &str, from: usize) -> Option<Span> {
-    const WORD: &str = "bearer";
     let ends_with_it = |run: &str| {
-        let word = run.len().checked_sub(WORD.len()).map(|at| part(run, at, run.len()));
-        word.is_some_and(|word| word.eq_ignore_ascii_case(WORD))
+        let word = run.len().checked_sub(BEARER.len()).map(|at| part(run, at, run.len()));
+        word.is_some_and(|word| word.eq_ignore_ascii_case(BEARER))
     };
     let held = |c: char| c.is_ascii_alphanumeric();
     in_runs(text, from, held, |start, run| {

@@ -2,12 +2,15 @@
 //! check costs: every production is checked once a minute, so nearly every check tells its team nothing, and each trip of
 //! those is paid once a minute for every production.
 
+#[path = "database_trips_uptime_places_tests.rs"]
+mod places;
+
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use tracing::Level;
 use weft_adapter_fakes::{ManualClock, MemoryCertificates, MemoryResolver, RecordingControlPlaneLog};
-use weft_adapter_postgres::PgStores;
+use weft_adapter_postgres::{PgStores, Shares};
 use weft_application::CanonicalProduction as _;
 use weft_domain::abuse::{Takedown, TakenDownBy};
 use weft_domain::{
@@ -113,9 +116,13 @@ struct World {
 
 impl World {
     async fn on(url: &str) -> Self {
+        Self::sharing(url, Shares::default()).await
+    }
+
+    async fn sharing(url: &str, shares: Shares) -> Self {
         let (dns, clock) = (Arc::new(MemoryResolver::default()), Arc::new(ManualClock::at(AT)));
         let checking = DomainChecking::new(Arc::clone(&dns), MemoryCertificates::default(), false);
-        let mut state = teams::plane(url).await.with_domain_checks(checking);
+        let mut state = teams::plane_sharing(url, shares).await.with_domain_checks(checking);
         state.clock = clock.clone();
         Self { state, clock, dns, probe: Arc::default() }
     }

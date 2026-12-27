@@ -1,13 +1,11 @@
 //! What each server's apps wrote to its disk (decision 0082): the agent route that keeps it (`POST /v1/agent/disk`),
 //! and what each deployment reads of it.
 
-use std::collections::BTreeMap;
-
 use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Extension, State};
 use weft_contracts::DiskReport;
-use weft_domain::{DiskWrites, ProjectId, Timestamp};
+use weft_domain::Timestamp;
 use weft_ports::{Clock, DiskWriteStore, DiskWriteStoreError};
 
 use super::agent_caller::AgentCaller;
@@ -37,18 +35,13 @@ pub(super) async fn record<S: Stores>(
     let ours = state.projects().list(&agent.team).await?;
     let named = report.apps.iter().filter_map(|app| pair(&app.project, &app.revision));
     let known = known_deployments(&state, &ours, named).await?;
-    let mut by_project: BTreeMap<ProjectId, Vec<(String, DiskWrites)>> = BTreeMap::new();
-    for app in report.apps {
-        let named = pair(&app.project, &app.revision).filter(|pair| known.contains(pair));
-        let Some((project, revision)) = named else { continue };
-        by_project.entry(project).or_default().push((revision.to_string(), app.writes));
-    }
-    let now = state.clock.now().as_millis();
-    let mut kept = 0;
-    for (project, measured) in by_project {
-        kept += measured.len();
-        state.disk_writes.record(&project, &report.server, measured, now).await?;
-    }
+    let measured = report.apps.into_iter().filter_map(|app| {
+        let (project, revision) = pair(&app.project, &app.revision).filter(|pair| known.contains(pair))?;
+        Some((project, revision.to_string(), app.writes))
+    });
+    let measured: Vec<_> = measured.collect();
+    let kept = measured.len();
+    state.disk_writes.record_all(&report.server, measured, state.clock.now().as_millis()).await?;
     Ok(Json(serde_json::json!({ "kept": kept })))
 }
 

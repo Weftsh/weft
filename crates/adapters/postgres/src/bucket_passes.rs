@@ -7,12 +7,13 @@ use crate::deployments_row::unavailable;
 use crate::{PgStores, corrupt, millis, readable, timestamp};
 
 /// One statement sees one moment, so no removal or promote comes between what was removed and what production keeps.
+/// `+ 0` keeps Postgres from the index of every deployment's `seq`: nearly always none waits, and it would go through all.
 macro_rules! uncleared {
     () => {
         "SELECT r.project, r.id, r.bucket_first_at FROM revisions r LEFT JOIN aliases a ON a.project = r.project \
          WHERE r.project = ANY($1) AND r.removed_at IS NOT NULL AND r.bucket_last_at IS NULL \
          AND (r.bucket_first_at IS NULL OR r.bucket_first_at <= $2) \
-         AND a.current IS DISTINCT FROM r.id AND r.id <> ALL (COALESCE(a.previous, '{}')) ORDER BY r.seq LIMIT $3"
+         AND a.current IS DISTINCT FROM r.id AND r.id <> ALL (COALESCE(a.previous, '{}')) ORDER BY r.seq + 0 LIMIT $3"
     };
 }
 
@@ -75,6 +76,35 @@ mod tests {
                 .unwrap();
             let plan = plan.join("\n");
             assert!(plan.contains("revisions_uncleared") && !plan.contains("Seq Scan"), "{plan}");
+        });
+    }
+
+    /// One read asks for every team's projects. `ORDER BY r.seq` alone made Postgres go through every deployment ever made,
+    /// in that order, for the few that wait.
+    #[test]
+    fn finds_what_waits_among_every_teams_projects_without_going_through_all_their_deployments() {
+        run(async {
+            let (stores, ()) = fresh().await;
+            // 200 projects of 100 deployments each, 1 in 20 of them removed and cleared: none waits.
+            for statement in [
+                "INSERT INTO revisions (id, project, branch, status, created_at, environment, \
+                 removed_at, bucket_first_at, bucket_last_at) \
+                 SELECT 'rev_' || p || '_' || n, 'prj_' || p, 'b' || n, 'ready', 1, 'preview', gone, gone, gone \
+                 FROM generate_series(1, 200) p, generate_series(1, 100) n, \
+                 LATERAL (SELECT CASE WHEN n % 20 = 0 THEN 1 END AS gone) g",
+                "ANALYZE revisions",
+            ] {
+                sqlx::query(statement).execute(&stores.pool).await.unwrap();
+            }
+            let plan: Vec<String> = sqlx::query_scalar(concat!("EXPLAIN ", uncleared!()))
+                .bind((1..=200).map(|p| format!("prj_{p}")).collect::<Vec<_>>())
+                .bind(1_i64)
+                .bind(100_i64)
+                .fetch_all(&stores.pool)
+                .await
+                .unwrap();
+            let plan = plan.join("\n");
+            assert!(plan.contains("revisions_uncleared") && !plan.contains("revisions_seq_key"), "{plan}");
         });
     }
 }

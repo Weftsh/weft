@@ -11,6 +11,7 @@ import shutil
 import signal
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -53,6 +54,24 @@ for look in "$FAKE"/look-*; do [ ! -p "$look" ] || { read -r _ <"$look"; rm "$lo
 [ ! -e "$FAKE/cut-off" ] || until [ -e "$FAKE/spoke" ]; do sleep 0.02; done
 cd "$FAKE" && for one in seen-*; do printf '{"id": "%s", "status": "online", "last_seen": %s}\n' "${one#seen-}" "$(cat "$one")"; done |
   paste -sd, | sed 's/.*/[&]/'"""
+
+
+# Run in a process namespace of its own: this tree's agent, a stand-in and an app of server b, none of which ends by itself.
+# It says so once none is a copy of this shell any more.
+VIEW = """(exec "$TREE/target/debug/weft-agent" "$FAKE/waits") &
+(exec -a node bash "$TREE/tools/e2e/github.mjs") &
+(cd "$WEFT_E2E/data-b/app" && exec -a made-up-app sleep 300) &
+for one in $(jobs -p); do while grep -qz "echo up" "/proc/$one/cmdline"; do sleep 0.02; done; done
+echo up; wait"""
+
+
+def view():
+    """What runs a command in a process namespace of its own here, or None where nobody may make one."""
+    for whose in ([], ["--user", "--map-root-user"]):
+        run = ["unshare", *whose, "--pid", "--fork", "--mount-proc", "--kill-child"]
+        if subprocess.run([*run, "true"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
+            return run
+    return None
 
 
 def claimed(test):
@@ -263,6 +282,41 @@ exec rm -r "$5" """)
         self.run_it("server.sh", "start", "b")
         (self.container("b", "1") / "stuck").touch()
         self.assertRegex(self.run_it("server.sh", "stop", "b", code=1), "(?s)Failed to remove paths.*made-up")
+
+    def test_what_runs_in_a_process_namespace_of_its_own_is_left_alone(self):
+        run = view()
+        if run is None:
+            print("e2e-server_test: not run: down.sh beside a view, as this machine lets nobody make one", file=sys.stderr)
+            self.skipTest("this machine lets nobody make a process namespace")
+        self.run_it("server.sh", "start", "b")
+        for name in ("waits", "github"):
+            at = self.fake / name if name == "waits" else self.tree / "tools/e2e/github.mjs"
+            at.write_text(f"read -r _ <>'{self.fake}/never'\n")
+        env = {**os.environ, "TREE": str(self.tree), "WEFT_E2E": str(self.e2e), "FAKE": str(self.fake)}
+        # The same again in the view and beside it, where they must end: what is left alone would have been found.
+        inside, beside = ([*run, "bash", "-c", VIEW], ["bash", "-c", VIEW])
+        started = []
+        for command in (inside, beside):
+            one = subprocess.Popen(command, env=env, stdout=subprocess.PIPE, text=True, start_new_session=True)
+            self.addCleanup(one.stdout.close)
+            self.addCleanup(one.wait)
+            self.addCleanup(one.kill)
+            self.assertEqual(one.stdout.readline(), "up\n")
+            started.append(one)
+        self.run_it("down.sh")
+        started[1].wait(timeout=30)
+        self.assertEqual(self.runs("b"), {})
+        first = subprocess.run(["pgrep", "-P", str(started[0].pid)], capture_output=True, text=True).stdout.strip()
+        self.assertTrue(first, "down.sh ended all that ran in the view")
+        left = subprocess.run(["pgrep", "-P", first, "-a"], capture_output=True, text=True).stdout
+        for what in ("weft-agent", "github.mjs", "made-up-app"):
+            self.assertIn(what, left)
+
+    def test_edge_sh_starts_nothing_where_it_can_make_no_view(self):
+        self.program(self.tmp / "bin/id", "echo 0")
+        self.program(self.tmp / "bin/unshare", "echo 'unshare: unshare failed: Operation not permitted' >&2; exit 1")
+        self.assertRegex(self.run_it("edge.sh", "stop", code=2), "cannot here, .*Operation not permitted\n$")
+        self.assertEqual(list(self.e2e.glob("pids")), [])
 
     def test_the_folder_may_be_named_with_a_slash_at_its_end(self):
         for script in (("server.sh", "stop", "b"), ("down.sh",)):

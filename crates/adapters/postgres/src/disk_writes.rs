@@ -13,6 +13,24 @@ fn signed(value: u64) -> i64 {
     i64::try_from(value).unwrap_or(i64::MAX)
 }
 
+/// Takes back what `$1` said of the revisions it now measured with nothing written, which are those with no writes in
+/// `$4`. It first holds the rows of all it names, in one order, those `KEEP` writes too: of two reports of one server at
+/// once, the second waits at the first row they share and holds none the first goes on to (`specs/tla/DiskReports.tla`).
+const TAKE_BACK: &str = "WITH held AS MATERIALIZED (\
+         SELECT d.project, d.revision, m.writes FROM disk_writes d \
+         JOIN UNNEST($2::text[], $3::text[], $4::text[]) AS m (project, revision, writes) \
+         ON d.project = m.project AND d.revision = m.revision \
+         WHERE d.server = $1 ORDER BY d.project COLLATE \"C\", d.revision COLLATE \"C\" FOR UPDATE OF d) \
+     DELETE FROM disk_writes d USING held WHERE held.writes IS NULL \
+     AND d.project = held.project AND d.revision = held.revision AND d.server = $1";
+
+/// Keeps the others as sent at `$5`, in the same order.
+const KEEP: &str = "INSERT INTO disk_writes (project, revision, server, writes, at) \
+     SELECT project, revision, $1, writes, $5 \
+     FROM UNNEST($2::text[], $3::text[], $4::text[]) AS m (project, revision, writes) \
+     WHERE writes IS NOT NULL ORDER BY project COLLATE \"C\", revision COLLATE \"C\" \
+     ON CONFLICT (project, revision, server) DO UPDATE SET writes = EXCLUDED.writes, at = EXCLUDED.at";
+
 /// What each revision wrote, on all its servers together, from a row for each server.
 pub(crate) fn by_revision(rows: Vec<(String, String)>) -> BTreeMap<String, DiskWrites> {
     let mut read: BTreeMap<String, DiskWrites> = BTreeMap::new();
@@ -28,43 +46,33 @@ pub(crate) fn by_revision(rows: Vec<(String, String)>) -> BTreeMap<String, DiskW
 
 impl DiskWriteStore for PgStores {
     /// The revisions measured with nothing written go and the others are kept in place of what was, each in one
-    /// statement, in one transaction.
-    async fn record(
+    /// statement, in one transaction, or none at all where nothing was measured.
+    async fn record_all(
         &self,
-        project: &ProjectId,
         server: &str,
-        measured: Vec<(String, DiskWrites)>,
+        measured: Vec<(ProjectId, String, DiskWrites)>,
         at: u64,
     ) -> Result<(), DiskWriteStoreError> {
-        let (empty, kept): (Vec<_>, Vec<_>) = measured.into_iter().partition(|(_, writes)| writes.is_empty());
-        let gone: Vec<String> = empty.into_iter().map(|(revision, _)| revision).collect();
-        let mut revisions = Vec::with_capacity(kept.len());
-        let mut writes = Vec::with_capacity(kept.len());
-        for (revision, measure) in kept {
+        // Of a revision named twice the last: Postgres refuses to write one row twice in a statement.
+        let measured: BTreeMap<(ProjectId, String), DiskWrites> =
+            measured.into_iter().map(|(project, revision, writes)| ((project, revision), writes)).collect();
+        if measured.is_empty() {
+            return Ok(());
+        }
+        let mut projects = Vec::with_capacity(measured.len());
+        let mut revisions = Vec::with_capacity(measured.len());
+        let mut writes = Vec::with_capacity(measured.len());
+        for ((project, revision), measure) in measured {
+            projects.push(project.to_string());
             revisions.push(revision);
-            writes.push(serde_json::to_string(&measure).map_err(unavailable)?);
+            let kept = (!measure.is_empty()).then(|| serde_json::to_string(&measure));
+            writes.push(kept.transpose().map_err(unavailable)?);
         }
         let mut tx = self.pool.begin().await.map_err(unavailable)?;
-        sqlx::query("DELETE FROM disk_writes WHERE project = $1 AND server = $2 AND revision = ANY($3)")
-            .bind(project.as_str())
-            .bind(server)
-            .bind(gone)
-            .execute(&mut *tx)
-            .await
-            .map_err(unavailable)?;
-        sqlx::query(
-            "INSERT INTO disk_writes (project, revision, server, writes, at) \
-             SELECT $1, revision, $2, writes, $5 FROM UNNEST($3::text[], $4::text[]) AS m (revision, writes) \
-             ON CONFLICT (project, revision, server) DO UPDATE SET writes = EXCLUDED.writes, at = EXCLUDED.at",
-        )
-        .bind(project.as_str())
-        .bind(server)
-        .bind(revisions)
-        .bind(writes)
-        .bind(signed(at))
-        .execute(&mut *tx)
-        .await
-        .map_err(unavailable)?;
+        let named =
+            |statement| sqlx::query(statement).bind(server).bind(&projects).bind(&revisions).bind(&writes);
+        named(TAKE_BACK).execute(&mut *tx).await.map_err(unavailable)?;
+        named(KEEP).bind(signed(at)).execute(&mut *tx).await.map_err(unavailable)?;
         tx.commit().await.map_err(unavailable)
     }
 

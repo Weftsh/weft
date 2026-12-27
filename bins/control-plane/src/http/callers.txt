@@ -220,6 +220,8 @@ clouds.connect | people | 201 | own 201 | {"provider":"vultr","region":"fra1","m
 servers.list | people | 200 | own 200 | {}
 servers.connect | people | 201 | own 201 | {"host":"$new.example.com"}
 servers.label | people | 200 | 404 | {"id":"srv_acme2","labels":"build"}
+servers.weft_logs | people | 200 weft_logs=true | 404 | {"id":"srv_acme2","weft_logs":"on"}
+servers.weft_logs | people | 200 | 404 | {"id":"srv_acme2","weft_logs":"off"}
 servers.drain | people | 200 | 404 | {"id":"srv_acme2"}
 servers.undrain | people | 200 | 404 | {"id":"srv_acme2"}
 servers.install | people | 200 | 404 | {"id":"$ssh","password":"once"}

@@ -89,6 +89,13 @@ pub(crate) fn servers(list: &[ServerView], now: u64) -> String {
                 s.id
             ));
         }
+        if s.weft_logs {
+            row.push_str(&format!(
+                "\n    sends Weft's own log lines to whoever runs the control plane: `weft servers weft-logs {} off` \
+                 stops it",
+                s.id
+            ));
+        }
         // Each move and each domain forwarded on a line of its own: the record a person makes copies whole.
         for line in s.moving.iter().map(moving).chain(s.forwards.iter().flat_map(forwards)) {
             row.push_str(&format!("\n    {line}"));

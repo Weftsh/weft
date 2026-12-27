@@ -31,6 +31,15 @@
 (*   believed unless a forwarder sent it (`trusted` in state.rs)           *)
 (* - "challenge": an authority's, for a host this server has no route for, *)
 (*   404 unless the table passes the host on (challenges.rs)               *)
+(* - "person", "token", "link", "session": a request for a project that    *)
+(*   asks who comes, turned away unless its access names the person, it    *)
+(*   has the bypass token, a key the grant or share link was signed under  *)
+(*   is named, or sign-in is (`judge` in preview.rs)                       *)
+(* - "address": a request for a project with a firewall, refused unless    *)
+(*   that lets its address in (`screen` in firewall.rs)                    *)
+(* A project's gate also meets a table that no longer has the project at   *)
+(* the host it was asked for (`gone`): one with none of its rules, which   *)
+(* says nothing of who may come.                                           *)
 (* - "request": any other, or a connection, for a route the table has,     *)
 (*   which is answered whatever the table says of who sent it.             *)
 (*                                                                         *)
@@ -38,7 +47,8 @@
 (* one, which waits; the one look a "forwarded" gets waits itself. Those   *)
 (* in Once are decided by one look that waits for nobody. "waits": the     *)
 (* look itself waits, whoever asks. "trusts": whoever comes is let in when *)
-(* the first look could not be sure.                                       *)
+(* the first look could not be sure. "gone": as "again", but a second look *)
+(* that finds the project gone lets in whoever comes, as no rule is left.  *)
 (***************************************************************************)
 EXTENDS Naturals
 
@@ -47,10 +57,14 @@ CONSTANTS
     Once,       \* what is decided by one look that waits for nobody
     Writes      \* how many times the agent writes a table
 
-Listed == {"header", "crossed", "call", "host", "share", "forwarded", "challenge"}
+Gated == {"person", "token", "link", "session", "address"}
+Listed == {"header", "crossed", "call", "host", "share", "forwarded", "challenge"} \cup Gated
 Asks == Listed \cup {"request"}
+\* Every step reads only whether what came is in Once, is gated, or is one of these two: the rest of a kind go as
+\* "header" and "person" do, so one of each is tried, and all in Once.
+Tried == Once \cup {"header", "forwarded", "person", "request"}
 
-ASSUME Mode \in {"again", "waits", "trusts"} /\ Once \subseteq Listed /\ Writes \in Nat
+ASSUME Mode \in {"again", "waits", "trusts", "gone"} /\ Once \subseteq Listed /\ Writes \in Nat
 
 VARIABLES
     file,       \* the table in place: which one it is, and whether it lists who asks
@@ -67,7 +81,7 @@ VARIABLES
 vars == <<file, kept, lock, look, asks, second, end, always, ever, changed>>
 
 Callers == {"it", "other"}
-Tables == [n: 0..Writes, lists: BOOLEAN]
+Tables == [n: 0..Writes, lists: BOOLEAN, gone: BOOLEAN]
 Places == {"away", "note", "compare", "try", "blocked", "under", "read", "keep"}
 
 TypeOK ==
@@ -79,10 +93,10 @@ TypeOK ==
     /\ end \in {"none", "in", "closed", "answered"}
 
 Init ==
-    /\ file \in [n: {0}, lists: BOOLEAN] /\ kept = file
+    /\ file \in [n: {0}, lists: BOOLEAN, gone: {FALSE}] /\ kept = file
     /\ lock = "free"
     /\ look = [c \in Callers |-> [at |-> "away", noted |-> 0, has |-> file]]
-    /\ asks \in Asks
+    /\ asks \in Tried
     /\ second = FALSE /\ end = "none"
     /\ always = FALSE /\ ever = FALSE /\ changed = FALSE
 
@@ -91,8 +105,9 @@ Here == look["it"].at # "away"
 \* The agent puts the next table in place, whole.
 Write ==
     /\ file.n < Writes
-    /\ \E lists \in BOOLEAN :
-        /\ file' = [n |-> file.n + 1, lists |-> lists]
+    /\ \E lists, gone \in BOOLEAN :
+        /\ gone => asks \in Gated /\ ~lists
+        /\ file' = [n |-> file.n + 1, lists |-> lists, gone |-> gone]
         /\ always' = (always /\ lists)
         /\ ever' = (ever \/ (Here /\ lists))
         /\ changed' = (changed \/ Here)
@@ -120,14 +135,14 @@ Note(c) ==
 
 \* The look of `c` ends with `table`. `sure`: not one kept from before a change that another caller is reading.
 Ends(c, table, sure) ==
-    LET looksAgain == Mode = "again" /\ asks \in Listed \ (Once \cup {"forwarded"}) /\ ~second /\ ~table.lists IN
+    LET looksAgain == Mode \in {"again", "gone"} /\ asks \in Listed \ (Once \cup {"forwarded"}) /\ ~second /\ ~table.lists IN
     IF c = "other"
     THEN look' = [look EXCEPT ![c].at = "away", ![c].has = table] /\ UNCHANGED <<second, end>>
     ELSE IF looksAgain
     THEN look' = [look EXCEPT ![c].at = "note", ![c].has = table] /\ second' = TRUE /\ UNCHANGED end
     ELSE /\ look' = [look EXCEPT ![c].at = "away", ![c].has = table]
          /\ end' = CASE asks = "request" -> "answered"
-                     [] table.lists \/ (Mode = "trusts" /\ ~sure) -> "in"
+                     [] table.lists \/ (Mode = "trusts" /\ ~sure) \/ (Mode = "gone" /\ table.gone) -> "in"
                      [] OTHER -> "closed"
          /\ UNCHANGED second
 
@@ -139,7 +154,7 @@ Compare(c) ==
     /\ UNCHANGED <<file, kept, lock, asks, always, ever, changed>>
 
 Waits(c) ==
-    c = "it" /\ (second \/ Mode = "waits" \/ (Mode = "again" /\ asks = "forwarded" /\ asks \notin Once))
+    c = "it" /\ (second \/ Mode = "waits" \/ (Mode \in {"again", "gone"} /\ asks = "forwarded" /\ asks \notin Once))
 
 Try(c) ==
     /\ look[c].at = "try"
@@ -171,7 +186,7 @@ Read(c) ==
 
 Keep(c) ==
     /\ look[c].at = "keep"
-    /\ kept' = [n |-> look[c].noted, lists |-> look[c].has.lists]
+    /\ kept' = [look[c].has EXCEPT !.n = look[c].noted]
     /\ lock' = "free"
     /\ Ends(c, look[c].has, TRUE)
     /\ UNCHANGED <<file, asks, always, ever, changed>>

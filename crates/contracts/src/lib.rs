@@ -214,7 +214,7 @@ pub use runs::{RunLine, RunOutput, RunView, StartRun, run_process};
 pub use secret_key::{DeploymentOnKeyBefore, SealedValues, SecretKeyView, ServerOnKeyBefore};
 pub use server_views::{
     BucketKeyHeld, ConnectServer, InstallScript, InstallServer, KeyRevoked, KeyRotated, LabelServer,
-    ServerConnected, ServerInstalled, ServerRemoved, ServerView,
+    SendWeftLogs, ServerConnected, ServerInstalled, ServerRemoved, ServerView, ServerWeftLogs,
 };
 pub use share::{
     CreateShareLink, LONGEST_SHARE_DAYS, SHARE_COOKIE, SHARE_PATH, ShareLink, ShareLinkList,

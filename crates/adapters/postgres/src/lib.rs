@@ -96,6 +96,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 pub use changes::PgChangeFeed;
+pub use connections::on_one_connection;
 use connections::{Connections, answered, asks_first, gives_back_in_time, ping_within};
 pub use delivery_look::DeliveryLook;
 pub use locks::PgLock;

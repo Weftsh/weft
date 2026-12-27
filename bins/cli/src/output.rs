@@ -54,6 +54,7 @@ fn access_and_clouds(done: &Done) -> String {
         Done::ServerRemoved(gone) => crate::clouds::removed(gone),
         Done::ServerDrained(drained) => crate::servers::drained(drained),
         Done::ServerUndrained(undrained) => crate::servers::undrained(undrained),
+        Done::WeftLogs(set) => set.says.clone(),
         Done::SshKey(done) => crate::servers::text(done),
         Done::CloudChanged(view, changed) => crate::clouds::changed(view, *changed),
         Done::Activity(entries) => crate::clouds::activity(entries, crate::now_millis()),
@@ -170,6 +171,7 @@ pub(crate) fn text(done: &Done) -> String {
         | Done::ServerRemoved(_)
         | Done::ServerDrained(_)
         | Done::ServerUndrained(_)
+        | Done::WeftLogs(_)
         | Done::SshKey(_)
         | Done::CloudChanged(..)
         | Done::Activity(_)
@@ -246,9 +248,7 @@ fn build_line(line: &LogLineView) -> String {
 
 pub(crate) fn json(done: &Done) -> String {
     let value = match done {
-        Done::Created(project) | Done::Project(project) | Done::Updated(project, _) => {
-            serde_json::to_string_pretty(project)
-        }
+        Done::Created(p) | Done::Project(p) | Done::Updated(p, _) => serde_json::to_string_pretty(p),
         Done::Projects(projects) => serde_json::to_string_pretty(projects),
         Done::ProjectDeleted(gone) => serde_json::to_string_pretty(gone),
         Done::Deploying(_, d) | Done::Live(_, d) => serde_json::to_string_pretty(d),
@@ -292,6 +292,7 @@ pub(crate) fn json(done: &Done) -> String {
         Done::ServerRemoved(gone) => serde_json::to_string_pretty(gone),
         Done::ServerDrained(drained) => serde_json::to_string_pretty(drained),
         Done::ServerUndrained(undrained) => serde_json::to_string_pretty(undrained),
+        Done::WeftLogs(set) => serde_json::to_string_pretty(set),
         Done::SshKey(done) => crate::servers::json(done),
         Done::Activity(entries) => serde_json::to_string_pretty(entries),
         Done::Edge(done) => crate::edge::json(done),

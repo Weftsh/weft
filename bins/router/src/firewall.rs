@@ -92,6 +92,8 @@ pub(crate) struct ThisServer;
 /// the answer when it refuses the visitor. The server's own requests (its crons and jobs) carry the key and pass,
 /// marked as `ThisServer`.
 /// Its smoke test of a preview (decision 0084) carries a grant instead, made with the same key (`smoke`).
+/// `guard` is of the table the request was matched by. Whom it refuses is judged again by the newest, waiting for a
+/// change another caller is reading, if that still has the project here (`specs/tla/TableLooks.tla`).
 pub(crate) fn screen(
     state: &RouterState,
     host: &str,
@@ -109,29 +111,52 @@ pub(crate) fn screen(
     if let Smoke::Keep(redirect) = smoke {
         return Some(redirect);
     }
-    let guard = guard?;
-    let Guard::Enforced(firewall, cloudflare) = guard else { return Some(refused()) };
+    let by =
+        |guard: Option<&Guard>| guard.map_or(Ok(None), |guard| admit(state, (host, project), guard, request));
+    let judged = by(guard).or_else(|refused| {
+        let now = state.fresh_table(|table| table.has(host, project).then(|| table.guard(project)));
+        now.map_or(Err(refused), |guard| by(guard.as_deref()))
+    });
+    match judged {
+        Ok(Some(named)) => {
+            // The visitor from here on: the rate limit, the access log and the app all see them.
+            request.extensions_mut().insert(Visitor(named));
+            None
+        }
+        Ok(None) => None,
+        Err(refused) => Some(refused),
+    }
+}
+
+/// Lets `request` in by `guard`, with the visitor Cloudflare names where it is in front of `host`, or answers it. Only a
+/// request let in takes from the project's rate limit.
+fn admit(
+    state: &RouterState,
+    (host, project): (&str, &str),
+    guard: &Guard,
+    request: &Request,
+) -> Result<Option<IpAddr>, Response> {
+    let Guard::Enforced(firewall, cloudflare) = guard else { return Err(refused()) };
     // A request whose address is unknown is nobody's this firewall could let in.
     let Some(Visitor(reached)) = request.extensions().get::<Visitor>().copied() else {
-        return Some(refused());
+        return Err(refused());
     };
-    let mut visitor = reached;
+    let mut named = None;
     if cloudflare.iter().any(|domain| domain.eq_ignore_ascii_case(host)) {
         if !is_cloudflare(reached) {
-            return Some(through_cloudflare(host));
+            return Err(through_cloudflare(host));
         }
-        let named = request.headers().get(CONNECTING_IP).and_then(|value| value.to_str().ok());
-        if let Some(named) = visitor_named_by_cloudflare(reached, named) {
-            // The visitor from here on: the firewall, the rate limit, the access log and the app all see them.
-            visitor = named;
-            request.extensions_mut().insert(Visitor(named));
-        }
+        let says = request.headers().get(CONNECTING_IP).and_then(|value| value.to_str().ok());
+        named = visitor_named_by_cloudflare(reached, says);
     }
+    let visitor = named.unwrap_or(reached);
     if !firewall.admits(visitor) {
-        return Some(refused());
+        return Err(refused());
     }
-    let limit = firewall.rate_limit.as_ref()?;
-    state.limiter.take(project, visitor, limit, state.clock.now()).err().map(too_many)
+    if let Some(limit) = &firewall.rate_limit {
+        state.limiter.take(project, visitor, limit, state.clock.now()).map_err(too_many)?;
+    }
+    Ok(named)
 }
 
 /// Whether the request is this server's own, from this server itself with its key or its smoke grant: plain HTTP

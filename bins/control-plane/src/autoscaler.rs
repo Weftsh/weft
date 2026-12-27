@@ -6,9 +6,11 @@
 //! across its own servers (decision 0178), which is all it gets: nothing adds, moves or removes its servers.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::slice::from_ref;
+use std::sync::Arc;
 use std::time::Duration;
 
-use weft_application::{LookedAfter, Release};
+use weft_application::{LookedAfter, PoolRows, Release};
 use weft_domain::{ServerRecord, Spread, Standing, TeamId, Timestamp};
 use weft_ports::{CloudStore, ServerStore, SpreadStore};
 
@@ -18,14 +20,24 @@ use crate::state::{AppState, Stores};
 /// How often the pool is looked at. Not a setting: the PRD keeps one, the limit on servers.
 pub const EVERY: Duration = Duration::from_secs(30);
 
-/// One look at `team`'s pool: the activity-log entries it wrote, and what it could not do. A server it makes calls home
-/// with its own key, which names the team. Only a team with a `cloud` account has its plan read: no other adds a server.
+/// One look at `team`'s pool, whose servers it reads for that team alone.
 pub async fn autoscale_once<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
     cloud: bool,
 ) -> Result<LookedAfter, String> {
-    let release = Release {
+    let rows = pool_rows(state, from_ref(team)).await?;
+    look(state, team, cloud, rows).await
+}
+
+/// The servers of `teams`, and those made for them in a cloud, each in one read.
+async fn pool_rows<S: Stores>(state: &AppState<S>, teams: &[TeamId]) -> Result<PoolRows, String> {
+    PoolRows::read(&*state.clouds, &*state.servers, &*state.clock, teams).await.map_err(|e| e.to_string())
+}
+
+/// What a server made for `team` installs, and calls home with.
+fn release<'a, S: Stores>(state: &'a AppState<S>, team: &'a TeamId) -> Release<'a> {
+    Release {
         control_plane: &state.public_url,
         keys: state.server_keys.as_ref(),
         team,
@@ -33,7 +45,19 @@ pub async fn autoscale_once<S: Stores>(
         version: &state.release_version,
         release_key: crate::release_key::release_key(),
         stamp: crate::install_stamp::install_stamp(state.clock.now()),
-    };
+    }
+}
+
+/// One look at `team`'s pool, going by `rows`, its part of what was read: the activity-log entries it wrote, and what it
+/// could not do. A server it makes calls home with its own key, which names the team. Only a team with a `cloud` account
+/// has its plan read: no other adds a server.
+async fn look<S: Stores>(
+    state: &AppState<S>,
+    team: &TeamId,
+    cloud: bool,
+    rows: PoolRows,
+) -> Result<LookedAfter, String> {
+    let release = release(state, team);
     // The apps the last failover pass left on failed servers wait for a server, as builds placed nowhere do.
     let stranded = state.stranded.of(team);
     let mut scaling = state.autoscaling(team);
@@ -47,16 +71,18 @@ pub async fn autoscale_once<S: Stores>(
         Err(weft_application::PlanError::NeedsPlan(why)) => Err(why),
         Err(other) => return Err(other.to_string()),
     };
-    let mut looked = scaling.tick(|kind| state.provider(kind), &release).await.map_err(|e| e.to_string())?;
+    let looked = scaling.tick_on(rows, |kind| state.provider(kind), &release).await;
+    let mut looked = looked.map_err(|e| e.to_string())?;
     looked.failed.extend(bucket.err().map(|error| error.to_string()));
     Ok(looked)
 }
 
 /// One look at the pool of every team with a cloud account, and of every team without one that may spread a
-/// production (`teams_to_look_at`): what each wrote, or why it could not look. One team's failure never keeps the
-/// others from their look, and neither does a cloud slow to answer for it: they are taken side by side. A look that
-/// wrote something (a server drained or added, an app's move booked, a spread made) moves where apps go: the team's
-/// held claims look again at once.
+/// production (`teams_to_look_at`): what each wrote, or why it could not look. Their servers are read once for all of
+/// them, and each look is handed its own team's (decision 1240): where that read fails, no team is looked at. After it,
+/// one team's failure never keeps the others from their look, and neither does a cloud slow to answer for it: they are
+/// taken side by side. A look that wrote something (a server drained or added, an app's move booked, a spread made)
+/// moves where apps go: the team's held claims look again at once.
 pub async fn autoscale_every_team<S: Stores>(
     state: &AppState<S>,
 ) -> Vec<(TeamId, Result<LookedAfter, String>)> {
@@ -66,10 +92,15 @@ pub async fn autoscale_every_team<S: Stores>(
     };
     let clouds: BTreeSet<TeamId> =
         teams.iter().filter(|(_, cloud)| *cloud).map(|(team, _)| team.clone()).collect();
-    each_team(teams.into_iter().map(|(team, _)| team).collect(), |team| {
-        let (state, cloud) = (state.clone(), clouds.contains(&team));
+    let teams: Vec<TeamId> = teams.into_iter().map(|(team, _)| team).collect();
+    let rows = match pool_rows(state, &teams).await {
+        Ok(rows) => Arc::new(rows),
+        Err(error) => return vec![(TeamId::first(), Err(error))],
+    };
+    each_team(teams, |team| {
+        let (state, cloud, rows) = (state.clone(), clouds.contains(&team), Arc::clone(&rows));
         async move {
-            let looked = autoscale_once(&state, &team, cloud).await?;
+            let looked = look(&state, &team, cloud, rows.of(&team)).await?;
             if !looked.wrote.is_empty() {
                 state.changes.announce(Some(&team)).await;
             }
@@ -106,23 +137,31 @@ fn looked_at(clouds: Vec<TeamId>, fleet: &[ServerRecord], spreads: &[Spread]) ->
     clouds.into_iter().map(|team| (team, true)).chain(without.into_iter().map(|team| (team, false))).collect()
 }
 
-/// Looks at every team's pool every `EVERY` until the process stops, saying in its log what it did.
+/// Looks at every team's pool every `EVERY` until the process stops.
 pub async fn run<S: Stores>(state: AppState<S>) {
     loop {
         tokio::time::sleep(EVERY).await;
-        for (team, outcome) in autoscale_every_team(&state).await {
-            let LookedAfter { wrote, failed } =
-                outcome.unwrap_or_else(|error| LookedAfter { wrote: Vec::new(), failed: vec![error] });
-            for entry in wrote {
-                tracing::info!(%team, what = entry.what, why = entry.why, "the autoscaler looked after a pool");
-            }
-            for error in failed {
-                tracing::error!(%team, error, "the autoscaler could not look after a pool");
-            }
+        pass(&state).await;
+    }
+}
+
+/// One look at every team's pool, saying in the process's log what it did.
+async fn pass<S: Stores>(state: &AppState<S>) {
+    for (team, outcome) in autoscale_every_team(state).await {
+        let LookedAfter { wrote, failed } =
+            outcome.unwrap_or_else(|error| LookedAfter { wrote: Vec::new(), failed: vec![error] });
+        for entry in wrote {
+            tracing::info!(%team, what = entry.what, why = entry.why, "the autoscaler looked after a pool");
+        }
+        for error in failed {
+            tracing::error!(%team, error, "the autoscaler could not look after a pool");
         }
     }
 }
 
+#[cfg(test)]
+#[path = "autoscaler_reads_tests.rs"]
+mod reads_tests;
 #[cfg(test)]
 #[path = "autoscaler_tests.rs"]
 mod tests;
