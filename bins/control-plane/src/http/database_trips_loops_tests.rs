@@ -42,27 +42,48 @@ const SIZES: [(usize, usize); 3] = [(2, 1), (2, 50), (10, 1)];
 
 /// Each loop that goes to the database by itself. A pass is one with something to look at and nothing to change. What a
 /// loop then does for an item that is due is no part of it: a webhook sent, an upload swept, a check of a production.
-const LOOPS: [Row; 21] = [
+/// A line between any two rows keeps two changes to neighbours apart for git.
+const LOOPS: &[Row] = &[
     ("autoscaler", [17, 17, 25], Some(1239)),
+    // Each plan's quantity, kept to the team's connected servers.
     ("billing", [2, 2, 2], None),
+    // Those kept and not yet handled.
     ("Stripe's events", [1, 1, 1], None),
+    // Those whose paid invoice was never heard of.
     ("referrals", [1, 1, 1], None),
+    // Each team's edge, and who holds its address.
     ("edge", [12, 12, 12], None),
+    // What is past its keeping: jobs, answers under idempotency keys, and sessions.
     ("background jobs' upkeep", [3, 3, 3], None),
+    // Folders that were uploaded and are due to go.
     ("uploads' sweep", [1, 1, 1], None),
+    // What is left in the teams' buckets of deployments that are gone.
     ("gone previews' builds", [3, 3, 3], None),
+    // Rows written for a project after it was deleted.
     ("deleted projects' sweep", [30, 30, 30], None),
+    // Weft's own, once a server's agent has called in after the install.
     ("SSH keys given up", [1, 1, 1], None),
+    // Those whose branch went from GitHub a week ago.
     ("deleted branches' previews", [1, 1, 1], None),
+    // Apps on their way between servers, drains and spreads.
     ("moves", [9, 9, 9], None),
+    // Which servers went offline or came back.
     ("servers' standing", [3, 3, 3], None),
+    // The emails that wait.
     ("alerts", [1, 1, 1], None),
+    // Which teams still run an app or pay, said once a day.
     ("active teams", [7, 7, 7], None),
+    // The deliveries that are due.
     ("webhooks", [5, 5, 5], None),
+    // The apps of servers that went quiet.
     ("failover", [4, 4, 4], None),
+    // Each production, checked from outside.
     ("uptime", [8, 8, 8], None),
+    // The productions to ask Google's Web Risk about.
     ("reputation", [3, 3, 3], None),
+    // What is still sealed under the key before.
     ("secret key's pass", [8, 8, 8], None),
+    // The zone, brought to where apps run.
     ("names", [14, 14, 14], None),
 ];
 
@@ -95,7 +116,7 @@ async fn each_loop_makes_its_number_of_trips_for_ten_teams_of_one() {
 async fn hold(size: usize) {
     let (teams, each) = SIZES[size];
     let mut world = World::of(teams, each).await;
-    let mut rows = LOOPS;
+    let mut rows = LOOPS.to_vec();
     rows.sort_by_key(|(name, ..)| Now::of(name));
     let mut wrong = String::new();
     println!("a pass over {teams} teams of {each}");
@@ -360,7 +381,7 @@ async fn a_loop_nobody_counted_is_named() {
 
 #[test]
 fn a_loop_that_grows_with_projects_or_teams_names_the_issue_that_mends_it() {
-    assert_eq!(ill_kept(&LOOPS), [""; 0]);
+    assert_eq!(ill_kept(LOOPS), [""; 0]);
 }
 
 #[test]
