@@ -224,10 +224,8 @@ where
             AlertEnd::GaveUp => delivered.gave_up += 1,
             AlertEnd::Retry(_) => {}
         }
-        let ended = self.store.end_alert(alert, end).await?;
-        if !ended {
-            // Already ended under another turn: the mail still went.
-        }
+        // conditional-write-dropped: refused once this claim ran out and another turn has the alert, which ends it.
+        self.store.end_alert(alert, end).await?;
         Ok(())
     }
 

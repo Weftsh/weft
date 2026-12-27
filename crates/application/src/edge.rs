@@ -216,11 +216,11 @@ where
             return Ok(edge);
         }
         let now = self.clock.now();
-        let stamped = self.servers.edge_names_left(&edge, now).await?;
-        if !stamped {
-            // Already stamped, or the edge moved on: hand back what a pass would have written.
+        if self.servers.edge_names_left(&edge, now).await? {
+            return Ok(EdgeRecord { names_left: Some(now), ..edge });
         }
-        Ok(EdgeRecord { names_left: Some(now), ..edge })
+        // Another pass wrote it first, or the edge moved on: as it stands now, when it still does.
+        Ok(self.servers.edge(self.team).await?.unwrap_or(edge))
     }
 
     /// Disconnects `kind`'s account, unless the team's edge address is there, on or not yet given back: only the
@@ -310,6 +310,8 @@ where
         let held = self.servers.lock_edge(self.team).await?;
         let given = match provider.delete_address(token, &edge.address_id).await {
             Ok(()) | Err(ProviderError::NotFound(_)) => {
+                // conditional-write-dropped: refused when another pass forgot it first: the address is
+                // given back either way.
                 self.servers.forget_edge(self.team, edge.revision).await.map(|_| ()).map_err(EdgeError::from)
             }
             Err(error) => Err(EdgeError::Provider { kind: edge.cloud.as_str(), error }),

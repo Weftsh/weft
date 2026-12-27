@@ -200,10 +200,8 @@ where
             } else if moving.start_overdue(now) {
                 changed |= self.start_unreported(moving).await?;
             } else if moving.led_at.is_some() && moving.names_at.is_none() && !names_published {
-                let stamped = self.servers.names_moved(&moving.id, moving.changed_at).await?;
-                if !stamped {
-                    // Already stamped, or the move ended: a later turn reads again.
-                }
+                // conditional-write-dropped: refused when another pass wrote it first, or the move is over.
+                self.servers.names_moved(&moving.id, moving.changed_at).await?;
             } else if moving.window_over(now)
                 && self.servers.advance(&moving.id, MoveEvent::End, now, None).await?
             {

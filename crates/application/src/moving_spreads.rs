@@ -57,10 +57,8 @@ where
         for spread in spreads.iter().filter(|s| s.phase == SpreadPhase::Leaving) {
             if spread.left_at.is_none() {
                 if !names_published {
-                    let stamped = self.servers.names_left(&spread.project, &spread.server, now).await?;
-                    if !stamped {
-                        // Already stamped, or the spread moved on: a later turn reads again.
-                    }
+                    // conditional-write-dropped: refused when another pass wrote it first, or it leaves no more.
+                    self.servers.names_left(&spread.project, &spread.server, now).await?;
                 }
                 continue;
             }

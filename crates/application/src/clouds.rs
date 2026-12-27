@@ -221,10 +221,8 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
                 });
             }
             Err(error) => {
-                let forgotten = self.store.forget(self.team, &reserved.id).await?;
-                if !forgotten {
-                    // Already freed, or never held: the create still failed.
-                }
+                // conditional-write-dropped: refused when the reservation is gone already, as it should be.
+                self.store.forget(self.team, &reserved.id).await?;
                 return Err(refused(kind, error));
             }
         };
@@ -277,10 +275,8 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
                 }
                 None if kept_unlisted(record, now) => {}
                 None => {
-                    let forgotten = self.store.forget(self.team, &row.id).await?;
-                    if !forgotten {
-                        // Already freed under another settle: still say what this look found.
-                    }
+                    // conditional-write-dropped: refused when another look freed the place first: it is free either way.
+                    self.store.forget(self.team, &row.id).await?;
                     let why = if record.is_some() { "has it no more" } else { "never made it" };
                     done.push(format!("freed {}'s place: {} {why}", row.id, kind.as_str()));
                 }
@@ -322,10 +318,8 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
             Ok(()) | Err(ProviderError::NotFound(_)) => {}
             Err(error) => return Err(refused(server.kind, error)),
         }
-        let forgotten = self.store.forget(self.team, &server.id).await?;
-        if !forgotten {
-            // Already forgotten: the machine is gone at the provider either way.
-        }
+        // conditional-write-dropped: refused when it is forgotten already, as its machine is gone.
+        self.store.forget(self.team, &server.id).await?;
         Ok(())
     }
 }

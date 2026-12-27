@@ -113,9 +113,8 @@ fn keeps_a_server_an_app_is_placed_on_as_it_stood_and_runs_nothing_there() {
     assert!(still_connected(&world), "kept, key and all");
 }
 
-/// The #1484 shape on `kept`: its restore's bool must be matched. Another undrain wins between the apps read and the
-/// restore; discarding false would still return RunsApps here, but would leave a drain-adrift path open for the next
-/// step that assumed the write. Match on the refusal; standing stays Active.
+/// Why `kept` may drop the answer of its restore: somebody else made the server active between the read of its apps and
+/// the restore, which is refused, and the server stands as it should and its apps are named all the same.
 #[test]
 fn a_restore_refused_when_another_undrain_wins_still_names_the_apps() {
     let world = world((0, "Weft is off this server"));
