@@ -76,16 +76,18 @@ pub(crate) fn of_the_tools(root: &Path, files: &[String]) -> Result<Vec<String>,
     Ok(files.iter().filter(|file| is_of_the_tools(file) && !is_of_the_web(file, &web)).cloned().collect())
 }
 
-/// What starts `tests` in one `node --test` in `root`: its report on stdout, and on stderr what a file printed that ended
-/// outside its tests. xtask's own test starts them with it, and `shake_scripts.rs` one of them. Both read that report, so
-/// it has no colours, whatever the caller's environment asks for.
-pub(crate) fn command(root: &Path, node: &str, tests: &[String]) -> Command {
+/// What starts `tests` in one `node --test` in `root`, and what starts them the same way by hand, ahead of their names. Its
+/// report is on stdout, and on stderr what a file printed that ended outside its tests. xtask's own test starts them with
+/// it, and `shake_scripts.rs` one of them. Both read that report, which has no colours, as the caller's wish for them
+/// stays out with the rest of its environment.
+pub(crate) fn command(root: &Path, node: &str, tests: &[String]) -> (Command, String) {
     let mut command = Command::new(node);
-    command.env("LC_ALL", "C").env_remove("FORCE_COLOR").current_dir(root);
+    let by_hand = tools_lib::only_what_is_named(&mut command);
+    command.current_dir(root);
     command.args(["--test", "--test-reporter=spec", "--test-reporter-destination=stdout"]);
     command.arg(concat!("--test-reporter=", env!("CARGO_MANIFEST_DIR"), "/src/node_files_that_ended.mjs"));
     command.arg("--test-reporter-destination=stderr").args(tests);
-    command
+    (command, format!("{by_hand} {node} --test"))
 }
 
 #[cfg(test)]

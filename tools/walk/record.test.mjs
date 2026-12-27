@@ -20,7 +20,7 @@ function walked(mode, walks) {
   fs.writeFileSync(path.join(walk, "recorded/shop.txt"), "before\n");
   fs.writeFileSync(path.join(walk, "run.sh"), `#!/bin/bash\nmkdir -p "$2/norm" "$2/said"\n${walks}\n`, { mode: 0o755 });
   const { NODE_TEST_CONTEXT, WALK_ONLY, WALK_TREE, WALK_OUT, ...env } = process.env;
-  const ran = spawnSync("bash", [path.join(at, "tools/walk.sh"), ...mode], { encoding: "utf8", env });
+  const ran = spawnSync("bash", [path.join(at, "tools/walk.sh"), ...mode], { encoding: "utf8", env: { ...env, NODE_PATH: at } }); // Or it asks npm, for half a second: below.
   const shop = fs.readFileSync(path.join(walk, "recorded/shop.txt"), "utf8");
   fs.rmSync(at, { recursive: true, force: true });
   return { code: ran.status, shop, said: ran.stdout + ran.stderr };

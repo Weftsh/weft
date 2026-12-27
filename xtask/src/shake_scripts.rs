@@ -167,7 +167,7 @@ fn once(root: &Path, file: &str, dir: &Path, over: &dyn Fn() -> Option<Duration>
 /// As its own runner starts it: `tools_lib` knows none of node's.
 fn command(root: &Path, file: &str) -> Command {
     let nodes = || test_files::command(root, "node", &[file.to_owned()]);
-    tools_lib::command(root, file).map_or_else(nodes, |(command, _)| command)
+    tools_lib::command(root, file).unwrap_or_else(nodes).0
 }
 
 fn is_nodes(file: &str) -> bool {
