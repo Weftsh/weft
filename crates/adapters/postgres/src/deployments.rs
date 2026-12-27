@@ -209,21 +209,11 @@ impl DeploymentStore for PgStores {
         Ok(readable(rows, revision))
     }
 
-    /// One read of the ids alone, however many revisions the project has.
     async fn known(
         &self,
-        project: &ProjectId,
-        named: &BTreeSet<RevisionId>,
-    ) -> Result<BTreeSet<RevisionId>, DeploymentStoreError> {
-        let ids: Vec<&str> = named.iter().map(RevisionId::as_str).collect();
-        let known: Vec<String> =
-            sqlx::query_scalar("SELECT id FROM revisions WHERE project = $1 AND id = ANY($2)")
-                .bind(project.as_str())
-                .bind(ids)
-                .fetch_all(&self.pool)
-                .await
-                .map_err(unavailable)?;
-        Ok(named.iter().filter(|id| known.iter().any(|known| known == id.as_str())).cloned().collect())
+        named: &BTreeSet<(ProjectId, RevisionId)>,
+    ) -> Result<BTreeSet<(ProjectId, RevisionId)>, DeploymentStoreError> {
+        self.known_among(named).await
     }
 
     async fn building(

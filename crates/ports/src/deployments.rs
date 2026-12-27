@@ -95,16 +95,20 @@ pub trait DeploymentStore: Send + Sync {
         project: &ProjectId,
     ) -> impl Future<Output = Result<Vec<Revision>, DeploymentStoreError>> + Send;
 
-    /// Which of the revisions `named` are `project`'s, for what a server says of many at once: this reads them all; a
-    /// store that can answer from their ids does so instead.
+    /// Which of the revisions `named`, each with its project, are that project's, for what a server says of many at
+    /// once: this reads every revision of each project; a store that can answer in one read does so instead.
     fn known(
         &self,
-        project: &ProjectId,
-        named: &BTreeSet<RevisionId>,
-    ) -> impl Future<Output = Result<BTreeSet<RevisionId>, DeploymentStoreError>> + Send {
+        named: &BTreeSet<(ProjectId, RevisionId)>,
+    ) -> impl Future<Output = Result<BTreeSet<(ProjectId, RevisionId)>, DeploymentStoreError>> + Send {
         async move {
-            let revisions = self.revisions(project).await?;
-            Ok(revisions.into_iter().map(|r| r.id).filter(|id| named.contains(id)).collect())
+            let mut known = BTreeSet::new();
+            let projects: BTreeSet<&ProjectId> = named.iter().map(|(project, _)| project).collect();
+            for project in projects {
+                let its = self.revisions(project).await?.into_iter().map(|r| (project.clone(), r.id));
+                known.extend(its.filter(|pair| named.contains(pair)));
+            }
+            Ok(known)
         }
     }
 
