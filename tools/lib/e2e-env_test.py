@@ -55,7 +55,7 @@ class Env(unittest.TestCase):
     def assert_hosts(self, expected):
         asked = " ".join(f"'{bare}'" for bare in expected)
         found = self.run_in_env(f'for bare in {asked}; do host "$bare"; done')
-        self.assertEqual(dict(zip(expected, found, strict=True)), expected)
+        self.assertEqual(found, list(expected.values()))
 
     def test_production(self):
         self.assert_hosts({
