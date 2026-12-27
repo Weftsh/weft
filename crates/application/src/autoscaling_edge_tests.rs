@@ -6,8 +6,8 @@ use weft_domain::edge::with_a_part;
 use weft_ports::{EdgeStore, ProviderError};
 
 use super::*;
-use crate::Answers;
 use crate::edge::Edge;
+use crate::{Answers, EdgeRows, Look};
 
 impl World {
     /// Edge mode on, with one server Weft made for each of `memory`, the holder first and the standby after it.
@@ -43,7 +43,8 @@ impl World {
     /// A pass over the edge, whatever its provider answers.
     fn passes(&self) {
         let edge = self.edge();
-        let look = block_on(edge.look(Timestamp::from_millis(0))).unwrap().expect("the edge is on");
+        let read = block_on(EdgeRows::all(&self.servers, &self.clouds, &self.clock)).unwrap().remove(0);
+        let look = Look::of(read, Timestamp::from_millis(0));
         block_on(edge.choose(&look, &Answers::new())).unwrap();
         let _ = block_on(edge.bring_provider(&self.cloud));
     }

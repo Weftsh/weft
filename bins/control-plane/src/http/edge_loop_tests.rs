@@ -6,7 +6,9 @@ use std::time::Duration;
 use tokio::sync::Notify;
 use weft_adapter_fakes::{CannedProbe, FakeCloud, ManualClock};
 use weft_application::AccountAsked;
-use weft_domain::{AgentReport, CloudKind, Found, ServerId, TeamId, Timestamp};
+use weft_domain::{
+    AgentReport, CloudKind, EnvTarget, Found, Placement, ProjectId, ServerId, Standing, TeamId, Timestamp,
+};
 use weft_ports::{Clock, CloudStore, EdgeStore, ProviderError, ServerStore, UptimeProbe};
 use weft_testkit::{heard_on_every_thread, traced_through};
 
@@ -213,6 +215,108 @@ async fn a_third_server_that_takes_the_address_was_told_what_to_pass_on_before()
     assert_eq!(plane.holder(&team).await.as_ref(), Some(&third.id));
     assert_eq!(plane.routed_to(&team, kind).await.as_ref(), Some(&third.id));
     assert!(served_by.is_some(), "the address is routed to a server whose router was given no edge part");
+}
+
+/// The teams' rows are read together, and each team is judged by its own alone: in the first, two servers call, of which
+/// the one with more room is not the first by its id; in the second, none does.
+#[tokio::test]
+async fn no_teams_servers_decide_who_holds_anothers_address() {
+    let plane = Plane::new();
+    let kind = CloudKind::Hetzner;
+    let (fit, _) = plane.team("team_a", kind).await;
+    let (failing, [failed, gone]) = plane.team("team_b", kind).await;
+    let mut more = Vec::new();
+    for _ in 0..2 {
+        let release = release(&plane.state, &fit);
+        let clouds = plane.state.clouds(&fit);
+        more.push(clouds.create_server(plane.cloud(kind), kind, &release, None).await.unwrap().0.id);
+    }
+    plane.clock.advance(Duration::from_secs(120));
+    for server in &more {
+        plane.calls_in(&fit, server).await;
+    }
+    more.sort();
+    let [full, roomy] = [more[0].clone(), more[1].clone()];
+    for (project, server, memory_mb) in
+        [("prj_a", &full, 1_024), ("prj_b", &failed, 64), ("prj_c", &gone, 64)]
+    {
+        let placement = Placement {
+            project: ProjectId::parse(project).unwrap(),
+            environment: EnvTarget::Production,
+            server: server.clone(),
+            memory_mb,
+            placed_at: plane.clock.now(),
+        };
+        plane.state.servers.place(placement).await.unwrap();
+    }
+    look_once(&plane.state).await;
+    let pair = async |team: &TeamId| {
+        let edge = plane.state.edge(team).get().await.unwrap().unwrap();
+        (edge.holder, edge.standby)
+    };
+    assert_eq!(pair(&fit).await, (Some(roomy), Some(full)));
+    assert_eq!(
+        pair(&failing).await,
+        (None, None),
+        "neither {failed} nor {gone} calls, and no other is its own"
+    );
+}
+
+/// Its row is read as any other's: a holder nobody finds would be replaced as one that is gone, and why would be lost.
+#[tokio::test]
+async fn a_retired_holder_is_replaced_on_the_same_pass_and_the_log_says_that_it_left() {
+    let plane = Plane::new();
+    let (team, [old, next]) = plane.team("team_a", CloudKind::Hetzner).await;
+    let servers = &plane.state.servers;
+    assert!(servers.stand(&old, Standing::Active, Standing::Draining, false).await.unwrap());
+    assert!(servers.retire(&old).await.unwrap());
+    let looked =
+        crate::edge::edge_every_team(&plane.state, &CannedProbe::default(), Timestamp::from_millis(0)).await;
+    assert_eq!(plane.holder(&team).await, Some(next));
+    let wrote: Vec<_> = looked.into_iter().flat_map(|(_, told)| told.unwrap()).collect();
+    assert_eq!(wrote.len(), 1, "{wrote:?}");
+    let (said, why) = (&wrote[0], format!("{old} is leaving the pool"));
+    assert!(said.what.contains(&why) || said.why.contains(&why), "{said:?}");
+}
+
+/// The reads for all teams are one: where it fails, no team's servers are chosen, it is said once, and every provider is
+/// asked all the same.
+#[tokio::test]
+async fn servers_that_cannot_be_read_are_no_teams_failure_and_the_provider_is_asked_all_the_same() {
+    heard_on_every_thread();
+    let plane = Plane::new();
+    let kind = CloudKind::Hetzner;
+    let (team, [_, next]) = plane.team("team_a", kind).await;
+    let (beside, [_, other]) = plane.team("team_b", kind).await;
+    look_once(&plane.state).await;
+    let before = plane.state.servers.edges().await.unwrap();
+    // Both holders have failed: a team that is looked at is written.
+    plane.clock.advance(Duration::from_secs(120));
+    plane.calls_in(&team, &next).await;
+    plane.calls_in(&beside, &other).await;
+    plane.state.servers.fail_list(&team, true);
+    let started = Timestamp::from_millis(0);
+    let ((), said) = traced_through(async {
+        crate::edge::say(crate::edge::edge_every_team(&plane.state, &CannedProbe::default(), started).await);
+    })
+    .await;
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].level == "ERROR" && !said[0].fields.contains_key("team"), "{said:?}");
+    assert!(said[0].fields["error"].contains("the fake servers were told to fail"), "{said:?}");
+    let asked = || plane.cloud(kind).asked_of_address(&before[0].address_id).0;
+    let so_far = asked();
+    let every = Duration::from_millis(10);
+    let probe = CannedProbe::default();
+    let looking = tokio::spawn(crate::edge::run_every(every, plane.state.clone(), probe, started));
+    until("the provider is asked", async || asked() > so_far).await;
+    assert_eq!(plane.state.servers.edges().await.unwrap(), before, "nothing is written");
+    plane.state.servers.fail_list(&team, false);
+    let (next, other) = (Some(next), Some(other));
+    until("both have a new holder", async || {
+        plane.holder(&team).await == next && plane.holder(&beside).await == other
+    })
+    .await;
+    looking.abort();
 }
 
 /// Routers of which one takes the question and never answers, and the others refuse it.

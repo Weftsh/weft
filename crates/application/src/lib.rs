@@ -183,7 +183,7 @@ pub use domain_checks::DomainChecks;
 pub use domain_records::{DomainRecords, Reached};
 pub use domains::{Domains, DomainsError};
 pub use edge::{Brought, EDGE, Edge, EdgeError};
-pub use edge_choosing::{Answers, Look, ask_routers};
+pub use edge_choosing::{Answers, EdgeRows, Look, RowsUnread, ask_routers};
 pub use edge_moves::ReadAgain;
 pub use edge_resting::EdgeRead;
 pub use ended::Ended;
