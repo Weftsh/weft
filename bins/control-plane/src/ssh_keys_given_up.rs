@@ -13,10 +13,10 @@
 use std::future::Future;
 use std::pin::{Pin, pin};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use tokio::sync::Notify;
-use tokio::time::MissedTickBehavior;
+use tokio::time::{Instant, MissedTickBehavior};
 use weft_adapter_postgres::on_one_connection;
 use weft_domain::ServerId;
 use weft_ports::{Ran, Remote, RemoteError, RemoteShell, ServerStore};
@@ -34,7 +34,9 @@ pub const LOOK_EVERY: Duration = Duration::from_secs(30);
 const EACH_TEAM: usize = 4;
 const ALL_TEAMS: usize = 32;
 
-/// How long into a turn it still begins on a server. The rest, whose keys are all still held, are the next turn's.
+/// How long a turn still begins on a server, from when it knows whose every one of them is: learning that takes longer
+/// the more keys are due, and with it counted, a long list would leave no time for any, turn after turn. The rest, whose
+/// keys are all still held, are the next turn's.
 const STARTS_WITHIN: Duration = Duration::from_secs(20);
 
 /// How long a server still has to answer once the control plane is asked to stop: enough for one that does answer, and
@@ -65,26 +67,26 @@ pub async fn turn<S: Stores>(state: &AppState<S>, stopping: &Stopping) -> usize 
         tracing::error!(%error, "could not look for SSH keys to give up");
         Vec::new()
     });
-    let (began, turns) = (Instant::now(), TeamTurns::new(EACH_TEAM, ALL_TEAMS));
-    let mut work = Vec::with_capacity(due.len());
+    let mut known = Vec::with_capacity(due.len());
     for server in due {
         let Some(team) = unless_stopped(stopping, places.ask(state.servers.team_of(&server))).await else {
             return 0;
         };
         match team {
-            Ok(Some(team)) => {
-                let one = give_up(state.clone(), server, began, stopping.clone());
-                work.push((turns.of(&team).to_vec(), one));
-            }
+            Ok(Some(team)) => known.push((server, team)),
             // Its agent's first call is still being answered: it is on the list by the next turn.
             Ok(None) => {}
             Err(error) => left(&server, &error.to_string()),
         }
     }
+    let (began, turns) = (Instant::now(), TeamTurns::new(EACH_TEAM, ALL_TEAMS));
+    let work = known.into_iter().map(|(server, team)| {
+        (turns.of(&team).to_vec(), give_up(state.clone(), server, began, stopping.clone()))
+    });
     each_in_its_turns(work).await.into_iter().filter(|gave_up| *gave_up == Some(true)).count()
 }
 
-/// Gives `server`'s key up, in a turn that `began` then: whether there was one to give up.
+/// Gives `server`'s key up, in a turn that `began` on its servers then: whether there was one to give up.
 async fn give_up<S: Stores>(
     state: AppState<S>,
     server: ServerId,

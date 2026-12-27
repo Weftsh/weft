@@ -33,7 +33,8 @@ export interface Fixtures {
   /** What a page draws first is what its file holds: a scenario fails once React had to throw that away, in any tab. */
   readonly hydrated: void;
   /** How much the scenario opened, in every tab and browser context: it fails at its end on too much for one limit of
-   * 30 s (tests/pages-opened.ts). Whoever runs axe adds to `axe`; the pages are counted by themselves. */
+   * 30 s (tests/pages-opened.ts). The pages are counted by themselves; axe is run, and counted, in
+   * common.ts alone (tests/pages-opened.test.ts). */
   readonly opened: { pages: number; axe: number };
   /** Narrows what the test server takes ("preview,build") for this scenario alone. */
   readonly narrowServer: (labels: string) => Promise<void>;
