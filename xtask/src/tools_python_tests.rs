@@ -116,6 +116,7 @@ fn passes_syntax_that_looks_newer() {
         r#"f"""{d["k"]}""""#,
         "f'''{\nx\n}'''",
         r#"'a' f"{d['k']}""#,
+        r#"s = "a" f'{d["k"]}'"#,
         r#"'''a''' f'{d["k"]}'"#,
         r#"f"{x:{'<'}{y}}""#,
         r"f'\N{EM DASH}{x}{{}}'",
