@@ -19,8 +19,7 @@ pub(crate) mod web_reads;
 
 use web::{APP_SDK_INPUTS, DASHBOARD_INPUTS, SITE_INPUTS, WEB_LINT_INPUTS, reached};
 
-/// The workflow that runs the gates. GitHub's other workflows (the heavy suites, releases, the CLA check) run on
-/// their own: the static checks read them, and a few tests do (`READ_BY_TESTS`).
+/// The workflow that runs the gates. The others run on their own: static checks and tests (`READ_BY_TESTS`) read them.
 const CI_WORKFLOW: &str = ".github/workflows/ci.yml";
 /// Files whose change can alter how every crate builds, lints or is checked: these force a full run.
 const GLOBAL_FILES: [&str; 4] = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "rustfmt.toml"];
@@ -108,7 +107,7 @@ const READ_BY: [(&str, &str); 13] = [
 ];
 
 /// Files only a crate's own tests read: that crate is tested, and nothing that depends on it.
-const READ_BY_TESTS: [(&str, &str); 36] = [
+const READ_BY_TESTS: [(&str, &str); 37] = [
     // Its lines on what a browser's session is given and refused are held to the contract's lists.
     ("docs/decisions/0042-the-dashboard.md", "weft-contracts"),
     // The domain's cron parser, written again for weft.sh: the site's test holds it to `cron_answers.json`, and the
@@ -157,6 +156,7 @@ const READ_BY_TESTS: [(&str, &str); 36] = [
     ("specs/features/replicas.feature", "xtask"),
     ("specs/features/dashboard/deployments.feature", "xtask"),
     ("specs/tla/MacRunsMC.cfg", "xtask"),
+    ("specs/tla/MainDeploysMC.must-fail-", "xtask"),
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]

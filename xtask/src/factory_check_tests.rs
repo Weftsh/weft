@@ -12,8 +12,6 @@ const TREE: &str = "4444444444444444444444444444444444444444";
 const OTHER_TREE: &str = "5555555555555555555555555555555555555555";
 const MERGE: &str = r#"{"parents": [{"sha": "3333333333333333333333333333333333333333"}, {"sha": "6"}]}"#;
 
-const MERGE_PY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../tools/factory/merge.py");
-
 /// Runs the script with a `gh` that answers each question from a file, and as the real one does when it fails: what
 /// GitHub said on its output, and a 1. A function and not a program, which another test's fork could hold open.
 const WITH_GH: &str = r#"
@@ -109,7 +107,8 @@ pub(super) fn without_git(command: &mut Command) -> &mut Command {
 pub(super) fn check(said: &Said<'_>) -> (String, bool) {
     let dir = std::env::temp_dir().join(format!("xtask-factory-{}-{}", std::process::id(), said.name));
     std::fs::create_dir_all(dir.join("tools/factory")).unwrap();
-    std::fs::copy(MERGE_PY, dir.join("tools/factory/merge.py")).unwrap();
+    std::fs::copy(crate::own_tree::file("tools/factory/merge.py"), dir.join("tools/factory/merge.py"))
+        .unwrap();
     let labels: Vec<String> = said.labels.iter().map(|l| format!(r#"{{"name": "{l}"}}"#)).collect();
     let pull = format!(
         r#"{{"head": {{"sha": "{}", "ref": "{}"}}, "changed_files": {}, "labels": [{}]}}"#,
@@ -129,7 +128,7 @@ pub(super) fn check(said: &Said<'_>) -> (String, bool) {
     ] {
         std::fs::write(dir.join(file), text).unwrap();
     }
-    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tools/factory-check.sh");
+    let script = crate::own_tree::file("tools/factory-check.sh");
     let ran = without_git(program("sh").args(["-c", WITH_GH, "sh", "7"]))
         .arg(dir.join("answers"))
         .env("GITHUB_REPOSITORY", "x/y")

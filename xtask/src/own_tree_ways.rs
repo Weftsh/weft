@@ -22,10 +22,9 @@ const LEFT_OUT: [(&str, &str); 5] = [
     ("xtask/tests/started_by_path.rs", "another crate, which cannot use `own_tree.rs`, and it reads nothing"),
 ];
 
-/// How many places are not moved to `own_tree.rs` yet (#1189, #1190), by how the file's name starts: the first that
-/// fits counts it, and the last fits any. It only gets shorter.
-const NOT_MOVED: [(&str, usize); 5] =
-    [("workflows", 15), ("deploy_scripts", 1), ("changelog", 4), ("factory", 6), ("", 56)];
+/// How many places are not moved to `own_tree.rs` yet (#1190), by how the file's name starts: the first that fits
+/// counts it, and the last fits any. It only gets shorter.
+const NOT_MOVED: [(&str, usize); 1] = [("", 56)];
 
 pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
     let sources: Vec<(&str, String)> = files

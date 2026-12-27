@@ -1,10 +1,11 @@
 //! `find-build.sh`, `release-published.sh` and `not-older.sh` as deploy.yml runs them, with a `gh` that answers from files.
 
+use crate::own_tree::file;
 use crate::test_programs::program;
 use std::path::PathBuf;
 use std::process::Output;
 
-use super::sandbox::{Sandbox, repo_root, temp_dir, write_executable};
+use super::sandbox::{Sandbox, temp_dir, write_executable};
 
 const SHA: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const NEWER: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
@@ -50,7 +51,7 @@ impl GitHub {
     pub(super) fn run(&self, script: &str, args: &[&str], by_hand: bool) -> Output {
         let path = std::env::var("PATH").unwrap_or_default();
         program("bash")
-            .arg(repo_root().join(".github/deploy").join(script))
+            .arg(file(&format!(".github/deploy/{script}")))
             .args(args)
             .env("PATH", format!("{}:{path}", self.0.join("bin").display()))
             .env("ANSWERS", &self.0)
@@ -240,8 +241,7 @@ fn a_deploy_that_names_no_release_asks_nothing() {
 /// Asked where nothing is changed yet, in the job that has no key; `deploy` waits for that job.
 #[test]
 fn the_deploy_asks_for_the_release_before_it_changes_anything() {
-    let workflow =
-        std::fs::read_to_string(repo_root().join(".github/workflows/deploy.yml")).expect("deploy.yml");
+    let workflow = std::fs::read_to_string(file(".github/workflows/deploy.yml")).expect("deploy.yml");
     let (find, deploy) = workflow.split_once("\n  deploy:\n").expect("the jobs");
     assert!(
         find.contains("bash .github/deploy/release-published.sh .github/deploy/control-plane.public.env"),

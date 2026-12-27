@@ -1,4 +1,5 @@
 use super::{found_in, installs_into_the_system};
+use crate::own_tree::{file, whole};
 
 fn refused(line: &str) -> bool {
     !found_in("tools/a.sh", line).is_empty()
@@ -147,11 +148,11 @@ fn reads_what_a_workflow_or_an_action_runs_and_names_its_line() {
 /// The files of this repository: heavy.yml's own line, as it is, among them.
 #[test]
 fn passes_every_script_and_workflow_there_is() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let root = whole();
     let heavy = ".github/workflows/heavy.yml".to_owned();
-    let text = std::fs::read_to_string(root.join(&heavy)).unwrap();
+    let text = std::fs::read_to_string(file(&heavy)).unwrap();
     assert!(super::run_lines(&text).iter().any(|(_, line)| line.contains("/bin/pip\" install")), "{heavy}");
-    let files = crate::scan::repo_files(&root).unwrap();
+    let files = crate::scan::repo_files(root).unwrap();
     assert!(files.contains(&heavy));
-    assert_eq!(installs_into_the_system(&root, &files), Vec::<String>::new());
+    assert_eq!(installs_into_the_system(root, &files), Vec::<String>::new());
 }

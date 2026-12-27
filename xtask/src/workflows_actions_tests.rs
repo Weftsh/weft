@@ -1,8 +1,7 @@
 //! Each rule against an action that breaks it, through `shape`, as `cargo xtask check` asks.
 
-use std::path::Path;
-
 use super::shape;
+use crate::own_tree::{file, whole};
 
 /// The first line of the first step in an action of these.
 const FIRST: usize = 6;
@@ -178,7 +177,6 @@ fn refuses_an_action_of_ours_in_a_workflow_that_ships() {
 
 #[test]
 fn holds_the_repos_own_actions() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    assert!(root.join(".github/actions/walk/action.yml").is_file());
-    assert_eq!(shape(&root), Vec::<String>::new());
+    assert!(file(".github/actions/walk/action.yml").is_file());
+    assert_eq!(shape(whole()), Vec::<String>::new());
 }

@@ -1,9 +1,9 @@
-use super::sandbox::{HealthServer, Sandbox, repo_root, write_executable};
+use super::sandbox::{HealthServer, Sandbox, write_executable};
 use super::{of_the_deploy, shape};
 
 #[test]
 fn deploy_scripts_pass_bash_syntax_check() {
-    assert_eq!(of_the_deploy(&repo_root()), Vec::<String>::new());
+    assert_eq!(of_the_deploy(crate::own_tree::whole()), Vec::<String>::new());
 }
 
 /// The tests of `tools_lib` run the repository's own script tests, once. That `cargo xtask check` does is held here.
