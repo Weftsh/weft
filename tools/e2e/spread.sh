@@ -170,7 +170,7 @@ labels() {
   weft servers list; weft activity
 }
 after() { python3 -I -c 'import sys; print("%.1f" % ((int(sys.argv[2]) - int(sys.argv[1])) / 1000))' "$1" "$2"; } # <ms> <ms>: seconds
-deploy() { date +%s%3N > "$E/deployed-$1"; weft deploy "$1"; } # <app>
+deploy() { local now; now=$(date +%s%N); echo "${now%??????}" > "$E/deployed-$1"; weft deploy "$1"; } # <app>
 starts() { # <app>: says how long after its deploy its build began
   within "${2:-120}" has_begun "$1" && say "$1's build began $(after "$(cat "$E/deployed-$1")" "$(began "$1")") s after weft deploy" || say "$1's build did not begin"
 }

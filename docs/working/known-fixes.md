@@ -24,7 +24,7 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   coreutils' multicall binary, which leaves when argv[0] is not an applet. Copy bash/sh and `while :; do sleep`.
 - A time from `date +%s%3N` lay up to 0.9 s ahead on Ubuntu 26.04 CI, now and then: rust coreutils 0.10.0 prints 7 ms as
   `700`, 63 as `630`. Take `now=$(date +%s%N)` and `${now%??????}`. To try such a fault here: `cargo install coreutils
-  --version 0.10.0`, links by the tools' names, first on `PATH`. `stack.sh`, `edge.sh` and `spread.sh` still have `%3N`.
+  --version 0.10.0`, links by the tools' names, first on `PATH`.
 - Astro scoped `<style>` selectors never matched JS-built nodes on weft.sh tools (empty `<ul>` + `.side li`, then
   `.vj-note` / `li.empty`): Astro stamps `data-astro-cid-*` only on the file's static template. Wrap dynamic parts in
   `:global(...)`. `cargo xtask check` refuses scoped tag/class/id selectors absent from that template.

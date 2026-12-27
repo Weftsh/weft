@@ -101,8 +101,16 @@ the control plane to hold the claim open; how should it, with control planes sha
 
 Changed 21 December 2026: a server's agent has one claim for work and one for deliveries that look again at a change of
 its team (`Hold`, `bins/control-plane/src/changes.rs`); a newer one takes the older's place. Each look makes the team's
-whole routing table, some ten reads of Postgres, and nothing counted the claims held: with one server's key a tenant
+whole routing table, one statement of Postgres (below), and nothing counted the claims held: with one server's key a tenant
 could hold thousands and have each made again by every change it made itself, which every other team then waited behind.
 A claim whose place was taken is answered with nothing as its hold runs out, not at once: two agents with one server's
 key (a server copied whole) would otherwise take the place from each other as fast as they could ask. To the model that
 is a hold that ran out, which it lets happen at any moment, so `HeldClaim.tla` stands as it is.
+
+Changed 26 December 2026 (#1066): a look is one statement (`LOOK`, `crates/adapters/postgres/src/routing_look.rs`,
+decision 0265), whatever the team has: what its table is made of, its jobs that wait, whether it has a bucket, and whether
+any team's build ran out of its last attempt or ended with nobody told. Nearly always there is none of these and the table
+has not moved, and then the look is all that the queue and the table cost, with no transaction. Where there is one, the
+claim goes on as before, and the table is read again after it, in one statement too, as the claim may have placed an app
+or ended a build. A lease of another team's that ran out with attempts left is not asked about: it is that team's to hand
+on, and while its servers are all away it would have every claim of every team go on for nothing.

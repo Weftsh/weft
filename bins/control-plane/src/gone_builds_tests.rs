@@ -1,13 +1,17 @@
 use std::sync::Arc;
 
-use weft_adapter_fakes::{FakeBuckets, ManualClock, MemoryStore};
+use tracing::Level;
+use weft_adapter_fakes::{FakeBuckets, ManualClock, MemoryStore, RecordingControlPlaneLog};
+use weft_application::bucket_clearing::MOST_DEPLOYMENTS;
 use weft_domain::{BucketPlace, ObjectKey, Removed, Revision, RevisionId, RevisionStatus, Timestamp};
 use weft_ports::{BucketPasses, DeploymentStore, ObjectStore, ProjectStore};
 use weft_testkit::deployment_store::revision;
 
 use super::*;
 use crate::http::tests::state;
+use crate::posthog_logs::send_on;
 use crate::state::InMemory;
+use crate::telemetry::subscriber;
 
 type State = AppState<InMemory>;
 
@@ -126,6 +130,52 @@ async fn a_silent_bucket_holds_up_no_other_teams_and_is_tried_again() {
     tokio::time::timeout(Duration::from_secs(10), pass).await.expect("the pass waits on the silent bucket");
     assert_eq!((held(&silent).await.len(), held(&ours).await.len()), (1, 0));
     assert_eq!(waiting(&state, "prj_a").await, 300, "none is done with");
+}
+
+/// One read asks what waits for every team, and gives no more than one team's pass takes.
+#[tokio::test]
+async fn a_team_with_more_than_a_pass_takes_holds_up_no_other() {
+    let (state, _, [many, one]) = plane(["acme", "team_other"]).await;
+    let ids: Vec<String> = (0..=MOST_DEPLOYMENTS).map(|n| format!("rev_{n}")).collect();
+    let builds: Vec<String> = ids.iter().map(|id| format!("images/prj_a/{id}.tar.gz")).collect();
+    removed(&state, "acme", "prj_a", &ids.iter().map(String::as_str).collect::<Vec<_>>()).await;
+    removed(&state, "team_other", "prj_g", &["rev_g"]).await;
+    holds(&many, &builds.iter().map(String::as_str).collect::<Vec<_>>()).await;
+    holds(&one, &["images/prj_g/rev_g.tar.gz"]).await;
+    look(&state).await;
+    assert_eq!((held(&many).await.len(), held(&one).await.len()), (1, 0));
+    look(&state).await;
+    assert_eq!(held(&many).await, [""; 0], "the next pass goes on from there");
+}
+
+/// What the log says of a pass, warnings and worse.
+async fn said(state: &State) -> Vec<String> {
+    let (subscriber, _events, switch) = subscriber();
+    let kept = switch.on(Level::WARN).unwrap();
+    let here = tracing::subscriber::set_default(subscriber);
+    look(state).await;
+    // The last holds on the lines: `send_on` ends once they are sent.
+    drop((here, switch));
+    let log = RecordingControlPlaneLog::default();
+    send_on(kept, log.clone()).await;
+    log.sent().iter().map(|line| line.message().to_owned()).collect()
+}
+
+#[tokio::test]
+async fn a_read_that_fails_is_said_and_leaves_the_pass_to_the_next() {
+    let (state, _, [bucket]) = plane(["acme"]).await;
+    removed(&state, "acme", "prj_a", &["rev_1"]).await;
+    holds(&bucket, &["images/prj_a/rev_1.tar.gz"]).await;
+    let could_not = ["could not look for teams whose buckets hold builds of gone previews"];
+    state.storage.fail(true);
+    assert_eq!(said(&state).await, could_not);
+    state.storage.fail(false);
+    state.projects.fail(true);
+    assert_eq!(said(&state).await, could_not);
+    state.projects.fail(false);
+    assert_eq!((held(&bucket).await.len(), waiting(&state, "prj_a").await), (1, 1));
+    assert_eq!(said(&state).await, [""; 0]);
+    assert_eq!(held(&bucket).await, [""; 0]);
 }
 
 /// A team that disconnects its bucket keeps what is in it, and is looked at again once it has one.

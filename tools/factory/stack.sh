@@ -191,7 +191,9 @@ else
   [ ! -e "$PG/data" ] || { cat "$logs/wipe"; fail "the last stack's database in $PG could not be removed. Next: tools/e2e/down.sh --wipe, and run this again"; }
   repos
 fi
-since=$(date +%s%3N); touch "$logs/started"
+# In milliseconds, and not by `%3N`: Ubuntu 26.04's date prints 7 of them as 700.
+since=$(date +%s%N); since=${since%??????}
+touch "$logs/started"
 
 gave_up() { # <log> <what happened>
   tail -n 25 "$1"

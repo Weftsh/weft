@@ -20,7 +20,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use weft_contracts::{HostRoute, RouteMove, RoutingTable};
 
-use crate::firewall;
+use crate::firewall::{self, Loaded};
 use crate::https::Secure;
 use crate::peers::Peer;
 use crate::prefixed::Prefixed;
@@ -95,7 +95,7 @@ async fn decide(
 ) -> Option<Decision> {
     more(stream, read).await?;
     if read.starts_with(proxy_v2::SIGNATURE.get(..1).unwrap_or_default()) {
-        if !from_edge_server(state, peer.ip()) {
+        if !passes_here(state, peer.ip()) {
             return None;
         }
         let (taken, visitor) = loop {
@@ -113,13 +113,9 @@ async fn decide(
         let visitor = visitor.map_or(peer, |visitor| peers::named_by(visitor, peer));
         return Some(Decision::Here { visitor, passed: true });
     }
-    let passes_any = state.table(|table| table.edge.as_ref().is_some_and(|edge| !edge.passes.is_empty()));
-    let to = match passes_any {
-        true => server_name(stream, read)
-            .await?
-            .and_then(|host| passed_to(state, &host).filter(|to| !sent_on_by(state, to, &host, peer.ip()))),
-        false => None,
-    };
+    let to = server_name(stream, read)
+        .await?
+        .and_then(|host| passed_on(state, &host).filter(|to| !sent_on_by(state, to, &host, peer.ip())));
     Some(
         to.map_or(Decision::Here { visitor: peer, passed: false }, |to| Decision::Pass { visitor: peer, to }),
     )
@@ -224,10 +220,26 @@ async fn pass(mut stream: TcpStream, read: Vec<u8>, mut first: Vec<u8>, to: Sock
     }
 }
 
-/// Whether `peer` is one of the team's edge servers, which this router believes about who connected.
+/// Whether the PROXY header a connection from `peer` starts with is an edge server's: one the table does not list is
+/// looked for in a change another caller is reading, which may add it, before the connection is closed
+/// (`specs/tla/TableLooks.tla`).
+fn passes_here(state: &RouterState, peer: IpAddr) -> bool {
+    let passes = from_edge_server(state, peer) || state.fresh_table(|table| lists(table, peer));
+    if !passes && state.connections.strangers.due(state.clock.now()) {
+        tracing::warn!(%peer, "closed a connection passed on with a PROXY header by a server the table does not list");
+    }
+    passes
+}
+
+/// Whether `peer` is one of the team's edge servers, which this router believes about who connected. Asked of every
+/// request, so it waits for nobody: one a change being read adds is not known yet.
 fn from_edge_server(state: &RouterState, peer: IpAddr) -> bool {
-    let peer = peer.to_canonical();
-    state.table(|table| table.forwarders.contains(&peer))
+    state.table(|table| lists(table, peer))
+}
+
+/// Whether `table` lists `peer` as one of the team's edge servers.
+fn lists(table: &RoutingTable, peer: IpAddr) -> bool {
+    table.forwarders.contains(&peer.to_canonical())
 }
 
 /// The servers a table has an edge server pass a host on to, each as that table has it, and whether it takes a turn too.
@@ -242,6 +254,20 @@ pub(crate) struct Passing {
 /// an app on several servers, the one whose turn it is, or none on this server's own turn (decision 0178).
 pub(crate) fn passed_to(state: &RouterState, host: &str) -> Option<Peer> {
     turn_of(state, &state.table(|table| pass_for(table, host))?)
+}
+
+/// `passed_to` for a connection, answered here with no certificate for `host` when it is not passed on: a host the table
+/// neither passes on nor has a route for is looked for in a change another caller is reading, which may begin to pass it
+/// on (`specs/tla/TableLooks.tla`).
+fn passed_on(state: &RouterState, host: &str) -> Option<Peer> {
+    let known = |table: &Loaded| {
+        (pass_for(table, host), table.routes.iter().any(|route| route.host.eq_ignore_ascii_case(host)))
+    };
+    let pass = match state.table(known) {
+        (None, false) => state.fresh_table(|table| pass_for(table, host)),
+        (pass, _) => pass,
+    };
+    turn_of(state, &pass?)
 }
 
 /// What `table` has this router do with `host`'s visitors as an edge server.
@@ -333,7 +359,8 @@ fn may_pass(state: &RouterState, host: &str, request: &Request) -> bool {
 /// `request` for `host` sent on to the server `to` that runs its app, with who sent it; over HTTPS when it came
 /// over HTTPS, else over plain HTTP, as an authority's challenges come.
 pub(crate) async fn send_on(state: &RouterState, to: &Peer, host: &str, mut request: Request) -> Response {
-    firewall::note_visitor(&mut request, &state.trusted());
+    let trusted = state.trusted(&request);
+    firewall::note_visitor(&mut request, &trusted);
     let plain = request.extensions().get::<Secure>().is_none();
     match crate::hopped::connect(state, to, host, plain).await {
         Ok(connected) => crate::hopped::send_on(connected, host, request).await,

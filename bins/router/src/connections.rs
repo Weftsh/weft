@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll};
 
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+use weft_contracts::RoutingTable;
 use weft_domain::{Timestamp, cloudflare, rate_key};
 
 use crate::state::RouterState;
@@ -22,18 +23,37 @@ const SHARE: u64 = 8;
 /// What an address may hold however few files the router may open: a page and all it loads, for a good many people.
 const AT_LEAST: usize = 128;
 
-/// How often a refusal is written to the router's log at most: whoever is refused asks again at once.
+/// How often a refusal of one kind is written to the router's log at most: whoever is refused asks again at once.
 const SAID_EVERY: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// How many connections each address has open (an IPv6 address by its /64, as the rate limit counts it).
 type Open = Arc<Mutex<BTreeMap<IpAddr, usize>>>;
+
+/// When a refusal of one kind was last written to the router's log.
+#[derive(Debug, Default)]
+pub(crate) struct Said(Mutex<Option<Timestamp>>);
+
+impl Said {
+    /// Whether one is written `now`, which is then the last: at most one every [`SAID_EVERY`].
+    pub(crate) fn due(&self, now: Timestamp) -> bool {
+        let mut last = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let due = last.is_none_or(|last| last.plus(SAID_EVERY) <= now);
+        if due {
+            *last = Some(now);
+        }
+        due
+    }
+}
 
 /// The connections open now, by the address each came from.
 #[derive(Debug)]
 pub(crate) struct Connections {
     open: Open,
     most: usize,
-    said: Mutex<Option<Timestamp>>,
+    /// Of an address over its part.
+    said: Said,
+    /// Of a server the table does not list, which passed a connection on (`edge::open`).
+    pub(crate) strangers: Said,
     /// Whether this server's own connections are held to it too: a test has no other address to connect from.
     pub(crate) counts_itself: bool,
 }
@@ -52,7 +72,13 @@ impl Connections {
     }
 
     pub(crate) fn at_most(most: usize) -> Self {
-        Self { open: Arc::default(), most, said: Mutex::default(), counts_itself: false }
+        Self {
+            open: Arc::default(),
+            most,
+            said: Said::default(),
+            strangers: Said::default(),
+            counts_itself: false,
+        }
     }
 
     fn one_more(&self, address: IpAddr) -> Option<Place> {
@@ -77,10 +103,7 @@ pub(crate) fn let_in(state: &RouterState, peer: IpAddr) -> Option<Place> {
     if carries_others(state, peer) {
         return Some(Place { held: None });
     }
-    let now = state.clock.now();
-    let mut said = connections.said.lock().unwrap_or_else(PoisonError::into_inner);
-    if said.is_none_or(|last| last.plus(SAID_EVERY) <= now) {
-        *said = Some(now);
+    if connections.said.due(state.clock.now()) {
         tracing::warn!(
             %peer,
             most = connections.most,
@@ -95,10 +118,15 @@ fn carries_others(state: &RouterState, peer: IpAddr) -> bool {
     (peer.is_loopback() && !state.connections.counts_itself)
         || cloudflare::is_cloudflare(peer)
         || state.trusted_proxies.iter().any(|proxy| proxy.contains(peer))
-        || state.table(|table| {
-            table.forwarders.iter().any(|address| address.to_canonical() == peer)
-                || crate::peers::listed(table).any(|server| server.address.to_canonical() == peer)
-        })
+        || state.table(|table| of_the_team(table, peer))
+        // A change another caller is reading may add the server (`specs/tla/TableLooks.tla`).
+        || state.fresh_table(|table| of_the_team(table, peer))
+}
+
+/// Whether `table` lists a server of the team's at `peer`.
+fn of_the_team(table: &RoutingTable, peer: IpAddr) -> bool {
+    table.forwarders.iter().any(|address| address.to_canonical() == peer)
+        || crate::peers::listed(table).any(|server| server.address.to_canonical() == peer)
 }
 
 /// One connection's place among its address's, given back when dropped.

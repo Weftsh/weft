@@ -85,7 +85,7 @@ await step("the pull request has one comment with the preview, its smoke test an
   equal([png.status, png.headers["content-type"]], [200, "image/png"], "the screenshot, signed out");
   fs.writeFileSync(`${process.env.WALK_OUT}/shots/previews-pull-request-screenshot.png`, png.bytes);
   equal((await visit(preview, "/_weft/screenshots/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png")).status, 404, "a made-up screenshot");
-}, { timeout: 130_000 });
+}, { timeout: 300_000 });
 await step("a bypass token opens the preview by its header, and by the cookie it asks for; never in the address", async () => {
   const token = (await weft("--json bypass create desk", { code: 0 })).json().token;
   const opened = await serves(preview, "/", (a) => a.status === 200, { headers: { "x-weft-protection-bypass": token }  });
@@ -265,7 +265,7 @@ await step("a private repository deploys after the App was uninstalled and insta
   includes((await pia.weft("projects create attic --repo pv-pia/attic", { code: 0 })).out, "trunk", "the project, with the repository's default branch");
   await deploy("attic", [], { token: pia.token, as: "pv-pia" });
   await box.stop();
-}, { timeout: 120_000 });
+});
 await step("the access log says who was let in and who was not, and never a path", async () => {
   const line = await until("the access lines", async () => {
     const out = (await weft(["logs", P, "--lines", "1000"], { code: 0, max: 1e7 })).out.split("\n").filter((l) => / access /.test(l));

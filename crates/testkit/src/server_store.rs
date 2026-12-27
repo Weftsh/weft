@@ -17,6 +17,10 @@ pub use bucket::*;
 mod lines;
 pub use lines::*;
 
+#[path = "server_store_lists.rs"]
+mod lists;
+pub use lists::*;
+
 #[path = "server_store_room.rs"]
 mod room;
 pub use room::*;
@@ -320,7 +324,7 @@ macro_rules! server_store_contract {
                 keeps_the_first_contact_and_updates_the_rest,
                 keeps_the_address_its_agent_said_last,
                 lists_servers_by_id, keeps_what_its_router_runs_as_its_agent_said_last,
-                lists_every_teams_servers_that_called_in_lately,
+                lists_every_teams_servers_that_called_in_lately, lists_the_servers_of_the_teams_asked_for,
                 keeps_connections_until_asked_for,
                 forgets_a_connection_for_its_own_team_alone,
                 connects_no_server_past_what_its_team_may_hold,
@@ -357,7 +361,7 @@ macro_rules! server_store_contract {
                 keeps_the_first_contact_and_updates_the_rest,
                 keeps_the_address_its_agent_said_last,
                 lists_servers_by_id, keeps_what_its_router_runs_as_its_agent_said_last,
-                lists_every_teams_servers_that_called_in_lately,
+                lists_every_teams_servers_that_called_in_lately, lists_the_servers_of_the_teams_asked_for,
                 keeps_connections_until_asked_for,
                 forgets_a_connection_for_its_own_team_alone,
                 connects_no_server_past_what_its_team_may_hold,

@@ -151,6 +151,32 @@ fn what_the_bucket_does_not_let_go_of_is_tried_again() {
     assert_eq!((world.held(), world.waiting()), (Vec::new(), Vec::new()));
 }
 
+/// Two teams have as many waiting as one read gives, and come first in it.
+#[test]
+fn names_every_team_something_waits_for_however_many_wait_for_another() {
+    let world = World::of(&[]);
+    let removes = |of: &str, many: usize| {
+        for n in 0..many {
+            let made = revision(&format!("{of}_{n}").replace("prj", "rev"), of, RevisionStatus::Ready, 1);
+            let preview = weft_domain::Revision { branch: "feature".to_owned(), ..made };
+            block_on(world.store.add_revision(preview)).unwrap();
+        }
+        let removed = Removed { at: world.clock.now(), by: "ada".to_owned() };
+        block_on(world.store.remove_branch(&project(of), "feature", None, removed)).unwrap();
+    };
+    removes("prj_b", MOST_DEPLOYMENTS + 1);
+    removes("prj_c", MOST_DEPLOYMENTS);
+    removes("prj_e", 1);
+    let team = |id: &str, its: &[&str]| {
+        (TeamId::parse(id).unwrap(), its.iter().map(|of| project(of)).collect::<Vec<_>>())
+    };
+    let (many, full) = (team("team_1", &["prj_b"]), team("team_2", &["prj_c"]));
+    let (none, one) = (team("team_3", &["prj_a"]), team("team_4", &["prj_d", "prj_e"]));
+    let asked = TeamsProjects::from([many.clone(), full.clone(), none, one.clone(), team("team_5", &[])]);
+    let found = block_on(world.clearing().teams_waiting(asked)).unwrap();
+    assert_eq!(found, TeamsProjects::from([many, full, one]));
+}
+
 proptest! {
     /// "hasty", "once" and "since-removal".
     #[test]

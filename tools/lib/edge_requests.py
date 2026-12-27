@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """How each app was answered in every step of tools/e2e/edge.sh, and whether that is what must hold.
 
-  python3 tools/lib/edge_requests.py <folder> <app>...
+  python3 tools/lib/edge_requests.py <folder> <name>[=<app>]...
 
 Reads <folder>/steps, a line for each step ("<milliseconds since 1970> <number>. <title>"), and <folder>/asked-<app>, a
-line for each request as tools/e2e/ask.py writes it. Prints the table, then a line with WRONG for each app and step that
-was not asked at all or had an answer that is not its own page. Exit 1 when there is one.
+line for each request as tools/e2e/ask.py writes it, each on a connection of its own. <name>=<app> is a name that shows
+<app>'s page, such as its custom domain. Prints the table, then a line with WRONG for each name and step that was not asked
+at all or had an answer that is not its own page. Exit 1 when there is one. A request that no answer came to at all is
+counted as refused: the connection was, or its TLS, or nothing came in time.
 
 Step 5 stops two servers, so an app may go unanswered there: the walk itself holds when each must be back. A request
 still on its way as step 5 began was cut by it, and counts there.
@@ -43,10 +45,15 @@ def step_of(row, steps):
     return next((title for title, begun, end in steps if begun <= at < end), None)
 
 
-def line_of(app, rows, begun):
+def refused(rows):
+    """How many of the requests had no answer at all."""
+    return sum(said.startswith("no answer") for _, _, said in rows)
+
+
+def line_of(app, page, rows, begun):
     """The app's line of the table, and what it missed."""
-    missed = [row for row in rows if not (row[2].startswith("200 ") and f"{app} v1" in row[2])]
-    line = f"{app}: {len(rows) - len(missed)} of {len(rows)} answered 200 with its own page"
+    missed = [row for row in rows if not (row[2].startswith("200 ") and f"{page} v1" in row[2])]
+    line = f"{app}: {len(rows) - len(missed)} of {len(rows)} answered 200 with its own page, {refused(rows)} refused"
     if rows:
         line += f", the slowest in {max(took for _, took, _ in rows)} ms"
     if missed:
@@ -58,20 +65,26 @@ def line_of(app, rows, begun):
 
 
 def main() -> int:
-    folder, *apps = sys.argv[1:]
+    folder, *names = sys.argv[1:]
+    pages = {name: page or name for name, _, page in (given.partition("=") for given in names)}
+    apps = list(pages)
     steps = steps_of(folder)
     requests = {app: asked(folder, app) for app in apps}
     wrong = []
     for title, begun, _ in steps:
         print(f"  {title}")
+        everyone = []
         for app in apps:
             rows = [row for row in requests[app] if step_of(row, steps) == title]
-            line, missed = line_of(app, rows, begun)
+            line, missed = line_of(app, pages[app], rows, begun)
             print(f"    {line}")
+            everyone += rows
             if not rows:
                 wrong.append(f"WRONG: {app} was not asked once in step {title}")
             elif missed and not title.startswith(STOPS):
                 wrong.append(f"WRONG: {app} missed {len(missed)} of {len(rows)} requests in step {title}")
+        slowest = max((took for _, took, _ in everyone), default=0)
+        print(f"    in all: {len(everyone)} connections, {refused(everyone)} refused, the slowest request in {slowest} ms")
     print("\n".join(wrong or ["ok: every request that had to be answered was"]))
     return 1 if wrong else 0
 
