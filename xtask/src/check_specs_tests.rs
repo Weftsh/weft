@@ -83,7 +83,7 @@ fn a_model_that_holds_and_its_configs_that_break_are_content() {
     assert!(!said.contains("stood still"), "{said}");
 }
 
-/// `WEFT_SPECS` is for `--drop`. Left set in a shell, it made the gate pass without a look at `specs/tla` (#1473).
+/// Left set in a shell, `WEFT_SPECS` made the gate pass without a look at `specs/tla` (#1473). Nothing reads it now.
 #[test]
 fn the_gate_checks_the_models_of_specs_tla_whatever_folder_weft_specs_names() {
     let empty = TempFolder::new("check-specs-empty");
@@ -93,6 +93,24 @@ fn the_gate_checks_the_models_of_specs_tla_whatever_folder_weft_specs_names() {
             assert!(content && said.contains("CloudLimitMC: holds"), "{args:?} {folder:?}: {said}");
             assert!(!said.contains("no TLA+ models"), "{args:?} {folder:?}: {said}");
         }
+    }
+}
+
+#[test]
+fn a_drop_reads_specs_tla_or_the_folder_it_is_given_whatever_weft_specs_names() {
+    let (set, given) = (TempFolder::new("check-specs-set"), TempFolder::new("check-specs-given"));
+    let (said, content) = run(&["--drop", "GoneMC"], "", None, Some(&set));
+    assert!(!content && said.contains("no model Gone.tla in ") && said.contains("/specs/tla: "), "{said}");
+    let (said, content) = run(&["--drop", "GoneMC", given.to_str().unwrap()], "", None, Some(&set));
+    assert!(!content && said.contains(&format!("no model Gone.tla in {}: ", given.display())), "{said}");
+}
+
+#[test]
+fn a_drop_with_fewer_or_more_words_is_refused_with_the_usage() {
+    for args in [&["--drop"][..], &["--drop", "CloudLimitMC", "specs/tla", "more"]] {
+        let (said, content) = run(args, "", None, None);
+        assert!(!content, "{args:?}: {said}");
+        assert_eq!(said, "usage: tools/check-specs.sh --drop <Name>MC [<folder>]\n", "{args:?}");
     }
 }
 

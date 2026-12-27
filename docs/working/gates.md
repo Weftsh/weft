@@ -146,7 +146,9 @@ not before the push (decision 0250).
   `defaults:`), no line that loses a failure, nothing read of a step (`steps.<id>`) that did not run before, releases that come from a cache first, pnpm from `web/`, no bash script
   started with `sh`. `$(gh ...)`, `pkill -f`, a `date` asked for `%3N` (`xtask/src/date_millis.rs`, in every
   `*.sh`, flow and `tools/**/*_test.py` too), a `pip install` into the system's Python (`xtask/src/workflows_pip.rs`,
-  in the scripts under `tools/` and `.github/` too) and Semgrep's rule for expressions in a script are looked for in both,
+  in the scripts under `tools/` and `.github/` too), one of the repository's own files as the default of a variable
+  (`${NAME:-$root/specs/tla}`: left set in a shell, it puts another file in its place; `xtask/src/own_files_by_name.rs`, in
+  every `*.sh` and `.githooks/` too) and Semgrep's rule for expressions in a script are looked for in both,
   since each check that reads steps picks its files with `holds_steps` (`xtask/src/workflows.rs`). An action that is not
   there is refused, and so is any in a workflow that ships, whose rules read its own steps alone
   (`xtask/src/workflows_actions.rs`).
