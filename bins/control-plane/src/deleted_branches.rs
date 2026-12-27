@@ -54,6 +54,7 @@ async fn goes<S: Stores>(state: &AppState<S>, id: &ProjectId, branch: &str) -> R
         why: "its branch was deleted on GitHub 7 days before".to_owned(),
         done: true,
     };
+    // ast-grep-ignore: entry-written-apart -- a lost entry is in this log (#1393, "Out").
     if let Err(error) = state.activity.record(entry).await {
         // It is removed, so no later look finds it: its deployments say by whom.
         tracing::error!(project = %id, branch, %error, "the activity does not say that a deleted branch's preview went");
