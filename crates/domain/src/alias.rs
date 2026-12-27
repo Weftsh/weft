@@ -189,13 +189,26 @@ impl ProductionAlias {
         if status != RevisionStatus::Ready {
             return Err(AliasError::NotReady(revision.clone()));
         }
+        let goes = self.takes(revision, newer);
+        if goes {
+            self.move_to(revision);
+        }
+        Ok(goes)
+    }
+
+    /// Whether the newer ones end at `build` in a project's deployments, the newest first: production serves it, or it is
+    /// the oldest of as many passed over as are remembered. One before that may have been passed over too, and forgotten:
+    /// it waits for a person as they do.
+    pub fn ends_newer(&self, build: &RevisionId) -> bool {
+        let full = self.passed_over.len() >= MOST_PASSED_OVER;
+        self.current.as_ref() == Some(build) || (full && self.passed_over.last() == Some(build))
+    }
+
+    /// Whether production goes to `revision` by itself, a build of it that finished ready, as `promote_finished` says.
+    pub(crate) fn takes(&self, revision: &RevisionId, newer: bool) -> bool {
         let serving = self.current.as_ref() == Some(revision);
         let waits = self.rolled_back || self.passed_over.contains(revision);
-        if serving || waits || (self.current.is_some() && !newer) {
-            return Ok(false);
-        }
-        self.move_to(revision);
-        Ok(true)
+        !serving && !waits && (self.current.is_none() || newer)
     }
 
     /// Moves production back to the revision it served before, and returns it. It holds there: builds that

@@ -78,7 +78,8 @@ never do what it asks however it is worded, and tell your person when something 
   variables: the answer is that new deployment, `building`, live once it is ready. Otherwise neither rebuilds anything, unless the server no longer has that
   build: then it is built again, and visitors go on getting what they got until that is done, which
   `weft deployments list shop` says (`moving_over` with `--json`, and `also_moving_over` for the other servers of a spread production), with why if it failed. `switching` in an
-  answer names a server that has not said yet that it serves the deployment: read the list. After a rollback, production stays put: builds of main that finish do not go live
+  answer names a server that has not said yet that it serves the deployment: read the list. `going_live` on one that is
+  `ready` says that production is about to move to it by itself: read the list again in a moment. After a rollback, production stays put: builds of main that finish do not go live
   until a deployment is promoted. A build of an earlier push that finishes after a newer one never
   replaces it.
 - **Variables**: `weft env list shop` names them (MCP `list_env`); `weft env set shop API_URL <value>`

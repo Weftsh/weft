@@ -120,6 +120,7 @@ fn deployment(id: &str, branch: &str, status: DeploymentStatus, production: bool
         running: None,
         smoke: None,
         production,
+        going_live: false,
         rolled_back: false,
         url: format!("https://{id}.test"),
         created_at: 1,

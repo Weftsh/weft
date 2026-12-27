@@ -136,9 +136,9 @@ function Listed({ projects }: { projects: readonly Project[] }) {
 }
 
 /** How long until the list is read again: while a build is under way, one that waits for a server too, as it starts
- * once a server has room; and while no list has come. */
+ * once a server has room, or is still to go live once built; and while no list has come. */
 const untilNext = (projects: readonly Project[] | undefined) =>
-  !projects || projects.some((project) => project.newest?.status === "building") ? 3000 : undefined;
+  !projects || projects.some(({ newest }) => newest?.status === "building" || newest?.going_live) ? 3000 : undefined;
 
 /** Making a project: from a GitHub repository, or brought over from Vercel. */
 function NewOrImported({ onMade, appsDomain }: { onMade: () => void; appsDomain: string | undefined }) {

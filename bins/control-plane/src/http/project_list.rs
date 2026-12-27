@@ -10,7 +10,7 @@ use axum::{Extension, Json};
 use weft_adapter_postgres::ProjectList;
 use weft_application::{ProjectError, Queue, Reached, WhereTo, unrouted};
 use weft_contracts::ProjectView;
-use weft_domain::{Caller, Project, ProjectId, Revision, RevisionId, TeamId, Timestamp};
+use weft_domain::{Caller, ProductionAlias, Project, ProjectId, Revision, RevisionId, TeamId, Timestamp};
 use weft_ports::Clock;
 
 use super::Team;
@@ -85,10 +85,20 @@ async fn views<S: Stores>(
     let down = |id: &ProjectId| read.takedowns.iter().find(|takedown| &takedown.project == id);
     let newest = projects.iter().filter_map(|project| stands(&project.id)?.newest.as_ref());
     let mut waits = waits(state, read, caller, newest, now).await?;
+    // A project that never had a production has no alias: its first build is still to go live too.
+    let none = ProductionAlias::default();
+    let going = |project: &ProjectId| {
+        let alias = read.aliases.get(project).unwrap_or(&none);
+        stands(project).and_then(|s| s.newest.as_ref()).is_some_and(|newest| newest.going_live(alias, true))
+    };
     let view = |project: &Project| {
         let domain = verified.get(&project.id).map(String::as_str);
         let (stands, down) = (stands(&project.id).cloned(), down(&project.id));
-        super::projects::view(state, project, stands, &mut waits, down, domain)
+        let mut view = super::projects::view(state, project, stands, &mut waits, down, domain);
+        if let Some(newest) = &mut view.newest {
+            newest.going_live = going(&project.id);
+        }
+        view
     };
     Ok(projects.iter().map(view).collect())
 }
