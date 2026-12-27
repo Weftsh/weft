@@ -93,8 +93,20 @@ RUST = re.compile(
 BROWSER = re.compile(r"^\S+ +(?:\[\d+/\d+\] +)?✘ +\d+ \S+:\d+:\d+ › (.*?)(?: @\S+)*(?: \([\d.]+(?:ms|s|m|h)\))?\s*$", re.M)
 # What crates/features/src/failed.rs prints: its place, its name, the step.
 SCENARIO = re.compile(r"^\S+ +scenario-failed: ((?:\S+) (.+?)) \| ", re.M)
-# As `cargo xtask shake` names either (xtask/src/shake_results.rs).
-SHAKEN = re.compile(r"^\S+ ((?:\S+\.feature:\d+ |\S+ (?:\S+::)?(?=\w+ failed in ))(.+?)) failed in \d+ of its \d+ runs\. ", re.M)
+# As `cargo xtask shake` names either, or the file of a script's test (xtask/src/shake_results.rs, shake_scripts.rs). Its
+# words are in shake_lines_test.txt.
+SHAKEN = re.compile(
+    r"^\S+ ((?:\S+\.feature:\d+ |\S+ (?:\S+::)?(?=\w+ failed in )|(?=tools/\S+ failed in ))(.+?))"
+    r" failed in \d+ of its \d+ runs\. ",
+    re.M,
+)
+BROKE_OFF = re.compile(r"^\S+ ((tools/\S+)): its runs broke off", re.M)
+# And how it says that something failed which has no name to look up.
+NAMELESS = re.compile(
+    r"^\S+ (no scenario failed, but at its end the run itself failed|no run came to its end"
+    r"|\S+ ended with no answer for every test|The last run ended without its result)\b",
+    re.M,
+)
 # The start of a problem in a list of them, as Rust prints it (xtask/src/tools_lib.rs).
 SCRIPT = re.compile(r'(?:\[|, )"(([\w./-]+\.(?:sh|py))):')
 # Tests that run many others: what failed is in what they print, and their own name says nothing.
@@ -321,7 +333,8 @@ def what_failed(log):
             found[test[1]] = names(test[2])
     for (test, inside), text in printed.items():
         found |= {one[1]: names(one[2]) for one in inside.finditer(text)} or {test: None}
-    found |= {test[1]: names(test[2]) for test in SHAKEN.finditer(log)}
+    found |= {test[1]: names(test[2]) for way in (SHAKEN, BROKE_OFF) for test in way.finditer(log)}
+    found |= {end[1]: None for end in NAMELESS.finditer(log)}
     for test in BROWSER.finditer(log):
         *_, above, name = ["", *test[1].split(" › ")]
         if re.fullmatch(r"Example #\d+", name):
