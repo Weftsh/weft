@@ -2,9 +2,9 @@
 
 use weft_adapter_fakes::MemoryServers;
 use weft_domain::{
-    AgentReport, AppSay, ConnectionKey, Move, MoveEvent, MoveId, NeedsPlan, NotHanded, Placement, ProjectId,
-    ServerCap, ServerConnection, ServerId, ServerRecord, Spread, SpreadEvent, Standing, TeamId, Timestamp,
-    Wants,
+    AgentReport, AppSay, ConnectionKey, Handed, Move, MoveEvent, MoveId, NeedsPlan, NotHanded, Placement,
+    ProjectId, ServerCap, ServerConnection, ServerId, ServerRecord, Spread, SpreadEvent, Standing, TeamId,
+    Timestamp, Wants,
 };
 use weft_ports::{FigureStore, Heartbeat, KeySeen, MoveStore, ServerStore, ServerStoreError, SpreadStore};
 
@@ -102,7 +102,7 @@ impl ServerStore for ReadBeforeAnotherPlaced {
 }
 
 impl FigureStore for ReadBeforeAnotherPlaced {
-    async fn hand_memory(&self, wants: &Wants) -> Result<Result<u64, NotHanded>, ServerStoreError> {
+    async fn hand_memory(&self, wants: &Wants) -> Result<Result<Handed, NotHanded>, ServerStoreError> {
         self.0.hand_memory(wants).await
     }
     async fn settle_memory(

@@ -10,6 +10,7 @@ use weft_domain::{
 };
 use weft_ports::{MoveStore, ServerStoreError};
 
+use crate::figures::land;
 use crate::pool::{locked, megabytes};
 use crate::room::taken;
 use crate::servers::unavailable;
@@ -127,32 +128,6 @@ async fn exists(
     query.fetch_one(&mut **tx).await.map_err(unavailable)
 }
 
-/// Places `app` on `to` with `memory_mb` set aside, only while it is still placed on the server it names. Another figure
-/// than it had is also that of the deploy with the say, if one has it (`Lands` in `specs/tla/AppMemory.tla`).
-async fn place_on(
-    tx: &mut Tx,
-    app: &Placement,
-    to: &ServerId,
-    memory_mb: u64,
-    now: Timestamp,
-) -> Result<bool, ServerStoreError> {
-    let done = sqlx::query(
-        "UPDATE placements SET server = $4, placed_at = $5, memory_mb = $6, say_memory_mb = \
-         CASE WHEN say_deploy IS NOT NULL AND memory_mb <> $6 THEN $6 ELSE say_memory_mb END \
-         WHERE project = $1 AND environment = $2 AND server = $3",
-    )
-    .bind(app.project.as_str())
-    .bind(app.environment.as_str())
-    .bind(app.server.as_str())
-    .bind(to.as_str())
-    .bind(millis(now))
-    .bind(megabytes(memory_mb))
-    .execute(&mut **tx)
-    .await
-    .map_err(unavailable)?;
-    Ok(done.rows_affected() == 1)
-}
-
 /// Moves the app of `moving` to its target, with what the move held there, only while it is still placed on the server
 /// it leaves.
 async fn switch_placement(tx: &mut Tx, moving: &Move, now: Timestamp) -> Result<bool, ServerStoreError> {
@@ -163,7 +138,7 @@ async fn switch_placement(tx: &mut Tx, moving: &Move, now: Timestamp) -> Result<
         memory_mb: moving.memory_mb,
         placed_at: now,
     };
-    place_on(tx, &app, &moving.to, moving.memory_mb, now).await
+    land(tx, &app, &moving.to, moving.memory_mb, now).await
 }
 
 /// Whether `app` may fail over to `to` by `cutoff`, read under the pool's lock: still placed, with the memory it names,
@@ -373,13 +348,13 @@ impl MoveStore for PgStores {
         let spread = crate::spreads::spread_there(&mut tx, &app.project, app.environment, to).await?;
         if spread.is_some_and(|phase| phase != SpreadPhase::Serving)
             || !may_fail_over(&mut tx, app, to, memory_mb, cutoff).await?
-            || !place_on(&mut tx, app, to, memory_mb, now).await?
+            || !land(&mut tx, app, to, memory_mb, now).await?
         {
             tx.rollback().await.map_err(unavailable)?;
             return Ok(false);
         }
         if spread.is_some() {
-            crate::spreads::promote(&mut tx, &app.project, to).await?;
+            crate::spreads::gone(&mut tx, &app.project, to).await?;
         }
         end_caught(&mut tx, app, now, why).await?;
         tx.commit().await.map_err(unavailable)?;

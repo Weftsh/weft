@@ -91,6 +91,20 @@ Feature: A busy production spreads across the team's servers
     And the revision before stops on srv_2
     And `weft deployments list shop` comes to say "running on srv_1 and srv_2"
 
+  Scenario: A deploy with more memory gets it on every server its production runs on
+    Given srv_1 with 2048 MB and 2 processors runs shop's production, taking spreads
+    And srv_2 with 2048 MB and 2 processors is connected, taking spreads
+    And shop's production spreads to srv_2
+    And `weft servers list` says that srv_1 and srv_2 each set 512 of 2048 MB aside
+    And requests for shop keep arriving at srv_1
+    And shop's production is to have 1024 MB from its next deploy on
+    When I run `weft deploy shop`
+    Then srv_1 answers shop's visitors "hello at /" from shop's new revision
+    And srv_2 answers shop's visitors "hello at /" from shop's new revision
+    And `weft servers list` says that srv_1 and srv_2 each set 1024 of 2048 MB aside
+    And shop's production is served by srv_1 and srv_2
+    And no request for shop failed
+
   Scenario: A failed home's production keeps serving on its spread, which becomes its home
     Given srv_1 with 2048 MB and 2 processors runs shop's production, taking spreads
     And srv_2 with 2048 MB and 2 processors is connected, taking spreads
