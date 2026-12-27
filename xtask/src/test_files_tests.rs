@@ -70,12 +70,12 @@ fn a_test_of_nodes_gets_what_is_named_and_nothing_else_of_its_caller() {
         return;
     }
     let root = TempFolder::new("node-caller");
-    // Left out are the name node gives every test file, and the one a Mac gives every program.
+    // Left out are the names node gives every test file, a second one since node 24, and the one a Mac gives a program.
     let sees = r#"import assert from "node:assert";
 import test from "node:test";
 test("sees", () => {
-  const own = ["NODE_TEST_CONTEXT", "__CF_USER_TEXT_ENCODING"];
-  const got = Object.keys(process.env).filter((name) => !own.includes(name));
+  const own = /^(NODE_TEST_(CONTEXT|WORKER_ID)|__CF_USER_TEXT_ENCODING)$/;
+  const got = Object.keys(process.env).filter((name) => !own.test(name));
   assert.deepEqual(got.sort(), ["HOME", "LC_ALL", "PATH", "TMPDIR"]);
   assert.equal(process.env.LC_ALL, "C");
 });
