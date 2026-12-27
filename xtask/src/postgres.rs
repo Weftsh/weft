@@ -17,6 +17,12 @@ pub(crate) const TRIP_TESTS: &str = "database_trips_tests::";
 /// Where those tests look for it.
 pub(crate) const URL_VAR: &str = "WEFT_TEST_DATABASE_URL";
 
+/// The library that counts what each statement reads, for the tests that hold a pass of a loop to it.
+const COUNTS: &str = "pg_stat_statements";
+/// How many statements it keeps, those of all databases of one run together: with fewer, one test's push out another's. What
+/// makes a table is none of them (`track_utility`), or each database's migrations would be most of what it keeps.
+const MOST_COUNTED: u32 = 100_000;
+
 pub(crate) struct Throwaway {
     bin: PathBuf,
     dir: PathBuf,
@@ -59,7 +65,8 @@ impl Throwaway {
         )?;
         let options = format!(
             "-p {port} -k {} -c listen_addresses=127.0.0.1 -c max_connections=300 -c fsync=off \
-             -c synchronous_commit=off -c full_page_writes=off",
+             -c synchronous_commit=off -c full_page_writes=off -c shared_preload_libraries={COUNTS} \
+             -c {COUNTS}.max={MOST_COUNTED} -c {COUNTS}.track_utility=off",
             this.dir.display()
         );
         let log = this.dir.join("log");
@@ -78,7 +85,10 @@ impl Throwaway {
                 "start".as_ref(),
             ],
         )
-        .map_err(|e| format!("{e}; the server's log is {}", log.display()))?;
+        .map_err(|e| {
+            let said = std::fs::read_to_string(&log).unwrap_or_default();
+            format!("{e}; the server's log is {}{}", log.display(), what_it_lacks(&said))
+        })?;
         Ok(this)
     }
 
@@ -148,6 +158,16 @@ fn binaries() -> Option<PathBuf> {
     Path::new(path.trim()).parent().filter(|_| found.status.success()).map(Path::to_path_buf)
 }
 
+/// What to install, where the `log` of a server that did not start says it has no `COUNTS`.
+fn what_it_lacks(log: &str) -> &'static str {
+    if log.contains(&format!("could not access file \"{COUNTS}\"")) {
+        "; it has no pg_stat_statements: install the package that brings it, postgresql-<version> on Debian and Ubuntu, \
+         postgresql-contrib elsewhere"
+    } else {
+        ""
+    }
+}
+
 fn is_root() -> bool {
     Command::new("id").arg("-u").output().is_ok_and(|out| out.stdout.trim_ascii() == b"0")
 }
@@ -170,4 +190,17 @@ fn check(command: &mut Command, name: &str) -> Result {
         String::from_utf8_lossy(&output.stderr)
     )
     .into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_server_without_the_library_that_counts_says_which_package_brings_it() {
+        let log = "2026-12-27 09:40:12.345 UTC [4242] FATAL:  could not access file \"pg_stat_statements\": No such file \
+                   or directory\n2026-12-27 09:40:12.345 UTC [4242] LOG:  database system is shut down\n";
+        assert!(what_it_lacks(log).contains("postgresql-contrib"));
+        assert_eq!(what_it_lacks("FATAL:  could not bind IPv4 address \"127.0.0.1\""), "");
+    }
 }

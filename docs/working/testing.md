@@ -22,6 +22,9 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
 - **So does one pass of each of the control plane's loops** (`LOOPS` in `database_trips_loops_tests.rs` beside it), for two
   teams of one project, two of fifty, and ten of one. The three are the same, or the row names the issue that mends it. A
   loop with no row is refused, unless `UNCOUNTED` says why it needs none.
+- **And no pass reads more because its projects deployed more** (`database_trips_loops_history_tests.rs` beside it): every
+  loop in `LOOPS`, with 10 old deployments a project and with 400. A statement that touches over twice the blocks is
+  refused, unless `GROWS` names the open issue that mends it.
 - **A new adapter passes the port's contract unchanged**: one line, `weft_testkit::object_store_contract!(make())`,
   generates a `#[test]` per case. If the contract must change, it changes for every
   adapter in the same commit.
