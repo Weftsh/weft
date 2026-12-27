@@ -4,54 +4,14 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::tool_hosts::ALLOWED_LABELS;
+
 const FLOWS: &str = "docs/e2e";
 
 /// Made-up or otherwise intentional bare names that stay as written.
 const ALLOWED_HOSTS: &[(&str, &str)] = &[
     // Flow 162 plants a cookie on a sibling host that is no project.
     ("evil.preview.weft.localhost", "flow 162: made-up sibling host, not a project"),
-];
-
-/// Flows that start their own control plane (not `up.sh`'s), where `tools/e2e/env.sh`'s `host` does not apply.
-/// Left out of #1554 on purpose; each entry names why.
-const ALLOWED_FILES: &[(&str, &str)] = &[
-    ("docs/e2e/60-an-apps-port-taken-by-another-program.md", "own control plane on :4790 (#1554)"),
-    ("docs/e2e/61-an-offline-server-is-told-once.md", "own control plane on :4790 (#1554)"),
-    ("docs/e2e/62-a-next-js-app.md", "own control plane on :4790 (#1554)"),
-    (
-        "docs/e2e/63-an-apps-port-is-closed-to-everyone-but-its-server.md",
-        "own control plane on :4790 (#1554)",
-    ),
-    ("docs/e2e/64-an-app-built-from-its-dockerfile.md", "own control plane on :4790 (#1554)"),
-    (
-        "docs/e2e/65-apps-held-to-their-limits-by-an-agent-that-is-not.md",
-        "own control plane on :4790 (#1554)",
-    ),
-    (
-        "docs/e2e/68-advanced-closed-until-it-is-wanted.md",
-        "dashboard stack with its own router, no env.sh host (#1554)",
-    ),
-    ("docs/e2e/70-writes-to-local-disk.md", "own control plane on :4790 (#1554)"),
-    ("docs/e2e/71-a-one-off-command.md", "own control plane on :4790 (#1554)"),
-    ("docs/e2e/74-edge-mode.md", "own control plane on :4790 (#1554)"),
-    ("docs/e2e/82-crons-that-run-a-command.md", "own control plane on :4790 (#1554)"),
-    ("docs/e2e/83-deploy-from-a-folder.md", "own control plane on :4790 (#1554)"),
-    ("docs/e2e/84-which-apps-run.md", "own control plane on :4790 (#1554)"),
-    ("docs/e2e/96-apps-and-builds-under-gvisor.md", "second block: own control plane on :4790 (#1554)"),
-    ("docs/e2e/186-one-app-cannot-fill-its-servers-disk.md", "agent-only setup, no env.sh host (#1554)"),
-    ("docs/e2e/189-productions-own-key-rotated-alone.md", "own control plane, no env.sh host (#1554)"),
-    (
-        "docs/e2e/190-productions-key-rotated-from-the-dashboard.md",
-        "own control plane, no env.sh host (#1554)",
-    ),
-    (
-        "docs/e2e/191-a-jobs-delivery-sent-again-when-the-app-closes.md",
-        "own control plane, no env.sh host (#1554)",
-    ),
-    (
-        "docs/e2e/192-what-a-container-may-not-ask-the-kernel-for.md",
-        "own control plane, no env.sh host (#1554)",
-    ),
 ];
 
 /// A line whose shell comment begins with this is left alone; the rest of the comment is the reason.
@@ -70,9 +30,6 @@ pub(crate) fn shape(root: &Path) -> Vec<String> {
     for path in files {
         let rel = path.strip_prefix(root).unwrap_or(&path);
         let file = rel.display().to_string();
-        if allowed_file(&file) {
-            continue;
-        }
         let text = match std::fs::read_to_string(&path) {
             Ok(text) => text,
             Err(error) => {
@@ -115,10 +72,6 @@ fn flow_files(root: &Path) -> std::io::Result<Vec<PathBuf>> {
     Ok(out)
 }
 
-fn allowed_file(file: &str) -> bool {
-    ALLOWED_FILES.iter().any(|(path, _)| *path == file)
-}
-
 fn allowed_host(host: &str) -> bool {
     ALLOWED_HOSTS.iter().any(|(name, _)| *name == host)
 }
@@ -153,7 +106,7 @@ fn bare_hosts(line: &str) -> Vec<String> {
     }
     let mut found = Vec::new();
     for (start, host) in hosts_in(code) {
-        if resolved(code, start, &host) {
+        if resolved(code, start) {
             continue;
         }
         found.push(host);
@@ -163,15 +116,14 @@ fn bare_hosts(line: &str) -> Vec<String> {
     found
 }
 
-/// Code before an unquoted `#`, and the comment after it (without the `#`).
+/// Code before a `#` that starts a shell comment word, and the comment after it (without the `#`).
 fn split_comment(line: &str) -> (&str, &str) {
     let bytes = line.as_bytes();
     let mut i = 0;
     let mut quote: Option<u8> = None;
-    while i < bytes.len() {
-        let c = bytes[i];
+    while let Some(&c) = bytes.get(i) {
         if let Some(q) = quote {
-            if c == b'\\' && (q == b'"' || q == b'\'') && i + 1 < bytes.len() {
+            if c == b'\\' && (q == b'"' || q == b'\'') && bytes.get(i + 1).is_some() {
                 i += 2;
                 continue;
             }
@@ -186,7 +138,7 @@ fn split_comment(line: &str) -> (&str, &str) {
             i += 1;
             continue;
         }
-        if c == b'#' {
+        if c == b'#' && comment_starts_here(bytes, i) {
             return (&line[..i], &line[i + 1..]);
         }
         i += 1;
@@ -194,14 +146,20 @@ fn split_comment(line: &str) -> (&str, &str) {
     (line, "")
 }
 
+/// In a shell, `#` starts a comment only when it begins a word.
+fn comment_starts_here(bytes: &[u8], i: usize) -> bool {
+    i == 0 || matches!(bytes.get(i.wrapping_sub(1)).copied(), Some(b' ' | b'\t' | b';' | b'&' | b'|' | b'('))
+}
+
 /// Each bare production or preview host on `code`, with its byte offset.
 fn hosts_in(code: &str) -> Vec<(usize, String)> {
     let mut found = Vec::new();
     let lower = code.to_ascii_lowercase();
     let mut from = 0;
-    while let Some(at) = lower[from..].find(FREE) {
+    while let Some(at) = lower.get(from..).and_then(|rest| rest.find(FREE)) {
         let end = from + at;
-        if end >= PREVIEW.len() - FREE.len() && lower[end - (PREVIEW.len() - FREE.len())..end] == *".preview"
+        if end >= PREVIEW.len() - FREE.len()
+            && lower.get(end - (PREVIEW.len() - FREE.len())..end) == Some(".preview")
         {
             from = end + FREE.len();
             continue;
@@ -212,7 +170,7 @@ fn hosts_in(code: &str) -> Vec<(usize, String)> {
         from = end + FREE.len();
     }
     from = 0;
-    while let Some(at) = lower[from..].find(PREVIEW) {
+    while let Some(at) = lower.get(from..).and_then(|rest| rest.find(PREVIEW)) {
         let end = from + at;
         if let Some((start, host)) = preview_at(code, &lower, end) {
             found.push((start, host));
@@ -224,24 +182,24 @@ fn hosts_in(code: &str) -> Vec<(usize, String)> {
 
 fn production_at(code: &str, lower: &str, end: usize) -> Option<(usize, String)> {
     let start = label_start(lower, end);
-    let label = &lower[start..end];
+    let label = lower.get(start..end)?;
     if !is_bare_production(label) {
         return None;
     }
-    Some((start, format!("{}{FREE}", &code[start..end])))
+    Some((start, format!("{}{FREE}", code.get(start..end)?)))
 }
 
 fn preview_at(code: &str, lower: &str, end: usize) -> Option<(usize, String)> {
     let start = label_start(lower, end);
-    let label = &lower[start..end];
+    let label = lower.get(start..end)?;
     if !is_bare_preview(label) {
         return None;
     }
-    Some((start, format!("{}{PREVIEW}", &code[start..end])))
+    Some((start, format!("{}{PREVIEW}", code.get(start..end)?)))
 }
 
 fn label_start(lower: &str, end: usize) -> usize {
-    lower[..end].rfind(|c: char| !label_char(c)).map_or(0, |i| i + 1)
+    lower.get(..end).and_then(|before| before.rfind(|c: char| !label_char(c))).map_or(0, |i| i + 1)
 }
 
 fn label_char(c: char) -> bool {
@@ -249,10 +207,10 @@ fn label_char(c: char) -> bool {
 }
 
 fn is_bare_production(label: &str) -> bool {
-    if label.is_empty() || label.contains('*') || label.starts_with('$') || label.contains("--") {
+    if label.is_empty() || label.contains('*') || label.contains("--") {
         return false;
     }
-    if split_scope(label).is_some() {
+    if ALLOWED_LABELS.contains(&label) || split_scope(label).is_some() {
         return false;
     }
     let mut chars = label.chars();
@@ -290,18 +248,23 @@ fn split_scope(label: &str) -> Option<(&str, &str)> {
 }
 
 /// Whether the host at `start` is the argument of `$(host …)`, `host …`, or `r …`.
-fn resolved(code: &str, start: usize, _host: &str) -> bool {
-    let before = &code[..start];
+fn resolved(code: &str, start: usize) -> bool {
+    let before = strip_shell_var(code.get(..start).unwrap_or(""));
     if before.ends_with("$(host ") || before.ends_with("$(host\t") {
         return true;
     }
-    // Rare: `host 'HOST'` / `host "HOST"`.
     let trimmed = before.trim_end_matches([' ', '\t']);
     let unquoted = trimmed.trim_end_matches(['\'', '"']);
     command_takes(before, "host")
         || command_takes(before, "r")
         || command_takes(unquoted, "host")
         || command_takes(unquoted, "r")
+}
+
+/// `$name` / `${name}` before `.weft.localhost` after host/r: drop the `$` / `${` so the command is seen.
+fn strip_shell_var(before: &str) -> &str {
+    let before = before.trim_end_matches([' ', '\t', '"', '\'']);
+    before.strip_suffix("${").or_else(|| before.strip_suffix('$')).unwrap_or(before)
 }
 
 fn command_takes(before: &str, cmd: &str) -> bool {

@@ -18,13 +18,16 @@ fn flags_each_form_a_network_command_takes_a_bare_host() {
         "node tools/e2e/ws.mjs shop.weft.localhost /live ping",
         "https://hot.weft.localhost:8443/burn",
         "python3 tools/load.py shop.weft.localhost",
+        "echo $# ; curl shop.weft.localhost",
+        "echo ${#x}; curl shop.weft.localhost",
+        "echo a#b; curl shop.weft.localhost",
     ] {
         assert!(!bare_hosts(line).is_empty(), "should flag: {line}");
     }
 }
 
 #[test]
-fn passes_host_r_wildcards_comments_and_scoped_addresses() {
+fn passes_host_r_wildcards_comments_markers_and_platform_hosts() {
     for line in [
         "H=$(host main--shop.preview.weft.localhost)",
         "curl --resolve $H:8443:127.0.0.1 https://$H:8443/",
@@ -32,12 +35,17 @@ fn passes_host_r_wildcards_comments_and_scoped_addresses() {
         "r shop.weft.localhost /cart",
         "r feature-login--shop.preview.weft.localhost /",
         "host shop.weft.localhost",
+        r#"r "$name.weft.localhost" /"#,
+        r#"H=$(host "$n.weft.localhost")"#,
+        "H=$(host $branch--shop.preview.weft.localhost)",
         "# a certificate for hot.weft.localhost from the stack's authority",
         "curl --resolve $H:8443:127.0.0.1 https://$H:8443/burn  # was hot.weft.localhost",
         "MAP *.preview.weft.localhost 127.0.0.1:8443",
         "curl --resolve shop-1757ems0.weft.localhost:8443:127.0.0.1 https://shop-1757ems0.weft.localhost/",
         "curl -H \"Host: feature--shop-a1b2c3d4.preview.weft.localhost\" http://127.0.0.1:8080/",
         "curl -H 'Host: shop.weft.localhost' http://127.0.0.1/  # weft-bare-host: own control plane",
+        "curl http://app.weft.localhost/",
+        "curl http://www.weft.localhost/",
     ] {
         assert_eq!(bare_hosts(line), Vec::<String>::new(), "should pass: {line}");
     }
@@ -85,7 +93,7 @@ curl -H 'Host: shop.weft.localhost' http://127.0.0.1:8080/
 }
 
 #[test]
-fn shape_reads_flows_and_allows_listed_files() {
+fn shape_reads_flows_and_honours_line_markers() {
     let root = TempFolder::new("e2e-hosts");
     std::fs::create_dir_all(root.join("docs/e2e")).unwrap();
     std::fs::write(
@@ -95,7 +103,7 @@ fn shape_reads_flows_and_allows_listed_files() {
     .unwrap();
     std::fs::write(
         root.join("docs/e2e/71-a-one-off-command.md"),
-        "```sh\ncurl -H 'Host: notes.weft.localhost' http://127.0.0.1:8090/\n```\n",
+        "```sh\ncurl -H 'Host: notes.weft.localhost' http://127.0.0.1:8090/  # weft-bare-host: own control plane\n```\n",
     )
     .unwrap();
     std::fs::write(
@@ -114,15 +122,4 @@ fn repo_flows_pass_the_check() {
     // Looks at every flow, as `cargo xtask check` does for any change.
     let root = crate::own_tree::whole();
     assert_eq!(shape(root), Vec::<String>::new(), "{:?}", shape(root));
-}
-
-#[test]
-fn allowed_files_still_exist() {
-    let root = crate::own_tree::whole();
-    for (file, reason) in super::ALLOWED_FILES {
-        assert!(root.join(file).is_file(), "{file} ({reason}) is gone: drop it from ALLOWED_FILES");
-    }
-    for (host, reason) in super::ALLOWED_HOSTS {
-        assert!(!host.is_empty(), "{reason}");
-    }
 }
