@@ -17,6 +17,7 @@ function transcript(body, end = -2, program = "exit 0") {
     fs.mkdirSync(path.join(out, "target/debug"), { recursive: true });
     fs.writeFileSync(path.join(out, "target/debug/weft"), `#!/bin/sh\n${program}\n`, { mode: 0o755 });
     execFileSync(process.execPath, ["--no-warnings", "--input-type=module", "-e", `
+      import { mock } from "node:test";
       import { area, done, equal, quietly, step, together, write } from ${JSON.stringify(new URL("./transcript.mjs", import.meta.url).href)};
       import { run, weft } from ${JSON.stringify(new URL("./send.mjs", import.meta.url).href)};
       const turn = () => new Promise((yes) => setImmediate(yes));
@@ -60,13 +61,18 @@ test("a list that a check refuses is whole in the transcript, however long, and 
 });
 
 test("a command that its limit ends says so, in its exit line and in the error for it", () => {
-  const hangs = "echo so far; exec sleep 60";
-  assert.deepEqual(transcript(`
+  // Its limit is over once it has printed, which it says with a signal, and not before, however long that took it.
+  const hangs = "sleep 3; echo so far; kill -USR2 $PPID; exec sleep 60";
+  const onSignal = `
+    mock.timers.enable({ apis: ["setTimeout"] });
+    process.on("SIGUSR2", () => mock.timers.tick(2_000));`;
+  assert.deepEqual(transcript(`${onSignal}
     const ran = await run("sh", ["-c", "${hangs}"], { timeout: 4_000 });
     write(JSON.stringify([ran.code, ran.out, ran.all]));`), [
     `$ sh -c '${hangs}'`, "  so far", "  = SIGKILL (its limit of 2 s ended it)", JSON.stringify([null, "so far\n", "its limit of 2 s ended it: so far\n"]),
   ]);
-  assert.deepEqual(transcript('await weft("projects list", { code: 0, token: "made-up", timeout: 4_000 });', -1, hangs).slice(1), [
+  assert.deepEqual(transcript(`${onSignal}
+    await weft("projects list", { code: 0, token: "made-up", timeout: 4_000 });`, -1, hangs).slice(1), [
     "  so far", "  = SIGKILL (its limit of 2 s ended it)",
     "-> FAIL     a step: `weft projects list` ended SIGKILL, not 0: its limit of 2 s ended it: so far | ",
   ]);
@@ -82,18 +88,34 @@ test("a command that ends any other way says nothing of a limit, killed by anoth
 /**
  * The lines that `steps` leave in the job's log, at a twentieth of their times, in a process of its own: `building` is a
  * deployment that never ends, as its control plane has it. Every one is started at once, since most of what they do is wait.
+ *
+ * A wait that must begin before a short limit is over rests on no real time: its step begins with `held`, which stands still
+ * for longer than that limit, as a busy machine may, and runs in `onClock`, whose clock goes on only when all that could
+ * begin has begun.
  */
 async function ended(steps) {
   const out = fs.mkdtempSync(path.join(os.tmpdir(), "walk-ended-"));
   try {
     const { stdout } = await promisify(execFile)(process.execPath, ["--no-warnings", "--input-type=module", "-e", `
       import http from "node:http";
+      import { mock } from "node:test";
       import { area, built, done, notHere, PATIENCE, sleep, step, until } from ${JSON.stringify(new URL("./lib.mjs", import.meta.url).href)};
       const control = http.createServer((req, res) => res.end(JSON.stringify(req.url.endsWith("/logs") ? { lines: [{ seq: 0, text: "npm install" }] } : [{ id: "rev_one", status: "building", error: null }])));
       await new Promise((yes) => control.listen(0, "127.0.0.1", yes));
       const building = { token: "made-up", base: "http://127.0.0.1:" + control.address().port };
       const passes = (seconds) => sleep(seconds * 1000 * PATIENCE);
       const after = (seconds, from = Date.now()) => () => Date.now() - from > seconds * 1000 * PATIENCE;
+      const held = () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1_100);
+      const onClock = async (fn) => {
+        mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.now() });
+        let over = false;
+        const going = fn().finally(() => { over = true; });
+        while (!over) {
+          await new Promise((yes) => setImmediate(yes));
+          mock.timers.tick(10);
+        }
+        return going;
+      };
       area("one", "One");
       ${steps}
       done();`], { env: { ...process.env, WALK_OUT: out, WEFT_E2E: out, WALK_PATIENCE: "0.05" } });
@@ -142,7 +164,7 @@ const CASES = {
     says: [cut("shop's deployment to end", 7.5, 1), BECAME],
   },
   "a wait whose asking has no answer when the step is over": {
-    steps: `await step("a step", () => until("an answer", () => new Promise(() => {})), { timeout: 20_000 });`,
+    steps: `await onClock(() => step("a step", () => { held(); return until("an answer", () => new Promise(() => {})); }, { timeout: 20_000 }));`,
     says: [cut("an answer", 1)],
   },
   "a wait whose own time is over first, and whose asking still has no answer when the step is over (#1349)": {
@@ -154,31 +176,35 @@ const CASES = {
   "a wait that is caught, in a step that goes on past its limit": {
     steps: `const now = Date.now();
       Date.now = () => now;
-      await step("a step", () => until("it to have gone", () => false).catch(() => {}), { timeout: 2_000 });`,
+      await step("a step", () => { held(); return until("it to have gone", () => false).catch(() => {}); }, { timeout: 2_000 });`,
     says: [/^\[one\] FAIL +a step: took longer than 0\.1 s; it to have gone: not within 0 s, when the step's 0\.1 s were over/],
   },
   "a wait that is caught, in a step that then says it cannot work here": {
-    steps: `await step("a step", () => until("it", () => false).catch(() => notHere("no containers")), { timeout: 20_000 });`,
+    steps: `await onClock(() => step("a step", () => { held(); return until("it", () => false).catch(() => notHere("no containers")); }, { timeout: 20_000 }));`,
     says: [cut("it", 1)],
   },
   "a wait that its step's limit ended, and one after it that fails too": {
-    steps: `await step("a step", async () => {
+    steps: `await onClock(() => step("a step", async () => {
+        held();
         try { await until("the first", () => false); } finally { await until("the second", () => false, { timeout: 1_000, every: 10 }); }
-      }, { timeout: 20_000 });`,
+      }, { timeout: 20_000 }));`,
     says: [cut("the first", 1), /; the second: not within 0\.05 s \(/],
   },
   "a wait that its step's limit ended, and one after it that hangs": {
-    steps: `await step("a step", () => until("the first", () => false).catch(() => until("the second", () => false)), { timeout: 20_000 });`,
+    steps: `await onClock(() => step("a step", () => { held(); return until("the first", () => false).catch(() => until("the second", () => false)); }, { timeout: 20_000 }));`,
     says: [cut("the first", 1)],
   },
   // As billing.mjs has it: what a step puts back when it failed is waited for as long as ever.
   "a wait that cleans up when the limit is over": {
     steps: `let cleaned;
       const clean = new Promise((yes) => { cleaned = yes; });
-      await step("a step", async () => {
-        try { await until("the first", () => false); } finally { await until("the cleanup", after(1), { every: 10 }); cleaned(); }
-      }, { timeout: 20_000 });
-      await step("the cleanup", () => clean);`,
+      await onClock(async () => {
+        await step("a step", async () => {
+          held();
+          try { await until("the first", () => false); } finally { await until("the cleanup", after(1), { every: 10 }); cleaned(); }
+        }, { timeout: 20_000 });
+        await step("the cleanup", () => clean);
+      });`,
     says: [cut("the first", 1), /^\[one\] ok +the cleanup \(/m],
   },
   "a hang in something that is no wait": {
@@ -196,8 +222,10 @@ const CASES = {
   // As meanwhile.mjs has it: what is begun in one step is what the steps after it look at.
   "a wait that a step begins and leaves to the next has its own time, not that step's": {
     steps: `let came;
-      await step("a step", () => { came = until("the cron", after(40)); came.catch(() => {}); }, { timeout: 20_000 });
-      await step("the next", () => came);`,
+      await onClock(async () => {
+        await step("a step", () => { held(); came = until("the cron", after(40)); came.catch(() => {}); }, { timeout: 20_000 });
+        await step("the next", () => came);
+      });`,
     says: [/^\[one\] ok +a step \(.*\n\[one\] ok +the next \([^\n]*$/],
   },
 };
