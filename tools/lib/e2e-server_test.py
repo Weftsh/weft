@@ -34,6 +34,7 @@ WEFT_EDGE
 # in once that and all else is there.
 PROGRAMS = """case $0 in
   */weft-agent)
+    [ ! -p "$FAKE/look-1" ] || exec -a '' "$0" <"$FAKE/nameless"
     env -0 >"$WEFT_DATA_DIR/given"
     echo "the agent's last words"; [ ! -e "$FAKE/ends" ] || exit 1; touch "$FAKE/spoke"
     mkdir -p "$WEFT_DATA_DIR/app"; (cd "$WEFT_DATA_DIR/app" && exec -a made-up-app sleep 300) &
@@ -43,8 +44,12 @@ PROGRAMS = """case $0 in
   */weft-router) exec -a "$0" python3 -m http.server --bind "${WEFT_ROUTER_LISTEN%:*}" "${WEFT_ROUTER_LISTEN#*:}" ;;
 esac
 """
+# What an agent does between two `exec`s, where its command line reads empty: it goes on once it was looked at there.
+NAMELESS = """echo >"$FAKE/look-1"; echo >"$FAKE/look-2"; exec "$(readlink "/proc/$$/exe")" </dev/null"""
+# The first question is answered once the agent is nameless, and it stays so until the second.
 # One cut off is asked for once it has spoken, so that no slow machine has it give up before.
 CLI = r"""[ "$1" = servers ] || exec cat "$FAKE/$1"
+for look in "$FAKE"/look-*; do [ ! -p "$look" ] || { read -r _ <"$look"; rm "$look"; echo '[]'; exit; }; done
 [ ! -e "$FAKE/cut-off" ] || until [ -e "$FAKE/spoke" ]; do sleep 0.02; done
 cd "$FAKE" && for one in seen-*; do printf '{"id": "%s", "status": "online", "last_seen": %s}\n' "${one#seen-}" "$(cat "$one")"; done |
   paste -sd, | sed 's/.*/[&]/'"""
@@ -278,6 +283,15 @@ exec rm -r "$5" """)
             self.run_it("server.sh", "start", "b")
             said = self.run_it("server.sh", "start", "b", code=1, WEFT_E2E_HTTPS="1")
         self.assertIn(f"something else listens on 127.0.0.2:{self.tls}", said)
+
+    def test_an_agent_whose_command_line_reads_empty_has_not_ended(self):
+        (self.fake / "nameless").write_text(NAMELESS)
+        for look in ("look-1", "look-2"):
+            os.mkfifo(self.fake / look)
+        # Nothing else finds one that was given up while it had no name.
+        self.addCleanup(lambda: os.kill(int((self.e2e / "agent-b.pid").read_text()), signal.SIGKILL))
+        self.assertIn("up: srv_b", self.run_it("server.sh", "start", "b"))
+        self.assertEqual(list(self.fake.glob("look-*")), [], "it was looked at while it had no name")
 
     def test_a_server_that_does_not_come_is_an_error_that_says_why(self):
         # The agent before it is online still, for a minute.

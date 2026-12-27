@@ -15,7 +15,7 @@ use super::{Team, read_by_team};
 
 impl Team<'_> {
     /// Its app `app`, placed on its first server and spread to its second.
-    async fn spreads(&self, app: &str) {
+    pub(super) async fn spreads(&self, app: &str) {
         let (its, now) = (self.stays(app).await, self.state.clock.now());
         let spread = Spread {
             team: self.id(),

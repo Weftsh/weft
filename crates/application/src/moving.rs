@@ -141,7 +141,7 @@ where
         builds: &BuildsKept<'_, R>,
     ) -> Result<Drained, MoveError> {
         let record = self.record(server).await?;
-        let moving = self.servers.moving().await?;
+        let moving = self.servers.moving_in(self.team).await?;
         if let Some(arriving) = moving.iter().find(|m| m.to == record.id && m.phase.under_way()) {
             // Refused rather than moved twice: it would arrive only to move off again, or fit nowhere then.
             let app = self.app(&arriving.project, arriving.environment).await?;
@@ -234,7 +234,7 @@ where
         let now = self.clock.now();
         let mut changed = false;
         let records = self.servers.list(self.team).await?;
-        for moving in self.servers.moving().await?.iter().filter(|m| &m.team == self.team) {
+        for moving in &self.servers.moving_in(self.team).await? {
             let target_lost =
                 records.iter().any(|r| r.id == moving.to && r.connection(now) == Connection::Offline);
             if moving.phase.holds_room() && (moving.overdue(now) || target_lost) {
@@ -326,7 +326,7 @@ where
     }
 
     async fn apps_on(&self, server: &ServerId) -> Result<Vec<Placement>, MoveError> {
-        Ok(self.servers.placements().await?.into_iter().filter(|p| &p.server == server).collect())
+        Ok(self.servers.placements_in(self.team).await?.into_iter().filter(|p| &p.server == server).collect())
     }
 
     /// An app in a person's words: `shop's production`, `shop's previews`.

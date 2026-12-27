@@ -25,10 +25,8 @@ where
     /// spread, so its app is stopped there already, while the row held the server's memory and passed for a copy that
     /// serves. Whether it ended any.
     pub async fn end_unrouted_spreads(&self, abuse: &(impl AbuseStore + ?Sized)) -> Result<bool, MoveError> {
-        let mut spreads = self.servers.spreads().await?;
-        spreads.retain(|s| {
-            &s.team == self.team && matches!(s.phase, SpreadPhase::Starting | SpreadPhase::Serving)
-        });
+        let mut spreads = self.servers.spreads_in(self.team).await?;
+        spreads.retain(|s| matches!(s.phase, SpreadPhase::Starting | SpreadPhase::Serving));
         if spreads.is_empty() {
             return Ok(false);
         }
@@ -53,10 +51,10 @@ where
         records: &[ServerRecord],
         now: Timestamp,
     ) -> Result<bool, MoveError> {
-        let spreads = self.servers.spreads().await?;
-        let placements = self.servers.placements().await?;
+        let spreads = self.servers.spreads_in(self.team).await?;
+        let placements = self.servers.placements_in(self.team).await?;
         let mut gone = false;
-        for spread in spreads.iter().filter(|s| &s.team == self.team && s.phase == SpreadPhase::Leaving) {
+        for spread in spreads.iter().filter(|s| s.phase == SpreadPhase::Leaving) {
             if spread.left_at.is_none() {
                 if !names_published {
                     self.servers.names_left(&spread.project, &spread.server, now).await?;
