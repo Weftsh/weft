@@ -6,7 +6,8 @@
 // the control plane's own name server (TXT at `_acme-challenge.<name>`). Every request's JWS is checked against the
 // account's key (ES256 or RS256), and its nonce used once. Never for production: point a router at it with
 //   WEFT_ACME_DIRECTORY=https://localhost:14000/directory WEFT_ACME_ROOT=/tmp/weft-e2e/ca/ca.pem
-// A router of `dns:80` is, for each name, the address the name server gives it, as for Let's Encrypt.
+// A router of `dns:80` is, for each name, the address the name server gives it, as for Let's Encrypt; a custom domain,
+// which that one does not know, is where its CNAME at the stand-in for its owner's DNS leads (tools/e2e/dns.mjs, :5354).
 // Each order it takes, each check it makes and each certificate it issues is a line on its output.
 // Usage: node tools/e2e/acme.mjs <port> <tls key.pem> <tls cert.pem> <ca.pem> <ca.key> <router host:port> <dns host:port>
 
@@ -30,6 +31,8 @@ const base = `https://localhost:${port}`;
 const [routerHost, routerPort] = router.split(":");
 const resolver = new dns.Resolver({ timeout: 2000, tries: 1 });
 resolver.setServers([nameServer]);
+const owners = new dns.Resolver({ timeout: 2000, tries: 1 });
+owners.setServers(["127.0.0.1:5354"]);
 
 const b64url = (buffer) => Buffer.from(buffer).toString("base64url");
 const nonces = new Set();
@@ -114,9 +117,18 @@ const authzView = (authz) => ({
   challenges: authz.challenges.map((c) => ({ type: c.type, url: `${base}/challenge/${c.id}`, token: c.token, status: c.status })),
 });
 
+/// Where a visitor to `name` is led: by the name server, or by the CNAME its owner made.
+async function addressOf(name) {
+  const known = (at) => resolver.resolve4(at).catch(() => []);
+  const [address] = await known(name);
+  if (address) return address;
+  const [alias] = await owners.resolveCname(name).catch(() => []);
+  return alias && (await known(alias))[0];
+}
+
 /// Fetches the router's HTTP-01 answer for `token`, as the authority does over port 80.
 async function fetchAnswer(name, token) {
-  const host = routerHost === "dns" ? (await resolver.resolve4(name).catch(() => []))[0] : routerHost;
+  const host = routerHost === "dns" ? await addressOf(name) : routerHost;
   if (!host) return null;
   return new Promise((resolve) => {
     const request = http.get(

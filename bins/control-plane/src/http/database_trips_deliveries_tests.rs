@@ -211,15 +211,15 @@ async fn a_job_is_never_handed_out_early_and_is_dead_in_the_end_whose_attempts_a
 }
 
 /// From here on every look at the database has begun, and sees what was there then, and waits until `OPEN`.
-const GATE: &str = "CREATE TABLE gate (open boolean); CREATE SEQUENCE looks; SELECT nextval('looks'); \
+pub(super) const GATE: &str = "CREATE TABLE gate (open boolean); CREATE SEQUENCE looks; SELECT nextval('looks'); \
     CREATE FUNCTION passes() RETURNS boolean LANGUAGE plpgsql AS $$ BEGIN PERFORM nextval('looks'); \
     WHILE NOT EXISTS (SELECT 1 FROM gate) LOOP PERFORM pg_sleep(0.01); END LOOP; RETURN true; END $$; \
     ALTER TABLE takedowns RENAME TO takedowns_kept; \
     CREATE VIEW takedowns AS SELECT * FROM takedowns_kept WHERE (SELECT passes())";
-const OPEN: &str = "INSERT INTO gate VALUES (true)";
+pub(super) const OPEN: &str = "INSERT INTO gate VALUES (true)";
 
 /// Returns once `count` looks wait at the gate.
-async fn looking(database: &str, count: usize) {
+pub(super) async fn looking(database: &str, count: usize) {
     let wait =
         "DO $$ BEGIN WHILE (SELECT last_value FROM looks) <= # LOOP PERFORM pg_sleep(0.01); END LOOP; END $$";
     run(database, &wait.replace('#', &count.to_string())).await;

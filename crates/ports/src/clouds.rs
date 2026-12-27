@@ -67,6 +67,9 @@ pub enum Disconnected {
 /// - `created` keeps a server made in an account, or fills in the provider's id of one its team reserved;
 ///   `servers` lists a team's by id; `forget` drops one of the team's and says whether it was there
 ///   (`specs/tla/ServerLifecycle.tla`, `must-fail-crossteam`).
+/// - `servers_of` lists what `servers` answers for each of many teams, by team, then by id: every one kept, reserved or
+///   made, also one whose record in `ServerStore` is retired, until it is forgotten. A team named twice is read once,
+///   and no other team's are listed.
 /// - `set_scaling` changes an account's scaling mode, and says whether the team had such an account.
 /// - `set_size` changes the size of the servers an account makes from now on (`None`: the size Weft picks), and what one
 ///   costs, and says whether the team has such an account in the region `read` has, where the size was looked for.
@@ -136,6 +139,20 @@ pub trait CloudStore: Send + Sync {
         &self,
         team: &TeamId,
     ) -> impl Future<Output = Result<Vec<CloudServer>, CloudStoreError>> + Send;
+
+    /// This reads each team's `servers`; a store that can answer in one read does so instead.
+    fn servers_of(
+        &self,
+        teams: &[TeamId],
+    ) -> impl Future<Output = Result<Vec<CloudServer>, CloudStoreError>> + Send {
+        async move {
+            let mut all = Vec::new();
+            for team in teams.iter().collect::<BTreeSet<_>>() {
+                all.extend(self.servers(team).await?);
+            }
+            Ok(all)
+        }
+    }
 
     fn forget(
         &self,
