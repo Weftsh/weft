@@ -76,7 +76,7 @@ await step("each line under Worth doing next leads to the place it is done: the 
   await page.context().close();
 });
 await step("the lines under Worth doing next pass over a project that runs only a worker, though it is listed first", async () => {
-  await repo("crew", { "worker.js": "setInterval(() => {}, 60000);\n", Procfile: "worker: node worker.js\n" });
+  await repo("crew", { "worker.js": "setInterval(() => {}, 60_000);\n", Procfile: "worker: node worker.js\n" });
   await own.weft("projects create crew --repo acme/crew", { code: 0 });
   equal((await deploy("crew", [], { token: own.token, as: "da-own" })).running?.no_site, true, "what the API says: no_site");
   const page = await person();
