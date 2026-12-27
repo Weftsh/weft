@@ -5,10 +5,10 @@
 //! connection is lost lets go of it with the connection.
 
 use core::net::IpAddr;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use weft_domain::{CloudKind, EdgeAsked, EdgeRecord, ServerId, TeamId, Timestamp};
-use weft_ports::{EdgeStore, EdgeWritten, ServerStoreError};
+use weft_ports::{EdgeOfEach, EdgeStore, EdgeWritten, ServerStoreError};
 
 use crate::locks::PgLock;
 use crate::pool::locked;
@@ -153,6 +153,22 @@ impl EdgeStore for PgStores {
                 .await
                 .map_err(unavailable)?;
         Ok(readable(rows, edge))
+    }
+
+    async fn edges_of(&self, teams: &[TeamId]) -> Result<EdgeOfEach, ServerStoreError> {
+        let ids: Vec<&str> = teams.iter().map(TeamId::as_str).collect();
+        let rows: Vec<EdgeRow> =
+            sqlx::query_as(concat!("SELECT ", edge_columns!(), " FROM edges WHERE team = ANY($1)"))
+                .bind(&ids)
+                .fetch_all(&self.pool)
+                .await
+                .map_err(unavailable)?;
+        let mut kept: BTreeMap<String, EdgeRow> = rows.into_iter().map(|row| (row.0.clone(), row)).collect();
+        let asked: BTreeSet<&TeamId> = teams.iter().collect();
+        // Not left out as an unread row of a list is: that would say the team has none.
+        let each =
+            asked.into_iter().map(|team| (team.clone(), kept.remove(team.as_str()).map(edge).transpose()));
+        Ok(each.collect())
     }
 
     async fn start_edge(&self, record: &EdgeRecord) -> Result<EdgeWritten, ServerStoreError> {

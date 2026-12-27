@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::task::{Poll, Waker};
 
 use weft_domain::{EdgeAsked, EdgeRecord, ServerId, ServerRecord, Standing, TeamId, Timestamp};
-use weft_ports::{EdgeStore, EdgeWritten, ServerStoreError};
+use weft_ports::{EdgeOfEach, EdgeStore, EdgeWritten, ServerStoreError};
 
 use crate::lock;
 use crate::servers::MemoryServers;
@@ -25,10 +25,12 @@ pub(crate) struct Edges {
     routes_written: AtomicUsize,
 }
 
-/// Whether every team's edges, and what every team asked for, cannot be read, or which address was made not kept.
+/// Whether every team's edges, and what every team asked for, cannot be read, or which address was made not kept, and
+/// the teams whose own edge does not read back.
 #[derive(Debug, Default)]
 struct Unread {
     edges: AtomicBool,
+    own: Mutex<BTreeSet<TeamId>>,
     asked: AtomicBool,
     made: AtomicBool,
 }
@@ -73,6 +75,18 @@ impl MemoryServers {
         self.4.unread.made.store(failing, Ordering::SeqCst);
     }
 
+    /// Makes `team`'s edge one that does not read back, from now on, which is no other team's failure.
+    pub fn fail_edge_of(&self, team: &TeamId) {
+        lock(&self.4.unread.own).insert(team.clone());
+    }
+
+    fn own_edge(&self, team: &TeamId) -> Result<Option<EdgeRecord>, ServerStoreError> {
+        if lock(&self.4.unread.own).contains(team) {
+            return Err(ServerStoreError::Unavailable("the edge does not read back".to_owned()));
+        }
+        Ok(lock(&self.4.records).get(team).cloned())
+    }
+
     /// How often `edge_routes` has written.
     pub fn edge_routes_written(&self) -> usize {
         self.4.routes_written.load(Ordering::SeqCst)
@@ -83,13 +97,18 @@ impl EdgeStore for MemoryServers {
     type EdgeLock = HeldEdge;
 
     async fn edge(&self, team: &TeamId) -> Result<Option<EdgeRecord>, ServerStoreError> {
-        let edge = lock(&self.4.records).get(team).cloned();
-        Ok(self.looked(edge))
+        self.looked(self.own_edge(team))
     }
 
     async fn edges(&self) -> Result<Vec<EdgeRecord>, ServerStoreError> {
         readable(&self.4.unread.edges)?;
         Ok(lock(&self.4.records).values().cloned().collect())
+    }
+
+    /// One read, as Postgres makes it: gone away, it answers for no team.
+    async fn edges_of(&self, teams: &[TeamId]) -> Result<EdgeOfEach, ServerStoreError> {
+        readable(&self.4.unread.edges)?;
+        Ok(teams.iter().map(|team| (team.clone(), self.own_edge(team))).collect())
     }
 
     async fn start_edge(&self, record: &EdgeRecord) -> Result<EdgeWritten, ServerStoreError> {

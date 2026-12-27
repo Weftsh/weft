@@ -54,6 +54,22 @@ pub async fn starts_one_edge_per_team_at_revision_one(store: &(impl ServerStore 
     assert_eq!(store.edge(&team("team_other")).await.unwrap(), None);
 }
 
+/// The edges of many teams at once are what each asked team's own read answers, and no other team's.
+pub async fn answers_with_the_edge_of_each_of_the_teams_asked_for(store: &(impl ServerStore + EdgeStore)) {
+    let mut started = Vec::new();
+    for of in ["team_c", "team_b", "team_a"].map(team) {
+        let [holder, standby] = ["holder", "standby"].map(|name| format!("srv_{name}_{of}"));
+        called_in(store, &holder, &of).await;
+        called_in(store, &standby, &of).await;
+        started.push(written(store.start_edge(&edge(&of, &holder, &standby)).await.unwrap()));
+    }
+    let asked = ["team_c", "team_none", "team_a", "team_c"].map(team);
+    let kept = |i: usize| Ok(Some(started[i].clone()));
+    let expected = [(team("team_a"), kept(2)), (team("team_c"), kept(0)), (team("team_none"), Ok(None))];
+    assert_eq!(store.edges_of(&asked).await.unwrap(), expected.into(), "and nothing of team_b's");
+    assert!(store.edges_of(&[]).await.unwrap().is_empty(), "no team asked for is no answer");
+}
+
 pub async fn starts_no_edge_naming_a_server_that_is_not_an_active_one_of_the_team(
     store: &(impl ServerStore + EdgeStore),
 ) {
@@ -335,6 +351,7 @@ macro_rules! edge_store_contract {
                 keeps_where_an_address_was_read_only_as_it_was_read,
                 keeps_where_an_address_was_read_as_its_edge_changes,
                 lists_every_teams_edge,
+                answers_with_the_edge_of_each_of_the_teams_asked_for,
                 keeps_what_a_provider_is_asked_until_it_is_settled,
                 gives_a_teams_lock_back_for_its_next_holder);
         }
