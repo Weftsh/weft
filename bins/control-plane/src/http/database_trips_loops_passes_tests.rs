@@ -13,10 +13,14 @@ use weft_ports::{Clock as _, ServerStore as _, UptimeProbe};
 use weft_testkit::billing_store::save;
 
 use super::super::relay::{Counted, Relay, Trip, new_database};
-use super::super::{MOST_CALLS, teams};
+use super::super::teams;
 use super::{everything_on, switched};
 use crate::project_deletion::DeleteProject as _;
 use crate::state::{AppState, Postgres};
+
+/// The most passes before every connection has seen a loop's statements. The pool hands out its ten in an order that
+/// changes and a loop has up to thirty, so forty passes, enough for the calls, can be just too few.
+const MOST_PASSES: usize = 200;
 
 /// How the teams are as a loop is counted, one after another: nothing changes back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -117,11 +121,19 @@ impl World {
         state.edge(team).enable(cloud, kind).await.unwrap();
     }
 
+    /// Waits until every connection is back in the pool, with all it sends on its way there.
+    pub(super) async fn all_given_back(&self) {
+        self.relay.all_given_back(self.state.servers.shares().kept()).await;
+    }
+
     /// What one pass of the loop called `name` makes, once every connection it gets has prepared its statements.
     pub(super) async fn count(&self, name: &str) -> Counted {
-        for _ in 0..MOST_CALLS {
-            self.relay.take();
+        // What came before, such as another loop's pass, is no part of this one, and neither is it of the next.
+        self.all_given_back().await;
+        self.relay.take();
+        for _ in 0..MOST_PASSES {
             self.pass(name).await;
+            self.all_given_back().await;
             let mut made = self.relay.take();
             if name == "uptime" {
                 made.trips.retain(|trip| !claims_a_minute(trip));
@@ -131,7 +143,7 @@ impl World {
                 return made;
             }
         }
-        panic!("the {name} loop still prepares a statement after {MOST_CALLS} passes");
+        panic!("the {name} loop still prepares a statement after {MOST_PASSES} passes");
     }
 
     /// One pass of the loop called `name`. One that failed on the way is no measure: those here say so in the log alone,

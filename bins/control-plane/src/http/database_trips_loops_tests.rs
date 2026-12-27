@@ -6,6 +6,7 @@
 mod passes;
 
 use std::collections::BTreeSet;
+use std::future::ready;
 use std::sync::Arc;
 
 use weft_adapter_fakes::{
@@ -97,6 +98,23 @@ async fn hold(size: usize) {
         wrong.extend(verdict_in("LOOPS", &pass, trips, &made));
     }
     assert!(wrong.is_empty(), "{wrong}");
+}
+
+/// A connection on its way back to the pool may prepare again what visitors wait for most, and forgets another statement
+/// for each (`crates/adapters/postgres/src/prepared.rs`). Counted in the next pass, that is a trip its loop never made.
+#[tokio::test]
+async fn a_pass_is_counted_once_every_connection_it_had_is_back() {
+    let world = World::of(2, 1).await;
+    for name in ["alerts", "webhooks", "uptime"] {
+        world.count(name).await;
+        // Asked at once: a wait, however short, would give it the time to come back.
+        let back = tokio::select! {
+            biased;
+            () = world.all_given_back() => true,
+            () = ready(()) => false,
+        };
+        assert!(back, "a connection of the {name} loop's pass was still on its way back");
+    }
 }
 
 /// The keys of a control plane that has just switched to a new secret key.
