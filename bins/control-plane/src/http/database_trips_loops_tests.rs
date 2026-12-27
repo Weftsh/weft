@@ -57,7 +57,7 @@ const LOOPS: [Row; 21] = [
     ("uptime", [8, 8, 8], None),
     ("reputation", [4, 102, 12], Some(1235)),
     ("secret key's pass", [8, 8, 8], None),
-    ("names", [18, 214, 50], Some(1236)),
+    ("names", [14, 14, 14], None),
 ];
 
 /// Each loop that needs no number, and why.
