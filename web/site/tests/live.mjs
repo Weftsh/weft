@@ -10,6 +10,8 @@
 // It writes a picture of each page and one sheet of them per width to `--out` (`live/`), and exits 1 naming each page
 // that is not as it should be. It clicks nothing: nobody signs in, no form is sent but what a tool's page works out as it
 // opens, and nothing is counted, neither a visit nor a tool's use.
+// A look that does not end is made once more, and said so: a page that does not finish loading, or that Chrome gives no
+// picture of. The second time it is a fault, as anything else is the first time.
 // .github/workflows/live.yml runs it after every deploy.
 
 import { mkdirSync, readdirSync, rmSync } from "node:fs";
