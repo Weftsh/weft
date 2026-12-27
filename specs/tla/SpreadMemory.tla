@@ -17,11 +17,17 @@
 (* figure in one step (Settle), which is owed. A spread that is leaving    *)
 (* keeps what it has. One that starts has what its home has then.          *)
 (*                                                                         *)
-(* The home may move or fail, and the app has another figure on its new    *)
-(* server: that is then the figure of every deploy handed out before, and  *)
-(* the spreads keep theirs. `own` says that the figure of the deploy with  *)
-(* the say, `by`, is its own and did not come with a server. Only then may *)
-(* Settle lower a spread, or a server be told that figure (Told).          *)
+(* With no room at the home for the figure of a deploy that waits, the     *)
+(* home may move to a server that has it, the figure booked there, and no  *)
+(* deploy is handed out until that move has ended.                         *)
+(*                                                                         *)
+(* The home may move, for that or a drain, or fail, and the app has        *)
+(* another figure on its new server: that is then the figure of every      *)
+(* deploy handed out before, the say stays where it is, and the spreads    *)
+(* keep theirs until the next deploy. `own` says that the figure of the    *)
+(* deploy with the say, `by`, is its own and did not come with a server.   *)
+(* Only then may Settle lower a spread, or a server be told that figure    *)
+(* (Told).                                                                 *)
 (*                                                                         *)
 (* An agent from before figures holds production to the default, whatever  *)
 (* it is told, until it is updated.                                        *)
@@ -42,9 +48,12 @@
 (*             server, which is not the deploy's own                       *)
 (*   ends      a deploy that needs more ends a spread that has room for it *)
 (*   serves    once the deploy is live, a spread that starts is passed by  *)
+(*   returned  the switch of a move for memory leaves the figure and the   *)
+(*             mark of the deploy with the say as they were                *)
 (*                                                                         *)
-(* Left out: what AppMemory.tla has of the home, so a move for memory,     *)
-(* what a process is held to and uses, and reports that come late or twice *)
+(* Left out: what AppMemory.tla has of the home, so which servers          *)
+(* cancelled a move for memory (MaxMoves bounds those here), what a        *)
+(* process is held to and uses, and reports that come late or twice        *)
 (* (Settle takes any of them, by `by`); a deploy not handed out yet, which *)
 (* waits as one not made does; a failed server that is not the home, whose *)
 (* spread is dropped as one that starts ends; which server a spread or a   *)
@@ -61,7 +70,8 @@ CONSTANTS
     Cap,         \* the memory each server has
     MaxFigure,   \* the figures are 1..MaxFigure
     MaxDeploys,  \* deploys, the one live at first included
-    MaxMoves, MaxFailures, MaxLapses,
+    MaxMoves,    \* moves booked, for a drain or for memory
+    MaxFailures, MaxLapses,
     Mode
 
 Figures == 1..MaxFigure
@@ -69,19 +79,19 @@ Deploys == 1..MaxDeploys
 Default == 2                    \* the 512 MB of a production that sets nothing
 Nowhere == "nowhere"
 Gone == "gone"
-NoMove == [to |-> Nowhere, figure |-> 0]
+NoMove == [to |-> Nowhere, figure |-> 0, memory |-> FALSE]
 
 VARIABLES
     state,      \* state[d]: "waits" (or is not made yet), "builds", "ready" or "failed"
     given,      \* given[d]: the figure of d while it builds or is live, or 0
     live,       \* the deploy that serves
     back,       \* a person rolled back: no deploy goes live by itself since
-    by,         \* the deploy that has the say over the figure
+    by,         \* the deploy that has the say over the figure: the newest one handed out, whatever moves the home
     own,        \* its figure is its own, or no other has come with a server since
     home,       \* the server the app is placed on
     phase,      \* phase[s]: the app's spread on s
     aside,      \* aside[s]: what is set aside for the app on s, as its home or for its spread
-    move,       \* the home's move that holds room: its target, and the figure booked there
+    move,       \* the home's move that holds room: its target, the figure booked there, and whether it is for memory
     older,      \* the servers whose agent takes no figures
     other,      \* another app: where it is, and what is set aside for it
     word,       \* what happened, for the claims alone, so that `own` or `by` written wrongly breaks them: the newest
@@ -101,7 +111,7 @@ TypeOK ==
     /\ phase \in [Servers -> {"none", "starting", "serving", "leaving"}]
     /\ aside \in [Servers -> 0..MaxFigure]
     /\ \A s \in Servers : aside[s] = 0 <=> (s # home /\ phase[s] = "none")
-    /\ move \in {NoMove} \cup [to : Servers, figure : Figures]
+    /\ move \in {NoMove} \cup [to : Servers, figure : Figures, memory : BOOLEAN]
     /\ older \subseteq Servers
     /\ other \in [on : Servers \cup {Nowhere, Gone}, figure : 0..MaxFigure]
     /\ moves \in 0..MaxMoves /\ failures \in 0..MaxFailures /\ lapses \in 0..MaxLapses
@@ -117,6 +127,7 @@ Init ==
     /\ moves = 0 /\ failures = 0 /\ lapses = 0
 
 Moving == move # NoMove
+ForMemory == Moving /\ move.memory
 Counts(s) == phase[s] \in {"starting", "serving"}
 Max(a, b) == IF a > b THEN a ELSE b
 
@@ -154,9 +165,11 @@ Raised(f) ==
                 [] Counts(s) /\ aside[s] < f /\ enough(s) -> f
                 [] OTHER -> aside[s]]
 
-\* The home is handed the oldest deploy that waits, the setting being `f`. While a move holds room, and for a deploy
-\* older than the one with the say, that is what the home has, and nothing changes on any server.
+\* The home is handed the oldest deploy that waits, the setting being `f`, unless it is leaving for memory. While a
+\* drain's move holds room, and for a deploy older than the one with the say, that is what the home has, and nothing
+\* changes on any server.
 Hand(d, f) ==
+    /\ ~ForMemory
     /\ state[d] = "waits" /\ \A e \in Deploys : e < d => state[e] # "waits"
     /\ state' = [state EXCEPT ![d] = "builds"]
     /\ by' = Max(d, by)
@@ -227,7 +240,9 @@ There(s) == IF s \in older \/ aside[home] > Default THEN {On(s, aside[home]), De
 \* given less still has no less, and goes on with what is set aside. A say whose deploy came to nothing (0) is never
 \* live, so its mark decides nothing.
 Lands(s, f) ==
-    LET another == f # aside[home] \/ (s \in older /\ given[by] \notin {0, f}) IN
+    LET another == /\ f # aside[home] \/ (s \in older /\ given[by] \notin {0, f})
+                   /\ ~(Mode = "returned" /\ ForMemory)
+    IN
     /\ home' = s
     /\ phase' = [phase EXCEPT ![s] = "none"]
     /\ aside' = [aside EXCEPT ![home] = 0, ![s] = f]
@@ -242,7 +257,18 @@ Lands(s, f) ==
 Book(s, f) ==
     /\ ~Moving /\ moves < MaxMoves /\ moves' = moves + 1
     /\ s # home /\ phase[s] = "none" /\ f \in There(s) /\ Fits(s, f)
-    /\ move' = [to |-> s, figure |-> f]
+    /\ move' = [to |-> s, figure |-> f, memory |-> FALSE]
+    /\ UNCHANGED <<deploys, by, own, word, home, phase, aside, older, other, failures, lapses>>
+
+\* A deploy waits that wants `f`, more than the home has or has room for: the home moves to a server that has the room,
+\* takes figures and runs no spread of the app. A home with an older agent refuses no deploy, so none waits for room there.
+\* A deploy that waits may not be made yet, so any will do.
+BookForMemory(s, f) ==
+    /\ ~Moving /\ moves < MaxMoves /\ moves' = moves + 1
+    /\ \E d \in Deploys : state[d] = "waits"
+    /\ ~Fits(home, On(home, f))
+    /\ s # home /\ phase[s] = "none" /\ s \notin older /\ Fits(s, f)
+    /\ move' = [to |-> s, figure |-> f, memory |-> TRUE]
     /\ UNCHANGED <<deploys, by, own, word, home, phase, aside, older, other, failures, lapses>>
 
 Cancel ==
@@ -293,7 +319,8 @@ Other ==
 Next ==
     \/ \E d \in Deploys : (\E f \in Figures : Hand(d, f)) \/ Ready(d) \/ Stops(d) \/ Rollback(d)
     \/ Follow \/ Settle \/ Cancel \/ Switch \/ Other
-    \/ \E s \in Servers : Spread(s) \/ Steps(s) \/ Update(s) \/ \E f \in Figures : Book(s, f) \/ FailOver(s, f)
+    \/ \E s \in Servers : Spread(s) \/ Steps(s) \/ Update(s)
+          \/ \E f \in Figures : Book(s, f) \/ BookForMemory(s, f) \/ FailOver(s, f)
 
 \* A build ends, a move ends, and the live deploy's figure is set aside. Nothing else is owed.
 Fairness ==
@@ -321,6 +348,10 @@ NeverLess ==
 ToldRight ==
     \A s \in Servers \ older : s = home \/ phase[s] # "none" =>
         Told(s) = IF live = word /\ given[live] < aside[s] THEN given[live] ELSE aside[s]
+
+\* The home has less on the server it is on only when a deploy with a figure of its own is live, so the room that a move
+\* for memory found is not given back by the deploy from before it.
+HomeKeeps == [][(home' = home /\ aside'[home] < aside[home]) => live = word]_vars
 
 \* A spread starts with what its home has, or an older agent holds it to. It gets more only to have what its home has,
 \* and less only to have the live deploy's own figure. One that leaves, and any while a move holds room, keeps its own.
