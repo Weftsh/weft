@@ -29,6 +29,10 @@ on:
       - ".github/workflows/mac.yml"
   # By hand: gh api -X POST repos/Weftsh/weft/actions/workflows/mac.yml/dispatches -f ref=<branch>
   workflow_dispatch:
+    inputs:
+      count:
+        description: "Leave it out: which run in a row of main this is that waits for a Mac. mac-again counts"
+        default: "1"
 
 # On a pull request a new push ends the run of the one before. On main it waits, in the place of an older one that waited,
 # as in ci.yml: else none would come to its end while pushes go on. So main never has more than one Mac.
@@ -175,3 +179,30 @@ jobs:
           else
             gh api -X POST "repos/$GITHUB_REPOSITORY/issues" -f title="$title" -f body="$body" -f 'labels[]=needs-check' --jq .html_url
           fi
+
+  # A run of main that no Mac took asks for the next, up to six in a row; the sixth says in an issue that none came, and the
+  # next one a Mac took closes that (decision 1011, specs/tla/MacRuns.tla). The script tells such a run from one that
+  # somebody stopped, so this runs after both. Nothing waits for it. It may start and stop our workflows, so it runs one
+  # script of main and nothing else; the job that compiles and runs the code may not.
+  mac-again:
+    needs: [mac]
+    if: ${{ always() && github.repository == 'Weftsh/weft' && github.ref == 'refs/heads/main' }}
+    runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # For what GitHub says of a job that no Mac took.
+      checks: read
+      actions: write
+      issues: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: main
+          sparse-checkout: tools/lib
+          persist-credentials: false
+      - name: Ask for the next run if no Mac took this one
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COUNT: ${{ inputs.count || '1' }}
+        run: tools/lib/mac-again.sh
