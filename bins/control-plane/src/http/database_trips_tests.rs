@@ -29,6 +29,8 @@ mod relay;
 mod routes;
 #[path = "database_trips_servers_tests.rs"]
 mod servers;
+#[path = "database_trips_sweep_places_tests.rs"]
+mod sweep_places;
 #[path = "database_trips_tabs_tests.rs"]
 mod tabs;
 #[path = "database_trips_teams_tests.rs"]

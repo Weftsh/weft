@@ -42,6 +42,7 @@ mod inputs;
 mod install_stamp;
 pub mod job_upkeep;
 pub mod left_behind;
+mod loop_places;
 pub mod loops;
 pub mod mail_settings;
 mod marketplace_reads;

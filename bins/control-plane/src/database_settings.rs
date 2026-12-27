@@ -10,7 +10,7 @@ use weft_adapter_postgres::{PgStores, Shares};
 use crate::analytics_id::AnalyticsKey;
 use crate::edge::EdgePlaces;
 use crate::errors::TroubleOf;
-use crate::uptime_places::UptimePlaces;
+use crate::loop_places::Places;
 
 /// Reads `WEFT_DATABASE_MAX_CONNECTIONS`: ten when unset or empty, else a whole number of at least
 /// [`Shares::FEWEST`]; anything else is refused, saying why.
@@ -41,7 +41,9 @@ pub(crate) struct Database {
     /// How many teams' edges are looked at at once, by the locks this control plane may hold.
     pub(crate) edge_places: EdgePlaces,
     /// How many connections the minute's uptime checks may have at once, by how many there may be.
-    pub(crate) uptime_places: UptimePlaces,
+    pub(crate) uptime_places: Places,
+    /// How many the loops that work for many teams side by side may have at once, all of them together (decision 1288).
+    pub(crate) loop_places: Places,
     /// Which kind of failure a store's error is, by its words; `None` with everything in memory.
     pub(crate) trouble: Option<TroubleOf>,
     /// The key kept in it that teams' ids in product analytics are made with (decision 0028); without a database, or with
@@ -53,10 +55,10 @@ impl Database {
     /// By the share of the connections `stores` was given, and by what it knows of its failures.
     pub(crate) fn of(stores: &PgStores, analytics_key: AnalyticsKey) -> Self {
         let edge_places = EdgePlaces::among(stores.shares().locks());
-        let uptime_places = UptimePlaces::among(stores.shares().all());
+        let [uptime_places, loop_places] = [(); 2].map(|()| Places::among(stores.shares().all()));
         let stores = stores.clone();
         let trouble: Option<TroubleOf> = Some(Arc::new(move |said| stores.trouble(said)));
-        Self { edge_places, uptime_places, trouble, analytics_key }
+        Self { edge_places, uptime_places, loop_places, trouble, analytics_key }
     }
 }
 
