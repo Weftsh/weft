@@ -185,6 +185,15 @@ fn the_deploy_with_the_say_sets_less_aside_once_it_is_live() {
     assert_eq!(settled(&more, 5), None, "more is never set aside without a look for room");
 }
 
+/// `AppMemoryFailedMC.must-fail-unbooked.cfg`: the target built it with the 2048 booked there, and the move was cancelled.
+#[test]
+fn a_deploy_built_for_a_move_that_was_cancelled_sets_no_more_aside_than_the_app_has() {
+    let app = AppMemory { say: Some(say(5, 2048)), ..shop(0) };
+    let live = &wants(5, 2048).deploy;
+    assert_eq!(app.settled(live, &[]), None);
+    assert_eq!(app.settled(live, &[serving(4096, 0)]), Some((512, gets(2048))), "nor as a spread gets less");
+}
+
 /// shop's spread on srv_9 with `aside_mb`, whose agent takes figures, and `free_mb` left beside it.
 fn serving(aside_mb: u64, free_mb: u64) -> SpreadMemory {
     SpreadMemory {

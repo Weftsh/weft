@@ -155,6 +155,8 @@ impl AppMemory {
     pub fn settled(&self, live: &RevisionId, spreads: &[SpreadMemory]) -> Option<(u64, Vec<SpreadStep>)> {
         let decides = |say: &&Say| say.deploy == *live && say.own && self.moving_to.is_none();
         let say = self.say.as_ref().filter(decides)?;
+        // More where the target of a move for memory was handed it, and that move was cancelled: nobody found room for it
+        // here (`Holds` in the model).
         let aside_mb = say.memory_mb.min(self.aside_mb);
         let spreads: Vec<_> = spreads.iter().filter_map(|spread| spread.once_live(say.memory_mb)).collect();
         (aside_mb < self.aside_mb || !spreads.is_empty()).then_some((aside_mb, spreads))

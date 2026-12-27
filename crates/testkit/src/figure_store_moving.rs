@@ -4,7 +4,7 @@
 use weft_domain::{Handed, Move, MoveCause, MoveEvent, MoveId, NotHanded, SpreadPhase, SpreadStep, Wants};
 use weft_ports::{MoveStore, ServerStore, SpreadStore};
 
-use super::{at, by, calls, drain, handed, hands, has, placed, settles, shop_beside, wants};
+use super::{at, by, calls, drain, handed, hands, has, owed, placed, settles, shop_beside, wants};
 use crate::server_store::server;
 use crate::spread_store;
 
@@ -86,6 +86,21 @@ pub async fn hands_a_deploy_out_as_before_once_a_move_for_memory_is_cancelled(
     assert_eq!(hands(store, 5, "2048").await, Err(NotHanded::NoRoom { room_mb: 1200 }));
     assert_eq!(hands(store, 5, "1200").await, Ok(1200));
     assert_eq!(has(store, "shop").await, (1200, by("rev_5", 1200)));
+}
+
+/// `AppMemoryFailedMC.must-fail-unbooked.cfg`: srv_1 has no room for what srv_2 had booked and built the deploy with.
+pub async fn sets_no_booked_figure_aside_for_a_deploy_whose_move_for_memory_was_cancelled(
+    store: &(impl ServerStore + MoveStore + SpreadStore),
+) {
+    leaves_for_memory(store).await;
+    assert_eq!(hands_the_target(store, 5, "2048").await, Ok(2048));
+    assert!(!settles(store, 5).await, "it is live while the move holds room");
+    takes(store, MoveEvent::Cancel).await;
+    assert!(!settles(store, 5).await, "nor once the move is cancelled");
+    assert_eq!(has(store, "shop").await, (512, by("rev_5", 2048)));
+    assert!(owed(store).await.is_empty(), "so no pass looks at it again");
+    assert_eq!(hands(store, 6, "1200").await, Ok(1200), "the next deploy is handed out as any");
+    assert_eq!(has(store, "shop").await, (1200, by("rev_6", 1200)));
 }
 
 /// `Raised` in `specs/tla/SpreadMemory.tla`, on the home that a move for memory brought.

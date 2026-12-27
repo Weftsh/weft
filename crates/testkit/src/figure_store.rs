@@ -328,6 +328,7 @@ macro_rules! figure_store_contract {
                 gives_the_target_of_a_move_for_memory_the_booked_figure,
                 hands_a_deploy_out_as_before_once_a_move_for_memory_has_switched,
                 hands_a_deploy_out_as_before_once_a_move_for_memory_is_cancelled,
+                sets_no_booked_figure_aside_for_a_deploy_whose_move_for_memory_was_cancelled,
                 a_spread_gets_what_its_home_moved_for_or_leaves_as_the_deploy_is_handed_out);
         }
     };
@@ -358,6 +359,7 @@ macro_rules! figure_store_contract {
                 gives_the_target_of_a_move_for_memory_the_booked_figure,
                 hands_a_deploy_out_as_before_once_a_move_for_memory_has_switched,
                 hands_a_deploy_out_as_before_once_a_move_for_memory_is_cancelled,
+                sets_no_booked_figure_aside_for_a_deploy_whose_move_for_memory_was_cancelled,
                 a_spread_gets_what_its_home_moved_for_or_leaves_as_the_deploy_is_handed_out);
         }
     };
