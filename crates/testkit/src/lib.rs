@@ -40,6 +40,7 @@ pub mod endless;
 pub mod env_store;
 pub mod figure_store;
 pub mod framework_detector;
+mod git;
 pub mod github_app;
 pub mod github_sign_in;
 pub mod gone_projects;
@@ -109,6 +110,7 @@ pub mod webhook_store_missing;
 
 pub use account_store::github_account;
 pub use deep::deep_tree;
+pub use git::{git, spares_the_callers_repository};
 pub use hostile::{HOSTILE, HOSTILE_KEPT};
 pub use local_ports::{
     ClosedPort, closed_port, free_port, free_ports, kept_listener, listener, listeners, port_of_the_killed,

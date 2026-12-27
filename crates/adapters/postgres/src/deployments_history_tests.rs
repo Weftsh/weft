@@ -12,6 +12,14 @@ use crate::{project_list, project_metrics, routing_look};
 /// A statement by its name, with what it is asked with.
 type Asked = (&'static str, &'static str, PgArguments);
 
+/// The blocks a statement touched, and its plan.
+type Counted = (u64, Vec<String>);
+
+/// The fewest times a statement is asked for its fewest blocks, and the most, for one that seems to grow. Beside other
+/// tests that make tables Postgres forgets now and then what it knows of its own, and what it reads to know it again counts
+/// for the statement that runs: that is gone when it is asked once more, and what goes through the history is not.
+const PASSES: [usize; 2] = [3, 20];
+
 fn projects() -> Vec<String> {
     (1..=100).map(|p| format!("prj_{p}")).collect()
 }
@@ -69,7 +77,7 @@ async fn with_history(replaced: u32) -> PgStores {
 
 /// The blocks Postgres touched to answer, those it wrote to disk to sort included: the first line of the plan that
 /// counts them is of the whole statement.
-async fn blocks(stores: &PgStores, (_, statement, asked): Asked) -> (u64, Vec<String>) {
+async fn blocks(stores: &PgStores, (_, statement, asked): Asked) -> Counted {
     // nosemgrep: sql-built-at-run-time -- this crate's own statements, explained
     let explained = sqlx::AssertSqlSafe(format!("EXPLAIN (ANALYZE, BUFFERS) {statement}"));
     let plan: Vec<String> = sqlx::query_scalar_with(explained, asked).fetch_all(&stores.pool).await.unwrap();
@@ -79,21 +87,69 @@ async fn blocks(stores: &PgStores, (_, statement, asked): Asked) -> (u64, Vec<St
     (blocks, plan)
 }
 
+/// Whether a statement that touches `few` blocks after 10 builds, and `many` after 400, goes through them.
+fn grows(few: u64, many: u64) -> bool {
+    many > few * 2 && many >= few + 50
+}
+
+/// The fewest blocks that `ask` counts, over as many times as `PASSES` says. `few` is what it counted after fewer builds.
+async fn fewest(few: Option<u64>, ask: impl AsyncFn() -> Counted) -> Counted {
+    let mut fewest = ask().await;
+    for asked in 1..PASSES[1] {
+        if asked >= PASSES[0] && !few.is_some_and(|few| grows(few, fewest.0)) {
+            break;
+        }
+        let again = ask().await;
+        if again.0 < fewest.0 {
+            fewest = again;
+        }
+    }
+    fewest
+}
+
+/// What is wrong with a statement that goes through the history, if it does.
+async fn grown(short: &PgStores, long: &PgStores, asked: Asked) -> Option<String> {
+    let (few, _) = fewest(None, async || blocks(short, asked.clone()).await).await;
+    let (many, plan) = fewest(Some(few), async || blocks(long, asked.clone()).await).await;
+    grows(few, many).then(|| format!("{}: {few} blocks, then {many}: {plan:#?}", asked.0))
+}
+
 #[test]
 fn reads_as_much_after_400_builds_as_after_10() {
     run(async {
         let (short, long) = (with_history(10).await, with_history(400).await);
-        let mut grew = Vec::new();
-        for (few, many) in statements().into_iter().zip(statements()) {
-            let name = few.0;
-            let ((few, _), (many, plan)) = (blocks(&short, few).await, blocks(&long, many).await);
-            if many > few * 2 && many >= few + 50 {
-                grew.push(format!("{name}: {few} blocks, then {many}: {plan:#?}"));
-            }
+        let mut wrong = Vec::new();
+        for asked in statements() {
+            wrong.extend(grown(&short, &long, asked).await);
         }
-        assert!(grew.is_empty(), "{}", grew.join("\n"));
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+
+        let old_way = grown(&short, &long, ("the old way", EVERY_ROUTED, arguments!(projects()))).await;
+        assert!(old_way.is_some(), "one that goes through every deployment is not told from the others");
     });
 }
+
+/// The run that failed for what other tests did counted 306 blocks once, where 26 are the statement's own.
+#[test]
+fn a_count_with_the_catalog_in_it_is_no_growth_and_one_that_stays_is() {
+    run(async {
+        for (counts, many) in [(&[306, 26][..], 26), (&[306, 306, 306, 306, 26], 26), (&[306], 306)] {
+            let asked = std::cell::Cell::new(0);
+            let ask = async || {
+                let nth = asked.replace(asked.get() + 1);
+                (*counts.get(nth).unwrap_or(counts.last().unwrap()), Vec::new())
+            };
+            assert_eq!(fewest(Some(26), ask).await.0, many, "{counts:?}");
+            assert!(asked.get() >= PASSES[0] && asked.get() <= PASSES[1], "{counts:?}: {asked:?}");
+            assert_eq!(grows(26, many), many == 306);
+        }
+    });
+}
+
+/// What `routed!` was before: it goes through every deployment there is.
+const EVERY_ROUTED: &str = "SELECT id FROM (SELECT DISTINCT ON (project, branch) * FROM revisions \
+    WHERE project = ANY($1) AND status = 'ready' AND promoted_from IS NULL AND removed_at IS NULL \
+    ORDER BY project, branch, seq DESC) newest ORDER BY seq DESC";
 
 /// 4 projects of 300 deployments on 7 branches, among them some that failed, were promoted from a preview or were
 /// removed, the last of a branch too. One branch was removed whole.
@@ -121,15 +177,8 @@ fn gives_what_going_through_every_deployment_gives() {
             .fetch_all(&stores.pool)
             .await
             .unwrap();
-        let every: Vec<String> = sqlx::query_scalar(
-            "SELECT id FROM (SELECT DISTINCT ON (project, branch) * FROM revisions WHERE project = ANY($1) \
-             AND status = 'ready' AND promoted_from IS NULL AND removed_at IS NULL \
-             ORDER BY project, branch, seq DESC) newest ORDER BY seq DESC",
-        )
-        .bind(asked)
-        .fetch_all(&stores.pool)
-        .await
-        .unwrap();
+        let every: Vec<String> =
+            sqlx::query_scalar(EVERY_ROUTED).bind(asked).fetch_all(&stores.pool).await.unwrap();
         assert_eq!(given, every);
         assert_eq!(given.len(), 18, "6 branches of each of 3 projects");
 

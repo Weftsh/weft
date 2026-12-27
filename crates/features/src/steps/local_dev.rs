@@ -2,7 +2,6 @@
 //! that folder would run them (its `PWD`).
 
 use std::path::Path;
-use std::process::Command;
 
 use cucumber::{given, when};
 use weft_testkit::TempDir;
@@ -11,7 +10,7 @@ use super::projects::weft_with;
 use crate::world::{Outcome, TOKEN, Weft};
 
 fn git(dir: &Path, args: &[&str]) {
-    let ran = Command::new("git").arg("-C").arg(dir).args(args).output().unwrap();
+    let ran = weft_testkit::git(dir).args(args).output().unwrap();
     assert!(ran.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&ran.stderr));
 }
 

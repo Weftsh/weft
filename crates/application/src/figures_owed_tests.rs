@@ -16,7 +16,7 @@ use weft_testkit::block_on;
 use super::*;
 use crate::billing::PlanError;
 use crate::builds::{BuildPolicy, Builds};
-use crate::free_gate::PlanGate;
+use crate::free_gate::{PlanGate, Turned};
 
 /// A plan that holds every deploy back once it is told to.
 #[derive(Default)]
@@ -27,8 +27,9 @@ impl PlanGate for &Gate {
     async fn held(&self, _: &BranchApp) -> Result<Option<NeedsPlan>, PlanError> {
         Ok(self.0.load(Ordering::SeqCst).then_some(NeedsPlan::Lapsed))
     }
-    async fn turn(&self, _: &BranchApp) -> Result<Option<()>, PlanError> {
-        Ok(None)
+    async fn turn(&self, _: &BranchApp) -> Result<Turned<()>, PlanError> {
+        let turn = self.0.load(Ordering::SeqCst).then_some(());
+        Ok(Turned { turn, project: None })
     }
     async fn over(&self, (): ()) {}
     async fn told(&self, _: &BranchApp, _: NeedsPlan) -> Result<(), PlanError> {
