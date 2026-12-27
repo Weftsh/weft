@@ -87,5 +87,7 @@ pub(super) async fn failed<S: Stores>(
         ),
         done: true,
     };
+    // The move `stage_failed` cancelled before this is not what it tells of: the report that fails here is sent again.
+    // ast-grep-ignore: entry-written-apart -- nothing saved is lost: the report sent again writes it.
     state.activity.record(entry).await.map_err(unavailable)
 }

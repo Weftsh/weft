@@ -3,11 +3,19 @@
 // anew, as a page has them.
 
 import assert from "node:assert/strict";
+import { register } from "node:module";
 import { beforeEach, test } from "node:test";
 
 import { call, request } from "@weft/sdk";
 
 import { ENTRY } from "./kept-draw.ts";
+
+// What writes is loaded only when it is first asked for, and always late here: a test that does not wait for it fails.
+const late = `export async function load(url, context, next) {
+  if (url.endsWith("/kept-write.ts")) await new Promise((done) => setTimeout(done, 50));
+  return next(url, context);
+}`;
+register(`data:text/javascript,${encodeURIComponent(late)}`);
 
 const ME = request("auth.whoami", {}).url;
 const PROJECTS = request("projects.list", {}).url;
@@ -22,7 +30,11 @@ const says =
   (body: unknown, team?: string, status = 200) =>
   () =>
     new Response(JSON.stringify(body), { status, headers: team ? { "x-weft-team": team } : {} });
-const settled = () => new Promise((done) => setTimeout(done, 20));
+/** Lets what `keep()` began end: it writes once `kept-write.ts` is loaded, and the same module is waited for here. */
+const settled = async () => {
+  await import("./kept-write.ts");
+  await new Promise((done) => setImmediate(done));
+};
 
 /** What the browser does with the frame a page asks for: draws it at once, but where a test holds it. */
 let draws: (frame: () => void) => void;

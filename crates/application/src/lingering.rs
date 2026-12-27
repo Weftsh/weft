@@ -56,13 +56,6 @@ where
         Ok(self.lingering_off(&pinned, placements, servers).await?)
     }
 
-    /// The team's productions custom domains pin.
-    pub(crate) async fn pinned(&self) -> Result<Pinned, MoveError> {
-        let projects = self.projects.list(self.team).await?;
-        let ids: Vec<ProjectId> = projects.into_iter().map(|project| project.id).collect();
-        Ok(pinned_productions(self.domains, &ids, self.published).await?)
-    }
-
     /// `lingering`, given the team's productions custom domains pin and where its apps are placed.
     pub async fn lingering_among(
         &self,

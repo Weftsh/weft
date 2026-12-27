@@ -4,11 +4,13 @@
 use std::slice::from_ref;
 use std::sync::Arc;
 
-use weft_domain::machine_name;
-use weft_ports::ProviderError;
+use weft_domain::{Move, Spread, machine_name};
+use weft_ports::{MoveStore, ProviderError, SpreadStore};
+use weft_testkit::gone_projects::{booking, spreading};
+use weft_testkit::project_store::project;
 
 use super::*;
-use crate::autoscale_reads::{OLD_AFTER, PoolRows};
+use crate::autoscale_reads::{AppRows, OLD_AFTER, PoolRows};
 
 /// Just short of `OLD_AFTER`.
 const FRESH: Duration = Duration::from_millis(4_999);
@@ -28,6 +30,47 @@ impl World {
     async fn read_at(&self, clock: &ManualClock, teams: &[TeamId]) -> Result<PoolRows, AutoscaleError> {
         PoolRows::read(&self.clouds, &self.servers, &self.activity, clock, teams).await
     }
+
+    /// `read_at`, with where apps are, as a pass reads it.
+    pub(super) async fn read_with_apps(&self, teams: &[TeamId]) -> Result<PoolRows, AutoscaleError> {
+        let since = self.clock.now();
+        let spreads = self.servers.spreads().await?;
+        let rows = self.read_at(&self.clock, teams).await?;
+        let apps = AppRows::read(&self.projects, &self.servers, spreads, teams).await?;
+        Ok(rows.with_apps(apps, since))
+    }
+
+    /// `team` has `srv_own_*`, `srv_to_*` and `srv_spread_*`. The first runs `[mover, spreads, stray]` MB: an app booked to
+    /// move to the second, one that spreads to the third, and one of a project that no store has.
+    async fn runs_everywhere(&self, team: &TeamId, [mover, spreads, stray]: [u64; 3]) {
+        let now = self.clock.now();
+        let [own, to, third] = ["own", "to", "spread"].map(|name| id(&format!("srv_{name}_{team}")));
+        for server in [&own, &to, &third] {
+            let report = AgentReport { takes_memory: true, ..AgentReport::new("0.1.0", Some(4096)) };
+            assert!(self.servers.seen(server, team, &report, now).await.unwrap());
+        }
+        let [mover, spreads, _] =
+            [("mover", mover), ("spreads", spreads), ("stray", stray)].map(|(name, mb)| {
+                let app = ProjectId::parse(&format!("prj_{name}_{team}")).unwrap();
+                if name != "stray" {
+                    block_on(self.projects.create(project(app.as_str(), team.as_str(), name))).unwrap();
+                }
+                let placed = Placement {
+                    project: app,
+                    environment: EnvTarget::Production,
+                    server: own.clone(),
+                    memory_mb: mb,
+                    placed_at: now,
+                };
+                block_on(self.servers.place_regardless(placed.clone())).unwrap();
+                placed
+            });
+        let spread = Spread { team: team.clone(), server: third, ..spreading(&spreads.project) };
+        assert!(self.servers.spread(spread, Timestamp::from_millis(0)).await.unwrap());
+        let moving =
+            Move { team: team.clone(), from: own, to, memory_mb: mover.memory_mb, ..booking(&mover.project) };
+        assert!(self.servers.book(moving).await.unwrap());
+    }
 }
 
 /// The pool holds more than it needs: a look that knows the server for a drained one destroys it, and one that takes it
@@ -45,7 +88,7 @@ fn a_look_goes_by_the_rows_it_is_handed_until_they_are_five_seconds_old() {
         let before = world.clouds.looks();
         let again = || world.read_at(&world.clock, from_ref(&world.team));
         let looked =
-            block_on(world.autoscaling().tick_on(rows, again, |_| Some(&world.cloud), &test_release()))
+            block_on(world.autoscaling().tick_on(&rows, again, |_| Some(&world.cloud), &test_release()))
                 .unwrap();
         let said: Vec<&str> = looked.wrote.iter().map(|entry| entry.what.as_str()).collect();
         let destroyed = format!("destroyed {} in hetzner", made.id);
@@ -88,7 +131,7 @@ fn the_pool_is_weighed_by_rows_read_again_where_the_upkeep_took_five_seconds() {
         let autoscaling = Autoscaling { clock: &*clock, ..world.autoscaling() };
         let again = || world.read_at(&clock, from_ref(&world.team));
         let looked =
-            block_on(autoscaling.tick_on(rows, again, |_| Some(&world.cloud), &test_release())).unwrap();
+            block_on(autoscaling.tick_on(&rows, again, |_| Some(&world.cloud), &test_release())).unwrap();
         assert_eq!(looked.failed, [""; 0], "after {passed:?}");
         assert!(looked.wrote[0].what.starts_with(&format!("retired {}, which", kept.id)), "{looked:?}");
         let rest: Vec<&str> = looked.wrote[1..].iter().map(|entry| entry.what.as_str()).collect();
@@ -126,7 +169,7 @@ fn what_was_said_of_the_pool_is_not_said_again_after_a_slow_upkeep() {
                 let autoscaling = Autoscaling { clock: &*clock, ..world.autoscaling() };
                 let again = || world.read_at(&clock, from_ref(&world.team));
                 let looked =
-                    block_on(autoscaling.tick_on(rows, again, |_| Some(&world.cloud), &test_release()))
+                    block_on(autoscaling.tick_on(&rows, again, |_| Some(&world.cloud), &test_release()))
                         .unwrap();
                 assert_eq!(looked.failed, [""; 0], "{mode:?} after {passed:?}");
                 looked.wrote.into_iter().map(|entry| entry.what).collect::<Vec<_>>()
@@ -152,4 +195,72 @@ fn rows_never_print_what_they_hold() {
     let (token, said) = (format!("{:?}", account.sealed_token), format!("{rows:?}"));
     assert!(!account.sealed_token.is_empty() && !said.contains(&token), "{said}");
     assert_eq!(said, format!("PoolRows {{ read_at: {:?}, .. }}", world.clock.now()));
+}
+
+/// The project of the other team's is on a server that no record names: it is still that team's by its project.
+#[test]
+fn each_team_is_handed_its_own_apps_and_its_pool_has_their_room_alone() {
+    let world = World::new(4096, "2", ScalingMode::On);
+    let teams = ["team_a", "team_b"].map(|id| TeamId::parse(id).unwrap());
+    let sizes = [[600, 1000, 50], [700, 1100, 60]];
+    for (team, sizes) in teams.iter().zip(sizes) {
+        block_on(world.runs_everywhere(team, sizes));
+        block_on(world.projects.create(project(&format!("prj_away_{team}"), team.as_str(), "away"))).unwrap();
+        let away = Placement {
+            project: ProjectId::parse(&format!("prj_away_{team}")).unwrap(),
+            environment: EnvTarget::Production,
+            server: id("srv_nobodys"),
+            memory_mb: 512,
+            placed_at: world.clock.now(),
+        };
+        block_on(world.servers.place_regardless(away)).unwrap();
+    }
+    let rows = block_on(world.read_with_apps(&teams)).unwrap();
+    let one = block_on(world.read_with_apps(from_ref(&teams[0]))).unwrap().apps.unwrap();
+    assert!(one.projects.len() == 3 && one.projects.iter().all(|p| p.team == teams[0]), "{:?}", one.projects);
+    for (team, [mover, spreads, stray]) in teams.iter().zip(sizes) {
+        let part = rows.of(team);
+        let of = |name: &str| format!("prj_{name}_{team}");
+        let apps = part.apps.as_ref().unwrap();
+        let mut placed: Vec<_> = apps.placements.iter().map(|p| p.project.to_string()).collect();
+        placed.sort();
+        assert_eq!(placed, ["away", "mover", "spreads", "stray"].map(of), "{team}");
+        let mut known: Vec<_> = apps.projects.iter().map(|p| p.id.to_string()).collect();
+        known.sort();
+        assert_eq!(known, ["away", "mover", "spreads"].map(of), "{team}");
+
+        let autoscaling = Autoscaling { team, ..world.autoscaling() };
+        let (_, whereabouts) = block_on(autoscaling.located(part.apps)).unwrap();
+        let now = world.clock.now();
+        let pool = pool_of(0, &[], &part.records, &whereabouts, None, Waiting::default(), now);
+        let servers: Vec<_> =
+            pool.servers.iter().map(|s| (s.id.to_string(), s.memory_reserved_mb, s.apps)).collect();
+        let on = |name: &str| format!("srv_{name}_{team}");
+        let expected =
+            [(on("own"), mover + spreads + stray, 3), (on("spread"), spreads, 1), (on("to"), mover, 0)];
+        assert_eq!(servers, expected);
+        assert_eq!(pool.spreads.iter().map(|s| s.server.to_string()).collect::<Vec<_>>(), [on("spread")]);
+        assert_eq!(pool.under_way.len(), 1, "{team}: {:?}", pool.under_way);
+        let alone = block_on(autoscaling.moving().whereabouts()).unwrap();
+        assert_eq!(alone.placements, whereabouts.placements, "read for {team} alone");
+        assert_eq!((alone.spreads, alone.moving), (whereabouts.spreads, whereabouts.moving), "{team}");
+    }
+}
+
+/// The app that filled the pool is deleted after the pass read it.
+#[test]
+fn a_look_goes_by_where_apps_were_until_that_is_five_seconds_old() {
+    for (passed, read_again) in [(FRESH, false), (OLD_AFTER, true)] {
+        let world = World::new(1024, "2", ScalingMode::On);
+        world.place("prj_1", 1000);
+        let rows = block_on(world.read_with_apps(from_ref(&world.team))).unwrap();
+        world.servers.forget_project(&ProjectId::parse("prj_1").unwrap());
+        world.clock.advance(passed);
+        let again = || world.read_with_apps(from_ref(&world.team));
+        let looked =
+            block_on(world.autoscaling().tick_on(&rows, again, |_| Some(&world.cloud), &test_release()))
+                .unwrap();
+        assert_eq!((looked.wrote.len(), looked.failed.len()), (usize::from(!read_again), 0), "{looked:?}");
+        assert_eq!(world.machines(), usize::from(!read_again), "after {passed:?}");
+    }
 }
