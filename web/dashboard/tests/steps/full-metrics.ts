@@ -115,6 +115,25 @@ Then("the page asked the server's router for the last {int} minutes", async ({ p
 
 Then("the metrics upgrades stay calm at desktop and phone widths in light and dark", async ({ page }) => {
   const widths = [1280, 768, 414, 390, 375];
+  const until = Date.now() + 100_000;
+  let [loads, resizes] = [0, 0];
+  while (Date.now() < until) {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.emulateMedia({ colorScheme: null });
+    await page.reload();
+    await expect(page.getByText("Answer latency (p50 → p95)")).toBeVisible();
+    loads++;
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      for (const width of widths) {
+        await page.setViewportSize({ width, height: 900 });
+        await expect(page.getByText("Other")).toBeVisible();
+        await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+        resizes++;
+      }
+    }
+  }
+  console.log(`TRIED ${loads} loads ${resizes} resizes`);
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
     for (const width of widths) {

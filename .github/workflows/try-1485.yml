@@ -1,0 +1,67 @@
+# Throwaway: tries to meet the hang of issue 1485 on GitHub's runner. Never merged.
+name: Try 1485
+on:
+  push:
+    branches: [claude/issue-1485-try-on-runner]
+permissions:
+  contents: read
+jobs:
+  names:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version-file: web/.node-version }
+      - run: corepack enable && cd web && pnpm install --frozen-lockfile | tail -2
+      - name: The reader under this kernel's rules
+        env: { CHROME_PATH: /usr/bin/google-chrome }
+        run: |
+          cat /proc/sys/kernel/yama/ptrace_scope; id -u
+          cd web/dashboard
+          cat > show.mjs <<'X'
+          import { chromium } from "@playwright/test";
+          import { whatChromeDoes } from "./tests/unanswered.ts";
+          const b = await chromium.launch({ executablePath: process.env.CHROME_PATH, args: ["--no-sandbox", "--remote-debugging-port=4699"] });
+          const p = await b.newPage();
+          await p.route("**/*", (r) => r.request().url().endsWith("/never") ? undefined : r.fulfill({ contentType: "text/html", body: "<title>x</title>" }));
+          await p.goto("http://made.up/");
+          const asked = p.waitForRequest("**/never");
+          p.evaluate("const r = new XMLHttpRequest(); r.open('GET', '/never', false); r.send();").catch(() => {});
+          await asked;
+          for (const l of await whatChromeDoes(4699)) console.log(l);
+          await b.close();
+          X
+          node show.mjs | tee said.txt
+          node --test tests/browser/unanswered.test.ts | tail -60
+      - name: Names for the addresses
+        if: always()
+        run: |
+          v=$(google-chrome --version | grep -oE '[0-9.]+' | head -1); echo "$v"
+          curl -sSfL -o s.zip "https://edgedl.me.gvt1.com/chrome/linux/symbols/google-chrome-debug-info-linux64-$v.zip" && ls -la s.zip && unzip -q s.zip -d s && find s -type f | xargs ls -la
+          f=$(find s -type f -name 'chrome*' -size +100M | head -1); readelf -n "$f" | grep Build; readelf -n /opt/google/chrome/chrome | grep Build
+          which addr2line llvm-symbolizer; ls /usr/bin/llvm-symbolizer* || true
+          grep -oE 'chrome\+0x[0-9a-f]+' web/dashboard/said.txt | sort -u | sed 's/chrome+//' > at.txt; wc -l at.txt
+          s=$(ls /usr/bin/llvm-symbolizer* | head -1); grep '^threads: renderer [0-9]* chrome:' web/dashboard/said.txt | while read -r l; do echo "== ${l:0:60}"; echo "$l" | grep -oE 'chrome\+0x[0-9a-f]+' | sed 's/chrome+//' | "$s" --obj="$f" --no-inlines --functions=short | grep -v '^$' | paste - - | head -40; done
+  hang:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix: { n: [1, 2, 3, 4, 5, 6, 7, 8] }
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with: { persist-credentials: false }
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with: { shared-key: ci-dashboard, save-if: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version-file: web/.node-version }
+      - run: cargo build -q -p weft-control-plane & corepack enable && cd web && pnpm install --frozen-lockfile | tail -2 && cd dashboard && pnpm build | tail -2 && wait $!
+      - name: Load and resize, three side by side
+        env: { CHROME_PATH: /usr/bin/google-chrome }
+        run: |
+          cd web/dashboard && npx bddgen
+          for s in 1 2 3; do WEFT_TEST_SHARD=$s npx playwright test --timeout 130000 --repeat-each 12 --grep "Slowest bars" > ../../l$s 2>&1 & done; wait
+          cd ../..; grep -hE 'TRIED|What the browser|^  (version|browser|page|processes|threads):|passed|failed' l1 l2 l3
+          awk '/TRIED/ {l+=$2; r+=$4} END {print "TOTAL", l, "loads", r, "resizes"}' l1 l2 l3
