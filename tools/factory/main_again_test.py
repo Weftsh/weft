@@ -199,6 +199,13 @@ class ARedRun(MainAgain):
         self.assertEqual(self.summary.read_text(encoding="utf-8").split(), said.split())
         self.assertFalse([post for post in self.hub.asked if post.startswith("POST") and "/issues" in post])
 
+    def test_each_way_nextest_says_that_a_test_failed_is_read(self):
+        lines = (Path(__file__).parent / "nextest_lines_test.txt").read_text(encoding="utf-8").splitlines()
+        listed = lines[next(at for at, line in enumerate(lines) if line.startswith("     Summary [")) + 1 : -1]
+        self.hub.log = "".join(f"2026-12-24T10:02:42.5Z {line}\n" for line in lines)
+        named = ", ".join(f"test `{line.split(') ')[1]}`" for line in listed)
+        self.assertIn(f"- `rust (2/2)`: step `The rust (2/2)`, {named}\n", self.ran(self.hub.red()))
+
     def test_a_log_that_names_no_test_or_does_not_come_leaves_the_step(self):
         self.hub.log = "2026-12-24T10:00:00Z ##[error]GitHub answered 403\n"
         self.assertIn("- `rust (2/2)`: step `The rust (2/2)`\n", self.ran(self.hub.red()))

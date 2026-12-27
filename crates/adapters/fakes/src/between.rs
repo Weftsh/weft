@@ -5,6 +5,8 @@
 use std::fmt;
 use std::sync::Mutex;
 
+use weft_domain::{Placement, TeamId};
+
 use crate::lock;
 use crate::reads::Reads;
 use crate::servers::MemoryServers;
@@ -83,5 +85,15 @@ impl MemoryServers {
             change(self);
         }
         read
+    }
+
+    /// The placements on `team`'s servers: one read, of no other team's rows.
+    pub(crate) fn placed_in(&self, team: &TeamId) -> Vec<Placement> {
+        let placed = {
+            let servers = lock(&self.0);
+            let theirs = |p: &&Placement| servers.get(&p.server).is_some_and(|s| &s.team == team);
+            lock(&self.2).values().filter(theirs).cloned().collect()
+        };
+        self.then_changed(placed)
     }
 }

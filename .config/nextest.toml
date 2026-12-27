@@ -1,0 +1,9 @@
+experimental = ["setup-scripts"]
+
+# The tests of what people run on a Mac get a temporary folder that is a link, as a Mac's is: the script says why.
+[scripts.setup.linked-tmp]
+command = "sh tools/lib/linked-tmp.sh"
+
+[[profile.default.scripts]]
+filter = "package(xtask) or package(weft-cli) or package(weft-folders)"
+setup = "linked-tmp"

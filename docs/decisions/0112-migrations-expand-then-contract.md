@@ -40,8 +40,12 @@ refuses to start against one whose file has changed since. What does the lint ho
   - So a live database runs them in the order they were merged, and an empty one in the order of their numbers. A
     migration that needs another with a higher number fails every Postgres test on its branch, as those begin with an
     empty database. It then takes its pull request's number, which is higher.
-  - Two that each replace the same constraint would leave the one that ran last, and nothing checks that: whoever
-    writes the second one keeps what the first allows.
+  - That test sees nothing where a statement passes whatever is there. `DROP INDEX IF EXISTS x`, merged after the
+    migration with a higher number that makes `x`, does nothing in an empty database and drops it in a live one. So the
+    lint refuses `IF EXISTS`, `IF NOT EXISTS` and `CREATE OR REPLACE` past 0135, in a contract migration too.
+  - Two that each replace the same constraint would leave the one that ran last, and each passes alone. So the merger
+    (`tools/factory/merge.py`) merges no pull request with a new migration while `main` has one that its CI did not see:
+    it merges `main` in first, and CI runs the two together. Whoever does that keeps what the first allows.
 - **Nobody lists them** (changed 25 December 2026): `crates/adapters/postgres/build.rs` makes the list from the files,
   so a file that is there runs, under its own number.
 - **A migration the base has is never edited or removed.** `cargo xtask affected` and CI (which run the gates on
@@ -58,6 +62,6 @@ refuses to start against one whose file has changed since. What does the lint ho
 ## Where it stands
 
 Built. The lint's tests try each refused statement, the widening patterns the repo uses, the contract comment, the
-numbering and the edit check, and hold the repo's own migrations to it; taking 0022's entry out makes that test
-fail on its unique index. By hand, an edited `0003_revision_warnings.sql` stopped `cargo xtask affected` at once:
-"is edited, but origin/main has it".
+numbering, the conditional statements and the edit check, and hold the repo's own migrations to it; taking 0022's
+entry out makes that test fail on its unique index. By hand, an edited `0003_revision_warnings.sql` stopped `cargo
+xtask affected` at once: "is edited, but origin/main has it".

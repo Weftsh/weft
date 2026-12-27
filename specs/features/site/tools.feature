@@ -69,6 +69,14 @@ Feature: weft.sh tools: what each works out, for a person on its page and for an
       """
     Then the vercel.json check names supported "rewrites", mapped "regions", unsupported "kv", and source "agent-api"
 
+  Scenario: The vercel.json check API refuses a file that a deploy refuses, in the deploy's words
+    When an agent posts JSON to "/api/tools/vercel-json-check" with body:
+      """
+      { "vercel_json": { "crons": [{ "path": "/a", "schedule": "daily" }], "cleanUrls": true } }
+      """
+    Then the vercel.json check gives grade "F" for "crons", saying "`daily` is not a cron schedule"
+    And it still lists "cleanUrls" as supported
+
   Scenario: A bad vercel.json check body is refused with schema hints
     When an agent posts JSON to "/api/tools/vercel-json-check" with body:
       """

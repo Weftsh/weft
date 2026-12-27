@@ -4,33 +4,8 @@
 
 use std::path::Path;
 
+use super::web_reads::{answers_the_site, folder, from_root, paths_after, read_by_the_site};
 use super::*;
-
-/// `path`, as a file in the folder `dir` writes it (`../../tools/x.mjs`), from the repository's root; `None` when it
-/// leaves the repository.
-fn from_root(dir: &str, path: &str) -> Option<String> {
-    let mut parts: Vec<&str> = dir.split('/').collect();
-    for part in path.split('/') {
-        match part {
-            "." => {}
-            ".." => {
-                parts.pop()?;
-            }
-            name => parts.push(name),
-        }
-    }
-    Some(parts.join("/"))
-}
-
-fn folder(file: &str) -> &str {
-    file.rsplit_once('/').map_or("", |(dir, _)| dir)
-}
-
-/// What stands in `text` after each `before`, up to the first character no path here holds.
-fn paths_after<'a>(text: &'a str, before: &str) -> Vec<&'a str> {
-    let ends = |c: char| c.is_whitespace() || "\"'`?$".contains(c);
-    text.split(before).skip(1).filter_map(|rest| rest.split(ends).next()).collect()
-}
 
 /// The scripts a Playwright config in `dir` starts from `tools/`, and what each imports from its own folder, by way of
 /// one another too.
@@ -116,36 +91,27 @@ fn a_stand_in_is_found_by_the_config_that_starts_it_and_by_every_import_on_the_w
     assert!(stand_ins("web/dashboard", "command: start(PAY)", |_| String::new()).is_empty());
 }
 
-/// The files outside `web/` that the site's pages, scripts and tests name by a relative path.
-fn read_by_the_site(root: &Path) -> BTreeSet<String> {
-    let tracked: BTreeSet<String> = crate::scan::repo_files(root).expect("ls-files").into_iter().collect();
-    let code = |file: &&String| {
-        file.starts_with("web/site/") && [".ts", ".mjs", ".astro"].iter().any(|end| file.ends_with(end))
-    };
-    let mut read = BTreeSet::new();
-    for file in tracked.iter().filter(code) {
-        let Ok(text) = std::fs::read_to_string(root.join(file)) else { continue };
-        let named = paths_after(&text, "\"../").into_iter().filter_map(|rest| {
-            from_root(folder(file), &format!("../{rest}")).filter(|path| !path.starts_with("web/"))
-        });
-        read.extend(named.filter(|path| tracked.contains(path)));
-    }
-    read
+/// The repository's files, and how to read one of them.
+fn repository() -> (Vec<String>, impl Fn(&str) -> Option<String>) {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let tracked = crate::scan::repo_files(&root).expect("ls-files");
+    (tracked, move |file: &str| std::fs::read_to_string(root.join(file)).ok())
 }
 
 #[test]
 fn every_file_outside_web_that_the_site_reads_runs_the_sites_gate() {
-    let read = read_by_the_site(&Path::new(env!("CARGO_MANIFEST_DIR")).join(".."));
+    let (tracked, text) = repository();
+    let read = read_by_the_site(&tracked, text);
     for known in [
         "docs/openapi.json",
         "bins/cli/src/site_tools.txt",
         "crates/domain/src/cron_answers.json",
         ".github/deploy/Caddyfile",
     ] {
-        assert!(read.contains(known), "{known} is read by the site, and not found in {read:?}");
+        assert!(read.contains_key(known), "{known} is read by the site, and not found in {read:?}");
     }
     let forgotten: Vec<&String> =
-        read.iter().filter(|file| plan_for(&files(&[file.as_str()]), &workspace()).site.is_none()).collect();
+        read.keys().filter(|file| plan_for(&files(&[file.as_str()]), &workspace()).site.is_none()).collect();
     assert!(
         forgotten.is_empty(),
         "web/site reads {forgotten:?}, and a change to one alone does not run its gate: add it to `SITE_INPUTS` in \
@@ -153,53 +119,11 @@ fn every_file_outside_web_that_the_site_reads_runs_the_sites_gate() {
     );
 }
 
-/// The control plane's code that answers the site's pages, which the site's gate starts it for: the files beside the one
-/// that names the paths they fetch (`"/api/tools/vps-size"`), and the adapters those hand their answer on from.
-fn answers_the_site(root: &Path) -> BTreeSet<String> {
-    let read =
-        |file: &str| std::fs::read_to_string(root.join(file)).unwrap_or_else(|e| panic!("{file}: {e}"));
-    let config = read("web/site/playwright.config.ts");
-    assert_eq!(
-        paths_after(&config, "target/debug/"),
-        ["weft-control-plane"],
-        "web/site/playwright.config.ts starts other programs now: teach `answers_the_site` where their code is"
-    );
-    let tracked = crate::scan::repo_files(root).expect("ls-files");
-    let code: Vec<(&str, String)> = tracked
-        .iter()
-        .filter(|file| file.starts_with("bins/control-plane/src/") && file.ends_with(".rs"))
-        .filter(|file| !file.ends_with("tests.rs"))
-        .map(|file| (file.as_str(), read(file)))
-        .collect();
-    let mut answers = BTreeSet::new();
-    for script in tracked.iter().filter(|file| file.starts_with("web/site/src/")) {
-        let Ok(text) = std::fs::read_to_string(root.join(script)) else { continue };
-        for path in paths_after(&text, "fetch(\"/api/") {
-            let named = format!("\"/api/{path}\"");
-            let (route, _) = code.iter().find(|(_, text)| text.contains(&named)).unwrap_or_else(|| {
-                panic!("{script} fetches {named}, which no file of the control plane names")
-            });
-            for (file, text) in code.iter().filter(|(file, _)| folder(file) == folder(route)) {
-                answers.insert((*file).to_owned());
-                let adapters = text.lines().filter_map(|line| line.strip_prefix("use weft_adapter_"));
-                // PostHog's counts a call and answers nothing.
-                for name in
-                    adapters.filter_map(|line| line.split("::").next()).filter(|name| *name != "posthog")
-                {
-                    let lib = format!("crates/adapters/{}/src/lib.rs", name.replace('_', "-"));
-                    assert!(tracked.contains(&lib), "{file} uses weft_adapter_{name}, and there is no {lib}");
-                    answers.insert(lib);
-                }
-            }
-        }
-    }
-    answers
-}
-
 #[test]
 fn what_answers_the_sites_pages_runs_the_sites_gate_and_moves_no_page() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    let answers = answers_the_site(&root);
+    let (tracked, text) = repository();
+    let (answers, unread) = answers_the_site(&tracked, &text);
+    assert!(unread.is_empty(), "{unread:?}");
     for known in [
         "bins/control-plane/src/http/tools/vps_size.rs",
         "bins/control-plane/src/http/tools/domain_check.rs",
@@ -215,8 +139,7 @@ fn what_answers_the_sites_pages_runs_the_sites_gate_and_moves_no_page() {
          it to `SITE_INPUTS` in xtask/src/affected_web.rs"
     );
     // Lighthouse serves the built pages with no control plane, and measures none that asks one.
-    let measured =
-        std::fs::read_to_string(root.join("web/site/tests/lighthouse.mjs")).expect("lighthouse.mjs");
+    let measured = text("web/site/tests/lighthouse.mjs").expect("lighthouse.mjs");
     assert!(!measured.contains("\"/tools"), "Lighthouse measures a tool's page now: say so in `ONE_PAGE`");
     for file in &answers {
         assert_eq!(

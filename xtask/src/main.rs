@@ -7,6 +7,8 @@ mod app_sdk;
 mod architecture;
 mod astro_css;
 mod background;
+#[cfg(test)]
+mod branch_rules_tests;
 mod build_time;
 mod changelog;
 mod containers;

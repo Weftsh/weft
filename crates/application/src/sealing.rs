@@ -84,7 +84,7 @@ impl<
                 return Ok(true);
             }
         }
-        let arriving = self.servers.moving().await?.iter().any(|m| {
+        let arriving = self.servers.moving_in(&project.team).await?.iter().any(|m| {
             m.phase.holds_room() && m.project == project.id && m.environment == environment && &m.to == server
         });
         if arriving {

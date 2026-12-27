@@ -23,6 +23,9 @@ use super::super::teams::plane;
 use crate::http::router;
 use crate::state::{AppState, Postgres};
 
+#[path = "database_trips_servers_teams_tests.rs"]
+mod servers;
+
 /// One team, whose server `srv_<name>_1` its apps are placed on, and `srv_<name>_2`.
 struct Team<'a> {
     state: &'a AppState<Postgres>,
@@ -174,13 +177,17 @@ async fn each_of_two_teams_builds_its_own_new_app_and_its_own_moving_one_where_t
 /// app's placement and move, by its project, which the relay's first words of it stop short of.
 const OF_ONE_APP: &str = "SELECT p.server, p.memory_mb, (SELECT to_server FROM moves W";
 
+/// How the look at whether one server may retire begins (`ServerStore::retire`): whether anything is on it, which is one
+/// yes or no about that server, though of its moves the phase is asked first.
+const OF_ONE_SERVER: &str = "SELECT EXISTS (SELECT 1 FROM placements WHERE server = $1) O";
+
 /// The tables of what is placed, spread and moving that were read since `relay` was last taken from, each by a team, its
 /// projects or one server, or one move by its id.
 fn read_by_team(relay: &Relay, when: &str) -> BTreeSet<&'static str> {
     let mut read = BTreeSet::new();
     for trip in relay.take().trips {
         let Trip::Ran(words) = trip else { continue };
-        if words.starts_with(OF_ONE_APP) {
+        if words.starts_with(OF_ONE_APP) || words.starts_with(OF_ONE_SERVER) {
             continue;
         }
         for table in ["placements", "spreads", "moves"] {

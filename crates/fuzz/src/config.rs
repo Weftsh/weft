@@ -1,6 +1,7 @@
 //! A repository's deploy files, as a build reads them: whatever a file holds, it reads or is refused with a message,
 //! and the routes it gives are compiled and walked as the router would walk them. What is said of it, a deploy's
 //! warnings and weft.sh's compatibility report, stays small whatever it holds: a file once had 149 MB said of 64 KB.
+//! The report calls a `vercel.json` refused exactly when a deploy refuses it.
 
 use weft_adapter_config_dockerfile::Dockerfile;
 use weft_adapter_config_procfile::Procfile;
@@ -35,6 +36,7 @@ pub fn config_files(data: &[u8]) {
             return;
         }
     };
+    let refused = !matches!(&spec, Ok(Some(spec)) if RouteTable::compile(spec).is_ok());
     if let Ok(Some(spec)) = spec {
         assert!(spec.warnings.len() <= MOST_WARNINGS, "{} warnings", spec.warnings.len());
         for warning in &spec.warnings {
@@ -43,13 +45,17 @@ pub fn config_files(data: &[u8]) {
         walk(&spec);
     }
     if path == "vercel.json"
-        && let Ok(document) = serde_json::from_slice(file)
+        && let Ok(document) = serde_json::from_slice::<serde_json::Value>(file)
     {
         let report = analyze(&document);
         for notes in [&report.supported, &report.mapped, &report.warnings, &report.unsupported] {
             assert!(notes.len() <= MOST_NOTES, "{} notes", notes.len());
             assert!(notes.iter().all(|FeatureNote { path, message, .. }| short(path) && short(message)));
         }
+        let stops = report.fatal.as_ref();
+        assert!(stops.is_none_or(|FeatureNote { path, message, .. }| short(path) && short(message)));
+        let unread = report.warnings.iter().any(|note| note.message.starts_with("too much to check"));
+        assert!(unread || !document.is_object() || stops.is_some() == refused, "{refused}: {report:?}");
     }
 }
 

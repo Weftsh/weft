@@ -6,7 +6,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use sqlx::PgPool;
+use sqlx::pool::PoolConnection;
+use sqlx::{Error, PgPool, Postgres};
 use tokio::time::{sleep, timeout};
 
 use crate::shares::Shares;
@@ -69,13 +70,41 @@ pub(crate) async fn quiet_beside(stores: &PgStores, used: u32, many: u32) {
     settled.unwrap_or_else(|_| panic!("{} open, {} idle", stores.pool.size(), stores.pool.pool().num_idle()));
 }
 
+/// Waits, no longer than a call does for a place, until no more than `many` have one: a silent connection's place is
+/// free again. One that is still opening has a place too, so how long that takes is no part of this wait. `many` is
+/// never what the pool keeps: sqlx looks at how many there are and then counts another, so two that refill it at once
+/// open more, and those stay.
+pub(crate) async fn freed(stores: &PgStores, many: u32, gives_up: Duration) {
+    let freed = async {
+        while stores.pool.size() > many {
+            sleep(Duration::from_millis(5)).await;
+        }
+    };
+    let freed = timeout(gives_up, freed).await;
+    freed.unwrap_or_else(|_| panic!("a place is not free: {} are taken, not {many}", stores.pool.size()));
+}
+
+/// Holds every connection there may be at the same time. One that was not opened in the time a call has is asked for
+/// again: how long that takes is the machine's to say, and a place that is kept from others is never had.
+pub(crate) async fn hold_all(stores: &PgStores) -> Vec<PoolConnection<Postgres>> {
+    let mut held = Vec::new();
+    let holds = async {
+        while held.len() < stores.shares.all() as usize {
+            match stores.pool.pool().acquire().await {
+                Ok(connection) => held.push(connection),
+                Err(Error::PoolTimedOut) => {}
+                Err(error) => panic!("{error}"),
+            }
+        }
+    };
+    let holds = timeout(SOON, holds).await;
+    assert!(holds.is_ok(), "{} of {} can be had", held.len(), stores.shares.all());
+    held
+}
+
 /// Opens every connection there may be, and gives them all back.
 pub(crate) async fn open_all(stores: &PgStores) {
-    let mut held = Vec::new();
-    for _ in 0..stores.shares.all() {
-        held.push(stores.pool.pool().acquire().await.unwrap());
-    }
-    drop(held);
+    drop(hold_all(stores).await);
     quiet(stores, stores.shares.all()).await;
 }
 

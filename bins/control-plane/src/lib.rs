@@ -68,6 +68,7 @@ pub mod rekeying;
 pub mod release_key;
 pub mod reputation;
 mod requests;
+mod routing_openers_reads;
 mod routing_reads;
 mod scopes;
 pub mod secret_keys;
