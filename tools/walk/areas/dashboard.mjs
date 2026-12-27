@@ -90,6 +90,21 @@ await step("the lines under Worth doing next pass over a project that runs only 
   await page.context().close();
   await own.weft("projects delete crew", { code: 0 });
 }, { timeout: 170_000 });
+await step("the freeze line under Worth doing next passes over a static site listed first, which the custom domain line leads to", async () => {
+  await repo("flyer", { "index.html": "<h1>flyer</h1>\n" });
+  await own.weft("projects create flyer --repo acme/flyer", { code: 0 });
+  equal((await deploy("flyer", [], { token: own.token, as: "da-own" })).running?.site?.kind, "files", "what the API says it runs");
+  const page = await person();
+  await quietly(() => signIn(page, "da-own"));
+  await page.goto(`${CP}/`);
+  const next = page.locator("section", { hasText: "Worth doing next" });
+  await page.getByRole("link", { name: "flyer", exact: true }).waitFor();
+  for (const [line, at] of [["Add a custom domain", "flyer&tab=domains"], ["Freeze production when idle", "gallery&tab=settings"]]) {
+    equal(await next.getByRole("link", { name: line, exact: true }).getAttribute("href"), `/project/?name=${at}`, line);
+  }
+  await page.context().close();
+  await own.weft("projects delete flyer", { code: 0 });
+}, { timeout: 170_000 });
 await step("a page left for hours and opened again while its answer is slow says how old it is, until that is in", async () => {
   const back = await person({ width: 375, height: 800 });
   await back.clock.install();
