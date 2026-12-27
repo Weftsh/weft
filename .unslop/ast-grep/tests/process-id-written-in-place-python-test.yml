@@ -10,6 +10,8 @@ valid:
   # Printed, not kept in a file.
   - |
     A = 'echo "$$"; read -r _ >"$FAKE/said"'
+  - |
+    A = 'echo "$$" >&2; wait'
 invalid:
   # As they stood on main at 78e804d5 (#1506).
   - |
@@ -27,3 +29,9 @@ invalid:
   # At the end of the string.
   - |
     A = 'sleep 60 & echo $! > pid'
+  # The last command of a case arm, with nothing but `;;` after it.
+  - |
+    A = """case "$x" in *) echo "$$" >"$FAKE/pid" ;; esac"""
+  # Over a file that is there.
+  - |
+    A = 'echo "$$" >|"$FAKE/pid"; wait'
