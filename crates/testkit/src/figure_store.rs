@@ -10,6 +10,10 @@ use weft_ports::{MoveStore, ServerStore};
 
 use crate::server_store::{ours, server};
 
+#[path = "figure_store_moving.rs"]
+mod moving;
+pub use moving::*;
+
 fn at(ms: u64) -> Timestamp {
     Timestamp::from_millis(ms)
 }
@@ -319,7 +323,13 @@ macro_rules! figure_store_contract {
                 sets_nothing_less_aside_while_a_move_holds_room,
                 a_figure_that_is_set_aside_already_is_owed_to_nobody,
                 a_live_deploy_changes_nothing_while_nobody_has_the_say,
-                of_control_planes_that_settle_a_figure_at_once_one_changes_it);
+                of_control_planes_that_settle_a_figure_at_once_one_changes_it,
+                gives_the_server_an_app_leaves_for_memory_none_of_its_deploys,
+                gives_the_target_of_a_move_for_memory_the_booked_figure,
+                hands_a_deploy_out_as_before_once_a_move_for_memory_has_switched,
+                hands_a_deploy_out_as_before_once_a_move_for_memory_is_cancelled,
+                sets_no_booked_figure_aside_for_a_deploy_whose_move_for_memory_was_cancelled,
+                a_spread_gets_what_its_home_moved_for_or_leaves_as_the_deploy_is_handed_out);
         }
     };
     ($make:expr) => {
@@ -344,7 +354,13 @@ macro_rules! figure_store_contract {
                 sets_nothing_less_aside_while_a_move_holds_room,
                 a_figure_that_is_set_aside_already_is_owed_to_nobody,
                 a_live_deploy_changes_nothing_while_nobody_has_the_say,
-                of_control_planes_that_settle_a_figure_at_once_one_changes_it);
+                of_control_planes_that_settle_a_figure_at_once_one_changes_it,
+                gives_the_server_an_app_leaves_for_memory_none_of_its_deploys,
+                gives_the_target_of_a_move_for_memory_the_booked_figure,
+                hands_a_deploy_out_as_before_once_a_move_for_memory_has_switched,
+                hands_a_deploy_out_as_before_once_a_move_for_memory_is_cancelled,
+                sets_no_booked_figure_aside_for_a_deploy_whose_move_for_memory_was_cancelled,
+                a_spread_gets_what_its_home_moved_for_or_leaves_as_the_deploy_is_handed_out);
         }
     };
 }

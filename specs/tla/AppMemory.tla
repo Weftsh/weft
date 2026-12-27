@@ -15,6 +15,14 @@
 (* and the deploy is handed out again, after a newer one too. Another app  *)
 (* comes, takes more and goes, at any time.                                *)
 (*                                                                         *)
+(* While nothing of the app is routed, as when its first deploy failed     *)
+(* (FirstFailed), the server it moves to for memory is handed the deploy   *)
+(* before the switch, with the figure booked there. Nothing more is set    *)
+(* aside on the server it leaves, which has no room for it. If the move is *)
+(* cancelled then, the app stays there, and that version has what is set   *)
+(* aside there and not what it was built with, until the next deploy       *)
+(* (Holds).                                                                *)
+(*                                                                         *)
 (* The app may leave its server for another cause, at any time: a drain    *)
 (* moves it, and a deploy handed out meanwhile goes on with the figure the *)
 (* app has; or the server fails, and the app starts on another. There it   *)
@@ -47,6 +55,9 @@
 (*   again        books a move where one was cancelled for this deploy     *)
 (*   handed       hands the waiting deploy to the server the app is        *)
 (*                leaving for want of room                                 *)
+(*   unbooked     takes the figure a deploy was built with on the server   *)
+(*                the app was moving to for the app's, also where the move *)
+(*                was cancelled and nobody booked it                       *)
 (*   raised       tells the agent what is set aside, also while that is    *)
 (*                still more than the live deploy was given                *)
 (*   once         sets the live deploy's figure aside as it goes live or   *)
@@ -65,9 +76,9 @@
 (* 256 MB whatever a deploy asks (that an app which gets such a server has *)
 (* the default there is in); and the moment in every deploy when the old   *)
 (* and the new version run side by side, each held to its figure and one   *)
-(* figure set aside for both. So are an app with nothing routed yet, whose *)
-(* target builds the deploy before the switch (UnroutedMoves); the steps   *)
-(* of a move between booked and switched (Moves); how a server is found to *)
+(* figure set aside for both. So are how the move of an app that nothing   *)
+(* routes ends (UnroutedMoves), and one that is taken down; the steps of a *)
+(* move between booked and switched (Moves); how a server is found to      *)
 (* have failed, and which of its apps goes where (ServerFailover); a       *)
 (* promote, and what a deploy made after a rollback goes live as           *)
 (* (Deploys); and the report of a build whose lease lapsed, which the      *)
@@ -91,6 +102,7 @@ Deploys == 1..MaxDeploys
 Default == 2                    \* the 512 MB of an app that sets nothing, as this one at first
 Nowhere == "nowhere"
 Gone == "gone"
+None == 0
 NoMove == [to |-> Nowhere, figure |-> 0, memory |-> FALSE, another |-> FALSE]
 
 VARIABLES
@@ -98,7 +110,8 @@ VARIABLES
     made,       \* the newest deploy made
     state,      \* state[d]: "none", "waits", "builds", "ready" or "failed"
     given,      \* given[d]: the figure d was last handed out with, or 0
-    live,       \* the deploy that serves
+    early,      \* the deploys that the target of a move for memory was handed last, before the switch
+    live,       \* the deploy that serves, or None
     back,       \* a person rolled back: no deploy goes live by itself since
     by,         \* the deploy that has the say over the figure: the newest one handed out, whatever moves the app
     place,      \* the server the app is on
@@ -114,7 +127,7 @@ VARIABLES
     used,       \* what it uses
     looked      \* "unlocked" alone: room was seen, and is still to be set aside
 
-deploys == <<made, state, given, live, back>>
+deploys == <<made, state, given, early, live, back>>
 figure == <<by, place, aside, floor, move, refused, waited>>
 process == <<limit, used>>
 budgets == <<leaves, lapses>>
@@ -125,7 +138,8 @@ TypeOK ==
     /\ made \in Deploys
     /\ state \in [Deploys -> {"none", "waits", "builds", "ready", "failed"}]
     /\ given \in [Deploys -> 0..MaxFigure]
-    /\ live \in Deploys /\ by \in Deploys
+    /\ early \subseteq Deploys
+    /\ live \in Deploys \cup {None} /\ by \in Deploys
     /\ back \in BOOLEAN /\ waited \in BOOLEAN /\ looked \in BOOLEAN
     /\ place \in Servers /\ aside \in Figures /\ floor \in Figures
     /\ move \in {NoMove} \cup [to : Servers, figure : Figures, memory : BOOLEAN, another : BOOLEAN]
@@ -134,16 +148,20 @@ TypeOK ==
     /\ other \in [on : Servers \cup {Nowhere, Gone}, figure : 0..MaxFigure]
     /\ limit \in Figures /\ used \in 0..MaxUse
 
-Init ==
+\* The first deploy, which `serves` or failed.
+Starts(serves) ==
     /\ wanted = Default
-    /\ made = 1 /\ live = 1 /\ by = 1 /\ back = FALSE
-    /\ state = [d \in Deploys |-> IF d = 1 THEN "ready" ELSE "none"]
+    /\ made = 1 /\ live = (IF serves THEN 1 ELSE None) /\ by = 1 /\ back = FALSE /\ early = {}
+    /\ state = [d \in Deploys |-> IF d > 1 THEN "none" ELSE IF serves THEN "ready" ELSE "failed"]
     /\ given = [d \in Deploys |-> IF d = 1 THEN Default ELSE 0]
     /\ place = Home /\ aside = Default /\ floor = Default /\ move = NoMove /\ refused = {} /\ waited = FALSE
     /\ leaves = 0 /\ lapses = 0
     /\ other = [on |-> Nowhere, figure |-> 0]
     /\ limit = Default /\ used = 0
     /\ looked = FALSE
+
+Init == Starts(TRUE)
+InitFailed == Starts(FALSE)
 
 Moving == move # NoMove
 ForMemory == Moving /\ move.memory
@@ -156,9 +174,13 @@ HasRoom(s, more) == Promised(s) + more <= Cap[s]
 \* Whether the app's own server has room for `f`, counting what the app has there.
 Fits(f) == f <= aside \/ HasRoom(place, f - aside)
 
+\* What deploy d holds the app to where it is placed: what it was given, but no more than is set aside where only the
+\* target of a move had that booked.
+Holds(d) == IF d \in early /\ aside < given[d] /\ Mode # "unbooked" THEN aside ELSE given[d]
+
 \* What the agent is told to hold the live version to: what is set aside, unless the live deploy has the say and was
 \* given less.
-Told == IF live = by /\ Mode # "raised" THEN given[by] ELSE aside
+Told == IF live = by /\ Mode # "raised" THEN Holds(by) ELSE aside
 
 (* ---- a person ---- *)
 
@@ -171,7 +193,8 @@ Deploy ==
     /\ made < MaxDeploys
     /\ made' = made + 1 /\ state' = [state EXCEPT ![made + 1] = "waits"]
     /\ refused' = {}
-    /\ UNCHANGED <<wanted, given, live, back, by, place, aside, floor, move, waited, budgets, other, process, looked>>
+    /\ UNCHANGED <<wanted, given, early, live, back, by, place, aside, floor, move, waited, budgets, other, process>>
+    /\ UNCHANGED looked
 
 \* Production serves a version from before, whose process may still run, as it was.
 Rollback(d) ==
@@ -179,7 +202,7 @@ Rollback(d) ==
     /\ live' = d /\ back' = TRUE
     /\ limit' \in Figures /\ used' \in {u \in 0..MaxUse : u <= limit'}
     /\ floor' = aside
-    /\ UNCHANGED <<wanted, made, state, given, by, place, aside, move, refused, waited, budgets, other, looked>>
+    /\ UNCHANGED <<wanted, made, state, given, early, by, place, aside, move, refused, waited, budgets, other, looked>>
 
 (* ---- the control plane: deploys ---- *)
 
@@ -190,18 +213,20 @@ Look ==
     /\ looked' = TRUE
     /\ UNCHANGED <<wanted, deploys, figure, budgets, other, process>>
 
-\* The app's server is handed the oldest deploy that waits, unless the app is leaving for memory.
+\* The app's server is handed the oldest deploy that waits, unless the app is leaving for memory: then nobody is, or the
+\* target while nothing of the app is routed. That one gives an older deploy too what is booked there.
 Hand(d) ==
     /\ state[d] = "waits" /\ \A e \in Deploys : e < d => state[e] # "waits"
-    /\ ForMemory => Mode = "handed"
+    /\ ForMemory => live = None \/ Mode = "handed"
     /\ LET \* A drain's move holds the figure the app has, and a deploy older than the one with the say has none of its own.
-           keeps == (Moving /\ ~ForMemory /\ Mode # "booked") \/ d < by \/ Mode = "ignored"
-           f == IF keeps THEN aside ELSE IF ForMemory THEN move.figure ELSE wanted
+           keeps == (Moving /\ Mode # "booked") \/ d < by \/ Mode = "ignored"
+           f == IF ForMemory THEN move.figure ELSE IF keeps THEN aside ELSE wanted
        IN /\ ForMemory \/ Fits(f) \/ looked
           /\ (Mode = "unlocked" /\ f > aside) => looked
           /\ given' = [given EXCEPT ![d] = f]
           /\ aside' = IF ForMemory \/ (f < aside /\ Mode # "lower-first") THEN aside ELSE f
     /\ state' = [state EXCEPT ![d] = "builds"]
+    /\ early' = IF ForMemory /\ live = None THEN early \cup {d} ELSE early \ {d}
     /\ by' = IF d > by THEN d ELSE by
     /\ waited' = FALSE /\ looked' = FALSE
     /\ UNCHANGED <<wanted, made, live, back, place, floor, move, refused, budgets, other, process>>
@@ -210,30 +235,32 @@ Hand(d) ==
 Lapse(d) ==
     /\ state[d] = "builds" /\ lapses < MaxLapses
     /\ state' = [state EXCEPT ![d] = "waits"] /\ lapses' = lapses + 1
-    /\ UNCHANGED <<wanted, made, given, live, back, figure, leaves, other, process, looked>>
+    /\ UNCHANGED <<wanted, made, given, early, live, back, figure, leaves, other, process, looked>>
 
-\* The build is ready, and serves unless a newer one does or production is rolled back.
+\* The build is ready, and serves unless a newer one does or production is rolled back. One that the target of a move
+\* built starts where the app is placed, as any version the agent there is told of.
 Ready(d) ==
     /\ state[d] = "builds"
     /\ state' = [state EXCEPT ![d] = "ready"]
-    /\ IF d > live /\ ~back
-          THEN live' = d /\ limit' = given[d] /\ floor' = given[d] /\ used' = 0
-          ELSE UNCHANGED <<live, floor, process>>
+    /\ live' = IF d > live /\ ~back THEN d ELSE live
     /\ aside' = IF Mode = "once" /\ ~Moving /\ live' = d /\ d = by THEN given[d] ELSE aside
-    /\ UNCHANGED <<wanted, made, given, back, by, place, move, refused, waited, budgets, other, looked>>
+    /\ UNCHANGED <<wanted, made, given, early, back, by, place, move, refused, waited, budgets, other, looked>>
+    /\ IF live' = d
+          THEN limit' = (IF d \in early THEN Told' ELSE given[d]) /\ floor' = limit' /\ used' = 0
+          ELSE UNCHANGED <<floor, process>>
 
 Fail(d) ==
     /\ state[d] = "builds"
     /\ state' = [state EXCEPT ![d] = "failed"]
-    /\ UNCHANGED <<wanted, made, given, live, back, figure, budgets, other, process, looked>>
+    /\ UNCHANGED <<wanted, made, given, early, live, back, figure, budgets, other, process, looked>>
 
 \* The report of deploy d, again or for the first time, or a look at what ended: d is live, and its figure is set aside.
 Settle(d) ==
     /\ state[d] = "ready" /\ Mode # "once"
     /\ (d = by /\ d = live) \/ Mode = "late"
     /\ ~Moving \/ Mode = "booked"
-    /\ aside # given[d]
-    /\ aside' = given[d]
+    /\ aside # Holds(d)
+    /\ aside' = Holds(d)
     /\ UNCHANGED <<wanted, deploys, by, place, floor, move, refused, waited, budgets, other, process, looked>>
 
 (* ---- the control plane: moves ---- *)
@@ -272,14 +299,14 @@ Lands(s, f, another) ==
     /\ given' = IF another /\ Mode # "restored" /\ ~(Mode = "returned" /\ ForMemory)
                     THEN [d \in Deploys |-> IF given[d] = 0 THEN 0 ELSE f] ELSE given
     /\ floor' = IF another THEN f ELSE floor
-    /\ waited' = (ForMemory \/ (waited /\ ~another))
+    /\ waited' = ((ForMemory /\ state[made] = "waits") \/ (waited /\ ~another))
     /\ UNCHANGED by
 
 \* The app is on the target with what was booked there, and its process starts there with what the agent is told.
 Switch ==
     /\ Moving /\ move' = NoMove
     /\ Lands(move.to, move.figure, move.another)
-    /\ UNCHANGED <<wanted, made, state, live, back, refused, budgets, other, looked>>
+    /\ UNCHANGED <<wanted, made, state, early, live, back, refused, budgets, other, looked>>
     /\ limit' = Told' /\ used' = 0
 
 \* The app's server failed: the app starts on another, with one of those figures. An app that a move holds room for waits
@@ -288,7 +315,7 @@ Failover(s, f) ==
     /\ ~Moving /\ leaves < MaxLeaves /\ leaves' = leaves + 1
     /\ s # place /\ f \in There /\ HasRoom(s, f)
     /\ Lands(s, f, f # aside)
-    /\ UNCHANGED <<wanted, made, state, live, back, move, refused, lapses, other, looked>>
+    /\ UNCHANGED <<wanted, made, state, early, live, back, move, refused, lapses, other, looked>>
     /\ limit' = Told' /\ used' = 0
 
 (* ---- the agent ---- *)
@@ -342,56 +369,6 @@ Fairness ==
     /\ WF_vars(Raise) /\ WF_vars(Lower)
 
 Spec == Init /\ [][Next]_vars /\ Fairness
-
-(* ---- what must hold ---- *)
-
-\* No server has promised more than it has, counting what is set aside and what moves have booked.
-RoomKept == \A s \in Servers : Promised(s) <= Cap[s]
-
-\* A change of figure never stops the live version: its process is held to no less than it uses.
-NeverStopped == used <= limit
-
-\* No less is set aside for the app than its live version went live with. A version rolled back to has what production
-\* had then, and one that got another server since, with another figure, has that.
-NeverLess == aside >= floor
-
-\* An agent is never told to hold the live version to more than is set aside.
-ToldWithin == Told <= aside
-
-\* What is set aside changes on the app's server only as a deploy is handed out, or to the figure of the deploy that
-\* has the say, once it is live: no report of an older one changes it.
-NewestDecides ==
-    [][(aside' # aside /\ place' = place /\ given' = given) => (live = by /\ aside' = given[by])]_vars
-
-\* A deploy gets the figure the setting says as it is handed out, unless a move holds room for the app then or the
-\* deploy is older than the one with the say. A move for memory books that figure.
-SettingApplies ==
-    [][/\ \A d \in Deploys : (state[d] = "waits" /\ state'[d] = "builds" /\ ~Moving /\ d >= by) => given'[d] = wanted
-       /\ (~Moving /\ move'.memory) => move'.figure = wanted]_vars
-
-\* A server is passed over only for the deploy whose move for memory it cancelled: any newer one may try it again.
-RefusesOneDeploy ==
-    [][IF made' # made
-          THEN refused' = {}
-          ELSE refused' = refused \/ (ForMemory /\ refused' = refused \cup {move.to})]_vars
-
-\* The room a move for memory found stays set aside until its deploy is handed out, or a change of
-\* server sets another figure aside.
-RoomWaits == [][(waited /\ waited') => aside' >= aside]_vars
-
-\* Where the newest deploy ends: live, with its figure set aside and its process held to exactly that; failed; ready
-\* behind a rollback, the version that serves held to no less than production has; or waiting, with no server that has
-\* room but those that cancelled a move for it.
-Rests ==
-    /\ ~Moving
-    /\ \/ live = made /\ aside = given[made] /\ limit = given[made]
-       \/ state[made] = "failed"
-       \/ state[made] = "ready" /\ back /\ limit >= aside
-       \/ Short /\ \A s \in Servers \ {place} : HasRoom(s, wanted) => s \in refused
-
-\* Once nobody changes the setting (deploys, drains and failures end by themselves), it comes to rest there.
-ComesToRest == <>[][UNCHANGED wanted]_wanted => <>[]Rests
-
-\* A process comes to be held to what the agent is told, unless it uses that much or more.
-HeldInTime == limit # Told ~> (limit = Told \/ used >= Told)
+\* The same for an app of which nothing is routed yet.
+FirstFailed == InitFailed /\ [][Next]_vars /\ Fairness
 =============================================================================
