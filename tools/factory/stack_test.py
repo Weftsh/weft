@@ -87,6 +87,11 @@ NAMES_NONE = """wait() {
 """
 
 
+def looked_at(line):
+    """The processes whose folders a logged command names. Its other numbers, such as a port, may be some process's id too."""
+    return set(re.findall(r"(?:/proc/| (?=\d+/))(\d+)\b", line))
+
+
 class Stack(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(os.path.realpath(tempfile.mkdtemp(prefix="stack-test-")))
@@ -472,6 +477,15 @@ class Stack(unittest.TestCase):
             self.assertIn(f"/{log}:\nline 85 of {log}\n", said)
             self.assertIn(f"line 99 of {log}", said)
 
+    def test_a_port_in_a_logged_command_is_no_process(self):
+        for line, processes in (
+                ("pkill --ns=4782 --nslist=pid -f ^[^ ]*python[^ ]* [^ ]*moto_server -H 127.0.0.1 -p 4705", set()),
+                ("find /tmp/stack-4705/data-a -maxdepth 0", set()),
+                ("readlink /proc/6198/cwd", {"6198"}),
+                ("stat /proc/6198", {"6198"}),
+                ("find 6198/cwd 6199/cwd -maxdepth 0 -printf %h %l\\n", {"6198", "6199"})):
+            self.assertEqual(looked_at(line), processes, line)
+
     def test_no_program_is_started_for_each_process_of_a_busy_machine(self):
         """One for each took most of a minute on a CI runner where other stacks and tests ran (issue 1406): each of them has
         to wait for its turn, and a `pkill` goes through every process there is."""
@@ -488,7 +502,7 @@ class Stack(unittest.TestCase):
         # Those of stack.sh and of down.sh, each one for the programs, one for the stand-ins and one for Moto.
         self.assertLessEqual((self.fake / "looked").read_text().count("pkill ") - before, 6)
         pids = {str(other.pid) for other in others}
-        named = [(line, pids & set(re.findall(r"\d+", line))) for line in (self.fake / "looked").read_text().splitlines()]
+        named = [(line, pids & looked_at(line)) for line in (self.fake / "looked").read_text().splitlines()]
         looks = [(line, of) for line, of in named if of]
         self.assertTrue(looks)
         for line, of in looks:
