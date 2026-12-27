@@ -3,10 +3,13 @@ language: TypeScript
 severity: error
 message: The page's own next read ends the answer this scenario made up, on a busy machine before the scenario has looked
 note: |
-  A page reads again by itself every few seconds. A handler that calls `unroute` is gone at the next of these reads, and
-  `clock.pauseAt` jumps past the timer of that read and fires it (the reviews of #1284 and #1317). Hold the answer until
-  the scenario ends it: the handler asks a flag that a later step turns over (`yetToMove` in `steps/deployments.ts`), or
-  it waits for a promise that is resolved once the clock stands still (`clockStands` in `steps/connection.ts`).
+  A page reads again by itself every few seconds, and the answer has to stand until the scenario ends it (the reviews of
+  #1284 and #1317). Which mend is for which:
+  - A handler that calls `unroute` is gone at the next of these reads. Let it ask a flag that a later step turns over
+    (`yetToMove` in `steps/deployments.ts`).
+  - `clock.pauseAt` jumps past the timer of that read and fires it, whatever flag the handler asks. Let the handler wait
+    for a promise that is resolved once the clock stands still (`clockStands` in `steps/connection.ts`), or stop the
+    clock before the page is opened.
 files:
   - web/dashboard/tests/**/*.ts
 utils:
