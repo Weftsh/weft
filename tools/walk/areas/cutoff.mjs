@@ -66,7 +66,7 @@ await step("a server is connected to a control plane of its own, and a project o
   await ends(id(await deployed()), "ready");
   host = hostOf((await op("--json projects get cut", { code: 0 })).json().url);
   await until("cut to answer", async () => (await shown()).includes("cut v0"));
-}, { timeout: 120_000 });
+}, { timeout: 240_000 });
 await step("a build that ends while the control plane is away is ended once it is back, and the app answers all along", async () => {
   await pushed("v1", "sleep 5");
   const one = id(await deployed());

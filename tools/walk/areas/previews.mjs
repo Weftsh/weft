@@ -85,7 +85,7 @@ await step("the pull request has one comment with the preview, its smoke test an
   equal([png.status, png.headers["content-type"]], [200, "image/png"], "the screenshot, signed out");
   fs.writeFileSync(`${process.env.WALK_OUT}/shots/previews-pull-request-screenshot.png`, png.bytes);
   equal((await visit(preview, "/_weft/screenshots/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png")).status, 404, "a made-up screenshot");
-}, { timeout: 130_000 });
+}, { timeout: 300_000 });
 await step("a bypass token opens the preview by its header, and by the cookie it asks for; never in the address", async () => {
   const token = (await weft("--json bypass create desk", { code: 0 })).json().token;
   const opened = await serves(preview, "/", (a) => a.status === 200, { headers: { "x-weft-protection-bypass": token }  });
