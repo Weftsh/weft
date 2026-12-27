@@ -1,13 +1,20 @@
-//! The contract of what a team is told as a deploy's memory ends its production's spreads (decisions 0178 and 1028,
-//! `specs/tla/SpreadEnded.tla`): `weft_testkit::tells_of_spreads_contract!(((servers, activity), guard))`, or
-//! `(async make(), run)`, the servers and the activity log of one store. It looks in the log right after `hand_memory`,
-//! with no call in between: nothing may be left to its caller.
+//! The contract of what a team is told as its productions' spreads end: as a deploy's memory ends them (decisions 0178
+//! and 1028, `specs/tla/SpreadEnded.tla`), and as a failover drops them (`TellsOfSpreads`, `specs/tla/StepTold.tla`):
+//! `weft_testkit::tells_of_spreads_contract!(((servers, activity), guard))`, or `(async make(), run)`, the servers and
+//! the activity log of one store. It looks in the log right after the step, with no call in between: nothing may be left
+//! to its caller.
 
-use weft_domain::{NotHanded, SpreadPhase, SpreadStep};
-use weft_ports::{ActivityStore, AlertStore, MoveStore, ServerStore, SpreadStore, Word};
+use std::collections::BTreeMap;
 
-use super::spread_store::{has, on, serves_on, shop_with, wants_on};
+use weft_domain::{NotHanded, ProjectId, Spread, SpreadPhase, SpreadStep, Timestamp};
+use weft_ports::{
+    ActivityStore, AlertStore, MoveStore, ServerStore, ServerStoreError, SpreadStore, TellsOfSpreads, Word,
+};
+
+use super::server_store::server;
+use super::spread_store::{has, on, pool, serves_on, shop_with, spread, wants_on};
 use super::tells_of_servers::{confirmed, said, unwritable, word};
+use crate::all_at_once;
 
 /// What a team is told of a spread that ends, and of no other.
 fn of_an_end(step: &SpreadStep) -> Option<Word> {
@@ -81,6 +88,124 @@ where
     assert_eq!(has(store).await, (2048, vec![left("srv_2"), serving, left("srv_4")]));
 }
 
+/// When the agents of `pool` last called.
+const CALLED: u64 = 100;
+
+/// shop and blog on srv_2 and shop on srv_3, spread in that order, their servers last heard from at `CALLED`.
+async fn spread_on_two(store: &(impl ServerStore + SpreadStore)) {
+    pool(store).await;
+    for (name, to, ms) in [("shop", "srv_2", 5), ("blog", "srv_2", 6), ("shop", "srv_3", 7)] {
+        assert!(spread(store, name, to, ms).await);
+    }
+}
+
+fn words<const N: usize>(told: [(&str, Word); N]) -> BTreeMap<ProjectId, Word> {
+    told.into_iter().map(|(name, word)| (ProjectId::parse(name).unwrap(), word)).collect()
+}
+
+/// `each` spread as "shop on srv_2".
+fn named(each: &[Spread]) -> Vec<String> {
+    each.iter().map(|spread| format!("{} on {}", spread.project, spread.server)).collect()
+}
+
+/// What `told` drops from srv_2, whose agent is quiet when it last called at `cutoff` or before.
+async fn drops<S, A>(
+    (store, log): &(S, A),
+    cutoff: u64,
+    told: &BTreeMap<ProjectId, Word>,
+) -> Result<Vec<String>, ServerStoreError>
+where
+    S: TellsOfSpreads<A>,
+{
+    let cutoff = Timestamp::from_millis(cutoff);
+    Ok(named(&store.drop_on_telling(log, &server("srv_2"), cutoff, told).await?))
+}
+
+/// `StepToldMC.must-fail-split.cfg`.
+pub async fn each_spread_dropped_has_its_entry_right_after_it<S, A>(both: &(S, A))
+where
+    S: ServerStore + TellsOfSpreads<A>,
+    A: ActivityStore + AlertStore,
+{
+    let (store, log) = both;
+    spread_on_two(store).await;
+    let told = words([("blog", word(200, "blog gone")), ("shop", word(200, "shop gone"))]);
+    assert_eq!(drops(both, CALLED, &told).await.unwrap(), ["shop on srv_2", "blog on srv_2"]);
+    assert_eq!(said(log).await, ["shop gone", "blog gone"]);
+    assert_eq!(named(&store.spreads().await.unwrap()), ["shop on srv_3"], "another server's stays");
+}
+
+/// Nothing is dropped untold, and nothing told that was not dropped (`StepToldMC.must-fail-blind.cfg`).
+pub async fn a_spread_with_no_word_stays_and_the_word_of_one_that_is_gone_is_not_written<S, A>(both: &(S, A))
+where
+    S: ServerStore + TellsOfSpreads<A>,
+    A: ActivityStore + AlertStore,
+{
+    let (store, log) = both;
+    spread_on_two(store).await;
+    let docs = ("docs", word(200, "docs gone"));
+    let shop = words([docs.clone(), ("shop", word(200, "shop gone"))]);
+    assert_eq!(drops(both, CALLED, &shop).await.unwrap(), ["shop on srv_2"]);
+    assert_eq!(named(&store.spreads().await.unwrap()), ["blog on srv_2", "shop on srv_3"]);
+    let all = words([docs, ("shop", word(201, "again")), ("blog", word(201, "blog gone"))]);
+    assert_eq!(drops(both, CALLED, &all).await.unwrap(), ["blog on srv_2"], "the next pass finds it");
+    assert_eq!(said(log).await, ["shop gone", "blog gone"]);
+}
+
+pub async fn a_server_that_called_since_the_cutoff_loses_no_spread_and_nothing_is_told<S, A>(both: &(S, A))
+where
+    S: ServerStore + TellsOfSpreads<A>,
+    A: ActivityStore + AlertStore,
+{
+    let (store, log) = both;
+    spread_on_two(store).await;
+    let as_it_was = store.spreads().await.unwrap();
+    let told = words([("shop", word(200, "shop gone")), ("blog", word(200, "blog gone"))]);
+    assert!(drops(both, CALLED - 1, &told).await.unwrap().is_empty());
+    assert_eq!(store.spreads().await.unwrap(), as_it_was);
+    assert!(said(log).await.is_empty());
+}
+
+pub async fn of_two_control_planes_dropping_at_once_one_alone_tells<S, A>(both: &(S, A))
+where
+    S: ServerStore + TellsOfSpreads<A>,
+    A: ActivityStore + AlertStore,
+{
+    let (store, log) = both;
+    spread_on_two(store).await;
+    let planes =
+        ["first", "second"].map(|plane| words([("shop", word(200, plane)), ("blog", word(200, plane))]));
+    let calls = planes.iter().map(async |told| drops(both, CALLED, told).await.unwrap().len());
+    let dropped = all_at_once(calls.collect()).await;
+    let told = match dropped[..] {
+        [2, 0] => "first",
+        [0, 2] => "second",
+        _ => panic!("one drops both: {dropped:?}"),
+    };
+    assert_eq!(said(log).await, [told, told]);
+}
+
+/// So that the next pass finds them all still there, and tells of each.
+pub async fn every_spread_stays_when_the_word_of_one_cannot_be_written<S, A>(both: &(S, A))
+where
+    S: ServerStore + TellsOfSpreads<A>,
+    A: ActivityStore + AlertStore,
+{
+    let (store, log) = both;
+    spread_on_two(store).await;
+    confirmed(log).await;
+    let as_it_was = store.spreads().await.unwrap();
+    let shop = ("shop", word(200, "shop gone"));
+    // The last to be written, blog's being the newer spread.
+    let lost = words([shop.clone(), ("blog", unwritable(200, "lost"))]);
+    drops(both, CALLED, &lost).await.unwrap_err();
+    assert_eq!(store.spreads().await.unwrap(), as_it_was);
+    assert!(said(log).await.is_empty(), "nor is shop's told");
+    let told = words([shop, ("blog", word(201, "blog gone"))]);
+    assert_eq!(drops(both, CALLED, &told).await.unwrap().len(), 2);
+    assert_eq!(said(log).await, ["shop gone", "blog gone"]);
+}
+
 #[macro_export]
 macro_rules! tells_of_spreads_contract {
     (async $make:expr, $run:path) => {
@@ -106,6 +231,11 @@ macro_rules! __tells_of_spreads_cases {
         $crate::__contract_cases!(tells_of_spreads; $($how)+;
             a_hand_out_writes_what_is_told_of_each_spread_it_ends_once,
             a_hand_out_refused_or_that_ends_no_spread_writes_nothing,
-            ends_no_spread_when_what_is_told_of_one_cannot_be_written);
+            ends_no_spread_when_what_is_told_of_one_cannot_be_written,
+            each_spread_dropped_has_its_entry_right_after_it,
+            a_spread_with_no_word_stays_and_the_word_of_one_that_is_gone_is_not_written,
+            a_server_that_called_since_the_cutoff_loses_no_spread_and_nothing_is_told,
+            of_two_control_planes_dropping_at_once_one_alone_tells,
+            every_spread_stays_when_the_word_of_one_cannot_be_written);
     };
 }

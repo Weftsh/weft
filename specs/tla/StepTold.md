@@ -3,7 +3,8 @@
 ## What it models
 
 A step of something a store keeps, saved with the entry that tells its team of it (`TellsOfMoves` in
-`crates/ports/src/tells_of_moves.rs`, both stores): control planes that each read where the thing stands and take a step
+`crates/ports/src/tells_of_moves.rs`, a move's; `TellsOfSpreads` in `crates/ports/src/tells_of_spreads.rs`, the drop of
+each spread on a failed server; both stores): control planes that each read where the thing stands and take a step
 that is due there by compare-and-set, side by side, while writes fail and control planes stop between any two actions.
 The table is a move's in small. A step brings no entry, one or two: a failover that also ends a move brings two
 
@@ -28,7 +29,13 @@ ever told of, since every later look finds the thing gone on already
 and called off by another at once, the team reads both (`of_two_callers_at_once_one_alone_takes_the_step_and_tells` and
 `a_step_that_is_not_taken_writes_nothing` there).
 
+A failover drops all the spreads on a server in one step, each of them a thing of this model that goes with one entry. One
+the control plane has no word for stays, due still, for the next pass to read and take. The same two versions are held
+off by `each_spread_dropped_has_its_entry_right_after_it`, `every_spread_stays_when_the_word_of_one_cannot_be_written`,
+`a_spread_with_no_word_stays_and_the_word_of_one_that_is_gone_is_not_written` and
+`of_two_control_planes_dropping_at_once_one_alone_tells` in `weft_testkit::tells_of_spreads_contract`.
+
 What it does not claim: when a step is due and what its entry says, which are its caller's, and what a move's steps are,
-which is `Moves`'s. A thing never comes back to a place it left, as a move does not; a server that goes offline again is
-`ServerOffline`'s. An entry no store can ever write is not modelled: it would hold its step up for ever, so the stores
-write an entry's text without the one character that Postgres refuses, NUL.
+which is `Moves`'s, or a spread's, which is `Spreads`'s. A thing never comes back to a place it left, as a move does not;
+a server that goes offline again is `ServerOffline`'s. An entry no store can ever write is not modelled: it would hold its
+step up for ever, so the stores write an entry's text without the one character that Postgres refuses, NUL.

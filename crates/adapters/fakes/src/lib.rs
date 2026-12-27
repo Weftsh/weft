@@ -77,6 +77,7 @@ mod servers_unread;
 mod share_links;
 mod signatures;
 mod spreads;
+mod spreads_told;
 mod ssh_installs;
 mod ssh_keys;
 mod standing;

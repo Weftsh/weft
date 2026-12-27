@@ -16,16 +16,17 @@
 //! seen through ends its own part of the pass and no other's.
 
 use core::future::Future;
+use std::collections::BTreeMap;
 
 use weft_domain::failover::{self, Failover, Unanswered};
 use weft_domain::{
-    Activity, EnvTarget, Move, MoveEvent, NoPlacement, Placement, Project, ServerId, ServerRecord, Spread,
-    SpreadPhase, TeamId, Timestamp, points_by_address, went_offline,
+    Activity, EnvTarget, Move, MoveEvent, NoPlacement, Placement, Project, ProjectId, ServerId, ServerRecord,
+    Spread, SpreadPhase, TeamId, Timestamp, points_by_address, went_offline,
 };
 use weft_ports::{
-    ActivityStore, ActivityStoreError, AlertStore, Clock, DomainStore, DomainStoreError, EdgeStore,
-    MoveStore, ProjectStore, ProjectStoreError, RolloutStore, ServerStore, ServerStoreError, SpreadStore,
-    TellsOfMoves, TellsOfServers, UptimeProbe, Word,
+    ActivityStore, ActivityStoreError, AlertStore, Clock, DomainStore, DomainStoreError, EdgeStore, Mail,
+    MoveStore, ProjectStore, ProjectStoreError, RolloutStore, ServerStore, ServerStoreError, TellsOfMoves,
+    TellsOfServers, TellsOfSpreads, UptimeProbe, Word,
 };
 
 use crate::connection_alerts::{self, ConnectionAlertError};
@@ -111,7 +112,7 @@ pub struct FailingOver<'a, S: ?Sized, P: ?Sized, A: ?Sized, D: ?Sized, U: ?Sized
 
 impl<S, P, A, D, U, C, R> FailingOver<'_, S, P, A, D, U, C, R>
 where
-    S: ServerStore + MoveStore + SpreadStore + EdgeStore + TellsOfMoves<A> + TellsOfServers<A> + ?Sized,
+    S: ServerStore + MoveStore + EdgeStore + TellsOfMoves<A> + TellsOfServers<A> + TellsOfSpreads<A> + ?Sized,
     P: ProjectStore + ?Sized,
     A: ActivityStore + AlertStore + ?Sized,
     D: DomainStore + ?Sized,
@@ -256,8 +257,9 @@ where
         Ok(told.then_some(word.entry))
     }
 
-    /// Each spread on `failed` dropped, by the store's own step, with an entry for each: it answers nothing now, so
-    /// nothing reaches it to leave. None when another control plane dropped them first.
+    /// Each spread on `failed` dropped, with an entry for each, by one step of the store's own that makes all of it or
+    /// nothing (`specs/tla/StepTold.tla`): it answers nothing now, so nothing reaches it to leave. None when another
+    /// control plane dropped them first.
     async fn drop_spreads(
         &self,
         failed: &ServerRecord,
@@ -266,16 +268,20 @@ where
         why: &str,
     ) -> Result<Vec<Spread>, FailoverError> {
         let spreads = self.servers.spreads_in(&failed.team).await?;
-        let on: Vec<Spread> = spreads.into_iter().filter(|s| s.server == failed.id).collect();
-        if on.is_empty() || self.servers.drop_on(&failed.id, failover::cutoff(now)).await? == 0 {
+        let on = spreads.into_iter().filter(|s| s.server == failed.id);
+        let words: BTreeMap<ProjectId, Word> = on
+            .map(|spread| {
+                let app = in_words(projects, &spread.project, EnvTarget::Production);
+                let what = format!("stopped serving {app} from {}: it stopped answering", failed.id);
+                let entry = self.entry(&failed.team, what, why.to_owned());
+                (spread.project, Word { entry, mail: Mail::None })
+            })
+            .collect();
+        if words.is_empty() {
             return Ok(Vec::new());
         }
-        for spread in &on {
-            let words = in_words(projects, &spread.project, EnvTarget::Production);
-            let what = format!("stopped serving {words} from {}: it stopped answering", failed.id);
-            self.log(&failed.team, what, why.to_owned()).await?;
-        }
-        Ok(on)
+        let cutoff = failover::cutoff(now);
+        Ok(self.servers.drop_on_telling(self.activity, &failed.id, cutoff, &words).await?)
     }
 
     /// The entry for an app started again elsewhere: why its server failed and, for a production, each custom domain
@@ -321,9 +327,12 @@ where
     }
 
     async fn log(&self, team: &TeamId, what: String, why: String) -> Result<(), FailoverError> {
+        Ok(self.activity.record(self.entry(team, what, why)).await?)
+    }
+
+    fn entry(&self, team: &TeamId, what: String, why: String) -> Activity {
         let at = self.clock.now();
-        let entry = Activity { team: team.clone(), at, by: WATCHER.to_owned(), what, why, done: true };
-        Ok(self.activity.record(entry).await?)
+        Activity { team: team.clone(), at, by: WATCHER.to_owned(), what, why, done: true }
     }
 }
 
