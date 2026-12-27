@@ -36,20 +36,31 @@ pub enum MetricStoreError {
 
 /// A project's minutes.
 ///
-/// - `record` keeps each row, in place of any kept for the same revision, server and minute (an agent sends the
-///   minute in progress again as it grows), then forgets the project's rows outside `kept_metric_minutes(now)`,
-///   those among `rows` too.
+/// - `record_projects` keeps each row for the project beside it, in place of any kept for the same project, revision,
+///   server and minute (an agent sends the minute in progress again as it grows), the later of two among `rows`. Then it
+///   forgets the rows of those projects, and of no other, outside `kept_metric_minutes(now)`, those among `rows` too.
+///   All of it or nothing. Reports of the same projects at the same moment, in whatever order each names them, never
+///   stop each other (`specs/tla/MinuteReports.tla`): an old row that one is forgetting already is left to it.
+/// - `record` does the same for one project.
 /// - `read` returns the project's rows from minute `since` on (`since` included), of one revision or of all,
 ///   ordered by minute, then revision, then server.
 /// - `read_projects` returns the rows of each of `projects` from minute `since` on, with the project each is of,
 ///   ordered by project, then as `read` orders them: what the autoscaler reads of a team at once (decision 0093).
 pub trait MetricStore: Send + Sync {
+    fn record_projects(
+        &self,
+        rows: Vec<(ProjectId, MetricRow)>,
+        now: Timestamp,
+    ) -> impl Future<Output = Result<(), MetricStoreError>> + Send;
+
     fn record(
         &self,
         project: &ProjectId,
         rows: Vec<MetricRow>,
         now: Timestamp,
-    ) -> impl Future<Output = Result<(), MetricStoreError>> + Send;
+    ) -> impl Future<Output = Result<(), MetricStoreError>> + Send {
+        self.record_projects(rows.into_iter().map(|row| (project.clone(), row)).collect(), now)
+    }
 
     fn read(
         &self,

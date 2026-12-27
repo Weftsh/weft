@@ -110,7 +110,7 @@ pub(crate) async fn data(previews_reach_production: bool) -> TempDir {
     dir
 }
 
-fn state(dir: &TempDir) -> Arc<RouterState> {
+pub(super) fn state(dir: &TempDir) -> Arc<RouterState> {
     Arc::new(RouterState::new(dir.path()).with_clock(ManualClock::at(NOW)))
 }
 
@@ -129,6 +129,10 @@ async fn asked(
     if let Some(revision) = caller {
         request.extensions_mut().insert(Caller { revision: revision.to_owned(), from: None });
     }
+    answered(state, request).await
+}
+
+pub(super) async fn answered(state: &Arc<RouterState>, request: Request) -> (StatusCode, String) {
     let response = router(Arc::clone(state)).oneshot(request).await.unwrap();
     let status = response.status();
     (status, String::from_utf8(response.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap())
@@ -280,7 +284,7 @@ async fn serves_no_visitor_a_private_project_by_its_name_or_its_internal_one() {
 }
 
 /// Each access line `state` closed by the end of the minute: its project and what it says.
-fn access_lines(state: &RouterState) -> Vec<(String, String)> {
+pub(super) fn access_lines(state: &RouterState) -> Vec<(String, String)> {
     let mut lines: Vec<(String, String)> = state
         .access
         .closed(NOW + 60_000)

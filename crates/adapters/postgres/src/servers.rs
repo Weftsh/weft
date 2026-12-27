@@ -135,6 +135,20 @@ impl ServerStore for PgStores {
         Ok(readable(rows, record))
     }
 
+    async fn list_of(&self, teams: &[TeamId]) -> Result<Vec<ServerRecord>, ServerStoreError> {
+        let ids: Vec<&str> = teams.iter().map(TeamId::as_str).collect();
+        let rows: Vec<ServerRow> = sqlx::query_as(concat!(
+            "SELECT ",
+            server_columns!(),
+            " FROM servers WHERE team = ANY($1) ORDER BY team COLLATE \"C\", id"
+        ))
+        .bind(&ids)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(readable(rows, record))
+    }
+
     async fn fleet(&self, since: Timestamp) -> Result<Vec<ServerRecord>, ServerStoreError> {
         let rows: Vec<ServerRow> = sqlx::query_as(concat!(
             "SELECT ",

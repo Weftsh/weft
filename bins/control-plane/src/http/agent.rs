@@ -16,6 +16,7 @@ use weft_ports::{JobQueueError, ServerStore};
 use super::agent_caller::AgentCaller;
 use super::agent_report::move_failed;
 use super::failure::Failure;
+use super::routing_read::TeamReading;
 use super::routing_table;
 use crate::changes::HeldFor;
 use crate::state::{AppState, Stores};
@@ -52,7 +53,7 @@ async fn lines_from<S: Stores>(state: &AppState<S>, team: &TeamId, server: &Serv
 /// The next job for the agent's server. A claim that may be held (`wait_seconds`, decision 0043) and finds
 /// nothing to do, with the agent's routing table still current, waits for a change of its team and looks again,
 /// until the hold runs out or the server's next claim takes its place. It subscribes before it reads anything
-/// (`specs/tla/HeldClaim.tla`).
+/// (`specs/tla/HeldClaim.tla`). Each look is one statement, and nearly always finds that there is nothing to claim.
 async fn next_for<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
@@ -67,20 +68,24 @@ async fn next_for<S: Stores>(
     if let Some(update) = super::agent_updates::update_for(state, team, server, hello).await {
         return Ok(Claimed { job: None, changed: false, update: Some(update), lines_from: None });
     }
-    // A team with its own bucket may build on its build servers and hand the builds over in it (decision 0094).
-    let mut bucket = state.storage(team).connection().await?.is_some();
-    rebuild_missing(state, team, server, hello, bucket).await?;
+    rebuild_missing(state, team, server, hello).await?;
     // A hold ends on the control plane's clock too, so time that passes in one step (a test's clock) ends it as soon
     // as anything wakes the claim: the server calls in again, and is seen since.
     let due = hold.map(|hold| state.clock.now().plus(hold));
     let answer = |job, changed| Ok(Claimed { job, changed, update: None, lines_from: None });
     loop {
-        if let Some(job) = claim_one(state, team, server, hello, bucket).await? {
+        let (mut read, queue) = TeamReading::look(state, team).await?;
+        let may_give = queue.may_give(hello.runs);
+        if may_give && let Some(job) = claim_one(state, team, server, hello, queue.bucket).await? {
             return answer(Some(job), false);
         }
         let on = !state.changes.closing() && due.is_some_and(|due| state.clock.now() < due);
         let Some(hold) = held.take().filter(|_| on) else { return answer(None, false) };
-        let current = routing_table::table_for(state, team, Some(server)).await?;
+        if may_give {
+            // The claim may have placed an app, or ended a build, since the look.
+            read = TeamReading::read(state, team).await?;
+        }
+        let current = routing_table::table_of(&read, Some(server), state.clock.now());
         if hello.routes.as_deref() != Some(routing_table::tagged(state, &current).1.as_str()) {
             return answer(None, true);
         }
@@ -89,8 +94,6 @@ async fn next_for<S: Stores>(
         if held.is_none() {
             return answer(None, false);
         }
-        // The team may have connected its bucket, or disconnected it, while this claim was held.
-        bucket = state.storage(team).connection().await?.is_some();
     }
 }
 
@@ -118,7 +121,8 @@ async fn only_a_release<S: Stores>(
 /// asked wakes the team's held claims, a build server's among them, and so does a job handed out while an app with no
 /// server waits, which a server with nothing to do may take now (decision 0247), or while another deploy waits for this
 /// server, which one with nothing to do may build ahead. A build that asks what the agent is too old to know fails: left
-/// out without a word, it would put another app of the repository live.
+/// out without a word, it would put another app of the repository live. A team with its own `bucket` may build on its build
+/// servers and hand the builds over in it (decision 0094).
 async fn claim_one<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
@@ -244,16 +248,15 @@ async fn told<S: Stores>(
 
 /// Queues a build, for this server alone, of each routed revision it says it has no build for (decision 0036):
 /// the claim that follows can hand it out at once. What is not a ready revision of an app placed here is left, and so is
-/// one deployed from a folder, unless its team has a `bucket` and the agent takes its build from there alone.
+/// one deployed from a folder, unless its team has a bucket and the agent takes its build from there alone.
 async fn rebuild_missing<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
     server: &ServerId,
     hello: &AgentHello,
-    bucket: bool,
 ) -> Result<(), Failure> {
-    let takes_kept = bucket && hello.takes_folders;
     let Some(folder) = hello.folder.as_deref().filter(|_| !hello.missing.is_empty()) else { return Ok(()) };
+    let takes_kept = hello.takes_folders && state.storage(team).connection().await?.is_some();
     let projects = state.projects().list(team).await?;
     let named = hello.missing.iter().take(weft_application::rebuilds::MOST_AT_ONCE).filter_map(|missing| {
         let project = weft_domain::ProjectId::parse(&missing.project).ok()?;

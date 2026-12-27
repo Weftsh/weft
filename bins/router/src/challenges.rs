@@ -12,6 +12,7 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use weft_contracts::RouteMove;
 
+use crate::firewall::Loaded;
 use crate::https::Secure;
 use crate::moving;
 use crate::names::CHALLENGE_SENT_ON;
@@ -78,10 +79,15 @@ pub(crate) async fn first(state: &RouterState, request: Request, host: &str) -> 
         }
         let path = request.uri().path();
         // By one table: one read since `edge::to_pass` looked may pass the host on by now.
-        let known = state.table(|table| {
+        let find = |table: &Loaded| {
             let known = crate::edge::route_or_pass(table, host);
             known.map(|route| (route.moving.clone(), route.servers.clone()))
-        });
+        };
+        // A host the table lacks may be in a change another caller is reading (`specs/tla/TableLooks.tla`).
+        let known = match state.table(find) {
+            Err(None) => state.fresh_table(find),
+            known => known,
+        };
         return First::Answered(match known {
             Ok((Some(RouteMove::Forwarding { to, .. }), _)) => moving::challenge(state, to, host, path).await,
             Ok((_, servers)) => crate::spread_on::challenge(state, &servers, host, path).await,
