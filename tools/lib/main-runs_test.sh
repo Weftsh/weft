@@ -38,8 +38,13 @@ fail() { echo "main-runs_test: $1" >&2; exit 1; }
 [ "$("$here/main-runs.sh" list | jq -c 'map(.id)')" = "[8,7,5]" ] || fail "a run that is not this repository's own is listed"
 if GH_DOWN=/ "$here/main-runs.sh" passed 2>/dev/null; then fail "GitHub did not answer, and it said main had no run"; fi
 if GH_DOWN=event=workflow_dispatch "$here/main-runs.sh" passed >/dev/null 2>&1; then fail "half an answer passed for all the runs"; fi
+: >"$tmp/asked"
+[ "$("$here/main-runs.sh" newest mac.yml)" = 8 ] || fail "not the newest run of main, or a fork's"
+if grep -v 'mac.yml/runs?' "$tmp/asked"; then fail "another workflow was asked for its newest run"; fi
+if GH_DOWN=event=workflow_dispatch "$here/main-runs.sh" newest mac.yml >/dev/null 2>&1; then fail "half an answer has a newest run"; fi
 echo '[]' >"$tmp/runs.json"
 [ -z "$("$here/main-runs.sh" passed)" ] || fail "no run is no commit"
+[ -z "$("$here/main-runs.sh" newest mac.yml)" ] || fail "no run is no id"
 
 # The heavy suites: a fork's run, one that is going, one for other suites alone, one whose walk ran twice, and older ones.
 jq -n '(now - 3 * 86400 | todate) as $new | (now - 8 * 86400 | todate) as $old |

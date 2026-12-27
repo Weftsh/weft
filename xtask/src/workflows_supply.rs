@@ -37,6 +37,10 @@ const WRITES: &[(&str, &str, &str)] = &[
     ("heavy.yml", "report", "issues"),
     // Says in an issue that main failed on a Mac. It runs on main alone, and checks no code out (issue 1009).
     ("mac.yml", "mac-report", "issues"),
+    // Starts the next run when no Mac took one of main, and says in an issue when six had none. It runs on main alone, one
+    // script of main, and nothing that was compiled (decision 1011).
+    ("mac.yml", "mac-again", "actions"),
+    ("mac.yml", "mac-again", "issues"),
     // Puts a label on again whose agent did not start, and says in an issue when that does not help. It runs one script
     // of main, over what GitHub's API answers, and no pull request's code (decision 0255).
     ("factory-restarts.yml", "again", "issues"),

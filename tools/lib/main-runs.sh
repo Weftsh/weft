@@ -13,6 +13,7 @@
 #   tools/lib/main-runs.sh kept <workflow> <artifact> [<run>]
 #                                             "<run> <commit> <artifact's id>" of the workflow's newest run, before <run>,
 #                                             that still has it, none older than fourteen days; nothing without one
+#   tools/lib/main-runs.sh newest <workflow>  the id of the workflow's newest run, in whatever state; nothing without one
 #
 # GITHUB_REPOSITORY or WEFT_CI_REPO names the repository. Needs `gh` and `jq`. Exits as `gh` does when GitHub cannot be asked.
 set -euo pipefail
@@ -56,6 +57,10 @@ case "${1:-}" in
     if [ -n "$walk" ]; then echo "${walk##* }"; fi
     ;;
   kept) kept "${2:?a workflow}" "${3:?an artifact}" 14 "${4:-}" ;;
+  newest)
+    runs=$(list "${2:?a workflow}" "" 1)
+    jq -r 'first | .id // empty' <<<"$runs"
+    ;;
   *)
     sed -n '2,/^set /s/^# \{0,1\}//p' "$0" >&2
     exit 64
