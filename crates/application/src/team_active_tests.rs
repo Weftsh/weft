@@ -6,7 +6,7 @@ use weft_adapter_fakes::{
 };
 use weft_domain::{
     AccessPolicy, AgentReport, FreezePolicy, Placement, PlanStanding, ProductionAlias, Project, ProjectId,
-    ProjectSlug, RepoRef, RevisionId, TeamBilling, Timestamp,
+    ProjectSlug, RepoRef, RevisionId, Standing, TeamBilling,
     abuse::{Takedown, TakenDownBy},
 };
 use weft_testkit::block_on;
@@ -38,6 +38,29 @@ type Heard = Result<Option<Active>, TeamActiveError>;
 
 fn has(live_apps: usize, servers: usize, paying: bool) -> Heard {
     Ok(Some(Active { live_apps, servers, paying }))
+}
+
+/// What a pass does with one team alone: a look at every team, and then the taking of this one's day.
+impl<C: Clock>
+    TeamActive<
+        '_,
+        MemoryProjects,
+        MemoryDeployments,
+        MemoryServers,
+        MemoryAbuse,
+        MemoryBilling,
+        MemoryIdempotency,
+        C,
+    >
+{
+    async fn teams(&self) -> Result<BTreeSet<TeamId>, TeamActiveError> {
+        Ok(self.look().await?.into_keys().collect())
+    }
+
+    async fn claim(&self, team: &TeamId) -> Heard {
+        let Some(active) = self.look().await?.remove(team) else { return Ok(None) };
+        Ok(self.take(team).await?.then_some(active))
+    }
 }
 
 impl World {
@@ -244,8 +267,50 @@ fn a_team_with_nothing_live_keeps_its_day_for_when_it_has() {
     assert_eq!(world.at(NOON + 1, "team_a"), has(1, 1, false), "later the same day");
 }
 
+/// Both looked before either took: the look finds the day free for both, and only the taking tells them apart.
 #[test]
-fn a_team_that_cannot_be_read_keeps_its_day_and_no_other_team_waits_for_it() {
+fn of_two_control_planes_that_both_found_a_day_free_one_takes_it() {
+    let world = World::default();
+    world.calls("team_a", "srv_1", NOON);
+    world.project("team_a", "shop", true, |_| {});
+    let (a, clock) = (team("team_a"), ManualClock::at(NOON));
+    let (one, other) = (world.plane(&clock, true), world.plane(&clock, true));
+    assert_eq!(block_on(one.teams()), Ok(BTreeSet::from([a.clone()])));
+    assert_eq!(block_on(other.teams()), Ok(BTreeSet::from([a.clone()])));
+    assert_eq!(block_on(one.take(&a)), Ok(true));
+    assert_eq!(block_on(other.take(&a)), Ok(false));
+    assert_eq!(block_on(other.look()), Ok(BTreeMap::new()), "and from then on nobody asks");
+}
+
+#[test]
+fn what_one_team_has_changes_nothing_in_what_is_said_of_another() {
+    let world = World::default();
+    let clock = ManualClock::at(NOON);
+    let said = |of: &str| block_on(world.plane(&clock, true).look()).unwrap().remove(&team(of));
+    let ours = Some(Active { live_apps: 1, servers: 1, paying: false });
+    world.calls("team_a", "srv_a", NOON);
+    world.project("team_a", "shop", true, |_| {});
+    assert_eq!(said("team_a"), ours);
+
+    world.calls("team_b", "srv_off", NOON - 2 * 24 * 3_600_000);
+    let blog = world.project("team_b", "blog", true, |_| {});
+    assert_eq!(said("team_b"), None, "team_a's server calls, and none of its own does");
+    world.place(&blog, EnvTarget::Production, "srv_a");
+    assert_eq!(said("team_b"), None, "not on another team's server either");
+    world.calls("team_b", "srv_b", NOON);
+    world.project("team_b", "docs", true, |_| {});
+    let bad = world.project("team_b", "bad", true, |_| {});
+    let by = TakenDownBy::Operator;
+    let takedown = Takedown { project: bad, by, reason: String::new(), at: Timestamp::from_millis(NOON) };
+    block_on(world.reports.take_down(&takedown)).unwrap();
+    world.plan("team_b", PlanStanding::Active);
+    assert_eq!(said("team_b"), Some(Active { live_apps: 1, servers: 2, paying: true }));
+    assert_eq!(said("team_a"), ours);
+}
+
+/// One read is for every team, so one that fails leaves them all to the next look, half an hour later.
+#[test]
+fn a_read_that_fails_takes_no_teams_day_and_the_next_look_hears_of_every_team() {
     let world = World::default();
     for (of, name, on) in [("team_a", "shop", "srv_1"), ("team_b", "blog", "srv_2")] {
         world.calls(of, on, NOON);
@@ -254,13 +319,14 @@ fn a_team_that_cannot_be_read_keeps_its_day_and_no_other_team_waits_for_it() {
     let a = team("team_a");
     world.servers.fail_list(&a, true);
     assert!(matches!(world.at(NOON, "team_a"), Err(TeamActiveError::Servers(_))));
+    assert!(matches!(world.at(NOON, "team_b"), Err(TeamActiveError::Servers(_))));
     world.servers.fail_list(&a, false);
     world.billing.fail(&a, true);
     assert!(matches!(world.at(NOON, "team_a"), Err(TeamActiveError::Billing(_))));
-    assert_eq!(world.at(NOON, "team_b"), has(1, 1, false));
     world.billing.fail(&a, false);
     world.projects.fail(true);
     assert!(matches!(world.at(NOON, "team_a"), Err(TeamActiveError::Projects(_))));
     world.projects.fail(false);
     assert_eq!(world.at(NOON + 1, "team_a"), has(1, 1, false));
+    assert_eq!(world.at(NOON + 1, "team_b"), has(1, 1, false));
 }

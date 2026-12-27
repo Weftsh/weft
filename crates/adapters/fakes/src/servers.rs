@@ -46,7 +46,7 @@ pub struct MemoryServers(
     pub(crate) crate::published_names::Published,
     /// The servers Weft's own lines may be taken from (`crate::server_lines`).
     pub(crate) crate::server_lines::Switched,
-    /// The teams whose servers cannot be read (`MemoryServers::fail_list`).
+    /// The teams whose servers cannot be read (`crate::servers_unread`).
     pub(crate) Mutex<BTreeSet<TeamId>>,
     /// The deploy that has the say over each placed app's memory (`crate::figures`), taken after the spreads.
     pub(crate) crate::figures::Says,
@@ -55,18 +55,6 @@ pub struct MemoryServers(
     /// How often who has the say was read (`MemoryServers::says_reads`).
     pub(crate) crate::reads::Reads,
 );
-
-impl MemoryServers {
-    /// Makes every later `list` of `team`'s servers fail (`true`), or work again (`false`).
-    pub fn fail_list(&self, team: &TeamId, failing: bool) {
-        let mut unread = lock(&self.17);
-        if failing {
-            unread.insert(team.clone())
-        } else {
-            unread.remove(team)
-        };
-    }
-}
 
 /// A placement's key, in the order `placements` lists them: by project, then environment by name.
 fn key(placement: &Placement) -> (ProjectId, &'static str) {
@@ -112,14 +100,13 @@ impl ServerStore for MemoryServers {
     }
 
     async fn list(&self, team: &TeamId) -> Result<Vec<ServerRecord>, ServerStoreError> {
-        if lock(&self.17).contains(team) {
-            return Err(ServerStoreError::Unavailable("the fake servers were told to fail".to_owned()));
-        }
+        self.read_of(Some(team))?;
         let theirs = lock(&self.0).values().filter(|s| &s.team == team).cloned().collect();
         Ok(self.looked(theirs))
     }
 
     async fn fleet(&self, since: Timestamp) -> Result<Vec<ServerRecord>, ServerStoreError> {
+        self.read_of(None)?;
         Ok(lock(&self.0)
             .values()
             .filter(|s| s.last_seen >= since && s.standing != Standing::Retired)

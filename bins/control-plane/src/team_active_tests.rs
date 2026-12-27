@@ -5,6 +5,7 @@ use weft_adapter_fakes::{ManualClock, RecordingAnalytics};
 use weft_application::NewProject;
 use weft_domain::{AgentReport, Captured, ProductionAlias, RevisionId, ServerId, TeamId};
 use weft_ports::{Analytics, AnalyticsError, DeploymentStore, ServerStore};
+use weft_testkit::{heard_on_every_thread, traced_through};
 
 use super::*;
 use crate::http::tests::state;
@@ -109,6 +110,43 @@ async fn an_event_that_is_not_sent_is_not_tried_again_that_day() {
     pass(&state).await;
     sent(&RecordingAnalytics::default()).await;
     assert_eq!(down.0.load(Ordering::SeqCst), 2, "one try for each team");
+}
+
+/// The lines `pass` wrote that say something went wrong.
+async fn wrong_in_a_pass(state: &AppState<InMemory>) -> Vec<String> {
+    let ((), said) = traced_through(pass(state)).await;
+    said.iter().filter(|line| line.level == "ERROR").map(|line| line.message().to_owned()).collect()
+}
+
+#[tokio::test]
+async fn a_read_that_fails_is_logged_and_leaves_every_team_to_the_next_look() {
+    heard_on_every_thread();
+    let (state, _) = control_plane().await;
+    let heard = RecordingAnalytics::default();
+    let state = state.with_analytics(heard.clone());
+    let a = TeamId::parse("team_a").unwrap();
+    state.servers.fail_list(&a, true);
+    assert_eq!(wrong_in_a_pass(&state).await, ["no team was looked at for whether it is active"]);
+    assert_eq!(sent(&heard).await, []);
+    state.servers.fail_list(&a, false);
+    assert_eq!(wrong_in_a_pass(&state).await, [""; 0]);
+    assert_eq!(sent(&heard).await.len(), 2);
+}
+
+#[tokio::test]
+async fn a_team_whose_day_cannot_be_taken_keeps_no_other_waiting() {
+    heard_on_every_thread();
+    let (state, clock) = control_plane().await;
+    let heard = RecordingAnalytics::default();
+    let state = state.with_analytics(heard.clone());
+    let day = format!("team_a/{}", clock.now().date());
+    state.idempotency.fail_take(&day, true);
+    let wrong = ["the day of an active team could not be taken"];
+    assert_eq!(wrong_in_a_pass(&state).await, wrong);
+    assert_eq!(sent(&heard).await.len(), 1, "team_b, which comes after it");
+    state.idempotency.fail_take(&day, false);
+    assert_eq!(wrong_in_a_pass(&state).await, [""; 0]);
+    assert_eq!(sent(&heard).await.len(), 2);
 }
 
 #[tokio::test]

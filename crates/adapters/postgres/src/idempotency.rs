@@ -1,6 +1,8 @@
 //! `IdempotencyStore` on Postgres (decision 0031). Taking a key is `INSERT … ON CONFLICT DO NOTHING`: of any
 //! number of requests racing for a free key, the one whose row went in has it (`specs/tla/Idempotency.tla`).
 
+use std::collections::BTreeSet;
+
 use weft_domain::Timestamp;
 use weft_ports::{IdempotencyStore, IdempotencyStoreError, Taken};
 
@@ -57,6 +59,24 @@ impl IdempotencyStore for PgStores {
             },
             _ => Taken::InFlight,
         })
+    }
+
+    async fn taken(
+        &self,
+        scope: &str,
+        keys: &[String],
+        expired_before: Timestamp,
+    ) -> Result<BTreeSet<String>, IdempotencyStoreError> {
+        let taken: Vec<String> = sqlx::query_scalar(
+            "SELECT key FROM idempotency_keys WHERE scope = $1 AND key = ANY($2) AND taken_at >= $3",
+        )
+        .bind(scope)
+        .bind(keys)
+        .bind(millis(expired_before))
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(taken.into_iter().collect())
     }
 
     async fn answer(
