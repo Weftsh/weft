@@ -94,6 +94,13 @@ const record = (how, what, why, took, guarded) => {
   save();
 };
 /**
+ * The step that runs, for the waits in it (`until`): `by` is when its limit is over, `over` that it has ended, and `said`
+ * what the first wait that its limit ended was for. A wait that it only begins, for a later step to look at, outlives it.
+ */
+export const within = new AsyncLocalStorage();
+/** How long after its limit a step is ended all the same: `built` asks in that time what became of its deployment. */
+const GRACE = 15_000;
+/**
  * One step: what it checks in plain words, and what does it. `known`: broken on main already, with why; the step
  * still runs, and says so if it now works. `guarded`: it is about who may read, reach or do something, or what must stay
  * hidden, and its name alone is told of it.
@@ -106,12 +113,16 @@ export async function step(what, fn, { known, timeout = 150_000, guarded = false
   state.raw.push("", `== ${what}`);
   const from = Date.now();
   timeout *= PATIENCE;
+  const its = { by: from + timeout, limit: timeout, over: false, said: undefined };
+  const late = () => new Failed(`took longer than ${timeout / 1000} s${its.said ? `; ${its.said}` : ""}`);
   let timer;
-  const late = new Promise((_, no) => {
-    timer = setTimeout(() => no(new Failed(`took longer than ${timeout / 1000} s`)), timeout);
+  const hangs = new Promise((_, no) => {
+    timer = setTimeout(() => no(late()), timeout + GRACE * PATIENCE);
   });
   try {
-    const answer = await Promise.race([fn(), late]);
+    const answer = await Promise.race([within.run(its, fn), hangs]);
+    // The time after its limit is for saying why, not for going on.
+    if (Date.now() > its.by) throw late();
     record(known ? "ok-now" : "ok", what, known ? `known broken on main (${known}), and it works here` : "", Date.now() - from, guarded);
     return answer;
   } catch (error) {
@@ -124,6 +135,7 @@ export async function step(what, fn, { known, timeout = 150_000, guarded = false
     }
     return undefined;
   } finally {
+    its.over = true;
     clearTimeout(timer);
   }
 }
