@@ -46,6 +46,7 @@ fn refuses_every_way_to_throw_the_answer_away() {
         "let _: bool = self.servers.stand(&id).await?;",
         "let _: Result<bool, E> = self.servers.stand(&id).await;",
         "let _moved = self.servers.advance(&id).await?;",
+        "let mut _moved = self.servers.advance(&id).await?;",
         "_ = self.servers.stand(&id).await?;",
         "self.servers.advance(&id).await.ok();",
         "drop(self.servers.stand(&id).await);",
@@ -67,6 +68,8 @@ fn refuses_every_way_to_throw_the_answer_away() {
         "match self.servers.stand(&id).await { Ok(_) => next(), Err(error) => warn(error) }",
         // Read, and nothing done about it.
         "if self.servers.stand(&id).await? {}",
+        "if !self.servers.stand(&id).await? { /* It moved on. */ }",
+        "let ok = self.servers.stand(&id).await?;\n    if !ok { /* It moved on. */ }",
         "let moved = self.servers.stand(&id).await?;\n    if !moved {\n        // It moved on.\n    }\n    next();",
     ] {
         let problems = found_in_a_function(bad);

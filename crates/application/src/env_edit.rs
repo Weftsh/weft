@@ -111,8 +111,7 @@ impl<S: EnvStore, X: Sealer + ?Sized, C: Clock + ?Sized> EnvVars<'_, S, X, C> {
         }
         // Last, so an edit that moves a value to the other environment and stops halfway has lost nothing.
         for target in &edited.removed {
-            // conditional-write-dropped: refused when it has no value there any more, as the edit asks.
-            self.store.unset_target(project, &edited.name, *target).await?;
+            self.store.unset_target(project, &edited.name, *target).await?; // conditional-write-dropped: already cleared under another edit; this pass still says it is gone
         }
         Ok(edited)
     }

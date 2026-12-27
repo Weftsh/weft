@@ -156,16 +156,13 @@ where
             }
         }
         for id in &unrecorded.led {
-            // conditional-write-dropped: refused when another pass wrote it first, or the move is over.
-            self.servers.names_moved(id, now).await?;
+            self.servers.names_moved(id, now).await?; // conditional-write-dropped: already stamped, or the move ended; the next pass reads again
         }
         for (project, server) in &unrecorded.leaving {
-            // conditional-write-dropped: refused when another pass wrote it first, or it leaves no more.
-            self.servers.names_left(project, server, now).await?;
+            self.servers.names_left(project, server, now).await?; // conditional-write-dropped: already stamped, or the spread moved on; the next pass reads again
         }
         for edge in &unrecorded.edges {
-            // conditional-write-dropped: refused when another pass wrote it first, or the edge moved on: the next pass reads it.
-            self.servers.edge_names_left(edge, now).await?;
+            self.servers.edge_names_left(edge, now).await?; // conditional-write-dropped: already stamped, or the edge moved on; the next pass reads again
         }
         let refused = pass.refused.iter().map(|(change, _)| change.name.as_str()).collect();
         let to =

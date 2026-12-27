@@ -35,8 +35,7 @@ where
         let mut there = made.into_iter().filter(|server| server.kind == edge.cloud);
         let there = there.find(|server| server.machine.as_ref().is_some_and(|id| id.as_str() == machine));
         let Some(server) = there else { return Ok(()) };
-        // conditional-write-dropped: refused when the region is on record already, or the edge is another.
-        self.servers.edge_made_in(edge, &server.region).await?;
+        self.servers.edge_made_in(edge, &server.region).await?; // conditional-write-dropped: already set, or the edge moved on; the next look reads again
         Ok(())
     }
 }
