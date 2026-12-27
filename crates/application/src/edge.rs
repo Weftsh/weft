@@ -106,7 +106,7 @@ pub struct Brought {
 }
 
 impl Brought {
-    const fn nothing() -> Self {
+    pub(crate) const fn nothing() -> Self {
         Self { changed: false, moving: false, told: Ok(None) }
     }
 }

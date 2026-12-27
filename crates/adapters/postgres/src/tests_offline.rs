@@ -1,13 +1,14 @@
 //! Real concurrency for what a server's team is told (decisions 0074 and 0177, `specs/tla/ServerOffline.tla`): control
 //! planes looking and failing it over at once tell the team once that the server went offline, and once that it is
-//! back.
+//! back. And of its first calls, which come at once too, one alone is the first.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use weft_domain::{AgentReport, ServerId, TeamId, Timestamp};
-use weft_ports::{ServerStore, TellsOfServers};
+use weft_ports::{Heartbeat, ServerStore, TellsOfServers};
 use weft_testkit::tells_of_servers::{said, word};
 
+use super::failover::waiting_on_a_lock;
 use super::{fresh, run};
 
 /// The team `weft_testkit::tells_of_servers::word` speaks to.
@@ -84,5 +85,37 @@ fn control_planes_looking_and_failing_over_at_once_tell_the_team_once() {
         })
         .await;
         assert_eq!(offline, 1, "told it went offline {offline} times");
+    });
+}
+
+/// `specs/tla/FirstCall.tla`: this call began while the first one's write was not there to be seen, and waits for it.
+#[test]
+fn a_call_that_waited_for_the_first_ones_write_is_not_the_first_too() {
+    run(async {
+        let (stores, ()) = fresh().await;
+        for (of, answer) in [("team_a", Heartbeat::Again), ("team_b", Heartbeat::AnotherTeams)] {
+            let server = ServerId::parse(&format!("srv_of_{of}")).unwrap();
+            let mut first = stores.pool.begin().await.unwrap();
+            sqlx::query(
+                "INSERT INTO servers (id, team, agent_version, first_seen, last_seen) VALUES ($1, $2, '0.1.0', 5, 5)",
+            )
+            .bind(server.as_str())
+            .bind(of)
+            .execute(&mut *first)
+            .await
+            .unwrap();
+            let second = tokio::spawn({
+                let stores = stores.clone();
+                async move {
+                    let (team, report) = (TeamId::parse("team_a").unwrap(), AgentReport::new("0.1.0", None));
+                    stores.called(&server, &team, &report, Timestamp::from_millis(5)).await
+                }
+            });
+            while !second.is_finished() && !waiting_on_a_lock(&stores).await {
+                tokio::task::yield_now().await;
+            }
+            first.commit().await.unwrap();
+            assert_eq!(second.await.unwrap().unwrap(), answer);
+        }
     });
 }

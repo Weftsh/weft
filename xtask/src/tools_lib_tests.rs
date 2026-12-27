@@ -34,7 +34,12 @@ fn the_tests_of_what_runs_on_a_mac_get_a_temporary_folder_that_is_a_link() {
         assert!(tmp.is_symlink(), "{} is no link: .config/nextest.toml runs linked-tmp.sh", tmp.display());
     }
     let config = std::fs::read_to_string(repo_root().join(".config/nextest.toml")).unwrap();
-    let filters: Vec<&str> = config.lines().filter(|line| line.starts_with("filter = ")).collect();
+    let filters: Vec<&str> = config
+        .split("\n[")
+        .filter(|section| section.contains("\nsetup = \"linked-tmp\""))
+        .flat_map(str::lines)
+        .filter(|line| line.starts_with("filter = "))
+        .collect();
     for krate in ["xtask", "weft-cli", "weft-folders"] {
         let named = format!("package({krate})");
         assert!(filters.iter().any(|filter| filter.contains(&named)), "{krate} gets no link: {filters:?}");

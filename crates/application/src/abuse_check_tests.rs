@@ -187,6 +187,41 @@ fn never_takes_down_again_a_project_the_operator_put_back() {
     assert_eq!(block_on(world.store.takedown_of(&shop)).unwrap(), None);
 }
 
+/// Web Risk, answering about an app only once it was deleted: a pass asks it about one address after another.
+struct AsDeleted<'a>(&'a World, &'a ProjectId);
+
+impl UrlReputation for AsDeleted<'_> {
+    async fn listed(&self, url: &str) -> Result<Vec<Threat>, ReputationError> {
+        self.0.deployments.forget_project(self.1);
+        self.0.reputation.listed(url).await
+    }
+}
+
+/// What is in production is read for all at once, before the first address is asked about.
+#[test]
+fn never_takes_down_an_app_deleted_while_another_was_asked_about() {
+    let world = World::default();
+    world.project("prj_blog", "blog", true);
+    let shop = world.project("prj_shop", "shop", true);
+    world.reputation.list(&production_url("prj_shop", "shop"), &[Threat::Malware]);
+    let reputation = AsDeleted(&world, &shop);
+    let World { store, projects, deployments, activity, clock, .. } = &world;
+    let check = ReputationCheck {
+        store,
+        projects,
+        deployments,
+        reputation: &reputation,
+        activity,
+        clock,
+        ours: OURS,
+    };
+    let pass = block_on(check.run(&mut BTreeMap::new())).unwrap();
+    assert!(pass.asked.contains(&production_url("prj_blog", "blog")), "{pass:?}");
+    assert!(pass.taken_down.is_empty(), "{pass:?}");
+    assert_eq!(block_on(world.store.takedown_of(&shop)).unwrap(), None);
+    assert!(block_on(world.activity.recent(&TeamId::parse("team_a").unwrap(), 5)).unwrap().is_empty());
+}
+
 #[test]
 fn stops_the_pass_when_web_risk_refuses_and_asks_again_next_time() {
     let world = World::default();

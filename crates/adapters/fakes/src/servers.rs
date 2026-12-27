@@ -6,7 +6,7 @@ use weft_domain::{
     ServerCap, ServerConnection, ServerId, ServerLabel, ServerRecord, Standing, TeamId, Timestamp,
     without_nul,
 };
-use weft_ports::{KeySeen, ServerStore, ServerStoreError};
+use weft_ports::{Heartbeat, KeySeen, ServerStore, ServerStoreError};
 
 use crate::lock;
 use crate::room::{fits, taken};
@@ -27,8 +27,7 @@ pub struct MemoryServers(
     pub(crate) Mutex<BTreeMap<ServerId, weft_ports::KeyId>>,
     /// Productions' spreads, by project and server (`crate::spreads`).
     pub(crate) Mutex<BTreeMap<(ProjectId, ServerId), weft_domain::Spread>>,
-    /// How far each server's install keys have gone and the call key bound to it, by server and team
-    /// (`crate::install_keys`).
+    /// How far each server's install keys are and the call key bound to it, by both ids (`crate::install_keys`).
     pub(crate) Mutex<BTreeMap<(ServerId, TeamId), weft_domain::call_key::Binding>>,
     /// How often `placements`, `moving` or `spreads` was read: every team's rows at once.
     pub(crate) crate::reads::Reads,
@@ -46,7 +45,7 @@ pub struct MemoryServers(
     pub(crate) crate::published_names::Published,
     /// The servers Weft's own lines may be taken from (`crate::server_lines`).
     pub(crate) crate::server_lines::Switched,
-    /// The teams whose servers cannot be read (`MemoryServers::fail_list`).
+    /// The teams whose servers cannot be read (`crate::servers_unread`).
     pub(crate) Mutex<BTreeSet<TeamId>>,
     /// The deploy that has the say over each placed app's memory (`crate::figures`), taken after the spreads.
     pub(crate) crate::figures::Says,
@@ -56,37 +55,26 @@ pub struct MemoryServers(
     pub(crate) crate::reads::Reads,
 );
 
-impl MemoryServers {
-    /// Makes every later `list` of `team`'s servers fail (`true`), or work again (`false`).
-    pub fn fail_list(&self, team: &TeamId, failing: bool) {
-        let mut unread = lock(&self.17);
-        if failing {
-            unread.insert(team.clone())
-        } else {
-            unread.remove(team)
-        };
-    }
-}
-
 /// A placement's key, in the order `placements` lists them: by project, then environment by name.
 fn key(placement: &Placement) -> (ProjectId, &'static str) {
     (placement.project.clone(), EnvTarget::as_str(placement.environment))
 }
 
 impl ServerStore for MemoryServers {
-    async fn seen(
+    async fn called(
         &self,
         server: &ServerId,
         team: &TeamId,
         report: &AgentReport,
         now: Timestamp,
-    ) -> Result<bool, ServerStoreError> {
+    ) -> Result<Heartbeat, ServerStoreError> {
         let mut servers = lock(&self.0);
+        let called = if servers.contains_key(server) { Heartbeat::Again } else { Heartbeat::First };
         let record = servers
             .entry(server.clone())
             .or_insert_with(|| ServerRecord::new(server.clone(), team.clone(), report, now));
         if &record.team != team {
-            return Ok(false);
+            return Ok(Heartbeat::AnotherTeams);
         }
         record.held = Held::after(record, report.address, report.router_key.as_ref(), now);
         record.agent_version = without_nul(report.agent_version.as_str());
@@ -108,13 +96,11 @@ impl ServerStore for MemoryServers {
         let since = record.bucket_away.as_ref().map_or(now, |away| away.since);
         record.bucket_away =
             report.bucket_away.clone().map(|why| BucketAway { since, why: without_nul(why) });
-        Ok(true)
+        Ok(called)
     }
 
     async fn list(&self, team: &TeamId) -> Result<Vec<ServerRecord>, ServerStoreError> {
-        if lock(&self.17).contains(team) {
-            return Err(ServerStoreError::Unavailable("the fake servers were told to fail".to_owned()));
-        }
+        self.read_of(Some(team))?;
         let theirs = lock(&self.0).values().filter(|s| &s.team == team).cloned().collect();
         Ok(self.looked(theirs))
     }
@@ -322,6 +308,7 @@ impl ServerStore for MemoryServers {
     }
 
     async fn placements_of(&self, projects: &[ProjectId]) -> Result<Vec<Placement>, ServerStoreError> {
+        self.read_of(None)?;
         let some = lock(&self.2).values().filter(|p| projects.contains(&p.project)).cloned().collect();
         Ok(self.then_changed(some))
     }

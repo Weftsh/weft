@@ -295,3 +295,6 @@ fn a_pass_writes_where_it_read_the_address_once() {
 
 #[path = "edge_read_again_tests.rs"]
 mod read_again;
+
+#[path = "edge_resting_tests.rs"]
+mod resting;

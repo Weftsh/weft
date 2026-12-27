@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use weft_domain::{BucketPlace, StorageConnection, TeamId};
-use weft_ports::{Buckets, StorageStore, StorageStoreError};
+use weft_ports::{Buckets, ConnectionOfEach, StorageStore, StorageStoreError};
 
 use crate::{MemoryStore, lock};
 
@@ -14,12 +14,19 @@ use crate::{MemoryStore, lock};
 pub struct MemoryStorage {
     pub(crate) connections: Mutex<BTreeMap<TeamId, StorageConnection>>,
     failing: AtomicBool,
+    /// The team whose connection does not read back.
+    unread: Mutex<Option<TeamId>>,
 }
 
 impl MemoryStorage {
     /// Whether no connection can be read from now on: as when Postgres goes away.
     pub fn fail(&self, failing: bool) {
         self.failing.store(failing, Ordering::Relaxed);
+    }
+
+    /// `team`'s connection does not read back from now on, as a row an earlier fault left; the others' do.
+    pub fn fail_for(&self, team: &TeamId) {
+        *lock(&self.unread) = Some(team.clone());
     }
 
     fn reached(&self) -> Result<(), StorageStoreError> {
@@ -38,7 +45,20 @@ impl StorageStore for MemoryStorage {
 
     async fn connection(&self, team: &TeamId) -> Result<Option<StorageConnection>, StorageStoreError> {
         self.reached()?;
+        if lock(&self.unread).as_ref() == Some(team) {
+            return Err(StorageStoreError::Unavailable("the row does not read back".to_owned()));
+        }
         Ok(lock(&self.connections).get(team).cloned())
+    }
+
+    /// One read, as Postgres makes it: gone away, it answers for no team.
+    async fn connections_of(&self, teams: &[TeamId]) -> Result<ConnectionOfEach, StorageStoreError> {
+        self.reached()?;
+        let mut each = ConnectionOfEach::new();
+        for team in teams {
+            each.insert(team.clone(), self.connection(team).await);
+        }
+        Ok(each)
     }
 
     async fn disconnect(&self, team: &TeamId) -> Result<bool, StorageStoreError> {

@@ -22,6 +22,8 @@ pub(super) struct Faults {
     renewed: Option<String>,
     /// The servers it will not destroy, by name, and what it says.
     kept: BTreeMap<String, ProviderError>,
+    /// What it says when it is asked where an address is.
+    asking: Option<ProviderError>,
     /// What it says when it is asked to route an address.
     routing: Option<ProviderError>,
     /// The next address is moved, and the answer saying so lost.
@@ -69,6 +71,15 @@ impl FakeCloud {
     /// Whether the server named `name` may be destroyed.
     pub(super) fn lets_go_of(&self, name: &str) -> Result<(), ProviderError> {
         lock(&self.faults).kept.get(name).cloned().map_or(Ok(()), Err)
+    }
+
+    /// It says `error` whenever it is asked where an address is; `None`, and it says where again.
+    pub fn fail_asking(&self, error: Option<ProviderError>) {
+        lock(&self.faults).asking = error;
+    }
+
+    pub(super) fn says_where(&self) -> Result<(), ProviderError> {
+        lock(&self.faults).asking.clone().map_or(Ok(()), Err)
     }
 
     /// It says `error` whenever it is asked to route an address, and does not; `None`, and it routes them again.

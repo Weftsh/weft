@@ -109,6 +109,7 @@ fn the_poster_records_the_post_and_refuses_what_it_was_told() {
 }
 
 weft_testkit::webhook_store_contract!((MemoryWebhooks::default(), ()));
+weft_testkit::missing_webhooks_contract!((MemoryWebhooks::default(), ()));
 weft_testkit::sealed_values_contract!(WebhookSecrets; (MemoryWebhooks::default(), ()));
 
 #[test]

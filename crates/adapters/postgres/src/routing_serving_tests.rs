@@ -6,6 +6,8 @@ use weft_ports::{AppStateStore, DeploymentStore, PublishedNameStore};
 use weft_testkit::{heard_on_every_thread, traced_through};
 
 use super::{Gathered, RoutingServing, read};
+use crate::deployments::newest_routed;
+use crate::gathered::ids_of_the_team;
 use crate::routing_look::tests::{SERVING, SINCE, explained, unread};
 use crate::server_list::tests::fill;
 use crate::tests::{fresh, run};
@@ -135,7 +137,12 @@ fn a_team_with_nothing_is_read_as_nothing() {
 fn every_table_is_asked_for_the_team_s_rows_alone() {
     let own = "project = ANY (ARRAY(SELECT id FROM projects WHERE team = $1))";
     let joined = "app_state_words w LEFT JOIN app_states s ON s.server = w.server WHERE w.team = $1";
-    let asked = SERVING.replace(own, "team = $1").replace(joined, "words WHERE team = $1");
+    let newest = newest_routed!(ids_of_the_team!());
+    assert!(SERVING.contains(newest), "{SERVING}");
+    let asked = SERVING
+        .replace(newest, "revisions WHERE team = $1")
+        .replace(own, "team = $1")
+        .replace(joined, "words WHERE team = $1");
     let tables: Vec<&str> = asked.split(" FROM ").skip(1).filter(|read| !read.starts_with('(')).collect();
     assert_eq!(tables.len(), 5, "{tables:#?}");
     for table in tables {

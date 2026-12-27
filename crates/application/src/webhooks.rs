@@ -10,7 +10,7 @@ use weft_ports::{
     WebhookStoreError,
 };
 
-pub use deliver::DeliveryPass;
+pub use deliver::{DeliveryPass, Happened};
 
 /// A webhook just created or rotated. `secret` is the plaintext `whsec_…`, shown this once.
 #[derive(Clone, PartialEq, Eq)]

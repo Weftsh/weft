@@ -6,7 +6,7 @@ use weft_testkit::block_on;
 
 use super::super::deliver::PER_PASS;
 use super::{ShownSecret, WHEN, World, team};
-use crate::webhooks::WebhooksError;
+use crate::webhooks::{Happened, WebhooksError};
 
 fn create_for(world: &World, name: &str) -> ShownSecret {
     let events = [WebhookEventType::DeploySucceeded];
@@ -81,6 +81,38 @@ fn an_event_told_again_is_queued_once_and_another_of_its_kind_is_its_own() {
     let queued = block_on(world.webhooks().deliveries(&team("team_a"), &hook.endpoint.id)).unwrap();
     let names: Vec<_> = queued.iter().map(|row| row.msg_id.as_str()).collect();
     assert_eq!(names, ["msg_deploy_succeeded_rev_2", "msg_deploy_succeeded_rev_1"]);
+}
+
+/// Told of many teams' at once, as every look tells it: each team hears of its own, once, and what cannot be queued is
+/// answered after the rest was.
+#[test]
+fn what_happened_to_many_teams_is_queued_once_for_each_ones_own_webhooks() {
+    let world = World::at(WHEN);
+    let hooks = ["team_a", "team_b"].map(|name| (name, create_for(&world, name)));
+    let happened = |name: &str, about: &str| Happened {
+        team: team(name),
+        about: about.to_owned(),
+        data_json: format!(r#"{{"of":"{about}"}}"#),
+    };
+    let all = [
+        happened("team_b", "b1"),
+        happened("team_a", "a1"),
+        happened("team_none", "n1"),
+        happened("team_a", "a2"),
+    ];
+    let emit =
+        |all: &[Happened]| block_on(world.webhooks().emit_missing(WebhookEventType::DeploySucceeded, all));
+    assert_eq!([&all[..2], &all, &all].map(emit), [Ok(2), Ok(1), Ok(0)]);
+    let has = |of: &(&str, ShownSecret)| -> Vec<String> {
+        let rows = block_on(world.webhooks().deliveries(&team(of.0), &of.1.endpoint.id)).unwrap();
+        rows.into_iter().map(|row| row.payload.split_once("data").unwrap().1.to_owned()).collect()
+    };
+    let data = |about: &str| format!(r#"":{{"of":"{about}"}}}}"#);
+    assert_eq!(hooks.each_ref().map(has), [vec![data("a2"), data("a1")], vec![data("b1")]]);
+
+    let too_long = happened("team_a", &"a".repeat(200));
+    assert!(matches!(emit(&[too_long, happened("team_b", "b2")]), Err(WebhooksError::Id(_))));
+    assert_eq!(has(&hooks[1]), [data("b2"), data("b1")], "one that has no id holds up no other");
 }
 
 #[test]

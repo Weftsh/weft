@@ -1,5 +1,6 @@
 //! Where idempotency keys and the answers given under them are kept (decision 0031).
 
+use std::collections::BTreeSet;
 use std::future::Future;
 
 use weft_domain::Timestamp;
@@ -25,6 +26,8 @@ pub enum Taken {
 ///
 /// - `take` is one atomic insert-if-absent: of any number of requests taking the same free key at once,
 ///   exactly one finds it `Fresh`. A record taken before `expired_before` counts as free.
+/// - `taken` says which of `keys` a `take` would not find `Fresh`, for a caller with many at hand. It takes none: another
+///   request may take a free one right after, so only `take` says whose a key is.
 /// - `answer` records what the holder answered; later takes find it `Answered`.
 /// - `give_back` frees a key whose request has not answered (it failed before changing anything).
 /// - Keys are per scope: the same key in two scopes is two keys.
@@ -39,6 +42,13 @@ pub trait IdempotencyStore: Send + Sync {
         now: Timestamp,
         expired_before: Timestamp,
     ) -> impl Future<Output = Result<Taken, IdempotencyStoreError>> + Send;
+
+    fn taken(
+        &self,
+        scope: &str,
+        keys: &[String],
+        expired_before: Timestamp,
+    ) -> impl Future<Output = Result<BTreeSet<String>, IdempotencyStoreError>> + Send;
 
     fn answer(
         &self,
