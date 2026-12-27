@@ -12,7 +12,23 @@ node web/dashboard/scripts/api-timing.mjs http://127.0.0.1:4700 mona     # two m
 node web/dashboard/scripts/flow-timing.mjs http://127.0.0.1:4700 mona
 ```
 
-Then the same with `50 50`, once as it is and once with `WEFT_DATABASE_MAX_CONNECTIONS=40`. Before its `down.sh --wipe`,
+Then the same with `50 50`, and with `50 50 apart`, which has the servers call in at moments of their own after the second
+`up.sh`, as they do not just after a real control plane starts (#1411). In place of the two timings, or before them:
+
+```sh
+node web/dashboard/scripts/lists-timing.mjs http://127.0.0.1:4700 mona   # three minutes: both lists, and who is not online
+```
+
+After its line `ready`, `two-teams.mjs` says each call of an agent that failed: those cut off by `up.sh`, and no other. To
+count what the servers ask, `alter system set log_statement = 'all'` and `select pg_reload_conf()` in the stack's Postgres,
+and its log is `/tmp/weft-e2e-pg/log`. For servers with nothing at all to do, `delete from jobs where state = 'queued'` and
+`update agent_rollouts set stage = 'all', revision = revision + 1`: on this stack a release never leaves its first stage.
+
+A real agent beside them: `tools/e2e/server.sh start b`, flow 1's project `site` deployed there, and flow 22's `deploy` and
+`switch` with `ROUTER=http://127.0.0.2:8080` exported, before the database is moved away and after. Then a member signed in to
+a preview is removed (`$W members remove`), and is refused there.
+
+Before its `down.sh --wipe`,
 `kill %?two-teams`: `down.sh` leaves that script alone, and the next one needs its port, 8080. A call's
 `db` stays what it was, and its `total` less its `db` is what it waited for a connection. On a commit
 from before #1047, `metrics.full` is given up there after 30 s. To time another commit, build it in a worktree, copy its four programs to `target/<name>` and its
@@ -25,10 +41,8 @@ storage holds nothing. Sign in as `hubot`: nothing of mona's is there. Then a se
 environment (`/proc/<pid>/environ`) but for `WEFT_LISTEN` and `WEFT_DNS_LISTEN`: a session signed out at :4700 gets a 401
 from :4710 at its next call, and a member removed at :4700 a 404 for the team's project.
 
-Last run 25 December 2026: see below.
-
 ## Last run
 
-- Date: 2026-12-25
-- Flow: The dashboard at production's distance (decision 0042, "Fast by construction"): `up.sh` on Postgres, release builds, two teams of 15 projects on 5 servers each (`two-teams.mjs` plays their agents), then the database 70 ms a trip away. On 8b758403 the lists of projects and servers answered in 330–370 and 240–400 ms (3.8 and 2.4–2.6 s on b5f901f0, before epic #398). Not within their aim: `metrics.full` (10.7 s, #1047), `app_key.get` and `marketplace.list` (#1048), a page seen before (64–73 ms after its HTML when reloaded, 104–117 in a new tab, #1049), and every call while agents hold all the connections: 5 s with 50 servers a team (#1069). By hand at 1280 and 375 pixels: both lists, a project's eight tabs, each reloaded, a new tab; signed out in one tab, the other showed the sign-in page by itself and nothing was kept; signed in as another person, nothing of the first was there. With a second control plane on the same database, signing out and removing a member on one were refused by the other at its next call
-- Result: Pass for the lists and by hand; what missed its aim is in #1047, #1048, #1049 and #1069
+- Date: 2026-12-27
+- Flow: The dashboard at production's distance (decision 0042, "Fast by construction"), on 8415291a: `up.sh` on Postgres, release builds, two teams of 50 projects on 50 servers each, ten connections, the database 70 ms a trip away, a build waiting in each team. No agent's call was refused and every server read online throughout. Postgres's log has 11 statements for each server every 20 seconds, its deliveries claim and the uptime checks among them (53 on 25 December without that claim), and 7 with nothing waiting and the release gone out. Then both lists were under 400 ms in all of 86 calls. With the build waiting and the release in stages, 20 of 238 were over (#1412), and just after a start, when every server calls in at the same moment, 59 of 110 (#1411). A Variables tab never opened took 416–587 ms (#1412). A real agent beside them, with the database next door: a deploy served in 0.09–0.10 s, a promote and a rollback in 0.016–0.020 s, a removed member refused after 16 ms, as decision 0043 has it; at 70 ms a trip 18–26 s, 3.3–6.5 s and 0.9–1.6 s (#1413). The walk by hand was last done on 25 December, on 8b758403, and passed
+- Result: Pass for idle servers; what missed its aim is in #1411, #1412 and #1413

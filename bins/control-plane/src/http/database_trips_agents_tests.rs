@@ -13,9 +13,10 @@ use weft_adapter_postgres::Shares;
 use weft_contracts::weft_lines::WEFT_LINES_ROUTE;
 use weft_contracts::{AGENT_ROUTES, Method, VERSION};
 use weft_domain::{
-    MinuteTotals, PlanStanding, ProjectId, RevisionId, RevisionStatus, ServerId, TeamBilling, TeamId,
+    MinuteTotals, PlanStanding, ProjectId, RevisionId, RevisionStatus, Rollout, ServerId, Stage, TeamBilling,
+    TeamId,
 };
-use weft_ports::{DiskWriteStore, MINUTE_MS, ServerStore};
+use weft_ports::{DiskWriteStore, MINUTE_MS, RolloutStore, ServerStore};
 
 use super::super::billing::tests::SECRET;
 use super::super::session_tests::send;
@@ -39,6 +40,8 @@ const SERVER: &str = "srv_octocat_0";
 const CLAIM: Route = (Method::Post, "/v1/agent/claim");
 const DELIVERIES: Route = (Method::Post, "/v1/agent/deliveries/claim");
 
+/// The claim an idle server has held, but for the hours in which a release goes out to the servers.
+const HELD: &str = "a held claim";
 /// The claim that is held while a build of the team waits that its server cannot take.
 const WHILE_ONE_WAITS: &str = "a claim held while a build waits";
 /// The same where the control plane bills, and the team's plan is on.
@@ -52,11 +55,13 @@ const WAITING: [usize; 2] = [1, 20];
 /// every app of the team, and is kept in as many statements for fifty as for one.
 ///
 /// Of what a held claim costs, one statement is its look, one its key's check and one the switch for log lines. The other
-/// three are the heartbeat, the agent's release and, as that goes out in stages here, the fleet it goes to. While a
-/// build waits that is not its server's to take, two reads more say so, and a third what the team's plan is.
-const AGENT_CALLS: [Call; 14] = [
+/// two are the heartbeat and the agent's release, and while that goes out in stages, as in every row but `HELD`'s, a third
+/// is the fleet it goes to. While a build waits that is not its server's to take, two reads more say so, and a third what
+/// the team's plan is.
+const AGENT_CALLS: [Call; 15] = [
     ("the routing table", (Method::Get, "/v1/agent/routes"), (2, 2), (2, 2)),
-    ("a held claim", CLAIM, (6, 6), (6, 6)),
+    (HELD, CLAIM, (5, 5), (5, 5)),
+    ("the same while a release goes out", CLAIM, (6, 6), (6, 6)),
     (WHILE_ONE_WAITS, CLAIM, (8, 8), (8, 8)),
     (WHILE_ONE_WAITS_BILLED, CLAIM, (9, 9), (9, 9)),
     ("a held deliveries claim", DELIVERIES, (2, 2), (2, 2)),
@@ -71,9 +76,10 @@ const AGENT_CALLS: [Call; 14] = [
     ("Weft's own lines", WEFT_LINES_ROUTE, (2, 2), (2, 2)),
 ];
 
-/// What an idle server's turn costs, statements and pings together: it reads its table, and has a claim and a deliveries
-/// claim held until they run out.
-const IDLE_TURN: usize = 20;
+/// What an idle server's turn costs, statements and pings together: a claim and a deliveries claim held until they run
+/// out. Its table it reads only when a claim says that it changed (decision 0043). At 14, a hundred servers, which make
+/// five turns a second, keep under five of a control plane's ten connections busy with the database 70 ms a trip away.
+const IDLE_TURN: usize = 14;
 
 /// The routes that need no number, and why.
 const NOT_REPEATED: [(Route, &str); 8] = [
@@ -138,9 +144,10 @@ async fn a_report_of_disks_that_fails_half_way_is_answered_503_and_keeps_nothing
 }
 
 #[test]
-fn an_idle_turn_is_the_table_a_held_claim_and_a_held_deliveries_claim() {
-    let [table, claim, _, _, deliveries, ..] = AGENT_CALLS;
-    let turn = [table, claim, deliveries];
+fn an_idle_turn_is_a_held_claim_and_a_held_deliveries_claim() {
+    let [_, claim, _, _, _, deliveries, ..] = AGENT_CALLS;
+    assert_eq!((claim.0, deliveries.1), (HELD, DELIVERIES));
+    let turn = [claim, deliveries];
     let sum = |of: fn(Call) -> Cost| turn.map(of).iter().map(|(statements, pings)| statements + pings).sum();
     let (one, fifty): (usize, usize) = (sum(|call| call.2), sum(|call| call.3));
     assert_eq!((one, fifty), (IDLE_TURN, IDLE_TURN));
@@ -185,6 +192,7 @@ async fn hold(size: usize, late: Duration, numbers: fn(Call) -> Cost) {
     weft_testkit::billing_store::save(&*state.billing, &plan).await;
     for row in AGENT_CALLS {
         let ((call, route, ..), (statements, pings)) = (row, numbers(row));
+        goes_out(&state, if call == HELD { Stage::All } else { Stage::Canary }).await;
         let waits = [WHILE_ONE_WAITS, WHILE_ONE_WAITS_BILLED].contains(&call);
         for many in if waits { &WAITING[..] } else { &[0] } {
             let waiting = previews_that_wait(&state, *many).await;
@@ -201,6 +209,14 @@ async fn hold(size: usize, late: Duration, numbers: fn(Call) -> Cost) {
         }
     }
     assert!(wrong.is_empty(), "{wrong}");
+}
+
+/// Puts the agents' release at `stage`: at the last, it has gone out.
+async fn goes_out(state: &AppState<Postgres>, stage: Stage) {
+    let revision = state.rollouts.current().await.unwrap().map(|(_, revision)| revision);
+    let mut rollout = Rollout::new(&*state.release_version, teams::NOW / 1000);
+    rollout.stage = stage;
+    state.rollouts.save(&rollout, revision).await.unwrap();
 }
 
 /// Deploys `many` branches of `teams::PROJECT`, whose previews no server takes.
