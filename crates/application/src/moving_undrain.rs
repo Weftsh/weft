@@ -31,7 +31,7 @@ where
     /// `by` stops the drain of `server`: it takes apps again. A server that is not draining is left as it is.
     pub async fn undrain(&self, server: &str, by: &str) -> Result<Undrained, MoveError> {
         let record = self.record(server).await?;
-        let moving = self.servers.moving().await?;
+        let moving = self.servers.moving_in(self.team).await?;
         let moving = moving.into_iter().find(|m| m.from == record.id && m.phase.under_way());
         let was_draining = record.standing == Standing::Draining
             && self.servers.stand(&record.id, Standing::Draining, Standing::Active, false).await?;
