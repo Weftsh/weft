@@ -30,7 +30,7 @@ which servers are destroyed: how old may a row be when a look goes by it, and wh
   called in.
 
 `PoolRows` (`crates/application/src/autoscale_reads.rs`) holds what a pass read, when, and one team's part. All but what
-#1243 and #1245 bring is there. The spreads come first, and the age of all rows is counted from there. An app is a
+#1245 brings is there. The spreads come first, and the age of all rows is counted from there. An app is a
 team's by its project or by its server. A team whose edge does not read back has its upkeep, which asks for the edge itself,
 and its pool is not weighed (#1242).
 

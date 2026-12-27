@@ -28,7 +28,7 @@ const GLOBAL_DIRS: [&str; 5] = [".cargo/", ".config/", ".unslop/", CI_WORKFLOW, 
 /// What only the static checks and the rule pack read, both of which every run starts with on every file: a change to
 /// a rule runs xtask's own tests, which hold each rule to what broke it, and no crate's, which it cannot move. Before,
 /// a new rule cost a full run, which is a reason not to write one (decision 0215).
-const RULES_ALONE: [&str; 31] = [
+const RULES_ALONE: [&str; 32] = [
     ".unslop/ast-grep/",
     ".unslop/sgconfig.yml",
     ".unslop/requirements.txt",
@@ -43,6 +43,7 @@ const RULES_ALONE: [&str; 31] = [
     "xtask/src/map.rs",
     "xtask/src/migrations",
     "xtask/src/orphan_kills",
+    "xtask/src/own_tree",
     "xtask/src/posthog",
     "xtask/src/public_leaks",
     "xtask/src/rule_pack",
@@ -107,7 +108,7 @@ const READ_BY: [(&str, &str); 13] = [
 ];
 
 /// Files only a crate's own tests read: that crate is tested, and nothing that depends on it.
-const READ_BY_TESTS: [(&str, &str); 35] = [
+const READ_BY_TESTS: [(&str, &str); 36] = [
     // Its lines on what a browser's session is given and refused are held to the contract's lists.
     ("docs/decisions/0042-the-dashboard.md", "weft-contracts"),
     // The domain's cron parser, written again for weft.sh: the site's test holds it to `cron_answers.json`, and the
@@ -118,8 +119,7 @@ const READ_BY_TESTS: [(&str, &str); 35] = [
     (".github/workflows/heavy.yml", "weft-cli"),
     // Its seeds test holds the heavy suites' list of fuzz targets to the ones there are.
     (".github/workflows/heavy.yml", "weft-fuzz"),
-    // xtask's run what a workflow or a deploy runs, against stand-ins, and the scripts' own tests. Both folders whole, so
-    // that no script is forgotten.
+    // xtask's run what a workflow or a deploy runs, against stand-ins, and the scripts' own tests: both folders whole.
     (".github/", "xtask"),
     ("tools/", "xtask"),
     // `.config/nextest.toml` runs it before the tests of these two, and of xtask.
@@ -156,6 +156,7 @@ const READ_BY_TESTS: [(&str, &str); 35] = [
     ("fuzz/fuzz_targets/", "xtask"),
     ("specs/features/replicas.feature", "xtask"),
     ("specs/features/dashboard/deployments.feature", "xtask"),
+    ("specs/tla/MacRunsMC.cfg", "xtask"),
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -339,7 +340,7 @@ pub(crate) fn plan_for(changed: &[String], packages: &[Package]) -> Plan {
         };
     }
     let mut touched = own;
-    for file in changed {
+    for file in changed.iter().filter(|file| !crate::specs::is_said_of_a_model(file)) {
         for (dir, package) in READ_BY {
             if file.starts_with(dir) {
                 touched.insert(package.to_owned());

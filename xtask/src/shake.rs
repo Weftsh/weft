@@ -33,12 +33,14 @@ const NAMES: usize = 500;
 const SCENARIOS: &str = "every_user_promise_in_specs_features_holds";
 const USAGE: &str = "`shake` takes `--base <commit>` (default origin/main), `--test <name>`, or `--scenario \
                      <file>:<line>` as often as you like; with `--dashboard`, which runs the scenarios that need a \
-                     browser, no `--test`";
+                     browser, no `--test`; or `--script <file>`, one test of a script under tools/, and nothing else";
 
 #[path = "shake_dashboard.rs"]
 mod in_a_browser;
 #[path = "shake_scenarios.rs"]
 mod in_scenarios;
+#[path = "shake_scripts.rs"]
+mod in_scripts;
 #[path = "shake_leftovers.rs"]
 mod leftovers;
 #[path = "shake_results.rs"]
@@ -63,6 +65,9 @@ pub(crate) fn run(root: &Path, args: &[String]) -> Result {
     // Before the build, which may put another program in this one's place.
     let program = std::env::current_exe()?;
     let mut args: Vec<&str> = args.iter().map(String::as_str).collect();
+    if args.contains(&"--script") {
+        return in_scripts::run(root, &program, &args);
+    }
     if let Some(at) = args.iter().position(|arg| *arg == "--dashboard") {
         args.remove(at);
         return in_a_browser::run(root, &program, &args);
@@ -344,9 +349,9 @@ fn list(root: &Path, selected: &[String]) -> Result<BTreeSet<Test>> {
     Ok(listed)
 }
 
-/// Whether a batch is stopped now: at its limit, or later when nothing of it had come to its end by then.
-fn is_over(spent: Duration, limit: Duration, ceiling: Duration, json: &str) -> bool {
-    spent >= limit && (spent >= ceiling || results::any(json))
+/// Whether a batch is stopped now: at its limit, or later when not `any` of it had come to its end by then.
+fn is_over(spent: Duration, limit: Duration, ceiling: Duration, any: bool) -> bool {
+    spent >= limit && (spent >= ceiling || any)
 }
 
 /// Runs a batch until each of it had its runs or its time is over, and ends whatever it left running.
@@ -375,7 +380,8 @@ fn shake(root: &Path, batch: &Batch, limit: Duration, ceiling: Duration) -> Resu
             break status;
         }
         let spent = started.elapsed();
-        if stopped.is_none() && spent >= limit && is_over(spent, limit, ceiling, &read(&json)?) {
+        if stopped.is_none() && spent >= limit && is_over(spent, limit, ceiling, results::any(&read(&json)?))
+        {
             // nextest stops its tests, and kills those that do not end in ten seconds.
             let asked = Command::new("kill").args(["-TERM", &nextest.id().to_string()]).status()?;
             stopped = asked.success().then_some(spent);

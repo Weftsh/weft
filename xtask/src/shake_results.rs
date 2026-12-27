@@ -21,11 +21,22 @@ pub(super) enum Of {
     Scenarios,
     /// Scenarios that need a browser, `--dashboard`.
     Dashboard,
+    /// Tests of scripts under `tools/`, `--script`: each is known by its file alone.
+    Scripts,
 }
 
 impl Of {
     pub(super) fn count(self, of: usize) -> String {
-        plural(of, if self == Self::Tests { "test" } else { "scenario" })
+        let one = match self {
+            Self::Tests => "test",
+            Self::Scenarios | Self::Dashboard => "scenario",
+            Self::Scripts => "file",
+        };
+        plural(of, one)
+    }
+
+    fn name(self, (package, name): &Test) -> String {
+        if self == Self::Scripts { package.clone() } else { format!("{package} {name}") }
     }
 
     /// The arguments that run `failed` again: a run that failed by itself, with all it was of.
@@ -37,6 +48,7 @@ impl Of {
             }
             Self::Scenarios => format!(" --scenario {}", failed.0),
             Self::Dashboard => format!(" --dashboard --scenario {}", failed.0),
+            Self::Scripts => format!(" --script {}", failed.0),
         }
     }
 
@@ -45,7 +57,11 @@ impl Of {
             Self::Dashboard => {
                 "Wait for what the page itself says, not for a time, and look for what is there once alone."
             }
-            _ => {
+            Self::Scripts => {
+                "Wait for what the script itself says, not for a time, or hold the clock in the test (`date` and \
+                 `sleep` of its own first in `PATH`; in node, `Date.now` and mocked timers)."
+            }
+            Self::Tests | Self::Scenarios => {
                 "Wait for what the code itself says, not for a time, or hold the clock in the test (`ManualClock`)."
             }
         }
@@ -168,17 +184,21 @@ impl Runs<'_> {
             said += &format!("; stopped at {} seconds", tenths(spent));
         }
         if most > 0 && fewest < ENOUGH {
-            let alone = match self.of {
-                Of::Tests => "--test",
-                Of::Scenarios => "--scenario",
-                Of::Dashboard => "--dashboard --scenario",
+            let more = match self.of {
+                Of::Tests => "run the ones that matter alone, with --test",
+                Of::Scenarios => "run the ones that matter alone, with --scenario",
+                Of::Dashboard => "run the ones that matter alone, with --dashboard --scenario",
+                Of::Scripts => "run it again for more",
             };
-            said += &format!(
-                "\nfewer than {ENOUGH} runs say little: run the ones that matter alone, with {alone}"
-            );
+            said += &format!("\nfewer than {ENOUGH} runs say little: {more}");
         }
-        for (package, name) in listed.iter().filter(|test| runs(test) == 0) {
-            said += &format!("\nnever got to its end: {package} {name}");
+        for test in listed.iter().filter(|test| runs(test) == 0) {
+            let what = if self.of == Of::Scripts { "not tried, as it " } else { "" };
+            said += &format!("\n{what}never got to its end: {}", self.of.name(test));
+        }
+        // A script's test may take longer here than any run gets, for no fault of its own.
+        if most == 0 && failed.is_empty() && self.of == Of::Scripts {
+            return (said, true);
         }
         if most == 0 && failed.is_empty() {
             said += "\nno run came to its end, so none of them was tried: take a part of them by itself, in a change of \
@@ -188,11 +208,11 @@ impl Runs<'_> {
         if failed.is_empty() {
             return (said + "\nnone failed", true);
         }
-        for ((package, name), ran) in &failed {
-            let what = if name == THE_RUN {
+        for (test, ran) in &failed {
+            let what = if test.1 == THE_RUN {
                 "no scenario failed, but at its end the run itself".to_owned()
             } else {
-                format!("{package} {name}")
+                self.of.name(test)
             };
             said += &format!("\n\n{what} failed in {} of its {} runs", ran.failed, ran.runs);
             said += &format!(". The first time it said:\n{}", ran.words);

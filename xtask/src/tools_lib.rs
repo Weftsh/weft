@@ -274,18 +274,12 @@ fn runs_with(script: &Path) -> Option<(&'static str, &'static [&'static str])> {
     }
 }
 
-/// What is wrong when `script` is a test that does not pass.
-fn run_test(root: &Path, script: &Path) -> Option<String> {
-    let name = script.file_name().and_then(|n| n.to_str()).unwrap_or("");
-    let (program, options) = runs_with(script)?;
-    let rel = script.strip_prefix(root).unwrap_or(script).display().to_string();
-    if let Some((_, why)) = LINUX_ONLY.iter().find(|(test, _)| *test == name)
-        && left_out_on_a_mac(&rel, why)
-    {
-        return None;
-    }
+/// What starts the test `rel` from the top of the repository at `root`, and the same to type by hand; nothing when it is
+/// no test. `shake_scripts.rs` starts one with it too.
+pub(crate) fn command(root: &Path, rel: &str) -> Option<(Command, String)> {
+    let (program, options) = runs_with(Path::new(rel))?;
     let mut test = Command::new(program);
-    test.args(options).arg(&rel).current_dir(root).env_clear();
+    test.args(options).arg(rel).current_dir(root).env_clear();
     let mut by_hand = "env -i".to_owned();
     for (name, value) in VARIABLES {
         if let Some(value) = value {
@@ -296,7 +290,20 @@ fn run_test(root: &Path, script: &Path) -> Option<String> {
             by_hand.push_str(&format!(" {name}=\"${name}\""));
         }
     }
-    let words = [&[program], options, &[rel.as_str()]].concat().join(" ");
+    let words = [&[program], options, &[rel]].concat().join(" ");
+    Some((test, format!("{by_hand} {words}")))
+}
+
+/// What is wrong when `script` is a test that does not pass.
+fn run_test(root: &Path, script: &Path) -> Option<String> {
+    let name = script.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    let rel = script.strip_prefix(root).unwrap_or(script).display().to_string();
+    let (mut test, by_hand) = command(root, &rel)?;
+    if let Some((_, why)) = LINUX_ONLY.iter().find(|(test, _)| *test == name)
+        && left_out_on_a_mac(&rel, why)
+    {
+        return None;
+    }
     let output = match test.output() {
         Ok(output) if output.status.success() => return None,
         Ok(output) => output,
@@ -313,7 +320,7 @@ fn run_test(root: &Path, script: &Path) -> Option<String> {
         detail.push_str("\n    stderr: ");
         detail.push_str(&stderr);
     }
-    Some(format!("{detail}\n    the same by hand, from the top of the repository:\n    {by_hand} {words}"))
+    Some(format!("{detail}\n    the same by hand, from the top of the repository:\n    {by_hand}"))
 }
 
 #[cfg(test)]

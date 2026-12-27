@@ -100,6 +100,18 @@ fn the_static_checks_read_the_words_of_every_doc_and_ci_runs_for_each() {
     assert!(!ci.contains("!docs/"), "no doc is left out of what starts CI");
 }
 
+/// Each model's words were in `specs/README.md` until #791, and a change to them alone started no gate.
+#[test]
+fn what_is_said_of_a_model_starts_neither_tlc_nor_a_crates_tests() {
+    let words = "specs/tla/CloudLimit.md";
+    assert_eq!(
+        plan_for(&files(&[words]), &workspace()),
+        plan_for(&files(&["specs/README.md"]), &workspace())
+    );
+    let code = "bins/router/src/serve.rs";
+    assert_eq!(plan_for(&files(&[code, words]), &workspace()), plan_for(&files(&[code]), &workspace()));
+}
+
 /// #336 and #370 left decision 0042 saying something else than the contract, and no test read it.
 #[test]
 fn tests_the_contract_when_the_decision_it_is_held_to_changes_alone() {

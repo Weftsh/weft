@@ -1,10 +1,12 @@
 //! `servers.feature`: a team that has a server send the lines of Weft's own agent and router to whoever runs the control
 //! plane (`weft servers weft-logs`, decision 0939), and the lines PostHog has of it.
 
+use std::sync::Arc;
+
 use cucumber::{given, then, when};
 use serde_json::json;
 use weft_control_plane::{posthog_logs, server_lines::ServerLines};
-use weft_domain::log_line::{FieldValue, LeavingLine};
+use weft_domain::log_line::{FieldValue, LeavingLine, Program};
 
 use super::comes_to::comes_to;
 use super::https::ANSWERED_WITHIN;
@@ -42,4 +44,33 @@ async fn has_the_lines(world: &mut Weft, first: String, last: String, server: St
     for line in &sent {
         assert!(line.fields().contains(&("server", FieldValue::Text(server.clone()))), "{line:?}");
     }
+}
+
+/// The agent's own subscriber hears the job on the thread that works on it, as it does on a server.
+#[when("the server takes its next job, its agent sending its own lines where it is asked to")]
+async fn takes_a_job_with_its_lines(world: &mut Weft) {
+    let agent = Arc::clone(world.agent.as_ref().expect("no server is connected"));
+    let lines = world.errors.agents_lines.get_or_insert_with(|| {
+        let lines = weft_agent::LinesLeaving::default();
+        agent.sends_lines(&lines);
+        lines
+    });
+    let heard = weft_agent::lines::subscriber(lines.clone());
+    let turn = move || tracing::subscriber::with_default(heard, || agent.run_once());
+    world.done = Some(tokio::task::spawn_blocking(turn).await.unwrap().unwrap());
+}
+
+/// The one line there is: the job before it, while the server was off, would have been there first.
+#[then(
+    regex = r#"^PostHog has one line of weft-agent, "([^"]+)", with the id of that last job, and nowhere "([^"]+)"$"#
+)]
+async fn has_the_jobs_line(world: &mut Weft, message: String, never: String) {
+    let posthog = &world.errors.posthog_logs;
+    comes_to(ANSWERED_WITHIN, "PostHog's log lines", async || posthog.sent(), |sent| !sent.is_empty()).await;
+    let sent = posthog.sent();
+    let [line] = sent.as_slice() else { panic!("one line: {sent:?}") };
+    assert_eq!((line.program(), line.message()), (Program::Agent, message.as_str()));
+    let job = world.done.clone().flatten().expect("the server had no job").job;
+    assert!(line.fields().contains(&("id", FieldValue::Text(job))), "{line:?}");
+    assert!(!format!("{sent:?}").contains(&never), "{sent:?}");
 }

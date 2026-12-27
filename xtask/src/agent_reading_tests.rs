@@ -215,3 +215,42 @@ fn refuses_a_flow_written_into_the_index_as_before() {
         assert!(!holds_a_flow(fine), "{fine}");
     }
 }
+
+/// The files of `specs/` a change left, each empty but the README.
+fn found_in_specs(readme: &str, models: &[&str]) -> Vec<String> {
+    let root = root_with(SPECS, readme);
+    let models = models.iter().map(|file| format!("specs/tla/{file}"));
+    shape(&root, &models.chain([SPECS.to_owned()]).collect::<Vec<_>>())
+}
+
+#[test]
+fn refuses_a_model_with_no_file_that_says_what_it_claims() {
+    let model = ["Names.tla", "NamesMC.tla", "NamesMC.cfg"];
+    assert_eq!(
+        found_in_specs("# Specs\n", &model),
+        [
+            "specs/tla/Names.tla: no specs/tla/Names.md beside it: write there what it models, what was checked and what \
+          it claims (specs/README.md says how)"
+        ]
+    );
+    let said = [&model[..], &["Names.md"]].concat();
+    assert_eq!(found_in_specs("# Specs\n", &said), Vec::<String>::new());
+    // A part of a model, and one model's second run: neither is a model of its own.
+    let parts = [&said[..], &["NamesClaims.tla", "NamesTwoMC.tla", "NamesTwoMC.cfg"]].concat();
+    assert_eq!(found_in_specs("# Specs\n", &parts), Vec::<String>::new());
+}
+
+/// The first lines of a row and of a section as `main` had them until #791.
+#[test]
+fn refuses_a_model_written_into_the_readme_of_all() {
+    let readme = "# Specs\n\n| Spec | What it models | Checked |\n| --- | --- | --- |\n\
+                  | `Uptime.tla` | Uptime checks of one project's production | **Yes** |\n\
+                  | `RunOnceMC` (of `JobLease.tla`) | A one-off command's job | **Yes** |\n\n\
+                  ## What `Uptime` claims\n\n## What `<Name>` claims\n\n| `features/` | promises |\n";
+    let said = |line: u32, name: &str| {
+        format!(
+            "specs/README.md:{line}: `{name}` is written here: it goes in its own file, specs/tla/{name}.md"
+        )
+    };
+    assert_eq!(found_in_specs(readme, &[]), [said(5, "Uptime"), said(6, "RunOnceMC"), said(8, "Uptime")]);
+}

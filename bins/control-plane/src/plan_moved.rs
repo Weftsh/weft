@@ -4,8 +4,8 @@
 use std::collections::BTreeMap;
 
 use weft_application::PlanError;
-use weft_domain::billing::{PriceTiers, monthly};
-use weft_domain::{TeamBilling, TeamId, Timestamp, running};
+use weft_domain::billing::{CURRENCY, monthly};
+use weft_domain::{Property, TeamBilling, TeamId, Timestamp, running};
 
 use crate::state::{AppState, Stores};
 
@@ -33,24 +33,20 @@ pub(crate) fn about(
     servers: Result<u64, PlanError>,
     billing: Result<TeamBilling, PlanError>,
     now: Timestamp,
-) -> BTreeMap<String, String> {
-    let plan = PriceTiers::plan();
-    let mut about = BTreeMap::from([
-        ("currency".to_owned(), plan.currency.to_ascii_uppercase()),
-        ("interval".to_owned(), plan.interval),
-    ]);
+) -> BTreeMap<String, Property> {
+    let mut about =
+        BTreeMap::from([("currency".to_owned(), CURRENCY.into()), ("interval".to_owned(), "month".into())]);
     match servers {
         Ok(servers) => {
-            let cents = monthly(servers).cents;
-            about.insert("servers".to_owned(), servers.to_string());
-            about.insert("monthly_usd".to_owned(), format!("{}.{:02}", cents / 100, cents % 100));
+            about.insert("servers".to_owned(), servers.into());
+            about.insert("monthly_usd".to_owned(), Property::money(monthly(servers).cents));
         }
         Err(error) => tracing::warn!(%team, %error, "a plan's event does not say its servers and price"),
     }
     match billing {
         Ok(billing) => {
             let discounted = !running(&billing.discounts, now).is_empty();
-            about.insert("discounted".to_owned(), discounted.to_string());
+            about.insert("discounted".to_owned(), discounted.into());
         }
         Err(error) => tracing::warn!(%team, %error, "a plan's event does not say whether it is discounted"),
     }

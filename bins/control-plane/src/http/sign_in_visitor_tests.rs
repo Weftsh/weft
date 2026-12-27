@@ -26,7 +26,7 @@ async fn joined_by(visitor: &str) -> Vec<String> {
     joins
         .map(|join| {
             assert_eq!(join.distinct_id, signed.distinct_id, "{visitor:?}");
-            join.properties["$anon_distinct_id"].clone()
+            join.properties["$anon_distinct_id"].as_str().to_owned()
         })
         .collect()
 }

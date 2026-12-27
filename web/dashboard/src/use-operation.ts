@@ -153,7 +153,8 @@ const watch: Watch = (id, inputs) => {
 watchCalls(watch);
 
 function keptWithTime<Id extends SessionOperationId>(id: Id, inputs: Inputs[Id]): Answered<Outputs[Id]> | undefined {
-  // Rule 4 in specs/README.md: what is kept is drawn under the mark it was kept under, and without one not at all.
+  // Rule 4 in specs/tla/KeptAnswers.md: what is kept is drawn under the mark it was kept under, and without one
+  // not at all.
   if (tab.mark === undefined || tab.mark !== markNow()) return undefined;
   const last = kept.get(keyOf(id, inputs))?.answered ?? fromBefore(id, inputs);
   return last as Answered<Outputs[Id]> | undefined;
@@ -190,7 +191,7 @@ export function waitedSince<Id extends SessionOperationId>(id: Id, inputs: Input
 /** Whether a part being drawn takes this answer and asks nothing: it was asked for as the page opened (or just before,
  * as the link to it was pointed at), came moments ago, and nothing was changed from this tab since it was asked for. */
 function isCurrent({ at, came, changes: before }: Latest, now: number): boolean {
-  // Rule 4 in specs/README.md, as for `keptWithTime`: without a mark, nothing kept is drawn.
+  // Rule 4 in specs/tla/KeptAnswers.md, as for `keptWithTime`: without a mark, nothing kept is drawn.
   if (tab.mark === undefined || came === undefined) return false;
   return at >= pageOpenedAt() - RECENT_MS && now - came <= FRESH_MS && changesOnTheirWay === 0 && before === changes;
 }

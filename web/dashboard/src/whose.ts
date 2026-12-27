@@ -1,6 +1,6 @@
-// Whose answers a tab may show: the rules of "What the dashboard has to keep" in specs/README.md, as far as they are
-// about what a tab holds in memory (the model is specs/tla/KeptAnswers.tla). Plain functions: `use-operation.ts` asks
-// them about every call, and takes everything down when `began` goes up.
+// Whose answers a tab may show: the rules of "What the dashboard has to keep" in specs/tla/KeptAnswers.md, as far as they
+// are about what a tab holds in memory (the model is KeptAnswers.tla beside it). Plain functions: `use-operation.ts`
+// asks them about every call, and takes everything down when `began` goes up.
 
 import type { Answer, SessionOperationId } from "@weft/sdk";
 

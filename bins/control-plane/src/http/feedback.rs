@@ -12,7 +12,7 @@ use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use weft_adapter_posthog::{APP, FRONTEND};
 use weft_application::SessionCaller;
-use weft_domain::{Caller, Captured, TeamId};
+use weft_domain::{Caller, Captured, Outside, Property, TeamId};
 
 use super::auth;
 use super::cookies::{self, SESSION};
@@ -124,18 +124,18 @@ pub(super) async fn submit<S: Stores>(
         };
         let team = state.analytics_id(&team);
         let properties = BTreeMap::from([
-            ("product".to_owned(), APP.to_owned()),
-            ("source".to_owned(), FRONTEND.to_owned()),
-            ("surface".to_owned(), "dashboard".to_owned()),
-            ("category".to_owned(), category.to_owned()),
-            ("message".to_owned(), message),
-            ("page".to_owned(), page),
-            ("team".to_owned(), team.clone()),
-            ("by".to_owned(), by.to_owned()),
+            ("product".to_owned(), APP.into()),
+            ("source".to_owned(), FRONTEND.into()),
+            ("surface".to_owned(), "dashboard".into()),
+            ("category".to_owned(), category.into()),
+            ("message".to_owned(), Property::outside(Outside::Feedback, message)),
+            ("page".to_owned(), Property::outside(Outside::Feedback, page)),
+            ("team".to_owned(), team.into()),
+            ("by".to_owned(), by.into()),
         ]);
         let event = Captured {
             event: EVENT_NAME.to_owned(),
-            distinct_id: team,
+            distinct_id: team.to_string(),
             properties,
             numbers: BTreeMap::new(),
             at: now,

@@ -1,9 +1,9 @@
 //! The loop over apps moving between servers (decision 0071, `specs/tla/Moves.tla`): every half minute, on every
-//! control plane that runs, one look at every team's moves, drains and spreads (decision 0178) finds the teams with
-//! something due (`MovesLook`). Each of those takes one turn of `Moving::step`, and before it of `MovesLed::lead`,
-//! `Moving::end_unrouted_spreads` and `Moving::carry_unrouted`, on reads of its own. Before the teams, whatever moves,
-//! `FiguresOwed::settle` sets aside for each app what its live deploy was handed (decision 0257,
-//! `specs/tla/AppMemory.tla`).
+//! control plane that runs, one look at every team's moves, drains, spreads (decision 0178) and deploys that wait for
+//! memory (decision 0257) finds the teams with something due (`MovesLook`). Each of those takes one turn of
+//! `Moving::step`, and before it of `MovesLed::lead`, `Moving::end_unrouted_spreads` and `Moving::carry_unrouted`, on
+//! reads of its own. Before the teams, whatever moves, `FiguresOwed::settle` sets aside for each app what its live deploy
+//! was handed (decision 0257, `specs/tla/AppMemory.tla`).
 //! Two control planes taking a turn at once never take a step twice: each is a compare-and-set in the store.
 
 use std::collections::BTreeSet;
@@ -11,9 +11,9 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use weft_application::moves_due::{drains, may_end};
-use weft_application::{FiguresOwed, LedBy, MovesLook, Unrouted, unrouted_of};
+use weft_application::{FiguresOwed, LedBy, MovesLook, Unrouted, short_of_memory, unrouted_of};
 use weft_domain::{Move, ProjectId, ServerRecord, Spread, TeamId, Timestamp, failover};
-use weft_ports::{AbuseStore, MoveStore, ProjectStore, ServerStore, SpreadStore};
+use weft_ports::{AbuseStore, JobQueue, MoveStore, ProjectStore, ServerStore, SpreadStore};
 
 use crate::http::lead_moves;
 use crate::state::{AppState, Stores};
@@ -21,10 +21,10 @@ use crate::state::{AppState, Stores};
 /// How often moves are looked at: a step waits on agents, which call in about this often.
 pub const EVERY: Duration = Duration::from_secs(30);
 
-/// The figures owed (`settle_figures`), then every team with a move in flight, a server draining or a spread, of which
-/// those with something due take a turn: whether that changed something of the team, or why it could not take its turn.
-/// One team's failure never keeps the others from theirs. A move booked, led, cancelled or ended changes routing tables:
-/// that team's held claims look again at once.
+/// The figures owed (`settle_figures`), then every team with a move in flight, a server draining, a spread or something
+/// else due, of which those with something due take a turn: whether that changed something of the team, or why it could
+/// not take its turn. One team's failure never keeps the others from theirs. A move booked, led, cancelled or ended
+/// changes routing tables: that team's held claims look again at once.
 pub async fn step_every_team<S: Stores>(state: &AppState<S>) -> Vec<(TeamId, Result<bool, String>)> {
     turns(state, LedBy::Anything).await
 }
@@ -105,7 +105,7 @@ async fn step_team<S: Stores>(
 /// What one look at every team found.
 #[derive(Debug)]
 struct Looked {
-    /// The teams with a move in flight, a server draining or a spread (decision 0178).
+    /// The teams with a move in flight, a server draining or a spread (decision 0178), and those of `due`.
     teams: BTreeSet<TeamId>,
     /// Those of them with something due, which alone take a turn.
     due: BTreeSet<TeamId>,
@@ -117,16 +117,19 @@ async fn look<S: Stores>(state: &AppState<S>, names_published: bool) -> Result<L
     let moves = state.servers.moving().await.map_err(|e| e.to_string())?;
     let fleet = state.servers.fleet(Timestamp::from_millis(0)).await.map_err(|e| e.to_string())?;
     let spreads = state.servers.spreads().await.map_err(|e| e.to_string())?;
-    let teams = moving_teams(&moves, &fleet, &spreads);
+    let mut teams = moving_teams(&moves, &fleet, &spreads);
     let due = teams_due(state, (&moves, &fleet, &spreads), names_published).await.unwrap_or_else(|error| {
         tracing::warn!(error, "which teams' moves have something due cannot be told: each takes its turn");
         teams.clone()
     });
+    // A deploy that waits for memory is a reason in a team that has nothing else going on.
+    teams.extend(due.iter().cloned());
     Ok(Looked { teams, due })
 }
 
-/// The teams with something due by the moves, the fleet and the spreads just read, and by what else those ask for: a
-/// pass with no server draining reads no placements, and one with no spread that may end reads no projects.
+/// The teams with something due by the moves, the fleet and the spreads just read, by where every app is and what its
+/// project says, and by what else those ask for: a pass with no spread that may end reads no takedowns of spreads, and
+/// one in which every app has the memory its project says does not read what waits.
 async fn teams_due<S: Stores>(
     state: &AppState<S>,
     (moves, fleet, spreads): (&[Move], &[ServerRecord], &[Spread]),
@@ -134,19 +137,24 @@ async fn teams_due<S: Stores>(
 ) -> Result<BTreeSet<TeamId>, String> {
     let unrouted =
         unrouted_of(moves, &*state.deployments, &*state.reports).await.map_err(|e| e.to_string())?;
-    let placements = if fleet.iter().any(drains) {
-        state.servers.placements().await.map_err(|e| e.to_string())?
-    } else {
+    let placements = state.servers.placements().await.map_err(|e| e.to_string())?;
+    let projects = state.projects.all().await.map_err(|e| e.to_string())?;
+    let now = state.clock.now();
+    let short = short_of_memory(fleet, &placements, &projects);
+    // Each once: a project's production and its previews may both be short.
+    let ids: BTreeSet<ProjectId> = short.iter().map(|app| app.project.id.clone()).collect();
+    let waiting = if ids.is_empty() {
         Vec::new()
+    } else {
+        state.jobs.waiting(&Vec::from_iter(ids), now).await.map_err(|e| e.to_string())?
     };
     let spread: BTreeSet<ProjectId> =
         spreads.iter().filter(|s| may_end(s)).map(|s| s.project.clone()).collect();
     let spread: Vec<ProjectId> = spread.into_iter().collect();
-    let (projects, taken_down) = if spread.is_empty() {
-        (Vec::new(), Vec::new())
+    let taken_down = if spread.is_empty() {
+        Vec::new()
     } else {
-        let projects = state.projects.all().await.map_err(|e| e.to_string())?;
-        (projects, state.reports.taken_down_of(&spread).await.map_err(|e| e.to_string())?)
+        state.reports.taken_down_of(&spread).await.map_err(|e| e.to_string())?
     };
     let look = MovesLook {
         moves,
@@ -156,8 +164,10 @@ async fn teams_due<S: Stores>(
         spreads,
         projects: &projects,
         taken_down: &taken_down,
+        short: &short,
+        waiting: &waiting,
     };
-    Ok(look.due(state.clock.now(), names_published))
+    Ok(look.due(now, names_published))
 }
 
 fn moving_teams(moving: &[Move], fleet: &[ServerRecord], spreads: &[Spread]) -> BTreeSet<TeamId> {

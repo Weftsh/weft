@@ -1,0 +1,52 @@
+# `WarmDependencies.tla`
+
+## What it models
+
+`main`'s compiled dependencies, kept as files of one GitHub release for cloud sessions, each archive with the bundle of
+its attestation beside it (decision 0253; `tools/lib/warm-name.sh` names an archive): pushes that change the toolchain
+and the manifests, go back to an earlier state of them or leave them, each starting a run; one run at a time asking
+whether its archive and bundle are there, building, clearing away what is left under its name, sending the bundle and
+then the archive, and removing the old ones, cut off at any step; archives from before there were bundles; and a session
+looking for an archive, downloading it and then its bundle while either may go, and unpacking it or building without it
+
+## What was checked
+
+**Yes**, every CI run that touches a spec: every state of `WarmDependenciesMC` (272,298 of them: four pushes, up to
+three names, two archives kept), and with liveness of `WarmDependenciesEndsMC` (18,928: three pushes, one archive kept),
+deadlock checking on. Seven naive versions must break: runs that put up at the same time, a broken-off file that counts
+as there, a session that unpacks what it got without looking, a run that asks before its turn, an archive sent before
+its bundle, a bundle removed before its archive, and a bundle that a cut-off run left and nobody clears away
+
+## What `WarmDependencies` claims
+
+- `OnlyWholeUnpacked`: a session never unpacks an archive that is not whole, or that its own whole bundle does not attest.
+- `NeverWithoutBundle`: an archive that a run sent is never there without its whole bundle, wherever a run was cut off. So
+  whoever finds one can check it. Only archives from before there were bundles have none.
+- `NeverReplaced`: a whole archive with its bundle is never replaced by another under the same name. One goes only as old,
+  removed by a run that put up an archive with another name. Only one without its bundle is replaced.
+- `SendsUndisturbed`: no run removes a file that another is still sending.
+- `KeepsItsOwn`: no run removes the files it has just put up.
+- `NoBundleLeft`: a run that is done with tidying leaves no bundle without an archive.
+- `NewestIsThere`: once `main` rests and its last run is not cut off, a whole archive for `main`'s newest state is there
+  with its bundle, and both stay, also when an earlier run was cut off while sending. `NewestAtRest` says the same of
+  every state in which no run is going.
+- `SessionGoesOn`: a session unpacks an archive or builds without one. It never waits for a run.
+
+`WarmDependenciesEndsMC` checks `NewestIsThere` and `SessionGoesOn`, with fewer pushes, because that takes TLC five times as
+long for the same states. `WarmDependenciesMC` checks the others.
+
+`WarmDependenciesMC.must-fail-together.cfg` lets runs put up at the same time: one takes the file another is still sending
+for a broken-off one, and removes it. `WarmDependenciesMC.must-fail-halves.cfg` takes broken-off files for files that are
+there, and the whole ones are never made. `WarmDependenciesMC.must-fail-unchecked.cfg` has the session unpack what it got
+without looking. In `WarmDependenciesMC.must-fail-asks-early.cfg` a run asks before its turn: an older push's run that was
+slower to ask takes the newest one's place, or the archive a run found is removed as old by the run before it.
+`WarmDependenciesMC.must-fail-archive-first.cfg` sends the archive before its bundle, and
+`WarmDependenciesMC.must-fail-bundle-goes-first.cfg` removes the bundle before its archive: cut off between the two, a whole
+archive stays that nobody can check. `WarmDependenciesMC.must-fail-bundle-left.cfg` does not clear away the bundle that a
+cut-off run left, and GitHub refuses every later one with that name. `tools/lib/warm-publish_test.sh` has a case for each of
+these last three.
+
+Taken as given, though GitHub does not promise it: runs begin to wait in the order of their pushes. Taken from GitHub: of
+the runs that wait in a `concurrency` group only the newest stays, and a release refuses a name it has. Not modelled: an
+old run started again by hand, and what is inside a file. A bundle attests one whole archive, so the two being whole and of
+one run stands for the check.

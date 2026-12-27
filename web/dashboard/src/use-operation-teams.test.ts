@@ -1,5 +1,6 @@
 // What an open tab does with answers when its session comes to act for another team, for none, or is over: the rules of
-// "What the dashboard has to keep" in specs/README.md that are about what a tab shows. `KeptAnswers` is their model.
+// "What the dashboard has to keep" in specs/tla/KeptAnswers.md that are about what a tab shows. `KeptAnswers`
+// is their model.
 
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
