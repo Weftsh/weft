@@ -240,7 +240,8 @@ class Gates(unittest.TestCase):
         for limit in ("1", "5", "20"):
             began = time.monotonic()
             code, said = self.run_it(STATIC.replace("  - tools/factory/x.sh: bash -n failed\n", ""), 1, WEFT_GATES_MAIN_LIMIT=limit)
-            self.assertLess(time.monotonic() - began, 30)
+            # The same room beside its limit for each try, and less than the stand-in's own minute.
+            self.assertLess(time.monotonic() - began, int(limit) + 29)
             self.assertEqual((code, re.findall(r"^FAILED .*", said, re.M)), (1, ["FAILED static checks"]), said)
             # On a busy machine the first limit may end it before it started anything, which tries nothing.
             if (self.fake / "hung").exists():

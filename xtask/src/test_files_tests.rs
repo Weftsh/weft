@@ -52,6 +52,14 @@ fn the_tools_own_tests_in_node_pass() {
     }
 }
 
+/// As #1524 found: with it node writes a colour code between a case's name and its time, and what waits for both to be in
+/// the report waits forever. Held here, as nothing sets it in CI.
+#[test]
+fn keeps_the_callers_colours_out_of_nodes_report() {
+    let command = command(&root(), "node", &[]);
+    assert!(command.get_envs().any(|(name, value)| name == "FORCE_COLOR" && value.is_none()), "{command:?}");
+}
+
 #[test]
 fn says_what_node_said_of_the_test_that_failed_and_of_no_other() {
     let dir = std::env::temp_dir().join(format!("weft-xtask-node-tests-{}", std::process::id()));

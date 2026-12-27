@@ -135,7 +135,9 @@ where
         if quiet.is_empty() {
             return Ok(Vec::new());
         }
+        // ast-grep-ignore: every-teams-rows-for-one -- the pass looks at the quiet servers of every team.
         let spreads = self.servers.spreads().await?;
+        // ast-grep-ignore: every-teams-rows-for-one -- the same pass, and the moves with them.
         let (placements, moves) = (self.servers.placements().await?, self.servers.moving().await?);
         let holds = |server: &ServerRecord| {
             placements.iter().any(|p| p.server == server.id)

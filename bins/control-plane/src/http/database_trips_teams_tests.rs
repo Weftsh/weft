@@ -100,6 +100,11 @@ pub(super) async fn ten_teams(state: &AppState<Postgres>) {
     }
 }
 
+/// One more team of `size` projects, beside those there: `login`'s.
+pub(super) async fn one_team(state: &AppState<Postgres>, login: &str, size: usize) {
+    Team::of(state, login, size).await;
+}
+
 /// Whose the teams of `ten_teams` are.
 pub(super) const TEN: [&str; 10] =
     ["octocat", "hubot", "ada", "grace", "linus", "edsger", "barbara", "donald", "frances", "ken"];

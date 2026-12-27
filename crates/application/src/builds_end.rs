@@ -3,14 +3,15 @@
 //! that failed left undone is carried on by the server's retried report, or by the next look at the queue, its server
 //! gone too.
 
-use weft_domain::{Job, JobState, Revision, RevisionStatus, ServerId};
-use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, MoveStore, ServerStore, SpreadStore};
+use weft_domain::{BuildEnd, Job, JobId, JobState, Revision, RevisionStatus, ServerId};
+use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, JobQueueError, MoveStore, ServerStore, SpreadStore};
 
 use super::unbuilt::REMOVED;
 use super::{BuildError, Builds};
 use crate::Ended;
 use crate::deployments::DeployError;
-use crate::free_gate::PlanGate;
+use crate::ended::{BuildNotes, Reported};
+use crate::free_gate::{PlanGate, deploy_of};
 use crate::traced_jobs::{Traced, span};
 
 impl<
@@ -22,6 +23,37 @@ impl<
     G: PlanGate,
 > Builds<'_, Q, D, S, I, C, G>
 {
+    /// `report_of` for the job `id`: what the deployment it was of is now.
+    pub async fn report(
+        &self,
+        id: &JobId,
+        server: &ServerId,
+        end: BuildEnd,
+        warnings: Vec<String>,
+        commit: Option<String>,
+        commit_message: Option<String>,
+    ) -> Result<Revision, BuildError> {
+        let job = self.jobs.get(id).await?.ok_or_else(|| JobQueueError::UnknownJob(id.clone()))?;
+        let said = BuildNotes { warnings, commit, commit_message };
+        Ok(self.report_of(&job, server, end, said).await?.revision)
+    }
+
+    /// Ends the deployment of a deploy's own build. One that was built is judged first: `report_of` holds its team's turn.
+    pub(crate) async fn end_as(
+        &self,
+        job: &Job,
+        end: BuildEnd,
+        said: BuildNotes,
+        building: Option<Revision>,
+    ) -> Result<Reported, BuildError> {
+        let Some(app) = deploy_of(job).filter(|_| end == BuildEnd::Ready) else {
+            let deployments = self.deployments();
+            let found = deployments.find(job.kind.app().0, job.kind.revision()).await?;
+            return Ok(deployments.finish_found(found, end, said).await?);
+        };
+        self.goes_live(job, &app, said, building).await
+    }
+
     /// Has the queue let go of a deploy's build that ended: no other job is held.
     async fn told(&self, job: &Job) -> Result<(), BuildError> {
         if job.kind.is_deploy() {
@@ -102,8 +134,8 @@ impl<
             }
         }
         let skips = skipped.is_some();
-        let stands = match self.apply(job, skipped, Vec::new(), None, None).await {
-            Ok(revision) => Some(revision),
+        let stands = match self.apply(job, skipped, BuildNotes::default(), None).await {
+            Ok(reported) => Some(reported.revision),
             Err(BuildError::Deploy(DeployError::UnknownRevision(_) | DeployError::Status(_))) => None,
             Err(error) => return Err(error),
         };
@@ -125,6 +157,6 @@ impl<
         if job.lease.state == JobState::Queued {
             return Ok(None);
         }
-        Ok(Some(self.apply(&job, None, Vec::new(), None, None).await?))
+        Ok(Some(self.apply(&job, None, BuildNotes::default(), None).await?.revision))
     }
 }

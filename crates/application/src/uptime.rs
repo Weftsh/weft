@@ -136,6 +136,7 @@ where
     /// Dockerfile project (decision 0206) is skipped: it has no HTTP surface to probe. So is one whose deployment in
     /// production cannot be read, which the store says in its log.
     pub async fn due(&self) -> Result<Vec<Project>, UptimeError> {
+        // ast-grep-ignore: every-teams-rows-for-one -- the pass checks the productions of every team.
         let mut due = self.projects.all().await?;
         due.retain(|project| !project.worker_only);
         let ids: Vec<ProjectId> = due.iter().map(|project| project.id.clone()).collect();

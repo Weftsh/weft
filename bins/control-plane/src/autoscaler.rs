@@ -36,6 +36,7 @@ type Spreads = (Timestamp, Vec<Spread>);
 
 async fn spreads<S: Stores>(state: &AppState<S>) -> Result<Spreads, ServerStoreError> {
     let since = state.clock.now();
+    // ast-grep-ignore: every-teams-rows-for-one -- every team's look goes by them (decision 1240).
     Ok((since, state.servers.spreads().await?))
 }
 

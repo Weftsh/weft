@@ -89,6 +89,7 @@ where
         project: &ProjectId,
     ) -> Result<Option<(String, bool)>, AutoscaleError> {
         let busy = pool.servers.iter().find(|s| &s.id == from);
+        // ast-grep-ignore: every-teams-rows-for-one -- what one app's load says of itself: no store is read.
         let Some(app) = busy.and_then(|s| s.load.apps.iter().find(|a| &a.project == project && a.spreads()))
         else {
             return Ok(None);

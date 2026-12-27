@@ -7,7 +7,8 @@
 
 use weft_domain::billing::may_go_on;
 use weft_domain::{
-    Activity, BranchApp, BuildEnd, Job, JobId, JobKind, NeedsPlan, Revision, RevisionStatus, ServerId, TeamId,
+    Activity, BranchApp, BuildEnd, Job, JobKind, NeedsPlan, Project, Revision, RevisionStatus, ServerId,
+    TeamId,
 };
 use weft_ports::{
     ActivityStore, BillingProvider, BillingStore, Clock, CloudStore, DeploymentStore, Ids, JobQueue,
@@ -17,6 +18,7 @@ use weft_ports::{
 use crate::billing::{Billing, PlanError, unavailable};
 use crate::builds::{BuildError, Builds};
 use crate::deployments::DeployError;
+use crate::ended::{BuildNotes, Reported};
 
 /// Whether deploys accepted already go on.
 ///
@@ -24,7 +26,8 @@ use crate::deployments::DeployError;
 ///   it goes live.
 /// - `held_among` is that of several apps of `team` at once: those that may not go on, and why, in the order asked.
 /// - `turn` waits for the turn of `app`'s team to put a deploy live, which is held until `over`.
-///   None where the plan holds its deploys to nothing, and `Busy` when as many wait for it as may.
+///   None where the plan holds its deploys to nothing, so that it is not to be asked again, and `Busy` when as many wait
+///   for it as may.
 /// - `told` says in the team's activity log that a deploy of `app` was held back, for whoever waits for it.
 pub trait PlanGate: Send + Sync {
     type Turn: Send;
@@ -45,11 +48,25 @@ pub trait PlanGate: Send + Sync {
         }
     }
 
-    fn turn(&self, app: &BranchApp) -> impl Future<Output = Result<Option<Self::Turn>, PlanError>> + Send;
+    fn turn(&self, app: &BranchApp) -> impl Future<Output = Result<Turned<Self::Turn>, PlanError>> + Send;
 
     fn over(&self, turn: Self::Turn) -> impl Future<Output = ()> + Send;
 
     fn told(&self, app: &BranchApp, why: NeedsPlan) -> impl Future<Output = Result<(), PlanError>> + Send;
+}
+
+/// A turn, if one is needed, and the app's project as it was read to know whose. What decides in the turn is read in it:
+/// the project is for what follows.
+#[derive(Debug)]
+pub struct Turned<T> {
+    pub turn: Option<T>,
+    pub project: Option<Project>,
+}
+
+impl<T> Default for Turned<T> {
+    fn default() -> Self {
+        Self { turn: None, project: None }
+    }
 }
 
 /// The gate of a control plane that does not bill: everything goes on.
@@ -63,8 +80,8 @@ impl PlanGate for Unbilled {
         Ok(None)
     }
 
-    async fn turn(&self, _: &BranchApp) -> Result<Option<()>, PlanError> {
-        Ok(None)
+    async fn turn(&self, _: &BranchApp) -> Result<Turned<()>, PlanError> {
+        Ok(Turned::default())
     }
 
     async fn over(&self, (): ()) {}
@@ -96,10 +113,10 @@ impl<G: PlanGate> PlanGate for Option<G> {
         }
     }
 
-    async fn turn(&self, app: &BranchApp) -> Result<Option<G::Turn>, PlanError> {
+    async fn turn(&self, app: &BranchApp) -> Result<Turned<G::Turn>, PlanError> {
         match self {
             Some(gate) => gate.turn(app).await,
-            None => Ok(None),
+            None => Ok(Turned::default()),
         }
     }
 
@@ -175,12 +192,15 @@ where
 
     /// The team's billing lock is its turn: a plan paid for is written under the same one, so it is on before the deploy
     /// is judged or after.
-    async fn turn(&self, app: &BranchApp) -> Result<Option<B::BillingLock>, PlanError> {
-        let Some(team) = self.team_of(app).await? else { return Ok(None) };
-        if self.billing(&team).await?.standing.is_on() {
-            return Ok(None);
-        }
-        Ok(Some(self.store.lock_billing_for_a_deploy(&team).await?))
+    async fn turn(&self, app: &BranchApp) -> Result<Turned<B::BillingLock>, PlanError> {
+        let Some(project) = self.projects.by_id(&app.project).await.map_err(unavailable)? else {
+            return Ok(Turned::default());
+        };
+        let turn = match self.billing(&project.team).await?.standing.is_on() {
+            true => None,
+            false => Some(self.store.lock_billing_for_a_deploy(&project.team).await?),
+        };
+        Ok(Turned { turn, project: Some(project) })
     }
 
     async fn over(&self, turn: B::BillingLock) {
@@ -249,7 +269,7 @@ impl<
         let Some((_, app)) = held.first() else { return Ok(on) };
         let turn = match self.gate.turn(app).await {
             Err(PlanError::Busy) => return Ok(on),
-            turn => turn.map_err(gate_failed)?,
+            turned => turned.map_err(gate_failed)?.turn,
         };
         let judged = self.judged_again(server, held, &mut on, ended).await;
         if let Some(turn) = turn {
@@ -278,87 +298,82 @@ impl<
         Ok(())
     }
 
-    /// An agent's report on a job it holds. Safe to retry: a repeated report of the outcome already accepted
+    /// An agent's report on `job`, which it holds. Safe to retry: a repeated report of the outcome already accepted
     /// finishes what the first left undone, or changes nothing; one from an agent that lost the lease is refused. The
     /// queue holds a deploy's build until its team is told, which is the caller's to do, and then `let_go`. A
     /// deploy that was built goes live in its team's turn. Told that it is `Busy`, the agent has a whole lease to report
     /// in again; if it never does, that runs out and the deploy is handed out again (`specs/tla/JobLease.tla`).
-    pub async fn report(
+    pub async fn report_of(
         &self,
-        id: &JobId,
+        job: &Job,
         server: &ServerId,
         end: BuildEnd,
-        warnings: Vec<String>,
-        built: Option<String>,
-        commit_message: Option<String>,
-    ) -> Result<Revision, BuildError> {
-        let turn = match self.turn_for(id, &end).await {
+        said: BuildNotes,
+    ) -> Result<Reported, BuildError> {
+        let (Turned { turn, project }, found) = match self.turn_for(job, &end).await {
             Err(BuildError::Busy) => {
                 // Refused to one that no longer holds the job, which is told so as it reports again.
-                let _ = self.jobs.renew(id, server, self.clock.now(), self.policy.lease).await;
+                let _ = self.jobs.renew(&job.id, server, self.clock.now(), self.policy.lease).await;
                 return Err(BuildError::Busy);
             }
-            turn => turn?,
+            asked => asked?,
         };
-        let taken = self.take_report(id, server, end, warnings, built, commit_message).await;
+        // What was found before a turn was had may have changed while it was waited for.
+        let building = found.filter(|_| turn.is_none());
+        let taken = self.take_report(job, server, end, said, building).await;
         if let Some(turn) = turn {
             self.gate.over(turn).await;
         }
-        taken
+        Ok(Reported { project, ..taken? })
     }
 
-    /// The turn a report of the job `id` is taken in: that of a deploy's team, while the deploy that was built is still
-    /// building. One that has ended has nothing left to judge, and takes none however often it is reported.
-    async fn turn_for(&self, id: &JobId, end: &BuildEnd) -> Result<Option<G::Turn>, BuildError> {
-        if *end != BuildEnd::Ready {
-            return Ok(None);
-        }
-        let Some(job) = self.jobs.get(id).await? else { return Ok(None) };
-        let Some(app) = deploy_of(&job) else { return Ok(None) };
-        let found = self.deployments().get(&app.project, job.kind.revision()).await?;
-        if found.is_none_or(|revision| revision.status != RevisionStatus::Building) {
-            return Ok(None);
-        }
-        self.gate.turn(&app).await.map_err(gate_failed)
-    }
-
-    /// Ends the deployment of a deploy's own build. One that was built is judged first: `report` holds its team's turn.
-    pub(crate) async fn end_as(
+    /// The turn a report of `job` is taken in, and the deployment it was asked for: that of a deploy's team, while the
+    /// deploy that was built is still building. One that has ended has nothing left to judge, and takes none however
+    /// often it is reported.
+    async fn turn_for(
         &self,
         job: &Job,
-        end: BuildEnd,
-        warnings: Vec<String>,
-        built: Option<String>,
-        commit_message: Option<String>,
-    ) -> Result<Revision, BuildError> {
-        let Some(app) = deploy_of(job).filter(|_| end == BuildEnd::Ready) else {
-            let (deployments, project, revision) =
-                (self.deployments(), job.kind.app().0, job.kind.revision());
-            return Ok(deployments.finish(project, revision, end, warnings, built, commit_message).await?);
+        end: &BuildEnd,
+    ) -> Result<(Turned<G::Turn>, Option<Revision>), BuildError> {
+        let Some(app) = deploy_of(job).filter(|_| *end == BuildEnd::Ready) else {
+            return Ok(Default::default());
         };
-        self.goes_live(job, &app, warnings, built, commit_message).await
+        let found = self.deployments().get(&app.project, job.kind.revision()).await?;
+        let Some(building) = found.filter(|revision| revision.status == RevisionStatus::Building) else {
+            return Ok(Default::default());
+        };
+        Ok((self.gate.turn(&app).await.map_err(gate_failed)?, Some(building)))
     }
 
     /// Puts a deploy that was built live where the plan lets its app be, and otherwise ends it failed for want of one. A
     /// server that reports it again is told what became of it, whatever the team has deleted or paid for since. Once it
     /// is live, no more is set aside for its app than it was handed (`crate::figures_owed`).
-    async fn goes_live(
+    ///
+    /// `building` is the deployment where this report found it building and its plan holding it to nothing: neither is
+    /// asked for again. Without it both are read here, in the team's turn if it has one
+    /// (`specs/tla/FreeGateMC.must-fail-unlocked.cfg`).
+    pub(crate) async fn goes_live(
         &self,
         job: &Job,
         app: &BranchApp,
-        warnings: Vec<String>,
-        built: Option<String>,
-        commit_message: Option<String>,
-    ) -> Result<Revision, BuildError> {
-        let (deployments, revision) = (self.deployments(), job.kind.revision());
-        let found = deployments.find(&app.project, revision).await?;
-        let held = match found.status {
-            RevisionStatus::Failed => return Ok(found),
-            RevisionStatus::Building => self.gate.held(app).await.map_err(gate_failed)?,
-            RevisionStatus::Ready | RevisionStatus::Skipped => None,
+        said: BuildNotes,
+        building: Option<Revision>,
+    ) -> Result<Reported, BuildError> {
+        let deployments = self.deployments();
+        let (found, held) = match building {
+            Some(building) => (building, None),
+            None => {
+                let found = deployments.find(&app.project, job.kind.revision()).await?;
+                let held = match found.status {
+                    RevisionStatus::Failed => return Ok(found.into()),
+                    RevisionStatus::Building => self.gate.held(app).await.map_err(gate_failed)?,
+                    RevisionStatus::Ready | RevisionStatus::Skipped => None,
+                };
+                (found, held)
+            }
         };
         let end = held.map_or(BuildEnd::Ready, |why| BuildEnd::Failed(why.to_string()));
-        let ended = deployments.finish(&app.project, revision, end, warnings, built, commit_message).await?;
+        let ended = deployments.finish_found(found, end, said).await?;
         if let Some(why) = held {
             self.gate.told(app, why).await.map_err(gate_failed)?;
         } else {

@@ -2,12 +2,14 @@ use super::shape;
 use crate::temp_folder::TempFolder;
 
 /// What git tracks beside the script that is read.
-const TRACKED: [&str; 5] = [
+const TRACKED: [&str; 7] = [
     "specs/tla/CloudLimit.tla",
     "tools/conformance/sources.tsv",
     "tools/conformance/deployed.txt",
     "crates/adapters/toolchains/src/zola.sums",
     ".cargo/config.toml",
+    "tools/lib/moto.sh",
+    "tools/check-specs.sh",
 ];
 
 fn found_in(file: &str, text: &str) -> Vec<String> {
@@ -50,6 +52,48 @@ fn refuses_the_lines_that_took_another_file_for_the_repositorys() {
             )],
             "{line}"
         );
+    }
+}
+
+/// What the review of #1511 passed: most scripts that set `here` set it to their own folder, not to the repository's.
+#[test]
+fn refuses_a_path_from_the_scripts_own_folder() {
+    for (line, path) in [
+        ("${PROBE:-$here/moto.sh}", "tools/lib/moto.sh"),
+        ("${PROBE:-${here}/moto.sh}", "tools/lib/moto.sh"),
+        (r#"${PROBE:-"$here"/moto.sh}"#, "tools/lib/moto.sh"),
+        ("${PROBE:-$here/../check-specs.sh}", "tools/check-specs.sh"),
+        ("${PROBE:-$here/../../specs/tla/}", "specs/tla"),
+        (r#"${PROBE:-$(dirname "$0")/moto.sh}"#, "tools/lib/moto.sh"),
+        ("${PROBE:-$(dirname $0)/../check-specs.sh}", "tools/check-specs.sh"),
+        (r#"${PROBE:-$(dirname "${BASH_SOURCE[0]}")/moto.sh}"#, "tools/lib/moto.sh"),
+        (r#"probe="$here/moto.sh"; x=${PROBE:-$probe}"#, "tools/lib/moto.sh"),
+        (r#"probe=$(dirname "$0")/moto.sh; x=${PROBE:-$probe}"#, "tools/lib/moto.sh"),
+        (r#"probe="$(dirname "$0")/moto.sh"; x=${PROBE:-$probe}"#, "tools/lib/moto.sh"),
+    ] {
+        let found = found_in("tools/lib/a.sh", &format!("set -eu\n{line}\n"));
+        assert_eq!(
+            found,
+            [format!(
+                "tools/lib/a.sh:2: `PROBE` left set in a shell puts another file in place of `{path}` for every run, \
+                 and the check passes on it. Name the path itself, and take another one as an option (`--try <file>`)"
+            )],
+            "{line}"
+        );
+    }
+}
+
+/// One that git does not track, one above the repository, and the repository's folder itself, as `$root` is.
+#[test]
+fn takes_what_is_not_the_repositorys_from_the_scripts_own_folder() {
+    for line in [
+        "${PROBE:-$here/gone.sh}",
+        "${PROBE:-$here/../../target/x}",
+        "${PROBE:-$here/../../../tools/lib/moto.sh}",
+        "${PROBE:-$here/../..}",
+        r#"${PROBE:-$(dirname "$1")/moto.sh}"#,
+    ] {
+        assert_eq!(found_in("tools/lib/a.sh", &format!("{line}\n")), [""; 0], "{line}");
     }
 }
 

@@ -13,4 +13,4 @@ rule:
   any:
     - kind: string_literal
     - kind: raw_string_literal
-  regex: 'echo +(\\?")?\$!(\\?")? *>[^;&|\n]*(\n|$|(;|&&?|\|\|?) *([^m ;&|]|m[^v]))'
+  regex: 'echo +(\\?")?\$!(\\?")? *>\|?[^;&|\n][^;&|\n]*(\n|$|(;;?|&&?|\|\|?) *([^m ;&|]|m[^v]))'

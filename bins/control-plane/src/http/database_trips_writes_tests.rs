@@ -3,8 +3,12 @@
 //! with its own key. Its statements run one after another, so each one more is a trip that a person or a build waits
 //! for. An operation that writes has a row here, or a reason to need none.
 
+#[path = "database_trips_writes_first_tests.rs"]
+mod first;
 #[path = "database_trips_writes_fresh_tests.rs"]
 mod fresh;
+#[path = "database_trips_writes_placed_tests.rs"]
+mod placed;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -15,7 +19,7 @@ use serde_json::{Value, json};
 use weft_adapter_fakes::{FakeBuckets, FakeStripe, MemoryStore, PLAN_PRICE};
 use weft_adapter_postgres::Shares;
 use weft_application::AppKeys;
-use weft_contracts::{IDEMPOTENCY_KEY_HEADER, Method, OPERATIONS, Operation};
+use weft_contracts::{IDEMPOTENCY_KEY_HEADER, Method};
 use weft_domain::{
     AppKey, BlobPath, BuildEnd, EnvTarget, PlanStanding, ProjectId, RevisionId, TeamBilling, TeamId,
 };
@@ -40,6 +44,7 @@ const ROLLBACK: &str = "a rollback";
 const HANDED: &str = "a claim that is handed a build";
 const RENEW: &str = "a job's lease renewed";
 const REPORT: &str = "a report of a build that goes live";
+const REPORT_FIRST: &str = "that of the first app of a team with no plan";
 const ENQUEUE: &str = "a background job queued by its app";
 const UPLOAD: &str = "a blob's upload signed for its app";
 const REMOVE: &str = "a blob removed by its app";
@@ -62,7 +67,10 @@ pub(super) const WRITES: &[Write] = &[
     // Each third of a lease, for as long as the job runs.
     (RENEW, (Method::Post, "/v1/agent/jobs/{id}/renew"), 6, 6),
     // Once a build, as it ends: production serves it from here on.
-    (REPORT, (Method::Post, "/v1/agent/jobs/{id}/report"), 27, 27),
+    (REPORT, (Method::Post, "/v1/agent/jobs/{id}/report"), 18, 18),
+    // Judged in the team's turn, where what decides is read again: whether a plan is on, and for each of its projects
+    // whether anything of it is live, so one more a project.
+    (REPORT_FIRST, (Method::Post, "/v1/agent/jobs/{id}/report"), 27, 76),
     // An app's own code makes this and the next two, as often as it likes, while its visitor waits.
     (ENQUEUE, (Method::Post, "/v1/projects/{name}/jobs"), 9, 9),
     // The file itself goes straight to the bucket.
@@ -219,8 +227,8 @@ struct World {
     /// The team's own.
     bucket: Arc<MemoryStore>,
     project: ProjectId,
-    /// A member's session, a server's key and an app's.
-    keys: [String; 3],
+    /// A member's session, a server's key and an app's, and the key of `first::SERVER`.
+    keys: [String; 4],
     /// What each call cost as it was last made.
     made: BTreeMap<&'static str, Counted>,
     /// The `Idempotency-Key` that calls are made with, if any.
@@ -236,6 +244,7 @@ impl World {
         let bucket = buckets.make("builds", "key", "secret");
         let state = teams::hosted(&relay.url, shares).await.with_buckets(Arc::new(buckets));
         let jar = teams::two_teams(&state, size).await;
+        teams::one_team(&state, first::LOGIN, size).await;
         let team = TeamId::parse("team_octocat").unwrap();
         let plan = TeamBilling { standing: PlanStanding::Active, ..TeamBilling::new(team.clone()) };
         weft_testkit::billing_store::save(&*state.billing, &plan).await;
@@ -247,7 +256,7 @@ impl World {
         Self {
             app: router(state.clone()),
             project: project.id,
-            keys: [jar, teams::key_of(&state, SERVER), format!("Bearer {app_key}")],
+            keys: [jar, teams::key_of(&state, SERVER), format!("Bearer {app_key}"), first::key_of(&state)],
             kept: shares.kept(),
             bucket,
             made: BTreeMap::new(),
@@ -279,6 +288,7 @@ impl World {
         let of = (&promoted["promoted_from"], &promoted["status"]);
         assert_eq!(of, (&json!(preview), &json!("building")), "{promoted}");
         self.calls_of_its_app().await;
+        self.first_app().await;
     }
 
     /// A deploy, until it is live: which it is.
@@ -332,9 +342,10 @@ impl World {
     /// prepares as it first runs them, since which one has seen which is chance.
     async fn ask(&mut self, call: &'static str, id: &str, body: Option<Value>) -> Value {
         let (_, (method, path), ..) = WRITES.iter().find(|row| row.0 == call).unwrap();
-        let [jar, server, app] = &self.keys;
+        let [jar, server, app, free] = &self.keys;
         let mut headers = match call {
             HANDED | RENEW | REPORT => vec![(header::AUTHORIZATION, server.as_str())],
+            REPORT_FIRST => vec![(header::AUTHORIZATION, free.as_str())],
             ENQUEUE | UPLOAD | REMOVE => vec![(header::AUTHORIZATION, app.as_str())],
             _ => vec![(header::COOKIE, jar.as_str()), (header::ORIGIN, teams::HERE)],
         };
@@ -363,38 +374,4 @@ fn beside(call: &Counted, more: &Counted) -> Counted {
         left.trips.remove(at.unwrap_or_else(|| panic!("made without {trip:?}: {more:?}")));
     }
     left
-}
-
-/// What is wrong with where `operations` stand: one that writes is in `WRITES` or once in `NEED_NONE`, and nothing else
-/// is there.
-fn misplaced(operations: &[Operation]) -> Vec<String> {
-    let excused = || NEED_NONE.iter().flat_map(|(_, ids)| *ids);
-    let places = |op: &Operation| {
-        let numbered = WRITES.iter().any(|(_, route, ..)| *route == (op.method, op.path));
-        usize::from(numbered) + excused().filter(|id| **id == op.id).count()
-    };
-    let writes = || operations.iter().filter(|op| op.method != Method::Get);
-    let wrong = writes()
-        .filter(|op| places(op) != 1)
-        .map(|op| format!("{} is to have a row in WRITES or a reason in NEED_NONE, and not both", op.id));
-    let gone = excused().filter(|id| !writes().any(|op| op.id == **id));
-    wrong
-        .chain(gone.map(|id| format!("no operation that writes is {id}: take it out of NEED_NONE")))
-        .collect()
-}
-
-#[test]
-fn every_operation_that_writes_has_its_number_or_a_reason_to_need_none() {
-    let wrong = misplaced(OPERATIONS);
-    assert!(wrong.is_empty(), "{wrong:#?}");
-}
-
-#[test]
-fn an_operation_with_neither_is_named_and_so_is_a_reason_for_one_that_is_gone() {
-    let made_up = Operation { id: "weather.set", path: "/v1/weather", ..OPERATIONS[1] };
-    let kept = OPERATIONS.iter().filter(|op| op.id != "env.set").copied();
-    let wrong = misplaced(&kept.chain([Operation { method: Method::Put, ..made_up }]).collect::<Vec<_>>());
-    assert_eq!(wrong.len(), 2, "{wrong:?}");
-    assert!(wrong[0].starts_with("weather.set is to have a row in WRITES"), "{wrong:?}");
-    assert!(wrong[1].starts_with("no operation that writes is env.set"), "{wrong:?}");
 }

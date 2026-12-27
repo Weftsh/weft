@@ -71,6 +71,7 @@ where
     /// there are. A team with no live app and no plan that is on is left out, and its day left for when it has one. That a
     /// day is taken here only spares the asking; `take` alone decides.
     pub async fn look(&self) -> Result<BTreeMap<TeamId, Active>, TeamActiveError> {
+        // ast-grep-ignore: every-teams-rows-for-one -- one look for every team, to tell which were active.
         let projects = self.projects.all().await?;
         let mut all: BTreeMap<TeamId, Active> = BTreeMap::new();
         if let Some(billing) = self.billing {

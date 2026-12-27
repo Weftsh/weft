@@ -194,6 +194,7 @@ fn tests_xtask_for_every_file_that_a_test_of_its_own_names() {
         (".semgrep/secret-compared-with-eq.yml", "secret_shapes_tests.rs"),
         ("docs/decisions/0526-the-walk-of-a-pull-request-is-spread.md", "workflows_walk_tests.rs"),
         ("bins/control-plane/src/http/mod.rs", "rust_tests.rs"),
+        ("bins/control-plane/src/http/database_trips_loops_history_tests.rs", "postgres.rs"),
         ("bins/cli/src/args.rs", "site_cli_tests.rs"),
         ("crates/features/src/failed.rs", "shake_scenarios_tests.rs"),
         (".unslop/ast-grep/rules/secret-in-log.yml", "secret_shapes_tests.rs"),
