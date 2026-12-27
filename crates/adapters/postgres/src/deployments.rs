@@ -29,15 +29,34 @@ macro_rules! joined_columns {
 }
 pub(crate) use joined_columns as joined_revision_columns;
 
-/// The newest deployment of each branch of the projects `$of` names that the branch's name may reach
-/// (`Revision::answers_for_its_branch`), read from the index `revisions_routed_by_branch`.
+/// Whether a branch's name may reach a deployment (`Revision::answers_for_its_branch`): what the index
+/// `revisions_routed_by_branch` holds, so its words are the index's own.
+macro_rules! answers_for_its_branch {
+    () => {
+        "status = 'ready' AND promoted_from IS NULL AND removed_at IS NULL"
+    };
+}
+pub(crate) use answers_for_its_branch;
+
+/// The newest deployment of each branch of the projects whose ids `$projects` selects that the branch's name may reach.
+/// In the index each branch's newest is its first, so of each project the first is read, then the first past that
+/// branch, until there is none: `DISTINCT ON` reads every deployment there ever was to keep the same ones.
+///
+/// `LIMIT 1` of `branches` changes no answer, as a step has the one row of the step before. Without it Postgres plans
+/// for ten rows a step, and compiles the statement (its JIT) for a few hundred projects, which takes longer than it.
 macro_rules! newest_routed {
-    ($of:expr) => {
+    ($projects:expr) => {
         concat!(
-            "(SELECT DISTINCT ON (project, branch) * FROM revisions WHERE ",
-            $of,
-            " AND status = 'ready' AND promoted_from IS NULL AND removed_at IS NULL",
-            " ORDER BY project, branch, seq DESC) newest"
+            "(SELECT found.* FROM (SELECT DISTINCT * FROM (",
+            $projects,
+            ") given) named (project) CROSS JOIN LATERAL (WITH RECURSIVE branches AS (",
+            "(SELECT * FROM revisions WHERE project = named.project AND ",
+            $crate::deployments::answers_for_its_branch!(),
+            " ORDER BY branch, seq DESC LIMIT 1) UNION ALL ",
+            "SELECT next.* FROM (SELECT branch FROM branches LIMIT 1) last CROSS JOIN LATERAL ",
+            "(SELECT * FROM revisions WHERE project = named.project AND branch > last.branch AND ",
+            $crate::deployments::answers_for_its_branch!(),
+            " ORDER BY branch, seq DESC LIMIT 1) next) SELECT * FROM branches) found) newest"
         )
     };
 }
@@ -45,7 +64,13 @@ pub(crate) use newest_routed;
 
 macro_rules! routed {
     () => {
-        concat!("SELECT ", columns!(), " FROM ", newest_routed!("project = ANY($1)"), " ORDER BY seq DESC")
+        concat!(
+            "SELECT ",
+            columns!(),
+            " FROM ",
+            newest_routed!("SELECT unnest($1::text[])"),
+            " ORDER BY seq DESC"
+        )
     };
 }
 
@@ -330,6 +355,10 @@ impl DeploymentStore for PgStores {
         Ok(routed(projects, ready, serving))
     }
 }
+
+#[cfg(test)]
+#[path = "deployments_history_tests.rs"]
+mod history_tests;
 
 #[cfg(test)]
 mod tests {

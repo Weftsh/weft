@@ -35,22 +35,38 @@ macro_rules! gathered_by_name {
 }
 pub(crate) use gathered_by_name;
 
+/// The ids of the team's projects.
+macro_rules! ids_of_the_team {
+    () => {
+        "SELECT id FROM projects WHERE team = $1"
+    };
+}
+pub(crate) use ids_of_the_team;
+
 /// The team's projects, for the tables whose rows name a project and no team. As an array, whose rows are looked up by the
 /// table's index: joined, a table of a few thousand rows is read whole.
 macro_rules! of_the_team {
     () => {
-        "project = ANY (ARRAY(SELECT id FROM projects WHERE team = $1))"
+        concat!("project = ANY (ARRAY(", $crate::gathered::ids_of_the_team!(), "))")
     };
 }
 pub(crate) use of_the_team;
 
-/// The one project a statement is about: the team's (`$1`), by its name (`$3`, or the parameter given).
+/// The id of the one project a statement is about: the team's (`$1`), by its name (the parameter given).
+macro_rules! id_of_the_project {
+    ($name:literal) => {
+        concat!("SELECT id FROM projects WHERE team = $1 AND name = ", $name)
+    };
+}
+pub(crate) use id_of_the_project;
+
+/// The one project a statement is about, by its name (`$3`, or the parameter given).
 macro_rules! of_the_project {
     () => {
         $crate::gathered::of_the_project!("$3")
     };
     ($name:literal) => {
-        concat!("project = (SELECT id FROM projects WHERE team = $1 AND name = ", $name, ")")
+        concat!("project = (", $crate::gathered::id_of_the_project!($name), ")")
     };
 }
 pub(crate) use of_the_project;
