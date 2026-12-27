@@ -32,7 +32,8 @@ export default defineConfig({
   use: {
     baseURL: "http://127.0.0.1:4410",
     trace: "off",
-    launchOptions: { executablePath, args: ["--no-sandbox"] },
+    // The last keeps Chrome from hanging when a page is resized (docs/solutions/chrome-page-answers-nothing.md).
+    launchOptions: { executablePath, args: ["--no-sandbox", "--disable-main-frame-before-activation"] },
   },
   webServer: [
     {

@@ -7,7 +7,8 @@ let running;
 /** The area's one browser. `apps`: where *.weft.localhost leads, srv_a's router unless said. */
 export async function chromium(apps = "127.0.0.1") {
   if (running && !running.isConnected()) running = undefined;
-  const options = { args: [`--host-resolver-rules=MAP *.weft.localhost ${apps}`, "--no-proxy-server", "--no-sandbox"] };
+  // The last keeps Chrome from hanging when a page is resized (docs/solutions/chrome-page-answers-nothing.md).
+  const options = { args: [`--host-resolver-rules=MAP *.weft.localhost ${apps}`, "--no-proxy-server", "--no-sandbox", "--disable-main-frame-before-activation"] };
   // Playwright's own Chromium, or where it has none the browser CHROME_PATH names, as the web packages' tests take it.
   running ??= await playwright().chromium.launch(options).catch(() => playwright().chromium.launch({ ...options, executablePath: process.env.CHROME_PATH }));
   return running;
