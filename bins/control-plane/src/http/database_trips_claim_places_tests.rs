@@ -12,23 +12,23 @@ use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tokio::sync::Notify;
-use tokio::task::{JoinSet, yield_now};
+use tokio::task::{JoinHandle, JoinSet, yield_now};
 use tokio::time::{sleep, timeout};
 use weft_adapter_fakes::{FakeStripe, PLAN_PRICE};
-use weft_adapter_postgres::{Shares, in_places};
+use weft_adapter_postgres::{PgStores, Shares, in_places};
 use weft_domain::{
     AccountKind, BucketPlace, Installation, InstallationAccount, ObjectKey, RepoRef, RepoToken, TeamId,
 };
 use weft_ports::{
-    BillingStore as _, Buckets as _, GitHubApp, GitHubError, InstallationStore, InstalledRepo,
-    ObjectStore as _, ProjectStore as _,
+    BillingStore, Buckets as _, GitHubApp, GitHubError, InstallationStore, InstalledRepo, ObjectStore as _,
+    ProjectStore as _,
 };
 
 use super::super::billing::tests::SECRET;
 use super::super::session_tests::send;
 use super::super::tests::{AGENT_TOKEN, TOKEN};
 use super::agents::{SERVER, body};
-use super::relay::{Relay, new_database, rows, run};
+use super::relay::{Client, Relay, new_database, rows, run};
 use super::teams::{key_of, plane_sharing, two_teams};
 use crate::buckets::Opener;
 use crate::http::router;
@@ -96,6 +96,15 @@ async fn until(url: &str, count: &str, number: usize) {
     timeout(SOON, counted).await.unwrap_or_else(|_| panic!("not {number}: {count}"));
 }
 
+/// Counts who waits for a lock that is `of_these`, in the one database: Postgres lists every database's locks in each, and
+/// the tests beside this one wait for locks as well.
+fn waiting_for(of_these: &str) -> String {
+    format!(
+        "SELECT count(*) FROM pg_locks l JOIN pg_database d ON d.oid = l.database \
+         WHERE d.datname = current_database() AND NOT l.granted AND {of_these}"
+    )
+}
+
 /// Until 27 December 2026 the claims had every connection, and the page waited until one of them was done.
 #[tokio::test]
 async fn a_page_is_answered_while_claims_have_all_of_their_share() {
@@ -103,24 +112,20 @@ async fn a_page_is_answered_while_claims_have_all_of_their_share() {
     let state = plane_sharing(&database, Shares::default()).await;
     let jar = idle_teams(&database, &state, 10).await;
     // Whoever calls in is written down, which waits for this; what a page reads does not.
-    let url = database.clone();
-    let holds = tokio::spawn(async move {
-        run(&url, "BEGIN; LOCK TABLE servers IN SHARE MODE; SELECT pg_sleep(4)").await;
-    });
-    let locks = |granted| {
-        format!("SELECT count(*) FROM pg_locks WHERE relation = 'servers'::regclass AND granted = {granted}")
-    };
-    until(&database, &locks(true), 1).await;
+    let mut holds = Client::connect(&database).await;
+    holds.send(&[(b'Q', "BEGIN; LOCK TABLE servers IN SHARE MODE\0")]).await;
     let claims = claims_of(&state, 0..10);
-    until(&database, &locks(false), Shares::default().claims() as usize).await;
+    let waiting = waiting_for("l.relation = 'servers'::regclass");
+    let share = Shares::default().claims() as usize;
+    until(&database, &waiting, share).await;
     let app = router(state.clone());
     for path in ["/v1/servers", "/v1/projects"] {
         let sent = send(&app, Method::GET, path, &[(header::COOKIE, &jar)], None).await;
         assert_eq!(sent.status, StatusCode::OK, "{path}");
     }
-    assert!(!holds.is_finished(), "the claims went on before the pages were answered: nothing was shown");
-    assert_eq!((claims.len(), state.database.claim_places.free.available_permits()), (20, 0));
-    holds.await.unwrap();
+    assert_eq!(rows(&database, &waiting).await, [[share.to_string()]], "claims went on: nothing was shown");
+    assert_eq!(state.database.claim_places.free.available_permits(), 0);
+    holds.send(&[(b'Q', "COMMIT\0")]).await;
     all_answered(claims).await;
 }
 
@@ -257,32 +262,57 @@ async fn a_bucket_that_does_not_answer_is_waited_for_without_a_place() {
     }
 }
 
-/// The team's lock is held as by a checkout that waits for Stripe.
-#[tokio::test]
-async fn a_claim_that_waits_for_its_teams_lock_keeps_no_other_servers_waiting() {
-    let database = new_database("claims_lock").await;
-    let state = plane_sharing(&database, fewest()).await;
-    idle_teams(&database, &state, 1).await;
-    let state = state.with_stripe(Arc::new(FakeStripe::default()), SECRET, PLAN_PRICE);
-    let app = router(state.clone());
+/// A claim that finds a deploy its team's plan holds back, waiting for the team's lock to judge it, which `other`, another
+/// control plane, has as by a checkout that waits for Stripe.
+async fn held_back(
+    database: &str,
+    state: AppState<Postgres>,
+    other: &AppState<Postgres>,
+) -> (JoinHandle<Value>, <PgStores as BillingStore>::BillingLock) {
+    let app = router(state.with_stripe(Arc::new(FakeStripe::default()), SECRET, PLAN_PRICE));
     let hello = json!({"server": "srv_1", "memory_mb": 65536});
     ask(&app, "/v1/projects", json!({"name": "shop", "repo": "acme/shop"})).await;
-    // Both are taken while nothing is live, and with no plan one app may be: the second is held back in the team's lock.
+    // Both are taken while nothing is live, and with no plan one app may be: the second is held back.
     ask(&app, "/v1/projects/shop/deployments", json!({})).await;
     ask(&app, "/v1/projects/shop/deployments", json!({"branch": "feature"})).await;
     let given = ask(&app, WORK, hello.clone()).await;
     let report = format!("/v1/agent/jobs/{}/report", given["job"]["id"].as_str().unwrap());
     ask(&app, &report, json!({"server": "srv_1", "succeeded": true})).await;
-
-    // Another control plane has it.
-    let other = plane_sharing(&database, fewest()).await;
     let lock = other.billing.lock_billing(&TeamId::first()).await.unwrap();
-    let held_back = tokio::spawn(async move { ask(&app, WORK, hello).await });
-    until(&database, "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted", 1).await;
+    let claim = tokio::spawn(async move { ask(&app, WORK, hello).await });
+    until(database, &waiting_for("l.locktype = 'advisory'"), 1).await;
+    (claim, lock)
+}
+
+#[tokio::test]
+async fn a_claim_that_waits_for_its_teams_lock_keeps_no_other_servers_waiting() {
+    let database = new_database("claims_lock").await;
+    let (state, other) = (plane_sharing(&database, fewest()).await, plane_sharing(&database, fewest()).await);
+    idle_teams(&database, &state, 1).await;
+    let (claim, lock) = held_back(&database, state.clone(), &other).await;
     all_answered(claims_of(&state, 0..1)).await;
-    assert!(!held_back.is_finished());
+    assert!(!claim.is_finished());
     other.billing.unlock_billing(lock).await;
-    assert_eq!(timeout(SOON, held_back).await.unwrap().unwrap(), json!({}));
+    assert_eq!(timeout(SOON, claim).await.unwrap().unwrap(), json!({}));
+}
+
+/// Until 27 December 2026 it waited in line for a place with the lock, and every team's deploys waited for that one.
+#[tokio::test]
+async fn a_claim_that_has_its_teams_lock_keeps_no_other_teams_deploy_from_going_live() {
+    let database = new_database("claims_has_lock").await;
+    let (state, other) = (plane_sharing(&database, fewest()).await, plane_sharing(&database, fewest()).await);
+    idle_teams(&database, &state, 1).await;
+    let (claim, lock) = held_back(&database, state.clone(), &other).await;
+    // The share is full from here on.
+    let taken = state.database.claim_places.free.acquire().await.unwrap();
+    other.billing.unlock_billing(lock).await;
+    let hubot = TeamId::parse("team_hubot").unwrap();
+    let deploys = state.billing.lock_billing_for_a_deploy(&hubot);
+    let turn = timeout(SOON, deploys).await.expect("the claim has the lock still").unwrap();
+    state.billing.unlock_billing(turn).await;
+    assert!(!claim.is_finished(), "it went on without a place once it had given the lock up");
+    drop(taken);
+    assert_eq!(timeout(SOON, claim).await.unwrap().unwrap(), json!({}));
 }
 
 #[tokio::test]

@@ -8,9 +8,11 @@
 (* and takes its server's spot from an older claim. Then it looks: it      *)
 (* reads the store, and asks more under its team's lock, which stands for  *)
 (* whatever else it waits for on its way (GitHub, a bucket). For all that  *)
-(* it asks in a row, up to the lock and under it, it has a place of the    *)
-(* share, asked for in line and given back with the last answer, so none   *)
-(* is held while a claim waits for a lock, for GitHub or for a change. Of  *)
+(* it asks in a row up to the lock it has a place of the share, asked for  *)
+(* in line and given back with the last answer, so none is held while a    *)
+(* claim waits for a lock, for GitHub or for a change. What it asks under  *)
+(* the lock it asks without a place, past the share: who waits for that    *)
+(* lock would else wait for everybody in line for a place as well. Of      *)
 (* the claims that have asked nothing yet one alone is in line, the others *)
 (* at the door: what is begun waits behind one that is not, however many   *)
 (* there are. A look that finds nothing new waits for one with the spot,   *)
@@ -22,8 +24,9 @@
 (*                                                                         *)
 (* Mode "each": as above. The naive versions: "holds" keeps its place from *)
 (* what it asks first until it is answered, "after" subscribes once it has *)
-(* looked, as one might who waits for a place first, and "any" gives a     *)
-(* free place to whichever claim, not to the first in line.                *)
+(* looked, as one might who waits for a place first, "any" gives a free    *)
+(* place to whichever claim, not to the first in line, and "lines" gets in *)
+(* line for a place with the lock in hand.                                 *)
 (***************************************************************************)
 EXTENDS Naturals, Sequences, FiniteSets
 
@@ -131,10 +134,13 @@ Read(c) ==
     /\ GivesBack(c)
     /\ UNCHANGED <<news, heard, known, sub, door, line, fresh, lock, spot, stopping>>
 
+(* It has the lock, and asks what it asks under it at once, without a place. *)
 Lock(c) ==
     /\ pc[c] = "wants" /\ lock = {}
     /\ lock' = lock \cup {c}
-    /\ pc' = [pc EXCEPT ![c] = "asks"] /\ line' = Append(line, c)
+    /\ IF Mode = "lines"
+       THEN pc' = [pc EXCEPT ![c] = "asks"] /\ line' = Append(line, c)
+       ELSE pc' = [pc EXCEPT ![c] = "runs"] /\ line' = line
     /\ UNCHANGED <<news, heard, part, known, read, sub, has, door, fresh, spot, stopping>>
 
 (* The second is, and the look is over: the claim is answered, or waits for a change. *)
@@ -188,12 +194,15 @@ Fairness ==
 
 Spec == Init /\ [][Next]_vars /\ Fairness
 
-(* No more claims have a place than there are, and one that has a place is asking the database. *)
+(* No more claims have a place than there are, one that has a place is asking the database, and who asks without one has
+   the lock: one claim at most is past the share. *)
 ShareKept == Cardinality(has) <= Places
 OnlyWhileItRuns == \A c \in has : pc[c] = "runs"
-RunsInAPlace == \A c \in Claims : pc[c] = "runs" => c \in has \/ stopping
+RunsInAPlace == \A c \in Claims : pc[c] = "runs" => c \in has \/ c \in lock \/ stopping
 OneInLineIsNew == Cardinality(fresh) <= 1 \/ stopping
-OneHasTheLock == Cardinality(lock) <= 1 /\ \A c \in lock : pc[c] \in {"asks", "runs"} /\ part[c] = 2
+OneHasTheLock == Cardinality(lock) <= 1 /\ \A c \in lock : part[c] = 2
+(* Whoever waits for the lock waits for one that asks the database, never for the line. *)
+WhoHasTheLockIsInNoLine == \A c \in lock : pc[c] = "runs"
 
 (* However long a claim waited for its place, it never sleeps through a change made after it read. *)
 NeverSleepsOnNews == \A c \in Claims : (pc[c] = "waits" /\ news > read[c]) => heard > sub[c] \/ heard < news

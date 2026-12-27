@@ -3,8 +3,11 @@
 use std::time::Duration;
 
 use tokio::time::timeout;
+use weft_domain::TeamId;
+use weft_ports::EdgeStore as _;
 
 use super::*;
+use crate::connections::on_one_connection;
 use crate::connections::tests::{all_idle, idle, who};
 use crate::tests::run;
 
@@ -27,7 +30,8 @@ fn what_is_asked_in_a_row_has_one_connection_and_one_place_until_something_else_
                 let place = free.acquire().await.unwrap();
                 assert_eq!(idle(&stores), all);
                 drop(place);
-                who(&stores).await;
+                // Back as this ends: one that nobody waits for may still be on its way as the idle ones are counted.
+                on_one_connection(who(&stores)).await;
                 free.available_permits()
             });
             assert_eq!(waited.await, 1, "what is asked in there takes a place");
@@ -91,6 +95,37 @@ fn what_waits_for_a_place_goes_on_without_one_once_they_are_closed() {
         places.close();
         timeout(Duration::from_secs(5), both).await.expect("one waits for a place still");
         drop(taken);
+    });
+}
+
+/// Else whoever waits for that lock waits in the line for places too. Nor does it go on past the share afterwards.
+#[test]
+fn who_has_a_teams_lock_asks_without_a_place_until_the_lock_is_given_up() {
+    run(async {
+        let stores = all_idle().await;
+        let (free, places) = one_place();
+        let team = TeamId::parse("team_a").unwrap();
+        in_places(&places, async {
+            for given_back in [true, false] {
+                who(&stores).await;
+                let lock = stores.lock_edge(&team).await.unwrap();
+                let taken = free.acquire().await.unwrap();
+                let asks = async { (who(&stores).await, who(&stores).await) };
+                let (first, second) = timeout(Duration::from_secs(5), asks).await.expect("it is in line");
+                assert_eq!(first, second, "what it asks in a row has one connection here too");
+                match given_back {
+                    true => stores.unlock_edge(lock).await,
+                    false => drop(lock),
+                }
+                let mut next = std::pin::pin!(who(&stores));
+                assert!(timeout(Duration::from_millis(50), next.as_mut()).await.is_err(), "it has no place");
+                drop(taken);
+                next.await;
+                assert_eq!(free.available_permits(), 0);
+            }
+        })
+        .await;
+        drop(free.acquire().await.unwrap());
     });
 }
 

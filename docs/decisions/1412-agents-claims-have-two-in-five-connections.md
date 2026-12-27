@@ -20,6 +20,10 @@ claims. How many may claims have, and what becomes of one past that?
   turn went from 14 trips to 10, and from 20 to 13 while a build waits and a release goes out.
 - **No place is held while anything but the database is waited for**: a change, a team's lock, GitHub, a bucket. Each is
   waited for in `without_a_place`. A new one has to be too, or it keeps every team's servers waiting.
+- **A claim that has a team's lock asks without a place until it gives the lock up** (`PgLock`), then is in line again. In
+  line with the lock it would keep whoever waits for that lock waiting as long: its team's checkout, and with ten
+  connections, where one deploy at a time goes live under a lock, every team's deploys. A claim takes the deploys' locks
+  alone, so no more ask past the share than there are of those: one at ten, four at most.
 - **A transaction's connection is back two pings after its place.** Nobody can wait for those.
 - **A control plane that stops closes the places**: claims go on without, and are answered (`answer_claims`).
 
@@ -46,6 +50,9 @@ With nothing waiting and the release gone out, a claim waits 0 in the middle and
 - **More than four of ten**: none would be left to a page while the loops and the checks are at work.
 
 ## What is accepted
+
+While a claim judges a deploy its team's plan holds back, that lock and its holder may have the connection otherwise left to
+pages. It asks the database alone, a few statements a deploy, and a page waits no longer than for those.
 
 With the share full a claim begins some ten seconds late, half of the time it is held for, and a promote made meanwhile
 reaches its server as late (#1532). An agent waits 50 seconds for an answer, and a server reads offline after 60. Here ten

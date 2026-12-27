@@ -60,6 +60,10 @@ pub(crate) struct InHand {
 }
 
 impl InHand {
+    pub(crate) fn has_a_place(&self) -> bool {
+        self.place.is_some()
+    }
+
     /// Gives it back to the pool. sqlx pings it once, and here is the limit that ping has not. One that is silent past it
     /// is closed. After a transaction it is asked twice, the first time by the pool's `after_release`.
     pub(crate) fn back(mut self) -> impl Future<Output = ()> + Send + 'static {
