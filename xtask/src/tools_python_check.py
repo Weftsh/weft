@@ -3,7 +3,51 @@
 from __future__ import annotations
 
 import ast
+import io
 import sys
+import tokenize
+
+# Names that make `X | Y` look like a PEP 604 type union, not integer/flag bitwise OR.
+TYPE_NAMES = frozenset(
+    {
+        "Any",
+        "Callable",
+        "ClassVar",
+        "Dict",
+        "Final",
+        "FrozenSet",
+        "Iterable",
+        "Iterator",
+        "List",
+        "Literal",
+        "Mapping",
+        "None",
+        "Optional",
+        "Sequence",
+        "Set",
+        "Tuple",
+        "Type",
+        "Union",
+        "bool",
+        "bytearray",
+        "bytes",
+        "complex",
+        "dict",
+        "float",
+        "frozenset",
+        "int",
+        "list",
+        "memoryview",
+        "object",
+        "range",
+        "set",
+        "str",
+        "tuple",
+        "type",
+    }
+)
+
+DATACLASS_KW = frozenset({"slots", "kw_only", "match_args"})
 
 
 def main(paths: list[str]) -> int:
@@ -32,7 +76,7 @@ def of(path: str, source: str) -> list[tuple[int, str]]:
             return [(error.lineno or 1, syntax_message(error))]
     except SyntaxError as error:
         return [(error.lineno or 1, syntax_message(error))]
-    return walk(tree, has_future_annotations(tree))
+    return walk(source, tree, has_future_annotations(tree))
 
 
 def syntax_message(error: SyntaxError) -> str:
@@ -61,8 +105,9 @@ def has_future_annotations(tree: ast.AST) -> bool:
     return False
 
 
-def walk(tree: ast.AST, postponed: bool) -> list[tuple[int, str]]:
+def walk(source: str, tree: ast.AST, postponed: bool) -> list[tuple[int, str]]:
     found: list[tuple[int, str]] = []
+    found.extend(pep701_fstrings(source, tree))
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and node.module == "itertools":
             for alias in node.names:
@@ -77,18 +122,95 @@ def walk(tree: ast.AST, postponed: bool) -> list[tuple[int, str]]:
                     "int.bit_count is Python 3.10+, a Mac's Python is 3.9: bin(n).count(\"1\")",
                 )
             )
-        if not postponed:
-            for annotation in annotations_of(node):
-                for bit_or in bit_ors(annotation):
-                    found.append(
-                        (
-                            bit_or.lineno,
-                            "`X | Y` in a runtime-evaluated annotation is Python 3.10+, a Mac's "
-                            "Python is 3.9: add `from __future__ import annotations`, or use "
-                            "Optional/Union",
-                        )
+        if isinstance(node, ast.Subscript) and starred_slice(node.slice):
+            found.append(
+                (
+                    node.lineno,
+                    "a[*b] is Python 3.11+, a Mac's Python is 3.9: index without starring, or "
+                    "build the key another way",
+                )
+            )
+        if isinstance(node, ast.Assign):
+            found.extend(of_type_alias(node))
+    if not postponed:
+        for annotation in runtime_evaluated_annotations(tree):
+            for bit_or in bit_ors(annotation):
+                found.append(
+                    (
+                        bit_or.lineno,
+                        "`X | Y` in a runtime-evaluated annotation is Python 3.10+, a Mac's "
+                        "Python is 3.9: add `from __future__ import annotations`, or use "
+                        "Optional/Union",
                     )
+                )
     return found
+
+
+def pep701_fstrings(source: str, tree: ast.AST) -> list[tuple[int, str]]:
+    """Reject f-string forms PEP 701 added that still parse under feature_version=(3, 9)."""
+    found: list[tuple[int, str]] = []
+    message = (
+        "this f-string needs PEP 701 (Python 3.12+), a Mac's Python is 3.9: use a different "
+        "quote inside `{...}`, avoid backslashes, comments and newlines in the expression"
+    )
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.JoinedStr):
+            continue
+        segment = ast.get_source_segment(source, node)
+        if segment is None:
+            continue
+        quote, triple = fstring_delimiter(segment)
+        if quote is None:
+            continue
+        for child in node.values:
+            if not isinstance(child, ast.FormattedValue):
+                continue
+            expr = ast.get_source_segment(source, child.value)
+            if expr is None:
+                continue
+            if "\\" in expr:
+                found.append((child.lineno, message))
+                continue
+            if not triple and quote in expr:
+                found.append((child.lineno, message))
+                continue
+            if not triple and "\n" in expr:
+                found.append((child.lineno, message))
+                continue
+            if expression_has_comment(expr):
+                found.append((child.lineno, message))
+    return found
+
+
+def fstring_delimiter(segment: str) -> tuple[str | None, bool]:
+    i = 0
+    while i < len(segment) and segment[i] in "fFrRbBuU":
+        i += 1
+    if i >= len(segment):
+        return None, False
+    if segment.startswith('"""', i) or segment.startswith("'''", i):
+        return segment[i : i + 3], True
+    if segment[i] in "\"'":
+        return segment[i], False
+    return None, False
+
+
+def expression_has_comment(expr: str) -> bool:
+    try:
+        for tok in tokenize.generate_tokens(io.StringIO(expr).readline):
+            if tok.type == tokenize.COMMENT:
+                return True
+    except tokenize.TokenError:
+        return True
+    return False
+
+
+def starred_slice(slice_node: ast.AST) -> bool:
+    if isinstance(slice_node, ast.Starred):
+        return True
+    return isinstance(slice_node, ast.Tuple) and any(
+        isinstance(elt, ast.Starred) for elt in slice_node.elts
+    )
 
 
 def of_call(node: ast.Call) -> list[tuple[int, str]]:
@@ -117,28 +239,116 @@ def of_call(node: ast.Call) -> list[tuple[int, str]]:
         and func.value.id == "itertools"
     ):
         found.append((node.lineno, pairwise_message()))
+    if isinstance(func, ast.Name) and func.id in {"isinstance", "issubclass"} and len(node.args) >= 2:
+        if bit_ors(node.args[1]):
+            found.append(
+                (
+                    node.lineno,
+                    f"{func.id}(..., X | Y) is Python 3.10+, a Mac's Python is 3.9: use a tuple "
+                    "of types, or Union",
+                )
+            )
+    if is_dataclass_call(func):
+        for keyword in node.keywords:
+            if keyword.arg in DATACLASS_KW:
+                found.append(
+                    (
+                        node.lineno,
+                        f"@dataclass({keyword.arg}=...) is Python 3.10+, a Mac's Python is 3.9: "
+                        "drop that keyword, or set the field another way",
+                    )
+                )
     return found
+
+
+def is_dataclass_call(func: ast.AST) -> bool:
+    if isinstance(func, ast.Name) and func.id == "dataclass":
+        return True
+    return isinstance(func, ast.Attribute) and func.attr == "dataclass"
+
+
+def of_type_alias(node: ast.Assign) -> list[tuple[int, str]]:
+    if not isinstance(node.value, ast.BinOp) or not isinstance(node.value.op, ast.BitOr):
+        return []
+    if not looks_like_type_union(node.value):
+        return []
+    return [
+        (
+            node.lineno,
+            "`X | Y` as a type alias is Python 3.10+, a Mac's Python is 3.9: use Optional/Union",
+        )
+    ]
+
+
+def looks_like_type_union(node: ast.AST) -> bool:
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
+        return looks_like_type_union(node.left) or looks_like_type_union(node.right)
+    if isinstance(node, ast.Name):
+        return node.id in TYPE_NAMES
+    if isinstance(node, ast.Constant) and node.value is None:
+        return True
+    if isinstance(node, ast.Attribute):
+        return node.attr in TYPE_NAMES
+    if isinstance(node, ast.Subscript):
+        return looks_like_type_union(node.value)
+    return False
 
 
 def pairwise_message() -> str:
     return "itertools.pairwise is Python 3.10+, a Mac's Python is 3.9: zip(xs, xs[1:])"
 
 
-def annotations_of(node: ast.AST) -> list[ast.AST]:
+def runtime_evaluated_annotations(tree: ast.AST) -> list[ast.AST]:
+    """Annotations 3.9 evaluates without `from __future__ import annotations`.
+
+    Module and class body `AnnAssign`, and function signatures/returns. Not annotations on
+    locals inside a function: those are not evaluated at runtime on 3.9.
+    """
     out: list[ast.AST] = []
-    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-        for arg in list(node.args.posonlyargs) + list(node.args.args) + list(node.args.kwonlyargs):
-            if arg.annotation is not None:
-                out.append(arg.annotation)
-        if node.args.vararg is not None and node.args.vararg.annotation is not None:
-            out.append(node.args.vararg.annotation)
-        if node.args.kwarg is not None and node.args.kwarg.annotation is not None:
-            out.append(node.args.kwarg.annotation)
-        if node.returns is not None:
-            out.append(node.returns)
-    elif isinstance(node, ast.AnnAssign) and node.annotation is not None:
-        out.append(node.annotation)
+
+    def body(stmts: list[ast.stmt], in_function: bool) -> None:
+        for stmt in stmts:
+            if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                out.extend(signature_annotations(stmt))
+                body(stmt.body, True)
+            elif isinstance(stmt, ast.ClassDef):
+                body(stmt.body, False)
+            elif isinstance(stmt, ast.AnnAssign) and stmt.annotation is not None and not in_function:
+                out.append(stmt.annotation)
+            else:
+                for nested in nested_bodies(stmt):
+                    body(nested, in_function)
+
+    body(list(getattr(tree, "body", [])), False)
     return out
+
+
+def signature_annotations(node: ast.FunctionDef | ast.AsyncFunctionDef) -> list[ast.AST]:
+    out: list[ast.AST] = []
+    for arg in list(node.args.posonlyargs) + list(node.args.args) + list(node.args.kwonlyargs):
+        if arg.annotation is not None:
+            out.append(arg.annotation)
+    if node.args.vararg is not None and node.args.vararg.annotation is not None:
+        out.append(node.args.vararg.annotation)
+    if node.args.kwarg is not None and node.args.kwarg.annotation is not None:
+        out.append(node.args.kwarg.annotation)
+    if node.returns is not None:
+        out.append(node.returns)
+    return out
+
+
+def nested_bodies(stmt: ast.stmt) -> list[list[ast.stmt]]:
+    if isinstance(stmt, (ast.If, ast.While)):
+        return [stmt.body, stmt.orelse]
+    if isinstance(stmt, (ast.For, ast.AsyncFor)):
+        return [stmt.body, stmt.orelse]
+    if isinstance(stmt, (ast.With, ast.AsyncWith)):
+        return [stmt.body]
+    if isinstance(stmt, ast.Try):
+        bodies = [stmt.body, stmt.orelse, stmt.finalbody]
+        bodies.extend(handler.body for handler in stmt.handlers)
+        return bodies
+    return []
 
 
 def bit_ors(node: ast.AST) -> list[ast.BinOp]:

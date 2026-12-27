@@ -9,6 +9,13 @@ fn root_with(file: &str, text: &str) -> TempFolder {
     root
 }
 
+fn refuses(file: &str, text: &str, needle: &str) {
+    let root = root_with(file, text);
+    let found = shape(&root);
+    assert_eq!(found.len(), 1, "{file}: {found:?}");
+    assert!(found[0].contains(needle), "{file}: {needle}: {found:?}");
+}
+
 /// The line that made `e2e-env_test.py` fail on a Mac and nowhere else (e3da1a28).
 #[test]
 fn refuses_zip_strict_that_broke_the_mac() {
@@ -31,7 +38,11 @@ fn passes_python_39() {
             "from __future__ import annotations\n",
             "from typing import Optional\n",
             "def hostname(url: str | None) -> Optional[str]:\n",
+            "    x: int | str = 1\n",
             "    return dict(zip(['a'], ['b']))\n",
+            "flags = 1 | 2\n",
+            "f\"{d['a']}\"\n",
+            "f\"\"\"{d[\"a\"]}\"\"\"\n",
         ),
     );
     assert_eq!(shape(&root), Vec::<String>::new());
@@ -39,19 +50,54 @@ fn passes_python_39() {
 
 #[test]
 fn refuses_match_and_runtime_apis() {
-    let cases = [
+    for (file, text, needle) in [
         ("tools/a.py", "match x:\n  case 1: pass\n", "newer than Python 3.9"),
         ("tools/b.py", "def f(x: int | str):\n    return x\n", "runtime-evaluated annotation"),
         ("tools/c.py", "n = (7).bit_count()\n", "int.bit_count"),
         ("tools/d.py", "import itertools\nlist(itertools.pairwise([1, 2]))\n", "itertools.pairwise"),
         ("tools/e.py", "aiter(x)\n", "aiter is Python 3.10+"),
-    ];
-    for (file, text, needle) in cases {
-        let root = root_with(file, text);
-        let found = shape(&root);
-        assert_eq!(found.len(), 1, "{file}: {found:?}");
-        assert!(found[0].contains(needle), "{file}: {needle}: {found:?}");
+    ] {
+        refuses(file, text, needle);
     }
+}
+
+/// What `feature_version=(3, 9)` still accepts on Python 3.12+, and the review of #1571 asked for.
+#[test]
+fn refuses_pep701_fstrings_and_starred_subscripts() {
+    for (file, text, needle) in [
+        ("tools/f1.py", "f\"{d[\"a\"]}\"\n", "PEP 701"),
+        ("tools/f2.py", "f\"{'\\n'}\"\n", "PEP 701"),
+        ("tools/f3.py", "a[*b]\n", "a[*b] is Python 3.11+"),
+    ] {
+        refuses(file, text, needle);
+    }
+}
+
+#[test]
+fn refuses_runtime_unions_and_dataclass_keywords() {
+    for (file, text, needle) in [
+        ("tools/u1.py", "isinstance(1, int | str)\n", "isinstance(..., X | Y)"),
+        ("tools/u2.py", "MaybeStr = str | None\n", "type alias"),
+        (
+            "tools/u3.py",
+            "from dataclasses import dataclass\n@dataclass(slots=True)\nclass C: pass\n",
+            "slots",
+        ),
+        (
+            "tools/u4.py",
+            "import dataclasses\n@dataclasses.dataclass(kw_only=True)\nclass C: pass\n",
+            "kw_only",
+        ),
+    ] {
+        refuses(file, text, needle);
+    }
+}
+
+/// Locals' annotations are not evaluated on 3.9; the review of #1571.
+#[test]
+fn passes_union_on_a_function_local() {
+    let root = root_with("tools/local.py", "def f():\n    x: int | str = 1\n");
+    assert_eq!(shape(&root), Vec::<String>::new());
 }
 
 #[test]

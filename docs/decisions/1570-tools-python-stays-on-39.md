@@ -12,8 +12,10 @@ without waiting for a Mac?
 ## Decision
 
 `cargo xtask check` (through `tools_lib` → `tools_python`) runs `ast.parse(..., feature_version=(3, 9))` on every
-`*.py` under `tools/`, then walks the tree for runtime APIs that still parse: `zip(..., strict=...)`, `int.bit_count`,
-`itertools.pairwise`, `aiter` / `anext`, and `X | Y` in annotations without `from __future__ import annotations`. Each
+`*.py` under `tools/`, then walks for what that still accepts on a newer interpreter: PEP 701 f-strings, `a[*b]`,
+`zip(..., strict=...)`, `int.bit_count`, `itertools.pairwise`, `aiter` / `anext`, `isinstance`/`issubclass` with
+`X | Y`, type-alias `X | Y`, `@dataclass(slots=|kw_only=|match_args=...)`, and `X | Y` in annotations that 3.9
+evaluates (module/class/`def` signatures — not function locals) without `from __future__ import annotations`. Each
 refusal names the 3.9-compatible fix. The exact line that broke the Mac is the regression test.
 
 ## Not chosen
