@@ -1,0 +1,30 @@
+# What cargo-nextest 0.9.154 printed of nine tests that each end in another way, cut to one line of what each one said.
+# Those it lists after `Summary` failed. The tests of brief.py, main_again.py, gates.sh and tools/ci-wait.sh read this file:
+# a new way to fail is a line here, and none of the four can miss it alone.
+    Starting 9 tests across 1 binary
+        FAIL [   0.007s] (1/9) lines tests::fails
+    said by fails
+     SIGABRT [   0.009s] (2/9) lines tests::aborts
+    said by aborts
+     SIGKILL [   0.010s] (3/9) lines tests::is_killed
+    said by is_killed
+        PASS [   0.005s] (4/9) lines tests::passes
+ FAIL + LEAK [   0.210s] (5/9) lines tests::fails_and_leaves_a_child_running
+    said by fails_and_leaves_a_child_running
+     SIGABRT [   0.210s] (6/9) lines tests::aborts_and_leaves_a_child_running
+    said by aborts_and_leaves_a_child_running
+        LEAK [   0.207s] (7/9) lines tests::passes_and_leaves_a_child_running
+   LEAK-FAIL [   0.208s] (8/9) lines tests::passes_where_a_leak_is_a_failure
+    said by passes_where_a_leak_is_a_failure
+     TIMEOUT [   1.003s] (9/9) lines tests::never_ends
+    said by never_ends
+────────────
+     Summary [   1.017s] 9 tests run: 2 passed (1 leaky), 6 failed (1 due to being leaky), 1 timed out, 0 skipped
+        FAIL [   0.007s] (1/9) lines tests::fails
+     SIGABRT [   0.009s] (2/9) lines tests::aborts
+     SIGKILL [   0.010s] (3/9) lines tests::is_killed
+ FAIL + LEAK [   0.210s] (5/9) lines tests::fails_and_leaves_a_child_running
+     SIGABRT [   0.210s] (6/9) lines tests::aborts_and_leaves_a_child_running
+   LEAK-FAIL [   0.208s] (8/9) lines tests::passes_where_a_leak_is_a_failure
+     TIMEOUT [   1.003s] (9/9) lines tests::never_ends
+error: test run failed

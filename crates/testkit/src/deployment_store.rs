@@ -221,6 +221,8 @@ pub async fn says_where_many_projects_stand_at_once(store: &impl DeploymentStore
     assert_eq!(standing[2].newest, Some(revision("rev_2", "prj_a", RevisionStatus::Building, 2)));
     assert_eq!(standing[2].production, Some(revision("rev_1", "prj_a", RevisionStatus::Ready, 1)));
     assert_eq!(store.standing(&[]).await.unwrap(), Vec::new());
+    assert_eq!(store.in_production(&asked).await.unwrap(), [project("prj_a")].into());
+    assert!(store.in_production(&asked[..2]).await.unwrap().is_empty(), "of those asked alone");
 }
 
 /// What a server's routing table reads of many projects at once (decision 0162): the revision production serves, and

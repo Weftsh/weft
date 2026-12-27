@@ -13,7 +13,27 @@ macro_rules! columns {
 
 type Row = (String, String, String, i64, i64, Option<String>, Option<i64>);
 
-fn unavailable(error: impl std::fmt::Display) -> ShareLinkStoreError {
+/// What a routing table names a revoked link by (`revoked`).
+macro_rules! revoked_columns {
+    () => {
+        "project, id"
+    };
+}
+pub(crate) use revoked_columns;
+
+/// Which links a routing table names: the revoked ones that run out after `$after`, a parameter.
+macro_rules! revoked_and_named {
+    ($after:literal) => {
+        concat!("revoked_at IS NOT NULL AND expires_at > ", $after)
+    };
+}
+pub(crate) use revoked_and_named;
+
+pub(crate) fn revoked((project, id): (String, String)) -> Result<(ProjectId, String), String> {
+    ProjectId::parse(&project).map(|project| (project, id)).map_err(|e| corrupt("share_links", e))
+}
+
+pub(crate) fn unavailable(error: impl std::fmt::Display) -> ShareLinkStoreError {
     ShareLinkStoreError::Unavailable(error.to_string())
 }
 
@@ -144,17 +164,18 @@ impl ShareLinkStore for PgStores {
         ends_after: Timestamp,
     ) -> Result<Vec<(ProjectId, String)>, ShareLinkStoreError> {
         let ids: Vec<&str> = projects.iter().map(ProjectId::as_str).collect();
-        let rows: Vec<(String, String)> = sqlx::query_as(
-            "SELECT project, id FROM share_links \
-             WHERE project = ANY($1) AND revoked_at IS NOT NULL AND expires_at > $2 ORDER BY project, id",
-        )
+        let rows: Vec<(String, String)> = sqlx::query_as(concat!(
+            "SELECT ",
+            revoked_columns!(),
+            " FROM share_links WHERE project = ANY($1) AND ",
+            revoked_and_named!("$2"),
+            " ORDER BY project, id"
+        ))
         .bind(&ids)
         .bind(millis(ends_after))
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        Ok(readable(rows, |(project, id)| {
-            ProjectId::parse(&project).map(|project| (project, id)).map_err(|e| corrupt("share_links", e))
-        }))
+        Ok(readable(rows, revoked))
     }
 }

@@ -54,11 +54,10 @@ fn no_job_runs_a_test_again() {
         "web/dashboard/playwright.config.ts",
         "web/site/playwright.config.ts",
         ".github/workflows/ci.yml",
+        ".config/nextest.toml",
         "xtask/src/rust_tests.rs",
         "xtask/src/coverage.rs",
     ] {
         assert!(!read(file).contains("retries"), "{file} runs a failed test again (decision 0267)");
     }
-    let nextest = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.config/nextest.toml");
-    assert!(!nextest.exists(), "add it to the files above: its `retries` runs a failed test again");
 }
