@@ -8,7 +8,7 @@ use weft_domain::{Found, ServerLabel};
 use weft_ports::UptimeProbe;
 
 use super::*;
-use crate::edge_choosing::{Answers, ask_routers};
+use crate::edge_choosing::{Answers, EdgeRows, Look, ask_routers};
 
 /// The routers of the team's servers: those of `answering` answer, any other is waited for in vain.
 #[derive(Default)]
@@ -55,9 +55,17 @@ impl World {
         self.choose_asking(&self.routers)
     }
 
+    /// The team's rows as a pass reads them, unless its edge is off.
+    fn rows(&self) -> Option<EdgeRows> {
+        block_on(EdgeRows::all(&self.servers, &self.clouds, &self.clock)).unwrap().pop()
+    }
+
     fn choose_asking(&self, probe: &impl UptimeProbe) -> Vec<Activity> {
-        let edge = self.edge();
-        let Some(look) = block_on(edge.look(self.started)).unwrap() else { return Vec::new() };
+        self.rows().map(|read| self.choose_by(read, probe)).unwrap_or_default()
+    }
+
+    fn choose_by(&self, read: EdgeRows, probe: &impl UptimeProbe) -> Vec<Activity> {
+        let (edge, look) = (self.edge(), Look::of(read, self.started));
         if !look.asks() {
             return block_on(edge.choose(&look, &Answers::new())).unwrap();
         }
@@ -271,6 +279,44 @@ fn a_record_that_changed_while_a_router_was_asked_is_left_as_it_is() {
     world.later(60, &[1, 2]);
     assert_eq!(world.choose_asking(&Meanwhile(&world)), [], "nothing is said of what was not written");
     assert_eq!(world.pair(), (Some(world.id(2)), None), "not the standby, by what was read before");
+}
+
+/// A clock at which the holder begins to drain the moment it is read.
+struct DrainsAsItIsRead<'a>(&'a World);
+
+impl Clock for DrainsAsItIsRead<'_> {
+    fn now(&self) -> Timestamp {
+        self.0.drain(0);
+        self.0.clock.now()
+    }
+}
+
+#[test]
+fn servers_are_judged_by_the_moment_before_they_were_read_however_long_the_pass_takes() {
+    let world = World::reached();
+    let read = world.rows().unwrap();
+    world.later(600, &[1, 2]);
+    assert_eq!(world.choose_by(read, &world.routers), [], "it called just before it was read");
+    assert_eq!(world.routers.asked(), Vec::<String>::new());
+
+    let clock = DrainsAsItIsRead(&world);
+    let read = block_on(EdgeRows::all(&world.servers, &world.clouds, &clock)).unwrap().remove(0);
+    world.choose_by(read, &world.routers);
+    assert_eq!(world.pair().0, Some(world.id(1)), "the clock is read before the rows, and once");
+}
+
+#[test]
+fn an_edge_that_changed_since_the_pass_read_it_is_left_to_the_next_pass() {
+    let world = World::reached();
+    world.drain(0);
+    let read = world.rows().unwrap();
+    let (edge, third) = (block_on(world.edge().get()).unwrap().unwrap(), world.id(2));
+    let written = world.servers.choose_edge(&world.team, edge.revision, Some(&third), None);
+    assert!(matches!(block_on(written), Ok(EdgeWritten::Done(_))));
+    assert_eq!(world.choose_by(read, &world.routers), []);
+    assert_eq!(world.pair(), (Some(third.clone()), None), "as it was written meanwhile");
+    world.choose();
+    assert_eq!(world.pair(), (Some(third), Some(world.id(1))));
 }
 
 #[test]
