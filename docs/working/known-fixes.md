@@ -759,3 +759,15 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   with a server's key: each call is signed (decision 0181), which curl cannot. `node tools/e2e/as-server.mjs <folder> GET
   /v1/agent/routes` signs and sends one, with the server's key in `<folder>/key` (`docs/e2e/stack.md` says how to get it).
   The operator's token (`$WEFT_E2E/agent-token`) gets in unsigned, but does not try who may call.
+- `403 Forbidden ... GitHub GraphQL is not available` from `gh release download`: it asks GraphQL, which a session's proxy
+  refuses. `gh api repos/Weftsh/weft/releases/tags/<tag> --jq '.assets[]|[.id,.name]|@tsv'` gives the ids, then `gh api -H
+  'Accept: application/octet-stream' repos/Weftsh/weft/releases/assets/<id> > <file>` gets one.
+- Lines written by hand into a server's `callers.json` vanish mid-run: an agent whose runtime takes calls keeps the ports it
+  gave in memory, and writes the whole file from there when an app arrives. Write them before that agent starts: it reads the
+  file once, then, and keeps a line while its revision runs or is routed there. Or call from an app whose port it gave.
+- A second `weft servers drain`, back the other way, moves nothing ("forwards its requests until its names point at"): an app
+  takes no other move until its last one has ended, ten minutes after its names and visitors were led to the new server
+  (`FORWARD_WINDOW`). Wait for that, or start afresh: `tools/factory/stack.sh down`, then `up`.
+- `weft login --no-browser`, scripted, still waits after "Sign the CLI in" on the test stack: that button goes through GitHub
+  once more (decision 0013), so the stand-in's page comes a second time. Send the same login there again. `terminal` and
+  `Person` in `tools/walk/team.mjs` do all of it.
