@@ -1,7 +1,7 @@
 # 165. The secret key changed at the control plane
 
 A change of `WEFT_SECRET_KEY` (decision 0176), as far as the control plane goes today: what it seals, opened and sealed
-again across its three phases. On `up.sh`'s Postgres (`:55432`), a database of its own (`CREATE DATABASE rekey`), with
+again across its three phases. On `up.sh`'s Postgres (`:13432`), a database of its own (`CREATE DATABASE rekey`), with
 `OLD` and `NEW` each `openssl rand -hex 32`, start `weft-control-plane` with `WEFT_DATABASE_URL` naming that database and,
 each time from a stop (SIGTERM):
 

@@ -38,7 +38,7 @@ await step("a person allows it in their browser, and its code, once, is a token 
   const asked = await asking("Walk client", { scope: "project:previews" });
   let landed;
   const listener = http.createServer((q, r) => { landed = new URL(q.url, "http://127.0.0.1"); r.end("back at the program"); });
-  await new Promise((yes) => listener.listen(50123, "127.0.0.1", yes));
+  await new Promise((yes) => listener.listen(13123, "127.0.0.1", yes));
   try {
     const page = await person();
     await page.goto(asked.page);
@@ -56,7 +56,7 @@ await step("a person allows it in their browser, and its code, once, is a token 
     await page.getByLabel("GitHub login").waitFor();
     equal(landed, undefined, "what the client heard before GitHub said who it was");
     await github(page, "cl-octavia");
-    await page.waitForURL(/^http:\/\/127\.0\.0\.1:50123\/callback/);
+    await page.waitForURL(/^http:\/\/127\.0\.0\.1:13123\/callback/);
     equal(page.met, [], "errors in the browser");
     await page.context().close();
   } finally {

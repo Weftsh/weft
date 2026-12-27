@@ -8,7 +8,7 @@ first deploy clones through the GitHub stand-in.
 
 ```sh
 curl -fsSL http://127.0.0.1:4799/v0.1.0-rc.1/self-host.sh | PATH=$STAND_IN:$PATH WEFT_RELEASES_URL=http://127.0.0.1:4799 \
-  WEFT_ADDRESS=127.0.0.1 WEFT_DATABASE_URL=postgres://weft@127.0.0.1:55432/weft_selfhost bash
+  WEFT_ADDRESS=127.0.0.1 WEFT_DATABASE_URL=postgres://weft@127.0.0.1:13432/weft_selfhost bash
 echo WEFT_GIT_BASE=http://127.0.0.1:4701 >> /etc/weft/agent.env && systemctl restart weft-agent   # the stand-in
 export WEFT_API_URL=http://127.0.0.1:4704 WEFT_TOKEN=$(cat /etc/weft/token)
 weft projects create hello --repo acme/site && weft deploy hello

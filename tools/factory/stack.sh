@@ -184,7 +184,7 @@ stop_programs
 if [ $keep = 1 ]; then
   # Before up.sh, which removes the data of a Postgres that does not run.
   postgres status >/dev/null 2>&1 ||
-    postgres -o "-p 55432 -k $PG -c listen_addresses=127.0.0.1" -l "$PG/log" -w -s start >"$logs/postgres" 2>&1 9>&- ||
+    postgres -o "-p 13432 -k $PG -c listen_addresses=127.0.0.1" -l "$PG/log" -w -s start >"$logs/postgres" 2>&1 9>&- ||
     { tail -n 20 "$logs/postgres" "$PG/log"; fail "Postgres did not start on the data in $PG/data, which is as it was. Next: put right what it says above, or \`$me up\` to start on an empty database"; }
   [ -d "$E/git" ] || repos
 else

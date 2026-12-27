@@ -12,7 +12,7 @@ curl -d '{"type": "invoice.paid", "sent": false}' http://127.0.0.1:4706/_stand-i
 # browser of their own, signs in at http://127.0.0.1:4700/v1/auth/github?next=%2Fteam%2F&ref=<code> and pays on the Plan
 # tab, until it says the plan is on. The first one's Referrals tab, read again: Signed up 1, Paid 0, $0.00.
 pid=$(pgrep -f '^[^ ]*/weft-control-plane$'); (umask 077; cat /proc/$pid/environ > $E/cp.env); kill $pid
-psql postgres://weft@127.0.0.1:55432/postgres -c 'UPDATE referrals SET taken_at = taken_at - 86400000'
+psql postgres://weft@127.0.0.1:13432/postgres -c 'UPDATE referrals SET taken_at = taken_at - 86400000'
 CP=$PWD/target/debug/weft-control-plane; mapfile -d '' -t given < $E/cp.env
 (cd $E && nohup env -i "${given[@]}" $CP > cp.log 2>&1 &)
 # Within a minute: Paid 1, $5.00.

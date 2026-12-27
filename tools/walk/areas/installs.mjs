@@ -21,7 +21,7 @@ const [PORT, WWW] = [4797, 4798];
 const www = `http://${HERE_TO_IT}:${WWW}`;
 const { start, op } = ownControl(PORT);
 const database = "weft_walk_installs";
-const psql = (sql, db = "postgres") => quietly(() => run("psql", ["-qAt", `postgres://weft@127.0.0.1:55432/${db}`, "-c", sql])).then((ran) => ran.out.trim());
+const psql = (sql, db = "postgres") => quietly(() => run("psql", ["-qAt", `postgres://weft@127.0.0.1:13432/${db}`, "-c", sql])).then((ran) => ran.out.trim());
 const there = new Machine("server");
 let stop = async () => {};
 let id;
@@ -47,7 +47,7 @@ async function control(named, version = "0.2.0") {
   await stop();
   const program = version ? `${RELEASES}/bin/${version}/weft-control-plane` : PROGRAM;
   stop = await start("installs", {
-    WEFT_LISTEN: `0.0.0.0:${PORT}`, WEFT_PUBLIC_URL: `http://${HERE_TO_IT}:${PORT}`, WEFT_DATABASE_URL: `postgres://weft@127.0.0.1:55432/${database}`,
+    WEFT_LISTEN: `0.0.0.0:${PORT}`, WEFT_PUBLIC_URL: `http://${HERE_TO_IT}:${PORT}`, WEFT_DATABASE_URL: `postgres://weft@127.0.0.1:13432/${database}`,
     WEFT_RELEASES_URL: www, WEFT_RELEASE_VERSION: named,
   }, program);
 }
@@ -207,7 +207,7 @@ await step("uninstalled, nothing of Weft's is left there but what is said", asyn
   lacks(left.out, /weft/, "what is left");
   await stop();
 });
-const hosted = { WEFT_ADDRESS: THERE, WEFT_DATABASE_URL: `postgres://weft@${HERE_TO_IT}:55432/weft_walk_selfhost`, WEFT_RELEASES_URL: www };
+const hosted = { WEFT_ADDRESS: THERE, WEFT_DATABASE_URL: `postgres://weft@${HERE_TO_IT}:13432/weft_walk_selfhost`, WEFT_RELEASES_URL: www };
 const selfHost = (version, more = {}) => there.sh(`curl -fsSL ${www}/v${version}/self-host.sh | ${more.change ?? "cat"} | bash`, { env: { ...hosted, ...more.env }, timeout: 170_000 });
 await step("self-host.sh installs nothing from a release that is not signed by the key it came with, or without one", async () => {
   released();

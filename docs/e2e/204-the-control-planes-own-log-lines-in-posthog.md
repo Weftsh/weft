@@ -10,7 +10,7 @@ WEFT_POSTHOG_LOGS=1 WEFT_POSTHOG_LOGS_LEVEL=info tools/e2e/up.sh && source tools
 grep PostHog /tmp/weft-e2e/cp.log                                       # where the lines go, and from which level
 $W projects create site --repo acme/site && $W deploy site
 $W deploy site --branch no-such-branch                                  # its build fails, and the log says why
-DB=postgres://weft@127.0.0.1:55432/postgres
+DB=postgres://weft@127.0.0.1:13432/postgres
 psql $DB -c 'ALTER TABLE env_vars RENAME TO env_vars_away'              # the database fails for variables
 $W env set site SECRET_WORD zebrafinch; $W env list site
 psql $DB -c 'ALTER TABLE env_vars_away RENAME TO env_vars'; sleep 6
