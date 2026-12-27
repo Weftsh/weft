@@ -14,7 +14,7 @@
 // picture of. The second time it is a fault, as anything else is the first time.
 // .github/workflows/live.yml runs it after every deploy.
 
-import { mkdirSync, readdirSync, rmSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
@@ -37,7 +37,6 @@ const { values, positionals } = parseArgs({
     limit: { type: "string", default: "60" },
     load: { type: "string", default: "20" },
     picture: { type: "string", default: "30" },
-    "chrome-port": { type: "string", default: "4420" },
   },
   allowPositionals: true,
 });
@@ -56,9 +55,6 @@ const LIMIT = seconds("limit");
 /** And how long of that a page has to load, and Chrome to give a picture of it. */
 const LOAD = seconds("load");
 const PICTURE = seconds("picture");
-
-/** Chrome's debugging port, beside the pipe Playwright drives it through: `photograph` asks it there what it does. */
-const CHROME = Number(values["chrome-port"]);
 
 const DESKTOP = 1280;
 const WIDTHS = { [DESKTOP]: { height: 800, scale: 1 }, 375: { height: 812, scale: 2 } };
@@ -160,6 +156,15 @@ async function lookOnce(browser, page) {
   return { faults: [...faults], late };
 }
 
+/**
+ * What Chrome does, asked at its debugging port, beside the pipe Playwright drives it through. Chrome takes a free one
+ * itself, as it does not start on one that is taken and another look may be under way here, and writes it down.
+ */
+async function askChrome() {
+  const [port] = readFileSync(join(profile, "DevToolsActivePort"), "utf8").split("\n");
+  return whatChromeDoes(Number(port), { always: true, startedWith: `--user-data-dir=${profile}` });
+}
+
 /** Writes the picture of a page, and answers why there is none when Chrome gave none in time. */
 async function photograph(tab, page, how) {
   try {
@@ -168,7 +173,7 @@ async function photograph(tab, page, how) {
   } catch (error) {
     if (!(error instanceof errors.TimeoutError)) throw error;
     // Asked while the tab is still there. That Chrome gives no picture does not say what it waits for.
-    const does = await whatChromeDoes(CHROME, true).catch((why) => [`it could not be asked: ${why}`]);
+    const does = await askChrome().catch((why) => [`it could not be asked: ${why}`]);
     const lines = does.map((line) => `\n  ${line}`).join("");
     console.log(`What Chrome did as it gave no picture of ${page.url} at ${page.width}px:${lines}`);
     return `Chrome gave no picture of it within ${PICTURE} s`;
@@ -305,12 +310,15 @@ const browser = await chromium.launch({
     "--no-sandbox",
     `--host-resolver-rules=MAP ${ANALYTICS_HOSTS} ~NOTFOUND`,
     "--disable-main-frame-before-activation",
-    `--remote-debugging-port=${CHROME}`,
+    "--remote-debugging-port=0",
   ],
   ...(process.env.HTTPS_PROXY && {
     proxy: { server: process.env.HTTPS_PROXY, bypass: `127.0.0.1,localhost,${ANALYTICS_HOSTS}` },
   }),
 });
+// The folder Playwright made for this Chrome alone. Asked for now: later, Chrome may answer nothing any more.
+const { commandLine } = await (await browser.newBrowserCDPSession()).send("SystemInfo.getInfo");
+const profile = /--user-data-dir=(\S+)/.exec(commandLine)?.[1] ?? "";
 const context = await browser.newContext();
 const all = await looks(context);
 await context.close();

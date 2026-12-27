@@ -50,6 +50,17 @@ Feature: weft.sh: a look at what is deployed
     When what is deployed there is looked at, with 5 seconds to load a page and 5 for its picture
     Then the look fails, naming the error and the missing picture, and looked at no page twice
 
+  Scenario: What is wrong with a page counts the first time, though its look then never ends
+    Given a site with a page that says an error and then never draws another frame
+    When what is deployed there is looked at, with 5 seconds for each look
+    Then the look fails, naming the error and the look that did not end in 5 seconds, and looked at no page twice
+
+  Scenario: Two looks at once on one machine both look at every page
+    Given a site with a page that says an error and gives no picture
+    When what is deployed there is looked at twice at once, with 5 seconds to load a page and 5 for its picture
+    Then both looks fail, naming the error and the missing picture
+    And each says where the threads of its own Chrome stood
+
   Scenario: A list of pages that gets no answer is asked for once more
     Given a site whose list of pages gives no answer the first time
     When what is deployed there is looked at

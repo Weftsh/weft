@@ -75,10 +75,18 @@ export default class Unanswered implements Reporter {
 /**
  * The version of the Chrome whose debugging port is `port`, whether it and its pages answer, and what its processes use.
  * When one does not answer, also where the threads of its processes stand: that a page waits does not say on what. With
- * `always`, in any case: a page that answers may still give no picture (web/site/tests/live.mjs).
+ * `always`, in any case: a page that answers may still give no picture (web/site/tests/live.mjs). `startedWith` is the
+ * argument no other Chrome here was started with: another one than the port for a Chrome that took a free port itself.
  */
-export async function whatChromeDoes(port: number, always = false): Promise<string[]> {
-  const [version, answers, [busy, stand]] = await Promise.all([versionOf(port), whoAnswers(port), whatIsBusy(port)]);
+export async function whatChromeDoes(
+  port: number,
+  { always = false, startedWith = `--remote-debugging-port=${port}` } = {},
+): Promise<string[]> {
+  const [version, answers, [busy, stand]] = await Promise.all([
+    versionOf(startedWith),
+    whoAnswers(port),
+    whatIsBusy(startedWith),
+  ]);
   return [`version: ${version}`, ...answers, `processes: ${busy}`, ...standing(answers, stand, always)];
 }
 
@@ -137,7 +145,7 @@ interface Process {
   readonly parent: number;
   /** What Chrome calls it ("renderer" is a page's); undefined for the browser's own. */
   readonly type: string | undefined;
-  /** Whether it was started with the debugging port. */
+  /** Whether it was started with the argument that is this Chrome's alone. */
   readonly started: boolean;
   /** When it was read, in milliseconds. */
   readonly at: number;
@@ -165,8 +173,8 @@ function threadsOf(pid: string): Map<string, Thread> {
   return threads;
 }
 
-/** The processes of the Chrome on `port`, from /proc, so that they are known when Chrome itself says nothing. */
-function processes(port: number): Process[] {
+/** The processes of the Chrome `startedWith` this argument, from /proc, so that they are known when it says nothing. */
+function processes(startedWith: string): Process[] {
   const all = new Map<number, Process>();
   for (const pid of readdirSync("/proc").filter((name) => /^\d+$/.test(name))) {
     try {
@@ -179,7 +187,8 @@ function processes(port: number): Process[] {
         pid: Number(pid),
         parent: Number(stat[1]),
         type: /--type=([\w-]+)/.exec(command)?.[1],
-        started: new RegExp(`--remote-debugging-port=${port}(?!\\d)`).test(command),
+        // Its arguments, each up to a NUL, or up to a space where Chrome wrote its own title over them.
+        started: command.split(/[\0 ]/).includes(startedWith),
         at: performance.now(),
         threads: threadsOf(pid),
       });
@@ -198,11 +207,11 @@ function processes(port: number): Process[] {
  * Busy is a process with a thread that wants a processor most of the time, whether it gets one or not: how much it gets
  * says as much of what else runs here, and a page in an endless loop got under half of one beside six other loops.
  */
-async function whatIsBusy(port: number): Promise<[busy: string, stand: string[]]> {
+async function whatIsBusy(startedWith: string): Promise<[busy: string, stand: string[]]> {
   if (!existsSync("/proc/self/schedstat")) return ["not known, as only Linux counts it, in /proc/<pid>/schedstat", []];
-  const before = new Map(processes(port).map((one) => [one.pid, one]));
+  const before = new Map(processes(startedWith).map((one) => [one.pid, one]));
   await sleep(ANSWER_MS);
-  const now = processes(port);
+  const now = processes(startedWith);
   // Read whether or not all answer, which is not known yet: once the scenario's time is up its page may be gone.
   const needed = now.filter(({ type }) => NEEDED.includes(type));
   const stand = whereThreadsStand(new Map(needed.map(({ pid, type }) => [`${type ?? "browser"} ${pid}`, pid])));
@@ -225,9 +234,9 @@ async function whatIsBusy(port: number): Promise<[busy: string, stand: string[]]
   return [said.join(", ") || "none is left", stand];
 }
 
-function versionOf(port: number): Promise<string> {
+function versionOf(startedWith: string): Promise<string> {
   if (process.platform !== "linux") return Promise.resolve("not known, as only Linux has /proc");
-  const browser = processes(port).find((one) => one.type === undefined);
+  const browser = processes(startedWith).find((one) => one.type === undefined);
   if (!browser) return Promise.resolve("not known, as no Chrome runs");
   return new Promise((resolve) => {
     execFile(readlinkSync(`/proc/${browser.pid}/exe`), ["--version"], { timeout: 5_000 }, (why, out) =>

@@ -10,48 +10,19 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { chromesOwnPage } from "@weft/guardrails";
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 
+import { BROKEN, DASHBOARD, NO_PICTURE, PLAIN, SILENT, STUCK, TOOL, UNFINISHED } from "../live-pages";
 import { Given, Then, When } from "./common";
 
 const LIVE = fileURLToPath(new URL("../live.mjs", import.meta.url));
 
-/** Every fault a page can have and still answer 200. */
-const BROKEN = `<!doctype html><title>Broken</title><meta name="viewport" content="width=device-width">
-<header style="display:flex;flex-wrap:wrap"><a href="/">Weft</a><a href="/" style="width:100%">Deploy</a></header>
-<main><p style="width:1500px">It listens on Weft's<code>PORT</code>.</p><button>Send</button>
-<a class="btn" style="display:block;width:300px">Copy</a></main>
-<script src="/gone.js"></script><script>console.error("said so"); throw new Error("fell over");</script>`;
-
-/** The dashboard signed out, with none: what it asks first is refused, as it should be. */
-const DASHBOARD = `<!doctype html><title>Weft</title><meta name="viewport" content="width=device-width">
-<header style="display:flex;gap:20px"><a href="/">Weft</a><a href="/">Docs</a></header>
-<main><p>Sign in with <code>GitHub</code>.</p>
-<button style="font:inherit;border:1px solid;border-radius:8px;padding:8px;background:#fff">Sign in</button></main>
-<script>fetch("/v1/me"); fetch("/v1/projects"); fetch("/v1/servers");</script>`;
-
-/** A page with no fault, which asks nothing. */
-const PLAIN = DASHBOARD.replace(/<script>.*<\/script>/, "");
-
-/** A tool's page, which asks its API as it opens, naming itself as the site's own widgets do. */
-const TOOL = `${PLAIN}<script>fetch("/api/tools/vps-size?source=web-widget", { method: "POST", body: "{}",
-  headers: { "content-type": "application/json", "x-weft-tool-source": "web-widget" } });</script>`;
-
-/** A page that is given no frame after its first: whatever waits for one waits for ever. */
-const STUCK = `${PLAIN}<script>requestAnimationFrame = () => 0</script>`;
-
-/** What is asked for here gets no answer, for as long as the look waits. */
-const SILENT = "/never-answered";
-
-/** A page that answers, and that Chrome gives no picture of: a picture waits for the fonts, and one never comes. */
-const NO_PICTURE = `${PLAIN}<script>scrollTo = () => {
-  const late = new FontFace("Late", "url(${SILENT})");
-  document.fonts.add(late);
-  late.load();
-};</script>`;
-
-/** A page that never finishes loading: an image in it never comes. */
-const UNFINISHED = `${PLAIN}<img src="${SILENT}" alt="">`;
+/** What a look came to: how it ended, all it said, and the pictures it wrote. */
+interface Looked {
+  readonly code: number;
+  readonly said: string;
+  readonly pictures: string[];
+}
 
 /** Who the tool's API was told is asking, a question at a time. */
 let askedBy: unknown[] = [];
@@ -61,7 +32,9 @@ let servers: Server[] = [];
 let origins: string[] = [];
 /** Where the look under way writes its pictures. */
 let out = "";
-let looked: { code: number; said: string; pictures: string[] };
+let looked: Looked;
+/** What each of two looks at once came to. */
+let both: Looked[] = [];
 
 async function serve(answer: RequestListener): Promise<string> {
   const server = createServer(answer);
@@ -148,6 +121,10 @@ Given("a site with a page that says an error and gives no picture", async () => 
   origins = [await siteOf({ "/both": `${NO_PICTURE}<script>console.error("said so")</script>` }, PLAIN)];
 });
 
+Given("a site with a page that says an error and then never draws another frame", async () => {
+  origins = [await siteOf({ "/both": `${STUCK}<script>console.error("said so")</script>` }, PLAIN)];
+});
+
 Given("a site whose list of pages gives no answer the first time", async () => {
   const site = await siteOf({ "/good": PLAIN }, PLAIN);
   let asked = 0;
@@ -178,18 +155,23 @@ Given("a site with nothing wrong, where no sheet of the desktop's pictures can b
   origins = [await siteWithoutSheet(PLAIN)];
 });
 
-/** Runs the look at the sites of this scenario, as `pnpm run live` does. */
-async function lookAtThem(...options: string[]) {
-  out = mkdtempSync(join(tmpdir(), "weft-live-"));
-  // A debugging port for each worker's Chrome: several scenarios look at once.
-  const own = ["--out", out, "--chrome-port", String(4420 + test.info().parallelIndex)];
-  const args = ["--experimental-strip-types", "--no-warnings", LIVE, ...origins, ...own, ...options];
-  looked = await new Promise((done) => {
+/** Runs the look at the sites of this scenario, as `pnpm run live` does, its pictures written to `folder`. */
+function look(folder: string, options: string[]): Promise<Looked> {
+  const args = ["--experimental-strip-types", "--no-warnings", LIVE, ...origins, "--out", folder, ...options];
+  return new Promise((done) => {
     execFile(process.execPath, args, (error, stdout, stderr) => {
-      done({ code: error ? Number(error.code) : 0, said: stdout + stderr, pictures: readdirSync(out).sort() });
+      const pictures = readdirSync(folder).sort();
+      rmSync(folder, { recursive: true, force: true });
+      done({ code: error ? Number(error.code) : 0, said: stdout + stderr, pictures });
     });
   });
-  rmSync(out, { recursive: true, force: true });
+}
+
+const newFolder = () => mkdtempSync(join(tmpdir(), "weft-live-"));
+
+async function lookAtThem(...options: string[]) {
+  out = newFolder();
+  looked = await look(out, options);
   closeServers();
 }
 
@@ -202,6 +184,15 @@ When("what is deployed there is looked at, with {int} seconds for each look", ({
 When(
   "what is deployed there is looked at, with {int} seconds to load a page and {int} for its picture",
   ({}, load: number, picture: number) => lookAtThem("--load", String(load), "--picture", String(picture)),
+);
+
+When(
+  "what is deployed there is looked at twice at once, with {int} seconds to load a page and {int} for its picture",
+  async ({}, load: number, picture: number) => {
+    const options = ["--load", String(load), "--picture", String(picture)];
+    both = await Promise.all([look(newFolder(), options), look(newFolder(), options)]);
+    closeServers();
+  },
 );
 
 Then("the look fails, naming the broken page with each of its faults and the unknown address", () => {
@@ -253,11 +244,11 @@ Then("there is a picture of every other page at both widths, and a sheet of each
 });
 
 /** The lines that say a page was looked at once more. */
-const lookedAtTwice = () => looked.said.match(/^.* looked at once more$/gm) ?? [];
+const lookedAtTwice = ({ said }: Looked) => said.match(/^.* looked at once more$/gm) ?? [];
 
 Then("it says which page it looked at twice, and at which width", () => {
   // Which width opened it first is chance: it is one of them, and once.
-  const twice = lookedAtTwice();
+  const twice = lookedAtTwice(looked);
   expect(twice, looked.said).toHaveLength(1);
   expect(twice[0]).toMatch(/\/once at (1280|375)px: its look did not end within 5 s, looked at once more$/);
 });
@@ -286,7 +277,7 @@ Then("every question the tool's API was asked came from {string}", ({}, source: 
 Then(
   "it says at once which page gave no picture and which did not finish loading, at which width, and nothing twice",
   () => {
-    const [noPicture, unfinished, ...more] = lookedAtTwice().sort();
+    const [noPicture, unfinished, ...more] = lookedAtTwice(looked).sort();
     expect(noPicture).toMatch(
       /\/no-picture at (1280|375)px: Chrome gave no picture of it within 5 s, looked at once more$/,
     );
@@ -313,19 +304,55 @@ Then("the look fails, naming at both widths the page without a picture and the o
     expect(looked.said).toContain(`${origins[0]}/no-picture ${at}Chrome gave no picture of it within 5 s\n`);
     expect(looked.said).toContain(`${origins[0]}/unfinished ${at}it did not finish loading within 5 s\n`);
   }
-  expect(lookedAtTwice()).toHaveLength(4);
+  expect(lookedAtTwice(looked)).toHaveLength(4);
   expect(looked.said).toContain("8 looks in");
   expect(looked.said).toContain("4 with something wrong");
 });
 
-Then("the look fails, naming the error and the missing picture, and looked at no page twice", () => {
+/** The processes of Chrome whose threads a look said the place of. */
+const chromesOf = ({ said }: Looked) => new Set(said.match(/(?<=^ {2}threads: .*)\b(?:renderer|browser) \d+/gm));
+
+Then("each says where the threads of its own Chrome stood", () => {
+  for (const { said } of both) expect(said).toMatch(/^ {2}version: .*Chrome/m);
+  // Only Linux says where a thread stands.
+  if (process.platform !== "linux") return;
+  const [one, other] = both.map(chromesOf);
+  expect(one?.size, both[0]?.said).toBeGreaterThan(0);
+  expect(other?.size, both[1]?.said).toBeGreaterThan(0);
+  expect([...(one ?? [])].filter((process) => other?.has(process))).toEqual([]);
+});
+
+/** That a look named the page that says an error and gives no picture with both, after one look at each width. */
+function namesErrorAndPicture(looked: Looked) {
   expect(looked.code, looked.said).toBe(1);
   for (const width of [1280, 375]) {
     expect(looked.said).toContain(`${origins[0]}/both at ${width}px\n  console error: said so`);
   }
   expect(looked.said.match(/^ {2}Chrome gave no picture of it within 5 s$/gm), looked.said).toHaveLength(2);
-  expect(lookedAtTwice()).toEqual([]);
+  expect(lookedAtTwice(looked)).toEqual([]);
+}
+
+Then("the look fails, naming the error and the missing picture, and looked at no page twice", () =>
+  namesErrorAndPicture(looked),
+);
+
+Then("both looks fail, naming the error and the missing picture", () => {
+  expect(both).toHaveLength(2);
+  both.forEach(namesErrorAndPicture);
 });
+
+Then(
+  "the look fails, naming the error and the look that did not end in {int} seconds, and looked at no page twice",
+  ({}, seconds: number) => {
+    expect(looked.code, looked.said).toBe(1);
+    for (const width of [1280, 375]) {
+      expect(looked.said).toContain(`${origins[0]}/both at ${width}px\n  console error: said so`);
+    }
+    const unended = looked.said.split("\n").filter((line) => line === `  its look did not end within ${seconds} s`);
+    expect(unended, looked.said).toHaveLength(2);
+    expect(lookedAtTwice(looked)).toEqual([]);
+  },
+);
 
 Then("it says that it asked for the list once more", () => {
   expect(looked.said).toContain(`${origins[0]}/sitemap-0.xml gave no answer, asked once more`);
