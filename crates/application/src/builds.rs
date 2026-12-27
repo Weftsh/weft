@@ -170,13 +170,13 @@ impl<
             closed,
             passed,
         };
-        let mut given = None;
+        let (mut given, mut spreads) = (None, Vec::new());
         // A job closed with no work as it is claimed makes way for the next, and so does a deploy its server has no room
         // for: at most every job that waited.
         for _ in 0..=waiting.len() {
             self.place_new_app(&mut offer, team, ours, &records, bucket).await?;
             let Some(next) = offer.next(now) else { break };
-            let Some(claimed) = self.take(&mut offer, next, ours).await? else { continue };
+            let Some(claimed) = self.take(&mut offer, next, ours, &mut spreads).await? else { continue };
             given = self.settle(server, claimed, &offer.ahead, &mut ended).await?;
             if given.is_some() {
                 break;
@@ -186,11 +186,11 @@ impl<
             given = self.help(&offer, projects, &records, bucket).await?;
         }
         let queued_ahead = offer.ahead.queued;
-        let Some(job) = given else { return Ok(Claim { queued_ahead, ended, ..Claim::default() }) };
+        let Some(job) = given else { return Ok(Claim { queued_ahead, ended, spreads, ..Claim::default() }) };
         let built_ahead = offer.ahead.built.contains(&job.id);
         let helped = self.has_a_helper(server, &records, bucket);
         let (new_app_waits, deploy_waits) = self.left_for_others(server, projects, &job, helped).await;
-        Ok(Claim { job: Some(job), queued_ahead, new_app_waits, deploy_waits, built_ahead, ended })
+        Ok(Claim { job: Some(job), queued_ahead, new_app_waits, deploy_waits, built_ahead, ended, spreads })
     }
 
     pub async fn renew(&self, job: &JobId, server: &ServerId) -> Result<(), BuildError> {

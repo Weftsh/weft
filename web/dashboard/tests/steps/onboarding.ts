@@ -170,6 +170,10 @@ Given("production of {string} freezes after {int} idle minutes", async ({ reques
   await asOperator(request, "PUT", `/v1/projects/${name}`, { freeze_production: String(minutes) });
 });
 
+Given("{string} runs only a worker", async ({ request }, name: string) => {
+  await asOperator(request, "PUT", `/v1/projects/${name}`, { worker_only: "on" });
+});
+
 When("I pick the repository {string} on the new project form", async ({ page }, repo: string) => {
   await reveal(page, "New project");
   await page

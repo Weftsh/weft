@@ -6,8 +6,10 @@ use std::task::{Context, Poll, Waker};
 
 use axum::http::{Method, StatusCode};
 use serde_json::json;
-use weft_domain::{MemoryFigure, MemoryFigures, RevisionId, TeamId, Timestamp, Wants};
-use weft_ports::{Clock, FigureStore};
+use weft_domain::{
+    AgentReport, MemoryFigure, MemoryFigures, RevisionId, SpreadEvent, TeamId, Timestamp, Wants,
+};
+use weft_ports::{Clock, FigureStore, MoveStore, ServerStore, SpreadStore};
 
 use super::super::routing_table::table_for;
 use super::tests::{Figures, Shop, all, id, production};
@@ -100,7 +102,8 @@ async fn an_older_deploy_handed_out_after_a_newer_one_is_built_with_what_is_set_
     shop.deploys("main").await;
     let later = Timestamp::from_millis(shop.state.clock.now().as_millis() + 60_000);
     let newer = shop.wants(Production, "rev_newer", later, 128);
-    assert_eq!(shop.state.servers.hand_memory(&newer).await.unwrap(), Ok(128));
+    let handed = shop.state.servers.hand_memory(&newer).await.unwrap();
+    assert_eq!(handed.map(|handed| handed.memory_mb), Ok(128));
     let job = shop.claims("srv_a", None).await;
     assert_eq!(job["work"]["memory_mb"], 512, "{job}");
 }
@@ -130,15 +133,76 @@ async fn a_preview_with_less_that_is_ready_changes_the_figure_of_the_previews_al
     assert_eq!(shop.builds_again("srv_a", &idea).await, Some(128), "as its route says");
 }
 
+/// `SpreadMemoryMC.must-fail-told.cfg`: told what is set aside, the spread's agent would start the version with more than
+/// it is to have, and might never lower it. It is told no less while the version before is live.
 #[tokio::test]
-async fn a_server_that_production_is_spread_to_says_what_is_set_aside_there() {
-    let (shop, _) = Shop::still_owed().await;
+async fn a_server_that_production_is_spread_to_is_told_the_live_deploys_own_figure() {
+    let (shop, [before, _]) = Shop::still_owed().await;
     shop.spreads("srv_c").await;
     shop.says(Production, 128).await;
-    let live = shop.built("srv_a", "main").await;
+    shop.deploys("main").await;
+    let job = shop.claims("srv_a", None).await;
+    assert_eq!(shop.told("srv_c").await, all(&production(Some(512))), "the version before is live still");
+    assert_eq!(shop.builds_again("srv_c", &before).await, Some(512));
+    shop.ends("srv_a", &job).await;
     assert_eq!(shop.told("srv_a").await, with_preview(128));
-    assert_eq!(shop.told("srv_c").await, all(&production(Some(512))));
-    assert_eq!(shop.builds_again("srv_c", &live).await, Some(512));
+    assert_eq!(shop.told("srv_c").await, all(&production(Some(128))));
+    let live = job["work"]["revision"].as_str().unwrap();
+    assert_eq!(shop.builds_again("srv_c", live).await, Some(128), "as its route says");
+}
+
+/// `SpreadMemoryMC.must-fail-hears.cfg`: the 512 came with the home's new server, and no deploy asked for it.
+#[tokio::test]
+async fn a_spread_with_more_than_its_home_got_in_a_failover_is_told_what_it_has() {
+    let (shop, _) = Shop::on(("srv_a", 512), ("srv_a", 256)).await;
+    shop.spreads("srv_c").await;
+    shop.says(Production, 2048).await;
+    let live = shop.built("srv_a", "main").await;
+    assert_eq!(shop.told("srv_c").await, all(&production(Some(2048))));
+    let of = std::slice::from_ref(&shop.project);
+    let placed = shop.state.servers.placements_of(of).await.unwrap();
+    let home = placed.iter().find(|p| p.environment == Production).unwrap();
+    let now = shop.state.clock.now();
+    // As if srv_a had been quiet since before now, and srv_b had not.
+    let later = Timestamp::from_millis(now.as_millis() + 1);
+    let calls = AgentReport::new("0.1.0", Some(8192));
+    assert!(shop.state.servers.seen(&id("srv_b"), &TeamId::first(), &calls, later).await.unwrap());
+    let moved = shop.state.servers.fail_over(home, &id("srv_b"), 512, now, later, "srv_a failed").await;
+    assert!(moved.unwrap());
+    assert_eq!(shop.told("srv_b").await["shop"], Some(512));
+    assert_eq!(shop.told("srv_c").await, all(&production(Some(2048))));
+    assert_eq!(shop.builds_again("srv_c", &live).await, Some(2048));
+}
+
+/// The spread's server hears at once that it is to raise the app there, or that its spread leaves, and the log says why.
+#[tokio::test]
+async fn a_deploy_that_changes_spreads_is_announced_and_each_that_ends_is_in_the_activity_log() {
+    let (shop, _) = Shop::on(("srv_a", 512), ("srv_a", 256)).await;
+    shop.spreads("srv_b").await;
+    shop.spreads("srv_c").await;
+    for server in ["srv_b", "srv_c"] {
+        let serves = shop.state.servers.advance_spread(&shop.project, &id(server), SpreadEvent::Serve).await;
+        assert!(serves.unwrap(), "{server}");
+    }
+    let hears = async |figure| {
+        shop.says(Production, figure).await;
+        shop.deploys("main").await;
+        let mut changes = shop.state.changes.subscribe_all();
+        changes.mark_unchanged();
+        let job = shop.claims("srv_a", None).await;
+        let heard = changes.has_changed().unwrap();
+        shop.ends("srv_a", &job).await;
+        heard
+    };
+    assert!(!hears(512).await, "the deploy changes nothing on them");
+    assert!(hears(1024).await);
+    assert_eq!(shop.told("srv_c").await, all(&production(Some(1024))));
+    let (_, log) = authed(&shop.app, Method::GET, "/v1/activity", None).await;
+    let said: Vec<_> = log.as_array().unwrap().iter().filter(|entry| entry["by"] == "weft").collect();
+    let [entry] = said.as_slice() else { panic!("one entry, of srv_b's: {log}") };
+    assert_eq!(entry["what"], "shop's production leaves srv_b");
+    let why = "a deploy sets 1024 MB aside for it, and srv_b's agent is from before memory settings and would give it less";
+    assert_eq!(entry["why"], why);
 }
 
 /// A preview of 1024 has the say as it is read. Then one of another branch is handed 128, which is set aside, and only
@@ -154,7 +218,8 @@ async fn a_deploy_between_the_two_reads_leads_to_no_more_than_is_set_aside() {
         shop.state.servers.after_the_next_read(move |servers| {
             // The fake answers at once.
             let mut now = Context::from_waker(Waker::noop());
-            assert!(matches!(pin!(servers.hand_memory(&less)).poll(&mut now), Poll::Ready(Ok(Ok(128)))));
+            let handed = pin!(servers.hand_memory(&less)).poll(&mut now);
+            assert!(matches!(handed, Poll::Ready(Ok(Ok(handed))) if handed.memory_mb == 128));
             let settled = pin!(servers.settle_memory(&less.project, Preview, &less.deploy)).poll(&mut now);
             assert!(matches!(settled, Poll::Ready(Ok(true))), "less is set aside");
         });

@@ -43,21 +43,21 @@ const LOOPS: [Row; 21] = [
     ("billing", [2, 2, 2], None),
     ("Stripe's events", [1, 1, 1], None),
     ("referrals", [1, 1, 1], None),
-    ("edge", [17, 17, 49], Some(1252)),
+    ("edge", [12, 12, 12], None),
     ("background jobs' upkeep", [3, 3, 3], None),
     ("uploads' sweep", [1, 1, 1], None),
     ("gone previews' builds", [3, 3, 3], None),
     ("deleted projects' sweep", [30, 30, 30], None),
     ("SSH keys given up", [1, 1, 1], None),
     ("deleted branches' previews", [1, 1, 1], None),
-    ("moves", [28, 28, 124], Some(1232)),
+    ("moves", [7, 7, 7], None),
     ("servers' standing", [3, 3, 3], None),
     ("alerts", [1, 1, 1], None),
     ("active teams", [7, 7, 7], None),
     ("webhooks", [5, 5, 5], None),
     ("failover", [4, 4, 4], None),
     ("uptime", [8, 8, 8], None),
-    ("reputation", [4, 4, 4], None),
+    ("reputation", [3, 3, 3], None),
     ("secret key's pass", [8, 8, 8], None),
     ("names", [14, 14, 14], None),
 ];
@@ -149,11 +149,33 @@ async fn a_server_that_does_not_read_back_costs_no_other_team_its_look_at_the_po
     assert_eq!(rows, ["srv_dozing", "srv_moon"]);
 }
 
-/// An edge whose account or servers a pass cannot read waits for the next pass, said once and of no team, and an address
-/// that was asked for and that no edge holds is looked at all the same: given back, or said to be there still.
+/// A pass that cannot read every team's moves, servers or spreads takes nobody's turn, and says why.
+#[tokio::test]
+async fn a_pass_over_moves_that_cannot_look_is_left_to_the_next() {
+    let url = new_database("moves_unread").await;
+    let state = teams::plane(&url).await;
+    teams::two_teams(&state, 1).await;
+    teams::booked(&state, "octocat", 1).await;
+    let still = vec![(TeamId::parse("team_octocat").unwrap(), Ok(false))];
+    for table in ["moves", "servers", "spreads"] {
+        run(&url, &format!("ALTER TABLE {table} RENAME TO away")).await;
+        let turns = crate::moving::step_every_team(&state).await;
+        assert!(!turns.is_empty() && turns.iter().all(|(_, turn)| turn.is_err()), "{table}: {turns:?}");
+        run(&url, &format!("ALTER TABLE away RENAME TO {table}")).await;
+        assert_eq!(crate::moving::step_every_team(&state).await, still, "{table}");
+    }
+}
+
+/// An edge whose account or servers a pass cannot read waits for the next pass, said of no team and once by each half that
+/// reads them, and an address that was asked for and that no edge holds is looked at all the same: given back, or said
+/// to be there still.
 #[tokio::test]
 async fn edges_whose_accounts_or_servers_cannot_be_read_wait_and_other_addresses_do_not() {
-    for (table, became) in [("cloud_servers", "gave "), ("team_cloud_accounts", "hetzner still holds ")] {
+    for (table, halves, became) in [
+        ("cloud_servers", 2, "gave "),
+        ("placements", 1, "gave "),
+        ("team_cloud_accounts", 1, "hetzner still holds "),
+    ] {
         let url = new_database("edges_unreadable").await;
         let state = teams::plane(&url).await;
         teams::two_teams(&state, 1).await;
@@ -180,7 +202,8 @@ async fn edges_whose_accounts_or_servers_cannot_be_read_wait_and_other_addresses
         let (probe, long_ago) = (CannedProbe::default(), Timestamp::from_millis(0));
         let looked = crate::edge::edge_every_team(&state, &probe, long_ago).await;
         let unread: Vec<_> = looked.iter().filter(|(whose, _)| whose.is_none()).collect();
-        assert!(unread.len() == 1 && unread[0].1.is_err(), "{table}: {looked:?}");
+        assert_eq!(unread.len(), halves, "{table}: {looked:?}");
+        assert!(looked.iter().all(|(whose, told)| whose.is_none() == told.is_err()), "{table}: {looked:?}");
         let wrote: Vec<_> = looked.iter().filter_map(|(_, told)| told.as_ref().ok()).flatten().collect();
         assert!(wrote.len() == 1 && wrote[0].what.starts_with(became), "{table}: {looked:?}");
     }
