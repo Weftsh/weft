@@ -22,6 +22,8 @@ struct Standing {
 struct Held {
     reports: Vec<Report>,
     standings: BTreeMap<ProjectId, Standing>,
+    /// Put back once the takedowns of some projects are next read (`put_back_once_read`).
+    back: Option<ProjectId>,
 }
 
 impl MemoryAbuse {
@@ -29,6 +31,12 @@ impl MemoryAbuse {
     /// 0162).
     pub fn whole_reads(&self) -> usize {
         self.1.so_far()
+    }
+
+    /// `project` is put back right after the takedowns of some projects are next read (`taken_down_of`): what an
+    /// operator does between two reads.
+    pub fn put_back_once_read(&self, project: &ProjectId) {
+        lock(&self.0).back = Some(project.clone());
     }
 }
 
@@ -114,7 +122,14 @@ impl AbuseStore for MemoryAbuse {
     }
 
     async fn taken_down_of(&self, projects: &[ProjectId]) -> Result<Vec<Takedown>, AbuseStoreError> {
-        Ok(lock(&self.0).down(|project| projects.contains(project)))
+        let mut held = lock(&self.0);
+        let down = held.down(|project| projects.contains(project));
+        if let Some(back) = held.back.take()
+            && let Some(standing) = held.standings.get_mut(&back)
+        {
+            standing.down = false;
+        }
+        Ok(down)
     }
 
     async fn takedown_of(&self, project: &ProjectId) -> Result<Option<Takedown>, AbuseStoreError> {
