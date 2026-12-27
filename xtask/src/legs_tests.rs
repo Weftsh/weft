@@ -95,6 +95,22 @@ fn a_change_to_a_few_crates_waits_for_one_build_of_them_and_no_more() {
     assert_eq!(planned(&["Cargo.lock"])["rust_parts"], r#"["1/2","2/2"]"#);
 }
 
+/// #1377: they were in the lint leg, whose fifteen minutes they outgrew.
+#[test]
+fn every_model_has_runners_of_its_own_and_the_models_a_change_reaches_stay_in_lint() {
+    let specs = |files: &[&str]| {
+        let files: Vec<String> = files.iter().map(|file| (*file).to_owned()).collect();
+        let plan = plan_for(&files, &workspace_packages(&root()).unwrap());
+        let own_leg = outputs(&root(), &plan, Wanted::default()).unwrap().contains(&("specs", "true".into()));
+        (own_leg, plan.specs.beside_lint().runs())
+    };
+    assert_eq!(specs(&["tools/check-specs.sh"]), (true, false));
+    assert_eq!(specs(&["tools/check-specs.sh", "specs/tla/CloudLimit.tla"]), (true, false));
+    assert_eq!(specs(&["specs/tla/CloudLimit.tla"]), (false, true));
+    assert_eq!(specs(&["xtask/src/tlc.rs"]), (false, true));
+    assert_eq!(specs(&["crates/domain/src/lib.rs"]), (false, false));
+}
+
 #[test]
 fn prints_every_output_ci_reads_by_its_name() {
     let said: Vec<&str> = outputs(&root(), &Plan::EVERYTHING, Wanted::default())
@@ -117,7 +133,7 @@ fn says_whether_the_changes_own_tests_are_shaken_whatever_else_runs() {
 #[test]
 fn a_plan_with_no_base_runs_every_leg() {
     let said = outputs(&root(), &Plan::EVERYTHING, Wanted::default()).unwrap();
-    for leg in ["rust", "coverage", "site", "dashboard", "node", "semgrep", "coverage_containers"] {
+    for leg in ["rust", "coverage", "specs", "site", "dashboard", "node", "semgrep", "coverage_containers"] {
         assert!(said.contains(&(leg, "true".to_owned())), "{leg}: {said:?}");
     }
     // Coverage of every gated crate runs those tests, so no leg runs them again.

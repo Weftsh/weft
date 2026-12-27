@@ -8,24 +8,67 @@
 #                                                 checks when only the specs they reach changed)
 #
 # Configurations are checked side by side, one per processor (`TLC_JOBS=1` for one at a time), and reported in
-# order. Needs Java 11 or later (`JAVA=/path/to/java` to choose one). TLC is fetched once, at a pinned release, into a
+# order. Needs Java 11 or later (`JAVA=/path/to/java` to choose one; a script there ends with `exec`, or it looks like a
+# run that stands still, which is ended after `TLC_STILL` seconds, 60). TLC is fetched once, at a pinned release, into a
 # cache outside the repo, and refused unless its hash matches. Never pin a TLA+ pre-release: those are rebuilt
 # nightly under the same name, so their hash changes. Deadlock checking is on: a state with no way on fails the
 # run unless the spec says it is a place to rest.
 set -euo pipefail
 
+# Ends a run of TLC that stands still: the process whose id is in the file $1, once it has used no whole second of
+# processor time between two looks, $3 seconds apart, and says so with the file $2. TLC 1.7.4 can lose a wake-up: its main
+# thread waits for a worker that waits already, for ever (#1377). A slow run is left alone: it uses the processor.
+watch() {
+  local before="" now pid
+  trap 'kill "$!" 2>/dev/null; exit 0' TERM
+  while :; do
+    sleep "$3" &
+    wait "$!"
+    pid=$(cat "$1")
+    now=$(ps -o time= -p "$pid") || return 0
+    now=${now%%.*} # a Mac's has hundredths, and a JVM that waits uses a few
+    if [ "$now" = "$before" ]; then
+      touch "$2"
+      kill -9 "$pid"
+      return 0
+    fi
+    before=$now
+  done
+}
+
 # One configuration checked, for the run below, which starts several at once: $2 the config, $3 the module. TLC's
 # output and exit code go beside the config in the working copy, and each run keeps its own metadata folder, so two
 # started in the same second never share one, and its own temp folder: TLC copies its standard modules (Naturals,
 # FiniteSets) there, and two runs writing the same /tmp/Naturals.tla at once read it half written. Most runs are a JVM
-# starting up for a model checked in a second, so it starts light: one garbage collector thread, and the quick
-# compiler alone (every model: 74 s where it took 91, and a quarter less processor time, with the same 134 answers).
+# starting up for a model checked in seconds, so it starts light: one garbage collector thread, and the quick compiler
+# alone (with 134 configs, 74 s where it took 91, and a quarter less processor time, with the same answers). The 684 of
+# December 2026 take 16 minutes on four processors, SpreadsMC alone almost three: CI divides them over runners
+# (`xtask/src/tlc.rs`).
+#
+# A run that stood still gave no answer, so it is started again, once: that hides none.
 if [ "${1:-}" = "--one" ]; then
   cd "$WEFT_TLC_WORK"
-  mkdir -p "tmp-$2"
-  status=0
-  "$WEFT_TLC_JAVA" -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -Xss4m -Djava.io.tmpdir="$WEFT_TLC_WORK/tmp-$2" \
-    -cp "$WEFT_TLC_JAR" tlc2.TLC -workers 1 -cleanup -metadir "meta-$2" -config "$2.cfg" "$3.tla" >"$2.out" 2>&1 || status=$?
+  still=${TLC_STILL:-60}
+  for _ in 1 2; do
+    rm -rf "$2.still" "meta-$2"
+    mkdir -p "tmp-$2"
+    status=0
+    : >"$2.pid"
+    watch "$2.pid" "$2.still" "$still" </dev/null >/dev/null 2>&1 &
+    watcher=$!
+    # In the foreground, so that Ctrl-C ends it too; the shell that writes its process id becomes it. What this one says
+    # of a run that was killed goes beside the output.
+    {
+      sh -c 'echo $$ >"$0"; exec "$@"' "$2.pid" \
+        "$WEFT_TLC_JAVA" -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -Xss4m -Djava.io.tmpdir="$WEFT_TLC_WORK/tmp-$2" \
+        -cp "$WEFT_TLC_JAR" tlc2.TLC -workers 1 -cleanup -metadir "meta-$2" -config "$2.cfg" "$3.tla" >"$2.out" 2>&1 || status=$?
+    } 2>>"$2.out"
+    kill "$watcher" 2>/dev/null || true
+    # One that ended by itself as the watcher looked has its answer.
+    [ "$status" = 137 ] || rm -f "$2.still"
+    [ -f "$2.still" ] || break
+    echo "$2: TLC stood still for $still s and was ended" >&2
+  done
   echo "$status" >"$2.code"
   exit 0
 fi
@@ -80,8 +123,7 @@ else
   holds=("$work"/*MC.cfg)
   breaks=("$work"/*MC.must-fail*.cfg)
 fi
-# Every configuration at once, as many at a time as there are processors: each is a JVM of its own, and most of
-# the time each takes is the JVM starting.
+# Every configuration at once, as many at a time as there are processors: each is a JVM of its own.
 for cfg in "${holds[@]}" ${breaks[@]+"${breaks[@]}"}; do
   config=$(basename "$cfg" .cfg)
   printf '%s %s\n' "$config" "${config%%.*}"
@@ -89,8 +131,15 @@ done | WEFT_TLC_WORK="$work" WEFT_TLC_JAVA="$java" WEFT_TLC_JAR="$jar" \
   xargs -P "${TLC_JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)}" -n 2 bash "$root/tools/check-specs.sh" --one
 
 failed=0
+# Whether the last run of the config $1 stood still too: nothing is known of its model then.
+no_answer() {
+  [ -f "$work/$1.still" ] || return 1
+  echo "$1: NO ANSWER: TLC stood still 2 times, which says nothing of the model" >&2
+  failed=1
+}
 for cfg in "${holds[@]}"; do
   name=$(basename "$cfg" .cfg)
+  if no_answer "$name"; then continue; fi
   if [ "$(cat "$work/$name.code")" = 0 ] && grep -q "No error has been found" "$work/$name.out"; then
     states=$(grep -oE '[0-9,]+ distinct states found' "$work/$name.out" | tail -1 || true)
     echo "$name: holds ($states)"
@@ -105,6 +154,7 @@ done
 # A model may keep several naive versions: <Name>MC.must-fail.cfg, <Name>MC.must-fail-<what>.cfg, ...
 for cfg in ${breaks[@]+"${breaks[@]}"}; do
   config=$(basename "$cfg" .cfg)
+  if no_answer "$config"; then continue; fi
   broken=$(grep -oE "Invariant [A-Za-z0-9_]+ is violated|Temporal properties were violated|Action property [A-Za-z0-9_]+ (.* )?is violated" "$work/$config.out" | head -1 || true)
   if [ -n "$broken" ]; then
     echo "$config: breaks, as it must ($broken)"

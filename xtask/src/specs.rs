@@ -48,6 +48,30 @@ impl Specs {
     pub(crate) const fn runs(&self) -> bool {
         !matches!(self, Self::Skip)
     }
+
+    /// What CI's lint leg checks of these: all but every model, which are too many for it and have a leg of their own.
+    pub(crate) const fn beside_lint(&self) -> &Self {
+        if self.in_their_own_leg() { &Self::Skip } else { self }
+    }
+
+    /// Whether CI divides them over runners of their own (#1377).
+    pub(crate) const fn in_their_own_leg(&self) -> bool {
+        matches!(self, Self::All)
+    }
+}
+
+/// The model of each config in `dir` (`CloudLimitMC` for `CloudLimitMC.must-fail-stale.cfg`), a name for each config, in
+/// order.
+pub(crate) fn configs(dir: &Path) -> Result<Vec<String>> {
+    let mut models = Vec::new();
+    for entry in std::fs::read_dir(dir)? {
+        let name = entry?.file_name().to_string_lossy().into_owned();
+        if name.ends_with(".cfg") {
+            models.extend(name.split('.').next().map(str::to_owned));
+        }
+    }
+    models.sort();
+    Ok(models)
 }
 
 /// The modules each `.tla` source names after `EXTENDS` or `INSTANCE`, by module name.

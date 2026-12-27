@@ -11,6 +11,8 @@ mod background;
 mod branch_rules_tests;
 mod build_time;
 mod changelog;
+#[cfg(test)]
+mod check_specs_tests;
 mod containers;
 mod coverage;
 mod css;

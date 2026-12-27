@@ -776,3 +776,7 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
 - `weft login --no-browser`, scripted, still waits after "Sign the CLI in" on the test stack: that button goes through GitHub
   once more (decision 0013), so the stand-in's page comes a second time. Send the same login there again. `terminal` and
   `Person` in `tools/walk/team.mjs` do all of it.
+- `lint` was cancelled at its 15 minutes in "TLA+ specs", with an orphan `java` (#1377): a change to `tools/check-specs.sh`
+  checked every model there, 16 minutes by then. They have a leg of their own now, with a runner more for each 200
+  configs. One run of TLC 1.7.4 stood still for ever beside it (a lost wake-up, `StateQueue.suspendAll` in `jstack`): the
+  script ends one that uses no processor time for a minute, and starts it again once.
