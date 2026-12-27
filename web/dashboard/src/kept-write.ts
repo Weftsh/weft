@@ -1,6 +1,7 @@
 // Keeps the control plane's answers in the browser, bounds them and removes them (decision 0263). Loaded once the page
-// is drawn; what draws them is kept-draw.ts. The rules are those of the model `KeptAnswers`: specs/README.md, "What
-// the dashboard has to keep". Whatever the storage or the lock refuses is as if nothing was kept: nobody is told.
+// is drawn; what draws them is kept-draw.ts. The rules are those of the model `KeptAnswers`:
+// specs/tla/KeptAnswers.md, "What the dashboard has to keep". Whatever the storage or the lock refuses is as if nothing
+// was kept: nobody is told.
 
 import { ENTRY, keptUnder, keyOf, type Browser, type Kept, type KeptAnswer } from "./kept-draw.ts";
 import { KEPT } from "./kept-list.ts";

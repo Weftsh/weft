@@ -5,7 +5,7 @@ fn tests<C: FromIterator<Test>>(names: &[(&str, &str)]) -> C {
     names.iter().map(|(package, name)| ((*package).to_owned(), (*name).to_owned())).collect()
 }
 
-fn root() -> &'static Path {
+pub(super) fn root() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap()
 }
 
@@ -256,7 +256,7 @@ fn a_test_stopped_at_the_limit_has_not_failed_and_one_that_failed_before_it_has(
 #[test]
 fn is_stopped_at_the_limit_or_once_something_came_to_its_end_and_never_after_the_ceiling() {
     let begun = "{\"type\":\"suite\",\"event\":\"started\"}\n{\"type\":\"test\",\"event\":\"started\"}\n{\"type\":\"te";
-    let over = |spent, json| is_over(Duration::from_secs(spent), LIMIT, CEILING, json);
+    let over = |spent, json| is_over(Duration::from_secs(spent), LIMIT, CEILING, results::any(json));
     assert!(!over(44, JSON) && over(45, JSON));
     for none_ended in ["", begun] {
         assert!(!over(45, none_ended) && !over(179, none_ended) && over(180, none_ended));

@@ -20,6 +20,10 @@ const FLOW: usize = 30_000;
 /// The most their index may hold, a line of some 92 bytes for each: room for 400 more. Once it is full, no pull request
 /// that adds a flow gets past this check.
 const FLOWS_INDEX: usize = 60_000;
+/// What is said of all models. What is said of one is beside it, `<Name>.md`: in one list, two branches that each added
+/// a model could not be merged (issue 791).
+const SPECS: &str = "specs/README.md";
+const MODELS_FOLDER: &str = "specs/tla/";
 
 pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
     let mut problems = Vec::new();
@@ -44,6 +48,7 @@ pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
     }
     problems.extend(share_a_number(files));
     problems.extend(flows(root, files));
+    problems.extend(models(root, files));
     problems
 }
 
@@ -78,6 +83,47 @@ fn flows(root: &Path, files: &[String]) -> Vec<String> {
     let unlisted = files.iter().filter(|file| file.starts_with(FLOWS_FOLDER) && !listed.contains(*file));
     problems.extend(unlisted.map(|file| format!("{file}: {FLOWS} has no link to it, so nobody finds it")));
     problems
+}
+
+/// What brings the one list of models back: a model with no words beside it, and one written into the README of all, as
+/// a branch from before the models had their own files does.
+fn models(root: &Path, files: &[String]) -> Vec<String> {
+    let there: std::collections::BTreeSet<&str> =
+        files.iter().filter_map(|file| file.strip_prefix(MODELS_FOLDER)).collect();
+    let has = |name: &str, end: &str| there.contains(format!("{name}{end}").as_str());
+    let named = there.iter().filter_map(|file| file.strip_suffix(".tla"));
+    let silent = named.filter(|name| has(name, "MC.cfg") && !has(name, ".md"));
+    let mut problems: Vec<String> = silent
+        .map(|name| {
+            format!(
+                "{MODELS_FOLDER}{name}.tla: no {MODELS_FOLDER}{name}.md beside it: write there what it models, what was \
+                 checked and what it claims ({SPECS} says how)"
+            )
+        })
+        .collect();
+    if files.iter().any(|file| file == SPECS)
+        && let Ok(text) = std::fs::read_to_string(root.join(SPECS))
+    {
+        let written = (1..).zip(text.lines()).filter_map(|(at, line)| Some((at, holds_a_model(line)?)));
+        problems.extend(written.map(|(at, name): (u32, &str)| {
+            format!(
+                "{SPECS}:{at}: `{name}` is written here: it goes in its own file, {MODELS_FOLDER}{name}.md"
+            )
+        }));
+    }
+    problems
+}
+
+/// The model a line is the row of (`| `Uptime.tla` | ...`), or starts the section of (`## What `Uptime` claims`); the
+/// `<Name>` of the README's own example is none.
+fn holds_a_model(line: &str) -> Option<&str> {
+    let name = if let Some(section) = line.strip_prefix("## What `") {
+        section.trim_end().strip_suffix("` claims")?
+    } else {
+        let (name, _) = line.strip_prefix('|')?.trim_start().strip_prefix('`')?.split_once('`')?;
+        name.strip_suffix(".tla").or_else(|| name.ends_with("MC").then_some(name))?
+    };
+    name.chars().all(|c| c.is_ascii_alphanumeric()).then_some(name)
 }
 
 /// Where the links of a Markdown file lead within this repository, code left out.

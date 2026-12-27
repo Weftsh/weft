@@ -19,6 +19,8 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
   server, because the guarantees the models need are its locks.
 - **Each dashboard call has a number of trips to the database** (`CALLS` in `bins/control-plane/src/http/database_trips_tests.rs`),
   counted on that Postgres. Above it: ask in fewer statements, or raise it and say why. Below it: lower it.
+- **So does each call that writes** (`WRITES` in `database_trips_writes_tests.rs` beside it), a deploy, a promote and a server's
+  calls about a job among them. An operation that writes has a row there, or a reason to need none in `NEED_NONE`.
 - **So does one pass of each of the control plane's loops** (`LOOPS` in `database_trips_loops_tests.rs` beside it), for two
   teams of one project, two of fifty, and ten of one. The three are the same, or the row names the issue that mends it. A
   loop with no row is refused, unless `UNCOUNTED` says why it needs none.
@@ -55,6 +57,8 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
   What was left out is said on stderr, and so is a file the steps use that holds none (`world.rs`): run some by hand.
 - **`TMPDIR` is a link in the tests of `xtask`, `weft-cli` and `weft-folders`, as on a Mac** (`tools/lib/linked-tmp.sh`, run by
   nextest): compare a path after `canonicalize`, `realpath` or `fs.realpathSync`.
+- **A test of xtask's gets at a file of the repository through `crate::own_tree::file("<path from the root>")`**, which
+  refuses one whose change would not start the test, and says the line to add (`xtask/src/own_tree.rs`).
 - **Never skip, delete, `#[ignore]` or loosen a test to get green.** `@pending` marks a scenario whose surface
   does not exist yet, and nothing else.
 - **A security claim needs a test that tries the attack**: the forged header, the other tenant's token, the

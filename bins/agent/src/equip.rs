@@ -6,6 +6,7 @@ use std::sync::Arc;
 use weft_adapter_git::GitSource;
 use weft_ports::ImageBuilder;
 
+use crate::lasting::lasting;
 use crate::{Agent, Config, runtimes, shelf};
 
 impl Agent {
@@ -106,5 +107,23 @@ impl Agent {
             Some(toolchains) => agent.with_toolchains(toolchains),
             None => agent,
         })
+    }
+
+    /// Sends the control plane what `lines` keeps, while its answers ask for it, on a thread of its own. Without that
+    /// thread, or once it ends, none are kept, and jobs and apps go on.
+    pub fn sends_lines(&self, lines: &crate::LinesLeaving) {
+        let (sending, ended, client) = (lines.clone(), lines.clone(), self.client.clone());
+        let started = lasting("weft-lines", move || sending.send_on(&client), move || ended.no_longer_sent());
+        match started {
+            Ok(_) => drop(self.lines.set(lines.clone())),
+            Err(error) => tracing::warn!(%error, "this agent cannot send the control plane its own lines"),
+        }
+    }
+
+    /// Takes what the answer to a claim says of this agent's own lines: absent, none are sent.
+    pub(crate) fn told_of_lines(&self, from: Option<weft_contracts::LinesFrom>) {
+        if let Some(lines) = self.lines.get() {
+            lines.told_by_a_claim(from);
+        }
     }
 }

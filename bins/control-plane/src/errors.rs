@@ -23,7 +23,7 @@ use weft_adapter_posthog::{
     BACKEND, EXCEPTION, EXCEPTION_LIST, FRONTEND, LANG_JAVASCRIPT, LANG_RUST, PostHog, exception_list,
 };
 use weft_application::PlanError;
-use weft_domain::{Captured, Timestamp, rate_key};
+use weft_domain::{Captured, Outside, Property, Timestamp, rate_key};
 
 use crate::http::page_at;
 use crate::quotas::Quota;
@@ -59,7 +59,7 @@ struct Detail<'a> {
     /// Cymbal `CustomFrame.lang`: `"rust"` for the control plane, `"javascript"` for the dashboard.
     lang: &'a str,
     frames: &'a [(&'a str, String)],
-    properties: &'a [(&'a str, String)],
+    properties: &'a [(&'a str, Property)],
 }
 
 /// Which failures are one error in PostHog (`$exception_fingerprint`): the same failure in the same place, so that an
@@ -92,23 +92,29 @@ impl Fingerprint {
     }
 }
 
+/// Text of an exception's, whoever wrote it.
+fn told(text: impl Into<String>) -> Property {
+    Property::outside(Outside::Exception, text)
+}
+
 /// An `$exception` event under `distinct_id`, one error with every other of its `fingerprint`, with `source` and the
 /// rest of `detail`.
 fn exception(
     distinct_id: &str,
     fingerprint: Fingerprint,
-    source: &str,
+    source: &'static str,
     kind: &str,
     value: &str,
     detail: &Detail<'_>,
     at: Timestamp,
 ) -> Captured {
+    let list = exception_list(kind, value, detail.handled, detail.lang, detail.frames);
     let mut all = BTreeMap::from([
-        (EXCEPTION_LIST.to_owned(), exception_list(kind, value, detail.handled, detail.lang, detail.frames)),
-        ("$exception_fingerprint".to_owned(), fingerprint.0),
-        ("$exception_type".to_owned(), kind.to_owned()),
-        ("$exception_message".to_owned(), value.to_owned()),
-        ("source".to_owned(), source.to_owned()),
+        (EXCEPTION_LIST.to_owned(), told(list)),
+        ("$exception_fingerprint".to_owned(), told(fingerprint.0)),
+        ("$exception_type".to_owned(), told(kind)),
+        ("$exception_message".to_owned(), told(value)),
+        ("source".to_owned(), source.into()),
     ]);
     for (key, value) in detail.properties {
         all.insert((*key).to_owned(), value.clone());
@@ -167,7 +173,7 @@ fn panic_captured(message: &str, place: &str, thread: &str, at: Timestamp) -> Ca
             handled: false,
             lang: LANG_RUST,
             frames: &[("panic", place.to_owned())],
-            properties: &[("location", place.to_owned()), ("thread", thread.to_owned())],
+            properties: &[("location", told(place)), ("thread", told(thread))],
         },
         at,
     )
@@ -243,13 +249,13 @@ pub(crate) async fn report_server_errors<S: Stores>(
     let frame = format!("{method} {route}");
     let fingerprint = Fingerprint::answer(&method, &route, code, cause);
     let mut properties = vec![
-        ("method", method),
-        ("route", route),
-        ("status", code.to_string()),
-        ("handled_by", "http".to_owned()),
+        ("method", told(method)),
+        ("route", told(route)),
+        ("status", code.into()),
+        ("handled_by", "http".into()),
     ];
-    properties.extend(cause.map(|cause| ("cause", cause.to_owned())));
-    properties.extend(crate::requests::id().map(|id| ("request_id", id)));
+    properties.extend(cause.map(|cause| ("cause", cause.into())));
+    properties.extend(crate::requests::id().map(|id| ("request_id", told(id))));
     let event = exception(
         BACKEND,
         fingerprint,
@@ -349,7 +355,7 @@ pub(crate) async fn client_error<S: Stores>(
                 handled: false,
                 lang: LANG_JAVASCRIPT,
                 frames: &[("page", page.clone())],
-                properties: &[("surface", "dashboard".to_owned()), ("path", page), ("stack", stack)],
+                properties: &[("surface", "dashboard".into()), ("path", told(page)), ("stack", told(stack))],
             },
             now,
         );

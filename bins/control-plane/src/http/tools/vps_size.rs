@@ -9,7 +9,7 @@ use axum::response::Response;
 use serde::Serialize;
 use serde_json::{Value, json};
 use weft_adapter_posthog::APP;
-use weft_domain::Captured;
+use weft_domain::{Captured, Outside, Property};
 
 use super::vps_calc::{Database, Framework, NormalizedInput, VpsResult, calculate as calc};
 use super::{counted_in, json_response, source_label, tool_source};
@@ -147,17 +147,25 @@ fn validate(body: &Value) -> Result<NormalizedInput, Value> {
 fn track<S: Stores>(state: &AppState<S>, result: &VpsResult, source: super::ToolSource, user_agent: &str) {
     let Some(analytics) = counted_in(state, source) else { return };
     let source_label = source_label(source);
+    let agent = Property::outside(Outside::UserAgent, user_agent.chars().take(512).collect::<String>());
+    let framework = match result.input.framework {
+        Framework::Next => "next",
+        Framework::Node => "node",
+        Framework::Static => "static",
+        Framework::Dockerfile => "dockerfile",
+        Framework::Other => "other",
+    };
     let event = Captured {
         event: EVENT.to_owned(),
         distinct_id: format!("tool:{source_label}"),
         properties: BTreeMap::from([
-            ("product".to_owned(), APP.to_owned()),
-            ("source".to_owned(), source_label.to_owned()),
-            ("user_agent".to_owned(), user_agent.chars().take(512).collect()),
-            ("framework".to_owned(), format!("{:?}", result.input.framework).to_ascii_lowercase()),
-            ("productions".to_owned(), result.input.productions.to_string()),
-            ("droplet_slug".to_owned(), result.droplet.slug.to_owned()),
-            ("total_usd".to_owned(), result.total_usd.to_string()),
+            ("product".to_owned(), APP.into()),
+            ("source".to_owned(), source_label.into()),
+            ("user_agent".to_owned(), agent),
+            ("framework".to_owned(), framework.into()),
+            ("productions".to_owned(), result.input.productions.into()),
+            ("droplet_slug".to_owned(), result.droplet.slug.into()),
+            ("total_usd".to_owned(), result.total_usd.into()),
         ]),
         numbers: BTreeMap::new(),
         at: state.clock.now(),

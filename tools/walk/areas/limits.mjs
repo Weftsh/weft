@@ -2,6 +2,7 @@
 // will not reach, and the hosted plan. Each on a control plane of its own (:4790, data in memory), beside the stack's.
 // Covers: bins/control-plane/src/{config,api_limits,quotas,egress,stripe_settings,cookie_reach,database_settings}
 // Covers: bins/control-plane/src/http/{api_limits,allowance,tools/vercel_json} crates/application/src/allowances
+// Covers: bins/agent/src/{lines_leaving,client_weft_lines}
 // Covers: bins/control-plane/src/{posthog_logs,posthog_log_settings,server_lines,analytics_id} crates/adapters/posthog
 // Covers: crates/domain/src/{allowance,sign_up,host_checks,limits,log_line} crates/ports/src/allowances crates/adapters/fakes
 import crypto from "node:crypto";
@@ -135,6 +136,37 @@ await step("the vercel.json check tells PostHog which settings Weft does not sup
   equal(sent().properties.unsupported_paths, '["functions.*.runtime"]', "the settings that are counted");
   check(!/li-billing|li-corp/.test(got()), "a file's name or a domain was sent");
 });
+await stop();
+await step("an agent asked for its own lines sends that a build failed and which, and not why, and nothing before it was asked", async () => {
+  stop = await control("lines", { WEFT_AGENT_TOKEN: POSTHOG.agent, WEFT_POSTHOG_HOST: POSTHOG.at, WEFT_POSTHOG_KEY: "phc_e2e", WEFT_POSTHOG_LOGS: "1" });
+  const data = `${E}/data-lines`;
+  fs.mkdirSync(data, { recursive: true });
+  const agent = beside("agent-lines", `${TREE}/target/debug/weft-agent`, [], {
+    WEFT_CONTROL_PLANE: AT, WEFT_SERVER_ID: "srv_lines", WEFT_AGENT_TOKEN: POSTHOG.agent, WEFT_DATA_DIR: data, WEFT_GIT_BASE: "http://127.0.0.1:4701",
+    WEFT_RUNTIME: "processes", WEFT_POLL_SECONDS: "1", WEFT_MEMORY_MB: "1024", WEFT_ROUTER_URL: "http://127.0.0.1:9",
+  });
+  await until("the agent to call in", async () => (await quietly(() => op("servers list"))).all.includes("srv_lines"), { timeout: 30_000 });
+  await op("projects create lines --repo acme/lines", { code: 0 });
+  // Its build fails, as there is no such branch: the job's end is a warning of the agent's own.
+  const fails = async (times) => {
+    await op("deploy lines --branch li-no-such-branch", { code: 0 });
+    const failed = async () => (await quietly(() => op("--json deployments list lines"))).json().filter(({ status }) => status === "failed").length;
+    await until(`${times} failed builds`, async () => (await failed()) === times, { timeout: 60_000 });
+  };
+  await fails(1);
+  await op("servers weft-logs srv_lines on", { code: 0 });
+  await fails(2);
+  const got = () => fs.readFileSync(POSTHOG.got, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
+  const said = () => got().filter(({ log, resource }) => log?.body.stringValue === "failed" && JSON.stringify(resource).includes("weft-agent"));
+  await until("the agent's line to reach PostHog", async () => said().length > 0, { timeout: 30_000 });
+  equal(said().length, 1, "lines of the two failed builds, the first from before it was asked");
+  const of = (name) => said()[0].log.attributes.find(({ key }) => key === name)?.value.stringValue;
+  check(/^job_/.test(of("id")) && /^prj_/.test(of("project")) && /^rev_/.test(of("revision")), "the line does not say which job it is about");
+  equal([of("kind"), of("server")], ["build", "srv_lines"], "what the line is about");
+  check(!/li-no-such-branch|acme/.test(fs.readFileSync(POSTHOG.got, "utf8")), "the branch or the repository was sent");
+  includes(fs.readFileSync(`${E}/walk/agent-lines.log`, "utf8"), "li-no-such-branch");
+  agent.kill();
+}, { timeout: 180_000 });
 await stop();
 
 const pay = new Person("li-pay");

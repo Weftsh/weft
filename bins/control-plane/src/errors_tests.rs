@@ -30,7 +30,7 @@ pub(super) fn exceptions(events: &[Captured]) -> Vec<&Captured> {
 }
 
 fn list(event: &Captured) -> Value {
-    serde_json::from_str(&event.properties["$exception_list"]).unwrap()
+    serde_json::from_str(event.properties["$exception_list"].as_str()).unwrap()
 }
 
 /// PostHog Cymbal rejects `$exception` events whose `platform: "custom"` frames omit `lang`.
@@ -229,7 +229,7 @@ async fn a_failure_in_the_database_is_reported_by_its_kind_and_never_in_its_word
     let errors = exceptions(&events);
     let causes: Vec<_> = errors.iter().map(|event| event.properties["cause"].as_str()).collect();
     assert_eq!(causes, ["no_connection_given", "lock_not_had", "other"]);
-    let message = &errors[0].properties["$exception_message"];
+    let message = errors[0].properties["$exception_message"].as_str();
     assert_eq!(message, "GET /v1/agent/routes answered 503: no_connection_given");
     assert!(!format!("{errors:?}").contains("10.0.0.7"), "{errors:?}");
 }

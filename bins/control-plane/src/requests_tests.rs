@@ -91,7 +91,7 @@ fn a_store_that_fails_is_one_line_and_one_exception_with_the_same_id() {
     assert!(line.fields["error"].contains(WHY), "{line:?}");
     let sent = exceptions(&analytics);
     assert_eq!(sent.len(), 1, "{sent:?}");
-    assert_eq!(sent[0].properties["request_id"], id);
+    assert_eq!(sent[0].properties["request_id"].as_str(), id);
     assert!(!format!("{sent:?}").contains(WHY), "{sent:?}");
 }
 
@@ -191,5 +191,5 @@ fn a_call_mcp_passes_on_keeps_the_id_of_the_request_it_came_in() {
     let (line, id) = failed(&lines);
     assert_eq!(line.span("request").unwrap().fields["method"], "POST", "the request that came in");
     assert_eq!(line.fields["route"], "/v1/projects/{name}/domains");
-    assert_eq!(exceptions(&analytics)[0].properties["request_id"], id);
+    assert_eq!(exceptions(&analytics)[0].properties["request_id"].as_str(), id);
 }

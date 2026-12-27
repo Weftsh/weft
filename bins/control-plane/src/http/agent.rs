@@ -332,7 +332,7 @@ async fn heartbeat<S: Stores>(
     match state.servers().heartbeat(server, team, &report).await.map_err(unavailable)? {
         Heartbeat::Again => {}
         Heartbeat::First => {
-            let properties = std::collections::BTreeMap::from([("server".to_owned(), server.to_string())]);
+            let properties = std::collections::BTreeMap::from([("server".to_owned(), server.into())]);
             state.capture(team, weft_domain::funnel::SERVER_CONNECTED, properties);
         }
         // A server is the team's whose agent first called for it: another team's agent naming it is turned away.
