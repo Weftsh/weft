@@ -80,8 +80,27 @@ def of(path: str, source: str) -> list[tuple[int, str]]:
 
 
 def syntax_message(error: SyntaxError) -> str:
+    """Stable wording whether the host is 3.9 (parser refuses) or 3.12+ (our walk refuses)."""
     text = (error.msg or "syntax error").rstrip(".")
     lower = text.lower()
+    sample = error.text or ""
+    compact = sample.replace(" ", "")
+    if (
+        "f-string" in lower
+        or "unexpected character after line continuation" in lower
+        or ("eol while scanning" in lower and "f" in sample)
+    ):
+        return pep701_message()
+    if "[*" in compact or ",*" in compact:
+        return (
+            "a[*b] is Python 3.11+, a Mac's Python is 3.9: index without starring, or "
+            "build the key another way"
+        )
+    if "def " in sample and ("*:" in compact or ":*" in compact):
+        return (
+            "*Ts in an annotation is Python 3.11+, a Mac's Python is 3.9: "
+            "annotate without the star, or use typing constructs 3.9 has"
+        )
     if "pattern matching" in lower:
         fix = "use if/elif"
     elif "exception group" in lower:
@@ -91,6 +110,13 @@ def syntax_message(error: SyntaxError) -> str:
     else:
         fix = "rewrite it for 3.9"
     return f"{text} is newer than Python 3.9, a Mac's Python: {fix}"
+
+
+def pep701_message() -> str:
+    return (
+        "this f-string needs PEP 701 (Python 3.12+), a Mac's Python is 3.9: use a different "
+        "quote inside `{...}`, avoid backslashes, comments and newlines in the expression"
+    )
 
 
 def has_future_annotations(tree: ast.AST) -> bool:
@@ -180,62 +206,73 @@ def walk(source: str, tree: ast.AST, postponed: bool) -> list[tuple[int, str]]:
 
 
 def pep701_fstrings(source: str, tree: ast.AST) -> list[tuple[int, str]]:
-    """Reject f-string forms PEP 701 added that still parse under feature_version=(3, 9)."""
+    """Reject PEP 701 f-string forms that feature_version=(3, 9) still accepts on 3.12+.
+
+    On 3.9–3.11 the parser already SyntaxErrors those forms (and get_source_segment is wrong
+    for f-string interiors), so this walk is only for hosts that need it.
+    """
+    del tree  # tokenize reads the source; the AST walk callers stay uniform
+    if sys.version_info < (3, 12):
+        return []
+    message = pep701_message()
+    try:
+        tokens = list(tokenize.generate_tokens(io.StringIO(source).readline))
+    except tokenize.TokenError:
+        return []
     found: list[tuple[int, str]] = []
-    message = (
-        "this f-string needs PEP 701 (Python 3.12+), a Mac's Python is 3.9: use a different "
-        "quote inside `{...}`, avoid backslashes, comments and newlines in the expression"
-    )
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.JoinedStr):
+    # Stack of (outer quote, brace depth in `{...}`, already refused this f-string).
+    stack: list[tuple[str, int, bool]] = []
+
+    def refuse(line: int) -> None:
+        quote, depth, already = stack[-1]
+        if already:
+            return
+        stack[-1] = (quote, depth, True)
+        found.append((line, message))
+
+    for tok in tokens:
+        if tok.type == tokenize.FSTRING_START:
+            quote = string_delimiter(tok.string)
+            if quote is not None:
+                stack.append((quote, 0, False))
             continue
-        segment = ast.get_source_segment(source, node)
-        if segment is None:
+        if tok.type == tokenize.FSTRING_END:
+            if stack:
+                stack.pop()
             continue
-        quote, triple = fstring_delimiter(segment)
-        if quote is None:
+        if not stack:
             continue
-        for child in node.values:
-            if not isinstance(child, ast.FormattedValue):
-                continue
-            expr = ast.get_source_segment(source, child.value)
-            if expr is None:
-                continue
-            if "\\" in expr:
-                found.append((child.lineno, message))
-                continue
-            if not triple and quote in expr:
-                found.append((child.lineno, message))
-                continue
-            if not triple and "\n" in expr:
-                found.append((child.lineno, message))
-                continue
-            if expression_has_comment(expr):
-                found.append((child.lineno, message))
+        quote, depth, already = stack[-1]
+        if tok.type == tokenize.OP and tok.string == "{":
+            stack[-1] = (quote, depth + 1, already)
+            continue
+        if tok.type == tokenize.OP and tok.string == "}":
+            if depth > 0:
+                stack[-1] = (quote, depth - 1, already)
+            continue
+        if depth == 0:
+            continue
+        if tok.type == tokenize.COMMENT or tok.type == tokenize.NL:
+            refuse(tok.start[0])
+            continue
+        if tok.type == tokenize.STRING:
+            if "\\" in tok.string or string_delimiter(tok.string) == quote:
+                refuse(tok.start[0])
     return found
 
 
-def fstring_delimiter(segment: str) -> tuple[str | None, bool]:
+def string_delimiter(token: str) -> str | None:
+    """The quote (`'` / `"` / `'''` / `\"\"\"`) that opens an f-string start or a STRING token."""
     i = 0
-    while i < len(segment) and segment[i] in "fFrRbBuU":
+    while i < len(token) and token[i] in "fFrRbBuU":
         i += 1
-    if i >= len(segment):
-        return None, False
-    if segment.startswith('"""', i) or segment.startswith("'''", i):
-        return segment[i : i + 3], True
-    if segment[i] in "\"'":
-        return segment[i], False
-    return None, False
-
-
-def expression_has_comment(expr: str) -> bool:
-    try:
-        for tok in tokenize.generate_tokens(io.StringIO(expr).readline):
-            if tok.type == tokenize.COMMENT:
-                return True
-    except tokenize.TokenError:
-        return True
-    return False
+    if i >= len(token):
+        return None
+    if token.startswith('"""', i) or token.startswith("'''", i):
+        return token[i : i + 3]
+    if token[i] in "\"'":
+        return token[i]
+    return None
 
 
 def pep646_subscript(source: str, node: ast.Subscript) -> bool:

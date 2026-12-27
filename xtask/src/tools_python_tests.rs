@@ -75,6 +75,11 @@ fn refuses_pep701_fstrings_and_starred_forms() {
         ("tools/f2.py", "f\"{'\\n'}\"\n", "PEP 701"),
         ("tools/f3.py", "a[*b] = 1\n", "a[*b] is Python 3.11+"),
         ("tools/f4.py", "def f(*a: *Ts): pass\n", "*Ts in an annotation"),
+        // Forms the first JoinedStr walk missed; QA of #1571.
+        ("tools/f5.py", "x = 1\nprint(f\"{x # c\n}\")\n", "PEP 701"),
+        ("tools/f6.py", "x = 1\nprint(f\"{\nx\n}\")\n", "PEP 701"),
+        ("tools/f7.py", "x = 1\nprint(f\"{x:{\"<\"}5}\")\n", "PEP 701"),
+        ("tools/f8.py", "print(f\"\"\"{\"\"\"a\"\"\"}\"\"\")\n", "PEP 701"),
     ] {
         refuses(file, text, needle);
     }
@@ -82,6 +87,8 @@ fn refuses_pep701_fstrings_and_starred_forms() {
     allows("tools/f_ok2.py", "f\"{x}\\n\"\n");
     allows("tools/f_ok3.py", "f\"\"\"{d[\"k\"]}\"\"\"\n");
     allows("tools/f_ok4.py", "a[(*b,)] = 1\n");
+    // Implicit concatenation: the f-string's own quotes, not the preceding string's.
+    allows("tools/f_ok5.py", "s = \"a\" f'{d[\"k\"]}'\n");
 }
 
 #[test]

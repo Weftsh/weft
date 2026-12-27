@@ -16,10 +16,12 @@ without waiting for a Mac?
 
 `ast.parse(..., feature_version=(3, 9))` is best effort: on the python3 CI runs (3.12+), it still accepts some newer
 forms. The checker therefore also walks the tree and the source for each form it refuses, with a regression test for
-each: PEP 701 f-strings (same outer delimiter, backslash, comment, or newline inside `{...}` on a non-triple string);
-bare `a[*b]` / `a[b, *c]` (not `a[(*b,)]`, which 3.9 already allows); `*Ts` in annotations; `zip(..., strict=...)`;
-`int.bit_count`; `itertools.pairwise`; `aiter` / `anext`; `isinstance` / `issubclass` with `X | Y`; type-alias
-`X | Y`; `@dataclass(slots=|kw_only=|match_args=...)`; `datetime.UTC`; and `X | Y` in annotations that 3.9 evaluates
+each. PEP 701 f-strings (same outer delimiter — including in a format spec or a nested triple — backslash, comment, or
+newline inside `{...}`) are found with `tokenize` `FSTRING_*` tokens, and only on Python 3.12+: on 3.9–3.11 the parser
+already refuses them, and `ast.get_source_segment` is wrong for f-string interiors there. Also refused: bare `a[*b]` /
+`a[b, *c]` (not `a[(*b,)]`, which 3.9 already allows); `*Ts` in annotations; `zip(..., strict=...)`; `int.bit_count`;
+`itertools.pairwise`; `aiter` / `anext`; `isinstance` / `issubclass` with `X | Y`; type-alias `X | Y`;
+`@dataclass(slots=|kw_only=|match_args=...)`; `datetime.UTC`; and `X | Y` in annotations that 3.9 evaluates
 (module/class/`def` signatures — not function locals) without `from __future__ import annotations`. Each refusal names
 the 3.9-compatible fix. The exact `zip(..., strict=True)` line that broke the Mac is the first regression test.
 
