@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 use weft_adapter_fetch::HttpProbe;
-use weft_application::{CanonicalProduction, Checked, Uptime};
+use weft_application::{CanonicalProduction, Checked, Uptime, UptimeError};
 use weft_domain::{CHECK_MINUTE_MS, Found, Project, ProjectId, UptimeChange};
 use weft_ports::{AbuseStore, Clock, UptimeProbe};
 
@@ -35,7 +35,8 @@ pub type UptimeOf<'a, S, N = AppState<S>> =
     Uptime<'a, <S as Stores>::Projects, <S as Stores>::Deployments, <S as Stores>::Uptime, dyn Clock, N>;
 
 impl<S: Stores> AppState<S> {
-    /// The use case as the loop runs it, which has a domain looked at before production is checked there.
+    /// The use case for one project by itself, which has a domain looked at before production is said to be there. The
+    /// loop reads where every production is at once (`read_ahead`).
     pub fn uptime(&self) -> UptimeOf<'_, S> {
         self.uptime_at(self)
     }
@@ -83,39 +84,31 @@ async fn check_in_turns<S: Stores, B: UptimeProbe + 'static>(
     turns: &TeamTurns,
     late: &mut BTreeSet<ProjectId>,
 ) -> Vec<(Project, CameTo)> {
-    let due = match state.uptime().due().await {
-        Ok(due) => due,
+    // All that is read for the pass is read before a minute is claimed: one claimed and not checked is checked by no
+    // other control plane either.
+    let read = async {
+        let due = to_check(state).await?;
+        let ahead = state.read_ahead(&due).await?;
+        Ok::<_, UptimeError>((due, Arc::new(ahead)))
+    };
+    let (mut due, ahead) = match read.await {
+        Ok(read) => read,
         Err(error) => {
             tracing::error!(%error, "no production was checked this minute");
             return Vec::new();
         }
     };
-    // A project taken down (decision 0089) has no name in DNS and no route: a check would find it down and tell its
-    // team so, when they were already told why. It is checked again once it is put back.
-    let taken_down: BTreeSet<ProjectId> = match state.reports.taken_down().await {
-        Ok(taken_down) => taken_down.into_iter().map(|t| t.project).collect(),
-        Err(error) => {
-            tracing::error!(%error, "no production was checked this minute");
-            return Vec::new();
-        }
-    };
-    // A private project (decision 0167) has no public address: outside, its names are not in DNS and the router answers
-    // them 404, so a check from there would say nothing true of it, and could tell its team it is down.
-    let mut due: Vec<Project> = due
-        .into_iter()
-        .filter(|project| !taken_down.contains(&project.id) && !project.access.private)
-        .collect();
     due.sort_by_key(|project| !late.contains(&project.id));
     *late = due.iter().map(|project| project.id.clone()).collect();
     let began = Instant::now();
     let checks = due.into_iter().map(|project| {
-        let (state, probe) = (state.clone(), Arc::clone(probe));
+        let (state, probe, ahead) = (state.clone(), Arc::clone(probe), Arc::clone(&ahead));
         let turns = turns.of(&project.team).to_vec();
         let check = async move {
             if began.elapsed() >= STARTS_WITHIN {
                 return None;
             }
-            let checked = state.uptime().check(&project, &*probe, &*state.activity).await;
+            let checked = state.uptime_at(&*ahead).check(&project, &*probe, &*state.activity).await;
             if let Ok(Some(Checked { check, change: Some(change) })) = &checked {
                 tell(&state, &project, &check.found, change);
             }
@@ -128,6 +121,19 @@ async fn check_in_turns<S: Stores, B: UptimeProbe + 'static>(
         late.remove(&project.id);
     }
     checked
+}
+
+/// The productions a pass checks.
+async fn to_check<S: Stores>(state: &AppState<S>) -> Result<Vec<Project>, UptimeError> {
+    let mut due = state.uptime().due().await?;
+    // A project taken down (decision 0089) has no name in DNS and no route: a check would find it down and tell its
+    // team so, when they were already told why. It is checked again once it is put back.
+    let taken_down: BTreeSet<ProjectId> =
+        state.reports.taken_down().await?.into_iter().map(|takedown| takedown.project).collect();
+    // A private project (decision 0167) has no public address: outside, its names are not in DNS and the router answers
+    // them 404, so a check from there would say nothing true of it, and could tell its team it is down.
+    due.retain(|project| !taken_down.contains(&project.id) && !project.access.private);
+    Ok(due)
 }
 
 /// Sends `change` as an analytics event. Why no answer came is in the activity log alone: those words may name the

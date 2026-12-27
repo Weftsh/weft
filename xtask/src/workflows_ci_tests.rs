@@ -253,3 +253,44 @@ fn the_mac_reads_one_caddy_from_cis_workflow() {
     std::fs::remove_file(&env).unwrap();
     assert!(said.starts_with("CADDY=2") && said.lines().count() == 1, "{said:?}");
 }
+
+/// Half an answer went for "no run passed", and the base stayed the commit before the push: a red one, whose gates were
+/// then left out. What nobody can say passed is no base, and with none every gate runs (#1275).
+#[test]
+fn a_push_is_checked_against_a_commit_that_passed_or_against_none() {
+    use std::os::unix::fs::PermissionsExt;
+    let text = ci();
+    let jobs = jobs(&text);
+    let mut steps = jobs.iter().flat_map(|job| &job.steps).filter_map(|step| step.run.as_deref());
+    let step = steps.find(|run| run.contains("main-runs.sh")).unwrap();
+    let dir = std::env::temp_dir().join(format!("weft-xtask-base-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = format!("{}:{}", dir.display(), std::env::var("PATH").unwrap());
+    let pushed = r#"echo '[{"id": 5, "head_sha": "pushed"}]'"#;
+    let by_hand = r#"echo '[{"id": 7, "head_sha": "byhand"}]'"#;
+    for (push, dispatch, base) in [
+        (pushed, by_hand, "byhand"),
+        (pushed, "echo '[]'", "pushed"),
+        (pushed, "exit 1", "unknown"),
+        ("exit 1", by_hand, "unknown"),
+        ("echo '[]'", "echo '[]'", "unknown"),
+    ] {
+        let gh = format!("#!/bin/sh\ncase $2 in *event=push*) {push} ;; *) {dispatch} ;; esac\n");
+        std::fs::write(dir.join("gh"), gh).unwrap();
+        std::fs::set_permissions(dir.join("gh"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::write(dir.join("env"), "").unwrap();
+        let ran = program("bash")
+            .args(["-eo", "pipefail", "-c", step])
+            .current_dir(root())
+            .env("PATH", &path)
+            .env("BASE", "red")
+            .env("GITHUB_ENV", dir.join("env"))
+            .output()
+            .unwrap();
+        assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+        let said = std::fs::read_to_string(dir.join("env")).unwrap();
+        assert_eq!(said, format!("BASE={base}\n"), "pushes: {push}; by hand: {dispatch}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(crate::affected::changed_files(&root(), "unknown").unwrap(), None);
+}

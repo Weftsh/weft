@@ -26,6 +26,12 @@ release. A regression could sit on `main` for days. When do the suites run, and 
   people, their agents and their apps' visitors use it (`tools/walk.sh steps`). A step that does not do what it says fails
   it. Which one, and what it said, is on that run's own page and in its artifact; the issue names the job alone, as for the
   others. A release does not wait on it: that is decision 0237's to ask.
+- **2026-12-27: the walk says what is answered otherwise than at the last walk of `main` before it** (issue #932), on its
+  run's page, below what failed. It is compared with what the newest earlier run on `main` kept as `walk-answers`, whether
+  that walk passed or not; a walk of a branch too. A difference is told and fails nothing, and the issue says nothing of
+  it: it may be meant, or the walk's own noise. No recording made on the runner is committed: a builder's machine cannot
+  fetch one, somebody would have to bring it up to date after every change that is meant, and two walks on the same kind
+  of machine need none.
 
 ## Consequences
 
@@ -36,4 +42,5 @@ release. A regression could sit on `main` for days. When do the suites run, and 
 ## Tested
 
 `xtask/src/workflows_nightly_tests.rs`: the night asks for every suite `heavy.yml` lists but the mutants, and Sunday for
-all; `report` waits for every other job; a red run opens one issue and the next one adds to it.
+all; `report` waits for every other job; a red run opens one issue and the next one adds to it. `tools/walk/otherwise.test.mjs`:
+what the page says of two walks, and that it ends in 0 whatever it finds.

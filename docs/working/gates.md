@@ -70,7 +70,8 @@ GitHub asks of a merge to `main`, a setting made by hand, held to the checks and
 required or no longer is), and the
 walk, all of Weft on one machine used as people and their agents use it, failing on any step that does not do what it says
 (`tools/walk.sh steps`, decision 0243; the run's page says which, its artifact `walk` holds what each said, and
-`walk-steps` how each ended). Each runs alone with `-f 'inputs[suites]=<name>'`. A release waits on three
+`walk-steps` how each ended; what `main` answers otherwise than at the walk before, kept as `walk-answers`, is on that page
+too and fails nothing). Each runs alone with `-f 'inputs[suites]=<name>'`. A release waits on three
 of them passing on its own commit: conformance, upgrade and load (decision 0174). It also asks for the walk, passed on
 its own commit or committed by somebody (`tools/lib/release-walk.sh`). Real-vendor contracts run on demand in
 `.github/workflows/vendors.yml` (decision 0125): each port's contract, unchanged, behind a cargo feature of its adapter,
@@ -148,8 +149,8 @@ not before the push (decision 0250).
 - Only what a change affects runs (`cargo xtask ci --base <commit>`, see "Quality gates"). The base is the
   pull request's base, or the newest commit on `main` whose run passed, so the changes of a run that gave its place to
   the next push, or of a red one, are checked by the next run rather than never; CI fetches only that one commit,
-  never the history. An unknown base runs everything. Nothing is skipped because it is slow: it is skipped only because its inputs
-  did not change.
+  never the history. An unknown base runs everything, and so does a push when GitHub does not say which commit passed.
+  Nothing is skipped because it is slow: it is skipped only because its inputs did not change.
 - Runs on pushes to `main` and on pull requests only; work-branch pushes run nothing. Before
   pushing, run `cargo xtask check` and the tests of what you changed (decision 0250). CI runs every gate the change reaches, in minutes
   and on a warm cache, and nothing merges before it is green. `cargo xtask affected` is the same set here, for when CI's

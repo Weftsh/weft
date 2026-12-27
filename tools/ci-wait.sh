@@ -121,7 +121,7 @@ say_what_failed() {
         grep -v -E '^error: test run failed|every_user_promise_in_specs_features_holds.* panicked|step\(s\) failed, ' || true)
       {
         # nextest's words for a test that failed: tools/factory/nextest_lines_test.txt.
-        grep -E 'xtask: gate|^ *(FAIL( \+ LEAK)?|LEAK-FAIL|TIMEOUT|ABORT|SIG[A-Z]+) \[|check\(s\) failed' <<<"$log" | awk '!seen[$0]++' || true
+        grep -E 'xtask: gate|^ *(FAIL( \+ LEAK)?|LEAK-FAIL|TIMEOUT|ABORT( SIG [0-9]+)?|SIG[A-Z]+) \[|check\(s\) failed' <<<"$log" | awk '!seen[$0]++' || true
         grep -E -A5 '^ *✘|^error(\[|: )|^Diff in|^  - ' <<<"$log" || true
         grep -E -A1 ' panicked at ' <<<"$log" || true
       } | head -100 | sed 's/^/    /'

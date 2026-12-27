@@ -323,6 +323,27 @@ fn told() -> impl Strategy<Value = String> {
     ]
 }
 
+/// Whether `once`, which came of `told` with `before` and `after` around it, has `told` in it more often than the same
+/// line with a word in its place: `::` is an address, and `std::fs` beside it holds one of its own that may stay.
+fn still_tells(once: &str, before: &str, told: &str, after: &str) -> bool {
+    let of_its_own = message(&format!("{before} [address] {after}"));
+    once.matches(told).count() > of_its_own.matches(told).count()
+}
+
+#[test]
+fn what_the_text_around_an_address_holds_itself_is_not_the_address_left_there() {
+    for (before, told, after) in [("", "::", "std::fs"), ("std::fs", "::", ""), ("", "::f", "std::fs")] {
+        let once = message(&format!("{before} {told} {after}"));
+        assert_eq!(once, format!("{before} [address] {after}"));
+        assert!(!still_tells(&once, before, told, after), "{told:?} is not in {once:?}");
+        // The same line, had nobody cleaned it.
+        let left = format!("{before} {told} {after}");
+        assert!(still_tells(&left, before, told, after), "{told:?} is in {left:?}");
+    }
+    // Around it is an address as well, which has to go too.
+    assert!(still_tells(":: [address] ::", "::", "::", "::"));
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(2_000))]
 
@@ -338,7 +359,7 @@ proptest! {
         before in any_text(), told in told(), after in any_text(),
     ) {
         let once = message(&format!("{before} {told} {after}"));
-        prop_assert!(!once.contains(&told), "{told:?} is in {once:?}");
+        prop_assert!(!still_tells(&once, &before, &told, &after), "{told:?} is in {once:?}");
     }
 
     #[test]

@@ -720,6 +720,10 @@ jobs:
     if: inputs.suites == 'all' || contains(inputs.suites, 'walk')
     runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 60
+    # The runs before it, and what they kept.
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -732,6 +736,15 @@ jobs:
         env:
           KEPT: ${{ steps.walked.outputs.kept }}
         run: node tools/walk/page.mjs "$KEPT" "$KEPT/walk.log" >> "$GITHUB_STEP_SUMMARY"
+      # Told, and never a reason to be red: a difference may be meant, or the walk's own noise.
+      - name: What it answers otherwise than the last walk of main, below that
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          KEPT: ${{ steps.walked.outputs.kept }}
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/walk/otherwise.mjs "$KEPT" >> "$GITHUB_STEP_SUMMARY"
       # Not `raw`: it holds the keys the walk made up, and `norm` is the same without them.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
@@ -743,6 +756,14 @@ jobs:
             ${{ steps.walked.outputs.kept }}/norm
             ${{ steps.walked.outputs.kept }}/shots
             ${{ steps.walked.outputs.kept }}/stack
+            ${{ steps.walked.outputs.kept }}/otherwise.txt
+          retention-days: 14
+      # What the next walks are compared with: `walk` holds every screen, too much to fetch for it.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: walk-answers
+          path: ${{ steps.walked.outputs.kept }}/norm
           retention-days: 14
       # What a release reads of a walk that passed: `walk` holds every screen, too much for its first job's two minutes.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
