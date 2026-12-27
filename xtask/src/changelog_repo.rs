@@ -3,7 +3,6 @@
 
 use crate::temp_folder::TempFolder;
 use crate::test_programs::program;
-use std::process::Command;
 
 pub(crate) struct Repo {
     pub(crate) dir: TempFolder,
@@ -37,7 +36,7 @@ impl Repo {
 
     pub(crate) fn git(&self, args: &[&str]) -> String {
         let me = ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"];
-        let ran = Command::new("git")
+        let ran = program("git")
             .args(me)
             .args(["-c", "core.hooksPath=/dev/null", "-c", "protocol.file.allow=always"])
             .args(args)
