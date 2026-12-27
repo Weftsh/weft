@@ -101,6 +101,20 @@ await step("production leaves by itself, as the autoscaler moves an app off a bu
   equal([await runs(hal.from, hal.revision), await runs(hal.to, hal.revision)], [0, 1], "the processes of production's build, on the first server and on the second");
   write("production is handed over, and its previews run on where they were");
 }, { timeout: 400_000 });
+
+await step("a person drains a server the autoscaler drains: the drain is theirs, and moves production that a domain keeps from the autoscaler", async () => {
+  await hal.who.weft(["domains", "add", "dr-bap", "dr-bap.example"], { code: 0 });
+  // Its last move is over, as after ten minutes: an app is in one move at a time.
+  await psql(`UPDATE moves SET phase = 'done' WHERE from_server = '${hal.from.id}'`);
+  // As the autoscaler begins to empty it: no server here is idle enough for it to.
+  equal(await psql(`UPDATE servers SET standing = 'draining', drained_by = 'autoscaler' WHERE id = '${hal.to.id}' RETURNING drained_by`), "autoscaler", "whose drain it is at first");
+  includes((await hal.who.weft(["servers", "drain", hal.to.id], { code: 0 })).out, "Moving dr-bap", "what the person is told");
+  const home = () => psql("SELECT l.server FROM placements l JOIN projects p ON p.id = l.project WHERE p.name = 'dr-bap' AND l.environment = 'production'");
+  await quietly(() => until("production to leave the server", async () => (await home()) === hal.from.id, { timeout: 90_000, every: 1000 }));
+  equal((await hal.ask()).text, "two\n", "production, from its new server");
+  equal(await psql(`SELECT standing, drained_by FROM servers WHERE id = '${hal.to.id}'`), "draining|drain", "the server it left, and whose drain it is");
+  write("production is handed over, and the server stays drained");
+}, { timeout: 200_000 });
 await hal?.from.stop();
 await hal?.to.stop();
 let ivy;
