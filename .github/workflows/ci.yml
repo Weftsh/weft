@@ -122,14 +122,19 @@ jobs:
         run: |
           passed=$(tools/lib/main-runs.sh passed) || echo "GitHub did not say what passed"
           echo "BASE=${passed:-unknown}" >> "$GITHUB_ENV"
+      # Without the base every gate runs, and each leg is told `unknown`. A leg told a commit fetches it or is red: with
+      # another plan than this one, it would leave to other legs what those were never started for (#1377).
       # This fetch and main's below have a filter that leaves nothing out, unlike the other jobs' own: git 2.56 stops
       # with a `BUG:` on a history without its files whose commits name one it fetched with no filter, as those of a
       # branch that merged the newest main do.
       - name: Fetch the base commit
         id: base
         run: |
-          git fetch --no-tags --filter=blob:limit=1g --depth=1 origin "$BASE" ||
-            echo "base $BASE not fetched; every gate will run"
+          if [ -z "$BASE" ] || ! git fetch --no-tags --filter=blob:limit=1g --depth=1 origin "$BASE"; then
+            echo "base '$BASE' not fetched; every gate will run"
+            BASE=unknown
+            echo "BASE=$BASE" >> "$GITHUB_ENV"
+          fi
           echo "base=$BASE" >> "$GITHUB_OUTPUT"
       # What a pull request gives users stands in its own commits' messages (decision 0110), those of its second parent
       # that main, its first, does not have. Main's files come first: the history after them is commits alone. Without
@@ -177,7 +182,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 1
       - name: Fetch the base commit
-        run: git fetch --no-tags --depth=1 origin "$BASE" || echo "base $BASE not fetched; every gate will run"
+        run: test "$BASE" = unknown || git fetch --no-tags --depth=1 origin "$BASE"
       - name: Read the pinned toolchain
         run: |
           toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
@@ -278,7 +283,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 1
       - name: Fetch the base commit
-        run: git fetch --no-tags --depth=1 origin "$BASE" || echo "base $BASE not fetched; every gate will run"
+        run: test "$BASE" = unknown || git fetch --no-tags --depth=1 origin "$BASE"
       - name: Read the pinned toolchain
         run: |
           toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
@@ -409,7 +414,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 1
       - name: Fetch the base commit
-        run: git fetch --no-tags --depth=1 origin "$BASE" || echo "base $BASE not fetched; every gate will run"
+        run: test "$BASE" = unknown || git fetch --no-tags --depth=1 origin "$BASE"
       - name: Read the pinned toolchain
         run: |
           toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
@@ -475,7 +480,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 1
       - name: Fetch the base commit
-        run: git fetch --no-tags --depth=1 origin "$BASE" || echo "base $BASE not fetched; every gate will run"
+        run: test "$BASE" = unknown || git fetch --no-tags --depth=1 origin "$BASE"
       - name: Read the pinned toolchain
         run: |
           toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
@@ -548,7 +553,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 1
       - name: Fetch the base commit
-        run: git fetch --no-tags --depth=1 origin "$BASE" || echo "base $BASE not fetched; every gate will run"
+        run: test "$BASE" = unknown || git fetch --no-tags --depth=1 origin "$BASE"
       - name: Read the pinned toolchain
         run: |
           toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
@@ -599,7 +604,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 1
       - name: Fetch the base commit
-        run: git fetch --no-tags --depth=1 origin "$BASE" || echo "base $BASE not fetched; every gate will run"
+        run: test "$BASE" = unknown || git fetch --no-tags --depth=1 origin "$BASE"
       - name: Read the pinned toolchain
         run: |
           toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
@@ -640,7 +645,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 1
       - name: Fetch the base commit
-        run: git fetch --no-tags --depth=1 origin "$BASE" || echo "base $BASE not fetched; every gate will run"
+        run: test "$BASE" = unknown || git fetch --no-tags --depth=1 origin "$BASE"
       - name: Read the pinned toolchain
         run: |
           toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
