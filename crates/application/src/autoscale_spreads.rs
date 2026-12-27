@@ -16,7 +16,6 @@ use weft_ports::{
 use crate::autoscale_reads::PoolRows;
 use crate::autoscaling::{AUTOSCALER, AutoscaleError, Autoscaling};
 use crate::pool::{Waiting, pool_of};
-use crate::pool_load::{Minutes, add_loads};
 
 impl<Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C> Autoscaling<'_, Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C>
 where
@@ -35,13 +34,16 @@ where
     /// One look, by `rows`, at the pool of a team with no cloud connected: a spread made or ended, in the activity log, or
     /// nothing. A team with fewer than two servers, or none whose agent takes spreads and no spread, is not read
     /// further.
-    pub(crate) async fn tick_spreading(&self, rows: PoolRows) -> Result<Option<Activity>, AutoscaleError> {
-        let PoolRows { records, recent, apps, .. } = rows;
+    pub(crate) async fn tick_spreading(
+        &self,
+        mut rows: PoolRows,
+    ) -> Result<Option<Activity>, AutoscaleError> {
+        let records = &rows.records;
         if records.iter().filter(|r| r.standing != Standing::Retired).count() < 2 {
             return Ok(None);
         }
         if !records.iter().any(|r| r.takes_spreads) {
-            let none = match &apps {
+            let none = match &rows.apps {
                 Some(apps) => apps.spreads.is_empty(),
                 None => self.servers.spreads_in(self.team).await?.is_empty(),
             };
@@ -50,12 +52,12 @@ where
             }
         }
         let now = self.clock.now();
-        let (projects, whereabouts) = self.located(apps).await?;
+        let (projects, whereabouts) = self.located(rows.apps.take()).await?;
+        let stores = (self.metrics, self.deployments);
+        let did = rows.did(stores, &self.policy, &projects, &whereabouts.placements, now).await?;
+        let PoolRows { records, recent, .. } = rows;
         let mut pool = pool_of(0, &[], &records, &whereabouts, None, Waiting::default(), now);
-        let minutes =
-            Minutes::read((self.metrics, self.deployments), &self.policy, &projects, &whereabouts, now)
-                .await?;
-        add_loads(&mut pool, &records, &whereabouts, &minutes, &self.policy, now);
+        did.weigh(&mut pool, &records, &whereabouts, &projects, &self.policy);
         let last_action = recent.iter().find(|e| e.by == AUTOSCALER && e.done).map(|e| e.at);
         let decision = spreading(&self.policy, &pool, last_action, now);
         let Some((what, done)) = self.spread_act(&decision, &pool).await? else { return Ok(None) };
