@@ -25,7 +25,15 @@ valid:
   # A use case made, which reads nothing by that, and an iterator's `all`.
   - fn f() { let found = self.moving().whereabouts().await?; }
   - fn f() { let moving = self.moving(); }
+  - fn f() { let moved = self.moving().drain_for(id.as_str(), MoveCause::Autoscaler, AUTOSCALER, &self.builds()).await?; }
   - fn f() { let plain = folder.chars().all(|c| c.is_ascii_alphanumeric()); }
+  # The database's connections, shared out: a sum, and no store.
+  - fn f() { let places = Places::among(stores.shares().all()); }
+  - fn f() { let places = Self::among(Shares::default().all()); }
+  # The same words in a macro, where nothing is parsed: another read, an iterator's `all`, and a value of that name.
+  - fn f() { tokio::join!(self.servers.moving_in(team), self.servers.placements_of(&ids)); }
+  - fn f() { assert!(folder.chars().all(|c| c.is_ascii_alphanumeric())); }
+  - fn f() { tracing::info!(moving = moves.len(), "looked"); }
 invalid:
   # As they were before e1c56d66.
   - fn f() { let spreads = state.servers.spreads().await.map_err(unavailable)?; }
@@ -61,3 +69,19 @@ invalid:
             let theirs = self.servers.moving().await?.into_iter().filter(|m| &m.team == team);
         }
     }
+  # Awaited elsewhere than at the call, as no `.await` in the patterns may hide it.
+  - |
+    async fn f() {
+        let (placements, moves) = future::try_join(self.servers.placements(), all_of(&ids)).await?;
+    }
+  - fn f() { let both = future::try_join(self.servers.moving_in(team), self.servers.moving()).await?; }
+  - fn f() { let read = state.servers.spreads(); read.await }
+  - fn f() { let moving = timed(self.servers.moving()).await?; }
+  - fn f() { let placements = self.servers.placements().map_err(unavailable).await?; }
+  - fn f() { for project in places.ask(state.projects.all()).await? {} }
+  - fn f() { let down = Box::pin(store.taken_down()); }
+  # Of a store that is `self`, whose `moving()` is read by the `.await`.
+  - fn f() { let moving = self.moving().await?; }
+  # In a macro.
+  - fn f() { let read = tokio::try_join!(self.servers.placements_of(&ids), self.servers.moving())?; }
+  - fn f() { let read = vec![state.servers.spreads().await?]; }

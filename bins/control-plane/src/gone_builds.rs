@@ -60,6 +60,7 @@ async fn wait_for_a_pass<S: Stores>(state: &AppState<S>) -> Result<TeamsProjects
     let places = &state.database.loop_places;
     let connected = places.ask(state.storage.connected()).await.map_err(|e| e.to_string())?;
     let mut projects: TeamsProjects = connected.into_iter().map(|team| (team, Vec::new())).collect();
+    // ast-grep-ignore: every-teams-rows-for-one -- the pass clears the buckets of every team that has one.
     for project in places.ask(state.projects.all()).await.map_err(|e| e.to_string())? {
         if let Some(its) = projects.get_mut(&project.team) {
             its.push(project.id);

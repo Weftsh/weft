@@ -19,10 +19,31 @@ ignores:
   # A stand-in for the store in the tests of placing, compiled for them alone.
   - crates/application/src/placing_stale_reads.rs
 rule:
-  # With the `.await`: `self.moving()` alone may be a use case made, which reads nothing.
   any:
-    - pattern: $STORE.all().await
-    - pattern: $STORE.moving().await
-    - pattern: $STORE.placements().await
-    - pattern: $STORE.spreads().await
-    - pattern: $STORE.taken_down().await
+    # The call, and not its `.await`: a read is as often handed on, bound first or mapped, and awaited there.
+    - any:
+        - pattern: $STORE.all()
+        - pattern: $STORE.moving()
+        - pattern: $STORE.placements()
+        - pattern: $STORE.spreads()
+        - pattern: $STORE.taken_down()
+      not:
+        any:
+          # A use case made, which reads nothing by that.
+          - pattern: self.moving()
+            not:
+              inside:
+                kind: await_expression
+          # The sum of the database's connections, which is no store's.
+          - pattern: $STORES.shares().all()
+          - pattern: Shares::default().all()
+    # In a macro, as `tokio::try_join!`, nothing is parsed: the name, between a dot and `()`.
+    - kind: identifier
+      regex: ^(all|moving|placements|spreads|taken_down)$
+      inside:
+        kind: token_tree
+      follows:
+        regex: ^\.$
+      precedes:
+        kind: token_tree
+        regex: ^\(\)$

@@ -89,7 +89,8 @@ them on a larger control plane, so the cost of each server falls as servers are 
 
   Changed 27 December 2026: that rule named nine places, and the same mistake was mended three times outside them. It
   reads every file of the application and the control plane now, tests apart. A read that is meant for every team, as a
-  pass on a timer makes, says why on the line before it.
+  pass on a timer makes, says why on the line before it. It refuses the call and not its `.await`, so a read that is
+  handed on, bound first or put in a `try_join!` is refused too.
 
   Changed 22 December 2026: a claim that names a build its server lacks (decision 0036) read every team's placements,
   moves and spreads where it first had to place a production placed nowhere, and again with each claim while that fitted
