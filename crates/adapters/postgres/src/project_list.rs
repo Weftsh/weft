@@ -7,12 +7,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::{Map, Value};
 use weft_domain::abuse::Takedown;
 use weft_domain::{
-    CustomDomain, EdgeRecord, Job, Move, Placement, Prebuild, Project, ProjectId, Revision, RevisionId,
-    ServerRecord, Spread, TeamId, Timestamp,
+    CustomDomain, EdgeRecord, Job, Move, Placement, Prebuild, ProductionAlias, Project, ProjectId, Revision,
+    RevisionId, ServerRecord, Spread, TeamId, Timestamp,
 };
-use weft_ports::{ProjectStoreError, Standing};
+use weft_ports::{DeploymentStoreError, ProjectStoreError, Standing};
 
-use crate::deployments::{joined_revision_columns, newest_routed, revision_columns};
+use crate::deployments::{
+    AliasRow, alias, alias_columns, joined_revision_columns, newest_routed, revision_columns,
+};
 use crate::deployments_row::{Row, revision, stood};
 use crate::edges::{EdgeRow, edge_columns};
 use crate::gathered::{gathered, gathered_by_name, of_the_team, rows};
@@ -23,7 +25,7 @@ use crate::projects::{project_columns, unavailable};
 use crate::server_rows::{ServerRow, server_columns};
 use crate::spreads::{SpreadRow, spread_columns};
 use crate::{PgStores, corrupt, readable};
-use crate::{abuse, domains, edges, moves, pool, projects, server_rows, spreads};
+use crate::{abuse, deployments_row, domains, edges, moves, pool, projects, server_rows, spreads};
 
 /// What a team's list of projects is made of, all of it the team's.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,6 +33,8 @@ pub struct ProjectList {
     pub projects: Vec<Project>,
     /// Where each of `projects` stands, in their order.
     pub stands: Vec<Standing>,
+    /// How each project's production is pointed, of those that ever had one.
+    pub aliases: BTreeMap<ProjectId, ProductionAlias>,
     pub takedowns: Vec<Takedown>,
     pub domains: Vec<(CustomDomain, ProjectId)>,
     pub edge: Option<EdgeRecord>,
@@ -126,6 +130,12 @@ pub(crate) const LIST: &str = concat!(
     ),
     ", ",
     gathered!(
+        concat!("project, json_build_array(", alias_columns!(), ")"),
+        concat!("aliases WHERE ", of_the_team!()),
+        "project"
+    ),
+    ", ",
+    gathered!(
         "id",
         concat!(
             "revisions WHERE ",
@@ -141,6 +151,7 @@ pub(crate) const LIST: &str = concat!(
 
 /// One text a table, in the order `LIST` selects them, and whether there is a bucket.
 type Gathered = (
+    Option<String>,
     Option<String>,
     Option<String>,
     Option<String>,
@@ -173,14 +184,20 @@ impl PgStores {
 
 fn listed(all: &Gathered, now: Timestamp) -> Result<ProjectList, serde_json::Error> {
     let (projects, newest, production, takedowns, domains, edge, servers, ..) = all;
-    let (.., placements, spreads, moving, routed, open, prebuilds, building, bucket) = all;
+    let (.., placements, spreads, moving, routed, open, prebuilds, aliases, building, bucket) = all;
     let projects = readable(&named(projects.as_deref())?, projects::project);
     let ids = projects.iter().map(|project| &project.id);
     let (waiting, others): (Vec<Job>, Vec<Job>) =
         readable(&named(open.as_deref())?, read_job).into_iter().partition(|job| job.lease.claimable(now));
     let prebuilds = readable(&named(prebuilds.as_deref())?, read_job);
     let id = |(id,): (String,)| RevisionId::parse(&id).map_err(|e| corrupt("revisions", e));
+    let pointed = |(project, row): (String, AliasRow)| {
+        let project =
+            ProjectId::parse(&project).map_err(|e| deployments_row::unavailable(corrupt("aliases", e)))?;
+        Ok::<_, DeploymentStoreError>((project, alias(row)?))
+    };
     Ok(ProjectList {
+        aliases: readable(rows(aliases.as_deref())?, pointed).into_iter().collect(),
         stands: stood(ids, rows(newest.as_deref())?, rows(production.as_deref())?),
         projects,
         takedowns: readable(rows(takedowns.as_deref())?, abuse::takedown),

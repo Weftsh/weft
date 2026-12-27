@@ -3,6 +3,7 @@
 // a build prints as an agent sends its lines (`POST /v1/agent/logs`, the process `build`).
 
 import { assertNoHorizontalOverflow, watchPage, type PageHealth } from "@weft/guardrails";
+import type { Deployment, Project } from "@weft/sdk";
 import { expect, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
@@ -151,6 +152,33 @@ Then("I am on the servers page", async ({ page }) => {
 
 When("a server builds every waiting deployment", async ({ request }) => {
   expect(await buildEverything(request)).toBeGreaterThan(0);
+});
+
+/** The first answer of each list that has the newest deployment of `name` in production is put as one read a moment
+ * before is, between the store keeping its build and production moving to it (`deployment_tests.rs` in the control
+ * plane holds what the API says then). Every other answer is as it comes. */
+Given("{string} is first read as ready before production has moved", async ({ page }, name: string) => {
+  const before = (live: Deployment) => ({ ...live, production: false, going_live: true });
+  await page.route(`**/v1/projects/${name}/deployments`, async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const response = await route.fetch();
+    const [newest, ...others] = response.ok() ? ((await response.json()) as Deployment[]) : [];
+    if (!newest?.production) return route.fulfill({ response });
+    await page.unroute(`**/v1/projects/${name}/deployments`);
+    return route.fulfill({ response, json: [before(newest), ...others] });
+  });
+  await page.route("**/v1/projects", async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const response = await route.fetch();
+    const all = response.ok() ? ((await response.json()) as Project[]) : [];
+    const live = all.find((project) => project.name === name)?.production;
+    if (!live) return route.fulfill({ response });
+    await page.unroute("**/v1/projects");
+    const json = all.map(({ production, ...project }) =>
+      project.name === name ? { ...project, newest: before(live) } : { ...project, production },
+    );
+    return route.fulfill({ response, json });
+  });
 });
 
 When("I roll back production", async ({ page }) => {

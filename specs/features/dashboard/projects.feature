@@ -57,6 +57,18 @@ Feature: The dashboard: signing in and projects
     And I do not see "the database did not answer"
     And the page never had two of the "projects list" on their way
 
+  Scenario: A project read between its build and production moving is shown as live, without loading the page again
+    Given octocat is a member of the team
+    And the team has a project "up-soon" from "acme/up-soon"
+    And "up-soon" is building "main"
+    And "up-soon" is first read as ready before production has moved
+    When I open the dashboard
+    And I sign in with GitHub as "octocat"
+    Then the project "up-soon" says "Waiting for a server"
+    When a server builds every waiting deployment
+    Then the project "up-soon" says "Not in production yet"
+    And the project "up-soon" says "Live"
+
   Scenario: A list of projects refused at first is asked for again, and shown when it comes
     Given octocat is a member of the team
     And the team has a project "up-late" from "acme/up-late"

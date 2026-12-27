@@ -108,6 +108,16 @@ impl Revision {
         self.removed.is_some() && !alias.retains(&self.id)
     }
 
+    /// Whether it is ready and production, standing as `alias`, is still to move to it by itself: the store keeps that a
+    /// build is ready first, and production moves a moment later (`specs/tla/GoingLive.tla`). `newer`: it was deployed
+    /// after the one production serves.
+    pub fn going_live(&self, alias: &ProductionAlias, newer: bool) -> bool {
+        self.status == RevisionStatus::Ready
+            && self.environment == EnvTarget::Production
+            && !self.gone(alias)
+            && alias.takes(&self.id, newer)
+    }
+
     /// The apps it runs as while production serves `live`, the one it was deployed as first: that one, whose
     /// variables it has and which its branch's name reaches, and production, while production serves it, whatever it
     /// was made as (a promoted preview, `specs/tla/Promotion.tla`). Where any of them is placed, it runs.

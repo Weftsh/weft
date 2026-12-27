@@ -103,6 +103,10 @@ pub struct DeploymentView {
     /// Whether production points at this deployment: its server serves it, or does once it has its build (`moving_over`,
     /// `switching`).
     pub production: bool,
+    /// Its build is ready and production is still to move to it, by itself and within moments: read it again to see it
+    /// live. Absent on one that waits for a person to promote it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub going_live: bool,
     /// On the deployment production serves: a person rolled back to it, and builds of the production branch
     /// that finish wait until one is promoted (decision 0040).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -201,6 +205,7 @@ impl DeploymentView {
             running: revision.running.clone(),
             smoke: revision.smoke.clone(),
             production,
+            going_live: false,
             rolled_back: false,
             url: url_of(project, &revision.branch, production || revision.promoted_from.is_some(), domains),
             created_at: revision.created_at.as_millis(),

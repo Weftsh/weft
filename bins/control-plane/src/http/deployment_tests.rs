@@ -3,7 +3,7 @@
 use axum::http::{Method, StatusCode};
 
 use serde_json::json;
-use weft_domain::{BuildEnd, Removed, RevisionId, TeamId, Timestamp};
+use weft_domain::{BuildEnd, Removed, RevisionId, RevisionStatus, TeamId, Timestamp};
 use weft_ports::DeploymentStore;
 
 use super::routes::router;
@@ -65,6 +65,51 @@ async fn says_nothing_of_a_newest_build_when_production_serves_it() {
     let (app, _) = project_with_builds(&[]).await;
     let (_, list) = authed(&app, Method::GET, "/v1/projects", None).await;
     assert!(list[0].get("production").is_none() && list[0].get("newest").is_none(), "{list}");
+}
+
+/// The store keeps that a build is ready before production moves to it: who reads between the two is told that it is
+/// still to go live, so that they ask again (`specs/tla/GoingLive.tla`).
+#[tokio::test]
+async fn says_that_a_ready_build_is_still_to_go_live_until_production_has_moved_to_it() {
+    let state = state();
+    let app = router(state.clone());
+    authed(&app, Method::POST, "/v1/projects", Some(json!({"name": "shop", "repo": "acme/shop"}))).await;
+    let shop = state.projects().get(&TeamId::first(), "shop").await.unwrap().id;
+    let deploys = "/v1/projects/shop/deployments";
+    let read = async || {
+        let (_, list) = authed(&app, Method::GET, deploys, None).await;
+        let (_, projects) = authed(&app, Method::GET, "/v1/projects", None).await;
+        (list[0].clone(), projects[0].clone())
+    };
+    for branch in ["feature/x", "main"] {
+        let (_, made) = authed(&app, Method::POST, deploys, Some(json!({"branch": branch}))).await;
+        let id = RevisionId::parse(made["id"].as_str().unwrap()).unwrap();
+        assert!(read().await.0.get("going_live").is_none(), "it is building");
+        let ready = state.deployments.set_status(&shop, &id, RevisionStatus::Ready, None, vec![], None, None);
+        ready.await.unwrap();
+        let (deployment, project) = read().await;
+        assert_eq!((&deployment["status"], &deployment["production"]), (&json!("ready"), &json!(false)));
+        let going = (branch == "main").then_some(&json!(true)).cloned();
+        assert_eq!(deployment.get("going_live"), going.as_ref(), "{deployment}");
+        assert_eq!(project["newest"].get("going_live"), going.as_ref(), "{project}");
+        state.deployments().finish(&shop, &id, BuildEnd::Ready, Vec::new(), None, None).await.unwrap();
+        let (deployment, project) = read().await;
+        assert_eq!(deployment["production"], json!(branch == "main"));
+        assert!(deployment.get("going_live").is_none(), "{deployment}");
+        assert_eq!(project.get("production").is_some(), branch == "main", "{project}");
+    }
+    // One that a person's rollback holds back is ready, and goes nowhere by itself.
+    authed(&app, Method::POST, deploys, None).await;
+    let (made, _) = read().await;
+    let id = RevisionId::parse(made["id"].as_str().unwrap()).unwrap();
+    state.deployments().finish(&shop, &id, BuildEnd::Ready, Vec::new(), None, None).await.unwrap();
+    authed(&app, Method::POST, "/v1/projects/shop/rollback", None).await;
+    let (_, made) = authed(&app, Method::POST, deploys, None).await;
+    let id = RevisionId::parse(made["id"].as_str().unwrap()).unwrap();
+    state.deployments().finish(&shop, &id, BuildEnd::Ready, Vec::new(), None, None).await.unwrap();
+    let (deployment, project) = read().await;
+    assert_eq!((&deployment["status"], &deployment["production"]), (&json!("ready"), &json!(false)));
+    assert!(deployment.get("going_live").is_none() && project["newest"].get("going_live").is_none());
 }
 
 #[tokio::test]

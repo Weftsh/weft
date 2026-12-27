@@ -189,13 +189,18 @@ impl ProductionAlias {
         if status != RevisionStatus::Ready {
             return Err(AliasError::NotReady(revision.clone()));
         }
+        let goes = self.takes(revision, newer);
+        if goes {
+            self.move_to(revision);
+        }
+        Ok(goes)
+    }
+
+    /// Whether production goes to `revision` by itself, a build of it that finished ready, as `promote_finished` says.
+    pub(crate) fn takes(&self, revision: &RevisionId, newer: bool) -> bool {
         let serving = self.current.as_ref() == Some(revision);
         let waits = self.rolled_back || self.passed_over.contains(revision);
-        if serving || waits || (self.current.is_some() && !newer) {
-            return Ok(false);
-        }
-        self.move_to(revision);
-        Ok(true)
+        !serving && !waits && (self.current.is_none() || newer)
     }
 
     /// Moves production back to the revision it served before, and returns it. It holds there: builds that
