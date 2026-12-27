@@ -17,6 +17,7 @@ mod css;
 mod css_layers;
 mod cursor_paths;
 mod dashboard;
+mod date_millis;
 mod deploy_scripts;
 #[cfg(test)]
 mod factory_check_history_tests;

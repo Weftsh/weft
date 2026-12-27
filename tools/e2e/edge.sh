@@ -141,7 +141,7 @@ runs_on() { # <app>: the server that has it
 print(next((r["address"].rsplit(".", 1)[1] for r in json.load(sys.stdin) if any(a.split()[0].split("@")[0] == sys.argv[1] for a in r.get("apps", []))), "none"))' "$1"
 }
 number() { grep -lx "$1" "$E"/id-* | sed 's/.*-//'; } # <a server's id>
-step() { echo; say "== $1"; echo "$(date +%s%3N) $1" >> "$E/steps"; }
+step() { local now; now=$(date +%s%N); echo; say "== $1"; echo "${now%??????} $1" >> "$E/steps"; }
 told() { # <server>: whether the control plane knows that its router passes for the edge address
   [ "$(psql -qAt "postgres://weft@127.0.0.1:55432/postgres" -c "SELECT count(*) FROM servers WHERE id = '$(cat "$E/id-$1")' AND edge_address = '$EDGE'")" = 1 ]
 }
