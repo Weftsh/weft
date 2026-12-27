@@ -110,7 +110,7 @@ fn nothing_a_customers_things_say_is_in_a_line_that_is_sent() {
     agent.run_crons().into_iter().for_each(|cron| cron.join().unwrap());
     let mut lost = Lost::default();
     while !lines.held().waiting.is_empty() {
-        lines.send_next(&agent.client, &mut lost, Duration::ZERO);
+        lines.send_next(&agent.client, LinesOf::Agent, &mut lost, Duration::ZERO);
     }
 
     let sent = sent.lock().unwrap().clone();

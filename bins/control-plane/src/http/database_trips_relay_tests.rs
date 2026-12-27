@@ -26,6 +26,11 @@ pub(super) const GIVEN_BACK_WITH: u8 = 2;
 /// The same after a statement by itself: by sqlx alone, and the adapter limits how long that takes.
 pub(super) const AFTER_A_STATEMENT: u8 = 1;
 
+/// Runs these tests with a throwaway Postgres that has every option they need: what a message ends with where one is
+/// missing, to be copied as it is.
+pub(super) const WITH_POSTGRES: &str =
+    "tools/factory/gates.sh --database cargo nextest run -p weft-control-plane database_trips_tests::";
+
 /// What the control plane sent and waited for.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Trip {
@@ -355,10 +360,9 @@ fn columns(row: &[u8]) -> Vec<String> {
 
 /// A new database named for `what`, with nothing in it, on the throwaway Postgres `cargo xtask` starts: its address.
 pub(super) async fn new_database(what: &str) -> String {
-    let admin = std::env::var("WEFT_TEST_DATABASE_URL").expect(
-        "set WEFT_TEST_DATABASE_URL to a Postgres where databases can be created without a password \
-         (`cargo xtask affected` does this for you)",
-    );
+    let admin = std::env::var("WEFT_TEST_DATABASE_URL").unwrap_or_else(|_| {
+        panic!("WEFT_TEST_DATABASE_URL is not set. This starts a Postgres for these tests: {WITH_POSTGRES}")
+    });
     let name = format!("weft_test_trips_{what}_{}", weft_testkit::real::random_hex(8));
     let mut client = Client::connect(&admin).await;
     client.send(&[(b'Q', &format!("CREATE DATABASE {name}\0"))]).await;

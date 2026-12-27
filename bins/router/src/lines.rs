@@ -6,15 +6,18 @@ use tracing::Level;
 use tracing_subscriber::filter::Targets;
 use tracing_subscriber::layer::SubscriberExt;
 
-/// What the router and the libraries under it say: Weft's own from `info`, everything else from `warn`.
-pub fn subscriber() -> impl tracing::Subscriber + Send + Sync {
+pub use crate::lines_leaving::LinesLeaving;
+
+/// What the router and the libraries under it say: Weft's own from `info`, everything else from `warn`. `leaving` hands
+/// its own lines to the agent, while that asks for them.
+pub fn subscriber(leaving: LinesLeaving) -> impl tracing::Subscriber + Send + Sync {
     let lines = tracing_subscriber::fmt::layer()
         .without_time()
         .with_ansi(false)
         .with_target(false)
         .with_writer(std::io::stderr)
         .log_internal_errors(false);
-    tracing_subscriber::registry().with(lines).with(said())
+    tracing_subscriber::registry().with(lines).with(leaving).with(said())
 }
 
 /// Weft's own lines from `info`; the libraries' (hyper's, h2's) from `warn`, so their tracing stays quiet.
@@ -34,7 +37,7 @@ mod tests {
     #[test]
     fn a_line_a_full_disk_refuses_is_dropped_and_nothing_panics() {
         if std::env::var_os(TO_A_FULL_DISK).is_some() {
-            tracing::subscriber::with_default(subscriber(), || {
+            tracing::subscriber::with_default(subscriber(LinesLeaving::default()), || {
                 tracing::error!(error = "no space left", "cannot write all of the load report");
             });
             return;

@@ -66,3 +66,17 @@ Feature: Errors are tracked in PostHog, labeled by where they came from
     And the server takes its next job, its agent sending its own lines where it is asked to
     Then the server reported "Error: DATABASE_URL is not set"
     And PostHog has one line of weft-agent, "failed", with the id of that last job, and nowhere "DATABASE_URL"
+
+  Scenario: An app that stopped answering on a server that is switched on is found in PostHog by its project, without its host
+    Given the control plane is running
+    And I ran `weft projects create shop --repo acme/shop`
+    And the control plane sends its own log lines to PostHog
+    And the repository acme/shop is an app that answers "hello"
+    And a server is connected
+    And I ran `weft deploy shop`
+    And the server took its next job
+    When I run `weft servers weft-logs srv_1 on`
+    And the server takes its next turn, its agent sending its own lines where it is asked to
+    And the app's process on that server dies
+    And a visitor opens "shop.weft.test/cart", the router handing its own lines to the agent
+    Then PostHog has one line of weft-router, "an app did not answer", with shop's project and revision, and nowhere "weft.test"

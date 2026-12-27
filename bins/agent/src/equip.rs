@@ -2,12 +2,15 @@
 //! (`standard`), or as a test equips it, with stand-ins for what is outside.
 
 use std::sync::Arc;
+use std::thread::JoinHandle;
 
 use weft_adapter_git::GitSource;
+use weft_contracts::LINES_SOCKET;
+use weft_contracts::weft_lines::LinesOf;
 use weft_ports::ImageBuilder;
 
 use crate::lasting::lasting;
-use crate::{Agent, Config, runtimes, shelf};
+use crate::{Agent, Config, LinesLeaving, router_lines, runtimes, shelf};
 
 impl Agent {
     /// The same agent, building Dockerfiles with `images` (buildah on a server, a fake in tests).
@@ -109,20 +112,36 @@ impl Agent {
         })
     }
 
-    /// Sends the control plane what `lines` keeps, while its answers ask for it, on a thread of its own. Without that
-    /// thread, or once it ends, none are kept, and jobs and apps go on.
-    pub fn sends_lines(&self, lines: &crate::LinesLeaving) {
-        let (sending, ended, client) = (lines.clone(), lines.clone(), self.client.clone());
-        let started = lasting("weft-lines", move || sending.send_on(&client), move || ended.no_longer_sent());
+    /// Sends the control plane what `lines` keeps, and what the router beside it says, while its answers ask for them,
+    /// each on a thread of its own. Without that thread, or once it ends, none are kept, and jobs and apps go on.
+    pub fn sends_lines(&self, lines: &LinesLeaving) {
+        let started = self.sending("weft-lines", lines, LinesOf::Agent);
         match started {
             Ok(_) => drop(self.lines.set(lines.clone())),
             Err(error) => tracing::warn!(%error, "this agent cannot send the control plane its own lines"),
         }
+        let (routers, path) = (LinesLeaving::default(), self.config.data_dir.join(LINES_SOCKET));
+        let (taking, ended) = (routers.clone(), routers.clone());
+        let started = self.sending("weft-router-lines", &routers, LinesOf::Router).and_then(|_| {
+            let take = move || router_lines::take_in(&taking, &path);
+            lasting("weft-lines-in", take, move || ended.no_longer_sent(LinesOf::Router))
+        });
+        match started {
+            Ok(_) => drop(self.router_lines.set(routers)),
+            Err(error) => {
+                tracing::warn!(%error, "this agent cannot send the control plane the router's lines");
+            }
+        }
     }
 
-    /// Takes what the answer to a claim says of this agent's own lines: absent, none are sent.
+    fn sending(&self, thread: &str, lines: &LinesLeaving, of: LinesOf) -> std::io::Result<JoinHandle<()>> {
+        let (sending, ended, client) = (lines.clone(), lines.clone(), self.client.clone());
+        lasting(thread, move || sending.send_on(&client, of), move || ended.no_longer_sent(of))
+    }
+
+    /// Takes what the answer to a claim says of this agent's own lines and the router's: absent, none are sent.
     pub(crate) fn told_of_lines(&self, from: Option<weft_contracts::LinesFrom>) {
-        if let Some(lines) = self.lines.get() {
+        for lines in [&self.lines, &self.router_lines].into_iter().filter_map(|lines| lines.get()) {
             lines.told_by_a_claim(from);
         }
     }

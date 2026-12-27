@@ -2,7 +2,9 @@
 //! each in a buffer and never waits, and a thread of its own that takes them out in batches, cleans them (decision 0252)
 //! and sends each batch once. Off from the start and after every restart; the control plane's answer to a claim is all
 //! that turns it on (`specs/tla/LinesSwitch.tla`). What is dropped on the way is counted, and told in the agent's
-//! journal alone (`specs/tla/LogsLeaving.tla`). Nothing of it touches the disk.
+//! journal alone (`specs/tla/LogsLeaving.tla`). Nothing of it touches the disk. The router's lines have a second one of
+//! all this to themselves, filled by `router_lines.rs`, so visitors who make the router talk push out nothing of the
+//! agent's.
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, VecDeque};
@@ -17,8 +19,8 @@ use tracing_subscriber::Layer;
 use tracing_subscriber::layer::Context;
 use tracing_subscriber::registry::LookupSpan;
 use weft_adapter_system::SystemClock;
-use weft_contracts::LinesFrom;
-use weft_contracts::weft_lines::MOST_LINES;
+use weft_contracts::weft_lines::{LinesOf, MOST_LINES};
+use weft_contracts::{LARGEST_LINE, LinesFrom};
 use weft_domain::log_line::{FieldValue, Level, LogLine, Origin, Program, may_leave};
 use weft_ports::Clock as _;
 
@@ -26,16 +28,15 @@ use crate::client::Client;
 
 /// How many lines may wait to be sent; past that new ones are dropped.
 const WAITING: usize = 1_024;
-/// The most bytes of one line, its fields included.
-const LARGEST: usize = 16 * 1_024;
-/// How long a line waits for others to go with, at most.
+/// How long a line waits for others to go with, at most. The router's batches are this far apart too: 1,200 lines a
+/// minute, half of what the control plane takes from a server, so the other half is there for the agent's.
 const GATHERED_FOR: Duration = Duration::from_secs(5);
 /// How long after telling of dropped lines the next may be told of.
 const TOLD_EVERY: Duration = Duration::from_secs(60);
 
 /// Why a line is dropped before it is sent, in the journal's words.
 const FULL: &str = "1024 waited already";
-const TOO_LONG: &str = "they were longer than 16 KB";
+pub(crate) const TOO_LONG: &str = "they were longer than 16 KB";
 
 thread_local! {
     /// Whether this is the thread that sends lines. What it says is never sent: a control plane that takes none would
@@ -53,6 +54,8 @@ struct Shared {
     held: Mutex<Held>,
     /// Told once a whole batch waits.
     full: Condvar,
+    /// Told as it is turned on.
+    turned: Condvar,
 }
 
 #[derive(Debug, Default)]
@@ -103,6 +106,26 @@ impl LinesLeaving {
         let mut held = self.held();
         let from = level(from).filter(|_| !held.ended);
         held.turn(from);
+        self.0.turned.notify_all();
+    }
+
+    /// Waits until it is on, and says how often it was turned off by then.
+    pub(crate) fn until_on(&self) -> u64 {
+        let off = |held: &mut Held| held.from.is_none();
+        self.0.turned.wait_while(self.held(), off).unwrap_or_else(PoisonError::into_inner).stops
+    }
+
+    /// Whether it has been on without a break since it had been turned off `stops` times.
+    pub(crate) fn on_since(&self, stops: u64) -> bool {
+        self.wants(Level::Error) == Some(stops)
+    }
+
+    /// Counts a line dropped before it was one, if it has been on since then.
+    pub(crate) fn drop_unread(&self, why: &'static str, stops: u64) {
+        let mut held = self.held();
+        if held.from.is_some() && held.stops == stops {
+            held.drop_one(why);
+        }
     }
 
     /// Takes what the answer to a batch says. It may have been on its way since before a claim was told to stop, so it
@@ -121,10 +144,10 @@ impl LinesLeaving {
     }
 
     /// Puts in `line`, begun when it had been turned off `stops` times, or drops and counts it. It never waits.
-    fn put(&self, line: LogLine, stops: u64) {
-        let too_long = size(&line) > LARGEST;
+    pub(crate) fn put(&self, line: LogLine, stops: u64) {
+        let too_long = size(&line) > LARGEST_LINE;
         let mut held = self.held();
-        if held.from.is_none() || held.stops != stops {
+        if held.from.is_none_or(|from| line.level > from) || held.stops != stops {
             return;
         }
         if too_long {
@@ -139,7 +162,8 @@ impl LinesLeaving {
         }
     }
 
-    /// The next batch, once it is full or `within` has passed, empty or not.
+    /// The next batch, once it is full or `within` has passed, empty or not: all of one release, as two routers write
+    /// while one takes over from the other.
     fn gather(&self, within: Duration) -> Vec<LogLine> {
         let began = Instant::now();
         let mut held = self.held();
@@ -149,36 +173,53 @@ impl LinesLeaving {
             };
             held = self.0.full.wait_timeout(held, left).unwrap_or_else(PoisonError::into_inner).0;
         }
-        let most = held.waiting.len().min(MOST_LINES);
-        held.waiting.drain(..most).collect()
+        let (mut batch, mut others) = (Vec::<LogLine>::new(), VecDeque::new());
+        for line in held.waiting.drain(..) {
+            let goes = batch.len() < MOST_LINES
+                && batch.first().is_none_or(|first| first.origin.release() == line.origin.release());
+            if goes { batch.push(line) } else { others.push_back(line) }
+        }
+        held.waiting = others;
+        batch
     }
 
-    /// Sends what is kept through `client`, for as long as the process runs.
-    pub(crate) fn send_on(&self, client: &Client) {
+    /// Sends what is kept of the lines of `of` through `client`, for as long as the process runs.
+    pub(crate) fn send_on(&self, client: &Client, of: LinesOf) {
         SENDS.set(true);
         let mut lost = Lost::default();
         loop {
-            self.send_next(client, &mut lost, GATHERED_FOR);
+            let began = Instant::now();
+            self.send_next(client, of, &mut lost, GATHERED_FOR);
+            if of == LinesOf::Router {
+                std::thread::sleep(GATHERED_FOR.saturating_sub(began.elapsed()));
+            }
         }
     }
 
     /// Sends the next batch, tried once, and tells of what was dropped.
-    fn send_next(&self, client: &Client, lost: &mut Lost, within: Duration) {
+    fn send_next(&self, client: &Client, of: LinesOf, lost: &mut Lost, within: Duration) {
         let batch = self.gather(within);
         let lines = u64::try_from(batch.len()).unwrap_or(u64::MAX);
-        if lines > 0 {
-            match client.weft_lines(batch.into_iter().map(LogLine::leaving)) {
+        if let Some(release) = batch.first().map(|line| line.origin.release().to_owned()) {
+            match client.weft_lines(of, &release, batch.into_iter().map(LogLine::leaving)) {
                 Ok(from) => self.told_by_a_batch(from),
                 Err(error) => lost.not_taken(lines, error.message),
             }
         }
         if let Some((lines, why)) = lost.tells(|| std::mem::take(&mut self.held().dropped)) {
-            tracing::warn!(lines, %why, "this agent's own lines were dropped, not sent to the control plane");
+            match of {
+                LinesOf::Agent => {
+                    tracing::warn!(lines, %why, "this agent's own lines were dropped, not sent to the control plane");
+                }
+                LinesOf::Router => {
+                    tracing::warn!(lines, %why, "the router's own lines were dropped, not sent to the control plane");
+                }
+            }
         }
     }
 
     /// Off for good, as the thread that sends has ended: what waited is let go of, and jobs and apps go on.
-    pub(crate) fn no_longer_sent(&self) {
+    pub(crate) fn no_longer_sent(&self, of: LinesOf) {
         let lines = {
             let mut held = self.held();
             let lines = held.waiting.len();
@@ -186,9 +227,11 @@ impl LinesLeaving {
             held.turn(None);
             lines
         };
+        let program = if of == LinesOf::Router { "weft-router" } else { "weft-agent" };
         tracing::error!(
             lines,
-            "this agent sends the control plane none of its own lines until it starts again"
+            program,
+            "this agent sends the control plane no more lines until it starts again"
         );
     }
 }
