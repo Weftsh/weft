@@ -106,7 +106,6 @@ impl ServerStore for MemoryServers {
     }
 
     async fn fleet(&self, since: Timestamp) -> Result<Vec<ServerRecord>, ServerStoreError> {
-        self.read_of(None)?;
         Ok(lock(&self.0)
             .values()
             .filter(|s| s.last_seen >= since && s.standing != Standing::Retired)
@@ -309,6 +308,7 @@ impl ServerStore for MemoryServers {
     }
 
     async fn placements_of(&self, projects: &[ProjectId]) -> Result<Vec<Placement>, ServerStoreError> {
+        self.read_of(None)?;
         let some = lock(&self.2).values().filter(|p| projects.contains(&p.project)).cloned().collect();
         Ok(self.then_changed(some))
     }

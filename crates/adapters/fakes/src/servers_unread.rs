@@ -6,8 +6,8 @@ use weft_ports::ServerStoreError;
 use crate::{MemoryServers, lock};
 
 impl MemoryServers {
-    /// Makes every later read of `team`'s servers fail (`true`), or work again (`false`): `list`, and `fleet`, which
-    /// holds them too.
+    /// Makes every later `list` of `team`'s servers fail (`true`), or work again (`false`), and every
+    /// `placements_of`, which may hold what is on them.
     pub fn fail_list(&self, team: &TeamId, failing: bool) {
         let mut unread = lock(&self.17);
         if failing {
