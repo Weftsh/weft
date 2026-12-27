@@ -48,7 +48,7 @@ fn write(world: &mut Weft, path: &str, text: &str) {
 
 fn git(folder: &Path, args: &[&str]) {
     let ran = weft_testkit::git(folder)
-        .args(["-c", "user.name=weft", "-c", "user.email=weft@example.com", "-c", "commit.gpgsign=false"])
+        .args(["-c", "user.name=weft", "-c", "user.email=weft@example.com"])
         .args(args)
         .output()
         .unwrap();
