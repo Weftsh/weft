@@ -119,7 +119,7 @@ async fn kept<S: ServerStore + MoveStore>(
     record: &ServerRecord,
 ) -> Result<Kept, ServerStoreError> {
     if record.standing == Standing::Active {
-        store.stand(&record.id, Standing::Draining, Standing::Active, false).await?;
+        store.stand(&record.id, Standing::Draining, Standing::Active, false).await?; // conditional-write-dropped: already Active again, or standing moved on; still say what runs
     }
     Ok(Kept::RunsApps(apps_on(store, record).await?))
 }
