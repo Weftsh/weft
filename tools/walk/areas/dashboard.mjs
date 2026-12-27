@@ -119,6 +119,8 @@ await step("a tab whose list was refused says why, and Try again reads it there 
   await shot(page, "variables-refused");
   equal(await sideways(page), 0, "pixels past the page's edge");
   await page.unroute(env);
+  // The refusals made up above are no errors of the app's: the last step looks for those. One after the press is.
+  page.met = page.met.filter((m) => !(/\b500\b/.test(m) && m.includes("/v1/projects/gallery/env")));
   await again.click();
   await page.getByRole("list", { name: "Variables" }).waitFor();
   lacks(await words(page), "the database did not answer", "the tab once it was read again");
