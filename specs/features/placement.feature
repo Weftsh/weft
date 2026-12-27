@@ -153,6 +153,75 @@ Feature: Apps are placed on servers
     When I run `weft servers list`
     Then it prints "1024/2048 MB"
 
+  Scenario: An app set to less memory frees the difference once its deploy is live, and answers all along
+    Given the repository acme/shop is an app that answers "v1"
+    And a server with 2048 MB is connected
+    And I ran `weft deploy shop`
+    And the server took its next job
+    And requests to shop.weft.test keep arriving
+    And shop's production is set to 128 MB
+    And the repository acme/shop changes to answer "v2", in a build that waits
+    When I run `weft deploy shop`
+    Then the router on that server answers "shop.weft.test/" with "v1 at /"
+    When the server begins to build
+    And I run `weft servers list`
+    Then it prints "512/2048 MB"
+    And the router on that server answers "shop.weft.test/" with "v1 at /"
+    When that build ends
+    Then the server built it and reported back
+    When I run `weft servers list`
+    Then it prints "128/2048 MB"
+    And the router on that server answers "shop.weft.test/" with "v2 at /"
+    And every request was answered
+
+  Scenario: A deploy with less memory that fails takes none from the version that runs
+    Given the repository acme/shop is an app that answers "v1"
+    And a server with 2048 MB is connected
+    And I ran `weft deploy shop`
+    And the server took its next job
+    And requests to shop.weft.test keep arriving
+    And shop's production is set to 128 MB
+    And the repository acme/shop changes to a build that waits, says "no such module" and fails
+    When I run `weft deploy shop`
+    Then the router on that server answers "shop.weft.test/" with "v1 at /"
+    When the server begins to build
+    Then the router on that server answers "shop.weft.test/" with "v1 at /"
+    When that build ends
+    Then the server reported "no such module"
+    When I run `weft servers list`
+    Then it prints "512/2048 MB"
+    And the router on that server answers "shop.weft.test/" with "v1 at /"
+    And every request was answered
+
+  Scenario: The memory an app no longer needs goes to an app that waited for it
+    Given the repository acme/shop is an app that answers "v1"
+    And a server with 768 MB is connected
+    And I ran `weft deploy shop`
+    And the server took its next job
+    And requests to shop.weft.test keep arriving
+    And I ran `weft projects create blog --repo acme/shop`
+    When I run `weft deploy blog`
+    And the server takes its next job
+    Then the server had nothing to do
+    And `weft servers list` shows "blog" on no server
+    Given shop's production is set to 128 MB
+    And the repository acme/shop changes to answer "v2", in a build that waits
+    When I run `weft deploy shop`
+    And the server begins to build
+    And I run `weft servers list`
+    Then it prints "512/768 MB"
+    And the router on that server answers "shop.weft.test/" with "v1 at /"
+    When that build ends
+    Then the server built it and reported back
+    And the router on that server answers "shop.weft.test/" with "v2 at /"
+    When the server takes its next job
+    Then the server built it and reported back
+    When I run `weft servers list`
+    Then it prints "640/768 MB"
+    And the router on that server answers "blog.weft.test/" with "v2 at /"
+    And the router on that server answers "shop.weft.test/" with "v2 at /"
+    And every request was answered
+
   Scenario: Previews are an app of their own, placed apart from production
     Given a server with 2048 MB is connected
     And I ran `weft deploy shop`
