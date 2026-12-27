@@ -61,7 +61,8 @@ macro_rules! __move_store_cases {
                 a_person_takes_the_autoscalers_drain_over,
                 the_autoscaler_ends_its_own_drain_and_no_persons,
                 the_autoscaler_drains_no_server_an_app_leaves_for_memory,
-                a_person_drains_a_server_an_app_leaves_for_memory);
+                a_person_drains_a_server_an_app_leaves_for_memory,
+                books_a_move_of_a_drain_only_while_the_server_drains_for_its_cause);
         }
     };
 }

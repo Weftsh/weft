@@ -129,6 +129,9 @@ impl MoveStore for ReadBeforeAnotherPlaced {
     async fn book(&self, booking: Move) -> Result<bool, ServerStoreError> {
         self.0.book(booking).await
     }
+    async fn book_drain(&self, booking: Move) -> Result<bool, ServerStoreError> {
+        self.0.book_drain(booking).await
+    }
     async fn book_even(
         &self,
         booking: Move,

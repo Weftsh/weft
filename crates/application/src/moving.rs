@@ -119,67 +119,10 @@ where
     I: Ids + ?Sized,
     C: Clock + ?Sized,
 {
-    /// A person drains `server`: it takes no new apps, and its apps move to the team's other servers, one at a
-    /// time. Refused when its first app fits nowhere, any of them has its only build there, or an app is moving onto
-    /// it, leaving it as it was. Draining it again carries on, and takes over a drain of the autoscaler's.
-    pub async fn drain<R: DeploymentStore + ?Sized>(
-        &self,
-        server: &str,
-        by: &str,
-        builds: &BuildsKept<'_, R>,
-    ) -> Result<Drained, MoveError> {
-        self.drain_for(server, MoveCause::Drain, by, builds).await
-    }
-
-    /// A drain for `cause`. The autoscaler's never drains the team's last active server, one that drains already or one
-    /// an app is leaving for memory (and then does nothing: `ServerStore::stand` holds it to that, whatever was booked
-    /// since), and moves no production a custom domain pins.
-    pub async fn drain_for<R: DeploymentStore + ?Sized>(
-        &self,
-        server: &str,
-        cause: MoveCause,
-        by: &str,
-        builds: &BuildsKept<'_, R>,
-    ) -> Result<Drained, MoveError> {
-        let record = self.record(server).await?;
-        let moving = self.servers.moving_in(self.team).await?;
-        if let Some(arriving) = moving.iter().find(|m| m.to == record.id && m.phase.under_way()) {
-            // Refused rather than moved twice: it would arrive only to move off again, or fit nowhere then.
-            let app = self.app(&arriving.project, arriving.environment).await?;
-            return Err(MoveError::Arriving { server: record.id.to_string(), app });
-        }
-        let placed = self.apps_on(&record.id).await?;
-        let apps = placed.len();
-        let (autoscaler, active) = (cause == MoveCause::Autoscaler, record.standing == Standing::Active);
-        if autoscaler && (!active || leaves_for_memory(&record.id, &moving)) {
-            return Ok(Drained { server: record.id, apps, moving: None });
-        }
-        if active && apps > 0 {
-            // Refused before it stops taking apps: a drain that could move nothing would only strand it.
-            self.target_for_next(&record.id, cause).await?;
-            // Every app, not the first alone: the drain could never empty it. One leaving already goes on.
-            let leaving = |p: &&Placement| moving.iter().any(|m| m.phase.holds_room() && m.of(p));
-            self.all_can_go(&record.id, placed.iter().filter(|p| !leaving(p)), builds).await?;
-        }
-        let stood = active
-            && self.servers.stand(&record.id, Standing::Active, Standing::Draining, autoscaler).await?;
-        if autoscaler && !stood {
-            return Ok(Drained { server: record.id, apps, moving: None });
-        }
-        if !stood {
-            // It drains already, maybe since the look above: from here on for the person who asks.
-            self.servers.stand(&record.id, Standing::Draining, Standing::Draining, false).await?;
-        }
-        let moving = if apps > 0 { self.next(&record.id, cause, by, builds).await? } else { None };
-        if apps == 0 {
-            self.log(by, format!("drained {}, which runs no apps", record.id), String::new()).await?;
-        }
-        Ok(Drained { server: record.id, apps, moving })
-    }
-
     /// Books the move of the next app off draining `from`, unless it leaves or takes another now. An app that fits
     /// nowhere, that has its only build there, or that a custom domain pins on the autoscaler's drain, stops the drain:
-    /// `from` takes apps again, and the activity log says why. The autoscaler's stops none that a person took over.
+    /// `from` takes apps again, and the activity log says why. Neither goes by who drained `from` as this turn began: the
+    /// store books and stops only while it still drains for `cause` (the autoscaler's stops none that a person took over).
     pub async fn next<R: DeploymentStore + ?Sized>(
         &self,
         from: &ServerId,
@@ -192,8 +135,9 @@ where
             Ok(None) => return Ok(None),
             Err(refused) if refused.stops_a_drain() => {
                 let own = cause == MoveCause::Autoscaler;
-                if !self.servers.stand(from, Standing::Draining, Standing::Active, own).await? && own {
-                    return Ok(None);
+                if !self.servers.stand(from, Standing::Draining, Standing::Active, own).await? {
+                    // Another stopped it, or a person took it over: nothing was stopped here.
+                    return if own { Ok(None) } else { Err(refused) };
                 }
                 let why = format!("{refused}, and takes apps again");
                 self.log(by, format!("stopped draining {from}"), why).await?;
@@ -219,7 +163,7 @@ where
             led_at: None,
             why: None,
         };
-        if !self.servers.book(booking.clone()).await? {
+        if !self.servers.book_drain(booking.clone()).await? {
             return Ok(None);
         }
         let app = self.app(&booking.project, booking.environment).await?;
@@ -341,7 +285,7 @@ where
         Ok(record)
     }
 
-    async fn apps_on(&self, server: &ServerId) -> Result<Vec<Placement>, MoveError> {
+    pub(crate) async fn apps_on(&self, server: &ServerId) -> Result<Vec<Placement>, MoveError> {
         Ok(self.servers.placements_in(self.team).await?.into_iter().filter(|p| &p.server == server).collect())
     }
 
@@ -365,11 +309,6 @@ where
         };
         Ok(self.activity.record(entry).await?)
     }
-}
-
-/// Whether an app is leaving `server` for more memory, and does not run on its target yet.
-fn leaves_for_memory(server: &ServerId, moves: &[Move]) -> bool {
-    moves.iter().any(|m| m.cause == MoveCause::Memory && &m.from == server && m.phase.under_way())
 }
 
 /// What the log says once `moving`, of `app`, is over.

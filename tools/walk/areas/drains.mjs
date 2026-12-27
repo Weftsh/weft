@@ -104,17 +104,21 @@ await step("production leaves by itself, as the autoscaler moves an app off a bu
 
 await step("a person drains a server the autoscaler drains: the drain is theirs, and moves production that a domain keeps from the autoscaler", async () => {
   await hal.who.weft(["domains", "add", "dr-bap", "dr-bap.example"], { code: 0 });
-  // Its last move is over, as after ten minutes: an app is in one move at a time.
+  // As the autoscaler begins to empty it: no server here is idle enough for it to. Its app's last move still forwards, so
+  // the moves' turns leave the drain alone until the person has it: they would give it up at the first, for the domain.
+  equal(await psql(`UPDATE servers SET standing = 'draining', drained_by = 'autoscaler' WHERE id = '${hal.to.id}' AND EXISTS (SELECT 1 FROM moves WHERE to_server = '${hal.to.id}' AND phase = 'started') RETURNING drained_by`), "autoscaler", "whose drain it is at first");
+  includes((await hal.who.weft(["servers", "drain", hal.to.id], { code: 0 })).out, `${hal.to.id} is draining`, "what the person is told");
+  equal(await psql(`SELECT standing, drained_by FROM servers WHERE id = '${hal.to.id}'`), "draining|drain", "whose drain it is once the person asked");
+  // That move is over, as after ten minutes: an app is in one move at a time.
   await psql(`UPDATE moves SET phase = 'done' WHERE from_server = '${hal.from.id}'`);
-  // As the autoscaler begins to empty it: no server here is idle enough for it to.
-  equal(await psql(`UPDATE servers SET standing = 'draining', drained_by = 'autoscaler' WHERE id = '${hal.to.id}' RETURNING drained_by`), "autoscaler", "whose drain it is at first");
-  includes((await hal.who.weft(["servers", "drain", hal.to.id], { code: 0 })).out, "Moving dr-bap", "what the person is told");
   const home = () => psql("SELECT l.server FROM placements l JOIN projects p ON p.id = l.project WHERE p.name = 'dr-bap' AND l.environment = 'production'");
-  await quietly(() => until("production to leave the server", async () => (await home()) === hal.from.id, { timeout: 90_000, every: 1000 }));
+  // The next turn, within half a minute, books it.
+  await quietly(() => until("production to leave the server", async () => (await home()) === hal.from.id, { timeout: 120_000, every: 1000 }));
   equal((await hal.ask()).text, "two\n", "production, from its new server");
   equal(await psql(`SELECT standing, drained_by FROM servers WHERE id = '${hal.to.id}'`), "draining|drain", "the server it left, and whose drain it is");
+  equal(await psql(`SELECT count(*) FROM activity WHERE what LIKE 'stopped draining ${hal.to.id}%'`), "0", "how often its drain was given up");
   write("production is handed over, and the server stays drained");
-}, { timeout: 200_000 });
+}, { timeout: 240_000 });
 await hal?.from.stop();
 await hal?.to.stop();
 let ivy;

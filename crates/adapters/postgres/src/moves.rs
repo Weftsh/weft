@@ -59,6 +59,7 @@ pub(crate) use move_columns;
 
 #[path = "moves_booking.rs"]
 mod booking;
+use booking::OnlyWhile;
 #[path = "moves_of_team.rs"]
 mod of_team;
 
@@ -198,11 +199,15 @@ async fn end_caught(tx: &mut Tx, app: &Placement, now: Timestamp, why: &str) -> 
 
 impl MoveStore for PgStores {
     async fn book(&self, booking: Move) -> Result<bool, ServerStoreError> {
-        booking::book(self, booking, None).await
+        booking::book(self, booking, OnlyWhile::Allowed).await
+    }
+
+    async fn book_drain(&self, booking: Move) -> Result<bool, ServerStoreError> {
+        booking::book(self, booking, OnlyWhile::Drained).await
     }
 
     async fn book_even(&self, booking: Move, seen: &EvenSeen) -> Result<bool, ServerStoreError> {
-        booking::book(self, booking, Some(seen)).await
+        booking::book(self, booking, OnlyWhile::Seen(seen)).await
     }
 
     async fn last_move(

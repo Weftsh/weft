@@ -337,3 +337,56 @@ fn the_autoscalers_turn_stops_no_drain_a_person_took_over_meanwhile() {
     assert!(world.step());
     assert_eq!(world.leaving(), Some(("shop".to_owned(), MoveCause::Drain)));
 }
+
+/// `WhoDrainsMC.must-fail-takes-on-trust.cfg`: the autoscaler gives its drain up between a person's look and their
+/// taking it over. The server drains all the same, for the person.
+#[test]
+fn a_person_drains_a_server_whose_drain_the_autoscaler_gives_up_meanwhile() {
+    let world = running(&["docs", "shop"]);
+    world.pins("shop");
+    let docs = world.autoscaler_drains().expect("docs moves first").id;
+    world.switches(&docs);
+    world.servers.after_the_next_read(|servers| {
+        let srv_1 = server("srv_1");
+        let stopped = servers.stand(&srv_1, Standing::Draining, Standing::Active, true);
+        assert!(block_on(stopped).unwrap());
+    });
+    let moving = world.drain("srv_1").unwrap().moving.expect("shop moves");
+    assert_eq!((moving.project.as_str(), moving.cause), ("shop", MoveCause::Drain));
+    assert_eq!(world.standing("srv_1"), Standing::Draining);
+    assert_eq!(block_on(world.servers.drained_by(&server("srv_1"))).unwrap(), Some(MoveCause::Drain));
+}
+
+/// `WhoDrainsMC.must-fail-books-on-trust.cfg`: a person stops the drain between a turn's look and its booking.
+#[test]
+fn a_turn_books_nothing_off_a_server_that_takes_apps_again_by_then() {
+    let world = running(&["docs", "shop"]);
+    let docs = world.drain("srv_1").unwrap().moving.expect("docs moves first").id;
+    world.switches(&docs);
+    world.servers.before_the_next_booking(|servers| {
+        let srv_1 = server("srv_1");
+        let stopped = servers.stand(&srv_1, Standing::Draining, Standing::Active, false);
+        assert!(block_on(stopped).unwrap());
+    });
+    world.step();
+    assert_eq!((world.leaving(), world.standing("srv_1")), (None, Standing::Active), "{:?}", world.log());
+}
+
+/// The same, where the turn is at an app that fits nowhere: the drain it would stop is over, and it says nothing of it.
+#[test]
+fn a_turn_says_nothing_of_a_drain_that_another_has_stopped_by_then() {
+    let world = running(&["docs", "shop"]);
+    let docs = world.drain("srv_1").unwrap().moving.expect("docs moves first").id;
+    world.switches(&docs);
+    assert!(
+        block_on(world.servers.stand(&server("srv_2"), Standing::Active, Standing::Draining, false)).unwrap()
+    );
+    let before = world.log();
+    let turn = async {
+        let srv_1 = server("srv_1");
+        assert!(world.servers.stand(&srv_1, Standing::Draining, Standing::Active, false).await.unwrap());
+        world.moving().next(&srv_1, MoveCause::Drain, "drain", &world.builds()).await
+    };
+    assert!(matches!(block_on(turn), Err(MoveError::FitsNowhere { .. })));
+    assert_eq!(world.log(), before);
+}

@@ -1,4 +1,4 @@
-//! The `MoveStore` contract's cases on who drains a server (decision 1459): `Drain`, `Stand` and `Stop` in
+//! The `MoveStore` contract's cases on who drains a server (decision 1459): `Drain`, `Stand`, `Book` and `Stop` in
 //! `specs/tla/WhoDrains.tla`.
 
 use weft_domain::{Move, MoveCause, MoveEvent, Standing};
@@ -93,4 +93,29 @@ pub async fn a_person_drains_a_server_an_app_leaves_for_memory(store: &(impl Ser
     assert!(store.book(Move { memory_mb: 2048, cause: MoveCause::Memory, ..shop }).await.unwrap());
     assert!(drains(store, Standing::Active, PERSON).await);
     assert_eq!(by(store).await, Some(MoveCause::Drain));
+}
+
+/// `WhoDrainsMC.must-fail-books-on-trust.cfg`: judged in the same step, whatever the turn read before.
+pub async fn books_a_move_of_a_drain_only_while_the_server_drains_for_its_cause(
+    store: &(impl ServerStore + MoveStore),
+) {
+    shop_with(store, 512).await;
+    calls(store, "srv_2", 100, 4096, true).await;
+    let a_persons = booking("mov_1", "shop", "srv_1", "srv_2", 5);
+    let autoscalers = Move { id: id("mov_2"), cause: MoveCause::Autoscaler, ..a_persons.clone() };
+    let refused = async |booking: &Move, why: &str| {
+        assert!(!store.book_drain(booking.clone()).await.unwrap(), "{why}");
+        assert_eq!(store.find_move(&booking.id).await.unwrap(), None, "{why}");
+    };
+    refused(&a_persons, "it takes apps").await;
+    refused(&autoscalers, "it takes apps").await;
+    assert!(drains(store, Standing::Active, AUTOSCALER).await);
+    refused(&a_persons, "it drains for the autoscaler").await;
+    assert!(drains(store, Standing::Draining, PERSON).await);
+    refused(&autoscalers, "a person took the drain over").await;
+    assert!(stops(store, PERSON).await);
+    refused(&a_persons, "it takes apps again").await;
+    assert!(drains(store, Standing::Active, AUTOSCALER).await);
+    assert!(store.book_drain(autoscalers.clone()).await.unwrap(), "its own drain");
+    assert_eq!(store.find_move(&autoscalers.id).await.unwrap(), Some(autoscalers));
 }

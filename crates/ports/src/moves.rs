@@ -20,6 +20,10 @@ use crate::ServerStoreError;
 ///   is set aside for it then (`Move::holds_what_it_needs`; more than that, where the move is for memory), and no spread
 ///   of the app runs on its target (`SpreadStore`). It says whether it did. A booking holds the target's room from then on
 ///   (`weft_domain::moves::with_bookings`).
+/// - `book_drain` books the next move of a drain (decision 1459, `Book` in `specs/tla/WhoDrains.tla`): as `book`, and only
+///   while the server it leaves drains for the move's `cause`, judged in the same step. So what was read of the drain
+///   before is no promise: one that was stopped or taken over since books nothing more. Where nobody is recorded
+///   (`drained_by`), the drain counts as for whatever cause the caller found.
 /// - `book_even` books a move that evens two servers out (decision 0246, `specs/tla/Autoscaler.tla`): as `book`, and only
 ///   while the pool is as `seen` when it was decided, judged in the same step. No move of the team is under way, the
 ///   app's newest move last changed at `seen.rested_since` or before, and each server of `seen` is the team's, stands
@@ -63,6 +67,8 @@ use crate::ServerStoreError;
 /// - A server that a move in flight leaves or takes is never retired (`ServerStore::retire`).
 pub trait MoveStore: Send + Sync {
     fn book(&self, booking: Move) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
+
+    fn book_drain(&self, booking: Move) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
 
     fn book_even(
         &self,

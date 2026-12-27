@@ -79,3 +79,7 @@ pub(crate) async fn drained_by(
         })
         .transpose()
 }
+
+#[cfg(test)]
+#[path = "stand_tests.rs"]
+mod tests;

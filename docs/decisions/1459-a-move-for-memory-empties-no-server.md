@@ -16,6 +16,13 @@ move for memory leaves a server that nobody may be draining. What does it say of
 - **A person who drains a server that the autoscaler drains takes the drain over**, never the other way: from then on
   pinned productions move too, and nothing of the autoscaler's ends the drain, neither a move it cancelled nor an app it
   may not move.
+- **No step goes by a drain it only read.** Who drains the server, and whether it drains at all, may change between a look
+  and what follows from it, so the write checks both, under the lock that every change of them takes: a drain begins or
+  is taken over only while the server stands as it was seen (a person's looks again, up to eight times; the
+  autoscaler's gives up), a drain's move is booked only while the server drains for that cause
+  (`MoveStore::book_drain`), and the autoscaler's turn stops only its own.
+- **The database forgets who began a drain once it ends**, by a trigger on the server's row. An older control plane, beside
+  this one or after a rollback, ends drains without naming who began them, and its next drain would go on as theirs.
 - **Cancelled, it stops no drain.** One that began meanwhile goes on, and may book the same app again (`Cancel` in
   `specs/tla/Moves.tla`).
 - **The autoscaler begins no drain of a server while an app is leaving it for memory**, until that app runs on its target.
