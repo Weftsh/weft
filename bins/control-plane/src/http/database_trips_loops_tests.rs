@@ -2,6 +2,8 @@
 //! dashboard's calls are. A loop looks after every team at once, every half minute or so: a read for each project, or for
 //! each team, is a pass that gets slower with every customer, and nobody waits for it on a page to see that.
 
+#[path = "database_trips_loops_history_tests.rs"]
+mod history;
 #[path = "database_trips_loops_passes_tests.rs"]
 mod passes;
 #[path = "database_trips_loops_reputation_tests.rs"]
@@ -43,7 +45,7 @@ const LOOPS: [Row; 21] = [
     ("billing", [2, 2, 2], None),
     ("Stripe's events", [1, 1, 1], None),
     ("referrals", [1, 1, 1], None),
-    ("edge", [17, 17, 49], Some(1252)),
+    ("edge", [12, 12, 12], None),
     ("background jobs' upkeep", [3, 3, 3], None),
     ("uploads' sweep", [1, 1, 1], None),
     ("gone previews' builds", [3, 3, 3], None),
@@ -166,11 +168,16 @@ async fn a_pass_over_moves_that_cannot_look_is_left_to_the_next() {
     }
 }
 
-/// An edge whose account or servers a pass cannot read waits for the next pass, said once and of no team, and an address
-/// that was asked for and that no edge holds is looked at all the same: given back, or said to be there still.
+/// An edge whose account or servers a pass cannot read waits for the next pass, said of no team and once by each half that
+/// reads them, and an address that was asked for and that no edge holds is looked at all the same: given back, or said
+/// to be there still.
 #[tokio::test]
 async fn edges_whose_accounts_or_servers_cannot_be_read_wait_and_other_addresses_do_not() {
-    for (table, became) in [("cloud_servers", "gave "), ("team_cloud_accounts", "hetzner still holds ")] {
+    for (table, halves, became) in [
+        ("cloud_servers", 2, "gave "),
+        ("placements", 1, "gave "),
+        ("team_cloud_accounts", 1, "hetzner still holds "),
+    ] {
         let url = new_database("edges_unreadable").await;
         let state = teams::plane(&url).await;
         teams::two_teams(&state, 1).await;
@@ -197,7 +204,8 @@ async fn edges_whose_accounts_or_servers_cannot_be_read_wait_and_other_addresses
         let (probe, long_ago) = (CannedProbe::default(), Timestamp::from_millis(0));
         let looked = crate::edge::edge_every_team(&state, &probe, long_ago).await;
         let unread: Vec<_> = looked.iter().filter(|(whose, _)| whose.is_none()).collect();
-        assert!(unread.len() == 1 && unread[0].1.is_err(), "{table}: {looked:?}");
+        assert_eq!(unread.len(), halves, "{table}: {looked:?}");
+        assert!(looked.iter().all(|(whose, told)| whose.is_none() == told.is_err()), "{table}: {looked:?}");
         let wrote: Vec<_> = looked.iter().filter_map(|(_, told)| told.as_ref().ok()).flatten().collect();
         assert!(wrote.len() == 1 && wrote[0].what.starts_with(became), "{table}: {looked:?}");
     }

@@ -12,6 +12,9 @@ use crate::http::tests::state;
 use crate::loop_places::Places;
 use crate::state::InMemory;
 
+#[path = "ssh_keys_given_up_teams_tests.rs"]
+mod teams;
+
 type State = AppState<InMemory>;
 
 /// What a turn is given while nobody stops the control plane.

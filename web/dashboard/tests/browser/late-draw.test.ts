@@ -60,6 +60,8 @@ test("a tab drawn long after the click is still the one its reads are counted to
   /** Draws the tab only once the page has asked for nothing for twice as long as makes it idle. */
   const drawnLate = async (to: Opened) => {
     await page.waitForURL(to.href);
+    // Nothing is waited for: the page is slow on purpose, and a busy machine only makes it slower.
+    // ast-grep-ignore: test-sleeps-a-fixed-time-typescript
     await new Promise((resolve) => setTimeout(resolve, 500));
     await page.evaluate("draw()");
   };
