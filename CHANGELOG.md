@@ -5,6 +5,19 @@ its own section, and no other change writes here: [decision 0110](docs/decisions
 
 ## Unreleased
 
+## 0.1.24 (2026-12-27)
+
+### Servers
+
+- The first visitors after you switch on edge mode, or after another server joins the edge, are no longer refused a
+  secure connection now and then (#1303).
+
+### Dashboard
+
+- **A deploy that goes to production says "Production" on an open page by itself, every time.** Before, a page that
+  looked in the moment between the end of the build and the switch could go on without the word until you loaded it
+  again. The list of projects could do the same (#1284).
+
 ## 0.1.23 (2026-12-27)
 
 ### Servers
