@@ -6,7 +6,7 @@ use weft_domain::{
     AppMemory, AppSay, EnvTarget, Handed, NotHanded, Placement, ProjectId, RevisionId, Say, ServerId,
     Timestamp, Wants, hand,
 };
-use weft_ports::{FigureStore, ServerStoreError};
+use weft_ports::{FigureStore, ServerStoreError, WordOfSpread};
 
 use crate::moves::holds_room;
 use crate::pool::{locked_for, megabytes};
@@ -154,7 +154,11 @@ pub(crate) async fn land(
 }
 
 impl FigureStore for PgStores {
-    async fn hand_memory(&self, wants: &Wants) -> Result<Result<Handed, NotHanded>, ServerStoreError> {
+    async fn hand_memory(
+        &self,
+        wants: &Wants,
+        word: WordOfSpread<'_>,
+    ) -> Result<Result<Handed, NotHanded>, ServerStoreError> {
         let (project, environment) = (&wants.project, wants.environment);
         let Some(mut tx) = locked_for(self, project).await? else {
             return Ok(Err(NotHanded::NotThere));
@@ -164,6 +168,9 @@ impl FigureStore for PgStores {
         if let Ok(Handed { write: Some((aside_mb, say)), spreads, .. }) = &handed {
             write(&mut tx, project, environment, *aside_mb, Some(say)).await?;
             take(&mut tx, project, spreads).await?;
+            for word in spreads.iter().filter_map(word) {
+                crate::tells::say(&mut tx, &word).await.map_err(unavailable)?;
+            }
         }
         tx.commit().await.map_err(unavailable)?;
         Ok(handed)

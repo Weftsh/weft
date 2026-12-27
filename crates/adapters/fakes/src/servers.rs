@@ -53,6 +53,8 @@ pub struct MemoryServers(
     pub(crate) std::sync::atomic::AtomicBool,
     /// How often who has the say was read (`MemoryServers::says_reads`).
     pub(crate) crate::reads::Reads,
+    /// The activity log kept in the same store (`MemoryServers::beside`), taken last.
+    pub(crate) crate::figures::LogBeside,
 );
 
 /// A placement's key, in the order `placements` lists them: by project, then environment by name.

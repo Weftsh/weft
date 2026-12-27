@@ -149,7 +149,7 @@ async fn hands(store: &impl ServerStore, name: &str, on: &str, figure: &str) -> 
         made_at: at(5),
         figures: MemoryFigures { production, ..MemoryFigures::default() },
     };
-    store.hand_memory(&wants).await.unwrap().unwrap().memory_mb
+    store.hand_memory(&wants, &|_| None).await.unwrap().unwrap().memory_mb
 }
 
 /// Where `name` is, what is set aside for it there, and who has the say over it.

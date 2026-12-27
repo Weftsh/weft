@@ -102,8 +102,12 @@ impl ServerStore for ReadBeforeAnotherPlaced {
 }
 
 impl FigureStore for ReadBeforeAnotherPlaced {
-    async fn hand_memory(&self, wants: &Wants) -> Result<Result<Handed, NotHanded>, ServerStoreError> {
-        self.0.hand_memory(wants).await
+    async fn hand_memory(
+        &self,
+        wants: &Wants,
+        word: weft_ports::WordOfSpread<'_>,
+    ) -> Result<Result<Handed, NotHanded>, ServerStoreError> {
+        self.0.hand_memory(wants, word).await
     }
     async fn settle_memory(
         &self,

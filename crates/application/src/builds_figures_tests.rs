@@ -4,10 +4,9 @@
 //! about to take, for no other, and goes on to other work where it is refused.
 
 use weft_domain::{
-    JobId, JobKind, Lease, Move, MoveCause, MoveId, MovePhase, ProjectId, ProjectSlug, RunCommand, Say,
-    Spread, SpreadEvent, SpreadPhase, Wants,
+    JobId, JobKind, Lease, Move, MoveCause, MoveId, MovePhase, ProjectId, ProjectSlug, RunCommand, Say, Wants,
 };
-use weft_ports::{Clock, FigureStore, JobQueue, MoveStore, SpreadStore};
+use weft_ports::{Clock, FigureStore, JobQueue, MoveStore};
 
 use super::super::super::PUSHED;
 use super::*;
@@ -40,7 +39,10 @@ fn ends(world: &World, job: &JobId, end: BuildEnd) {
 
 /// s1 with `memory_mb` and an agent that takes figures. `of` is live on it, each with the 512 MB of one that sets nothing.
 fn live(memory_mb: u64, of: &[Project]) -> (World, Vec<RevisionId>) {
-    let world = World::new();
+    live_in(World::new(), memory_mb, of)
+}
+
+fn live_in(world: World, memory_mb: u64, of: &[Project]) -> (World, Vec<RevisionId>) {
     calls_in(&world, "s1", memory_mb, true);
     let live = of.iter().map(|project| {
         let (revision, job) = deployed(&world, project, "main");
@@ -246,7 +248,10 @@ fn a_control_plane_that_stops_before_the_claim_leaves_a_deploy_that_the_next_ask
         made_at: world.clock.now(),
         figures: shop("1024", "default").memory,
     };
-    assert_eq!(block_on(world.servers.hand_memory(&wants)).unwrap().map(|handed| handed.memory_mb), Ok(1024));
+    assert_eq!(
+        block_on(world.servers.hand_memory(&wants, &|_| None)).unwrap().map(|handed| handed.memory_mb),
+        Ok(1024)
+    );
     assert_eq!(given(&world, "4096"), Some(job), "still first in line, and it reads the setting again");
     assert_eq!((production(&world), say_of(&world)), (on("s1", 4096), Some((revision, 4096))));
 }
@@ -329,53 +334,5 @@ fn a_prebuild_changes_no_figure_and_a_deploy_whose_prebuild_failed_ends_without_
     }
 }
 
-/// shop's production, live on s1, serves on `on` too, which has `memory_mb` in all.
-fn serves_on(world: &World, on: &str, memory_mb: u64, takes_memory: bool) {
-    let report = AgentReport { takes_memory, ..AgentReport::new("0.5.0", Some(memory_mb)) };
-    let made_at = world.clock.now();
-    block_on(world.servers.seen(&server(on), &TeamId::first(), &report, made_at)).unwrap();
-    let (team, project, phase) = (TeamId::first(), project().id, SpreadPhase::Starting);
-    let spread = Spread {
-        team,
-        project: project.clone(),
-        server: server(on),
-        memory_mb: 512,
-        phase,
-        made_at,
-        left_at: None,
-    };
-    assert!(block_on(world.servers.spread(spread, Timestamp::from_millis(0))).unwrap());
-    assert!(block_on(world.servers.advance_spread(&project, &server(on), SpreadEvent::Serve)).unwrap());
-}
-
-/// Decisions 0178 and 0029: each spread that ends for a deploy is in the log, with why.
-#[test]
-fn a_claim_says_which_spreads_the_deploys_memory_changed_and_why_one_ended() {
-    let (world, _) = live(8192, &[project()]);
-    serves_on(&world, "s2", 2048, true);
-    serves_on(&world, "s3", 1024, true);
-    serves_on(&world, "s4", 4096, false);
-    let (_, job) = deployed(&world, &project(), "main");
-    let ours = [shop("2048", "default")];
-    let claims =
-        || block_on(world.builds().claim_for(&server("s1"), &TeamId::first(), false, &ours, true)).unwrap();
-    let claim = claims();
-    assert_eq!(claim.job.map(|given| given.id), Some(job));
-    assert_eq!(claim.spreads.len(), 3, "s2 gets what the home has: {:?}", claim.spreads);
-    let entries =
-        claim.spreads.iter().filter_map(|its| its.entry(&TeamId::first(), &ours, world.clock.now()));
-    let said: Vec<_> = entries.map(|entry| (entry.by, entry.what, entry.why)).collect();
-    let left =
-        |on: &str, why: &str| ("weft".to_owned(), format!("shop's production leaves {on}"), why.to_owned());
-    assert_eq!(
-        said,
-        [
-            left("s3", "a deploy sets 2048 MB aside for it, and s3 has room for 1024 MB"),
-            left(
-                "s4",
-                "a deploy sets 2048 MB aside for it, and s4's agent is from before memory settings and would give it less"
-            ),
-        ]
-    );
-    assert_eq!(claims().spreads, [], "nothing is handed out");
-}
+#[path = "builds_ended_spreads_tests.rs"]
+mod ended_spreads;

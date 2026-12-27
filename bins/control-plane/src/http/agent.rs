@@ -11,7 +11,7 @@ use weft_domain::{
     BuildEnd, DeployUrls, EnvTarget, JobId, JobKind, LeaseError, OurDomains, Project, RevisionId, ServerId,
     TeamId, previous_commit,
 };
-use weft_ports::{ActivityStore, Heartbeat, JobQueueError, ServerStore};
+use weft_ports::{Heartbeat, JobQueueError, ServerStore};
 
 use super::agent_caller::AgentCaller;
 use super::agent_report::move_failed;
@@ -135,9 +135,8 @@ async fn claim_one<S: Stores>(
     bucket: bool,
 ) -> Result<Option<AssignedJob>, Failure> {
     let ours = state.projects().list(team).await?;
-    let mut claim = state.builds().claim_for(server, team, bucket, &ours, hello.runs).await?;
+    let mut claim = claim_announced(state, team, server, bucket, &ours, hello.runs).await?;
     crate::hooks::found_ended(state, std::mem::take(&mut claim.ended)).await;
-    tell_team(state, team, &claim, &ours).await;
     let Some(job) = claim.job else {
         return Ok(None);
     };
@@ -199,19 +198,27 @@ async fn claim_one<S: Stores>(
     Ok(Some(assigned.with_memory(memory).reached_at(told.urls, told.previous).with_github(told.github)))
 }
 
-/// Tells the team's other servers what `claim` left or changed for them, and its activity log of each spread that ended
-/// for the memory of a deploy.
-async fn tell_team<S: Stores>(state: &AppState<S>, team: &TeamId, claim: &Claim, ours: &[Project]) {
-    let now = state.clock.now();
-    for entry in claim.spreads.iter().filter_map(|changed| changed.entry(team, ours, now)) {
-        let what = entry.what.clone();
-        if let Err(error) = state.activity.record(entry).await {
-            tracing::error!(%team, what, %error, "the activity log does not say that a spread ended");
+/// The claim, its team's other servers told where it left or changed something for them. The spreads it had changed are
+/// changed also when it fails after that, and no later claim announces them.
+async fn claim_announced<S: Stores>(
+    state: &AppState<S>,
+    team: &TeamId,
+    server: &ServerId,
+    bucket: bool,
+    ours: &[Project],
+    runs: bool,
+) -> Result<Claim, Failure> {
+    let claimed = state.builds().claim_for(server, team, bucket, ours, runs).await;
+    let others_hear = match &claimed {
+        Ok(claim) => {
+            claim.queued_ahead || claim.new_app_waits || claim.deploy_waits || !claim.spreads.is_empty()
         }
-    }
-    if claim.queued_ahead || claim.new_app_waits || claim.deploy_waits || !claim.spreads.is_empty() {
+        Err(failed) => !failed.spreads.is_empty(),
+    };
+    if others_hear {
         state.changes.announce(Some(team)).await;
     }
+    Ok(claimed.map_err(|failed| failed.error)?)
 }
 
 /// `job`, claimed by `server` and not handed to it, for `why`: it ends as one its agent reports failed.

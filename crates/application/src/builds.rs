@@ -14,13 +14,14 @@ use weft_ports::{
     SpreadStore,
 };
 
+use crate::builds_figures::SpreadChanged;
 use crate::builds_kept::kept_message;
 use crate::deployments::{DeployError, Deployments, check};
 use crate::free_gate::PlanGate;
 use crate::offers::Offer;
 use crate::placing::{Placed, Placing, app_of, booked_away, ids_of};
 
-pub use crate::build_policy::{BuildPolicy, Claim};
+pub use crate::build_policy::{BuildPolicy, Claim, ClaimFailed};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum BuildError {
@@ -114,7 +115,7 @@ impl<
         team: &TeamId,
         ours: &[Project],
     ) -> Result<Option<Job>, BuildError> {
-        Ok(self.claim_for(server, team, false, ours, true).await?.job)
+        Ok(self.claim_for(server, team, false, ours, true).await.map_err(|failed| failed.error)?.job)
     }
 
     /// The next job for `server`, if there is one: the oldest build of an app placed on it, or of one new app it is the
@@ -133,6 +134,23 @@ impl<
         bucket: bool,
         ours: &[Project],
         runs: bool,
+    ) -> Result<Claim, ClaimFailed> {
+        let mut spreads = Vec::new();
+        match self.claim_changing(server, team, bucket, ours, runs, &mut spreads).await {
+            Ok(claim) => Ok(Claim { spreads, ..claim }),
+            Err(error) => Err(ClaimFailed { error, spreads }),
+        }
+    }
+
+    /// `claim_for`, which gives back what is put in `spreads` however this ends.
+    async fn claim_changing(
+        &self,
+        server: &ServerId,
+        team: &TeamId,
+        bucket: bool,
+        ours: &[Project],
+        runs: bool,
+        spreads: &mut Vec<SpreadChanged>,
     ) -> Result<Claim, BuildError> {
         let projects = &ids_of(ours);
         let mut ended = self.expire().await?;
@@ -170,13 +188,13 @@ impl<
             closed,
             passed,
         };
-        let (mut given, mut spreads) = (None, Vec::new());
+        let mut given = None;
         // A job closed with no work as it is claimed makes way for the next, and so does a deploy its server has no room
         // for: at most every job that waited.
         for _ in 0..=waiting.len() {
             self.place_new_app(&mut offer, team, ours, &records, bucket).await?;
             let Some(next) = offer.next(now) else { break };
-            let Some(claimed) = self.take(&mut offer, next, ours, &mut spreads).await? else { continue };
+            let Some(claimed) = self.take(&mut offer, next, (team, ours), spreads).await? else { continue };
             given = self.settle(server, claimed, &offer.ahead, &mut ended).await?;
             if given.is_some() {
                 break;
@@ -186,11 +204,12 @@ impl<
             given = self.help(&offer, projects, &records, bucket).await?;
         }
         let queued_ahead = offer.ahead.queued;
-        let Some(job) = given else { return Ok(Claim { queued_ahead, ended, spreads, ..Claim::default() }) };
+        let Some(job) = given else { return Ok(Claim { queued_ahead, ended, ..Claim::default() }) };
         let built_ahead = offer.ahead.built.contains(&job.id);
         let helped = self.has_a_helper(server, &records, bucket);
         let (new_app_waits, deploy_waits) = self.left_for_others(server, projects, &job, helped).await;
-        Ok(Claim { job: Some(job), queued_ahead, new_app_waits, deploy_waits, built_ahead, ended, spreads })
+        let job = Some(job);
+        Ok(Claim { job, queued_ahead, new_app_waits, deploy_waits, built_ahead, ended, ..Claim::default() })
     }
 
     pub async fn renew(&self, job: &JobId, server: &ServerId) -> Result<(), BuildError> {

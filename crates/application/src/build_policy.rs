@@ -25,6 +25,15 @@ pub struct Claim {
     pub spreads: Vec<crate::builds_figures::SpreadChanged>,
 }
 
+/// A claim that failed on its way, and what it had changed by then for the team's other servers.
+#[derive(Debug, thiserror::Error)]
+#[error("{error}")]
+pub struct ClaimFailed {
+    pub error: crate::BuildError,
+    /// As in `Claim`: those stand, and no later claim changes them again.
+    pub spreads: Vec<crate::builds_figures::SpreadChanged>,
+}
+
 /// How builds are leased: how long a lease lasts, how often a build is tried, how long it may take.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BuildPolicy {

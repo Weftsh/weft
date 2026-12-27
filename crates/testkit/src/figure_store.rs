@@ -89,7 +89,7 @@ async fn hands(store: &impl ServerStore, n: u64, figure: &str) -> Result<u64, No
 
 /// The figure the deploy `wants` names is handed out with.
 async fn handed(store: &impl ServerStore, wants: &Wants) -> Result<u64, NotHanded> {
-    store.hand_memory(wants).await.unwrap().map(|handed| handed.memory_mb)
+    store.hand_memory(wants, &|_| None).await.unwrap().map(|handed| handed.memory_mb)
 }
 
 /// What is set aside for `name`, and the deploy that has the say with its figure.
@@ -211,10 +211,13 @@ pub async fn hands_nothing_to_a_server_the_app_is_not_on(store: &(impl ServerSto
     shop_beside(store, 4096).await;
     calls(store, "srv_2", Some(4096), true).await;
     let elsewhere = Wants { server: server("srv_2"), ..wants("shop", 5, "2048") };
-    assert_eq!(store.hand_memory(&elsewhere).await.unwrap(), Err(NotHanded::NotThere));
-    assert_eq!(store.hand_memory(&wants("blog", 5, "2048")).await.unwrap(), Err(NotHanded::NotThere));
+    assert_eq!(store.hand_memory(&elsewhere, &|_| None).await.unwrap(), Err(NotHanded::NotThere));
+    assert_eq!(
+        store.hand_memory(&wants("blog", 5, "2048"), &|_| None).await.unwrap(),
+        Err(NotHanded::NotThere)
+    );
     let preview = Wants { environment: EnvTarget::Preview, ..wants("shop", 5, "2048") };
-    assert_eq!(store.hand_memory(&preview).await.unwrap(), Err(NotHanded::NotThere));
+    assert_eq!(store.hand_memory(&preview, &|_| None).await.unwrap(), Err(NotHanded::NotThere));
     assert_eq!(has(store, "shop").await, (512, None));
 }
 

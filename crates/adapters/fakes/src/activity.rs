@@ -2,19 +2,20 @@
 //! is written with its entry.
 
 use std::collections::BTreeMap;
-use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex};
 
 use weft_domain::{Activity, AlertAddress, EmailAddress, TeamAlertSettings, TeamId, Timestamp, without_nul};
 use weft_ports::{ActivityStore, ActivityStoreError};
 
 use crate::lock;
 
-#[derive(Debug, Default)]
+/// Every clone is the same log.
+#[derive(Debug, Clone, Default)]
 pub struct MemoryActivity(
-    pub(crate) Mutex<Log>,
+    pub(crate) Arc<Mutex<Log>>,
     /// Whether the next word is not written (`fail_next_word`).
-    pub(crate) AtomicBool,
+    pub(crate) Arc<AtomicBool>,
 );
 
 #[derive(Debug, Default)]

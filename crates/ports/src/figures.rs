@@ -3,9 +3,12 @@
 
 use std::future::Future;
 
-use weft_domain::{AppSay, EnvTarget, Handed, NotHanded, ProjectId, RevisionId, Wants};
+use weft_domain::{AppSay, EnvTarget, Handed, NotHanded, ProjectId, RevisionId, SpreadStep, Wants};
 
-use crate::ServerStoreError;
+use crate::{ServerStoreError, Word};
+
+/// What a team is told of what a deploy changed of one of its spreads, if anything.
+pub type WordOfSpread<'a> = &'a (dyn Fn(&SpreadStep) -> Option<Word> + Send + Sync);
 
 /// What a deploy gets as it is handed out, and who has the say since.
 ///
@@ -15,7 +18,9 @@ use crate::ServerStoreError;
 ///   each spread that starts or serves and its server. It answers what it did (decision 1028): the figure the deploy is
 ///   handed out with, and which spreads got another or ended, a starting one gone and a serving one leaving; or why it is
 ///   not handed out, and then nothing is written. So of apps that ask at once for a server's last room one gets it, and
-///   no placement, booking or spread is judged between the look for room and what is set aside.
+///   no placement, booking or spread is judged between the look for room and what is set aside. What `word` says of each
+///   spread it changed is written in that step too, in the activity log the same store keeps, all or none
+///   (`specs/tla/SpreadEnded.tla`): no later one finds that spread to end, so none could tell of it.
 /// - `settle_memory` sets aside for an app the figure of `live`, the deploy of it that the caller found live, where
 ///   `weft_domain::AppMemory::settled` says so, and for its spreads that start or serve, in one step with every read it
 ///   is judged by. Whether it changed anything: of callers that take it at once one is told so. It never sets more aside.
@@ -31,6 +36,7 @@ pub trait FigureStore: Send + Sync {
     fn hand_memory(
         &self,
         wants: &Wants,
+        word: WordOfSpread<'_>,
     ) -> impl Future<Output = Result<Result<Handed, NotHanded>, ServerStoreError>> + Send;
 
     fn settle_memory(

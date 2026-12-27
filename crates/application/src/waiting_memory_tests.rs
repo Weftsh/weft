@@ -17,7 +17,11 @@ const PREVIEWS_SHORT: &str = "shop's previews need 2048 MB, and srv_1, where the
 struct Unasked;
 
 impl FigureStore for Unasked {
-    async fn hand_memory(&self, _: &Wants) -> Result<Result<Handed, NotHanded>, ServerStoreError> {
+    async fn hand_memory(
+        &self,
+        _: &Wants,
+        _: weft_ports::WordOfSpread<'_>,
+    ) -> Result<Result<Handed, NotHanded>, ServerStoreError> {
         panic!("a list hands nothing out")
     }
     async fn settle_memory(
@@ -82,7 +86,7 @@ fn handed(world: &World, figure: &str, deploy: &Revision) -> Result<u64, NotHand
         made_at: queue.waiting_for(&deploy.id).unwrap().created_at,
         figures: ours(figure)[0].memory,
     };
-    block_on(world.servers.hand_memory(&wants)).unwrap().map(|handed| handed.memory_mb)
+    block_on(world.servers.hand_memory(&wants, &|_| None)).unwrap().map(|handed| handed.memory_mb)
 }
 
 /// A drain takes shop's production from `srv_1` to `srv_2`, where it holds what the app has.

@@ -80,7 +80,7 @@ async fn says(store: &impl ServerStore, id: &str, memory_mb: u64, takes_memory: 
 }
 
 /// `shop` on srv_1, whose agent takes figures and last called before the cutoff, with `memory_mb` set aside of 4096.
-async fn shop_with(store: &impl ServerStore, memory_mb: u64) {
+pub(crate) async fn shop_with(store: &impl ServerStore, memory_mb: u64) {
     let report = AgentReport { takes_memory: true, ..AgentReport::new("0.1.0", Some(4096)) };
     store.seen(&server("srv_1"), &ours(), &report, at(10)).await.unwrap();
     let (project, environment, server) = (project("shop"), EnvTarget::Production, server("srv_1"));
@@ -89,29 +89,38 @@ async fn shop_with(store: &impl ServerStore, memory_mb: u64) {
 }
 
 /// `shop` spreads to `on`, which has `memory_mb` in all, and serves there.
-async fn serves_on(store: &(impl ServerStore + SpreadStore), on: &str, memory_mb: u64, takes_memory: bool) {
+pub(crate) async fn serves_on(
+    store: &(impl ServerStore + SpreadStore),
+    on: &str,
+    memory_mb: u64,
+    takes_memory: bool,
+) {
     says(store, on, memory_mb, takes_memory).await;
     assert!(spread(store, "shop", on, 5).await, "{on}");
     assert!(step(store, "shop", on, SpreadEvent::Serve).await, "{on}");
 }
 
 /// `on` asks for deploy `n` of `shop`, made at `n`, whose project says `figure`.
-async fn hands_on(
-    store: &impl ServerStore,
-    on: &str,
-    n: u64,
-    figure: &str,
-) -> Result<(u64, Vec<SpreadStep>), NotHanded> {
+pub(crate) fn wants_on(on: &str, n: u64, figure: &str) -> Wants {
     let production = MemoryFigure::parse(figure).unwrap();
-    let wants = Wants {
+    Wants {
         project: project("shop"),
         environment: EnvTarget::Production,
         server: server(on),
         deploy: deploy(n),
         made_at: at(n),
         figures: MemoryFigures { production, ..MemoryFigures::default() },
-    };
-    let handed = store.hand_memory(&wants).await.unwrap();
+    }
+}
+
+/// What that deploy is handed out with, and what it changes of the spreads.
+async fn hands_on(
+    store: &impl ServerStore,
+    on: &str,
+    n: u64,
+    figure: &str,
+) -> Result<(u64, Vec<SpreadStep>), NotHanded> {
+    let handed = store.hand_memory(&wants_on(on, n, figure), &|_| None).await.unwrap();
     handed.map(|Handed { memory_mb, spreads, .. }| (memory_mb, spreads))
 }
 
@@ -128,14 +137,14 @@ async fn settles(store: &impl ServerStore, n: u64) -> bool {
 }
 
 /// What `shop` has set aside on each server, its home first, then each spread's by server, with its phase.
-async fn has(store: &(impl ServerStore + SpreadStore)) -> (u64, Vec<(String, SpreadPhase, u64)>) {
+pub(crate) async fn has(store: &(impl ServerStore + SpreadStore)) -> (u64, Vec<(String, SpreadPhase, u64)>) {
     let home = store.placements_of(&[project("shop")]).await.unwrap().remove(0).memory_mb;
     let mut spreads = store.spreads().await.unwrap();
     spreads.sort_by(|a, b| a.server.cmp(&b.server));
     (home, spreads.into_iter().map(|s| (s.server.to_string(), s.phase, s.memory_mb)).collect())
 }
 
-fn on(server: &str, phase: SpreadPhase, memory_mb: u64) -> (String, SpreadPhase, u64) {
+pub(crate) fn on(server: &str, phase: SpreadPhase, memory_mb: u64) -> (String, SpreadPhase, u64) {
     (server.to_owned(), phase, memory_mb)
 }
 

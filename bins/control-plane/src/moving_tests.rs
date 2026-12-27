@@ -130,7 +130,7 @@ async fn sets_less_aside_in_a_team_with_no_move_no_drain_and_no_spread_and_its_h
 
     let changes = state.changes.subscribe_all();
     assert_eq!(step_every_team(&state).await, [], "nobody has the say");
-    state.servers.hand_memory(&wants).await.unwrap().unwrap();
+    state.servers.hand_memory(&wants, &|_| None).await.unwrap().unwrap();
     assert_eq!((step_every_team(&state).await, aside().await), (vec![], 512), "it is not live yet");
     assert!(!changes.has_changed().unwrap());
     // Without the step a report takes, as when a move held room or the store failed just then.
