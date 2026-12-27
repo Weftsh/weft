@@ -179,3 +179,6 @@ fn a_late_word_of_an_ended_plan_brings_back_no_customer_that_is_gone() {
     let customer = block_on(world.plan().billing(&world.team)).unwrap().customer;
     assert_eq!(customer.as_deref(), Some("cus_credited"));
 }
+
+#[path = "billing_pass_tests.rs"]
+mod pass;
