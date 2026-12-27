@@ -6,12 +6,13 @@ use std::time::Duration;
 use axum::body::Body;
 use hyper::Request;
 use hyper::body::Incoming;
-use serde_json::json;
+use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use weft_testkit::TempDir;
 
 use super::*;
+use crate::state::tests::{once_another_has_read, while_another_reads};
 use crate::stopping::Stop;
 
 fn ip(text: &str) -> IpAddr {
@@ -83,6 +84,27 @@ fn whoever_carries_other_peoples_visitors_is_never_closed() {
         let held: Vec<_> = (0..5).filter_map(|_| let_in(&state, ip(address))).collect();
         assert_eq!(held.len(), 5, "{who}");
     }
+}
+
+/// An edge server just added brings every visitor's connection from its one address.
+#[test]
+fn a_server_a_change_another_caller_is_reading_adds_is_never_closed() {
+    let (dir, state) = router(1);
+    let (added, stranger) = ("203.0.113.30", "203.0.113.31");
+    let _held = [added, stranger].map(|address| let_in(&state, ip(address)).unwrap());
+    let write = |table: Value| std::fs::write(dir.path().join("routes.json"), table.to_string()).unwrap();
+    let key = "03".repeat(32);
+    for table in [
+        json!({"routes": [], "forwarders": [added]}),
+        json!({"routes": [], "routers": [{"id": "srv_3", "address": added, "router_key": key}]}),
+    ] {
+        write(json!({"routes": []}));
+        assert!(let_in(&state, ip(added)).is_none(), "not listed yet");
+        write(table);
+        assert!(once_another_has_read(&state, || let_in(&state, ip(added)).is_some()));
+    }
+    let unlisted = while_another_reads(&state, || let_in(&state, ip(stranger)).is_some());
+    assert_eq!(unlisted, Some(false), "whom no table lists, with no wait once it is read");
 }
 
 /// Asks the router at `address` for a page: the first line of its answer, or none when it closed the connection.
