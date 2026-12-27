@@ -3,17 +3,19 @@
 //! connections are busy with while nobody does anything. A connection is busy for each statement (a `BEGIN` and a
 //! `COMMIT` too) and for each ping it is given back with (decision 0244), so both are counted.
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::http::{Method as Verb, header};
 use serde_json::{Value, json};
-use weft_adapter_fakes::MemoryDns;
+use weft_adapter_fakes::{FakeStripe, MemoryDns, PLAN_PRICE};
 use weft_adapter_postgres::Shares;
 use weft_contracts::weft_lines::WEFT_LINES_ROUTE;
 use weft_contracts::{AGENT_ROUTES, Method, VERSION};
-use weft_domain::{MinuteTotals, RevisionId, RevisionStatus, ServerId, TeamId};
+use weft_domain::{MinuteTotals, PlanStanding, RevisionId, RevisionStatus, ServerId, TeamBilling, TeamId};
 use weft_ports::{MINUTE_MS, ServerStore};
 
+use super::super::billing::tests::SECRET;
 use super::super::session_tests::send;
 use super::relay::{Counted, Relay, Trip, new_database, run};
 use super::{teams, verdict_in};
@@ -37,17 +39,23 @@ const DELIVERIES: Route = (Method::Post, "/v1/agent/deliveries/claim");
 
 /// The claim that is held while a build of the team waits that its server cannot take.
 const WHILE_ONE_WAITS: &str = "a claim held while a build waits";
+/// The same where the control plane bills, and the team's plan is on.
+const WHILE_ONE_WAITS_BILLED: &str = "the same with a plan on";
+/// How many builds wait during each of the two: as many cost what one does.
+const WAITING: [usize; 2] = [1, 20];
 
 /// Each call a server repeats, with what it costs for a team of 1 server and 1 project, and of 50 and 50. A report names
 /// every app of the team. Three still keep what it says project by project, so they cost more for fifty: the disk's
 /// measures until #1100, the minutes until #1101 and the log lines until #1102.
 ///
 /// Of what a held claim costs, one statement is its look, one its key's check and one the switch for log lines. The other
-/// seven are the heartbeat and the agent's release, which #1062 makes one statement each.
-const AGENT_CALLS: [Call; 12] = [
+/// seven are the heartbeat and the agent's release, which #1062 makes one statement each. While a
+/// build waits that is not its server's to take, two reads more say so, and a third what the team's plan is.
+const AGENT_CALLS: [Call; 13] = [
     ("the routing table", (Method::Get, "/v1/agent/routes"), (2, 2), (2, 2)),
     ("a held claim", CLAIM, (10, 8), (10, 8)),
-    (WHILE_ONE_WAITS, CLAIM, (29, 26), (29, 26)),
+    (WHILE_ONE_WAITS, CLAIM, (12, 10), (12, 10)),
+    (WHILE_ONE_WAITS_BILLED, CLAIM, (13, 11), (13, 11)),
     ("a held deliveries claim", DELIVERIES, (2, 2), (2, 2)),
     ("the apps' states", weft_contracts::APPS_ROUTE, (10, 7), (10, 7)),
     ("metrics", (Method::Post, "/v1/agent/metrics"), (7, 5), (203, 103)),
@@ -93,7 +101,7 @@ async fn each_call_a_server_repeats_makes_its_numbers_for_a_team_of_fifty() {
 
 #[test]
 fn an_idle_turn_is_the_table_a_held_claim_and_a_held_deliveries_claim() {
-    let [table, claim, _, deliveries, ..] = AGENT_CALLS;
+    let [table, claim, _, _, deliveries, ..] = AGENT_CALLS;
     let turn = [table, claim, deliveries];
     let sum = |of: fn(Call) -> Cost| turn.map(of).iter().map(|(statements, pings)| statements + pings).sum();
     let (one, fifty): (usize, usize) = (sum(|call| call.2), sum(|call| call.3));
@@ -132,33 +140,52 @@ async fn hold(size: usize, late: Duration, numbers: fn(Call) -> Cost) {
     run(&database, nothing_waits).await;
     let mut wrong = String::new();
     println!("a server of a team of {size}: statements and pings");
-    let mut waiting = Vec::new();
+    let plan = TeamBilling {
+        standing: PlanStanding::Active,
+        ..TeamBilling::new(TeamId::parse("team_octocat").unwrap())
+    };
+    weft_testkit::billing_store::save(&*state.billing, &plan).await;
     for row in AGENT_CALLS {
         let ((call, route, ..), (statements, pings)) = (row, numbers(row));
-        if call == WHILE_ONE_WAITS {
-            waiting = teams::deployed(&state, teams::PROJECT, 3).await;
+        let waits = [WHILE_ONE_WAITS, WHILE_ONE_WAITS_BILLED].contains(&call);
+        for many in if waits { &WAITING[..] } else { &[0] } {
+            let waiting = previews_that_wait(&state, *many).await;
+            let made = count(&database, size, late, call, route).await;
+            if waits {
+                still_wait(&state, &waiting).await;
+                run(&database, nothing_waits).await;
+            }
+            println!("{call:>32} {:>3} {:>3}", made.trips.len(), made.pings);
+            let name = format!("{call} ({}) of a team of {size}, {many} waiting", route.1);
+            let counted =
+                [("trips to the database", made.trips.len(), statements), ("pings", made.pings, pings)];
+            wrong.extend(counted.into_iter().filter_map(|of| verdict_in("AGENT_CALLS", &name, of, &made)));
         }
-        let made = count(&database, size, late, call, route).await;
-        if call == WHILE_ONE_WAITS {
-            still_waits(&state, &waiting).await;
-            run(&database, nothing_waits).await;
-        }
-        println!("{call:>32} {:>3} {:>3}", made.trips.len(), made.pings);
-        let name = format!("{call} ({}) of a team of {size}", route.1);
-        let counted = [("trips to the database", made.trips.len(), statements), ("pings", made.pings, pings)];
-        wrong.extend(counted.into_iter().filter_map(|of| verdict_in("AGENT_CALLS", &name, of, &made)));
     }
     assert!(wrong.is_empty(), "{wrong}");
 }
 
-/// Without a build that waits to the end, `WHILE_ONE_WAITS` would be `a held claim` once more. One a server took is not
+/// Deploys `many` branches of `teams::PROJECT`, whose previews no server takes.
+async fn previews_that_wait(state: &AppState<Postgres>, many: usize) -> Vec<RevisionId> {
+    let team = TeamId::parse("team_octocat").unwrap();
+    let project = state.projects().get(&team, teams::PROJECT).await.unwrap();
+    let mut waiting = Vec::new();
+    for i in 0..many {
+        let (revision, _) =
+            state.builds().deploy(&project, &format!("feature/waits-{i}"), None).await.unwrap();
+        waiting.push(revision.id);
+    }
+    waiting
+}
+
+/// Without builds that wait to the end, `WHILE_ONE_WAITS` would be `a held claim` once more. One a server took is not
 /// told here but by its answer, which is then not empty.
-async fn still_waits(state: &AppState<Postgres>, builds: &[RevisionId]) {
+async fn still_wait(state: &AppState<Postgres>, builds: &[RevisionId]) {
     let team = TeamId::parse("team_octocat").unwrap();
     let project = state.projects().get(&team, teams::PROJECT).await.unwrap().id;
     let revisions = state.deployments().list(&project).await.unwrap().revisions;
     let waits = revisions.iter().filter(|r| builds.contains(&r.id) && r.status == RevisionStatus::Building);
-    assert_eq!(waits.count(), 1, "{WHILE_ONE_WAITS}: no build waited to the end: {revisions:?}");
+    assert_eq!(waits.count(), builds.len(), "{WHILE_ONE_WAITS}: not all waited to the end: {revisions:?}");
 }
 
 /// What `call` costs srv_octocat_0, but for the statements a connection prepares as it first runs them: which one gets
@@ -168,7 +195,10 @@ async fn count(database: &str, size: usize, late: Duration, call: &str, (method,
     let relay = Relay::late(database, late).await;
     // One opened while a call waits is given back unused where another was back first, and its pings would be the call's.
     let shares = Shares::default().all_kept();
-    let state = teams::hosted(&relay.url, shares).await;
+    let mut state = teams::hosted(&relay.url, shares).await;
+    if call == WHILE_ONE_WAITS_BILLED {
+        state = state.with_stripe(Arc::new(FakeStripe::default()), SECRET, PLAN_PRICE);
+    }
     let (key, kept) = (teams::key_of(&state, SERVER), shares.kept());
     // Only a batch of Weft's own lines is from a server that is switched on: a claim of such a one is answered with more.
     let (team, server) = (TeamId::parse("team_octocat").unwrap(), ServerId::parse(SERVER).unwrap());

@@ -114,3 +114,15 @@ has not moved, and then the look is all that the queue and the table cost, with 
 claim goes on as before, and the table is read again after it, in one statement too, as the claim may have placed an app
 or ended a build. A lease of another team's that ran out with attempts left is not asked about: it is that team's to hand
 on, and while its servers are all away it would have every claim of every team go on for nothing.
+
+Changed 27 December 2026 (#1065): so is a look while a build waits that the server cannot take, but for at most three
+statements more. One preview that no server takes had every server of its team go through all of a claim, about a dozen
+statements, with each look for as long as it waited. Now such a look first reads what `projects.list` reads (one
+statement), which of the builds that wait are of a removed deployment, and, where the control plane bills, the team's plan
+(`bins/control-plane/src/http/anything_here.rs`); with no plan on, the team's live apps are read too. All are read after
+the claim has subscribed, so what changes after them wakes it. Where nothing was removed, the plan holds nothing back and
+`WhereTo::nothing_for` says "nothing", the look is over: nothing is written, and the table it read is the one compared.
+Otherwise the claim goes on, as it does at once where a lease ran out or an ended build is untold. So a build that can be
+handed out costs those statements once more, as it is. `nothing_for` may only ever say "nothing" when it is sure, whatever
+it costs to go through the claim in vain: a claim wrongly left out is a build that waits for good, since no change comes
+to wake it. A read that fails is a 503.
