@@ -6,6 +6,7 @@
   turnaround.py logs PROJECT HOST PATH            a request through the router, until `weft logs` has its line
 
 The CLI is $W (`source tools/e2e/env.sh` sets it; export it too), with the operator's token from the environment.
+ROUTER is another server's router, `http://127.0.0.2:8080` for srv_b's.
 """
 
 import json
@@ -17,7 +18,7 @@ import urllib.request
 import uuid
 
 W = os.environ["W"]
-ROUTER = "http://127.0.0.1:8080"
+ROUTER = os.environ.get("ROUTER", "http://127.0.0.1:8080")
 
 
 def weft(*args):
