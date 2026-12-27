@@ -17,6 +17,8 @@
 # own, so the e2e stack can stay up beside it. Logs go to target/zap-scan/log. Needs git, python3, openssl, curl, ss.
 set -eEuo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck source=tools/lib/e2e-stop.sh
+. "$ROOT/tools/lib/e2e-stop.sh"
 U=${WEFT_ZAP_DIR:-$ROOT/target/zap-scan}
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$ROOT/target}
 ZAP_IMAGE=${ZAP_IMAGE:-ghcr.io/zaproxy/zaproxy:2.16.1}
@@ -56,9 +58,10 @@ cleanup() {
   set +e
   for pid in "${PIDS[@]}"; do kill "$pid" 2> /dev/null; done
   for pid in "${PIDS[@]}"; do while kill -0 "$pid" 2> /dev/null && [ "$(cut -d' ' -f3 "/proc/$pid/stat" 2> /dev/null)" != Z ]; do sleep 0.1; done; done
-  for pid in $(pgrep -u "$(id -u)" . 2> /dev/null); do
-    case "$(readlink "/proc/$pid/cwd" 2> /dev/null)" in "$D"/*) kill "$pid" 2> /dev/null || true ;; esac
-  done
+  # shellcheck disable=SC2046
+  while read -r pid cwd; do
+    case "$cwd" in "$D"/*) kill "$pid" 2> /dev/null || true ;; esac
+  done < <(weft_e2e_folders $(pgrep -u "$(id -u)" . 2> /dev/null) || true)
   if [ "$status" = 0 ]; then rm -rf "$R"; else echo "the run's folder is kept for reading: $R" >&2; fi
 }
 trap cleanup EXIT

@@ -29,6 +29,8 @@ set -eEuo pipefail
 # Two at least: the scenario installs N-2 and upgrades it to N-1, then to N, as the PRD's testing strategy asks.
 [ $# -ge 2 ] || { echo "usage: $0 <ref> <ref>... (two releases before this tree at least, oldest first)" >&2; exit 2; }
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck source=tools/lib/e2e-stop.sh
+. "$ROOT/tools/lib/e2e-stop.sh"
 for ref in "$@"; do
   git -C "$ROOT" rev-parse --verify --quiet "$ref^{commit}" > /dev/null || { echo "no such commit: $ref" >&2; exit 2; }
   # An agent from before 7cbe262 cannot take a release itself (decision 0069): only installing it again moves it.
@@ -114,9 +116,10 @@ cleanup() {
       runc --root "$D/containers/state" delete --force "$id" 2> /dev/null || true
     done
   fi
-  for pid in $(pgrep -u "$(id -u)" . 2> /dev/null); do
-    case "$(readlink "/proc/$pid/cwd" 2> /dev/null)" in "$D"/*) kill "$pid" 2> /dev/null || true ;; esac
-  done
+  # shellcheck disable=SC2046
+  while read -r pid cwd; do
+    case "$cwd" in "$D"/*) kill "$pid" 2> /dev/null || true ;; esac
+  done < <(weft_e2e_folders $(pgrep -u "$(id -u)" . 2> /dev/null) || true)
   if [ -d "$R/pg/data" ]; then as_pg "$PGBIN/pg_ctl" -D "$R/pg/data" -m fast -w -s stop 2> /dev/null || true; fi
   cp "$R/pg/log" "$LOG/postgres.log" 2> /dev/null || true
   if [ "$status" = 0 ]; then rm -rf "$R"; else echo "the run's folder is kept for reading: $R" >&2; fi
