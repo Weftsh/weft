@@ -12,7 +12,7 @@ curl -H "Host: $(host busy.weft.localhost)" http://127.0.0.1:8080/burn   # a wor
 $W activity          # within about four minutes: spreading busy's production from srv_a to srv_b
 $W servers list      # srv_b: busy (spread from srv_a); 1 running
 $W deployments list busy                                         # running on srv_a and srv_b
-# an A query for busy.weft.localhost to the control plane's name server, 127.0.0.1:5353: 127.0.0.1 and 127.0.0.2
+# an A query for $(host busy.weft.localhost) to the control plane's name server, 127.0.0.1:5353: 127.0.0.1 and 127.0.0.2
 curl -H "Host: $(host busy.weft.localhost)" http://127.0.0.1:8080/calm   # and on 127.0.0.2:8080
 $W activity          # about four minutes on: busy's production leaves srv_b
 $W servers list      # srv_b: busy (spread from srv_a, leaving), and ten minutes on nothing

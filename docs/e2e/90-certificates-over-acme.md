@@ -11,6 +11,7 @@ them.
 ```sh
 rm -f $WEFT_E2E/data-a/acme-account.json; mv $WEFT_E2E/data-a/certs/* elsewhere/   # a server's first start
 WEFT_E2E_MEMORY_MB=4096 WEFT_E2E_HTTPS=1 WEFT_E2E_ACME=1 tools/e2e/up.sh; cat $WEFT_E2E/acme.log
+source tools/e2e/env.sh
 H=$(host main--shop.preview.weft.localhost)
 curl --noproxy '*' --cacert $WEFT_E2E/ca/ca.pem --resolve $H:8443:127.0.0.1 \
   https://$H:8443/      # and a production host, and another preview
