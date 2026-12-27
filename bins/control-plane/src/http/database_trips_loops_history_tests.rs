@@ -14,8 +14,34 @@ type Blocks = BTreeMap<String, u64>;
 /// Each loop with a statement that does go through them, and the open issues that mend it. It only gets shorter.
 const GROWS: [(&str, &[u32]); 0] = [];
 
-/// How many deployments each project made before the one it serves: a short history, and a long one.
-const HISTORIES: [u32; 2] = [10, 400];
+/// How many deployments each project made before the one it serves: a short history, and a long one. The short one is long
+/// enough that Postgres reads a few deployments of each project through an index with both. With 10 all of them are 16
+/// pages, and it read those instead: a right read was 16 blocks, then 302, and refused. With 200 one of two a project was.
+const HISTORIES: [u32; 2] = [400, 1600];
+
+/// A statement no loop makes, asked beside them.
+struct Known {
+    what: &'static str,
+    /// `IDS` stands for the newest deployments of every project, `each` of them.
+    sql: &'static str,
+    each: usize,
+    refused: bool,
+}
+
+/// That what goes through the history is refused, and only that: reads by primary key, as a pass makes that asks once for
+/// every team, and one that walks every deployment by its `seq` to find that none waits (#1308).
+const KNOWN: [Known; 3] = [
+    Known { what: "(what is served)", sql: BY_KEY, each: 1, refused: false },
+    Known { what: "(and the one before)", sql: BY_KEY, each: 2, refused: false },
+    Known {
+        what: "(a walk through all)",
+        sql: "SELECT id FROM revisions WHERE removed_at IS NOT NULL AND bucket_last_at IS NULL AND id <> ALL (IDS) \
+              ORDER BY seq LIMIT 50",
+        each: 1,
+        refused: true,
+    },
+];
+const BY_KEY: &str = "SELECT id, status FROM revisions WHERE id = ANY(IDS)";
 
 /// Two teams of fifty: with fewer projects a pass over every deployment is too few blocks to tell from none.
 const TEAMS: (usize, usize) = (2, 50);
@@ -31,7 +57,7 @@ const PASSES: [usize; 2] = [3, 20];
 /// The same database has first the one history and then the other. Two made alike are not alike: how their rows lie decides
 /// how Postgres reads the small tables, and in 7 runs of 18 a statement that asks for no deployment was refused.
 #[tokio::test]
-async fn no_pass_reads_more_for_projects_that_deployed_four_hundred_times() {
+async fn no_pass_reads_more_for_projects_that_deployed_more() {
     let database = new_database("loops_history").await;
     // Otherwise a connection makes other plans from a statement's sixth run on, and which one a pass gets is chance.
     let name = database.rsplit('/').next().unwrap();
@@ -45,9 +71,12 @@ async fn no_pass_reads_more_for_projects_that_deployed_four_hundred_times() {
         world.becomes(Now::of(alike[0])).await;
         // Or Postgres does it by itself between the two histories, and may read a table another way from then on.
         run(&database, "VACUUM (ANALYZE)").await;
-        let short = passes(&world, &counts, alike, HISTORIES[0], &[]).await;
-        let long = passes(&world, &counts, alike, HISTORIES[1], &short).await;
-        both.extend(alike.iter().zip(short.into_iter().zip(long)));
+        // How the teams are is nothing to them: once is enough.
+        let known = if both.is_empty() { &KNOWN[..] } else { &[] };
+        let short = passes(&world, &counts, (alike, known), HISTORIES[0], &[]).await;
+        let long = passes(&world, &counts, (alike, known), HISTORIES[1], &short).await;
+        let asked = alike.iter().copied().chain(known.iter().map(|known| known.what));
+        both.extend(asked.zip(short.into_iter().zip(long)));
     }
     let words = counts.words().await;
     let mut wrong = String::new();
@@ -56,50 +85,82 @@ async fn no_pass_reads_more_for_projects_that_deployed_four_hundred_times() {
         assert!(!short.is_empty() && !long.is_empty(), "Postgres counted no statement of the {name} loop");
         let sum = |blocks: &Blocks| blocks.values().sum::<u64>();
         println!("{name:>27} {:>6} {:>6}", sum(&short), sum(&long));
-        let mended_by = GROWS.iter().find(|(grows, _)| grows == name).map(|(_, issues)| *issues);
-        wrong.extend(verdict(name, &grown(&short, &long), mended_by));
+        let grown = grown(&short, &long);
+        if let Some(known) = KNOWN.iter().find(|known| known.what == name) {
+            assert_eq!(
+                !grown.is_empty(),
+                known.refused,
+                "{name}, a read this test should know: {short:?}, then {long:?}"
+            );
+            continue;
+        }
+        let mended_by = GROWS.iter().find(|(grows, _)| *grows == name).map(|(_, issues)| *issues);
+        wrong.extend(verdict(name, &grown, mended_by));
     }
     assert!(wrong.is_empty(), "{wrong}");
 }
 
-/// What one pass of each of the loops called `names` touches where each project made `deployments` before the one it
-/// serves. `short` is what it touched with fewer.
+/// What one pass of each of the loops called `names` touches, and then each statement in `known`, where each project made
+/// `deployments` before the one it serves. `short` is what they touched with fewer.
 async fn passes(
     world: &World,
     counts: &Counts,
-    names: &[&str],
+    (names, known): (&[&str], &[Known]),
     deployments: u32,
     short: &[Blocks],
 ) -> Vec<Blocks> {
-    deployed_before(&counts.database, deployments).await;
+    let database = &counts.database;
+    deployed_before(database, deployments).await;
     let mut touched = Vec::new();
-    for (nth, name) in names.iter().enumerate() {
+    for name in names {
         // Its connections have its statements prepared after this, as they have once it runs.
         world.count(name).await;
-        let mut fewest = Blocks::new();
-        let mut before = counts.read().await;
-        for made in 1..=PASSES[1] {
+        let pass = async || {
             world.pass(name).await;
             world.all_given_back().await;
-            let after = counts.read().await;
-            for (statement, blocks) in since(&before, &after) {
-                fewest.entry(statement).and_modify(|few| *few = blocks.min(*few)).or_insert(blocks);
-            }
-            before = after;
-            let seems_to_grow = short.get(nth).is_some_and(|short| !grown(short, &fewest).is_empty());
-            if made >= PASSES[0] && !seems_to_grow {
-                break;
-            }
-        }
-        touched.push(fewest);
+        };
+        touched.push(fewest(counts, short.get(touched.len()), pass).await);
+    }
+    for Known { sql, each, refused, .. } in known {
+        let newest = format!(
+            "SELECT array_agg(id) FROM (SELECT id, row_number() OVER (PARTITION BY project ORDER BY seq DESC) AS nth \
+             FROM revisions) r WHERE nth <= {each}"
+        );
+        let ids = &rows(database, &newest).await[0][0];
+        let sql = sql.replace("IDS", &format!("'{ids}'::text[]"));
+        // One that is to grow needs no more passes to show that it does.
+        let short = short.get(touched.len()).filter(|_| !refused);
+        touched.push(fewest(counts, short, async || run(database, &sql).await).await);
     }
     touched
 }
 
+/// The fewest blocks each statement of a `pass` touched, over as many of them as `PASSES` says.
+async fn fewest(counts: &Counts, short: Option<&Blocks>, pass: impl AsyncFn()) -> Blocks {
+    let mut fewest = Blocks::new();
+    let mut before = counts.read().await;
+    for made in 1..=PASSES[1] {
+        pass().await;
+        let after = counts.read().await;
+        for (statement, blocks) in since(&before, &after) {
+            fewest.entry(statement).and_modify(|few| *few = blocks.min(*few)).or_insert(blocks);
+        }
+        before = after;
+        let seems_to_grow = short.is_some_and(|short| !grown(short, &fewest).is_empty());
+        if made >= PASSES[0] && !seems_to_grow {
+            break;
+        }
+    }
+    fewest
+}
+
 /// Gives each project with a production `deployments` it made before, and none but those: of 20, 19 are builds that
 /// production has replaced, and one is a preview that is removed and whose build is cleared from the team's bucket. A
-/// history of removed ones alone hides a pass that throws the others away.
+/// history of removed ones alone hides a pass that throws the others away. Those it made already stay: making them is most
+/// of what this test takes.
 async fn deployed_before(database: &str, deployments: u32) {
+    let projects = TEAMS.0 * TEAMS.1;
+    let too_many = format!("DELETE FROM revisions WHERE seq < -{}", (deployments + 1) * 1000);
     let made = format!(
         "INSERT INTO revisions (id, project, branch, status, created_at, seq, environment, \
          removed_at, removed_by, bucket_first_at, bucket_last_at) \
@@ -107,15 +168,15 @@ async fn deployed_before(database: &str, deployments: u32) {
          'ready', 1, -(n * 1000 + p.nth), CASE WHEN gone IS NULL THEN 'production' ELSE 'preview' END, \
          gone, CASE WHEN gone IS NOT NULL THEN 'octocat' END, gone, gone \
          FROM (SELECT project, row_number() OVER (ORDER BY project) AS nth FROM aliases WHERE current IS NOT NULL) p, \
-         generate_series(1, {deployments}) n, LATERAL (SELECT CASE WHEN n % 20 = 0 THEN 1 END AS gone) g"
+         generate_series(1 + (SELECT count(*) FROM revisions WHERE seq < 0) / {projects}, {deployments}) n, \
+         LATERAL (SELECT CASE WHEN n % 20 = 0 THEN 1 END AS gone) g"
     );
-    let steps =
-        ["DELETE FROM revisions WHERE seq < 0", "VACUUM FULL revisions", &made, "VACUUM (ANALYZE) revisions"];
+    let steps = [too_many.as_str(), "VACUUM FULL revisions", &made, "VACUUM (ANALYZE) revisions"];
     for step in steps {
         run(database, step).await;
     }
     let made = rows(database, "SELECT count(*) FROM revisions WHERE seq < 0").await;
-    assert_eq!(made, [[(deployments as usize * TEAMS.0 * TEAMS.1).to_string()]]);
+    assert_eq!(made, [[(deployments as usize * projects).to_string()]]);
 }
 
 /// What Postgres itself counts of each statement in one database.
