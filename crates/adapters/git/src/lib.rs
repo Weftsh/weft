@@ -132,6 +132,11 @@ impl GitSource {
     /// it started.
     fn git(&self, args: &[&str], env: &[(String, String)]) -> Result<String, SourceError> {
         let mut git = Command::new("git");
+        // The variables that name a repository, as a hook's caller has them, come before the folder git is told of. They
+        // go before `env` comes: the count of the settings that hold the token is one of them.
+        for name in self.ran(Command::new("git").args(["rev-parse", "--local-env-vars"]))?.lines() {
+            git.env_remove(name);
+        }
         git.args(args)
             // Never wait for a password prompt: a private repository without credentials fails at once.
             .env("GIT_TERMINAL_PROMPT", "0")
@@ -141,7 +146,12 @@ impl GitSource {
             .env("GIT_HTTP_LOW_SPEED_LIMIT", "1")
             .env("GIT_HTTP_LOW_SPEED_TIME", self.silence.as_secs().to_string())
             .envs(env.iter().map(|(k, v)| (k, v)));
-        let output = output_at_most(&mut git, self.within, MOST_PRINTED).map_err(|e| match e.kind() {
+        self.ran(&mut git)
+    }
+
+    /// What `git` printed, or why it failed: it is stopped after `within`.
+    fn ran(&self, git: &mut Command) -> Result<String, SourceError> {
+        let output = output_at_most(git, self.within, MOST_PRINTED).map_err(|e| match e.kind() {
             ErrorKind::TimedOut => SourceError::Failed(e.to_string()),
             _ => SourceError::Failed(format!("git could not start: {e}")),
         })?;
@@ -209,7 +219,7 @@ mod tests {
         let work = dir.join("work");
         std::fs::create_dir_all(&work).unwrap();
         let run = |args: &[&str], at: &Path| {
-            let ok = Command::new("git").args(args).current_dir(at).output().unwrap();
+            let ok = weft_testkit::git(at).args(args).output().unwrap();
             assert!(ok.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&ok.stderr));
             String::from_utf8_lossy(&ok.stdout).trim().to_owned()
         };
@@ -236,6 +246,19 @@ mod tests {
     }
 
     #[test]
+    fn leaves_alone_the_repository_its_callers_variables_name() {
+        let name = "tests::leaves_alone_the_repository_its_callers_variables_name";
+        weft_testkit::spares_the_callers_repository(name, |folder| {
+            std::fs::write(folder.join("theirs"), "theirs").unwrap();
+            let source = GitSource::new("https://example.com".to_owned());
+            let at = ["-C", folder.to_str().unwrap(), "-c", "user.name=t", "-c", "user.email=t@example.com"];
+            for args in [&["init", "--quiet"][..], &["add", "."], &["commit", "--quiet", "-m", "theirs"]] {
+                source.git(&[&at[..], &["-c", "commit.gpgsign=false"], args].concat(), &[]).unwrap();
+            }
+        });
+    }
+
+    #[test]
     fn clones_the_tip_of_a_branch_and_says_which_commit_it_was() {
         let dir = TempDir::new("git-branch");
         let sha = upstream(dir.path());
@@ -258,7 +281,7 @@ mod tests {
         let dir = TempDir::new("git-depth");
         let first = upstream(dir.path());
         let git = |args: &[&str]| {
-            let out = Command::new("git").args(args).current_dir(dir.path().join("work")).output().unwrap();
+            let out = weft_testkit::git(&dir.path().join("work")).args(args).output().unwrap();
             assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
             String::from_utf8_lossy(&out.stdout).trim().to_owned()
         };
@@ -271,8 +294,7 @@ mod tests {
         for (name, commit) in [("by-branch", None), ("by-commit", Some(second.as_str()))] {
             let into = dir.path().join(name);
             assert_eq!(source(&dir).fetch(&shop(), "main", commit, None, &into).unwrap().commit, second);
-            let parent =
-                Command::new("git").args(["rev-parse", "HEAD^"]).current_dir(&into).output().unwrap();
+            let parent = weft_testkit::git(&into).args(["rev-parse", "HEAD^"]).output().unwrap();
             assert_eq!(String::from_utf8_lossy(&parent.stdout).trim(), first, "{name}");
         }
     }
@@ -282,7 +304,7 @@ mod tests {
         let dir = TempDir::new("git-note");
         upstream(dir.path());
         let git = |args: &[&str]| {
-            let out = Command::new("git").args(args).current_dir(dir.path().join("work")).output().unwrap();
+            let out = weft_testkit::git(&dir.path().join("work")).args(args).output().unwrap();
             assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
         };
         // A .mailmap would rename the author for anyone who asked git to use it: the note never does.

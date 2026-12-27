@@ -5,7 +5,7 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 
 use base64::Engine;
@@ -67,7 +67,7 @@ fn backend(root: &Path, line: &str, headers: &[(String, String)], body: &[u8]) -
     let mut parts = line.split(' ');
     let (method, target) = (parts.next().unwrap_or("GET"), parts.next().unwrap_or("/"));
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
-    let mut child = Command::new("git")
+    let mut child = weft_testkit::git(root)
         .arg("http-backend")
         .env("GIT_PROJECT_ROOT", root)
         .env("GIT_HTTP_EXPORT_ALL", "1")
@@ -305,7 +305,7 @@ fn keeps_no_more_of_what_git_prints_than_its_most() {
     upstream(dir.path());
     let work = dir.path().join("work");
     let run = |args: &[&str]| {
-        assert!(Command::new("git").args(args).current_dir(&work).status().unwrap().success());
+        assert!(weft_testkit::git(&work).args(args).status().unwrap().success());
     };
     let message = dir.path().join("message");
     std::fs::write(&message, "long ".repeat(500_000)).unwrap();

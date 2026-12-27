@@ -232,7 +232,8 @@ fn names_the_crate_a_moved_file_left_and_a_name_git_would_quote() {
     std::fs::create_dir_all(dir.join("a")).unwrap();
     let git = |args: &[&str]| {
         let who = ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"];
-        let done = Command::new("git").args(who).args(args).current_dir(&dir).output().unwrap();
+        let done =
+            crate::test_programs::program("git").args(who).args(args).current_dir(&dir).output().unwrap();
         assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
     };
     git(&["init", "-q"]);

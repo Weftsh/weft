@@ -120,8 +120,7 @@ mod tests {
             "npm run dev",
             "not a git checkout yet"
         );
-        let init =
-            std::process::Command::new("git").arg("init").arg("-q").arg(checkout.path()).status().unwrap();
+        let init = weft_testkit::git(checkout.path()).args(["init", "-q"]).status().unwrap();
         assert!(init.success());
         assert_eq!(find(&web, &ProjectBuild::default()).unwrap().command, "pnpm run dev");
     }
