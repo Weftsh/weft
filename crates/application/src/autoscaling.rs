@@ -124,55 +124,65 @@ where
         }
     }
 
-    /// One look at the team's servers, which it reads for itself.
+    /// One look at the team's servers, which it reads for itself; `bucket` says whether the team has one.
     pub async fn tick<'p, P: ComputeProvider + 'p>(
         &self,
         provider_for: impl Fn(CloudKind) -> Option<&'p P>,
         release: &Release<'_>,
     ) -> Result<LookedAfter, AutoscaleError> {
-        let rows = PoolRows::read(self.clouds, self.servers, self.clock, from_ref(self.team)).await?;
-        self.tick_on(rows, provider_for, release).await
+        let read =
+            || PoolRows::read(self.clouds, self.servers, self.activity, self.clock, from_ref(self.team));
+        self.tick_on(read().await?, read, provider_for, release).await
     }
 
     /// One look at the team's servers, going by `rows`, the team's part of what a pass read: the upkeep of every account,
     /// then the pool, in the one account it scales. What upkeep changed is read afresh, so the pool is weighed at the next
-    /// look; what it could not do is said, and the pool weighed all the same. Rows grown old are read again, as the look
-    /// begins and once more before the pool is weighed: the upkeep asks clouds, which may be slow.
-    pub async fn tick_on<'p, P: ComputeProvider + 'p>(
+    /// look; what it could not do is said, and the pool weighed all the same. Old rows are read `again`, as the look
+    /// begins and before the pool is weighed: the upkeep asks clouds, which may be slow.
+    pub async fn tick_on<'p, P: ComputeProvider + 'p, F>(
         &self,
         rows: PoolRows,
+        again: impl Fn() -> F,
         provider_for: impl Fn(CloudKind) -> Option<&'p P>,
         release: &Release<'_>,
-    ) -> Result<LookedAfter, AutoscaleError> {
-        let accounts = self.clouds.accounts(self.team).await.map_err(CloudError::from)?;
-        let rows = self.fresh(rows).await?;
-        if accounts.is_empty() {
-            let wrote = self.tick_spreading(&rows.records).await?.into_iter().collect();
-            return Ok(LookedAfter { wrote, failed: Vec::new() });
+    ) -> Result<LookedAfter, AutoscaleError>
+    where
+        F: Future<Output = Result<PoolRows, AutoscaleError>>,
+    {
+        let mut rows = rows.fresh(self.clock, &again).await?;
+        let mut unread = rows.bucket_unread(self.team);
+        if rows.accounts.is_empty() {
+            let wrote = self.going_by(&rows).tick_spreading(&rows.records, &rows.recent).await?;
+            return Ok(LookedAfter { wrote: Vec::from_iter(wrote), failed: Vec::from_iter(unread) });
         }
-        // Its own entries only: people's changes share the log (decision 0029), and must not push its last
-        // action out of sight of the cooldown.
-        let mut recent = self.activity.recent_by(self.team, AUTOSCALER, 50).await?;
-        let mut looked =
-            self.upkeep(&accounts, &provider_for, &rows.made, &rows.records, &mut recent).await?;
-        let scaled = accounts.iter().find(|a| a.scaling != ScalingMode::Off).filter(|_| !looked.changed());
-        if let Some((account, provider)) = scaled.and_then(|a| Some((a, provider_for(a.kind)?))) {
+        let PoolRows { accounts, made, records, recent, .. } = &mut rows;
+        let mut looked = self.upkeep(accounts, &provider_for, made, records, recent).await?;
+        let scaled = |accounts: &[CloudAccount]| {
+            let account = accounts.iter().find(|a| a.scaling != ScalingMode::Off)?;
+            Some((account.clone(), provider_for(account.kind)?))
+        };
+        if !looked.changed() && scaled(&rows.accounts).is_some() {
             let weighed = async {
-                let PoolRows { mut made, records, .. } = self.fresh(rows).await?;
-                made.retain(|server| server.kind == account.kind);
-                self.scale(account, provider, (&made, &records), &recent, release).await
+                let mut rows = rows.fresh(self.clock, &again).await?;
+                unread = rows.bucket_unread(self.team);
+                // Another one, or none, where a person changed that in the meantime.
+                let Some((account, provider)) = scaled(&rows.accounts) else { return Ok(None) };
+                rows.made.retain(|server| server.kind == account.kind);
+                let look = self.going_by(&rows);
+                look.scale(&account, provider, (&rows.made, &rows.records), &rows.recent, release).await
             };
             match weighed.await {
                 Ok(entry) => looked.wrote.extend(entry),
                 Err(error) => looked.failed.push(error.to_string()),
             }
         }
+        looked.failed.extend(unread);
         Ok(looked)
     }
 
-    /// `rows`, or the team's read again where they are old.
-    async fn fresh(&self, rows: PoolRows) -> Result<PoolRows, AutoscaleError> {
-        rows.fresh(self.clouds, self.servers, self.clock, self.team).await
+    /// This, knowing of the team's bucket what `rows` says: with one nobody could read, no app that hangs on it moves.
+    fn going_by(&self, rows: &PoolRows) -> Self {
+        Self { bucket: rows.bucket(self.team, self.bucket), ..*self }
     }
 
     /// One look at the pool of the account it scales: the entry it wrote in the activity log, if it wrote one.

@@ -18,6 +18,8 @@ which servers are destroyed: how old may a row be when a look goes by it, and wh
   upkeep wrote stays.
 - **A read for all teams that fails skips the pass**, with one line in the log, and the next pass tries again. A database
   that fails one of these seldom answers the next, and a look with a part missing could remove a server that is in use.
+  The read of which teams have a bucket is the exception (#1244): where it fails, each look goes on as one that cannot tell
+  and moves and spreads no app whose only build may be on its server, as before, and the log says it once.
 - **One team's row that does not read back never stops another team's look.** A list leaves the row out and says so in the
   log, as before. Where "there is none" would be a wrong and dangerous answer (a team's edge, its bucket, its plan), the
   read for many teams says of each whether its row read back, and only that team goes without.
@@ -25,8 +27,9 @@ which servers are destroyed: how old may a row be when a look goes by it, and wh
   moves. Retired servers are among the records: without its record, a server made in a cloud reads as one that never
   called in.
 
-`PoolRows` (`crates/application/src/autoscale_reads.rs`) holds what a pass read, when, and one team's part. Servers and
-those made in a cloud are read so now; #1241 to #1245 bring the rest.
+`PoolRows` (`crates/application/src/autoscale_reads.rs`) holds what a pass read, when, and one team's part. Servers,
+those made in a cloud, cloud accounts, the autoscaler's last entries and buckets are read so now; #1241, #1242, #1243 and
+#1245 bring the rest.
 
 `specs/tla/Autoscaler.tla` and `specs/tla/ServerLifecycle.tla` hold as they are: a decision may be applied later than it was
 made, because the store judges it again, and a pass settles and destroys only its own team's.

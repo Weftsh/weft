@@ -2,66 +2,145 @@
 //! that team's part. A look may begin long after its pass read, or wait for a slow cloud, so it never goes by rows that
 //! have grown old: it reads its own team's again.
 
-use std::slice::from_ref;
+use std::collections::BTreeMap;
+use std::fmt;
+use std::future::Future;
 use std::time::Duration;
 
-use weft_domain::{CloudServer, ServerRecord, TeamId, Timestamp};
-use weft_ports::{Clock, CloudStore, ServerStore};
+use weft_domain::{Activity, CloudAccount, CloudServer, ServerRecord, TeamId, Timestamp};
+use weft_ports::{ActivityStore, Clock, CloudStore, ServerStore, StorageStore, StorageStoreError};
 
-use crate::autoscaling::AutoscaleError;
+use crate::autoscaling::{AUTOSCALER, AutoscaleError};
 use crate::clouds::CloudError;
 
 /// The age at which rows are read again before a look goes by them.
 pub const OLD_AFTER: Duration = Duration::from_secs(5);
 
-/// The servers of some teams as a pass read them, and when.
-#[derive(Debug, Clone)]
+/// How many of its own last entries a look goes by.
+const LAST_ENTRIES: usize = 50;
+
+/// What a pass read of some teams, and when.
+#[derive(Clone)]
 pub struct PoolRows {
     /// Before the first read, so that no row is older than it says.
     read_at: Timestamp,
+    /// The cloud accounts, their tokens sealed.
+    pub(crate) accounts: Vec<CloudAccount>,
     /// The servers made in a cloud.
     pub(crate) made: Vec<CloudServer>,
     /// Every server's record, the retired among them: without its record, a server made in a cloud reads as one that
     /// never called in.
     pub(crate) records: Vec<ServerRecord>,
+    /// The autoscaler's own last entries, newest first within a team: people's changes share the log (decision 0029), and
+    /// must not push its last action out of sight of the cooldown.
+    pub(crate) recent: Vec<Activity>,
+    buckets: Buckets,
+}
+
+/// Which teams have a bucket, as far as it was read. Nothing else of a bucket is kept.
+#[derive(Debug, Clone)]
+enum Buckets {
+    /// It was not asked: a look goes by what it was told.
+    Unasked,
+    Each(BTreeMap<TeamId, Result<bool, StorageStoreError>>),
+    /// The read for all of them failed.
+    Unread(StorageStoreError),
+}
+
+/// Without what it holds, which is many teams' sealed tokens among others.
+impl fmt::Debug for PoolRows {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PoolRows").field("read_at", &self.read_at).finish_non_exhaustive()
+    }
 }
 
 impl PoolRows {
-    /// Those of `teams`. What a cloud has made is read before the servers' records: one that calls in between the two
-    /// then has its record, and is not taken for one that never did.
+    /// Those of `teams`, but for their buckets. What a cloud has made is read before the servers' records: one that calls
+    /// in between the two then has its record, and is not taken for one that never did. What the autoscaler did comes
+    /// after both: of a change made in between, a look then sees at least that it has to cool down.
     pub async fn read(
         clouds: &impl CloudStore,
         servers: &impl ServerStore,
+        activity: &impl ActivityStore,
         clock: &(impl Clock + ?Sized),
         teams: &[TeamId],
     ) -> Result<Self, AutoscaleError> {
         let read_at = clock.now();
+        let accounts = clouds.accounts_of(teams).await.map_err(CloudError::from)?;
         let made = clouds.servers_of(teams).await.map_err(CloudError::from)?;
         let records = servers.list_of(teams).await?;
-        Ok(Self { read_at, made, records })
+        let recent = activity.recent_by_of(teams, AUTOSCALER, LAST_ENTRIES).await?;
+        Ok(Self { read_at, accounts, made, records, recent, buckets: Buckets::Unasked })
+    }
+
+    /// These, and which of `teams`, those they were read for, have a bucket. A read that fails stops no look: each goes on
+    /// as one that cannot tell. Asked for one team, the failure is that team's own.
+    #[must_use]
+    pub async fn with_buckets(self, storage: &impl StorageStore, teams: &[TeamId]) -> Self {
+        let buckets = match (storage.connections_of(teams).await, teams) {
+            (Ok(each), _) => {
+                let has = |(team, one): (_, Result<Option<_>, _>)| (team, one.map(|bucket| bucket.is_some()));
+                Buckets::Each(each.into_iter().map(has).collect())
+            }
+            (Err(error), [team]) => Buckets::Each(BTreeMap::from([(team.clone(), Err(error))])),
+            (Err(error), _) => Buckets::Unread(error),
+        };
+        Self { buckets, ..self }
+    }
+
+    /// Why it could not be read of any team whether it has a bucket: for whoever read these to say once, as no look does.
+    pub fn buckets_unread(&self) -> Option<&StorageStoreError> {
+        match &self.buckets {
+            Buckets::Unread(error) => Some(error),
+            Buckets::Unasked | Buckets::Each(_) => None,
+        }
+    }
+
+    /// Whether `team` has a bucket, `None` when that could not be read; `told` where it was not asked.
+    pub(crate) fn bucket(&self, team: &TeamId, told: Option<bool>) -> Option<bool> {
+        match &self.buckets {
+            Buckets::Unasked => told,
+            Buckets::Each(each) => each.get(team)?.as_ref().ok().copied(),
+            Buckets::Unread(_) => None,
+        }
+    }
+
+    /// Why `team`'s own bucket could not be read, for its look to say.
+    pub(crate) fn bucket_unread(&self, team: &TeamId) -> Option<String> {
+        let Buckets::Each(each) = &self.buckets else { return None };
+        each.get(team)?.as_ref().err().map(ToString::to_string)
     }
 
     /// `team`'s part, as old as the whole.
     pub fn of(&self, team: &TeamId) -> Self {
         Self {
             read_at: self.read_at,
+            accounts: self.accounts.iter().filter(|account| &account.team == team).cloned().collect(),
             made: self.made.iter().filter(|server| &server.team == team).cloned().collect(),
             records: self.records.iter().filter(|record| &record.team == team).cloned().collect(),
+            recent: self.recent.iter().filter(|entry| &entry.team == team).cloned().collect(),
+            buckets: match &self.buckets {
+                Buckets::Each(each) => Buckets::Each(
+                    each.get_key_value(team).map(|(t, one)| (t.clone(), one.clone())).into_iter().collect(),
+                ),
+                other => other.clone(),
+            },
         }
     }
 
-    /// These, or `team`'s read again if they are old at `clock`'s now, or from after it: a clock that was set back says
+    /// These, or what `again` reads if they are old at `clock`'s now, or from after it: a clock that was set back says
     /// nothing of their age.
-    pub(crate) async fn fresh(
+    pub(crate) async fn fresh<F>(
         self,
-        clouds: &impl CloudStore,
-        servers: &impl ServerStore,
         clock: &(impl Clock + ?Sized),
-        team: &TeamId,
-    ) -> Result<Self, AutoscaleError> {
+        again: impl Fn() -> F,
+    ) -> Result<Self, AutoscaleError>
+    where
+        F: Future<Output = Result<Self, AutoscaleError>>,
+    {
         if (self.read_at..self.read_at.plus(OLD_AFTER)).contains(&clock.now()) {
             return Ok(self);
         }
-        Self::read(clouds, servers, clock, from_ref(team)).await
+        again().await
     }
 }

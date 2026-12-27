@@ -1,6 +1,7 @@
 //! Rows a pass read a while ago (decision 1240): how old they may be when a look goes by them, asked as it begins and
 //! again before it weighs the pool.
 
+use std::slice::from_ref;
 use std::sync::Arc;
 
 use weft_domain::machine_name;
@@ -21,7 +22,11 @@ impl World {
     /// What a pass reads now, this team's part.
     fn read(&self) -> PoolRows {
         let teams = [TeamId::parse("team_other").unwrap(), self.team.clone()];
-        block_on(PoolRows::read(&self.clouds, &self.servers, &self.clock, &teams)).unwrap().of(&self.team)
+        block_on(self.read_at(&self.clock, &teams)).unwrap().of(&self.team)
+    }
+
+    async fn read_at(&self, clock: &ManualClock, teams: &[TeamId]) -> Result<PoolRows, AutoscaleError> {
+        PoolRows::read(&self.clouds, &self.servers, &self.activity, clock, teams).await
     }
 }
 
@@ -38,8 +43,10 @@ fn a_look_goes_by_the_rows_it_is_handed_until_they_are_five_seconds_old() {
         world.clock.advance(passed);
         // The read of the team's edge as the server is destroyed is none of its servers.
         let before = world.clouds.looks();
+        let again = || world.read_at(&world.clock, from_ref(&world.team));
         let looked =
-            block_on(world.autoscaling().tick_on(rows, |_| Some(&world.cloud), &test_release())).unwrap();
+            block_on(world.autoscaling().tick_on(rows, again, |_| Some(&world.cloud), &test_release()))
+                .unwrap();
         let said: Vec<&str> = looked.wrote.iter().map(|entry| entry.what.as_str()).collect();
         let destroyed = format!("destroyed {} in hetzner", made.id);
         let expected: &[&str] = if read_again { &[&destroyed] } else { &[] };
@@ -55,7 +62,7 @@ fn rows_from_after_now_are_read_again() {
     let rows = world.read();
     let earlier = ManualClock::at(world.clock.now().as_millis() - 1);
     let before = world.clouds.looks();
-    block_on(rows.fresh(&world.clouds, &world.servers, &earlier, &world.team)).unwrap();
+    block_on(rows.fresh(&earlier, || world.read_at(&earlier, from_ref(&world.team)))).unwrap();
     assert_eq!(world.clouds.looks() - before, 1);
 }
 
@@ -79,7 +86,9 @@ fn the_pool_is_weighed_by_rows_read_again_where_the_upkeep_took_five_seconds() {
             drained(servers, &id);
         });
         let autoscaling = Autoscaling { clock: &*clock, ..world.autoscaling() };
-        let looked = block_on(autoscaling.tick_on(rows, |_| Some(&world.cloud), &test_release())).unwrap();
+        let again = || world.read_at(&clock, from_ref(&world.team));
+        let looked =
+            block_on(autoscaling.tick_on(rows, again, |_| Some(&world.cloud), &test_release())).unwrap();
         assert_eq!(looked.failed, [""; 0], "after {passed:?}");
         assert!(looked.wrote[0].what.starts_with(&format!("retired {}, which", kept.id)), "{looked:?}");
         let rest: Vec<&str> = looked.wrote[1..].iter().map(|entry| entry.what.as_str()).collect();
@@ -87,4 +96,15 @@ fn the_pool_is_weighed_by_rows_read_again_where_the_upkeep_took_five_seconds() {
         let expected: &[&str] = if read_again { &[&destroyed] } else { &[] };
         assert_eq!(rest, expected, "after {passed:?}");
     }
+}
+
+/// They hold every looked-at team's sealed tokens, which no line of a log may.
+#[test]
+fn rows_never_print_what_they_hold() {
+    let world = World::new(4096, "2", ScalingMode::On);
+    let rows = world.read();
+    let [account] = rows.accounts.as_slice() else { panic!("one account") };
+    let (token, said) = (format!("{:?}", account.sealed_token), format!("{rows:?}"));
+    assert!(!account.sealed_token.is_empty() && !said.contains(&token), "{said}");
+    assert_eq!(said, format!("PoolRows {{ read_at: {:?}, .. }}", world.clock.now()));
 }
