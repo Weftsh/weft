@@ -1,14 +1,14 @@
 // What `tools/walk.sh` says of itself: `record`, that every area walked is recorded anew, or that one is not; and a walk
 // alone, that no step failed, that one did, or that it could not start.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-/** `tools/walk.sh <mode>` with `walks` in place of the walk itself, given the tree and where to keep it; one recording is there before. */
-function walked(mode, walks) {
+/** `tools/walk.sh <mode>` with `walks` in place of the walk itself, given the tree and where to keep it; one recording is there before. `test` is what a test of the walk's own does, and `more` what else its caller has set. */
+function walked(mode, walks, { test: does = "", more = {} } = {}) {
   const at = fs.mkdtempSync(path.join(os.tmpdir(), "weft-record-"));
   const walk = path.join(at, "tools/walk");
   fs.mkdirSync(path.join(walk, "recorded"), { recursive: true });
@@ -16,11 +16,11 @@ function walked(mode, walks) {
   fs.copyFileSync(path.join(import.meta.dirname, "as-caller.sh"), path.join(walk, "as-caller.sh"));
   fs.writeFileSync(path.join(walk, "walked.sh"), ""); // It builds first and writes down last: walked.test.mjs.
   fs.writeFileSync(path.join(walk, "needs.sh"), ""); // It looks at the machine: below.
-  for (const tests of ["recorded", "shop"]) fs.writeFileSync(path.join(walk, `${tests}.test.mjs`), "");
+  for (const [tests, code] of [["recorded", ""], ["shop", does]]) fs.writeFileSync(path.join(walk, `${tests}.test.mjs`), code);
   fs.writeFileSync(path.join(walk, "recorded/shop.txt"), "before\n");
   fs.writeFileSync(path.join(walk, "run.sh"), `#!/bin/bash\nmkdir -p "$2/norm" "$2/said"\n${walks}\n`, { mode: 0o755 });
   const { NODE_TEST_CONTEXT, WALK_ONLY, WALK_TREE, WALK_OUT, ...env } = process.env;
-  const ran = spawnSync("bash", [path.join(at, "tools/walk.sh"), ...mode], { encoding: "utf8", env: { ...env, NODE_PATH: at } }); // Or it asks npm, for half a second: below.
+  const ran = spawnSync("bash", [path.join(at, "tools/walk.sh"), ...mode], { encoding: "utf8", env: { ...env, NODE_PATH: at, ...more } }); // Or it asks npm, for half a second: below.
   const shop = fs.readFileSync(path.join(walk, "recorded/shop.txt"), "utf8");
   fs.rmSync(at, { recursive: true, force: true });
   return { code: ran.status, shop, said: ran.stdout + ran.stderr };
@@ -49,6 +49,19 @@ test("a walk's verdict is its steps': what was recorded neither fails it nor is 
     assert.equal(walked(mode, `${answers}; exit 1`).code, 1, "a step that failed");
     assert.equal(walked(mode, "exit 2").code, 2, "a walk that could not start");
   }
+});
+
+// With the GIT_DIR of a hook, or of `git rebase -x` in a linked worktree, those landed on the branch checked out there.
+test("what a walk and its own tests commit stays out of the repository it was started from", (t) => {
+  const at = fs.mkdtempSync(path.join(os.tmpdir(), "weft-callers-"));
+  t.after(() => fs.rmSync(at, { recursive: true, force: true }));
+  const git = (whose, ...args) => execFileSync("git", ["-C", path.join(at, whose), ...args], { encoding: "utf8" });
+  for (const whose of ["callers", "walks", "tests"]) { fs.mkdirSync(path.join(at, whose)); git(whose, "init", "-q"); }
+  const commit = (whose) => `git -C ${path.join(at, whose)} -c user.name=walk -c user.email=walk@example.com -c commit.gpgsign=false commit -q --allow-empty -m ${whose}`;
+  const does = `import { execSync } from "node:child_process"; execSync(${JSON.stringify(commit("tests"))});`;
+  const { code, said } = walked(["steps"], commit("walks"), { test: does, more: { GIT_DIR: path.join(at, "callers/.git") } });
+  assert.equal(code, 0, said);
+  assert.deepEqual(["callers", "walks", "tests"].map((whose) => git(whose, "log", "--all", "--format=%s")), ["", "walks\n", "tests\n"], said);
 });
 
 const here = import.meta.dirname;
@@ -82,7 +95,7 @@ exports.chromium = { launch: async ({ executablePath: named = process.env.PLAYWR
   const machine = { npm: `echo ${at}/packages`, pasta: `echo "pasta 0.0~git${since}.238c69f-1"`, runc: ":", buildah: ":", rm: ":", ...programs };
   for (const [name, does] of Object.entries(machine)) if (does !== null) put(`path/${name}`, `#!/bin/sh\n${does}\n`);
   // Of this machine's own programs, those alone that the scripts themselves are written with.
-  for (const name of ["bash", "sh", "basename", "cp", "cut", "dirname", "getent", "head", "id", "ls", "mkdir", "mktemp", "sed", "sort", "tail", "tee"]) {
+  for (const name of ["bash", "sh", "basename", "cp", "cut", "dirname", "getent", "git", "head", "id", "ls", "mkdir", "mktemp", "sed", "sort", "tail", "tee"]) {
     const found = spawnSync("sh", ["-c", `command -v ${name}`], { encoding: "utf8" }).stdout.trim();
     if (found && !(name in programs)) fs.symlinkSync(found, path.join(at, "path", name));
   }
