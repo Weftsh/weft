@@ -55,10 +55,16 @@ weft_e2e_stop_server() {
 # shellcheck disable=SC2016
 WEFT_E2E_VIEW='while read -r own; do [ ! -d "$own" ] || mount --bind "$own" "${own%/*}" || exit 1; done <"$0"; exec "$@"'
 
+# weft_e2e_folders <pid>...: `<pid> <the folder it runs in>` of each that runs, on a line of its own. One `find` for them all:
+# a `readlink` for each process of a busy machine took ten seconds and more (issue 1406).
+weft_e2e_folders() {
+  [ $# = 0 ] || (cd /proc && find "${@/%//cwd}" -maxdepth 0 -printf '%h %l\n') 2>/dev/null
+}
+
 # weft_e2e_stop_apps <data folder> [signal]: the apps whose files are there; the folder may be a pattern. Fails when it found
 # none. Stop the agent first, which starts them again otherwise.
 weft_e2e_stop_apps() {
-  local state data list id pid view found=1
+  local state data list id pid cwd view found=1
   # In containers (decision 0047): deleted with their cgroups, whose paths runc wrote down as that server saw them. In this
   # machine's own view the same paths are those of srv_a's copy of the app.
   for state in $1/containers/state; do
@@ -71,10 +77,11 @@ weft_e2e_stop_apps() {
     done
   done
   # As plain processes.
-  for pid in $(weft_e2e_here pgrep -u "$(id -u)" . 2>/dev/null); do
+  # shellcheck disable=SC2046
+  while read -r pid cwd; do
     # shellcheck disable=SC2254
-    case "$(readlink "/proc/$pid/cwd" 2>/dev/null)/" in $1/*) kill "-${2:-TERM}" "$pid" 2>/dev/null && found=0 ;; esac
-  done
+    case "$cwd/" in $1/*) kill "-${2:-TERM}" "$pid" 2>/dev/null && found=0 ;; esac
+  done < <(weft_e2e_folders $(weft_e2e_here pgrep -u "$(id -u)" . 2>/dev/null))
   return $found
 }
 
@@ -113,11 +120,10 @@ weft_e2e_take_edge_tool() {
 # Moto, which plays Route 53: a Python script, so its command line starts with the Python that runs it.
 weft_e2e_stop_moto() { weft_e2e_here pkill -f "^[^ ]*python[^ ]* [^ ]*moto_server -H 127.0.0.1 -p 4705" 2>/dev/null; }
 
-# Every stand-in up.sh may have started. The others in tools/e2e/ are started and stopped by hand.
+# Every stand-in up.sh may have started, by one pkill: each goes through every process of the machine, and ten in a row took
+# ten seconds on a busy one (issue 1406). The others in tools/e2e/ are started and stopped by hand.
 weft_e2e_stop_stand_ins() {
-  local name
-  for name in github cloud vercel cloudflare stripe webrisk dns smtp acme far-database; do
-    weft_e2e_here pkill -f "^node $ROOT/tools/e2e/$name.mjs" 2>/dev/null
-  done
+  local names='github|cloud|vercel|cloudflare|stripe|webrisk|dns|smtp|acme|far-database'
+  weft_e2e_here pkill -f "^node $ROOT/tools/e2e/($names)\.mjs" 2>/dev/null
   weft_e2e_stop_moto
 }

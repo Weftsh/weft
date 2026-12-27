@@ -30,7 +30,7 @@ mkdir -p target/debug; for n in control-plane agent router; do cp --remove-desti
     "pnpm": """echo "pnpm $*" >>"$FAKE/asked"; echo "$$" >"$FAKE/pnpm-pid"; meet pnpm cargo
 [ ! -e "$FAKE/pnpm-hangs" ] || { echo 'the dashboard builds'; read -r _ <>"$FAKE/never"; }""",
     # Moto is found by its port alone: one that a real stack beside this test has is not this test's to stop.
-    "pkill": """case "$*" in *moto_server*) exit 1 ;; esac; exec "$REAL_PKILL" "$@" """,
+    "pkill": """echo "pkill $*" >>"$FAKE/looked"; case "$*" in *moto_server*) exit 1 ;; esac; exec "$REAL_PKILL" "$@" """,
     "runuser": """echo "pg_ctl $*" >>"$FAKE/asked"
 case "${@: -1}" in
   status) [ -e "$FAKE/pg-runs" ] ;;
@@ -114,13 +114,25 @@ class Stack(unittest.TestCase):
                     "WEFT_POSTGRES_BIN": str(self.pgbin)}
 
     def clean(self):
-        for cmdline in Path("/proc").glob("[0-9]*/cmdline"):
+        self.clean_processes()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def processes(self):
+        """What runs in this test's folder, or names it: each its folder in /proc and its command line."""
+        for proc in sorted(Path("/proc").glob("[0-9]*"), key=lambda proc: int(proc.name)):
             try:
-                if str(self.tmp).encode() in cmdline.read_bytes():
-                    os.kill(int(cmdline.parent.name), signal.SIGKILL)
+                line = (proc / "cmdline").read_bytes().replace(b"\0", b" ").decode(errors="replace").strip()
+                if str(self.tmp) in f"{line} {os.readlink(proc / 'cwd')}":
+                    yield proc, line
             except OSError:
                 pass
-        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def clean_processes(self):
+        for proc, _ in self.processes():
+            try:
+                os.kill(int(proc.name), signal.SIGKILL)
+            except OSError:
+                pass
 
     def program(self, path, text):
         path.write_text(text)
@@ -145,11 +157,32 @@ class Stack(unittest.TestCase):
         subprocess.run(["git", "init", "-q", str(tree)], check=True)
         return tree
 
-    def run_it(self, *args, code=0, tree=None):
-        ran = subprocess.run(["bash", self.script, *args], cwd=tree or self.tree, env=self.env, text=True, timeout=60,
-                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        self.assertEqual(ran.returncode, code, ran.stdout)
-        return ran.stdout, ran.stdout.splitlines()[-1]
+    def run_it(self, *args, code=0, tree=None, within=60):
+        ran = subprocess.Popen(["bash", self.script, *args], cwd=tree or self.tree, env=self.env, text=True,
+                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        try:
+            said, _ = ran.communicate(timeout=within)
+        except subprocess.TimeoutExpired:
+            # Before it is killed: afterwards what it waited for may be gone.
+            left = self.left()
+            self.clean_processes()
+            said, _ = ran.communicate()
+            self.fail(f"stack.sh {' '.join(args)} did not end within {within} seconds. It had printed:\n{said}\n{left}")
+        self.assertEqual(ran.returncode, code, said)
+        return said, said.splitlines()[-1]
+
+    def left(self):
+        """What runs in this test's folder, and the ends of the logs there: where stack.sh stands."""
+        told = ["Its processes: <pid> <parent> <state> <waits in> <command line>"]
+        for proc, line in self.processes():
+            try:
+                state, parent = (proc / "stat").read_text().rsplit(")", 1)[1].split()[:2]
+                told.append(f"{proc.name} {parent} {state} {(proc / 'wchan').read_text()} {line[:300]}")
+            except OSError:
+                pass
+        for log in sorted([*self.tmp.glob("weft-stack-*/*"), *self.e2e.glob("*.log")]):
+            told += [f"The end of {log}:", *log.read_text(errors="replace").splitlines()[-15:]]
+        return "\n".join(told)
 
     def given(self, name, text=""):
         (self.fake / name).write_text(text)
@@ -424,6 +457,43 @@ class Stack(unittest.TestCase):
         self.assertEqual(ran.wait(10), 1)
         for name in ("control-plane", "github", "curl"):
             self.assertTrue(self.ends(self.pid(name)), name)
+
+    def test_a_run_that_stands_still_says_where(self):
+        self.script.write_text('echo "it began"; read -r _ <>"$FAKE/never"\n')
+        for folder, log in ((self.e2e, "cp.log"), (self.tmp / "weft-stack-abc", "programs")):
+            folder.mkdir()
+            (folder / log).write_text("".join(f"line {n} of {log}\n" for n in range(100)))
+        with self.assertRaises(self.failureException) as stood:
+            self.run_it("up", within=5)
+        said = str(stood.exception)
+        self.assertIn("stack.sh up did not end within 5 seconds. It had printed:\nit began\n", said)
+        self.assertRegex(said, rf"(?m)^\d+ {os.getpid()} S \S+ bash {re.escape(str(self.script))} up$")
+        for log in ("cp.log", "programs"):
+            self.assertIn(f"/{log}:\nline 85 of {log}\n", said)
+            self.assertIn(f"line 99 of {log}", said)
+
+    def test_no_program_is_started_for_each_process_of_a_busy_machine(self):
+        """One for each took most of a minute on a CI runner where other stacks and tests ran (issue 1406): each of them has
+        to wait for its turn, and a `pkill` goes through every process there is."""
+        for name in ("readlink", "find", "stat", "ls", "cat", "grep"):
+            self.program(self.tmp / "bin" / name,
+                         f'#!/bin/sh\necho "{name} $*" >>"$FAKE/looked"\nexec {shutil.which(name)} "$@"\n')
+        # Of a stack in another folder, by their command lines.
+        others = [subprocess.Popen(["/another/target/debug/weft-agent", "-c", 'read -r _ <>"$0"', self.fake / "never"],
+                                   executable=shutil.which("bash"), cwd=self.tmp) for _ in range(20)]
+        self.addCleanup(lambda: [(other.kill(), other.wait()) for other in others])
+        self.run_it("up")
+        before = (self.fake / "looked").read_text().count("pkill ")
+        self.run_it("down")
+        # Those of stack.sh and of down.sh, each one for the programs, one for the stand-ins and one for Moto.
+        self.assertLessEqual((self.fake / "looked").read_text().count("pkill ") - before, 6)
+        pids = {str(other.pid) for other in others}
+        named = [(line, pids & set(re.findall(r"\d+", line))) for line in (self.fake / "looked").read_text().splitlines()]
+        looks = [(line, of) for line, of in named if of]
+        self.assertTrue(looks)
+        for line, of in looks:
+            self.assertEqual(of, pids, f"started for {len(of)} of them: {line[:200]}")
+        self.assertTrue(all(other.poll() is None for other in others))
 
     def test_what_it_cannot_begin_with_is_refused_and_changes_nothing(self):
         self.given("system", "Darwin")
