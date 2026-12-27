@@ -86,6 +86,7 @@ mod lockdown;
 pub mod logs;
 pub mod marketplace;
 pub mod metrics;
+pub mod moves_due;
 pub mod moves_led;
 pub mod moving;
 mod moving_relief;
@@ -201,6 +202,7 @@ pub use marketplace::{
     CatalogItem, ConfigureBackup, Marketplace, MarketplaceError, Rewired, ShownService, TeamMarketplace,
 };
 pub use metrics::{DEFAULT_MINUTES, MAX_ROWS_PER_BATCH, Metrics, MetricsError, Minute};
+pub use moves_due::MovesLook;
 pub use moves_led::{LedBy, MovesLed};
 pub use moving::{Drained, MoveError, MoveStep, Moving};
 pub use moving_undrain::Undrained;
@@ -237,7 +239,7 @@ pub use storage_check::{StorageCheckError, check_storage};
 pub use stripe_endpoint::StripeEndpoint;
 pub use stripe_events::{Handled, NotHandled};
 pub use team_active::{Active, TeamActive, TeamActiveError};
-pub use unrouted_moves::Unrouted;
+pub use unrouted_moves::{Unrouted, unrouted_of};
 pub use uploads::{FetchFrom, SendTo, Uploads, UploadsError};
 pub use uptime::{CanonicalProduction, Checked, PlatformOnly, UPTIME, Uptime, UptimeError, UptimeReport};
 pub use waiting::{Queue, unrouted};
