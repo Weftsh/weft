@@ -9,8 +9,15 @@ import { Button, Card } from "@weft/ui";
 import { useState } from "react";
 
 import { browserStorage } from "./browser-storage.ts";
-import { dismissWorthNext, showWorthNext, skipFirstRun, type FirstRunState, type FirstRunStep } from "./first-run.ts";
-import { SERVERS_HREF, teamHref } from "./links.ts";
+import {
+  dismissWorthNext,
+  showWorthNext,
+  skipFirstRun,
+  type FirstRunState,
+  type FirstRunStep,
+  type WorthDoing,
+} from "./first-run.ts";
+import { SERVERS_HREF } from "./links.ts";
 
 const STEPS: readonly {
   id: FirstRunStep;
@@ -37,12 +44,6 @@ const STEPS: readonly {
     title: "Your app is live",
     body: "Production has an address. Open it, or copy the URL from the project page.",
   },
-];
-
-const NEXT = [
-  { title: "Add a custom domain" },
-  { title: "Freeze production when idle" },
-  { title: "Invite a teammate", href: teamHref("members") },
 ];
 
 function mark(done: boolean, current: boolean): string {
@@ -140,7 +141,7 @@ export function FirstRunCard({
   );
 }
 
-export function WorthNextCard({ me }: { me: WhoAmI }) {
+export function WorthNextCard({ me, items }: { me: WhoAmI; items: readonly WorthDoing[] }) {
   const [open, setOpen] = useState(() =>
     showWorthNext({ step: "live", live: true, hasServer: true, hasProject: true }, me, browserStorage()),
   );
@@ -164,7 +165,7 @@ export function WorthNextCard({ me }: { me: WhoAmI }) {
         </Button>
       </div>
       <ul className="mt-4 grid gap-2">
-        {NEXT.map((item) => (
+        {items.map((item) => (
           <li key={item.title} className="flex min-w-0 items-center gap-2 text-sm">
             <span
               aria-hidden="true"
@@ -172,13 +173,9 @@ export function WorthNextCard({ me }: { me: WhoAmI }) {
             >
               ·
             </span>
-            {item.href ? (
-              <a href={item.href} className="py-0.5 text-accent underline-offset-4 hover:underline">
-                {item.title}
-              </a>
-            ) : (
-              <span>{item.title}</span>
-            )}
+            <a href={item.href} className="py-0.5 text-accent underline-offset-4 hover:underline">
+              {item.title}
+            </a>
           </li>
         ))}
       </ul>

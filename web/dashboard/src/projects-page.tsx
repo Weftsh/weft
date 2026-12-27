@@ -14,9 +14,9 @@ import { useEffect, useState } from "react";
 
 import { browserStorage } from "./browser-storage.ts";
 import { FirstRunCard, WorthNextCard } from "./first-run-card.tsx";
-import { firstRunOf, showFirstRun, showWorthNext } from "./first-run.ts";
+import { firstRunOf, showFirstRun, showWorthNext, worthDoing } from "./first-run.ts";
 import { deletedWords, tabStorage, takeDeleted } from "./just-deleted.ts";
-import { MARKETPLACE_HREF, NETWORKS_HREF, projectHref } from "./links.ts";
+import { NETWORKS_HREF, projectHref } from "./links.ts";
 import { later, useCodeOf } from "./later.tsx";
 import { Reveal } from "./reveal.tsx";
 import { Shell } from "./session.tsx";
@@ -198,9 +198,6 @@ function Projects({ me }: { me: WhoAmI | undefined }) {
   if (draws && !drawn) setDrawn(me ? "with its card" : "before it");
   const listWaits = Boolean(data) && !draws;
 
-  // What stands under the list is drawn with it, or with why there is none.
-  const listDrawn = draws || Boolean(!data && projects.error);
-
   function openProjectForm() {
     // Prefer the New project control: Reveal's button carries the action text.
     const named = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
@@ -218,7 +215,7 @@ function Projects({ me }: { me: WhoAmI | undefined }) {
       onSkip={() => setSkipped(true)}
     />
   ) : worthNext ? (
-    <WorthNextCard me={me} />
+    <WorthNextCard me={me} items={worthDoing(data, me.apps_domain)} />
   ) : null;
 
   return (
@@ -238,17 +235,9 @@ function Projects({ me }: { me: WhoAmI | undefined }) {
       {/* A network needs two projects to mean anything. */}
       {data && data.length > 1 ? (
         <p className="min-w-0 text-sm text-muted-foreground">
-          Which of them reach each other at http://&lt;project&gt;.internal:{" "}
+          Let projects call each other privately:{" "}
           <a href={NETWORKS_HREF} className="font-medium text-accent underline-offset-4 hover:underline">
             Networks
-          </a>
-        </p>
-      ) : null}
-      {listDrawn ? (
-        <p className="min-w-0 text-sm text-muted-foreground">
-          Databases and other services on your own servers, coming soon:{" "}
-          <a href={MARKETPLACE_HREF} className="font-medium text-accent underline-offset-4 hover:underline">
-            Marketplace
           </a>
         </p>
       ) : null}
