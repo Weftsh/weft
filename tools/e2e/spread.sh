@@ -17,6 +17,8 @@
 # `tools/e2e/spread.sh down` then stops it. Another release's programs are walked from a folder in target/:
 # WEFT_E2E_PROFILE=v0.1.11 takes target/v0.1.11/weft, weft-control-plane, weft-agent and weft-router.
 set -u
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 export WEFT_E2E=${WEFT_E2E:-/tmp/weft-e2e}
 E=$WEFT_E2E; BIN=$ROOT/target/${WEFT_E2E_PROFILE:-debug}
@@ -226,7 +228,7 @@ summary() { # 2. how every app was answered, from its first deploy on
 case "${1:-}" in
   evens | labels | deploys) ;;
   down) down; exit ;;
-  *) sed -n '2,24s/^# \{0,1\}//p' "$0"; exit 2 ;;
+  *) sed -n '1d;/^#/!q;s/^# \{0,1\}//p' "$0"; exit 2 ;;
 esac
 [ "$(id -u)" = 0 ] || { echo "tools/e2e/spread.sh needs root: its routers listen on port 80"; exit 2; }
 [ "${KEEP:-0}" = 1 ] || trap down EXIT

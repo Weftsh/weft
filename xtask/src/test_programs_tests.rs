@@ -133,6 +133,14 @@ fn the_helper_gives_a_program_a_language_that_is_there() {
     assert_eq!((ran.stdout.as_slice(), ran.stderr.as_slice()), (b"C\n".as_slice(), b"".as_slice()));
 }
 
+/// `tools/e2e/repos.sh` commits, and with a caller who signs commits its test failed whenever the signer did (#1557).
+#[test]
+fn the_helper_gives_a_program_none_of_the_callers_settings_for_git() {
+    let say = "echo \"$GIT_CONFIG_GLOBAL $GIT_CONFIG_SYSTEM\"; git config --global --list; git config --system --list";
+    let ran = program("bash").args(["-c", say]).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&ran.stdout), "/dev/null /dev/null\n");
+}
+
 #[test]
 fn refuses_git_in_a_crates_test_code_and_leaves_the_two_places_the_product_starts_it() {
     let root = TempFolder::new("crate-git");

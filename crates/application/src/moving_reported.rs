@@ -2,13 +2,16 @@
 //! of a job's lease, how far each of them is, said again until its routing table moves on (decision 0071).
 
 use weft_domain::{Move, MoveEvent, MoveId, ServerId};
-use weft_ports::{ActivityStore, Clock, DomainStore, Ids, MoveStore, ProjectStore, ServerStore, SpreadStore};
+use weft_ports::{
+    ActivityStore, Clock, DomainStore, Ids, MoveStore, ProjectStore, ServerStore, SpreadStore, TellsOfMoves,
+    TellsOfServers,
+};
 
 use crate::moving::{MoveError, MoveStep, Moving};
 
 impl<S, P, A, D, I, C> Moving<'_, S, P, A, D, I, C>
 where
-    S: ServerStore + MoveStore + SpreadStore + ?Sized,
+    S: ServerStore + MoveStore + SpreadStore + TellsOfMoves<A> + TellsOfServers<A> + ?Sized,
     P: ProjectStore + ?Sized,
     A: ActivityStore + ?Sized,
     D: DomainStore + ?Sized,

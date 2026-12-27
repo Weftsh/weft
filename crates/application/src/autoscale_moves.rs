@@ -3,7 +3,7 @@
 use weft_domain::{EnvTarget, MoveCause, Project, ProjectId, ServerId};
 use weft_ports::{
     ActivityStore, AlertStore, Clock, CloudStore, DeploymentStore, DomainStore, EdgeStore, Ids, JobQueue,
-    MetricStore, MoveStore, ProjectStore, Sealer, ServerStore, SpreadStore,
+    MetricStore, MoveStore, ProjectStore, Sealer, ServerStore, SpreadStore, TellsOfMoves, TellsOfServers,
 };
 
 use crate::autoscale_reads::AppRows;
@@ -14,7 +14,7 @@ use crate::whereabouts::Whereabouts;
 
 impl<Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C> Autoscaling<'_, Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C>
 where
-    Sv: ServerStore + MoveStore + SpreadStore + EdgeStore,
+    Sv: ServerStore + MoveStore + SpreadStore + EdgeStore + TellsOfMoves<A> + TellsOfServers<A>,
     Cl: CloudStore,
     Q: JobQueue,
     A: ActivityStore + AlertStore,

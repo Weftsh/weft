@@ -20,6 +20,8 @@
 # Builds go to target/release (or CARGO_TARGET_DIR); logs to target/load-test/log. Needs git, python3, openssl, curl
 # and ss. Apps run in runc's containers where it runs as root, as on a server, and as plain processes otherwise.
 set -eEuo pipefail
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 U=${WEFT_LOAD_DIR:-$ROOT/target/load-test}
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$ROOT/target}

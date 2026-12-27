@@ -10,7 +10,7 @@ use weft_domain::{Activity, CloudAccount, CloudKind, CloudServer, ScalingMode, S
 use weft_domain::{ServerRecord, lost, phase_of};
 use weft_ports::{
     ActivityStore, AlertStore, Clock, CloudStore, ComputeProvider, Ids, JobQueue, ProjectStore,
-    ProviderError, Sealer, ServerStore,
+    ProviderError, Sealer, ServerStore, TellsOfMoves, TellsOfServers,
 };
 
 use crate::autoscaling::{AutoscaleError, Autoscaling};
@@ -48,7 +48,7 @@ struct Unfinished<'a> {
 
 impl<Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C> Autoscaling<'_, Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C>
 where
-    Sv: ServerStore + weft_ports::MoveStore + weft_ports::SpreadStore + weft_ports::EdgeStore,
+    Sv: ServerStore + weft_ports::SpreadStore + weft_ports::EdgeStore + TellsOfMoves<A> + TellsOfServers<A>,
     Cl: CloudStore,
     Q: JobQueue,
     A: ActivityStore + AlertStore,

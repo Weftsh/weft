@@ -1,7 +1,7 @@
 //! The autoscaler and apps moving off the servers it made (decision 0071).
 
 use weft_domain::{Arch, CustomDomain, Move, MoveCause, MoveEvent, MoveId, MovePhase};
-use weft_ports::DomainStore;
+use weft_ports::{DomainStore, MoveStore};
 use weft_testkit::deployment_store::revision;
 
 use super::*;

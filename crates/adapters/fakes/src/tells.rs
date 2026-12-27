@@ -39,7 +39,8 @@ impl MemoryActivity {
         self.1.store(true, Ordering::Relaxed);
     }
 
-    /// Writes `word`, or says why not, having written nothing of it. Text with a NUL is refused, as Postgres does.
+    /// Writes `word`, or says why not, having written nothing of it. As Postgres does, an entry is written without the NULs
+    /// in its text, and an alert with one is refused.
     pub(crate) fn say(&self, word: &Word) -> Result<(), String> {
         self.say_all(std::slice::from_ref(word))
     }
@@ -53,7 +54,7 @@ impl MemoryActivity {
                 Mail::From { alert, .. } => Some(alert),
                 Mail::End(end) => end.alert.as_ref(),
             };
-            nul(&word.entry) || alert.is_some_and(nul)
+            alert.is_some_and(nul)
         };
         if words.is_empty() {
             return Ok(());
@@ -66,7 +67,7 @@ impl MemoryActivity {
             return Err(crate::activity::REFUSED.to_owned());
         }
         for word in words {
-            log.entries.push(word.entry.clone());
+            log.entries.push(crate::activity::without_nuls(word.entry.clone()));
             match &word.mail {
                 Mail::None => {}
                 Mail::From { alert, due } => log.mail(alert, *due),
