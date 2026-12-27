@@ -19,19 +19,25 @@
 (* call in much more often too: a deadline is taken only when nobody has   *)
 (* another step to take.                                                   *)
 (*                                                                         *)
+(* The loop looks at all of a team's moves at once and then takes a turn   *)
+(* for each that nothing routes, so an app may be put back in between. Its *)
+(* turn asks again of that app alone. What happens between that second     *)
+(* question and the step it leads to is one that happens just after it.    *)
+(*                                                                         *)
 (*   Carried   the loop takes a move no agent sees through its steps       *)
 (*   Started   a move whose app is never reported running starts all the   *)
 (*             same once it has waited its time                            *)
 (*   Heeds     what the loop waits for or refuses first: "all", or nothing *)
 (*             of a build under way ("not-builds"), or of an app's only    *)
 (*             build ("not-only"); or a move is booked without asking      *)
-(*             whether the app has its only build here ("not-asked")       *)
+(*             whether the app has its only build here ("not-asked"); or   *)
+(*             its turn acts on what the look remembered ("not-again")     *)
 (***************************************************************************)
 EXTENDS Naturals
 
 CONSTANTS MaxFlips, Carried, Started, Heeds
 
-ASSUME Heeds \in {"all", "not-builds", "not-only", "not-asked"}
+ASSUME Heeds \in {"all", "not-builds", "not-only", "not-asked", "not-again"}
 
 VARIABLES
     phase,      \* the newest move's phase, as in Moves.tla
@@ -42,9 +48,10 @@ VARIABLES
     down,       \* the operator took it down
     folder,     \* it came from a folder, and no bucket keeps its builds
     starts,     \* its process starts on B
+    looked,     \* the loop's last look found its move to be one no agent sees, with no build under way
     flips       \* how often it was taken down, put back or deployed again
 
-vars == <<phase, place, drains, building, built, down, folder, starts, flips>>
+vars == <<phase, place, drains, building, built, down, folder, starts, looked, flips>>
 
 InFlight == {"booked", "staged", "switched", "started"}
 HoldsRoom == {"booked", "staged"}
@@ -57,9 +64,10 @@ OnlyHere == built /\ folder
 Init ==
     /\ phase = "none" /\ place = "A" /\ drains = TRUE /\ flips = 0
     /\ building \in BOOLEAN /\ built \in BOOLEAN /\ down \in BOOLEAN
-    /\ folder \in BOOLEAN /\ starts \in BOOLEAN
+    /\ folder \in BOOLEAN /\ starts \in BOOLEAN /\ looked = FALSE
 
-Same == UNCHANGED <<building, built, down, folder, starts, flips>>
+SameApp == UNCHANGED <<building, built, down, folder, starts, flips>>
+Same == SameApp /\ UNCHANGED looked
 
 (* ---- the moves loop ---- *)
 
@@ -76,18 +84,35 @@ Keep ==
     /\ drains' = FALSE
     /\ UNCHANGED <<phase, place>> /\ Same
 
+\* Whether its move is the loop's to take on: nothing routes it, and no build of it is waited for.
+Unseen == ~Routed /\ (Heeds = "not-builds" \/ ~building)
+
+\* The look at every move of the team at once.
+Look ==
+    /\ Carried /\ ~looked /\ phase \in InFlight /\ Unseen
+    /\ looked' = TRUE
+    /\ UNCHANGED <<phase, place, drains>> /\ SameApp
+
+\* The turn of a move the look found, which asks again whether it still is one.
+Turn == looked /\ phase \in InFlight /\ (Heeds = "not-again" \/ Unseen)
+
 \* Nothing of it runs anywhere, so there is nothing to stage, stop or start.
 Carry ==
-    /\ Carried /\ ~Routed /\ phase \in InFlight
-    /\ Heeds = "not-builds" \/ ~building
+    /\ Turn
     /\ phase \in HoldsRoom => (Heeds = "not-only" \/ ~OnlyHere)
-    /\ phase' = "done" /\ place' = "B"
-    /\ UNCHANGED drains /\ Same
+    /\ phase' = "done" /\ place' = "B" /\ looked' = FALSE
+    /\ UNCHANGED drains /\ SameApp
+
+\* Its turn finds it put back, or its move over: it is left to the agents.
+Leave ==
+    /\ looked /\ ~Turn
+    /\ looked' = FALSE
+    /\ UNCHANGED <<phase, place, drains>> /\ SameApp
 
 \* As the target's agent does with a routed app it can neither fetch nor build: the app stays, and A takes apps again.
 Refuse ==
     /\ phase \in HoldsRoom /\ OnlyHere /\ ~building
-    /\ Routed \/ (Carried /\ Heeds # "not-only")
+    /\ Routed \/ (Turn /\ Heeds # "not-only")
     /\ phase' = "cancelled" /\ drains' = FALSE
     /\ UNCHANGED place /\ Same
 
@@ -117,9 +142,9 @@ Runs ==
 BuildEnds ==
     /\ building
     /\ building' = FALSE /\ built' \in {built, TRUE}
-    /\ UNCHANGED <<phase, place, drains, down, folder, starts, flips>>
+    /\ UNCHANGED <<phase, place, drains, down, folder, starts, looked, flips>>
 
-Acts == Book \/ Keep \/ Carry \/ Refuse \/ End \/ Stage \/ Stopped \/ Runs \/ BuildEnds
+Acts == Book \/ Keep \/ Look \/ Carry \/ Leave \/ Refuse \/ End \/ Stage \/ Stopped \/ Runs \/ BuildEnds
 
 (* ---- time, and the operator ---- *)
 
@@ -136,13 +161,13 @@ StartOverdue ==
 Flip ==
     /\ flips < MaxFlips
     /\ down' = ~down /\ flips' = flips + 1
-    /\ UNCHANGED <<phase, place, drains, building, built, folder, starts>>
+    /\ UNCHANGED <<phase, place, drains, building, built, folder, starts, looked>>
 
 \* A newer build of it is ready on A, and is the one routed from now on.
 Deployed ==
     /\ flips < MaxFlips /\ place = "A" /\ phase \notin InFlight /\ ~building
     /\ built' = TRUE /\ folder' \in BOOLEAN /\ flips' = flips + 1
-    /\ UNCHANGED <<phase, place, drains, building, down, starts>>
+    /\ UNCHANGED <<phase, place, drains, building, down, starts, looked>>
 
 Next == Acts \/ Overdue \/ StartOverdue \/ Flip \/ Deployed
 
@@ -151,13 +176,18 @@ Spec == Init /\ [][Next]_vars /\ WF_vars(Acts) /\ WF_vars(Overdue) /\ WF_vars(St
 TypeOK ==
     /\ phase \in InFlight \cup {"none", "done", "cancelled"}
     /\ place \in {"A", "B"} /\ drains \in BOOLEAN /\ flips \in 0..MaxFlips
-    /\ {building, built, down, folder, starts} \subseteq BOOLEAN
+    /\ {building, built, down, folder, starts, looked} \subseteq BOOLEAN
 
 \* An app whose only build is on A stays there.
 KeepsItsOnlyBuild == OnlyHere => place = "A"
 
 \* No move is booked for an app whose only build is on A.
 BooksWhatCanGo == [][phase' = "booked" /\ phase # "booked" => ~OnlyHere]_vars
+
+\* The loop takes no move to its end while a table names its app: the agents would be in the middle of it. One that has
+\* started has only its end left, which is the loop's to take whoever sees the app.
+CarriesOnlyTheUnrouted ==
+    [][phase' = "done" /\ phase \in InFlight \ {"started"} => ~Routed]_vars
 
 \* A move that is booked ends, so neither server waits on it for good.
 MoveEnds == phase \in InFlight ~> phase \notin InFlight
