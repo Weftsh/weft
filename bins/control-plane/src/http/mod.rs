@@ -310,3 +310,5 @@ mod uploads_tests;
 mod uptime_tests;
 #[cfg(test)]
 mod weft_lines_tests;
+#[cfg(test)]
+mod weft_logs_tests;

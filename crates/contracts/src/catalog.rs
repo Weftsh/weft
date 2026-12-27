@@ -52,6 +52,7 @@ pub const OPERATIONS: &[Operation] = &[
     catalog_clouds::SIZES_FOR_TOKEN,
     catalog_clouds::ACTIVITY,
     catalog_clouds::LABEL_SERVER,
+    catalog_clouds::WEFT_LOGS,
     catalog_clouds::CREATE_SERVER,
     catalog_clouds::DESTROY_SERVER,
     catalog_billing::SHOW,

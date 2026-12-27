@@ -1,20 +1,24 @@
 //! `servers.connect`, `servers.install_script` and `servers.install` (decision 0016, with a one-time password since
-//! decision 0070), `servers.remove` (decision 0063) and `servers.label`. `servers.list` is `server_list`.
+//! decision 0070), `servers.remove` (decision 0063), `servers.label` and `servers.weft_logs` (decision 0939).
+//! `servers.list` is `server_list`.
 
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::{Extension, Json};
-use weft_application::{CloudError, LabelServerError, Release, RemoveError, TakenOff, UNINSTALL_BY_HAND};
+use weft_application::{
+    CloudError, LabelServerError, Release, RemoveError, SendLinesError, TakenOff, UNINSTALL_BY_HAND,
+};
 use weft_contracts::{
-    ConnectServer, ErrorCode, InstallScript, InstallServer, LabelServer, ServerConnected, ServerInstalled,
-    ServerRemoved, ServerView,
+    ConnectServer, ErrorCode, InstallScript, InstallServer, LabelServer, LinesFrom, SendWeftLogs,
+    ServerConnected, ServerInstalled, ServerRemoved, ServerView, ServerWeftLogs,
 };
 use weft_domain::allowance::Added;
 use weft_domain::{Caller, ShownConnection, SshTarget, TeamId};
 
 use super::Team;
 use super::failure::Failure;
+use crate::audit::AlsoNamed;
 use crate::state::{AppState, Stores};
 use crate::writing::writing;
 
@@ -179,4 +183,64 @@ pub(super) async fn label<S: Stores>(
         .find(|view| view.id == id)
         .map(Json)
         .ok_or_else(|| Failure::new(ErrorCode::NotFound, format!("no server {id}")))
+}
+
+/// Switches whether Weft's own lines may be taken from a server: the team's consent, read for every batch (`weft_lines`).
+/// Off is never refused for what this control plane sends, only on where it takes none.
+pub(super) async fn weft_logs<S: Stores>(
+    State(state): State<AppState<S>>,
+    Team(team): Team,
+    Path(id): Path<String>,
+    body: Result<Json<SendWeftLogs>, JsonRejection>,
+) -> Result<(Extension<AlsoNamed>, Json<ServerWeftLogs>), Failure> {
+    let Json(input) = body?;
+    let on = match input.weft_logs.as_str() {
+        "on" => true,
+        "off" => false,
+        other => return Err(Failure::new(ErrorCode::InvalidInput, format!("`{other}` is not on or off"))),
+    };
+    let from = state.server_lines.as_ref().and_then(|lines| LinesFrom::level(lines.level()));
+    let says = match (on, from) {
+        (false, _) => stopped(&id),
+        (true, Some(from)) => sent_from(&id, from),
+        (true, None) => {
+            let why = "this control plane does not send its own log lines to PostHog, so it takes none from a server: \
+                       whoever runs it turns that on with WEFT_POSTHOG_LOGS=1";
+            return Err(Failure::new(ErrorCode::Conflict, why));
+        }
+    };
+    state.servers().send_lines(&team, &id, on).await.map_err(|error| {
+        let code = match &error {
+            SendLinesError::NoSuchServer(_) => ErrorCode::NotFound,
+            SendLinesError::Removed(_) => ErrorCode::Conflict,
+            SendLinesError::Unavailable(_) => ErrorCode::Unavailable,
+        };
+        Failure::new(code, error.to_string())
+    })?;
+    // The activity log names the operation and its path alone, which are the same both ways.
+    let also = AlsoNamed(format!("switched {}", if on { "on" } else { "off" }));
+    Ok((Extension(also), Json(ServerWeftLogs { id, weft_logs: on, says })))
+}
+
+/// What a team agrees to, as it is told.
+fn sent_from(id: &str, from: LinesFrom) -> String {
+    let which = match from {
+        LinesFrom::Error => "errors",
+        LinesFrom::Warn | LinesFrom::Unknown => "warnings and errors",
+        LinesFrom::Info => "information, warnings and errors",
+    };
+    format!(
+        "Weft's own agent and router on {id} send their log lines ({which}) to this control plane, which passes them on \
+         to the PostHog project of whoever runs it.\n\
+         Not sent: your apps' logs, build output, variables, request paths and visitors' addresses.\n\
+         A server whose agent is older sends nothing until it has taken a newer release.\n\
+         To stop it: `weft servers weft-logs {id} off`"
+    )
+}
+
+fn stopped(id: &str) -> String {
+    format!(
+        "None of the log lines of Weft's own agent and router on {id} are passed on. Those that were stay in the \
+         PostHog project they went to."
+    )
 }

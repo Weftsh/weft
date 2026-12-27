@@ -106,6 +106,7 @@ pub(super) fn operations<S: Stores>() -> Router<AppState<S>> {
         .route("/v1/servers/{id}/revoke-key", post(ssh_keys::revoke::<S>))
         .route("/v1/servers/{id}", delete(clouds::destroy_server::<S>))
         .route("/v1/servers/{id}/labels", put(servers::label::<S>))
+        .route("/v1/servers/{id}/weft-logs", put(servers::weft_logs::<S>))
         .merge(cloud_routes::<S>())
         .route("/v1/activity", get(clouds::activity::<S>))
         .route("/v1/edge", get(edge::show::<S>).post(edge::enable::<S>).delete(edge::disable::<S>))

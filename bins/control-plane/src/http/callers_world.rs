@@ -33,6 +33,7 @@ use super::super::team_tests::member_of;
 use super::super::tests::{AGENT_TOKEN, State, TOKEN, agent, authed, call, state};
 use super::table::Who;
 use crate::api_limits::ApiLimits;
+use crate::server_lines::ServerLines;
 
 pub(super) struct World {
     pub(super) state: State,
@@ -81,6 +82,7 @@ async fn outfitted(stripe: &Arc<FakeStripe>, mailer: &MemoryMailer, clock: &Arc<
         .with_importer(vercel)
         .with_github_app(github, installations)
         .with_shell(servers)
+        .with_server_lines(ServerLines::taken_from(tracing::Level::WARN).0)
 }
 
 fn on_vercel() -> ImportedProject {

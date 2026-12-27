@@ -55,6 +55,7 @@ const SAYS: Partial<Record<OperationId, (p: Named) => string>> = {
   "storage.connect": () => "connected the team's bucket",
   "storage.disconnect": () => "disconnected the team's bucket",
   "servers.label": (p) => `changed what ${p.id} takes`,
+  "servers.weft_logs": (p) => `changed whether ${p.id} sends Weft's own log lines`,
   "servers.create": (p) => `made a server in ${p.provider}`,
   "servers.destroy": (p) => `destroyed ${p.id}`,
   "projects.create": () => "made a project",

@@ -119,6 +119,7 @@ async fn a_member_never_sees_nor_touches_another_teams_servers() {
         (Method::POST, format!("/v1/servers/{id}/rotate-key"), None),
         (Method::POST, format!("/v1/servers/{id}/revoke-key"), None),
         (Method::PUT, format!("/v1/servers/{id}/labels"), Some(json!({"labels": "preview"}))),
+        (Method::PUT, format!("/v1/servers/{id}/weft-logs"), Some(json!({"weft_logs": "off"}))),
     ] {
         let (status, answer) = call(&app, method.clone(), &path, body, Some(&theirs)).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{method} {path}: {answer}");

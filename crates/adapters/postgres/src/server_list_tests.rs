@@ -16,11 +16,11 @@ const SINCE: Timestamp = Timestamp::from_millis(5);
 /// For each table, a row that reads back and one, its name ending in `bad`, that does not. `#` is the team's number.
 const ROWS: [&str; 12] = [
     "INSERT INTO servers (id, team, agent_version, first_seen, last_seen, standing, memory_mb, cpus, address, router_key, \
-     router_key_held, router_key_since, bucket_away_since, bucket_away_why) VALUES \
-     ('srv_#a', 'team_#', '0.1.0', 1, 9, 'active', 4096, 2, '203.0.113.1', 'ed25519:aa', 'ed25519:aa', 3, 4, 'a \"why\"'), \
-     ('srv_#b', 'team_#', '0.1.0', 1, 9, 'draining', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL), \
-     ('srv_#gone', 'team_#', '0.1.0', 1, 9, 'retired', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL), \
-     ('srv_#bad', 'team_#', '0.1.0', 1, 9, 'asleep', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL)",
+     router_key_held, router_key_since, bucket_away_since, bucket_away_why, sends_lines) VALUES \
+     ('srv_#a', 'team_#', '0.1.0', 1, 9, 'active', 4096, 2, '203.0.113.1', 'ed25519:aa', 'ed25519:aa', 3, 4, 'a \"why\"', true), \
+     ('srv_#b', 'team_#', '0.1.0', 1, 9, 'draining', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false), \
+     ('srv_#gone', 'team_#', '0.1.0', 1, 9, 'retired', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true), \
+     ('srv_#bad', 'team_#', '0.1.0', 1, 9, 'asleep', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false)",
     "UPDATE projects SET repo = 'not a repository' WHERE id = 'prj_#bad'",
     "INSERT INTO placements VALUES ('prj_#a', 'production', 'srv_#b', 512, 1), ('prj_#a', 'preview', 'srv_#a', 256, 1), \
      ('prj_#bad', 'production', 'srv_#a', -1, 1)",
@@ -89,6 +89,7 @@ async fn one_by_one(stores: &PgStores, team: &TeamId) -> ServerList {
         connections: connections.into_iter().map(ShownConnection::from).collect(),
         words: AppStateStore::read(stores, team, SINCE).await.unwrap(),
         hygiene: HygieneStore::read(stores, team, SINCE).await.unwrap(),
+        sending: stores.sending_lines(team).await.unwrap(),
         servers,
     }
 }
@@ -111,6 +112,12 @@ fn reads_what_each_table_s_own_read_does_for_one_team_alone_and_says_the_rows_it
         let ServerList { last_off, moving, connections, words, hygiene, .. } = &list;
         let sizes = [last_off.len(), moving.len(), connections.len(), words.len(), hygiene.len()];
         assert_eq!(sizes, [1, 1, 2, 2, 1], "{list:?}");
+        let sending: Vec<&str> = list.sending.iter().map(ServerId::as_str).collect();
+        assert_eq!(
+            sending,
+            ["srv_1a"],
+            "neither one switched off nor one that is retired, whatever its row says"
+        );
         let mut tables: Vec<&str> =
             said.iter().filter_map(|s| s.fields.get("error")?.split('`').nth(1)).collect();
         tables.sort_unstable();

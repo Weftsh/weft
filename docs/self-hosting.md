@@ -350,7 +350,8 @@ looks like a key are replaced by a word such as `[quoted]` or `[team]`.
 
 **What is never sent:** what customers' apps, builds and one-off commands print; why a build failed and what else an
 agent reports, its version too; the names of projects, repositories, branches, domains and people in fields of their
-own; lines of the libraries Weft is made with; and lines of the agent and the router.
+own; lines of the libraries Weft is made with; and lines of the agent and the router on a server whose team has not
+turned them on.
 
 **What is left of the risk.** The control plane holds every team's credentials, and an error's text can quote what it
 failed on. A short value that is not in quotes and looks like a plain word passes: `password is hunter2`. That is why it
@@ -359,6 +360,26 @@ is off unless you turn it on.
 **When PostHog is slow or down**, nothing waits for it. Up to 1,024 lines are held; a line past those, and a batch that
 PostHog does not take, are dropped and not sent again. Standard error then says how many and why, at most once a minute.
 They are still in the control plane's own log.
+
+**The lines of Weft's agent and router on a server** say why a deploy or a freeze went wrong there. Every server is off
+until its own team turns it on:
+
+```sh
+weft servers weft-logs srv_1 on     # says what is sent, what is not, and to whom
+weft servers weft-logs srv_1 off    # holds from the next batch on
+weft servers list                   # says under each server that is on that it is
+```
+
+- They are the lines of those two programs, from the level of `WEFT_POSTHOG_LOGS_LEVEL`, and go through the control plane,
+  which cleans them as its own: no server is given your PostHog key. In PostHog `service.name` is `weft-agent` or
+  `weft-router`, and `server` is the server's id.
+- Never sent are apps' logs, build output, variables, request paths and visitors' addresses. What is left of the risk is as
+  above: a plain word that a line of Weft's holds outside quotes passes.
+- `on` is refused while `WEFT_POSTHOG_LOGS` is not `1`. `off` always works. Should you take the setting away, nothing is
+  sent, and a server that was on is on again once you put it back.
+- A server whose agent is older sends nothing until it has taken a newer release.
+- Any member of the team may turn it on or off. So may the operator's token, for the servers of the team it acts for and no
+  other team's. An agent's token may not. `weft activity` says who did it, for which server, and which way.
 
 ## A hosted control plane
 
