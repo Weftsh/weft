@@ -37,6 +37,7 @@ where
     pub(crate) async fn tick_spreading(
         &self,
         records: &[ServerRecord],
+        recent: &[Activity],
     ) -> Result<Option<Activity>, AutoscaleError> {
         if records.iter().filter(|r| r.standing != Standing::Retired).count() < 2 {
             return Ok(None);
@@ -55,12 +56,11 @@ where
             Minutes::read((self.metrics, self.deployments), &self.policy, &projects, &whereabouts, now)
                 .await?;
         add_loads(&mut pool, records, &whereabouts, &minutes, &self.policy, now);
-        let recent = self.activity.recent_by(self.team, AUTOSCALER, 50).await?;
         let last_action = recent.iter().find(|e| e.by == AUTOSCALER && e.done).map(|e| e.at);
         let decision = spreading(&self.policy, &pool, last_action, now);
         let Some((what, done)) = self.spread_act(&decision, &pool).await? else { return Ok(None) };
         let why = explain(&decision, &self.policy, &pool);
-        self.write(&recent, (what, why, done), false).await
+        self.write(recent, (what, why, done), false).await
     }
 
     /// Does what a spread or a spread's end says: what it did, in the activity log's words, or `None` when the store

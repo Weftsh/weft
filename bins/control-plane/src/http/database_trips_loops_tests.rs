@@ -39,7 +39,7 @@ const SIZES: [(usize, usize); 3] = [(2, 1), (2, 50), (10, 1)];
 /// Each loop that goes to the database by itself. A pass is one with something to look at and nothing to change. What a
 /// loop then does for an item that is due is no part of it: a webhook sent, an upload swept, a check of a production.
 const LOOPS: [Row; 21] = [
-    ("autoscaler", [31, 31, 135], Some(1239)),
+    ("autoscaler", [28, 28, 108], Some(1239)),
     ("billing", [3, 3, 11], Some(1229)),
     ("Stripe's events", [1, 1, 1], None),
     ("referrals", [1, 1, 1], None),
