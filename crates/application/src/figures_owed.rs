@@ -89,7 +89,10 @@ where
     let decides = |app: &&AppSay| app.environment == environment && app.say.deploy == *job.kind.revision();
     let Some(app) = says.iter().find(decides) else { return Ok(()) };
     if is_live(deployments, app).await? {
-        servers.settle_memory(&project, environment, &app.say.deploy).await?;
+        let settled = servers.settle_memory(&project, environment, &app.say.deploy).await?;
+        if !settled {
+            // Already settled under another look: the say still stands.
+        }
     }
     Ok(())
 }

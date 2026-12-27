@@ -224,7 +224,10 @@ where
             AlertEnd::GaveUp => delivered.gave_up += 1,
             AlertEnd::Retry(_) => {}
         }
-        self.store.end_alert(alert, end).await?;
+        let ended = self.store.end_alert(alert, end).await?;
+        if !ended {
+            // Already ended under another turn: the mail still went.
+        }
         Ok(())
     }
 

@@ -111,7 +111,10 @@ impl<S: EnvStore, X: Sealer + ?Sized, C: Clock + ?Sized> EnvVars<'_, S, X, C> {
         }
         // Last, so an edit that moves a value to the other environment and stops halfway has lost nothing.
         for target in &edited.removed {
-            self.store.unset_target(project, &edited.name, *target).await?;
+            let cleared = self.store.unset_target(project, &edited.name, *target).await?;
+            if !cleared {
+                // Already cleared under another edit: this pass still says it is gone.
+            }
         }
         Ok(edited)
     }

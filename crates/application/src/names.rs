@@ -156,13 +156,22 @@ where
             }
         }
         for id in &unrecorded.led {
-            self.servers.names_moved(id, now).await?;
+            let stamped = self.servers.names_moved(id, now).await?;
+            if !stamped {
+                // Already stamped, or the move ended: the next pass reads again.
+            }
         }
         for (project, server) in &unrecorded.leaving {
-            self.servers.names_left(project, server, now).await?;
+            let stamped = self.servers.names_left(project, server, now).await?;
+            if !stamped {
+                // Already stamped, or the spread moved on: the next pass reads again.
+            }
         }
         for edge in &unrecorded.edges {
-            self.servers.edge_names_left(edge, now).await?;
+            let stamped = self.servers.edge_names_left(edge, now).await?;
+            if !stamped {
+                // Already stamped, or the edge moved on: the next pass reads again.
+            }
         }
         let refused = pass.refused.iter().map(|(change, _)| change.name.as_str()).collect();
         let to =
