@@ -1,4 +1,4 @@
-//! Booking a move (`MoveStore::book`, `MoveStore::book_even`), judged under the pool's lock in the transaction that
+//! Booking a move (`MoveStore::book`, `book_drain` and `book_even`), judged under the pool's lock in the transaction that
 //! records it, and the newest move of an app, which says whether it has rested (decision 0246).
 
 use weft_domain::autoscale_even::EvenSeen;
@@ -103,17 +103,41 @@ async fn as_seen(tx: &mut Tx, booking: &Move, seen: &EvenSeen) -> Result<bool, S
     Ok(!in_the_way && !changed)
 }
 
-/// Books `booking` if it may be and its project was not deleted; one that evens servers out only while the pool is as `seen`.
+/// Whether the server `booking` leaves drains for its cause, or for nobody recorded, read under the pool's lock.
+async fn drained_for(tx: &mut Tx, booking: &Move) -> Result<bool, ServerStoreError> {
+    exists(
+        tx,
+        sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM servers WHERE id = $1 AND standing = 'draining' \
+             AND coalesce(drained_by, $2) = $2)",
+        )
+        .bind(booking.from.as_str())
+        .bind(booking.cause.as_str()),
+    )
+    .await
+}
+
+/// What a booking holds to beside what every one does.
+pub(super) enum OnlyWhile<'a> {
+    Allowed,
+    /// The server it leaves drains for its cause.
+    Drained,
+    /// The pool is as it was when the move was decided.
+    Seen(&'a EvenSeen),
+}
+
+/// Books `booking` if it may be, `only` while that holds too, and its project was not deleted.
 pub(super) async fn book(
     stores: &PgStores,
     booking: Move,
-    seen: Option<&EvenSeen>,
+    only: OnlyWhile<'_>,
 ) -> Result<bool, ServerStoreError> {
     let Some(mut tx) = locked_for(stores, &booking.project).await? else { return Ok(false) };
     let allowed = may_book(&mut tx, &booking).await?
-        && match seen {
-            Some(seen) => as_seen(&mut tx, &booking, seen).await?,
-            None => true,
+        && match only {
+            OnlyWhile::Allowed => true,
+            OnlyWhile::Drained => drained_for(&mut tx, &booking).await?,
+            OnlyWhile::Seen(seen) => as_seen(&mut tx, &booking, seen).await?,
         };
     if !allowed {
         tx.rollback().await.map_err(unavailable)?;

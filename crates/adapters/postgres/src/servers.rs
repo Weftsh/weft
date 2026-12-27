@@ -328,9 +328,9 @@ impl ServerStore for PgStores {
         server: &ServerId,
         from: Standing,
         to: Standing,
-        keep_one_active: bool,
+        autoscaler: bool,
     ) -> Result<bool, ServerStoreError> {
-        crate::pool::stand(self, server, from, to, keep_one_active).await
+        crate::stand::stand(self, server, from, to, autoscaler).await
     }
 
     async fn label(

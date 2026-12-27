@@ -23,12 +23,15 @@ mod for_memory;
 mod led;
 #[path = "move_store_room.rs"]
 mod room;
+#[path = "move_store_who_drains.rs"]
+mod who_drains;
 pub use even::*;
 pub use failover::*;
 pub use figures::*;
 pub use for_memory::*;
 pub use led::*;
 pub use room::*;
+pub use who_drains::*;
 
 fn at(ms: u64) -> Timestamp {
     Timestamp::from_millis(ms)
@@ -268,8 +271,8 @@ pub async fn retires_no_server_a_move_in_flight_leaves_or_takes(store: &(impl Se
     assert!(store.retire(&server("srv_1")).await.unwrap(), "the window has passed");
 }
 
-/// Every move booked off a server, over or not, newest first: the newest says who drains it between two of its
-/// moves, and those that are over which productions it still forwards for.
+/// Every move booked off a server, over or not, newest first: those that are over say which productions it
+/// still forwards for.
 pub async fn lists_the_moves_off_a_server_over_or_not_newest_first(store: &(impl ServerStore + MoveStore)) {
     pool(store).await;
     placed(store, "docs", "srv_1").await;

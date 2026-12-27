@@ -75,12 +75,15 @@ pub enum KeySeen<'a> {
 ///   nor is a move of it booked (`MoveStore`) or a spread of it started (`SpreadStore`), whoever read it before.
 ///   `placements` lists them all, by project, then environment by name, `placements_of` those of them that are
 ///   of one of `projects`, and `placements_in` those on a server of `team` (`team_of`), whatever their project.
-/// - `stand` and `retire` are the autoscaler's compare-and-sets (`specs/tla/Autoscaler.tla`): `stand` moves a
-///   server from one standing to another only if it stands as `from` and, with `keep_one_active`, another
-///   server of the same team stays active; `retire` moves a draining server on which no app is placed or spread,
-///   and that no move in flight leaves or takes (`MoveStore`), to retired. Each says whether it did. A `stand` from
-///   active to draining ends the server's spreads in the same step (`SpreadStore`): a starting one at once, a serving
-///   one by leaving. An agent's call (`seen`) never changes a server's standing.
+/// - `stand` and `retire` are compare-and-sets (`specs/tla/Autoscaler.tla`, `specs/tla/WhoDrains.tla`): `stand` moves a
+///   server from one standing to another only if it stands as `from`; `retire` moves a draining server on which no app
+///   is placed or spread, and that no move in flight leaves or takes (`MoveStore`), to retired. Each says whether it did.
+///   A `stand` to draining records who drains the server, the autoscaler with `autoscaler` and a person without
+///   (`MoveStore::drained_by`), also of one that drains already, whose drain a person takes over so; one to active
+///   forgets it. For the autoscaler, `stand` drains only a server beside which another of its team stays active and
+///   that no app is leaving for memory, and makes none active again that a person drains. A `stand` from active to
+///   draining ends the server's spreads in the same step (`SpreadStore`): a starting one at once, a serving one by
+///   leaving. An agent's call (`seen`) never changes a server's standing.
 /// - `bury` gives up on a server whose agent never called in (`specs/tla/ServerLifecycle.tla`): it writes a
 ///   record for it, retired and its team's, only if there is none, and says whether it did. An agent that calls in first keeps
 ///   its server; one that calls in after finds it retired, and nothing is placed on it.
@@ -205,7 +208,7 @@ pub trait ServerStore: FigureStore {
         server: &ServerId,
         from: Standing,
         to: Standing,
-        keep_one_active: bool,
+        autoscaler: bool,
     ) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
 
     fn retire(&self, server: &ServerId) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
