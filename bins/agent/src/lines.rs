@@ -7,15 +7,18 @@ use tracing::Level;
 use tracing_subscriber::filter::Targets;
 use tracing_subscriber::layer::SubscriberExt;
 
-/// What the agent and the libraries under it say: Weft's own from `info`, everything else from `warn`.
-pub fn subscriber() -> impl tracing::Subscriber + Send + Sync {
+use crate::LinesLeaving;
+
+/// What the agent and the libraries under it say: Weft's own from `info`, everything else from `warn`. `leaving` keeps
+/// its own lines for the control plane, while that is on.
+pub fn subscriber(leaving: LinesLeaving) -> impl tracing::Subscriber + Send + Sync {
     let lines = tracing_subscriber::fmt::layer()
         .without_time()
         .with_ansi(false)
         .with_target(false)
         .with_writer(std::io::stderr)
         .log_internal_errors(false);
-    tracing_subscriber::registry().with(lines).with(said())
+    tracing_subscriber::registry().with(lines).with(leaving).with(said())
 }
 
 /// Weft's own lines from `info`; the libraries' (hyper's, h2's) from `warn`, so their tracing stays quiet.
@@ -50,7 +53,7 @@ mod tests {
     #[test]
     fn a_line_a_full_disk_refuses_is_dropped_and_nothing_panics() {
         if std::env::var_os(TO_A_FULL_DISK).is_some() {
-            tracing::subscriber::with_default(subscriber(), || {
+            tracing::subscriber::with_default(subscriber(LinesLeaving::default()), || {
                 tracing::info_span!("job", id = "job_1").in_scope(|| tracing::warn!("failed"));
             });
             return;
@@ -71,7 +74,7 @@ mod tests {
                 "WEFT_DATA_DIR" => Some(data.path().display().to_string()),
                 _ => None,
             });
-            tracing::subscriber::with_default(subscriber(), || {
+            tracing::subscriber::with_default(subscriber(LinesLeaving::default()), || {
                 crate::nofile_limit::raise_for_this_process();
                 drop(crate::runtimes::chosen(&config.unwrap()).unwrap());
                 assert_eq!(crate::runtimes::screenshots(None, true, true), None);
