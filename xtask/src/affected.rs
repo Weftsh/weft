@@ -42,7 +42,7 @@ const RULES_ALONE: [&str; 32] = [
     "xtask/src/map.rs",
     "xtask/src/migrations",
     "xtask/src/orphan_kills",
-    "xtask/src/own_tree",
+    "xtask/src/own_",
     "xtask/src/posthog",
     "xtask/src/public_leaks",
     "xtask/src/rule_pack",

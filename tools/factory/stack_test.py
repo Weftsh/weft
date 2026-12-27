@@ -27,7 +27,7 @@ BIN = {
     "cargo": """echo "cargo $*" >>"$FAKE/asked"; meet cargo pnpm
 [ ! -e "$FAKE/cargo-fails" ] || { seq 100; echo 'error: could not compile `weft-domain`'; exit 101; }
 mkdir -p target/debug; for n in control-plane agent router; do cp --remove-destination "$REAL_BASH" "target/debug/weft-$n"; done""",
-    "pnpm": """echo "pnpm $*" >>"$FAKE/asked"; echo "$$" >"$FAKE/pnpm-pid"; meet pnpm cargo
+    "pnpm": """echo "pnpm $*" >>"$FAKE/asked"; runs pnpm "$$"; meet pnpm cargo
 [ ! -e "$FAKE/pnpm-hangs" ] || { echo 'the dashboard builds'; read -r _ <>"$FAKE/never"; }""",
     # Moto is found by its port alone: one that a real stack beside this test has is not this test's to stop.
     "pkill": """echo "pkill $*" >>"$FAKE/looked"; case "$*" in *moto_server*) exit 1 ;; esac; exec "$REAL_PKILL" "$@" """,
@@ -39,33 +39,36 @@ case "${@: -1}" in
 esac""",
     # `hangs`: something listens and never answers, so a call ends only by a limit of its own.
     "curl": """[ ! -e "$FAKE/silent" ] || exit 7
-[ ! -e "$FAKE/hangs" ] || case "$*" in *--max-time*) exit 28 ;; *) echo "$$" >"$FAKE/curl-pid"; read -r _ <>"$FAKE/never" ;; esac
+[ ! -e "$FAKE/hangs" ] || case "$*" in *--max-time*) exit 28 ;; *) runs curl "$$"; read -r _ <>"$FAKE/never" ;; esac
 [ -e "$FAKE/stranger" ] || grep -qa . "/proc/$(cat "$FAKE/control-plane-pid" 2>/dev/null || echo none)/cmdline" 2>/dev/null || exit 7
 case "$*" in *v1/servers*) echo "[{\\"id\\":\\"srv_a\\",\\"status\\":\\"online\\",\\"last_seen\\":$(cat "$FAKE/last-call" 2>/dev/null || { now=$(date +%s%N); echo "${now%??????}"; })}]" ;; esac""",
 }
-MEET = """#!/usr/bin/env bash
-meet() { # Fails unless the other one begins while this one runs.
+# Whole or not at all: a test goes on once the file is there, and a writer may be stopped halfway (issue 1506).
+RUNS = """runs() { echo "$2" >"$FAKE/$1-pid.half"; mv "$FAKE/$1-pid.half" "$FAKE/$1-pid"; }
+"""
+MEET = f"""#!/usr/bin/env bash
+{RUNS}""" + """meet() { # Fails unless the other one begins while this one runs.
   [ -e "$FAKE/meet" ] || return 0; touch "$FAKE/$1-began"
   for _ in $(seq 100); do [ ! -e "$FAKE/$2-began" ] || return 0; sleep 0.05; done; echo "$2 never began"; exit 1; }
 """
 # As the real one does it: a Postgres that does not run loses its data, and (with `hangs`) no agent is started before the
 # control plane was waited for, on the real one's own line. The agent's memory is what the real one's own words make it.
-UP = """#!/bin/bash
-E=$WEFT_E2E; ROOT=$(cd "$(dirname "$0")/../.." && pwd); mkdir -p "$E"; cd "$E"
+UP = f"""#!/bin/bash
+{RUNS}""" + """E=$WEFT_E2E; ROOT=$(cd "$(dirname "$0")/../.." && pwd); mkdir -p "$E"; cd "$E"
 PG=@PG@
 echo "up.sh of $ROOT" >>"$FAKE/asked"
 [ ! -e "$FAKE/up-refuses" ] || { cat "$FAKE/up-refuses"; exit 1; }
 [ -e "$FAKE/pg-runs" ] || { rm -rf "$PG"; mkdir -p "$PG/data"; echo 16 >"$PG/data/PG_VERSION"; touch "$FAKE/pg-runs"; }
 for secret in token secret-key; do [ -f $secret ] || echo "$RANDOM$RANDOM" >$secret; done
 (exec -a node "$REAL_BASH" "$ROOT/tools/e2e/github.mjs" "$FAKE/never") >github.log 2>&1 &
-echo "$!" >"$FAKE/github-pid"
+runs github "$!"
 for n in control-plane agent router; do
   [ "${WEFT_E2E_SRV_A:-1}" != 0 ] || [ $n = control-plane ] || continue
   log=$n-a.log; [ $n != control-plane ] || log=cp.log
   { echo "$n began"; cat "$FAKE/$n-says" 2>/dev/null; } >$log
   [ ! -e "$FAKE/$n-ends" ] || continue
   WEFT_MEMORY_MB=@MEMORY@ nohup "$ROOT/target/debug/weft-$n" -c 'read -r _ <>"$0"' "$FAKE/never" >>$log 2>&1 &
-  echo "$!" >"$FAKE/$n-pid"
+  runs $n "$!"
   # Until then it is a copy of this shell, about to become the program.
   until grep -qa "^$ROOT/target" "/proc/$!/cmdline"; do sleep 0.02; done
   [ $n != control-plane ] || [ ! -e "$FAKE/hangs" ] || {
@@ -462,6 +465,15 @@ class Stack(unittest.TestCase):
         self.assertEqual(ran.wait(10), 1)
         for name in ("control-plane", "github", "curl"):
             self.assertTrue(self.ends(self.pid(name)), name)
+
+    def test_a_stand_in_stopped_as_it_writes_its_process_id_leaves_none_rather_than_an_empty_one(self):
+        """The scenario above goes on once `curl-pid` is there, and read it empty (issue 1506). With `ulimit -f 0` a file
+        can be made and nothing written to it, so the stand-in is stopped right between the two."""
+        self.given("hangs")
+        ran = subprocess.run(["bash", "-c", 'ulimit -f 0; exec "$0"', self.tmp / "bin/curl"], env=self.env, timeout=60,
+                             check=False)
+        self.assertEqual(ran.returncode, -signal.SIGXFSZ)
+        self.assertFalse((self.fake / "curl-pid").exists())
 
     def test_a_run_that_stands_still_says_where(self):
         self.script.write_text('echo "it began"; read -r _ <>"$FAKE/never"\n')

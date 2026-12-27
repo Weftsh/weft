@@ -59,6 +59,7 @@ mod preload;
 mod release_check;
 pub mod releases;
 mod route_vars;
+mod router_lines;
 mod runtime_service;
 mod runtime_update;
 mod runtimes;
@@ -176,6 +177,8 @@ pub struct Agent {
     deaf: Arc<AtomicBool>,
     /// Where the control plane's word on this agent's own lines goes (decision 0939): to none until `sends_lines`.
     lines: OnceLock<LinesLeaving>,
+    /// The same of the router's, handed to this agent (`router_lines`).
+    router_lines: OnceLock<LinesLeaving>,
 }
 
 impl std::fmt::Debug for Agent {
@@ -250,6 +253,7 @@ impl Agent {
             unbuilt: unbuilt::Unbuilt::default(),
             deaf: Arc::default(),
             lines: OnceLock::new(),
+            router_lines: OnceLock::new(),
         }
     }
 

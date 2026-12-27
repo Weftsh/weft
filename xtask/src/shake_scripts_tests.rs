@@ -1,5 +1,9 @@
-use super::super::tests::{refused, root};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use super::super::since;
+use super::super::tests::{refused, root, with_script_tests};
 use super::*;
+use crate::changelog::repo::Repo;
 use crate::temp_folder::TempFolder;
 
 /// A test at `file` that holds `text`, in a folder where only that is.
@@ -90,11 +94,112 @@ fn passes_a_file_that_failed_in_none_of_its_runs() {
     }
 }
 
+#[test]
+fn takes_the_script_tests_a_change_adds_or_edits_and_none_that_main_got_since() {
+    let repo = Repo::new("shake-scripts");
+    with_script_tests(&repo);
+    repo.write("tools/lib/gone_test.sh", "");
+    repo.write("tools/lib/same_test.sh", "");
+    repo.commit("Tests");
+    repo.git(&["checkout", "-q", "-b", "change"]);
+    for file in ["there.sh", "there_test.sh", "new_test.py"].map(|name| format!("tools/lib/{name}")) {
+        repo.write(&file, "edited");
+    }
+    repo.write("tools/walk/browser.test.mjs", "edited");
+    std::fs::remove_file(repo.dir.join("tools/lib/gone_test.sh")).unwrap();
+    repo.commit("The change");
+    repo.git(&["checkout", "-q", "main"]);
+    repo.write("tools/lib/same_test.sh", "edited");
+    repo.commit("Main goes on");
+    repo.git(&["checkout", "-q", "change"]);
+    repo.write("tools/walk/new.test.mjs", "not committed yet");
+    let found = among(&repo.dir, &since(&repo.dir, "main").unwrap()).unwrap();
+    assert_eq!(found, ["tools/lib/new_test.py", "tools/lib/there_test.sh", "tools/walk/new.test.mjs"]);
+}
+
+/// What is said of the files with these names and texts, run side by side until `over` stops each.
+fn all_of(
+    files: &[(&str, &str)],
+    over: &(dyn Fn(Duration, bool) -> bool + Sync),
+) -> (String, bool, TempFolder) {
+    let root = TempFolder::new("scripts");
+    std::fs::create_dir_all(root.join("tools/lib")).unwrap();
+    let names: Vec<String> = files.iter().map(|(name, _)| format!("tools/lib/{name}_test.sh")).collect();
+    for (file, (_, text)) in names.iter().zip(files) {
+        std::fs::write(root.join(file), text).unwrap();
+    }
+    // Where the first of them was to have its folder.
+    if files.iter().any(|(name, _)| *name == "no-folder") {
+        std::fs::write(root.join("run-0"), "").unwrap();
+    }
+    let (said, passed) = all(&root, &names, &root.join("run"), over);
+    (said, passed, root)
+}
+
+/// Each waits for the other in its first run, so one after the other would never end.
+#[test]
+fn runs_the_files_side_by_side_each_in_a_folder_of_its_own() {
+    let waits = |own: &str, other: &str| {
+        format!(
+            "[ -z \"$(ls -A \"$TMPDIR\")\" ] || exit 1\n>\"$TMPDIR/used\"; >{own}\n\
+             until [ -e {other} ]; do sleep 0.01; done\n"
+        )
+    };
+    let (said, passed, _) = all_of(&[("a", &waits("a", "b")), ("b", &waits("b", "a"))], &|_, _| false);
+    let each = |name| format!("tools/lib/{name}_test.sh: 1 file ran, 10 times each\nnone failed");
+    assert_eq!((said, passed), (format!("{}\n\n{}", each("a"), each("b")), true));
+}
+
+/// Its time is over from the start here: each has one run, however long, and none is started again.
+#[test]
+fn a_quick_file_does_not_leave_the_long_one_beside_it_untried_and_is_not_started_again() {
+    let quick = ("quick", "echo >>quick\n");
+    let long = ("long", "until [ -e quick ]; do sleep 0.01; done; sleep 0.2; echo >>long\n");
+    let (said, passed, root) = all_of(&[quick, long], &|_, any| any);
+    assert!(passed, "{said}");
+    assert_eq!(said.matches(": 1 file ran, 1 times each; stopped at ").count(), 2, "{said}");
+    for ran in ["quick", "long"] {
+        assert_eq!(std::fs::read_to_string(root.join(ran)).unwrap(), "\n", "{ran}");
+    }
+}
+
+#[test]
+fn one_failed_file_is_red_whatever_the_others_did_and_one_not_tried_is_not() {
+    let (fine, endless) = (("fine", "true\n"), ("endless", "exec sleep 600\n"));
+    let fails = ("fails", "echo why; exit 1\n");
+    for (files, red) in [(&[fine, endless][..], false), (&[endless], false), (&[fails, endless, fine], true)]
+    {
+        // The endless one is stopped once each of the others came to its end.
+        let ended = AtomicUsize::new(0);
+        let over = |_, any: bool| {
+            let before = ended.fetch_add(usize::from(any), Ordering::SeqCst);
+            any || before == files.len() - 1
+        };
+        let (said, passed, _) = all_of(files, &over);
+        assert_eq!(passed, !red, "{said}");
+        assert!(
+            said.contains("\nnot tried, as it never got to its end: tools/lib/endless_test.sh"),
+            "{said}"
+        );
+        let failed = "tools/lib/fails_test.sh failed in 1 of its 1 runs. The first time it said:\nwhy\n";
+        assert_eq!(said.contains(failed), red, "{said}");
+    }
+}
+
+#[test]
+fn a_file_whose_runs_break_off_is_red_and_the_others_are_still_told_of() {
+    let (said, passed, _) = all_of(&[("no-folder", "true\n"), ("fine", "true\n")], &|_, _| false);
+    assert!(!passed, "{said}");
+    assert!(said.starts_with("tools/lib/no-folder_test.sh: its runs broke off: "), "{said}");
+    assert!(said.ends_with("tools/lib/fine_test.sh: 1 file ran, 10 times each\nnone failed"), "{said}");
+}
+
 /// Once a run came to its end, the next is stopped, and counts for nothing.
 #[test]
 fn stops_when_it_is_told_to_and_counts_only_the_runs_that_ended() {
     let file = "tools/lib/some_test.sh";
-    let (said, passed) = shaken(&holding(file, "[ ! -e ran ] || sleep 600; >ran\n"), file, &|_, any| any);
+    let root = holding(file, "[ ! -e ran ] || { >again; exec sleep 600; }; >ran\n");
+    let (said, passed) = shaken(&root, file, &|_, any| any && root.join("again").exists());
     assert!(passed, "{said}");
     assert!(said.starts_with("1 file ran, 1 times each; stopped at "), "{said}");
     assert!(said.ends_with("\nfewer than 5 runs say little: run it again for more\nnone failed"), "{said}");

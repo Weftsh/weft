@@ -43,7 +43,7 @@ const SIZES: [(usize, usize); 3] = [(2, 1), (2, 50), (10, 1)];
 /// Each loop that goes to the database by itself. A pass is one with something to look at and nothing to change. What a
 /// loop then does for an item that is due is no part of it: a webhook sent, an upload swept, a check of a production.
 const LOOPS: [Row; 21] = [
-    ("autoscaler", [17, 17, 25], Some(1239)),
+    ("autoscaler", [16, 16, 16], None),
     ("billing", [2, 2, 2], None),
     ("Stripe's events", [1, 1, 1], None),
     ("referrals", [1, 1, 1], None),
@@ -167,6 +167,23 @@ async fn a_server_that_does_not_read_back_costs_no_other_team_its_look_at_the_po
     let rows: Vec<&str> = left_out.map(|line| line.fields["rows"].as_str()).collect();
     // Once a process each: the first by the read that says which teams to look at, the second by the pass's own.
     assert_eq!(rows, ["srv_dozing", "srv_moon"]);
+}
+
+/// A pass that cannot read the plans, or for teams without one which servers are connected over SSH, looks at no team.
+#[tokio::test]
+async fn a_pass_of_the_autoscaler_that_cannot_read_the_plans_is_left_to_the_next() {
+    let url = new_database("plans_unread").await;
+    let state = teams::plane(&url).await;
+    teams::two_teams(&state, 1).await;
+    let state = everything_on(state);
+    for table in ["billing", "server_connections"] {
+        run(&url, &format!("ALTER TABLE {table} RENAME TO away")).await;
+        let looks = crate::autoscaler::autoscale_every_team(&state).await;
+        assert!(matches!(&looks[..], [(_, Err(why))] if why.contains(table)), "{looks:?}");
+        run(&url, &format!("ALTER TABLE away RENAME TO {table}")).await;
+    }
+    let looks = crate::autoscaler::autoscale_every_team(&state).await;
+    assert!(looks.len() == 2 && looks.iter().all(|(_, look)| look.is_ok()), "{looks:?}");
 }
 
 /// A pass that cannot read every team's moves, servers or spreads takes nobody's turn, and says why.

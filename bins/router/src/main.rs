@@ -10,6 +10,7 @@ use tokio::task::JoinHandle;
 use weft_adapter_acme::AcmeAuthority;
 use weft_router::duties::Duties;
 use weft_router::handover::{self, Handed, Predecessor, Sockets};
+use weft_router::lines::LinesLeaving;
 use weft_router::stopping::DRAIN;
 use weft_router::{Certificates, Config, Forwarder, HopKey, RouterState, Stop, UnixAgent};
 
@@ -30,10 +31,12 @@ const LOAD_REPORT: Duration = Duration::from_secs(1);
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     // Before anything that may have something to say, a router taking over included.
-    tracing::subscriber::set_global_default(weft_router::lines::subscriber())?;
+    let lines = LinesLeaving::default();
+    tracing::subscriber::set_global_default(weft_router::lines::subscriber(lines.clone()))?;
     // Then this, as the state holds each address to its part of these (decision 0204).
     weft_router::serving::raise_open_files();
     let config = Config::from_env(|key| std::env::var(key).ok())?;
+    lines.go_to(config.data_dir.join(weft_contracts::LINES_SOCKET));
     // Started to take over from the router before it (decision 0115): its sockets first, before anything else.
     let taken = match std::env::var_os(handover::TAKE_OVER) {
         Some(path) => {
@@ -51,6 +54,8 @@ async fn main() -> anyhow::Result<()> {
     let duties_on = Arc::new(watch::channel(predecessor.is_none()).0);
     let reports = Arc::new(Mutex::new(()));
     let mut duties = start_duties(&state, certificates.as_ref(), &duties_on, &reports);
+    // Whether or not another router is on: each tells its own journal of its own lines.
+    duties.start("dropped lines", lines.tell_of_dropped());
     hello(&state, predecessor.is_some()).await?;
     let (stopper, stop) = Stop::new();
     // Each app's calls inside its team's networks (decision 0167), on its port, from now until the router stops: one

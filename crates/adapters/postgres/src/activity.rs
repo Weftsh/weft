@@ -10,9 +10,12 @@ fn unavailable(error: impl std::fmt::Display) -> ActivityStoreError {
     ActivityStoreError::Unavailable(error.to_string())
 }
 
+pub(crate) const LOG: &str =
+    "INSERT INTO activity (team, at, by_whom, what, why, done) VALUES ($1, $2, $3, $4, $5, $6)";
+
 /// Writes `entry` in its team's log, through the pool or in a transaction with what it tells of.
 pub(crate) async fn log(to: impl PgExecutor<'_>, entry: &Activity) -> Result<(), sqlx::Error> {
-    sqlx::query("INSERT INTO activity (team, at, by_whom, what, why, done) VALUES ($1, $2, $3, $4, $5, $6)")
+    sqlx::query(LOG)
         .bind(entry.team.as_str())
         .bind(millis(entry.at))
         .bind(&entry.by)

@@ -5,6 +5,8 @@
 use std::sync::Arc;
 
 use weft_adapter_fakes::{FakeStripe, PLAN_PRICE};
+use weft_domain::{Move, MoveCause, MoveId, MovePhase, ServerId};
+use weft_ports::{Clock, MoveStore, ServerStore};
 
 use super::super::billing::tests::SECRET;
 use super::*;
@@ -149,6 +151,41 @@ async fn an_apps_first_deploy_is_given_to_a_held_claim_as_a_move_to_its_server_i
     let drained = team.does(Method::POST, "servers/srv_1/drain", json!({})).await;
     assert_eq!(drained["moving"]["app"], "shop", "{drained}");
     assert_eq!(given(held).await, "acme/shop");
+}
+
+/// Of a live one that moves for memory, neither server is given a deploy before the switch.
+#[tokio::test]
+async fn a_deploy_of_an_app_that_moves_for_memory_is_given_to_no_held_claim_of_either_server() {
+    let team = Team::with(state(), &["srv_1"]).await;
+    team.has("shop").await;
+    team.deploys("shop", "main").await;
+    assert_eq!(team.builds("srv_1").await, "acme/shop");
+    let takes_memory = json!({"takes_memory": true});
+    assert_eq!(team.says("srv_2", "claim", takes_memory.clone()).await.1, json!({}));
+    let placed = team.state.servers.placements().await.unwrap().remove(0);
+    let now = team.state.clock.now();
+    let moving = Move {
+        id: MoveId::parse("mov_1").unwrap(),
+        team: TeamId::first(),
+        project: placed.project,
+        environment: placed.environment,
+        from: placed.server,
+        to: ServerId::parse("srv_2").unwrap(),
+        memory_mb: 2048,
+        phase: MovePhase::Booked,
+        cause: MoveCause::Memory,
+        booked_at: now,
+        changed_at: now,
+        names_at: None,
+        led_at: None,
+        why: None,
+    };
+    assert!(team.state.servers.book(moving).await.unwrap());
+    let held = [team.holds("srv_1", takes_memory.clone()).await, team.holds("srv_2", takes_memory).await];
+    team.deploys("shop", "main").await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(held.iter().all(|held| !held.is_finished()), "both looked, and wait on");
+    assert_eq!(team.newest("shop").await.0, "building", "it waits for the switch");
 }
 
 /// Of a live one, the server it leaves builds until the switch, and the one it moved to from then on.

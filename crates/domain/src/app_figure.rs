@@ -60,6 +60,8 @@ pub struct AppMemory {
     pub aside_mb: u64,
     /// Where a move of it holds room (`MovePhase::holds_room`).
     pub moving_to: Option<ServerId>,
+    /// What that move holds there, if it is one for memory (`MoveCause::Memory`): more than the app has.
+    pub booked_mb: Option<u64>,
     /// `None` until a deploy was handed out with another figure than the default, or than what was set aside.
     pub say: Option<Say>,
     /// Whether the agent of the server that asks takes memory figures, by what it said last.
@@ -131,10 +133,11 @@ impl SpreadMemory {
 
 impl AppMemory {
     /// The figure a deploy of it made at `made_at`, which needs `need`, is handed on the server that asks, or that there
-    /// is no room for it. It only reads, so what says why a deploy waits asks it too.
+    /// is no room for it. It only reads, so what says why a deploy waits asks it too. A move for memory changes nothing
+    /// here, for the app's server is as short as it was: what one is handed then is `hand`'s to say.
     pub fn figure_for(&self, need: &Need, made_at: Timestamp) -> Result<u64, NotHanded> {
-        // The move holds the figure the app has on its target: another one waits for the next deploy.
-        if self.is_decided_after(made_at) || self.moving_to.is_some() {
+        // Any other move holds the figure the app has on its target: another one waits for the next deploy.
+        if self.is_decided_after(made_at) || (self.moving_to.is_some() && self.booked_mb.is_none()) {
             return Ok(self.aside_mb);
         }
         let memory_mb = need.memory_by_agent(self.takes_memory);
@@ -152,6 +155,8 @@ impl AppMemory {
     pub fn settled(&self, live: &RevisionId, spreads: &[SpreadMemory]) -> Option<(u64, Vec<SpreadStep>)> {
         let decides = |say: &&Say| say.deploy == *live && say.own && self.moving_to.is_none();
         let say = self.say.as_ref().filter(decides)?;
+        // More where the target of a move for memory was handed it, and that move was cancelled: nobody found room for it
+        // here (`Holds` in the model).
         let aside_mb = say.memory_mb.min(self.aside_mb);
         let spreads: Vec<_> = spreads.iter().filter_map(|spread| spread.once_live(say.memory_mb)).collect();
         (aside_mb < self.aside_mb || !spreads.is_empty()).then_some((aside_mb, spreads))
@@ -179,6 +184,8 @@ pub struct Handed {
 pub enum NotHanded {
     #[error("the app is neither on this server nor on its way there")]
     NotThere,
+    #[error("the app leaves this server for more memory, and its deploys wait until it has")]
+    Leaves,
     #[error("the server has room for {room_mb} MB of this app")]
     NoRoom {
         /// What the app could have there, counting what it has.
@@ -189,12 +196,19 @@ pub enum NotHanded {
 /// Whether a deploy is handed to the server that asks, and with what memory. `app` is `None` while it is placed
 /// nowhere, and `spreads` are its own that start or serve. None of those has less than the app's home after it, or it ends
 /// (`Hand` in `specs/tla/SpreadMemory.tla`).
+///
+/// While a move for memory holds room, the server the app leaves is handed none of its deploys, and the target any with
+/// what is booked there. Whether the target may ask is the claim's to say: only while nothing of the app is routed.
 pub fn hand(wants: &Wants, app: Option<&AppMemory>, spreads: &[SpreadMemory]) -> Result<Handed, NotHanded> {
     let there =
         |app: &&AppMemory| app.placed_on == wants.server || app.moving_to.as_ref() == Some(&wants.server);
     let app = app.filter(there).ok_or(NotHanded::NotThere)?;
     let need = Need::by_figures(wants.environment, &wants.figures);
-    let memory_mb = app.figure_for(&need, wants.made_at)?;
+    let memory_mb = match app.booked_mb {
+        Some(_) if app.placed_on == wants.server => return Err(NotHanded::Leaves),
+        Some(booked_mb) => booked_mb,
+        None => app.figure_for(&need, wants.made_at)?,
+    };
     // A spread that starts later on an older agent has the default, and gets another figure once that agent is updated:
     // so a deploy with any other has the say, also where it is set aside already.
     let default = |aside_mb: u64| aside_mb == memory_mb && aside_mb == need.memory_by_agent(false);
@@ -207,7 +221,8 @@ pub fn hand(wants: &Wants, app: Option<&AppMemory>, spreads: &[SpreadMemory]) ->
     // What a move holds may have come with a server, so it is the deploy's own only if it was the one before's.
     let own = !moving || app.say.as_ref().is_none_or(|say| say.own);
     let say = Say { deploy: wants.deploy.clone(), made_at: wants.made_at, memory_mb, own };
-    let aside_mb = app.aside_mb.max(memory_mb);
+    // The server it leaves for memory has no room for what is booked on the target.
+    let aside_mb = if app.booked_mb.is_some() { app.aside_mb } else { app.aside_mb.max(memory_mb) };
     let kept = if moving { &[] } else { spreads };
     let spreads = kept.iter().filter_map(|spread| spread.beside(aside_mb)).collect();
     Ok(Handed { memory_mb, write: Some((aside_mb, say)), spreads })

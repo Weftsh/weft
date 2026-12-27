@@ -21,6 +21,7 @@ use weft_ports::{
 };
 
 use crate::autoscale_reads::PoolRows;
+use crate::billing::PlanError;
 use crate::clouds::{CloudError, Clouds};
 use crate::edge_leaving::guarded;
 use crate::moving::{MoveError, Moving, says_moved};
@@ -51,6 +52,8 @@ pub enum AutoscaleError {
     Metrics(#[from] MetricStoreError),
     #[error(transparent)]
     Deployments(#[from] DeploymentStoreError),
+    #[error(transparent)]
+    Plan(#[from] PlanError),
     #[error(
         "{server} still runs {apps} app(s): drain it first with `weft servers drain {server}`, which moves them to \
          the team's other servers"
@@ -84,7 +87,8 @@ pub struct Autoscaling<'a, Sv, Cl, Q, A, Pr, D, Me, Dp, X: ?Sized, I: ?Sized, C:
     pub clock: &'a C,
     pub policy: ScalingPolicy,
     /// Whether the team's plan lets it add a server (decision 0087), and the most it may hold if no plan is on, which
-    /// the store counts again as it keeps one: always and any number, on a control plane that does not bill.
+    /// the store counts again as it keeps one: always and any number, on a control plane that does not bill. What was read
+    /// of it with the rows a look goes by stands before this.
     pub plan: Result<Option<ServerCap>, NeedsPlan>,
     /// The apps failed servers hold for want of a server fit for them, as the last failover pass left them (decision
     /// 0177): waiting for a server, as a waiting build is.
@@ -155,6 +159,8 @@ where
             let wrote = self.going_by(&rows).tick_spreading(rows).await?;
             return Ok(LookedAfter { wrote: Vec::from_iter(wrote), failed: Vec::from_iter(unread) });
         }
+        // Nothing is done for a team whose plan nobody could read.
+        rows.plan(self.team, self.plan).map(drop)?;
         let PoolRows { accounts, made, records, recent, .. } = &mut rows;
         let mut looked = self.upkeep(accounts, &provider_for, made, records, recent).await?;
         let scaled = |accounts: &[CloudAccount]| {
@@ -168,7 +174,8 @@ where
                 // Another one, or none, where a person changed that in the meantime.
                 let Some((account, provider)) = scaled(&rows.accounts) else { return Ok(None) };
                 rows.made.retain(|server| server.kind == account.kind);
-                self.going_by(&rows).scale(&account, provider, rows, release).await
+                let plan = rows.plan(self.team, self.plan)?;
+                Self { plan, ..self.going_by(&rows) }.scale(&account, provider, rows, release).await
             };
             match weighed.await {
                 Ok(entry) => looked.wrote.extend(entry),
