@@ -90,6 +90,7 @@ pub mod metrics;
 pub mod moves_due;
 pub mod moves_led;
 pub mod moving;
+mod moving_drain;
 mod moving_relief;
 mod moving_reported;
 mod moving_spreads;

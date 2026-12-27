@@ -129,6 +129,9 @@ impl MoveStore for ReadBeforeAnotherPlaced {
     async fn book(&self, booking: Move) -> Result<bool, ServerStoreError> {
         self.0.book(booking).await
     }
+    async fn book_drain(&self, booking: Move) -> Result<bool, ServerStoreError> {
+        self.0.book_drain(booking).await
+    }
     async fn book_even(
         &self,
         booking: Move,
@@ -174,6 +177,9 @@ impl MoveStore for ReadBeforeAnotherPlaced {
     }
     async fn moves_off(&self, s: &ServerId) -> Result<Vec<Move>, ServerStoreError> {
         self.0.moves_off(s).await
+    }
+    async fn drained_by(&self, s: &ServerId) -> Result<Option<weft_domain::MoveCause>, ServerStoreError> {
+        self.0.drained_by(s).await
     }
     async fn fail_over(
         &self,

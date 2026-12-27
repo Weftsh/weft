@@ -45,8 +45,11 @@ pub(super) const WEB_LINT_INPUTS: [&str; 9] = [
 /// pages: the control plane's handlers of `/api/tools/*`, and the reader of vercel.json, whose report one of them hands
 /// on as it is. Every other file in `docs/` is copy whose words the static checks read on every run
 /// (`licence_words.rs`): it starts CI and needs no browser.
-pub(super) const SITE_INPUTS: [&str; 12] = [
+pub(super) const SITE_INPUTS: [&str; 14] = [
     "web/site/",
+    // What the look at the live site asks Chrome with, when it gives no picture (tests/live.mjs).
+    "web/dashboard/tests/unanswered.ts",
+    "web/dashboard/tests/thread-stacks.ts",
     "specs/features/site/",
     "skills/",
     "docs/guide.md",

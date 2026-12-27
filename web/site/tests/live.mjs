@@ -5,13 +5,16 @@
 //   pnpm run live http://127.0.0.1:4410                       # a build served here (`pnpm run serve`), no dashboard
 //   pnpm run live http://127.0.0.1:4410 http://127.0.0.1:4790 --out /tmp/pictures
 //   pnpm run live --limit 20                                  # seconds one look may take, 60 when not said
+//   pnpm run live --load 5 --picture 5                        # and those a page has to load, and Chrome for a picture
 //
 // It writes a picture of each page and one sheet of them per width to `--out` (`live/`), and exits 1 naming each page
 // that is not as it should be. It clicks nothing: nobody signs in, no form is sent but what a tool's page works out as it
 // opens, and nothing is counted, neither a visit nor a tool's use.
+// A look that does not end is made once more, and said so: a page that does not finish loading, or that Chrome gives no
+// picture of. The second time it is a fault, as anything else is the first time.
 // .github/workflows/live.yml runs it after every deploy.
 
-import { mkdirSync, readdirSync, rmSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
@@ -24,19 +27,34 @@ import {
   stretchedButtons,
   uaStyledButtons,
 } from "@weft/guardrails";
-import { chromium } from "@playwright/test";
+import { chromium, errors } from "@playwright/test";
+
+import { whatChromeDoes } from "../../dashboard/tests/unanswered.ts";
 
 const { values, positionals } = parseArgs({
-  options: { out: { type: "string", default: "live" }, limit: { type: "string", default: "60" } },
+  options: {
+    out: { type: "string", default: "live" },
+    limit: { type: "string", default: "60" },
+    load: { type: "string", default: "20" },
+    picture: { type: "string", default: "30" },
+  },
   allowPositionals: true,
 });
 const SITE = new URL(positionals[0] ?? "https://weft.sh").origin;
 const APP = positionals[1] ?? (positionals[0] ? undefined : "https://app.weft.sh");
 const OUT = resolve(values.out);
 
+function seconds(option) {
+  const said = Number(values[option]);
+  if (!(said > 0)) throw new Error(`--${option} is a number of seconds, not ${values[option]}`);
+  return said;
+}
+
 /** How long one look may take, in seconds, over all it does: a page may never give what a look waits for. */
-const LIMIT = Number(values.limit);
-if (!(LIMIT > 0)) throw new Error(`--limit is a number of seconds, not ${values.limit}`);
+const LIMIT = seconds("limit");
+/** And how long of that a page has to load, and Chrome to give a picture of it. */
+const LOAD = seconds("load");
+const PICTURE = seconds("picture");
 
 const DESKTOP = 1280;
 const WIDTHS = { [DESKTOP]: { height: 800, scale: 1 }, 375: { height: 812, scale: 2 } };
@@ -76,7 +94,11 @@ const named = (look) => `${look.name}-${look.width}.png`;
 /** Everything to look at: `status` is what the address should answer. */
 async function looks(context) {
   const locations = async (path) => {
-    const answer = await context.request.get(SITE + path);
+    const ask = () => context.request.get(SITE + path);
+    const answer = await ask().catch(() => {
+      console.log(`${SITE}${path} gave no answer, asked once more`);
+      return ask();
+    });
     if (!answer.ok()) throw new Error(`${SITE}${path} answered ${answer.status()}: no list of pages to look at`);
     // Read by path: a build served here lists its pages at https://weft.sh.
     return [...(await answer.text()).matchAll(/<loc>([^<]+)<\/loc>/g)].map(([, at]) => new URL(at).pathname);
@@ -95,19 +117,22 @@ async function looks(context) {
   return Object.keys(WIDTHS).flatMap((width) => [...site, ...app].map((page) => ({ ...page, width: Number(width) })));
 }
 
-/** Looks at one page, once more when that did not end in time, and answers what is wrong with it. */
+/** Looks at one page, once more when that did not end, and answers what is wrong with it. */
 async function lookInTime(browser, page) {
-  const late = `its look did not end within ${LIMIT} s`;
   const first = await lookOnce(browser, page);
-  if (first) return first;
+  // What a look found wrong is wrong however another one ends.
+  if (!first.late || first.faults.length > 0) return verdict(first);
   // Said at once, not with the verdict: a run that is stopped before that has still named the page.
-  console.log(`${page.url} at ${page.width}px: ${late}, looked at once more`);
-  return (await lookOnce(browser, page)) ?? [late];
+  console.log(`${page.url} at ${page.width}px: ${first.late}, looked at once more`);
+  return verdict(await lookOnce(browser, page));
 }
 
-/** One look in a context of its own: what is wrong with the page, or nothing at all when the limit passed first. */
+const verdict = ({ faults, late }) => (late ? [...faults, late] : faults);
+
+/** One look in a context of its own: the `faults` it found and, when it did not end, why it is `late`. */
 async function lookOnce(browser, page) {
   const { height, scale } = WIDTHS[page.width];
+  const faults = new Set();
   let context;
   const looking = async () => {
     context = await browser.newContext({
@@ -116,29 +141,58 @@ async function lookOnce(browser, page) {
       isMobile: page.width < 600,
       hasTouch: page.width < 600,
     });
-    return look(context, page);
+    const late = await look(context, page, faults);
+    if (!late) await context.close();
+    return late;
   };
   let timer;
   const limit = new Promise((passed) => {
-    timer = setTimeout(passed, LIMIT * 1000);
+    timer = setTimeout(() => passed(`its look did not end within ${LIMIT} s`), LIMIT * 1000);
   });
-  const faults = await Promise.race([looking(), limit]).finally(() => clearTimeout(timer));
+  const late = await Promise.race([looking(), limit]).finally(() => clearTimeout(timer));
   // Lets go of the tab, and so ends what still waits in it. Not waited for: closing may hang as the page does.
-  if (!faults) context?.close().catch(() => undefined);
-  return faults;
+  if (late) context?.close().catch(() => undefined);
+  // As they are now: what ends with the tab is no fault of the page.
+  return { faults: [...faults], late };
 }
 
-/** Opens one page as somebody who was never here, photographs it, and answers what is wrong with it. */
-async function look(context, page) {
+/**
+ * What Chrome does, asked at its debugging port, beside the pipe Playwright drives it through. Chrome takes a free one
+ * itself, as it does not start on one that is taken and another look may be under way here, and writes it down.
+ */
+async function askChrome() {
+  const [port] = readFileSync(join(profile, "DevToolsActivePort"), "utf8").split("\n");
+  return whatChromeDoes(Number(port), { always: true, startedWith: `--user-data-dir=${profile}` });
+}
+
+/** Writes the picture of a page, and answers why there is none when Chrome gave none in time. */
+async function photograph(tab, page, how) {
+  try {
+    await tab.screenshot({ path: join(OUT, named(page)), timeout: PICTURE * 1000, ...how });
+    return undefined;
+  } catch (error) {
+    if (!(error instanceof errors.TimeoutError)) throw error;
+    // Asked while the tab is still there. That Chrome gives no picture does not say what it waits for.
+    const does = await askChrome().catch((why) => [`it could not be asked: ${why}`]);
+    const lines = does.map((line) => `\n  ${line}`).join("");
+    console.log(`What Chrome did as it gave no picture of ${page.url} at ${page.width}px:${lines}`);
+    return `Chrome gave no picture of it within ${PICTURE} s`;
+  }
+}
+
+/**
+ * Opens one page as somebody who was never here, photographs it, and adds what is wrong with it to `faults`. Answers why
+ * the look did not end, when a wait of its own passed first: that may be the way here or Chrome, not the page.
+ */
+async function look(context, page, faults) {
   const { scale } = WIDTHS[page.width];
   await context.route((url) => url.pathname.startsWith("/api/tools/"), asTheLook);
   const tab = await context.newPage();
-  const faults = [];
   const expected = (url, status) =>
     (url === page.url && status === page.status) ||
     (page.app && status === 401 && SIGNED_OUT.some((path) => url === page.own + path));
   let answered;
-  tab.on("pageerror", (error) => faults.push(`uncaught error: ${error.message}`));
+  tab.on("pageerror", (error) => faults.add(`uncaught error: ${error.message}`));
   tab.on("console", (message) => {
     const { url } = message.location();
     // Chrome says each refused request here as well: the page's own are judged below, by what they were answered.
@@ -146,31 +200,44 @@ async function look(context, page) {
       message.text().startsWith("Failed to load resource") &&
       (url.startsWith(`${page.own}/`) || url.startsWith("chrome-error:"));
     if (message.type() === "error" && !said && !ANALYTICS.test(url))
-      faults.push(`console error: ${message.text()} (${url})`);
+      faults.add(`console error: ${message.text()} (${url})`);
   });
   tab.on("response", (response) => {
     const url = response.url();
     if (url === page.url) answered ??= response.status();
     if (response.status() >= 400 && url.startsWith(`${page.own}/`) && !expected(url, response.status()))
-      faults.push(`${response.status()} from ${response.request().method()} ${url}`);
+      faults.add(`${response.status()} from ${response.request().method()} ${url}`);
   });
   tab.on("requestfailed", (request) => {
     // Chrome gives up a request a page no longer wants (ERR_ABORTED), as one does that is prefetched and left.
     const why = request.failure()?.errorText ?? "";
     if (request.url().startsWith(`${page.own}/`) && !/ERR_ABORTED/.test(why) && request.url() !== page.url)
-      faults.push(`no answer from ${request.method()} ${request.url()}: ${why}`);
+      faults.add(`no answer from ${request.method()} ${request.url()}: ${why}`);
   });
   try {
-    const open = () => tab.goto(page.url, { waitUntil: "load", timeout: 20_000 });
-    // No answer at all is asked once more: a connection lost on the way here is not the site's fault.
-    const shown = await open().catch(() => (answered === undefined ? open() : undefined));
-    if (answered !== page.status) faults.push(`answered ${answered}, not ${page.status}`);
+    const open = () => tab.goto(page.url, { waitUntil: "load", timeout: LOAD * 1000 });
+    let failed;
+    const shown = await open()
+      .catch((error) => {
+        // No answer at all is asked once more: a connection lost on the way here is not the site's fault.
+        if (answered === undefined) return open();
+        throw error;
+      })
+      .catch((error) => {
+        failed = error;
+      });
+    if (failed && answered === undefined) throw failed;
+    if (answered !== page.status) faults.add(`answered ${answered}, not ${page.status}`);
+    if (failed instanceof errors.TimeoutError) {
+      // The picture is of what came.
+      await photograph(tab, page);
+      return `it did not finish loading within ${LOAD} s`;
+    }
     if (!shown) {
-      // Chrome puts an error page of its own in place of a 404 with nothing in it. A page that never ended has none:
-      // its picture is of what came.
+      faults.add(`answered ${answered} with nothing in it: an empty page`);
+      // Chrome puts an error page of its own in place of a 404 with nothing in it.
       await chromesOwnPage(tab).catch(() => undefined);
-      await tab.screenshot({ path: join(OUT, named(page)) });
-      return [...faults, `answered ${answered} with nothing in it: an empty page`];
+      return await photograph(tab, page);
     }
     await tab.waitForLoadState("networkidle", { timeout: 5_000 }).catch(() => undefined);
     // What appears as one scrolls is in the picture too.
@@ -183,28 +250,27 @@ async function look(context, page) {
     });
     const tall = await tab.evaluate(() => document.documentElement.scrollHeight);
     const clip = { x: 0, y: 0, width: page.width, height: Math.min(tall, TALLEST / scale) };
-    await tab.screenshot({ path: join(OUT, named(page)), fullPage: true, clip });
+    const late = await photograph(tab, page, { fullPage: true, clip });
+    if (late) return late;
     await judge(tab, page, faults);
   } catch (error) {
-    faults.push(`could not be looked at: ${error.message.split("\n")[0]}`);
-  } finally {
-    await context.close();
+    faults.add(`could not be looked at: ${error.message.split("\n")[0]}`);
   }
-  return [...new Set(faults)];
+  return undefined;
 }
 
 /** What a person would see is broken, none of which a status says. */
 async function judge(tab, page, faults) {
-  if (!(await tab.evaluate(() => document.body.innerText.trim()))) return void faults.push("an empty page");
+  if (!(await tab.evaluate(() => document.body.innerText.trim()))) return void faults.add("an empty page");
   const past = await sidewaysScroll(tab);
-  if (past > 0) faults.push(`scrolls ${past}px sideways`);
-  for (const button of await uaStyledButtons(tab)) faults.push(`a button in the browser's own look: ${button.html}`);
-  for (const button of await stretchedButtons(tab)) faults.push(`a stretched button: ${button}`);
-  for (const run of await runTogether(tab)) faults.push(`words run together: "${run}"`);
+  if (past > 0) faults.add(`scrolls ${past}px sideways`);
+  for (const button of await uaStyledButtons(tab)) faults.add(`a button in the browser's own look: ${button.html}`);
+  for (const button of await stretchedButtons(tab)) faults.add(`a stretched button: ${button}`);
+  for (const run of await runTogether(tab)) faults.add(`words run together: "${run}"`);
   if (page.width !== DESKTOP) return;
   const header = async (fonts) => {
     const lines = await headerLines(tab);
-    if (lines.length > 1) faults.push(`the header stands on ${lines.length} lines ${fonts}: ${lines.join(" / ")}`);
+    if (lines.length > 1) faults.add(`the header stands on ${lines.length} lines ${fonts}: ${lines.join(" / ")}`);
   };
   await header("as it came");
   // And for the visitor whose web fonts come too late, whom this run may not have been.
@@ -229,7 +295,7 @@ async function sheet(browser, width, all) {
      img{width:100%;max-height:${width === DESKTOP ? 1500 : 3300}px;object-fit:cover;object-position:top;display:block}.bad{color:#b00}</style>${cards.join("")}`,
     { waitUntil: "load" },
   );
-  await tab.screenshot({ path: join(OUT, `sheet-${width}.png`), fullPage: true });
+  await tab.screenshot({ path: join(OUT, `sheet-${width}.png`), timeout: PICTURE * 1000, fullPage: true });
   await tab.close();
 }
 
@@ -239,16 +305,20 @@ mkdirSync(OUT, { recursive: true });
 for (const old of readdirSync(OUT)) if (/^[\w-]+-(1280|375)\.png$/.test(old)) rmSync(join(OUT, old));
 const browser = await chromium.launch({
   executablePath: process.env.CHROME_PATH ?? "/usr/bin/google-chrome",
-  // The last keeps Chrome from hanging when a page is resized (docs/solutions/chrome-page-answers-nothing.md).
+  // The third keeps Chrome from hanging when a page is resized (docs/solutions/chrome-page-answers-nothing.md).
   args: [
     "--no-sandbox",
     `--host-resolver-rules=MAP ${ANALYTICS_HOSTS} ~NOTFOUND`,
     "--disable-main-frame-before-activation",
+    "--remote-debugging-port=0",
   ],
   ...(process.env.HTTPS_PROXY && {
     proxy: { server: process.env.HTTPS_PROXY, bypass: `127.0.0.1,localhost,${ANALYTICS_HOSTS}` },
   }),
 });
+// The folder Playwright made for this Chrome alone. Asked for now: later, Chrome may answer nothing any more.
+const { commandLine } = await (await browser.newBrowserCDPSession()).send("SystemInfo.getInfo");
+const profile = /--user-data-dir=(\S+)/.exec(commandLine)?.[1] ?? "";
 const context = await browser.newContext();
 const all = await looks(context);
 await context.close();
@@ -258,20 +328,20 @@ await Promise.all(
     for (let page = waiting.shift(); page; page = waiting.shift()) page.faults = await lookInTime(browser, page);
   }),
 );
-for (const width of Object.keys(WIDTHS)) {
-  await sheet(
-    browser,
-    Number(width),
-    all.filter((page) => page.width === Number(width)),
-  );
-}
-await browser.close();
-
+// Before the sheets, which only show it: what is wrong is said whatever becomes of them.
 const wrong = all.filter((page) => page.faults.length > 0);
 for (const page of wrong) {
   console.log(`${page.url} at ${page.width}px`);
   for (const fault of page.faults) console.log(`  ${fault}`);
 }
+for (const width of Object.keys(WIDTHS).map(Number)) {
+  const ofWidth = all.filter((page) => page.width === width);
+  await sheet(browser, width, ofWidth).catch((error) => {
+    console.log(`There is no sheet of the pictures at ${width}px: ${error.message.split("\n")[0]}`);
+  });
+}
+await browser.close();
+
 const took = ((performance.now() - started) / 1000).toFixed(1);
 console.log(`${all.length} looks in ${took} s, ${wrong.length} with something wrong. Pictures in ${OUT}`);
 process.exitCode = wrong.length > 0 ? 1 : 0;

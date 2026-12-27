@@ -56,7 +56,13 @@ macro_rules! __move_store_cases {
                 a_switch_for_memory_sets_aside_what_was_booked_and_a_cancel_nothing,
                 a_repeated_report_gives_nothing_back_after_a_switch_for_memory,
                 lists_an_apps_moves_for_memory_by_when_they_were_cancelled,
-                lists_no_other_move_as_cancelled_for_memory);
+                lists_no_other_move_as_cancelled_for_memory,
+                records_who_drains_a_server_until_it_takes_apps_again,
+                a_person_takes_the_autoscalers_drain_over,
+                the_autoscaler_ends_its_own_drain_and_no_persons,
+                the_autoscaler_drains_no_server_an_app_leaves_for_memory,
+                a_person_drains_a_server_an_app_leaves_for_memory,
+                books_a_move_of_a_drain_only_while_the_server_drains_for_its_cause);
         }
     };
 }
