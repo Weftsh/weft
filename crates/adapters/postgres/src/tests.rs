@@ -39,6 +39,8 @@ mod failover;
 mod gone_projects;
 #[path = "tests_install_keys.rs"]
 mod install_keys;
+#[path = "tests_metrics.rs"]
+mod metrics;
 #[path = "tests_migrations.rs"]
 mod migrations;
 #[path = "tests_networks.rs"]

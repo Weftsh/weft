@@ -39,8 +39,8 @@ const DELIVERIES: Route = (Method::Post, "/v1/agent/deliveries/claim");
 const WHILE_ONE_WAITS: &str = "a claim held while a build waits";
 
 /// Each call a server repeats, with what it costs for a team of 1 server and 1 project, and of 50 and 50. A report names
-/// every app of the team. Two still keep what it says project by project, so they cost more for fifty: the minutes until
-/// #1101 and the log lines until #1102.
+/// every app of the team. One still keeps what it says project by project, so it costs more for fifty: the log lines
+/// until #1102.
 ///
 /// Of what a held claim costs, one statement is its look, one its key's check and one the switch for log lines. The other
 /// seven are the heartbeat and the agent's release, which #1062 makes one statement each.
@@ -50,7 +50,7 @@ const AGENT_CALLS: [Call; 12] = [
     (WHILE_ONE_WAITS, CLAIM, (29, 26), (29, 26)),
     ("a held deliveries claim", DELIVERIES, (2, 2), (2, 2)),
     ("the apps' states", weft_contracts::APPS_ROUTE, (10, 7), (10, 7)),
-    ("metrics", (Method::Post, "/v1/agent/metrics"), (7, 5), (203, 103)),
+    ("metrics", (Method::Post, "/v1/agent/metrics"), (7, 5), (7, 5)),
     ("disk", (Method::Post, "/v1/agent/disk"), (7, 5), (7, 5)),
     ("log lines", (Method::Post, "/v1/agent/logs"), (6, 4), (202, 102)),
     ("hygiene", weft_contracts::HYGIENE_ROUTE, (6, 3), (6, 3)),

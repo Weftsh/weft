@@ -2,10 +2,11 @@
 //! `SweepNotes` in `specs/tla/PreviewRemoval.tla`): each one's build and what its app cached, and nothing else. A server may
 //! have been sending some of it as its deployment went, so it is looked for again a day after the first pass.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use weft_domain::kept::KeptObject;
-use weft_domain::{ProjectId, Timestamp};
+use weft_domain::{ProjectId, TeamId, Timestamp};
 use weft_ports::{BlobStore, BucketPasses, Clock, DeploymentStoreError, StoreError, Uncleared};
 
 /// How long after the first pass over a deployment its last one is.
@@ -14,6 +15,9 @@ pub const LAST_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
 /// The most deployments of a team's one pass takes, and the most files their apps cached.
 pub const MOST_DEPLOYMENTS: usize = 100;
 pub const MOST_FILES: usize = 1000;
+
+/// Each team's projects.
+pub type TeamsProjects = BTreeMap<TeamId, Vec<ProjectId>>;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ClearingError {
@@ -34,6 +38,24 @@ impl<D: BucketPasses + ?Sized, C: Clock + ?Sized> Clearing<'_, D, C> {
     pub async fn waiting(&self, projects: &[ProjectId]) -> Result<Vec<Uncleared>, ClearingError> {
         let first_by: Timestamp = self.clock.now().minus(LAST_AFTER);
         Ok(self.deployments.uncleared(projects, first_by, MOST_DEPLOYMENTS).await?)
+    }
+
+    /// Those of `teams` for which `waiting` has something: one read for them all where it has nothing for any. A read gives
+    /// so many deployments, which may all be one team's, so the teams it names none of are asked for again without those it
+    /// does, until none is left that waits.
+    pub async fn teams_waiting(&self, mut teams: TeamsProjects) -> Result<TeamsProjects, ClearingError> {
+        let mut found = TeamsProjects::new();
+        loop {
+            let asked: Vec<ProjectId> = teams.values().flatten().cloned().collect();
+            let waiting: BTreeSet<ProjectId> =
+                self.waiting(&asked).await?.into_iter().map(|one| one.project).collect();
+            let named = teams.extract_if(.., |_, its| its.iter().any(|project| waiting.contains(project)));
+            let before = found.len();
+            found.extend(named);
+            if found.len() == before {
+                return Ok(found);
+            }
+        }
     }
 
     /// Deletes what `bucket`, their team's, holds of the deployments `gone`, and notes each as it is done. One the bucket

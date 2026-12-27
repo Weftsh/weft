@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 
 use weft_domain::{ProjectId, Timestamp};
@@ -17,19 +17,21 @@ pub struct MemoryMetrics {
 }
 
 impl MetricStore for MemoryMetrics {
-    async fn record(
+    async fn record_projects(
         &self,
-        project: &ProjectId,
-        rows: Vec<MetricRow>,
+        rows: Vec<(ProjectId, MetricRow)>,
         now: Timestamp,
     ) -> Result<(), MetricStoreError> {
+        let named: BTreeSet<ProjectId> = rows.iter().map(|(project, _)| project.clone()).collect();
         let mut projects = lock(&self.projects);
-        let kept = projects.entry(project.clone()).or_default();
-        for row in rows {
-            kept.insert((row.minute, row.revision.clone(), row.server.clone()), row);
+        for (project, row) in rows {
+            let key = (row.minute, row.revision.clone(), row.server.clone());
+            projects.entry(project).or_default().insert(key, row);
         }
         let window = kept_metric_minutes(now);
-        kept.retain(|(minute, ..), _| window.contains(minute));
+        for (_, kept) in projects.iter_mut().filter(|(project, _)| named.contains(project)) {
+            kept.retain(|(minute, ..), _| window.contains(minute));
+        }
         Ok(())
     }
 
