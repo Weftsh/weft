@@ -3,10 +3,10 @@
 use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Extension, Path, State};
-use weft_application::Ended;
+use weft_application::{BuildError, BuildNotes, Ended, Reported};
 use weft_contracts::Report;
-use weft_domain::{BuildEnd, EnvTarget, JobId, JobKind, RevisionStatus, ServerId, TeamId};
-use weft_ports::JobQueue;
+use weft_domain::{BuildEnd, EnvTarget, Job, JobId, JobKind, RevisionStatus, ServerId, TeamId};
+use weft_ports::{JobQueue, JobQueueError};
 
 use super::agent::{job, unavailable};
 use super::agent_caller::AgentCaller;
@@ -22,12 +22,12 @@ pub(super) async fn report<S: Stores>(
     let Json(report) = body?;
     let (job, server) = (job(&id)?, agent.as_server(&report.server)?);
     // A run's report says how its command ended, and changes no deployment (decision 0083).
-    let found = state.jobs.get(&job).await.map_err(unavailable)?;
-    if found.as_ref().is_some_and(|found| found.kind.is_run()) {
-        return super::runs::report(&state, &job, &server, report).await;
+    let Some(job) = state.jobs.get(&job).await.map_err(unavailable)? else {
+        return Err(BuildError::from(JobQueueError::UnknownJob(job)).into());
+    };
+    if job.kind.is_run() {
+        return super::runs::report(&state, &job.id, &server, report).await;
     }
-    // A prebuild that failed ends its deploy, whose own job may never be reported (decision 0094).
-    let deploy = found.filter(|found| found.kind.is_deploy() || found.kind.is_ahead());
     // What skipped it wins over `succeeded`, which an agent sets false beside it for older control planes.
     let end = match (report.skipped, report.succeeded) {
         (Some(why), _) => BuildEnd::Skipped(why.into()),
@@ -40,23 +40,26 @@ pub(super) async fn report<S: Stores>(
         BuildEnd::Failed(why) => Some(why.clone()),
         BuildEnd::Ready | BuildEnd::Skipped(_) => None,
     };
-    let (commit, message) = (report.commit.map(String::from), report.commit_message.map(String::from));
-    let revision = state.builds().report(&job, &server, end, warnings, commit, message).await?;
-    match &deploy {
-        Some(deploy) => crate::hooks::deploys_ended(&state, Ended::of(deploy, revision.clone())).await,
-        None => deploy_over(&state, &agent.team, &revision).await,
+    let (commit, commit_message) = (report.commit.map(String::from), report.commit_message.map(String::from));
+    let said = BuildNotes { warnings, commit, commit_message };
+    let Reported { revision, project, ready } = state.builds().report_of(&job, &server, end, said).await?;
+    // A prebuild that failed ends its deploy, whose own job may never be reported (decision 0094).
+    if job.kind.is_deploy() || job.kind.is_ahead() {
+        crate::hooks::deploy_reported(&state, Ended::of(&job, revision.clone()), project).await;
+    } else {
+        deploy_over(&state, &agent.team, &revision).await;
     }
     // What a ready build runs, for a person to see (decision 0080): the report was its lease holder's, or refused.
     if let Some(running) = report.running {
-        state.deployments().describe(&revision.project, &revision.id, running).await?;
+        state.deployments().describe(&revision, running).await?;
     }
     if let Some(why) = failed {
-        move_failed(&state, &agent.team, &server, &job, &revision, &why).await?;
+        rebuild_failed(&state, &agent.team, &server, &job, &revision, &why).await?;
     }
     // A build that went live moves routing tables: the team's held claims look again (decision 0043).
     state.changes.announce(Some(&agent.team)).await;
     if revision.status == RevisionStatus::Ready && revision.environment == EnvTarget::Production {
-        live_url_event(&state, &agent.team, &revision).await;
+        live_url_event(&state, &agent.team, &revision, ready).await;
     }
     Ok(Json(serde_json::json!({ "revision": revision.id.to_string() })))
 }
@@ -74,18 +77,30 @@ pub(crate) async fn deploy_over<S: Stores>(
     state.tell_pull_requests(&revision.project, &revision.branch);
 }
 
-/// A rebuild of `revision` that failed on a server an app it runs as was moving to is that move's stage failing
-/// (decision 0071): the move is cancelled and the app stays where it was. Where production was pointed at it, the
-/// activity log says what it goes on serving (decision 0036).
+/// `rebuild_failed` for the job `id`.
 pub(super) async fn move_failed<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
     server: &ServerId,
-    job: &JobId,
+    id: &JobId,
     revision: &weft_domain::Revision,
     why: &str,
 ) -> Result<(), Failure> {
-    let Some(job) = state.jobs.get(job).await.map_err(unavailable)? else { return Ok(()) };
+    let Some(job) = state.jobs.get(id).await.map_err(unavailable)? else { return Ok(()) };
+    rebuild_failed(state, team, server, &job, revision, why).await
+}
+
+/// A rebuild of `revision` that failed on a server an app it runs as was moving to is that move's stage failing
+/// (decision 0071): the move is cancelled and the app stays where it was. Where production was pointed at it, the
+/// activity log says what it goes on serving (decision 0036).
+async fn rebuild_failed<S: Stores>(
+    state: &AppState<S>,
+    team: &TeamId,
+    server: &ServerId,
+    job: &Job,
+    revision: &weft_domain::Revision,
+    why: &str,
+) -> Result<(), Failure> {
     let JobKind::Build { project, again: Some(again), .. } = &job.kind else { return Ok(()) };
     let apps = state.deployments().runs_as(revision).await?;
     if &again.server == server && state.moving(team).stage_failed(server, project, &apps, why).await? {
@@ -97,22 +112,34 @@ pub(super) async fn move_failed<S: Stores>(
     Ok(())
 }
 
-/// The funnel's last step (decision 0028): production went live, the project's first time or again.
-async fn live_url_event<S: Stores>(state: &AppState<S>, team: &TeamId, revision: &weft_domain::Revision) {
+/// The funnel's last step (decision 0028): production went live, the project's first time or again, by how many of its
+/// deployments stood `ready` as it did, which is read here for a report that did not look.
+async fn live_url_event<S: Stores>(
+    state: &AppState<S>,
+    team: &TeamId,
+    revision: &weft_domain::Revision,
+    ready: Option<usize>,
+) {
     if state.analytics.is_none() {
         return;
     }
-    let Ok(list) = state.deployments().list(&revision.project).await else { return };
-    let live = |r: &&weft_domain::Revision| {
-        r.environment == EnvTarget::Production && r.status == RevisionStatus::Ready
+    let ready = match ready {
+        Some(ready) => ready,
+        None => match state.deployments().list(&revision.project).await {
+            Ok(list) => list.ready_in_production(),
+            Err(_) => return,
+        },
     };
-    let first = list.revisions.iter().filter(live).count() == 1;
     let properties = std::collections::BTreeMap::from([
         ("project".to_owned(), (&revision.project).into()),
-        ("first".to_owned(), first.into()),
+        ("first".to_owned(), (ready == 1).into()),
     ]);
     state.capture(team, weft_domain::funnel::LIVE_URL, properties);
 }
 
 /// The most warnings one build records.
 const MAX_WARNINGS: usize = 50;
+
+#[cfg(test)]
+#[path = "agent_report_tests.rs"]
+mod tests;
