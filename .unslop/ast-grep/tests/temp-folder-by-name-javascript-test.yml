@@ -1,0 +1,15 @@
+id: temp-folder-by-name-javascript
+valid:
+  - 'const out = fs.mkdtempSync(path.join(os.tmpdir(), "walk-browser-"));'
+  - 'const out = await mkdtemp(join(tmpdir(), "walk-browser-"));'
+  - 'const out = fs.realpathSync(fs.mkdtempSync(`${os.tmpdir()}/weft-stack-`));'
+  # Only named to a program, with nothing made in it.
+  - 'for (const args of [[], [os.tmpdir()]]) ran("-e", code, ...args);'
+  - 'walk({ WALK_TREE: os.tmpdir() });'
+invalid:
+  # browser.test.mjs, before #992: after a walk as root it failed for any other user, and old pictures passed for new ones.
+  - 'process.env.WALK_OUT ??= path.join(os.tmpdir(), "walk-browser");'
+  - 'const out = join(tmpdir(), "walk-browser");'
+  - 'const out = path.resolve(os.tmpdir(), `walk-${process.pid}`);'
+  - 'const out = `${os.tmpdir()}/walk-browser`;'
+  - 'const out = os.tmpdir() + "/walk-browser";'

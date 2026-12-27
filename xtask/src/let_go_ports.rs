@@ -41,7 +41,7 @@ pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
 
 /// `text` as code alone, without its comments and what its strings hold, and with nothing but the newlines of what
 /// ships.
-fn test_code(file: &str, text: &str) -> String {
+pub(crate) fn test_code(file: &str, text: &str) -> String {
     let code = blank_literals(&strip_comments_preserving_newlines(text));
     if a_tests_file(file) { code } else { only_tests(&code) }
 }
@@ -87,6 +87,7 @@ fn a_tests_file(file: &str) -> bool {
         || file.contains("/tests/")
         || file.starts_with("crates/testkit/src/")
         || file.starts_with("crates/features/src/")
+        || crate::test_programs::FOR_TESTS.contains(&file)
 }
 
 /// What follows a call, of whose `rest` after its opening bracket this is given.

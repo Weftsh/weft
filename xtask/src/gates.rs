@@ -155,6 +155,7 @@ pub(crate) fn static_checks(root: &Path) -> Result {
     problems.extend(crate::hygiene_root::shape(root));
     problems.extend(crate::started_by_path::shape(root, &files));
     problems.extend(crate::team_sql::shape(root));
+    problems.extend(crate::temp_folders::shape(root, &files));
     problems.extend(crate::timed_steps::shape(root, &files));
     problems.extend(crate::timed_waits::shape(root, &files));
     problems.extend(changelog::shape(root));
