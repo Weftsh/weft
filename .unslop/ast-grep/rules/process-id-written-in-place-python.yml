@@ -1,0 +1,14 @@
+id: process-id-written-in-place-python
+language: Python
+severity: error
+message: A stand-in writes a process id straight to its file, which is there and empty for a moment, so a test may read nothing
+note: |
+  `echo "$$" >file` makes the file first and writes it after. A test that waits until it is there, or stops the writer,
+  now and then reads an empty one: `int('')`, once in a while and on a busy machine (#1506). Write it aside and give it
+  its name whole: `echo "$$" >"$FAKE/half"; mv "$FAKE/half" "$FAKE/pid"`, as `runs` does in
+  `tools/factory/stack_test.py`.
+
+  It reads the shell inside a Python string, with `$$` or `$!`, and takes a line whose next command is `mv`.
+rule:
+  kind: string
+  regex: 'echo +(\\?")?\$[$!](\\?")? *>[^;&|\n]*(\n|$|(;|&&?|\|\|?) *([^m ;&|]|m[^v]))'

@@ -358,10 +358,8 @@ fn refuses_a_dockerfile_image_instead_of_running_its_entrypoint_on_the_host() {
 #[test]
 fn says_which_processes_an_app_runs_as_its_own_and_what_it_started() {
     let (runtime, dir) = runtime();
-    runtime.start(&spec("p.r.pids", "sleep 60 & echo $! > child.txt; wait", &dir)).unwrap();
-    eventually(|| {
-        std::fs::read_to_string(dir.path().join("child.txt")).is_ok_and(|text| text.ends_with('\n'))
-    });
+    runtime.start(&spec("p.r.pids", "sleep 60 & echo $! > half; mv half child.txt; wait", &dir)).unwrap();
+    eventually(|| dir.path().join("child.txt").exists());
     let child: u32 = std::fs::read_to_string(dir.path().join("child.txt")).unwrap().trim().parse().unwrap();
     let shell = runtime.table().get("p.r.pids").map(Child::id).unwrap();
     let pids = runtime.pids("p.r.pids").unwrap();

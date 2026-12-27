@@ -1,0 +1,16 @@
+id: process-id-written-in-place-rust
+language: Rust
+severity: error
+message: A stand-in writes a process id straight to its file, which is there and empty for a moment, so a test may read nothing
+note: |
+  `echo $! >file` makes the file first and writes it after. A test that waits until it is there, or stops the writer,
+  now and then reads an empty one: it fails once in a while, on a busy machine (#1506). Write it aside and give it
+  its name whole: `echo $! > half; mv half child.txt`, as `crates/adapters/process/src/runtime_tests.rs` does.
+
+  It reads the shell inside a Rust string and takes a line whose next command is `mv`. Only `$!`: here `$$` goes to a
+  `cgroup.procs`, which is the kernel's and no file that a test waits for.
+rule:
+  any:
+    - kind: string_literal
+    - kind: raw_string_literal
+  regex: 'echo +(\\?")?\$!(\\?")? *>[^;&|\n]*(\n|$|(;|&&?|\|\|?) *([^m ;&|]|m[^v]))'

@@ -1,0 +1,29 @@
+id: process-id-written-in-place-python
+valid:
+  - |
+    RUNS = """runs() { echo "$2" >"$FAKE/$1-pid.half"; mv "$FAKE/$1-pid.half" "$FAKE/$1-pid"; }
+    """
+  - |
+    A = """[ ! -e "$FAKE/hangs" ] || { sleep 60 & echo "$!" >"$FAKE/half"; mv "$FAKE/half" "$FAKE/hung"; wait; }"""
+  - |
+    A = 'echo $$ >half && mv half pid'
+  # Printed, not kept in a file.
+  - |
+    A = 'echo "$$"; read -r _ >"$FAKE/said"'
+invalid:
+  # As they stood on main at 78e804d5 (#1506).
+  - |
+    A = """[ ! -e "$FAKE/hangs" ] || case "$*" in *--max-time*) exit 28 ;; *) echo "$$" >"$FAKE/curl-pid"; read -r _ <>"$FAKE/never" ;; esac"""
+  - |
+    A = """echo "pnpm $*" >>"$FAKE/asked"; echo "$$" >"$FAKE/pnpm-pid"; meet pnpm cargo
+    """
+  - |
+    UP = """(exec -a node "$REAL_BASH") >github.log 2>&1 &
+    echo "$!" >"$FAKE/github-pid"
+    for n in control-plane agent router; do
+    """
+  - |
+    A = """[ ! -e "$FAKE/hangs" ] || { sleep 60 & echo "$!" >"$FAKE/hangs"; wait; }"""
+  # At the end of the string.
+  - |
+    A = 'sleep 60 & echo $! > pid'

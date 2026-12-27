@@ -29,7 +29,7 @@ case "$*" in
   'xtask affected') cat "$FAKE/log"; exit "$(cat "$FAKE/status")" ;;
   *) echo "in $PWD for $CARGO_TARGET_DIR" >>"$FAKE/asked"; echo "database: ${WEFT_TEST_DATABASE_URL:-none}" >>"$FAKE/asked"
     # With a program of its own that goes on, as a build has.
-    [ ! -e "$FAKE/hangs" ] || { sleep 60 & echo "$!" >"$FAKE/hangs"; wait; }
+    [ ! -e "$FAKE/hangs" ] || { sleep 60 & echo "$!" >"$FAKE/half"; mv "$FAKE/half" "$FAKE/hung"; wait; }
     cat "$FAKE/on-main" 2>/dev/null; [ ! -e "$FAKE/fails-on-main" ] ;;
 esac
 """
@@ -237,11 +237,15 @@ class Gates(unittest.TestCase):
 
     def test_what_hangs_on_main_is_stopped_within_the_limit_with_all_it_started(self):
         (self.fake / "hangs").touch()
-        began = time.monotonic()
-        code, said = self.run_it(STATIC.replace("  - tools/factory/x.sh: bash -n failed\n", ""), 1, WEFT_GATES_MAIN_LIMIT="1")
-        self.assertLess(time.monotonic() - began, 30)
-        self.assertEqual((code, re.findall(r"^FAILED .*", said, re.M)), (1, ["FAILED static checks"]), said)
-        started = int((self.fake / "hangs").read_text())
+        for limit in ("1", "5", "20"):
+            began = time.monotonic()
+            code, said = self.run_it(STATIC.replace("  - tools/factory/x.sh: bash -n failed\n", ""), 1, WEFT_GATES_MAIN_LIMIT=limit)
+            self.assertLess(time.monotonic() - began, 30)
+            self.assertEqual((code, re.findall(r"^FAILED .*", said, re.M)), (1, ["FAILED static checks"]), said)
+            # On a busy machine the first limit may end it before it started anything, which tries nothing.
+            if (self.fake / "hung").exists():
+                break
+        started = int((self.fake / "hung").read_text())
         for _ in range(100):
             if subprocess.run(["kill", "-0", str(started)], capture_output=True).returncode:
                 return
