@@ -4,10 +4,11 @@
 // can run one. Weft is open-code / source-available under FSL-1.1-ALv2.
 
 import { type MarketplaceCatalogItem, type MarketplaceService } from "@weft/sdk";
-import { Notice, Words } from "@weft/ui";
+import { Words } from "@weft/ui";
 
 import { later } from "./later.tsx";
 import { CatalogIndex } from "./marketplace-catalog.tsx";
+import { NotRead } from "./old-answer.tsx";
 import { Shell } from "./session.tsx";
 import { useOperation, type Read } from "./use-operation.ts";
 
@@ -16,7 +17,7 @@ const MarketplaceServiceCard = later(() =>
 );
 
 function CatalogList({ read }: { read: Read<readonly MarketplaceCatalogItem[]> }) {
-  if (read.error) return <Notice tone="error">{read.error.message}</Notice>;
+  if (read.error) return <NotRead read={read} what="the catalog" />;
   if (!read.data) {
     return (
       <p aria-busy="true" className="text-sm text-muted-foreground">
@@ -42,7 +43,7 @@ function CatalogList({ read }: { read: Read<readonly MarketplaceCatalogItem[]> }
 }
 
 function ServiceList({ read, team }: { read: Read<readonly MarketplaceService[]>; team: readonly string[] }) {
-  if (read.error) return <Notice tone="error">{read.error.message}</Notice>;
+  if (read.error) return <NotRead read={read} what="the services" />;
   if (!read.data) {
     return (
       <p aria-busy="true" className="text-sm text-muted-foreground">

@@ -8,7 +8,6 @@
 // them.
 
 import type { Project } from "@weft/sdk";
-import { Notice } from "@weft/ui";
 
 import { AccessWho } from "./access-who.tsx";
 import { bypassTokens, previewsOpenTo, production, reach, SHARE_LINKS, shareLinks } from "./access-words.ts";
@@ -20,6 +19,7 @@ import { NETWORKS_HREF } from "./links.ts";
 import { Loading } from "./loading.tsx";
 import { MakePrivate } from "./make-private.tsx";
 import { inNetworks } from "./network-words.ts";
+import { NotRead } from "./old-answer.tsx";
 import { ProtectProduction } from "./protect-production.tsx";
 import { Setting } from "./setting.tsx";
 import { TurnOnShareLinks } from "./share-link.tsx";
@@ -45,7 +45,7 @@ export function Access({ project, onChanged }: { project: Project; onChanged: ()
   const firewall = useOperation("firewall.show", { name }, undefined, shown);
   const links = useOperation("share_links.list", { name }, undefined, shown);
   const networks = useOperation("networks.list", {}, undefined, shown);
-  if (access.error) return <Notice tone="error">{access.error.message}</Notice>;
+  if (access.error) return <NotRead read={access} what="the access settings" />;
   if (!access.data) return <Loading />;
   const { allowed, protect_production: protect, private: isPrivate } = access.data;
   const sharing = allowed.includes(SHARE_LINKS);

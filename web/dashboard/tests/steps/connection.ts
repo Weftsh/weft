@@ -1,8 +1,8 @@
 // Steps for specs/features/dashboard/connection.feature: brief GET retries, no mutation retries, and
 // in-memory client-error buffering until the connection recovers.
 
-import { expect } from "@playwright/test";
-import { createBdd } from "playwright-bdd";
+import { expect, type Page } from "@playwright/test";
+import { createBdd, type DataTable } from "playwright-bdd";
 
 import { test } from "./fixtures.ts";
 
@@ -173,3 +173,42 @@ Then("the connection failure fits desktop and phone widths", async ({ page }) =>
   }
   await page.setViewportSize(DESKTOP);
 });
+
+Then("the button that says {string} cannot be pressed again", async ({ page }, words: string) => {
+  await expect(page.getByRole("button").filter({ hasText: words })).toHaveAttribute("aria-disabled", "true");
+});
+
+const CANNOT = "the database did not answer";
+
+/** Opens `path` with its `read` refused, presses `button` once the API answers again, and sees the page go on. */
+async function readAgainInPlace(page: Page, path: string, read: string, button: string): Promise<void> {
+  let refused = true;
+  const asked = (url: URL) => url.pathname === read;
+  await page.route(asked, (route) =>
+    refused ? route.fulfill({ status: 500, json: { code: "internal", message: CANNOT } }) : route.fallback(),
+  );
+  await page.goto(new URL(path, page.url()).href);
+  const again = page.getByRole("button", { name: `Try again to read ${button}`, exact: true });
+  await expect(again, `${path} offers to read ${button} again`).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: CANNOT })).toBeVisible();
+  // A page loaded anew would have lost this.
+  await page.evaluate(() => (document.body.dataset.same = "yes"));
+  // The page's own next read waits, or it could answer before the press.
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
+  refused = false;
+  await again.click();
+  await expect(page.getByText(CANNOT), `${path} once ${button} answered`).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
+  await expect(page.locator("body")).toHaveAttribute("data-same", "yes");
+  await page.clock.resume();
+  await page.unroute(asked);
+}
+
+Then(
+  "each page whose own read is refused reads it again in place, once asked to:",
+  async ({ page }, table: DataTable) => {
+    for (const { page: path = "", read = "", button = "" } of table.hashes()) {
+      await readAgainInPlace(page, path, read, button);
+    }
+  },
+);

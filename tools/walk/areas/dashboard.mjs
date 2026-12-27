@@ -109,6 +109,20 @@ await step("a variable is set, seen in the list without its value, and removed o
   await removing(page, "Remove", "PAINT");
   await until("PAINT to be gone", async () => !(await mine("/v1/projects/gallery/env")).variables.some((v) => v.name === "PAINT"));
 }, { guarded: true });
+await step("a tab whose list was refused says why, and Try again reads it there and then", async () => {
+  const env = "**/v1/projects/gallery/env";
+  await page.route(env, (route) => route.fulfill({ status: 500, json: { code: "internal", message: "the database did not answer" } }));
+  await go("/project/?name=gallery&tab=variables");
+  const again = page.getByRole("button", { name: "Try again to read the variables" });
+  await again.waitFor();
+  includes(await words(page), "the database did not answer", "the tab whose list was refused");
+  await shot(page, "variables-refused");
+  equal(await sideways(page), 0, "pixels past the page's edge");
+  await page.unroute(env);
+  await again.click();
+  await page.getByRole("list", { name: "Variables" }).waitFor();
+  lacks(await words(page), "the database did not answer", "the tab once it was read again");
+});
 await step("a button, a field and a box to tick look like what they are: apart from the page around them", async () => {
   await go("/project/?name=gallery&tab=variables");
   await reveal(page, "Set a variable");
