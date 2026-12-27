@@ -1,0 +1,25 @@
+id: temp-folder-by-name-javascript
+language: JavaScript
+severity: error
+message: A folder in the system's temporary one is given a name, so another run or another user can have the same
+note: |
+  What an older run left there passes for this one's, and one that another user made cannot be written in. Have the
+  system make one that is nobody else's, and take it away at the end:
+    const out = fs.mkdtempSync(path.join(os.tmpdir(), "weft-<what>-"));
+    after(() => fs.rmSync(out, { recursive: true, force: true }));
+  In Rust `cargo xtask check` refuses it (`xtask/src/temp_folders.rs`). TypeScript is left out: the dashboard's steps
+  keep their pictures at one name, for a person to look at.
+rule:
+  kind: call_expression
+  regex: ^(os\.)?tmpdir\(\)$
+  inside:
+    any:
+      - kind: arguments
+        inside: { kind: call_expression, has: { field: function, regex: ^(path\.)?(join|resolve)$ } }
+      - kind: template_substitution
+      - kind: binary_expression
+  not:
+    inside:
+      stopBy: end
+      kind: arguments
+      inside: { kind: call_expression, has: { field: function, regex: (^|\.)mkdtemp(Sync)?$ } }

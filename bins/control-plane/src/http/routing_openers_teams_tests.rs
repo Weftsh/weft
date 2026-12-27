@@ -7,21 +7,20 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
-use axum::http::{Method, StatusCode, header};
+use axum::http::Method;
 use serde_json::{Value, json};
 use weft_adapter_fakes::FakeGitHub;
 use weft_adapter_postgres::RoutingOpeners;
-use weft_application::ServerKeys;
 use weft_domain::network::{Network, NetworkChange, NetworkName};
 use weft_domain::{
     BypassToken, GitHubLogin, MAX_BYPASS_TOKENS, MAX_SHARE_LINKS, ProjectId, REVOKED_NAMED_FOR,
-    ShareLinkRecord, Standing, Timestamp, TokenScope,
+    ShareLinkRecord, Timestamp, TokenScope,
 };
-use weft_ports::{BypassStore, NetworkStore, ServerStore, ShareLinkStore};
+use weft_ports::{BypassStore, NetworkStore, ShareLinkStore};
 
 use super::routing_places_teams_tests::{Placed, plane};
 use super::server_list_teams_tests::NOW;
-use super::session_tests::{send, signed_in};
+use super::session_tests::signed_in;
 use super::tests::state;
 use crate::state::{AppState, Stores};
 
@@ -115,19 +114,7 @@ impl<'a, S: Stores> Opened<'a, S> {
 
     /// What `GET /v1/agent/routes` answers each of the team's servers, by its name.
     pub(super) async fn tables(&self) -> BTreeMap<String, String> {
-        let (state, team) = (self.0.team.state, &self.0.team.id);
-        let mut tables = BTreeMap::new();
-        let servers = state.servers.list(team).await.unwrap();
-        for server in servers.into_iter().filter(|server| server.standing != Standing::Retired) {
-            let key = ServerKeys { auth: state.server_keys.as_ref() }.issue(team, &server.id);
-            let headers = [(header::AUTHORIZATION, &*format!("Bearer {key}"))];
-            let path = format!("/v1/agent/routes?server={}", server.id);
-            let sent = send(self.0.app, Method::GET, &path, &headers, None).await;
-            assert_eq!(sent.status, StatusCode::OK, "{path}");
-            let name = server.id.as_str().split('_').next_back().unwrap().to_owned();
-            tables.insert(name, String::from_utf8(sent.body).unwrap());
-        }
-        tables
+        self.0.answers().await
     }
 }
 

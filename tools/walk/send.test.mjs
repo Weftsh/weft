@@ -1,11 +1,14 @@
 // What a list is sorted by may be made up for the run: a transcript has it in the order of what it holds.
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import test from "node:test";
+import test, { after } from "node:test";
 
-process.env.WALK_OUT ??= path.join(os.tmpdir(), "walk-send");
-process.env.WEFT_E2E ??= path.join(os.tmpdir(), "walk-send-e2e");
+// A folder of this run alone, as `browser.test.mjs` has: one with a name may be another user's.
+const out = fs.mkdtempSync(path.join(os.tmpdir(), "walk-send-"));
+after(() => fs.rmSync(out, { recursive: true, force: true }));
+Object.assign(process.env, { WALK_OUT: path.join(out, "walk"), WEFT_E2E: path.join(out, "e2e") });
 const { shownBody } = await import("./send.mjs");
 const { normalise } = await import("./normalise.mjs");
 /** The same answer from two runs, whose ids were made up in another order. */

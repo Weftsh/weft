@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 use std::sync::atomic::Ordering;
 
-use weft_adapter_postgres::{RoutingOpeners, RoutingPlaces};
+use weft_adapter_postgres::{RoutingOpeners, RoutingPlaces, RoutingServing};
 use weft_application::{Lingering, lingering_by, pinned_among};
 use weft_contracts::{BypassDigest, PreviewSignIn};
 use weft_domain::network::Network;
@@ -13,7 +13,7 @@ use weft_domain::{
     AppSay, BypassToken, CloudServer, CustomDomain, EdgeRecord, Member, Move, OurDomains, Placement, Project,
     ProjectId, ServerApps, ServerId, ServerRecord, Spread, TeamId,
 };
-use weft_ports::{AppStateStore, DeploymentStore, MoveStore, Routed};
+use weft_ports::{MoveStore, Routed};
 
 use super::agent::unavailable;
 use super::failure::Failure;
@@ -39,7 +39,7 @@ pub(super) struct TeamReading {
     pub(super) lingering: Vec<Lingering>,
     /// Its edge, with the servers Weft made for the team.
     pub(super) edge: Option<(EdgeRecord, Vec<CloudServer>)>,
-    /// What its servers said of their apps that is still fresh; none while no production spreads.
+    /// What its servers said of their apps that is still fresh; none while no production of the team's spreads.
     pub(super) words: Vec<ServerApps>,
     /// The share links each project revoked.
     pub(super) revoked: Vec<(ProjectId, String)>,
@@ -59,8 +59,7 @@ pub(super) struct TeamReading {
 }
 
 impl TeamReading {
-    /// Reads `team`: where its apps are first and at one moment, then who may open them and what they serve. What its
-    /// servers said of their apps is read only where a production spreads.
+    /// Reads `team`: where its apps are first and at one moment, then who may open them, then what they serve.
     pub(super) async fn read<S: Stores>(state: &AppState<S>, team: &TeamId) -> Result<Self, Failure> {
         let RoutingPlaces {
             mut projects,
@@ -88,17 +87,13 @@ impl TeamReading {
         spreads.retain(|spread| &spread.team == team && open.contains(&spread.project));
         let pinned = pinned_among(&domains, state.names_published.load(Ordering::Relaxed));
         let lingering = lingering_by(last_off, &pinned, &placements, &servers);
-        let words = if spreads.is_empty() {
-            Vec::new()
-        } else {
-            state.app_states.read(team, super::app_states::since(state.clock.now())).await?
-        };
         let RoutingOpeners { mut revoked, mut bypass, members, networks } =
             S::routing_openers(state, team).await.map_err(unavailable)?;
         revoked.retain(|(project, _)| up.contains(project));
         bypass.retain(|(project, _)| up.contains(project));
-        let routed = state.deployments.routed(&ids).await.map_err(unavailable)?;
-        let published = published(state, team).await?;
+        let since = super::app_states::since(state.clock.now());
+        let RoutingServing { routed, names, words } =
+            S::routing_serving(state, team, &ids, since).await.map_err(unavailable)?;
         // While the secret key changes, a grant signed under either key is good at every router (decision 0176).
         let keys = state.secret_keys.as_ref().map(|keys| keys.signer.public_keys());
         Ok(Self {
@@ -114,7 +109,7 @@ impl TeamReading {
             edge: edge.map(|edge| (edge, made)),
             words,
             revoked,
-            published,
+            published: published(names, state.names_published.load(Ordering::Relaxed)),
             networks,
             bypass: bypass.into_iter().map(digest).collect(),
             sign_in: sign_in(state, members),

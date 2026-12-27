@@ -1,18 +1,13 @@
 //! A repository made up for a test of the changelog's notes: `main` with a release out, and pull requests merged into it
 //! as GitHub does.
 
+use crate::temp_folder::TempFolder;
 use crate::test_programs::program;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 pub(crate) struct Repo {
-    pub(crate) dir: PathBuf,
-}
-
-impl Drop for Repo {
-    fn drop(&mut self) {
-        drop(std::fs::remove_dir_all(&self.dir));
-    }
+    pub(crate) dir: TempFolder,
 }
 
 /// The changelog the made-up `main` starts with.
@@ -22,10 +17,7 @@ pub(crate) const CHANGELOG: &str =
 impl Repo {
     /// `main` with 0.1.0 released, and the repository's own scripts.
     pub(crate) fn new(name: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("xtask-notes-{}-{name}", std::process::id()));
-        drop(std::fs::remove_dir_all(&dir));
-        std::fs::create_dir_all(&dir).unwrap();
-        let repo = Self { dir };
+        let repo = Self { dir: TempFolder::new(&format!("notes-{name}")) };
         repo.git(&["init", "-q", "-b", "main"]);
         let scripts = [
             "tools/lib/changelog.sh",
@@ -96,8 +88,7 @@ impl Repo {
 
     /// A clone of the branch `name`, `depth` commits deep.
     pub(crate) fn shallow(&self, name: &str, depth: &str) -> Self {
-        let dir = self.dir.with_extension("shallow");
-        drop(std::fs::remove_dir_all(&dir));
+        let dir = TempFolder::new("notes-shallow");
         let from = format!("file://{}", self.dir.display());
         self.git(&[
             "clone",

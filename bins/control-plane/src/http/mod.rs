@@ -283,6 +283,8 @@ mod routing_openers_teams_tests;
 #[cfg(test)]
 mod routing_places_teams_tests;
 #[cfg(test)]
+mod routing_serving_teams_tests;
+#[cfg(test)]
 mod runs_tests;
 #[cfg(test)]
 mod scope_attack_tests;
