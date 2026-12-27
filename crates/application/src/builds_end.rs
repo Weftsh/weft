@@ -64,8 +64,8 @@ impl<
 
     /// Fails the builds whose last attempt ran out of lease, carries on those that ended earlier with nobody told, and
     /// returns the deployments that ended with them. Each is held until its team is told (`let_go`): the queue hands it
-    /// out again. A server's claim comes here only where its look says that there is one of either, of any team, or that a
-    /// job of its own waits (`QueueLook::may_give`).
+    /// out again. A server's claim comes here only where its look says that there is one of either, of any team, or
+    /// something else to end first (`Builds::claim_for`).
     pub async fn expire(&self) -> Result<Ended, BuildError> {
         let (queue, now) = (Traced(self.jobs), self.clock.now());
         let mut over = queue.expire(now).await?;

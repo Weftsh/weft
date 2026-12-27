@@ -78,6 +78,24 @@ pub struct Placed {
     pub nowhere: Vec<App>,
 }
 
+impl Placed {
+    /// By `placements`, those of every project that one of `deploys` is of, as `server` asks.
+    pub(crate) fn among(server: &ServerId, placements: &[Placement], deploys: &[&Job]) -> Self {
+        let mut placed = Self::default();
+        for app in deploys.iter().map(|job| app_of(job)) {
+            match placements.iter().find(|p| is_of(p, &app)) {
+                Some(on) if &on.server == server => {
+                    placed.here.insert(app);
+                }
+                Some(_) => {}
+                None if placed.nowhere.contains(&app) => {}
+                None => placed.nowhere.push(app),
+            }
+        }
+        placed
+    }
+}
+
 /// Which of a team's servers are at work, as its jobs say (decision 0247). By default none is.
 #[derive(Debug, Default)]
 pub struct AtWork {
@@ -244,18 +262,7 @@ impl<S: ServerStore + MoveStore + SpreadStore + ?Sized, C: Clock + ?Sized> Placi
     /// placements of those apps' projects alone are read.
     pub async fn placed(&self, server: &ServerId, deploys: &[&Job]) -> Result<Placed, ServerStoreError> {
         let placements = self.servers.placements_of(&projects_of(deploys)).await?;
-        let mut placed = Placed::default();
-        for app in deploys.iter().map(|job| app_of(job)) {
-            match placements.iter().find(|p| is_of(p, &app)) {
-                Some(on) if &on.server == server => {
-                    placed.here.insert(app);
-                }
-                Some(_) => {}
-                None if placed.nowhere.contains(&app) => {}
-                None => placed.nowhere.push(app),
-            }
-        }
-        Ok(placed)
+        Ok(Placed::among(server, &placements, deploys))
     }
 
     /// Places on `server`, one of `team`'s, the first of `apps` that goes to it before the team's other servers, and

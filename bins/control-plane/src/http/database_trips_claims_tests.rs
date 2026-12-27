@@ -149,10 +149,10 @@ async fn a_claim_reads_its_teams_plan_once_however_many_deploys_wait_and_not_at_
             billing.unlock_billing(lock).await;
             assert_eq!(claim().await, made, "{many} wait, and the plan is {}", standing.as_str());
         }
-        // One with room for them goes on to its claim, which asks once more: it hands out by what holds then.
+        // One with room for them is handed a build by what that look read. The plan is judged again as it goes live.
         relay.take();
         ask(&app, "/v1/agent/claim", json!({"server": "srv_2", "memory_mb": 65536})).await;
-        assert_eq!(of_the_plan(&relay.take())[0], 2, "{many} wait");
+        assert_eq!(of_the_plan(&relay.take())[0], 1, "{many} wait");
     }
 }
 

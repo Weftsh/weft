@@ -1,7 +1,7 @@
 //! Whether a server that asks for work can be handed nothing of what waits, by its team's rows alone: no store is read,
 //! and nothing is written. It is said only when it is sure, for a claim that is not made is a build that waits: a new app
 //! goes to a server that is not at work while there is one (`specs/tla/Placement.tla`), and an idle server builds ahead for
-//! one that is (`specs/tla/BuildServers.tla`). In every other case the claim decides (`Builds::claim_for`).
+//! one that is (`specs/tla/BuildServers.tla`). In every other case the claim decides.
 //!
 //! Two things a claim ends deploys for are not in these rows: that a deployment was removed (decision 0258), and that the
 //! team's plan holds a deploy back (0087).

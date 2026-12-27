@@ -5,7 +5,7 @@ use axum::extract::rejection::JsonRejection;
 use axum::extract::{Extension, Path, State};
 
 use weft_adapter_postgres::without_a_place;
-use weft_application::{BuildError, Claim, Ended, MoveStep};
+use weft_application::{BuildError, Claim, ClaimFailed, Ended, MoveStep};
 use weft_contracts::{AgentHello, AssignedJob, Claimed, ErrorCode, LinesFrom, MoveReached};
 use weft_domain::{
     BuildEnd, DeployUrls, EnvTarget, JobId, JobKind, LeaseError, OurDomains, Project, RevisionId, ServerId,
@@ -15,7 +15,7 @@ use weft_ports::{Heartbeat, JobQueueError, ServerStore};
 
 use super::agent_caller::AgentCaller;
 use super::agent_report::move_failed;
-use super::anything_here::anything_here;
+use super::anything_here::{Here, anything_here};
 use super::failure::Failure;
 use super::routing_read::TeamReading;
 use super::routing_table;
@@ -55,7 +55,8 @@ async fn lines_from<S: Stores>(state: &AppState<S>, team: &TeamId, server: &Serv
 /// nothing to do, with the agent's routing table still current, waits for a change of its team and looks again,
 /// until the hold runs out or the server's next claim takes its place. It subscribes before it reads anything
 /// (`specs/tla/HeldClaim.tla`). Each look is one statement, and nearly always finds that there is nothing to claim;
-/// while a build waits, up to three more say whether it may be this server's (`anything_here`).
+/// while a build waits, up to three more say whether it may be this server's, and what they read is what the claim
+/// chooses by (`anything_here`).
 async fn next_for<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
@@ -79,9 +80,13 @@ async fn next_for<S: Stores>(
     loop {
         let (mut read, queue) = TeamReading::look(state, team).await?;
         // While a build waits that this server cannot take, which may be long, the claim itself is not gone through.
-        let may_give = queue.may_give(hello.runs)
-            && (queue.to_carry_on || anything_here(state, team, server, hello.runs).await?);
-        if may_give && let Some(job) = claim_one(state, team, server, hello, queue.bucket).await? {
+        let here = match queue.may_give(hello.runs) {
+            false => Here::Nothing,
+            true if queue.to_carry_on => Here::ToEnd,
+            true => anything_here(state, team, server, hello.runs).await?,
+        };
+        let may_give = !matches!(here, Here::Nothing);
+        if let Some(job) = claim_one(state, team, server, hello, queue.bucket, here).await? {
             return answer(Some(job), false);
         }
         let on = !state.changes.closing() && due.is_some_and(|due| state.clock.now() < due);
@@ -127,16 +132,29 @@ async fn only_a_release<S: Stores>(
 /// server waits, which a server with nothing to do may take now (decision 0247), or while another deploy waits for this
 /// server, which one with nothing to do may build ahead. A build that asks what the agent is too old to know fails: left
 /// out without a word, it would put another app of the repository live. A team with its own `bucket` may build on its build
-/// servers and hand the builds over in it (decision 0094).
+/// servers and hand the builds over in it (decision 0094). Where the look says what is `here`, that is not read again.
 async fn claim_one<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
     server: &ServerId,
     hello: &AgentHello,
     bucket: bool,
+    here: Here,
 ) -> Result<Option<AssignedJob>, Failure> {
-    let ours = state.projects().list(team).await?;
-    let mut claim = claim_announced(state, team, server, bucket, &ours, hello.runs).await?;
+    let builds = state.builds();
+    let (ours, claimed) = match here {
+        Here::Nothing => return Ok(None),
+        Here::ToEnd => {
+            let ours = state.projects().list(team).await?;
+            let claimed = builds.claim_for(server, team, bucket, &ours, hello.runs).await;
+            (ours, claimed)
+        }
+        Here::ToHandOut(looked) => {
+            let claimed = builds.claim_by_look(server, team, bucket, hello.runs, &looked).await;
+            (looked.projects, claimed)
+        }
+    };
+    let mut claim = announced(state, team, claimed).await?;
     crate::hooks::found_ended(state, std::mem::take(&mut claim.ended)).await;
     let Some(job) = claim.job else {
         return Ok(None);
@@ -199,17 +217,13 @@ async fn claim_one<S: Stores>(
     Ok(Some(assigned.with_memory(memory).reached_at(told.urls, told.previous).with_github(told.github)))
 }
 
-/// The claim, its team's other servers told where it left or changed something for them. The spreads it had changed are
-/// changed also when it fails after that, and no later claim announces them.
-async fn claim_announced<S: Stores>(
+/// What was `claimed`, its team's other servers told where it left or changed something for them. The spreads it had
+/// changed are changed also when it fails after that, and no later claim announces them.
+async fn announced<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
-    server: &ServerId,
-    bucket: bool,
-    ours: &[Project],
-    runs: bool,
+    claimed: Result<Claim, ClaimFailed>,
 ) -> Result<Claim, Failure> {
-    let claimed = state.builds().claim_for(server, team, bucket, ours, runs).await;
     let others_hear = match &claimed {
         Ok(claim) => {
             claim.queued_ahead || claim.new_app_waits || claim.deploy_waits || !claim.spreads.is_empty()
