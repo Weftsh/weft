@@ -241,5 +241,5 @@ pub use unrouted_moves::Unrouted;
 pub use uploads::{FetchFrom, SendTo, Uploads, UploadsError};
 pub use uptime::{CanonicalProduction, Checked, PlatformOnly, UPTIME, Uptime, UptimeError, UptimeReport};
 pub use waiting::{Queue, unrouted};
-pub use webhooks::{DeliveryPass, ShownSecret, Webhooks, WebhooksError, secret_context};
+pub use webhooks::{DeliveryPass, Happened, ShownSecret, Webhooks, WebhooksError, secret_context};
 pub use whereabouts::Whereabouts;

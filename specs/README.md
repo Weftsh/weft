@@ -119,6 +119,7 @@ Two kinds of specification live here, and both are executable.
 | `FirstCall.tla` | A server's first call, which is the event `server_connected` (decision 0028; `ServerStore::called`, `heartbeat` in `bins/control-plane/src/http/agent.rs`): calls that name one server, of its team and of another, under way at once at any number of control planes, each writing the server's record or turned away, and sending the event if its write was the first; a stop before the send, a send that fails, and a server buried before it ever called | **Yes**, every CI run that touches a spec: every state of `FirstCallMC` (three calls of one team, two of another), with liveness. Two naive versions must break: looking for the record and writing it in two steps, and sending before it is known whose the server is |
 | `TeamActive.tla` | The event that says a team still runs an app, once a UTC day (decision 0028; `crates/application/src/team_active.rs`, `bins/control-plane/src/team_active.rs`): control planes looking at one team with no lock between them, each reading whether it is active and which day it is, taking the day in the store in one step and sending; midnight, the store dropping what was taken a day ago, a stop or a send that fails between any two steps; the team turning active and not | **Yes**, every CI run that touches a spec: every state of `TeamActiveMC` (39,076 of them: two control planes, three days, two stops), with liveness. Three naive versions must break: what was sent kept in the process alone, looking for the day and writing it in two steps, and sending after midnight what was taken before it |
 | `TestPorts.tla` | The ports that copies of one test pick when they run at the same time on one machine (`tools/lib/e2e-up_test.py`, held to it by its `test_copies_that_begin_at_the_same_number_never_have_a_port_in_common` and `test_no_port_is_picked_while_another_test_may_be_starting_a_program`): each copy going through the blocks of numbers once from any of them, binding a block's mark, binding each port of it and letting it go; then its tests side by side, using a port and letting go of it again, and starting programs that have the copy's sockets for a moment; or ending at any moment | **Yes**, every CI run that touches a spec: every state of `TestPortsMC` (19,256 of them: two copies, three ports each, and just the blocks for them), with every copy getting its ports. Four naive versions must break: picking a port with no mark, letting go of the mark once a port was looked at, blocks that begin at any number, and picking ports while the tests start programs |
+| `OutageEvents.tla` | The event `server.offline`, queued once for each webhook that listens (decision 0236; `servers_offline` in `bins/control-plane/src/hooks.rs`, `emit_missing` in `crates/application/src/webhooks_deliver.rs`, `missing` and `enqueue` of both stores): servers going offline while control planes look with no lock between them, each look reading at once which events the webhook misses and then queueing those one by one, each judged again as the webhook's row is held; deliveries ending, a person turning the webhook on and off, and looks that end on the way | **Yes**, every CI run that touches a spec: every state of `OutageEventsMC` (14,232 of them: two control planes, three outages, room for two deliveries, two looks that end on the way), with liveness, deadlock checking on. Five naive versions must break: queueing what the read found without asking again, not asking again whether there is room, taking an event whose delivery ended for missing, reading for a webhook that does not listen, and asking about an outage at the first look alone |
 
 ## What `Idempotency` claims
 
@@ -2502,3 +2503,22 @@ port that was looked at, and it is refused.
 Not modelled: other programs, which take none of these numbers unless a person has them do so; what a killed copy started and
 left running, which may hold a port of its for a moment more; and a port that a test itself listens on, which a program
 started meanwhile has too, as no test binds a port again after letting go of it.
+
+## What `OutageEvents` claims
+
+- `QueuedOnce`: however many control planes look, and whatever became of its delivery, an outage's event is queued once for
+  a webhook.
+- `WithinMost`: no more deliveries wait for a webhook than may.
+- `OnlyWhoListens`: a webhook that never listened during an outage is not told of it.
+- `QueuedInTheEnd`: an outage is queued for a webhook that goes on listening, though the store failed, a control plane
+  stopped or there was no room at first.
+
+The one read says only what to ask for: `enqueue` decides. `OutageEventsMC.must-fail-trusting.cfg` queues what the read
+found, and two that read at once both do. `OutageEventsMC.must-fail-roomy.cfg` does not ask again whether there is room.
+`OutageEventsMC.must-fail-waiting.cfg` looks only at deliveries that wait, and sends an event again once it was sent.
+`OutageEventsMC.must-fail-deaf.cfg` reads for webhooks that are off. `OutageEventsMC.must-fail-once.cfg` has the first look
+alone ask, and a store that fails then loses the event for good.
+
+Not modelled: the hour after which an outage is no longer asked about, and an endpoint's oldest ended deliveries being
+forgotten past a hundred ("What is left" in decision 0236); a webhook that is removed, whose deliveries go with it; and
+more than one webhook, since nothing of one is read for another (the store's contract holds that).

@@ -87,6 +87,37 @@ fn an_event_told_by_many_at_once_is_queued_once_and_each_delivery_claimed_once()
     });
 }
 
+/// Control planes whose looks read at once each find the event missing: one of them queues it
+/// (`OutageEventsMC.must-fail-trusting.cfg`).
+#[test]
+fn looks_that_all_found_an_event_missing_queue_it_once() {
+    run(async {
+        const LOOKS: usize = 8;
+        let (stores, ()) = fresh().await;
+        let hook = endpoint("team_a", "whook_a");
+        stores.create(&hook).await.unwrap();
+        let all_read = std::sync::Arc::new(tokio::sync::Barrier::new(LOOKS));
+        let tasks: Vec<_> = (0..LOOKS)
+            .map(|_| {
+                let (stores, hook, all_read) = (stores.clone(), hook.clone(), all_read.clone());
+                tokio::spawn(async move {
+                    let told = [(&hook.team, "msg_1")];
+                    let read = stores.missing(WebhookEventType::DeploySucceeded, &told).await.unwrap();
+                    all_read.wait().await;
+                    (read, queue(&stores, &hook, "msg_1").await)
+                })
+            })
+            .collect();
+        let mut queued = 0;
+        for task in tasks {
+            let (read, answer) = task.await.unwrap();
+            assert_eq!(read, [(0, hook.clone())]);
+            queued += usize::from(matches!(answer, WebhookQueued::Queued(_)));
+        }
+        assert_eq!(queued, 1);
+    });
+}
+
 /// A release that knows one more event wrote its rows, and is rolled back to one that does not: one such row failed every
 /// claim after it had leased the rows beside it, and no team's delivery was sent again.
 #[test]

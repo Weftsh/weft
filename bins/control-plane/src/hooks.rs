@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use weft_adapter_crypto::StandardWebhooks;
 use weft_adapter_fetch::HttpWebhooks;
-use weft_application::{DeliveryPass, Ended, Webhooks, WebhooksError};
+use weft_application::{DeliveryPass, Ended, Happened, Webhooks, WebhooksError};
 use weft_domain::{
     HYGIENE_FRESH_MS, JobId, Project, Revision, RevisionStatus, ServerId, TeamId, Timestamp, WebhookEventType,
 };
@@ -181,7 +181,8 @@ async fn note<S: Stores>(
 
 /// `server.offline` for each server the store holds as offline that `told` names, its team told just now, or that went
 /// offline in the last hour. Read from the store rather than passed on, since a failover tells a team before any look
-/// does, and what told them may have failed on the way: an outage has one id, so asking again queues it once.
+/// does, and what told them may have failed on the way: an outage has one id, so asking again queues it once. One read
+/// says which webhooks miss which outage, however many servers are offline (`specs/tla/OutageEvents.tla`).
 pub(crate) async fn servers_offline<S: Stores>(state: &AppState<S>, told: &[ServerId]) {
     let event = WebhookEventType::ServerOffline;
     let now = state.clock.now();
@@ -189,13 +190,22 @@ pub(crate) async fn servers_offline<S: Stores>(state: &AppState<S>, told: &[Serv
         Ok(fleet) => fleet,
         Err(error) => return tracing::error!(%event, %error, "a webhook's event was not queued"),
     };
-    for server in &fleet {
-        let Some(since) = server.offline_since else { continue };
-        if told.contains(&server.id) || now.since(since) <= OUTAGE_IS_NEWS {
-            let data = serde_json::json!({ "server": server.id.as_str() }).to_string();
-            let about = format!("{}_{}", server.id, since.as_millis());
-            note(state, &server.team, event, &about, &data).await;
-        }
+    let is_news = |id: &ServerId, since: Timestamp| told.contains(id) || now.since(since) <= OUTAGE_IS_NEWS;
+    let outages: Vec<_> = fleet
+        .iter()
+        .filter_map(|server| Some((server, server.offline_since?)))
+        .filter(|(server, since)| is_news(&server.id, *since))
+        .map(|(server, since)| Happened {
+            team: server.team.clone(),
+            about: format!("{}_{}", server.id, since.as_millis()),
+            data_json: serde_json::json!({ "server": server.id.as_str() }).to_string(),
+        })
+        .collect();
+    if outages.is_empty() {
+        return;
+    }
+    if let Err(error) = state.hooks().emit_missing(event, &outages).await {
+        tracing::error!(%event, %error, "a webhook's event was not queued");
     }
 }
 

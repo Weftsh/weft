@@ -27,7 +27,7 @@ type EndpointRow = (String, String, String, Vec<String>, bool, Vec<u8>, i64, i64
 
 /// An event a later release added is one this one never sends: the endpoint listens for the rest, and keeps it. Its
 /// address is read as it was kept, whatever is asked now of one a person names.
-fn endpoint(
+pub(crate) fn endpoint(
     (id, team, url, events, enabled, sealed_secret, created_at, updated_at): EndpointRow,
 ) -> Result<WebhookEndpoint, String> {
     let bad = |what: String| corrupt("webhook_endpoints", what);
@@ -215,5 +215,13 @@ impl WebhookStore for PgStores {
                 .await
                 .map_err(unavailable)?;
         Ok(readable(rows, endpoint))
+    }
+
+    async fn missing(
+        &self,
+        event: WebhookEventType,
+        told: &[(&TeamId, &str)],
+    ) -> Result<Vec<(usize, WebhookEndpoint)>, WebhookStoreError> {
+        webhook_outbox::missing(&self.pool, event, told).await
     }
 }
