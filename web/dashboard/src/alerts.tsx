@@ -10,6 +10,7 @@ import { useState, type FormEvent } from "react";
 
 import { AlertSettings } from "./alert-settings.tsx";
 import { asApiError } from "./api-error.ts";
+import { NotRead } from "./old-answer.tsx";
 import { Reveal } from "./reveal.tsx";
 import { useOperation } from "./use-operation.ts";
 import { ago, at } from "./when.ts";
@@ -146,7 +147,7 @@ export function Alerts() {
           <AddAddress onAdded={list.reload} />
         </Card>
       </Reveal>
-      {list.error ? <Notice tone="error">{list.error.message}</Notice> : null}
+      <NotRead read={list} what="the alert addresses" />
       {said ? <Notice>{said}</Notice> : null}
       {!list.data && !list.error ? (
         <p aria-busy="true" className="text-sm text-muted-foreground">

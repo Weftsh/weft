@@ -97,7 +97,7 @@ function ProjectList({ read, waits }: { read: Read<readonly Project[]>; waits: b
   const going = useUnanswered(read);
   const projects = read.last?.data;
   if (!projects || waits) {
-    if (read.error) return <Old of={going} what="This list is" />;
+    if (read.error) return <Old of={going} what="This list is" reads="the projects" />;
     return (
       // The page's footer is not seen until the list is there to stand above it, or late (`globals.css`).
       <div data-coming={going.slow ? undefined : ""}>
@@ -107,7 +107,7 @@ function ProjectList({ read, waits }: { read: Read<readonly Project[]>; waits: b
   }
   return (
     <>
-      <Old of={going} what="This list is" />
+      <Old of={going} what="This list is" reads="the projects" />
       <Listed projects={projects} />
     </>
   );

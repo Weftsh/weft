@@ -281,7 +281,7 @@ export function Deployments({ project, onProductionMoved }: { project: Project; 
         </Reveal>
       )}
       {error ? <Notice tone="error">{error}</Notice> : null}
-      {data || list.error ? <Old of={going} what="This list is" above={[{ error }]} /> : null}
+      {data || list.error ? <Old of={going} what="This list is" reads="the deployments" above={[{ error }]} /> : null}
       {!data && !list.error ? <Coming what="deployments" slow={going.slow} /> : null}
       {data?.length === 0 ? (
         <Card>

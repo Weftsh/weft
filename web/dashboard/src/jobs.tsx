@@ -5,9 +5,10 @@
 // the app's data. The tab is offered once a project has queued a job, so it never shows nothing.
 
 import type { Job, Project } from "@weft/sdk";
-import { Badge, Notice, Words } from "@weft/ui";
+import { Badge, Words } from "@weft/ui";
 
 import { jobSaid } from "./job-words.ts";
+import { NotRead } from "./old-answer.tsx";
 import { useOperation } from "./use-operation.ts";
 import { at } from "./when.ts";
 
@@ -44,7 +45,7 @@ export function Jobs({ project }: { project: Project }) {
         Work {project.name} left for later. Weft sends each to its path on production, and again, waiting longer each
         time, until the app answers that it is done (2xx).
       </p>
-      {list.error ? <Notice tone="error">{list.error.message}</Notice> : null}
+      <NotRead read={list} what="the jobs" />
       {!jobs && !list.error ? (
         <p aria-busy="true" className="text-sm text-muted-foreground">
           Loading jobs…

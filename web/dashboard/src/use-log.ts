@@ -4,10 +4,10 @@
 // whatever was printed after the last line read, every two seconds. Reading again under a new `key` (the build
 // has ended, say) reads it whole again.
 
-import type { LogLine, LogView } from "@weft/sdk";
+import type { ApiError, LogLine, LogView } from "@weft/sdk";
 import { type UIEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { asApiError } from "./api-error.ts";
+import { asApiError, mends } from "./api-error.ts";
 
 const EVERY_MS = 2000;
 /** Lines kept on the page; older ones scroll away, as a terminal's do. */
@@ -18,7 +18,10 @@ export type ReadLog = (after: number | undefined, signal: AbortSignal) => Promis
 
 export function useLog(key: string, read: ReadLog, following: boolean) {
   const [lines, setLines] = useState<readonly LogLine[]>();
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<ApiError>();
+  /** The first read made last, by number: each `again` makes another. */
+  const [round, setRound] = useState(0);
+  const [reading, setReading] = useState(true);
   const next = useRef<number>(undefined);
   const reader = useRef(read);
   reader.current = read;
@@ -31,11 +34,16 @@ export function useLog(key: string, read: ReadLog, following: boolean) {
         next.current = view.next;
         setLines(view.lines);
         setError(undefined);
+        setReading(false);
       },
-      (thrown: unknown) => stop.signal.aborted || setError(asApiError(thrown).message),
+      (thrown: unknown) => {
+        if (stop.signal.aborted) return;
+        setError(asApiError(thrown));
+        setReading(false);
+      },
     );
     return () => stop.abort();
-  }, [key]);
+  }, [key, round]);
 
   useEffect(() => {
     if (!following) return;
@@ -52,7 +60,7 @@ export function useLog(key: string, read: ReadLog, following: boolean) {
       } catch (thrown) {
         // A read cut short because the page stopped following is no error.
         if (stop.signal.aborted) return;
-        setError(asApiError(thrown).message);
+        setError(asApiError(thrown));
       } finally {
         reading = false;
       }
@@ -64,7 +72,12 @@ export function useLog(key: string, read: ReadLog, following: boolean) {
     };
   }, [key, following]);
 
-  return { lines, error };
+  const again = () => {
+    setReading(true);
+    setRound((was) => was + 1);
+  };
+  // Without the first lines nothing is read after them, so only then is there a read to make again by hand.
+  return { lines, error: error?.message, again: !lines && error && mends(error) ? again : undefined, reading };
 }
 
 /** Keeps a scrolling log's newest line in view as lines arrive, unless the person has scrolled up to read. */

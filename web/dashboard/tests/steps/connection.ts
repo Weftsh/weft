@@ -1,10 +1,11 @@
 // Steps for specs/features/dashboard/connection.feature: brief GET retries, no mutation retries, and
 // in-memory client-error buffering until the connection recovers.
 
-import { expect } from "@playwright/test";
-import { createBdd } from "playwright-bdd";
+import { expect, type Page } from "@playwright/test";
+import { createBdd, type DataTable } from "playwright-bdd";
 
 import { test } from "./fixtures.ts";
+import { REACT_WAITS_MS } from "./page-reads.ts";
 
 const { Before, Given, When, Then } = createBdd(test);
 
@@ -173,3 +174,63 @@ Then("the connection failure fits desktop and phone widths", async ({ page }) =>
   }
   await page.setViewportSize(DESKTOP);
 });
+
+Then("the button that says {string} cannot be pressed again", async ({ page }, words: string) => {
+  await expect(page.getByRole("button").filter({ hasText: words })).toHaveAttribute("aria-disabled", "true");
+});
+
+const CANNOT = "the database did not answer";
+
+/**
+ * Opens `path` with its `read` refused, presses `button` once the API answers again, and sees the page go on. The refusal
+ * is held until the page's clock stands still. The page sets the timer of its own next read as it is refused, so on a
+ * clock that ran, a slow machine let that read answer first and take the button away before the press.
+ */
+async function readAgainInPlace(page: Page, path: string, read: string, button: string): Promise<void> {
+  let refused = true;
+  let refuse = () => {};
+  const clockStands = new Promise<void>((resolve) => (refuse = resolve));
+  const asked = (url: URL) => url.pathname === read;
+  await page.route(asked, async (route) => {
+    if (!refused) return route.fallback();
+    await clockStands;
+    await route.fulfill({ status: 500, json: { code: "internal", message: CANNOT } });
+  });
+  const sent = page.waitForRequest((request) => asked(new URL(request.url())));
+  await page.goto(new URL(path, page.url()).href);
+  await sent;
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
+  refuse();
+  const again = page.getByRole("button", { name: `Try again to read ${button}`, exact: true });
+  // The clock goes on only while the button is not there, for a tab whose code came late.
+  const offered = async () => {
+    if (await again.isVisible()) return true;
+    await page.clock.runFor(REACT_WAITS_MS);
+    return false;
+  };
+  await expect.poll(offered, { message: `${path} offers to read ${button} again`, intervals: [100] }).toBe(true);
+  await expect(page.getByRole("alert").filter({ hasText: CANNOT })).toBeVisible();
+  // A page loaded anew would have lost this.
+  await page.evaluate(() => (document.body.dataset.same = "yes"));
+  refused = false;
+  await again.click();
+  await expect(page.getByText(CANNOT), `${path} once ${button} answered`).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
+  await expect(page.locator("body")).toHaveAttribute("data-same", "yes");
+  await page.clock.resume();
+  await page.unroute(asked);
+}
+
+/** How many pages one scenario may open. They share its 30 seconds: twenty took 6 s alone and all 30 on a busy machine. */
+const PAGES_AT_MOST = 8;
+
+Then(
+  "each page whose own read is refused reads it again in place, once asked to:",
+  async ({ page }, table: DataTable) => {
+    const pages = table.hashes();
+    expect(pages.length, "pages in one scenario: put the rest in another").toBeLessThanOrEqual(PAGES_AT_MOST);
+    for (const { page: path = "", read = "", button = "" } of pages) {
+      await readAgainInPlace(page, path, read, button);
+    }
+  },
+);

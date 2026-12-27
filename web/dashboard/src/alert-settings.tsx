@@ -9,6 +9,7 @@ import { useState, type FormEvent } from "react";
 
 import { asApiError } from "./api-error.ts";
 import { startsFrom } from "./current.tsx";
+import { NotRead } from "./old-answer.tsx";
 import { useOperation } from "./use-operation.ts";
 
 const PRESETS = [
@@ -146,7 +147,7 @@ export function AlertSettings() {
           otherwise.
         </p>
       </div>
-      {list.error ? <Notice tone="error">{list.error.message}</Notice> : null}
+      <NotRead read={list} what="the uptime mail defaults" />
       {!list.data && !list.error ? (
         <p aria-busy="true" className="text-sm text-muted-foreground">
           Loading uptime mail defaults…

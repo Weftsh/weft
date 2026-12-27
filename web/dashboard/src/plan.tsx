@@ -13,6 +13,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { asApiError } from "./api-error.ts";
 import { teamHref } from "./links.ts";
+import { NotRead } from "./old-answer.tsx";
 import { details, headline, next } from "./plan-words.ts";
 import { useAsked } from "./use-asked.ts";
 import { useOperation, type Read } from "./use-operation.ts";
@@ -56,7 +57,7 @@ export function Plan() {
   const [error, setError] = useState<string>();
   const [going, setGoing] = useState(false);
   const view = read.data;
-  if (read.error) return <Notice tone="error">{read.error.message}</Notice>;
+  if (read.error) return <NotRead read={read} what="the plan" />;
   if (!view) {
     return (
       <p aria-busy="true" className="text-sm text-muted-foreground">

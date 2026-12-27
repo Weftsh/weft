@@ -7,9 +7,10 @@
 // stopped answering a server says so above it, server by server (decision 0169).
 
 import { call, type StorageStatus } from "@weft/sdk";
-import { Card, Confirm, Notice } from "@weft/ui";
+import { Card, Confirm } from "@weft/ui";
 
 import { later } from "./later.tsx";
+import { NotRead } from "./old-answer.tsx";
 import { Reveal } from "./reveal.tsx";
 import { kept, place } from "./storage-words.ts";
 import type { Read } from "./use-operation.ts";
@@ -20,7 +21,7 @@ const Policy = later(() => import("./connect-storage.tsx").then((m) => m.Policy)
 const BucketDegraded = later(() => import("./bucket-degraded.tsx").then((m) => m.BucketDegraded), true);
 
 export function Storage({ read, onChanged }: { read: Read<StorageStatus>; onChanged: () => void }) {
-  if (read.error) return <Notice tone="error">{read.error.message}</Notice>;
+  if (read.error) return <NotRead read={read} what="the storage" />;
   if (!read.data) return null;
   const { bucket, degraded } = read.data;
   const disconnect = async () => {
