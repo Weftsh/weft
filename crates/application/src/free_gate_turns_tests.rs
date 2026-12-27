@@ -10,6 +10,8 @@ use weft_ports::{BillingStoreError, JobQueue, MOST_WAIT_FOR_BILLING, UNTOLD_AFTE
 
 use super::*;
 use crate::builds::BuildError;
+use crate::ended::BuildNotes;
+use crate::free_gate::Turned;
 
 impl Team {
     fn end(&self, (server, job): &(&'static str, Job)) -> Result<Revision, BuildError> {
@@ -86,6 +88,57 @@ fn a_deploy_reported_twice_at_once_is_judged_once() {
     assert_eq!(team.world.logged(), ["held back a deploy of main of blog"], "said once");
 }
 
+/// What shop's and blog's reports come to, both sent while another holds the team's turn, and `meanwhile` done before it
+/// is let go: each found its deploy building and no plan on before it waited.
+fn both_wait_as(meanwhile: impl FnOnce(&Team, &Project)) -> [RevisionStatus; 2] {
+    let team = Team::new();
+    let (shop, blog) = (team.world.project("prj_1", "shop"), team.world.project("prj_2", "blog"));
+    team.deploys(&shop, "main");
+    team.deploys(&blog, "main");
+    let (both, builds) = ([team.taken(), team.taken()], team.builds());
+    let turn = block_on(team.world.store.lock_billing(&team.world.team)).unwrap();
+    let mut cx = Context::from_waker(Waker::noop());
+    let mut reports = both.each_ref().map(|(server, job)| {
+        let (builds, server) = (&builds, ServerId::parse(server).unwrap());
+        Box::pin(async move {
+            builds.report(&job.id, &server, BuildEnd::Ready, Vec::new(), None, None).await.unwrap().status
+        })
+    });
+    for report in &mut reports {
+        assert!(report.as_mut().poll(&mut cx).is_pending(), "it waits for its turn");
+    }
+    block_on(team.world.store.unlock_billing(turn));
+    let [first, second] = reports;
+    let first = block_on(first);
+    meanwhile(&team, &shop);
+    [first, block_on(second)]
+}
+
+#[test]
+fn a_deploy_is_judged_by_what_stands_once_it_has_its_turn() {
+    const READY: RevisionStatus = RevisionStatus::Ready;
+    assert_eq!(both_wait_as(|_, _| {}), [READY, RevisionStatus::Failed], "shop went live before it");
+    assert_eq!(both_wait_as(|team, shop| team.deletes(shop)), [READY, READY], "nothing is live any more");
+}
+
+/// Two reports of blog's build on their way at once: the first ends it for want of a plan, and the second had found it
+/// building, and the plan on, as the team paid just then. What it found is out of date.
+#[test]
+fn a_report_that_found_its_deploy_building_goes_by_what_became_of_it_since() {
+    let team = Team::new();
+    let (shop, blog) = (team.world.project("prj_1", "shop"), team.world.project("prj_2", "blog"));
+    team.deploys(&shop, "main");
+    let id = team.deploys(&blog, "main");
+    let [first, second] = [team.taken(), team.taken()];
+    team.reports(&first, BuildEnd::Ready);
+    let building = block_on(team.world.deployments.revision(&blog.id, &id)).unwrap();
+    team.reports(&second, BuildEnd::Ready);
+    let (builds, server) = (team.builds(), ServerId::parse(second.0).unwrap());
+    let later = builds.take_report(&second.1, &server, BuildEnd::Ready, BuildNotes::default(), building);
+    assert_eq!(block_on(later).unwrap().revision.status, RevisionStatus::Failed);
+    assert_eq!((team.status(&blog, &id), team.production(&blog)), (wants_a_card(), None));
+}
+
 /// A gate whose team pays right after it has first said that a deploy is held back.
 struct PaysMeanwhile<'a> {
     team: &'a Team,
@@ -105,7 +158,7 @@ impl<'a> PlanGate for PaysMeanwhile<'a> {
         held
     }
 
-    async fn turn(&self, app: &BranchApp) -> Result<Option<Self::Turn>, PlanError> {
+    async fn turn(&self, app: &BranchApp) -> Result<Turned<Self::Turn>, PlanError> {
         self.plan.turn(app).await
     }
 
@@ -218,8 +271,8 @@ impl PlanGate for Falters {
         }
     }
 
-    async fn turn(&self, _: &BranchApp) -> Result<Option<()>, PlanError> {
-        Ok(None)
+    async fn turn(&self, _: &BranchApp) -> Result<Turned<()>, PlanError> {
+        Ok(Turned::default())
     }
 
     async fn over(&self, (): ()) {}
