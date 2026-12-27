@@ -29,6 +29,8 @@ use crate::http::router;
 use crate::server_lines::ServerLines;
 use crate::state::{AppState, Postgres};
 
+#[path = "database_trips_claims_asides_tests.rs"]
+mod asides;
 #[path = "database_trips_led_tests.rs"]
 mod led;
 #[path = "database_trips_moves_tests.rs"]

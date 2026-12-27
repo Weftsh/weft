@@ -11,7 +11,7 @@ use weft_domain::{
     BuildEnd, DeployUrls, EnvTarget, JobId, JobKind, LeaseError, OurDomains, Project, RevisionId, ServerId,
     TeamId, previous_commit,
 };
-use weft_ports::{JobQueueError, ServerStore};
+use weft_ports::{Heartbeat, JobQueueError, ServerStore};
 
 use super::agent_caller::AgentCaller;
 use super::agent_report::move_failed;
@@ -301,26 +301,25 @@ const MOST_MOVES: usize = 16;
 
 /// Every claim is a heartbeat, and every renewal of a job's lease: it is how the control plane knows the server is
 /// there, and an agent busy with a long build claims nothing until it ends. A server's first one is the funnel's
-/// `server_connected` (decision 0028), looked for only when analytics are on.
+/// `server_connected` (decision 0028), which the write itself says it was (`specs/tla/FirstCall.tla`).
 async fn heartbeat<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
     server: &ServerId,
     hello: &AgentHello,
 ) -> Result<(), Failure> {
-    let new = match state.analytics {
-        Some(_) => !state.servers.list(team).await.map_err(unavailable)?.iter().any(|r| &r.id == server),
-        None => false,
-    };
     let report = crate::agent_report::report(hello);
-    // A server is the team's whose agent first called for it: another team's agent naming it is turned away.
-    if !state.servers().heartbeat(server, team, &report).await.map_err(unavailable)? {
-        let why = format!("{server} is another team's server: this agent cannot act for it");
-        return Err(Failure::new(weft_contracts::ErrorCode::Forbidden, why));
-    }
-    if new {
-        let properties = std::collections::BTreeMap::from([("server".to_owned(), server.to_string())]);
-        state.capture(team, weft_domain::funnel::SERVER_CONNECTED, properties);
+    match state.servers().heartbeat(server, team, &report).await.map_err(unavailable)? {
+        Heartbeat::Again => {}
+        Heartbeat::First => {
+            let properties = std::collections::BTreeMap::from([("server".to_owned(), server.to_string())]);
+            state.capture(team, weft_domain::funnel::SERVER_CONNECTED, properties);
+        }
+        // A server is the team's whose agent first called for it: another team's agent naming it is turned away.
+        Heartbeat::AnotherTeams => {
+            let why = format!("{server} is another team's server: this agent cannot act for it");
+            return Err(Failure::new(ErrorCode::Forbidden, why));
+        }
     }
     Ok(())
 }
