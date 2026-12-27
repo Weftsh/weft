@@ -15,8 +15,11 @@ const DECISIONS_FROM: u32 = 240;
 /// The flows run by hand: an index, and beside it a file for each, so that whoever runs one opens that one alone.
 const FLOWS: &str = "docs/e2e.md";
 const FLOWS_FOLDER: &str = "docs/e2e/";
-/// The most the index or a flow's file may hold: together they were one file of 649,363 bytes (issue 276).
+/// The most a flow's file may hold: together they were one file of 649,363 bytes (issue 276).
 const FLOW: usize = 30_000;
+/// The most their index may hold, a line of some 92 bytes for each: room for 400 more. Once it is full, no pull request
+/// that adds a flow gets past this check.
+const FLOWS_INDEX: usize = 60_000;
 
 pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
     let mut problems = Vec::new();
@@ -120,20 +123,33 @@ fn skill(root: &Path, file: &str) -> Vec<String> {
     problems
 }
 
-/// Decisions with one number: two pull requests that each took the next one merge without a conflict, and what
+/// Decisions with one number, and flows: two pull requests that each took the next one can both be merged, and what
 /// cites that number then means either.
 fn share_a_number(files: &[String]) -> Vec<String> {
     let mut first = std::collections::BTreeMap::new();
     let mut problems = Vec::new();
     for file in files {
-        let Some(number) = decision(file) else { continue };
-        if let Some(other) = first.insert(number, file) {
-            problems.push(format!(
-                "{file}: {other} has this number too: \"Decisions\" in CONTRIBUTING.md says which it takes"
-            ));
-        }
+        let (numbers, rule) = if let Some(number) = decision(file) {
+            (number..=number, "\"Decisions\" in CONTRIBUTING.md says which it takes")
+        } else if let Some(numbers) = flow_numbers(file) {
+            (numbers, "the one that is not on main yet takes the next free one (docs/e2e.md)")
+        } else {
+            continue;
+        };
+        let others: std::collections::BTreeSet<&String> =
+            numbers.filter_map(|number| first.insert((rule, number), file)).collect();
+        problems.extend(others.iter().map(|other| format!("{file}: {other} has this number too: {rule}")));
     }
     problems
+}
+
+/// The numbers of a flow, from its file's name: `47-a-title.md` has one, `4-6-a-title.md` has 4, 5 and 6. A second
+/// number far from the first is a word of the title: `215-404-pages.md` has one.
+fn flow_numbers(file: &str) -> Option<std::ops::RangeInclusive<u32>> {
+    let mut parts = file.strip_prefix(FLOWS_FOLDER)?.split('-').map(|part| part.parse::<u32>().ok());
+    let from = parts.next()??;
+    let to = parts.next().flatten().filter(|to| (from..from.saturating_add(10)).contains(to));
+    Some(from..=to.unwrap_or(from))
 }
 
 /// The number of a decision, from its file's name.
@@ -147,6 +163,9 @@ fn most(file: &str) -> Option<usize> {
     }
     if file.starts_with(".claude/agents/") {
         return Some(AGENT);
+    }
+    if file == FLOWS {
+        return Some(FLOWS_INDEX);
     }
     if is_a_flow(file) {
         return Some(FLOW);
