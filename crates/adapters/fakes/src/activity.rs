@@ -42,6 +42,11 @@ pub(crate) struct Log {
 
 pub(crate) const REFUSED: &str = "the fake log was told to refuse them";
 
+/// `entry` as the log keeps it: Postgres takes no NUL in its text.
+pub(crate) fn without_nuls(entry: Activity) -> Activity {
+    Activity { what: without_nul(entry.what), why: without_nul(entry.why), ..entry }
+}
+
 impl MemoryActivity {
     /// From now on `team`'s entries cannot be written, as when a store fails part of the way through a pass.
     pub fn refuse_for(&self, team: &TeamId) {
@@ -85,8 +90,7 @@ impl ActivityStore for MemoryActivity {
         if log.refusing.as_ref() == Some(&entry.team) {
             return Err(ActivityStoreError::Unavailable(REFUSED.to_owned()));
         }
-        let (what, why) = (without_nul(entry.what), without_nul(entry.why));
-        log.entries.push(Activity { what, why, ..entry });
+        log.entries.push(without_nuls(entry));
         Ok(())
     }
 

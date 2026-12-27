@@ -5,7 +5,7 @@
 use weft_domain::{Move, MoveCause, Placement, ServerId, Standing};
 use weft_ports::{
     ActivityStore, Clock, DeploymentStore, DomainStore, Ids, MoveStore, ProjectStore, ServerStore,
-    SpreadStore,
+    SpreadStore, TellsOfMoves, TellsOfServers,
 };
 
 use crate::moving::{Drained, MoveError, Moving};
@@ -16,7 +16,7 @@ const MOST_LOOKS: usize = 8;
 
 impl<S, P, A, D, I, C> Moving<'_, S, P, A, D, I, C>
 where
-    S: ServerStore + MoveStore + SpreadStore + ?Sized,
+    S: ServerStore + MoveStore + SpreadStore + TellsOfMoves<A> + TellsOfServers<A> + ?Sized,
     P: ProjectStore + ?Sized,
     A: ActivityStore + ?Sized,
     D: DomainStore + ?Sized,
