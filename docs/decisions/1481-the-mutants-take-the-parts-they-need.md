@@ -19,9 +19,10 @@ read the unfinished parts as whole ones. How is the run cut, so that it still fi
   ends by itself, and smaller parts would each build everything once more.
 - **Three runners at most** (`max-parallel`), however late GitHub starts the run.
 - **On Sunday the mutants are a run of their own.** `nightly.yml` starts two runs of `heavy.yml`. Each has its own
-  `report`, so a red suite is told as on any other night, hours before the mutants are through.
+  `report`, so a red suite is told as on any other night.
+  `release.py due` has a line for each.
 - **Builds start from the one before** (`CARGO_INCREMENTAL=1`, set by xtask over the workflow's 0). A mutant changes one
-  line. On a machine like the runner its build took 4.6 seconds instead of 21, and that is most of what a mutant costs.
+  line. On a machine like the runner its build took 4.6 seconds instead of 21.
 - **A test may fill 512 MB** (`prlimit --data`, through Cargo's own setting for what starts a test, so the compilers have
   no ceiling). Four mutants at once with four tests each are 8 of the runner's 16 GB. The unmutated tests pass at 128. A
   mutant that asks for more has its test ended, and is caught.
@@ -45,7 +46,7 @@ The limit was still 100 minutes in the run after, and 7 of its parts had less th
 
 ## What is accepted
 
-- The run takes hours of wall time, on Sunday, on three runners. More at once would be faster and make others wait.
+- The run takes hours of wall time, on Sunday, on three runners.
 - `all` by hand still runs the mutants beside the rest, and that run's report waits for them.
 - Three is the most one run holds. A run by hand beside Sunday's holds three more.
 - The time one mutant takes grows with the domain too, and 400 is set by hand. A part has room for that (a third of its
@@ -58,3 +59,4 @@ The limit was still 100 minutes in the run after, and 7 of its parts had less th
 quarter of its limit to spare at the slowest pace seen, a stopped and a missing part are refused by name, all tests at
 their ceiling fit on the runner, and a program that allocates for ever is ended.
 `xtask/src/workflows_nightly_tests.rs`: Sunday's two runs, the three runners, and that every part the plan made is judged.
+`tools/factory/release_test.py`: the mutants' run hides no failure of the night's.
