@@ -1,11 +1,13 @@
-//! What a `take` leaves alone as it tidies up, held where two requests of one caller meet halfway.
+//! What a `take` leaves alone as it tidies up, held where two requests of one caller meet halfway, and what it does when
+//! Postgres refuses it.
 
 use std::time::Duration;
 
 use weft_domain::Timestamp;
-use weft_ports::{IdempotencyStore as _, Taken};
+use weft_ports::{IdempotencyStore as _, IdempotencyStoreError, Taken};
 
 use crate::tests::failover::waiting_on_a_lock;
+use crate::tests::metrics::on_each_row;
 use crate::tests::{fresh, run};
 
 fn at(millis: u64) -> Timestamp {
@@ -47,5 +49,41 @@ fn a_take_keeps_an_expired_key_that_another_took_as_it_waited() {
             .await
             .unwrap();
         assert_eq!(left, ["mine", "theirs"]);
+    });
+}
+
+/// What a `take` answers where `refusing` runs before each insert, and how often it was asked for. A sequence counts,
+/// which a refused statement does not turn back.
+async fn take_where(refusing: &'static str) -> (Result<Taken, IdempotencyStoreError>, i64) {
+    let (stores, ()) = fresh().await;
+    sqlx::query("CREATE SEQUENCE asked").execute(stores.pool.pool()).await.unwrap();
+    on_each_row(&stores, "idempotency_keys", "INSERT", refusing).await;
+    let taken = stores.take("alice", "mine", "new", at(100), at(50)).await;
+    let asked =
+        sqlx::query_scalar("SELECT last_value FROM asked").fetch_one(stores.pool.pool()).await.unwrap();
+    (taken, asked)
+}
+
+/// Tidying up can meet the sweep in a deadlock, which Postgres ends by refusing one of the two. The refusal is made up
+/// here: the moment of a real one is inside Postgres, and no test can hold it there.
+#[test]
+fn a_take_refused_for_a_deadlock_is_run_once_more() {
+    run(async {
+        let once = "IF nextval('asked') = 1 THEN RAISE EXCEPTION 'refused' USING ERRCODE = '40P01'; END IF";
+        assert_eq!(take_where(once).await, (Ok(Taken::Fresh), 2));
+        let always = "PERFORM nextval('asked'); RAISE EXCEPTION 'refused' USING ERRCODE = '40P01'";
+        let (taken, asked) = take_where(always).await;
+        assert!(matches!(taken, Err(IdempotencyStoreError::Unavailable(_))), "{taken:?}");
+        assert_eq!(asked, 2);
+    });
+}
+
+#[test]
+fn a_take_refused_for_anything_else_is_not_run_again() {
+    run(async {
+        let once = "IF nextval('asked') = 1 THEN RAISE EXCEPTION 'refused' USING ERRCODE = '40001'; END IF";
+        let (taken, asked) = take_where(once).await;
+        assert!(matches!(taken, Err(IdempotencyStoreError::Unavailable(_))), "{taken:?}");
+        assert_eq!(asked, 1);
     });
 }
