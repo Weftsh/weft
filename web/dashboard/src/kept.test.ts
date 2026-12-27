@@ -22,7 +22,7 @@ const says =
   (body: unknown, team?: string, status = 200) =>
   () =>
     new Response(JSON.stringify(body), { status, headers: team ? { "x-weft-team": team } : {} });
-const settled = () => new Promise((done) => setTimeout(done, 20));
+const settled = () => new Promise((done) => setImmediate(done));
 
 /** What the browser does with the frame a page asks for: draws it at once, but where a test holds it. */
 let draws: (frame: () => void) => void;

@@ -99,9 +99,10 @@ Then("the refusal shows {string} as code, as the API wrote it between backticks"
   await expect(refusal).not.toContainText("`");
 });
 
-Then("axe finds nothing wrong at desktop and phone widths", async ({ page }) => {
+Then("axe finds nothing wrong at desktop and phone widths", async ({ page, opened }) => {
   for (const size of [DESKTOP, PHONE]) {
     await page.setViewportSize(size);
+    opened.axe += 1;
     const { violations } = await new AxeBuilder({ page }).analyze();
     const found = violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`);
     expect(found, `at ${size.width}px`).toEqual([]);
