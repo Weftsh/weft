@@ -110,6 +110,7 @@ pub mod log_line;
 pub mod machine_id;
 pub mod markdown;
 pub mod marketplace;
+pub mod memory_moves;
 pub mod metric_route;
 pub mod metrics;
 pub mod moves;

@@ -1,0 +1,198 @@
+//! Whether an app whose waiting deploy needs more memory than its server has left moves for it, and to which server, or
+//! why it stays (decision 0257, choice 6): `Target` in `specs/tla/AppMemory.tla`. What books the move and what says why
+//! the deploy waits both ask here, so that they never differ.
+
+use std::cmp::Reverse;
+
+use crate::ids::{ServerId, TeamId};
+use crate::moves::{Move, MoveCause, busy, with_bookings};
+use crate::placement::{MemoryFigures, Need, Placement, ServerCapacity, capacities, place};
+use crate::server::{ServerRecord, Standing};
+use crate::spreads::{Spread, with_spreads};
+use crate::time::Timestamp;
+use crate::{CustomDomain, EnvTarget, known_to_differ};
+
+/// An app whose newest waiting deploy finds too little memory on its server (`Short` in the model), which whoever asks
+/// has found out, and what it is judged by, all as it is `now`.
+#[derive(Debug, Clone, Copy)]
+pub struct ShortOfMemory<'a> {
+    pub app: &'a Placement,
+    /// Whose app it is: no server of another team is weighed or named.
+    pub team: &'a TeamId,
+    /// What its project says now.
+    pub figures: &'a MemoryFigures,
+    /// Whether its project is taken down.
+    pub taken_down: bool,
+    /// Each custom domain that reaches its project's production by an address (`points_by_address`).
+    pub pinned_by: &'a [CustomDomain],
+    /// Whether its own server alone has its build (`only_build_here`); `None` where that cannot be told now.
+    pub only_build_here: Option<bool>,
+    pub servers: &'a [ServerRecord],
+    pub placements: &'a [Placement],
+    pub moves: &'a [Move],
+    pub spreads: &'a [Spread],
+    /// The moves of it for memory that were cancelled since that deploy was made (`refused` in the model).
+    pub cancelled: &'a [Move],
+    pub now: Timestamp,
+}
+
+/// What becomes of the app, which needs `memory_mb`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MemoryMove {
+    To { server: ServerId, memory_mb: u64 },
+    Stays { memory_mb: u64, why: Stays },
+}
+
+/// Why it stays, in the order it is asked: the first that is true.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Stays {
+    TakenDown,
+    /// This domain reaches it by its server's address, which only the domain's owner can point at another.
+    Pinned(CustomDomain),
+    /// It came from a folder and the team has no bucket, so no other server can get its build.
+    OnlyBuildHere,
+    /// Whether another server can get its build cannot be told now.
+    BuildUnknown,
+    /// Its server is draining, and the drain moves it.
+    Draining,
+    /// Its own last move is not over.
+    Moving {
+        to: ServerId,
+        cause: MoveCause,
+    },
+    /// It would go once the move that `server` takes part in is over: its own, or the one it would go to.
+    AwaitsMove {
+        server: ServerId,
+    },
+    /// Each server with room that would else do cancelled a move for this deploy: the newest, and its reason.
+    Cancelled {
+        server: ServerId,
+        why: Option<String>,
+    },
+    /// The agents of these, which have room, do not take figures.
+    OlderAgents(Vec<ServerId>),
+    /// These, which have room, are known to have another kind of processor than its server.
+    OtherProcessor(Vec<ServerId>),
+    /// These, which have room, run a spread of it.
+    RunsSpread(Vec<ServerId>),
+    /// No server that takes it has room: the most there is, and where.
+    NoRoom {
+        most_free_mb: u64,
+        server: ServerId,
+    },
+    /// No other server that is online takes it.
+    NoOtherServer,
+}
+
+impl ShortOfMemory<'_> {
+    #[must_use]
+    pub fn decide(&self) -> MemoryMove {
+        let need = Need::by_figures(self.app.environment, self.figures);
+        let memory_mb = need.memory_mb;
+        match self.stays_wherever_there_is_room().map_or_else(|| self.target(&need), Err) {
+            Ok(server) => MemoryMove::To { server, memory_mb },
+            Err(why) => MemoryMove::Stays { memory_mb, why },
+        }
+    }
+
+    /// Why it stays whatever room the other servers have.
+    fn stays_wherever_there_is_room(&self) -> Option<Stays> {
+        let app = self.app;
+        if self.taken_down {
+            return Some(Stays::TakenDown);
+        }
+        if let Some(domain) = self.pinned_by.first().filter(|_| app.environment == EnvTarget::Production) {
+            return Some(Stays::Pinned(domain.clone()));
+        }
+        match self.only_build_here {
+            Some(true) => return Some(Stays::OnlyBuildHere),
+            None => return Some(Stays::BuildUnknown),
+            Some(false) => {}
+        }
+        if self.record(&app.server).is_some_and(|its| its.standing == Standing::Draining) {
+            return Some(Stays::Draining);
+        }
+        if let Some(own) = self.moves.iter().find(|m| m.phase.in_flight() && m.of(app)) {
+            return Some(Stays::Moving { to: own.to.clone(), cause: own.cause });
+        }
+        busy(&app.server, self.moves).then(|| Stays::AwaitsMove { server: app.server.clone() })
+    }
+
+    /// The server it goes to, or why none of the others will do. A server with room that is passed by counts for the
+    /// first reason here that holds for it.
+    fn target(&self, need: &Need) -> Result<ServerId, Stays> {
+        let others = self.others(need);
+        let mut roomy = others.clone();
+        roomy.retain(|c| c.free_mb() >= need.memory_mb);
+        let (waiting, ready): (Vec<_>, Vec<_>) =
+            roomy.iter().filter(|c| self.would_do(c)).cloned().partition(|c| busy(&c.id, self.moves));
+        if let Ok(server) = place(need, &ready) {
+            return Ok(server);
+        }
+        if let Ok(server) = place(need, &waiting) {
+            return Err(Stays::AwaitsMove { server });
+        }
+        let by_one_with_room = self.cancelled.iter().filter(|m| roomy.iter().any(|c| c.id == m.to));
+        if let Some(newest) = by_one_with_room.min_by_key(|m| Reverse(m.changed_at)) {
+            return Err(Stays::Cancelled { server: newest.to.clone(), why: newest.why.clone() });
+        }
+        let those = |passed_by: &dyn Fn(&ServerCapacity) -> bool| {
+            let mut ids: Vec<_> = roomy.iter().filter(|c| passed_by(c)).map(|c| c.id.clone()).collect();
+            ids.sort();
+            Some(ids).filter(|ids| !ids.is_empty())
+        };
+        if let Some(ids) = those(&|c| !c.takes_memory) {
+            return Err(Stays::OlderAgents(ids));
+        }
+        if let Some(ids) = those(&|c| self.differs(&c.id)) {
+            return Err(Stays::OtherProcessor(ids));
+        }
+        if let Some(ids) = those(&|c| self.spread_on(&c.id)) {
+            return Err(Stays::RunsSpread(ids));
+        }
+        let most = others.iter().max_by_key(|c| (c.free_mb(), Reverse(&c.id)));
+        Err(most.map_or(Stays::NoOtherServer, |c| Stays::NoRoom {
+            most_free_mb: c.free_mb(),
+            server: c.id.clone(),
+        }))
+    }
+
+    /// The team's other servers that are active, online and take the app by their labels, each with what is placed,
+    /// booked and spread there.
+    fn others(&self, need: &Need) -> Vec<ServerCapacity> {
+        let room = with_bookings(capacities(self.servers, self.placements, None, self.now), self.moves);
+        let mut room = with_spreads(room, self.spreads);
+        room.retain(|c| {
+            let of_the_team = self.record(&c.id).is_some_and(|its| &its.team == self.team);
+            of_the_team && c.id != self.app.server && c.online && c.labels.contains(&need.label)
+        });
+        room
+    }
+
+    /// Whether the app may go to this server, which has room, once no other move is under way there.
+    fn would_do(&self, server: &ServerCapacity) -> bool {
+        let cancelled = self.cancelled.iter().any(|m| m.to == server.id);
+        !cancelled && server.takes_memory && !self.differs(&server.id) && !self.spread_on(&server.id)
+    }
+
+    /// Whether what runs now, which starts there first, may not run on `server`.
+    fn differs(&self, server: &ServerId) -> bool {
+        let kind = |id: &ServerId| self.record(id).and_then(|its| its.arch);
+        known_to_differ(kind(&self.app.server), kind(server))
+    }
+
+    /// Whether `server` runs a spread of the app: the store refuses a move there (decision 0178).
+    fn spread_on(&self, server: &ServerId) -> bool {
+        let of_the_app = |s: &&Spread| s.project == self.app.project && &s.server == server;
+        self.app.environment == EnvTarget::Production
+            && self.spreads.iter().filter(of_the_app).any(|s| s.phase.runs())
+    }
+
+    fn record(&self, server: &ServerId) -> Option<&ServerRecord> {
+        self.servers.iter().find(|its| &its.id == server)
+    }
+}
+
+#[cfg(test)]
+#[path = "memory_moves_tests.rs"]
+mod tests;
