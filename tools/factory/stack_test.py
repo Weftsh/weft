@@ -41,7 +41,7 @@ esac""",
     "curl": """[ ! -e "$FAKE/silent" ] || exit 7
 [ ! -e "$FAKE/hangs" ] || case "$*" in *--max-time*) exit 28 ;; *) echo "$$" >"$FAKE/curl-pid"; read -r _ <>"$FAKE/never" ;; esac
 [ -e "$FAKE/stranger" ] || grep -qa . "/proc/$(cat "$FAKE/control-plane-pid" 2>/dev/null || echo none)/cmdline" 2>/dev/null || exit 7
-case "$*" in *v1/servers*) echo "[{\\"id\\":\\"srv_a\\",\\"status\\":\\"online\\",\\"last_seen\\":$(cat "$FAKE/last-call" 2>/dev/null || date +%s%3N)}]" ;; esac""",
+case "$*" in *v1/servers*) echo "[{\\"id\\":\\"srv_a\\",\\"status\\":\\"online\\",\\"last_seen\\":$(cat "$FAKE/last-call" 2>/dev/null || { now=$(date +%s%N); echo "${now%??????}"; })}]" ;; esac""",
 }
 MEET = """#!/usr/bin/env bash
 meet() { # Fails unless the other one begins while this one runs.
@@ -392,6 +392,12 @@ class Stack(unittest.TestCase):
         self.assertIn("agent began", said)
         self.assertIn("the agent did not come online within 4 seconds", last)
         self.assertTrue(self.ends(self.pid("control-plane")))
+
+    def test_an_agent_is_online_though_date_prints_7_milliseconds_as_700(self):
+        # Ubuntu 26.04's does: a time that is still to come, now and then. Here it always is.
+        self.program(self.tmp / "bin/date",
+                     f'#!/bin/sh\ncase "$*" in *%3N*) echo 9999999999999 ;; *) exec {shutil.which("date")} "$@" ;; esac\n')
+        self.assertIn("http://127.0.0.1:4700", self.run_it("up")[1])
 
     def test_a_control_plane_that_listens_and_never_answers_ends_it_within_the_limit(self):
         self.env["WEFT_STACK_WAIT"] = "3"

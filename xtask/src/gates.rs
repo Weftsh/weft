@@ -119,6 +119,7 @@ pub(crate) fn static_checks(root: &Path) -> Result {
         &|| crate::public_leaks::shape(root, &files),
         &|| crate::deploy_scripts::shape(root),
         &|| crate::orphan_kills::shape(root, &files),
+        &|| crate::date_millis::shape(root, &files),
         &|| crate::security::shape(root, &files),
         &|| crate::unnamed_files::shape(root, &files),
         &|| crate::hard_cases::shape(root, &files),
