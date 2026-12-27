@@ -123,14 +123,15 @@ async fn a_claim_reads_its_teams_plan_once_however_many_deploys_wait_and_not_at_
     let state = plane(&relay.url).await.with_stripe(Arc::new(FakeStripe::default()), SECRET, PLAN_PRICE);
     let billing = state.billing.clone();
     let app = router(state);
-    // Too small for any app, so that every deploy waits on.
+    // Too small for any app, so that every deploy waits on, and the claim finds by its look and three reads more that none
+    // is its server's (decision 0043).
     let claim = async || {
         relay.take();
         assert_eq!(ask(&app, "/v1/agent/claim", json!({"server": "srv_1", "memory_mb": 1})).await, json!({}));
         of_the_plan(&relay.take())
     };
     ask(&app, "/v1/projects", json!({"name": "shop", "repo": "acme/shop"})).await;
-    // A claim with something to do reads the team's projects once itself, and its look has them with the rest.
+    // The look has the team's projects with the rest. With no plan on they are read once more, for what is live.
     assert_eq!(claim().await, [0, 0, 0], "nothing waits");
     let mut waiting = 0;
     for many in [1, 20] {
@@ -139,13 +140,17 @@ async fn a_claim_reads_its_teams_plan_once_however_many_deploys_wait_and_not_at_
             ask(&app, "/v1/projects/shop/deployments", branch).await;
             waiting += 1;
         }
-        for (standing, made) in [(PlanStanding::Active, [1, 0, 1]), (PlanStanding::None, [1, 0, 2])] {
+        for (standing, made) in [(PlanStanding::Active, [1, 0, 0]), (PlanStanding::None, [1, 0, 1])] {
             let team = TeamBilling { standing, ..TeamBilling::new(TeamId::first()) };
             let lock = billing.lock_billing(&team.team).await.unwrap();
             billing.save_billing(&lock, &team).await.unwrap();
             billing.unlock_billing(lock).await;
             assert_eq!(claim().await, made, "{many} wait, and the plan is {}", standing.as_str());
         }
+        // One with room for them goes on to its claim, which asks once more: it hands out by what holds then.
+        relay.take();
+        ask(&app, "/v1/agent/claim", json!({"server": "srv_2", "memory_mb": 65536})).await;
+        assert_eq!(of_the_plan(&relay.take())[0], 2, "{many} wait");
     }
 }
 

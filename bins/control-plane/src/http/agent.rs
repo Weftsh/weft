@@ -15,6 +15,7 @@ use weft_ports::{JobQueueError, ServerStore};
 
 use super::agent_caller::AgentCaller;
 use super::agent_report::move_failed;
+use super::anything_here::anything_here;
 use super::failure::Failure;
 use super::routing_read::TeamReading;
 use super::routing_table;
@@ -53,7 +54,8 @@ async fn lines_from<S: Stores>(state: &AppState<S>, team: &TeamId, server: &Serv
 /// The next job for the agent's server. A claim that may be held (`wait_seconds`, decision 0043) and finds
 /// nothing to do, with the agent's routing table still current, waits for a change of its team and looks again,
 /// until the hold runs out or the server's next claim takes its place. It subscribes before it reads anything
-/// (`specs/tla/HeldClaim.tla`). Each look is one statement, and nearly always finds that there is nothing to claim.
+/// (`specs/tla/HeldClaim.tla`). Each look is one statement, and nearly always finds that there is nothing to claim;
+/// while a build waits, up to three more say whether it may be this server's (`anything_here`).
 async fn next_for<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
@@ -75,7 +77,9 @@ async fn next_for<S: Stores>(
     let answer = |job, changed| Ok(Claimed { job, changed, update: None, lines_from: None });
     loop {
         let (mut read, queue) = TeamReading::look(state, team).await?;
-        let may_give = queue.may_give(hello.runs);
+        // While a build waits that this server cannot take, which may be long, the claim itself is not gone through.
+        let may_give = queue.may_give(hello.runs)
+            && (queue.to_carry_on || anything_here(state, team, server, hello.runs).await?);
         if may_give && let Some(job) = claim_one(state, team, server, hello, queue.bucket).await? {
             return answer(Some(job), false);
         }

@@ -204,7 +204,7 @@ where
 }
 
 /// The app a deploy's own build is of: none for a rebuild, a prebuild or a run, which the plan never holds.
-fn deploy_of(job: &Job) -> Option<BranchApp> {
+pub fn deploy_of(job: &Job) -> Option<BranchApp> {
     match &job.kind {
         JobKind::Build { project, branch, .. } if job.kind.is_deploy() => {
             Some(BranchApp { project: project.clone(), branch: branch.clone() })

@@ -189,7 +189,7 @@ pub use env_edit::{EnvEdit, EnvEdited};
 pub use env_vars::{EnvListing, EnvSet, EnvVarError, EnvVars};
 pub use failover::{FailedOver, FailingOver, FailoverError};
 pub use figures_owed::FiguresOwed;
-pub use free_gate::{PlanGate, Unbilled};
+pub use free_gate::{PlanGate, Unbilled, deploy_of};
 pub use github_app::{AppError, AppRepositories, GitHubApps};
 pub use idempotency::{Begun, Idempotency, IdempotencyError};
 pub use import_plan::{ImportPlan, PlannedVariable, plan_import};
