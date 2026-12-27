@@ -129,8 +129,9 @@ and what makes it safe and easy for an agent in a browser to drive?
   The pages are timed over 9 Mbps with 60 ms round trips, each step to its data on screen.
   **With 50 projects and 50 servers a team** the two lists ask the database for as long as with 15 and 5 (140–220 ms), and
   the rest is the wait for one of the ten connections of decision 0244 while a hundred servers call in. On 25 December 2026
-  that was 5.0–5.2 s, and agents' calls were refused. On 27 December (8415291a, #1069) none was, every server read online,
-  and each list was asked for every three seconds, for three minutes (130 s in the first row):
+  that was 5.0–5.2 s, and agents' calls were refused. On 27 December (8415291a, #1069) none was, every server read online
+  (the second team's in a run of their own), and each list was asked for every three seconds, for three minutes (130 s in
+  the first row):
 
   | A hundred servers call in | `projects.list`, middle and highest | `servers.list` | Over 400 ms |
   | --- | --- | --- | --- |
@@ -140,9 +141,10 @@ and what makes it safe and easy for an agent in a browser to drive?
 
   Nine of the ten connections answer. An idle server's turn, every 20 seconds, holds one for 14 trips (`IDLE_TURN`), so a
   hundred keep five busy, and no page waits. While a build waits that none of the team's servers takes, and a release goes
-  out in stages, it is 20 trips: 7.6 were busy, and all nine for half of the time. By that count about seventy servers keep
-  five busy then. A Variables tab never seen takes 330–520 ms in the first row and 420–590 in the second (#1412). To
-  measure it again: `docs/e2e/210-*`.
+  out in stages, it is 20 trips, or 22 where the control plane bills: 7.6 were busy, and all nine for half of the time, on
+  a stack that did not bill. By that count about seventy servers keep five busy then, or sixty-five where it bills. A
+  Variables tab never seen takes 330–520 ms in the first row and 420–590 in the second (#1412). To measure it again:
+  `docs/e2e/210-*`.
   **A page seen before** was meant to have its data on screen 50 ms after its HTML, and does not always. Profiled on 25
   December 2026 (#1049), on a slower machine than the table's, of four processors, and timed 24 times in turn with the
   build before it: a reload went from 68–75 ms to 54–56 in the middle, a new tab from 154–162 to 92–94. `flow-timing.mjs`,
