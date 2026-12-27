@@ -272,9 +272,12 @@ where
         Ok(wanted)
     }
 
-    /// Fails the pass where one of `changes` comes of a row that does not read back: a list leaves it out, so its team
-    /// would seem to have no edge, or its production to serve nothing. Asked for alone it fails, and the name stays where
-    /// it is. Where nothing changes, nothing is asked.
+    /// Fails the pass where one of `changes` comes of a team's edge or a production's alias that does not read back: a
+    /// list leaves it out, so the team would seem to have no edge, or the production to serve nothing. Asked for alone it
+    /// fails, and the name stays where it is. Where nothing changes, nothing is asked.
+    ///
+    /// Of a build's row nothing is asked: one left out takes its preview name, as it takes its route, even where an older
+    /// ready build of the branch reads. A routing table takes the same newest one of each branch, so neither is served.
     async fn nothing_left_out(&self, changes: &[ZoneChange], wanted: &Wanted) -> Result<(), NamesError> {
         let moved = changes.iter().filter_map(|change| wanted.teams.get(&change.name));
         for team in moved.filter(|team| !wanted.edges.contains_key(*team)).collect::<BTreeSet<_>>() {
