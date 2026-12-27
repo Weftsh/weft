@@ -39,15 +39,15 @@ const DELIVERIES: Route = (Method::Post, "/v1/agent/deliveries/claim");
 const WHILE_ONE_WAITS: &str = "a claim held while a build waits";
 
 /// Each call a server repeats, with what it costs for a team of 1 server and 1 project, and of 50 and 50. A report names
-/// every app of the team. Three still keep what it says project by project, so they cost more for fifty: the disk's
-/// measures until #1100, the minutes until #1101 and the log lines until #1102.
+/// every app of the team. Two still keep what it says project by project, so they cost more for fifty: the disk's
+/// measures until #1100 and the log lines until #1102.
 const AGENT_CALLS: [Call; 12] = [
     ("the routing table", (Method::Get, "/v1/agent/routes"), (4, 4), (4, 4)),
     ("a held claim", CLAIM, (19, 16), (19, 16)),
     (WHILE_ONE_WAITS, CLAIM, (31, 28), (31, 28)),
     ("a held deliveries claim", DELIVERIES, (2, 2), (2, 2)),
     ("the apps' states", weft_contracts::APPS_ROUTE, (10, 7), (10, 7)),
-    ("metrics", (Method::Post, "/v1/agent/metrics"), (7, 5), (203, 103)),
+    ("metrics", (Method::Post, "/v1/agent/metrics"), (7, 5), (7, 5)),
     ("disk", (Method::Post, "/v1/agent/disk"), (7, 5), (203, 103)),
     ("log lines", (Method::Post, "/v1/agent/logs"), (6, 4), (202, 102)),
     ("hygiene", weft_contracts::HYGIENE_ROUTE, (6, 3), (6, 3)),

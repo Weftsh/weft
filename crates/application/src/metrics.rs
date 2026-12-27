@@ -88,26 +88,38 @@ pub struct Metrics<'a, S> {
 }
 
 impl<S: MetricStore> Metrics<'_, S> {
-    /// Keeps what an agent sent, each row put at the start of its minute, and says how many: a row from more than a day
-    /// ago, or from a server whose clock is ahead, is not kept (`kept_metric_minutes`).
-    pub async fn record(
+    /// Keeps what an agent sent of its apps, each row put at the start of its minute, and says how many: a row from more
+    /// than a day ago, or from a server whose clock is ahead, is not kept (`kept_metric_minutes`), nor has it any of its
+    /// project's forgotten.
+    pub async fn record_projects(
         &self,
-        project: &ProjectId,
-        rows: Vec<MetricRow>,
+        rows: Vec<(ProjectId, MetricRow)>,
         now: Timestamp,
     ) -> Result<usize, MetricsError> {
         if rows.len() > MAX_ROWS_PER_BATCH {
             return Err(MetricsError::TooMany);
         }
         let window = kept_metric_minutes(now);
-        let rows: Vec<MetricRow> = rows
+        let rows: Vec<_> = rows
             .into_iter()
-            .map(|row| MetricRow { minute: row.minute - row.minute % MINUTE_MS, ..row })
-            .filter(|row| window.contains(&row.minute))
+            .map(|(project, row)| (project, MetricRow { minute: row.minute - row.minute % MINUTE_MS, ..row }))
+            .filter(|(_, row)| window.contains(&row.minute))
             .collect();
         let kept = rows.len();
-        self.store.record(project, rows, now).await?;
+        if kept > 0 {
+            self.store.record_projects(rows, now).await?;
+        }
         Ok(kept)
+    }
+
+    /// As `record_projects`, of one project.
+    pub async fn record(
+        &self,
+        project: &ProjectId,
+        rows: Vec<MetricRow>,
+        now: Timestamp,
+    ) -> Result<usize, MetricsError> {
+        self.record_projects(rows.into_iter().map(|row| (project.clone(), row)).collect(), now).await
     }
 }
 
