@@ -10,6 +10,7 @@ second agent, srv_b, started as `up.sh` starts srv_a but with its own data folde
 router on 127.0.0.2:8080 and 127.0.0.2:8443 with the same HTTPS settings.
 
 ```sh
+source tools/e2e/env.sh
 $W projects create billing --repo acme/shop && $W deploy billing && ready billing   # placed on srv_b
 r front.weft.localhost /call/billing/caller          # 403: front shares no network with billing (decided on srv_a)
 $W networks add shop billing && r front.weft.localhost /call/billing/caller   # 200, crossed to srv_b

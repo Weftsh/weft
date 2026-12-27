@@ -4,6 +4,7 @@ The stack of flow 1 (`tools/e2e/up.sh`) on this tree. `acme/chatter`'s build pri
 `filler` lines and `last-line of the build`; its server prints `connecting to $DATABASE_URL` and each request.
 
 ```sh
+source tools/e2e/env.sh
 $W projects create chatter --repo acme/chatter
 echo "postgres://admin:<a password>@db/chatter" | $W env set chatter DATABASE_URL
 $W deploy chatter && ready chatter && r chatter.weft.localhost /hello

@@ -6,6 +6,7 @@ the app (decision 0177). Set up as for 167 with a third server, srv_three at 127
 runs on srv_one, and srv_two given the most room so the drain takes shop there:
 
 ```sh
+source tools/e2e/env.sh
 $W servers drain srv_one   # Moving shop from srv_one to srv_two.
 $W servers list            # srv_one forwards its requests until its names point at srv_two
 # stop srv_two's whole machine as in 167, then about half a minute later:

@@ -2,11 +2,10 @@
 //! Since decision 0195 a free address holds its scope; `host` (and `r`, which asks it) resolve the bare form
 //! (`docs/e2e/stack.md`). Hand-fixed twice (#1556, #1573) with no check in the machine.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
+use crate::e2e_fences::{self, FLOWS};
 use crate::tool_hosts::ALLOWED_LABELS;
-
-const FLOWS: &str = "docs/e2e";
 
 /// Made-up or otherwise intentional bare names that stay as written.
 const ALLOWED_HOSTS: &[(&str, &str)] = &[
@@ -22,7 +21,7 @@ const PREVIEW: &str = ".preview.weft.localhost";
 
 /// Problems in `docs/e2e/*.md` fenced shell: a bare project host passed to a command without `host` / `r`.
 pub(crate) fn shape(root: &Path) -> Vec<String> {
-    let files = match flow_files(root) {
+    let files = match e2e_fences::flow_files(root) {
         Ok(files) => files,
         Err(error) => return vec![format!("{FLOWS}: cannot read: {error}")],
     };
@@ -45,7 +44,7 @@ pub(crate) fn shape(root: &Path) -> Vec<String> {
 /// Problems for one file's Markdown (used by the gate and unit tests).
 pub(crate) fn problems_in(file: &str, text: &str) -> Vec<String> {
     let mut problems = Vec::new();
-    for (number, line) in shell_lines(text) {
+    for (number, line) in e2e_fences::shell_lines(text) {
         for host in bare_hosts(line) {
             if allowed_host(&host) {
                 continue;
@@ -60,48 +59,13 @@ pub(crate) fn problems_in(file: &str, text: &str) -> Vec<String> {
     problems
 }
 
-fn flow_files(root: &Path) -> std::io::Result<Vec<PathBuf>> {
-    let dir = root.join(FLOWS);
-    let mut out = Vec::new();
-    for entry in std::fs::read_dir(&dir)? {
-        let path = entry?.path();
-        if path.extension().is_some_and(|ext| ext == "md") {
-            out.push(path);
-        }
-    }
-    out.sort();
-    Ok(out)
-}
-
 fn allowed_host(host: &str) -> bool {
     ALLOWED_HOSTS.iter().any(|(name, _)| *name == host)
 }
 
-/// 1-based line numbers and the code of each line inside a fenced `sh` or `bash` block.
-fn shell_lines(text: &str) -> Vec<(usize, &str)> {
-    let mut out = Vec::new();
-    let mut in_shell = false;
-    for (index, line) in text.lines().enumerate() {
-        let number = index + 1;
-        let trimmed = line.trim();
-        if !in_shell {
-            if trimmed == "```sh" || trimmed == "```bash" {
-                in_shell = true;
-            }
-            continue;
-        }
-        if trimmed == "```" {
-            in_shell = false;
-            continue;
-        }
-        out.push((number, line));
-    }
-    out
-}
-
 /// Bare project hosts on a shell line that are not resolved by `host` / `r`, not wildcards, and not marked.
 fn bare_hosts(line: &str) -> Vec<String> {
-    let (code, comment) = split_comment(line);
+    let (code, comment) = e2e_fences::split_comment(line);
     if comment.trim_start().starts_with(BARE_OK) {
         return Vec::new();
     }
@@ -115,42 +79,6 @@ fn bare_hosts(line: &str) -> Vec<String> {
     found.sort();
     found.dedup();
     found
-}
-
-/// Code before a `#` that starts a shell comment word, and the comment after it (without the `#`).
-fn split_comment(line: &str) -> (&str, &str) {
-    let bytes = line.as_bytes();
-    let mut i = 0;
-    let mut quote: Option<u8> = None;
-    while let Some(&c) = bytes.get(i) {
-        // A backslash quotes the next character, except inside single quotes.
-        if c == b'\\' && quote != Some(b'\'') {
-            i += 2;
-            continue;
-        }
-        if let Some(q) = quote {
-            if c == q {
-                quote = None;
-            }
-            i += 1;
-            continue;
-        }
-        if c == b'\'' || c == b'"' {
-            quote = Some(c);
-            i += 1;
-            continue;
-        }
-        if c == b'#' && comment_starts_here(bytes, i) {
-            return (&line[..i], &line[i + 1..]);
-        }
-        i += 1;
-    }
-    (line, "")
-}
-
-/// In a shell, `#` starts a comment only when it begins a word.
-fn comment_starts_here(bytes: &[u8], i: usize) -> bool {
-    i == 0 || matches!(bytes.get(i.wrapping_sub(1)).copied(), Some(b' ' | b'\t' | b';' | b'&' | b'|' | b'('))
 }
 
 /// Each bare production or preview host on `code`, with its byte offset.
