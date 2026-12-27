@@ -6,6 +6,7 @@ router holds a request for an app with no replica as it would for a wake. On `up
 through the router every 0.1 s, stop the agent and everything a restart stops:
 
 ```sh
+source tools/e2e/env.sh
 kill -TERM <agent>; ss -ltnpH 'sport = :<front port>'   # pasta and the holder it starts: kill -KILL both
 runc --root /tmp/weft-e2e/data-a/containers/state kill <front container> KILL
 curl -s -H "Host: $(host front.weft.localhost)" http://127.0.0.1:8080/   # 502 while no agent runs
