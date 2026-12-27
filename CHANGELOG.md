@@ -14,15 +14,13 @@ its own section, and no other change writes here: [decision 0110](docs/decisions
   that an app did not answer, by its project and revision: never what your build or app said, the address asked for, or
   anything a visitor sent. It begins once the server has this release. Every server is off until your team turns it on,
   and `off` stops it (#1454, #1496).
-- The autoscaler no longer takes a busy server for an idle one when the record of what one of its apps runs is damaged
-  (#1498).
+- The autoscaler goes on looking after your servers when the record of what one of your apps runs is damaged. Before, it
+  did nothing for any of them until the record was put right (#1479, #1498).
 
 ### Apps
 
 - A promote and a rollback are answered several times sooner where the control plane's database is far away, and a
-  deploy goes live a little sooner there (#1509, #1495).
-- A promote or a rollback no longer says that nobody knows whether its server has the deployment, where the server has
-  said so and only something else, such as your domains, could not be read (#1527).
+  deploy goes live a little sooner there (#1509, #1527, #1495).
 
 ### Dashboard
 
