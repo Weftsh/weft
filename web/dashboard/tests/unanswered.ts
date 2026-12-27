@@ -78,8 +78,12 @@ export default class Unanswered implements Reporter {
  */
 export async function whatChromeDoes(port: number): Promise<string[]> {
   const [version, answers, [busy, stand]] = await Promise.all([versionOf(port), whoAnswers(port), whatIsBusy(port)]);
-  const lines = [`version: ${version}`, ...answers, `processes: ${busy}`];
-  return answers.some((line) => line.includes(NO_ANSWER)) ? [...lines, ...stand.map((at) => `threads: ${at}`)] : lines;
+  return [`version: ${version}`, ...answers, `processes: ${busy}`, ...standing(answers, stand)];
+}
+
+/** The lines of where threads `stand`, for the log: none when all of `answers` came, as they then say nothing. */
+export function standing(answers: readonly string[], stand: readonly string[]): string[] {
+  return answers.some((line) => line.includes(NO_ANSWER)) ? stand.map((at) => `threads: ${at}`) : [];
 }
 
 async function whoAnswers(port: number): Promise<string[]> {

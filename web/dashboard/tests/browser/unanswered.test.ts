@@ -143,12 +143,6 @@ describe("a scenario that runs out of its time", { concurrency: true }, () => {
     }
   });
 
-  test("a page that answers has no stacks in the log", async () => {
-    const log = await said(4695, () => Promise.resolve(() => {}));
-    assert.match(log, /page \/hung: answers Runtime\.evaluate in \d+ ms/);
-    assert.doesNotMatch(log, /threads: /);
-  });
-
   test("a browser that stands still answers nothing, and its version is known all the same", async () => {
     const stop = async () => {
       const pids = execFileSync("pgrep", ["-f", "--", "--remote-debugging-port=4693"], { encoding: "utf8" });

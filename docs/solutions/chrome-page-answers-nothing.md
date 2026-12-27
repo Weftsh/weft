@@ -21,7 +21,7 @@ each time with one and the same stack:
   thread that would show it, `Compositor`, is idle. What it waits for is not known.
 
 A page hands a frame over before the last is shown only with "main frame before activation", which Chrome turns on where
-there are four processors or more. With the switch there was no hang in 13,631 loads.
+there are four processors or more. With the switch there was no hang in 44,714 loads.
 
 ## Another stack, from addresses to names
 
