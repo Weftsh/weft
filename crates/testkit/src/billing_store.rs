@@ -103,6 +103,22 @@ pub async fn lists_every_team_with_a_subscription(store: &impl BillingStore) {
     assert_eq!(listed, ["team_a", "team_c"]);
 }
 
+/// What `billing` answers of each team asked for: a plan that lapsed as lapsed, and one of a team with nothing at Stripe.
+pub async fn answers_the_billing_of_each_team_asked_for(store: &impl BillingStore) {
+    let lapsed = TeamBilling { standing: PlanStanding::Lapsed, ..on_a_plan("team_c", 1) };
+    for billing in [&on_a_plan("team_a", 3), &on_a_plan("team_b", 2), &lapsed] {
+        save(store, billing).await;
+    }
+    let asked = ["team_c", "team_a", "team_none", "team_c"].map(team);
+    let expected = [
+        (team("team_a"), Ok(Some(on_a_plan("team_a", 3)))),
+        (team("team_c"), Ok(Some(lapsed))),
+        (team("team_none"), Ok(None)),
+    ];
+    assert_eq!(store.billings_of(&asked).await.unwrap(), expected.into(), "and nothing of team_b's");
+    assert!(store.billings_of(&[]).await.unwrap().is_empty(), "no team asked for is no answer");
+}
+
 pub async fn finds_a_team_by_its_stripe_customer(store: &impl BillingStore) {
     save(store, &on_a_plan("team_a", 2)).await;
     save(store, &on_a_plan("team_b", 1)).await;
@@ -209,7 +225,8 @@ macro_rules! billing_store_contract {
             $crate::__contract_cases!(billing_store; async $make, $run;
                 keeps_a_teams_billing_as_it_was_given, keeps_the_discounts_a_subscription_has, saving_again_replaces_what_it_kept,
                 keeps_a_team_with_nothing_at_stripe_yet, never_reads_or_replaces_another_teams_billing,
-                lists_every_team_with_a_subscription, finds_a_team_by_its_stripe_customer,
+                lists_every_team_with_a_subscription, answers_the_billing_of_each_team_asked_for,
+                finds_a_team_by_its_stripe_customer,
                 saves_nothing_under_another_teams_lock,
                 gives_a_teams_lock_back_for_its_next_holder,
                 a_request_dropped_as_it_holds_or_waits_for_a_lock_leaves_it_free,
@@ -224,7 +241,8 @@ macro_rules! billing_store_contract {
             $crate::__contract_cases!(billing_store; sync $make;
                 keeps_a_teams_billing_as_it_was_given, keeps_the_discounts_a_subscription_has, saving_again_replaces_what_it_kept,
                 keeps_a_team_with_nothing_at_stripe_yet, never_reads_or_replaces_another_teams_billing,
-                lists_every_team_with_a_subscription, finds_a_team_by_its_stripe_customer,
+                lists_every_team_with_a_subscription, answers_the_billing_of_each_team_asked_for,
+                finds_a_team_by_its_stripe_customer,
                 saves_nothing_under_another_teams_lock,
                 gives_a_teams_lock_back_for_its_next_holder,
                 a_request_dropped_as_it_holds_or_waits_for_a_lock_leaves_it_free,

@@ -68,6 +68,23 @@ pub async fn keeps_connections_until_asked_for(store: &impl ServerStore) {
     assert_eq!(theirs, None, "nor found");
 }
 
+/// By team, then by id, a team named twice once, whether or not its server has called in.
+pub async fn says_which_servers_of_the_teams_asked_for_are_connected(store: &impl ServerStore) {
+    for (id, of) in [("srv_e", "team_a"), ("srv_c", "team_b"), ("srv_b", "team_a"), ("srv_a", "team_c")] {
+        let connected = ServerConnection { team: team(of), ..connection(id, "203.0.113.10") };
+        store.connect(connected, None).await.unwrap().unwrap();
+    }
+    let (report, at) = (AgentReport::new("0.1.0", None), Timestamp::from_millis(5));
+    for id in ["srv_b", "srv_d"] {
+        assert!(store.seen(&server(id), &ours(), &report, at).await.unwrap());
+    }
+    let asked = ["team_c", "team_a", "team_none", "team_c"].map(team);
+    let expected = [("team_a", "srv_b"), ("team_a", "srv_e"), ("team_c", "srv_a")];
+    let expected = expected.map(|(of, id)| (team(of), server(id)));
+    assert_eq!(store.connection_ids_of(&asked).await.unwrap(), expected, "and none of team_b's");
+    assert_eq!(store.connection_ids_of(&[]).await.unwrap(), [], "no team asked for is no server");
+}
+
 /// Forgetting a connection, key and all, when its server is removed: only for its own team, and once.
 pub async fn forgets_a_connection_for_its_own_team_alone(store: &impl ServerStore) {
     store.connect(connection("srv_a", "203.0.113.10"), None).await.unwrap().unwrap();

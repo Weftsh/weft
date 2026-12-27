@@ -3,10 +3,11 @@
 //! (`specs/tla/PlanStanding.tla`, `specs/tla/Checkout.tla`): one whose connection is lost lets go of it with the
 //! connection. `locks` holds it, and bounds who waits for it.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use weft_domain::{Discount, PlanStanding, TeamBilling, TeamId};
-use weft_ports::{BillingStore, BillingStoreError, MOST_WAIT_FOR_BILLING};
+use weft_ports::{BillingOfEach, BillingStore, BillingStoreError, MOST_WAIT_FOR_BILLING};
 
 use crate::locks::{Locks, NotHad, PgLock};
 use crate::{PgStores, corrupt, millis, readable, timestamp};
@@ -104,6 +105,24 @@ impl BillingStore for PgStores {
         .await
         .map_err(unavailable)?;
         Ok(readable(rows, billing))
+    }
+
+    async fn billings_of(&self, teams: &[TeamId]) -> Result<BillingOfEach, BillingStoreError> {
+        let ids: Vec<&str> = teams.iter().map(TeamId::as_str).collect();
+        let rows: Vec<BillingRow> =
+            sqlx::query_as(concat!("SELECT ", billing_columns!(), " FROM billing WHERE team = ANY($1)"))
+                .bind(&ids)
+                .fetch_all(&self.pool)
+                .await
+                .map_err(unavailable)?;
+        let mut kept: BTreeMap<String, BillingRow> =
+            rows.into_iter().map(|row| (row.0.clone(), row)).collect();
+        let asked: BTreeSet<&TeamId> = teams.iter().collect();
+        let each = asked.into_iter().map(|team| {
+            // Not left out as an unread row of a list is: that would say the team never had a plan.
+            (team.clone(), kept.remove(team.as_str()).map(billing).transpose())
+        });
+        Ok(each.collect())
     }
 
     async fn billing_for_customer(&self, customer: &str) -> Result<Option<TeamBilling>, BillingStoreError> {

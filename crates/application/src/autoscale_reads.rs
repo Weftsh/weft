@@ -18,6 +18,7 @@ use weft_ports::{
 };
 
 use crate::autoscaling::{AUTOSCALER, AutoscaleError};
+use crate::billing::PlanOfEach;
 use crate::clouds::CloudError;
 use crate::lingering::{Lingering, lingering_off};
 use crate::moving::MoveError;
@@ -55,6 +56,8 @@ pub struct PoolRows {
     buckets: Buckets,
     /// What those apps did by the minute; `None` when it was not asked.
     did: Option<Did>,
+    /// Whether each team with a cloud account may add a server; `None` where no plan was read (`Billing::with_plans`).
+    pub(crate) plans: Option<PlanOfEach>,
 }
 
 /// Where apps are, as the stores had it.
@@ -157,6 +160,11 @@ enum Buckets {
     Unread(StorageStoreError),
 }
 
+/// `team`'s part of what was read of each of some teams.
+fn only<T: Clone>(each: &BTreeMap<TeamId, T>, team: &TeamId) -> BTreeMap<TeamId, T> {
+    each.get(team).map(|one| (team.clone(), one.clone())).into_iter().collect()
+}
+
 /// Without what it holds, which is many teams' sealed tokens among others.
 impl fmt::Debug for PoolRows {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -181,8 +189,8 @@ impl PoolRows {
         let records = servers.list_of(teams).await?;
         let recent = activity.recent_by_of(teams, AUTOSCALER, LAST_ENTRIES).await?;
         let (apps, waiting, edges) = (None, None, EdgeOfEach::new());
-        let (buckets, did) = (Buckets::Unasked, None);
-        Ok(Self { read_at, accounts, made, records, recent, apps, waiting, edges, buckets, did })
+        let (buckets, did, plans) = (Buckets::Unasked, None, None);
+        Ok(Self { read_at, accounts, made, records, recent, apps, waiting, edges, buckets, did, plans })
     }
 
     /// These, and where apps are. The first read of all, that of the spreads, began at `since`: every row is as old.
@@ -338,21 +346,15 @@ impl PoolRows {
             read_at: self.read_at,
             did: self.did.as_ref().map(|did| did.of(&theirs)),
             waiting: self.waiting.as_ref().map(|jobs| jobs.iter().filter(ours).cloned().collect()),
-            edges: self
-                .edges
-                .get_key_value(team)
-                .map(|(t, edge)| (t.clone(), edge.clone()))
-                .into_iter()
-                .collect(),
+            edges: only(&self.edges, team),
+            plans: self.plans.as_ref().map(|plans| only(plans, team)),
             apps,
             accounts: self.accounts.iter().filter(|account| &account.team == team).cloned().collect(),
             made: self.made.iter().filter(|server| &server.team == team).cloned().collect(),
             records,
             recent: self.recent.iter().filter(|entry| &entry.team == team).cloned().collect(),
             buckets: match &self.buckets {
-                Buckets::Each(each) => Buckets::Each(
-                    each.get_key_value(team).map(|(t, one)| (t.clone(), one.clone())).into_iter().collect(),
-                ),
+                Buckets::Each(each) => Buckets::Each(only(each, team)),
                 other => other.clone(),
             },
         }

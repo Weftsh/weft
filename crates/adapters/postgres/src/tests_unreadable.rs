@@ -383,3 +383,6 @@ fn referrals_nobody_can_read_hold_up_no_other_that_waits() {
         assert_eq!(taken, [vec!["rfr_1"], vec![], vec!["rfr_5"], vec![]]);
     });
 }
+
+#[path = "tests_unreadable_plans.rs"]
+mod plans;
