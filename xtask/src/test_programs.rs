@@ -8,7 +8,8 @@ use crate::scan::{blank_literals, strip_comments_preserving_newlines};
 
 const PROGRAMS: [&str; 3] = ["bash", "sh", "node"];
 /// What only tests use, and has no `_tests` in its name.
-const FOR_TESTS: [&str; 2] = ["xtask/src/deploy_scripts_sandbox.rs", "xtask/src/changelog_repo.rs"];
+pub(crate) const FOR_TESTS: [&str; 2] =
+    ["xtask/src/deploy_scripts_sandbox.rs", "xtask/src/changelog_repo.rs"];
 
 /// `program` for a test to start, which says the same whatever language its caller has.
 #[cfg(test)]

@@ -5,8 +5,8 @@
 | Gate | Pre-commit hook | CI (pull request and `main`) |
 | --- | --- | --- |
 | rustfmt's layout, on every Rust file but Semgrep's fixtures, those `cargo fmt` does not reach too (`xtask/src/layout.rs`, in `cargo xtask check`) | Yes | Yes |
-| Architecture (dependencies, the pnpm workspace's packages and imports, and no I/O calls in pure layers), file sizes, a Rust file that no `mod` names (`xtask/src/unnamed_files.rs`), a check that reads Rust and whose tests do not ask it the hard cases (`xtask/src/hard_cases.rs`), a test of xtask that starts `bash`, `sh` or `node`, or one of a crate or a program that starts `bash`, in its caller's language (`xtask/src/test_programs.rs`), a step of a scenario that begins `within N seconds` (`xtask/src/timed_steps.rs`), a step that waits up to a limit written as a number (`xtask/src/timed_waits.rs`), crate map, secret scan, a kind of key Weft mints that the secret scan does not know (`xtask/src/secret_shapes.rs`), a file outside `web/` that `web/site` names or gets an answer from and whose change does not run its gate (`xtask/src/affected_web_reads.rs`), migration lint, Astro scoped CSS vs static template, what weft.sh and its tools' answers say and are drawn with (`xtask/src/site_copy.rs`: empty words, em dashes, decision numbers, an API route on a page for people, a marketplace that offers what nothing can install yet, one closing title for two pages, a colour, token or font weight the site does not have), an element's rule outside a layer where Tailwind is used, a sheet of the dashboard's or the MCP pages' that lets the reader's font draw an id's letter as another sign (`xtask/src/font_letters.rs`), and each check made for a hole a review found (a file in `xtask/src/security/`: the build finds it, so adding the file is all it takes) (`cargo xtask check`) | Yes | Yes |
-| Rust rule pack (`.unslop/`, decision 0130, in `cargo xtask check`): ast-grep's rules, each against its cases, then every Rust, TypeScript, JavaScript and Python file: a value named as a secret in what prints or logs (the log-redaction lint), a lock taken again inside the block of the condition that holds it, a write to the job queue around its traced wrapper, a port counted on after its listener was closed; an exception is a `// ast-grep-ignore: <rule>` (`#` in Python) that says why | Yes | Yes |
+| Architecture (dependencies, the pnpm workspace's packages and imports, and no I/O calls in pure layers), file sizes, a Rust file that no `mod` names (`xtask/src/unnamed_files.rs`), a check that reads Rust and whose tests do not ask it the hard cases (`xtask/src/hard_cases.rs`), a test of xtask that starts `bash`, `sh` or `node`, or one of a crate or a program that starts `bash`, in its caller's language (`xtask/src/test_programs.rs`), a step of a scenario that begins `within N seconds` (`xtask/src/timed_steps.rs`), a step that waits up to a limit written as a number (`xtask/src/timed_waits.rs`), a test that names its own folder under the system's temporary one (`xtask/src/temp_folders.rs`), crate map, secret scan, a kind of key Weft mints that the secret scan does not know (`xtask/src/secret_shapes.rs`), a file outside `web/` that `web/site` names or gets an answer from and whose change does not run its gate (`xtask/src/affected_web_reads.rs`), migration lint, Astro scoped CSS vs static template, what weft.sh and its tools' answers say and are drawn with (`xtask/src/site_copy.rs`: empty words, em dashes, decision numbers, an API route on a page for people, a marketplace that offers what nothing can install yet, one closing title for two pages, a colour, token or font weight the site does not have), an element's rule outside a layer where Tailwind is used, a sheet of the dashboard's or the MCP pages' that lets the reader's font draw an id's letter as another sign (`xtask/src/font_letters.rs`), and each check made for a hole a review found (a file in `xtask/src/security/`: the build finds it, so adding the file is all it takes) (`cargo xtask check`) | Yes | Yes |
+| Rust rule pack (`.unslop/`, decision 0130, in `cargo xtask check`): ast-grep's rules, each against its cases, then every Rust, TypeScript, JavaScript and Python file: a value named as a secret in what prints or logs (the log-redaction lint), a lock taken again inside the block of the condition that holds it, a write to the job queue around its traced wrapper, a port counted on after its listener was closed, a folder given a name in the system's temporary one; an exception is a `// ast-grep-ignore: <rule>` (`#` in Python) that says why | Yes | Yes |
 | No migration the base has edited or removed (decision 0112) | | Yes |
 | clippy with `-D warnings` and the deny lints | Yes | Affected crates |
 | Unit, property, contract (fakes, and Postgres on a throwaway server), conformance tests (nextest) | | Affected crates |
@@ -70,7 +70,8 @@ GitHub asks of a merge to `main`, a setting made by hand, held to the checks and
 required or no longer is), and the
 walk, all of Weft on one machine used as people and their agents use it, failing on any step that does not do what it says
 (`tools/walk.sh steps`, decision 0243; the run's page says which, its artifact `walk` holds what each said, and
-`walk-steps` how each ended). Each runs alone with `-f 'inputs[suites]=<name>'`. A release waits on three
+`walk-steps` how each ended; what `main` answers otherwise than at the walk before, kept as `walk-answers`, is on that page
+too and fails nothing). Each runs alone with `-f 'inputs[suites]=<name>'`. A release waits on three
 of them passing on its own commit: conformance, upgrade and load (decision 0174). It also asks for the walk, passed on
 its own commit or committed by somebody (`tools/lib/release-walk.sh`). Real-vendor contracts run on demand in
 `.github/workflows/vendors.yml` (decision 0125): each port's contract, unchanged, behind a cargo feature of its adapter,
@@ -109,7 +110,9 @@ not before the push (decision 0250).
   `xtask/` also `mac.yml`: the static checks and `xtask`'s tests with a Mac's own bash, Python and tools. It is no job of
   `gates`, and a merge does not wait for a Mac that never comes: red counts only from one that ran. So a push to `main` that changes the
   same folders runs it again, one run at a time, and no merge or deploy waits for that either: a run there that a Mac took
-  and that failed opens the issue "The Mac run of main failed", or adds to the open one, and one no Mac took says nothing.
+  and that failed opens the issue "The Mac run of main failed", or adds to the open one. One no Mac took starts a new run of
+  `main`, six in a row at most (its job `mac-again`, decision 1011), unless a newer one exists or an open issue has `stop-all`.
+  The sixth opens the issue "No Mac came for main", and the next run a Mac took closes it.
   One that passed with a step over four fifths of its limit does the same with "The Mac run of main is near its limit".
   A step that hangs fails by its own limit, as the job's would end it as `cancelled`, like one no Mac took. On `main`,
   `deploy-build.yml` builds what weft.sh runs beside CI, and `deploy.yml` ships it once CI is green (decision 0215).
@@ -148,8 +151,8 @@ not before the push (decision 0250).
 - Only what a change affects runs (`cargo xtask ci --base <commit>`, see "Quality gates"). The base is the
   pull request's base, or the newest commit on `main` whose run passed, so the changes of a run that gave its place to
   the next push, or of a red one, are checked by the next run rather than never; CI fetches only that one commit,
-  never the history. An unknown base runs everything. Nothing is skipped because it is slow: it is skipped only because its inputs
-  did not change.
+  never the history. An unknown base runs everything, and so does a push when GitHub does not say which commit passed.
+  Nothing is skipped because it is slow: it is skipped only because its inputs did not change.
 - Runs on pushes to `main` and on pull requests only; work-branch pushes run nothing. Before
   pushing, run `cargo xtask check` and the tests of what you changed (decision 0250). CI runs every gate the change reaches, in minutes
   and on a warm cache, and nothing merges before it is green. `cargo xtask affected` is the same set here, for when CI's

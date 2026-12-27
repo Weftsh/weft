@@ -8,8 +8,8 @@ use crate::scan::{blank_literals, strip_comments_preserving_newlines};
 
 include!(concat!(env!("OUT_DIR"), "/checks.rs"));
 
-/// What an item only tests build stands under.
-const TEST_ITEM: &str = "#[cfg(test)]";
+/// What an item only tests build stands under: `test` alone, or with more that has to hold.
+const TEST_ITEM: [&str; 2] = ["#[cfg(test)]", "#[cfg(all(test,"];
 
 /// A file of what ships: its path, and its text with its comments and what only tests build blanked, so a check reads
 /// code alone and its line numbers are the file's.
@@ -58,7 +58,7 @@ pub(crate) fn only_tests(text: &str) -> String {
 /// brace that closes it, which rustfmt puts under the item's first letter. A brace in a string or a comment closes none.
 fn in_tests(text: &str) -> Vec<bool> {
     // Most files hold no test item, and reading comments out of every one is most of what this would take.
-    if !text.contains(TEST_ITEM) {
+    if !TEST_ITEM.iter().any(|item| text.contains(item)) {
         return vec![false; text.lines().count()];
     }
     let code = blank_literals(&strip_comments_preserving_newlines(text));
@@ -68,7 +68,7 @@ fn in_tests(text: &str) -> Vec<bool> {
     for line in code.lines().map(str::trim_end) {
         let code = line.trim_start();
         let indent = line.strip_suffix(code).unwrap_or_default();
-        let within = testing.is_some() || code.starts_with(TEST_ITEM);
+        let within = testing.is_some() || TEST_ITEM.iter().any(|item| code.starts_with(item));
         lines.push(within);
         testing = match testing {
             // On one line with its item, it is over with it: what follows ships.
@@ -125,6 +125,8 @@ mod tests {
         let one_line =
             "#[cfg(test)] mod a;\nfn one() {}\n#[cfg(test)] mod b {\n    fn two() {}\n}\nfn three() {}";
         assert_eq!(without_comment_lines(one_line), "\nfn one() {}\n\n\n\nfn three() {}");
+        let of_linux = "#[cfg(all(test, target_os = \"linux\"))]\nmod tests {\n}\n#[cfg(any(test, unix))]\nfn ships() {}";
+        assert_eq!(without_comment_lines(of_linux), "\n\n\n#[cfg(any(test, unix))]\nfn ships() {}");
     }
 
     #[test]

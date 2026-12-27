@@ -278,3 +278,38 @@ fn the_report_runs_on_main_alone_and_nothing_waits_for_it() {
     assert!(report.steps.iter().all(|step| step.uses.is_none()), "it checks nothing out");
     assert!(jobs.iter().all(|job| !job.needs.iter().any(|needed| needed == "mac-report")));
 }
+
+/// The job that asks for the next run (decision 1011) may start any workflow of ours: it runs on `main` alone, and one
+/// script, which is `main`'s own. Skipped elsewhere, it takes no runner. What it does is in `tools/lib/mac-again_test.sh`.
+#[test]
+fn the_next_run_is_asked_for_on_main_alone_by_mains_own_script_and_nothing_waits_for_it() {
+    let jobs = jobs(MAC);
+    let again = job(&jobs, "mac-again");
+    assert_eq!(again.needs, ["mac"]);
+    assert_eq!(
+        again.if_condition.as_deref(),
+        Some("${{ always() && github.repository == 'Weftsh/weft' && github.ref == 'refs/heads/main' }}")
+    );
+    let [checkout, script] = &again.steps[..] else { panic!("one checkout and one script") };
+    assert!(checkout.uses.as_deref().is_some_and(|uses| uses.starts_with("actions/checkout@")));
+    assert!(checkout.with.contains(&("ref".to_owned(), "main".to_owned())), "{:?}", checkout.with);
+    assert_eq!(script.run.as_deref().map(str::trim), Some("tools/lib/mac-again.sh"));
+    assert!(jobs.iter().all(|job| !job.needs.iter().any(|needed| needed == "mac-again")));
+    // What a merge or a deploy waits for is not in this file, and names neither it nor its runs.
+    assert!(!CI.contains("mac-again") && !job(&jobs, "mac").body.contains("permissions:"));
+}
+
+/// A run whose count is lost is a first one, and then they never end (`specs/tla/MacRunsMC.must-fail-forgets.cfg`).
+#[test]
+fn the_count_goes_from_run_to_run_up_to_the_models_last() {
+    let inputs = event(MAC, "workflow_dispatch");
+    assert!(inputs.starts_with(&["inputs:", "count:"]) && inputs.contains(&r#"default: "1""#), "{inputs:?}");
+    let jobs = jobs(MAC);
+    assert!(job(&jobs, "mac-again").body.contains("COUNT: ${{ inputs.count || '1' }}"));
+
+    let last = |text: &str, before: &str| {
+        text.lines().find_map(|line| line.trim().strip_prefix(before)).unwrap().to_owned()
+    };
+    let model = last(include_str!("../../specs/tla/MacRunsMC.cfg"), "Tries = ");
+    assert_eq!(last(include_str!("../../tools/lib/mac-again.sh"), "tries="), model);
+}
