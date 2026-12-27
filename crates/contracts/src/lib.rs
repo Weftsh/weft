@@ -234,7 +234,10 @@ pub use tokens::{CreateToken, TokenCreated, TokenRevoked, TokenView};
 pub use uploads::{CreateUpload, FolderArchive, UploadReceived, UploadView};
 pub use uptime::{CheckView, OutageView, UptimeView};
 pub use version::{VERSION, release};
-pub use wake::{AGENT_SOCKET, AgentAnswer, AgentCommand, FROZEN_HEADER, LOCAL_KEY_FILE, LOCAL_KEY_HEADER};
+pub use wake::{
+    AGENT_SOCKET, AgentAnswer, AgentCommand, FROZEN_HEADER, LARGEST_LINE, LINES_SOCKET, LOCAL_KEY_FILE,
+    LOCAL_KEY_HEADER, RouterLine,
+};
 pub use webhooks::{
     CreateWebhook, TestWebhook, UpdateWebhook, WebhookCreated, WebhookDeleted, WebhookDeliveryView,
     WebhookSecretRotated, WebhookTested, WebhookView,

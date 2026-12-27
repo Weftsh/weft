@@ -14,17 +14,19 @@ use super::{Client, JSON, json};
 const WITHIN: Duration = Duration::from_secs(10);
 
 impl Client {
-    /// Hands over one batch, tried once: one held back with a 429 is refused like any other, where every other call
+    /// Hands over one batch of the lines that `release` of `of` wrote, tried once: one held back with a 429 is refused like any other, where every other call
     /// waits and is sent again (`again`). Answers from which level to go on; none where the control plane wants none.
     pub(crate) fn weft_lines(
         &self,
+        of: LinesOf,
+        release: &str,
         lines: impl Iterator<Item = LeavingLine>,
     ) -> Result<Option<LinesFrom>, ApiError> {
         let lines: Vec<WeftLine> = lines.map(|line| self.weft_line(&line)).collect();
         let batch = WeftLines {
             server: self.server.as_str().into(),
-            program: LinesOf::Agent,
-            release: weft_contracts::VERSION.into(),
+            program: of,
+            release: release.into(),
             lines: lines.into(),
         };
         let (path, body) = (WEFT_LINES_ROUTE.1, json(&batch)?);

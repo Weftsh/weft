@@ -385,8 +385,16 @@ weft servers list                   # says under each server that is on that it 
 - No app and no deploy waits for it. Up to 1,024 lines wait in memory, never on disk; a line past those, one over 16 KB,
   and a batch that the control plane does not take within 10 seconds are dropped and not sent again. The agent's journal
   (`journalctl -u weft-agent`) has every line, and says how many were dropped and why, at most once a minute.
-- A server whose agent is older sends nothing until it has taken a newer release. No release of Weft's router sends its
-  lines yet: a server sends only its agent's.
+- The router holds no key and calls nobody: it hands its lines to the agent beside it, over a socket in the agent's data
+  folder that is there only while the server is on (`/var/lib/weft/lines.sock`). They say, for example, that an app did not
+  answer, with the ids of the project and the revision. The router leaves out hosts, paths and addresses that stand in
+  fields of their own, and a route's pattern; the agent cleans the rest as it does its own. No line holds a query, a
+  cookie, a header or what an app answered.
+- No visitor waits for a line either. The router's lines have 1,024 places of their own in the agent and go 100 every five
+  seconds, so they take no place from the agent's. One that the agent has no room for, or that no agent is there to take,
+  is dropped. The router's journal (`journalctl -u weft-router`) has every line, and says how many were dropped and why, at
+  most once a minute.
+- A server whose agent or router is older sends none of that program's lines until it has taken a newer release.
 - Any member of the team may turn it on or off. So may the operator's token, for the servers of the team it acts for and no
   other team's. An agent's token may not. `weft activity` says who did it, for which server, and which way.
 

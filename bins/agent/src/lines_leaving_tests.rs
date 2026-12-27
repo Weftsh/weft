@@ -46,7 +46,7 @@ fn informs(message: &str) {
 
 /// A line longer than one may be, by the text of a field that may leave.
 fn says_too_much() {
-    tracing::warn!(error = "x".repeat(LARGEST), "too long");
+    tracing::warn!(error = "x".repeat(LARGEST_LINE), "too long");
 }
 
 fn dropped(lines: &LinesLeaving) -> Vec<(&'static str, u64)> {
@@ -115,7 +115,7 @@ fn a_full_buffer_drops_the_new_line_and_a_line_over_16_kb_is_dropped_both_counte
     let waiting = waiting_after(&lines, || {
         says_too_much();
         // What never leaves takes no room: a failed job's line goes however much its build said.
-        tracing::warn!(reason = "x".repeat(LARGEST), "failed");
+        tracing::warn!(reason = "x".repeat(LARGEST_LINE), "failed");
         for n in 0..WAITING + 2 {
             informs(&format!("line {n}"));
         }
@@ -145,9 +145,9 @@ fn a_batch_has_at_most_100_lines_each_with_its_spans_fields_and_cleaned() {
         (0..MOST_LINES).for_each(|n| tracing::info!(n, "more"));
     });
     let mut lost = Lost::default();
-    lines.send_next(&agent.client, &mut lost, SOON);
-    lines.send_next(&agent.client, &mut lost, Duration::ZERO);
-    lines.send_next(&agent.client, &mut lost, Duration::ZERO);
+    lines.send_next(&agent.client, LinesOf::Agent, &mut lost, SOON);
+    lines.send_next(&agent.client, LinesOf::Agent, &mut lost, Duration::ZERO);
+    lines.send_next(&agent.client, LinesOf::Agent, &mut lost, Duration::ZERO);
     let took = took.lock().unwrap().clone();
     let sizes: Vec<usize> = took.iter().map(|batch| batch["lines"].as_array().unwrap().len()).collect();
     assert_eq!(sizes, [MOST_LINES, 1], "and an empty one is not sent");
@@ -185,14 +185,16 @@ fn a_batch_that_is_not_taken_is_never_sent_again_and_told_of_once_a_minute_in_a_
         says_too_much();
     });
     let mut lost = Lost::default();
-    let ((), told) = weft_testkit::traced(|| lines.send_next(&agent.client, &mut lost, Duration::ZERO));
+    let ((), told) =
+        weft_testkit::traced(|| lines.send_next(&agent.client, LinesOf::Agent, &mut lost, Duration::ZERO));
     let [told] = told.as_slice() else { panic!("{told:?}") };
     assert_eq!(told.fields["lines"], "3");
     assert_eq!(told.fields["why"], "1: they were longer than 16 KB; 2: try again in 1 second");
     assert_eq!(took.lock().unwrap().len(), 1);
     // The next one within the minute is counted, and told of once that has passed.
     waiting_after(&lines, || tracing::info!("three"));
-    let ((), quiet) = weft_testkit::traced(|| lines.send_next(&agent.client, &mut lost, Duration::ZERO));
+    let ((), quiet) =
+        weft_testkit::traced(|| lines.send_next(&agent.client, LinesOf::Agent, &mut lost, Duration::ZERO));
     assert!(quiet.is_empty(), "{quiet:?}");
     lost.told = Instant::now().checked_sub(TOLD_EVERY);
     // On the thread that sends, as it is on a server.
@@ -201,7 +203,7 @@ fn a_batch_that_is_not_taken_is_never_sent_again_and_told_of_once_a_minute_in_a_
             scope.spawn(|| {
                 SENDS.set(true);
                 tracing::subscriber::with_default(subscriber(lines.clone()), || {
-                    lines.send_next(&agent.client, &mut lost, Duration::ZERO);
+                    lines.send_next(&agent.client, LinesOf::Agent, &mut lost, Duration::ZERO);
                 });
             });
         });
@@ -220,7 +222,7 @@ fn once_the_thread_that_sends_has_ended_nothing_is_kept_and_jobs_go_on() {
     let agent = agent_of(&data, &url, weft_adapter_fakes::ScriptedRunner::default(), Arc::default());
     let lines = on();
     agent.lines.set(lines.clone()).unwrap();
-    lines.no_longer_sent();
+    lines.no_longer_sent(LinesOf::Agent);
     let waiting = waiting_after(&lines, || {
         assert!(agent.run_once().unwrap().unwrap().reported);
     });
@@ -257,3 +259,6 @@ fn a_control_plane_that_never_answers_a_batch_holds_up_no_job() {
 
 #[path = "lines_leaving_markers_tests.rs"]
 mod markers;
+
+#[path = "router_lines_tests.rs"]
+mod routers;
