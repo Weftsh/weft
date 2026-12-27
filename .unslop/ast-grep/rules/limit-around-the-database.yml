@@ -1,0 +1,31 @@
+id: limit-around-the-database
+language: Rust
+severity: error
+message: A time limit around work that is handed the whole state, so what it asks the database counts into it
+note: |
+  A limit is meant for somebody who may keep the control plane waiting: a bucket, a server, an endpoint. Work that has
+  the whole `state` asks the database inside it, and a slow database is then called a slow bucket, pass after pass
+  (decision 1288), as in `gone_builds.rs` before #1389. Ask the database outside, and give the limit to what asks the
+  other side alone: `crate::outside_time::OutsideTime` for several things one after another,
+  `crate::side_by_side::begun_within` for how long a turn still begins on a list.
+  Where all of it is meant to count, as when a person waits for the answer: `// ast-grep-ignore: limit-around-the-database`
+  on the line before, with why.
+files:
+  - bins/control-plane/src/**/*.rs
+ignores:
+  - "**/*_tests.rs"
+  - "**/tests.rs"
+rule:
+  kind: call_expression
+  all:
+    - has: { field: function, regex: '(^|::)timeout(_at)?$' }
+    - has:
+        field: arguments
+        has:
+          stopBy: end
+          kind: call_expression
+          has:
+            field: arguments
+            has: { stopBy: end, kind: identifier, regex: ^state$ }
+    - not:
+        inside: { stopBy: end, kind: mod_item, has: { field: name, regex: ^tests$ } }

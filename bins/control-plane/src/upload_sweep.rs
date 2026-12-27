@@ -8,9 +8,9 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use tokio::time::{Instant, timeout};
 use weft_domain::{TeamId, Upload, UploadPlace};
 
+use crate::outside_time::OutsideTime;
 use crate::side_by_side::each_team;
 use crate::state::{AppState, Stores};
 
@@ -82,13 +82,12 @@ async fn of_a_bucket<S: Stores>(
         Ok(bucket) => bucket,
         Err(error) => return (0, Some(error.to_string())),
     };
-    let (mut went, mut kept, mut time) = (0, None, each);
+    let (mut went, mut kept, time) = (0, None, OutsideTime::of(each));
     for upload in uploads {
-        let asked = Instant::now();
-        let Ok(let_go) = timeout(time, state.uploads().let_go(upload, bucket.as_ref())).await else {
-            return (went, Some(format!("its bucket took longer than {} s", each.as_secs())));
+        let let_go = match time.spend(state.uploads().let_go(upload, bucket.as_ref())).await {
+            Ok(let_go) => let_go,
+            Err(late) => return (went, Some(format!("its bucket {late}"))),
         };
-        time = time.saturating_sub(asked.elapsed());
         let gone = match let_go {
             Ok(()) => places.ask(state.uploads().forget(upload)).await,
             Err(error) => Err(error),

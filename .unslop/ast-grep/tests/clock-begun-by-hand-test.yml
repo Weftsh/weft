@@ -1,0 +1,18 @@
+id: clock-begun-by-hand
+valid:
+  # The two ways.
+  - 'async fn f(state: &AppState) { let places = &state.database.loop_places; let time = OutsideTime::of(each); for upload in uploads { let let_go = time.spend(state.uploads().let_go(upload, bucket)).await; places.ask(state.uploads().forget(upload)).await; } }'
+  - 'async fn turn(state: &AppState) { let known = places.ask(state.database.loop_places.known()).await; begun_within(STARTS_WITHIN, known, |(server, team), begins| (turns.of(&team).to_vec(), give_up(state.clone(), server, begins))).await; }'
+  # A loop that has no part in the places.
+  - 'fn f(&self) { let until = Instant::now() + GATHERED_FOR; }'
+  - 'use crate::loop_places::Places; fn f(state: &AppState) { let pass = Pass::begin(&state.database.uptime_places, Instant::now()); }'
+  - 'fn f(state: &AppState) { let places = &state.database.loop_places; } mod tests { fn t() { let began = Instant::now(); } }'
+invalid:
+  # #1370: the clock ran while the turn still asked whose each server is.
+  - 'async fn turn(state: &AppState) { let places = &state.database.loop_places; let (began, turns) = (Instant::now(), TeamTurns::new(EACH_TEAM, ALL_TEAMS)); for server in due { let team = places.ask(state.servers.team_of(&server)).await; } }'
+  # What `gone_builds.rs` was before #1389, had it used the places.
+  - 'async fn f(state: &AppState) { let places = &state.database.loop_places; tokio::time::timeout(each, of_a_bucket(&state, &team, &projects)).await.unwrap_or_else(late) }'
+  # The clocks kept by hand in `upload_sweep.rs` and `gone_builds.rs`.
+  - 'async fn f(state: &AppState) { let places = &state.database.loop_places; let Ok(let_go) = timeout(time, state.uploads().let_go(upload, bucket.as_ref())).await else { return; }; }'
+  - 'async fn f(state: &AppState) { let places = &state.database.loop_places; let asked = tokio::time::Instant::now(); }'
+  - 'async fn f(database: &Database) { let Database { loop_places, .. } = database; let let_go = tokio::time::timeout_at(until, bucket.let_go(one)).await; }'

@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use tokio::time::Instant;
 use weft_adapter_fakes::{FakeBuckets, HeldOnTo, ManualClock, MemoryStore};
 use weft_domain::{BucketPlace, ProjectId, Timestamp, UploadId};
 use weft_ports::{Clock, ObjectStore, UploadStore};

@@ -1,0 +1,13 @@
+id: limit-around-the-database
+valid:
+  - 'async fn f(state: &AppState) { let let_go = time.spend(state.uploads().let_go(upload, bucket.as_ref())).await; }'
+  - 'async fn f(state: &AppState) { begun_within(STARTS_WITHIN, known, |(server, team), begins| (turns.of(&team).to_vec(), give_up(state.clone(), server, begins))).await; }'
+  # The limit is on the bucket alone.
+  - 'async fn f(state: &AppState) { let let_go = timeout(time, state.uploads().let_go(upload, bucket.as_ref())).await; }'
+  - 'async fn f() { let looked = tokio::time::timeout(STRIPE_EVENT_WITHIN, rewards.look(&referral)).await; }'
+  - 'mod tests { async fn t() { tokio::time::timeout(LONG, look(&state)).await; } }'
+invalid:
+  # `gone_builds.rs` before #1389.
+  - 'async fn f() { let looked = each_team(teams, |team| { let state = state.clone(); async move { tokio::time::timeout(each, of_a_bucket(&state, &team, &projects)).await.unwrap_or_else(late) } }); }'
+  - 'async fn f() { let _ = timeout(each, async move { of_a_bucket(state.clone(), team).await }).await; }'
+  - 'async fn f() { let _ = tokio::time::timeout_at(until, sweep(state)).await; }'
