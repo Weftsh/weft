@@ -4,7 +4,7 @@
 //! them: a minute's check is claimed in the store before it is made, and its result moves the standing there.
 
 use weft_domain::{
-    Activity, Check, DOWN_AFTER, KEPT_UPTIME_CHECKS, Project, ProjectId, UptimeChange, answered,
+    Activity, Check, DOWN_AFTER, KEPT_UPTIME_CHECKS, Project, ProjectId, Timestamp, UptimeChange, answered,
     check_minute, in_minutes, production_host, resolve_alert_prefs,
 };
 use weft_ports::{
@@ -50,6 +50,20 @@ unavailable_from!(
 pub struct Checked {
     pub check: Check,
     pub change: Option<UptimeChange>,
+}
+
+/// A minute's check of a project, which nobody else makes from now on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Claimed {
+    minute: u64,
+    at: Timestamp,
+}
+
+/// What a claimed check found, and where it asked, still to be kept.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Looked {
+    url: String,
+    check: Check,
 }
 
 /// Where a project's production is served besides its name on the platform's domain: its verified custom domain, when
@@ -132,7 +146,8 @@ where
 
     /// Checks `project`'s production for the minute in progress, if no control plane has claimed that minute
     /// yet: through `probe`, its result kept and applied to the standing, and a change to it told once to the team,
-    /// in one step with it. None if the minute was claimed already.
+    /// in one step with it. None if the minute was claimed already. It is `claim`, `look` and `keep`, one after another,
+    /// for a caller that has nothing to wait for between them.
     pub async fn check<B: UptimeProbe, A: ActivityStore + AlertStore>(
         &self,
         project: &Project,
@@ -142,17 +157,46 @@ where
     where
         U: TellsOfUptime<A>,
     {
+        let Some(claimed) = self.claim(project).await? else { return Ok(None) };
+        let looked = self.look(project, claimed, probe).await?;
+        self.keep(project, looked, activity).await.map(Some)
+    }
+
+    /// Claims the check of `project` for the minute in progress: none if it was claimed already. It asks the store alone.
+    pub async fn claim(&self, project: &Project) -> Result<Option<Claimed>, UptimeError> {
         let at = self.clock.now();
         let minute = check_minute(at);
-        if !self.store.claim(&project.id, minute).await? {
-            return Ok(None);
-        }
+        Ok(self.store.claim(&project.id, minute).await?.then_some(Claimed { minute, at }))
+    }
+
+    /// Makes the check that was `claimed`, through `probe`. It asks no store but for where production is served
+    /// (`CanonicalProduction`).
+    pub async fn look<B: UptimeProbe>(
+        &self,
+        project: &Project,
+        Claimed { minute, at }: Claimed,
+        probe: &B,
+    ) -> Result<Looked, UptimeError> {
         let url = self.url(project).await?;
         let check = Check { minute, at, found: probe.check(&url).await };
+        Ok(Looked { url, check })
+    }
+
+    /// Keeps what was found and applies it to the standing, with a change to it told once to the team. It asks the stores
+    /// alone, one thing after another.
+    pub async fn keep<A: ActivityStore + AlertStore>(
+        &self,
+        project: &Project,
+        Looked { url, check }: Looked,
+        activity: &A,
+    ) -> Result<Checked, UptimeError>
+    where
+        U: TellsOfUptime<A>,
+    {
         let mut told = None;
         loop {
             match self.store.record(activity, &project.id, &check, told.as_ref()).await? {
-                Recorded::Kept(change) => return Ok(Some(Checked { check, change })),
+                Recorded::Kept(change) => return Ok(Checked { check, change }),
                 // Another check applied meanwhile can only have made it another change, told in its own words then.
                 Recorded::Untold { change, ever_healthy } => {
                     let word = self.word(project, &url, &check, &change, ever_healthy, activity).await?;
