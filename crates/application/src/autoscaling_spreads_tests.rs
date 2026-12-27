@@ -186,7 +186,7 @@ fn a_look_reads_nothing_of_where_apps_are_before_it_has_decided() {
         world.projects.fail(true);
         let again = || world.read_with_apps(from_ref(&world.team));
         let looked =
-            block_on(world.autoscaling().tick_on(rows, again, |_| Some(&world.cloud), &test_release()))
+            block_on(world.autoscaling().tick_on(&rows, again, |_| Some(&world.cloud), &test_release()))
                 .unwrap();
         let said: Vec<&str> = looked.wrote.iter().map(|entry| entry.what.as_str()).collect();
         assert_eq!(said, ["spreading shop's production from srv_own to srv_two"], "cloud: {cloud}");

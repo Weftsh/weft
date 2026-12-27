@@ -36,7 +36,8 @@ impl World {
         let since = self.clock.now();
         let spreads = self.servers.spreads().await?;
         let rows = self.read_at(&self.clock, teams).await?;
-        Ok(rows.with_apps(AppRows::read(&self.projects, &self.servers, spreads).await?, since))
+        let apps = AppRows::read(&self.projects, &self.servers, spreads, teams).await?;
+        Ok(rows.with_apps(apps, since))
     }
 
     /// `team` has `srv_own_*`, `srv_to_*` and `srv_spread_*`. The first runs `[mover, spreads, stray]` MB: an app booked to
@@ -87,7 +88,7 @@ fn a_look_goes_by_the_rows_it_is_handed_until_they_are_five_seconds_old() {
         let before = world.clouds.looks();
         let again = || world.read_at(&world.clock, from_ref(&world.team));
         let looked =
-            block_on(world.autoscaling().tick_on(rows, again, |_| Some(&world.cloud), &test_release()))
+            block_on(world.autoscaling().tick_on(&rows, again, |_| Some(&world.cloud), &test_release()))
                 .unwrap();
         let said: Vec<&str> = looked.wrote.iter().map(|entry| entry.what.as_str()).collect();
         let destroyed = format!("destroyed {} in hetzner", made.id);
@@ -130,7 +131,7 @@ fn the_pool_is_weighed_by_rows_read_again_where_the_upkeep_took_five_seconds() {
         let autoscaling = Autoscaling { clock: &*clock, ..world.autoscaling() };
         let again = || world.read_at(&clock, from_ref(&world.team));
         let looked =
-            block_on(autoscaling.tick_on(rows, again, |_| Some(&world.cloud), &test_release())).unwrap();
+            block_on(autoscaling.tick_on(&rows, again, |_| Some(&world.cloud), &test_release())).unwrap();
         assert_eq!(looked.failed, [""; 0], "after {passed:?}");
         assert!(looked.wrote[0].what.starts_with(&format!("retired {}, which", kept.id)), "{looked:?}");
         let rest: Vec<&str> = looked.wrote[1..].iter().map(|entry| entry.what.as_str()).collect();
@@ -168,7 +169,7 @@ fn what_was_said_of_the_pool_is_not_said_again_after_a_slow_upkeep() {
                 let autoscaling = Autoscaling { clock: &*clock, ..world.autoscaling() };
                 let again = || world.read_at(&clock, from_ref(&world.team));
                 let looked =
-                    block_on(autoscaling.tick_on(rows, again, |_| Some(&world.cloud), &test_release()))
+                    block_on(autoscaling.tick_on(&rows, again, |_| Some(&world.cloud), &test_release()))
                         .unwrap();
                 assert_eq!(looked.failed, [""; 0], "{mode:?} after {passed:?}");
                 looked.wrote.into_iter().map(|entry| entry.what).collect::<Vec<_>>()
@@ -215,6 +216,8 @@ fn each_team_is_handed_its_own_apps_and_its_pool_has_their_room_alone() {
         block_on(world.servers.place_regardless(away)).unwrap();
     }
     let rows = block_on(world.read_with_apps(&teams)).unwrap();
+    let one = block_on(world.read_with_apps(from_ref(&teams[0]))).unwrap().apps.unwrap();
+    assert!(one.projects.len() == 3 && one.projects.iter().all(|p| p.team == teams[0]), "{:?}", one.projects);
     for (team, [mover, spreads, stray]) in teams.iter().zip(sizes) {
         let part = rows.of(team);
         let of = |name: &str| format!("prj_{name}_{team}");
@@ -255,7 +258,7 @@ fn a_look_goes_by_where_apps_were_until_that_is_five_seconds_old() {
         world.clock.advance(passed);
         let again = || world.read_with_apps(from_ref(&world.team));
         let looked =
-            block_on(world.autoscaling().tick_on(rows, again, |_| Some(&world.cloud), &test_release()))
+            block_on(world.autoscaling().tick_on(&rows, again, |_| Some(&world.cloud), &test_release()))
                 .unwrap();
         assert_eq!((looked.wrote.len(), looked.failed.len()), (usize::from(!read_again), 0), "{looked:?}");
         assert_eq!(world.machines(), usize::from(!read_again), "after {passed:?}");

@@ -38,7 +38,7 @@ const LISTED: &[Listed] = &[
     (
         "projects.rs",
         "all",
-        "the names', moves', uptime, reputation and gone builds' passes, and the operator",
+        "the names', moves', autoscaler's, uptime, reputation and gone builds' passes, and the operator",
     ),
     ("rollouts.rs", "current", "agents and the operator: a row for each server"),
     (

@@ -27,7 +27,7 @@ pub async fn autoscale_once<S: Stores>(
     cloud: bool,
 ) -> Result<LookedAfter, String> {
     let rows = team_rows(state, team).await.map_err(|e| e.to_string())?;
-    look(state, team, cloud, rows).await
+    look(state, team, cloud, &rows).await
 }
 
 /// Every team's spreads, and when their read began: the first of what a look goes by.
@@ -51,7 +51,7 @@ async fn pool_rows<S: Stores>(
 ) -> Result<PoolRows, AutoscaleError> {
     let (clouds, servers, activity) = (&*state.clouds, &*state.servers, &*state.activity);
     let rows = PoolRows::read(clouds, servers, activity, &*state.clock, teams).await?;
-    let apps = AppRows::read(&*state.projects, servers, spreads).await?;
+    let apps = AppRows::read(&*state.projects, servers, spreads, teams).await?;
     Ok(rows.with_apps(apps, since).with_buckets(&*state.storage, teams).await)
 }
 
@@ -68,14 +68,14 @@ fn release<'a, S: Stores>(state: &'a AppState<S>, team: &'a TeamId) -> Release<'
     }
 }
 
-/// One look at `team`'s pool, going by `rows`, its part of what was read: the activity-log entries it wrote, and what it
+/// One look at `team`'s pool, going by its part of `rows`: the activity-log entries it wrote, and what it
 /// could not do. A server it makes calls home with its own key, which names the team. Only a team with a `cloud` account
 /// has its plan read: no other adds a server.
 async fn look<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
     cloud: bool,
-    rows: PoolRows,
+    rows: &PoolRows,
 ) -> Result<LookedAfter, String> {
     let release = release(state, team);
     // The apps the last failover pass left on failed servers wait for a server, as builds placed nowhere do.
@@ -95,7 +95,7 @@ async fn look<S: Stores>(
 
 /// One look at the pool of every team with a cloud account, and of every team without one that may spread a
 /// production (`teams_to_look_at`): what each wrote, or why it could not look. What they go by is read once for all of
-/// them, and each look is handed its own team's (decision 1240): where that read fails, no team is looked at, but for the
+/// them, and each look goes by its own team's (decision 1240): where that read fails, no team is looked at, but for the
 /// read of their buckets, whose failure comes last here, once, and which each look does without. After it,
 /// one team's failure never keeps the others from their look, and neither does a cloud slow to answer for it: they are
 /// taken side by side. A look that wrote something (a server drained or added, an app's move booked, a spread made)
@@ -118,7 +118,7 @@ pub async fn autoscale_every_team<S: Stores>(
     let mut looks = each_team(teams, |team| {
         let (state, cloud, rows) = (state.clone(), clouds.contains(&team), Arc::clone(&rows));
         async move {
-            let looked = look(&state, &team, cloud, rows.of(&team)).await?;
+            let looked = look(&state, &team, cloud, &rows).await?;
             if !looked.wrote.is_empty() {
                 state.changes.announce(Some(&team)).await;
             }

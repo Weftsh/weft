@@ -131,16 +131,16 @@ where
     ) -> Result<LookedAfter, AutoscaleError> {
         let read =
             || PoolRows::read(self.clouds, self.servers, self.activity, self.clock, from_ref(self.team));
-        self.tick_on(read().await?, read, provider_for, release).await
+        self.tick_on(&read().await?, read, provider_for, release).await
     }
 
-    /// One look at the team's servers, going by `rows`, the team's part of what a pass read: the upkeep of every account,
+    /// One look at the team's servers, going by its part of `rows`, which may be many teams': the upkeep of every account,
     /// then the pool, in the one account it scales. What upkeep changed is read afresh, so the pool is weighed at the next
     /// look; what it could not do is said, and the pool weighed all the same. Old rows are read `again`, as the look
     /// begins and before the pool is weighed: the upkeep asks clouds, which may be slow.
     pub async fn tick_on<'p, P: ComputeProvider + 'p, F>(
         &self,
-        rows: PoolRows,
+        rows: &PoolRows,
         again: impl Fn() -> F,
         provider_for: impl Fn(CloudKind) -> Option<&'p P>,
         release: &Release<'_>,
@@ -148,7 +148,9 @@ where
     where
         F: Future<Output = Result<PoolRows, AutoscaleError>>,
     {
-        let mut rows = rows.fresh(self.clock, &again).await?;
+        // Cut down here and nowhere else, so that no caller can hand a look another team's apps to add a server for.
+        let again = || async { Ok(again().await?.of(self.team)) };
+        let mut rows = rows.of(self.team).fresh(self.clock, &again).await?;
         let mut unread = rows.bucket_unread(self.team);
         if rows.accounts.is_empty() {
             let wrote = self.going_by(&rows).tick_spreading(rows).await?;

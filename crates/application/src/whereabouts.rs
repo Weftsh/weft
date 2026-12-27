@@ -4,6 +4,7 @@
 //! of.
 
 use std::collections::BTreeSet;
+use std::slice::from_ref;
 
 use weft_domain::{EnvTarget, Move, Placement, Project, ProjectId, Spread};
 use weft_ports::{ActivityStore, Clock, DomainStore, Ids, MoveStore, ProjectStore, ServerStore, SpreadStore};
@@ -49,7 +50,8 @@ where
     pub async fn whereabouts(&self) -> Result<Whereabouts, MoveError> {
         let spreads = self.servers.spreads_in(self.team).await?;
         let servers = self.servers.list(self.team).await?;
-        let apps = AppRows::read(self.projects, self.servers, spreads).await?.of(self.team, &servers);
+        let apps = AppRows::read(self.projects, self.servers, spreads, from_ref(self.team)).await?;
+        let apps = apps.of(self.team, &servers);
         Ok(self.whereabouts_by(apps).await?.1)
     }
 

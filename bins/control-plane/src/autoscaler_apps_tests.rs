@@ -1,7 +1,9 @@
 //! Where apps are, as a pass over two teams reads it once for both (decision 1240).
 
-use weft_domain::Move;
+use weft_domain::{JobKind, MemoryFigure, Move};
+use weft_ports::JobQueue;
 use weft_testkit::gone_projects::{booking, spreading};
+use weft_testkit::job_queue::build_job;
 
 use super::*;
 
@@ -76,5 +78,31 @@ async fn what_a_pass_read_is_as_old_as_its_spreads() {
         assert_eq!(world.errors_of_a_pass().await, []);
         // The fakes read for a list of teams by reading for each.
         assert_eq!(world.state.clouds.looks() - reads, 2 + read_again, "{passed:?}");
+    }
+}
+
+/// Rows read again for one team were handed to its look with every team's apps in them: a server was then made, and
+/// billed, in `team_a`'s account for the build that waits in `team_b`.
+#[tokio::test]
+async fn a_build_that_waits_gets_a_server_in_its_own_teams_account_however_old_the_rows_are() {
+    for passed in [Duration::from_millis(4_999), weft_application::OLD_AFTER] {
+        let world = World::new().await;
+        let [_, b] = &world.teams;
+        for team in &world.teams {
+            let own = ServerId::parse(&format!("srv_own_{team}")).unwrap();
+            let report = AgentReport { takes_memory: true, ..AgentReport::new("0.1.0", Some(4_096)) };
+            assert!(world.state.servers.seen(&own, team, &report, world.clock.now()).await.unwrap());
+        }
+        let mut waits = project("prj_waits", b.as_str(), "waits");
+        waits.memory.production = MemoryFigure::parse("8192").unwrap();
+        let mut job = build_job("job_waits", "rev_waits", 1);
+        let JobKind::Build { project, .. } = &mut job.kind else { panic!("{job:?}") };
+        project.clone_from(&waits.id);
+        world.state.projects.create(waits).await.unwrap();
+        world.state.jobs.enqueue(job).await.unwrap();
+        let clock = Arc::clone(&world.clock);
+        world.state.servers.after_the_next_read(move |_| clock.advance(passed));
+        assert_eq!(world.errors_of_a_pass().await, []);
+        assert_eq!((world.machines(0).await.len(), world.machines(1).await.len()), (0, 1), "{passed:?}");
     }
 }

@@ -57,7 +57,8 @@ pub struct AppRows {
 }
 
 impl AppRows {
-    /// Every team's. `spreads`, every team's too, were read before: a failover makes a spread the app's home in one
+    /// Those of `teams`: the projects of one alone where only one is read for, and every team's of all the rest, for `of`
+    /// to cut down. `spreads`, every team's too, were read before: a failover makes a spread the app's home in one
     /// transaction, so with the placements read first the app would be on neither server (`must-fail-placements` of
     /// `specs/tla/SpreadTable.tla`). The moves come last, so that an app that switches in between is still on the server it
     /// leaves.
@@ -65,8 +66,12 @@ impl AppRows {
         projects: &(impl ProjectStore + ?Sized),
         servers: &(impl ServerStore + MoveStore + ?Sized),
         spreads: Vec<Spread>,
+        teams: &[TeamId],
     ) -> Result<Self, MoveError> {
-        let projects = projects.all().await?;
+        let projects = match teams {
+            [team] => projects.list(team).await?,
+            _ => projects.all().await?,
+        };
         let placements = servers.placements().await?;
         let moving = servers.moving().await?;
         Ok(Self { projects, spreads, placements, moving })
@@ -169,7 +174,7 @@ impl PoolRows {
     }
 
     /// `team`'s part, as old as the whole.
-    pub fn of(&self, team: &TeamId) -> Self {
+    pub(crate) fn of(&self, team: &TeamId) -> Self {
         let records: Vec<ServerRecord> =
             self.records.iter().filter(|record| &record.team == team).cloned().collect();
         Self {

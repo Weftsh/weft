@@ -44,5 +44,7 @@ made, because the store judges it again, and a pass settles and destroys only it
 - The cooldown is no compare-and-set. It goes by the last entries, which are up to five seconds old as the look begins,
   and older after a slow upkeep. So of two control planes, the second can miss the server the first has just added, and
   its entry, and add another that is billed. The account's limit still holds: the store counts it as the server is made.
-- Reading again where one team's apps are reads every team's, as each look did before.
+- Reading again where one team's apps are lists that team's projects, and reads every team's spreads, placements and
+  moves, as each look did before. The look itself keeps its own team's part of whatever it is handed (`tick_on`), so no
+  read can give it another team's apps.
 - Such a skipped pass costs every team half a minute, where one failed read cost one team its look before.
