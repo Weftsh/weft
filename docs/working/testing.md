@@ -33,8 +33,6 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
   for what the code itself says, or hold the clock (`ManualClock`). A wider limit is no fix.
 - **So does a dashboard scenario**: `cargo xtask shake --dashboard` when you add or edit one or a step of one, as CI does
   (`--scenario <file>:<line>` for one alone). Let it wait for what the page itself says.
-- **A dashboard scenario loads at most 18 pages and runs axe at most 6 times**, counted in every tab, as all of it shares one
-  limit of 30 s (`web/dashboard/tests/pages-opened.ts`). Above it, cut it as `page-reads.feature` is.
 - **A test that holds code to a time limit, or counts how often it asks again, has a clock of its own**: a busy machine uses
   up 10 ms, or 2 seconds, while the code is right. In Rust `#[tokio::test(start_paused = true)]` and tokio's `Instant`; over a
   real socket also a blocking task, as tokio moves that clock on while nothing else runs (`client_tests.rs` of
