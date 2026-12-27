@@ -11,7 +11,8 @@ use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 use weft_adapter_fakes::{FakeStripe, PLAN_PRICE};
 use weft_domain::{
-    AgentReport, EnvTarget, Placement, PlanStanding, RevisionStatus, ServerId, TeamBilling, TeamId, Timestamp,
+    AgentReport, EnvTarget, Placement, PlanStanding, ProjectId, RevisionStatus, ServerId, TeamBilling,
+    TeamId, Timestamp,
 };
 use weft_ports::{
     BillingStore as _, DeploymentStore as _, JobQueue as _, ProjectStore as _, ServerStore as _,
@@ -225,7 +226,7 @@ async fn a_claim_finds_which_builds_a_server_may_build_again_in_as_many_statemen
     let relay = Relay::to(&database).await;
     let state = plane(&relay.url).await;
     let names = fifty_apps_on(&state, "srv_2").await;
-    let app = router(state);
+    let app = router(state.clone());
     let claim = async |missing: &[Value]| {
         for _ in 0..MOST_CALLS {
             relay.take();
@@ -242,17 +243,30 @@ async fn a_claim_finds_which_builds_a_server_may_build_again_in_as_many_statemen
     assert_eq!(placing(&none, ""), [""; 0], "{none:?}");
     assert_eq!(placing(&one, ""), ["spreads", "placements", "moves"], "{one:?}");
     assert_eq!(fifty.trips, one.trips);
-    // A production placed nowhere is placed first, on srv_2, as srv_1 has no room: that one alone reads more.
-    let mut placed_first = Vec::new();
-    for missing in [&names[..1], &names] {
-        run(&database, "DELETE FROM placements WHERE project = 'prj_0'").await;
-        relay.take();
-        let hello = json!({"server": "srv_1", "memory_mb": 1, "folder": "folder_1", "missing": missing});
-        assert_eq!(ask(&app, "/v1/agent/claim", hello).await, json!({}));
-        placed_first.push(placing(&relay.take(), ""));
-    }
-    assert!(placed_first[0].len() > 3, "{placed_first:?}");
-    assert_eq!(placed_first[1], placed_first[0]);
+    // A production placed nowhere is placed first, on srv_2, as srv_1 has no room: that one alone reads more. Only a
+    // server that is online is given an app, so srv_2 says now that it is there.
+    let (team, srv_2) = (TeamId::first(), ServerId::parse("srv_2").unwrap());
+    let report = AgentReport::new("0.3.0", Some(65_536));
+    assert!(state.servers.seen(&srv_2, &team, &report, state.clock.now()).await.unwrap());
+    let placing_first = async |missing: &[Value]| {
+        for _ in 0..MOST_CALLS {
+            run(&database, "DELETE FROM placements WHERE project = 'prj_0'").await;
+            relay.take();
+            let hello = json!({"server": "srv_1", "memory_mb": 1, "folder": "folder_1", "missing": missing});
+            assert_eq!(ask(&app, "/v1/agent/claim", hello).await, json!({}));
+            let made = relay.take();
+            let placed = state.servers.placements_of(&[ProjectId::parse("prj_0").unwrap()]).await.unwrap();
+            let on: Vec<&str> = placed.iter().map(|placement| placement.server.as_str()).collect();
+            assert_eq!(on, ["srv_2"], "{} named", missing.len());
+            if !made.prepares() {
+                return made;
+            }
+        }
+        panic!("still prepares a statement after {MOST_CALLS} times");
+    };
+    let (one, fifty) = (placing_first(&names[..1]).await, placing_first(&names).await);
+    assert!(placing(&one, "").len() > 3, "{one:?}");
+    assert_eq!(fifty.trips, one.trips);
 }
 
 /// How many of `made` begin a transaction.
