@@ -216,10 +216,7 @@ where
             return Ok(edge);
         }
         let now = self.clock.now();
-        let stamped = self.servers.edge_names_left(&edge, now).await?;
-        if !stamped {
-            // Already stamped, or the edge moved on: hand back what a pass would have written.
-        }
+        self.servers.edge_names_left(&edge, now).await?; // conditional-write-dropped: already stamped, or the edge moved on; hand back what a pass would have written
         Ok(EdgeRecord { names_left: Some(now), ..edge })
     }
 

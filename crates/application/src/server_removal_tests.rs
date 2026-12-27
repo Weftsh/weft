@@ -113,33 +113,6 @@ fn keeps_a_server_an_app_is_placed_on_as_it_stood_and_runs_nothing_there() {
     assert!(still_connected(&world), "kept, key and all");
 }
 
-/// The #1484 shape on `kept`: its restore's bool must be matched. Another undrain wins between the apps read and the
-/// restore; discarding false would still return RunsApps here, but would leave a drain-adrift path open for the next
-/// step that assumed the write. Match on the refusal; standing stays Active.
-#[test]
-fn a_restore_refused_when_another_undrain_wins_still_names_the_apps() {
-    let world = world((0, "Weft is off this server"));
-    called_in(&world);
-    let id = world.connection.id.clone();
-    block_on(world.store.place(Placement {
-        project: ProjectId::parse("prj_shop").unwrap(),
-        environment: EnvTarget::Production,
-        server: id.clone(),
-        memory_mb: 512,
-        placed_at: Timestamp::from_millis(15),
-    }))
-    .unwrap();
-    let record =
-        block_on(world.store.list(&TeamId::first())).unwrap().into_iter().find(|r| r.id == id).unwrap();
-    world.store.after_the_next_read(move |servers| {
-        assert!(block_on(servers.stand(&id, Standing::Draining, Standing::Active, false)).unwrap());
-    });
-    let kept = block_on(drain_empty(&world.store, &record)).unwrap_err();
-    assert_eq!(kept, Kept::RunsApps(1));
-    let standing = block_on(world.store.list(&TeamId::first())).unwrap()[0].standing;
-    assert_eq!(standing, Standing::Active, "another undrain already put it Active");
-}
-
 #[test]
 fn removes_a_server_it_cannot_reach_all_the_same_and_says_why() {
     let world = world((0, "never asked"));

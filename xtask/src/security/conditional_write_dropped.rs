@@ -7,6 +7,9 @@
 //! also answer `Result<(), _>` or another type under the same name are left out (they collide with ordinary writes). A
 //! new conditional write on a port is covered when its answer is bool alone. Shipping code scanned: `crates/application`
 //! (where ports are called). The control plane goes through application use cases that already match on the bool.
+//!
+//! A binding named `_…` (rustc does not warn) or an empty / comment-only `if` on the answer is the same discard: use a
+//! real branch, or mark a deliberate drop with `// conditional-write-dropped: <reason>`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -103,8 +106,10 @@ fn dropped(file: &str, text: &str, methods: &BTreeSet<String>) -> Vec<String> {
 
 /// How the call at `at` (on `.{method}(`) throws its bool away, if it does.
 fn discard_of(code: &str, at: usize, needle: &str) -> Option<&'static str> {
-    let call = after_call(&code[at + needle.len() - 1..]);
-    let rest = call.trim_start();
+    let call_open = at + needle.len() - 1;
+    let after = after_call(&code[call_open..]);
+    let after_at = call_open + (code[call_open..].len() - after.len());
+    let rest = after.trim_start();
     let rest = rest.strip_prefix('.')?.trim_start();
     let rest = rest.strip_prefix("await")?.trim_start();
     if drop_call(code, at) {
@@ -116,14 +121,28 @@ fn discard_of(code: &str, at: usize, needle: &str) -> Option<&'static str> {
         return after_ok.trim_start().starts_with(';').then_some("ok");
     }
     let rest = rest.strip_prefix('?').unwrap_or(rest).trim_start();
+    let head = statement_head(code, at);
+
+    // `if call.await? { … }` / `while call.await? { … }`: the body must do something.
+    if rest.starts_with('{') && if_or_while(&flat(head)) {
+        return empty_block(rest).then_some("empty_if");
+    }
     if !rest.starts_with(';') {
         return None;
     }
-    let head = statement_head(code, at);
-    if head.starts_with("let _ ") || head.starts_with("let _=") || head.starts_with("let _:") {
+
+    if underscore_binding(&flat(head)) {
         return Some("let_");
     }
-    if uses_answer(head) {
+    if let Some(name) = plain_binding(&flat(head)) {
+        // `let ok = call.await?; if !ok { /* comment */ }` pretends to handle the refusal.
+        let after_semi = after_semicolon(code, after_at);
+        if follows_with_empty_if(after_semi, &name) {
+            return Some("empty_if");
+        }
+        return None;
+    }
+    if uses_answer(&flat(head)) {
         return None;
     }
     Some("stmt")
@@ -131,9 +150,8 @@ fn discard_of(code: &str, at: usize, needle: &str) -> Option<&'static str> {
 
 fn drop_call(code: &str, at: usize) -> bool {
     // `drop(self.store.stand(..).await)`: the head reaches from the previous statement to the `.stand`.
-    let head = statement_head(code, at);
-    let flat: String = head.split_whitespace().collect::<Vec<_>>().join(" ");
-    flat.starts_with("drop(") || flat.starts_with("drop (")
+    let head = flat(statement_head(code, at));
+    head.starts_with("drop(") || head.starts_with("drop (")
 }
 
 /// What stands between the previous statement end and the call at `at`.
@@ -144,11 +162,33 @@ fn statement_head(code: &str, at: usize) -> &str {
     before[start..].trim()
 }
 
+fn flat(head: &str) -> String {
+    head.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// `let _ =`, `let _moved =`, `let mut _moved =` — rustc does not warn on `_`-prefixed names.
+fn underscore_binding(flat: &str) -> bool {
+    let rest = flat.strip_prefix("let ").map(|r| r.strip_prefix("mut ").unwrap_or(r));
+    rest.is_some_and(|r| r.starts_with('_'))
+}
+
+/// The name in `let name =` / `let mut name =`, when it is not `_…`.
+fn plain_binding(flat: &str) -> Option<String> {
+    let rest = flat.strip_prefix("let ")?;
+    let rest = rest.strip_prefix("mut ").unwrap_or(rest);
+    if rest.starts_with('_') {
+        return None;
+    }
+    let name_len = rest.find(|c: char| !c.is_alphanumeric() && c != '_').unwrap_or(rest.len());
+    let name = &rest[..name_len];
+    (!name.is_empty() && rest[name_len..].trim_start().starts_with('=')).then(|| name.to_owned())
+}
+
 /// Whether `head` already uses the call's answer (bound, branched on, returned, or combined).
-fn uses_answer(head: &str) -> bool {
-    let flat: String = head.split_whitespace().collect::<Vec<_>>().join(" ");
-    if flat.starts_with("let ") && !flat.starts_with("let _") {
-        return true;
+fn uses_answer(flat: &str) -> bool {
+    if flat.starts_with("let ") {
+        // Underscore bindings are discards; plain bindings are checked for an empty-if follow-up separately.
+        return !underscore_binding(flat);
     }
     for word in ["if ", "while ", "match ", "return "] {
         if flat.contains(word) || flat.starts_with(word.trim()) {
@@ -162,6 +202,52 @@ fn uses_answer(head: &str) -> bool {
         || flat.ends_with('=')
         || flat.contains(" = ")
         || flat.ends_with('!')
+}
+
+fn if_or_while(flat: &str) -> bool {
+    flat.starts_with("if ") || flat.starts_with("while ") || flat.contains(" if ") || flat.contains(" while ")
+}
+
+/// Text after the first `;` that follows `from` in `code`.
+fn after_semicolon(code: &str, from: usize) -> &str {
+    let rest = &code[from..];
+    let at = rest.find(';').map(|i| i + 1).unwrap_or(rest.len());
+    &rest[at..]
+}
+
+/// Whether `after` begins with `if name` / `if !name` whose body is empty (comments already stripped from `code`).
+fn follows_with_empty_if(after: &str, name: &str) -> bool {
+    let Some(rest) = after.trim_start().strip_prefix("if ") else { return false };
+    let rest = rest.trim_start();
+    let rest = rest.strip_prefix('!').unwrap_or(rest).trim_start();
+    if !rest.starts_with(name) {
+        return false;
+    }
+    let after_name = &rest[name.len()..];
+    if after_name.starts_with(|c: char| c.is_alphanumeric() || c == '_') {
+        return false;
+    }
+    let body = after_name.trim_start();
+    body.starts_with('{') && empty_block(body)
+}
+
+/// Whether `{ … }` holds no statement (whitespace only; comments are already blanked in `code`).
+fn empty_block(block: &str) -> bool {
+    let Some(rest) = block.strip_prefix('{') else { return false };
+    let mut open = 1usize;
+    for (at, c) in rest.char_indices() {
+        match c {
+            '{' => open += 1,
+            '}' => {
+                open -= 1;
+                if open == 0 {
+                    return rest[..at].chars().all(char::is_whitespace);
+                }
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 /// The byte after the `)` that closes the call whose `(` starts `rest`.

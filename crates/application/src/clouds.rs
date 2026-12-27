@@ -221,10 +221,7 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
                 });
             }
             Err(error) => {
-                let forgotten = self.store.forget(self.team, &reserved.id).await?;
-                if !forgotten {
-                    // Already freed, or never held: the create still failed.
-                }
+                self.store.forget(self.team, &reserved.id).await?; // conditional-write-dropped: already freed, or never held; the create still failed
                 return Err(refused(kind, error));
             }
         };
@@ -277,10 +274,7 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
                 }
                 None if kept_unlisted(record, now) => {}
                 None => {
-                    let forgotten = self.store.forget(self.team, &row.id).await?;
-                    if !forgotten {
-                        // Already freed under another settle: still say what this look found.
-                    }
+                    self.store.forget(self.team, &row.id).await?; // conditional-write-dropped: already freed under another settle; still say what this look found
                     let why = if record.is_some() { "has it no more" } else { "never made it" };
                     done.push(format!("freed {}'s place: {} {why}", row.id, kind.as_str()));
                 }
@@ -322,10 +316,7 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
             Ok(()) | Err(ProviderError::NotFound(_)) => {}
             Err(error) => return Err(refused(server.kind, error)),
         }
-        let forgotten = self.store.forget(self.team, &server.id).await?;
-        if !forgotten {
-            // Already forgotten: the machine is gone at the provider either way.
-        }
+        self.store.forget(self.team, &server.id).await?; // conditional-write-dropped: already forgotten; the machine is gone at the provider either way
         Ok(())
     }
 }

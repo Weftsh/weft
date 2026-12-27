@@ -27,8 +27,24 @@ fn refuses_the_discard_that_left_a_drain_adrift() {
 fn refuses_let_underscore_ok_and_drop() {
     for bad in [
         "async fn f() { let _ = self.servers.stand(&id, from, to, false).await?; }",
+        "async fn f() { let _moved = self.servers.advance(&id, event, now, None).await?; }",
+        "async fn f() { let mut _moved = self.servers.advance(&id, event, now, None).await?; }",
         "async fn f() { self.servers.advance(&id, event, now, None).await.ok(); }",
         "async fn f() { drop(self.moves.book_drain(booking).await); }",
+    ] {
+        let problems = found(bad);
+        assert_eq!(problems.len(), 1, "{bad} -> {problems:?}");
+    }
+}
+
+#[test]
+fn refuses_an_empty_or_comment_only_if_on_the_answer() {
+    for bad in [
+        "async fn f() {\n    let ok = self.servers.stand(&id, from, to, false).await?;\n    if !ok { /* already Active */ }\n}",
+        "async fn f() {\n    let ok = self.servers.stand(&id, from, to, false).await?;\n    if !ok {\n        // already Active\n    }\n}",
+        "async fn f() {\n    let ok = self.servers.stand(&id, from, to, false).await?;\n    if ok {}\n}",
+        "async fn f() { if !self.servers.stand(&id, from, to, false).await? { /* comment */ } }",
+        "async fn f() { if self.servers.stand(&id, from, to, false).await? {} }",
     ] {
         let problems = found(bad);
         assert_eq!(problems.len(), 1, "{bad} -> {problems:?}");
@@ -41,7 +57,7 @@ fn passes_a_match_on_the_answer_as_moving_drain_does() {
         "async fn f() { if self.servers.stand(&id, from, to, false).await? { next().await?; } }",
         "async fn f() {\n    if self.servers.stand(\n        &id,\n        from,\n        to,\n        false,\n    ).await?\n    {\n        next().await?;\n    }\n}",
         "async fn f() { match self.servers.advance(&id, e, now, None).await? { true => {} false => return Ok(false) } }",
-        "async fn f() { let written = self.moves.book_drain(booking).await?; }",
+        "async fn f() {\n    let written = self.moves.book_drain(booking).await?;\n    if !written { return Ok(None); }\n}",
         "async fn f() { changed |= self.servers.stand(&id, from, to, false).await?; }",
         "async fn f() { Ok(self.servers.stand(&id, from, to, false).await?) }",
         &format!(
