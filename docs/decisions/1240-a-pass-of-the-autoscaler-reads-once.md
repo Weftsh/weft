@@ -15,7 +15,9 @@ which servers are destroyed: how old may a row be when a look goes by it, and wh
   can come long after the pass read. Rows five seconds old or older are read again, for that team alone, by the same
   function. This is asked as the look begins, and again before the pool is weighed, since the upkeep between the two asks
   clouds. Where reading again fails, that team alone goes without: it has no look, or its pool is not weighed and what the
-  upkeep wrote stays.
+  upkeep wrote stays. The second time, the autoscaler's last entries are kept as the upkeep left them (#1244): it takes out
+  of them what still stands on a server, and with that back on top the pool's own last entry would be written, and mailed,
+  again. What #1241, #1242, #1243 and #1245 add to `PoolRows` and the upkeep changes is kept in the same way.
 - **A read for all teams that fails skips the pass**, with one line in the log, and the next pass tries again. A database
   that fails one of these seldom answers the next, and a look with a part missing could remove a server that is in use.
   The read of which teams have a bucket is the exception (#1244): where it fails, each look goes on as one that cannot tell
@@ -38,4 +40,7 @@ made, because the store judges it again, and a pass settles and destroys only it
 
 - A look can go by rows up to five seconds old, or older where one cloud after another is slow within the upkeep, as
   before. Every change is still a compare-and-set in the store.
+- The cooldown is no compare-and-set. It goes by the last entries, which are up to five seconds old as the look begins,
+  and older after a slow upkeep. So of two control planes, the second can miss the server the first has just added, and
+  its entry, and add another that is billed. The account's limit still holds: the store counts it as the server is made.
 - Such a skipped pass costs every team half a minute, where one failed read cost one team its look before.

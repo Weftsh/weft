@@ -98,6 +98,51 @@ fn the_pool_is_weighed_by_rows_read_again_where_the_upkeep_took_five_seconds() {
     }
 }
 
+/// Rows read again after a slow upkeep brought back what the upkeep had taken out: the entry on a server that still
+/// stands then hid the pool's last one, which was written, and mailed, once more.
+#[test]
+fn what_was_said_of_the_pool_is_not_said_again_after_a_slow_upkeep() {
+    let held = "held at the limit of 1 server in hetzner: raise it with `weft clouds limit hetzner 3`";
+    let cases = [(ScalingMode::On, "1", held), (ScalingMode::DryRun, "4", "would add a server in hetzner")];
+    for (mode, limit, of_the_pool) in cases {
+        for passed in [FRESH, OLD_AFTER] {
+            let world = World::new(1024, limit, mode);
+            world.confirm_an_address();
+            let kept = world.made_and_called_in(512);
+            world.place("prj_1", 1000);
+            world.place("prj_2", 900);
+            assert_eq!(world.tick().map(|entry| entry.what).as_deref(), Some(of_the_pool));
+            assert_eq!(world.alerts().len(), usize::from(mode == ScalingMode::On));
+            drained(&world.servers, &kept.id);
+            assert!(block_on(world.servers.retire(&kept.id)).unwrap());
+            let busy = ProviderError::Unavailable("timed out".to_owned());
+            world.cloud.refuse_to_destroy(&machine_name(&kept.id), busy);
+            let clock = Arc::new(ManualClock::at(world.clock.now().as_millis()));
+            let look = || {
+                let rows = block_on(world.read_at(&clock, from_ref(&world.team))).unwrap();
+                // The next read is of the team's edge, just before the cloud is asked: its answer comes `passed` later.
+                let later = Arc::clone(&clock);
+                world.servers.after_the_next_look(move |_| later.advance(passed));
+                let autoscaling = Autoscaling { clock: &*clock, ..world.autoscaling() };
+                let again = || world.read_at(&clock, from_ref(&world.team));
+                let looked =
+                    block_on(autoscaling.tick_on(rows, again, |_| Some(&world.cloud), &test_release()))
+                        .unwrap();
+                assert_eq!(looked.failed, [""; 0], "{mode:?} after {passed:?}");
+                looked.wrote.into_iter().map(|entry| entry.what).collect::<Vec<_>>()
+            };
+            let first = look();
+            let stands = format!("retired {}, which hetzner has not destroyed yet", kept.id);
+            assert!(
+                first.len() == 1 && first[0].starts_with(&stands),
+                "{mode:?} after {passed:?}: {first:?}"
+            );
+            assert_eq!(look(), [""; 0], "{mode:?} after {passed:?}");
+            assert_eq!(world.alerts(), [""; 0], "{mode:?} after {passed:?}");
+        }
+    }
+}
+
 /// They hold every looked-at team's sealed tokens, which no line of a log may.
 #[test]
 fn rows_never_print_what_they_hold() {

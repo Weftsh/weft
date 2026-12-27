@@ -163,7 +163,7 @@ where
         };
         if !looked.changed() && scaled(&rows.accounts).is_some() {
             let weighed = async {
-                let mut rows = rows.fresh(self.clock, &again).await?;
+                let mut rows = rows.fresh_after_upkeep(self.clock, &again).await?;
                 unread = rows.bucket_unread(self.team);
                 // Another one, or none, where a person changed that in the meantime.
                 let Some((account, provider)) = scaled(&rows.accounts) else { return Ok(None) };
