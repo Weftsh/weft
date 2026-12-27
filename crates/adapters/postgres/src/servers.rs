@@ -4,7 +4,7 @@ use weft_domain::{
     AgentReport, Arch, ConnectionKey, NeedsPlan, Placement, ProjectId, ServerCap, ServerConnection, ServerId,
     ServerLabel, ServerRecord, SshTarget, Standing, TeamId, Timestamp, without_nul,
 };
-use weft_ports::{KeySeen, ServerStore, ServerStoreError};
+use weft_ports::{Heartbeat, KeySeen, ServerStore, ServerStoreError};
 
 use crate::pool::megabytes;
 use crate::server_cap::one_more;
@@ -54,16 +54,17 @@ pub(crate) fn connection(
 
 impl ServerStore for PgStores {
     /// One upsert: a known server is updated only if it is the same team's, so another team's agent changes
-    /// nothing and is told so. When its bucket went away is kept from the row while the call says it still is,
+    /// nothing and is told so. A row this statement inserted has no `xmax`, and one it updated has its own: what was
+    /// there as the statement began would call two first calls at once both the first. When its bucket went away is kept from the row while the call says it still is,
     /// and since when it says its address and its router's key as `Held::after` has it.
-    async fn seen(
+    async fn called(
         &self,
         server: &ServerId,
         team: &TeamId,
         report: &AgentReport,
         now: Timestamp,
-    ) -> Result<bool, ServerStoreError> {
-        let done = sqlx::query(
+    ) -> Result<Heartbeat, ServerStoreError> {
+        let first: Option<bool> = sqlx::query_scalar(
             "INSERT INTO servers (id, team, agent_version, first_seen, last_seen, memory_mb, address, updates_itself, \
              router_down, edge_ready, cpus, builds_ahead, router_key, plain_processes, takes_spreads, bucket_away_since, \
              bucket_away_why, address_held, address_since, router_key_held, router_key_since, router_version, arch, \
@@ -95,7 +96,7 @@ impl ServerStore for PgStores {
              THEN servers.last_seen \
              ELSE EXCLUDED.last_seen END, \
              router_key_held = COALESCE(EXCLUDED.router_key, servers.router_key_held) \
-             WHERE servers.team = EXCLUDED.team",
+             WHERE servers.team = EXCLUDED.team RETURNING xmax = 0",
         )
         .bind(server.as_str())
         .bind(team.as_str())
@@ -116,10 +117,11 @@ impl ServerStore for PgStores {
         .bind(report.arch.map(Arch::as_str))
         .bind(report.edge_address.map(|a| a.to_string()))
         .bind(report.takes_memory)
-        .execute(&self.pool)
+        .fetch_optional(&self.pool)
         .await
         .map_err(unavailable)?;
-        Ok(done.rows_affected() == 1)
+        Ok(first
+            .map_or(Heartbeat::AnotherTeams, |first| if first { Heartbeat::First } else { Heartbeat::Again }))
     }
 
     async fn list(&self, team: &TeamId) -> Result<Vec<ServerRecord>, ServerStoreError> {

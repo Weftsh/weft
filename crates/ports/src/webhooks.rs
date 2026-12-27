@@ -48,6 +48,9 @@ pub enum WebhookQueued {
 /// - `claim` hands out up to `limit` deliveries due at `now`, every team's oldest before any team's second, each
 ///   leased until `now + lease` with `tries` counting the claim. One that cannot be read holds up no other.
 /// - `end` records the claim's outcome only while the store still holds that claim's try count.
+/// - `missing` reads at once, for what happened to many teams, which of each one's own endpoints `listening` names and
+///   hold no delivery of its message, whatever became of one they do hold. Each comes with the place in `told` of what
+///   it misses, in the order of `told`. `enqueue` still decides (`specs/tla/OutageEvents.tla`).
 /// - `deliveries` lists recent rows for an endpoint, newest first, for inspection.
 ///
 /// No list fails for one row a release cannot read: that row is left out of it. An endpoint's address is read as it was
@@ -125,6 +128,13 @@ pub trait WebhookStore: Send + Sync {
         team: &TeamId,
         event: WebhookEventType,
     ) -> impl Future<Output = Result<Vec<WebhookEndpoint>, WebhookStoreError>> + Send;
+
+    /// The endpoints that listen for `event` and have yet to be queued one of `told`, each a team and a message's id.
+    fn missing(
+        &self,
+        event: WebhookEventType,
+        told: &[(&TeamId, &str)],
+    ) -> impl Future<Output = Result<Vec<(usize, WebhookEndpoint)>, WebhookStoreError>> + Send;
 }
 
 /// POSTs a signed webhook body to an HTTPS URL, connecting only to public addresses.

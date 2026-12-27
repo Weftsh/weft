@@ -132,7 +132,7 @@ pub use marketplace::MemoryMarketplace;
 pub use message_auth::TestMessageAuth;
 pub use metrics::MemoryMetrics;
 pub use networks::MemoryNetworks;
-pub use object_store::MemoryStore;
+pub use object_store::{HeldOnTo, MemoryStore};
 pub use projects::MemoryProjects;
 pub use pull_requests::FakePullRequests;
 pub use referrals::MemoryReferrals;

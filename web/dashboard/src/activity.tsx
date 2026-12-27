@@ -6,9 +6,10 @@
 // a row is one line, counted, and the operation and path the log keeps are there on hover for whoever wants them.
 
 import type { Activity as Entry } from "@weft/sdk";
-import { Badge, Card, Notice } from "@weft/ui";
+import { Badge, Card } from "@weft/ui";
 
 import { refused, runs, said, type Run } from "./activity-words.ts";
+import { NotRead } from "./old-answer.tsx";
 import { useOperation } from "./use-operation.ts";
 import { ago, at } from "./when.ts";
 
@@ -32,7 +33,7 @@ function Row({ run: { entry, times } }: { run: Run<Entry> }) {
 
 export function Activity() {
   const log = useOperation("activity.list", {});
-  if (log.error) return <Notice tone="error">{log.error.message}</Notice>;
+  if (log.error) return <NotRead read={log} what="the activity log" />;
   if (!log.data) {
     return (
       <p aria-busy="true" className="text-sm text-muted-foreground">

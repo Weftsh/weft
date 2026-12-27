@@ -116,8 +116,10 @@ Two kinds of specification live here, and both are executable.
 | `MacRuns.tla` | The runs of `.github/workflows/mac.yml` on `main`, as #1009 and #1011 build them: pushes at any moment, for ever or until they stop; GitHub's queue, where one run goes, one waits, and a newer one takes the place of the one that waits; each run ending green, red or with no Mac; and a run that no Mac took, which looks for a newer run and then, in a step of its own, starts one of `main`'s newest commit with a count one higher, up to six | **Yes**, every CI run that touches a spec: every state of `MacRunsMC` (358 of them: any number of pushes, six runs in a row), with liveness. Three broken versions must break: a run that asks for its own old commit again, one that forgets the count, and a push that ends the run that is going. `MacRunsBlindMC` (358) asks without a look, and holds too |
 | `ScenarioClouds.tla` | The cloud account a dashboard scenario connects, beside the autoscaler (`noClouds` in `web/dashboard/tests/steps/fixtures.ts`): scenarios one after another in one team, each connecting an account whose autoscaler is on and turned off a call later or left on, the test server going quiet, and passes that read the account at any time and add a server any time after, to whichever account is there by then; a server the scenario makes, removed in two steps by it or its clean-up, and passes that finish it between the two | **Yes**, every CI run that touches a spec: every state of `ScenarioCloudsMC` (122 of them), with liveness. Four naive versions must break: turning the account off and nothing else, an account that stays on after its scenario, a scenario that fails for a server a pass finished, and one that knows only the servers it removed itself |
 | `PreviewComment.tla` | The comment on a pull request that says how its preview stands (decisions 0032 and 0084; `update_comment` in `bins/control-plane/src/pull_requests.rs`): a build and both smoke reports each telling of a change at once, in any control plane, reading the newest deployment, writing the comment for as long as GitHub takes, and looking again | **Yes**, every CI run that touches a spec: every state of `PreviewCommentMC` (3,125 of them), with liveness. Two naive versions must break: each writes once, and each writes twice at most |
+| `FirstCall.tla` | A server's first call, which is the event `server_connected` (decision 0028; `ServerStore::called`, `heartbeat` in `bins/control-plane/src/http/agent.rs`): calls that name one server, of its team and of another, under way at once at any number of control planes, each writing the server's record or turned away, and sending the event if its write was the first; a stop before the send, a send that fails, and a server buried before it ever called | **Yes**, every CI run that touches a spec: every state of `FirstCallMC` (three calls of one team, two of another), with liveness. Two naive versions must break: looking for the record and writing it in two steps, and sending before it is known whose the server is |
 | `TeamActive.tla` | The event that says a team still runs an app, once a UTC day (decision 0028; `crates/application/src/team_active.rs`, `bins/control-plane/src/team_active.rs`): control planes looking at one team with no lock between them, each reading whether it is active and which day it is, taking the day in the store in one step and sending; midnight, the store dropping what was taken a day ago, a stop or a send that fails between any two steps; the team turning active and not | **Yes**, every CI run that touches a spec: every state of `TeamActiveMC` (39,076 of them: two control planes, three days, two stops), with liveness. Three naive versions must break: what was sent kept in the process alone, looking for the day and writing it in two steps, and sending after midnight what was taken before it |
 | `TestPorts.tla` | The ports that copies of one test pick when they run at the same time on one machine (`tools/lib/e2e-up_test.py`, held to it by its `test_copies_that_begin_at_the_same_number_never_have_a_port_in_common` and `test_no_port_is_picked_while_another_test_may_be_starting_a_program`): each copy going through the blocks of numbers once from any of them, binding a block's mark, binding each port of it and letting it go; then its tests side by side, using a port and letting go of it again, and starting programs that have the copy's sockets for a moment; or ending at any moment | **Yes**, every CI run that touches a spec: every state of `TestPortsMC` (19,256 of them: two copies, three ports each, and just the blocks for them), with every copy getting its ports. Four naive versions must break: picking a port with no mark, letting go of the mark once a port was looked at, blocks that begin at any number, and picking ports while the tests start programs |
+| `OutageEvents.tla` | The event `server.offline`, queued once for each webhook that listens (decision 0236; `servers_offline` in `bins/control-plane/src/hooks.rs`, `emit_missing` in `crates/application/src/webhooks_deliver.rs`, `missing` and `enqueue` of both stores): servers going offline while control planes look with no lock between them, each look reading at once which events the webhook misses and then queueing those one by one, each judged again as the webhook's row is held; deliveries ending, a person turning the webhook on and off, and looks that end on the way | **Yes**, every CI run that touches a spec: every state of `OutageEventsMC` (14,232 of them: two control planes, three outages, room for two deliveries, two looks that end on the way), with liveness, deadlock checking on. Five naive versions must break: queueing what the read found without asking again, not asking again whether there is room, taking an event whose delivery ended for missing, reading for a webhook that does not listen, and asking about an outage at the first look alone |
 
 ## What `Idempotency` claims
 
@@ -2451,6 +2453,22 @@ Taken as given: GitHub takes a write before it answers it, and answers. One that
 that is stopped or refused before it looks again, leaves the comment as it was until the branch is next told of. Not
 modelled: two first comments added at the same moment, which decision 0032 accepts.
 
+## What `FirstCall` claims
+
+- `OnceAServer`: however many calls arrive at once, one at most says that the server connected.
+- `OnlyItsTeams`: it is said for the team the server is, never by a call that was turned away.
+- `AnotherTeamsWritesNothing`, `StaysItsTeams`: a call that names another team's server writes nothing, and a server that
+  has a team stays that team's.
+- `SaidInTheEnd`: every call is answered, and a server that called is said to have connected, unless the event was lost or
+  its team had buried it before.
+
+`FirstCallMC.must-fail-twosteps.cfg` is the heartbeat until #1062: it looked for the server among its team's and then wrote,
+so two first calls that both found none both said so. One statement that asks what was there as it began is the same: the
+store answers from the write itself. `FirstCallMC.must-fail-unasked.cfg` says so before it is known whose the server is.
+
+Taken as given: a server's record is never deleted, only retired. The server store's contract holds both stores to it, and
+`a_call_that_waited_for_the_first_ones_write_is_not_the_first_too` holds a first write open while another call waits for it.
+
 ## What `TeamActive` claims
 
 - `AtMostOneADay`: however many control planes look, stop and start again, no two events of a team carry one day.
@@ -2485,3 +2503,22 @@ port that was looked at, and it is refused.
 Not modelled: other programs, which take none of these numbers unless a person has them do so; what a killed copy started and
 left running, which may hold a port of its for a moment more; and a port that a test itself listens on, which a program
 started meanwhile has too, as no test binds a port again after letting go of it.
+
+## What `OutageEvents` claims
+
+- `QueuedOnce`: however many control planes look, and whatever became of its delivery, an outage's event is queued once for
+  a webhook.
+- `WithinMost`: no more deliveries wait for a webhook than may.
+- `OnlyWhoListens`: a webhook that never listened during an outage is not told of it.
+- `QueuedInTheEnd`: an outage is queued for a webhook that goes on listening, though the store failed, a control plane
+  stopped or there was no room at first.
+
+The one read says only what to ask for: `enqueue` decides. `OutageEventsMC.must-fail-trusting.cfg` queues what the read
+found, and two that read at once both do. `OutageEventsMC.must-fail-roomy.cfg` does not ask again whether there is room.
+`OutageEventsMC.must-fail-waiting.cfg` looks only at deliveries that wait, and sends an event again once it was sent.
+`OutageEventsMC.must-fail-deaf.cfg` reads for webhooks that are off. `OutageEventsMC.must-fail-once.cfg` has the first look
+alone ask, and a store that fails then loses the event for good.
+
+Not modelled: the hour after which an outage is no longer asked about, and an endpoint's oldest ended deliveries being
+forgotten past a hundred ("What is left" in decision 0236); a webhook that is removed, whose deliveries go with it; and
+more than one webhook, since nothing of one is read for another (the store's contract holds that).

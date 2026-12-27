@@ -2,7 +2,7 @@
 //! look at a production and a keep each take as long as the test says. The same on a real database is
 //! `http/database_trips_uptime_places_tests.rs`.
 
-use std::sync::Mutex as Shared;
+use std::sync::{Arc, Mutex as Shared};
 
 use weft_domain::TeamId;
 
@@ -43,13 +43,6 @@ fn a_check_starts_only_while_it_and_all_that_are_under_way_can_still_be_kept() {
     }
 }
 
-#[test]
-fn two_of_ten_connections_are_a_passs_and_one_of_fewer() {
-    let most = |connections| UptimePlaces::among(connections).most;
-    assert_eq!([5, 9, 10, 40].map(most), [1, 1, 2, 2]);
-    assert_eq!(UptimePlaces::default().most, 2);
-}
-
 /// A production: whose it is, how long it takes to answer, and how long what is found takes to keep.
 #[derive(Clone, Copy)]
 struct Production {
@@ -77,7 +70,7 @@ impl Minute {
 /// A pass over `productions` in two places, a claim taking `claims`, on a clock that moves on as nothing else does.
 async fn pass_over(productions: Vec<Production>, claims: Duration) -> Minute {
     let began = Instant::now();
-    let pass = Arc::new(Pass::begin(&UptimePlaces::default(), began));
+    let pass = Arc::new(Pass::begin(&Places::default(), began));
     let (turns, said) = (TeamTurns::new(64, 500), Arc::new(Shared::new(Vec::new())));
     let due = productions.into_iter().map(|one| (TeamId::parse(&format!("team_{}", one.team)).unwrap(), one));
     let checks = each_team_in_turn(due.collect(), |(id, _)| id).into_iter().map(|(id, production)| {
@@ -184,12 +177,11 @@ fn the_first_of_each_team_comes_before_any_teams_second_and_else_they_stay_as_th
 /// Its check is over as it is dropped, however it ended: nothing is reckoned for it any more, and its place is free.
 #[tokio::test(start_paused = true)]
 async fn a_check_given_up_after_its_claim_is_no_longer_under_way() {
-    let (pass, team) =
-        (Pass::begin(&UptimePlaces::among(5), Instant::now()), TeamId::parse("team_shop").unwrap());
+    let (pass, team) = (Pass::begin(&Places::among(5), Instant::now()), TeamId::parse("team_shop").unwrap());
     let (under_way, claimed) =
         pass.claim(&team, async { Err::<(), _>("the database is away") }).await.unwrap();
     assert!(claimed.is_err());
-    assert_eq!((pass.pace.borrow().under_way, pass.places.free.available_permits()), (1, 1));
+    assert_eq!((pass.pace.borrow().under_way, pass.places.free()), (1, 1));
     drop(under_way);
     assert_eq!(pass.pace.borrow().under_way, 0);
 }

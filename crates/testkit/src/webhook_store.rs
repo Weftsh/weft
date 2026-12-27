@@ -8,7 +8,7 @@ use weft_domain::{
 };
 use weft_ports::{WebhookMessage, WebhookQueued, WebhookStore};
 
-fn team(name: &str) -> TeamId {
+pub(crate) fn team(name: &str) -> TeamId {
     TeamId::parse(name).unwrap()
 }
 
@@ -16,14 +16,14 @@ fn id(name: &str) -> WebhookEndpointId {
     WebhookEndpointId::parse(name).unwrap()
 }
 
-fn at(seconds: u64) -> Timestamp {
+pub(crate) fn at(seconds: u64) -> Timestamp {
     Timestamp::from_millis(1_000_000 + seconds * 1_000)
 }
 
 /// The most that may wait for one endpoint in these cases.
 const MOST: usize = 300;
 
-async fn queue_event(
+pub(crate) async fn queue_event(
     store: &impl WebhookStore,
     hook: &WebhookEndpoint,
     event: WebhookEventType,
@@ -38,7 +38,7 @@ async fn queue(store: &impl WebhookStore, hook: &WebhookEndpoint, msg_id: &str, 
     queue_event(store, hook, WebhookEventType::DeploySucceeded, msg_id, due).await
 }
 
-fn endpoint(of: &str, name: &str, events: &[WebhookEventType], enabled: bool) -> WebhookEndpoint {
+pub(crate) fn endpoint(of: &str, name: &str, events: &[WebhookEventType], enabled: bool) -> WebhookEndpoint {
     WebhookEndpoint {
         id: id(name),
         team: team(of),

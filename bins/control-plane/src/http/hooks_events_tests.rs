@@ -7,7 +7,7 @@ use std::time::Duration;
 use axum::Router;
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
-use weft_adapter_fakes::{CannedProbe, ManualClock, MemoryWebhookPoster};
+use weft_adapter_fakes::{CannedProbe, ManualClock, MemoryWebhookPoster, RecordingControlPlaneLog};
 use weft_application::BuildPolicy;
 use weft_domain::{
     AgentReport, ServerHygiene, ServerId, ServerLabel, TeamId, Timestamp, UnattendedStanding,
@@ -16,6 +16,8 @@ use weft_domain::{
 use weft_ports::{Clock, DeploymentStore, HygieneStore, ServerStore};
 
 use super::tests::{State, agent, authed, state};
+use crate::posthog_logs::send_on;
+use crate::telemetry::subscriber;
 
 const POLICY: BuildPolicy = BuildPolicy { lease: Duration::from_secs(30), max_attempts: 2, max_renewals: 2 };
 
@@ -213,6 +215,33 @@ async fn an_outage_marked_told_with_its_event_not_queued_is_queued_by_the_next_l
     clock.advance(Duration::from_secs(61));
     crate::offline::look_at_every_server(&state, &probe).await.unwrap();
     assert_eq!(told(&app).await, ["server.offline"; 2], "another outage is another event");
+}
+
+/// The read of who misses the event failed: that look queues nothing and says so, and the next one queues it.
+#[tokio::test]
+async fn an_outage_whose_webhooks_could_not_be_read_is_logged_and_queued_by_the_next_look() {
+    let (app, state, clock) = shop_told_of(&["server.offline"]).await;
+    claimed(&app, "srv_1").await;
+    clock.advance(Duration::from_secs(61));
+    let look = async || {
+        let (subscriber, _events, switch) = subscriber();
+        let kept = switch.on(tracing::Level::WARN).unwrap();
+        let here = tracing::subscriber::set_default(subscriber);
+        crate::offline::look_at_every_server(&state, &CannedProbe::default()).await.unwrap();
+        // The last holds on the lines: `send_on` ends once they are sent.
+        drop((here, switch));
+        let log = RecordingControlPlaneLog::default();
+        send_on(kept, log.clone()).await;
+        log.sent().iter().map(|line| format!("{} {:?}", line.message(), line.fields())).collect::<Vec<_>>()
+    };
+    state.webhooks.refuse_messages(true);
+    let said = look().await;
+    assert!(said.len() == 1 && said[0].starts_with("a webhook's event was not queued"), "{said:?}");
+    assert!(said[0].contains("connection reset"), "{said:?}");
+    assert_eq!(told(&app).await, [""; 0]);
+    state.webhooks.refuse_messages(false);
+    assert_eq!(look().await, [""; 0]);
+    assert_eq!(told(&app).await, ["server.offline"]);
 }
 
 /// The event could be asked for, and nothing raised it: a server needed attention and nobody was told.

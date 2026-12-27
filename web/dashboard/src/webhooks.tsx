@@ -9,6 +9,7 @@ import { Badge, Button, Card, CheckboxField, Command, Confirm, Notice, TextField
 import { useState, type FormEvent } from "react";
 
 import { asApiError } from "./api-error.ts";
+import { NotRead } from "./old-answer.tsx";
 import { Reveal } from "./reveal.tsx";
 import { useOperation } from "./use-operation.ts";
 import { ago, at } from "./when.ts";
@@ -98,9 +99,15 @@ function AddEndpoint({ onCreated }: { onCreated: (made: WebhookCreated) => void 
   );
 }
 
-function Deliveries({ id }: { id: string }) {
+function Deliveries({ id, url }: { id: string; url: string }) {
   const list = useOperation("webhooks.deliveries", { id });
-  if (list.error) return <Notice tone="error">{list.error.message}</Notice>;
+  if (list.error) {
+    return (
+      <div className="border-t border-border px-4 py-2">
+        <NotRead read={list} what={`the deliveries for ${url}`} />
+      </div>
+    );
+  }
   if (!list.data) {
     return (
       <p aria-busy="true" className="border-t border-border px-4 py-2 text-xs text-muted-foreground">
@@ -258,7 +265,7 @@ function Row({
           {error}
         </p>
       ) : null}
-      {open ? <Deliveries key={refresh} id={hook.id} /> : null}
+      {open ? <Deliveries key={refresh} id={hook.id} url={hook.url} /> : null}
     </li>
   );
 }
@@ -311,7 +318,7 @@ export function Webhooks() {
       {secrets.map((shown) => (
         <SecretOnce key={shown.secret} url={shown.url} secret={shown.secret} rotated={shown.rotated} />
       ))}
-      {list.error ? <Notice tone="error">{list.error.message}</Notice> : null}
+      <NotRead read={list} what="the webhooks" />
       {said ? <Notice>{said}</Notice> : null}
       {!list.data && !list.error ? (
         <p aria-busy="true" className="text-sm text-muted-foreground">

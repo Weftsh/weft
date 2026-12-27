@@ -93,7 +93,7 @@ await step("one that stops in the moment a build is reported leaves no deploymen
       setTimeout(() => cut(stop("SIGKILL")), after);
     };
     const one = id(await quietly(() => deployed()));
-    await Promise.race([cutting, sleep(90_000 * PATIENCE).then(() => { throw new Error("no build was reported"); })]);
+    await Promise.race([cutting, sleep(90_000 * PATIENCE).then(() => { throw new Error(`no build was reported within ${90 * PATIENCE} s`); })]);
     stop = await start("cutoff", env);
     const ended = await quietly(() => ends(one, fails ? "failed" : "ready"));
     if (fails) includes(ended.error ?? "", "9", "why it failed");

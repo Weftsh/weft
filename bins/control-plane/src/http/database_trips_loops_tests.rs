@@ -4,6 +4,8 @@
 
 #[path = "database_trips_loops_passes_tests.rs"]
 mod passes;
+#[path = "database_trips_loops_reputation_tests.rs"]
+mod reputation;
 
 use std::collections::BTreeSet;
 use std::future::ready;
@@ -49,15 +51,15 @@ const LOOPS: [Row; 21] = [
     ("SSH keys given up", [1, 1, 1], None),
     ("deleted branches' previews", [1, 1, 1], None),
     ("moves", [7, 7, 7], None),
-    ("servers' standing", [8, 204, 32], Some(1233)),
+    ("servers' standing", [3, 3, 3], None),
     ("alerts", [1, 1, 1], None),
     ("active teams", [20, 118, 92], Some(1234)),
     ("webhooks", [5, 5, 5], None),
     ("failover", [4, 4, 4], None),
     ("uptime", [8, 8, 8], None),
-    ("reputation", [4, 102, 12], Some(1235)),
+    ("reputation", [4, 4, 4], None),
     ("secret key's pass", [8, 8, 8], None),
-    ("names", [18, 214, 50], Some(1236)),
+    ("names", [14, 14, 14], None),
 ];
 
 /// Each loop that needs no number, and why.

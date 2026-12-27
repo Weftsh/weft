@@ -9,13 +9,22 @@ use regex_lite::Regex;
 use crate::agent_reading::is_a_flow;
 use crate::scan::strip_hash_comments;
 
-/// `date` as a command, and its words up to the end of the command.
-const ASKED: &str = r#"(?:^|[^\w.-])(date)\s((?:"[^"\n]*"|'[^'\n]*'|\\[\s\S]|[^;|&)`"'\\\n])*)"#;
+/// `date` as a command.
+const ASKED: &str = r"(?:^|[^\w.-])(date)\s";
+/// A piece of its words, up to the end of the command: the `)` of a substitution among them does not end it.
+const WORD: &str = r#"[$<]\((?:[^()\n]|\([^()\n]*\))*\)|"[^"\n]*"|'[^'\n]*'|\\[\s\S]|[^;|&)`"'\\\n]"#;
+/// One more where no backtick starts the command: a pair of them is a substitution there, and not its end.
+const IN_BACKTICKS: &str = r"`[^`\n]*`";
 /// A format with a width before its `N`.
 const WITH_A_WIDTH: &str = r"\+[\s\S]*%[-_0^#+]*[0-9]+N";
 
 pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
-    let (Ok(asked), Ok(with_a_width)) = (Regex::new(ASKED), Regex::new(WITH_A_WIDTH)) else {
+    let (Ok(asked), Ok(words), Ok(words_with_backticks), Ok(with_a_width)) = (
+        Regex::new(ASKED),
+        Regex::new(&format!("^(?:{WORD})*")),
+        Regex::new(&format!("^(?:{IN_BACKTICKS}|{WORD})*")),
+        Regex::new(WITH_A_WIDTH),
+    ) else {
         return vec!["xtask/src/date_millis.rs: one of its patterns is no regular expression".to_owned()];
     };
     let mut problems = Vec::new();
@@ -26,10 +35,18 @@ pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
         }
         // A flow is read whole: a `#` starts a heading there.
         let code = if is_a_flow(file) { text } else { strip_hash_comments(&text) };
-        for command in asked.captures_iter(&code) {
-            let (Some(name), Some(words)) = (command.get(1), command.get(2)) else { continue };
-            if with_a_width.is_match(words.as_str()) {
-                let line = 1 + code.get(..name.start()).unwrap_or_default().matches('\n').count();
+        let mut from = 0;
+        while let Some(command) = asked.captures_at(&code, from) {
+            let (Some(whole), Some(name)) = (command.get(0), command.get(1)) else { break };
+            let before = code.get(..name.start()).unwrap_or_default();
+            let in_backticks =
+                before.chars().rev().take_while(|c| *c != '\n').filter(|c| *c == '`').count() % 2 == 1;
+            let words = if in_backticks { &words } else { &words_with_backticks };
+            let words =
+                words.find(code.get(whole.end()..).unwrap_or_default()).map_or("", |words| words.as_str());
+            from = whole.end() + words.len();
+            if with_a_width.is_match(words) {
+                let line = 1 + before.matches('\n').count();
                 problems.push(format!(
                     "{file}:{line}: Ubuntu 26.04's `date` prints 7 ms as `700` for `%3N`, and so for any `%<digits>N`. \
                      For milliseconds take `now=$(date +%s%N)` and `${{now%??????}}`"

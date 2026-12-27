@@ -12,41 +12,12 @@ import { Deployments } from "./deployments.tsx";
 import { projectHref, TABS, type Tab } from "./links.ts";
 import { LiveUrl } from "./live-url.tsx";
 import type { Period } from "./metrics-periods.ts";
+import { NotRead } from "./old-answer.tsx";
 import { PrivateAddress } from "./private-address.tsx";
 import { Shell } from "./session.tsx";
-import { Access, Domains, Jobs, Logs, Metrics, Settings, Variables } from "./tab-code.ts";
-import { standing } from "./uptime-words.ts";
+import { Access, Domains, Jobs, Logs, Metrics, Settings, Uptime, Variables } from "./tab-code.ts";
 import { useAsked } from "./use-asked.ts";
 import { useOperation } from "./use-operation.ts";
-
-/** Whether Weft's checks from outside find production up, beside its address; nothing before the first. */
-function Uptime({ name }: { name: string }) {
-  const uptime = useOperation("uptime.get", { name });
-  const said = uptime.data ? standing(uptime.data) : undefined;
-  if (!said) return null;
-  if (!said.detail) {
-    return (
-      <span title={said.title}>
-        <Badge tone={said.tone}>{said.text}</Badge>
-      </span>
-    );
-  }
-  // Down: a button anyone can tap, click or reach by keyboard to read since when, in their time zone, and why.
-  return (
-    <details className="inline-block">
-      <summary
-        title={said.title}
-        aria-label={`${said.text}: show why`}
-        className="inline-flex cursor-pointer py-px list-none rounded-full focus-visible:outline-2 [&::-webkit-details-marker]:hidden"
-      >
-        <Badge tone={said.tone}>{said.text} ▾</Badge>
-      </summary>
-      <p role="note" className="mt-1 max-w-xs rounded-md border bg-background p-2 text-xs text-foreground">
-        {said.detail}
-      </p>
-    </details>
-  );
-}
 
 /** Which code it is, and where production serves it: an address only once one does. */
 function Facts({ project }: { project: Project }) {
@@ -119,10 +90,11 @@ function Tabbed({ project, tab, period, reload }: { project: Project; tab: Tab; 
 const TAB_ROOM = "min-h-[calc(100dvh-16rem)] sm:min-h-96";
 
 function Opened({ name, tab, period }: { name: string; tab: Tab; period: Period }) {
-  const { data: project, error, reload } = useOperation("projects.get", { name });
+  const read = useOperation("projects.get", { name });
+  const { data: project, reload } = read;
   // The Jobs tab only once there is a job to show; the tab reads the same answer, so this costs no second read.
   const hasJobs = (useOperation("jobs.list", { name }, undefined, { drawn: false }).data?.jobs.length ?? 0) > 0;
-  if (error) return <Notice tone="error">{error.message}</Notice>;
+  if (read.error) return <NotRead read={read} what={name} />;
   const tabs = TABS.filter((t) => t.id !== "jobs" || tab === "jobs" || hasJobs).map((t) => ({
     id: t.id,
     label: t.label,

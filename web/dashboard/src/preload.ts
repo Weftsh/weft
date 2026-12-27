@@ -21,6 +21,7 @@ import {
   Settings,
   TeamStorage,
   Tokens,
+  Uptime,
   Variables,
   Webhooks,
 } from "./tab-code.ts";
@@ -31,6 +32,7 @@ import { preload } from "./use-operation.ts";
 function project(name: string, { tab, period }: Asked): void {
   preload("projects.get", { name });
   preload("uptime.get", { name });
+  Uptime.preload();
   // Whether it has a Jobs tab.
   preload("jobs.list", { name });
   switch (tab) {

@@ -137,7 +137,7 @@ function Servers() {
         )}
       </Reveal>
       {said ? <Notice>{said}</Notice> : null}
-      {list && (listed || servers.error) ? <Old of={going} what="This list is" /> : null}
+      {list && (listed || servers.error) ? <Old of={going} what="This list is" reads="the servers" /> : null}
       {list && listed ? (
         <ServerList
           servers={listed}
