@@ -1,7 +1,7 @@
 //! Static gate: no `*.py` under `tools/` may use what Python 3.10 brought. A Mac's own python3 is 3.9, and only the
 //! `mac` job ran those scripts there; when that runner never came, Linux stayed green with `zip(..., strict=True)`
-//! (decision 1570, the fix in e3da1a28). `ast.parse(..., feature_version=(3, 9))` catches new syntax; a walk catches the
-//! runtime APIs that still parse.
+//! (decision 1570, the fix in e3da1a28). The checker refuses newer syntax by how 3.9 reads the source, and a short list of
+//! newer library calls that still parse.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -38,7 +38,7 @@ pub(crate) fn shape(root: &Path) -> Vec<String> {
     }
 }
 
-/// Every `*.py` under `tools/`, deepest first only by path sort.
+/// Every `*.py` under `tools/`, sorted by path.
 fn list_python(root: &Path) -> Result<Vec<PathBuf>, String> {
     let dir = root.join("tools");
     if !dir.is_dir() {

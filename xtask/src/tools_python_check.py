@@ -4,50 +4,37 @@ from __future__ import annotations
 
 import ast
 import io
+import re
 import sys
 import tokenize
 
 # Names that make `X | Y` look like a PEP 604 type union, not integer/flag bitwise OR.
 TYPE_NAMES = frozenset(
-    {
-        "Any",
-        "Callable",
-        "ClassVar",
-        "Dict",
-        "Final",
-        "FrozenSet",
-        "Iterable",
-        "Iterator",
-        "List",
-        "Literal",
-        "Mapping",
-        "None",
-        "Optional",
-        "Sequence",
-        "Set",
-        "Tuple",
-        "Type",
-        "Union",
-        "bool",
-        "bytearray",
-        "bytes",
-        "complex",
-        "dict",
-        "float",
-        "frozenset",
-        "int",
-        "list",
-        "memoryview",
-        "object",
-        "range",
-        "set",
-        "str",
-        "tuple",
-        "type",
-    }
+    """
+    Any Callable ClassVar Dict Final FrozenSet Iterable Iterator List Literal Mapping None Optional
+    Sequence Set Tuple Type Union bool bytearray bytes complex dict float frozenset int list
+    memoryview object range set str tuple type
+    """.split()
 )
 
 DATACLASS_KW = frozenset({"slots", "kw_only", "match_args"})
+
+# Python 3.12 reads an f-string as tokens of its own. Before that it was one string, and the parser of 3.9 to 3.11
+# refuses by itself what 3.12 brought.
+FSTRING_START = getattr(tokenize, "FSTRING_START", None)
+FSTRING_MIDDLE = getattr(tokenize, "FSTRING_MIDDLE", None)
+FSTRING_END = getattr(tokenize, "FSTRING_END", None)
+FSTRING_MESSAGE = (
+    "this f-string needs PEP 701 (Python 3.12+), a Mac's Python is 3.9: inside `{...}` use another "
+    "quote than the string's own, and no backslash, comment, line break or format in a format"
+)
+
+# A string as 3.9's tokenizer reads it: up to the first delimiter with no backslash before it.
+ORDINARY_STRING = re.compile(
+    r"""[A-Za-z]*(?:\"{3}(?:[^\\]|\\.)*?\"{3}|'{3}(?:[^\\]|\\.)*?'{3}"""
+    r"""|\"(?:[^\n\"\\]|\\.)*\"|'(?:[^\n'\\]|\\.)*')""",
+    re.DOTALL,
+)
 
 
 def main(paths: list[str]) -> int:
@@ -59,7 +46,12 @@ def main(paths: list[str]) -> int:
             print(f"{path}: cannot be read: {error}")
             problems += 1
             continue
-        for line, message in of(path, source):
+        try:
+            found = of(path, source)
+        except (ValueError, MemoryError) as error:
+            # CPython's own faults: `f"{x:{y=}}"` in ast, some `=` over two lines in 3.14's tokenize.
+            found = [(1, f"this python3 cannot take the file apart ({error!r}): write out what an f-string's `=` does")]
+        for line, message in found:
             print(f"{path}:{line}: {message}")
             problems += 1
     return 1 if problems else 0
@@ -68,12 +60,6 @@ def main(paths: list[str]) -> int:
 def of(path: str, source: str) -> list[tuple[int, str]]:
     try:
         tree = ast.parse(source, filename=path, feature_version=(3, 9))
-    except TypeError:
-        # Python before 3.8 has no feature_version; parse as that interpreter allows.
-        try:
-            tree = ast.parse(source, filename=path)
-        except SyntaxError as error:
-            return [(error.lineno or 1, syntax_message(error))]
     except SyntaxError as error:
         return [(error.lineno or 1, syntax_message(error))]
     return walk(source, tree, has_future_annotations(tree))
@@ -107,7 +93,7 @@ def has_future_annotations(tree: ast.AST) -> bool:
 
 def walk(source: str, tree: ast.AST, postponed: bool) -> list[tuple[int, str]]:
     found: list[tuple[int, str]] = []
-    found.extend(pep701_fstrings(source, tree))
+    found.extend(newer_in_source(source, tree))
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and node.module == "itertools":
             for alias in node.names:
@@ -145,24 +131,13 @@ def walk(source: str, tree: ast.AST, postponed: bool) -> list[tuple[int, str]]:
                     "int.bit_count is Python 3.10+, a Mac's Python is 3.9: bin(n).count(\"1\")",
                 )
             )
-        if isinstance(node, ast.Subscript) and pep646_subscript(source, node):
+        if isinstance(node, ast.arg) and isinstance(node.annotation, ast.Starred):
             found.append(
                 (
                     node.lineno,
-                    "a[*b] is Python 3.11+, a Mac's Python is 3.9: index without starring, or "
-                    "build the key another way",
+                    "`*args: *Ts` is Python 3.11+, a Mac's Python is 3.9: annotate without the star",
                 )
             )
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            for annotation in signature_annotations(node):
-                if contains_starred(annotation):
-                    found.append(
-                        (
-                            annotation.lineno,
-                            "*Ts in an annotation is Python 3.11+, a Mac's Python is 3.9: "
-                            "annotate without the star, or use typing constructs 3.9 has",
-                        )
-                    )
         if isinstance(node, ast.Assign):
             found.extend(of_type_alias(node))
     if not postponed:
@@ -179,125 +154,91 @@ def walk(source: str, tree: ast.AST, postponed: bool) -> list[tuple[int, str]]:
     return found
 
 
-def pep701_fstrings(source: str, tree: ast.AST) -> list[tuple[int, str]]:
-    """Reject f-string forms PEP 701 added that still parse under feature_version=(3, 9)."""
+def newer_in_source(source: str, tree: ast.AST) -> list[tuple[int, str]]:
+    """Newer syntax that a newer parser takes under feature_version=(3, 9), told by how 3.9 reads the source."""
+    # Not splitlines(): a form feed ends no line for Python.
+    lines = source.split("\n")
+    starts = [0]
+    for line in lines:
+        starts.append(starts[-1] + len(line) + 1)
+
+    def offset(at: tuple[int, int]) -> int:
+        return starts[at[0] - 1] + at[1]
+
     found: list[tuple[int, str]] = []
-    message = (
-        "this f-string needs PEP 701 (Python 3.12+), a Mac's Python is 3.9: use a different "
-        "quote inside `{...}`, avoid backslashes, comments and newlines in the expression"
-    )
+    brackets: list[str] = []
+    # The innermost open bracket at each token, by the position `ast` gives (columns in UTF-8 bytes).
+    inside: dict[tuple[int, int], str] = {}
+    fstrings: list[FString] = []
+    for token in tokenize.generate_tokens(io.StringIO(source).readline):
+        row, column = token.start
+        if row <= len(lines):
+            inside[(row, len(lines[row - 1][:column].encode()))] = brackets[-1] if brackets else ""
+        if token.type == tokenize.OP and token.string in ("(", "[", "{"):
+            brackets.append(token.string)
+        elif token.type == tokenize.OP and token.string in (")", "]", "}") and brackets:
+            brackets.pop()
+        elif token.type == FSTRING_START:
+            fstrings.append(FString(row, offset(token.start)))
+        elif token.type == tokenize.COMMENT and fstrings:
+            fstrings[-1].comment = True
+        elif token.type == FSTRING_MIDDLE:
+            fstrings[-1].literals.append((offset(token.start), offset(token.end)))
+        elif token.type == FSTRING_END:
+            fstring = fstrings.pop()
+            if fstring.is_newer(source, offset(token.end)):
+                found.append((fstring.line, FSTRING_MESSAGE))
     for node in ast.walk(tree):
-        if not isinstance(node, ast.JoinedStr):
+        if isinstance(node, ast.FormattedValue) and any(fields_in(field.format_spec) for field in fields_in(node.format_spec)):
+            found.append((node.lineno, FSTRING_MESSAGE))
+        if not isinstance(node, ast.Subscript):
             continue
-        segment = ast.get_source_segment(source, node)
-        if segment is None:
-            continue
-        quote, triple = fstring_delimiter(segment)
-        if quote is None:
-            continue
-        for child in node.values:
-            if not isinstance(child, ast.FormattedValue):
+        for item in node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]:
+            if inside.get((item.lineno, item.col_offset)) != "[":
                 continue
-            expr = ast.get_source_segment(source, child.value)
-            if expr is None:
-                continue
-            if "\\" in expr:
-                found.append((child.lineno, message))
-                continue
-            if not triple and quote in expr:
-                found.append((child.lineno, message))
-                continue
-            if not triple and "\n" in expr:
-                found.append((child.lineno, message))
-                continue
-            if expression_has_comment(expr):
-                found.append((child.lineno, message))
+            if isinstance(item, ast.Starred):
+                found.append(
+                    (
+                        item.lineno,
+                        "a[*b] is Python 3.11+, a Mac's Python is 3.9: write the tuple's own "
+                        "parentheses, a[(*b,)]",
+                    )
+                )
+            elif isinstance(item, ast.NamedExpr):
+                found.append(
+                    (
+                        item.lineno,
+                        "a[x := y] is Python 3.10+, a Mac's Python is 3.9: a[(x := y)]",
+                    )
+                )
     return found
 
 
-def fstring_delimiter(segment: str) -> tuple[str | None, bool]:
-    i = 0
-    while i < len(segment) and segment[i] in "fFrRbBuU":
-        i += 1
-    if i >= len(segment):
-        return None, False
-    if segment.startswith('"""', i) or segment.startswith("'''", i):
-        return segment[i : i + 3], True
-    if segment[i] in "\"'":
-        return segment[i], False
-    return None, False
+class FString:
+    """One f-string while its tokens are read. Python 3.12 and later alone give those tokens."""
+
+    def __init__(self, line: int, start: int) -> None:
+        self.line = line
+        self.start = start
+        self.literals: list[tuple[int, int]] = []
+        self.comment = False
+
+    def is_newer(self, source: str, end: int) -> bool:
+        # To 3.9 an f-string is first one ordinary string: it ends at the first delimiter, whatever is in braces.
+        ordinary = ORDINARY_STRING.match(source, self.start)
+        if ordinary is None or ordinary.end() != end:
+            return True
+        # Then what is in braces may hold no comment and no backslash, not even in a string of its own.
+        at, fields = self.start, []
+        for start, stop in self.literals:
+            fields.append(source[at:start])
+            at = stop
+        fields.append(source[at:end])
+        return self.comment or any("\\" in field for field in fields)
 
 
-def expression_has_comment(expr: str) -> bool:
-    try:
-        for tok in tokenize.generate_tokens(io.StringIO(expr).readline):
-            if tok.type == tokenize.COMMENT:
-                return True
-    except tokenize.TokenError:
-        return True
-    return False
-
-
-def pep646_subscript(source: str, node: ast.Subscript) -> bool:
-    """True for `a[*b]` / `a[b, *c]`. False for `a[(*b,)]`, which 3.9 already allows."""
-    if not starred_slice(node.slice):
-        return False
-    full = ast.get_source_segment(source, node)
-    if full is None:
-        return True
-    start, end = full.find("["), full.rfind("]")
-    if start < 0 or end < 0 or end <= start:
-        return True
-    return bare_star_unpack(full[start + 1 : end])
-
-
-def starred_slice(slice_node: ast.AST) -> bool:
-    if isinstance(slice_node, ast.Starred):
-        return True
-    return isinstance(slice_node, ast.Tuple) and any(
-        isinstance(elt, ast.Starred) for elt in slice_node.elts
-    )
-
-
-def bare_star_unpack(inside: str) -> bool:
-    """A `*` that unpacks at the top level of a subscript, not `b*c` or `(*b,)`."""
-    try:
-        tokens = list(tokenize.generate_tokens(io.StringIO(inside).readline))
-    except tokenize.TokenError:
-        return True
-    depth = 0
-    expect_operand = True
-    for tok in tokens:
-        if tok.type in (
-            tokenize.NL,
-            tokenize.NEWLINE,
-            tokenize.INDENT,
-            tokenize.DEDENT,
-            tokenize.ENCODING,
-            tokenize.ENDMARKER,
-            tokenize.COMMENT,
-        ):
-            continue
-        if tok.type == tokenize.OP:
-            if tok.string in "([{":
-                depth += 1
-                expect_operand = True
-            elif tok.string in ")]}":
-                depth = max(0, depth - 1)
-                expect_operand = False
-            elif tok.string == "," and depth == 0:
-                expect_operand = True
-            elif tok.string == "*" and depth == 0 and expect_operand:
-                return True
-            else:
-                expect_operand = True
-            continue
-        expect_operand = False
-    return False
-
-
-def contains_starred(node: ast.AST) -> bool:
-    return any(isinstance(child, ast.Starred) for child in ast.walk(node))
+def fields_in(spec: ast.AST | None) -> list[ast.FormattedValue]:
+    return [value for value in getattr(spec, "values", []) if isinstance(value, ast.FormattedValue)]
 
 
 def of_call(node: ast.Call) -> list[tuple[int, str]]:
@@ -375,7 +316,8 @@ def looks_like_type_union(node: ast.AST) -> bool:
     if isinstance(node, ast.Constant) and node.value is None:
         return True
     if isinstance(node, ast.Attribute):
-        return node.attr in TYPE_NAMES
+        # `typing.Any`, and not `self.set | other.set`.
+        return isinstance(node.value, ast.Name) and node.value.id == "typing" and node.attr in TYPE_NAMES
     if isinstance(node, ast.Subscript):
         return looks_like_type_union(node.value)
     return False

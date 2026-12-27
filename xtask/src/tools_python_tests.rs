@@ -67,21 +67,67 @@ fn refuses_match_and_runtime_apis() {
     }
 }
 
-/// What `feature_version=(3, 9)` still accepts on the python3 CI runs; the review of #1571.
+/// What Python 3.9 has no syntax for and a newer parser takes all the same, also with `feature_version=(3, 9)`: the two
+/// reviews of #1571, and what a comparison with a real 3.9 added. On a Mac 3.9's own parser refuses them, in its words.
 #[test]
-fn refuses_pep701_fstrings_and_starred_forms() {
-    for (file, text, needle) in [
-        ("tools/f1.py", "print(f\"{row[\"name\"]}\")\n", "PEP 701"),
-        ("tools/f2.py", "f\"{'\\n'}\"\n", "PEP 701"),
-        ("tools/f3.py", "a[*b] = 1\n", "a[*b] is Python 3.11+"),
-        ("tools/f4.py", "def f(*a: *Ts): pass\n", "*Ts in an annotation"),
-    ] {
-        refuses(file, text, needle);
+fn refuses_syntax_that_only_a_newer_parser_takes() {
+    let newer = [
+        r#"print(f"{row["name"]}")"#,
+        r#"f"{'\n'}""#,
+        "print(f\"{x # c\n}\")",
+        "print(f'''{x # c\n}''')",
+        "print(f\"{\nx\n}\")",
+        r#"print(f"{x:{"<"}5}")"#,
+        r#"print(f"""{"""a"""}""")"#,
+        "print(f'''{x \\\n}''')",
+        r#"print(f'{f"{'a'}"}')"#,
+        r#"print(f"{x:{y:{z}}}")"#,
+        r#"print('a' f"{x["b"]}")"#,
+        "a[*b] = 1",
+        "a[(b), *c, (d)]",
+        "a[x := 1]",
+        "def f(*a: *Ts): pass",
+        "def f(*a: Tuple[*Ts]): pass",
+    ];
+    let root = TempFolder::new("tools-python");
+    std::fs::create_dir_all(root.join("tools")).unwrap();
+    for (number, text) in newer.iter().enumerate() {
+        std::fs::write(root.join(format!("tools/{number:02}.py")), format!("{text}\n")).unwrap();
     }
-    allows("tools/f_ok1.py", "f\"{d['k']}\"\n");
-    allows("tools/f_ok2.py", "f\"{x}\\n\"\n");
-    allows("tools/f_ok3.py", "f\"\"\"{d[\"k\"]}\"\"\"\n");
-    allows("tools/f_ok4.py", "a[(*b,)] = 1\n");
+    let found = shape(&root);
+    let passed: Vec<_> = newer
+        .iter()
+        .enumerate()
+        .filter(|(number, _)| !found.iter().any(|line| line.starts_with(&format!("tools/{number:02}.py:"))))
+        .map(|(_, text)| text)
+        .collect();
+    assert!(passed.is_empty(), "these pass: {passed:#?}");
+    assert!(found.iter().all(|line| line.contains("a Mac's Python")), "{found:#?}");
+}
+
+/// What 3.9 reads, beside each of those.
+#[test]
+fn passes_syntax_that_looks_newer() {
+    let old = [
+        r#"f"{d['k']}""#,
+        r#"f"{x}\n""#,
+        r#"f"{x:\n}""#,
+        r#"f"{d['#']}""#,
+        r#"f"""{d["k"]}""""#,
+        "f'''{\nx\n}'''",
+        r#"'a' f"{d['k']}""#,
+        r#"'''a''' f'{d["k"]}'"#,
+        r#"f"{x:{'<'}{y}}""#,
+        r"f'\N{EM DASH}{x}{{}}'",
+        "a[(*b,)] = 1",
+        "a[(*b, c), d]",
+        "a[f(*b)]",
+        "a[(x := 1)]",
+        "{*a, *b}",
+        "def f(x: g(*a)): pass",
+        "both = this.set | that.set",
+    ];
+    allows("tools/ok.py", &format!("{}\n", old.join("\n")));
 }
 
 #[test]

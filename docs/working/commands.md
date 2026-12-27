@@ -73,8 +73,8 @@ pnpm --dir web run lint    # ESLint, Prettier and Unslop's TS packs on every web
 On a Mac: `cargo xtask check`, the tests of `xtask`, `tools/lib/`, `tools/factory/`, `tools/ci-wait.sh` and `tools/known.sh` work with
 what it comes with (bash 3.2, Python 3.9, BSD's tools), and `.github/workflows/mac.yml` holds them to it — that job remains the
 authority that those scripts run there. Linux's `cargo xtask check` also refuses `tools/**/*.py` that need newer than 3.9
-(decision 1570: PEP 701 f-strings, bare `a[*b]`, `zip(..., strict=...)`, and the other forms that check lists), so a Mac-only
-failure cannot stay green when that runner never comes. Linux alone: what starts the real programs (`tools/e2e/`,
+(decision 1570: newer syntax, and a short list of newer library calls such as `zip(..., strict=...)`; another newer call shows
+only on the Mac). Linux alone: what starts the real programs (`tools/e2e/`,
 `tools/factory/stack.sh`, `tools/walk.sh`, the `tools/*-test.sh`), `tools/warm.sh`, and tests that make containers.
 
 Tools: Rust (rustup installs the version pinned in `rust-toolchain.toml`), `cargo-nextest`, `cargo-deny`, `cargo-machete` (decision 0126), `cargo-llvm-cov` and

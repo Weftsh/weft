@@ -15,16 +15,29 @@ without waiting for a Mac?
 `.github/workflows/mac.yml` remains the authority that the scripts actually run on a Mac's own python3.
 
 `ast.parse(..., feature_version=(3, 9))` is best effort: on the python3 CI runs (3.12+), it still accepts some newer
-forms. The checker therefore also walks the tree and the source for each form it refuses, with a regression test for
-each: PEP 701 f-strings (same outer delimiter, backslash, comment, or newline inside `{...}` on a non-triple string);
-bare `a[*b]` / `a[b, *c]` (not `a[(*b,)]`, which 3.9 already allows); `*Ts` in annotations; `zip(..., strict=...)`;
-`int.bit_count`; `itertools.pairwise`; `aiter` / `anext`; `isinstance` / `issubclass` with `X | Y`; type-alias
-`X | Y`; `@dataclass(slots=|kw_only=|match_args=...)`; `datetime.UTC`; and `X | Y` in annotations that 3.9 evaluates
-(module/class/`def` signatures — not function locals) without `from __future__ import annotations`. Each refusal names
-the 3.9-compatible fix. The exact `zip(..., strict=True)` line that broke the Mac is the first regression test.
+forms. A list of those forms was tried first. Two reviews found forms it left out, and it refused some that 3.9 reads. So
+the checker follows how 3.9 reads the source instead:
+
+- **An f-string is one ordinary string to 3.9**: it ends at the first delimiter that has no backslash before it, whatever
+  is in braces, and what is in braces holds no backslash, no comment and no format inside a format's format. An f-string
+  for which this does not hold is refused. Nothing lists quotes, line breaks or nesting one by one.
+- **A star or a `:=` in an index needs parentheses**: `a[(*b,)]`, not `a[*b]`. The two make the same tree, so the
+  innermost open bracket in the source tells them apart. `*args: *Ts` is refused too.
+
+On 120,000 generated f-strings, indexes and statements this gave the answer of CPython 3.9.25 every time, run by 3.9, 3.12,
+3.13 and 3.14, except where a newer python3 cannot take the text apart itself: such a file is refused by name.
+
+What parses on 3.9 and fails when it runs is a list, and stays one: `zip(..., strict=...)`; `int.bit_count`;
+`itertools.pairwise`; `aiter` / `anext`; `isinstance` / `issubclass` with `X | Y`; type-alias `X | Y`;
+`@dataclass(slots=|kw_only=|match_args=...)`; `datetime.UTC`; and `X | Y` in annotations that 3.9 evaluates
+(module/class/`def` signatures, not function locals) without `from __future__ import annotations`. Another newer function
+of the library still passes on Linux, and `mac.yml` is what finds it. Each refusal names the 3.9-compatible fix. The exact
+`zip(..., strict=True)` line that broke the Mac is the first regression test.
 
 ## Not chosen
 
 - **Waiting for `mac.yml` alone**: it is unreliable (decision 1011), and a merge does not wait for it.
 - **Pinning Linux CI to Python 3.9**: the rest of the machine is fine on a newer interpreter; only the scripts must stay
   portable.
+- **Asking a real Python 3.9 in `cargo xtask check`**: it would answer exactly for syntax, but every machine that runs the
+  check would first have to fetch one, and it says nothing of the library's newer functions unless the scripts run.
