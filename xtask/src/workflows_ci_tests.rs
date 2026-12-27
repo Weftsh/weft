@@ -1,5 +1,6 @@
 //! CI's workflow against what broke it, and the script of its `gates` job run as GitHub runs it.
 
+use crate::temp_folder::TempFolder;
 use crate::test_programs::program;
 use std::path::{Path, PathBuf};
 
@@ -214,8 +215,7 @@ fn the_plan_gets_the_history_of_a_branch_that_merged_the_newest_main() {
     repo.git(&["config", "uploadpack.allowAnySHA1InWant", "true"]);
 
     // What actions/checkout leaves: the one commit GitHub made of the two.
-    let clone = Repo { dir: repo.dir.with_extension("plan") };
-    std::fs::create_dir_all(&clone.dir).unwrap();
+    let clone = Repo { dir: TempFolder::new("notes-plan") };
     clone.git(&["init", "-q"]);
     // As much as CI fetches stays in packs; git would unpack this little, and then not stop on the base's fetch.
     clone.git(&["config", "fetch.unpackLimit", "1"]);

@@ -87,6 +87,7 @@ fn a_tests_file(file: &str) -> bool {
         || file.contains("/tests/")
         || file.starts_with("crates/testkit/src/")
         || file.starts_with("crates/features/src/")
+        || crate::test_programs::FOR_TESTS.contains(&file)
 }
 
 /// What follows a call, of whose `rest` after its opening bracket this is given.

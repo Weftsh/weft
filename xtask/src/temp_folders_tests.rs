@@ -43,6 +43,19 @@ fn refuses_a_folder_a_test_names_itself_however_it_asks_for_it() {
     }
 }
 
+/// Both hold only test code under a name that does not say so, and `changelog_repo.rs` named its folders as #1238 did.
+#[test]
+fn reads_what_only_tests_build_whatever_it_is_called() {
+    for file in ["xtask/src/changelog_repo.rs", "xtask/src/deploy_scripts_sandbox.rs"] {
+        assert_eq!(found_in(&[(file, BY_CASE)], &[]).len(), 1, "{file}");
+    }
+    // As `shake_leftovers.rs` has its tests, which need Linux's `/proc`.
+    let of_linux = format!(
+        "fn ships() {{}}\n\n#[cfg(all(test, target_os = \"linux\"))]\nmod tests {{\n    {BY_CASE}\n}}\n"
+    );
+    assert_eq!(found_in(&[("xtask/src/shake_leftovers.rs", &of_linux)], &[]).len(), 1, "{of_linux}");
+}
+
 #[test]
 fn passes_the_helpers_what_ships_and_a_name_that_only_looks_alike() {
     for (file, fine) in [

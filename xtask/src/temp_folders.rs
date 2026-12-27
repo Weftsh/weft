@@ -40,6 +40,7 @@ const LEFT: &[(&str, usize)] = &[
     // A lock that every run has to find at one name.
     ("xtask/src/deploy_scripts_caddy_tests.rs", 1),
     ("xtask/src/deploy_scripts_etc_weft_tests.rs", 1),
+    ("xtask/src/deploy_scripts_sandbox.rs", 1),
     ("xtask/src/deploy_scripts_secrets_tests.rs", 1),
     ("xtask/src/deploy_scripts_tests.rs", 1),
     ("xtask/src/factory_check_history_tests.rs", 1),
@@ -72,7 +73,8 @@ const LEFT: &[(&str, usize)] = &[
     ("xtask/src/upgrade_wiring.rs", 1),
     ("xtask/src/web_rules.rs", 1),
     ("xtask/src/workflows_actions_tests.rs", 1),
-    ("xtask/src/workflows_ci_tests.rs", 1),
+    // One of the two comes with #1275, written before this check: either may merge first.
+    ("xtask/src/workflows_ci_tests.rs", 2),
     ("xtask/src/workflows_gh_tests.rs", 1),
     ("xtask/src/workflows_mac_tests.rs", 1),
     ("xtask/src/workflows_main_mac_tests.rs", 1),
