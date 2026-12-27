@@ -2,7 +2,6 @@
 
 use super::jobs::{ci_gates_problems, jobs, npm_oidc_problems, problems as job_problems};
 use super::shape;
-use std::path::Path;
 
 const GOOD_CI: &str = r#"
 jobs:
@@ -54,8 +53,7 @@ jobs:
 
 #[test]
 fn passes_the_repos_own_workflows_including_ci_and_release() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    assert_eq!(shape(&root), Vec::<String>::new());
+    assert_eq!(shape(crate::own_tree::whole()), Vec::<String>::new());
 }
 
 #[test]

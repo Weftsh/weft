@@ -2,18 +2,14 @@
 
 use crate::temp_folder::TempFolder;
 use crate::test_programs::program;
-use std::path::{Path, PathBuf};
 
 use super::super::jobs;
 use super::*;
 use crate::changelog::repo::Repo;
-
-fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf()
-}
+use crate::own_tree::{file, whole};
 
 fn ci() -> String {
-    std::fs::read_to_string(root().join(".github/workflows/ci.yml")).unwrap()
+    std::fs::read_to_string(file(".github/workflows/ci.yml")).unwrap()
 }
 
 fn found(text: &str) -> Vec<String> {
@@ -170,8 +166,8 @@ fn refuses_a_query_that_takes_a_forks_main_for_ours() {
     ] {
         assert!(asks_for_mains_runs(line), "{line}");
     }
-    let files = crate::scan::repo_files(&root()).unwrap();
-    assert_eq!(trusts_a_forks_run(&root(), &files), Vec::<String>::new());
+    let files = crate::scan::repo_files(whole()).unwrap();
+    assert_eq!(trusts_a_forks_run(whole(), &files), Vec::<String>::new());
 }
 
 /// The scripts of the plan's two steps that fetch: the base, then main and the history.
@@ -241,13 +237,15 @@ fn the_plan_gets_the_history_of_a_branch_that_merged_the_newest_main() {
 /// takes one, and the Mac's run stopped there.
 #[test]
 fn the_mac_reads_one_caddy_from_cis_workflow() {
-    let mac = std::fs::read_to_string(root().join(".github/workflows/mac.yml")).unwrap();
+    let mac = std::fs::read_to_string(file(".github/workflows/mac.yml")).unwrap();
     let jobs = jobs(&mac);
     let mut steps = jobs.iter().flat_map(|job| &job.steps).filter_map(|step| step.run.as_deref());
     let step = steps.find(|run| run.contains("ci.yml")).unwrap();
+    let read = file(".github/workflows/ci.yml");
+    let root = read.ancestors().nth(3).unwrap();
     let env = std::env::temp_dir().join(format!("weft-xtask-mac-caddy-{}", std::process::id()));
     let mut command = program("bash");
-    command.args(["-eo", "pipefail", "-c", step]).current_dir(root()).env("GITHUB_ENV", &env);
+    command.args(["-eo", "pipefail", "-c", step]).current_dir(root).env("GITHUB_ENV", &env);
     assert!(command.output().unwrap().status.success());
     let said = std::fs::read_to_string(&env).unwrap();
     std::fs::remove_file(&env).unwrap();
@@ -263,6 +261,8 @@ fn a_push_is_checked_against_a_commit_that_passed_or_against_none() {
     let jobs = jobs(&text);
     let mut steps = jobs.iter().flat_map(|job| &job.steps).filter_map(|step| step.run.as_deref());
     let step = steps.find(|run| run.contains("main-runs.sh")).unwrap();
+    let asks = file("tools/lib/main-runs.sh");
+    let root = asks.ancestors().nth(3).unwrap();
     let dir = std::env::temp_dir().join(format!("weft-xtask-base-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = format!("{}:{}", dir.display(), std::env::var("PATH").unwrap());
@@ -281,7 +281,7 @@ fn a_push_is_checked_against_a_commit_that_passed_or_against_none() {
         std::fs::write(dir.join("env"), "").unwrap();
         let ran = program("bash")
             .args(["-eo", "pipefail", "-c", step])
-            .current_dir(root())
+            .current_dir(root)
             .env("PATH", &path)
             .env("BASE", "red")
             .env("GITHUB_ENV", dir.join("env"))
@@ -292,7 +292,7 @@ fn a_push_is_checked_against_a_commit_that_passed_or_against_none() {
         assert_eq!(said, format!("BASE={base}\n"), "pushes: {push}; by hand: {dispatch}");
     }
     std::fs::remove_dir_all(&dir).unwrap();
-    assert_eq!(crate::affected::changed_files(&root(), "unknown").unwrap(), None);
+    assert_eq!(crate::affected::changed_files(root, "unknown").unwrap(), None);
 }
 
 /// Without the base a leg took every gate for wanted, and left out what another leg has then: `lint` every model, `rust`

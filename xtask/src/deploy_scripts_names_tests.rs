@@ -1,8 +1,7 @@
 use super::names::{CADDYFILE, HTTP, HTTPS, problems};
-use super::sandbox::repo_root;
 
 fn ours(rel: &str) -> String {
-    std::fs::read_to_string(repo_root().join(rel)).unwrap_or_else(|e| panic!("{rel}: {e}"))
+    std::fs::read_to_string(crate::own_tree::file(rel)).unwrap_or_else(|e| panic!("{rel}: {e}"))
 }
 
 /// The repository's three files, each through a change of its own.

@@ -242,8 +242,8 @@ fn signs_the_mac_build_with_sums_that_name_it_alone() {
 
 /// What `cargo xtask check` says of the repository's own `file` once `from` in it is `to`.
 pub(super) fn changed(file: &str, from: &str, to: &str) -> Vec<(usize, String)> {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.github/workflows");
-    let text = std::fs::read_to_string(root.join(file)).expect(file);
+    let own = crate::own_tree::file(&format!(".github/workflows/{file}"));
+    let text = std::fs::read_to_string(own).expect(file);
     assert_eq!(release_problems(file, &text), Vec::new(), "{file} as it is");
     assert_eq!(text.matches(from).count(), 1, "{from} in {file}");
     release_problems(file, &text.replace(from, to))

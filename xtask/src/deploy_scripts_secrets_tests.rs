@@ -5,7 +5,7 @@ use crate::test_programs::program;
 use std::path::Path;
 use std::process::Output;
 
-use super::sandbox::{repo_root, write_executable};
+use super::sandbox::write_executable;
 
 /// How systemd says the control plane's unit runs, and the groups of the weft user beside its own.
 struct Host {
@@ -48,7 +48,7 @@ fn etc_weft(what: &str, host: &Host, in_group: &str) -> Ran {
             .status
             .success()
     );
-    let out = bash(&[&repo_root().join(".github/deploy/etc-weft.sh").display().to_string(), what]);
+    let out = bash(&[&crate::own_tree::file(".github/deploy/etc-weft.sh").display().to_string(), what]);
     let calls = std::fs::read_to_string(&log).unwrap_or_default();
     let calls = calls.lines().map(|call| call.replace(&etc.display().to_string(), ".")).collect();
     std::fs::remove_dir_all(&root).unwrap();

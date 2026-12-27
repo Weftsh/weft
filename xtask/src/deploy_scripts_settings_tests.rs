@@ -1,4 +1,4 @@
-use super::sandbox::{HealthServer, Sandbox, repo_root};
+use super::sandbox::{HealthServer, Sandbox};
 use super::settings::problems;
 
 const CADDY: &str = "https://mcp.weft.sh {\n\tbind 127.0.0.1\n}\n";
@@ -113,7 +113,7 @@ fn a_deploy_put_back_puts_its_settings_back() {
 #[test]
 fn the_workflows_own_way_back_puts_the_settings_back_too() {
     let workflow =
-        std::fs::read_to_string(repo_root().join(".github/workflows/deploy.yml")).expect("deploy.yml");
+        std::fs::read_to_string(crate::own_tree::file(".github/workflows/deploy.yml")).expect("deploy.yml");
     let (_, back) = workflow.split_once("Roll back to the previous deploy").expect("the step");
     let at = |what: &str| back.find(what).unwrap_or_else(|| panic!("the way back has no {what}"));
     assert!(at("rm -f \"$settings\"") < at("systemctl restart weft-control-plane"));
