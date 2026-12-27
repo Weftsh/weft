@@ -74,16 +74,20 @@ export default class Unanswered implements Reporter {
 
 /**
  * The version of the Chrome whose debugging port is `port`, whether it and its pages answer, and what its processes use.
- * When one does not answer, also where the threads of its processes stand: that a page waits does not say on what.
+ * When one does not answer, also where the threads of its processes stand: that a page waits does not say on what. With
+ * `always`, in any case: a page that answers may still give no picture (web/site/tests/live.mjs).
  */
-export async function whatChromeDoes(port: number): Promise<string[]> {
+export async function whatChromeDoes(port: number, always = false): Promise<string[]> {
   const [version, answers, [busy, stand]] = await Promise.all([versionOf(port), whoAnswers(port), whatIsBusy(port)]);
-  return [`version: ${version}`, ...answers, `processes: ${busy}`, ...standing(answers, stand)];
+  return [`version: ${version}`, ...answers, `processes: ${busy}`, ...standing(answers, stand, always)];
 }
 
-/** The lines of where threads `stand`, for the log: none when all of `answers` came, as they then say nothing. */
-export function standing(answers: readonly string[], stand: readonly string[]): string[] {
-  return answers.some((line) => line.includes(NO_ANSWER)) ? stand.map((at) => `threads: ${at}`) : [];
+/**
+ * The lines of where threads `stand`, for the log: none when all of `answers` came, as they then say nothing, unless
+ * they are `always` to be said.
+ */
+export function standing(answers: readonly string[], stand: readonly string[], always = false): string[] {
+  return always || answers.some((line) => line.includes(NO_ANSWER)) ? stand.map((at) => `threads: ${at}`) : [];
 }
 
 async function whoAnswers(port: number): Promise<string[]> {
