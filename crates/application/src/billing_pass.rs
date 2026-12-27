@@ -7,13 +7,13 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use weft_domain::billing::quantity;
-use weft_domain::{TeamBilling, TeamId, Timestamp};
+use weft_domain::{Standing, TeamBilling, TeamId, Timestamp};
 use weft_ports::{
     ActivityStore, BillingError, BillingProvider, BillingStore, Clock, CloudStore, DeploymentStore,
     ProjectStore, ServerStore,
 };
 
-use crate::billing::{Billing, PlanError, PlanMoved};
+use crate::billing::{Billing, PlanError, PlanMoved, unavailable};
 
 /// How long after the pass read a plan again it may read it once more.
 const AGAIN_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
@@ -59,16 +59,21 @@ where
 {
     /// Every team whose plan is on, with its quantity brought to its connected servers under its lock, Stripe
     /// prorating the change, and its plan read again when `reads` says to: what was done, or why not, team by team.
-    /// One team that cannot be counted ends no other's.
+    /// The servers of all of them are read once, to see whose count is not its quantity: when that read fails, the
+    /// whole pass is left to the next one. After it, a team that cannot be looked after ends no other's.
     pub async fn pass(
         &self,
         reads: &mut Rereads,
     ) -> Result<Vec<(TeamId, Result<Passed, PlanError>)>, PlanError> {
         let (mut done, mut read) = (Vec::new(), 0);
-        for billing in self.store.billings().await?.into_iter().filter(|b| b.standing.is_on()) {
+        let on: Vec<_> = self.store.billings().await?.into_iter().filter(|b| b.standing.is_on()).collect();
+        // Before any plan counts as read again, which a pass that ends here did not do.
+        let connected = self.connected_of(&on).await?;
+        for billing in on {
             let again = read < MOST_A_PASS && reads.due(&billing, self.now());
             read += usize::from(again);
-            let answer = self.follow(&billing, again).await;
+            let counted = connected.get(&billing.team).copied().unwrap_or_default();
+            let answer = self.follow(&billing, counted, again).await;
             if answer != Ok(Passed::default()) {
                 done.push((billing.team, answer));
             }
@@ -76,10 +81,25 @@ where
         Ok(done)
     }
 
-    /// The quantity of `billing`'s team, set under its lock when it is not its count, and its plan read `again` first.
-    async fn follow(&self, billing: &TeamBilling, again: bool) -> Result<Passed, PlanError> {
+    /// What `connected` counts for each team of `plans`, in one read. A team with none is not in it.
+    async fn connected_of(&self, plans: &[TeamBilling]) -> Result<BTreeMap<TeamId, u64>, PlanError> {
+        let mut counts = BTreeMap::new();
+        if plans.is_empty() {
+            return Ok(counts);
+        }
+        let teams: Vec<TeamId> = plans.iter().map(|billing| billing.team.clone()).collect();
+        let servers = self.servers.list_of(&teams).await.map_err(unavailable)?;
+        for server in servers.into_iter().filter(|s| s.standing != Standing::Retired) {
+            *counts.entry(server.team).or_default() += 1;
+        }
+        Ok(counts)
+    }
+
+    /// The quantity of `billing`'s team, set under its lock when it is not that of the servers `counted` by the pass, and
+    /// its plan read `again` first. What it is set to is counted again under the lock.
+    async fn follow(&self, billing: &TeamBilling, counted: u64, again: bool) -> Result<Passed, PlanError> {
         let team = &billing.team;
-        if !again && billing.quantity == quantity(self.connected(team).await?) {
+        if !again && billing.quantity == quantity(counted) {
             return Ok(Passed::default());
         }
         let lock = self.store.lock_billing(team).await?;
