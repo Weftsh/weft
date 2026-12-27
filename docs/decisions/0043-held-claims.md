@@ -132,8 +132,10 @@ seconds, so servers cut off together, as a control plane that starts again does 
 then on, and the pages of the dashboard waited for a connection each time. Now a claim is held until its server's own
 moment, which comes round every 20 seconds and is made from the server's id and what the claim is for (`held_for`,
 `bins/control-plane/src/changes.rs`), by the control plane's clock. A server's first claim is so held for some part of
-the 20 seconds, and each one after it for nearly all of them, which costs no turns; nothing is remembered, and control
-planes that share a store agree. No claim is held for less than two seconds for this, since an agent takes an answer
+the 20 seconds, and each one after a hold that ran out for nearly all of them, which costs no turns. One after a claim
+that a change or a job answered ends at the next moment too: held for 2 to 20 seconds, about 11 on average, where it was
+20, so each such answer costs its server about half a turn more. Nothing is remembered, and control planes that share a
+store agree. No claim is held for less than two seconds for this, since an agent takes an answer
 within one for a control plane that holds none: a claim made less than two seconds before its server's moment is held for
 some other part of the turn, and the next one meets the moment. One made within a quarter of a second before it is held
 for all of the 20 seconds, since control planes' clocks differ by about as much. The agents that are out there need
