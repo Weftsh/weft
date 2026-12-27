@@ -46,6 +46,8 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
   or edits, at most 12 of `weft-features` and 4 of the dashboard. A step is its words, its function and the comments
   right above it; those come first. A change elsewhere in its file, such as in a helper, counts for every step there.
   What was left out is said on stderr, and so is a file the steps use that holds none (`world.rs`): run some by hand.
+- **`TMPDIR` is a link in the tests of `xtask`, `weft-cli` and `weft-folders`, as on a Mac** (`tools/lib/linked-tmp.sh`, run by
+  nextest): compare a path after `canonicalize`, `realpath` or `fs.realpathSync`.
 - **Never skip, delete, `#[ignore]` or loosen a test to get green.** `@pending` marks a scenario whose surface
   does not exist yet, and nothing else.
 - **A security claim needs a test that tries the attack**: the forged header, the other tenant's token, the
