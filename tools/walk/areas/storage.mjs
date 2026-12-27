@@ -139,6 +139,8 @@ await step("a server that lost its disk takes the build back from the bucket, wi
     await again();
     includes((await d.visit(album, "/b")).text, "album v1 /b");
     await until("the log to say where the build came from", async () => (await zoe.weft("logs album")).out.includes("took the build from the team's bucket"), { timeout: 30_000 });
+    // Its server tells what it runs every few seconds, and answers visitors before it has.
+    await until("the server to say that it runs album", async () => (await zoe.weft("--json deployments list album", { code: 0 })).json()[0]?.app?.state === "running");
     equal((await zoe.weft("--json deployments list album", { code: 0 })).json().length, 1, "album's deployments");
   } finally {
     fs.renameSync(`${E}/git/acme/album-away.git`, `${E}/git/acme/album.git`);

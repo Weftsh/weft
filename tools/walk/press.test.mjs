@@ -7,7 +7,7 @@ import test from "node:test";
 
 process.env.WALK_OUT ??= path.join(os.tmpdir(), "walk-press");
 process.env.WEFT_E2E ??= path.join(os.tmpdir(), "walk-press-e2e");
-const { caught, named, pressed, timeless, told } = await import("./press.mjs");
+const { buttons, caught, named, pressed, timeless, told } = await import("./press.mjs");
 const { close, person } = await import("./browser.mjs");
 const { normalise } = await import("./normalise.mjs");
 const button = (name, said, nth = 1) => ({ button: { name, nth, reachable: true }, said: [said] });
@@ -33,6 +33,23 @@ test("a server's buttons stay together and in their order, and the page's others
   assert.equal(said, normalise(told(other, other).join("\n")));
   assert.deepEqual(said.match(/(?<=^ {2}").*(?=")/gm), ["Add a server", "Server srv_<id> Online Details", "Diagnose srv_<id>", "Server srv_<id> Step 2 of 4 Details", "Diagnose srv_<id>", "On"]);
   assert.match(said, /downloads Online[^]*downloads Step 2 of 4/);
+});
+test("a button whose name has no id is of the server's row it stands in, and one that stands in none, or in a row of no id, stays where it was", async () => {
+  const row = (id, ...names) => `<li aria-label="srv_${id}">${names.map((name) => `<button>${name.replace("srv_", `srv_${id}`)}</button>`).join("")}</li>`;
+  const [placed, installing] = [["Change what srv_ takes", "Diagnose srv_"], ["Install runtime Step 2 of 4 7m 54s Details", "Diagnose srv_"]];
+  const page = await person();
+  const read = async (...rows) => {
+    await page.setContent(`<button>Add a server</button><ul>${rows.join("")}</ul><ul><li aria-label="Zebra"><button>Zebra</button></li><li><button>Apple</button></li></ul>`);
+    const all = (await buttons(page)).map((b) => ({ button: b, said: ["shows: Hide"] }));
+    return normalise(told(all, all).join("\n"));
+  };
+  try {
+    const said = await read(row(LOW, ...installing), row(HIGH, ...placed));
+    assert.equal(said, await read(row(LOW, ...placed), row(HIGH, ...installing)));
+    assert.deepEqual(said.match(/(?<=^ {2}").*(?=")/gm), ["Add a server", "Change what srv_<id> takes", "Diagnose srv_<id>", "Install runtime Step 2 of 4 <a while> Details", "Diagnose srv_<id>", "Zebra", "Apple"]);
+  } finally {
+    await close();
+  }
 });
 test("a button does the same by keyboard though a clock went on meanwhile, and otherwise when it does", () => {
   const by = (said) => [button("Details", said)];

@@ -3,8 +3,8 @@
 `tools/walk.sh` is the way to run the flows that a machine alone can run: it starts the stack from nothing, goes
 through the app as people, their agents, their apps' visitors and a browser do. Its verdict is its steps: each says
 whether the app did what the step names. `check` then compares every answer with the one recorded for it, which is a
-report to read: a difference is a change somebody should have meant, or something of the walk's own that varies (what
-else was walked at the time, the day), until #312 has shown that the same code reads the same.
+report to read. On one machine the same code reads the same, so there a difference is a change somebody should have meant;
+between two kinds of machine it can be the machine's.
 
 ```sh
 sudo env "PATH=$PATH" tools/walk.sh steps            # every area, and so without `steps`; exit 0: no step failed, 1: one did, 2: it could not start
