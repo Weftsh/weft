@@ -8,13 +8,14 @@ trusting the stack's throwaway authority (`$E/ca`) as browsers trust Let's Encry
 
 ```sh
 dns() { curl -s --noproxy '*' -XPOST http://127.0.0.1:4708/_stand-in/records -d "$1"; }
+H=$(host shop.weft.localhost)       # its free address, taken before a domain is verified
 $W domains add shop www.shop.example.com                    # no record yet
 dns '{"name":"shop.example.com","cname":"cname.vercel-dns.com"}' && $W domains add shop shop.example.com
-dns '{"name":"www.shop.example.com","cname":"shop.weft.localhost"}' && $W domains list shop   # again 20 s later
+dns '{"name":"www.shop.example.com","cname":"'$H'"}' && $W domains list shop   # again 20 s later
 tools/e2e/cert.sh www.shop.example.com && $W domains list shop                               # 20 s later
 dns '{"name":"inside.example.com","a":["10.0.0.7","169.254.169.254"]}' && $W domains add shop inside.example.com
 dns '{"name":"down.example.com","servfail":true}' && $W domains add shop down.example.com
-dns '{"name":"www.shop.example","cname":"shop.weft.localhost"}' && $W domains add shop www.shop.example
+dns '{"name":"www.shop.example","cname":"'$H'"}' && $W domains add shop www.shop.example
 dns '{"name":"shop.example.com","a":["127.0.0.1"]}'
 $W domains list shop; $W domains list shop --json            # and MCP's list_domains
 ```

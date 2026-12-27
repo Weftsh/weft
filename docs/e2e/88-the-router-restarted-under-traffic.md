@@ -4,7 +4,8 @@ The stack of flow 87 on this tree, shop6 with its certificate from `tools/e2e/ce
 SIGTERM on every restart, and so does `tools/e2e/router.sh` (`pkill`).
 
 ```sh
-for i in 1 2 3 4 5; do curl -sk --connect-to shop6.weft.localhost:443:127.0.0.1:8443 https://shop6.weft.localhost/slow & done
+H=$(host shop6.weft.localhost)       # the address its certificate is for
+for i in 1 2 3 4 5; do curl -sk --connect-to $H:443:127.0.0.1:8443 https://$H/slow & done
 sleep 0.5; kill -TERM $(pgrep -x weft-router)   # then wait for its /proc/<pid>/stat to read Z
 python3 traffic.py 270 50,125,190    # a request every 0.2 s, counted by the minute; tools/e2e/router.sh at those seconds
 weft metrics shop6 --minutes 6       # and the router's own: the link of `--full --json`, and data-a/metrics/<project>/
