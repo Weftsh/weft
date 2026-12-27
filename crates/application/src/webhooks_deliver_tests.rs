@@ -2,9 +2,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use weft_adapter_crypto::StandardWebhooks;
-use weft_adapter_fakes::TestSealer;
+use weft_adapter_fakes::{ManualClock, MemoryWebhookPoster, MemoryWebhooks, SequentialIds, TestSealer};
 use weft_domain::{
-    WEBHOOK_GIVE_UP_AFTER, WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER,
+    Timestamp, WEBHOOK_GIVE_UP_AFTER, WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER,
     WebhookDeliveryStatus, WebhookEndpointId, WebhookEventType,
 };
 use weft_ports::{Clock, KeyId, SealedKind, Sealer, WebhookSigner, WebhookStore};
@@ -13,7 +13,7 @@ use weft_testkit::block_on;
 use super::{WHEN, World, create, header, team};
 use crate::key_ring::{KeyRing, Keyed};
 use crate::rekey::Rekey;
-use crate::webhooks::{DeliveryPass, secret_context};
+use crate::webhooks::{DeliveryPass, Happened, Webhooks, WebhooksError, secret_context};
 
 #[test]
 fn emit_queues_one_delivery_per_listening_endpoint() {
@@ -54,6 +54,50 @@ fn emit_queues_one_delivery_per_listening_endpoint() {
             .unwrap(),
         0
     );
+}
+
+/// A clock that moves on by a millisecond at each read, as a real one does between two statements.
+#[derive(Debug)]
+struct Ticking(ManualClock);
+
+impl Clock for Ticking {
+    fn now(&self) -> Timestamp {
+        self.0.advance(Duration::from_millis(1));
+        self.0.now()
+    }
+}
+
+type OnTicking<'a> =
+    Webhooks<'a, MemoryWebhooks, MemoryWebhookPoster, StandardWebhooks, TestSealer, SequentialIds, Ticking>;
+
+/// Two endpoints of one team are told of one event by `tell`: under one `webhook-id` both get the same body, due at the
+/// same time.
+fn both_are_told_the_same(tell: impl Fn(&OnTicking<'_>) -> Result<usize, WebhooksError>) {
+    let world = World::at(WHEN);
+    let hooks = ["a", "b"].map(|path| create(&world, &format!("https://hooks.example.com/{path}")));
+    let clock = Ticking(ManualClock::at(WHEN));
+    let World { store, poster, signer, seal, ids, .. } = &world;
+    assert_eq!(tell(&Webhooks { store, poster, signer, seal, ids, clock: &clock }), Ok(2));
+    let [a, b] = hooks.map(|hook| {
+        let rows = block_on(world.webhooks().deliveries(&team("team_a"), &hook.endpoint.id)).unwrap();
+        rows.into_iter().map(|row| (row.msg_id, row.payload, row.due)).collect::<Vec<_>>()
+    });
+    assert_eq!(a.len(), 1);
+    assert_eq!(a, b);
+}
+
+#[test]
+fn every_endpoint_an_event_is_emitted_to_gets_the_same_body() {
+    let event = WebhookEventType::DeploySucceeded;
+    both_are_told_the_same(|webhooks| block_on(webhooks.emit(&team("team_a"), event, "rev_1", "{}")));
+}
+
+#[test]
+fn every_endpoint_that_missed_an_event_gets_the_same_body() {
+    let missed = [Happened { team: team("team_a"), about: "rev_1".into(), data_json: "{}".into() }];
+    both_are_told_the_same(|webhooks| {
+        block_on(webhooks.emit_missing(WebhookEventType::DeploySucceeded, &missed))
+    });
 }
 
 #[test]
