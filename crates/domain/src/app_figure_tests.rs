@@ -33,10 +33,16 @@ fn shop(free_mb: u64) -> AppMemory {
         placed_on: server("srv_1"),
         aside_mb: 512,
         moving_to: None,
+        booked_mb: None,
         say: None,
         takes_memory: true,
         free_mb: Some(free_mb),
     }
+}
+
+/// It moves to `to` for memory, where 2048 is booked for it.
+fn for_memory(to: &str, app: AppMemory) -> AppMemory {
+    AppMemory { moving_to: Some(server(to)), booked_mb: Some(2048), ..app }
 }
 
 /// As `hand` judges an app with no spread.
@@ -80,6 +86,41 @@ fn line_3_a_deploy_handed_out_while_a_move_holds_room_gets_what_is_set_aside() {
     assert_eq!(hand(&wants(5, 2048), Some(&moving)), keeps(512));
     let decided = AppMemory { say: Some(say(4, 128)), ..moving };
     assert_eq!(hand(&wants(5, 2048), Some(&decided)), writes(512, 512, 5));
+}
+
+/// `AppMemoryMC.must-fail-handed.cfg`: no deploy is handed out, whatever it needs and whichever has the say.
+#[test]
+fn a_server_that_an_app_leaves_for_memory_gets_none_of_its_deploys() {
+    let leaving = for_memory("srv_2", shop(688));
+    for figure in [2048, 512, 128] {
+        assert_eq!(hand(&wants(5, figure), Some(&leaving)), Err(NotHanded::Leaves), "{figure}");
+    }
+    let decided = AppMemory { say: Some(say(6, 128)), ..leaving };
+    assert_eq!(hand(&wants(5, 512), Some(&decided)), Err(NotHanded::Leaves), "an older one neither");
+    assert_eq!(
+        decided.settled(&wants(6, 512).deploy, &[]),
+        None,
+        "nor is less set aside for one that goes live"
+    );
+}
+
+/// Of an app with nothing routed, which the server that it leaves cannot give more.
+#[test]
+fn the_target_of_a_move_for_memory_gets_the_booked_figure_and_no_more_is_set_aside_where_the_app_is() {
+    let coming = for_memory("srv_1", AppMemory { placed_on: server("srv_2"), ..shop(0) });
+    assert_eq!(hand(&wants(5, 2048), Some(&coming)), writes(2048, 512, 5));
+    assert_eq!(hand(&wants(5, 128), Some(&coming)), writes(2048, 512, 5), "whatever its project says since");
+    let decided = AppMemory { say: Some(say(6, 128)), ..coming };
+    assert_eq!(hand(&wants(5, 2048), Some(&decided)), keeps(2048), "an older one, which decides nothing");
+}
+
+#[test]
+fn after_a_move_for_memory_a_deploy_is_handed_out_as_any() {
+    let came = Say { own: false, ..say(4, 2048) };
+    let switched = AppMemory { aside_mb: 2048, say: Some(came), ..shop(0) };
+    assert_eq!(hand(&wants(5, 2048), Some(&switched)), writes(2048, 2048, 5));
+    let left = AppMemory { placed_on: server("srv_2"), ..switched };
+    assert_eq!(hand(&wants(5, 2048), Some(&left)), Err(NotHanded::NotThere));
 }
 
 #[test]
@@ -142,6 +183,15 @@ fn the_deploy_with_the_say_sets_less_aside_once_it_is_live() {
     assert_eq!(settled(&as_it_is, 5), None);
     let more = AppMemory { say: Some(say(5, 1024)), ..shop(4096) };
     assert_eq!(settled(&more, 5), None, "more is never set aside without a look for room");
+}
+
+/// `AppMemoryFailedMC.must-fail-unbooked.cfg`: the target built it with the 2048 booked there, and the move was cancelled.
+#[test]
+fn a_deploy_built_for_a_move_that_was_cancelled_sets_no_more_aside_than_the_app_has() {
+    let app = AppMemory { say: Some(say(5, 2048)), ..shop(0) };
+    let live = &wants(5, 2048).deploy;
+    assert_eq!(app.settled(live, &[]), None);
+    assert_eq!(app.settled(live, &[serving(4096, 0)]), Some((512, gets(2048))), "nor as a spread gets less");
 }
 
 /// shop's spread on srv_9 with `aside_mb`, whose agent takes figures, and `free_mb` left beside it.

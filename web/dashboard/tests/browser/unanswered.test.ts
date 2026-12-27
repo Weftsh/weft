@@ -113,7 +113,11 @@ describe("a scenario that runs out of its time", { concurrency: true }, () => {
     assert.match(log, /page \/hung: no answer to Runtime\.evaluate within/);
     const gets = /renderer \d+ busy \(wants a processor \d+%, gets (\d+)%\)/.exec(log)?.[1];
     assert.ok(Number(gets) < 50, `busy, though others keep it from the processor: ${log}`);
-    assert.equal(log.match(/browser \d+/g)?.length, 1, "what a script that starts Chrome runs is not the browser");
+    assert.equal(
+      log.match(/browser \d+ (busy|waiting)/g)?.length,
+      1,
+      "what a script that starts Chrome runs is not the browser",
+    );
     assert.doesNotMatch(log, /made-up/, "the page's grant stays out of the log");
   });
 
@@ -127,6 +131,16 @@ describe("a scenario that runs out of its time", { concurrency: true }, () => {
     assert.match(log, /page \/hung: no answer to Runtime\.evaluate within/);
     assert.match(log, /renderer \d+ waiting/);
     assert.doesNotMatch(log, /renderer \d+ busy/);
+    // CI run 52131748093: a page like this, every process "waiting (wants a processor 0%, gets 0%)", and not on what.
+    const threads = log.split("\n").filter((line) => line.startsWith("  threads: "));
+    const alone = /^ {2}threads: renderer \d+ \w+: waits in \w+, called from (.*)$/;
+    const calls = threads.flatMap((line) => alone.exec(line)?.[1]?.split(" ") ?? []);
+    const chromes = calls.filter((call) => /^chrom\S*\+0x[0-9a-f]+$/.test(call));
+    assert.ok(chromes.length >= 8, `the page's thread stands where no idle one does, and its calls are said: ${log}`);
+    for (const line of threads) {
+      const only = /^ {2}threads: [^:]+: (runs|waits in [\w.]+, called from( ?[\w.+-]+\+0x[0-9a-f]+)+)$/;
+      assert.match(line, only, "every thread could be read, and nothing is said of a stack but the calls on it");
+    }
   });
 
   test("a browser that stands still answers nothing, and its version is known all the same", async () => {

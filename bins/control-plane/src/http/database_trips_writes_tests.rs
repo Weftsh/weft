@@ -3,6 +3,9 @@
 //! with its own key. Its statements run one after another, so each one more is a trip that a person or a build waits
 //! for. An operation that writes has a row here, or a reason to need none.
 
+#[path = "database_trips_writes_fresh_tests.rs"]
+mod fresh;
+
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -47,13 +50,13 @@ pub(super) const WRITES: &[Write] = &[
     // `weft deploy`, the dashboard's button, or CI.
     (DEPLOY, (Method::Post, "/v1/projects/{name}/deployments"), 19, 19),
     // Production moves to a build that is there.
-    (PROMOTE, (Method::Post, "/v1/projects/{name}/deployments/{id}/promote"), 18, 18),
+    (PROMOTE, (Method::Post, "/v1/projects/{name}/deployments/{id}/promote"), 5, 5),
     // Beside the promote's own: the key taken, and the answer kept under it.
     (KEYED, (Method::Post, "/v1/projects/{name}/deployments/{id}/promote"), 3, 3),
     // Its commit is built again as production's (decision 0248), so this queues a build.
-    (PROMOTE_PREVIEW, (Method::Post, "/v1/projects/{name}/deployments/{id}/promote"), 22, 22),
+    (PROMOTE_PREVIEW, (Method::Post, "/v1/projects/{name}/deployments/{id}/promote"), 16, 16),
     // Production moves back to what it served before.
-    (ROLLBACK, (Method::Post, "/v1/projects/{name}/rollback"), 15, 15),
+    (ROLLBACK, (Method::Post, "/v1/projects/{name}/rollback"), 5, 5),
     // The build waits already as the server asks: a claim that finds none is in `AGENT_CALLS`.
     (HANDED, CLAIM, 52, 55),
     // Each third of a lease, for as long as the job runs.

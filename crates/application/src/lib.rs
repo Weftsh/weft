@@ -222,6 +222,7 @@ pub use processes::{
 };
 pub use production_keys::{KeyStanding, KeyedProject, ProductionKeys};
 pub use projects::{NewProject, ProjectError, Projects};
+pub use promoting::{Moved, ReadToMove, Stood};
 pub use referrals::{Awarded, PaidInvoice, ReferralError, ReferralRewards, ReferralShown, Referrals};
 pub use release_command::ReleaseCommand;
 pub use runs::{Run, RunError, Runs};
