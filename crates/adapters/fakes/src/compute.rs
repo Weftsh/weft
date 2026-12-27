@@ -263,6 +263,7 @@ impl ComputeProvider for FakeCloud {
     async fn address(&self, token: &str, id: &str) -> Result<FloatingAddress, ProviderError> {
         self.check(token)?;
         lock(&self.addresses).asked.entry(id.to_owned()).or_default().0 += 1;
+        self.says_where()?;
         let found = lock(&self.addresses).kept.get(id).map(|(address, _)| address.clone());
         self.answers_for(id).await;
         found.ok_or_else(|| ProviderError::NotFound(id.to_owned()))

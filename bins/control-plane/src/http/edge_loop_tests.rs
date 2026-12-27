@@ -7,7 +7,8 @@ use tokio::sync::Notify;
 use weft_adapter_fakes::{CannedProbe, FakeCloud, ManualClock};
 use weft_application::AccountAsked;
 use weft_domain::{AgentReport, CloudKind, Found, ServerId, TeamId, Timestamp};
-use weft_ports::{Clock, CloudStore, EdgeStore, ServerStore, UptimeProbe};
+use weft_ports::{Clock, CloudStore, EdgeStore, ProviderError, ServerStore, UptimeProbe};
+use weft_testkit::{heard_on_every_thread, traced_through};
 
 use super::super::servers::release;
 use super::super::tests::{State, state};
@@ -154,6 +155,44 @@ async fn looks_at_edges_take_no_more_places_than_their_share_of_the_locks() {
     })
     .await;
     looking.abort();
+}
+
+/// Such as another control plane's, whose provider call hangs: the lock is a connection to the database.
+#[tokio::test]
+async fn a_look_at_an_address_at_rest_ends_while_someone_else_holds_the_teams_edge_lock() {
+    let plane = Plane::new();
+    let (team, [holder, _]) = plane.team("team_a", CloudKind::Hetzner).await;
+    look_once(&plane.state).await;
+    let edge = async || plane.state.edge(&team).get().await.unwrap().unwrap();
+    assert_eq!(edge().await.rests_at(), Some(&holder));
+    let asked = async || plane.cloud(CloudKind::Hetzner).asked_of_address(&edge().await.address_id).0;
+    let (before, held) = (asked().await, plane.state.servers.lock_edge(&team).await.unwrap());
+    tokio::time::timeout(Duration::from_secs(20), look_once(&plane.state))
+        .await
+        .expect("it waits for nobody");
+    plane.state.servers.unlock_edge(held).await;
+    assert_eq!(asked().await, before + 1);
+}
+
+#[tokio::test]
+async fn a_provider_that_is_unavailable_is_asked_once_a_pass_and_the_log_names_the_team() {
+    heard_on_every_thread();
+    let plane = Plane::new();
+    let (team, _) = plane.team("team_a", CloudKind::Hetzner).await;
+    look_once(&plane.state).await;
+    let id = plane.state.edge(&team).get().await.unwrap().unwrap().address_id;
+    let cloud = plane.cloud(CloudKind::Hetzner);
+    cloud.fail_asking(Some(ProviderError::Unavailable("the request timed out".to_owned())));
+    let (before, _) = cloud.asked_of_address(&id);
+    let started = Timestamp::from_millis(0);
+    let ((), said) = traced_through(async {
+        crate::edge::say(crate::edge::edge_every_team(&plane.state, &CannedProbe::default(), started).await);
+    })
+    .await;
+    assert_eq!(cloud.asked_of_address(&id).0, before + 1);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert_eq!((said[0].level.as_str(), said[0].fields["team"].as_str()), ("ERROR", "team_a"));
+    assert!(said[0].fields["error"].contains("the request timed out"), "{said:?}");
 }
 
 #[tokio::test]
