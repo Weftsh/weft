@@ -96,6 +96,8 @@ pub(crate) enum Done {
     ServerRemoved(weft_contracts::ServerRemoved),
     ServerDrained(weft_contracts::ServerDrained),
     ServerUndrained(weft_contracts::ServerUndrained),
+    /// Whether Weft's own lines are sent from a server, after `servers weft-logs`.
+    WeftLogs(weft_contracts::ServerWeftLogs),
     /// A server's SSH key rotated or revoked.
     SshKey(crate::servers::KeyDone),
     /// What Weft knows of a server, for support (`servers diagnose`).

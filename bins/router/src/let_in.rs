@@ -20,7 +20,7 @@ use tokio::sync::watch;
 use weft_contracts::{BYPASS_HEADER, HostRoute, RouteEnvironment, SHARE_COOKIE};
 use weft_domain::{Decision, Timestamp};
 
-use super::{Asked, bypass, decision, session, shared};
+use super::{Asked, By, bypass, decision, session, shared};
 use crate::cookies::{cookie, own};
 use crate::state::RouterState;
 
@@ -72,14 +72,13 @@ impl LetIn {
     /// longer open: the agent lets an app finish what it is answering before it stops one nothing routes to.
     fn still(&self, endless: bool) -> bool {
         let Kept { state, route, headers, a_visitor, at, .. } = &*self.0;
-        let newest = state.table(|table| {
+        state.table(|table| {
             let mut routes = table.routes.iter().chain(&table.private);
             let same =
                 |now: &&HostRoute| now.host.eq_ignore_ascii_case(&route.host) && now.project == route.project;
-            routes.find(same).cloned()
-        });
-        let route = newest.or_else(|| (!endless).then(|| route.clone()));
-        route.is_some_and(|route| !a_visitor || opens(state, &route, headers, *at))
+            let route = routes.find(same).or_else(|| (!endless).then_some(route));
+            route.is_some_and(|route| !a_visitor || opens((state, table), route, headers, *at))
+        })
     }
 
     /// Cuts the app's `response` short once whoever asked for it would no longer be let in, unless it says how long it
@@ -128,21 +127,21 @@ impl LetIn {
 }
 
 /// Whether what `headers` hold opens `route` now, in the order the gate asks (`judge`), a session as it was `at`.
-fn opens(state: &RouterState, route: &HostRoute, headers: &HeaderMap, at: Timestamp) -> bool {
-    let policy = state.access_of(&route.project);
+fn opens((state, table): By<'_>, route: &HostRoute, headers: &HeaderMap, at: Timestamp) -> bool {
+    let policy = table.access_of(&route.project);
     let production = route.environment == RouteEnvironment::Production;
     if production && !policy.protect_production {
         return true;
     }
-    let link = || shared(state, route, &policy, cookie(headers, &own(state, SHARE_COOKIE))?);
+    let link = || shared((state, table), route, &policy, cookie(headers, &own(state, SHARE_COOKIE))?);
     if !production && link().is_some() {
         return true;
     }
-    let person = state.sign_in().and_then(|sign_in| {
-        let grant = session(state, &sign_in, route, headers, at)?;
-        Some(matches!(decision(state, &sign_in, route, &grant, &policy), Decision::Allow(_)))
+    let person = table.sign_in.as_ref().and_then(|sign_in| {
+        let grant = session((state, table), sign_in, route, headers, at)?;
+        Some(matches!(decision(state, sign_in, route, &grant, &policy), Decision::Allow(_)))
     });
-    person.unwrap_or_else(|| bypass(state, route, headers, production).is_some())
+    person.unwrap_or_else(|| bypass((state, table), route, headers, production).is_some())
 }
 
 struct Stream {

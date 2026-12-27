@@ -358,6 +358,8 @@ mod load;
 mod moves;
 #[path = "autoscaling_plan_tests.rs"]
 mod plan;
+#[path = "autoscale_reads_tests.rs"]
+mod reads;
 #[path = "removing_made_tests.rs"]
 mod removing_made;
 #[path = "autoscale_stays_tests.rs"]

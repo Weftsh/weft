@@ -3,7 +3,7 @@
 // Covers: bins/control-plane/src/{config,api_limits,quotas,egress,stripe_settings,cookie_reach,database_settings}
 // Covers: bins/control-plane/src/http/{api_limits,allowance,tools/vercel_json} crates/application/src/allowances
 // Covers: bins/control-plane/src/{posthog_logs,posthog_log_settings,server_lines,analytics_id} crates/adapters/posthog
-// Covers: crates/domain/src/{allowance,sign_up,host_checks,limits} crates/ports/src/allowances crates/adapters/fakes
+// Covers: crates/domain/src/{allowance,sign_up,host_checks,limits,log_line} crates/ports/src/allowances crates/adapters/fakes
 import crypto from "node:crypto";
 import fs from "node:fs";
 import { api, area, ask, check, done, E, equal, includes, quietly, run, step, TREE, until, write } from "../lib.mjs";
@@ -90,6 +90,39 @@ await step("the log lines an operator has sent to PostHog name a team by the id 
   equal(got().find(({ event }) => event === "projects.create")?.distinct_id, team, "the id the team's events go under");
   check(!/team_|li-ann/.test(fs.readFileSync(POSTHOG.got, "utf8")), "a team's own id or a login was sent");
   includes(fs.readFileSync(`${E}/walk/cp-strict.log`, "utf8"), "team=team_default");
+});
+await step("a server's own Weft lines reach the operator's PostHog only while its team has them switched on", async () => {
+  const headers = { authorization: `Bearer ${POSTHOG.agent}`, "content-type": "application/json" };
+  const says = async (path, body) => equal((await ask(`${AT}/v1/agent/${path}`, { method: "POST", who: "an agent", headers, body: JSON.stringify({ server: "srv_limits", ...body }) })).status, 200, path);
+  const sends = (message) => says("weft-lines", { program: "agent", release: "0.1.20", lines: [{ at: Date.now(), level: "warn", module: "weft_agent::freeze", message }] });
+  await says("claim", { version: "0.1.0" });
+  const got = (message) => fs.readFileSync(POSTHOG.got, "utf8").includes(message);
+  await sends("an app was slow to freeze before");
+  const on = await op("servers weft-logs srv_limits on", { code: 0 });
+  includes(on.all, "PostHog project of whoever runs it");
+  await sends("an app was slow to freeze first");
+  includes((await op("servers list", { code: 0 })).all, "sends Weft's own log lines");
+  await op("servers weft-logs srv_limits off", { code: 0 });
+  await sends("an app was slow to freeze between");
+  await op("servers weft-logs srv_limits on", { code: 0 });
+  // Lines leave in the order they came: one that should have stayed is there before this one is.
+  await sends("an app was slow to freeze last");
+  await until("the last line to reach PostHog", async () => got("slow to freeze last"), { timeout: 20_000 });
+  equal(["before", "first", "between", "last"].filter((when) => got(`slow to freeze ${when}`)), ["first", "last"], "what PostHog has");
+  await op("servers weft-logs srv_9 on", { code: 5 });
+  await op("servers weft-logs srv_limits maybe", { code: 3 });
+});
+await step("a credential after a percent sign in a log line is in nothing that reaches PostHog", async () => {
+  const headers = { authorization: `Bearer ${POSTHOG.agent}`, "content-type": "application/json" };
+  const said = ["ada@example.com%5Bearer %60a b%60hunter2%3At", "load 5%5bearer%20hunter2", "load %2eyJhbGci%2Bhunter2", "that was all of them"];
+  const lines = said.map((message) => ({ at: Date.now(), level: "warn", module: "weft_agent::freeze", message }));
+  const body = JSON.stringify({ server: "srv_limits", program: "agent", release: "0.1.20", lines });
+  equal((await ask(`${AT}/v1/agent/weft-lines`, { method: "POST", who: "an agent", headers, body })).status, 200, "the lines");
+  const got = () => fs.readFileSync(POSTHOG.got, "utf8");
+  await until("the last line to reach PostHog", async () => got().includes("that was all of them"), { timeout: 20_000 });
+  includes(got(), "[email] [token]");
+  includes(got(), "load 5%5bearer%20[token]");
+  check(!got().includes("hunter2"), "a part of a credential was sent");
 });
 await step("the vercel.json check tells PostHog which settings Weft does not support, and no file or domain", async () => {
   const theirs = { functions: { "api/li-billing.ts": { runtime: "edge" } }, "shop.li-corp.com": 1 };

@@ -11,6 +11,7 @@ mod agent_report;
 mod agent_updates;
 mod alerts;
 mod allowance;
+mod anything_here;
 mod api_limits;
 mod app_key;
 mod app_states;
@@ -310,3 +311,5 @@ mod uploads_tests;
 mod uptime_tests;
 #[cfg(test)]
 mod weft_lines_tests;
+#[cfg(test)]
+mod weft_logs_tests;

@@ -4,8 +4,8 @@
 use std::io::BufRead;
 
 use weft_contracts::{
-    ApiError, ConnectServer, InstallServer, KeyRevoked, KeyRotated, LabelServer, ServerConnected,
-    ServerDrained, ServerInstalled, ServerUndrained,
+    ApiError, ConnectServer, InstallServer, KeyRevoked, KeyRotated, LabelServer, SendWeftLogs,
+    ServerConnected, ServerDrained, ServerInstalled, ServerUndrained,
 };
 
 use crate::args::ServersCommand;
@@ -67,6 +67,9 @@ pub(crate) fn execute(
         ServersCommand::Label { id, labels } => client
             .put(&path(&id, "labels"), &LabelServer { labels })
             .map(|server| Done::Servers(vec![server], now_millis())),
+        ServersCommand::WeftLogs { id, weft_logs } => {
+            client.put(&path(&id, "weft-logs"), &SendWeftLogs { weft_logs }).map(Done::WeftLogs)
+        }
     }
 }
 

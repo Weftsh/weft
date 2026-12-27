@@ -10,16 +10,18 @@ use axum::http::Method;
 use serde_json::{Value, json};
 use weft_adapter_postgres::RoutingServing;
 use weft_domain::{
-    Awake, ProjectId, ProjectSlug, Removed, RevisionId, ServerApp, ServerApps, ServerTls, production_host,
-    project_scope,
+    Awake, ProjectId, ProjectSlug, Removed, RevisionId, ServerApp, ServerApps, ServerTls, SpreadEvent,
+    production_host, project_scope,
 };
-use weft_ports::{AppStateStore, DeploymentStore, PublishedName, PublishedNameStore};
+use weft_ports::{AppStateStore, DeploymentStore, PublishedName, PublishedNameStore, SpreadStore};
 
 use super::app_states::since;
 use super::routing_places_teams_tests::{Placed, plane};
 use super::server_list_teams_tests::{NOW, Team};
 use super::tests::state;
-use crate::state::{AppState, Stores};
+use crate::routing_reads::ReadRouting;
+use crate::routing_serving_reads::serving;
+use crate::state::{AppState, InMemory, Stores};
 
 const AT: &str = "95.217.0.1";
 
@@ -180,4 +182,27 @@ async fn each_of_two_teams_serves_its_own_builds_alone() {
     for (server, table) in octocat.tables().await {
         assert!(!table.contains("published"), "{server}: no publisher is configured: {table}");
     }
+}
+
+/// The last spread of a team may be over between two reads of the stores in memory. The table made of them holds the
+/// spread still: with no word from its servers it would name the app's home as running nothing, and the spread's own
+/// router could send no visitor there.
+#[tokio::test]
+async fn a_table_that_holds_a_spread_has_the_servers_words_though_the_spread_is_over_by_then() {
+    let plane = plane(state());
+    let octocat = Served::of(&plane, "octocat").await;
+    let Team { state, id: team, .. } = &octocat.placed.team;
+    let before = InMemory::routing_read(state, team, since(NOW)).await.unwrap();
+    assert!(!before.places.spreads.is_empty() && !before.serving.words.is_empty(), "{before:?}");
+    for spread in &before.places.spreads {
+        let of = (&spread.project, &spread.server);
+        state.servers.advance_spread(of.0, of.1, SpreadEvent::End).await.unwrap();
+        state.servers.names_left(of.0, of.1, NOW).await.unwrap();
+        state.servers.advance_spread(of.0, of.1, SpreadEvent::Gone).await.unwrap();
+    }
+    assert_eq!(state.servers.spreads_in(team).await.unwrap(), []);
+    let after = serving(state, team, &before.places, since(NOW)).await.unwrap();
+    assert_eq!(after.words, before.serving.words);
+    let next = InMemory::routing_read(state, team, since(NOW)).await.unwrap();
+    assert_eq!(next.serving.words, [], "the next table holds no spread, and needs none");
 }

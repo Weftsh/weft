@@ -63,6 +63,7 @@ export interface Inputs extends MarketplaceInputs, WebhookInputs {
   "clouds.sizes_for_token": { provider: string; region: string; token: string };
   "activity.list": Record<string, never>;
   "servers.label": { id: string; labels: string };
+  "servers.weft_logs": { id: string; weft_logs: string };
   "servers.create": { provider: string };
   "servers.destroy": { id: string };
   "billing.show": Record<string, never>;
@@ -186,6 +187,7 @@ export const ROUTES: { readonly [Id in SessionOperationId]: readonly [Method, st
   "clouds.sizes_for_token": ["POST", "/v1/clouds/sizes", "provider", "region", "token"],
   "activity.list": ["GET", "/v1/activity"],
   "servers.label": ["PUT", "/v1/servers/{id}/labels", "labels"],
+  "servers.weft_logs": ["PUT", "/v1/servers/{id}/weft-logs", "weft_logs"],
   "servers.create": ["POST", "/v1/clouds/{provider}/servers"],
   "servers.destroy": ["DELETE", "/v1/servers/{id}"],
   "billing.show": ["GET", "/v1/billing"],
@@ -301,6 +303,7 @@ export const OPERATIONS: { readonly [Id in OperationId]: OperationSpec } = {
   "clouds.sizes_for_token": { id: "clouds.sizes_for_token", method: "POST", path: "/v1/clouds/sizes", does: "reads", summary: "List the sizes a provider offers in a region, with a token for the account, before it is connected; the token is used for this call alone", inputs: [{ name: "provider", summary: "digitalocean, hetzner or vultr", required: true, flag: false }, { name: "region", summary: "Where to create servers, as the provider names it (fra1, nbg1, ams)", required: true, flag: false }, { name: "token", summary: "An API token for the account, used for this call alone and never kept", required: true, flag: false }] },
   "activity.list": { id: "activity.list", method: "GET", path: "/v1/activity", does: "reads", summary: "Who changed what, newest first: every change people made, and every autoscaling action and why", inputs: [] },
   "servers.label": { id: "servers.label", method: "PUT", path: "/v1/servers/{id}/labels", does: "overwrites", summary: "Set what a server takes: production apps (prod), previews (preview) and builds (build), or some of them; with a bucket, builds go to the servers labelled build", inputs: [{ name: "id", summary: "The server's id, from `weft servers list`", required: true, flag: false }, { name: "labels", summary: "prod, preview or build, comma separated", required: true, flag: false }] },
+  "servers.weft_logs": { id: "servers.weft_logs", method: "PUT", path: "/v1/servers/{id}/weft-logs", does: "overwrites", summary: "Send the log lines of Weft's own agent and router on a server to the PostHog project of whoever runs this control plane (on), or stop (off): never the logs of its apps. Every server is off until this turns it on", inputs: [{ name: "id", summary: "The server's id, from `weft servers list`", required: true, flag: false }, { name: "weft_logs", summary: "on or off", required: true, flag: false }] },
   "servers.create": { id: "servers.create", method: "POST", path: "/v1/clouds/{provider}/servers", does: "adds", summary: "Create a server in a connected cloud account; it installs Weft on its first boot", inputs: [{ name: "provider", summary: "digitalocean, hetzner or vultr", required: true, flag: false }] },
   "servers.destroy": { id: "servers.destroy", method: "DELETE", path: "/v1/servers/{id}", does: "overwrites", summary: "Destroy a server Weft created in a cloud account", inputs: [{ name: "id", summary: "The server's id, from `weft servers list`", required: true, flag: false }] },
   "billing.show": { id: "billing.show", method: "GET", path: "/v1/billing", does: "reads", summary: "Show the team's plan: whether this control plane bills, where the plan stands, the servers it counts, what a month costs, and whether the team may deploy now", inputs: [] },

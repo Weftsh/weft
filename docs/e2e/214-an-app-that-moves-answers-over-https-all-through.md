@@ -13,7 +13,7 @@ sudo env "PATH=$PATH" tools/e2e/edge.sh moves 1   # steps 0 and 1 alone, about a
 ```
 
 It prints each command and what came back, each phase of each move, `ok` or `WRONG` of each thing that must hold, and at the
-end the table below, by name; it exits 1 if one thing did not hold.
+end the table below, by name; it exits 1 if one thing did not hold. Two may run at once, or one beside flow 200's.
 
 - **The apps:** site, shop and front on server 1, back (front's repository again) on server 2, none on server 3, which is the
   emptiest and so gets the edge address.

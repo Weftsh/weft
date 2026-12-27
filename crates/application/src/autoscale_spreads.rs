@@ -5,8 +5,8 @@
 
 use weft_domain::failover::cutoff;
 use weft_domain::{
-    Activity, EnvTarget, Pool, ProjectId, Scaling, ServerId, Spread, SpreadEvent, SpreadPhase, Standing,
-    explain, spreading,
+    Activity, EnvTarget, Pool, ProjectId, Scaling, ServerId, ServerRecord, Spread, SpreadEvent, SpreadPhase,
+    Standing, explain, spreading,
 };
 use weft_ports::{
     ActivityStore, AlertStore, Clock, CloudStore, DeploymentStore, DomainStore, EdgeStore, Ids, JobQueue,
@@ -34,8 +34,10 @@ where
     /// One look at the pool of a team with no cloud connected: a spread made or ended, in the activity log, or
     /// nothing. A team with fewer than two servers, or none whose agent takes spreads and no spread, is not read
     /// further.
-    pub(crate) async fn tick_spreading(&self) -> Result<Option<Activity>, AutoscaleError> {
-        let records = self.servers.list(self.team).await?;
+    pub(crate) async fn tick_spreading(
+        &self,
+        records: &[ServerRecord],
+    ) -> Result<Option<Activity>, AutoscaleError> {
         if records.iter().filter(|r| r.standing != Standing::Retired).count() < 2 {
             return Ok(None);
         }
@@ -48,11 +50,11 @@ where
         let now = self.clock.now();
         let projects = self.projects.list(self.team).await?;
         let whereabouts = self.whereabouts(&projects).await?;
-        let mut pool = pool_of(0, &[], &records, &whereabouts, None, Waiting::default(), now);
+        let mut pool = pool_of(0, &[], records, &whereabouts, None, Waiting::default(), now);
         let minutes =
             Minutes::read((self.metrics, self.deployments), &self.policy, &projects, &whereabouts, now)
                 .await?;
-        add_loads(&mut pool, &records, &whereabouts, &minutes, &self.policy, now);
+        add_loads(&mut pool, records, &whereabouts, &minutes, &self.policy, now);
         let recent = self.activity.recent_by(self.team, AUTOSCALER, 50).await?;
         let last_action = recent.iter().find(|e| e.by == AUTOSCALER && e.done).map(|e| e.at);
         let decision = spreading(&self.policy, &pool, last_action, now);

@@ -8,6 +8,7 @@
 //! autoscaler and a person, never pass the limit (`specs/tla/Autoscaler.tla`).
 
 use std::future::Future;
+use std::slice::from_ref;
 use weft_domain::{
     Activity, CloudAccount, CloudKind, CloudServer, Headroom, HoldReason, Job, NeedsPlan, Placement, Pool,
     Project, ProjectId, Scaling, ScalingMode, ScalingPolicy, ServerCap, ServerRecord, Standing, TeamId,
@@ -20,6 +21,7 @@ use weft_ports::{
     ServerStoreError, SpreadStore,
 };
 
+use crate::autoscale_reads::PoolRows;
 use crate::clouds::{CloudError, Clouds};
 use crate::edge_leaving::guarded;
 use crate::moving::{MoveError, Moving, says_moved};
@@ -122,34 +124,55 @@ where
         }
     }
 
-    /// One look at the team's servers: the upkeep of every account, then the pool, in the one account it scales. What
-    /// upkeep changed is read afresh, so the pool is weighed at the next look; what it could not do is said, and the
-    /// pool weighed all the same.
+    /// One look at the team's servers, which it reads for itself.
     pub async fn tick<'p, P: ComputeProvider + 'p>(
         &self,
         provider_for: impl Fn(CloudKind) -> Option<&'p P>,
         release: &Release<'_>,
     ) -> Result<LookedAfter, AutoscaleError> {
+        let rows = PoolRows::read(self.clouds, self.servers, self.clock, from_ref(self.team)).await?;
+        self.tick_on(rows, provider_for, release).await
+    }
+
+    /// One look at the team's servers, going by `rows`, the team's part of what a pass read: the upkeep of every account,
+    /// then the pool, in the one account it scales. What upkeep changed is read afresh, so the pool is weighed at the next
+    /// look; what it could not do is said, and the pool weighed all the same. Rows grown old are read again, as the look
+    /// begins and once more before the pool is weighed: the upkeep asks clouds, which may be slow.
+    pub async fn tick_on<'p, P: ComputeProvider + 'p>(
+        &self,
+        rows: PoolRows,
+        provider_for: impl Fn(CloudKind) -> Option<&'p P>,
+        release: &Release<'_>,
+    ) -> Result<LookedAfter, AutoscaleError> {
         let accounts = self.clouds.accounts(self.team).await.map_err(CloudError::from)?;
+        let rows = self.fresh(rows).await?;
         if accounts.is_empty() {
-            let wrote = self.tick_spreading().await?.into_iter().collect();
+            let wrote = self.tick_spreading(&rows.records).await?.into_iter().collect();
             return Ok(LookedAfter { wrote, failed: Vec::new() });
         }
-        let made = self.clouds.servers(self.team).await.map_err(CloudError::from)?;
-        let records = self.servers.list(self.team).await?;
         // Its own entries only: people's changes share the log (decision 0029), and must not push its last
         // action out of sight of the cooldown.
         let mut recent = self.activity.recent_by(self.team, AUTOSCALER, 50).await?;
-        let mut looked = self.upkeep(&accounts, &provider_for, &made, &records, &mut recent).await?;
+        let mut looked =
+            self.upkeep(&accounts, &provider_for, &rows.made, &rows.records, &mut recent).await?;
         let scaled = accounts.iter().find(|a| a.scaling != ScalingMode::Off).filter(|_| !looked.changed());
         if let Some((account, provider)) = scaled.and_then(|a| Some((a, provider_for(a.kind)?))) {
-            let made: Vec<CloudServer> = made.into_iter().filter(|s| s.kind == account.kind).collect();
-            match self.scale(account, provider, (&made, &records), &recent, release).await {
+            let weighed = async {
+                let PoolRows { mut made, records, .. } = self.fresh(rows).await?;
+                made.retain(|server| server.kind == account.kind);
+                self.scale(account, provider, (&made, &records), &recent, release).await
+            };
+            match weighed.await {
                 Ok(entry) => looked.wrote.extend(entry),
                 Err(error) => looked.failed.push(error.to_string()),
             }
         }
         Ok(looked)
+    }
+
+    /// `rows`, or the team's read again where they are old.
+    async fn fresh(&self, rows: PoolRows) -> Result<PoolRows, AutoscaleError> {
+        rows.fresh(self.clouds, self.servers, self.clock, self.team).await
     }
 
     /// One look at the pool of the account it scales: the entry it wrote in the activity log, if it wrote one.

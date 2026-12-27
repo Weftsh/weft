@@ -14,6 +14,10 @@ valid:
     pub struct PgStores {
         pool: PgPool,
     }
+  - |
+    async fn keep(&self, check: &Check) -> Result<(), Error> {
+        self.pool.in_transaction(async |tx| keep_all(tx, check).await).await?
+    }
 invalid:
   - |
     pub struct PgEdgeLock(Tx);
@@ -32,4 +36,12 @@ invalid:
         let mut tx = self.pool.begin().await?;
         sqlx::query("SELECT 1 FROM jobs").fetch_optional(&self.pool).await?;
         tx.commit().await
+    }
+  - |
+    async fn keep(&self, check: &Check) -> Result<(), Error> {
+        let kept = self.pool.in_transaction(async |mut tx| {
+            sqlx::query("INSERT INTO checks (at) VALUES ($1)").bind(check.at).execute(&self.pool).await?;
+            tx.commit().await
+        });
+        kept.await?
     }

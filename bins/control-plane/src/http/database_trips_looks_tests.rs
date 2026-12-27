@@ -18,6 +18,9 @@ use super::teams;
 use crate::http::router;
 use crate::state::{AppState, Postgres};
 
+#[path = "database_trips_looks_waits_tests.rs"]
+mod waits;
+
 /// How the relay names the statement of a look, by its first words and the last table it reads.
 const LOOK: [&str; 2] = ["SELECT (SELECT json_agg(", " FROM storage_connections "];
 

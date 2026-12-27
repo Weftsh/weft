@@ -125,6 +125,13 @@ pub(super) async fn waits<'r, S: Stores>(
     revisions: impl Iterator<Item = &'r Revision>,
     now: Timestamp,
 ) -> Result<BTreeMap<RevisionId, String>, Failure> {
+    let (to, queue) = apps_and_jobs(read, now);
+    let to = to.deciding(&queue, &*state.servers).await.map_err(unavailable)?;
+    Ok(super::waits::among(&to, &queue, read.bucket, &read.projects, caller, revisions))
+}
+
+/// Where the team's apps are and may go, and its jobs, by what was `read` at `now`.
+pub(super) fn apps_and_jobs(read: &ProjectList, now: Timestamp) -> (WhereTo, Queue) {
     let ProjectList { servers, placements, spreads, moving, stands, .. } = read;
     let to =
         WhereTo::among(&read.projects, servers.clone(), placements.clone(), moving.clone(), spreads, now);
@@ -136,6 +143,5 @@ pub(super) async fn waits<'r, S: Stores>(
         unrouted: unrouted(moving, stands, &read.routed),
         now,
     };
-    let to = to.deciding(&queue, &*state.servers).await.map_err(unavailable)?;
-    Ok(super::waits::among(&to, &queue, read.bucket, &read.projects, caller, revisions))
+    (to, queue)
 }
