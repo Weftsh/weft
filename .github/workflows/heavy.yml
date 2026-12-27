@@ -182,7 +182,7 @@ jobs:
   mutants:
     needs: mutants-plan
     runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: 100
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       # GitHub gives this repository twenty runners at once, and everybody else's work waits for them too.

@@ -105,6 +105,19 @@ fn the_plan_is_what_the_workflow_makes_its_parts_of() {
     assert_eq!(planned(2 * PER_PART + 1).unwrap(), "of=3\nparts=[0,1,2]");
 }
 
+/// Three of the first parts that ran took 77 to 80 of their 100 minutes, on GitHub's slower runners: a part that is
+/// full must end there with a quarter of its limit to spare, whichever of the two numbers somebody changes.
+#[test]
+fn a_full_part_ends_with_a_quarter_of_its_limit_to_spare() {
+    const HEAVY: &str = include_str!("../../.github/workflows/heavy.yml");
+    let (_, mutants) = HEAVY.split_once("\n  mutants:\n").unwrap();
+    let (_, limit) = mutants.split_once("\n    timeout-minutes: ").unwrap();
+    let limit: usize = limit.lines().next().unwrap().parse().unwrap();
+    // Of run 52135942674: 398 mutants in 80 minutes, starting the job included.
+    let slowest = (80 * PER_PART).div_ceil(398);
+    assert!(4 * slowest <= 3 * limit, "{PER_PART} mutants take {slowest} of {limit} minutes");
+}
+
 /// All the tests that run at once, each at its ceiling, on the 16 GB of GitHub's runner: a quarter is the compilers'
 /// and the system's.
 #[test]

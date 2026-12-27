@@ -22,8 +22,8 @@ const FLOOR: f64 = 70.0;
 /// The crate mutated: the one the PRD names.
 const CRATE: &str = "weft-domain";
 
-/// How many mutants one part tries. `heavy.yml` gives a part 100 minutes, and this many take about an hour on
-/// GitHub's runner (decision 1481).
+/// How many mutants one part tries. `heavy.yml` gives a part 120 minutes, and this many take 45 to 80 of them,
+/// whichever of its runners GitHub gives (decision 1481).
 const PER_PART: usize = 400;
 
 /// The most jobs GitHub makes of one matrix.

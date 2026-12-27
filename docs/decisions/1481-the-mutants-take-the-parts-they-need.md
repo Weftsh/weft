@@ -12,8 +12,11 @@ read the unfinished parts as whole ones. How is the run cut, so that it still fi
 ## Decision
 
 - **The count decides the parts.** `cargo xtask mutants --plan` counts the mutants, in seconds, and `heavy.yml` makes as
-  many parts as that takes at 400 each. A part has 100 minutes. A part takes every nth mutant, not a run of files, so no
-  part gets all the slow ones.
+  many parts as that takes at 400 each. A part takes every nth mutant, not a run of files, so no part gets all the slow
+  ones.
+- **A part has 120 minutes.** GitHub's runners differ: the first parts of run 52135942674 took 46 to 80 minutes for as
+  many mutants each. The slowest must still end with a quarter of its limit to spare. More time costs nothing when a part
+  ends by itself, and smaller parts would each build everything once more.
 - **Three runners at most** (`max-parallel`), however late GitHub starts the run.
 - **On Sunday the mutants are a run of their own.** `nightly.yml` starts two runs of `heavy.yml`. Each has its own
   `report`, so a red suite is told as on any other night, hours before the mutants are through.
@@ -32,11 +35,13 @@ Every mutant is still tried every Sunday, none is left out, and the floor stays 
 - The run takes hours of wall time, on Sunday, on three runners. More at once would be faster and make others wait.
 - `all` by hand still runs the mutants beside the rest, and that run's report waits for them.
 - Three is the most one run holds. A run by hand beside Sunday's holds three more.
-- The time one mutant takes grows with the domain too, and 400 is set by hand. A part has room for that, and one that runs
-  out of it is stopped, which is now red and named, never a score on half the mutants.
+- The time one mutant takes grows with the domain too, and 400 is set by hand. A part has room for that (a third of its
+  limit on the slowest runner seen), and one that runs out of it is stopped, which is now red and named, never a score
+  on half the mutants.
 
 ## Tested
 
-`xtask/src/mutants_tests.rs`: a made-up count gives the parts it needs and never a fuller one, a stopped and a missing part
-are refused by name, all tests at their ceiling fit on the runner, and a program that allocates for ever is ended.
+`xtask/src/mutants_tests.rs`: a made-up count gives the parts it needs and never a fuller one, a full part ends with a
+quarter of its limit to spare at the slowest pace seen, a stopped and a missing part are refused by name, all tests at
+their ceiling fit on the runner, and a program that allocates for ever is ended.
 `xtask/src/workflows_nightly_tests.rs`: Sunday's two runs, the three runners, and that every part the plan made is judged.
