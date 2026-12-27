@@ -144,6 +144,7 @@ Feature: The dashboard: moving between its pages
     And I open the project "shop" from the list
     Then nothing of the team is left in the browser's storage
     And the page says nothing went wrong
+    And nobody is told of code that is still on its way as I leave
 
   Scenario: No secret is ever in the browser's storage, and what is left out is not drawn until it comes
     Given octocat is a member of the team

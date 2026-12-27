@@ -3,7 +3,7 @@
 // Core: every page of it, which reads through most of the API
 // Covers: web/{dashboard,ui,sdk} bins/control-plane/src/http/{dashboard,page_policy,pages,project_list,related}
 // Covers: bins/control-plane/src/{project_list_reads,project_deployments_reads,server_list_reads}
-import { address, also, api, area, built, check, CP, done, equal, includes, lacks, quietly, repo, step, until, write } from "../lib.mjs";
+import { address, also, api, area, built, check, CP, deploy, done, equal, includes, lacks, quietly, repo, step, until, write } from "../lib.mjs";
 import { close, github, lookAtEach, person, settled, shot, sideways, signIn, words } from "../browser.mjs";
 import { asked, removing, reveal } from "../forms.mjs";
 import { furnish, pages } from "../furnished.mjs";
@@ -75,6 +75,21 @@ await step("each line under Worth doing next leads to the place it is done: the 
   equal(page.met, [], "what went wrong in the browser");
   await page.context().close();
 });
+await step("the lines under Worth doing next pass over a project that runs only a worker, though it is listed first", async () => {
+  await repo("crew", { "worker.js": "setInterval(() => {}, 60000);\n", Procfile: "worker: node worker.js\n" });
+  await own.weft("projects create crew --repo acme/crew", { code: 0 });
+  equal((await deploy("crew", [], { token: own.token, as: "da-own" })).running?.no_site, true, "what the API says: no_site");
+  const page = await person();
+  await quietly(() => signIn(page, "da-own"));
+  await page.goto(`${CP}/`);
+  const next = page.locator("section", { hasText: "Worth doing next" });
+  await page.getByRole("link", { name: "crew", exact: true }).waitFor();
+  for (const [line, tab] of [["Add a custom domain", "domains"], ["Freeze production when idle", "settings"]]) {
+    equal(await next.getByRole("link", { name: line, exact: true }).getAttribute("href"), `/project/?name=gallery&tab=${tab}`, line);
+  }
+  await page.context().close();
+  await own.weft("projects delete crew", { code: 0 });
+}, { timeout: 170_000 });
 await step("a page left for hours and opened again while its answer is slow says how old it is, until that is in", async () => {
   const back = await person({ width: 375, height: 800 });
   await back.clock.install();

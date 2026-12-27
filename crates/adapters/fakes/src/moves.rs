@@ -86,12 +86,18 @@ impl MemoryServers {
 }
 
 impl MemoryServers {
-    /// Places the app of `placement` on `to` with `memory_mb` set aside. Another figure than it had is also that of the
-    /// deploy with the say, if one has it (`Lands` in `specs/tla/AppMemory.tla`).
-    fn land(&self, placement: &mut Placement, to: &ServerId, memory_mb: u64, now: Timestamp) {
+    /// Places the app of `placement` on `to`, whose agent `takes_memory` figures or does not, with `memory_mb` set aside.
+    /// What the deploy with the say has then, if one has it, is `Say::landed`'s to say.
+    fn land(
+        &self,
+        placement: &mut Placement,
+        (to, takes_memory): (&ServerId, bool),
+        memory_mb: u64,
+        now: Timestamp,
+    ) {
         let key = (placement.project.clone(), placement.environment.as_str());
-        if let Some(app) = lock(&self.18).get_mut(&key).filter(|_| placement.memory_mb != memory_mb) {
-            app.say.memory_mb = memory_mb;
+        if let Some(app) = lock(&self.18).get_mut(&key) {
+            app.say = app.say.clone().landed(placement.memory_mb, memory_mb, takes_memory);
         }
         placement.server = to.clone();
         placement.memory_mb = memory_mb;
@@ -131,7 +137,7 @@ impl MoveStore for MemoryServers {
         now: Timestamp,
         why: Option<&str>,
     ) -> Result<bool, ServerStoreError> {
-        let _servers = lock(&self.0);
+        let servers = lock(&self.0);
         let mut placements = lock(&self.2);
         let mut moves = lock(&self.3);
         let Some(moving) = moves.get_mut(id) else { return Ok(false) };
@@ -145,7 +151,8 @@ impl MoveStore for MemoryServers {
             else {
                 return Ok(false);
             };
-            self.land(placement, &moving.to, moving.memory_mb, now);
+            let takes_memory = servers.get(&moving.to).is_some_and(|server| server.takes_memory);
+            self.land(placement, (&moving.to, takes_memory), moving.memory_mb, now);
         }
         moving.phase = next;
         moving.changed_at = now;
@@ -226,7 +233,7 @@ impl MoveStore for MemoryServers {
         if target.team != failed.team || moving || !fits(target, held, memory_mb) {
             return Ok(false);
         }
-        self.land(placement, to, memory_mb, now);
+        self.land(placement, (to, target.takes_memory), memory_mb, now);
         if let Some(own) = own {
             spreads.remove(&own);
         }

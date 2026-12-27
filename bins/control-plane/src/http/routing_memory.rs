@@ -1,6 +1,7 @@
 //! How much memory one server holds each of its team's apps to, as its routing table and its build jobs say it to its
 //! agent (decision 0257): one rule for both, so a process has from its start what its routes say later. It is what is
-//! set aside there, or less once a deploy that was given less is live (`Told` in `specs/tla/AppMemory.tla`).
+//! set aside there, or less once a deploy that was given less is live (`Told` in `specs/tla/AppMemory.tla`, and in
+//! `SpreadMemory.tla` for a production on several servers).
 
 use std::collections::BTreeMap;
 use std::num::NonZeroU64;
@@ -16,7 +17,14 @@ use crate::state::{AppState, Stores};
 
 /// The megabytes one server holds each app to, a project's production or its previews.
 #[derive(Debug, Default)]
-pub(super) struct Memory(BTreeMap<(ProjectId, EnvTarget), u64>);
+pub(super) struct Memory(BTreeMap<(ProjectId, EnvTarget), Aside>);
+
+#[derive(Debug, Clone, Copy)]
+struct Aside {
+    memory_mb: u64,
+    /// Whether a move of the app holds it there and nothing of it is placed or spread there yet.
+    booked: bool,
+}
 
 impl Memory {
     /// What `server` sets aside, by where its team's apps are placed, spread and moving. An app it only passes on has
@@ -30,15 +38,17 @@ impl Memory {
         moving: &[Move],
     ) -> Self {
         let mut aside = BTreeMap::new();
+        let there = |memory_mb| Aside { memory_mb, booked: false };
         // The figure that comes first is put in last, over the others.
         for coming in moving.iter().filter(|m| &m.to == server && m.phase.in_flight()) {
-            aside.insert((coming.project.clone(), coming.environment), coming.memory_mb);
+            let booked = Aside { memory_mb: coming.memory_mb, booked: true };
+            aside.insert((coming.project.clone(), coming.environment), booked);
         }
         for spread in spreads.iter().filter(|s| &s.server == server && s.phase.runs()) {
-            aside.insert((spread.project.clone(), EnvTarget::Production), spread.memory_mb);
+            aside.insert((spread.project.clone(), EnvTarget::Production), there(spread.memory_mb));
         }
         for placed in placements.iter().filter(|p| &p.server == server) {
-            aside.insert((placed.project.clone(), placed.environment), placed.memory_mb);
+            aside.insert((placed.project.clone(), placed.environment), there(placed.memory_mb));
         }
         for gone in moving.iter().filter(|m| m.part_of(server) == Some(MovePart::Forwarding)) {
             aside.remove(&(gone.project.clone(), gone.environment));
@@ -46,36 +56,27 @@ impl Memory {
         Self(aside)
     }
 
-    /// The same, but for each app placed on `server` whose deploy with the say is live: that deploy's figure, where it is
-    /// less. `says` is read before `placements`, and what is live is what `routed` names. Whatever changed between the
-    /// reads, it is never more than was set aside.
-    pub(super) fn told(
-        mut self,
-        server: &ServerId,
-        placements: &[Placement],
-        says: &[AppSay],
-        routed: &[Routed],
-    ) -> Self {
-        for app in says.iter().filter(|app| is_live(app, routed)) {
-            self.hold(server, placements, app);
+    /// The same, but for each app placed or spread here whose deploy with the say is live and has a figure of its own:
+    /// that one, where it is less. `says` is read before the placements and the spreads, and what is live is what `routed`
+    /// names. Whatever changed between the reads, it is never more than was set aside.
+    pub(super) fn told(mut self, says: &[AppSay], routed: &[Routed]) -> Self {
+        for app in says.iter().filter(|app| app.say.own && is_live(app, routed)) {
+            self.hold(app);
         }
         self
     }
 
-    /// Holds `app` to the figure of its deploy with the say, where it is placed on `server` and that is less.
-    fn hold(&mut self, server: &ServerId, placements: &[Placement], app: &AppSay) {
-        let its = |p: &Placement| p.project == app.project && p.environment == app.environment;
-        if !placements.iter().any(|p| &p.server == server && its(p)) {
-            return;
-        }
-        if let Some(aside_mb) = self.0.get_mut(&(app.project.clone(), app.environment)) {
-            *aside_mb = app.say.memory_mb.min(*aside_mb);
+    /// Holds `app` to the figure of its deploy with the say, where it is placed or spread here and that is less.
+    fn hold(&mut self, app: &AppSay) {
+        let aside = self.0.get_mut(&(app.project.clone(), app.environment));
+        if let Some(aside) = aside.filter(|aside| !aside.booked) {
+            aside.memory_mb = app.say.memory_mb.min(aside.memory_mb);
         }
     }
 
     /// The figure of the app `project`'s `environment`, where the server sets something aside for it.
     pub(super) fn of(&self, project: &ProjectId, environment: EnvTarget) -> Option<NonZeroU64> {
-        self.0.get(&(project.clone(), environment)).copied().and_then(NonZeroU64::new)
+        self.0.get(&(project.clone(), environment)).and_then(|aside| NonZeroU64::new(aside.memory_mb))
     }
 }
 
@@ -127,11 +128,11 @@ async fn told_for<S: Stores>(
     let mut memory = Memory::on(server, &placements, &spreads, &moving);
     let deploys = |app: &&AppSay| kind.is_deploy() && &app.say.deploy == kind.revision();
     for app in says.iter().filter(deploys) {
-        memory.hold(server, &placements, app);
+        memory.hold(app);
     }
     if !says.iter().all(|app| deploys(&app)) {
         let routed = state.deployments.routed(of).await.map_err(unavailable)?;
-        memory = memory.told(server, &placements, &says, &routed);
+        memory = memory.told(&says, &routed);
     }
     let production_first = [EnvTarget::Production, EnvTarget::Preview];
     Ok(production_first

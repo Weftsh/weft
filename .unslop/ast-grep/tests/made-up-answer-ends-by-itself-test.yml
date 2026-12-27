@@ -113,7 +113,7 @@ invalid:
         return route.fulfill({ response, json });
       });
     });
-  # `connection.ts` before 6fc44dff (#1317).
+  # `connection.ts` before 6fc44dff (#1317). Its handler asks a flag, which mends no clock that is stopped too late.
   - |
     async function readAgainInPlace(page: Page, path: string, read: string, button: string): Promise<void> {
       let refused = true;

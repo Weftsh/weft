@@ -149,7 +149,7 @@ async fn hands(store: &impl ServerStore, name: &str, on: &str, figure: &str) -> 
         made_at: at(5),
         figures: MemoryFigures { production, ..MemoryFigures::default() },
     };
-    store.hand_memory(&wants).await.unwrap().unwrap()
+    store.hand_memory(&wants).await.unwrap().unwrap().memory_mb
 }
 
 /// Where `name` is, what is set aside for it there, and who has the say over it.
@@ -159,9 +159,9 @@ async fn has(store: &impl ServerStore, name: &str) -> (Placement, Option<Say>) {
     (placement, store.says_of(&app).await.unwrap().pop().map(|app| app.say))
 }
 
-/// rev_5 has the say, with `memory_mb`.
-fn rev_5(memory_mb: u64) -> Option<Say> {
-    Some(Say { deploy: RevisionId::parse("rev_5").unwrap(), made_at: at(5), memory_mb })
+/// rev_5 has the say, with `memory_mb` of its `own` or that came with a server.
+fn rev_5(memory_mb: u64, own: bool) -> Option<Say> {
+    Some(Say { deploy: RevisionId::parse("rev_5").unwrap(), made_at: at(5), memory_mb, own })
 }
 
 /// shop's move to srv_2 is booked with 512 and staged, and ends with `event`.
@@ -190,18 +190,20 @@ pub async fn another_figure_is_kept_with_the_deploy_that_has_the_say(store: &(im
     for name in ["shop", "blog"] {
         assert_eq!(hands(store, name, "srv_1", "2048").await, 2048);
         let (app, say) = has(store, name).await;
-        assert_eq!((app.memory_mb, say), (2048, rev_5(2048)), "{name}");
+        assert_eq!((app.memory_mb, say), (2048, rev_5(2048, true)), "{name}");
     }
-    assert_eq!(both_land_with_512(store).await, [rev_5(512), rev_5(512)]);
+    assert_eq!(both_land_with_512(store).await, [rev_5(512, false), rev_5(512, false)]);
 }
 
-/// The deploy is not live yet, so its 128 is still to be set aside: the app has what it had.
+/// The deploy is not live yet, so its 128 is still to be set aside: the app has what it had, and srv_2's agent takes
+/// figures now. An older one would hold the deploy to 512 (`crate::spread_store`).
 pub async fn the_figure_it_had_leaves_a_deploy_its_own(store: &(impl ServerStore + MoveStore)) {
     shop_and_blog(store, 512).await;
+    calls(store, "srv_2", 100, 8192, true).await;
     for name in ["shop", "blog"] {
         assert_eq!(hands(store, name, "srv_1", "128").await, 128);
     }
-    assert_eq!(both_land_with_512(store).await, [rev_5(128), rev_5(128)]);
+    assert_eq!(both_land_with_512(store).await, [rev_5(128, true), rev_5(128, true)]);
 }
 
 /// Handing a deploy out reads all that is kept of who has the say, and refuses half of it.

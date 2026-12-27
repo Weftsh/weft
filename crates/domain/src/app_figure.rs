@@ -1,6 +1,7 @@
 //! What memory a deploy gets as it is handed to its app's server, and which deploy decides that for the app (decision
 //! 0257): `Hand` in `specs/tla/AppMemory.tla`. More is set aside in the step that finds the room, less only once the
-//! deploy is live, which is a later step's (`Settle`, `AppMemory::settled`).
+//! deploy is live, which is a later step's (`Settle`, `AppMemory::settled`). Both steps change every server a production
+//! is spread over (decision 1028, `specs/tla/SpreadMemory.tla`).
 
 use crate::{EnvTarget, MemoryFigures, Need, ProjectId, RevisionId, ServerId, Timestamp};
 
@@ -8,14 +9,28 @@ use crate::{EnvTarget, MemoryFigures, Need, ProjectId, RevisionId, ServerId, Tim
 /// out, by when it was made, since revision ids have no order. Of two made in the same millisecond it is the one handed
 /// out later, because the queue hands an app's deploys out oldest first.
 ///
-/// While no deploy has the say, one handed what is set aside already does not take it, so an older deploy handed out
-/// again after it does: that can raise what is set aside, or be refused with [`NotHanded::NoRoom`].
+/// While no deploy has the say, one handed the default, which is set aside already, does not take it, so an older deploy
+/// handed out again after it does: that can raise what is set aside, or be refused with [`NotHanded::NoRoom`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Say {
     pub deploy: RevisionId,
     pub made_at: Timestamp,
     /// The figure it was handed, which may be less than what is set aside until it is live.
     pub memory_mb: u64,
+    /// Whether that figure is its own (`own` in `SpreadMemory.tla`): `false` once another came with a server since. Only
+    /// its own is ever set aside for a spread, or told to one.
+    pub own: bool,
+}
+
+impl Say {
+    /// What it is once its app, which had `had_mb` set aside, has `has_mb` on another server, by whether the agent there
+    /// takes figures (`Lands`). A figure the app did not have, or that an older agent holds the deploy to, is from then
+    /// on the deploy's, and not its own.
+    #[must_use]
+    pub fn landed(self, had_mb: u64, has_mb: u64, takes_memory: bool) -> Self {
+        let another = has_mb != had_mb || (!takes_memory && self.memory_mb != has_mb);
+        if another { Self { memory_mb: has_mb, own: false, ..self } } else { self }
+    }
 }
 
 /// The app a deploy has the say over.
@@ -45,13 +60,73 @@ pub struct AppMemory {
     pub aside_mb: u64,
     /// Where a move of it holds room (`MovePhase::holds_room`).
     pub moving_to: Option<ServerId>,
-    /// `None` until a deploy was handed out with another figure than what was set aside.
+    /// `None` until a deploy was handed out with another figure than the default, or than what was set aside.
     pub say: Option<Say>,
     /// Whether the agent of the server that asks takes memory figures, by what it said last.
     pub takes_memory: bool,
     /// What that server has left beside all it has promised, this app's own included: `None` while its agent has not
     /// said its memory, which is room for anything.
     pub free_mb: Option<u64>,
+}
+
+/// A spread of a production that starts or serves, and its server, read in the same step. One that leaves keeps what it
+/// has, so nobody asks about it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpreadMemory {
+    pub server: ServerId,
+    pub serves: bool,
+    /// What is set aside for it there.
+    pub aside_mb: u64,
+    pub takes_memory: bool,
+    /// As `AppMemory::free_mb`, of its own server.
+    pub free_mb: Option<u64>,
+}
+
+/// What a deploy changes of one spread.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SpreadStep {
+    Gets {
+        server: ServerId,
+        memory_mb: u64,
+    },
+    /// It would run with less than its home, so it ends: at once while it starts, by leaving if it `served`.
+    Ends {
+        server: ServerId,
+        served: bool,
+        needs_mb: u64,
+        /// What the app could have there, counting what it has: `None` where the agent is from before the figures.
+        room_mb: Option<u64>,
+    },
+}
+
+impl SpreadMemory {
+    /// What becomes of it as its home has `home_mb` (`Raised`): nothing while it has no less.
+    fn beside(&self, home_mb: u64) -> Option<SpreadStep> {
+        if self.aside_mb >= home_mb {
+            return None;
+        }
+        let server = self.server.clone();
+        let ends = |room_mb| SpreadStep::Ends {
+            server: self.server.clone(),
+            served: self.serves,
+            needs_mb: home_mb,
+            room_mb,
+        };
+        let room = self.free_mb.map(|free| self.aside_mb.saturating_add(free));
+        let need = Need::running_with(EnvTarget::Production, home_mb).never_less(self.takes_memory);
+        Some(match (need, room) {
+            (None, _) => ends(None),
+            (Some(memory_mb), Some(room_mb)) if memory_mb > room_mb => ends(Some(room_mb)),
+            (Some(memory_mb), _) => SpreadStep::Gets { server, memory_mb },
+        })
+    }
+
+    /// What becomes of it once the deploy that has `live_mb` of its own is live: less, where it has more than its agent
+    /// holds that deploy to.
+    fn once_live(&self, live_mb: u64) -> Option<SpreadStep> {
+        let memory_mb = Need::running_with(EnvTarget::Production, live_mb).memory_by_agent(self.takes_memory);
+        (memory_mb < self.aside_mb).then(|| SpreadStep::Gets { server: self.server.clone(), memory_mb })
+    }
 }
 
 impl AppMemory {
@@ -71,11 +146,15 @@ impl AppMemory {
         }
     }
 
-    /// What is set aside for the app from now on, `live` being its deploy that is live: less than was, or `None` to
-    /// change nothing. Only the deploy with the say decides it, and not while a move holds the old figure on its target.
-    pub fn settled(&self, live: &RevisionId) -> Option<u64> {
-        let say = self.say.as_ref().filter(|say| say.deploy == *live && self.moving_to.is_none())?;
-        (say.memory_mb < self.aside_mb).then_some(say.memory_mb)
+    /// What is set aside from now on for the app where it is placed, and what changes of its `spreads`, `live` being its
+    /// deploy that is live: less than was on one of its servers, or `None` to change nothing. Only the deploy with the say decides it, with a figure of its
+    /// own, and not while a move holds the old figure on its target.
+    pub fn settled(&self, live: &RevisionId, spreads: &[SpreadMemory]) -> Option<(u64, Vec<SpreadStep>)> {
+        let decides = |say: &&Say| say.deploy == *live && say.own && self.moving_to.is_none();
+        let say = self.say.as_ref().filter(decides)?;
+        let aside_mb = say.memory_mb.min(self.aside_mb);
+        let spreads: Vec<_> = spreads.iter().filter_map(|spread| spread.once_live(say.memory_mb)).collect();
+        (aside_mb < self.aside_mb || !spreads.is_empty()).then_some((aside_mb, spreads))
     }
 
     /// Whether a deploy made after `made_at` has the say.
@@ -91,6 +170,8 @@ pub struct Handed {
     /// What is set aside for the app from now on and who has the say, to be written in the same step: `None` to write
     /// nothing.
     pub write: Option<(u64, Say)>,
+    /// What changes on the servers the app is spread to, in that step too.
+    pub spreads: Vec<SpreadStep>,
 }
 
 /// Why a deploy is not handed out. Nothing is written then.
@@ -106,18 +187,30 @@ pub enum NotHanded {
 }
 
 /// Whether a deploy is handed to the server that asks, and with what memory. `app` is `None` while it is placed
-/// nowhere.
-pub fn hand(wants: &Wants, app: Option<&AppMemory>) -> Result<Handed, NotHanded> {
+/// nowhere, and `spreads` are its own that start or serve. None of those has less than the app's home after it, or it ends
+/// (`Hand` in `specs/tla/SpreadMemory.tla`).
+pub fn hand(wants: &Wants, app: Option<&AppMemory>, spreads: &[SpreadMemory]) -> Result<Handed, NotHanded> {
     let there =
         |app: &&AppMemory| app.placed_on == wants.server || app.moving_to.as_ref() == Some(&wants.server);
     let app = app.filter(there).ok_or(NotHanded::NotThere)?;
-    let aside = app.aside_mb;
-    let memory_mb = app.figure_for(&Need::by_figures(wants.environment, &wants.figures), wants.made_at)?;
-    if app.is_decided_after(wants.made_at) || (app.say.is_none() && memory_mb == aside) {
-        return Ok(Handed { memory_mb, write: None });
+    let need = Need::by_figures(wants.environment, &wants.figures);
+    let memory_mb = app.figure_for(&need, wants.made_at)?;
+    // A spread that starts later on an older agent has the default, and gets another figure once that agent is updated:
+    // so a deploy with any other has the say, also where it is set aside already.
+    let default = |aside_mb: u64| aside_mb == memory_mb && aside_mb == need.memory_by_agent(false);
+    let nothing_set =
+        app.say.is_none() && default(app.aside_mb) && spreads.iter().all(|s| default(s.aside_mb));
+    if nothing_set || app.is_decided_after(wants.made_at) {
+        return Ok(Handed { memory_mb, write: None, spreads: Vec::new() });
     }
-    let say = Say { deploy: wants.deploy.clone(), made_at: wants.made_at, memory_mb };
-    Ok(Handed { memory_mb, write: Some((aside.max(memory_mb), say)) })
+    let moving = app.moving_to.is_some();
+    // What a move holds may have come with a server, so it is the deploy's own only if it was the one before's.
+    let own = !moving || app.say.as_ref().is_none_or(|say| say.own);
+    let say = Say { deploy: wants.deploy.clone(), made_at: wants.made_at, memory_mb, own };
+    let aside_mb = app.aside_mb.max(memory_mb);
+    let kept = if moving { &[] } else { spreads };
+    let spreads = kept.iter().filter_map(|spread| spread.beside(aside_mb)).collect();
+    Ok(Handed { memory_mb, write: Some((aside_mb, say)), spreads })
 }
 
 #[cfg(test)]

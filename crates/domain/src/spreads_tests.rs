@@ -252,3 +252,25 @@ fn a_drain_ends_its_servers_spreads_in_its_own_step() {
     assert_eq!(on_drain(&spread("srv_2", SpreadPhase::Leaving), &drained), None);
     assert_eq!(on_drain(&spread("srv_3", SpreadPhase::Serving), &drained), None, "another server's");
 }
+
+/// A deploy set 2048 aside at the home, and srv_2 has no room for that beside its other apps (decision 1028).
+#[test]
+fn a_spread_that_ended_for_want_of_memory_starts_again_only_where_there_is_room() {
+    let home = Placement { memory_mb: 2048, ..home() };
+    let on = |id: &str, total_mb: u64, others_mb: u64| ServerCapacity {
+        memory_total_mb: total_mb,
+        takes_memory: true,
+        ..capacity(id, others_mb)
+    };
+    let goes = |spreads: &[Spread], pool: &[ServerCapacity]| {
+        choose_target(&home, spreads, &with_spreads(pool.to_vec(), spreads), |_| true)
+    };
+    let short = on("srv_2", 4096, 2560);
+    let roomy = on("srv_3", 2560, 0);
+    let leaving = [spread("srv_2", SpreadPhase::Leaving)];
+    for spreads in [&leaving[..], &[]] {
+        assert_eq!(goes(spreads, std::slice::from_ref(&short)), None, "with {} there", spreads.len());
+        assert_eq!(goes(spreads, &[short.clone(), roomy.clone()]), Some(server("srv_3")), "elsewhere");
+    }
+    assert_eq!(goes(&[], &[on("srv_2", 4096, 2048)]), Some(server("srv_2")), "once there is room again");
+}
