@@ -3,7 +3,15 @@ valid:
   - 'impl B { async fn reread(&self) { let read = self.stripe.subscription(id).await?; self.keep(lock, billing, read).await } }'
   - 'impl B { async fn held(&self) { let read = match self.stripe.subscription(&id).await { Ok(read) => read, Err(e) => return Err(e.into()) }; if theirs { return Ok(None); } self.keep(lock, billing, read).await.map(Some) } }'
   - 'impl B { async fn price(&self) { self.stripe.price(self.price).await?.is_the_plan() } }'
+  - 'impl B { async fn at_once(&self) { self.keep(lock, billing, self.stripe.subscription(id).await?).await } }'
+  - 'impl B { async fn matched(&self) { match self.stripe.subscription(id).await { Ok(read) => self.keep(lock, billing, read).await, Err(e) => Err(e.into()) } } }'
 invalid:
   - 'impl B { async fn synced_held(&self) { let read = self.stripe.subscription(subscription).await?; if read.discounts != billing.discounts { billing.discounts = read.discounts; self.store.save_billing(lock, &billing).await?; } Ok(billing) } }'
   - 'impl B { async fn on(&self) -> bool { self.stripe.subscription(&id).await.is_ok_and(|read| read.status == "active") } }'
   - 'async fn paying(stripe: &impl BillingProvider, id: &str) -> bool { stripe.subscription(id).await.is_ok() }'
+  # The first reading is kept, and the second, after it, is not.
+  - 'impl B { async fn twice(&self) { let read = self.stripe.subscription(&old).await?; self.keep(lock, billing, read).await?; let read = self.stripe.subscription(&new).await?; Ok(read.status == "active") } }'
+  # Another branch, or the next function, keeps what it read itself.
+  - 'impl B { async fn either(&self) { if on { self.stripe.subscription(&id).await?; } else { self.keep(lock, billing, read).await?; } Ok(()) } }'
+  - 'impl B { async fn arms(&self) { match on { true => self.stripe.subscription(&id).await.is_ok(), false => self.keep(lock, billing, read).await.is_ok() } } }'
+  - 'impl B { async fn on(&self) -> bool { self.stripe.subscription(&id).await.is_ok() } async fn kept(&self) { self.keep(lock, billing, read).await } }'
