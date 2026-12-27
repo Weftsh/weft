@@ -34,12 +34,12 @@ where
         from: &ServerId,
         cause: MoveCause,
     ) -> Result<Option<Next>, MoveError> {
-        let moving = self.servers.moving().await?;
+        let moving = self.servers.moving_in(self.team).await?;
         if busy(from, &moving) {
             return Ok(None);
         }
-        let spreads = self.servers.spreads().await?;
-        let placements = self.servers.placements().await?;
+        let spreads = self.servers.spreads_in(self.team).await?;
+        let placements = self.servers.placements_in(self.team).await?;
         let in_flight = |p: &&Placement| moving.iter().any(|m| m.phase.in_flight() && m.of(p));
         let Some(next) = placements.iter().filter(|p| &p.server == from).find(|p| !in_flight(p)).cloned()
         else {
