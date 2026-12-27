@@ -65,9 +65,9 @@ impl Throwaway {
         )?;
         let options = format!(
             "-p {port} -k {} -c listen_addresses=127.0.0.1 -c max_connections=300 -c fsync=off \
-             -c synchronous_commit=off -c full_page_writes=off -c shared_preload_libraries={COUNTS} \
-             -c {COUNTS}.max={MOST_COUNTED} -c {COUNTS}.track_utility=off",
-            this.dir.display()
+             -c synchronous_commit=off -c full_page_writes=off {}",
+            this.dir.display(),
+            counting()
         );
         let log = this.dir.join("log");
         let pg_ctl = this.tool("pg_ctl");
@@ -158,6 +158,13 @@ fn binaries() -> Option<PathBuf> {
     Path::new(path.trim()).parent().filter(|_| found.status.success()).map(Path::to_path_buf)
 }
 
+/// The options with which a server counts what the tests ask it. `with_database` in `tools/factory/gates.sh` has them too.
+fn counting() -> String {
+    format!(
+        "-c shared_preload_libraries={COUNTS} -c {COUNTS}.max={MOST_COUNTED} -c {COUNTS}.track_utility=off"
+    )
+}
+
 /// What to install, where the `log` of a server that did not start says it has no `COUNTS`.
 fn what_it_lacks(log: &str) -> &'static str {
     if log.contains(&format!("could not access file \"{COUNTS}\"")) {
@@ -195,6 +202,25 @@ fn check(command: &mut Command, name: &str) -> Result {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A test run by hand gets its Postgres from the script. With another option there it stops for what the gates never
+    /// meet: `this Postgres does not count what a statement reads`, or `Postgres threw counted statements away` (#1493).
+    #[test]
+    fn the_script_that_starts_one_by_hand_gives_it_the_same_options_for_counting() {
+        let script = include_str!("../../tools/factory/gates.sh");
+        let from = script.split_once("\nwith_database() {").expect("gates.sh has no with_database").1;
+        let body = from.split_once("\n}").expect("with_database does not end").0;
+        assert_eq!(for_counting(body), for_counting(&counting()));
+        assert_eq!(for_counting(body).len(), 3, "{body}");
+    }
+
+    /// Each `-c name=value` of `options` that is about counting, in the order of their names.
+    fn for_counting(options: &str) -> Vec<&str> {
+        let words = options.split(|c: char| c.is_whitespace() || "\"()".contains(c));
+        let mut found: Vec<_> = words.filter(|word| word.contains(COUNTS)).collect();
+        found.sort_unstable();
+        found
+    }
 
     #[test]
     fn a_server_without_the_library_that_counts_says_which_package_brings_it() {
