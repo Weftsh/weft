@@ -1,15 +1,10 @@
-//! A webhook poster that answers what a test scripts, and says how many POSTs were in flight at once.
+//! A webhook poster that answers what a test scripts.
 
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::task::Poll;
 
 use weft_ports::{WebhookPostError, WebhookPoster};
 
 use crate::lock;
-
-/// How often a POST waiting for others to be in flight is asked before it goes on without them.
-const MOST_POLLS: usize = 1_000;
 
 /// One POST the poster was asked to make.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,21 +25,11 @@ enum Answer {
 pub struct MemoryWebhookPoster {
     answer: Mutex<Answer>,
     posts: Mutex<Vec<RecordedPost>>,
-    /// When set, each POST waits until this many are in flight together (proves concurrent delivery).
-    wait_for: Mutex<Option<usize>>,
-    inflight: AtomicUsize,
-    peak: AtomicUsize,
 }
 
 impl MemoryWebhookPoster {
     pub fn succeeding() -> Self {
-        Self {
-            answer: Mutex::new(Answer::Status(200)),
-            posts: Mutex::new(Vec::new()),
-            wait_for: Mutex::new(None),
-            inflight: AtomicUsize::new(0),
-            peak: AtomicUsize::new(0),
-        }
+        Self { answer: Mutex::new(Answer::Status(200)), posts: Mutex::new(Vec::new()) }
     }
 
     pub fn succeed(&self, status: u16) {
@@ -59,35 +44,8 @@ impl MemoryWebhookPoster {
         *lock(&self.answer) = Answer::Error(WebhookPostError::Private);
     }
 
-    /// Each POST stays pending until `n` are in flight at once, then all proceed. One asked `MOST_POLLS` times goes on
-    /// alone, so that a test of deliveries sent together fails on the peak rather than waiting for ever.
-    pub fn wait_until_inflight(&self, n: usize) {
-        *lock(&self.wait_for) = Some(n);
-    }
-
-    pub fn peak_inflight(&self) -> usize {
-        self.peak.load(Ordering::SeqCst)
-    }
-
     pub fn posts(&self) -> Vec<RecordedPost> {
         lock(&self.posts).clone()
-    }
-}
-
-/// A POST in flight, no longer counted once it is let go of, answered or not.
-struct Inflight<'a>(&'a MemoryWebhookPoster);
-
-impl<'a> Inflight<'a> {
-    fn one_more(poster: &'a MemoryWebhookPoster) -> Self {
-        let now = poster.inflight.fetch_add(1, Ordering::SeqCst) + 1;
-        poster.peak.fetch_max(now, Ordering::SeqCst);
-        Self(poster)
-    }
-}
-
-impl Drop for Inflight<'_> {
-    fn drop(&mut self) {
-        self.0.inflight.fetch_sub(1, Ordering::SeqCst);
     }
 }
 
@@ -98,17 +56,6 @@ impl WebhookPoster for MemoryWebhookPoster {
             headers: headers.iter().map(|(name, value)| ((*name).to_owned(), (*value).to_owned())).collect(),
             body: body.to_owned(),
         });
-        let _inflight = Inflight::one_more(self);
-        let wait_for = *lock(&self.wait_for);
-        if let Some(need) = wait_for {
-            let mut polls = 0;
-            std::future::poll_fn(|_| {
-                polls += 1;
-                let go = self.peak.load(Ordering::SeqCst) >= need || polls > MOST_POLLS;
-                if go { Poll::Ready(()) } else { Poll::Pending }
-            })
-            .await;
-        }
         let answer = lock(&self.answer).clone();
         match answer {
             Answer::Status(code) if (200..300).contains(&code) => Ok(code),

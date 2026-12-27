@@ -49,6 +49,8 @@ mod two_copies;
 mod uptime;
 #[path = "database_trips_waits_tests.rs"]
 mod waits;
+#[path = "database_trips_webhook_places_tests.rs"]
+mod webhook_places;
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;

@@ -13,8 +13,8 @@ opened a page waited for the pass. How many may the loops have?
 - **One set of places for these loops together: two, and one where the control plane may open fewer than ten
   connections** (`Database::loop_places`, a `Places` in `bins/control-plane/src/loop_places.rs`). The uptime checks keep
   two of their own (0055), since they have to be done within their minute.
-- **Who shares it**: the uploads' sweep, the SSH keys given up (#1289) and the builds of gone previews (#1291) now; then
-  the webhooks' deliveries (#1290) and the autoscaler (#1292).
+- **Who shares it**: the uploads' sweep, the SSH keys given up (#1289), the builds of gone previews (#1291) and the
+  webhooks' deliveries (#1290) now; then the autoscaler (#1292).
 - **What is left of ten with all of them at work**: one listens, the uptime checks have two, these loops two. Five are
   left, as many as teams' and deploys' locks may take at most. With every lock held too, none is free for a moment.
 - **No place is held while anything but the database is waited for**: no bucket, server, cloud or endpoint, no team's
@@ -27,6 +27,8 @@ opened a page waited for the pass. How many may the loops have?
 - **What is begun goes before what is not.** Where a crash between two steps leaves something nobody is told of, as a key
   that is forgotten and still let in by its server (0251), only one piece of work not yet begun waits for a place at a
   time (`Places::place_to_begin`). What is begun and asks again waits behind that one, not behind all that is due.
+- **A wait for a place may outlast a lease.** So a webhook is POSTed only while its claim has more left than a POST may
+  take, and is otherwise left for the next claim (`specs/tla/WebhookLease.tla`).
 - **A control plane that is stopped waits for no place** with what it has to write down before it leaves: the teams of
   the servers it signed in to are told at once, over what connections there are.
 - **A new loop that works for many teams side by side takes these places**, and brings a test that counts the most
@@ -45,5 +47,5 @@ runs, not which steps there are.
 ## What is accepted
 
 - A pass with much to do takes longer. With the database 70 ms away, one upload of each of 32 teams takes 5.2 s, where it
-  took 1.6 s. `/v1/me` meanwhile takes 73 ms, where it took up to 758 ms.
+  took 1.6 s. `/v1/me` meanwhile takes 73 ms, where it took up to 758 ms. 200 webhooks take 38 s, where they took 10.
 - Work that panics or is dropped gives its place back at once, and its connection a ping later.

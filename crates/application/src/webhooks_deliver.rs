@@ -1,15 +1,13 @@
 //! The webhooks' outbox as a control plane works it (decisions 0209 and 0236): an event queued once for each endpoint
-//! that listens for it, and a pass that takes what is due, the teams in turn, and POSTs it all at once, so that no
-//! endpoint waits for another's answer and no failure of one is another's.
-
-use std::future::Future;
-use std::pin::Pin;
-use std::task::{Context, Poll};
+//! that listens for it, and the steps of a pass that takes what is due, the teams in turn. The caller has them side by
+//! side, so that no endpoint waits for another's answer and no failure of one is another's: `claim`, and for each
+//! delivery `read`, `post` and `keep`. Only `post` asks no store.
 
 use weft_domain::{
     MOST_WEBHOOK_DELIVERIES_WAITING, TeamId, Timestamp, WEBHOOK_GIVE_UP_AFTER, WEBHOOK_ID_HEADER,
-    WEBHOOK_LEASE, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER, WebhookDelivery, WebhookDeliveryEnd,
-    WebhookEndpoint, WebhookEventType, event_payload, msg_id_fits, v1_signature_header, webhook_retry_after,
+    WEBHOOK_LEASE, WEBHOOK_POST_WITHIN, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER, WebhookDelivery,
+    WebhookDeliveryEnd, WebhookEndpoint, WebhookEventType, event_payload, msg_id_fits, v1_signature_header,
+    webhook_retry_after,
 };
 use weft_ports::{
     Clock, Ids, Sealer, WebhookMessage, WebhookPostError, WebhookPoster, WebhookQueued, WebhookSigner,
@@ -18,7 +16,7 @@ use weft_ports::{
 
 use super::{Webhooks, WebhooksError, secret_context};
 
-/// How many deliveries one pass claims, and POSTs at once.
+/// How many deliveries one pass claims, and so the most that are POSTed at once.
 pub(super) const PER_PASS: usize = 20;
 
 /// Something that happened to `team`, for its webhooks: `about` is what it happened to, `data_json` a JSON object.
@@ -38,11 +36,15 @@ pub struct DeliveryPass {
     pub retrying: usize,
     /// Deliveries given up.
     pub gave_up: usize,
-    /// Claims the store no longer held, or whose end it did not take, left for another pass.
+    /// Claims that had no time left for a POST, that the store no longer held, or whose end it did not take: left for
+    /// another pass.
     pub let_go: usize,
 }
 
 impl DeliveryPass {
+    /// One delivery let go of.
+    pub const LET_GO: Self = Self { sent: 0, retrying: 0, gave_up: 0, let_go: 1 };
+
     /// Whether the pass took all it could, so that more may be due already.
     pub const fn is_full(&self) -> bool {
         self.sent + self.retrying + self.gave_up + self.let_go >= PER_PASS
@@ -146,57 +148,50 @@ where
         Ok(false)
     }
 
-    /// Takes up to `PER_PASS` deliveries that are due, the teams in turn, and POSTs them at once, each under its own
-    /// lease. Each one's end is kept as it comes, whatever becomes of the others.
-    pub async fn deliver(&self) -> Result<DeliveryPass, WebhooksError> {
-        let claimed = self.store.claim(self.clock.now(), WEBHOOK_LEASE, PER_PASS).await?;
-        let ended = join_all(claimed.iter().map(|delivery| self.deliver_one(delivery)).collect()).await;
-        Ok(ended.iter().fold(DeliveryPass::default(), DeliveryPass::and))
+    /// Takes up to `PER_PASS` deliveries that are due, the teams in turn, each under a lease that ends when it is `due`.
+    pub async fn claim(&self) -> Result<Vec<WebhookDelivery>, WebhooksError> {
+        Ok(self.store.claim(self.clock.now(), WEBHOOK_LEASE, PER_PASS).await?)
     }
 
-    async fn deliver_one(&self, delivery: &WebhookDelivery) -> DeliveryPass {
-        let end = self.outcome(delivery).await;
-        let one = match &end {
-            WebhookDeliveryEnd::Sent { .. } => DeliveryPass { sent: 1, ..DeliveryPass::default() },
-            WebhookDeliveryEnd::Retry { .. } => DeliveryPass { retrying: 1, ..DeliveryPass::default() },
-            WebhookDeliveryEnd::GaveUp { .. } => DeliveryPass { gave_up: 1, ..DeliveryPass::default() },
-        };
-        let let_go = DeliveryPass { let_go: 1, ..DeliveryPass::default() };
-        match self.store.end(delivery, end).await {
-            Ok(true) => one,
-            Ok(false) => let_go,
-            Err(error) => {
-                tracing::warn!(webhook = %delivery.endpoint_id, delivery = delivery.id, %error, "its end was not kept");
-                let_go
-            }
+    /// The webhook a claimed `delivery` goes to, or how the delivery ends without a POST.
+    pub async fn read(&self, delivery: &WebhookDelivery) -> Result<WebhookEndpoint, WebhookDeliveryEnd> {
+        let gave_up = |error: &str| Err(WebhookDeliveryEnd::GaveUp { error: error.to_owned() });
+        if self.clock.now() > delivery.created_at.plus(WEBHOOK_GIVE_UP_AFTER) {
+            return gave_up("giving up after a day of failed deliveries");
         }
-    }
-
-    async fn outcome(&self, delivery: &WebhookDelivery) -> WebhookDeliveryEnd {
-        let now = self.clock.now();
-        if now > delivery.created_at.plus(WEBHOOK_GIVE_UP_AFTER) {
-            return WebhookDeliveryEnd::GaveUp { error: "giving up after a day of failed deliveries".into() };
-        }
-        let endpoint = match self.store.get(&delivery.team, &delivery.endpoint_id).await {
-            Ok(Some(endpoint)) => endpoint,
-            Ok(None) => return WebhookDeliveryEnd::GaveUp { error: "the webhook was removed".into() },
+        match self.store.get(&delivery.team, &delivery.endpoint_id).await {
+            Ok(Some(endpoint)) if endpoint.enabled => Ok(endpoint),
+            Ok(Some(_)) => gave_up("the webhook is disabled"),
+            Ok(None) => gave_up("the webhook was removed"),
             // What the store said is its operator's to read, not the team's.
             Err(error) => {
                 tracing::warn!(webhook = %delivery.endpoint_id, %error, "a webhook could not be read");
-                return self.retry(delivery, None, "Weft could not read this webhook");
+                Err(self.retry(delivery, None, "Weft could not read this webhook"))
             }
-        };
-        if !endpoint.enabled {
-            return WebhookDeliveryEnd::GaveUp { error: "the webhook is disabled".into() };
+        }
+    }
+
+    /// POSTs a claimed `delivery` to its `endpoint`, and says how that ended. `None`, and nothing is sent, when its lease
+    /// may run out before a POST does: another control plane could then be sending it too (`OnePostAtOnce` of
+    /// `specs/tla/WebhookLease.tla`). Nobody waits for anything between this look at the clock and the POST.
+    pub async fn post(
+        &self,
+        delivery: &WebhookDelivery,
+        endpoint: &WebhookEndpoint,
+    ) -> Option<WebhookDeliveryEnd> {
+        let now = self.clock.now();
+        if delivery.due.since(now) <= WEBHOOK_POST_WITHIN {
+            tracing::warn!(webhook = %delivery.endpoint_id, delivery = delivery.id, "not sent: its lease is nearly up");
+            return None;
         }
         let context = secret_context(&delivery.team, &delivery.endpoint_id);
         let signed = {
             let Ok(secret) = self.seal.open(&endpoint.sealed_secret, &context) else {
-                return self.retry(delivery, None, "the signing secret does not open");
+                return Some(self.retry(delivery, None, "the signing secret does not open"));
             };
             match self.signer.sign(&secret, &delivery.msg_id, unix_secs(now), &delivery.payload) {
                 Ok(signature) => signature,
-                Err(error) => return self.retry(delivery, None, &error),
+                Err(error) => return Some(self.retry(delivery, None, &error)),
             }
         };
         let timestamp = unix_secs(now).to_string();
@@ -207,7 +202,43 @@ where
             (WEBHOOK_SIGNATURE_HEADER, signature.as_str()),
         ];
         let posted = self.poster.post(&endpoint.url.to_url(), &headers, delivery.payload.as_bytes()).await;
-        self.after_post(delivery, posted)
+        Some(self.after_post(delivery, posted))
+    }
+
+    /// Keeps how a claimed `delivery` ended, unless another claim has it by now, and counts it.
+    pub async fn keep(&self, delivery: &WebhookDelivery, end: WebhookDeliveryEnd) -> DeliveryPass {
+        let one = match &end {
+            WebhookDeliveryEnd::Sent { .. } => DeliveryPass { sent: 1, ..DeliveryPass::default() },
+            WebhookDeliveryEnd::Retry { .. } => DeliveryPass { retrying: 1, ..DeliveryPass::default() },
+            WebhookDeliveryEnd::GaveUp { .. } => DeliveryPass { gave_up: 1, ..DeliveryPass::default() },
+        };
+        match self.store.end(delivery, end).await {
+            Ok(true) => one,
+            Ok(false) => DeliveryPass::LET_GO,
+            Err(error) => {
+                tracing::warn!(webhook = %delivery.endpoint_id, delivery = delivery.id, %error, "its end was not kept");
+                DeliveryPass::LET_GO
+            }
+        }
+    }
+
+    /// A pass whose deliveries go one after another, for tests of what becomes of each: the control plane has them side
+    /// by side.
+    #[cfg(test)]
+    pub(crate) async fn deliver(&self) -> Result<DeliveryPass, WebhooksError> {
+        let mut pass = DeliveryPass::default();
+        for delivery in self.claim().await? {
+            let end = match self.read(&delivery).await {
+                Ok(endpoint) => self.post(&delivery, &endpoint).await,
+                Err(end) => Some(end),
+            };
+            let one = match end {
+                Some(end) => self.keep(&delivery, end).await,
+                None => DeliveryPass::LET_GO,
+            };
+            pass = pass.and(&one);
+        }
+        Ok(pass)
     }
 
     fn after_post(
@@ -237,28 +268,4 @@ where
 
 fn unix_secs(at: Timestamp) -> i64 {
     i64::try_from(at.as_millis() / 1000).unwrap_or(i64::MAX)
-}
-
-/// Polls every future until each is ready. Application forbids `tokio`; this keeps POSTs concurrent without it.
-async fn join_all<F, T>(futures: Vec<F>) -> Vec<T>
-where
-    F: Future<Output = T>,
-{
-    let mut futures: Vec<Pin<Box<F>>> = futures.into_iter().map(Box::pin).collect();
-    let mut outputs: Vec<Option<T>> = (0..futures.len()).map(|_| None).collect();
-    std::future::poll_fn(|cx: &mut Context<'_>| {
-        let mut pending = false;
-        for (slot, fut) in outputs.iter_mut().zip(futures.iter_mut()) {
-            if slot.is_some() {
-                continue;
-            }
-            match fut.as_mut().poll(cx) {
-                Poll::Ready(value) => *slot = Some(value),
-                Poll::Pending => pending = true,
-            }
-        }
-        if pending { Poll::Pending } else { Poll::Ready(()) }
-    })
-    .await;
-    outputs.into_iter().flatten().collect()
 }
