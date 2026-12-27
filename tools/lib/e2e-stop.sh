@@ -7,9 +7,20 @@
 #   # shellcheck source=tools/lib/e2e-stop.sh
 #   . "$ROOT/tools/lib/e2e-stop.sh"
 
+# weft_e2e_here <pkill|pgrep> <arguments>...: of the processes of this process namespace alone. One sees those of every
+# namespace below it too, and so ended a stack that ran in a view of its own (tools/e2e/edge.sh). A Mac has no such
+# namespaces, and its pkill refuses the option.
+WEFT_E2E_HERE=()
+case "$(pgrep --help 2>&1)" in *--nslist*) WEFT_E2E_HERE=(--ns=$$ --nslist=pid) ;; esac
+weft_e2e_here() {
+  local tool=$1
+  shift
+  "$tool" ${WEFT_E2E_HERE[@]+"${WEFT_E2E_HERE[@]}"} "$@"
+}
+
 # Weft's programs of this tree, whatever profile they were built with and whichever server they are of. Fails when none was
 # running.
-weft_e2e_stop_programs() { pkill -f "^$ROOT/target/[^/ ]+/weft-" 2>/dev/null; }
+weft_e2e_stop_programs() { weft_e2e_here pkill -f "^$ROOT/target/[^/ ]+/weft-" 2>/dev/null; }
 
 # weft_e2e_programs_of <data folder> <agent|router>...: the process ids of this tree's programs that one server alone runs,
 # the one whose data is in that folder.
@@ -17,7 +28,7 @@ weft_e2e_programs_of() {
   local of=$1 name pid data
   shift
   for name; do
-    for pid in $(pgrep -f "^$ROOT/target/[^/ ]+/weft-$name( |\$)" 2>/dev/null); do
+    for pid in $(weft_e2e_here pgrep -f "^$ROOT/target/[^/ ]+/weft-$name( |\$)" 2>/dev/null); do
       data=$(tr '\0' '\n' 2>/dev/null <"/proc/$pid/environ" | sed -n 's/^WEFT_DATA_DIR=//p')
       if [ "$data" = "$of" ] || [ "$data" -ef "$of" ]; then echo "$pid"; fi
     done
@@ -60,7 +71,7 @@ weft_e2e_stop_apps() {
     done
   done
   # As plain processes.
-  for pid in $(pgrep -u "$(id -u)" . 2>/dev/null); do
+  for pid in $(weft_e2e_here pgrep -u "$(id -u)" . 2>/dev/null); do
     # shellcheck disable=SC2254
     case "$(readlink "/proc/$pid/cwd" 2>/dev/null)/" in $1/*) kill "-${2:-TERM}" "$pid" 2>/dev/null && found=0 ;; esac
   done
@@ -100,13 +111,13 @@ weft_e2e_take_edge_tool() {
 }
 
 # Moto, which plays Route 53: a Python script, so its command line starts with the Python that runs it.
-weft_e2e_stop_moto() { pkill -f "^[^ ]*python[^ ]* [^ ]*moto_server -H 127.0.0.1 -p 4705" 2>/dev/null; }
+weft_e2e_stop_moto() { weft_e2e_here pkill -f "^[^ ]*python[^ ]* [^ ]*moto_server -H 127.0.0.1 -p 4705" 2>/dev/null; }
 
 # Every stand-in up.sh may have started. The others in tools/e2e/ are started and stopped by hand.
 weft_e2e_stop_stand_ins() {
   local name
   for name in github cloud vercel cloudflare stripe webrisk dns smtp acme far-database; do
-    pkill -f "^node $ROOT/tools/e2e/$name.mjs" 2>/dev/null
+    weft_e2e_here pkill -f "^node $ROOT/tools/e2e/$name.mjs" 2>/dev/null
   done
   weft_e2e_stop_moto
 }
