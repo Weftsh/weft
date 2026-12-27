@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Mutex;
 
 use weft_domain::{ProjectId, without_nul};
@@ -38,9 +38,10 @@ impl Kept {
 }
 
 impl LogStore for MemoryLogs {
-    async fn append(&self, project: &ProjectId, lines: Vec<NewLogLine>) -> Result<(), LogStoreError> {
+    async fn append_projects(&self, lines: Vec<(ProjectId, NewLogLine)>) -> Result<(), LogStoreError> {
+        let named: BTreeSet<ProjectId> = lines.iter().map(|(project, _)| project.clone()).collect();
         let mut data = lock(&self.data);
-        for line in lines {
+        for (project, line) in lines {
             data.next += 1;
             let line = LogLine {
                 seq: data.next,
@@ -50,14 +51,12 @@ impl LogStore for MemoryLogs {
                 text: without_nul(line.text),
             };
             if line.process == BUILD_PROCESS {
-                data.keep_build_line(project, &line);
+                data.keep_build_line(&project, &line);
             }
-            data.streams.entry(project.clone()).or_default().push_back(line);
+            data.streams.entry(project).or_default().push_back(line);
         }
-        if let Some(kept) = data.streams.get_mut(project) {
-            while kept.len() > KEPT_LOG_LINES {
-                kept.pop_front();
-            }
+        for (_, kept) in data.streams.iter_mut().filter(|(project, _)| named.contains(project)) {
+            kept.drain(..kept.len().saturating_sub(KEPT_LOG_LINES));
         }
         Ok(())
     }
