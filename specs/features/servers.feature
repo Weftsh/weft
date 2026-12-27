@@ -49,15 +49,16 @@ Feature: Servers
     And it prints "to the PostHog project of whoever runs it"
     And it prints "Not sent: your apps' logs, build output, variables, request paths and visitors' addresses."
     And it prints "A server whose agent is older sends nothing until it has taken a newer release."
+    And it prints "No release of Weft's agent or router sends these lines yet: a server sends nothing until it has taken one that does."
     When srv_1's agent sends the line "an app did not freeze" of its own
     And I run `weft servers list`
-    Then it prints "sends Weft's own log lines to whoever runs the control plane"
+    Then it prints "switched on to send Weft's own log lines to whoever runs the control plane"
     When I run `weft servers weft-logs srv_1 off`
     Then the command succeeds
     And it prints "None of the log lines of Weft's own agent and router on srv_1 are passed on."
     When srv_1's agent sends the line "an app did not wake" of its own
     And I run `weft servers list`
-    Then it does not print "sends Weft's own log lines"
+    Then it does not print "switched on to send Weft's own log lines"
     When I run `weft servers weft-logs srv_1 on`
     And srv_1's agent sends the line "an app did not stop" of its own
     Then PostHog has the lines "an app did not freeze" and "an app did not stop" of srv_1, and no other
