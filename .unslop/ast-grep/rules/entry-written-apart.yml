@@ -21,9 +21,6 @@ ignores:
   - bins/control-plane/src/audit.rs
   - crates/application/src/ssh_sessions.rs
   #
-  # #1390
-  - bins/control-plane/src/http/agent.rs
-  #
   # #1395, #1396, #1401
   - crates/application/src/moving.rs
   #

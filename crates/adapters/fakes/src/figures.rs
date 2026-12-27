@@ -9,15 +9,25 @@ use weft_domain::{
     AppMemory, AppSay, EnvTarget, Handed, Move, MoveId, NotHanded, Placement, ProjectId, RevisionId,
     ServerId, Wants, hand,
 };
-use weft_ports::{FigureStore, ServerStoreError};
+use weft_ports::{FigureStore, ServerStoreError, Word, WordOfSpread};
 
-use crate::lock;
 use crate::room::taken;
 use crate::servers::MemoryServers;
 use crate::spreads::{counting, take};
+use crate::{MemoryActivity, lock};
 
 /// By project and environment, as the placements are.
 pub(crate) type Says = Mutex<BTreeMap<(ProjectId, &'static str), AppSay>>;
+
+/// The activity log that the same store keeps. It is no part of what the servers are, so it is not shown with them.
+#[derive(Default)]
+pub(crate) struct LogBeside(MemoryActivity);
+
+impl std::fmt::Debug for LogBeside {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the activity log")
+    }
+}
 
 /// Where a move of `app` holds room.
 fn moving_to(moves: &BTreeMap<MoveId, Move>, app: &Placement) -> Option<ServerId> {
@@ -28,6 +38,11 @@ impl MemoryServers {
     /// Makes every later `settle_memory` fail (`true`), or work again (`false`).
     pub fn fail_settling(&self, failing: bool) {
         self.19.store(failing, Ordering::SeqCst);
+    }
+
+    /// Servers whose store keeps `activity` too, as Postgres does: what the team is told of their spreads is in it.
+    pub fn beside(activity: &MemoryActivity) -> Self {
+        Self { 21: LogBeside(activity.clone()), ..Self::default() }
     }
 
     /// How often who has the say was read, for however many projects at once.
@@ -60,7 +75,11 @@ impl MemoryServers {
 }
 
 impl FigureStore for MemoryServers {
-    async fn hand_memory(&self, wants: &Wants) -> Result<Result<Handed, NotHanded>, ServerStoreError> {
+    async fn hand_memory(
+        &self,
+        wants: &Wants,
+        word: WordOfSpread<'_>,
+    ) -> Result<Result<Handed, NotHanded>, ServerStoreError> {
         let servers = lock(&self.0);
         let mut placements = lock(&self.2);
         let (moves, mut spreads, mut says) = (lock(&self.3), lock(&self.7), lock(&self.18));
@@ -81,6 +100,8 @@ impl FigureStore for MemoryServers {
             Err(why) => return Ok(Err(why)),
         };
         if let (Some((aside_mb, say)), Some(placed)) = (&handed.write, placements.get_mut(&key)) {
+            let words: Vec<Word> = handed.spreads.iter().filter_map(word).collect();
+            self.21.0.say_all(&words).map_err(ServerStoreError::Unavailable)?;
             placed.memory_mb = *aside_mb;
             take(&mut spreads, &wants.project, &handed.spreads);
             let (project, environment, say) = (wants.project.clone(), wants.environment, say.clone());
@@ -123,6 +144,13 @@ mod tests {
 
     use super::*;
 
+    fn in_one_store() -> ((MemoryServers, MemoryActivity), ()) {
+        let activity = MemoryActivity::default();
+        ((MemoryServers::beside(&activity), activity), ())
+    }
+
+    weft_testkit::tells_of_spreads_contract!(in_one_store());
+
     #[test]
     fn a_deleted_project_leaves_nobody_with_the_say() {
         weft_testkit::block_on(async {
@@ -141,11 +169,11 @@ mod tests {
                 made_at: at,
                 figures: MemoryFigures { previews, production: MemoryFigure::parse("128").unwrap() },
             };
-            store.hand_memory(&wants).await.unwrap().unwrap();
+            store.hand_memory(&wants, &|_| None).await.unwrap().unwrap();
             assert_eq!(store.says_of(std::slice::from_ref(&shop)).await.unwrap().len(), 1);
             store.forget_project(&shop);
             assert_eq!(store.says_of(std::slice::from_ref(&shop)).await.unwrap(), []);
-            assert_eq!(store.hand_memory(&wants).await.unwrap(), Err(NotHanded::NotThere));
+            assert_eq!(store.hand_memory(&wants, &|_| None).await.unwrap(), Err(NotHanded::NotThere));
         });
     }
 }

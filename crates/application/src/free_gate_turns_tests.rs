@@ -240,7 +240,7 @@ fn a_deploy_held_back_by_a_claim_that_fails_is_handed_out_to_be_told_of() {
     let claim = team.builds_of(Falters::default());
     let failed =
         block_on(claim.claim_for(&server, &team.world.team, true, &team.projects(), true)).unwrap_err();
-    assert!(matches!(failed, BuildError::Deploy(_)), "{failed:?}");
+    assert!(matches!(failed.error, BuildError::Deploy(_)), "{failed:?}");
     assert_eq!(block_on(team.builds().expire()).unwrap(), Ended::default(), "another may be telling them");
     team.world.clock.advance(UNTOLD_AFTER);
     let ended = block_on(team.builds().expire()).unwrap();

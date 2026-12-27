@@ -112,7 +112,7 @@ fn while_the_plan_cannot_be_read_no_deploy_is_handed_out_or_ended() {
     let server = ServerId::parse("srv_a").unwrap();
     team.world.store.fail(&team.world.team, true);
     let asked = block_on(team.builds().claim_for(&server, &team.world.team, true, &team.projects(), true));
-    assert!(matches!(asked, Err(BuildError::Deploy(_))), "{asked:?}");
+    assert!(matches!(&asked, Err(failed) if matches!(failed.error, BuildError::Deploy(_))), "{asked:?}");
     assert_eq!(team.stand(&four), [GOES_ON, GOES_ON, GOES_ON, GOES_ON]);
     team.world.store.fail(&team.world.team, false);
     assert_eq!(team.taken().1.kind.revision(), &four[0].1);

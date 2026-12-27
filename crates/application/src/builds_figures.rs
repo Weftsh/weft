@@ -4,12 +4,13 @@
 //! that lapses does (`Lapse`), and the next ask takes the step again, with what the project says by then.
 //!
 //! The step also changes the production's spreads, or ends those that would have less than the home (decision 1028,
-//! `specs/tla/SpreadMemory.tla`): the claim says which, whether or not it hands the deploy out then.
+//! `specs/tla/SpreadMemory.tla`): the claim says which, whether or not it hands the deploy out then, or fails. Those
+//! that end are in the team's log by then: the step writes that itself (`specs/tla/SpreadEnded.tla`).
 
 use weft_domain::{
     Activity, EnvTarget, Job, Project, ProjectId, RevisionStatus, SpreadStep, TeamId, Timestamp, Wants,
 };
-use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, MoveStore, ServerStore, SpreadStore};
+use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, Mail, MoveStore, ServerStore, SpreadStore, Word};
 
 use crate::builds::{BuildError, Builds};
 use crate::free_gate::PlanGate;
@@ -60,17 +61,18 @@ impl<
 > Builds<'_, Q, D, S, I, C, G>
 {
     /// `next`, what `offer` says the server may be handed first, claimed for it: a deploy with the figure its project,
-    /// one of `ours`, says now. None when its server has no room for that, or the job was not there to take any more:
-    /// `offer` passes over it from then on. What that figure changed of the app's spreads is added to `spreads`.
+    /// one of `ours`, which are `team`'s, says now. None when its server has no room for that, or the job was not there to
+    /// take any more: `offer` passes over it from then on. What that figure changed of the app's spreads is added to
+    /// `spreads`.
     pub(crate) async fn take(
         &self,
         offer: &mut Offer<'_>,
         next: &Job,
-        ours: &[Project],
+        (team, ours): (&TeamId, &[Project]),
         spreads: &mut Vec<SpreadChanged>,
     ) -> Result<Option<Job>, BuildError> {
         let mut claimed = None;
-        if self.has_its_figure(offer, next, ours, spreads).await? {
+        if self.has_its_figure(offer, next, (team, ours), spreads).await? {
             // That job and no other: a deploy that came to wait since has not been given its figure.
             claimed = Traced(self.jobs)
                 .claim(offer.server, &ids_of(ours), self.clock.now(), self.policy.lease, &|job| {
@@ -91,7 +93,7 @@ impl<
         &self,
         offer: &Offer<'_>,
         job: &Job,
-        ours: &[Project],
+        (team, ours): (&TeamId, &[Project]),
         spreads: &mut Vec<SpreadChanged>,
     ) -> Result<bool, BuildError> {
         if !job.kind.is_deploy() || offer.ahead.failed.contains_key(&job.id) {
@@ -110,9 +112,14 @@ impl<
             deploy: deploy.id,
             made_at: deploy.created_at,
         };
-        let Ok(handed) = self.servers.hand_memory(&wants).await? else { return Ok(false) };
-        let changed = |step| SpreadChanged { project: wants.project.clone(), step };
-        spreads.extend(handed.spreads.into_iter().map(changed));
+        let now = self.clock.now();
+        let changed =
+            |step: &SpreadStep| SpreadChanged { project: wants.project.clone(), step: step.clone() };
+        let word = |step: &SpreadStep| {
+            changed(step).entry(team, ours, now).map(|entry| Word { entry, mail: Mail::None })
+        };
+        let Ok(handed) = self.servers.hand_memory(&wants, &word).await? else { return Ok(false) };
+        spreads.extend(handed.spreads.iter().map(changed));
         Ok(true)
     }
 }

@@ -49,18 +49,19 @@ pub(super) fn state() -> AppState<InMemory> {
     };
     let (projects, env) = (MemoryProjects::default(), MemoryEnv::default());
     let marketplace = weft_adapter_fakes::MemoryMarketplace::beside(&projects, &env);
+    let activity = weft_adapter_fakes::MemoryActivity::default();
     let stores = (
         projects,
         MemoryDeployments::default(),
         MemoryJobs::default(),
-        MemoryServers::default(),
+        MemoryServers::beside(&activity),
         env,
         MemoryLogs::default(),
         MemoryDomains::default(),
         MemoryBypass::default(),
         MemoryAccounts::default(),
         weft_adapter_fakes::MemoryClouds::default(),
-        weft_adapter_fakes::MemoryActivity::default(),
+        activity,
         weft_adapter_fakes::MemoryIdempotency::default(),
         weft_adapter_fakes::MemoryStorage::default(),
         weft_adapter_fakes::MemoryMetrics::default(),

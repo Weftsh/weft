@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use weft_domain::{
@@ -15,9 +16,16 @@ pub struct MemoryJobs(
     Mutex<Vec<Job>>,
     /// The builds whose deployment is not known to have ended with them, since when each may be handed out as untold.
     Mutex<BTreeMap<JobId, Timestamp>>,
+    /// Whether no job can be claimed (`fail_claims`).
+    AtomicBool,
 );
 
 impl MemoryJobs {
+    /// Makes every later `claim` fail (`true`), or work again (`false`).
+    pub fn fail_claims(&self, failing: bool) {
+        self.2.store(failing, Ordering::SeqCst);
+    }
+
     /// `job` as it just ended, its deployment still to be ended with it when it has one.
     fn ended(&self, job: &Job, now: Timestamp) {
         if job.kind.is_deploy() {
@@ -76,6 +84,9 @@ impl JobQueue for MemoryJobs {
         lease: Duration,
         eligible: &(dyn Fn(&Job) -> bool + Sync),
     ) -> Result<Option<Job>, JobQueueError> {
+        if self.2.load(Ordering::SeqCst) {
+            return Err(JobQueueError::Unavailable("no job can be claimed".to_owned()));
+        }
         let mut jobs = lock(&self.0);
         let mine = |j: &&Job| projects.contains(j.kind.app().0) && j.lease.claimable(now) && eligible(j);
         let given = |j: &&Job| {

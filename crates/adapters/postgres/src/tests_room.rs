@@ -118,7 +118,7 @@ fn a_deploy_that_wants_the_last_room_waits_for_the_one_that_takes_it() {
         };
         let second = tokio::spawn({
             let stores = stores.clone();
-            async move { stores.hand_memory(&wants).await.unwrap() }
+            async move { stores.hand_memory(&wants, &|_| None).await.unwrap() }
         });
         while !second.is_finished() && !waiting_on_a_lock(&stores).await {
             tokio::task::yield_now().await;

@@ -14,7 +14,7 @@ use weft_ports::{Clock, FigureStore, MoveStore, ServerStore, SpreadStore};
 use super::super::routing_table::table_for;
 use super::tests::{Figures, Shop, all, id, production};
 use super::*;
-use crate::http::tests::authed;
+use crate::http::tests::{agent, authed};
 use EnvTarget::{Preview, Production};
 
 const PREVIEW: (&str, Option<u64>) = ("idea--shop", Some(256));
@@ -31,6 +31,27 @@ impl Shop {
         let (shop, built) = Self::on(("srv_a", 512), ("srv_a", 256)).await;
         shop.state.servers.fail_settling(true);
         (shop, built)
+    }
+
+    /// shop on srv_a with 512, whose production srv_b and srv_c serve too.
+    async fn served_by_three() -> Self {
+        let (shop, _) = Self::on(("srv_a", 512), ("srv_a", 256)).await;
+        for server in ["srv_b", "srv_c"] {
+            shop.spreads(server).await;
+            let (project, on) = (&shop.project, id(server));
+            assert!(shop.state.servers.advance_spread(project, &on, SpreadEvent::Serve).await.unwrap());
+        }
+        shop
+    }
+
+    /// The team's log has one entry of Weft's own: that a deploy of 1024 ended srv_b's spread, and why.
+    async fn says_once_that_srv_b_ended(&self) {
+        let (_, log) = authed(&self.app, Method::GET, "/v1/activity", None).await;
+        let said: Vec<_> = log.as_array().unwrap().iter().filter(|entry| entry["by"] == "weft").collect();
+        let [entry] = said.as_slice() else { panic!("one entry, of srv_b's: {log}") };
+        assert_eq!(entry["what"], "shop's production leaves srv_b");
+        let why = "a deploy sets 1024 MB aside for it, and srv_b's agent is from before memory settings and would give it less";
+        assert_eq!(entry["why"], why);
     }
 
     async fn aside(&self, environment: EnvTarget) -> u64 {
@@ -102,7 +123,7 @@ async fn an_older_deploy_handed_out_after_a_newer_one_is_built_with_what_is_set_
     shop.deploys("main").await;
     let later = Timestamp::from_millis(shop.state.clock.now().as_millis() + 60_000);
     let newer = shop.wants(Production, "rev_newer", later, 128);
-    let handed = shop.state.servers.hand_memory(&newer).await.unwrap();
+    let handed = shop.state.servers.hand_memory(&newer, &|_| None).await.unwrap();
     assert_eq!(handed.map(|handed| handed.memory_mb), Ok(128));
     let job = shop.claims("srv_a", None).await;
     assert_eq!(job["work"]["memory_mb"], 512, "{job}");
@@ -177,13 +198,7 @@ async fn a_spread_with_more_than_its_home_got_in_a_failover_is_told_what_it_has(
 /// The spread's server hears at once that it is to raise the app there, or that its spread leaves, and the log says why.
 #[tokio::test]
 async fn a_deploy_that_changes_spreads_is_announced_and_each_that_ends_is_in_the_activity_log() {
-    let (shop, _) = Shop::on(("srv_a", 512), ("srv_a", 256)).await;
-    shop.spreads("srv_b").await;
-    shop.spreads("srv_c").await;
-    for server in ["srv_b", "srv_c"] {
-        let serves = shop.state.servers.advance_spread(&shop.project, &id(server), SpreadEvent::Serve).await;
-        assert!(serves.unwrap(), "{server}");
-    }
+    let shop = Shop::served_by_three().await;
     let hears = async |figure| {
         shop.says(Production, figure).await;
         shop.deploys("main").await;
@@ -197,12 +212,27 @@ async fn a_deploy_that_changes_spreads_is_announced_and_each_that_ends_is_in_the
     assert!(!hears(512).await, "the deploy changes nothing on them");
     assert!(hears(1024).await);
     assert_eq!(shop.told("srv_c").await, all(&production(Some(1024))));
-    let (_, log) = authed(&shop.app, Method::GET, "/v1/activity", None).await;
-    let said: Vec<_> = log.as_array().unwrap().iter().filter(|entry| entry["by"] == "weft").collect();
-    let [entry] = said.as_slice() else { panic!("one entry, of srv_b's: {log}") };
-    assert_eq!(entry["what"], "shop's production leaves srv_b");
-    let why = "a deploy sets 1024 MB aside for it, and srv_b's agent is from before memory settings and would give it less";
-    assert_eq!(entry["why"], why);
+    shop.says_once_that_srv_b_ended().await;
+}
+
+/// The hand-out ended srv_b's spread, and then the queue did not answer: no later claim ends it, so none would say so.
+#[tokio::test]
+async fn a_claim_that_fails_after_it_ended_a_spread_has_said_so_and_told_the_teams_servers() {
+    let shop = Shop::served_by_three().await;
+    shop.says(Production, 1024).await;
+    shop.deploys("main").await;
+    let mut changes = shop.state.changes.subscribe_all();
+    changes.mark_unchanged();
+    shop.state.jobs.fail_claims(true);
+    let hello = json!({"server": "srv_a", "memory_mb": 8192, "takes_memory": true, "spreads": true});
+    let (status, answer) = agent(&shop.app, "/v1/agent/claim", hello).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{answer}");
+    shop.says_once_that_srv_b_ended().await;
+    assert!(changes.has_changed().unwrap(), "srv_c is to raise the app now, and srv_b to let it go");
+
+    shop.state.jobs.fail_claims(false);
+    assert_eq!(shop.claims("srv_a", None).await["work"]["memory_mb"], 1024, "the deploy still waited");
+    shop.says_once_that_srv_b_ended().await;
 }
 
 /// A preview of 1024 has the say as it is read. Then one of another branch is handed 128, which is set aside, and only
@@ -218,7 +248,7 @@ async fn a_deploy_between_the_two_reads_leads_to_no_more_than_is_set_aside() {
         shop.state.servers.after_the_next_read(move |servers| {
             // The fake answers at once.
             let mut now = Context::from_waker(Waker::noop());
-            let handed = pin!(servers.hand_memory(&less)).poll(&mut now);
+            let handed = pin!(servers.hand_memory(&less, &|_| None)).poll(&mut now);
             assert!(matches!(handed, Poll::Ready(Ok(Ok(handed))) if handed.memory_mb == 128));
             let settled = pin!(servers.settle_memory(&less.project, Preview, &less.deploy)).poll(&mut now);
             assert!(matches!(settled, Poll::Ready(Ok(true))), "less is set aside");

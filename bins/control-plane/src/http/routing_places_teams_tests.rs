@@ -142,7 +142,10 @@ impl<'a, S: Stores> Placed<'a, S> {
             MemoryFigures { production: MemoryFigure::parse("128").unwrap(), ..MemoryFigures::default() };
         let environment = EnvTarget::Production;
         let wants = Wants { project, environment, server, deploy, made_at: NOW, figures };
-        assert_eq!(servers.hand_memory(&wants).await.unwrap().map(|handed| handed.memory_mb), Ok(128));
+        assert_eq!(
+            servers.hand_memory(&wants, &|_| None).await.unwrap().map(|handed| handed.memory_mb),
+            Ok(128)
+        );
     }
 
     async fn has_an_edge(&self) {

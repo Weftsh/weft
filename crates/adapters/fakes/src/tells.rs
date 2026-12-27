@@ -41,24 +41,37 @@ impl MemoryActivity {
 
     /// Writes `word`, or says why not, having written nothing of it. Text with a NUL is refused, as Postgres does.
     pub(crate) fn say(&self, word: &Word) -> Result<(), String> {
-        let alert = match &word.mail {
-            Mail::None => None,
-            Mail::From { alert, .. } => Some(alert),
-            Mail::End(end) => end.alert.as_ref(),
-        };
+        self.say_all(std::slice::from_ref(word))
+    }
+
+    /// As `say`, of all `words` or none.
+    pub(crate) fn say_all(&self, words: &[Word]) -> Result<(), String> {
         let nul = |said: &Activity| said.what.contains('\0') || said.why.contains('\0');
-        if self.1.swap(false, Ordering::Relaxed) || nul(&word.entry) || alert.is_some_and(nul) {
+        let unwritable = |word: &Word| {
+            let alert = match &word.mail {
+                Mail::None => None,
+                Mail::From { alert, .. } => Some(alert),
+                Mail::End(end) => end.alert.as_ref(),
+            };
+            nul(&word.entry) || alert.is_some_and(nul)
+        };
+        if words.is_empty() {
+            return Ok(());
+        }
+        if self.1.swap(false, Ordering::Relaxed) || words.iter().any(unwritable) {
             return Err("the word could not be written".to_owned());
         }
         let mut log = lock(&self.0);
-        if log.refusing.as_ref() == Some(&word.entry.team) {
+        if words.iter().any(|word| log.refusing.as_ref() == Some(&word.entry.team)) {
             return Err(crate::activity::REFUSED.to_owned());
         }
-        log.entries.push(word.entry.clone());
-        match &word.mail {
-            Mail::None => {}
-            Mail::From { alert, due } => log.mail(alert, *due),
-            Mail::End(end) => log.end(end, &word.entry),
+        for word in words {
+            log.entries.push(word.entry.clone());
+            match &word.mail {
+                Mail::None => {}
+                Mail::From { alert, due } => log.mail(alert, *due),
+                Mail::End(end) => log.end(end, &word.entry),
+            }
         }
         Ok(())
     }

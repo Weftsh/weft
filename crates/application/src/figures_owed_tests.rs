@@ -115,7 +115,7 @@ impl World {
             made_at: job.created_at,
             figures: MemoryFigures { production: figure, previews: figure },
         };
-        block_on(self.servers.hand_memory(&wants)).unwrap().unwrap();
+        block_on(self.servers.hand_memory(&wants, &|_| None)).unwrap().unwrap();
         job
     }
 

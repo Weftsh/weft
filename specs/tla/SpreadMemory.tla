@@ -221,15 +221,21 @@ There(s) == IF s \in older \/ aside[home] > Default THEN {On(s, aside[home]), De
 
 \* The home is on server s now with f, and a spread that served there is the home. A figure the app did not have, or
 \* that an older agent holds it to, is from then on that of every deploy handed out before.
+\* On an older agent the figure of the deploy with the say alone is asked about, as in the code (`Say::landed`), which
+\* keeps no other. That is enough: `own` speaks of that deploy, and by `Decides` no other's figure lowers a spread or is
+\* told to a server. Where it has `f` itself the home has as much as before, so a live deploy from before it that was
+\* given less still has no less, and goes on with what is set aside. A say whose deploy came to nothing (0) is never
+\* live, so its mark decides nothing.
 Lands(s, f) ==
-    LET another == f # aside[home] \/ (s \in older /\ \E d \in Deploys : given[d] \notin {0, f}) IN
+    LET another == f # aside[home] \/ (s \in older /\ given[by] \notin {0, f}) IN
     /\ home' = s
     /\ phase' = [phase EXCEPT ![s] = "none"]
     /\ aside' = [aside EXCEPT ![home] = 0, ![s] = f]
     /\ given' = IF another THEN [d \in Deploys |-> IF given[d] = 0 THEN 0 ELSE f] ELSE given
     /\ own' = (own /\ ~(another /\ (Mode = "keeps" => f > aside[home])))
-    \* Not `another`, which is the rule's: written wrongly there, it must not be wrong here too.
-    /\ word' = (IF f # aside[home] \/ (s \in older /\ \E d \in Deploys : given[d] \notin {0, f}) THEN 0 ELSE word)
+    \* Not `another`, which is the rule's: written wrongly there, it must not be wrong here too. While `word` is a deploy
+    \* it is the one with the say, so this reads no `by`.
+    /\ word' = (IF f # aside[home] \/ (s \in older /\ word # 0 /\ given[word] \notin {0, f}) THEN 0 ELSE word)
     /\ UNCHANGED <<state, live, back, by, older, other, lapses>>
 
 \* A drain moves the home, never onto a server that has a spread of it.
