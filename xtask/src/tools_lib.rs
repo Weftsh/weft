@@ -1,8 +1,9 @@
 //! Static checks for the shared helpers under `tools/lib/` and the factory's scripts under `tools/factory/`: `bash -n` on
 //! every `*.sh`, and every `*_test.sh` and `*_test.py` must pass (decision 0208). Nothing else ran those smoke tests, so a
 //! regression in `prebuilt-bins.sh` could sit green in CI while the helper itself was broken. None may hold what a Mac's
-//! bash takes apart. No script under `tools/` but one may ask bash for whichever job ends next, and none may take a process
-//! for ended because its command line reads empty, or start a program for each process to learn its folder.
+//! bash takes apart, and no `*.py` under `tools/` may use what Python 3.10 brought (decision 1570). No script under
+//! `tools/` but one may ask bash for whichever job ends next, and none may take a process for ended because its command
+//! line reads empty, or start a program for each process to learn its folder.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -52,10 +53,12 @@ pub(crate) fn left_out_on_a_mac(test: &str, why: &str) -> bool {
     cfg!(target_os = "macos")
 }
 
-/// What is wrong with the scripts in `DIRS`: syntax errors, or a failing test. And what `refused_lines` finds under `tools/`.
+/// What is wrong with the scripts in `DIRS`: syntax errors, or a failing test. And what `refused_lines` finds under
+/// `tools/`, and what Python under `tools/` uses that 3.9 lacks (`tools_python`).
 pub(crate) fn shape(root: &Path) -> Vec<String> {
     let mut problems = bash_syntax(root);
     problems.extend(refused_lines(root, &root.join("tools")));
+    problems.extend(crate::tools_python::shape(root));
     problems.extend(run_tests(root, &PACE, &|line| println!("  {line}")));
     problems
 }
