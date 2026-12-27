@@ -112,13 +112,14 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 1
+      # Never the commit before the push in its place: that one may be red, and its gates would be left out.
       - name: Find the last commit CI passed on main
         if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          passed=$(tools/lib/main-runs.sh passed || true)
-          if [ -n "$passed" ]; then echo "BASE=$passed" >> "$GITHUB_ENV"; else echo "no passing run found; base stays $BASE"; fi
+          passed=$(tools/lib/main-runs.sh passed) || echo "GitHub did not say what passed"
+          echo "BASE=${passed:-unknown}" >> "$GITHUB_ENV"
       # This fetch and main's below have a filter that leaves nothing out, unlike the other jobs' own: git 2.56 stops
       # with a `BUG:` on a history without its files whose commits name one it fetched with no filter, as those of a
       # branch that merged the newest main do.
