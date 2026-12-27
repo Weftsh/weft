@@ -32,6 +32,8 @@ LOG=$C/log
 # shellcheck source=tools/lib/e2e-stop.sh
 . "$ROOT/tools/lib/e2e-stop.sh"
 MOTO=$(weft_moto_server) || exit 2
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
 for port in $CP $CP_RELAY $S3 $S3_RELAY $ROUTER $PGPORT; do
   if ss -ltnH "sport = :$port" | grep -q .; then echo "port $port is taken: is another chaos test running?" >&2; exit 1; fi
 done

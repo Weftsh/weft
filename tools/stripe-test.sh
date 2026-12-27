@@ -20,6 +20,8 @@
 # git, python3, openssl, curl and ss. Its ports are its own (control plane :4781, router :8181, Postgres :13481); logs
 # stay in target/stripe-test/log, with the webhook secret taken out of them.
 set -eEuo pipefail
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 CP=4781 ROUTER=8181 PGPORT=13481
 LOG=$ROOT/target/stripe-test/log

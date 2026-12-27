@@ -11,6 +11,8 @@
 # WEFT_SECRET_KEY are set.
 # AGENTS=<folder> takes the agents and routers from another build, to try a release beside the one before.
 set -u
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 # shellcheck source=tools/lib/e2e-stop.sh
 . "$ROOT/tools/lib/e2e-stop.sh"
