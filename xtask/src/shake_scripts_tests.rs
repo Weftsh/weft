@@ -239,17 +239,70 @@ fn a_stopped_file_of_nodes_has_failed_when_node_had_named_a_case_that_did() {
     }
 }
 
+/// A file of node's whose first case fails with `why`, a second that is still to do, a third that prints what looks like
+/// a failed one, 45 that hold, and then `last`.
+fn fails_first(why: &str, last: &str) -> String {
+    format!(
+        "import test from \"node:test\";\ntest(\"breaks\", () => {{ throw new Error({why}); }});\n\
+         test(\"later\", {{ todo: true }}, () => {{ throw new Error(\"not yet\"); }});\n\
+         test(\"prints\", () => console.log(\"✖ printed\"));\n\
+         for (let at = 1; at <= 45; at++) test(`holds ${{at}}`, () => {{}});\n{last}"
+    )
+}
+
+/// Whether `said` names the case `breaks` alone as failed, and then the last 40 lines, of which `first` is the first.
+fn names_it_ahead(said: &str, first: &str) {
+    let (_, told) = said.split_once(" runs. The first time it said:\n").expect(said);
+    let mut lines = told.lines();
+    let named = lines.next().unwrap();
+    assert!(named.starts_with("✖ breaks (") && named.ends_with("ms)"), "{said}");
+    assert_eq!(lines.next(), Some(""), "{said}");
+    assert!(lines.next().unwrap().trim().starts_with(first), "{said}");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_stopped_file_of_nodes_names_the_case_that_failed_long_before_its_last_lines() {
+    let file = "tools/some.test.mjs";
+    let waits = "test(\"waits\", () => new Promise((done) => setTimeout(done, 600_000)));\n";
+    let root = holding(file, &fails_first("\"no\"", waits));
+    let log = root.join("run/log");
+    let all_held = || std::fs::read_to_string(&log).is_ok_and(|said| said.contains("holds 45 ("));
+    let (said, passed) = shaken(&root, file, &|_, _| all_held());
+    assert!(!passed && said.contains(&format!("{file} failed in 1 of its 1 runs.")), "{said}");
+    names_it_ahead(&said, "✔ holds 6 (");
+}
+
+#[test]
+fn a_file_of_nodes_that_ended_names_the_case_whose_reason_fills_its_last_lines() {
+    let file = "tools/some.test.mjs";
+    let why = "Array.from({ length: 100 }, (_, at) => `line ${at}`).join(\"\\n\")";
+    let (said, passed) = shaken(&holding(file, &fails_first(why, "")), file, &|_, any| any);
+    assert!(!passed && said.contains(&format!("{file} failed in 1 of its 1 runs.")), "{said}");
+    names_it_ahead(&said, "line ");
+}
+
 #[test]
 fn knows_a_failed_case_in_nodes_report_from_what_only_looks_like_one() {
-    for report in [
-        "✔ one (0.1ms)\n✖ breaks (0.086856ms)",
-        "▶ suite\n  ✖ inner (12ms)",
-        "\u{1b}[31m✖ breaks \u{1b}[90m(0.079025ms)\u{1b}[39m\u{1b}[39m",
+    for (report, named) in [
+        ("✔ one (0.1ms)\n✖ breaks (0.086856ms)", &["✖ breaks (0.086856ms)"][..]),
+        ("▶ suite\n  ✖ inner (12ms)\n✖ suite (13ms)", &["✖ inner (12ms)", "✖ suite (13ms)"]),
+        ("\u{1b}[31m✖ breaks \u{1b}[90m(0.079025ms)\u{1b}[39m\u{1b}[39m", &["✖ breaks (0.079025ms)"]),
+        ("✖ breaks (2ms)\n✖ failing tests:\n\n✖ breaks (2ms)", &["✖ breaks (2ms)"]),
     ] {
-        assert!(names_a_failure(report), "{report}");
+        assert_eq!(failed_cases(report), named, "{report}");
     }
     for report in ["", "✔ one (0.1ms)", "✖ later (0.5ms) # TODO", "✖ what a case printed", "it took (3ms)"]
     {
-        assert!(!names_a_failure(report), "{report}");
+        assert!(failed_cases(report).is_empty(), "{report}");
+    }
+}
+
+/// Only node names a failed case that way: the others are told by their last lines alone.
+#[test]
+fn a_script_of_another_kind_is_told_by_its_last_lines_alone() {
+    let said = format!("✖ breaks (2ms)\n{}", "more\n".repeat(50));
+    for file in ["tools/lib/some_test.sh", "tools/factory/some_test.py"] {
+        assert_eq!(first_words(file, &said), end(&said), "{file}");
     }
 }
