@@ -9,6 +9,8 @@ use weft_domain::{
 };
 use weft_ports::{Clock, DeploymentStore, DeploymentStoreError, Ids, Standing};
 
+use crate::ended::{BuildNotes, Reported};
+
 /// How many times an alias change is tried before giving up on a busy alias.
 pub(crate) const ATTEMPTS: usize = 3;
 
@@ -76,6 +78,21 @@ pub struct DeploymentList {
     pub rolled_back: bool,
 }
 
+impl DeploymentList {
+    /// How many of production's deployments stand ready.
+    pub fn ready_in_production(&self) -> usize {
+        ready_in_production(&self.revisions)
+    }
+}
+
+fn ready_in_production(made: &[Revision]) -> usize {
+    made.iter().filter(|revision| production_ready(revision)).count()
+}
+
+fn production_ready(revision: &Revision) -> bool {
+    revision.status == RevisionStatus::Ready && revision.environment == EnvTarget::Production
+}
+
 #[derive(Debug)]
 pub struct Deployments<'a, S, I: ?Sized, C: ?Sized> {
     pub store: &'a S,
@@ -138,17 +155,13 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
     }
 
     /// Records what a revision's build found it runs (decision 0080), held to what a deployment keeps. Only a ready
-    /// build's: one that failed or was skipped runs nothing, and says nothing of what it would have run.
-    pub async fn describe(
-        &self,
-        project: &ProjectId,
-        revision: &RevisionId,
-        running: Running,
-    ) -> Result<(), DeployError> {
-        if self.find(project, revision).await?.status != RevisionStatus::Ready {
+    /// build's: one that failed or was skipped runs nothing, and says nothing of what it would have run. `revision` is as
+    /// its report left it: one that is ready stays so.
+    pub async fn describe(&self, revision: &Revision, running: Running) -> Result<(), DeployError> {
+        if revision.status != RevisionStatus::Ready {
             return Ok(());
         }
-        Ok(self.store.set_running(project, revision, running.bounded()).await?)
+        Ok(self.store.set_running(&revision.project, &revision.id, running.bounded()).await?)
     }
 
     /// Records how a build ended. A ready build of the production branch goes live at once; a skipped one never
@@ -167,26 +180,37 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
         built: Option<String>,
         commit_message: Option<String>,
     ) -> Result<Revision, DeployError> {
-        let mut found = self.find(project, revision).await?;
+        let found = self.find(project, revision).await?;
+        let said = BuildNotes { warnings, commit: built, commit_message };
+        Ok(self.finish_found(found, end, said).await?.revision)
+    }
+
+    /// `finish` for a deployment just `found`, which is not read again.
+    pub(crate) async fn finish_found(
+        &self,
+        mut found: Revision,
+        end: BuildEnd,
+        said: BuildNotes,
+    ) -> Result<Reported, DeployError> {
         let to = end.status();
         if found.status == to {
-            self.go_live_if_newest(&found).await?;
-            return Ok(found);
+            let ready = self.go_live_if_newest(&found).await?;
+            return Ok(Reported { ready, ..found.into() });
         }
         found.status = found.status.finish(to)?;
         found.failure = end.reason().map(str::to_owned);
-        found.warnings = warnings;
+        found.warnings = said.warnings;
         // The commit a deploy of a branch was built from, which the server says once it has the code; never one
         // git could take for an option, and never in place of the commit the deploy named.
-        let built = built.filter(|commit| check_commit(commit).is_ok());
+        let built = said.commit.filter(|commit| check_commit(commit).is_ok());
         found.commit = found.commit.take().or(built);
         // The commit's message, once the server (or a push) said it; never in place of one already kept.
-        let message = commit_message.map(|m| held_message(&m)).filter(|m| !m.is_empty());
+        let message = said.commit_message.map(|m| held_message(&m)).filter(|m| !m.is_empty());
         found.commit_message = found.commit_message.take().or(message);
         self.store
             .set_status(
-                project,
-                revision,
+                &found.project,
+                &found.id,
                 found.status,
                 found.failure.clone(),
                 found.warnings.clone(),
@@ -194,8 +218,8 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
                 found.commit_message.clone(),
             )
             .await?;
-        self.go_live_if_newest(&found).await?;
-        Ok(found)
+        let ready = self.go_live_if_newest(&found).await?;
+        Ok(Reported { ready, ..found.into() })
     }
 
     /// A production build that finished ready goes live if it was deployed after the revision production
@@ -203,27 +227,28 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
     /// in the same compare-and-set, in the order the store keeps deploys (`specs/tla/Deploys.tla`'s
     /// `must-fail-stale` judges it against an earlier read, and an older build replaces a newer one). Production's
     /// as it was deployed, whatever the project's branch is now (decision 0065); any other does nothing, nor does one
-    /// that is gone, looked at with the alias or after it (`DeploymentStore::history`).
-    async fn go_live_if_newest(&self, built: &Revision) -> Result<(), DeployError> {
-        if built.status != RevisionStatus::Ready || built.environment != weft_domain::EnvTarget::Production {
-            return Ok(());
+    /// that is gone, looked at with the alias or after it (`DeploymentStore::history`). Answers how many of production's
+    /// deployments stood ready then; none for a deployment that is not judged.
+    async fn go_live_if_newest(&self, built: &Revision) -> Result<Option<usize>, DeployError> {
+        if !production_ready(built) {
+            return Ok(None);
         }
         let (project, revision) = (&built.project, &built.id);
         for _ in 0..ATTEMPTS {
             // Newest first: `revision` was deployed after what production serves if it comes before that, or if the store
             // no longer has that one, which is older than anything it has.
             let (mut alias, made) = self.store.history(project).await?;
-            let read = alias.version();
+            let (read, ready) = (alias.version(), Some(ready_in_production(&made)));
             if !made.iter().any(|r| &r.id == revision && !r.gone(&alias)) {
-                return Ok(());
+                return Ok(ready);
             }
             let newer = made.iter().take_while(|r| !alias.ends_newer(&r.id)).any(|r| &r.id == revision);
             if !alias.promote_finished(revision, RevisionStatus::Ready, newer, read)? {
-                return Ok(());
+                return Ok(ready);
             }
             match self.store.save_alias(project, &alias, read).await {
                 Err(DeploymentStoreError::Conflict) => continue,
-                other => return Ok(other?),
+                other => return Ok(other.map(|()| ready)?),
             }
         }
         Err(DeployError::Busy)
@@ -244,7 +269,9 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
                 Err(DeploymentStoreError::Conflict) => continue,
                 Err(other) => return Err(other.into()),
                 // It may have been built meanwhile, while a rollback held.
-                Ok(()) => return self.go_live_if_newest(&self.find(project, &build.id).await?).await,
+                Ok(()) => {
+                    return self.go_live_if_newest(&self.find(project, &build.id).await?).await.map(drop);
+                }
             }
         }
         Err(DeployError::Busy)

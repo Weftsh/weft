@@ -3,7 +3,6 @@
 //! `/ls` with the names in its folder, so a scenario sees what was packed.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::{Duration, Instant};
 
 use cucumber::{given, then, when};
@@ -48,9 +47,7 @@ fn write(world: &mut Weft, path: &str, text: &str) {
 }
 
 fn git(folder: &Path, args: &[&str]) {
-    let ran = Command::new("git")
-        .arg("-C")
-        .arg(folder)
+    let ran = weft_testkit::git(folder)
         .args(["-c", "user.name=weft", "-c", "user.email=weft@example.com", "-c", "commit.gpgsign=false"])
         .args(args)
         .output()

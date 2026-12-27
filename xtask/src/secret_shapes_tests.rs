@@ -80,7 +80,7 @@ fn a_file_that_is_not_text_or_has_an_accent_in_its_name_is_read_too() {
     std::fs::create_dir_all(&dir).unwrap();
     let key = sample(SHAPES[0].0, &SHAPES[0].1, 0);
     std::fs::write(dir.join("clé.log"), [b"\xff\xfe\n", key.as_bytes()].concat()).unwrap();
-    let git = std::process::Command::new("git").args(["init", "-q"]).current_dir(&dir).status().unwrap();
+    let git = crate::test_programs::program("git").args(["init", "-q"]).current_dir(&dir).status().unwrap();
     assert!(git.success());
     let files = crate::scan::repo_files(&dir).unwrap();
     let mut problems = found(&dir, &files);

@@ -1,6 +1,5 @@
 use std::io::Read;
 use std::path::Path;
-use std::process::Command;
 
 use flate2::read::GzDecoder;
 use weft_testkit::TempDir;
@@ -38,9 +37,7 @@ fn paths(packed: &Packed) -> Vec<String> {
 }
 
 fn git(folder: &Path, args: &[&str]) {
-    let ran = Command::new("git")
-        .arg("-C")
-        .arg(folder)
+    let ran = weft_testkit::git(folder)
         .args(["-c", "user.name=weft", "-c", "user.email=weft@example.com", "-c", "commit.gpgsign=false"])
         .args(args)
         .output()
