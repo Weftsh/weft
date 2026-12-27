@@ -79,20 +79,23 @@ async fn pass_over(productions: Vec<Production>, claims: Duration) -> Minute {
     let began = Instant::now();
     let pass = Arc::new(Pass::begin(&UptimePlaces::default(), began));
     let (turns, said) = (TeamTurns::new(64, 500), Arc::new(Shared::new(Vec::new())));
-    let checks = productions.into_iter().map(|Production { team, answers, keeps }| {
-        let (pass, said) = (Arc::clone(&pass), Arc::clone(&said));
+    let due = productions.into_iter().map(|one| (TeamId::parse(&format!("team_{}", one.team)).unwrap(), one));
+    let checks = each_team_in_turn(due.collect(), |(id, _)| id).into_iter().map(|(id, production)| {
+        let Production { team, answers, keeps } = production;
+        let (pass, said, whose) = (Arc::clone(&pass), Arc::clone(&said), id.clone());
         let check = async move {
             let claim = async {
                 said.lock().unwrap().push(("claimed", team));
                 tokio::time::sleep(claims).await;
             };
-            let (under_way, ()) = pass.claim(claim).await?;
+            let (under_way, ()) = pass.claim(&whose, claim).await?;
             tokio::time::sleep(answers).await;
-            pass.keep(under_way, tokio::time::sleep(keeps)).await;
+            // Begun once it has its place: a sleep counts from when it is made.
+            pass.keep(under_way, async { tokio::time::sleep(keeps).await }).await?;
             said.lock().unwrap().push(("kept", team));
             Some(())
         };
-        (turns.of(&TeamId::parse(&format!("team_{team}")).unwrap()).to_vec(), check)
+        (turns.of(&id).to_vec(), check)
     });
     let made = each_in_its_turns(checks).await;
     let late = made.iter().filter(|made| matches!(made, Some(None))).count();
@@ -126,25 +129,65 @@ async fn a_pass_over_two_hundred_silent_productions_is_over_before_the_next_minu
         assert!(minute.took <= OVER, "each kept in {keeps:?}: {minute:?}");
         let kept: usize = teams.iter().map(|team| minute.count("kept", team)).sum();
         let claimed: usize = teams.iter().map(|team| minute.count("claimed", team)).sum();
-        assert_eq!((kept, kept + minute.late), (claimed, 200), "claimed is kept, and the rest are late");
+        assert_eq!(kept + minute.late, 200, "what is not kept is first in the next minute");
+        // Twelve claims are 1.68 s: only where a keep takes longer than was reckoned is any claimed for nothing.
+        assert_eq!(kept == claimed, keeps <= ms(1_680), "each kept in {keeps:?}: {kept} of {claimed}");
         assert!(kept >= 30, "each kept in {keeps:?}: {kept}");
     }
 }
 
+/// With the database 70 ms away an outage takes 1.68 s to tell, and a first check about 1.2 s to keep. While claims were
+/// made in the order asked, 64 of those that came first by name filled the minute, and 1 of the other team's was checked.
 #[tokio::test(start_paused = true)]
 async fn one_teams_silent_productions_keep_none_of_anothers_from_their_check() {
-    let mut due = of(64, "quiet", LOOK, ms(140));
-    due.extend(of(30, "shop", ms(200), ms(140)));
-    let minute = pass_over(due, ms(140)).await;
-    assert_eq!((minute.count("kept", "shop"), minute.count("kept", "quiet")), (30, 64), "{minute:?}");
-    assert!(minute.took <= OVER, "{minute:?}");
+    for (answers, keeps) in
+        [LOOK, ms(200)].into_iter().flat_map(|a| [140, 1_200, 1_680, 3_000].map(|k| (a, ms(k))))
+    {
+        let mut due = of(64, "quiet", answers, keeps);
+        due.extend(of(30, "shop", ms(200), ms(140)));
+        let minute = pass_over(due, ms(140)).await;
+        let said = format!("down after {answers:?}, each kept in {keeps:?}: {minute:?}");
+        assert_eq!(minute.count("kept", "shop"), 30, "{said}");
+        assert!(
+            minute.count("kept", "quiet") >= 20,
+            "what is left of the minute is the other team's: {said}"
+        );
+        assert!(minute.took <= OVER, "{said}");
+    }
+}
+
+/// Eight teams have more silent ones than are checked together, and all of them were due first. That many outages at once
+/// leave no room for every check, but the team that is well still has nearly all of its own.
+#[tokio::test(start_paused = true)]
+async fn many_teams_silent_productions_leave_anothers_nearly_all_of_their_checks() {
+    let teams = ["a", "b", "c", "d", "e", "f", "g", "h"];
+    for (silent, at_least) in [(4, 30), (8, 25)] {
+        let mut due: Vec<_> = teams[..silent].iter().flat_map(|team| of(64, team, LOOK, ms(1_680))).collect();
+        due.extend(of(30, "shop", ms(200), ms(140)));
+        let minute = pass_over(due, ms(140)).await;
+        let kept = minute.count("kept", "shop");
+        assert!(kept >= at_least, "beside {silent} teams: {kept}, {minute:?}");
+        let each = |team: &&str| minute.count("kept", team) > 0;
+        assert!(teams[..silent].iter().all(each), "and each has some of its own: {minute:?}");
+    }
+}
+
+#[test]
+fn the_first_of_each_team_comes_before_any_teams_second_and_else_they_stay_as_they_were() {
+    let team = |id: &str| TeamId::parse(&format!("team_{id}")).unwrap();
+    let due =
+        [("b", 1), ("b", 2), ("b", 3), ("a", 1), ("a", 2), ("c", 1)].map(|(id, n)| (team(id), n)).to_vec();
+    let turns = [("b", 1), ("a", 1), ("c", 1), ("b", 2), ("a", 2), ("b", 3)].map(|(id, n)| (team(id), n));
+    assert_eq!(each_team_in_turn(due, |(team, _)| team), turns);
 }
 
 /// Its check is over as it is dropped, however it ended: nothing is reckoned for it any more, and its place is free.
 #[tokio::test(start_paused = true)]
 async fn a_check_given_up_after_its_claim_is_no_longer_under_way() {
-    let pass = Pass::begin(&UptimePlaces::among(5), Instant::now());
-    let (under_way, claimed) = pass.claim(async { Err::<(), _>("the database is away") }).await.unwrap();
+    let (pass, team) =
+        (Pass::begin(&UptimePlaces::among(5), Instant::now()), TeamId::parse("team_shop").unwrap());
+    let (under_way, claimed) =
+        pass.claim(&team, async { Err::<(), _>("the database is away") }).await.unwrap();
     assert!(claimed.is_err());
     assert_eq!((pass.pace.borrow().under_way, pass.places.free.available_permits()), (1, 1));
     drop(under_way);

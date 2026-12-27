@@ -16,7 +16,7 @@ use weft_ports::{AbuseStore, Clock, UptimeProbe};
 use crate::side_by_side::each_in_its_turns;
 use crate::state::{AppState, Stores};
 use crate::team_turns::TeamTurns;
-use crate::uptime_places::Pass;
+use crate::uptime_places::{Pass, each_team_in_turn};
 
 /// The analytics events of a production going down and coming back.
 pub const PRODUCTION_DOWN: &str = "production_down";
@@ -73,8 +73,9 @@ pub async fn check_every_production<S: Stores, B: UptimeProbe + 'static>(
     check_in_turns(state, probe, &TeamTurns::new(EACH_TEAM, ALL_TEAMS), &mut BTreeSet::new()).await
 }
 
-/// The same, in `turns`: those in `late`, which the minute before had no time for, first, and then `late` is what this
-/// one had none for. The database is asked in the few places of a `Pass` alone, and none is held while a production is.
+/// The same, in `turns`: those of a team in `late`, which the minute before had no time for, before its others, and then
+/// `late` is what this one had none for. The database is asked in the few places of a `Pass` alone, and none is held
+/// while a production is.
 async fn check_in_turns<S: Stores, B: UptimeProbe + 'static>(
     state: &AppState<S>,
     probe: &Arc<B>,
@@ -98,19 +99,25 @@ async fn check_in_turns<S: Stores, B: UptimeProbe + 'static>(
     };
     due.sort_by_key(|project| !late.contains(&project.id));
     *late = due.iter().map(|project| project.id.clone()).collect();
-    let checks = due.into_iter().map(|project| {
+    let checks = each_team_in_turn(due, |project| &project.team).into_iter().map(|project| {
         let (state, probe, ahead) = (state.clone(), Arc::clone(probe), Arc::clone(&ahead));
         let pass = Arc::clone(&pass);
         let turns = turns.of(&project.team).to_vec();
         let check = async move {
             let uptime = state.uptime_at(&*ahead);
-            let (under_way, claimed) = pass.claim(uptime.claim(&project)).await?;
-            let checked = async {
+            let (under_way, claimed) = pass.claim(&project.team, uptime.claim(&project)).await?;
+            let looked = async {
                 let Some(claimed) = claimed? else { return Ok(None) };
-                let looked = uptime.look(&project, claimed, &*probe).await?;
-                pass.keep(under_way, uptime.keep(&project, looked, &*state.activity)).await.map(Some)
+                uptime.look(&project, claimed, &*probe).await.map(Some)
             };
-            let checked: Result<_, UptimeError> = checked.await;
+            let looked: Result<_, UptimeError> = looked.await;
+            let checked = match looked {
+                Ok(Some(looked)) => {
+                    pass.keep(under_way, uptime.keep(&project, looked, &*state.activity)).await?.map(Some)
+                }
+                Ok(None) => Ok(None),
+                Err(error) => Err(error),
+            };
             if let Ok(Some(Checked { check, change: Some(change) })) = &checked {
                 tell(&state, &project, &check.found, change);
             }

@@ -100,10 +100,17 @@ ten connections there are, and with the database 70 ms away an answer of 75 ms t
   the pool (`on_one_connection` in `weft-adapter-postgres`), which is a trip after its last answer.
 - **What was found goes before what is still to be claimed.** Places are given in the order asked, and one claim at a time
   asks for one, so a result waits for one claim and never for all that are due.
+- **The team that took the least of a pass claims next** (`Line` in `uptime_places.rs`): what its claims and keeps took of
+  the places so far, and a whole keep for each check it has under way. In the order asked, 64 silent productions of one
+  team came first by name, and telling their outages left 1 of another team's 31 its check in that minute. A team whose
+  productions are down now takes what the others leave. Within a team, those the minute before had no time for come first.
 - **A check is claimed only while the ten seconds it may take, and then keeping it and all that are under way, fit into
   the pass's 58 seconds.** A keep is reckoned as the longest of this pass, and never as less than one that tells a team,
   which is twelve claims (`TELLING`, held by a test) by what a claim took in this pass. Nobody knows before a check is made
   whether it finds an outage. One that does not fit is not claimed, so another control plane may still take it.
+- **A result that would run into the next minute is given up**, which happens only when keeping turns out slower than was
+  reckoned. That one check counts as neither, as when a control plane stops in the middle of it, and its production is
+  first of its team's in the next minute. A pass that runs over costs every team its next check.
 - **How much that is**, measured with the database 70 ms a trip away: some 310 productions a minute that answer, or 90 where
   each is checked for the first time ever, or 50 outages told. At 5 ms, all of 500.
 - **The sign that two are too few** is the log's line `no time this minute for some productions: first in the next`, with
