@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use tokio::time::Instant;
 use tracing::Level;
 use weft_adapter_fakes::{FakeBuckets, HeldOnTo, ManualClock, MemoryStore, RecordingControlPlaneLog};
 use weft_application::bucket_clearing::MOST_DEPLOYMENTS;

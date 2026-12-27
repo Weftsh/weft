@@ -105,8 +105,8 @@ async fn a_server_whose_turn_comes_late_is_left_with_its_key() {
     let state = state().with_shell(servers.clone());
     let acme = TeamId::parse("acme").unwrap();
     installed(&state, &servers, "srv_1", "198.51.100.1", &acme).await;
-    let long_ago = Instant::now().checked_sub(STARTS_WITHIN).unwrap();
-    assert!(!give_up(state.clone(), ServerId::parse("srv_1").unwrap(), long_ago, running()).await);
+    let late = Begins::since(STARTS_WITHIN, STARTS_WITHIN);
+    assert!(!give_up(state.clone(), ServerId::parse("srv_1").unwrap(), late, running()).await);
     assert!(held(&state, "srv_1", &acme).await && servers.ran().is_empty());
     assert_eq!(turn(&state, &running()).await, 1);
 }
@@ -275,8 +275,8 @@ async fn one_due() -> (State, Places, TeamId, FakeServers) {
 
 /// `srv_1`'s key given up in a turn that began `ago`, up to where it waits for a place.
 async fn waiting(state: &State, ago: Duration, stopping: Stopping) -> tokio::task::JoinHandle<bool> {
-    let began = Instant::now().checked_sub(ago).unwrap();
-    let giving = tokio::spawn(give_up(state.clone(), ServerId::parse("srv_1").unwrap(), began, stopping));
+    let begins = Begins::since(ago, STARTS_WITHIN);
+    let giving = tokio::spawn(give_up(state.clone(), ServerId::parse("srv_1").unwrap(), begins, stopping));
     tokio::task::yield_now().await;
     assert!(!giving.is_finished(), "it waited for no place");
     giving

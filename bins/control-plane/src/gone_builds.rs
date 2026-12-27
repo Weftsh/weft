@@ -6,10 +6,8 @@
 //! asks in the places the loops share, and it holds none while a bucket is asked (decision 1288).
 
 use std::collections::BTreeMap;
-use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
-use tokio::time::{Instant, timeout};
 use weft_application::bucket_clearing::{Clearing, Emptied, TeamsProjects};
 use weft_domain::{ProjectId, TeamId, Timestamp};
 use weft_ports::{
@@ -18,6 +16,7 @@ use weft_ports::{
 };
 
 use crate::loop_places::Places;
+use crate::outside_time::OutsideTime;
 use crate::side_by_side::each_team;
 use crate::state::{AppState, Stores};
 
@@ -95,7 +94,7 @@ async fn of_a_bucket<S: Stores>(
     let bucket = places.ask(state.storage(team).open(&state.buckets)).await.map_err(|e| e.to_string())?;
     match bucket {
         Some(bucket) => {
-            let bucket = Within { bucket, each, left: Mutex::new(each) };
+            let bucket = Within { bucket, time: OutsideTime::of(each) };
             clearing.clear(&bucket, &gone).await.map_err(|e| e.to_string())
         }
         // Disconnected since.
@@ -124,27 +123,20 @@ impl<D: BucketPasses> BucketPasses for InPlaces<'_, D> {
     }
 }
 
-/// A bucket that is waited on for `each` in all, of which so much is `left`, and asked nothing after.
+/// A bucket that is waited on for so much `time` in all, and asked nothing after.
 struct Within<B> {
     bucket: B,
-    each: Duration,
-    left: Mutex<Duration>,
+    time: OutsideTime,
 }
 
 impl<B: Emptied> Emptied for Within<B> {
     async fn let_go(&self, one: &Uncleared, files: &mut usize) -> Result<bool, StoreError> {
-        let late = || StoreError::Unavailable {
-            operation: StoreOperation::Delete,
-            detail: format!("its bucket took longer than {} s", self.each.as_secs()),
-        };
-        let left = *self.left.lock().unwrap_or_else(PoisonError::into_inner);
-        if left.is_zero() {
-            return Err(late());
-        }
-        let asked = Instant::now();
-        let let_go = timeout(left, self.bucket.let_go(one, files)).await;
-        *self.left.lock().unwrap_or_else(PoisonError::into_inner) = left.saturating_sub(asked.elapsed());
-        let_go.unwrap_or_else(|_| Err(late()))
+        self.time.spend(self.bucket.let_go(one, files)).await.unwrap_or_else(|late| {
+            Err(StoreError::Unavailable {
+                operation: StoreOperation::Delete,
+                detail: format!("its bucket {late}"),
+            })
+        })
     }
 }
 

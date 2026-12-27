@@ -309,6 +309,8 @@ pub(super) async fn delete<S: Stores + crate::project_deletion::DeleteProject>(
         checks.forget(&domains);
     }
     // Whatever a bucket that does not answer keeps, the uploads' sweep removes.
+    // A person waits for this answer, so all of it counts, what it asks the database too.
+    // ast-grep-ignore: limit-around-the-database
     let _ = tokio::time::timeout(BUCKET_ANSWERS_WITHIN, take_uploads_out(&state, &team, &project.id)).await;
     Ok(Json(ProjectDeleted { name: project.name.to_string(), domains }))
 }

@@ -1,0 +1,31 @@
+id: clock-begun-by-hand
+language: Rust
+severity: error
+message: A loop that shares the loops' places keeps a clock by hand, which runs while it waits for the database too
+note: |
+  The limit is meant for somebody else, a bucket or a server. With the loop's own waits for a place and for the database
+  in it, a slow database or a long list uses it up, the work is given up or called slow, and the next pass does no better
+  (decision 1288), as in #1370. Two ways keep the clock right:
+  - `crate::outside_time::OutsideTime` for what one bucket or endpoint may take in all: `time.spend(work)` counts only
+    while `work` runs;
+  - `crate::side_by_side::begun_within` for how long a turn still begins on a list: it starts the clock once the list is
+    complete.
+  A clock that is meant otherwise: `// ast-grep-ignore: clock-begun-by-hand` on the line before, with why.
+files:
+  - bins/control-plane/src/**/*.rs
+ignores:
+  - "**/*_tests.rs"
+  - "**/tests.rs"
+rule:
+  kind: call_expression
+  has: { field: function, regex: '(^|::)(Instant::now|timeout|timeout_at)$' }
+  all:
+    - inside:
+        stopBy: end
+        kind: source_file
+        has:
+          stopBy: end
+          any: [ { kind: field_identifier }, { kind: shorthand_field_identifier } ]
+          regex: ^loop_places$
+    - not:
+        inside: { stopBy: end, kind: mod_item, has: { field: name, regex: ^tests$ } }

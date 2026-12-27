@@ -71,3 +71,22 @@ async fn looks_end_each_in_their_own_time_and_a_team_has_one_at_once() {
     assert!(waited.is_err(), "both turns are taken: {waited:?}");
     assert!(looks.has(&panics) && looks.has(&TeamId::parse("team_4").unwrap()));
 }
+
+/// The first piece has the one turn for as long as the list may still begin, and each says whether it began in time.
+#[tokio::test(start_paused = true)]
+async fn what_waits_too_long_for_its_turn_is_told_so_and_what_came_before_the_list_does_not_count() {
+    let (limit, one_turn) = (Duration::from_secs(20), Arc::new(Semaphore::new(1)));
+    let told = |takes: Vec<u64>| {
+        begun_within(limit, takes, |takes, begins| {
+            let work = async move {
+                let in_time = begins.in_time();
+                tokio::time::sleep(Duration::from_secs(takes)).await;
+                in_time
+            };
+            (vec![Arc::clone(&one_turn)], work)
+        })
+    };
+    let made_early = told(vec![19, 1, 0]);
+    tokio::time::sleep(3 * limit).await;
+    assert_eq!(made_early.await, [Some(true), Some(true), Some(false)]);
+}

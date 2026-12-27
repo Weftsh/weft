@@ -6,9 +6,11 @@
 use std::collections::HashMap;
 use std::future::Future;
 use std::sync::Arc;
+use std::time::Duration;
 
 use tokio::sync::Semaphore;
 use tokio::task::{Id, JoinSet};
+use tokio::time::Instant;
 use weft_domain::TeamId;
 
 /// Runs each of `work`, each holding one of every one of `turns` for as long as it takes (a team's own first, then
@@ -31,6 +33,42 @@ where
     F: Future<Output = T> + Send + 'static,
 {
     all_of(started(work)).await
+}
+
+/// The same for each of `list`, where a piece of `work` is only to begin within `limit`: it is told until when, and asks
+/// just before it begins, once it has waited for all it waits for. The clock starts here, with the list complete: what it
+/// took to learn who is on it takes nobody's time (decision 1288).
+pub async fn begun_within<I, T, F>(
+    limit: Duration,
+    list: Vec<I>,
+    mut work: impl FnMut(I, Begins) -> (Vec<Arc<Semaphore>>, F),
+) -> Vec<Option<T>>
+where
+    T: Send + 'static,
+    F: Future<Output = T> + Send + 'static,
+{
+    let begins = Begins { from: Instant::now(), limit };
+    each_in_its_turns(list.into_iter().map(|one| work(one, begins))).await
+}
+
+/// Until when a list's work may begin.
+#[derive(Debug, Clone, Copy)]
+pub struct Begins {
+    from: Instant,
+    limit: Duration,
+}
+
+impl Begins {
+    /// Whether what begins now begins in time.
+    pub fn in_time(self) -> bool {
+        self.from.elapsed() < self.limit
+    }
+
+    /// As work is told that began to wait `ago`.
+    #[cfg(test)]
+    pub(crate) fn since(ago: Duration, limit: Duration) -> Self {
+        Self { from: Instant::now().checked_sub(ago).unwrap(), limit }
+    }
 }
 
 /// Each of `work` begun, waiting for its turns first, with its place among them.

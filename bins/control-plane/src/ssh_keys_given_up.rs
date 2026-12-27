@@ -16,14 +16,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::sync::Notify;
-use tokio::time::{Instant, MissedTickBehavior};
+use tokio::time::MissedTickBehavior;
 use weft_adapter_postgres::on_one_connection;
 use weft_domain::ServerId;
 use weft_ports::{Ran, Remote, RemoteError, RemoteShell, ServerStore};
 
 use crate::loops::Stopping;
 use crate::shell::Shell;
-use crate::side_by_side::each_in_its_turns;
+use crate::side_by_side::{Begins, begun_within};
 use crate::state::{AppState, Stores};
 use crate::team_turns::TeamTurns;
 
@@ -79,18 +79,18 @@ pub async fn turn<S: Stores>(state: &AppState<S>, stopping: &Stopping) -> usize 
             Err(error) => left(&server, &error.to_string()),
         }
     }
-    let (began, turns) = (Instant::now(), TeamTurns::new(EACH_TEAM, ALL_TEAMS));
-    let work = known.into_iter().map(|(server, team)| {
-        (turns.of(&team).to_vec(), give_up(state.clone(), server, began, stopping.clone()))
+    let turns = TeamTurns::new(EACH_TEAM, ALL_TEAMS);
+    let gave_up = begun_within(STARTS_WITHIN, known, |(server, team), begins| {
+        (turns.of(&team).to_vec(), give_up(state.clone(), server, begins, stopping.clone()))
     });
-    each_in_its_turns(work).await.into_iter().filter(|gave_up| *gave_up == Some(true)).count()
+    gave_up.await.into_iter().filter(|gave_up| *gave_up == Some(true)).count()
 }
 
-/// Gives `server`'s key up, in a turn that `began` on its servers then: whether there was one to give up.
+/// Gives `server`'s key up, if its turn still `begins`: whether there was one to give up.
 async fn give_up<S: Stores>(
     state: AppState<S>,
     server: ServerId,
-    began: Instant,
+    begins: Begins,
     stopping: Stopping,
 ) -> bool {
     let places = state.database.loop_places.clone();
@@ -98,7 +98,7 @@ async fn give_up<S: Stores>(
         return false;
     };
     // Asked only now: it may have waited long for its place.
-    if began.elapsed() >= STARTS_WITHIN || *stopping.borrow() {
+    if !begins.in_time() || *stopping.borrow() {
         return false;
     }
     let crossing = Arc::<Crossing>::default();
