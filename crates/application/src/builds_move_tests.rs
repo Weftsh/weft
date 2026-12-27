@@ -2,8 +2,8 @@
 //! the app before the switch places it there.
 
 use weft_domain::{
-    AgentReport, BuildEnd, EnvTarget, JobId, JobKind, Move, MoveCause, MoveEvent, MoveId, MovePhase,
-    REBUILD_ROUND, RevisionId, RevisionStatus, Standing, TeamId, Timestamp,
+    AgentReport, BuildEnd, EnvTarget, JobId, JobKind, Move, MoveCause, MoveEvent, MoveId, MovePhase, Project,
+    ProjectId, ProjectSlug, REBUILD_ROUND, RevisionId, RevisionStatus, Standing, TeamId, Timestamp,
 };
 use weft_ports::{MoveStore, ServerStore};
 use weft_testkit::block_on;
@@ -157,6 +157,42 @@ fn keeps_building_a_deploy_where_a_routed_app_is_placed_while_it_moves() {
         Some(job.id),
         "shop's deploys are built where it is placed until it moves"
     );
+}
+
+/// `Hand` in `specs/tla/AppMemory.tla`: shop's deploy waits for the switch, and holds up nobody else's.
+#[test]
+fn a_deploy_of_an_app_that_moves_for_memory_waits_and_its_server_builds_another_in_the_same_ask() {
+    let world = World::new();
+    called_in(&world, "s1");
+    let report = AgentReport { takes_memory: true, ..AgentReport::new("0.1.0", Some(4096)) };
+    block_on(world.servers.seen(&server("s2"), &TeamId::first(), &report, Timestamp::from_millis(0)))
+        .unwrap();
+    live_on_s1(&world, &"c".repeat(40));
+    let drain = booking(EnvTarget::Production);
+    let id = drain.id.clone();
+    let for_memory = Move { memory_mb: 2048, cause: MoveCause::Memory, ..drain };
+    assert!(block_on(world.servers.book(for_memory)).unwrap());
+    let blog = Project {
+        id: ProjectId::parse("prj_2").unwrap(),
+        name: ProjectSlug::parse("blog").unwrap(),
+        ..project()
+    };
+    let (_, shops) = block_on(world.builds().deploy(&project(), "main", None)).unwrap();
+    let (_, blogs) = block_on(world.builds().deploy(&blog, "main", None)).unwrap();
+    let ours = [project(), blog];
+    let claims = |on: &str| {
+        let given = block_on(world.builds().claim(&server(on), &TeamId::first(), &ours)).unwrap();
+        given.map(|job| job.id)
+    };
+    assert_eq!(claims("s1"), Some(blogs.id), "shop's is older, and waits");
+    let reached = |event| {
+        assert!(block_on(world.servers.advance(&id, event, Timestamp::from_millis(1), None)).unwrap());
+    };
+    assert_eq!((claims("s1"), claims("s2")), (None, None), "booked");
+    reached(MoveEvent::Stage);
+    assert_eq!((claims("s1"), claims("s2")), (None, None), "staged");
+    reached(MoveEvent::Switch);
+    assert_eq!((claims("s1"), claims("s2")), (None, Some(shops.id)), "shop runs on s2 now");
 }
 
 #[test]

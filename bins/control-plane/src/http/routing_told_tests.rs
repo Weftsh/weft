@@ -7,12 +7,13 @@ use std::task::{Context, Poll, Waker};
 use axum::http::{Method, StatusCode};
 use serde_json::json;
 use weft_domain::{
-    AgentReport, MemoryFigure, MemoryFigures, RevisionId, SpreadEvent, TeamId, Timestamp, Wants,
+    AgentReport, MemoryFigure, MemoryFigures, MoveCause, MoveEvent, RevisionId, SpreadEvent, TeamId,
+    Timestamp, Wants,
 };
 use weft_ports::{Clock, FigureStore, MoveStore, ServerStore, SpreadStore};
 
 use super::super::routing_table::table_for;
-use super::tests::{Figures, Shop, all, id, production};
+use super::tests::{Figures, Shop, all, booked, id, production};
 use super::*;
 use crate::http::tests::{agent, authed};
 use EnvTarget::{Preview, Production};
@@ -136,6 +137,43 @@ async fn a_build_of_the_live_deploy_made_again_says_what_its_routes_say() {
     let live = shop.built("srv_a", "main").await;
     assert_eq!(shop.told("srv_a").await["shop"], Some(128));
     assert_eq!(shop.builds_again("srv_a", &live).await, Some(128));
+}
+
+/// Nothing of shop is routed, so no switch would come before a build: the server with the room for it builds it at once.
+#[tokio::test]
+async fn an_app_whose_first_deploy_failed_is_built_with_more_on_the_server_it_moves_to_for_that() {
+    let shop = Shop::new().await;
+    shop.sets_aside(Production, ("srv_a", 512)).await;
+    shop.deploys("main").await;
+    let first = shop.claims("srv_a", None).await;
+    let report = format!("/v1/agent/jobs/{}/report", first["id"].as_str().unwrap());
+    let failed = json!({"server": "srv_a", "succeeded": false, "detail": "npm run build exited with 1"});
+    assert_eq!(agent(&shop.app, &report, failed).await.0, StatusCode::OK);
+
+    shop.says(Production, 8193).await;
+    let calls = AgentReport { takes_memory: true, ..AgentReport::new("0.1.0", Some(16_384)) };
+    let now = shop.state.clock.now();
+    assert!(shop.state.servers.seen(&id("srv_c"), &TeamId::first(), &calls, now).await.unwrap());
+    let cause = MoveCause::Memory;
+    let moving = Move { to: id("srv_c"), cause, booked_at: now, ..booked(&shop.project, 8193) };
+    let its = moving.id.clone();
+    assert!(shop.state.servers.book(moving).await.unwrap());
+
+    let again = shop.deploys("main").await;
+    assert_eq!(shop.claims("srv_a", None).await, json!(null), "it has 8192 MB in all");
+    let job = shop.claims("srv_c", None).await;
+    assert_eq!(
+        (job["work"]["revision"].as_str(), job["work"]["memory_mb"].as_u64()),
+        (Some(&*again), Some(8193))
+    );
+    assert_eq!(shop.aside(Production).await, 512, "on srv_a, which has no more");
+    shop.ends("srv_c", &job).await;
+    for event in [MoveEvent::Stage, MoveEvent::Switch] {
+        assert_eq!(shop.told("srv_c").await, all(&production(Some(8193))), "before {event:?}");
+        shop.takes(&its, event).await;
+    }
+    assert_eq!(shop.told("srv_c").await, all(&production(Some(8193))), "it runs there");
+    assert_eq!(shop.aside(Production).await, 8193);
 }
 
 /// The previews share one figure, whichever of them was handed it.

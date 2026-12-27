@@ -44,7 +44,7 @@ fn spread(project: &ProjectId, server: &str, memory_mb: u64) -> Spread {
 }
 
 /// `project`'s production, booked from srv_a to srv_b.
-fn booked(project: &ProjectId, memory_mb: u64) -> Move {
+pub(super) fn booked(project: &ProjectId, memory_mb: u64) -> Move {
     Move {
         id: MoveId::parse("mov_1").unwrap(),
         team: TeamId::first(),
@@ -71,7 +71,7 @@ pub(super) struct Shop {
 }
 
 impl Shop {
-    async fn new() -> Self {
+    pub(super) async fn new() -> Self {
         Self::in_state(state()).await
     }
 
@@ -112,7 +112,7 @@ impl Shop {
     }
 
     /// The app is on `server` with `memory_mb`, which shop says too: a deploy keeps to what its project says.
-    async fn sets_aside(&self, environment: EnvTarget, (server, memory_mb): (&str, u64)) {
+    pub(super) async fn sets_aside(&self, environment: EnvTarget, (server, memory_mb): (&str, u64)) {
         self.says(environment, memory_mb).await;
         let (project, server, placed_at) = (self.project.clone(), id(server), self.state.clock.now());
         let placement = Placement { project, environment, server, memory_mb, placed_at };
@@ -205,7 +205,7 @@ impl Shop {
         moving
     }
 
-    async fn takes(&self, moving: &MoveId, event: MoveEvent) {
+    pub(super) async fn takes(&self, moving: &MoveId, event: MoveEvent) {
         let now = self.state.clock.now();
         assert!(self.state.servers.advance(moving, event, now, None).await.unwrap(), "{event:?}");
     }

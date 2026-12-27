@@ -4,7 +4,9 @@
 
 use std::collections::BTreeSet;
 
-use weft_domain::{AppMemory, Job, NoPlacement, NotHanded, ProjectId, Revision, RevisionId, Say, Timestamp};
+use weft_domain::{
+    AppMemory, Job, Move, NoPlacement, NotHanded, ProjectId, Revision, RevisionId, Say, Timestamp,
+};
 use weft_ports::{FigureStore, ServerStoreError};
 
 use crate::placing::{App, WhereTo, app_of};
@@ -51,14 +53,12 @@ impl WhereTo {
         let placed = self.placed(app)?;
         let record = self.records.iter().find(|record| record.id == placed.server)?;
         let room = self.room.iter().find(|room| room.id == placed.server)?;
+        let moving = self.moving.iter().find(|moved| moved.phase.holds_room() && moved.of(placed));
         let memory = AppMemory {
             placed_on: placed.server.clone(),
             aside_mb: placed.memory_mb,
-            moving_to: self
-                .moving
-                .iter()
-                .find(|moved| moved.phase.holds_room() && moved.of(placed))
-                .map(|moved| moved.to.clone()),
+            moving_to: moving.map(|moved| moved.to.clone()),
+            booked_mb: moving.and_then(Move::booked_for_memory),
             say,
             takes_memory: record.takes_memory,
             free_mb: record.memory_mb.map(|_| room.free_mb()),
