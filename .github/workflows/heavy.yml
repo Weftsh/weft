@@ -5,9 +5,9 @@
 # which runs every suite; `-f 'inputs[suites]=zap advisories'` runs only those named. What fails on main is an issue
 # (the `report` job).
 #
-# - Mutants: cargo-mutants on the domain, in ten parts side by side (each about half an hour), judged together at
-#   the end and held to 70% caught (`cargo xtask mutants`). Each part's missed mutants and logs are kept as an
-#   artifact.
+# - Mutants: cargo-mutants on the domain, in as many parts as its mutants take (`cargo xtask mutants --plan`), three at
+#   a time, judged together at the end and held to 70% caught (decision 1481). It takes hours: ask for it in a run of its
+#   own. Each part's missed mutants and logs are kept as an artifact.
 # - Fuzz: every target in crates/fuzz under cargo-fuzz for twenty minutes, side by side, on the nightly pinned in
 #   xtask/src/fuzz.rs (`cargo xtask fuzz`, decision 0117). What a target finds is kept as an artifact: keep it as a seed
 #   and fix it.
@@ -136,14 +136,14 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  mutants:
+  # How many parts there are follows how many mutants there are: a number set by hand was right for a day (#1481).
+  mutants-plan:
     if: inputs.suites == 'all' || contains(inputs.suites, 'mutants')
     runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: 75
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    timeout-minutes: 10
+    outputs:
+      of: ${{ steps.plan.outputs.of }}
+      parts: ${{ steps.plan.outputs.parts }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -175,8 +175,55 @@ jobs:
         uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
         with:
           tool: cargo-nextest@0.9.154,cargo-mutants@27.1.0
-      - name: Part ${{ matrix.part }} of ten
-        run: cargo xtask mutants --shard ${{ matrix.part }}/10 --jobs 2 --out "$RUNNER_TEMP/mutants"
+      - name: Count the mutants, and the parts they take
+        id: plan
+        run: cargo xtask mutants --plan >> "$GITHUB_OUTPUT"
+
+  mutants:
+    needs: mutants-plan
+    runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      # GitHub gives this repository twenty runners at once, and everybody else's work waits for them too.
+      max-parallel: 3
+      matrix:
+        part: ${{ fromJSON(needs.mutants-plan.outputs.parts) }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      # The toolchain pinned in rust-toolchain.toml and the dependencies, from the caches main's CI saves; this
+      # workflow saves only the tools it installs (#628).
+      - name: Read the pinned toolchain
+        run: |
+          toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          echo "TOOLCHAIN=$toolchain-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
+            ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
+          key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: false
+      - id: tools
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cargo/bin/cargo-nextest
+            ~/.cargo/bin/cargo-mutants
+          key: tools-cargo-nextest@0.9.154-cargo-mutants@27.1.0
+      - if: steps.tools.outputs.cache-hit != 'true'
+        uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+        with:
+          tool: cargo-nextest@0.9.154,cargo-mutants@27.1.0
+      - name: Part ${{ matrix.part }} of ${{ needs.mutants-plan.outputs.of }}
+        env:
+          SHARD: ${{ matrix.part }}/${{ needs.mutants-plan.outputs.of }}
+        run: cargo xtask mutants --shard "$SHARD" --out "$RUNNER_TEMP/mutants"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
@@ -185,7 +232,7 @@ jobs:
           retention-days: 14
 
   mutation-score:
-    needs: mutants
+    needs: [mutants-plan, mutants]
     if: always() && needs.mutants.result != 'skipped'
     runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 10
@@ -208,9 +255,11 @@ jobs:
         with:
           pattern: mutants-*
           path: ${{ runner.temp }}/parts
-      # Every part must have run: a part that did not leaves no outcomes.json, and the judging fails on it.
+      # Every part must have run to its end: one that left no outcomes.json, or an unfinished one, fails the judging.
       - name: The domain's mutation score, every part together
-        run: cargo xtask mutants --judge $(for part in 0 1 2 3 4 5 6 7 8 9; do echo "$RUNNER_TEMP/parts/mutants-$part"; done)
+        env:
+          OF: ${{ needs.mutants-plan.outputs.of }}
+        run: cargo xtask mutants --judge $(for part in $(seq 0 $((OF - 1))); do echo "$RUNNER_TEMP/parts/mutants-$part"; done)
 
   fuzz:
     if: inputs.suites == 'all' || contains(inputs.suites, 'fuzz')
@@ -776,7 +825,7 @@ jobs:
   # what they found, since the issue is what an agent reads and a finding may be a way in. A job over its time counts as
   # cancelled, a run a person cancels does not.
   report:
-    needs: [release-bins, mutants, mutation-score, fuzz, upgrade, load, cost, chaos, timed, vms, vms-arm64-release, vms-arm64, zap, conformance, conformance-judge, advisories, pins, branch-rules, walk]
+    needs: [release-bins, mutants-plan, mutants, mutation-score, fuzz, upgrade, load, cost, chaos, timed, vms, vms-arm64-release, vms-arm64, zap, conformance, conformance-judge, advisories, pins, branch-rules, walk]
     if: >-
       !cancelled() && github.ref == 'refs/heads/main' &&
       (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
