@@ -2,12 +2,12 @@
 // will not reach, and the hosted plan. Each on a control plane of its own (:4790, data in memory), beside the stack's.
 // Covers: bins/control-plane/src/{config,api_limits,quotas,egress,stripe_settings,cookie_reach,database_settings}
 // Covers: bins/control-plane/src/http/{api_limits,allowance,tools/vercel_json} crates/application/src/allowances
-// Covers: bins/agent/src/{lines_leaving,client_weft_lines}
+// Covers: bins/agent/src/{lines_leaving,client_weft_lines,router_lines} bins/router/src/lines_leaving
 // Covers: bins/control-plane/src/{posthog_logs,posthog_log_settings,server_lines,analytics_id} crates/adapters/posthog
 // Covers: crates/domain/src/{allowance,sign_up,host_checks,limits,log_line} crates/ports/src/allowances crates/adapters/fakes
 import crypto from "node:crypto";
 import fs from "node:fs";
-import { api, area, ask, check, done, E, equal, includes, quietly, run, step, TREE, until, write } from "../lib.mjs";
+import { api, area, ask, check, done, E, equal, includes, quietly, repo, run, step, TREE, until, visit, write } from "../lib.mjs";
 import { beside, ownControl, PROGRAM } from "../own-control.mjs";
 import { Person } from "../team.mjs";
 
@@ -165,6 +165,42 @@ await step("an agent asked for its own lines sends that a build failed and which
   equal([of("kind"), of("server")], ["build", "srv_lines"], "what the line is about");
   check(!/li-no-such-branch|acme/.test(fs.readFileSync(POSTHOG.got, "utf8")), "the branch or the repository was sent");
   includes(fs.readFileSync(`${E}/walk/agent-lines.log`, "utf8"), "li-no-such-branch");
+  agent.kill();
+}, { timeout: 180_000 });
+await step("a router beside an agent asked for its lines sends that an app did not answer and which, and nothing of who asked for what", async () => {
+  const [data, routed] = [`${E}/data-lines`, "127.0.0.1:4795"];
+  const router = beside("router-lines", `${TREE}/target/debug/weft-router`, [], { WEFT_DATA_DIR: data, WEFT_ROUTER_LISTEN: routed });
+  const agent = beside("agent-router-lines", `${TREE}/target/debug/weft-agent`, [], {
+    WEFT_CONTROL_PLANE: AT, WEFT_SERVER_ID: "srv_lines", WEFT_AGENT_TOKEN: POSTHOG.agent, WEFT_DATA_DIR: data, WEFT_GIT_BASE: "http://127.0.0.1:4701",
+    WEFT_RUNTIME: "processes", WEFT_POLL_SECONDS: "1", WEFT_MEMORY_MB: "1024", WEFT_ROUTER_URL: `http://${routed}`,
+  });
+  // An app that answers what is no HTTP where it is asked for /li-path.
+  await repo("babbles", { Procfile: "web: python3 server.py\n", "server.py": `import os, socket
+listener = socket.create_server(("127.0.0.1", int(os.environ["PORT"])))
+while True:
+    visitor, _ = listener.accept()
+    asked = visitor.recv(65536)
+    visitor.sendall(b"HTTP/1.1 li-answer\\r\\n\\r\\n" if b"/li-path" in asked else b"HTTP/1.1 200 OK\\r\\nContent-Length: 3\\r\\nConnection: close\\r\\n\\r\\nhi\\n")
+    visitor.close()
+` });
+  await op("projects create babbles --repo acme/babbles", { code: 0 });
+  await op("deploy babbles", { code: 0 });
+  const url = (await op("--json projects get babbles", { code: 0 })).json().url;
+  const host = new URL(url).host;
+  await until("the app to answer", async () => (await quietly(() => visit(host, "/", { to: routed }))).status === 200, { timeout: 60_000 });
+  equal(fs.statSync(`${data}/lines.sock`).mode & 0o777, 0o600, "who may write to the socket");
+  const asked = await visit(host, "/li-path?li-query=1", { to: routed, headers: { cookie: "li-cookie=1", "x-secret": "li-header" } });
+  equal(asked.status, 502, "an answer that is no HTTP");
+  const got = () => fs.readFileSync(POSTHOG.got, "utf8");
+  const said = () => got().split("\n").filter(Boolean).map((line) => JSON.parse(line)).find(({ log, resource }) => log?.body.stringValue === "an app did not answer" && JSON.stringify(resource).includes("weft-router"));
+  await until("the router's line to reach PostHog", async () => said() !== undefined, { timeout: 30_000 });
+  const of = (name) => said().log.attributes.find(({ key }) => key === name)?.value.stringValue;
+  check(/^prj_/.test(of("project")) && /^rev_/.test(of("revision")) && of("server") === "srv_lines", "the line does not say which app on which server");
+  includes(fs.readFileSync(`${E}/walk/router-lines.log`, "utf8"), host);
+  check(!got().includes(host) && !/li-(path|query|cookie|header|answer)/.test(got()), "the host, or what was asked or answered, was sent");
+  await op("servers weft-logs srv_lines off", { code: 0 });
+  await until("the socket to go", async () => !fs.existsSync(`${data}/lines.sock`), { timeout: 30_000 });
+  router.kill();
   agent.kill();
 }, { timeout: 180_000 });
 await stop();

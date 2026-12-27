@@ -5,7 +5,7 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::os::unix::fs::{PermissionsExt, symlink};
-use std::os::unix::net::UnixListener;
+use std::os::unix::net::{UnixDatagram, UnixListener};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -34,6 +34,22 @@ fn agent(data: &Path) {
             });
         }
     });
+}
+
+/// The lines of its own that each router hands to the agent whose data is in `data`.
+fn own_lines(data: &Path) -> mpsc::Receiver<String> {
+    let socket = UnixDatagram::bind(data.join(weft_contracts::LINES_SOCKET)).unwrap();
+    let (send, receive) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut datagram = vec![0; weft_contracts::LARGEST_LINE];
+        while let Ok(length) = socket.recv(&mut datagram) {
+            let line = weft_contracts::RouterLine::read(&datagram[..length]).expect("a line of the router's");
+            if send.send(line.message).is_err() {
+                return;
+            }
+        }
+    });
+    receive
 }
 
 /// `current` made to lead to `version`, in one step, as the agent switches it.
@@ -186,6 +202,7 @@ fn moves_to_the_next_release_with_nobody_refused_and_stays_on_one_that_cannot_se
     let dir = TempDir::new("router-handover");
     let (data, releases) = folders(&dir);
     agent(&data);
+    let sent = own_lines(&data);
     let (mut first, said, address) = start(&data, &releases);
     let mut stops = Stops(vec![first.id()]);
 
@@ -219,6 +236,13 @@ fn moves_to_the_next_release_with_nobody_refused_and_stays_on_one_that_cannot_se
         answered + failed.len()
     );
     assert_eq!(exe(pid), releases.join("1.5.0").join("weft-router").canonicalize().unwrap());
+    // Each of the two hands the agent its own lines as they change places, in whichever order.
+    let mut said_by =
+        ["weft router serving in place of the router before it", "weft router handed over"].to_vec();
+    while !said_by.is_empty() {
+        let line = wait_for(&sent, "weft router");
+        said_by.retain(|said| !line.contains(said));
+    }
 
     // A release that cannot serve changes nothing: the router serves on from the release it runs.
     switch(&releases, "1.6.0");

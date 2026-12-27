@@ -49,7 +49,6 @@ Feature: Servers
     And it prints "to the PostHog project of whoever runs it"
     And it prints "Not sent: your apps' logs, build output, variables, request paths and visitors' addresses."
     And it prints "A server whose agent is older sends nothing until it has taken a newer release."
-    And it prints "No release of Weft's router sends its lines yet: a server sends only its agent's."
     When srv_1's agent sends the line "an app did not freeze" of its own
     And I run `weft servers list`
     Then it prints "switched on to send Weft's own log lines to whoever runs the control plane"
