@@ -234,8 +234,6 @@ fn sent_from(id: &str, from: LinesFrom) -> String {
          to the PostHog project of whoever runs it.\n\
          Not sent: your apps' logs, build output, variables, request paths and visitors' addresses.\n\
          A server whose agent is older sends nothing until it has taken a newer release.\n\
-         No release of Weft's agent or router sends these lines yet: a server sends nothing until it has taken one that \
-         does.\n\
          To stop it: `weft servers weft-logs {id} off`"
     )
 }

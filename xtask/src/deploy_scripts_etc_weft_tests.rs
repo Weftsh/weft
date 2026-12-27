@@ -1,10 +1,11 @@
 //! Fail-loud `/etc/weft` verify and heal-before-restart (decision 0205).
 
+use crate::own_tree::{file, whole};
 use crate::test_programs::program;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
-use super::sandbox::{HealthServer, Sandbox, repo_root};
+use super::sandbox::{HealthServer, Sandbox};
 
 fn temp_dir(label: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
@@ -36,7 +37,7 @@ fn stat_says(owner: &str, group: &str) -> String {
 }
 
 fn run_verify(etc: &Path, shim: &Path) -> std::process::Output {
-    let script = repo_root().join(".github/deploy/etc-weft.sh");
+    let script = file(".github/deploy/etc-weft.sh");
     let path = format!("{}:{}", shim.display(), std::env::var("PATH").unwrap_or_default());
     program("bash")
         .arg(&script)
@@ -120,9 +121,9 @@ fn verify_passes_a_healthy_etc_weft_tree() {
 
 #[test]
 fn deploy_yml_and_etc_weft_sh_hold_the_fail_loud_smoke_check() {
-    let problems = super::of_the_deploy(&repo_root());
+    let problems = super::of_the_deploy(whole());
     assert_eq!(problems, Vec::<String>::new(), "{problems:?}");
-    let yml = std::fs::read_to_string(repo_root().join(".github/workflows/deploy.yml")).expect("yml");
+    let yml = std::fs::read_to_string(file(".github/workflows/deploy.yml")).expect("yml");
     assert!(
         yml.contains("bash /var/lib/weft-deploy/etc-weft.sh verify"),
         "deploy.yml must fail loud on verify"

@@ -73,6 +73,7 @@ impl Agent {
             return Err(error);
         }
         let claimed = self.client.claim_unread(&error.message, self.releases.went_back())?;
+        self.told_of_lines(claimed.lines_from);
         if let Some(update) = claimed.update {
             return Ok(Turn::Update(update));
         }

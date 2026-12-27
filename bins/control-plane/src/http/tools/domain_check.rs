@@ -10,7 +10,7 @@ use axum::response::Response;
 use serde::Serialize;
 use serde_json::{Value, json};
 use weft_adapter_posthog::APP;
-use weft_domain::{Captured, OurDomains};
+use weft_domain::{Captured, OurDomains, Outside, Property};
 
 use super::domain_advice::{DomainAdvice, advise};
 use super::{counted_in, json_response, source_label, tool_source};
@@ -108,17 +108,18 @@ fn validate(body: &Value) -> Result<String, Value> {
 fn track<S: Stores>(state: &AppState<S>, advice: &DomainAdvice, source: super::ToolSource, user_agent: &str) {
     let Some(analytics) = counted_in(state, source) else { return };
     let source_label = source_label(source);
+    let agent = Property::outside(Outside::UserAgent, user_agent.chars().take(512).collect::<String>());
     // Never send the caller's domain to PostHog — only structural flags.
     let event = Captured {
         event: EVENT.to_owned(),
         distinct_id: format!("tool:{source_label}"),
         properties: BTreeMap::from([
-            ("product".to_owned(), APP.to_owned()),
-            ("source".to_owned(), source_label.to_owned()),
-            ("user_agent".to_owned(), user_agent.chars().take(512).collect()),
-            ("apex".to_owned(), advice.apex.to_string()),
-            ("can_have_public_certificate".to_owned(), advice.can_have_public_certificate.to_string()),
-            ("dns_type".to_owned(), advice.recommended.dns.kind.to_owned()),
+            ("product".to_owned(), APP.into()),
+            ("source".to_owned(), source_label.into()),
+            ("user_agent".to_owned(), agent),
+            ("apex".to_owned(), advice.apex.into()),
+            ("can_have_public_certificate".to_owned(), advice.can_have_public_certificate.into()),
+            ("dns_type".to_owned(), advice.recommended.dns.kind.into()),
         ]),
         numbers: BTreeMap::new(),
         at: state.clock.now(),

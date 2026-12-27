@@ -63,6 +63,7 @@ mod kept_minute;
 pub mod lifecycle;
 mod limiter;
 pub mod lines;
+mod lines_leaving;
 mod load;
 mod meter;
 mod middleware;

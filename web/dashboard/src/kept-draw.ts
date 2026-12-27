@@ -1,6 +1,6 @@
 // What a page draws before anything has answered: an answer this browser kept (decision 0263). Apart from what writes,
 // trims and removes (kept-write.ts), which is loaded once the page is drawn, so this part is at most 700 bytes. The
-// rules are those of the model `KeptAnswers`: specs/README.md, "What the dashboard has to keep".
+// rules are those of the model `KeptAnswers`: specs/tla/KeptAnswers.md, "What the dashboard has to keep".
 
 import type { Inputs } from "@weft/sdk";
 

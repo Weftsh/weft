@@ -1,5 +1,8 @@
 //! Which teams the moves loop takes a turn for, and the figures it settles for every team.
 
+#[path = "moving_memory_tests.rs"]
+mod memory;
+
 use std::cell::Cell;
 
 use proptest::prelude::*;

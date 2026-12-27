@@ -7,8 +7,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use weft_domain::autoscale_load::PassedOver;
 use weft_domain::{
-    AppLoad, EnvTarget, Placement, Pool, PoolState, Project, ProjectId, ScalingPolicy, ServerId, ServerLoad,
-    ServerRecord, Timestamp,
+    AppLoad, EnvTarget, Placement, Pool, PoolState, Project, ProjectId, RevisionId, ScalingPolicy, ServerId,
+    ServerLoad, ServerRecord, Timestamp,
 };
 use weft_ports::{DeploymentStore, MINUTE_MS, MetricRow, MetricStore};
 
@@ -33,31 +33,82 @@ pub struct Minutes {
     pub private: BTreeSet<ProjectId>,
 }
 
-impl Minutes {
-    /// The team's minutes the autoscaler weighs (decision 0093): those of its apps placed on servers, over the window
-    /// it reads, with what each revision runs as of a project whose production and previews are both placed.
-    pub(crate) async fn read<Me: MetricStore, Dp: DeploymentStore>(
-        (metrics, deployments): (&Me, &Dp),
+/// What placed apps did, as read once for one team or for many (decision 1240).
+#[derive(Debug, Clone)]
+pub(crate) struct Did {
+    /// When it was read. The window it is weighed over ends before this and not before the look: a minute that ended
+    /// since was not asked for, and would read as one in which nothing ran.
+    at: Timestamp,
+    projects: BTreeMap<ProjectId, ProjectDid>,
+}
+
+#[derive(Debug, Clone, Default)]
+struct ProjectDid {
+    rows: Vec<MetricRow>,
+    /// What each revision with a row runs as, where the project's production and previews are both placed.
+    runs_as: BTreeMap<String, Vec<EnvTarget>>,
+}
+
+impl Did {
+    /// What the autoscaler weighs (decision 0093) of those of `projects` that `placements` have on a server: their minutes
+    /// over the window it reads, and what each revision with one runs as.
+    pub(crate) async fn read<'p>(
+        (metrics, deployments): (&impl MetricStore, &impl DeploymentStore),
         policy: &ScalingPolicy,
-        projects: &[Project],
-        whereabouts: &Whereabouts,
+        projects: impl IntoIterator<Item = &'p Project>,
+        placements: &[Placement],
         now: Timestamp,
     ) -> Result<Self, AutoscaleError> {
-        let placed = |id: &ProjectId| whereabouts.placements.iter().any(|p| &p.project == id);
-        let ours: Vec<ProjectId> = projects.iter().map(|p| p.id.clone()).filter(|id| placed(id)).collect();
+        let placed: BTreeSet<&ProjectId> = placements.iter().map(|p| &p.project).collect();
+        let ours = projects.into_iter().map(|p| &p.id).filter(|id| placed.contains(id));
+        let ours: Vec<ProjectId> = ours.cloned().collect();
+        let mut did: BTreeMap<ProjectId, ProjectDid> = BTreeMap::new();
         if ours.is_empty() {
-            return Ok(Self::default());
+            return Ok(Self { at: now, projects: did });
         }
-        let rows = metrics.read_projects(&ours, window_start(policy, now)).await?;
-        let mut apps = BTreeMap::new();
-        for project in both_placed(&whereabouts.placements).iter().filter(|p| ours.contains(p)) {
-            let alias = deployments.alias(project).await?;
-            let revisions = deployments.revisions(project).await?;
-            apps.extend(revisions.iter().map(|r| (r.id.to_string(), r.runs_as(alias.current()).collect())));
+        for (project, row) in metrics.read_projects(&ours, window_start(policy, now)).await? {
+            did.entry(project).or_default().rows.push(row);
         }
-        let names = projects.iter().map(|p| (p.id.clone(), p.name.to_string())).collect();
-        let private = projects.iter().filter(|p| p.access.private).map(|p| p.id.clone()).collect();
-        Ok(Self { rows, apps, names, private })
+        let mut ran = BTreeSet::new();
+        for project in both_placed(placements) {
+            let rows = did.get(&project).into_iter().flat_map(|did| &did.rows);
+            let ids = rows.filter_map(|row| RevisionId::parse(&row.revision).ok());
+            ran.extend(ids.map(|id| (project.clone(), id)));
+        }
+        if !ran.is_empty() {
+            for ((project, id), (revision, alias)) in deployments.named(&ran).await? {
+                let runs_as = revision.runs_as(alias.current()).collect();
+                did.entry(project).or_default().runs_as.insert(id.to_string(), runs_as);
+            }
+        }
+        Ok(Self { at: now, projects: did })
+    }
+
+    /// That of the projects in `theirs`.
+    pub(crate) fn of(&self, theirs: &BTreeSet<&ProjectId>) -> Self {
+        let did = theirs.iter().filter_map(|id| Some(((*id).clone(), self.projects.get(id)?.clone())));
+        Self { at: self.at, projects: did.collect() }
+    }
+
+    /// Gives each server of `pool`, that of the one team whose all `projects` are, the load its apps put on it (`add_loads`).
+    pub(crate) fn weigh(
+        self,
+        pool: &mut Pool,
+        records: &[ServerRecord],
+        whereabouts: &Whereabouts,
+        projects: &[Project],
+        policy: &ScalingPolicy,
+    ) {
+        let mut minutes = Minutes {
+            names: projects.iter().map(|p| (p.id.clone(), p.name.to_string())).collect(),
+            private: projects.iter().filter(|p| p.access.private).map(|p| p.id.clone()).collect(),
+            ..Minutes::default()
+        };
+        for (project, did) in self.projects {
+            minutes.rows.extend(did.rows.into_iter().map(|row| (project.clone(), row)));
+            minutes.apps.extend(did.runs_as);
+        }
+        add_loads(pool, records, whereabouts, &minutes, policy, self.at);
     }
 }
 
@@ -94,6 +145,35 @@ struct ServerMinute {
     sent: bool,
 }
 
+/// Which of the window's `trend` minutes, from `first` on, `row` is of, if any.
+fn minute_of(row: &MetricRow, first: u64, trend: usize) -> Option<usize> {
+    let i = usize::try_from(row.minute.checked_sub(first)? / MINUTE_MS).ok()?;
+    (i < trend).then_some(i)
+}
+
+/// Each server's minutes. It is given nothing that says which app a row is, so a row that is no known app's still
+/// counts for its server, which would look idle without it.
+fn server_minutes(
+    rows: &[(ProjectId, MetricRow)],
+    first: u64,
+    trend: usize,
+) -> BTreeMap<&str, Vec<ServerMinute>> {
+    let mut servers: BTreeMap<&str, Vec<ServerMinute>> = BTreeMap::new();
+    for (_, row) in rows {
+        let Some(i) = minute_of(row, first, trend) else { continue };
+        let server =
+            servers.entry(row.server.as_str()).or_insert_with(|| vec![ServerMinute::default(); trend]);
+        if let Some(minute) = server.get_mut(i) {
+            minute.sent = true;
+            if let Some(cpu_ms) = row.totals.cpu_ms {
+                minute.told = true;
+                minute.cpu_ms = minute.cpu_ms.saturating_add(cpu_ms);
+            }
+        }
+    }
+    servers
+}
+
 /// Each app's requests and slowest p95 each minute, wherever it ran.
 type Asked = (Vec<u64>, Vec<u64>);
 
@@ -112,17 +192,10 @@ pub fn add_loads(
     let first = window_start(policy, now);
     let placed_alone = placed_alone(&whereabouts.placements);
     let mut asked: BTreeMap<(ProjectId, EnvTarget), Asked> = BTreeMap::new();
-    let mut servers: BTreeMap<&str, Vec<ServerMinute>> = BTreeMap::new();
+    let servers = server_minutes(&minutes.rows, first, trend);
     let mut used: BTreeMap<(&str, ProjectId, EnvTarget), u64> = BTreeMap::new();
     for (project, row) in &minutes.rows {
-        let Some(i) =
-            row.minute.checked_sub(first).map(|ms| ms / MINUTE_MS).and_then(|i| usize::try_from(i).ok())
-        else {
-            continue;
-        };
-        if i >= trend {
-            continue;
-        }
+        let Some(i) = minute_of(row, first, trend) else { continue };
         let alone = || placed_alone.get(project).copied();
         let ran_as = minutes.apps.get(&row.revision).and_then(|apps| ran_as(apps, project, row, whereabouts));
         let Some(environment) = ran_as.or_else(alone) else { continue };
@@ -132,19 +205,9 @@ pub fn add_loads(
             *requests = requests.saturating_add(row.totals.requests);
             *p95 = (*p95).max(row.totals.p95_us);
         }
-        let server =
-            servers.entry(row.server.as_str()).or_insert_with(|| vec![ServerMinute::default(); trend]);
-        if let Some(minute) = server.get_mut(i) {
-            minute.sent = true;
-            if let Some(cpu_ms) = row.totals.cpu_ms {
-                minute.told = true;
-                minute.cpu_ms = minute.cpu_ms.saturating_add(cpu_ms);
-                if i >= trend - sustained {
-                    let app_used =
-                        used.entry((row.server.as_str(), project.clone(), environment)).or_default();
-                    *app_used = app_used.saturating_add(cpu_ms);
-                }
-            }
+        if let Some(cpu_ms) = row.totals.cpu_ms.filter(|_| i >= trend - sustained) {
+            let app_used = used.entry((row.server.as_str(), project.clone(), environment)).or_default();
+            *app_used = app_used.saturating_add(cpu_ms);
         }
     }
     for server in pool.servers.iter_mut().filter(|s| s.state != PoolState::Provisioning) {

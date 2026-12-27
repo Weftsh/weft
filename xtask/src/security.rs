@@ -8,6 +8,8 @@ use crate::scan::{blank_literals, strip_comments_preserving_newlines};
 
 include!(concat!(env!("OUT_DIR"), "/checks.rs"));
 
+pub(crate) use shipped_and_walked::included;
+
 /// What an item only tests build stands under: `test` alone, or with more that has to hold.
 const TEST_ITEM: [&str; 2] = ["#[cfg(test)]", "#[cfg(all(test,"];
 
@@ -88,7 +90,7 @@ fn in_tests(text: &str) -> Vec<bool> {
 }
 
 /// The line `at`, a byte offset into `text`, is on, counted from one.
-fn line_of(text: &str, at: usize) -> usize {
+pub(crate) fn line_of(text: &str, at: usize) -> usize {
     text.get(..at).map_or(0, |before| before.matches('\n').count()) + 1
 }
 

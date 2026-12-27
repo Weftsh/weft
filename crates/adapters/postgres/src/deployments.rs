@@ -85,6 +85,10 @@ macro_rules! alias_columns {
 }
 pub(crate) use alias_columns;
 
+/// The compare-and-set of an alias that has a row: as every promote and rollback but a project's first writes it.
+pub(crate) const MOVE_ALIAS: &str = "UPDATE aliases SET current = $2, previous = $3, keep = $4, version = $5, rolled_back = $7, \
+     passed_over = $8 WHERE project = $1 AND version = $6";
+
 /// One project's own alias, written back as it is read: whole, or not at all.
 pub(crate) fn alias(
     (current, previous, keep, version, rolled_back, passed_over): AliasRow,
@@ -278,6 +282,13 @@ impl DeploymentStore for PgStores {
         row.map(alias).transpose().map(Option::unwrap_or_default)
     }
 
+    async fn history(
+        &self,
+        project: &ProjectId,
+    ) -> Result<(ProductionAlias, Vec<Revision>), DeploymentStoreError> {
+        crate::deployments_history::history(self, project).await
+    }
+
     /// The compare-and-set: written only if the stored version is still `read_at` (no row counts as 0).
     async fn save_alias(
         &self,
@@ -293,8 +304,7 @@ impl DeploymentStore for PgStores {
              keep = EXCLUDED.keep, version = EXCLUDED.version, rolled_back = EXCLUDED.rolled_back, \
              passed_over = EXCLUDED.passed_over WHERE aliases.version = $6"
         } else {
-            "UPDATE aliases SET current = $2, previous = $3, keep = $4, version = $5, rolled_back = $7, \
-             passed_over = $8 WHERE project = $1 AND version = $6"
+            MOVE_ALIAS
         };
         let ids = |ids: &[RevisionId]| ids.iter().map(ToString::to_string).collect::<Vec<_>>();
         let done = sqlx::query(sql)

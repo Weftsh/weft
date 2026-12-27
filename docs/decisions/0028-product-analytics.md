@@ -51,6 +51,10 @@ operation get an event without anyone remembering, and what does a self-hosted c
   over a key and the team's id (`bins/control-plane/src/analytics_id.rs`). A property that names a team holds that id too,
   and one that names a project the project's id. No property holds an error's own words, which may name the address
   asked: `production_down` says the status that came, or `no_answer`, and the team's activity log says why.
+  - What a property holds has a type, `Property` (`crates/domain/src/analytics.rs`, added 2026-12-27, issue 1216): a word
+    of Weft's own code, a number, a yes or no, or an id that names nobody. Text from outside does not compile, unless its
+    line names its kind, one of `Outside`, where each kind says what it can hold and why it may leave. A team's id goes in
+    as `AnalyticsId`, which is made of a number, so that no login can be put in its place.
   - The key is made once, by the migration, and kept in the database (`analytics_key`, one row), so every control plane on
     it makes the same ids and `WEFT_SECRET_KEY` may change (decision 0176) without changing one. A plain hash would not do:
     logins are public, so anybody could try them all. A random id kept for each team would need a table of teams, which

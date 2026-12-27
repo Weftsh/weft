@@ -87,14 +87,14 @@ async fn announce<S: Stores>(state: &AppState<S>, failed: &FailedOver) {
     state.changes.announce(Some(&failed.team)).await;
     for (app, to) in &failed.moved {
         let properties = BTreeMap::from([
-            ("server".to_owned(), failed.server.to_string()),
-            ("to".to_owned(), to.to_string()),
-            ("environment".to_owned(), app.environment.to_string()),
+            ("server".to_owned(), (&failed.server).into()),
+            ("to".to_owned(), to.into()),
+            ("environment".to_owned(), app.environment.as_str().into()),
         ]);
         state.capture(&failed.team, APP_FAILED_OVER, properties);
     }
     if failed.told.is_some() {
-        let properties = BTreeMap::from([("server".to_owned(), failed.server.to_string())]);
+        let properties = BTreeMap::from([("server".to_owned(), (&failed.server).into())]);
         state.capture(&failed.team, SERVER_OFFLINE, properties);
     }
 }

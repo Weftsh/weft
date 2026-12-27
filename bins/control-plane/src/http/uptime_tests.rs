@@ -69,7 +69,9 @@ impl Plane {
             tokio::task::yield_now().await;
         }
         let events = self.analytics.captured().into_iter();
-        events.map(|e| (e.event, e.properties.get("reason").cloned())).collect()
+        events
+            .map(|e| (e.event, e.properties.get("reason").map(|reason| reason.as_str().to_owned())))
+            .collect()
     }
 }
 

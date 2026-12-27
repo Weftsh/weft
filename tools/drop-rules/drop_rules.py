@@ -246,7 +246,8 @@ class Question:
         sources = {path.stem: path.read_text() for path in specs.glob("*.tla")}
         if module not in sources:
             raise Refused(f"no model {module}.tla in {specs}: name the module that has the rules, with MC after it")
-        self.source = sources[module]
+        # TLC's parser counts a tab up to the next multiple of 8, and a rule is cut out by the columns it gives.
+        self.source = sources[module].expandtabs(8)
         self.configs = [
             path.stem for path in sorted(specs.glob("*MC.cfg")) if module in reaches(sources, path.stem)
         ]

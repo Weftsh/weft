@@ -11,13 +11,43 @@ use weft_domain::{
     RevisionId, RevisionStatus, ServerCapacity, ServerId, capacities, place,
 };
 use weft_ports::{
-    Clock, DeploymentStore, Ids, JobQueue, MoveStore, ServerStore, ServerStoreError, SpreadStore,
+    Clock, DeploymentStore, DeploymentStoreError, Ids, JobQueue, MoveStore, ServerStore, ServerStoreError,
+    SpreadStore,
 };
 
 use crate::builds::{BuildError, Builds};
-use crate::deployments::{DeployError, Deployments};
+use crate::deployments::{ATTEMPTS, DeployError, Deployments};
 use crate::free_gate::PlanGate;
 use crate::placing::{Placing, ids_of, memory_there};
+
+/// How production's alias and the project's deployments, newest first, stood at one moment, or the deployments a moment
+/// after the alias (`DeploymentStore::history`). Never the alias after the deployments: a removal in between has moved it
+/// on already, so a write that rests on both would go through (`must-fail-read-first` of `specs/tla/PreviewRemoval.tla`).
+pub type Stood<'a> = (&'a ProductionAlias, &'a [Revision]);
+
+/// What whoever moves a project's production has read of it, so that nothing of it is read twice.
+#[derive(Debug, Clone, Copy)]
+pub struct ReadToMove<'a> {
+    /// The projects of its team, itself among them.
+    pub ours: &'a [Project],
+    pub project: &'a Project,
+    /// Whether production was seen placed on a server.
+    pub placed: bool,
+    pub stood: Stood<'a>,
+}
+
+/// Production, moved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Moved {
+    /// What it serves now.
+    pub revision: Revision,
+    /// The alias as it was written.
+    pub alias: ProductionAlias,
+    /// Where production went, if it was placed nowhere before.
+    pub placed: Option<Placement>,
+    /// Somebody moved production between the read and the write, so what was read before no longer holds.
+    pub in_between: bool,
+}
 
 impl<
     Q: JobQueue,
@@ -28,42 +58,56 @@ impl<
     G: PlanGate,
 > Builds<'_, Q, D, S, I, C, G>
 {
-    /// Points `project`'s production at `revision`, and returns it. It is placed first, so no routing table names it
-    /// everywhere, and nothing is left to fail once production has moved. `ours` are its team's projects. For a preview,
-    /// it is the build of it that is returned, still to be made. One that is gone is refused before any of that.
-    pub async fn promote(
-        &self,
-        ours: &[Project],
-        project: &Project,
-        revision: &RevisionId,
-    ) -> Result<Revision, BuildError> {
-        let (_, found) = self.deployments().promotable(&project.id, revision).await?;
-        if found.environment == EnvTarget::Preview {
-            return self.promote_preview(project, &found).await;
-        }
-        if found.status == RevisionStatus::Ready {
-            self.place_production(ours, project, &found).await?;
-        }
-        Ok(self.deployments().promote(&project.id, revision).await?)
+    /// Points production at `found`, made as production's (`Deployments::promotable`). It is placed first, so no routing
+    /// table names it everywhere, and nothing is left to fail once production has moved.
+    pub async fn promote_from(&self, read: ReadToMove<'_>, found: &Revision) -> Result<Moved, BuildError> {
+        let ready = found.status == RevisionStatus::Ready;
+        let placed = if ready { self.placed_first(read, found).await? } else { None };
+        let moved = self.deployments().point(&read.project.id, Some(&found.id), read.stood).await?;
+        Ok(Moved { placed, ..moved })
     }
 
-    /// Builds `preview`'s commit as production's, to go live once it is ready. Asked again while that build is under way,
-    /// it is that build, unless production was deployed since: an older build never goes live over a newer one, so the
-    /// commit is built anew (`must-fail-reuse` in `specs/tla`).
-    async fn promote_preview(&self, project: &Project, preview: &Revision) -> Result<Revision, BuildError> {
+    /// Points production back at the deployment it served before (`goes_back_to`), placed first as above. A project with
+    /// nothing to go back to is not placed for asking.
+    pub async fn rollback_from(&self, read: ReadToMove<'_>) -> Result<Moved, BuildError> {
+        let target = self.deployments().goes_back_to(&read.project.id, read.stood).await?;
+        let placed = self.placed_first(read, &target).await?;
+        let moved = self.deployments().point(&read.project.id, None, read.stood).await?;
+        Ok(Moved { placed, ..moved })
+    }
+
+    async fn placed_first(
+        &self,
+        read: ReadToMove<'_>,
+        serves: &Revision,
+    ) -> Result<Option<Placement>, BuildError> {
+        if read.placed {
+            return Ok(None);
+        }
+        self.place_production(read.ours, read.project, serves).await
+    }
+
+    /// Builds `preview`'s commit as production's, to go live once it is ready. The deployments are read again once its
+    /// build is made (`await_build`): what was made since they `stood` so is passed over too. Asked again while that
+    /// build is under way, it is that build, unless production was deployed since: an older build never goes live over a
+    /// newer one, so the commit is built anew (`must-fail-reuse` in `specs/tla`).
+    pub async fn promote_preview(
+        &self,
+        project: &Project,
+        preview: &Revision,
+        (alias, made): Stood<'_>,
+    ) -> Result<Revision, BuildError> {
         if preview.status != RevisionStatus::Ready {
             return Err(DeployError::from(AliasError::NotReady(preview.id.clone())).into());
         }
-        let list = self.deployments().list(&project.id).await?;
         let its = |r: &Revision| r.promoted_from.as_ref() == Some(&preview.id);
-        let serves = list.production.as_ref();
-        if let Some(live) = list.revisions.iter().find(|r| its(r) && Some(&r.id) == serves) {
+        if let Some(live) = made.iter().find(|r| its(r) && Some(&r.id) == alias.current()) {
             return Err(DeployError::from(AliasError::AlreadyCurrent(live.id.clone())).into());
         }
         let stands = |r: &Revision| matches!(r.status, RevisionStatus::Building | RevisionStatus::Ready);
-        let newest = list.revisions.into_iter().find(|r| r.environment == EnvTarget::Production && stands(r));
+        let newest = made.iter().find(|r| r.environment == EnvTarget::Production && stands(r));
         let build = match newest.filter(|r| its(r) && r.status == RevisionStatus::Building) {
-            Some(under_way) => under_way,
+            Some(under_way) => under_way.clone(),
             None => {
                 self.room_for(project).await?;
                 let build = self.deployments().start_promoted(preview).await?;
@@ -74,21 +118,12 @@ impl<
         Ok(build)
     }
 
-    /// Points `project`'s production back at the deployment it served before (`goes_back_to`), and returns it, placed
-    /// first as above. A project with nothing to go back to is not placed for asking.
-    pub async fn rollback(&self, ours: &[Project], project: &Project) -> Result<Revision, BuildError> {
-        let alias = self.deployments.alias(&project.id).await.map_err(DeployError::from)?;
-        let target = self.deployments().goes_back_to(&project.id, &alias).await?;
-        self.place_production(ours, project, &target).await?;
-        Ok(self.deployments().rollback(&project.id).await?)
-    }
-
     pub(crate) async fn place_production(
         &self,
         ours: &[Project],
         project: &Project,
         serves: &Revision,
-    ) -> Result<(), BuildError> {
+    ) -> Result<Option<Placement>, BuildError> {
         let placing = Placing { servers: self.servers, clock: self.clock };
         Ok(placing.place_production(ours, project, serves).await?)
     }
@@ -118,22 +153,126 @@ impl<D: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, D, 
         Ok(revision)
     }
 
-    /// What a rollback of production, standing as `alias`, goes back to: the newest it served before that it may serve
+    /// What a rollback of production, standing as it `stood`, goes back to: the newest it served before that it may serve
     /// again. One made as a preview, promoted before decision 0248, is passed over, and is the refusal where production
     /// served nothing else.
     pub(crate) async fn goes_back_to(
         &self,
         project: &ProjectId,
-        alias: &ProductionAlias,
+        (alias, made): Stood<'_>,
     ) -> Result<Revision, DeployError> {
         for id in alias.previous().iter().rev() {
-            let before = self.find(project, id).await?;
+            let before = self.among(made, project, id).await?;
             if Self::may_serve(&before).is_ok() {
                 return Ok(before);
             }
         }
         let newest = alias.rollback_target().cloned();
         Err(newest.map_or_else(|| AliasError::NothingToRollBackTo.into(), DeployError::MadeAsPreview))
+    }
+
+    /// `revision` as it stood, which production may be pointed at as far as removals go: one that is gone is refused.
+    pub async fn promotable(
+        &self,
+        project: &ProjectId,
+        revision: &RevisionId,
+        (alias, made): Stood<'_>,
+    ) -> Result<Revision, DeployError> {
+        let found = self.among(made, project, revision).await?;
+        if found.gone(alias) {
+            return Err(DeployError::Gone(found.id));
+        }
+        Ok(found)
+    }
+
+    /// `revision` of those `made`. One that is not among them is asked for by itself, after them as it may be: so one
+    /// whose row does not read back is refused as that, and not as one there never was.
+    pub(crate) async fn among(
+        &self,
+        made: &[Revision],
+        project: &ProjectId,
+        revision: &RevisionId,
+    ) -> Result<Revision, DeployError> {
+        match made.iter().find(|r| &r.id == revision) {
+            Some(found) => Ok(found.clone()),
+            None => self.find(project, revision).await,
+        }
+    }
+
+    /// Points production at `revision`, and returns it, for whoever has read nothing of the project yet.
+    pub async fn promote(&self, project: &ProjectId, revision: &RevisionId) -> Result<Revision, DeployError> {
+        let (alias, made) = self.store.history(project).await?;
+        Ok(self.point(project, Some(revision), (&alias, &made)).await?.revision)
+    }
+
+    /// Moves production back to the revision it served before, and returns it, for whoever has read nothing yet.
+    pub async fn rollback(&self, project: &ProjectId) -> Result<Revision, DeployError> {
+        let (alias, made) = self.store.history(project).await?;
+        Ok(self.point(project, None, (&alias, &made)).await?.revision)
+    }
+
+    /// Points production at `to`, or back at what it served before (`goes_back_to`). Nothing is rebuilt. Judged by what
+    /// `stood`, which the write holds to: where somebody has moved the alias on since, all of it is read again and judged
+    /// anew. What it moved to was read before the move: once production has moved, nothing is left to fail.
+    pub(crate) async fn point(
+        &self,
+        project: &ProjectId,
+        to: Option<&RevisionId>,
+        stood: Stood<'_>,
+    ) -> Result<Moved, DeployError> {
+        let mut again = None;
+        for attempt in 0..ATTEMPTS {
+            if attempt > 0 {
+                again = Some(self.store.history(project).await?);
+            }
+            let stood = again.as_ref().map_or(stood, |(alias, made)| (alias, made.as_slice()));
+            let read = stood.0.version();
+            let (alias, revision) = match to {
+                Some(to) => self.promoted(project, to, stood).await?,
+                None => self.rolled_back(project, stood).await?,
+            };
+            match self.store.save_alias(project, &alias, read).await {
+                Err(DeploymentStoreError::Conflict) => continue,
+                other => other?,
+            }
+            return Ok(Moved { revision, alias, placed: None, in_between: attempt > 0 });
+        }
+        Err(DeployError::Busy)
+    }
+
+    /// The alias pointed at `revision`. The builds of production that stand ready and are newer are passed over: one
+    /// whose promotion is still to be made, its report or its control plane lost on the way, does not take production
+    /// from it later. So are those made of a promoted preview, still building too: what a person chose since holds.
+    async fn promoted(
+        &self,
+        project: &ProjectId,
+        revision: &RevisionId,
+        stood: Stood<'_>,
+    ) -> Result<(ProductionAlias, Revision), DeployError> {
+        let found = self.promotable(project, revision, stood).await?;
+        Self::may_serve(&found)?;
+        let (mut alias, made) = (stood.0.clone(), stood.1);
+        alias.promote(revision, found.status, alias.version())?;
+        // The newest first. One that is not among them was made since, and is newer than all.
+        let newer = made.iter().position(|r| &r.id == revision).unwrap_or(0);
+        let passed = |r: &&Revision| {
+            r.environment == EnvTarget::Production
+                && (r.status == RevisionStatus::Ready || r.promoted_from.is_some())
+        };
+        let passed = made.iter().take(newer).filter(passed).map(|r| r.id.clone());
+        Ok((alias.passing_over(passed), found))
+    }
+
+    /// The alias back at what production served before.
+    async fn rolled_back(
+        &self,
+        project: &ProjectId,
+        stood: Stood<'_>,
+    ) -> Result<(ProductionAlias, Revision), DeployError> {
+        let target = self.goes_back_to(project, stood).await?;
+        let mut alias = stood.0.clone();
+        alias.rollback_to(&target.id, alias.version())?;
+        Ok((alias, target))
     }
 }
 
@@ -145,17 +284,17 @@ impl<S: ServerStore + MoveStore + SpreadStore + ?Sized, C: Clock + ?Sized> Placi
     /// the team's bucket, where there is one and it holds the build (`Builds::rebuild`), so its production goes with
     /// the previews whatever their server takes. The store checks the room again as it records the placement; it is told
     /// to pass that by only where production goes with the previews whatever room is left. What is set aside is what it
-    /// needs on the server it goes to.
+    /// needs on the server it goes to. Returns where production is placed then, if anywhere.
     async fn place_production(
         &self,
         ours: &[Project],
         project: &Project,
         serves: &Revision,
-    ) -> Result<(), ServerStoreError> {
+    ) -> Result<Option<Placement>, ServerStoreError> {
         let environment = EnvTarget::Production;
         let its = self.servers.placements_of(from_ref(&project.id)).await?;
-        if its.iter().any(|p| p.environment == environment) {
-            return Ok(());
+        if let Some(there) = its.iter().find(|p| p.environment == environment) {
+            return Ok(Some(there.clone()));
         }
         let previews = its.into_iter().next().map(|p| p.server);
         let need = Need::by_figures(environment, &project.memory);
@@ -184,17 +323,17 @@ impl<S: ServerStore + MoveStore + SpreadStore + ?Sized, C: Clock + ?Sized> Placi
                     room.iter().filter(|c| Some(&c.id) == previews.as_ref()).cloned().collect();
                 let Ok(server) = place(&need, &there).or_else(|_| place(&need, &room)) else { break };
                 let Some(memory_mb) = memory_there(&need, &server, &room) else { break };
-                if self.servers.place(on(server.clone(), memory_mb)).await?.is_some() {
-                    return Ok(());
+                if let Some(there) = self.servers.place(on(server.clone(), memory_mb)).await? {
+                    return Ok(Some(there));
                 }
                 // Its room was taken, or it stopped standing active, since that look: the next best, without it.
                 room.retain(|c| c.id != server);
             }
         }
-        if let Some(with_previews) = with_previews {
-            self.servers.place_regardless(with_previews).await?;
+        match with_previews {
+            Some(with_previews) => self.servers.place_regardless(with_previews).await,
+            None => Ok(None),
         }
-        Ok(())
     }
 
     /// The room on each server of `project`'s team, beside what the apps of the team's projects, `ours`, take there: no

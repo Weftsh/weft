@@ -1,7 +1,8 @@
 // How long the lists of projects and servers take while servers call in (decision 0042, "Fast by construction"): each is
 // asked for every three seconds, for three minutes unless told otherwise, so that the seconds in which every production
 // is checked, once a minute, are among them. Says the lowest, the median and the highest in milliseconds with what their
-// `Server-Timing` says, each that took longer than its aim, and each server that did not read online.
+// `Server-Timing` says, each that took longer than its aim, and each server of `login`'s team that did not read online:
+// another team's are not in the list, and take a run of their own.
 // `node web/dashboard/scripts/lists-timing.mjs [base] [login] [seconds]`, as `api-timing.mjs` beside it.
 
 import { durations } from "./server-timing.mjs";
@@ -51,4 +52,4 @@ for (const [path, all] of Object.entries(took)) {
   const over = all.filter((one) => one.ms > AIM_MS).length;
   console.log(`${path}: ${all.length} times, lowest, median and highest ${said.join("; ")}; ${over} over ${AIM_MS} ms`);
 }
-console.log(`servers that did not read online at some moment: ${away.size}`);
+console.log(`servers of ${login}'s team that did not read online at some moment: ${away.size}`);

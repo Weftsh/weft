@@ -1,7 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use super::{Taken, by_the_web, is_of_the_tools, is_of_the_web, of_the_tools, refusal, shape, unrun};
-use crate::test_programs::program;
+use super::{
+    Taken, by_the_web, command, is_of_the_tools, is_of_the_web, of_the_tools, refusal, shape, unrun,
+};
 use crate::tools_lib;
 
 fn root() -> PathBuf {
@@ -30,11 +31,7 @@ fn run(root: &Path, node: &str, tests: &[String]) -> Result<(), String> {
     if tests.is_empty() {
         return Err("no test of node's was found under tools/".to_owned());
     }
-    let mut command = program(node);
-    command.args(["--test", "--test-reporter=spec", "--test-reporter-destination=stdout"]);
-    command.arg(concat!("--test-reporter=", env!("CARGO_MANIFEST_DIR"), "/src/node_files_that_ended.mjs"));
-    command.arg("--test-reporter-destination=stderr");
-    let ran = command.args(tests).current_dir(root).output();
+    let ran = command(root, node, tests).output();
     let ran = ran.map_err(|error| format!("{node} does not start: {error}"))?;
     if ran.status.success() {
         return Ok(());

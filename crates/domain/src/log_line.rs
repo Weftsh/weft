@@ -52,6 +52,12 @@ const FIELDS: [&str; 24] = [
 const HOLD_IDS: [&str; 9] =
     ["request_id", "id", "project", "revision", "deployment", "server", "team", "webhook", "delivery"];
 
+/// Whether a field of this name may leave at all: whoever makes lines need not keep one that never does.
+#[must_use]
+pub fn may_leave(name: &str) -> bool {
+    FIELDS.contains(&name)
+}
+
 /// What a field holds. A number or a yes or no says nothing that has to be cleaned.
 #[derive(Debug, Clone, PartialEq)]
 pub enum FieldValue {

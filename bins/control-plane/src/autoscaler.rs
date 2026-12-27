@@ -12,7 +12,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use weft_application::{AppRows, AutoscaleError, LookedAfter, PoolRows, Release};
-use weft_domain::{ServerRecord, Spread, Standing, TeamId, Timestamp};
+use weft_domain::{ScalingPolicy, ServerRecord, Spread, Standing, TeamId, Timestamp};
 use weft_ports::{CloudStore, ServerStore, ServerStoreError, SpreadStore};
 
 use crate::side_by_side::each_team;
@@ -27,7 +27,7 @@ pub async fn autoscale_once<S: Stores>(
     team: &TeamId,
     cloud: bool,
 ) -> Result<LookedAfter, String> {
-    let rows = team_rows(state, team).await.map_err(|e| e.to_string())?;
+    let rows = team_rows(state, team, cloud).await.map_err(|e| e.to_string())?;
     look(state, team, cloud, &rows).await
 }
 
@@ -39,15 +39,22 @@ async fn spreads<S: Stores>(state: &AppState<S>) -> Result<Spreads, ServerStoreE
     Ok((since, state.servers.spreads().await?))
 }
 
-/// What a look at `team` goes by, read now.
-async fn team_rows<S: Stores>(state: &AppState<S>, team: &TeamId) -> Result<PoolRows, AutoscaleError> {
-    pool_rows(state, from_ref(team), spreads(state).await?).await
+/// What a look at `team` goes by, read now; `cloud` says whether it has a cloud account.
+async fn team_rows<S: Stores>(
+    state: &AppState<S>,
+    team: &TeamId,
+    cloud: bool,
+) -> Result<PoolRows, AutoscaleError> {
+    let team = from_ref(team);
+    pool_rows(state, team, if cloud { team } else { &[] }, spreads(state).await?).await
 }
 
-/// What a look at each of `teams` goes by, each part of it in one read for all of them, after `spreads`.
+/// What a look at each of `teams` goes by, each part of it in one read for all of them, after `spreads`. Only those
+/// `with_cloud`, with a cloud account, have their plan read (decision 0087): no other adds a server.
 async fn pool_rows<S: Stores>(
     state: &AppState<S>,
     teams: &[TeamId],
+    with_cloud: &[TeamId],
     (since, spreads): Spreads,
 ) -> Result<PoolRows, AutoscaleError> {
     let (clouds, servers, activity) = (&*state.clouds, &*state.servers, &*state.activity);
@@ -57,7 +64,13 @@ async fn pool_rows<S: Stores>(
     let published = state.names_published.load(Ordering::Relaxed);
     let rows = rows.with_apps(apps, since);
     let rows = rows.with_pins_and_waiting(domains, servers, published, jobs, &*state.clock).await?;
-    Ok(rows.with_edges(servers, teams).await?.with_buckets(&*state.storage, teams).await)
+    let rows = rows.with_edges(servers, teams).await?.with_buckets(&*state.storage, teams).await;
+    let did = (&*state.metrics, &*state.deployments);
+    let rows = rows.with_loads_and_only_builds(did, &ScalingPolicy::default(), &*state.clock, teams).await?;
+    match state.plan() {
+        Some(plan) => Ok(plan.with_plans(rows, with_cloud).await?),
+        None => Ok(rows),
+    }
 }
 
 /// What a server made for `team` installs, and calls home with.
@@ -74,8 +87,8 @@ fn release<'a, S: Stores>(state: &'a AppState<S>, team: &'a TeamId) -> Release<'
 }
 
 /// One look at `team`'s pool, going by its part of `rows`: the activity-log entries it wrote, and what it
-/// could not do. A server it makes calls home with its own key, which names the team. Only a team with a `cloud` account
-/// has its plan read: no other adds a server.
+/// could not do. A server it makes calls home with its own key, which names the team. A third needs the plan (decision
+/// 0087): what it would add waits, said once in the team's log.
 async fn look<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
@@ -87,13 +100,7 @@ async fn look<S: Stores>(
     let stranded = state.stranded.of(team);
     let mut scaling = state.autoscaling(team);
     scaling.stranded = &stranded;
-    // A third server needs the plan (decision 0087): what it would add waits, said once in the team's log.
-    scaling.plan = match if cloud { state.may_add_server(team).await } else { Ok(None) } {
-        Ok(cap) => Ok(cap),
-        Err(weft_application::PlanError::NeedsPlan(why)) => Err(why),
-        Err(other) => return Err(other.to_string()),
-    };
-    let again = || team_rows(state, team);
+    let again = || team_rows(state, team, cloud);
     let looked = scaling.tick_on(rows, again, |kind| state.provider(kind), &release).await;
     looked.map_err(|e| e.to_string())
 }
@@ -112,10 +119,10 @@ pub async fn autoscale_every_team<S: Stores>(
         Ok(read) => read,
         Err(error) => return vec![(TeamId::first(), Err(error))],
     };
-    let clouds: BTreeSet<TeamId> =
+    let clouds: Vec<TeamId> =
         teams.iter().filter(|(_, cloud)| *cloud).map(|(team, _)| team.clone()).collect();
     let teams: Vec<TeamId> = teams.into_iter().map(|(team, _)| team).collect();
-    let rows = match pool_rows(state, &teams, spreads).await {
+    let rows = match pool_rows(state, &teams, &clouds, spreads).await {
         Ok(rows) => Arc::new(rows),
         Err(error) => return vec![(TeamId::first(), Err(error.to_string()))],
     };

@@ -88,6 +88,8 @@ while the app's names still point at the server it is leaving?
   after the look waits for the next pass, half a minute later. Where the look cannot tell what is due, every team takes
   its turn. A new step of a turn needs its reason in the look, or it is never taken: a property test in
   `bins/control-plane/src/moving_tests.rs` finds a turn that does something the look passed over.
+  Since issue 1458 a look also reads where every app is and every project, once each, and what waits where an app has
+  less memory than its project says: a deploy that waits for memory (decision 0257) is a reason too.
 - **On the wire.** Each route of a moving app in a server's routing table says that server's part in the move, by
   its phase: `arriving` (booked or staged: get the build, run nothing), `leaving` (staged: hold, stop, report),
   `arrived` (switched: run it, holding what comes first) or `forwarding` with the target's address (from the switch

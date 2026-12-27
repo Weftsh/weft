@@ -9,6 +9,7 @@ use std::time::Duration;
 use tokio::sync::Notify;
 use weft_application::{Awarded, Handled, NotHandled};
 use weft_domain::billing::{STRIPE_EVENT_WITHIN, stripe_retry_after};
+use weft_domain::{Outside, Property};
 use weft_ports::TakenEvent;
 
 use crate::state::{AppState, Stores};
@@ -72,10 +73,11 @@ async fn handle<S: Stores>(state: &AppState<S>, taken: &TakenEvent) {
 /// Tells analytics of a credit, whichever found the payment: the event, or the pass that asks without one
 /// (`crate::referral_pass`).
 pub(crate) fn capture_credit<S: Stores>(state: &AppState<S>, awarded: &Awarded) {
+    let payment = Property::outside(Outside::StripePayment, &awarded.stripe_balance_tx);
     let about = BTreeMap::from([
-        ("referred_team".to_owned(), state.analytics_id(&awarded.referred_team)),
-        ("amount_cents".to_owned(), awarded.amount_cents.to_string()),
-        ("stripe_balance_tx".to_owned(), awarded.stripe_balance_tx.clone()),
+        ("referred_team".to_owned(), state.analytics_id(&awarded.referred_team).into()),
+        ("amount_cents".to_owned(), awarded.amount_cents.into()),
+        ("stripe_balance_tx".to_owned(), payment),
     ]);
     state.capture(&awarded.referrer_team, "referral_credit_awarded", about);
 }

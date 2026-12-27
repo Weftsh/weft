@@ -9,7 +9,7 @@ use axum::response::Response;
 use serde::Serialize;
 use serde_json::{Value, json};
 use weft_adapter_posthog::APP;
-use weft_domain::Captured;
+use weft_domain::{Captured, Outside, Property};
 
 use super::savings_calc::{NormalizedInput, SavingsResult, calculate as calc};
 use super::{counted_in, json_response, source_label, tool_source};
@@ -179,16 +179,17 @@ fn track<S: Stores>(
 ) {
     let Some(analytics) = counted_in(state, source) else { return };
     let source_label = source_label(source);
+    let agent = Property::outside(Outside::UserAgent, user_agent.chars().take(512).collect::<String>());
     let event = Captured {
         event: EVENT.to_owned(),
         distinct_id: format!("tool:{source_label}"),
         properties: BTreeMap::from([
-            ("product".to_owned(), APP.to_owned()),
-            ("source".to_owned(), source_label.to_owned()),
-            ("user_agent".to_owned(), user_agent.chars().take(512).collect()),
-            ("team_seats".to_owned(), result.input.team_seats.to_string()),
-            ("monthly_bandwidth_gb".to_owned(), result.input.monthly_bandwidth_gb.to_string()),
-            ("savings_monthly_usd".to_owned(), result.savings.monthly_usd.to_string()),
+            ("product".to_owned(), APP.into()),
+            ("source".to_owned(), source_label.into()),
+            ("user_agent".to_owned(), agent),
+            ("team_seats".to_owned(), result.input.team_seats.into()),
+            ("monthly_bandwidth_gb".to_owned(), result.input.monthly_bandwidth_gb.into()),
+            ("savings_monthly_usd".to_owned(), result.savings.monthly_usd.into()),
         ]),
         numbers: BTreeMap::new(),
         at: state.clock.now(),

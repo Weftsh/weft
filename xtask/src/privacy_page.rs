@@ -83,7 +83,8 @@ const SENT: [Sent; 3] = [
         name: "id_of",
         body: r#"
             let digest = sha256_hex(format!("{}{team}", self.0).as_bytes());
-            format!("anon_{}", digest.get(..24).unwrap_or_default())
+            let first = digest.get(..24).and_then(|first| u128::from_str_radix(first, 16).ok());
+            AnalyticsId::new(first.unwrap_or_default())
         "#,
         says: NOT_WHO,
     },
@@ -102,7 +103,7 @@ const SENT: [Sent; 3] = [
                     && let (Some(key), FieldValue::Text(team)) = (&self.teams, value)
                     && let Ok(own) = TeamId::parse(team)
                 {
-                    *team = key.id_of(&own);
+                    *team = key.id_of(&own).to_string();
                 }
             }
             line.leaving()

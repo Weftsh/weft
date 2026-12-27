@@ -76,7 +76,7 @@ pub(super) async fn confirmed<S: Stores>(
     let (operation, path) = ("members.add", "/v1/members");
     let entry = Asked { team, caller: &caller, through: None, operation, path };
     audit::write(state, &entry, Done::Change { not: None, also: String::new() }).await;
-    state.capture(team, operation, [("by".to_owned(), "member".to_owned())].into());
+    state.capture(team, operation, [("by".to_owned(), "member".into())].into());
     state.changes.announce(Some(team)).await;
     Ok(added)
 }

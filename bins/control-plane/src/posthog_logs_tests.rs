@@ -252,7 +252,7 @@ async fn names_a_team_as_its_events_do_and_on_standard_error_by_its_own_id() {
     };
     let server = ServerId::parse("srv_1").unwrap();
     state.server_lines.as_ref().unwrap().give(&server, of_a_server, SystemClock.now());
-    let known_by = state.analytics_id(&alice);
+    let known_by = state.analytics_id(&alice).to_string();
     // The last holds on the lines: each loop ends once they are sent.
     drop((state, switch));
     let log = RecordingControlPlaneLog::default();

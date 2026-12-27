@@ -61,7 +61,7 @@ fn announce<S: Stores>(state: &AppState<S>, Told { server, tell, entry }: &Told)
         Tell::WentOffline => SERVER_OFFLINE,
         Tell::CameBack => SERVER_BACK,
     };
-    state.capture(&entry.team, event, BTreeMap::from([("server".to_owned(), server.to_string())]));
+    state.capture(&entry.team, event, BTreeMap::from([("server".to_owned(), server.into())]));
 }
 
 /// Looks at every server every `EVERY` until the process stops, asking routers through `probe` at their own

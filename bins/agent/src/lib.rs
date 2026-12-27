@@ -46,6 +46,7 @@ mod image_prune;
 mod keeping;
 mod lasting;
 pub mod lines;
+mod lines_leaving;
 mod listener;
 mod missing;
 mod moves;
@@ -58,6 +59,7 @@ mod preload;
 mod release_check;
 pub mod releases;
 mod route_vars;
+mod router_lines;
 mod runtime_service;
 mod runtime_update;
 mod runtimes;
@@ -78,7 +80,7 @@ mod vercel_vars;
 mod work;
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Instant;
 
 use weft_adapter_system::SystemClock;
@@ -90,6 +92,7 @@ use crate::client::Client;
 pub use crate::config::Config;
 use crate::crons::Crons;
 pub use crate::held::LoopDied;
+pub use crate::lines_leaving::LinesLeaving;
 pub use crate::releases::{Moved, Releases};
 pub use crate::runtime_service::serve_runtime;
 
@@ -172,6 +175,10 @@ pub struct Agent {
     unbuilt: unbuilt::Unbuilt,
     /// Set once the listener the router asks for freezes and wakes has ended: the agent leaves then (`held`).
     deaf: Arc<AtomicBool>,
+    /// Where the control plane's word on this agent's own lines goes (decision 0939): to none until `sends_lines`.
+    lines: OnceLock<LinesLeaving>,
+    /// The same of the router's, handed to this agent (`router_lines`).
+    router_lines: OnceLock<LinesLeaving>,
 }
 
 impl std::fmt::Debug for Agent {
@@ -245,6 +252,8 @@ impl Agent {
             asked_unread: Mutex::default(),
             unbuilt: unbuilt::Unbuilt::default(),
             deaf: Arc::default(),
+            lines: OnceLock::new(),
+            router_lines: OnceLock::new(),
         }
     }
 
@@ -302,6 +311,7 @@ impl Agent {
         before_claim();
         let asked = Instant::now();
         let claimed = self.client.claim(missing, holds, self.releases.went_back(), moves)?;
+        self.told_of_lines(claimed.lines_from);
         // Answered: the release running is healthy, and what it went back from has been said.
         self.releases.called_in();
         self.answers.called_in(self.apps.now().as_millis());

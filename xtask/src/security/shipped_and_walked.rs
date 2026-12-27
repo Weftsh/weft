@@ -23,15 +23,19 @@ fn problems(script: &str, code: &[super::Code]) -> Vec<String> {
     };
     // A model is compiled into the tests that hold the code to it, which are not all named as tests.
     let shipping = code.iter().filter(|(file, _)| !file.ends_with("_conformance.rs"));
-    let compiled_in = shipping.flat_map(|(file, text)| included(file, text));
+    let compiled_in = shipping.flat_map(|(file, text)| {
+        let at = move |at| format!("{file}:{}", super::line_of(text, at));
+        included(file, text).into_iter().map(move |(place, path)| (at(place), path))
+    });
     let unasked = compiled_in.filter(|(_, path)| left_out(path)).map(|(at, path)| {
         format!("{at}: compiles in {path}, which `never` in {LIST} says never ships: a release would not ask whether it was walked")
     });
     unasked.collect()
 }
 
-/// Each file `text` compiles in, from the repo's root, and where it says so.
-fn included(file: &str, text: &str) -> Vec<(String, String)> {
+/// Each file `text` compiles in, from the repo's root, after the byte of `text` it says so at. One that a comment or a
+/// string names counts too.
+pub(crate) fn included(file: &str, text: &str) -> Vec<(usize, String)> {
     let folder = file.rsplit_once('/').map_or("", |(folder, _)| folder);
     let of_crate = file.split_once("/src/").map_or(folder, |(of_crate, _)| of_crate);
     let mut found = Vec::new();
@@ -46,8 +50,7 @@ fn included(file: &str, text: &str) -> Vec<(String, String)> {
             }
             let from = if argument.contains("\"CARGO_MANIFEST_DIR\"") { of_crate } else { folder };
             let said = argument.split('"').skip(1).step_by(2).filter(|part| *part != "CARGO_MANIFEST_DIR");
-            let line = super::line_of(text, at);
-            found.push((format!("{file}:{line}"), joined(from, &said.collect::<String>())));
+            found.push((at, joined(from, &said.collect::<String>())));
         }
     }
     found

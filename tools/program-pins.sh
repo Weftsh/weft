@@ -11,21 +11,33 @@
 # it lacks. While zola.sums pins nothing, it prints the lines to put there and passes: they come only from this, run
 # on a GitHub runner by the heavy suite `pins`, never written by hand.
 #
-# Needs gh (with GH_TOKEN), jq, curl and sha256sum. To try it away from GitHub: WEFT_PINS_RELEASES names a folder of
-# the API's pages (releases-1.json, releases-2.json, ...), WEFT_PINS_DOWNLOADS where the archives are in place of
-# https://github.com, and WEFT_PINS_SUMS the file to hold them to.
+# Needs gh (with GH_TOKEN), jq, curl and sha256sum. To try it away from GitHub:
+#
+#   tools/program-pins.sh --try <folder of releases-N.json> <file of sums> [<where the archives are>]
+#
+# reads the API's pages (releases-1.json, releases-2.json, ...) from the folder, holds them to that file in place of
+# zola.sums, and takes the archives from there in place of https://github.com. No variable does any of it: one left set in
+# a shell would make this pass on something else than what GitHub serves.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")/.." && pwd)
-sums_file=${WEFT_PINS_SUMS:-$here/crates/adapters/toolchains/src/zola.sums}
-downloads=${WEFT_PINS_DOWNLOADS:-https://github.com}
+sums_file=$here/crates/adapters/toolchains/src/zola.sums
+downloads=https://github.com
+pages=
+if [ $# -gt 0 ]; then
+    if [ "$1" != --try ] || [ $# -lt 3 ] || [ $# -gt 4 ] || [ ! -d "$2" ] || [ ! -f "$3" ]; then
+        echo "usage: tools/program-pins.sh [--try <folder of releases-N.json> <file of sums> [<where the archives are>]]" >&2
+        exit 2
+    fi
+    pages=$2 sums_file=$3 downloads=${4:-$downloads}
+fi
 repository=getzola/zola
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 page() {
-    if [ -n "${WEFT_PINS_RELEASES:-}" ]; then
-        cat "$WEFT_PINS_RELEASES/releases-$1.json" 2>/dev/null || echo '[]'
+    if [ -n "$pages" ]; then
+        cat "$pages/releases-$1.json" 2>/dev/null || echo '[]'
     else
         gh api "repos/$repository/releases?per_page=100&page=$1"
     fi

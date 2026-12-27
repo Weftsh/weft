@@ -9,7 +9,7 @@ use axum::response::Response;
 use serde::Serialize;
 use serde_json::{Value, json};
 use weft_adapter_posthog::APP;
-use weft_domain::Captured;
+use weft_domain::{Captured, Outside, Property};
 
 use super::dockerfile_gen::{NormalizedInput, PackageManager, generate};
 use super::{counted_in, json_response, source_label, tool_source};
@@ -140,6 +140,7 @@ fn track<S: Stores>(
 ) {
     let Some(analytics) = counted_in(state, source) else { return };
     let source_label = source_label(source);
+    let agent = Property::outside(Outside::UserAgent, user_agent.chars().take(512).collect::<String>());
     let pm = match input.package_manager {
         PackageManager::Npm => "npm",
         PackageManager::Pnpm => "pnpm",
@@ -149,11 +150,11 @@ fn track<S: Stores>(
         event: EVENT.to_owned(),
         distinct_id: format!("tool:{source_label}"),
         properties: BTreeMap::from([
-            ("product".to_owned(), APP.to_owned()),
-            ("source".to_owned(), source_label.to_owned()),
-            ("user_agent".to_owned(), user_agent.chars().take(512).collect()),
-            ("package_manager".to_owned(), pm.to_owned()),
-            ("node_major".to_owned(), input.node_major.to_string()),
+            ("product".to_owned(), APP.into()),
+            ("source".to_owned(), source_label.into()),
+            ("user_agent".to_owned(), agent),
+            ("package_manager".to_owned(), pm.into()),
+            ("node_major".to_owned(), input.node_major.into()),
         ]),
         numbers: BTreeMap::new(),
         at: state.clock.now(),

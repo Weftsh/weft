@@ -3,10 +3,9 @@
 use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Extension, Path, State};
-use std::time::Duration;
 
 use weft_application::{BuildError, Claim, Ended, MoveStep};
-use weft_contracts::{AgentHello, AssignedJob, Claimed, ErrorCode, LinesFrom, MAX_HOLD_SECONDS, MoveReached};
+use weft_contracts::{AgentHello, AssignedJob, Claimed, ErrorCode, LinesFrom, MoveReached};
 use weft_domain::{
     BuildEnd, DeployUrls, EnvTarget, JobId, JobKind, LeaseError, OurDomains, Project, RevisionId, ServerId,
     TeamId, previous_commit,
@@ -19,7 +18,7 @@ use super::anything_here::anything_here;
 use super::failure::Failure;
 use super::routing_read::TeamReading;
 use super::routing_table;
-use crate::changes::HeldFor;
+use crate::changes::{HeldFor, held_for};
 use crate::state::{AppState, Stores};
 
 /// What the agent's server is to do next, and whether it is to send Weft's own lines as it does (decision 0262): read
@@ -62,7 +61,8 @@ async fn next_for<S: Stores>(
     server: &ServerId,
     hello: &AgentHello,
 ) -> Result<Claimed, Failure> {
-    let hold = hello.wait_seconds.map(|seconds| Duration::from_secs(seconds.min(MAX_HOLD_SECONDS)));
+    let asked = state.clock.now();
+    let hold = hello.wait_seconds.map(|seconds| held_for(server, HeldFor::Work, seconds, asked));
     let mut held = hold.map(|hold| state.changes.hold(team, server, HeldFor::Work, hold));
     heartbeat(state, team, server, hello).await?;
     take_moves(state, team, server, hello).await?;
@@ -332,7 +332,7 @@ async fn heartbeat<S: Stores>(
     match state.servers().heartbeat(server, team, &report).await.map_err(unavailable)? {
         Heartbeat::Again => {}
         Heartbeat::First => {
-            let properties = std::collections::BTreeMap::from([("server".to_owned(), server.to_string())]);
+            let properties = std::collections::BTreeMap::from([("server".to_owned(), server.into())]);
             state.capture(team, weft_domain::funnel::SERVER_CONNECTED, properties);
         }
         // A server is the team's whose agent first called for it: another team's agent naming it is turned away.

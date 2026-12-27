@@ -2,23 +2,25 @@
 //! decisions 0086 and 0210). Time is tokio's own, stopped, and goes on only as everyone waits: a look at every edge
 //! begins at each whole `run_every` pause, and the reads after a move at each 2 seconds from it.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{Value, json};
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
-use weft_adapter_fakes::{CannedProbe, MemoryChangeFeed};
+use weft_adapter_fakes::{CannedProbe, ManualClock, MemoryChangeFeed};
 use weft_application::ServerKeys;
 use weft_domain::{CloudKind, ServerId, TeamId};
 use weft_ports::{Clock, CloudStore, ComputeProvider, EdgeStore, EdgeWritten, ProviderError};
 
+use super::super::held_claim_tests::moment_of;
 use super::super::router;
 use super::super::routing_table::{table_for, tagged};
 use super::super::servers::release;
 use super::super::tests::{State, call};
 use super::loop_tests::Plane;
-use crate::changes::Changes;
+use crate::changes::{Changes, HeldFor};
 
 const KIND: CloudKind = CloudKind::Hetzner;
 /// Long enough that no second look comes while an address is read again.
@@ -34,11 +36,15 @@ async fn said(state: &State, team: &TeamId, server: &ServerId) -> Option<String>
     table_for(state, team, Some(server)).await.ok().unwrap().edge_at.expect("edge mode is on").server
 }
 
-/// A claim of `server`'s, held on `state` for 20 seconds with the table it has now: its answer.
+/// A claim of `server`'s, held on `state` for 20 seconds with the table it has now, as it is made at the server's own
+/// moment: its answer.
 async fn claims(state: &State, team: &TeamId, server: &ServerId) -> JoinHandle<Value> {
-    let table = table_for(state, team, Some(server)).await.ok().unwrap();
+    let moment = moment_of(server.as_str(), HeldFor::Work, state.clock.now());
+    let mut state = state.clone();
+    state.clock = Arc::new(ManualClock::at(moment.as_millis()));
+    let table = table_for(&state, team, Some(server)).await.ok().unwrap();
     let hello = json!({
-        "server": server.as_str(), "wait_seconds": 20, "routes": tagged(state, &table).1,
+        "server": server.as_str(), "wait_seconds": 20, "routes": tagged(&state, &table).1,
         "memory_mb": 4096, "edge_ready": true,
     });
     let key = ServerKeys { auth: state.server_keys.as_ref() }.issue(team, server);

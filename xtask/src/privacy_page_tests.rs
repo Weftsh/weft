@@ -20,14 +20,15 @@ const COOKIE: &str = "document.cookie = `${name}=${value};path=/;max-age=${60 * 
 const MAKES_THE_ID: &str = r#"
 impl AnalyticsKey {
     /// `anon_` and 24 hexadecimal characters.
-    pub(crate) fn id_of(&self, team: &TeamId) -> String {
+    pub(crate) fn id_of(&self, team: &TeamId) -> AnalyticsId {
         let digest = sha256_hex(format!("{}{team}", self.0).as_bytes());
-        format!("anon_{}", digest.get(..24).unwrap_or_default())
+        let first = digest.get(..24).and_then(|first| u128::from_str_radix(first, 16).ok());
+        AnalyticsId::new(first.unwrap_or_default())
     }
 }
 
 impl<S: Stores> AppState<S> {
-    pub(crate) fn analytics_id(&self, team: &TeamId) -> String {
+    pub(crate) fn analytics_id(&self, team: &TeamId) -> AnalyticsId {
         self.database.analytics_key.id_of(team)
     }
 }
@@ -41,7 +42,7 @@ impl Kept {
                 && let (Some(key), FieldValue::Text(team)) = (&self.teams, value)
                 && let Ok(own) = TeamId::parse(team)
             {
-                *team = key.id_of(&own);
+                *team = key.id_of(&own).to_string();
             }
         }
         line.leaving()
@@ -157,7 +158,7 @@ fn refuses_a_team_sent_by_name_while_the_page_says_it_is_not() {
         (ANALYTICS_ID, MAKES_THE_ID, "self.database.analytics_key.id_of(team)", "team.to_string()"),
         // Made without the key, anybody can try every login.
         (ANALYTICS_ID, MAKES_THE_ID, r#"format!("{}{team}", self.0)"#, r#"format!("{team}")"#),
-        (ANALYTICS_ID, MAKES_THE_ID, r#""anon_{}", "#, r#""anon_{team}_{}", "#),
+        (ANALYTICS_ID, MAKES_THE_ID, "digest.get(..24)", "team.as_str().get(..24)"),
         (
             ANALYTICS_ID,
             MAKES_THE_ID,
@@ -165,8 +166,13 @@ fn refuses_a_team_sent_by_name_while_the_page_says_it_is_not() {
             "if team.is_shared() { return team.to_string(); }\n        let digest",
         ),
         // A line as it was before #1070: its team as it was written.
-        (LOG_LINES, NAMES_BY_THE_ID, "*team = key.id_of(&own);", ""),
-        (LOG_LINES, NAMES_BY_THE_ID, "*team = key.id_of(&own);", "// *team = key.id_of(&own);"),
+        (LOG_LINES, NAMES_BY_THE_ID, "*team = key.id_of(&own).to_string();", ""),
+        (
+            LOG_LINES,
+            NAMES_BY_THE_ID,
+            "*team = key.id_of(&own).to_string();",
+            "// *team = key.id_of(&own).to_string();",
+        ),
         (LOG_LINES, NAMES_BY_THE_ID, r#"name == "team""#, r#"name == "teams""#),
     ] {
         assert!(text.contains(was), "{was}");

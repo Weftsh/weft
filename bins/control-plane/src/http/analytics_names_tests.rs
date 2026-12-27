@@ -142,9 +142,10 @@ async fn nothing_it_is_told_of_a_persons_own_team_holds_their_login() {
     }
     let property = |event: &str, property: &str| {
         let sent = events.iter().find(|sent| sent.event == event).unwrap();
-        (sent.distinct_id.clone(), sent.properties.get(property).cloned())
+        (sent.distinct_id.clone(), sent.properties.get(property).map(|sent| sent.as_str().to_owned()))
     };
-    let known_by = |login: &str| state.analytics_id(&TeamId::own(&GitHubLogin::parse(login).unwrap()));
+    let known_by =
+        |login: &str| state.analytics_id(&TeamId::own(&GitHubLogin::parse(login).unwrap())).to_string();
     let (alices, bobs) = (known_by("alice"), known_by("bob"));
     assert_eq!(property("referred_signup_attributed", "referred_team"), (bobs.clone(), Some(alices.clone())));
     assert_eq!(property("referral_credit_awarded", "referred_team"), (bobs, Some(alices.clone())));

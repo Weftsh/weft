@@ -91,25 +91,32 @@ fn handed(world: &World, figure: &str, deploy: &Revision) -> Result<u64, NotHand
 
 /// A drain takes shop's production from `srv_1` to `srv_2`, where it holds what the app has.
 fn drains_shop(world: &World) {
+    moves_shop(world, MoveCause::Drain, 512);
+}
+
+/// Shop's production moves from `srv_1` to `srv_2`, where `memory_mb` is held for it.
+fn moves_shop(world: &World, cause: MoveCause, memory_mb: u64) {
     world.says("srv_2", EVERY, X86);
+    let report = AgentReport { takes_memory: true, ..AgentReport::new("0.1.0", Some(4096)) };
+    block_on(world.servers.seen(&server("srv_2"), &TeamId::first(), &report, world.clock.now())).unwrap();
     let now = world.clock.now();
-    let drain = Move {
+    let booking = Move {
         id: MoveId::parse("mov_1").unwrap(),
         team: TeamId::first(),
         project: project("shop").id,
         environment: EnvTarget::Production,
         from: server("srv_1"),
         to: server("srv_2"),
-        memory_mb: 512,
+        memory_mb,
         phase: MovePhase::Booked,
-        cause: MoveCause::Drain,
+        cause,
         booked_at: now,
         changed_at: now,
         names_at: None,
         led_at: None,
         why: None,
     };
-    assert!(block_on(world.servers.book(drain)).unwrap());
+    assert!(block_on(world.servers.book(booking)).unwrap());
 }
 
 #[test]
@@ -168,6 +175,18 @@ fn a_deploy_says_it_waits_for_memory_exactly_where_the_store_refuses_it() {
         let refused = |room_mb| NotHanded::NoRoom { room_mb };
         assert_eq!(handed(&world, figure, &shop), expected.map_err(refused), "{case}");
     }
+}
+
+/// It is refused for the move then, and its server is as short as it was before.
+#[test]
+fn a_deploy_whose_app_moves_for_memory_says_what_it_says_without_a_move() {
+    let world = world(WITH_688_FREE, true);
+    let shop = world.deploy("shop");
+    let without = ["2048", "1200"].map(|figure| waits(&world, figure, &shop));
+    assert_eq!(without, [Some(SHORT.to_owned()), None]);
+    moves_shop(&world, MoveCause::Memory, 2048);
+    assert_eq!(["2048", "1200"].map(|figure| waits(&world, figure, &shop)), without);
+    assert_eq!(["2048", "1200"].map(|figure| handed(&world, figure, &shop)), [Err(NotHanded::Leaves); 2]);
 }
 
 #[test]

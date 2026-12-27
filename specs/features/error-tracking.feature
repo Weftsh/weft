@@ -11,6 +11,8 @@ Feature: Errors are tracked in PostHog, labeled by where they came from
   id and why it failed, whether there is a key or not; the `$exception` has the id, and never why.
   An operator who sets `WEFT_POSTHOG_LOGS=1` beside the key gets the control plane's own log lines in the same PostHog
   project (decisions 0252 and 0262), cleaned of what could be a value, an address or a key, so that why is found there too.
+  Why a build failed on a server is often only in the lines of Weft's own agent there. A team that switches its server on
+  has them sent on the same way (decision 0939): that the job failed and which, never what the build said.
 
   Scenario: From an error in PostHog to the line that says why
     Given the control plane is running
@@ -50,3 +52,31 @@ Feature: Errors are tracked in PostHog, labeled by where they came from
     When a program asks for the domains of shop, calling its request "mine"
     Then the program is answered 503
     And PostHog has the error, and no log line
+
+  Scenario: A build that fails on a server that is switched on is found in PostHog by its job, without the build's words
+    Given the control plane is running
+    And I ran `weft projects create shop --repo acme/shop`
+    And the control plane sends its own log lines to PostHog
+    And the repository acme/shop builds with "echo 'Error: DATABASE_URL is not set' >&2; exit 1"
+    And a server is connected
+    When I run `weft deploy shop`
+    And the server takes its next job, its agent sending its own lines where it is asked to
+    And I run `weft servers weft-logs srv_1 on`
+    And I run `weft deploy shop`
+    And the server takes its next job, its agent sending its own lines where it is asked to
+    Then the server reported "Error: DATABASE_URL is not set"
+    And PostHog has one line of weft-agent, "failed", with the id of that last job, and nowhere "DATABASE_URL"
+
+  Scenario: An app that stopped answering on a server that is switched on is found in PostHog by its project, without its host
+    Given the control plane is running
+    And I ran `weft projects create shop --repo acme/shop`
+    And the control plane sends its own log lines to PostHog
+    And the repository acme/shop is an app that answers "hello"
+    And a server is connected
+    And I ran `weft deploy shop`
+    And the server took its next job
+    When I run `weft servers weft-logs srv_1 on`
+    And the server takes its next turn, its agent sending its own lines where it is asked to
+    And the app's process on that server dies
+    And a visitor opens "shop.weft.test/cart", the router handing its own lines to the agent
+    Then PostHog has one line of weft-router, "an app did not answer", with shop's project and revision, and nowhere "weft.test"

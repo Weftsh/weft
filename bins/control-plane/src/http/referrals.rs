@@ -8,7 +8,7 @@ use axum::routing::{get, post};
 use axum::{Extension, Router};
 use weft_application::ReferralError;
 use weft_contracts::{ErrorCode, ReferralView};
-use weft_domain::Caller;
+use weft_domain::{Caller, Outside, Property};
 
 use super::Team;
 use super::failure::Failure;
@@ -62,11 +62,11 @@ pub(super) async fn copied<S: Stores>(
         &team,
         "referral_link_copied",
         BTreeMap::from([
-            ("code".to_owned(), shown.code.clone()),
-            ("by".to_owned(), "member".to_owned()),
-            ("product".to_owned(), "weft".to_owned()),
-            ("source".to_owned(), "weft-frontend".to_owned()),
-            ("surface".to_owned(), "dashboard".to_owned()),
+            ("code".to_owned(), Property::outside(Outside::ReferralCode, &shown.code)),
+            ("by".to_owned(), "member".into()),
+            ("product".to_owned(), "weft".into()),
+            ("source".to_owned(), "weft-frontend".into()),
+            ("surface".to_owned(), "dashboard".into()),
         ]),
     );
     Ok(Json(view(shown)))

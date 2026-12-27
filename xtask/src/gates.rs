@@ -123,6 +123,8 @@ pub(crate) fn static_checks(root: &Path) -> Result {
         &|| crate::security::shape(root, &files),
         &|| crate::unnamed_files::shape(root, &files),
         &|| crate::hard_cases::shape(root, &files),
+        &|| crate::own_files_by_name::shape(root, &files),
+        &|| crate::own_tree_ways::shape(root, &files),
         &|| crate::test_programs::shape(root, &files),
         &|| crate::walk_areas::shape(root, &files),
     ]));

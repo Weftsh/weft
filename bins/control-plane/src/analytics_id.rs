@@ -5,7 +5,7 @@ use std::fmt::Display;
 use std::sync::Arc;
 
 use weft_adapter_crypto::{RandomTokens, sha256_hex};
-use weft_domain::TeamId;
+use weft_domain::{AnalyticsId, TeamId};
 use weft_ports::Tokens;
 
 use crate::state::{AppState, Stores};
@@ -47,10 +47,11 @@ impl AnalyticsKey {
         Ok(Self::new(&key))
     }
 
-    /// `anon_` and 24 hexadecimal characters: so short, it is not taken for a key by the rules that clean log lines.
-    pub(crate) fn id_of(&self, team: &TeamId) -> String {
+    /// The first 24 hexadecimal characters of the key's and the team's digest, which `AnalyticsId` writes after `anon_`.
+    pub(crate) fn id_of(&self, team: &TeamId) -> AnalyticsId {
         let digest = sha256_hex(format!("{}{team}", self.0).as_bytes());
-        format!("anon_{}", digest.get(..24).unwrap_or_default())
+        let first = digest.get(..24).and_then(|first| u128::from_str_radix(first, 16).ok());
+        AnalyticsId::new(first.unwrap_or_default())
     }
 }
 
@@ -62,7 +63,7 @@ impl std::fmt::Debug for AnalyticsKey {
 
 impl<S: Stores> AppState<S> {
     /// What product analytics knows `team` by: the only name of a team that is ever sent there.
-    pub(crate) fn analytics_id(&self, team: &TeamId) -> String {
+    pub(crate) fn analytics_id(&self, team: &TeamId) -> AnalyticsId {
         self.database.analytics_key.id_of(team)
     }
 }

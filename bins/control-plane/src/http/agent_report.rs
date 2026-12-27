@@ -108,8 +108,8 @@ async fn live_url_event<S: Stores>(state: &AppState<S>, team: &TeamId, revision:
     };
     let first = list.revisions.iter().filter(live).count() == 1;
     let properties = std::collections::BTreeMap::from([
-        ("project".to_owned(), revision.project.to_string()),
-        ("first".to_owned(), first.to_string()),
+        ("project".to_owned(), (&revision.project).into()),
+        ("first".to_owned(), first.into()),
     ]);
     state.capture(team, weft_domain::funnel::LIVE_URL, properties);
 }

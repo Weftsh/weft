@@ -12,9 +12,9 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::sync::Semaphore;
 use tokio::task::JoinError;
-use weft_adapter_config_vercel::{CompatibilityReport, analyze};
+use weft_adapter_config_vercel::{CompatibilityGrade, CompatibilityReport, analyze};
 use weft_adapter_posthog::APP;
-use weft_domain::Captured;
+use weft_domain::{Captured, Outside, Property};
 
 use super::{counted_in, json_response, source_label, tool_source};
 use crate::errors::because;
@@ -143,21 +143,28 @@ fn track<S: Stores>(
 ) {
     let Some(analytics) = counted_in(state, source) else { return };
     let source_label = source_label(source);
-    let ua = user_agent.chars().take(512).collect::<String>();
+    let agent = Property::outside(Outside::UserAgent, user_agent.chars().take(512).collect::<String>());
+    let grade = match report.grade {
+        CompatibilityGrade::A => "A",
+        CompatibilityGrade::B => "B",
+        CompatibilityGrade::C => "C",
+        CompatibilityGrade::D => "D",
+        CompatibilityGrade::F => "F",
+    };
     let now = state.clock.now();
     let usage = Captured {
         event: USAGE_EVENT.to_owned(),
         distinct_id: format!("tool:{source_label}"),
         properties: BTreeMap::from([
-            ("product".to_owned(), APP.to_owned()),
-            ("source".to_owned(), source_label.to_owned()),
-            ("user_agent".to_owned(), ua.clone()),
-            ("grade".to_owned(), format!("{:?}", report.grade)),
-            ("supported_count".to_owned(), report.counts.supported.to_string()),
-            ("mapped_count".to_owned(), report.counts.mapped.to_string()),
-            ("warning_count".to_owned(), report.counts.warnings.to_string()),
-            ("unsupported_count".to_owned(), report.counts.unsupported.to_string()),
-            ("has_fatal".to_owned(), report.fatal.is_some().to_string()),
+            ("product".to_owned(), APP.into()),
+            ("source".to_owned(), source_label.into()),
+            ("user_agent".to_owned(), agent.clone()),
+            ("grade".to_owned(), grade.into()),
+            ("supported_count".to_owned(), report.counts.supported.into()),
+            ("mapped_count".to_owned(), report.counts.mapped.into()),
+            ("warning_count".to_owned(), report.counts.warnings.into()),
+            ("unsupported_count".to_owned(), report.counts.unsupported.into()),
+            ("has_fatal".to_owned(), report.fatal.is_some().into()),
         ]),
         numbers: BTreeMap::new(),
         at: now,
@@ -167,14 +174,16 @@ fn track<S: Stores>(
     let paths: BTreeSet<&str> =
         report.unsupported.iter().chain(&report.fatal).filter_map(|note| note.counted.as_deref()).collect();
     if !paths.is_empty() {
+        let settings = serde_json::to_string(&paths).unwrap_or_default();
+        let settings = Property::outside(Outside::VercelSettings, settings);
         events.push(Captured {
             event: UNSUPPORTED_EVENT.to_owned(),
             distinct_id: format!("tool:{source_label}"),
             properties: BTreeMap::from([
-                ("product".to_owned(), APP.to_owned()),
-                ("source".to_owned(), source_label.to_owned()),
-                ("user_agent".to_owned(), ua),
-                ("unsupported_paths".to_owned(), serde_json::to_string(&paths).unwrap_or_default()),
+                ("product".to_owned(), APP.into()),
+                ("source".to_owned(), source_label.into()),
+                ("user_agent".to_owned(), agent),
+                ("unsupported_paths".to_owned(), settings),
             ]),
             numbers: BTreeMap::new(),
             at: now,

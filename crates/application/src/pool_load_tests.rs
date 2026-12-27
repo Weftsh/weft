@@ -211,6 +211,39 @@ fn tells_a_projects_production_from_its_previews_by_each_revisions_environment()
     assert_eq!(b.apps[0].requests.last(), Some(&3), "a revision whose environment is not known is left out");
 }
 
+/// A revision's row that did not read back leaves its minutes no one's app, but they ran on their server all the same:
+/// left out of it too, they made a busy server look idle, to be given more apps or emptied (#1489).
+#[test]
+fn a_minute_of_no_known_app_is_its_servers_all_the_same() {
+    let shop = project("prj_shop");
+    let placements = vec![
+        placed("prj_shop", EnvTarget::Production, "srv_a"),
+        placed("prj_shop", EnvTarget::Preview, "srv_b"),
+    ];
+    let rows = vec![
+        (shop.clone(), row("rev_1", "srv_a", 14, 10, 1_000, Some(100))),
+        (shop.clone(), row("rev_lost", "srv_a", 13, 99, 9_000, Some(500))),
+        (shop.clone(), row("rev_lost", "srv_a", 14, 99, 9_000, Some(600))),
+        (shop, row("rev_lost", "srv_b", 14, 99, 9_000, None)),
+    ];
+    let apps = BTreeMap::from([("rev_1".to_owned(), vec![EnvTarget::Production])]);
+    let minutes = Minutes { rows, apps, ..Minutes::default() };
+    let mut pool = pool(&["srv_a", "srv_b"]);
+    let whereabouts = Whereabouts { placements, ..Whereabouts::default() };
+    let records = [record("srv_a", Some(2)), record("srv_b", Some(2))];
+    add_loads(&mut pool, &records, &whereabouts, &minutes, &ScalingPolicy::default(), now());
+    let [a, b] = loads(&pool).try_into().unwrap();
+    assert_eq!(a.cpu_ms, [vec![Some(0); 13], vec![Some(500), Some(700)]].concat());
+    assert_eq!(b.cpu_ms, [vec![Some(0); 14], vec![None]].concat(), "it ran, and could not tell its CPU");
+    let did = |app: &AppLoad| (app.requests.last().copied(), app.p95_us.last().copied(), app.cpu_ms);
+    assert_eq!(
+        did(&a.apps[0]),
+        (Some(10), Some(1_000), 100),
+        "production's own, and nothing of the lost one"
+    );
+    assert_eq!(did(&b.apps[0]), (Some(0), Some(0), 0));
+}
+
 /// A promoted preview is production's app on production's server, and on one its production spreads to or moved off, and
 /// the previews' on theirs. Read as a preview wherever it ran, it left production's server looking idle however busy.
 #[test]

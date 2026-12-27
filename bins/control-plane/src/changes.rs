@@ -7,13 +7,15 @@
 
 use std::collections::HashMap;
 use std::future::Future;
+use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
 use tokio::sync::watch;
 use tokio::time::{Instant, timeout_at};
-use weft_domain::{ServerId, TeamId};
+use weft_contracts::MAX_HOLD_SECONDS;
+use weft_domain::{ServerId, TeamId, Timestamp};
 use weft_ports::{ChangeFeed, ChangeFeedError, Heard, Listening};
 
 /// The change feed as the control plane holds it: whichever adapter, behind one object-safe trait.
@@ -82,6 +84,38 @@ impl Counters {
 pub enum HeldFor {
     Work,
     Deliveries,
+}
+
+/// The least a claim is held that asked for as long: an agent takes an answer within a second for one of a control plane
+/// that holds no claims, and waits before it asks again.
+const LEAST_HOLD_MS: u64 = 2_000;
+
+/// How far the clocks of two control planes may be apart: a claim one of them answered at its server's moment may reach
+/// the other just before it.
+const CLOCKS_APART_MS: u64 = 250;
+
+/// How long a claim of `server`'s is held that asks at `now` for `seconds`: until the server's own moment, which comes
+/// round once in as long as it asked for. Held for one time all the same, servers cut off together (a control plane that
+/// starts again) would call in together from then on. A claim after a hold that ran to its server's moment comes just
+/// after it, so it is held for nearly all it asked. One after a claim that a change or a job answered comes anywhere in
+/// the turn, and is held for some part of it, never under `LEAST_HOLD_MS`. The moment is made from the server's id, so
+/// every control plane has the same one; one built with another hash costs each server a turn more.
+pub fn held_for(server: &ServerId, held: HeldFor, seconds: u64, now: Timestamp) -> Duration {
+    let turn = seconds.min(MAX_HOLD_SECONDS) * 1_000;
+    if turn <= LEAST_HOLD_MS {
+        return Duration::from_millis(turn);
+    }
+    let mut hasher = DefaultHasher::new();
+    (server, held).hash(&mut hasher);
+    let left = turn - (now.as_millis() % turn + turn - hasher.finish() % turn) % turn;
+    Duration::from_millis(if left <= CLOCKS_APART_MS {
+        turn
+    } else if left < LEAST_HOLD_MS {
+        // Too near to be held until then. Spread over the whole turn, these do not end together either.
+        LEAST_HOLD_MS + left * (turn - LEAST_HOLD_MS) / LEAST_HOLD_MS
+    } else {
+        left
+    })
 }
 
 /// The place of each server's newest claim: its sender goes as a newer one takes it, which that claim hears.

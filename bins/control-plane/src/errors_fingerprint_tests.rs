@@ -15,7 +15,11 @@ use crate::http::router;
 use crate::http::tests::state;
 
 fn fingerprint(event: &Captured) -> String {
-    let made = event.properties.get("$exception_fingerprint").cloned().unwrap_or_default();
+    let made = event
+        .properties
+        .get("$exception_fingerprint")
+        .map(|made| made.as_str().to_owned())
+        .unwrap_or_default();
     assert!(!made.is_empty(), "no fingerprint: {event:?}");
     made
 }

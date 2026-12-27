@@ -201,6 +201,11 @@ fn tests_xtask_for_every_file_that_a_test_of_its_own_names() {
         ("fuzz/fuzz_targets/agent_protocol.rs", "fuzz_tests.rs"),
         ("specs/features/replicas.feature", "shake_scenarios_tests.rs"),
         ("specs/features/dashboard/deployments.feature", "shake_dashboard_tests.rs"),
+        ("specs/tla/MacRunsMC.cfg", "workflows_main_mac_tests.rs"),
+        ("specs/tla/MainDeploysMC.must-fail-builds.cfg", "workflows_queues_tests.rs"),
+        ("specs/tla/MainDeploysMC.must-fail-cancels.cfg", "workflows_queues_tests.rs"),
+        ("specs/tla/MainDeploysMC.must-fail-queue.cfg", "workflows_queues_tests.rs"),
+        ("specs/tla/MainDeploysMC.must-fail-supersede.cfg", "workflows_queues_tests.rs"),
     ];
     let starts_none = |file: &str| !plan_for(&files(&[file]), &workspace()).rust.has("xtask");
     let forgotten: Vec<_> = named.into_iter().filter(|(file, _)| starts_none(file)).collect();

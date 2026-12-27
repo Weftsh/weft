@@ -4,9 +4,9 @@
 
 use std::collections::BTreeMap;
 
-use super::super::relay::{new_database, rows, run};
+use super::super::relay::{WITH_POSTGRES, new_database, rows, run};
+use super::LOOPS;
 use super::passes::{Now, World};
-use super::{LOOPS, Row};
 
 /// The blocks each statement touched in one pass, by the number Postgres has for it, or by its words.
 type Blocks = BTreeMap<String, u64>;
@@ -68,7 +68,7 @@ async fn no_pass_reads_more_for_projects_that_deployed_more() {
     run(&database, &format!("ALTER DATABASE {name} SET plan_cache_mode = force_custom_plan")).await;
     let mut world = World::on(&database, TEAMS.0, TEAMS.1).await;
     let counts = Counts::of(&database).await;
-    let mut names = LOOPS.map(|(name, ..): Row| name);
+    let mut names: Vec<_> = LOOPS.iter().map(|(name, ..)| *name).collect();
     names.sort_by_key(|name| Now::of(name));
     let mut both = Vec::new();
     for alike in names.chunk_by(|one, next| Now::of(one) == Now::of(next)) {
@@ -183,6 +183,14 @@ async fn deployed_before(database: &str, deployments: u32) {
     assert_eq!(made, [[(deployments as usize * projects).to_string()]]);
 }
 
+/// How to come by a Postgres that counts, every option at once: with one missing, the next message is about another.
+fn all_it_needs() -> String {
+    format!(
+        "Start it with shared_preload_libraries=pg_stat_statements, pg_stat_statements.max=100000 and \
+         pg_stat_statements.track_utility=off, or have one started for these tests: {WITH_POSTGRES}"
+    )
+}
+
 /// What Postgres itself counts of each statement in one database.
 struct Counts {
     database: String,
@@ -195,8 +203,8 @@ impl Counts {
         let preloaded = rows(database, "SHOW shared_preload_libraries").await;
         assert!(
             preloaded[0][0].contains("pg_stat_statements"),
-            "this Postgres does not count what a statement reads: start it with \
-             shared_preload_libraries=pg_stat_statements, as `cargo xtask` does"
+            "this Postgres does not count what a statement reads. {}",
+            all_it_needs()
         );
         run(database, "CREATE EXTENSION pg_stat_statements").await;
         Self { database: database.to_owned(), thrown_away: thrown_away(database).await }
@@ -217,7 +225,8 @@ impl Counts {
         assert_eq!(
             thrown_away(&self.database).await,
             self.thrown_away,
-            "Postgres threw counted statements away: start it with a higher pg_stat_statements.max"
+            "Postgres threw counted statements away. {}",
+            all_it_needs()
         );
         let one_line = |sql: &str| sql.split_whitespace().collect::<Vec<_>>().join(" ");
         words.iter().map(|row| (row[0].clone(), one_line(&row[1]))).collect()

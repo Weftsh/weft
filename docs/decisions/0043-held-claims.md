@@ -126,3 +126,19 @@ Otherwise the claim goes on, as it does at once where a lease ran out or an ende
 handed out costs those statements once more, as it is. `nothing_for` may only ever say "nothing" when it is sure, whatever
 it costs to go through the claim in vain: a claim wrongly left out is a build that waits for good, since no change comes
 to wake it. A read that fails is a 503.
+
+Changed 27 December 2026 (#1411), **servers call in at moments of their own**: every claim was held for the same 20
+seconds, so servers cut off together, as a control plane that starts again does to all of them, called in together from
+then on, and the pages of the dashboard waited for a connection each time. Now a claim is held until its server's own
+moment, which comes round every 20 seconds and is made from the server's id and what the claim is for (`held_for`,
+`bins/control-plane/src/changes.rs`), by the control plane's clock. A server's first claim is so held for some part of
+the 20 seconds, and each one after a hold that ran out for nearly all of them, which costs no turns. One after a claim
+that a change or a job answered ends at the next moment too: held for 2 to 20 seconds, about 11 on average, where it was
+20, so each such answer costs its server about half a turn more. Nothing is remembered, and control planes that share a
+store agree. No claim is held for less than two seconds for this, since an agent takes an answer
+within one for a control plane that holds none: a claim made less than two seconds before its server's moment is held for
+some other part of the turn, and the next one meets the moment. One made within a quarter of a second before it is held
+for all of the 20 seconds, since control planes' clocks differ by about as much. The agents that are out there need
+nothing new. A claim of a random length was the other way: servers would come apart over some turns, and each turn after
+that would be shorter for good. A change of the team still wakes every claim at once, and to the model this too is a hold
+that ran out, so `HeldClaim.tla` stands as it is.

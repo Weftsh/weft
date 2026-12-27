@@ -6,8 +6,11 @@
 #   tools/check-specs.sh            (or: cargo xtask specs)
 #   tools/check-specs.sh CloudLimitMC UptimeMC   (only these models, with their must-fail configs: what CI
 #                                                 checks when only the specs they reach changed)
-#   tools/check-specs.sh --drop CloudLimitMC     (each rule of CloudLimit.tla taken away once: which losses no
-#                                                 claim notices, a list to read. tools/drop-rules/drop_rules.py)
+#   tools/check-specs.sh --drop CloudLimitMC [<folder>]   (each rule of CloudLimit.tla taken away once: which losses no
+#                                                 claim notices, a list to read. tools/drop-rules/drop_rules.py.
+#                                                 The folder is read in place of specs/tla: a small model of a
+#                                                 test, or an older commit's. Every other run checks specs/tla, and no
+#                                                 variable says otherwise: one left set would pass for the gate)
 #   tools/check-specs.sh --part 2/5 [<model>...]   (of their configs only every fifth, from the second on: what each
 #                                                 of CI's runners checks when this script changed)
 #
@@ -80,7 +83,7 @@ fi
 VERSION=1.7.4
 SHA256=936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88
 root=$(cd "$(dirname "$0")/.." && pwd)
-specs="${WEFT_SPECS:-$root/specs/tla}" # another folder: a small model of a test, or an older commit's
+specs="$root/specs/tla"
 jar="${XDG_CACHE_HOME:-$HOME/.cache}/weft/tla2tools-$VERSION.jar"
 java="${JAVA:-java}"
 nth=1 of=1
@@ -93,9 +96,12 @@ if [ "${1:-}" = "--part" ]; then
   shift 2
 fi
 
-if [ "${1:-}" = "--drop" ] && [ $# -ne 2 ]; then
-  echo "usage: tools/check-specs.sh --drop <Name>MC" >&2
-  exit 2
+if [ "${1:-}" = "--drop" ]; then
+  if [ $# -lt 2 ] || [ $# -gt 3 ]; then
+    echo "usage: tools/check-specs.sh --drop <Name>MC [<folder>]" >&2
+    exit 2
+  fi
+  if [ $# -eq 3 ]; then specs=$3; fi
 fi
 
 shopt -s nullglob

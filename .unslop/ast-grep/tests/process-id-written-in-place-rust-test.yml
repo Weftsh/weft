@@ -1,0 +1,11 @@
+id: process-id-written-in-place-rust
+valid:
+  - 'fn t() { runtime.start(&spec("p.r.pids", "sleep 60 & echo $! > half; mv half child.txt; wait", &dir)); }'
+  - 'fn t() { let script = format!("sleep 60 & echo $! > {0}.half; mv {0}.half {0}; wait", pid.display()); }'
+  # Into a group of the kernel's.
+  - 'fn t() { steps.push(format!("echo $$ >{}", file("cgroup.procs"))); }'
+invalid:
+  # As they stood on main at 78e804d5 (#1506).
+  - 'fn t() { let script = format!("sleep 60 & echo $! > {}; wait", pid.display()); }'
+  - 'fn t() { runtime.start(&spec("p.r.pids", "sleep 60 & echo $! > child.txt; wait", &dir)); }'
+  - 'fn t() { let script = r#"sleep 60 & echo "$!" >"$FAKE/pid""#; }'

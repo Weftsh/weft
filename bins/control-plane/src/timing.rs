@@ -18,7 +18,7 @@ use tracing_subscriber::Layer;
 use tracing_subscriber::filter::Targets;
 use tracing_subscriber::layer::Context;
 use tracing_subscriber::registry::LookupSpan;
-use weft_domain::TeamId;
+use weft_domain::{Property, TeamId};
 
 use crate::state::{AppState, Stores};
 
@@ -42,7 +42,7 @@ struct Known;
 pub(crate) struct Untimed {
     pub(crate) team: TeamId,
     pub(crate) event: &'static str,
-    pub(crate) properties: BTreeMap<String, String>,
+    pub(crate) properties: BTreeMap<String, Property>,
 }
 
 /// Just inside the token check, which nobody it refuses gets past.

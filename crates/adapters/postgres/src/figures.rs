@@ -3,8 +3,8 @@
 //! transaction that holds the pool's lock (`crate::pool`) and read the room there.
 
 use weft_domain::{
-    AppMemory, AppSay, EnvTarget, Handed, NotHanded, Placement, ProjectId, RevisionId, Say, ServerId,
-    Timestamp, Wants, hand,
+    AppMemory, AppSay, EnvTarget, Handed, MoveCause, NotHanded, Placement, ProjectId, RevisionId, Say,
+    ServerId, Timestamp, Wants, hand,
 };
 use weft_ports::{FigureStore, ServerStoreError, WordOfSpread};
 
@@ -65,11 +65,23 @@ async fn read(
     environment: EnvTarget,
     asks: Option<&ServerId>,
 ) -> Result<Option<AppMemory>, ServerStoreError> {
-    type Row =
-        (String, i64, Option<String>, Option<String>, Option<i64>, Option<i64>, bool, bool, Option<i64>);
+    type Row = (
+        String,
+        i64,
+        Option<String>,
+        Option<i64>,
+        Option<String>,
+        Option<i64>,
+        Option<i64>,
+        bool,
+        bool,
+        Option<i64>,
+    );
     let row: Option<Row> = sqlx::query_as(concat!(
         "SELECT p.server, p.memory_mb, \
          (SELECT to_server FROM moves WHERE project = $1 AND environment = $2 AND ",
+        holds_room!(),
+        "), (SELECT memory_mb FROM moves WHERE project = $1 AND environment = $2 AND cause = $4 AND ",
         holds_room!(),
         "), p.say_deploy, p.say_made_at, p.say_memory_mb::bigint, p.say_own, \
          COALESCE(t.takes_memory, false), \
@@ -81,10 +93,11 @@ async fn read(
     .bind(project.as_str())
     .bind(environment.as_str())
     .bind(asks.map(ServerId::as_str))
+    .bind(MoveCause::Memory.as_str())
     .fetch_optional(&mut **tx)
     .await
     .map_err(unavailable)?;
-    let Some((on, aside, to, deploy, made_at, figure, own, takes_memory, free)) = row else {
+    let Some((on, aside, to, booked, deploy, made_at, figure, own, takes_memory, free)) = row else {
         return Ok(None);
     };
     Ok(Some(AppMemory {
@@ -94,6 +107,7 @@ async fn read(
             .map(|to| ServerId::parse(&to))
             .transpose()
             .map_err(|e| unavailable(corrupt("moves", e)))?,
+        booked_mb: booked.map(u64::try_from).transpose().map_err(|e| unavailable(corrupt("moves", e)))?,
         say: say((deploy, made_at, figure, own))?,
         takes_memory,
         // Below nothing where an agent that takes no figures was given more than there is room for.

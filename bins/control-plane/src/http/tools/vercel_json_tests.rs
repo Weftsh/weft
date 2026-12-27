@@ -144,8 +144,11 @@ async fn counts_the_names_of_settings_and_never_a_file_or_a_domain() {
     }
     let sent = analytics.captured();
     assert!(!format!("{sent:?}").to_lowercase().contains("acme"), "{sent:?}");
-    let names: Vec<&String> =
-        sent.iter().filter_map(|event| event.properties.get("unsupported_paths")).collect();
+    let names: Vec<&str> = sent
+        .iter()
+        .filter_map(|event| event.properties.get("unsupported_paths"))
+        .map(weft_domain::Property::as_str)
+        .collect();
     let settings = serde_json::json!([
         "build.image",
         "functions.*",
@@ -156,5 +159,5 @@ async fn counts_the_names_of_settings_and_never_a_file_or_a_domain() {
         "images.remotePatterns.scheme",
         "kv",
     ]);
-    assert_eq!(names, [&settings.to_string()]);
+    assert_eq!(names, [settings.to_string()]);
 }

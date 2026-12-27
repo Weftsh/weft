@@ -378,6 +378,8 @@ mod answers;
 mod challenges;
 #[path = "client_seals.rs"]
 mod seals;
+#[path = "client_weft_lines.rs"]
+mod weft_lines;
 
 #[path = "client_dated.rs"]
 mod dated;

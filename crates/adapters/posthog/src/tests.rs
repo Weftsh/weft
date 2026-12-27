@@ -2,6 +2,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::sync::mpsc;
 
 use super::*;
+use weft_domain::{Outside, Property};
 
 fn run(test: impl std::future::Future<Output = ()>) {
     tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(test);
@@ -122,15 +123,18 @@ fn keeps_the_source_an_event_names_itself_and_sends_an_exception_list_as_a_list(
     run(async {
         let (posthog, received) = here().await;
         let mut event = weft_testkit::analytics::event(EXCEPTION);
-        event.properties.insert("source".to_owned(), FRONTEND.to_owned());
+        event.properties.insert("source".to_owned(), FRONTEND.into());
         event.properties.insert(
             EXCEPTION_LIST.to_owned(),
-            exception_list(
-                "TypeError",
-                "x is undefined",
-                false,
-                LANG_JAVASCRIPT,
-                &[("page", "/project/".to_owned())],
+            Property::outside(
+                Outside::Exception,
+                exception_list(
+                    "TypeError",
+                    "x is undefined",
+                    false,
+                    LANG_JAVASCRIPT,
+                    &[("page", "/project/".to_owned())],
+                ),
             ),
         );
         posthog.capture(vec![event]).await.unwrap();
@@ -152,7 +156,10 @@ fn sends_a_batch_on_this_thread_for_a_process_about_to_die() {
     let mut event = weft_testkit::analytics::event(EXCEPTION);
     event.properties.insert(
         EXCEPTION_LIST.to_owned(),
-        exception_list("panic", "boom", false, LANG_RUST, &[("panic", "main.rs:1".to_owned())]),
+        Property::outside(
+            Outside::Exception,
+            exception_list("panic", "boom", false, LANG_RUST, &[("panic", "main.rs:1".to_owned())]),
+        ),
     );
     assert!(PostHog::new(&host, "phc_test").send_blocking(&[event], Duration::from_secs(5)));
     let (path, body) = received.recv().unwrap();

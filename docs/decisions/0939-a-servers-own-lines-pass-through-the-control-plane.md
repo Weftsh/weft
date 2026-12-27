@@ -14,9 +14,9 @@ server's get there, and who says that they may?
   whoever has the server has all that is on it. The agent hands lines in at `POST /v1/agent/weft-lines`, called as every
   agent route is.
 - **Only because its team switched it on.** The switch is kept with the server and read for every batch, so off holds from
-  the next one on. There is no other list: not of the operator's, nor in a setting. For a server that is off, one with no
-  record, and on a control plane that does not send its own lines, nothing is passed on. A switch that cannot be read
-  passes nothing on either, and the call is answered 503.
+  the next one on. There is no other list. For a server that is off, one with no record, and on a control plane that does
+  not send its own lines, nothing is passed on. A switch that cannot be read passes nothing on either, and the call is
+  answered 503.
 - **The answer says from which level to go on sending** (`lines_from`), the level the control plane sends its own from.
   Without it the agent is to stop.
 - **Whose a line is comes from the caller's key.** `server` and `team` are set by the control plane over whatever the line
@@ -28,8 +28,17 @@ server's get there, and who says that they may?
   longer reads as one.
 - **The limits**: 100 lines and 512 KB a batch, 2,400 lines a minute for a server, 1,024 lines waiting for PostHog, in a
   buffer apart from the control plane's own.
-- **Lines are dropped, never sent again**, by the control plane or by the agent. A batch is answered once its lines are in
+- **Lines are dropped, never sent again**, here or by the agent. A batch is answered once its lines are in
   the buffer, or dropped, and never waits for PostHog. Taking one writes no line of its own.
+
+## The agent (2026-12-27, issue #268)
+
+- **Off until a claim's answer names a level**, after a restart too; a batch's can only stop it (`LinesSwitch.tla`).
+- **Sent**: its own lines, with the job's ids, cleaned first (0252). **Never**: libraries', the runtime service's, a panic's
+  text, why a build failed.
+- **Nothing waits.** It holds 1,024 lines in memory, none over 16 KB, and a call ends after 10 s. The journal alone
+  says what was dropped.
+- **The router's lines** too: 1336.
 
 ## What is left
 
@@ -44,6 +53,6 @@ server's get there, and who says that they may?
 - **The answer to `on` is what the team agrees to**, in words: whose lines, from which level, what is never sent, and that
   they go to the PostHog project of whoever runs this control plane.
 - **`on` is refused where nothing would be sent**: on a control plane that does not send its own lines, and for a removed
-  server. `off` is not: a server switched on before the setting was taken away can be switched off.
+  server. `off` never is.
 - **Another team's server, one that does not exist and one whose agent never called** are refused in the same words.
 - **The activity log says which way**, beside the operation and its path, which are the same for both.

@@ -1,11 +1,15 @@
 //! `servers.feature`: a team that has a server send the lines of Weft's own agent and router to whoever runs the control
 //! plane (`weft servers weft-logs`, decision 0939), and the lines PostHog has of it.
 
+use std::sync::Arc;
+
 use cucumber::{given, then, when};
 use serde_json::json;
+use tracing::instrument::WithSubscriber;
 use weft_control_plane::{posthog_logs, server_lines::ServerLines};
-use weft_domain::log_line::{FieldValue, LeavingLine};
+use weft_domain::log_line::{FieldValue, LeavingLine, Program};
 
+use super::builds::through_the_router;
 use super::comes_to::comes_to;
 use super::https::ANSWERED_WITHIN;
 use super::placement::agent_call;
@@ -42,4 +46,64 @@ async fn has_the_lines(world: &mut Weft, first: String, last: String, server: St
     for line in &sent {
         assert!(line.fields().contains(&("server", FieldValue::Text(server.clone()))), "{line:?}");
     }
+}
+
+/// The agent's own subscriber hears the job on the thread that works on it, as it does on a server.
+#[when(
+    regex = r"^the server takes its next (?:job|turn), its agent sending its own lines where it is asked to$"
+)]
+async fn takes_a_job_with_its_lines(world: &mut Weft) {
+    let agent = Arc::clone(world.agent.as_ref().expect("no server is connected"));
+    let lines = world.errors.agents_lines.get_or_insert_with(|| {
+        let lines = weft_agent::LinesLeaving::default();
+        agent.sends_lines(&lines);
+        lines
+    });
+    let heard = weft_agent::lines::subscriber(lines.clone());
+    let turn = move || tracing::subscriber::with_default(heard, || agent.run_once());
+    world.done = Some(tokio::task::spawn_blocking(turn).await.unwrap().unwrap());
+}
+
+/// The router's own subscriber hears the request, once the agent has the socket it hands lines to.
+#[when(expr = "a visitor opens {string}, the router handing its own lines to the agent")]
+async fn opens_with_the_routers_lines(world: &mut Weft, url: String) {
+    let state = world.router_state.as_ref().expect("no server is connected");
+    let socket = state.data_dir().join(weft_contracts::LINES_SOCKET);
+    comes_to(ANSWERED_WITHIN, "the agent's socket", async || socket.exists(), |there| *there).await;
+    let lines = weft_router::lines::LinesLeaving::default();
+    lines.go_to(socket);
+    let heard = weft_router::lines::subscriber(lines);
+    let (status, said) = through_the_router(world, &url).with_subscriber(heard).await;
+    assert_eq!(status, 502, "{said}");
+}
+
+#[then(
+    regex = r#"^PostHog has one line of weft-router, "([^"]+)", with (\S+)'s project and revision, and nowhere "([^"]+)"$"#
+)]
+async fn has_the_routers_line(world: &mut Weft, message: String, project: String, never: String) {
+    let posthog = &world.errors.posthog_logs;
+    comes_to(ANSWERED_WITHIN, "PostHog's log lines", async || posthog.sent(), |sent| !sent.is_empty()).await;
+    let sent = posthog.sent();
+    let [line] = sent.as_slice() else { panic!("one line: {sent:?}") };
+    assert_eq!((line.program(), line.message()), (Program::Router, message.as_str()));
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    let project = state.projects().get(&weft_domain::TeamId::first(), &project).await.unwrap();
+    assert!(line.fields().contains(&("project", FieldValue::Text(project.id.to_string()))), "{line:?}");
+    assert!(line.fields().iter().any(|(name, _)| *name == "revision"), "{line:?}");
+    assert!(!format!("{sent:?}").contains(&never), "{sent:?}");
+}
+
+/// The one line there is: the job before it, while the server was off, would have been there first.
+#[then(
+    regex = r#"^PostHog has one line of weft-agent, "([^"]+)", with the id of that last job, and nowhere "([^"]+)"$"#
+)]
+async fn has_the_jobs_line(world: &mut Weft, message: String, never: String) {
+    let posthog = &world.errors.posthog_logs;
+    comes_to(ANSWERED_WITHIN, "PostHog's log lines", async || posthog.sent(), |sent| !sent.is_empty()).await;
+    let sent = posthog.sent();
+    let [line] = sent.as_slice() else { panic!("one line: {sent:?}") };
+    assert_eq!((line.program(), line.message()), (Program::Agent, message.as_str()));
+    let job = world.done.clone().flatten().expect("the server had no job").job;
+    assert!(line.fields().contains(&("id", FieldValue::Text(job))), "{line:?}");
+    assert!(!format!("{sent:?}").contains(&never), "{sent:?}");
 }

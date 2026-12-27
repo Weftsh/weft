@@ -8,7 +8,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use weft_agent::{Agent, Config};
+use weft_agent::{Agent, Config, LinesLeaving};
 
 /// jemalloc in place of the C library's allocator (decision 0103).
 #[global_allocator]
@@ -16,8 +16,10 @@ static ALLOCATOR: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 
 fn main() -> anyhow::Result<()> {
     // What the agent says of each job, in its span (decision 0172).
-    tracing::subscriber::set_global_default(weft_agent::lines::subscriber())?;
-    // `weft-agent runtime`: the runtime service, run as root beside an agent that is not (decision 0132).
+    let lines = LinesLeaving::default();
+    tracing::subscriber::set_global_default(weft_agent::lines::subscriber(lines.clone()))?;
+    // `weft-agent runtime`: the runtime service, run as root beside an agent that is not (decision 0132). It makes no
+    // claim, so nothing ever has it send its lines.
     if std::env::args().nth(1).as_deref() == Some("runtime") {
         tracing::info!(version = weft_contracts::VERSION, "weft runtime service");
         return weft_agent::serve_runtime(|key| std::env::var(key).ok()).map_err(anyhow::Error::msg);
@@ -26,6 +28,7 @@ fn main() -> anyhow::Result<()> {
     say_who_it_is(&config);
     let stop = stop_when_signalled()?;
     let agent = Agent::standard(config)?;
+    agent.sends_lines(&lines);
     say_whether_it_updates(&agent);
     // The router asks here for idle apps to be frozen and woken.
     agent.listen()?;

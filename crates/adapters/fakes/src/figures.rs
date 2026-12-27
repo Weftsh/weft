@@ -6,8 +6,8 @@ use std::sync::Mutex;
 use std::sync::atomic::Ordering;
 
 use weft_domain::{
-    AppMemory, AppSay, EnvTarget, Handed, Move, MoveId, NotHanded, Placement, ProjectId, RevisionId,
-    ServerId, Wants, hand,
+    AppMemory, AppSay, EnvTarget, Handed, Move, MoveId, NotHanded, Placement, ProjectId, RevisionId, Wants,
+    hand,
 };
 use weft_ports::{FigureStore, ServerStoreError, Word, WordOfSpread};
 
@@ -29,9 +29,9 @@ impl std::fmt::Debug for LogBeside {
     }
 }
 
-/// Where a move of `app` holds room.
-fn moving_to(moves: &BTreeMap<MoveId, Move>, app: &Placement) -> Option<ServerId> {
-    moves.values().find(|m| m.phase.holds_room() && m.of(app)).map(|m| m.to.clone())
+/// The move of `app` that holds room.
+fn holding<'a>(moves: &'a BTreeMap<MoveId, Move>, app: &Placement) -> Option<&'a Move> {
+    moves.values().find(|m| m.phase.holds_room() && m.of(app))
 }
 
 impl MemoryServers {
@@ -60,7 +60,8 @@ impl MemoryServers {
         let app = AppMemory {
             placed_on: placed.server.clone(),
             aside_mb: placed.memory_mb,
-            moving_to: moving_to(&moves, placed),
+            moving_to: holding(&moves, placed).map(|m| m.to.clone()),
+            booked_mb: holding(&moves, placed).and_then(Move::booked_for_memory),
             say: says.get(key).map(|app| app.say.clone()),
             takes_memory: false,
             free_mb: None,
@@ -89,7 +90,8 @@ impl FigureStore for MemoryServers {
         let app = placements.get(&key).map(|placed| AppMemory {
             placed_on: placed.server.clone(),
             aside_mb: placed.memory_mb,
-            moving_to: moving_to(&moves, placed),
+            moving_to: holding(&moves, placed).map(|m| m.to.clone()),
+            booked_mb: holding(&moves, placed).and_then(Move::booked_for_memory),
             say: says.get(&key).map(|app| app.say.clone()),
             takes_memory: asks.is_some_and(|server| server.takes_memory),
             free_mb: asks.and_then(|server| server.memory_mb).map(|all| all.saturating_sub(promised)),

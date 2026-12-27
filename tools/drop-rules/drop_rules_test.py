@@ -43,8 +43,8 @@ class DropRules(unittest.TestCase):
         for name, text in files.items():
             (self.specs / name).write_text(text)
         ran = subprocess.run(
-            ["bash", CHECK_SPECS, "--drop", model], capture_output=True, text=True,
-            env={**os.environ, "WEFT_SPECS": str(self.specs), **env},
+            ["bash", CHECK_SPECS, "--drop", model, self.specs], capture_output=True, text=True,
+            env={**os.environ, **env},
         )
         self.assertEqual(ran.returncode, code, ran.stdout + ran.stderr)
         return (ran.stdout if code == 0 else ran.stderr).replace(f"{self.specs}/", "").splitlines()
@@ -109,6 +109,35 @@ class DropRules(unittest.TestCase):
             "Shapes.tla:32: Within: guard made TRUE: b = n",
             "Shapes.tla:33: Within: guard made TRUE: b = 1",
             "Shapes.tla:38: Next: guard made TRUE: a = b",
+        ])
+
+    def test_finds_the_same_rules_in_a_model_indented_with_tabs(self):
+        # TLC's parser counts a tab up to the next multiple of 8, and a rule is cut out by the columns it gives.
+        spaces = """---- MODULE Tabs ----
+EXTENDS Naturals
+VARIABLE a
+Init == a = 0
+Up ==
+        /\\ a < 3
+        /\\ IF a = 1  THEN a' = 3
+                    ELSE a' = (a + 1) % 4
+Next == Up \\/ (a = 3 /\\ UNCHANGED a)
+====
+"""
+        # One begins a line, one stands within it after two spaces, and one before a rule.
+        tabs = spaces.replace("        /\\ a", "\t/\\ a").replace("        /\\ IF", "  \t/\\\tIF").replace(
+            "                    ELSE", "\t\t    ELSE")
+        self.assertEqual(tabs.count("\t"), 5)
+        files = {"TabsMC.tla": "---- MODULE TabsMC ----\nEXTENDS Tabs\n====\n", "TabsMC.cfg": "INIT Init\nNEXT Next\n"}
+        said = self.drop("TabsMC", {**files, "Tabs.tla": tabs})
+        self.assertEqual(said, self.drop("TabsMC", {**files, "Tabs.tla": spaces}))
+        self.assertEqual(said[3:], [
+            "Tabs.tla:6: Up: guard made TRUE: a < 3",
+            "Tabs.tla:7: Up: IF made FALSE: a = 1",
+            "Tabs.tla:7: Up: IF made TRUE: a = 1",
+            "Tabs.tla:9: Next: guard made TRUE: a = 3",
+            "",
+            "4 tried: 0 noticed, 4 unnoticed, 0 not known",
         ])
 
     def test_keeps_what_follows_a_rule_in_its_column(self):

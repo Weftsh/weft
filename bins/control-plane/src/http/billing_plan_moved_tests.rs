@@ -10,7 +10,7 @@ use serde_json::json;
 use tracing::Level;
 use weft_adapter_fakes::{FakeStripe, PLAN_PRICE, RecordingAnalytics, RecordingControlPlaneLog};
 use weft_application::PlanError;
-use weft_domain::{Captured, Discount, TeamBilling, TeamId, Timestamp};
+use weft_domain::{Captured, Discount, Property, TeamBilling, TeamId, Timestamp};
 
 use super::super::router;
 use super::super::tests::{State, agent, authed, state};
@@ -73,15 +73,19 @@ impl Paid {
     }
 }
 
-fn properties(servers: &str, monthly_usd: &str, discounted: &str) -> BTreeMap<String, String> {
+fn properties(
+    servers: impl Into<Property>,
+    monthly_usd: &'static str,
+    discounted: &'static str,
+) -> BTreeMap<String, Property> {
     [
-        ("currency", "USD"),
-        ("discounted", discounted),
-        ("interval", "month"),
-        ("monthly_usd", monthly_usd),
-        ("servers", servers),
+        ("currency", "USD".into()),
+        ("discounted", discounted.into()),
+        ("interval", "month".into()),
+        ("monthly_usd", monthly_usd.into()),
+        ("servers", servers.into()),
     ]
-    .map(|(name, value)| (name.to_owned(), value.to_owned()))
+    .map(|(name, value)| (name.to_owned(), value))
     .into()
 }
 
@@ -106,9 +110,9 @@ async fn a_plan_that_starts_says_its_price_for_the_teams_servers_and_names_only_
         let started = paid.only_move().await;
         assert_eq!(
             (started.event.as_str(), started.distinct_id.as_str()),
-            ("plan_started", paid.state.analytics_id(&TeamId::first()).as_str())
+            ("plan_started", paid.state.analytics_id(&TeamId::first()).to_string().as_str())
         );
-        assert_eq!(started.properties, properties(&servers.to_string(), monthly_usd, "false"));
+        assert_eq!(started.properties, properties(servers, monthly_usd, "false"));
         assert_eq!(started.numbers, BTreeMap::new());
     }
 }

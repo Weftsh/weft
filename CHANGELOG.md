@@ -5,6 +5,40 @@ its own section, and no other change writes here: [decision 0110](docs/decisions
 
 ## Unreleased
 
+## 0.1.26 (2026-12-27)
+
+### Dashboard
+
+- **Each line under "Worth doing next" on your projects page leads to the place where that thing is done**, and a custom
+  domain or freezing production is no longer suggested once you have it (#1363).
+- "Worth doing next" no longer leads to a project it can do nothing for: a custom domain or freezing never to one that
+  runs only workers or crons, and freezing never to a static site (#1378, #1408).
+- Pages no longer load slowly while the control plane sends many teams' webhooks at once, clears the builds of removed
+  previews, or gives up its SSH keys to many servers (#1436, #1389, #1370).
+
+### Servers
+
+- Weft gives up its SSH keys to your servers also when very many of them are due at once (#1386).
+
+### Apps
+
+- `weft activity` always says when a deploy's memory made production leave a server, and why, also when something failed
+  right after it (#1432).
+- Once an app's memory can be set, a deploy with another figure gets it on every server its production is spread over,
+  and a server with no room for it stops serving the app and says so in `weft activity`. **Nothing sets an app's memory
+  yet** (#1375).
+
+### weft.sh
+
+- The privacy page says which log lines are sent when you switch on sending Weft's own logs from one of your servers,
+  and which never are. No release sends such lines yet, this one included (#1443).
+
+### Weft's own checks
+
+- The dashboard's checks are now shorter scenarios that hold on a busy machine, one of them tries that the freeze line
+  passes over a static site, and the one for a browser that cannot keep its answers holds however late its code comes
+  (#1384, #1438, #1405).
+
 ## 0.1.25 (2026-12-27)
 
 ### Servers

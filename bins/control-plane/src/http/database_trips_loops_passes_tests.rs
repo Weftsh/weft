@@ -14,8 +14,9 @@ use weft_domain::{
 };
 use weft_ports::{Clock as _, ServerStore as _, UptimeProbe};
 use weft_testkit::billing_store::save;
+use weft_testkit::{heard_on_every_thread, traced_through};
 
-use super::super::relay::{Counted, Relay, Trip, new_database};
+use super::super::relay::{Counted, Relay, Trip, new_database, run};
 use super::super::teams;
 use super::{everything_on, switched};
 use crate::project_deletion::DeleteProject as _;
@@ -272,6 +273,47 @@ async fn a_look_whose_webhooks_have_every_event_costs_the_same_for_ten_servers_a
     assert_eq!(many.0.trips.len(), few.0.trips.len(), "{:?}", many.0.trips);
 }
 
+/// `teams` teams of one, each with a build of its production that waits, and that production with less memory than its
+/// project says, or not. None has a move, a drain or a spread.
+async fn deploys_wait(teams: usize, short: bool) -> (World, String) {
+    let url = new_database(&format!("moves_short_{teams}_{short}")).await;
+    let world = World::on(&url, teams, 1).await;
+    run(&url, "UPDATE servers SET takes_memory = true").await;
+    if short {
+        run(&url, "UPDATE projects SET memory_production_mb = 2048").await;
+    }
+    (world, url)
+}
+
+/// How many teams a pass over the moves takes a turn for, and how often it asks what waits.
+async fn asks_what_waits(teams: usize, short: bool) -> (usize, usize) {
+    let (world, _) = deploys_wait(teams, short).await;
+    let made = world.count("moves").await;
+    let asks = |trip: &&Trip| matches!(trip, Trip::Ran(words) if words.contains(" FROM jobs WHERE project = ANY($1)"));
+    let asked = made.trips.iter().filter(asks).count();
+    (crate::moving::step_every_team(&world.state).await.len(), asked)
+}
+
+#[tokio::test]
+async fn a_pass_over_moves_asks_once_what_waits_and_only_where_an_app_has_too_little_memory() {
+    let (enough, two, ten) =
+        tokio::join!(asks_what_waits(2, false), asks_what_waits(2, true), asks_what_waits(10, true));
+    assert_eq!([enough, two, ten], [(0, 0), (2, 1), (10, 1)]);
+}
+
+/// As where nothing else that is due can be told: each team with a move takes its turn, and no other.
+#[tokio::test]
+async fn a_pass_over_moves_that_cannot_read_what_waits_goes_on_and_says_so() {
+    heard_on_every_thread();
+    let (world, url) = deploys_wait(2, true).await;
+    teams::booked(&world.state, "octocat", 1).await;
+    run(&url, "ALTER TABLE jobs RENAME TO away").await;
+    let (turns, said) = traced_through(crate::moving::step_every_team(&world.state)).await;
+    assert_eq!(turns, [(team("octocat"), Ok(false))]);
+    let warned = said.iter().filter(|line| format!("{line:?}").contains("each takes its turn")).count();
+    assert_eq!(warned, 1, "{said:?}");
+}
+
 /// What a pass of the autoscaler makes for `teams` teams of one, whose productions a domain pins to their server or not.
 async fn a_pass_over_pools(teams: usize, pinned: bool) -> usize {
     let url = new_database(&format!("pools_{teams}_{pinned}")).await;
@@ -328,4 +370,27 @@ async fn deletes_a_project(state: &AppState<Postgres>, team: &TeamId) {
     };
     state.projects().create(team, &gone).await.unwrap();
     Postgres::delete_project(state, team, &ProjectSlug::parse("gone").unwrap()).await.unwrap();
+}
+
+/// What a pass of the autoscaler makes for `teams` teams of one with a cloud account, whose plans are on or who have none.
+async fn a_pass_over_plans(teams: usize, on: bool) -> usize {
+    let url = new_database(&format!("plans_{teams}_{on}")).await;
+    let world = World::on(&url, teams, 1).await;
+    if !on {
+        run(&url, "DELETE FROM billing").await;
+    }
+    world.count("autoscaler").await.trips.len()
+}
+
+/// Each team without a plan had its servers, its connections and what its clouds made read once more, to count them.
+#[tokio::test]
+async fn a_team_without_a_plan_costs_a_pass_no_more_than_one_whose_plan_is_on() {
+    let (two_on, ten_on) = tokio::join!(a_pass_over_plans(2, true), a_pass_over_plans(10, true));
+    let (two, ten) = tokio::join!(a_pass_over_plans(2, false), a_pass_over_plans(10, false));
+    assert_eq!(ten - two, ten_on - two_on, "{two} and {ten}, with a plan on {two_on} and {ten_on}");
+    assert_eq!(
+        two,
+        two_on + 1,
+        "which servers are connected over SSH is asked where a team is under a cap alone"
+    );
 }

@@ -3,7 +3,7 @@
 use crate::test_programs::program;
 use std::process::Output;
 
-use super::sandbox::{repo_root, temp_dir, write_executable};
+use super::sandbox::{temp_dir, write_executable};
 use super::{VERIFY_LIVE, asked_by_hand};
 
 /// Runs one check of the script with a `curl` that does what `curl` says, its calls counted in `$CALLS`.
@@ -21,7 +21,7 @@ fn checks(label: &str, call: &str, curl: &str) -> (Output, usize) {
         .env("PATH", path)
         .env("DIR", &dir)
         .env("CALLS", dir.join("calls"))
-        .env("SCRIPT", repo_root().join(VERIFY_LIVE))
+        .env("SCRIPT", crate::own_tree::file(VERIFY_LIVE))
         .output()
         .expect("run bash");
     let calls = std::fs::read_to_string(dir.join("calls")).unwrap_or_default().lines().count();

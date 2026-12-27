@@ -91,7 +91,7 @@ impl PostHog {
             .iter()
             .map(|e| {
                 let mut properties: Map<String, Value> =
-                    e.properties.iter().map(|(k, v)| (k.clone(), Value::String(v.clone()))).collect();
+                    e.properties.iter().map(|(k, v)| (k.clone(), Value::from(v.as_str()))).collect();
                 properties.extend(e.numbers.iter().map(|(k, n)| (k.clone(), Value::from(*n))));
                 // Every event says it came from Weft's control plane, so errors and product events can be told from
                 // other products' in one PostHog project. An event the dashboard's browser sent through the control

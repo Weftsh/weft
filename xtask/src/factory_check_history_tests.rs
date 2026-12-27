@@ -6,7 +6,6 @@ use std::process::Command;
 
 use super::factory_check_tests::{NOT_SOUND, Said, check, comment, file, refused, without_git};
 
-const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
 const QA_IS_OLDER: &str = "QA looked at an older commit, and the reviewer looked at an older commit";
 
 /// A repository on GitHub with `main` and the pull request's branch, `change`, which is checked out.
@@ -90,7 +89,7 @@ impl History {
         self.git(&[&clone[..], &[here.to_str().unwrap()]].concat());
         std::fs::create_dir_all(here.join("tools/factory")).unwrap();
         let script = "tools/factory/merge.py";
-        std::fs::copy(Path::new(ROOT).join(script), here.join(script)).unwrap();
+        std::fs::copy(crate::own_tree::file(script), here.join(script)).unwrap();
         here
     }
 

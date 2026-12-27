@@ -197,7 +197,7 @@ pub use agent_token::{
     expires_at,
 };
 pub use alias::{AliasError, ProductionAlias, RevisionStatus};
-pub use analytics::{ATTRIBUTION, Captured, funnel};
+pub use analytics::{ATTRIBUTION, AnalyticsId, Captured, Outside, Property, funnel};
 pub use api_functions::{
     API_HOST_BUN_COMMAND, API_HOST_COMMAND, API_MANIFEST, ApiConflict, ApiFunction, ApiFunctions, ApiRuntime,
     FUNCTION_HOST, OUTPUT_HOST_BUN_COMMAND, OUTPUT_HOST_COMMAND, platform_file,

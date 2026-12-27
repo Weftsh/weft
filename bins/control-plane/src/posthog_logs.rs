@@ -261,7 +261,7 @@ impl Kept {
                 && let (Some(key), FieldValue::Text(team)) = (&self.teams, value)
                 && let Ok(own) = TeamId::parse(team)
             {
-                *team = key.id_of(&own);
+                *team = key.id_of(&own).to_string();
             }
         }
         line.leaving()

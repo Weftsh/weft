@@ -3,6 +3,7 @@
 //! check that stays red, or merges on one that never looked.
 
 use super::factory_check_tests::{NEW, NOT_SOUND, Said, check, comment, file, saying};
+use super::own_tree;
 use super::test_programs::program;
 
 /// One for each part of the list, and of the two lists it was made from.
@@ -123,10 +124,11 @@ fn merger(rows: &[(&str, &str)]) -> String {
     let rows = rows
         .iter()
         .flat_map(|(path, check)| ["modified", "added"].map(|status| format!("{path} {status} {check}")));
+    let merges = own_tree::file("tools/factory/merge_test.py");
     let ran = program("python3")
         .args(["-I", "-B", "-c", MERGER])
         .args(rows)
-        .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/.."))
+        .current_dir(merges.ancestors().nth(3).unwrap())
         .output()
         .unwrap();
     assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
@@ -172,10 +174,11 @@ fn the_check_and_the_merger_read_the_reviewers_line_the_same_way() {
         ("Sound.", false),
     ];
     let reviews = table.map(|(line, _)| saying("VERDICT: PASS", line));
+    let merges = own_tree::file("tools/factory/merge.py");
     let ran = program("python3")
         .args(["-I", "-B", "-c", READS])
         .args(&reviews)
-        .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/.."))
+        .current_dir(merges.ancestors().nth(3).unwrap())
         .output()
         .unwrap();
     assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));

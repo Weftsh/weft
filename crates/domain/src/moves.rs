@@ -219,6 +219,11 @@ impl Move {
         }
     }
 
+    /// What it holds on its target, if it is one for memory.
+    pub fn booked_for_memory(&self) -> Option<u64> {
+        (self.cause == MoveCause::Memory).then_some(self.memory_mb)
+    }
+
     /// Whether the move touches `server`, leaving it or arriving.
     pub fn touches(&self, server: &ServerId) -> bool {
         &self.from == server || &self.to == server

@@ -4,12 +4,13 @@
 //! (`specs/tla/PlanStanding.tla`, `specs/tla/Checkout.tla`). A control plane given no Stripe settings makes none
 //! of these, and nothing is charged, asked for or refused for billing.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::slice::from_ref;
 
 use weft_domain::billing::{ServerCap, may_build, monthly, server_cap};
 use weft_domain::{
-    BranchApp, MonthlyPrice, NeedsPlan, PlanStanding, Project, Revision, RevisionStatus, Standing,
-    TeamBilling, TeamId, Timestamp,
+    BranchApp, CloudServer, MonthlyPrice, NeedsPlan, PlanStanding, Project, Revision, RevisionStatus,
+    ServerId, ServerRecord, Standing, TeamBilling, TeamId, Timestamp,
 };
 use weft_domain::{discounted, running};
 use weft_ports::{
@@ -17,6 +18,7 @@ use weft_ports::{
     DeploymentStore, ProjectStore, ServerStore,
 };
 
+use crate::autoscale_reads::PoolRows;
 use crate::billing_stripe::Kept;
 
 /// Who a plan's entries in the activity log are from: Stripe said so.
@@ -64,6 +66,27 @@ impl From<BillingStoreError> for PlanError {
 /// Any store's error, as billing says it.
 pub(crate) fn unavailable(error: impl std::fmt::Display) -> PlanError {
     PlanError::Unavailable(error.to_string())
+}
+
+/// Whether each of some teams may add a server, as `Billing::may_add_server` says it of one.
+pub(crate) type PlanOfEach = BTreeMap<TeamId, Result<Option<ServerCap>, PlanError>>;
+
+/// How many servers `team` holds or is bringing up, of those listed, connected over SSH and made in a cloud, which may
+/// be many teams': connected ones, ones connected over SSH and not installed yet, and ones made in its cloud accounts
+/// that have not called in. What a new server is counted against, here and again by the store that keeps it.
+fn held(
+    team: &TeamId,
+    listed: &[ServerRecord],
+    connected: &[(TeamId, ServerId)],
+    made: &[CloudServer],
+) -> u64 {
+    let listed = || listed.iter().filter(|server| &server.team == team);
+    let retired: BTreeSet<&ServerId> =
+        listed().filter(|server| server.standing == Standing::Retired).map(|server| &server.id).collect();
+    let connected = connected.iter().filter(|(of, _)| of == team).map(|(_, id)| id);
+    let made = made.iter().filter(|server| &server.team == team).map(|server| &server.id);
+    let all: BTreeSet<&ServerId> = listed().map(|server| &server.id).chain(connected).chain(made).collect();
+    all.difference(&retired).count() as u64
 }
 
 /// What `weft billing` says of a team.
@@ -124,21 +147,6 @@ where
         Ok(servers.iter().filter(|s| s.standing != Standing::Retired).count() as u64)
     }
 
-    /// The servers the team holds or is bringing up: connected ones, ones connected over SSH and not installed
-    /// yet, and ones made in its cloud accounts that have not called in. What a new server is counted against.
-    async fn holding(&self, team: &TeamId) -> Result<u64, PlanError> {
-        let listed = self.servers.list(team).await.map_err(unavailable)?;
-        let retired: BTreeSet<String> =
-            listed.iter().filter(|s| s.standing == Standing::Retired).map(|s| s.id.to_string()).collect();
-        let mut held: BTreeSet<String> =
-            listed.iter().filter(|s| s.standing != Standing::Retired).map(|s| s.id.to_string()).collect();
-        let connections = self.servers.connections(team).await.map_err(unavailable)?;
-        held.extend(connections.into_iter().map(|c| c.id.to_string()));
-        let made = self.clouds.servers(team).await.map_err(unavailable)?;
-        held.extend(made.into_iter().map(|m| m.id.to_string()));
-        Ok(held.difference(&retired).count() as u64)
-    }
-
     /// The team's apps that are live: each branch, production's or a preview, with a deployment that was built and so is
     /// served. A project that is deleted has none, and a deployment that was removed is served only as production.
     pub(crate) async fn live_apps(&self, team: &TeamId) -> Result<Vec<BranchApp>, PlanError> {
@@ -186,8 +194,46 @@ where
     /// to: others added since are counted there again, in the step that keeps it.
     pub async fn may_add_server(&self, team: &TeamId) -> Result<Option<ServerCap>, PlanError> {
         let Some(cap) = server_cap(self.billing(team).await?.standing) else { return Ok(None) };
-        cap.one_more(self.holding(team).await?)?;
+        let listed = self.servers.list(team).await.map_err(unavailable)?;
+        let connected = self.servers.connection_ids_of(from_ref(team)).await.map_err(unavailable)?;
+        let made = self.clouds.servers(team).await.map_err(unavailable)?;
+        cap.one_more(held(team, &listed, &connected, &made))?;
         Ok(Some(cap))
+    }
+
+    /// `rows`, and of each of `teams`, those of theirs with a cloud account, whether it may add a server: `may_add_server`
+    /// for many teams at once, by the servers `rows` has. Which are connected over SSH is read where a team is under a cap
+    /// alone. A plan that does not read back is its own team's failure.
+    pub async fn with_plans(&self, mut rows: PoolRows, teams: &[TeamId]) -> Result<PoolRows, PlanError> {
+        if teams.is_empty() {
+            rows.plans = Some(PlanOfEach::new());
+            return Ok(rows);
+        }
+        let billings = self.store.billings_of(teams).await?;
+        let caps: Vec<(TeamId, Result<Option<ServerCap>, PlanError>)> = billings
+            .into_iter()
+            .map(|(team, billing)| {
+                let standing = billing.map(|kept| kept.map_or(PlanStanding::None, |kept| kept.standing));
+                (team, standing.map(server_cap).map_err(PlanError::from))
+            })
+            .collect();
+        let under_one = caps.iter().filter(|(_, cap)| matches!(cap, Ok(Some(_))));
+        let under_one: Vec<TeamId> = under_one.map(|(team, _)| team.clone()).collect();
+        let connected = match under_one.as_slice() {
+            [] => Vec::new(),
+            some => self.servers.connection_ids_of(some).await.map_err(unavailable)?,
+        };
+        let judged = |(team, cap): (TeamId, Result<Option<ServerCap>, PlanError>)| {
+            let may_add = cap.and_then(|cap| {
+                let Some(cap) = cap else { return Ok(None) };
+                cap.one_more(held(&team, &rows.records, &connected, &rows.made))?;
+                Ok(Some(cap))
+            });
+            (team, may_add)
+        };
+        let plans = caps.into_iter().map(judged).collect();
+        rows.plans = Some(plans);
+        Ok(rows)
     }
 
     pub async fn show(&self, team: &TeamId) -> Result<PlanShown, PlanError> {
@@ -247,6 +293,24 @@ where
 
     pub(crate) fn now(&self) -> Timestamp {
         self.clock.now()
+    }
+}
+
+impl PoolRows {
+    /// Whether `team`, which has a cloud account, may add a server, as `Autoscaling::plan` has it; `told` where no plan was
+    /// read, as on a control plane that does not bill. Fails where the team's could not be read, or was not as it had no
+    /// account yet: it may be held to fewer servers than it has.
+    pub(crate) fn plan(
+        &self,
+        team: &TeamId,
+        told: Result<Option<ServerCap>, NeedsPlan>,
+    ) -> Result<Result<Option<ServerCap>, NeedsPlan>, PlanError> {
+        let Some(plans) = &self.plans else { return Ok(told) };
+        match plans.get(team) {
+            Some(Err(PlanError::NeedsPlan(why))) => Ok(Err(*why)),
+            Some(plan) => plan.clone().map(Ok),
+            None => Err(PlanError::Unavailable("the team had no cloud account yet".to_owned())),
+        }
     }
 }
 

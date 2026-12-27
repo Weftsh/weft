@@ -17,7 +17,7 @@ use tracing_subscriber::Layer;
 use tracing_subscriber::filter::Targets;
 use tracing_subscriber::layer::{Context, SubscriberExt};
 use weft_domain::analytics::telemetry;
-use weft_domain::{ProjectId, TeamId};
+use weft_domain::{Outside, ProjectId, Property, TeamId};
 use weft_ports::ProjectStore;
 
 use crate::loops::Loops;
@@ -90,14 +90,15 @@ pub fn start<S: Stores>(state: &AppState<S>, events: Events, loops: &mut Loops) 
 pub async fn forward(
     mut events: Events,
     projects: &impl ProjectStore,
-    send: impl Fn(&TeamId, &str, BTreeMap<String, String>),
+    send: impl Fn(&TeamId, &str, BTreeMap<String, Property>),
 ) {
     while let Some(told) = events.0.recv().await {
         let Ok(id) = ProjectId::parse(&told.project) else { continue };
         match projects.by_id(&id).await {
             Ok(Some(project)) => {
-                let mut properties = told.properties;
-                properties.insert("project".to_owned(), told.project);
+                let field = |(name, text)| (name, Property::outside(Outside::Telemetry, text));
+                let mut properties: BTreeMap<_, _> = told.properties.into_iter().map(field).collect();
+                properties.insert("project".to_owned(), (&id).into());
                 send(&project.team, &told.event, properties);
             }
             Ok(None) => {}

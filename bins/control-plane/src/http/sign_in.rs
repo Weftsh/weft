@@ -300,8 +300,11 @@ async fn attribute_signup<S: Stores>(
         &weft_domain::TeamId::own(&kept.referrer),
         "referred_signup_attributed",
         std::collections::BTreeMap::from([
-            ("referred_team".to_owned(), state.analytics_id(team)),
-            ("code".to_owned(), kept.code),
+            ("referred_team".to_owned(), state.analytics_id(team).into()),
+            (
+                "code".to_owned(),
+                weft_domain::Property::outside(weft_domain::Outside::ReferralCode, kept.code),
+            ),
         ]),
     );
     Ok(())
@@ -314,13 +317,15 @@ fn signed_in_event<S: Stores>(
     team: &weft_domain::TeamId,
     mut from: std::collections::BTreeMap<String, String>,
 ) {
+    let from_link = |text| weft_domain::Property::outside(weft_domain::Outside::Attribution, text);
     if let Some(visitor) = from.remove("visitor").filter(|visitor| is_uuid(visitor)) {
         state.capture(
             team,
             "$identify",
-            std::collections::BTreeMap::from([("$anon_distinct_id".to_owned(), visitor)]),
+            std::collections::BTreeMap::from([("$anon_distinct_id".to_owned(), from_link(visitor))]),
         );
     }
+    let from = from.into_iter().map(|(name, text)| (name, from_link(text))).collect();
     state.capture(team, weft_domain::funnel::SIGNED_IN, from);
 }
 

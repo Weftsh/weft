@@ -10,7 +10,7 @@ use std::time::Duration;
 use tokio::time::Instant;
 use weft_adapter_fetch::HttpProbe;
 use weft_application::{CanonicalProduction, Checked, Uptime, UptimeError};
-use weft_domain::{CHECK_MINUTE_MS, Found, Project, ProjectId, UptimeChange};
+use weft_domain::{CHECK_MINUTE_MS, Found, Project, ProjectId, Property, UptimeChange};
 use weft_ports::{AbuseStore, Clock, UptimeProbe};
 
 use crate::side_by_side::each_in_its_turns;
@@ -148,18 +148,18 @@ async fn to_check<S: Stores>(state: &AppState<S>) -> Result<Vec<Project>, Uptime
 /// Sends `change` as an analytics event. Why no answer came is in the activity log alone: those words may name the
 /// address asked, which holds the project's name or its domain (decision 0028).
 fn tell<S: Stores>(state: &AppState<S>, project: &Project, found: &Found, change: &UptimeChange) {
-    let mut properties = BTreeMap::from([("project".to_owned(), project.id.to_string())]);
+    let mut properties = BTreeMap::from([("project".to_owned(), (&project.id).into())]);
     let event = match change {
         UptimeChange::Down { .. } => {
             let reason = match found {
-                Found::Answered { status, .. } => status.to_string(),
-                Found::Failed { .. } => "no_answer".to_owned(),
+                Found::Answered { status, .. } => Property::from(*status),
+                Found::Failed { .. } => "no_answer".into(),
             };
             properties.insert("reason".to_owned(), reason);
             PRODUCTION_DOWN
         }
         UptimeChange::Up { down_for, .. } => {
-            properties.insert("down_seconds".to_owned(), down_for.as_secs().to_string());
+            properties.insert("down_seconds".to_owned(), down_for.as_secs().into());
             PRODUCTION_UP
         }
     };

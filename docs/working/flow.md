@@ -11,8 +11,8 @@ in this order, every time. None is optional because a change feels small or urge
    act on the same thing at the same time (lifecycle and wake, alias swap, auth sessions, agent rollout, the
    autoscaler, the job queue), write it in TLA+ in `specs/tla` first: what must never happen as invariants,
    what must eventually happen as properties. Keep a `must-fail` config of each naive or previous version
-   (`<Name>MC.must-fail.cfg`, `<Name>MC.must-fail-<what>.cfg`) so the check has teeth. A race TLC finds becomes a test that fails for its reason before it is fixed. List the
-   spec and its claims in `specs/README.md`.
+   (`<Name>MC.must-fail.cfg`, `<Name>MC.must-fail-<what>.cfg`) so the check has teeth. A race TLC finds becomes a test that fails for its reason before it is fixed. Say what
+   it models, what was checked and what it claims beside it, in `specs/tla/<Name>.md` (`specs/README.md` shows how).
    **What a model leaves out, it passes.** Give it every state the code can be in, each act a second time, a stop
    between two writes that belong together, and a second one of whatever can be left behind (an answer, a server): where
    the only one is overwritten in the same step, a claim that the old one never shows holds whatever the design does.
@@ -44,7 +44,7 @@ in this order, every time. None is optional because a change feels small or urge
    **Follow a flow as its file is written**, every pass of it, in one fresh shell: QA does. When a stand-in in
    `tools/e2e/` answers otherwise than before, `git grep` the old answer in `docs/e2e/` too.
 8. **Commit one change**, with a message that says why. In the same commit, fix any doc the change makes untrue:
-   `CLAUDE.md` (its map is generated), `docs/working/`, `README.md`, `specs/README.md`, `docs/`. **A rule that changes is
+   `CLAUDE.md` (its map is generated), `docs/working/`, `README.md`, `specs/tla/<Name>.md`, `docs/`. **A rule that changes is
    changed everywhere at once**: `git grep` the old one's command and words, and give the decision that holds it a dated
    section, or write the one that replaces it. A change to what a user can do (a
    scenario in `specs/features`, an operation in the contract's catalog) says it in a commit message, in the user's words,
