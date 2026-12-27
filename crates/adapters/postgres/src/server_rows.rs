@@ -3,8 +3,9 @@
 use weft_domain::{Arch, BucketAway, Held, ServerId, ServerLabel, ServerRecord, Standing, TeamId};
 use weft_ports::ServerStoreError;
 
+use crate::connections::Connections;
 use crate::servers::unavailable;
-use crate::{corrupt, timestamp};
+use crate::{corrupt, readable, timestamp};
 
 /// The columns a server is read from, in `ServerRow`'s order.
 macro_rules! server_columns {
@@ -145,4 +146,24 @@ pub(crate) fn record(
         offline_since: offline.map(timestamp),
         bucket_away: away_since.zip(away_why).map(|(since, why)| BucketAway { since: timestamp(since), why }),
     })
+}
+
+/// Whose each server connected over SSH is, of `teams`, and its id: what `ServerStore::connection_ids_of` answers.
+pub(crate) async fn connection_ids_of(
+    pool: &Connections,
+    teams: &[TeamId],
+) -> Result<Vec<(TeamId, ServerId)>, ServerStoreError> {
+    let ids: Vec<&str> = teams.iter().map(TeamId::as_str).collect();
+    let rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT id, team FROM server_connections WHERE team = ANY($1) ORDER BY team COLLATE \"C\", id",
+    )
+    .bind(&ids)
+    .fetch_all(pool)
+    .await
+    .map_err(unavailable)?;
+    Ok(readable(rows, |(id, team)| {
+        let bad = |e: &dyn std::fmt::Display| corrupt("server_connections", e);
+        let team = TeamId::parse(&team).map_err(|e| bad(&e))?;
+        Ok::<_, String>((team, ServerId::parse(&id).map_err(|e| bad(&e))?))
+    }))
 }

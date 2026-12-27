@@ -58,6 +58,8 @@ pub enum KeySeen<'a> {
 ///   once, so servers added at once never pass it together; else it says why not.
 ///   `connections` lists a team's by id, and `connection` finds one of a team's; `disconnect` forgets one of a
 ///   team's, the key Weft made for it with it, and says whether there was one.
+///   `connection_ids_of` returns whose each connection of many teams is and its server's id, by team, then by id, a team
+///   named twice once, and no other team's. It is for counting them: one whose key or address does not read back is there.
 /// - `pin_host_key` keeps the key the server presented on its first SSH connection, which every later
 ///   connection is held to. Pinning a server that was never connected does nothing.
 /// - `swap_key` replaces the SSH key one of a team's connections holds with `to` (or none), only if it still
@@ -146,6 +148,21 @@ pub trait ServerStore: FigureStore {
         &self,
         team: &TeamId,
     ) -> impl Future<Output = Result<Vec<ServerConnection>, ServerStoreError>> + Send;
+
+    /// This reads each team's `connections`; a store that can answer in one read, of no key and no address, does so
+    /// instead.
+    fn connection_ids_of(
+        &self,
+        teams: &[TeamId],
+    ) -> impl Future<Output = Result<Vec<(TeamId, ServerId)>, ServerStoreError>> + Send {
+        async move {
+            let mut all = Vec::new();
+            for team in teams.iter().collect::<BTreeSet<_>>() {
+                all.extend(self.connections(team).await?.into_iter().map(|one| (one.team, one.id)));
+            }
+            Ok(all)
+        }
+    }
 
     fn connection(
         &self,

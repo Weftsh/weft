@@ -393,5 +393,7 @@ fn says_what_a_month_costs_in_words() {
 mod discounts;
 #[path = "free_gate_tests.rs"]
 mod free_gate;
+#[path = "billing_holding_tests.rs"]
+mod holding;
 #[path = "billing_standing_tests.rs"]
 mod standing;

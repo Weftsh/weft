@@ -8,7 +8,7 @@ use weft_ports::{Heartbeat, KeySeen, ServerStore, ServerStoreError};
 
 use crate::pool::megabytes;
 use crate::server_cap::one_more;
-use crate::server_rows::{ServerRow, record, server_columns};
+use crate::server_rows::{ServerRow, connection_ids_of, record, server_columns};
 use crate::{PgStores, corrupt, millis, readable, timestamp};
 
 pub(crate) fn unavailable(error: impl std::fmt::Display) -> ServerStoreError {
@@ -228,6 +228,10 @@ impl ServerStore for PgStores {
         .await
         .map_err(unavailable)?;
         Ok(readable(rows, connection))
+    }
+
+    async fn connection_ids_of(&self, teams: &[TeamId]) -> Result<Vec<(TeamId, ServerId)>, ServerStoreError> {
+        connection_ids_of(&self.pool, teams).await
     }
 
     async fn connection(
