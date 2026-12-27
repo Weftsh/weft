@@ -53,7 +53,7 @@ const LOOPS: [Row; 21] = [
     ("moves", [28, 28, 124], Some(1232)),
     ("servers' standing", [3, 3, 3], None),
     ("alerts", [1, 1, 1], None),
-    ("active teams", [20, 118, 92], Some(1234)),
+    ("active teams", [7, 7, 7], None),
     ("webhooks", [5, 5, 5], None),
     ("failover", [4, 4, 4], None),
     ("uptime", [8, 8, 8], None),

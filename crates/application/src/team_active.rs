@@ -2,10 +2,12 @@
 //! control plane looks, with no lock between them: a team's day is taken in the store in one step before anything is
 //! sent, so whoever took it sends, and nobody else that day.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
-use weft_domain::{EnvTarget, IdempotencyScope, KEY_KEPT_FOR, ServerId, Standing, TeamId};
+use weft_domain::{
+    EnvTarget, IdempotencyScope, KEY_KEPT_FOR, Project, ProjectId, ServerId, ServerRecord, TeamId, Timestamp,
+};
 use weft_ports::{
     AbuseStore, AbuseStoreError, BillingStore, BillingStoreError, Clock, DeploymentStore,
     DeploymentStoreError, IdempotencyStore, IdempotencyStoreError, ProjectStore, ProjectStoreError,
@@ -15,7 +17,7 @@ use weft_ports::{
 /// A server that has not called for this long runs nothing any more: one switched off keeps its apps' production.
 const CALLED_WITHIN: Duration = Duration::from_secs(24 * 3600);
 
-/// Why nothing is known of a team, or of any: it is looked at again the next time.
+/// Why nothing is known of any team, or one's day was not taken: they are looked at again the next time.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum TeamActiveError {
     #[error(transparent)]
@@ -33,7 +35,7 @@ pub enum TeamActiveError {
 }
 
 /// What an active team has.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Active {
     /// Its projects with something in production, on a server that still calls.
     pub live_apps: usize,
@@ -65,68 +67,78 @@ where
     I: IdempotencyStore,
     C: Clock + ?Sized,
 {
-    /// Every team that may be active: those with a project or something kept of a plan.
-    pub async fn teams(&self) -> Result<BTreeSet<TeamId>, TeamActiveError> {
-        let mut teams: BTreeSet<TeamId> = self.projects.all().await?.into_iter().map(|p| p.team).collect();
+    /// What each active team has whose day nobody took yet, for `take`: one read of each kind for every team, however many
+    /// there are. A team with no live app and no plan that is on is left out, and its day left for when it has one. That a
+    /// day is taken here only spares the asking; `take` alone decides.
+    pub async fn look(&self) -> Result<BTreeMap<TeamId, Active>, TeamActiveError> {
+        let projects = self.projects.all().await?;
+        let mut all: BTreeMap<TeamId, Active> = BTreeMap::new();
         if let Some(billing) = self.billing {
-            teams.extend(billing.billings().await?.into_iter().map(|b| b.team));
-        }
-        Ok(teams)
-    }
-
-    /// What `team` has, when it is active and nobody took its day before: whoever is given it says so, at once. `None`
-    /// for a team with no live app and no plan that is on, whose day is left for when it has one.
-    pub async fn claim(&self, team: &TeamId) -> Result<Option<Active>, TeamActiveError> {
-        let active = self.look(team).await?;
-        if active.live_apps == 0 && !active.paying {
-            return Ok(None);
-        }
-        let now = self.clock.now();
-        let (scope, key) = (IdempotencyScope::active_days(), format!("{team}/{}", now.date()));
-        let taken = self.claims.take(scope.as_str(), &key, "", now, now.minus(KEY_KEPT_FOR)).await?;
-        // An event carries the time it is sent: a day taken just before midnight is over by now, and the next has its own.
-        let still_today = self.clock.now().date() == now.date();
-        Ok((taken == Taken::Fresh && still_today).then_some(active))
-    }
-
-    async fn look(&self, team: &TeamId) -> Result<Active, TeamActiveError> {
-        let paying = match self.billing {
-            Some(billing) => billing.billing(team).await?.is_some_and(|b| b.standing.is_on()),
-            None => false,
-        };
-        let mut servers = self.servers.list(team).await?;
-        servers.retain(|server| server.standing != Standing::Retired);
-        let now = self.clock.now();
-        let calling: BTreeSet<&ServerId> =
-            servers.iter().filter(|s| now.since(s.last_seen) <= CALLED_WITHIN).map(|s| &s.id).collect();
-        let live_apps = self.live_apps(team, &calling).await?;
-        Ok(Active { live_apps, servers: servers.len(), paying })
-    }
-
-    /// The team's projects with something in production that is not taken down, where one of the servers `calling` has
-    /// it: the one it is placed on, or any for one placed nowhere.
-    async fn live_apps(
-        &self,
-        team: &TeamId,
-        calling: &BTreeSet<&ServerId>,
-    ) -> Result<usize, TeamActiveError> {
-        let projects: Vec<_> = self.projects.list(team).await?.into_iter().map(|p| p.id).collect();
-        let placements = self.servers.placements_of(&projects).await?;
-        let taken_down = self.reports.taken_down_of(&projects).await?;
-        let mut live = 0;
-        for project in &projects {
-            let placed =
-                placements.iter().find(|p| p.project == *project && p.environment == EnvTarget::Production);
-            let runs = placed.map_or(!calling.is_empty(), |p| calling.contains(&p.server));
-            if runs
-                && !taken_down.iter().any(|t| t.project == *project)
-                && self.deployments.alias(project).await?.current().is_some()
-            {
-                live += 1;
+            for on in billing.billings().await?.into_iter().filter(|b| b.standing.is_on()) {
+                all.entry(on.team).or_default().paying = true;
             }
         }
-        Ok(live)
+        let servers = self.servers.fleet(Timestamp::from_millis(0)).await?;
+        let now = self.clock.now();
+        for project in self.live(&projects, &servers, now).await? {
+            all.entry(project.team.clone()).or_default().live_apps += 1;
+        }
+        for server in &servers {
+            if let Some(active) = all.get_mut(&server.team) {
+                active.servers += 1;
+            }
+        }
+        let days: Vec<String> = all.keys().map(|team| day_of(team, now)).collect();
+        let scope = IdempotencyScope::active_days();
+        let taken = self.claims.taken(scope.as_str(), &days, now.minus(KEY_KEPT_FOR)).await?;
+        all.retain(|team, _| !taken.contains(&day_of(team, now)));
+        Ok(all)
     }
+
+    /// Takes the day of `team`, which `look` found active: whether nobody had before, and whoever is told so says it, at
+    /// once.
+    pub async fn take(&self, team: &TeamId) -> Result<bool, TeamActiveError> {
+        let now = self.clock.now();
+        let (scope, day) = (IdempotencyScope::active_days(), day_of(team, now));
+        let taken = self.claims.take(scope.as_str(), &day, "", now, now.minus(KEY_KEPT_FOR)).await?;
+        // An event carries the time it is sent: a day taken just before midnight is over by now, and the next has its own.
+        let still_today = self.clock.now().date() == now.date();
+        Ok(taken == Taken::Fresh && still_today)
+    }
+
+    /// Those of `projects` with something in production that is not taken down, where one of their own team's `servers`
+    /// that still call has it: the one it is placed on, or any for one placed nowhere.
+    async fn live<'p>(
+        &self,
+        projects: &'p [Project],
+        servers: &[ServerRecord],
+        now: Timestamp,
+    ) -> Result<Vec<&'p Project>, TeamActiveError> {
+        let ids: Vec<ProjectId> = projects.iter().map(|project| project.id.clone()).collect();
+        let placements = self.servers.placements_of(&ids).await?;
+        let placed: BTreeMap<&ProjectId, &ServerId> = placements
+            .iter()
+            .filter(|p| p.environment == EnvTarget::Production)
+            .map(|p| (&p.project, &p.server))
+            .collect();
+        let taken_down = self.reports.taken_down_of(&ids).await?;
+        let taken_down: BTreeSet<&ProjectId> = taken_down.iter().map(|t| &t.project).collect();
+        let serving = self.deployments.in_production(&ids).await?;
+        let calling = || servers.iter().filter(|s| now.since(s.last_seen) <= CALLED_WITHIN);
+        let on: BTreeSet<(&TeamId, &ServerId)> = calling().map(|s| (&s.team, &s.id)).collect();
+        let anywhere: BTreeSet<&TeamId> = calling().map(|s| &s.team).collect();
+        let runs = |project: &Project| match placed.get(&project.id) {
+            Some(server) => on.contains(&(&project.team, *server)),
+            None => anywhere.contains(&project.team),
+        };
+        let live = |p: &&Project| serving.contains(&p.id) && !taken_down.contains(&p.id) && runs(p);
+        Ok(projects.iter().filter(live).collect())
+    }
+}
+
+/// The key `team`'s day at `at` is taken under.
+fn day_of(team: &TeamId, at: Timestamp) -> String {
+    format!("{team}/{}", at.date())
 }
 
 #[cfg(test)]
