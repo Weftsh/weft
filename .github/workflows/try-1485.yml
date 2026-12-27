@@ -2,7 +2,7 @@
 name: Try 1485
 on:
   push:
-    branches: [claude/issue-1485-try-on-runner]
+    branches: [claude/issue-1485-try-names]
 permissions:
   contents: read
 jobs:
@@ -38,30 +38,6 @@ jobs:
       - name: Names for the addresses
         if: always()
         run: |
-          v=$(google-chrome --version | grep -oE '[0-9.]+' | head -1); echo "$v"
-          curl -sSfL -o s.zip "https://edgedl.me.gvt1.com/chrome/linux/symbols/google-chrome-debug-info-linux64-$v.zip" && ls -la s.zip && unzip -q s.zip -d s && find s -type f | xargs ls -la
-          f=$(find s -type f -name 'chrome*' -size +100M | head -1); readelf -n "$f" | grep Build; readelf -n /opt/google/chrome/chrome | grep Build
-          which addr2line llvm-symbolizer; ls /usr/bin/llvm-symbolizer* || true
-          grep -oE 'chrome\+0x[0-9a-f]+' web/dashboard/said.txt | sort -u | sed 's/chrome+//' > at.txt; wc -l at.txt
-          s=$(ls /usr/bin/llvm-symbolizer* | head -1); grep '^threads: renderer [0-9]* chrome:' web/dashboard/said.txt | while read -r l; do echo "== ${l:0:60}"; echo "$l" | grep -oE 'chrome\+0x[0-9a-f]+' | sed 's/chrome+//' | "$s" --obj="$f" --no-inlines --functions=short | grep -v '^$' | paste - - | head -40; done
-  hang:
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix: { n: [1, 2, 3, 4, 5, 6, 7, 8] }
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        with: { persist-credentials: false }
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with: { shared-key: ci-dashboard, save-if: false }
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with: { node-version-file: web/.node-version }
-      - run: cargo build -q -p weft-control-plane & corepack enable && cd web && pnpm install --frozen-lockfile | tail -2 && cd dashboard && pnpm build | tail -2 && wait $!
-      - name: Load and resize, three side by side
-        env: { CHROME_PATH: /usr/bin/google-chrome }
-        run: |
-          cd web/dashboard && npx bddgen
-          for s in 1 2 3; do WEFT_TEST_SHARD=$s npx playwright test --timeout 130000 --repeat-each 12 --grep "Slowest bars" > ../../l$s 2>&1 & done; wait
-          cd ../..; grep -hE 'TRIED|What the browser|^  (version|browser|page|processes|threads):|passed|failed' l1 l2 l3
-          awk '/TRIED/ {l+=$2; r+=$4} END {print "TOTAL", l, "loads", r, "resizes"}' l1 l2 l3
+          v=$(google-chrome --version | grep -oE '[0-9.]+' | head -1)
+          curl -sSfLO "https://edgedl.me.gvt1.com/chrome/linux/symbols/google-chrome-debug-info-linux64-$v.zip" && unzip -qj google-chrome-debug-info-linux64-$v.zip debug-info/chrome.debug
+          grep -E '^threads: (renderer|gpu-process) [0-9]* chrome' web/dashboard/said.txt | while read -r l; do echo "== ${l:0:70}"; time (grep -o 'chrome+0x[0-9a-f]*' <<<"$l" | cut -d+ -f2 | xargs addr2line -Cfse chrome.debug | paste - - | cut -c1-170); done
