@@ -1,5 +1,6 @@
-//! `IdempotencyStore` on Postgres (decision 0031). Taking a key is `INSERT … ON CONFLICT DO NOTHING`: of any
-//! number of requests racing for a free key, the one whose row went in has it (`specs/tla/Idempotency.tla`).
+//! `IdempotencyStore` on Postgres (decision 0031). Taking a key is one `INSERT … ON CONFLICT DO UPDATE`,
+//! which changes the row there only where it has expired: of any number of requests racing for a free key, the one whose
+//! row went in has it (`specs/tla/Idempotency.tla`).
 
 use std::collections::BTreeSet;
 
@@ -21,25 +22,27 @@ impl IdempotencyStore for PgStores {
         now: Timestamp,
         expired_before: Timestamp,
     ) -> Result<Taken, IdempotencyStoreError> {
-        // This caller's expired records go first, the key's own among them, so an old key is free again.
-        sqlx::query("DELETE FROM idempotency_keys WHERE scope = $1 AND taken_at < $2")
-            .bind(scope)
-            .bind(millis(expired_before))
-            .execute(&self.pool)
-            .await
-            .map_err(unavailable)?;
-        let inserted = sqlx::query(
-            "INSERT INTO idempotency_keys (scope, key, fingerprint, taken_at) VALUES ($1, $2, $3, $4) \
-             ON CONFLICT DO NOTHING",
+        // The key first, and only then the caller's other expired records, but for those another request holds: a
+        // statement that waited for one of those while it held its own could wait for one that waits for it.
+        let taken: i64 = sqlx::query_scalar(
+            "WITH taken AS (INSERT INTO idempotency_keys AS held (scope, key, fingerprint, taken_at) \
+             VALUES ($1, $2, $3, $4) ON CONFLICT (scope, key) DO UPDATE SET fingerprint = excluded.fingerprint, \
+             taken_at = excluded.taken_at, status = NULL, body = NULL WHERE held.taken_at < $5 RETURNING 1), \
+             expired AS MATERIALIZED (SELECT key AS expired_key FROM idempotency_keys \
+             WHERE (SELECT count(*) FROM taken) >= 0 AND scope = $1 AND taken_at < $5 AND key <> $2 \
+             FOR UPDATE SKIP LOCKED), \
+             tidied AS (DELETE FROM idempotency_keys USING expired WHERE scope = $1 AND key = expired_key) \
+             SELECT count(*) FROM taken",
         )
         .bind(scope)
         .bind(key)
         .bind(fingerprint)
         .bind(millis(now))
-        .execute(&self.pool)
+        .bind(millis(expired_before))
+        .fetch_one(&self.pool)
         .await
         .map_err(unavailable)?;
-        if inserted.rows_affected() == 1 {
+        if taken == 1 {
             return Ok(Taken::Fresh);
         }
         let row: Option<(String, Option<i32>, Option<Vec<u8>>)> = sqlx::query_as(

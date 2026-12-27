@@ -2,6 +2,8 @@
 
 use super::*;
 
+#[path = "tests_idempotency.rs"]
+mod idempotency_races;
 #[path = "tests_marketplace.rs"]
 mod marketplace_races;
 

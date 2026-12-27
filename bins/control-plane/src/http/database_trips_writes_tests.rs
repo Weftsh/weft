@@ -57,7 +57,7 @@ pub(super) const WRITES: &[Write] = &[
     // Production moves to a build that is there.
     (PROMOTE, (Method::Post, "/v1/projects/{name}/deployments/{id}/promote"), 5, 5),
     // Beside the promote's own: the key taken, and the answer kept under it.
-    (KEYED, (Method::Post, "/v1/projects/{name}/deployments/{id}/promote"), 3, 3),
+    (KEYED, (Method::Post, "/v1/projects/{name}/deployments/{id}/promote"), 2, 2),
     // Its commit is built again as production's (decision 0248), so this queues a build.
     (PROMOTE_PREVIEW, (Method::Post, "/v1/projects/{name}/deployments/{id}/promote"), 16, 16),
     // Production moves back to what it served before.
