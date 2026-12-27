@@ -70,8 +70,7 @@ impl ReadRouting for InMemory {
     ) -> Result<RoutingRead, String> {
         let places = places(state, team).await?;
         let openers = openers(state, team).await?;
-        let ids: Vec<ProjectId> = places.projects.iter().map(|project| project.id.clone()).collect();
-        let serving = serving(state, team, &ids, words).await?;
+        let serving = serving(state, team, &places, words).await?;
         Ok(RoutingRead { places, openers, serving })
     }
 
