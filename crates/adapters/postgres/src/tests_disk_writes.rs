@@ -1,4 +1,5 @@
-//! Reports of what apps wrote to disk, kept at the same moment: real concurrency, which the fake cannot show.
+//! Reports of what apps wrote to disk, kept at the same moment: real concurrency, which the fake cannot show
+//! (`specs/tla/DiskReports.tla`: `NeverBothWait`, `Whole`).
 
 use std::sync::Arc;
 use std::time::Duration;

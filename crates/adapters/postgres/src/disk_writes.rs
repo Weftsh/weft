@@ -15,7 +15,7 @@ fn signed(value: u64) -> i64 {
 
 /// Takes back what `$1` said of the revisions it now measured with nothing written, which are those with no writes in
 /// `$4`. It first holds the rows of all it names, in one order, those `KEEP` writes too: of two reports of one server at
-/// once, the second waits at the first row they share and holds none the first goes on to.
+/// once, the second waits at the first row they share and holds none the first goes on to (`specs/tla/DiskReports.tla`).
 const TAKE_BACK: &str = "WITH held AS MATERIALIZED (\
          SELECT d.project, d.revision, m.writes FROM disk_writes d \
          JOIN UNNEST($2::text[], $3::text[], $4::text[]) AS m (project, revision, writes) \
