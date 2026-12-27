@@ -2,8 +2,8 @@
 //! a promote show of it meanwhile, and the line of the activity log when the server could not build it.
 
 use weft_contracts::{DeploymentView, MovingOverView, RunsOnView};
-use weft_domain::{Activity, EnvTarget, Project, ProjectId, Revision, ServerApps, ServerId, TeamId};
-use weft_ports::{ActivityStore, Clock, ServerStore};
+use weft_domain::{Activity, EnvTarget, Placement, ProjectId, Revision, ServerApps, ServerId, TeamId};
+use weft_ports::{ActivityStore, Clock};
 
 use super::agent::unavailable;
 use super::failure::Failure;
@@ -26,27 +26,22 @@ pub(super) fn of_production(
 }
 
 /// Puts on `view`, the answer to pointing production at `moved`, what is known of production's server, which may not
-/// serve it yet. Its own word that it serves it, or serves another in its place, says all there is. Where it said
-/// neither, nobody has said whether its build is still there (`switching`): the server removes builds to keep room on its
-/// disk, and production may have moved to it since.
-pub(super) async fn pointed<S: Stores>(
-    state: &AppState<S>,
-    project: &Project,
+/// serve it yet, by where the team's apps are `placed` and its servers' fresh `words`. Its own word that it serves it, or
+/// serves another in its place, says all there is. Where it said neither, nobody has said whether its build is still
+/// there (`switching`): the server removes builds to keep room on its disk, and production may have moved to it since.
+pub(super) fn pointed(
+    placed: &[Placement],
+    words: &[ServerApps],
     moved: &Revision,
     view: &mut DeploymentView,
-) -> Result<(), Failure> {
-    if view.moving_over.is_some() {
-        return Ok(());
+) {
+    let project = &moved.project;
+    let home = placed.iter().find(|p| p.project == *project && p.environment == EnvTarget::Production);
+    if let (None, Some(Placement { server, .. })) = (&view.moving_over, home)
+        && !serves(words, server, project, moved.id.as_str())
+    {
+        view.switching = Some(server.to_string());
     }
-    let placed = state.servers.placements_of(std::slice::from_ref(&project.id)).await.map_err(unavailable)?;
-    let home = placed.iter().find(|p| p.environment == EnvTarget::Production).map(|p| &p.server);
-    let Some(home) = home else { return Ok(()) };
-    // Words that cannot be read are words not said: then nobody has said that it serves it.
-    let words = super::app_states::fresh(state, &project.team).await.unwrap_or_default();
-    if !serves(&words, home, &project.id, moved.id.as_str()) {
-        view.switching = Some(home.to_string());
-    }
-    Ok(())
 }
 
 /// Whether `server` last said it serves `revision` of `project`.

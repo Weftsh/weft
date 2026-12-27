@@ -7,10 +7,10 @@ own step, `remove_branch` of `crates/ports/src/deployments.rs`, and the routing 
 `crates/testkit/src/deployment_store_removed.rs` for the fake and Postgres, and by `tests_removed.rs` on Postgres beside
 other writers; a person's or an agent's request, which reads the newest and removes up to it (`remove_preview` of
 `crates/application/src/previews_removing.rs`), held to it by `previews_removing_tests.rs`, with a deploy after each of
-its reads; and what a promote, a rollback and a build that ends make of a removed deployment (`promotable` and
-`go_live_if_newest` of `crates/application/src/deployments.rs`), held to it by `deployments_removed_tests.rs`, with a
-removal after each of their reads, and by `builds_removed_tests.rs`; and GitHub's deletions, pushes and changed
-variables with the pass 7 days on (`crates/ports/src/deleted_branches.rs`,
+its reads; and what a promote, a rollback and a build that ends make of a removed deployment (`promotable` of
+`crates/application/src/promoting.rs`, `go_live_if_newest` of `deployments.rs`), held to it by
+`deployments_removed_tests.rs`, with a removal after each of their reads, and by `builds_removed_tests.rs`; and GitHub's
+deletions, pushes and changed variables with the pass 7 days on (`crates/ports/src/deleted_branches.rs`,
 `bins/control-plane/src/http/github_deleted.rs`, `bins/control-plane/src/deleted_branches.rs`), held to it by
 `crates/testkit/src/deleted_branches.rs` for the fake and Postgres, by `tests_deleted_branches.rs` on Postgres beside
 pushes and other control planes, and by `github_deleted_tests.rs`; and the bucket's passes
