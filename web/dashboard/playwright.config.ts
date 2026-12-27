@@ -20,6 +20,8 @@ import { join } from "node:path";
 import { defineConfig } from "@playwright/test";
 import { defineBddConfig } from "playwright-bdd";
 
+import { CHROME_ARGS } from "./tests/chrome-args.ts";
+
 // Which shard of the run this is (tests/shards.mjs): each has its control planes and stand-ins on ports of its own,
 // twenty up from the last, and its own folder for what Playwright writes.
 const SHARD = Number(process.env.WEFT_TEST_SHARD ?? "1");
@@ -118,7 +120,7 @@ export default defineConfig({
     trace: "off",
     launchOptions: {
       executablePath: process.env.CHROME_PATH || undefined,
-      args: ["--no-sandbox", `--remote-debugging-port=${CHROME}`],
+      args: [...CHROME_ARGS, `--remote-debugging-port=${CHROME}`],
     },
   },
   webServer: [
