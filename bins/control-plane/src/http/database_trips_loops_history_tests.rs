@@ -17,6 +17,10 @@ const GROWS: [(&str, &[u32]); 0] = [];
 /// How many deployments each project made before the one it serves: a short history, and a long one. The short one is long
 /// enough that Postgres reads a few deployments of each project through an index with both. With 10 all of them are 16
 /// pages, and it read those instead: a right read was 16 blocks, then 302, and refused. With 200 one of two a project was.
+///
+/// They have a limit of their own: a right read by primary key of four or more deployments of every project is refused too
+/// (581 blocks, then 1,206), though it does not go through every deployment. No loop makes one today. The way out for one
+/// that does is longer `HISTORIES`, with that read added to `KNOWN` as one that is not refused.
 const HISTORIES: [u32; 2] = [400, 1600];
 
 /// A statement no loop makes, asked beside them.
