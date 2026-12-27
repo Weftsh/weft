@@ -21,7 +21,7 @@ struct State {
     endpoints: BTreeMap<(TeamId, WebhookEndpointId), WebhookEndpoint>,
     /// Those a test has made unreadable.
     unreadable: BTreeSet<WebhookEndpointId>,
-    /// Whether a test has the store fail as a message is queued.
+    /// Whether a test has the store fail as a message is queued or looked for.
     refusing: bool,
     deliveries: Vec<WebhookDelivery>,
     next_id: i64,
@@ -40,7 +40,8 @@ impl MemoryWebhooks {
         lock(&self.state).unreadable.insert(id.clone());
     }
 
-    /// Has every message queued from now on refused, as by a store out of reach, or, with `false`, taken again.
+    /// Has every message queued from now on refused, and what is missing not read, as by a store out of reach, or, with
+    /// `false`, taken and read again.
     pub fn refuse_messages(&self, refuse: bool) {
         lock(&self.state).refusing = refuse;
     }
@@ -294,6 +295,26 @@ impl WebhookStore for MemoryWebhooks {
         event: WebhookEventType,
     ) -> Result<Vec<WebhookEndpoint>, WebhookStoreError> {
         Ok(self.list(team).await?.into_iter().filter(|endpoint| endpoint.listens_for(event)).collect())
+    }
+
+    async fn missing(
+        &self,
+        event: WebhookEventType,
+        told: &[(&TeamId, &str)],
+    ) -> Result<Vec<(usize, WebhookEndpoint)>, WebhookStoreError> {
+        let mut missing = Vec::new();
+        for (place, (team, msg_id)) in told.iter().enumerate() {
+            let listening = self.listening(team, event).await?;
+            let state = lock(&self.state);
+            if state.refusing {
+                return Err(WebhookStoreError::Unavailable("connection reset".into()));
+            }
+            let has = |hook: &WebhookEndpoint| {
+                state.deliveries.iter().any(|row| row.endpoint_id == hook.id && row.msg_id == *msg_id)
+            };
+            missing.extend(listening.into_iter().filter(|hook| !has(hook)).map(|hook| (place, hook)));
+        }
+        Ok(missing)
     }
 }
 

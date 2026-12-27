@@ -8,7 +8,10 @@ use tokio::sync::watch;
 use weft_adapter_fakes::{ManualClock, MemoryDns};
 use weft_application::{LookedAfter, NewProject, Rereads};
 use weft_domain::billing::quantity;
-use weft_domain::{AgentReport, CloudKind, Found, PlanStanding, ProjectSlug, TeamBilling, TeamId, Timestamp};
+use weft_domain::{
+    AgentReport, CloudKind, Found, PlanStanding, ProjectSlug, TeamBilling, TeamId, Timestamp,
+    WebhookEventType,
+};
 use weft_ports::{Clock as _, ServerStore as _, UptimeProbe};
 use weft_testkit::billing_store::save;
 
@@ -227,6 +230,41 @@ impl World {
             other => panic!("say here what a pass of the {other} loop is"),
         }
     }
+}
+
+/// What a look at the servers makes for two teams of `each`, whose webhooks have the event of every one that is offline,
+/// and how many of a team's are.
+async fn a_look_with_all_told(each: usize) -> (Counted, usize) {
+    const LOOK: &str = "servers' standing";
+    let mut world = World::of(2, each).await;
+    world.becomes(Now::of(LOOK)).await;
+    let (state, mut hooks) = (&world.state, Vec::new());
+    for login in world.logins {
+        let (team, offline) = (team(login), [WebhookEventType::ServerOffline]);
+        let made = state.hooks().create(&team, "https://hooks.example.com/weft", &offline, true).await;
+        hooks.push((team, made.unwrap().endpoint.id));
+    }
+    let queued = async || {
+        let mut queued = Vec::new();
+        for (team, hook) in &hooks {
+            queued.push(state.hooks().deliveries(team, hook).await.unwrap().len());
+        }
+        queued
+    };
+    world.pass(LOOK).await;
+    let told = queued().await;
+    assert_eq!(told[0], told[1], "as many of each team's");
+    let made = world.count(LOOK).await;
+    assert_eq!(queued().await, told, "a later look has nothing to add");
+    (made, told[0])
+}
+
+/// Each offline server cost a transaction for each webhook, every half minute for an hour, that found the event there.
+#[tokio::test]
+async fn a_look_whose_webhooks_have_every_event_costs_the_same_for_ten_servers_as_for_one() {
+    let (few, many) = tokio::join!(a_look_with_all_told(1), a_look_with_all_told(10));
+    assert!(few.1 >= 1 && many.1 >= few.1 + 9, "{} and {} offline", few.1, many.1);
+    assert_eq!(many.0.trips.len(), few.0.trips.len(), "{:?}", many.0.trips);
 }
 
 /// Whether `trip` is a check's claim of its minute (`UptimeStore::claim`), which is all that a check does once the minute

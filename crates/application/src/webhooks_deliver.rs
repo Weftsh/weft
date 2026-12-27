@@ -9,17 +9,25 @@ use std::task::{Context, Poll};
 use weft_domain::{
     MOST_WEBHOOK_DELIVERIES_WAITING, TeamId, Timestamp, WEBHOOK_GIVE_UP_AFTER, WEBHOOK_ID_HEADER,
     WEBHOOK_LEASE, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER, WebhookDelivery, WebhookDeliveryEnd,
-    WebhookEventType, event_payload, msg_id_fits, v1_signature_header, webhook_retry_after,
+    WebhookEndpoint, WebhookEventType, event_payload, msg_id_fits, v1_signature_header, webhook_retry_after,
 };
 use weft_ports::{
     Clock, Ids, Sealer, WebhookMessage, WebhookPostError, WebhookPoster, WebhookQueued, WebhookSigner,
-    WebhookStore,
+    WebhookStore, WebhookStoreError,
 };
 
 use super::{Webhooks, WebhooksError, secret_context};
 
 /// How many deliveries one pass claims, and POSTs at once.
 pub(super) const PER_PASS: usize = 20;
+
+/// Something that happened to `team`, for its webhooks: `about` is what it happened to, `data_json` a JSON object.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Happened {
+    pub team: TeamId,
+    pub about: String,
+    pub data_json: String,
+}
 
 /// What a pass over the outbox did.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -78,21 +86,61 @@ where
         if !msg_id_fits(&msg_id) {
             return Err(WebhooksError::Id(format!("`{msg_id}` cannot be a webhook id")));
         }
-        let at = self.clock.now();
-        let payload = event_payload(event, at, data_json);
-        let message = WebhookMessage { event, msg_id: &msg_id, payload: &payload, due: at };
         let (mut queued, mut failed) = (0, None);
         for endpoint in self.store.listening(team, event).await? {
-            match self.store.enqueue(team, &endpoint.id, &message, MOST_WEBHOOK_DELIVERIES_WAITING).await {
-                Ok(WebhookQueued::Queued(_)) => queued += 1,
-                Ok(WebhookQueued::Already | WebhookQueued::Gone) => {}
-                Ok(WebhookQueued::Full) => {
-                    tracing::warn!(webhook = %endpoint.id, %event, "not queued: too many wait for it already");
-                }
+            match self.queue(&endpoint, event, &msg_id, data_json).await {
+                Ok(new) => queued += usize::from(new),
                 Err(error) => failed = failed.or(Some(error)),
             }
         }
         failed.map_or(Ok(queued), |error| Err(error.into()))
+    }
+
+    /// `emit` for all that `happened`, to whichever teams, with one read of which endpoints miss what: told again of what
+    /// every endpoint has, it asks no more of the store, however much that is. Nothing that cannot be queued holds up the
+    /// rest: the first failure is answered once all were tried.
+    pub async fn emit_missing(
+        &self,
+        event: WebhookEventType,
+        happened: &[Happened],
+    ) -> Result<usize, WebhooksError> {
+        let ids: Vec<_> = happened.iter().map(|one| event.message_id(&one.about)).collect();
+        let (fit, unfit): (Vec<_>, Vec<_>) = happened.iter().zip(&ids).partition(|(_, id)| msg_id_fits(id));
+        let mut failed =
+            unfit.first().map(|(_, id)| WebhooksError::Id(format!("`{id}` cannot be a webhook id")));
+        let told: Vec<_> = fit.iter().map(|(one, id)| (&one.team, id.as_str())).collect();
+        let mut queued = 0;
+        for (place, endpoint) in self.store.missing(event, &told).await? {
+            let Some((one, msg_id)) = fit.get(place) else { continue };
+            match self.queue(&endpoint, event, msg_id, &one.data_json).await {
+                Ok(new) => queued += usize::from(new),
+                Err(error) => failed = failed.or(Some(error.into())),
+            }
+        }
+        failed.map_or(Ok(queued), Err)
+    }
+
+    /// Queues `endpoint` the event `msg_id`, and says whether it did: not where it has it already or was removed, nor,
+    /// which is logged, where too many wait for it.
+    async fn queue(
+        &self,
+        endpoint: &WebhookEndpoint,
+        event: WebhookEventType,
+        msg_id: &str,
+        data_json: &str,
+    ) -> Result<bool, WebhookStoreError> {
+        let due = self.clock.now();
+        let payload = event_payload(event, due, data_json);
+        let message = WebhookMessage { event, msg_id, payload: &payload, due };
+        let most = MOST_WEBHOOK_DELIVERIES_WAITING;
+        match self.store.enqueue(&endpoint.team, &endpoint.id, &message, most).await? {
+            WebhookQueued::Queued(_) => return Ok(true),
+            WebhookQueued::Already | WebhookQueued::Gone => {}
+            WebhookQueued::Full => {
+                tracing::warn!(webhook = %endpoint.id, %event, "not queued: too many wait for it already");
+            }
+        }
+        Ok(false)
     }
 
     /// Takes up to `PER_PASS` deliveries that are due, the teams in turn, and POSTs them at once, each under its own
