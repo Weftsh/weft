@@ -85,7 +85,26 @@ team's waiting, past their minute where there were enough.
 
 - **64 of a team's productions are checked together, and 500 of every team's** (`bins/control-plane/src/uptime.rs`), so a
   team's silent ones are what its own wait for and nobody else's.
-- **A check starts within the first 49 seconds of its minute or waits for the next**, so a pass always ends before the
-  next is due. A team with more than some 320 productions that all fail to answer has each checked every second minute or
-  so rather than every minute: those a minute had no time for come first in the next. The control plane's log says how
-  many there were.
+- **A check starts only while it can still be kept before the next minute** (the next section says how that is reckoned),
+  so a pass always ends before the next is due. Those a minute had no time for come first in the next, and the control
+  plane's log says how many there were.
+
+## Changed 27 December 2026: a pass takes two of the database's connections
+
+Each check asked the pool to claim its minute and to keep its result, up to 500 at once. A pass over 30 productions had all
+ten connections there are, and with the database 70 ms away an answer of 75 ms then took up to two seconds, once a minute.
+
+- **A pass has two places, each one connection, and one where the control plane may open fewer than ten**
+  (`UptimePlaces` in `uptime_places.rs`): what it reads first, each claim, and each keep takes one. None is held while DNS or
+  a production is asked, so the checks go on side by side as before. A place is free again once its connection is back in
+  the pool (`on_one_connection` in `weft-adapter-postgres`), which is a trip after its last answer.
+- **What was found goes before what is still to be claimed.** Places are given in the order asked, and one claim at a time
+  asks for one, so a result waits for one claim and never for all that are due.
+- **A check is claimed only while the ten seconds it may take, and then keeping it and all that are under way, fit into
+  the pass's 58 seconds.** A keep is reckoned as the longest of this pass, and never as less than one that tells a team,
+  which is twelve claims (`TELLING`, held by a test) by what a claim took in this pass. Nobody knows before a check is made
+  whether it finds an outage. One that does not fit is not claimed, so another control plane may still take it.
+- **How much that is**, measured with the database 70 ms a trip away: some 310 productions a minute that answer, or 90 where
+  each is checked for the first time ever, or 50 outages told. At 5 ms, all of 500.
+- **The sign that two are too few** is the log's line `no time this minute for some productions: first in the next`, with
+  how many. Claiming many minutes in one statement comes before a third place.
