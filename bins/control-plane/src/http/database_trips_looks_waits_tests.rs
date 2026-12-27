@@ -127,7 +127,7 @@ async fn a_build_that_waits_in_one_team_costs_the_servers_of_another_no_statemen
     assert_eq!(theirs.trips, none.trips);
     a_preview(&deploying, "octocat").await;
     let ours = costs(&relay, &agent).await;
-    let mut more = ours.trips.clone();
+    let mut more = ours.trips;
     for trip in &none.trips {
         more.remove(more.iter().position(|its| its == trip).unwrap());
     }
