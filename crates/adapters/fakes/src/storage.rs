@@ -21,6 +21,13 @@ impl MemoryStorage {
     pub fn fail(&self, failing: bool) {
         self.failing.store(failing, Ordering::Relaxed);
     }
+
+    fn reached(&self) -> Result<(), StorageStoreError> {
+        if self.failing.load(Ordering::Relaxed) {
+            return Err(StorageStoreError::Unavailable("the connection was lost".to_owned()));
+        }
+        Ok(())
+    }
 }
 
 impl StorageStore for MemoryStorage {
@@ -30,9 +37,7 @@ impl StorageStore for MemoryStorage {
     }
 
     async fn connection(&self, team: &TeamId) -> Result<Option<StorageConnection>, StorageStoreError> {
-        if self.failing.load(Ordering::Relaxed) {
-            return Err(StorageStoreError::Unavailable("the connection was lost".to_owned()));
-        }
+        self.reached()?;
         Ok(lock(&self.connections).get(team).cloned())
     }
 
@@ -41,6 +46,7 @@ impl StorageStore for MemoryStorage {
     }
 
     async fn connected(&self) -> Result<Vec<TeamId>, StorageStoreError> {
+        self.reached()?;
         Ok(lock(&self.connections).keys().cloned().collect())
     }
 }
