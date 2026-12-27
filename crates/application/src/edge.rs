@@ -310,8 +310,7 @@ where
         let held = self.servers.lock_edge(self.team).await?;
         let given = match provider.delete_address(token, &edge.address_id).await {
             Ok(()) | Err(ProviderError::NotFound(_)) => {
-                // conditional-write-dropped: refused when another pass forgot it first: the address is
-                // given back either way.
+                // conditional-write-dropped: already forgotten at this revision; the address is gone either way
                 self.servers.forget_edge(self.team, edge.revision).await.map(|_| ()).map_err(EdgeError::from)
             }
             Err(error) => Err(EdgeError::Provider { kind: edge.cloud.as_str(), error }),
