@@ -3,7 +3,7 @@
 import crypto from "node:crypto";
 import { api, ask, CP, equal, titled, write } from "./lib.mjs";
 
-const BACK = "http://127.0.0.1:50123/callback";
+const BACK = "http://127.0.0.1:13123/callback";
 export const HELLO = { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "walk", version: "1" } } };
 
 /** A message to /v1/mcp, or `at`: with `token`, or as nobody. */

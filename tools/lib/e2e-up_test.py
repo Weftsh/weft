@@ -163,12 +163,12 @@ class Up(unittest.TestCase):
     def test_every_port_it_starts_something_on_is_looked_at(self):
         """A stand-in added to up.sh and not to its ports would find its port taken, and go without a word."""
         started = set(re.findall(r"\.mjs (\d{4,5})\b(?: (\d{4,5})\b)?", UP))
-        looked = {port for pair in started for port in pair if port} - {"55432"}
+        looked = {port for pair in started for port in pair if port} - {"13432"}
         looked |= set(re.findall(r"(?:WEFT_LISTEN|WEFT_DNS_LISTEN)=127\.0\.0\.1:(\d+)", UP))
         self.assertGreater(len(looked), 9)
         self.assertLessEqual(looked, set(self.ports))
-        self.assertNotIn("55432", self.ports)
-        asked_for = {self.ports[port] for port in ("4706", "4707", "14000", "55433")}
+        self.assertNotIn("13432", self.ports)
+        asked_for = {self.ports[port] for port in ("4706", "4707", "14000", "13433")}
         holders = [socket.create_server(("127.0.0.1", int(port))) for port in asked_for]
         said = self.up(code=1, **ALL)
         self.up()
@@ -226,6 +226,37 @@ class Up(unittest.TestCase):
         self.assertIn(f"{self.tree}/tools/factory/stack.sh up", said)
         self.assertRegex(said, rf"pg_ctl -D {self.pg}/data .*stop")
 
+    def test_a_postgres_that_does_not_start_is_said_and_nothing_else_starts(self):
+        said_by_postgres = 'could not bind IPv4 address "127.0.0.1": Address already in use'
+        self.program(self.tmp / "bin/runuser", f"""case "$*" in
+  *" status") exit 3 ;;
+  *" start") echo '{said_by_postgres}' >{self.pg}/log; echo "pg_ctl: could not start server" >&2; exit 1 ;;
+esac
+""")
+        said = self.up(code=1, **ALL)
+        self.assertNotIn("nohup", self.ran.read_text())
+        self.assertIn(said_by_postgres, said)
+        self.assertRegex(said.splitlines()[-1], "^Not started: .*Postgres.* Next: ")
+
+    def test_a_postgres_that_an_older_tree_started_moves_to_this_ones_port_with_its_data(self):
+        """Else `stack.sh up --keep-data` on what another commit left asks a port where nobody listens."""
+        (self.e2e / "secret-key").write_text("made before")
+        for port, moves in (("55432", True), (re.search(r"DB_PORT=(\d+)", UP)[1], False)):
+            with self.subTest(port=port):
+                (self.pg / "data").mkdir(parents=True, exist_ok=True)
+                pid = self.pg / "data/postmaster.pid"
+                pid.write_text(f"1\n{self.pg}/data\n1\n{port}\n{self.pg}\n127.0.0.1\n")
+                self.program(self.tmp / "bin/runuser", f"""case "$*" in
+  *" status") exec test -e {pid} ;;
+  *" stop") rm {pid} ;;
+esac
+echo "runuser $*" >>{self.ran}
+""")
+                self.up()
+                asked = re.findall(r"initdb|(?:stop|start)$", self.ran.read_text(), re.M)
+                self.assertEqual(asked, ["stop", "start"] if moves else [])
+                self.assertTrue((self.pg / "data").is_dir())
+
     def test_it_ends_with_how_to_sign_in_get_a_second_team_and_ask_the_database(self):
         for server in ("0", "1"):
             with self.subTest(server=server):
@@ -235,7 +266,7 @@ class Up(unittest.TestCase):
                 last = said.splitlines()[-1]
                 self.assertIn(f"source {self.tree}/tools/e2e/env.sh", last)
                 self.assertIn("$W members add octocat", last)
-                self.assertIn("psql postgres://weft@127.0.0.1:55432/postgres", last)
+                self.assertIn("psql postgres://weft@127.0.0.1:13432/postgres", last)
 
 
 class SideBySide(unittest.TestSuite):

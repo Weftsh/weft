@@ -547,7 +547,7 @@ class Stack(unittest.TestCase):
         # Quotes round one path may differ. Those round what -o takes may not: pg_ctl refuses the command without them.
         for text in (up, script):
             bare = re.sub(r'"(\$PG[^" ]*)"', r"\1", text)
-            self.assertIn('-o "-p 55432 -k $PG -c listen_addresses=127.0.0.1" -l $PG/log -w -s start', bare)
+            self.assertIn('-o "-p 13432 -k $PG -c listen_addresses=127.0.0.1" -l $PG/log -w -s start', bare)
             self.assertIn("$PGBIN/pg_ctl -D $PG/data", bare)
         self.assertIn(f"APT=({' '.join(APT)})", script)
 

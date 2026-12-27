@@ -16,7 +16,7 @@ const app = (version) => `require("http").createServer((q, r) => r.end("${versio
 const pkg = { name: "dr", private: true, scripts: { start: "node server.js" } };
 /** A build longer than the ten seconds a killed process has to be back in (`moves`): until it ends, only that process answers. */
 const slow = { "package.json": { ...pkg, scripts: { ...pkg.scripts, build: "sleep 15" } } };
-const psql = (sql) => quietly(() => run("psql", ["-qAt", "postgres://weft@127.0.0.1:55432/postgres", "-c", sql], { code: 0 })).then((ran) => ran.out.trim());
+const psql = (sql) => quietly(() => run("psql", ["-qAt", "postgres://weft@127.0.0.1:13432/postgres", "-c", sql], { code: 0 })).then((ran) => ran.out.trim());
 
 /** A team with one server whose `project` runs, as production, what was its preview (`more` its files); and a second server, empty. */
 async function promoted(login, project, [here, there], more = {}) {

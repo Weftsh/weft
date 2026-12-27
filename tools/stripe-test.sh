@@ -17,11 +17,11 @@
 # one) whose customer portal settings were saved once in test mode (as Stripe asks before it opens a portal). Needs
 # Stripe's CLI (`stripe` on PATH, or STRIPE_CLI naming it), Node with Playwright (WEFT_PLAYWRIGHT naming
 # playwright-core's folder, or `playwright` where Node finds it) and Chrome (CHROME_PATH), Postgres (initdb, pg_ctl),
-# git, python3, openssl, curl and ss. Its ports are its own (control plane :4781, router :8181, Postgres :55481); logs
+# git, python3, openssl, curl and ss. Its ports are its own (control plane :4781, router :8181, Postgres :13481); logs
 # stay in target/stripe-test/log, with the webhook secret taken out of them.
 set -eEuo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-CP=4781 ROUTER=8181 PGPORT=55481
+CP=4781 ROUTER=8181 PGPORT=13481
 LOG=$ROOT/target/stripe-test/log
 KEY=${WEFT_STRIPE_TEST_KEY:-}
 STRIPE=${STRIPE_CLI:-$(command -v stripe || true)}

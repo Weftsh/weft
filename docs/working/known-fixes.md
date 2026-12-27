@@ -125,7 +125,7 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   of the `if let` block. Take the value out first (`let x = mutex.lock().remove(..);`), then match on it. The Rust
   rule pack's `lock-taken-twice` finds it (decision 0130).
 - The e2e stack would not start ("could not open file global/pg_filenode.map", then "Address already in use"
-  on :55432): `/tmp/weft-e2e-pg` had been removed while its Postgres ran, which kept the port with no files.
+  on :13432): `/tmp/weft-e2e-pg` had been removed while its Postgres ran, which kept the port with no files.
   Start from nothing with `tools/e2e/down.sh --wipe`, which stops Postgres before removing both folders. Removing
   only `/tmp/weft-e2e` keeps Postgres's data but makes a new `WEFT_SECRET_KEY`, so sealed variables stop opening.
 - A dashboard tab whose code and data were both already in the browser still took 350 ms to draw: React keeps a

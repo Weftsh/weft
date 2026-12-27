@@ -20,7 +20,7 @@ export class Machine {
     if (ran.code !== 0) notHere(`no machine to install on: ${ran.all.trim().slice(0, 300)}`);
     // What is asked of this machine's own loopback: the proxy to the internet, the stack's GitHub and its Postgres.
     const proxy = /127\.0\.0\.1:(\d+)/.exec(process.env.HTTPS_PROXY ?? "")?.[1];
-    this.relays = await Promise.all([4701, 55432, ...(proxy ? [Number(proxy)] : [])].map((port) => new Promise((yes, no) => {
+    this.relays = await Promise.all([4701, 13432, ...(proxy ? [Number(proxy)] : [])].map((port) => new Promise((yes, no) => {
       const one = net.createServer((from) => {
         const to = net.connect(port, "127.0.0.1");
         for (const [a, b] of [[from, to], [to, from]]) a.on("error", () => b.destroy()).pipe(b);

@@ -19,7 +19,7 @@ export function beside(name, command, args, env = {}) {
 }
 /** A database of its own on the stack's Postgres, empty: where it is, what asks it, and what takes it away. */
 export async function database(name) {
-  const at = (which) => `postgres://weft@127.0.0.1:55432/${which}`;
+  const at = (which) => `postgres://weft@127.0.0.1:13432/${which}`;
   const psql = async (words, which = name) => {
     const ran = await quietly(() => run("psql", ["-qAt", at(which), "-c", words]));
     check(ran.code === 0, `psql: ${ran.all.slice(0, 200)}`);

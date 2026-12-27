@@ -5,7 +5,7 @@
 import { address, api, area, built, check, deploy, done, equal, includes, lacks, quietly, repo, run, step, until, visit, weft, write } from "../lib.mjs";
 
 area("unread", "What this release cannot read, and how much a project may hold");
-const sql = (words) => quietly(() => run("psql", ["-qAt", "postgres://weft@127.0.0.1:55432/postgres", "-c", words], { code: 0 })).then((ran) => ran.out.trim());
+const sql = (words) => quietly(() => run("psql", ["-qAt", "postgres://weft@127.0.0.1:13432/postgres", "-c", words], { code: 0 })).then((ran) => ran.out.trim());
 const [ONE, WELL] = ["unone", "unwell"];
 const hosts = {};
 const answers = (name, status) => until(`${name} to be answered ${status}`, async () => (await visit(hosts[name], "/")).status === status, { timeout: 30_000 });

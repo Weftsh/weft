@@ -6,7 +6,7 @@
 # WEFT_E2E_DATABASE_DELAY_MS=70 puts the control plane's database 70 ms a trip away, as far as production's is.
 # Tokens are made here and kept in files only this user can read; nothing secret goes on a command line.
 # It starts nothing, ends in 1 and says why when something else holds one of its ports, or when the key of the database that
-# is there is gone.
+# is there is gone; and it starts nothing more when its Postgres does not start.
 set -u
 DELAY=${WEFT_E2E_DATABASE_DELAY_MS:-0}
 [[ $DELAY =~ ^[0-9]{1,4}$ ]] || {
@@ -38,7 +38,7 @@ case ${WEFT_E2E_DNS:-answer} in
   cloudflare) PORTS+=" 4704/tcp" ;;
   *) PORTS+=" 5353/udp 5353/tcp" ;;
 esac
-[ "$DELAY" -gt 0 ] && PORTS+=" 55433/tcp"
+[ "$DELAY" -gt 0 ] && PORTS+=" 13433/tcp"
 [ "${WEFT_E2E_STRIPE:-0}" = 1 ] && PORTS+=" 4706/tcp"
 [ "${WEFT_E2E_WEB_RISK:-0}" = 1 ] && PORTS+=" 4707/tcp"
 [ "${WEFT_E2E_ACME:-0}" = 1 ] && PORTS+=" 14000/tcp"
@@ -71,19 +71,25 @@ if ! postgres_runs; then
   rm -f cloud.json
   rm -rf $PG && mkdir -p $PG && chown postgres $PG
   runuser -u postgres -- $PGBIN/initdb -D $PG/data -U weft --auth=trust -E UTF8 --no-sync --no-instructions >/dev/null
-  runuser -u postgres -- $PGBIN/pg_ctl -D $PG/data -o "-p 55432 -k $PG -c listen_addresses=127.0.0.1" -l $PG/log -w -s start
+elif at=$(sed -n 4p $PG/data/postmaster.pid 2>/dev/null) && [ -n "$at" ] && [ "$at" != 13432 ]; then
+  # Another commit's up.sh started it, on a port of its own (55432 before issue 1381): the same data, on this one.
+  runuser -u postgres -- $PGBIN/pg_ctl -D $PG/data -m fast -w -s stop
 fi
+postgres_runs || runuser -u postgres -- $PGBIN/pg_ctl -D $PG/data -o "-p 13432 -k $PG -c listen_addresses=127.0.0.1" -l $PG/log -w -s start || {
+  { tail -n 20 $PG/log
+    echo "Not started: the stack's Postgres did not start, for the reason above; all it said is in $PG/log. Next: put that right and run this again (\"Address already in use\": \`ss -tanp 'sport = :13432'\` says who has its port)"; } >&2
+  exit 1; }
 export WEFT_TOKEN=$(cat token) WEFT_AGENT_TOKEN=$(cat agent-token) WEFT_SECRET_KEY=$(cat secret-key) \
   WEFT_GITHUB_WEBHOOK_SECRET=$(cat webhook-secret)
-# Only the control plane goes the long way (tools/e2e/far-database.mjs, on :55433): a flow's own psql asks :55432.
-DB_PORT=55432 TRIES=50
+# Only the control plane goes the long way (tools/e2e/far-database.mjs, on :13433): a flow's own psql asks :13432.
+DB_PORT=13432 TRIES=50
 if [ "$DELAY" -gt 0 ]; then
   rm -f far-database.log
-  nohup node $ROOT/tools/e2e/far-database.mjs 55433 55432 "$DELAY" > far-database.log 2>&1 &
+  nohup node $ROOT/tools/e2e/far-database.mjs 13433 13432 "$DELAY" > far-database.log 2>&1 &
   for i in $(seq 1 50); do grep -qs listening far-database.log && break; sleep 0.1; done
   grep -qs listening far-database.log || { cat far-database.log >&2; echo "the relay to the far database did not start" >&2; exit 1; }
   # Its first start makes every migration, several trips each.
-  DB_PORT=55433 TRIES=$((50 + 10#$DELAY * 10))
+  DB_PORT=13433 TRIES=$((50 + 10#$DELAY * 10))
 fi
 export WEFT_DATABASE_URL=postgres://weft@127.0.0.1:$DB_PORT/postgres WEFT_LISTEN=127.0.0.1:4700 \
   WEFT_FREEZE_PREVIEWS_AFTER=${FREEZE_MINUTES:-15} WEFT_DNS_PRIVATE_ADDRESSES=1 WEFT_SSH_PRIVATE_ADDRESSES=1
@@ -188,7 +194,7 @@ next() { # The last lines: what people who use the stack by hand looked for long
   else
     echo "A second team: WEFT_OPEN_SIGN_UP=1 before tools/e2e/up.sh or tools/factory/stack.sh up --keep-data, then \`unset WEFT_TOKEN; \$W login\` as any other login"
   fi
-  echo "Next: \`${env}source $ROOT/tools/e2e/env.sh\`. To sign in to the dashboard: \`\$W members add octocat\`, then sign in as octocat, or reload the page. The database: \`psql postgres://weft@127.0.0.1:55432/postgres\`"
+  echo "Next: \`${env}source $ROOT/tools/e2e/env.sh\`. To sign in to the dashboard: \`\$W members add octocat\`, then sign in as octocat, or reload the page. The database: \`psql postgres://weft@127.0.0.1:13432/postgres\`"
 }
 if [ "${WEFT_E2E_SRV_A:-1}" = 0 ]; then echo "up: control plane :4700, and no server"; next; exit 0; fi
 # An app built from a Dockerfile starts as another user from its image's files in here, so it must pass through the
@@ -206,6 +212,6 @@ $ROOT/tools/e2e/router.sh
 sleep 1
 DNS="DNS :5353"; [ "${WEFT_E2E_DNS:-answer}" = cloudflare ] && DNS="Cloudflare :4704"
 [ "${WEFT_E2E_DNS:-answer}" = route53 ] && DNS="Route 53 :4705"
-FAR=""; [ "$DELAY" -gt 0 ] && FAR=", $DELAY ms a trip away through :55433"
-echo "up: control plane :4700 (Postgres :55432$FAR), agent srv_a, router :8080${WEFT_E2E_HTTPS:+ and :8443}, DNS for custom domains :5354, GitHub :4701, Hetzner :4702, Vercel :4703, $DNS${WEFT_E2E_STRIPE:+, Stripe :4706}${WEFT_E2E_WEB_RISK:+, Web Risk :4707}, mail :4709${WEFT_E2E_ACME:+, ACME :14000}"
+FAR=""; [ "$DELAY" -gt 0 ] && FAR=", $DELAY ms a trip away through :13433"
+echo "up: control plane :4700 (Postgres :13432$FAR), agent srv_a, router :8080${WEFT_E2E_HTTPS:+ and :8443}, DNS for custom domains :5354, GitHub :4701, Hetzner :4702, Vercel :4703, $DNS${WEFT_E2E_STRIPE:+, Stripe :4706}${WEFT_E2E_WEB_RISK:+, Web Risk :4707}, mail :4709${WEFT_E2E_ACME:+, ACME :14000}"
 next

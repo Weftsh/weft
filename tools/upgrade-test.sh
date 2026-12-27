@@ -20,7 +20,7 @@
 # back, the router hands back to it where both releases can, the apps keep serving what this tree deployed, and the app
 # is deployed once more. Any visitor not answered by the app they asked for fails the test.
 #
-# Its ports (control planes :4760 and :4761, releases :4762, router :8160, Postgres :55460) and folders are its own, so
+# Its ports (control planes :4760 and :4761, releases :4762, router :8160, Postgres :13460) and folders are its own, so
 # the e2e stack can stay up beside it. Builds go to target/upgrade (or CARGO_TARGET_DIR), with the dependencies from
 # crates.io built once for them all; logs stay in target/upgrade-test/log. Needs Postgres (initdb,
 # pg_ctl), git, python3, openssl and ss. Apps run in runc's containers where it runs as root, as on a server, and as
@@ -37,7 +37,7 @@ for ref in "$@"; do
 done
 U=${WEFT_UPGRADE_DIR:-$ROOT/target/upgrade-test}
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$ROOT/target/upgrade} CARGO_PROFILE_DEV_DEBUG=0
-CP=4760 CP2=4761 WWW=4762 ROUTER=8160 PGPORT=55460
+CP=4760 CP2=4761 WWW=4762 ROUTER=8160 PGPORT=13460
 LOG=$U/log
 for port in $CP $CP2 $WWW $ROUTER $PGPORT; do
   if ss -ltnH "sport = :$port" | grep -q .; then echo "port $port is taken: is another upgrade test running?" >&2; exit 1; fi

@@ -16,7 +16,7 @@
 # Visitors ask for a static site and an app throughout. Until the restart, any visitor not answered by the app they
 # asked for fails the test; after it, the apps must answer again from what the server kept.
 #
-# Its ports (control plane :4775 and its relay :4776, moto :4777 and its relay :4778, router :8175, Postgres :55475) and
+# Its ports (control plane :4775 and its relay :4776, moto :4777 and its relay :4778, router :8175, Postgres :13475) and
 # folders are its own, so the e2e stack can stay up beside it. Logs stay in target/chaos-test/log. Needs Postgres
 # (initdb, pg_ctl), git, python3, openssl, curl, ss and moto's server, in a virtualenv (tools/lib/moto.sh finds it, or
 # the one MOTO_SERVER names):
@@ -25,7 +25,7 @@
 set -eEuo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 C=${WEFT_CHAOS_DIR:-$ROOT/target/chaos-test}
-CP=4775 CP_RELAY=4776 S3=4777 S3_RELAY=4778 ROUTER=8175 PGPORT=55475
+CP=4775 CP_RELAY=4776 S3=4777 S3_RELAY=4778 ROUTER=8175 PGPORT=13475
 LOG=$C/log
 # shellcheck source=tools/lib/moto.sh
 . "$ROOT/tools/lib/moto.sh"

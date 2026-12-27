@@ -42,7 +42,7 @@ const handed = async (cloud, machine) => {
 const online = async (id) => (await quietly(() => eli.weft("servers list"))).out.split("\n").some((line) => line.includes(id) && /online/.test(line));
 /** Turns the clock for a server that is being made: its reservation was `minutes` ago. */
 const earlier = (id, minutes) =>
-  quietly(() => run("psql", ["-qAt", "postgres://weft@127.0.0.1:55432/postgres", "-c", `UPDATE cloud_servers SET created_at = created_at - ${minutes * 60_000} WHERE id = '${id}'`])).then((ran) => equal(ran.code, 0, `psql: ${ran.all.slice(0, 200)}`));
+  quietly(() => run("psql", ["-qAt", "postgres://weft@127.0.0.1:13432/postgres", "-c", `UPDATE cloud_servers SET created_at = created_at - ${minutes * 60_000} WHERE id = '${id}'`])).then((ran) => equal(ran.code, 0, `psql: ${ran.all.slice(0, 200)}`));
 
 await step("an account of each provider's is connected, with nothing made by itself", async () => {
   eli = await newcomer("mc-eli");

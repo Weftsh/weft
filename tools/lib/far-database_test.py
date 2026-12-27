@@ -185,11 +185,11 @@ class Up(unittest.TestCase):
                 self.assertEqual(up.returncode, 0, up.stderr)
                 [program] = [line for line in ran.splitlines() if "weft-control-plane" in line]
                 if delay == "070":
-                    self.assertIn("tools/e2e/far-database.mjs 55433 55432 070 ", ran)
-                    self.assertIn("url=postgres://weft@127.0.0.1:55433/postgres", program)
+                    self.assertIn("tools/e2e/far-database.mjs 13433 13432 070 ", ran)
+                    self.assertIn("url=postgres://weft@127.0.0.1:13433/postgres", program)
                 else:
-                    self.assertNotIn("far-database.mjs 55433", ran)
-                    self.assertIn("url=postgres://weft@127.0.0.1:55432/postgres", program)
+                    self.assertNotIn("far-database.mjs 13433", ran)
+                    self.assertIn("url=postgres://weft@127.0.0.1:13432/postgres", program)
 
 
 if __name__ == "__main__":

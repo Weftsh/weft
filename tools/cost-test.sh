@@ -21,14 +21,14 @@
 # servers is shared among only these, where at more servers each pays less of it. What it measured goes to
 # target/cost-test/results.json.
 #
-# Its ports (control plane :4785, routers from :8401, Postgres :55485) and folders are its own. Builds go to
+# Its ports (control plane :4785, routers from :8401, Postgres :13485) and folders are its own. Builds go to
 # target/release (or CARGO_TARGET_DIR); logs to target/cost-test/log. Needs Postgres (initdb, pg_ctl, psql), git,
 # python3, openssl, curl and ss.
 set -eEuo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 U=${WEFT_COST_DIR:-$ROOT/target/cost-test}
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$ROOT/target}
-CP=4785 ROUTERS=8400 PGPORT=55485
+CP=4785 ROUTERS=8400 PGPORT=13485
 SERVERS=${COST_SERVERS:-40} MINUTES=${COST_MINUTES:-10} SETTLE=${COST_SETTLE_SECONDS:-90}
 LOG=$U/log
 for port in $CP $PGPORT $(seq $((ROUTERS + 1)) $((ROUTERS + SERVERS))); do

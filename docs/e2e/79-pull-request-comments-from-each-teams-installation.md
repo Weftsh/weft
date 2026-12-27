@@ -12,7 +12,7 @@ $W members add octocat        # then install the App on acme for "shop site" as 
 $W projects create shop --repo acme/shop && $W deploy shop && ready shop
 # push a feature/login branch to acme/shop, then:
 curl -X POST 'http://127.0.0.1:4701/_pulls?repo=acme/shop&branch=feature/login&number=7'
-id=$(psql -qAt postgres://weft@127.0.0.1:55432/postgres -c "select id from github_installations where account = 'acme'")
+id=$(psql -qAt postgres://weft@127.0.0.1:13432/postgres -c "select id from github_installations where account = 'acme'")
 deliver push '{"ref":"refs/heads/feature/login","after":"<commit>",...,"installation":{"id":'$id'}}' && ready shop
 curl http://127.0.0.1:4701/_comments
 ```

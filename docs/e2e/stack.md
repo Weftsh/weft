@@ -3,7 +3,7 @@
 ```sh
 cargo build -p weft-control-plane -p weft-agent -p weft-router -p weft-cli
 tools/e2e/repos.sh            # three git repositories: acme/site (static), acme/shop (a Node server with a cron), acme/edge (a build output with middleware)
-tools/e2e/up.sh               # Postgres on :55432, a GitHub stand-in (sign-in, the App, git) on :4701, control plane on :4700 (answering DNS on :5353), agent srv_a, router on :8080
+tools/e2e/up.sh               # Postgres on :13432, a GitHub stand-in (sign-in, the App, git) on :4701, control plane on :4700 (answering DNS on :5353), agent srv_a, router on :8080
 source tools/e2e/env.sh       # $W is the CLI with the operator's token; r HOST PATH asks srv_a's router; ready PROJECT waits
 tools/e2e/server.sh start b   # another server, when a flow needs one: srv_b at 127.0.0.2:8080 (below)
 tools/e2e/down.sh             # afterwards: stops Weft and the apps its agents ran (they outlive the agent, decision 0034)
@@ -51,7 +51,7 @@ tools/e2e/server.sh stop b                     # its agent, router and apps, and
   the script says so, and `$W clouds scaling hetzner off` ends it.
 
 The last lines of `up.sh` say how to sign in to the dashboard (`$W members add octocat`, and reload the page), how to ask the database
-(`psql postgres://weft@127.0.0.1:55432/postgres`), and how to get a second team: start it with `WEFT_OPEN_SIGN_UP=1`
+(`psql postgres://weft@127.0.0.1:13432/postgres`), and how to get a second team: start it with `WEFT_OPEN_SIGN_UP=1`
 (before `tools/e2e/up.sh`, or `tools/factory/stack.sh up --keep-data`), then `unset WEFT_TOKEN; $W login` as another login.
 
 A call to the agent API as a server makes it is signed, which curl cannot do (decision 0181). `tools/e2e/as-server.mjs` can,

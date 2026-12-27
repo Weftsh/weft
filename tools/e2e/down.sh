@@ -2,7 +2,7 @@
 # Stops the stack up.sh started, the servers of server.sh beside it, and the apps their agents ran: a stopped agent
 # hands its apps over to the next one (decision 0034), so they outlive it unless stopped here. Postgres keeps running, with its data, unless `--wipe`
 # is given: then Postgres stops too and both folders go, so the next up.sh starts from nothing. (Removing the
-# folders by hand with Postgres running leaves it holding :55432 with no files, and up.sh's initdb then fails.)
+# folders by hand with Postgres running leaves it holding :13432 with no files, and up.sh's initdb then fails.)
 set -u
 E=${WEFT_E2E:-/tmp/weft-e2e}
 PG=/tmp/weft-e2e-pg
