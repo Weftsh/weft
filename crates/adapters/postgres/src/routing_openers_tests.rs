@@ -1,17 +1,15 @@
 //! Who may open a team's apps, read in one go, against each table read by itself, with rows beside the rest that this
 //! release cannot read.
 
-use weft_domain::{ProjectId, TeamId, Timestamp};
+use weft_domain::{ProjectId, TeamId};
 use weft_ports::{AccountStore, BypassStore, NetworkStore, ShareLinkStore};
 use weft_testkit::{heard_on_every_thread, traced_through};
 
-use super::{OPENERS, RoutingOpeners};
+use super::RoutingOpeners;
 use crate::PgStores;
+use crate::routing_look::tests::{OPENERS, SINCE, explained, unread};
 use crate::server_list::tests::fill;
 use crate::tests::{fresh, run};
-
-/// A link that ran out at this time is named no longer.
-const ENDS_AFTER: Timestamp = Timestamp::from_millis(5);
 
 /// For each table, rows that read back and one, with `bad` in it, that does not. `#` is the team's number.
 const ROWS: [&str; 6] = [
@@ -56,7 +54,7 @@ async fn one_by_one(stores: &PgStores, team: &TeamId) -> RoutingOpeners {
     let prefix = team.as_str().replace("team_", "prj_");
     let ids = ["a", "b", "bad"].map(|id| ProjectId::parse(&format!("{prefix}{id}")).unwrap());
     RoutingOpeners {
-        revoked: ShareLinkStore::revoked(stores, &ids, ENDS_AFTER).await.unwrap(),
+        revoked: ShareLinkStore::revoked(stores, &ids, SINCE.links).await.unwrap(),
         bypass: BypassStore::of_projects(stores, &ids).await.unwrap(),
         members: AccountStore::members(stores, team).await.unwrap(),
         networks: NetworkStore::of_team(stores, team).await.unwrap(),
@@ -68,8 +66,8 @@ fn reads_what_each_table_s_own_read_does_for_one_team_alone_and_says_the_rows_it
     heard_on_every_thread();
     run(async {
         let (stores, team) = two_teams().await;
-        let (openers, said) = traced_through(stores.routing_openers(&team, ENDS_AFTER)).await;
-        let openers = openers.unwrap();
+        let (openers, said) = traced_through(stores.routing_read(&team, SINCE)).await;
+        let openers = openers.unwrap().openers;
         let shown = format!("{openers:?}");
         assert!(!shown.contains("bad"), "{shown}");
         // Every id, digest and name of the other team has its number.
@@ -85,12 +83,8 @@ fn reads_what_each_table_s_own_read_does_for_one_team_alone_and_says_the_rows_it
         assert_eq!(ids, [("zoe-1", None), ("octocat-1", Some(583_231))]);
         let sizes: Vec<_> = networks.iter().map(|n| (n.name.as_str(), n.projects.len())).collect();
         assert_eq!(sizes, [("empty-1", 0), ("inner-1", 2)]);
-        let mut tables: Vec<&str> =
-            said.iter().filter_map(|s| s.fields.get("error")?.split('`').nth(1)).collect();
-        tables.sort_unstable();
-        tables.dedup();
         let read = ["bypass_tokens", "members", "network_projects", "networks", "share_links"];
-        assert_eq!(tables, read, "{said:?}");
+        assert_eq!(unread(&said, &read), read, "{said:?}");
         assert_eq!(openers, one_by_one(&stores, &team).await);
     });
 }
@@ -100,7 +94,7 @@ fn a_team_with_nothing_is_read_as_nothing() {
     run(async {
         let (stores, _) = two_teams().await;
         let nobody = TeamId::parse("team_3").unwrap();
-        let openers = stores.routing_openers(&nobody, ENDS_AFTER).await.unwrap();
+        let openers = stores.routing_read(&nobody, SINCE).await.unwrap().openers;
         let nothing = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         assert_eq!((openers.revoked, openers.bypass, openers.members, openers.networks), nothing);
     });
@@ -135,14 +129,7 @@ fn of_a_token_only_its_digest_is_asked_for() {
 fn every_table_is_read_by_an_index() {
     run(async {
         let (stores, ()) = fresh().await;
-        let mut asked = stores.pool.pool().acquire().await.unwrap();
-        // An empty table is read whole: that says nothing of what a full one does.
-        sqlx::query("SET enable_seqscan = off").execute(&mut *asked).await.unwrap();
-        // nosemgrep: sql-built-at-run-time -- this module's own statement, explained
-        let explained = sqlx::AssertSqlSafe(format!("EXPLAIN {OPENERS}"));
-        let plan: Vec<String> =
-            sqlx::query_scalar(explained).bind("team_1").bind(5_i64).fetch_all(&mut *asked).await.unwrap();
-        assert!(!plan.iter().any(|line| line.contains("Seq Scan")), "{plan:#?}");
+        let plan = explained(&stores).await;
         let read = ["share_links_by_project", "bypass_tokens_by_project", "members_pkey", "networks_pkey"];
         for index in read.into_iter().chain(["network_projects_pkey"]) {
             assert!(plan.iter().any(|line| line.contains(index)), "{index}: {plan:#?}");

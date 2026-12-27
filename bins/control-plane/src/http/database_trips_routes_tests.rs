@@ -62,7 +62,7 @@ async fn trips(size: usize) -> (usize, usize) {
 
 /// What a server's table costs its team: the same with nothing out of the ordinary, once a domain pins a production, and
 /// once a production spreads too and what the servers said of their apps is read.
-const TABLES: [(&str, usize); 3] = [("plain", 4), ("pinned", 4), ("spread", 4)];
+const TABLES: [(&str, usize); 3] = [("plain", 2), ("pinned", 2), ("spread", 2)];
 
 #[tokio::test]
 async fn a_table_makes_its_number_of_trips_for_one_project_and_for_twenty() {
@@ -90,8 +90,7 @@ async fn a_table_makes_its_number_of_trips_for_one_project_and_for_twenty() {
 /// The code against `specs/tla/SpreadTable.tla`: with two reads, and a failover between them, a server's table could leave
 /// out an app that the store has it run all along (`SpreadTableMC.must-fail-placements.cfg`), and its agent would stop it.
 /// Where apps spread, are placed and move to is in the one statement a table is made of (its text is held to that in
-/// `routing_places_tests.rs` of the adapter), which is asked once, and no other reads any of the three. Who may open the
-/// apps is read after it, in one more, and what they serve after both, in the last.
+/// `routing_look_tests.rs` of the adapter), which is asked once, and no other reads any of the three.
 #[tokio::test]
 async fn a_table_reads_spreads_placements_and_moves_at_one_moment() {
     let database = new_database("one_moment").await;
@@ -106,11 +105,7 @@ async fn a_table_reads_spreads_placements_and_moves_at_one_moment() {
         trips.filter(|(_, t)| matches!(t, Trip::Ran(sql) if sql.contains(of))).map(|(n, _)| n).collect()
     };
     let gathered: Vec<usize> = reads("SELECT (SELECT json_agg(");
-    let [places, openers, serving]: [Vec<usize>; 3] =
-        ["cloud_servers", "network_projects", "published_names"].map(|last| reads(&format!(" FROM {last} ")));
-    assert_eq!((places.len(), openers.len(), serving.len()), (1, 1, 1), "{:?}", made.trips);
-    let order = "where they are, who may open them, then what they serve";
-    assert_eq!(gathered, [places, openers, serving].concat(), "{order}: {:?}", made.trips);
+    assert_eq!((gathered.len(), gathered), (1, reads(" FROM published_names ")), "{:?}", made.trips);
     for table in ["spreads", "placements", "moves"] {
         assert!(reads(&format!(" FROM {table} ")).is_empty(), "{table} by itself: {:?}", made.trips);
     }
