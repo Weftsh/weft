@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
+use axum::extract::Request;
 use weft_adapter_crypto::RandomTokens;
 use weft_contracts::{HostRoute, PreviewSignIn, Upstreams};
 use weft_domain::Timestamp;
@@ -19,6 +20,7 @@ use crate::compiled::CompiledBuilds;
 use crate::files::{Served, Site};
 use crate::firewall::Loaded;
 use crate::lifecycle::{AgentLink, Lifecycle};
+use crate::names::FORWARDED_FOR;
 use crate::proxy::{AppClient, client};
 use crate::tls::Certificates;
 use crate::watched::Watched;
@@ -150,11 +152,16 @@ impl RouterState {
         read(&self.routes.fresh(&self.data_dir.join("routes.json")))
     }
 
-    /// The addresses whose `X-Forwarded-For` names the visitor: the proxies in front of this router, and the team's
-    /// servers forwarding here for apps that moved here (decision 0071).
-    pub(crate) fn trusted(&self) -> Vec<weft_domain::IpNet> {
+    /// The addresses whose `X-Forwarded-For` names `request`'s visitor: the proxies in front of this router, and the
+    /// team's servers forwarding here for apps that moved here (decision 0071); none for a request without one, which
+    /// is whoever connected's. With one, a change another caller is reading is waited for: the table before it would
+    /// take a visitor of the forwarder it adds for that server (`specs/tla/TableLooks.tla`).
+    pub(crate) fn trusted(&self, request: &Request) -> Vec<weft_domain::IpNet> {
+        if !request.headers().contains_key(FORWARDED_FOR) {
+            return Vec::new();
+        }
         // A forwarder with a key is believed over the channel alone (decision 0167, `hopped`), never by its address.
-        let forwarders = self.table(|table| crate::peers::believed_by_address(table));
+        let forwarders = self.fresh_table(|table| crate::peers::believed_by_address(table));
         let forwarders = forwarders.into_iter().map(weft_domain::IpNet::host);
         self.trusted_proxies.iter().copied().chain(forwarders).collect()
     }

@@ -44,7 +44,8 @@ pub(crate) async fn handle(State(state): State<Arc<RouterState>>, mut request: R
         First::Answered(answered) => return answered,
         First::Carry(request) => request,
     };
-    firewall::note_visitor(&mut request, &state.trusted());
+    let trusted = state.trusted(&request);
+    firewall::note_visitor(&mut request, &trusted);
     let ours = firewall::from_ourselves(&state, &host, &request);
     let (route, matched, guard, others) = match state.match_route(&host, ours) {
         Ok(matched) => matched,

@@ -24,7 +24,7 @@ use weft_domain::{ProjectId, ProjectSlug, TeamId};
 use crate::access::{At, Seen};
 use crate::crossing::{Hopped, RunsOn, Sent};
 use crate::entry;
-use crate::firewall::Visitor;
+use crate::firewall::{Loaded, Visitor};
 use crate::load::Matched;
 use crate::meter::ForApp;
 use crate::names::HOP_MOVED;
@@ -71,13 +71,12 @@ pub(crate) async fn answer(state: &Arc<RouterState>, caller: &Caller, mut reques
         return text(StatusCode::NOT_FOUND, &why);
     };
     if let Some(from) = &caller.from {
-        let believed = state.table(|table| {
-            table
-                .calls
-                .as_ref()
-                .is_some_and(|calls| crate::crossing::runs_on(calls, &caller.revision, &from.server))
-        });
-        if !believed {
+        let runs = |table: &Loaded| {
+            let calls = table.calls.as_ref();
+            calls.is_some_and(|calls| crate::crossing::runs_on(calls, &caller.revision, &from.server))
+        };
+        // A change another caller is reading may place the app there (`specs/tla/TableLooks.tla`).
+        if !(state.table(runs) || state.fresh_table(runs)) {
             return text(
                 StatusCode::FORBIDDEN,
                 "The server that sent this call does not run the app it names.",
@@ -256,25 +255,42 @@ enum Found {
     Gone(Option<String>),
 }
 
-/// Decides a call, and finds its app in the same table; one that is refused is counted in the access log.
+impl Found {
+    /// Whether the call goes nowhere by this table, not even to a server the app moved to.
+    const fn nowhere(&self) -> bool {
+        matches!(self, Self::Elsewhere(None) | Self::Gone(None))
+    }
+}
+
+/// Decides a call, and finds its app in the same table. One that table turns away is decided again by a change another
+/// caller is reading, which may add its app or the one it calls (`specs/tla/TableLooks.tla`); one that is refused then
+/// is counted in the access log.
 fn look(
     state: &RouterState,
     caller: &Caller,
     target: &ProjectSlug,
     (came_from, came): (IpAddr, &Came),
 ) -> Result<Looked, Refusal> {
-    state.table(|table| {
+    let by = |table: &Loaded| {
         let calls = table.calls.as_ref().ok_or_else(no_network)?;
         let decided = decide(calls, &caller.revision, target)
-            .map_err(|refused| named(table, calls, &caller.revision, target, refused))
-            .inspect_err(|(_, why)| {
-                if let Some((route, seen)) = heard(table, calls, &caller.revision, target, why) {
-                    let at = At { project: &route.project, revision: &route.revision, host: &route.host };
-                    state.access.saw(state.clock.now().as_millis(), at, &seen, Some(came_from));
-                }
-            })?;
+            .map_err(|refused| named(table, calls, &caller.revision, target, refused))?;
         let found = find(state, table, calls, &decided.host, came);
         Ok(Looked { decided, team: calls.team.clone(), found })
+    };
+    let looked = state.table(by);
+    if looked.as_ref().is_ok_and(|looked| !looked.found.nowhere()) {
+        return looked;
+    }
+    state.fresh_table(|table| {
+        by(table).inspect_err(|(_, why)| {
+            let calls = table.calls.as_ref();
+            let heard = calls.and_then(|calls| heard(table, calls, &caller.revision, target, why));
+            if let Some((route, seen)) = heard {
+                let at = At { project: &route.project, revision: &route.revision, host: &route.host };
+                state.access.saw(state.clock.now().as_millis(), at, &seen, Some(came_from));
+            }
+        })
     })
 }
 
@@ -359,3 +375,7 @@ mod moves_tests;
 #[cfg(test)]
 #[path = "calls_across_tests.rs"]
 mod across_tests;
+
+#[cfg(test)]
+#[path = "calls_looks_tests.rs"]
+mod looks_tests;
