@@ -3,14 +3,14 @@
 use std::time::Duration;
 
 use weft_adapter_fakes::{MemoryAbuse, MemoryDeployments};
-use weft_domain::BuildEnd;
 use weft_domain::abuse::{Takedown, TakenDownBy};
 use weft_domain::moves::busy;
+use weft_domain::{BuildEnd, Revision};
 use weft_ports::AbuseStore;
 
 use super::*;
 use crate::deployments::Deployments;
-use crate::unrouted_moves::Unrouted;
+use crate::unrouted_moves::{Unrouted, unrouted_of};
 
 struct Apps {
     world: World,
@@ -44,13 +44,17 @@ impl Apps {
 
     /// A deployment of `name`'s main branch, from the commit `from` or a folder, its build ended as `end`.
     fn deployed(&self, name: &str, from: Option<&str>, end: Option<BuildEnd>) {
+        self.deployed_on("main", name, from, end);
+    }
+
+    /// The same of its branch `branch`.
+    fn deployed_on(&self, branch: &str, name: &str, from: Option<&str>, end: Option<BuildEnd>) -> Revision {
         let projects = block_on(self.world.projects.list(&self.world.team)).unwrap();
         let project = projects.iter().find(|p| p.id.as_str() == name).unwrap();
         let commit = from.map(|digit| digit.repeat(40));
-        let started = block_on(self.of().start(project, "main", commit)).unwrap();
-        if let Some(end) = end {
-            block_on(self.of().finish(&project.id, &started.id, end, Vec::new(), None, None)).unwrap();
-        }
+        let started = block_on(self.of().start(project, branch, commit)).unwrap();
+        let Some(end) = end else { return started };
+        block_on(self.of().finish(&project.id, &started.id, end, Vec::new(), None, None)).unwrap()
     }
 
     fn take_down(&self, name: &str) {
@@ -70,6 +74,66 @@ impl Apps {
     fn busy(&self, id: &str) -> bool {
         busy(&server(id), &block_on(self.world.servers.moving()).unwrap())
     }
+}
+
+/// The look at all the team's moves found it taken down; its own turn asks again (`must-fail-again` of
+/// `specs/tla/UnroutedMoves.tla`).
+#[test]
+fn an_app_put_back_between_the_look_and_its_turn_is_left_to_the_agents() {
+    let apps = live();
+    let docs = apps.world.drain("srv_1").unwrap().moving.unwrap();
+    apps.take_down("docs");
+    apps.abuse.put_back_once_read(&docs.project);
+    assert!(!apps.turn());
+    assert_eq!(block_on(apps.abuse.takedown_of(&docs.project)).unwrap(), None, "the look came first");
+    assert_eq!((apps.world.phase(&docs.id), apps.world.where_is("docs")), (docs.phase, "srv_1".to_owned()));
+}
+
+/// Production serves an older deployment than the newest of its branch, which is all the look reads (`routed`): it finds
+/// nothing that production routes, and the app's own turn finds what it serves.
+#[test]
+fn a_production_rolled_back_to_an_older_deployment_is_left_to_the_agents() {
+    let apps = nothing_deployed();
+    apps.deployed("shop", Some("b"), Some(BuildEnd::Ready));
+    let project = ProjectId::parse("docs").unwrap();
+    let preview = apps.deployed_on("feature", "docs", Some("a"), Some(BuildEnd::Ready));
+    // Production's own builds of that preview, made as it was promoted twice: neither has the branch's name.
+    let builds = [(); 2].map(|()| {
+        let build = block_on(apps.of().start_promoted(&preview)).unwrap();
+        block_on(apps.of().finish(&project, &build.id, BuildEnd::Ready, Vec::new(), None, None)).unwrap();
+        build
+    });
+    let back = block_on(apps.of().rollback(&project)).unwrap();
+    assert_eq!(back.id, builds[0].id);
+    let docs = apps.world.drain("srv_1").unwrap().moving.unwrap();
+    let named = block_on(unrouted_of(std::slice::from_ref(&docs), &apps.world.deployments, &apps.abuse));
+    assert_eq!(named.unwrap(), [&docs], "the look takes it for one nothing routes");
+    assert!(!apps.turn());
+    assert_eq!((apps.world.phase(&docs.id), apps.world.where_is("docs")), (docs.phase, "srv_1".to_owned()));
+}
+
+#[test]
+fn the_look_names_the_unrouted_of_any_teams_moves_and_asks_nothing_for_none() {
+    let apps = live();
+    apps.take_down("shop");
+    let docs = apps.world.drain("srv_1").unwrap().moving.unwrap();
+    let of = |project: &str, environment| {
+        let project = ProjectId::parse(project).unwrap();
+        Move { project, environment, team: TeamId::parse("another").unwrap(), ..docs.clone() }
+    };
+    let look = |moves: &[Move]| {
+        let named = block_on(unrouted_of(moves, &apps.world.deployments, &apps.abuse)).unwrap();
+        named.into_iter().map(|m| (m.project.to_string(), m.environment)).collect::<Vec<_>>()
+    };
+    let before = apps.world.deployments.times_read();
+    apps.abuse.put_back_once_read(&ProjectId::parse("shop").unwrap());
+    assert_eq!(look(&[]), []);
+    assert_eq!(apps.world.deployments.times_read(), before);
+    // Still down, so the takedowns were not read either. And a project with two moves is looked at for each.
+    let (production, preview) = (EnvTarget::Production, EnvTarget::Preview);
+    let moves = [docs.clone(), of("docs", preview), of("shop", production), of("wiki", production)];
+    let named = [("docs", preview), ("shop", production), ("wiki", production)];
+    assert_eq!(look(&moves), named.map(|(project, app)| (project.to_owned(), app)));
 }
 
 /// A drain of srv_1 began with `docs`, which no agent sees: it goes, and `shop`'s move is booked in the same turn.

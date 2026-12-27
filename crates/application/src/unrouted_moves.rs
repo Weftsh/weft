@@ -7,8 +7,11 @@
 //! And a move whose target never says it runs the app, as when the app crashes at every start, goes on once it has
 //! waited `START_DEADLINE`: the app is placed there already, and both servers would otherwise take no other move.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use weft_domain::{
-    EnvTarget, Move, MoveEvent, Revision, RevisionStatus, START_DEADLINE, only_build_here, routed_as,
+    EnvTarget, Move, MoveEvent, ProjectId, Revision, RevisionStatus, START_DEADLINE, only_build_here,
+    routed_as,
 };
 use weft_ports::{
     AbuseStore, AbuseStoreError, ActivityStore, Clock, DeploymentStore, DeploymentStoreError, DomainStore,
@@ -24,6 +27,36 @@ pub struct Unrouted<'a, R: ?Sized, B: ?Sized> {
     pub abuse: &'a B,
     /// Whether the team has a bucket, which keeps its builds; `None` when that could not be read.
     pub bucket: Option<bool>,
+}
+
+/// Those of `moves`, whichever teams they are of, whose app nothing routes or is taken down, as of one look at them all:
+/// two questions, however many there are, and none for none. It may name one that is routed after all, as `routed` holds
+/// each branch's newest deployment and production may serve another, and never misses one that is not. So whoever acts on
+/// a move it names asks again of that app first (`CarriesOnlyTheUnrouted`).
+pub(crate) async fn unrouted_of<'m, R, B>(
+    moves: &'m [Move],
+    deployments: &R,
+    abuse: &B,
+) -> Result<Vec<&'m Move>, MoveError>
+where
+    R: DeploymentStore + ?Sized,
+    B: AbuseStore + ?Sized,
+{
+    // Each once: a project's production and its previews may both move.
+    let projects: BTreeSet<ProjectId> = moves.iter().map(|m| m.project.clone()).collect();
+    let projects: Vec<ProjectId> = projects.into_iter().collect();
+    if projects.is_empty() {
+        return Ok(Vec::new());
+    }
+    let routed = deployments.routed(&projects).await?;
+    let routed: BTreeMap<_, _> = routed.iter().map(|of| (&of.project, of)).collect();
+    let down = abuse.taken_down_of(&projects).await?;
+    let down: BTreeSet<_> = down.iter().map(|takedown| &takedown.project).collect();
+    let is_routed = |m: &Move| {
+        let of = routed.get(&m.project);
+        of.is_some_and(|of| !routed_as(m.environment, of.production.as_ref(), &of.ready).is_empty())
+    };
+    Ok(moves.iter().filter(|m| down.contains(&m.project) || !is_routed(m)).collect())
 }
 
 impl From<DeploymentStoreError> for MoveError {
@@ -51,13 +84,16 @@ where
     /// build is under way waits for it: a deploy that works is routed, and the agents take it from there. One taken
     /// down whose only build is on the server it leaves (it came from a folder, and the team has no bucket) stays, as
     /// it would if it were routed: put back, it would have nothing to run. Where that cannot be told now, its move waits.
+    /// One look finds them (`unrouted_of`), and each is decided on what is read of it at its own turn.
     pub async fn carry_unrouted<R, B>(&self, apps: Unrouted<'_, R, B>) -> Result<bool, MoveError>
     where
         R: DeploymentStore + ?Sized,
         B: AbuseStore + ?Sized,
     {
         let mut changed = false;
-        for moving in self.servers.moving().await?.iter().filter(|m| &m.team == self.team) {
+        let moves = self.servers.moving_in(self.team).await?;
+        for moving in unrouted_of(&moves, apps.deployments, apps.abuse).await? {
+            // Asked again, of this app alone: it may have been put back or deployed since the look.
             let revisions = apps.deployments.revisions(&moving.project).await?;
             let alias = apps.deployments.alias(&moving.project).await?;
             let routed = routed_as(moving.environment, alias.current(), &revisions);
