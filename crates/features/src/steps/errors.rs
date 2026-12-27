@@ -24,6 +24,8 @@ pub(crate) struct Errors {
     /// `WEFT_POSTHOG_LOGS`, once a scenario set it, and the lines PostHog got.
     logs_setting: Option<String>,
     pub(super) posthog_logs: RecordingControlPlaneLog,
+    /// What the server's agent keeps of its own lines, once a scenario has it send them.
+    pub(super) agents_lines: Option<weft_agent::LinesLeaving>,
     status: u16,
     lines: Vec<TracedEvent>,
 }
