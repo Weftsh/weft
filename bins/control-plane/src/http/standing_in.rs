@@ -87,7 +87,9 @@ pub(super) async fn failed<S: Stores>(
         ),
         done: true,
     };
-    // The move `stage_failed` cancelled before this is not what it tells of: the report that fails here is sent again.
-    // ast-grep-ignore: entry-written-apart -- nothing saved is lost: the report sent again writes it.
+    // The move `stage_failed` cancelled before this is not what it tells of. Where this write fails, a report is sent
+    // again, and writes it then. A build refused at the claim is not: its job has ended. Its server says with its claims
+    // that it lacks the build, which is queued again in the next round, and this is written only if that one fails too.
+    // ast-grep-ignore: entry-written-apart -- it tells of no change saved here; a refused build's may go unwritten.
     state.activity.record(entry).await.map_err(unavailable)
 }

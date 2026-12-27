@@ -60,3 +60,14 @@ invalid:
         self.servers.advance(&self.id).await?;
         Ok(self.activity.record(entry).await?)
     }
+  # As the review of #1414 found: the refusal's `done: false` hid the entry of the change saved after it.
+  - |
+    async fn switch(&self, team: &TeamId, to: &ServerId) -> Result<(), MoveError> {
+        if let Some(why) = self.full(to).await? {
+            let entry = Activity { team, at, by, what, why, done: false };
+            return Ok(self.activity.record(entry).await?);
+        }
+        self.servers.switch(team, to).await?;
+        let entry = Activity { team, at, by, what, why, done: true };
+        Ok(self.activity.record(entry).await?)
+    }

@@ -6,7 +6,8 @@ note: |
   Saved first and told of in a later call, the entry is lost for good when anything between the two fails: the next look
   finds the change made and nothing left to do. Hand the store a `Word` and let its step write both, or neither
   (`crates/ports/src/tells.rs`). Where nothing saved is lost, put `// ast-grep-ignore: entry-written-apart` on the line
-  before with why. An entry that says something was not done (`done: false`) is passed over: it tells of no change.
+  before with why. An entry that says something was not done (`done: false`) tells of no change: a function that has
+  one, and no `done: true` beside it, is passed over.
 files:
   - bins/control-plane/src/**
   - crates/application/src/**
@@ -54,7 +55,6 @@ rule:
     inside:
       stopBy: end
       kind: function_item
-      has:
-        stopBy: end
-        kind: field_initializer
-        regex: '^done: false$'
+      all:
+        - has: {stopBy: end, kind: field_initializer, regex: '^done: false$'}
+        - not: {has: {stopBy: end, kind: field_initializer, regex: '^done: true$'}}
