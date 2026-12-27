@@ -240,32 +240,42 @@ impl PgStores {
         check: &Check,
         told: Option<&(UptimeChange, Word)>,
     ) -> Result<Recorded, UptimeStoreError> {
-        let mut tx = self.pool.begin().await.map_err(unavailable)?;
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('uptime:' || $1, 0))")
-            .bind(project.as_str())
-            .execute(&mut *tx)
-            .await
-            .map_err(unavailable)?;
-        let prior = hold_standing(&mut tx, project).await?;
-        keep(&mut tx, project, check).await?;
-        let mut change = None;
-        if let Some(applied) = UptimeStanding::apply(prior.as_ref(), check) {
-            if let Some(made) = &applied.change {
-                let Some((_, word)) = told.filter(|(of, _)| of == made) else {
-                    tx.rollback().await.map_err(unavailable)?;
-                    let ever_healthy = applied.standing.ever_healthy;
-                    return Ok(Recorded::Untold { change: made.clone(), ever_healthy });
-                };
-                mark(&mut tx, project, made).await?;
-                crate::tells::say(&mut tx, word).await.map_err(unavailable)?;
-            }
-            stand(&mut tx, project, &applied.standing).await?;
-            change = applied.change;
-        }
-        forget(&mut tx, project, check.at).await?;
-        tx.commit().await.map_err(unavailable)?;
-        Ok(Recorded::Kept(change))
+        let kept = self.pool.in_transaction(async |tx| keep_all(tx, project, check, told).await).await;
+        kept.map_err(unavailable)?
     }
+}
+
+/// What `keep_in_transaction` does in `tx`.
+async fn keep_all(
+    mut tx: Transaction<'_, Postgres>,
+    project: &ProjectId,
+    check: &Check,
+    told: Option<&(UptimeChange, Word)>,
+) -> Result<Recorded, UptimeStoreError> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('uptime:' || $1, 0))")
+        .bind(project.as_str())
+        .execute(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+    let prior = hold_standing(&mut tx, project).await?;
+    keep(&mut tx, project, check).await?;
+    let mut change = None;
+    if let Some(applied) = UptimeStanding::apply(prior.as_ref(), check) {
+        if let Some(made) = &applied.change {
+            let Some((_, word)) = told.filter(|(of, _)| of == made) else {
+                tx.rollback().await.map_err(unavailable)?;
+                let ever_healthy = applied.standing.ever_healthy;
+                return Ok(Recorded::Untold { change: made.clone(), ever_healthy });
+            };
+            mark(&mut tx, project, made).await?;
+            crate::tells::say(&mut tx, word).await.map_err(unavailable)?;
+        }
+        stand(&mut tx, project, &applied.standing).await?;
+        change = applied.change;
+    }
+    forget(&mut tx, project, check.at).await?;
+    tx.commit().await.map_err(unavailable)?;
+    Ok(Recorded::Kept(change))
 }
 
 impl TellsOfUptime<PgStores> for PgStores {

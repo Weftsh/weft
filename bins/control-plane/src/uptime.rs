@@ -16,6 +16,7 @@ use weft_ports::{AbuseStore, Clock, UptimeProbe};
 use crate::side_by_side::each_in_its_turns;
 use crate::state::{AppState, Stores};
 use crate::team_turns::TeamTurns;
+use crate::uptime_places::{Pass, each_team_in_turn};
 
 /// The analytics events of a production going down and coming back.
 pub const PRODUCTION_DOWN: &str = "production_down";
@@ -25,10 +26,6 @@ pub const PRODUCTION_UP: &str = "production_up";
 /// that does not holds a socket for ten, so a team with a great many of those waits for its own and nobody else does.
 const EACH_TEAM: usize = 64;
 const ALL_TEAMS: usize = 500;
-
-/// How long into a minute's pass a check may still start: with the ten seconds it may take, every pass ends before the
-/// next minute's is due, whatever one team's productions do. What a team had no time for is first in its next minute.
-const STARTS_WITHIN: Duration = Duration::from_secs(48);
 
 /// The uptime use case over this control plane's stores.
 pub type UptimeOf<'a, S, N = AppState<S>> =
@@ -76,8 +73,9 @@ pub async fn check_every_production<S: Stores, B: UptimeProbe + 'static>(
     check_in_turns(state, probe, &TeamTurns::new(EACH_TEAM, ALL_TEAMS), &mut BTreeSet::new()).await
 }
 
-/// The same, in `turns`: those in `late`, which the minute before had no time for, first, and then `late` is what this
-/// one had none for.
+/// The same, in `turns`: those of a team in `late`, which the minute before had no time for, before its others, and then
+/// `late` is what this one had none for. The database is asked in the few places of a `Pass` alone, and none is held
+/// while a production is.
 async fn check_in_turns<S: Stores, B: UptimeProbe + 'static>(
     state: &AppState<S>,
     probe: &Arc<B>,
@@ -86,11 +84,12 @@ async fn check_in_turns<S: Stores, B: UptimeProbe + 'static>(
 ) -> Vec<(Project, CameTo)> {
     // All that is read for the pass is read before a minute is claimed: one claimed and not checked is checked by no
     // other control plane either.
-    let read = async {
+    let pass = Arc::new(Pass::begin(&state.database.uptime_places, Instant::now()));
+    let read = pass.read(async {
         let due = to_check(state).await?;
         let ahead = state.read_ahead(&due).await?;
         Ok::<_, UptimeError>((due, Arc::new(ahead)))
-    };
+    });
     let (mut due, ahead) = match read.await {
         Ok(read) => read,
         Err(error) => {
@@ -100,15 +99,25 @@ async fn check_in_turns<S: Stores, B: UptimeProbe + 'static>(
     };
     due.sort_by_key(|project| !late.contains(&project.id));
     *late = due.iter().map(|project| project.id.clone()).collect();
-    let began = Instant::now();
-    let checks = due.into_iter().map(|project| {
+    let checks = each_team_in_turn(due, |project| &project.team).into_iter().map(|project| {
         let (state, probe, ahead) = (state.clone(), Arc::clone(probe), Arc::clone(&ahead));
+        let pass = Arc::clone(&pass);
         let turns = turns.of(&project.team).to_vec();
         let check = async move {
-            if began.elapsed() >= STARTS_WITHIN {
-                return None;
-            }
-            let checked = state.uptime_at(&*ahead).check(&project, &*probe, &*state.activity).await;
+            let uptime = state.uptime_at(&*ahead);
+            let (under_way, claimed) = pass.claim(&project.team, uptime.claim(&project)).await?;
+            let looked = async {
+                let Some(claimed) = claimed? else { return Ok(None) };
+                uptime.look(&project, claimed, &*probe).await.map(Some)
+            };
+            let looked: Result<_, UptimeError> = looked.await;
+            let checked = match looked {
+                Ok(Some(looked)) => {
+                    pass.keep(under_way, uptime.keep(&project, looked, &*state.activity)).await?.map(Some)
+                }
+                Ok(None) => Ok(None),
+                Err(error) => Err(error),
+            };
             if let Ok(Some(Checked { check, change: Some(change) })) = &checked {
                 tell(&state, &project, &check.found, change);
             }

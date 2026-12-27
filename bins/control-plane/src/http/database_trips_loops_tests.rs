@@ -14,9 +14,13 @@ use weft_adapter_fakes::{
     PLAN_PRICE, RecordingAnalytics,
 };
 use weft_adapter_fetch::HttpProbe;
+use weft_domain::{AgentReport, CloudKind, ServerId, Standing, TeamId};
+use weft_ports::ServerStore as _;
+use weft_testkit::{heard_on_every_thread, traced_through};
 
 use self::passes::{Now, World};
-use super::verdict_in;
+use super::relay::{new_database, run};
+use super::{teams, verdict_in};
 use crate::changes::Changes;
 use crate::config::Config;
 use crate::loops::Loops;
@@ -33,7 +37,7 @@ const SIZES: [(usize, usize); 3] = [(2, 1), (2, 50), (10, 1)];
 /// Each loop that goes to the database by itself. A pass is one with something to look at and nothing to change. What a
 /// loop then does for an item that is due is no part of it: a webhook sent, an upload swept, a check of a production.
 const LOOPS: [Row; 21] = [
-    ("autoscaler", [33, 33, 153], Some(1239)),
+    ("autoscaler", [31, 31, 135], Some(1239)),
     ("billing", [3, 3, 11], Some(1229)),
     ("Stripe's events", [1, 1, 1], None),
     ("referrals", [1, 1, 1], None),
@@ -98,6 +102,49 @@ async fn hold(size: usize) {
         wrong.extend(verdict_in("LOOPS", &pass, trips, &made));
     }
     assert!(wrong.is_empty(), "{wrong}");
+}
+
+/// A server of `team_octocat` that does not read back, and one made for it in a cloud, are left out and said: its team is
+/// looked at without them, and `team_hubot`'s look destroys what it would have.
+#[tokio::test]
+async fn a_server_that_does_not_read_back_costs_no_other_team_its_look_at_the_pool() {
+    heard_on_every_thread();
+    let url = new_database("autoscaler_unreadable").await;
+    let state = teams::plane(&url).await;
+    teams::two_teams(&state, 1).await;
+    let [ours, theirs] = ["team_octocat", "team_hubot"].map(|id| TeamId::parse(id).unwrap());
+    let cloud = state.provider(CloudKind::Hetzner).unwrap();
+    let release = super::super::servers::release(&state, &theirs);
+    let (made, _) =
+        state.clouds(&theirs).create_server(cloud, CloudKind::Hetzner, &release, None).await.unwrap();
+    let unread = ServerId::parse("srv_dozing").unwrap();
+    let report = AgentReport::new("0.3.0", Some(4_096));
+    for (server, team) in [(&made.id, &theirs), (&unread, &ours)] {
+        assert!(state.servers.seen(server, team, &report, state.clock.now()).await.unwrap());
+    }
+    let (active, draining) = (Standing::Active, Standing::Draining);
+    assert!(state.servers.stand(&made.id, active, draining, false).await.unwrap());
+    assert!(state.servers.retire(&made.id).await.unwrap());
+    run(&url, &format!("UPDATE servers SET standing = 'dozing' WHERE id = '{unread}'")).await;
+    let moon = "INSERT INTO cloud_servers (id, team, provider, machine, region, created_at) \
+                VALUES ('srv_moon', 'team_octocat', 'the-moon', '1', 'fra1', 1)";
+    run(&url, moon).await;
+
+    let (looks, said) = traced_through(crate::autoscaler::autoscale_every_team(&state)).await;
+    let wrote = |team: &TeamId| {
+        let (_, look) = looks.iter().find(|(looked_at, _)| looked_at == team).unwrap();
+        let look = look.as_ref().unwrap();
+        assert_eq!(look.failed, [""; 0], "{team}");
+        look.wrote.iter().map(|entry| entry.what.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(wrote(&theirs), [format!("destroyed {} in hetzner", made.id)]);
+    // As it would with every row read: a preview waits, and none of its servers takes previews.
+    let added = wrote(&ours);
+    assert!(added.len() == 1 && added[0].starts_with("added srv_"), "{added:?}");
+    let left_out = said.iter().filter(|line| line.fields.contains_key("left_out"));
+    let rows: Vec<&str> = left_out.map(|line| line.fields["rows"].as_str()).collect();
+    // Once a process each: the first by the read that says which teams to look at, the second by the pass's own.
+    assert_eq!(rows, ["srv_dozing", "srv_moon"]);
 }
 
 /// A connection on its way back to the pool may prepare again what visitors wait for most, and forgets another statement

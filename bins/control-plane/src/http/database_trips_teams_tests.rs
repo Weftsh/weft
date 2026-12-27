@@ -46,7 +46,8 @@ pub(super) async fn plane(url: &str) -> AppState<Postgres> {
     plane_sharing(url, Shares::default()).await
 }
 
-async fn plane_sharing(url: &str, shares: Shares) -> AppState<Postgres> {
+/// The same, its connections shared as `shares` says.
+pub(super) async fn plane_sharing(url: &str, shares: Shares) -> AppState<Postgres> {
     let config = Config::from_env(|key| match key {
         "WEFT_TOKEN" => Some(TOKEN.to_owned()),
         "WEFT_AGENT_TOKEN" => Some(AGENT_TOKEN.to_owned()),
