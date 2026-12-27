@@ -83,8 +83,11 @@ elif [ -n "$MOVES" ]; then
     exit 1; }
 fi
 postgres_runs || runuser -u postgres -- $PGBIN/pg_ctl -D $PG/data -o "-p 13432 -k $PG -c listen_addresses=127.0.0.1" -l $PG/log -w -s start || {
+  again="this again"
+  # Stopped above, with its data: this again would find none running, and remove it.
+  [ -z "$MOVES" ] || again="$ROOT/tools/factory/stack.sh up --keep-data, which keeps the data it moved with"
   { tail -n 20 $PG/log
-    echo "Not started: the stack's Postgres did not start, for the reason above; all it said is in $PG/log. Next: put that right and run this again (\"Address already in use\": \`ss -tanp 'sport = :13432'\` says who has its port)"; } >&2
+    echo "Not started: the stack's Postgres did not start, for the reason above; all it said is in $PG/log. Next: put that right and run $again (\"Address already in use\": \`ss -tanp 'sport = :13432'\` says who has its port)"; } >&2
   exit 1; }
 export WEFT_TOKEN=$(cat token) WEFT_AGENT_TOKEN=$(cat agent-token) WEFT_SECRET_KEY=$(cat secret-key) \
   WEFT_GITHUB_WEBHOOK_SECRET=$(cat webhook-secret)

@@ -84,7 +84,8 @@ class Up(unittest.TestCase):
     def __init__(self, *args):
         """Every test is made before the first one runs."""
         super().__init__(*args)
-        self.ports = {port: str(free()) for port in set(re.findall(PORT, UP))}
+        # Postgres's port is there also for an up.sh that never looks at it: a test then shows what that one does wrong.
+        self.ports = {port: str(free()) for port in set(re.findall(PORT, UP)) | {"13432"}}
 
     def setUp(self):
         self.tmp = Path(os.path.realpath(tempfile.mkdtemp(prefix="up-test-")))
@@ -238,8 +239,8 @@ esac
         self.assertIn(said_by_postgres, said)
         self.assertRegex(said.splitlines()[-1], "^Not started: .*Postgres.* Next: ")
 
-    def postgres_on(self, port, stop="rm"):
-        """A Postgres that runs on `port` with something in it, and ends by `stop <its postmaster.pid>`."""
+    def postgres_on(self, port, stop="rm", start="true"):
+        """A Postgres that runs on `port` with something in it, ends by `stop <its postmaster.pid>` and begins by `start`."""
         (self.e2e / "secret-key").write_text("made before")
         (self.pg / "data").mkdir(parents=True, exist_ok=True)
         (self.pg / "data/kept").touch()
@@ -247,7 +248,7 @@ esac
         pid.write_text(f"1\n{self.pg}/data\n1\n{port}\n{self.pg}\n127.0.0.1\n")
         self.program(self.tmp / "bin/runuser", f"""case "$*" in *" status") exec test -e {pid} ;; esac
 echo "runuser $*" >>{self.ran}
-case "$*" in *" stop") {stop} {pid} ;; esac
+case "$*" in *" stop") {stop} {pid} ;; *" start") {start} ;; esac
 """)
 
     def asked_of_postgres(self):
@@ -287,6 +288,17 @@ case "$*" in *" stop") {stop} {pid} ;; esac
         self.nothing_began()
         self.assertIn("pg_ctl: server does not shut down", said)
         self.assertRegex(said.splitlines()[-1], rf"^Not started: .*Postgres.* Next: .*{self.tree}/tools/factory/stack\.sh up --keep-data")
+
+    def test_a_postgres_that_stopped_to_move_and_does_not_start_is_said_with_what_keeps_its_data(self):
+        """up.sh run again would find none running, and begin with an empty database."""
+        self.postgres_on("55432", start=f"echo 'Address already in use' >{self.pg}/log; false")
+        said = self.up(code=1)
+        self.assertEqual(self.asked_of_postgres(), ["stop", "start"])
+        self.assertNotIn("nohup", self.ran.read_text())
+        self.assertIn("Address already in use", said)
+        last = said.splitlines()[-1]
+        self.assertRegex(last, rf"^Not started: .*Postgres.* Next: .*{self.tree}/tools/factory/stack\.sh up --keep-data")
+        self.assertNotIn("run this again", last)
 
     def test_it_ends_with_how_to_sign_in_get_a_second_team_and_ask_the_database(self):
         for server in ("0", "1"):
