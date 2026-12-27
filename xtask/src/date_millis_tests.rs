@@ -43,6 +43,8 @@ fn takes_what_both_print_alike_and_what_only_names_it() {
         self.program(self.tmp / "bin/date", f'case "$*" in *%3N*) echo 9999999999999 ;; *) exec {shutil.which("date")} "$@" ;; esac')
 "#;
     assert_eq!(found_in("tools/lib/e2e-server_test.py", stand_in), [""; 0]);
+    // The second backtick ends the command that the first one starts.
+    assert_eq!(found_in("docs/e2e/74-edge-mode.md", "Run `date +%s%N`, not `+%3N`."), [""; 0]);
 }
 
 #[test]
@@ -59,6 +61,12 @@ fn refuses_every_way_to_write_it() {
         "bash -c \"date +%s%3N\"",
         "x=`date +%s%3N`",
         "date \\\n  +%s%3N",
+        // The review of #1311: a substitution among the words does not end the command.
+        "date -d @$((ms/1000)) +%T.%3N",
+        "date -d @$(cat f) +%3N",
+        "date -d @`cat f` +%3N",
+        "date -f <(cat f) +%3N",
+        "x=`date +%s`; date -d @`cat f` +%3N",
     ] {
         assert_eq!(found_in("tools/a.sh", line).len(), 1, "{line}");
     }
