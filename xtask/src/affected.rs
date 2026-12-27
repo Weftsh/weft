@@ -12,11 +12,14 @@ use crate::semgrep::Lint;
 use crate::site::Pages;
 use crate::specs::Specs;
 
+#[path = "affected_rules.rs"]
+mod rules;
 #[path = "affected_web.rs"]
 mod web;
 #[path = "affected_web_reads.rs"]
 pub(crate) mod web_reads;
 
+use rules::RULES_ALONE;
 use web::{APP_SDK_INPUTS, DASHBOARD_INPUTS, SITE_INPUTS, WEB_LINT_INPUTS, reached};
 
 /// The workflow that runs the gates. The others run on their own: static checks and tests (`READ_BY_TESTS`) read them.
@@ -24,44 +27,6 @@ const CI_WORKFLOW: &str = ".github/workflows/ci.yml";
 /// Files whose change can alter how every crate builds, lints or is checked: these force a full run.
 const GLOBAL_FILES: [&str; 4] = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "rustfmt.toml"];
 const GLOBAL_DIRS: [&str; 5] = [".cargo/", ".config/", ".unslop/", CI_WORKFLOW, "xtask/"];
-/// What only the static checks and the rule pack read, both of which every run starts with on every file: a change to
-/// a rule runs xtask's own tests, which hold each rule to what broke it, and no crate's, which it cannot move. Before,
-/// a new rule cost a full run, which is a reason not to write one (decision 0215).
-const RULES_ALONE: [&str; 32] = [
-    ".unslop/ast-grep/",
-    ".unslop/sgconfig.yml",
-    ".unslop/requirements.txt",
-    "xtask/build.rs",
-    "xtask/src/affected_web_reads",
-    "xtask/src/astro_css",
-    "xtask/src/changelog",
-    "xtask/src/cursor_paths",
-    "xtask/src/date_millis",
-    "xtask/src/deploy_scripts",
-    "xtask/src/licence_words",
-    "xtask/src/map.rs",
-    "xtask/src/migrations",
-    "xtask/src/orphan_kills",
-    "xtask/src/own_",
-    "xtask/src/posthog",
-    "xtask/src/public_leaks",
-    "xtask/src/rule_pack",
-    "xtask/src/scan",
-    "xtask/src/secret_shapes",
-    "xtask/src/security",
-    "xtask/src/site_cli",
-    "xtask/src/site_copy",
-    "xtask/src/site_prose",
-    "xtask/src/team_sql",
-    "xtask/src/test_files",
-    "xtask/src/tool_hosts",
-    "xtask/src/tools_",
-    "xtask/src/upgrade_wiring",
-    // Which areas a walk is of: no gate walks.
-    "xtask/src/walk_",
-    "xtask/src/web_graph",
-    "xtask/src/workflows",
-];
 /// The parts of xtask that run the web gates and nothing else (the dashboard's static rules among them): a change to
 /// one changes how those gates run and nothing a Rust test sees, so it is not a global input, and runs xtask's own
 /// tests and the web gates it reaches.
@@ -107,7 +72,7 @@ const READ_BY: [(&str, &str); 13] = [
 ];
 
 /// Files only a crate's own tests read: that crate is tested, and nothing that depends on it.
-const READ_BY_TESTS: [(&str, &str); 37] = [
+const READ_BY_TESTS: [(&str, &str); 38] = [
     // Its lines on what a browser's session is given and refused are held to the contract's lists.
     ("docs/decisions/0042-the-dashboard.md", "weft-contracts"),
     // The domain's cron parser, written again for weft.sh: the site's test holds it to `cron_answers.json`, and the
@@ -150,6 +115,7 @@ const READ_BY_TESTS: [(&str, &str); 37] = [
     (".unslop/ast-grep/rules/test-wait-counted-in-looks.yml", "xtask"),
     ("docs/decisions/0526-the-walk-of-a-pull-request-is-spread.md", "xtask"),
     ("bins/control-plane/src/http/mod.rs", "xtask"),
+    ("bins/control-plane/src/http/database_trips_loops_history_tests.rs", "xtask"),
     ("bins/cli/src/args.rs", "xtask"),
     ("crates/features/src/failed.rs", "xtask"),
     ("fuzz/fuzz_targets/", "xtask"),
