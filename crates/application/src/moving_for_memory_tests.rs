@@ -85,7 +85,7 @@ impl World {
 
     fn autoscaler_drains(&self) -> Option<Move> {
         let (cause, builds) = (MoveCause::Autoscaler, self.builds());
-        block_on(self.moving().drain_for("srv_1", cause, "autoscaler", &builds)).unwrap().moving
+        block_on(self.moving().drain_for("srv_1", cause, "autoscaler", "", &builds)).unwrap().moving
     }
 
     /// The move that holds up srv_1 now: its app, and who asked for it.

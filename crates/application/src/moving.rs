@@ -12,9 +12,9 @@ use weft_domain::{
     ProjectId, ServerId, ServerRecord, Standing, TeamId,
 };
 use weft_ports::{
-    ActivityStore, ActivityStoreError, Clock, DeploymentStore, DomainStore, DomainStoreError, Ids, MoveStore,
-    ProjectStore, ProjectStoreError, ServerStore, ServerStoreError, SpreadStore, TellsOfMoves,
-    TellsOfServers,
+    ActivityStore, ActivityStoreError, Clock, DeploymentStore, DomainStore, DomainStoreError, Ids, Mail,
+    MoveStore, ProjectStore, ProjectStoreError, ServerStore, ServerStoreError, SpreadStore, TellsOfMoves,
+    TellsOfServers, Word,
 };
 
 use crate::moving_target::Next;
@@ -75,12 +75,14 @@ impl From<ActivityStoreError> for MoveError {
     }
 }
 
-/// What a drain did: the server, how many apps it runs, and the move it began, if it runs any.
+/// What a drain did: the server, how many apps it runs, the move it began, if it runs any, and what the activity log says
+/// of its beginning, if anything: a person's drain of a server with apps is told of by its first move.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Drained {
     pub server: ServerId,
     pub apps: usize,
     pub moving: Option<Move>,
+    pub told: Option<Activity>,
 }
 
 /// What an agent says of a move.
@@ -136,13 +138,12 @@ where
             Ok(None) => return Ok(None),
             Err(refused) if refused.stops_a_drain() => {
                 let own = cause == MoveCause::Autoscaler;
-                if !self.servers.stand(from, Standing::Draining, Standing::Active, own).await? {
-                    // Another stopped it, or a person took it over: nothing was stopped here.
-                    return if own { Ok(None) } else { Err(refused) };
-                }
                 let why = format!("{refused}, and takes apps again");
-                self.log(by, format!("stopped draining {from}"), why).await?;
-                return Err(refused);
+                let word = self.word(by, format!("stopped draining {from}"), why);
+                let (is, to) = (Standing::Draining, Standing::Active);
+                let stopped = self.servers.stand_telling(self.activity, from, is, to, own, &word).await?;
+                // Where it was not, another stopped it, or a person took it over: nothing was stopped here.
+                return if own && !stopped { Ok(None) } else { Err(refused) };
             }
             Err(other) => return Err(other),
         };
@@ -300,15 +301,13 @@ where
     }
 
     pub(crate) async fn log(&self, by: &str, what: String, why: String) -> Result<(), MoveError> {
-        let entry = Activity {
-            team: self.team.clone(),
-            at: self.clock.now(),
-            by: by.to_owned(),
-            what,
-            why,
-            done: true,
-        };
-        Ok(self.activity.record(entry).await?)
+        Ok(self.activity.record(self.word(by, what, why).entry).await?)
+    }
+
+    /// An entry for a store to write in the step it tells of, mailed to nobody.
+    pub(crate) fn word(&self, by: &str, what: String, why: String) -> Word {
+        let (team, at, by) = (self.team.clone(), self.clock.now(), by.to_owned());
+        Word { entry: Activity { team, at, by, what, why, done: true }, mail: Mail::None }
     }
 }
 

@@ -131,6 +131,18 @@ impl TellsOfServers<MemoryActivity> for MemoryServers {
         record.offline_since = None;
         Ok(true)
     }
+
+    async fn stand_telling(
+        &self,
+        activity: &MemoryActivity,
+        server: &ServerId,
+        from: Standing,
+        to: Standing,
+        autoscaler: bool,
+        word: &Word,
+    ) -> Result<bool, ServerStoreError> {
+        self.stands(server, from, to, autoscaler, Some((activity, word)))
+    }
 }
 
 #[cfg(test)]

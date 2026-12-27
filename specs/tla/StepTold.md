@@ -28,6 +28,13 @@ ever told of, since every later look finds the thing gone on already
 and called off by another at once, the team reads both (`of_two_callers_at_once_one_alone_takes_the_step_and_tells` and
 `a_step_that_is_not_taken_writes_nothing` there).
 
+A server that starts or stops draining is such a step too (`TellsOfServers::stand_telling` in `crates/ports/src/tells.rs`),
+with one entry. It may come back to where it stood, where a thing of this model does not: each time is then a step of
+its own, judged against the standing the store holds, and told by its own entry. Whose drain it is by then is
+`WhoDrains`'s. The same two versions are held off by `a_server_that_starts_or_stops_draining_has_its_entry_right_after_it`,
+`a_server_stands_as_it_did_when_the_word_cannot_be_written`, `a_server_that_may_not_stand_so_tells_nobody` and
+`of_two_callers_at_once_one_alone_has_the_server_drain_and_tells` in `weft_testkit::tells_of_servers_contract`.
+
 What it does not claim: when a step is due and what its entry says, which are its caller's, and what a move's steps are,
 which is `Moves`'s. A thing never comes back to a place it left, as a move does not; a server that goes offline again is
 `ServerOffline`'s. An entry no store can ever write is not modelled: it would hold its step up for ever, so the stores

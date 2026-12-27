@@ -16,22 +16,34 @@ pub(crate) async fn stand(
     autoscaler: bool,
 ) -> Result<bool, ServerStoreError> {
     let mut tx = locked(stores).await?;
-    let allowed = standing_of(&mut tx, server).await? == Some(from)
-        && (!autoscaler || autoscaler_may(&mut tx, server, to).await?);
+    let stands = stood(&mut tx, server, from, to, autoscaler).await?;
+    tx.commit().await.map_err(unavailable)?;
+    Ok(stands)
+}
+
+/// `ServerStore::stand` in `tx`, which holds the pool's lock: whether `server` now stands as `to`.
+pub(crate) async fn stood(
+    tx: &mut sqlx::Transaction<'static, sqlx::Postgres>,
+    server: &ServerId,
+    from: Standing,
+    to: Standing,
+    autoscaler: bool,
+) -> Result<bool, ServerStoreError> {
+    let allowed = standing_of(tx, server).await? == Some(from)
+        && (!autoscaler || autoscaler_may(tx, server, to).await?);
     if allowed {
         let by = if autoscaler { MoveCause::Autoscaler } else { MoveCause::Drain };
         sqlx::query("UPDATE servers SET standing = $2, drained_by = $3 WHERE id = $1")
             .bind(server.as_str())
             .bind(to.as_str())
             .bind((to == Standing::Draining).then_some(by.as_str()))
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await
             .map_err(unavailable)?;
         if from == Standing::Active && to == Standing::Draining {
-            crate::spreads::drain(&mut tx, server).await?;
+            crate::spreads::drain(tx, server).await?;
         }
     }
-    tx.commit().await.map_err(unavailable)?;
     Ok(allowed)
 }
 

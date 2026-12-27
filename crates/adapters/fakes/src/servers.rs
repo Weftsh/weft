@@ -215,7 +215,7 @@ impl ServerStore for MemoryServers {
         to: Standing,
         autoscaler: bool,
     ) -> Result<bool, ServerStoreError> {
-        Ok(self.stands(server, from, to, autoscaler))
+        self.stands(server, from, to, autoscaler, None)
     }
 
     async fn label(

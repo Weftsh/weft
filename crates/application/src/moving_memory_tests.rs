@@ -64,7 +64,7 @@ fn a_persons_drain_stops_when_neither_kind_has_room() {
 fn the_autoscalers_drain_passes_by_a_server_that_would_give_the_app_less() {
     let drains = |world: &World| {
         let (cause, builds) = (MoveCause::Autoscaler, world.builds());
-        block_on(world.moving().drain_for("srv_1", cause, "autoscaler", &builds))
+        block_on(world.moving().drain_for("srv_1", cause, "autoscaler", "", &builds))
     };
     let world = shop_of_2048(&[("srv_2", 8192, false)]);
     assert_eq!(

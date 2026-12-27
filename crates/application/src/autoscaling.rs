@@ -11,7 +11,7 @@ use std::future::Future;
 use std::slice::from_ref;
 use weft_domain::{
     Activity, CloudAccount, CloudKind, CloudServer, Headroom, HoldReason, NeedsPlan, Placement, Pool,
-    Scaling, ScalingMode, ScalingPolicy, ServerCap, Standing, TeamId,
+    Scaling, ScalingMode, ScalingPolicy, ServerCap, TeamId,
 };
 use weft_ports::{
     ActivityStore, ActivityStoreError, AlertStore, Clock, CloudStore, ComputeProvider, DeploymentStore,
@@ -20,6 +20,7 @@ use weft_ports::{
     SpreadStore, TellsOfMoves, TellsOfServers,
 };
 
+use crate::autoscale_moves::Did;
 use crate::autoscale_reads::PoolRows;
 use crate::billing::PlanError;
 use crate::clouds::{CloudError, Clouds};
@@ -213,14 +214,15 @@ where
         let last_action = recent.iter().find(|e| e.by == AUTOSCALER && e.done).map(|e| e.at);
         let decision = self.decided(&mut pool, last_action, now).await?;
         let why = self.why(&decision, account, &pool);
-        let what = match account.scaling {
+        let did = match account.scaling {
             ScalingMode::On => self.act(&decision, account, &pool, &made, provider, release).await?,
-            _ => Some((would(&decision, account.kind.as_str()), false)),
+            _ => Some(Did::ToTell(would(&decision, account.kind.as_str()), false)),
         };
-        let Some((what, done)) =
-            what.filter(|_| !matches!(decision, Scaling::Hold(r) if r != HoldReason::AtMaxServers))
-        else {
-            return Ok(None);
+        let quiet = matches!(decision, Scaling::Hold(r) if r != HoldReason::AtMaxServers);
+        let (what, done) = match did.filter(|_| !quiet) {
+            Some(Did::ToTell(what, done)) => (what, done),
+            Some(Did::Told(entry)) => return Ok(Some(entry)),
+            None => return Ok(None),
         };
         // Mailed as well (decision 0100): a server added near or at the limit, and a hold at it.
         let kept = u32::try_from(made.len()).unwrap_or(u32::MAX).saturating_add(1);
@@ -243,9 +245,9 @@ where
         made: &[CloudServer],
         provider: &P,
         release: &Release<'_>,
-    ) -> Result<Option<(String, bool)>, AutoscaleError> {
+    ) -> Result<Option<Did>, AutoscaleError> {
         let kind = account.kind.as_str();
-        Ok(match decision {
+        let did = match decision {
             Scaling::Hold(HoldReason::AtMaxServers) => Some((account.held(), false)),
             Scaling::Hold(_) => None,
             Scaling::Even { .. } => self.even(decision, pool).await?,
@@ -262,19 +264,9 @@ where
                 }
                 Err(error) => Some((format!("could not add a server in {kind}: {error}"), false)),
             },
-            Scaling::Drain(id) if pool.servers.iter().any(|s| &s.id == id && s.apps > 0) => {
-                self.drain_with_apps(id).await?
+            Scaling::Drain(_) | Scaling::Undrain(_) => {
+                return self.stand_as(decision, pool, &self.why(decision, account, pool)).await;
             }
-            Scaling::Drain(id) => self
-                .servers
-                .stand(id, Standing::Active, Standing::Draining, true)
-                .await?
-                .then(|| (format!("draining {id}, which runs no apps, to remove it"), true)),
-            Scaling::Undrain(id) => self
-                .servers
-                .stand(id, Standing::Draining, Standing::Active, false)
-                .await?
-                .then(|| (format!("kept {id}, which was being removed"), true)),
             Scaling::Relieve { from, to, project, environment } => {
                 self.relieve(from, to, project, *environment).await?
             }
@@ -299,7 +291,8 @@ where
                     Err(error) => return Err(error),
                 }
             }
-        })
+        };
+        Ok(did.map(|(what, done)| Did::ToTell(what, done)))
     }
 
     /// One server more, within the team's plan as it stood at the start of the look and, counted as it is kept, now.

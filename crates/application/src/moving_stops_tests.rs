@@ -34,13 +34,35 @@ fn a_drain_stops_where_the_next_app_fits_nowhere() {
     assert!(said.ends_with("srv_1 keeps it, and takes apps again)"), "{said}");
 }
 
+/// `StepToldMC.must-fail-split.cfg`: a drain goes on standing until the log can say that it stopped, and why.
+#[test]
+fn a_drain_stops_only_once_the_log_can_say_so() {
+    let world = World::new();
+    world.connected("srv_1", 2048);
+    world.connected("srv_2", 512);
+    world.runs("shop", "srv_1");
+    world.runs("blog", "srv_2");
+    let (active, draining) = (Standing::Active, Standing::Draining);
+    assert!(block_on(world.servers.stand(&server("srv_1"), active, draining, false)).unwrap());
+    world.activity.refuse_for(&world.team);
+    let turn = || block_on(world.moving().step(true, &world.builds()));
+    assert!(matches!(turn(), Err(MoveError::Unavailable(_))));
+    assert_eq!((world.standing("srv_1"), world.log()), (draining, vec![]));
+    world.activity.refuse_for(&TeamId::parse("team_other").unwrap());
+    assert!(turn().unwrap(), "the next turn stops it");
+    assert!(!turn().unwrap());
+    let log = world.log();
+    assert_eq!((world.standing("srv_1"), log.len()), (active, 1), "{log:?}");
+    assert!(log[0].starts_with("drain: stopped draining srv_1 (shop's production fits on no"), "{log:?}");
+}
+
 #[test]
 fn the_autoscalers_drain_stops_at_a_production_a_custom_domain_pins_and_a_persons_does_not() {
     let world = pool();
     let apex = CustomDomain::parse("shop.example", &[]).unwrap();
     block_on(world.domains.add(&ProjectId::parse("shop").unwrap(), &apex)).unwrap();
     let first =
-        block_on(world.moving().drain_for("srv_1", MoveCause::Autoscaler, "autoscaler", &world.builds()))
+        block_on(world.moving().drain_for("srv_1", MoveCause::Autoscaler, "autoscaler", "", &world.builds()))
             .unwrap();
     let booked = first.moving.expect("docs moves first");
     assert_eq!(booked.project.as_str(), "docs");
