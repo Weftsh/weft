@@ -221,10 +221,15 @@ async function readAgainInPlace(page: Page, path: string, read: string, button: 
   await page.unroute(asked);
 }
 
+/** How many pages one scenario may open. They share its 30 seconds: twenty took 6 s alone and all 30 on a busy machine. */
+const PAGES_AT_MOST = 8;
+
 Then(
   "each page whose own read is refused reads it again in place, once asked to:",
   async ({ page }, table: DataTable) => {
-    for (const { page: path = "", read = "", button = "" } of table.hashes()) {
+    const pages = table.hashes();
+    expect(pages.length, "pages in one scenario: put the rest in another").toBeLessThanOrEqual(PAGES_AT_MOST);
+    for (const { page: path = "", read = "", button = "" } of pages) {
       await readAgainInPlace(page, path, read, button);
     }
   },

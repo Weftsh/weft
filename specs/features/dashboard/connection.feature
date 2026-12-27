@@ -86,32 +86,44 @@ Feature: The dashboard: brief GET retries and buffered client errors
     Then I see "no project"
     And I do not see "Try again"
 
-  Scenario: Every page and tab offers to read again what it is made of
+  Scenario: The pages beside a project offer to read again what they are made of
+    Given the page's timers run as the scenario says
+    When I open the dashboard signed in as "octocat"
+    Then each page whose own read is refused reads it again in place, once asked to:
+      | page          | read                     | button       |
+      | /             | /v1/projects             | the projects |
+      | /servers/     | /v1/servers              | the servers  |
+      | /servers/     | /v1/storage              | the storage  |
+      | /networks/    | /v1/networks             | the networks |
+      | /marketplace/ | /v1/marketplace/catalog  | the catalog  |
+      | /marketplace/ | /v1/marketplace/services | the services |
+
+  Scenario: A project and its tabs offer to read again what they are made of
     Given the team has a project "again-all" from "acme/again-all"
     And the page's timers run as the scenario says
     When I open the project "again-all" signed in as "octocat"
     Then each page whose own read is refused reads it again in place, once asked to:
-      | page                                           | read                                | button                   |
-      | /                                              | /v1/projects                        | the projects             |
-      | /servers/                                      | /v1/servers                         | the servers              |
-      | /servers/                                      | /v1/storage                         | the storage              |
-      | /networks/                                     | /v1/networks                        | the networks             |
-      | /marketplace/                                  | /v1/marketplace/catalog             | the catalog              |
-      | /marketplace/                                  | /v1/marketplace/services            | the services             |
-      | /project/?name=again-all                       | /v1/projects/again-all              | again-all                |
-      | /project/?name=again-all                       | /v1/projects/again-all/deployments  | the deployments          |
-      | /project/?name=again-all&tab=domains           | /v1/projects/again-all/domains      | the domains              |
-      | /project/?name=again-all&tab=metrics           | /v1/projects/again-all/metrics      | the metrics              |
-      | /project/?name=again-all&tab=metrics&hours=336 | /v1/projects/again-all/metrics/full | the metrics              |
-      | /project/?name=again-all&tab=jobs              | /v1/projects/again-all/jobs         | the jobs                 |
-      | /project/?name=again-all&tab=access            | /v1/projects/again-all/access       | the access settings      |
-      | /team/                                         | /v1/members                         | the members              |
-      | /team/?tab=tokens                              | /v1/tokens                          | the tokens               |
-      | /team/?tab=activity                            | /v1/activity                        | the activity log         |
-      | /team/?tab=alerts                              | /v1/alerts                          | the alert addresses      |
-      | /team/?tab=alerts                              | /v1/alerts/settings                 | the uptime mail defaults |
-      | /team/?tab=webhooks                            | /v1/hooks                           | the webhooks             |
-      | /team/?tab=storage                             | /v1/storage                         | the storage              |
+      | page                                           | read                                | button              |
+      | /project/?name=again-all                       | /v1/projects/again-all              | again-all           |
+      | /project/?name=again-all                       | /v1/projects/again-all/deployments  | the deployments     |
+      | /project/?name=again-all&tab=domains           | /v1/projects/again-all/domains      | the domains         |
+      | /project/?name=again-all&tab=metrics           | /v1/projects/again-all/metrics      | the metrics         |
+      | /project/?name=again-all&tab=metrics&hours=336 | /v1/projects/again-all/metrics/full | the metrics         |
+      | /project/?name=again-all&tab=jobs              | /v1/projects/again-all/jobs         | the jobs            |
+      | /project/?name=again-all&tab=access            | /v1/projects/again-all/access       | the access settings |
+
+  Scenario: The team's tabs offer to read again what they are made of
+    Given the page's timers run as the scenario says
+    When I open the team's members signed in as "octocat"
+    Then each page whose own read is refused reads it again in place, once asked to:
+      | page                | read                | button                   |
+      | /team/              | /v1/members         | the members              |
+      | /team/?tab=tokens   | /v1/tokens          | the tokens               |
+      | /team/?tab=activity | /v1/activity        | the activity log         |
+      | /team/?tab=alerts   | /v1/alerts          | the alert addresses      |
+      | /team/?tab=alerts   | /v1/alerts/settings | the uptime mail defaults |
+      | /team/?tab=webhooks | /v1/hooks           | the webhooks             |
+      | /team/?tab=storage  | /v1/storage         | the storage              |
 
   Scenario: The plan and the referrals offer to be read again too
     Given the page's timers run as the scenario says
