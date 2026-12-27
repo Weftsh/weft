@@ -6,10 +6,11 @@
 //! them (#1549), and the agent, whose turn is a later step, would have too. So whoever waits for a report keeps its
 //! requests arriving until after the turn that reads it.
 
+use std::collections::BTreeMap;
 use std::future::Future;
 use std::path::Path;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use tokio::time::Instant;
@@ -23,9 +24,8 @@ type Answer = (u16, String);
 #[derive(Debug)]
 pub(crate) struct Traffic {
     stop: Arc<AtomicBool>,
-    answered: Arc<AtomicU64>,
-    clients: Vec<tokio::task::JoinHandle<Vec<Answer>>>,
-    answers: Vec<Answer>,
+    answers: Arc<Mutex<Vec<Answer>>>,
+    clients: Vec<tokio::task::JoinHandle<()>>,
 }
 
 impl Traffic {
@@ -35,26 +35,24 @@ impl Traffic {
         F: Fn(u32) -> S + Clone + Send + 'static,
         S: Future<Output = Answer> + Send,
     {
-        let (stop, answered) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicU64::new(0)));
+        let (stop, answers) = (Arc::new(AtomicBool::new(false)), Arc::new(Mutex::new(Vec::new())));
         let client = |n| {
-            let (stop, answered, send) = (Arc::clone(&stop), Arc::clone(&answered), send.clone());
+            let (stop, answers, send) = (Arc::clone(&stop), Arc::clone(&answers), send.clone());
             tokio::spawn(async move {
-                let mut answers = Vec::new();
                 while !stop.load(Ordering::SeqCst) {
-                    answers.push(send(n).await);
-                    answered.fetch_add(1, Ordering::SeqCst);
+                    let answer = send(n).await;
+                    answers.lock().unwrap().push(answer);
                     tokio::time::sleep(Duration::from_millis(10)).await;
                 }
-                answers
             })
         };
         let clients = (0..clients).map(client).collect();
-        Self { stop, answered, clients, answers: Vec::new() }
+        Self { stop, answers, clients }
     }
 
     /// How many requests were answered so far.
     pub(super) fn answered(&self) -> u64 {
-        self.answered.load(Ordering::SeqCst)
+        self.answers.lock().unwrap().len() as u64
     }
 
     /// Sends no more: those in flight are still answered.
@@ -63,12 +61,12 @@ impl Traffic {
     }
 
     /// Stops, waits for the requests in flight, and gives what every request was answered.
-    pub(super) async fn end(&mut self) -> &[Answer] {
+    pub(super) async fn end(&mut self) -> Vec<Answer> {
         self.stop();
         for client in self.clients.drain(..) {
-            self.answers.extend(client.await.unwrap());
+            client.await.unwrap();
         }
-        &self.answers
+        self.answers.lock().unwrap().clone()
     }
 }
 
@@ -78,12 +76,22 @@ impl Drop for Traffic {
     }
 }
 
+/// How many requests were answered so far, and how many of them with each status: `40 answered {502: 40}`.
+pub(super) fn by_status(answers: &Mutex<Vec<Answer>>) -> String {
+    let answers = answers.lock().unwrap();
+    let mut counts = BTreeMap::<u16, usize>::new();
+    for (status, _) in answers.iter() {
+        *counts.entry(*status).or_default() += 1;
+    }
+    format!("{} answered {counts:?}", answers.len())
+}
+
 /// Waits until the router's report in `load` is one that `enough` accepts. When none is `within` that long, it fails
-/// with `sent`, what the reports held meanwhile, and the longest it went without looking.
+/// with `sent`, what `traffic` was answered, what the reports held meanwhile, and the longest it went without looking.
 pub(super) async fn reported(
     load: &Path,
     within: Duration,
-    sent: impl Fn() -> String,
+    (sent, traffic): (&str, &Traffic),
     enough: impl Fn(&RouterLoad) -> bool,
 ) {
     let since = Instant::now();
@@ -103,8 +111,8 @@ pub(super) async fn reported(
         }
         assert!(
             at < within,
-            "{}; the router reported {}; the longest between two looks was {:.1} s",
-            sent(),
+            "{sent}, {}; the router reported {}; the longest between two looks was {:.1} s",
+            by_status(&traffic.answers),
             held.iter().map(|(at, says)| format!("[{:.1} s: {says}]", at.as_secs_f64())).collect::<String>(),
             longest.as_secs_f64()
         );

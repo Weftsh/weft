@@ -6,7 +6,7 @@ it, with the stack's own settings: `releases/1.0.1` and `releases/1.0.2` each a 
 
 ```sh
 WEFT_DATA_DIR=/tmp/weft-e2e/data-a WEFT_ROUTER_LISTEN=127.0.0.1:8080 WEFT_ROUTER_TLS_LISTEN=127.0.0.1:8443 ...   releases/current/weft-router &
-python3 load.py 14 shop.weft.localhost site.weft.localhost appsdk.weft.localhost &   # four visitors, Connection: close
+python3 load.py 14 $(host shop.weft.localhost) $(host site.weft.localhost) $(host appsdk.weft.localhost) &   # four visitors, Connection: close
 sleep 4; ln -sfn 1.0.2 releases/current.next && mv -T releases/current.next releases/current
 ```
 

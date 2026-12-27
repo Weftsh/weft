@@ -88,3 +88,22 @@ fn a_server_that_took_the_address_again_waits_anew() {
     assert_eq!(world.pair(), (None, None), "{} went offline", other.id);
     assert!(world.destroy(&other).is_err(), "it answers at the address still");
 }
+
+/// Another pass writes that no name leads to the address, between this call's read of the edge and its own write: what
+/// is written says since when, and so when the address is given back.
+#[test]
+fn turned_off_again_it_says_the_edge_as_another_pass_left_it() {
+    let world = World::new(&[8192, 4096]);
+    world.enable().unwrap();
+    let published = Edge { published: true, ..world.edge() };
+    let ended = block_on(published.disable()).unwrap();
+    assert_eq!(ended.names_left, None);
+    let first = world.clock.now();
+    world.clock.advance(Duration::from_secs(30));
+    world.servers.after_the_next_look(move |servers| {
+        assert!(block_on(servers.edge_names_left(&ended, first)).unwrap());
+    });
+    let said = block_on(world.edge().disable()).unwrap();
+    assert_eq!(said.names_left, Some(first), "not the time of the write that was refused");
+    assert_eq!(Some(said), block_on(world.edge().get()).unwrap());
+}

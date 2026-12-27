@@ -79,7 +79,7 @@ where
 {
     /// Keeps `event`, once however often it is delivered. Only then may Stripe be told that it arrived.
     pub async fn accept(&self, event: &StripeEvent) -> Result<(), PlanError> {
-        self.store.keep_event(event, self.now()).await?;
+        self.store.keep_event(event, self.now()).await?; // conditional-write-dropped: already kept under another delivery; Stripe may still be told it arrived
         Ok(())
     }
 

@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -44,7 +45,7 @@ async fn what_the_router_counted_is_still_there_after_another_step_held_the_scen
         given.lock().unwrap().push(Instant::now());
         async { (200, String::new()) }
     });
-    reported(&load, Duration::from_secs(60), String::new, |report| {
+    reported(&load, Duration::from_secs(60), ("", &traffic), |report| {
         traffic.answered() >= 40 && answered(report) >= 10
     })
     .await;
@@ -67,13 +68,34 @@ async fn a_report_that_never_comes_fails_the_step_which_says_what_the_reports_he
         write(&forgets, 0);
     });
     let waited = tokio::spawn(async move {
-        let sent = || "40 sent 7 at a time".to_owned();
+        let none = Traffic::keep(0, |_| async { (200, String::new()) });
+        let sent = ("40 sent 7 at a time", &none);
         reported(&load, Duration::from_secs(60), sent, |report| answered(report) >= 10).await;
     });
     let failed = waited.await.unwrap_err().into_panic();
     let said = failed.downcast_ref::<String>().unwrap();
-    let held = "40 sent 7 at a time; the router reported \
+    let held = "40 sent 7 at a time, 0 answered {}; the router reported \
                 [0.0 s: 9 answered, the middle one in 2162 ms, 7 at one replica][12.0 s: nothing]; the longest";
+    assert!(said.starts_with(held), "{said}");
+}
+
+/// The review of #1553: with every request answered 502, the step failed with how many were answered and no word of it.
+#[tokio::test(start_paused = true)]
+async fn a_report_that_never_comes_fails_the_step_which_says_what_the_requests_were_answered() {
+    let data = TempDir::new("features-traffic-502");
+    let load = data.path().join("load.json");
+    let asked = Arc::new(AtomicU64::new(0));
+    let traffic = Traffic::keep(7, move |_| {
+        let n = asked.fetch_add(1, Ordering::SeqCst);
+        async move { if n < 40 { (502, "no replica".to_owned()) } else { std::future::pending().await } }
+    });
+    let waited = tokio::spawn(async move {
+        let sent = ("40 or more sent 7 at a time", &traffic);
+        reported(&load, Duration::from_secs(60), sent, |report| answered(report) >= 10).await;
+    });
+    let failed = waited.await.unwrap_err().into_panic();
+    let said = failed.downcast_ref::<String>().unwrap();
+    let held = "40 or more sent 7 at a time, 40 answered {502: 40}; the router reported [0.0 s: nothing]; the longest";
     assert!(said.starts_with(held), "{said}");
 }
 
