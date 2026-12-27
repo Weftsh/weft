@@ -265,7 +265,7 @@ await step("a private repository deploys after the App was uninstalled and insta
   includes((await pia.weft("projects create attic --repo pv-pia/attic", { code: 0 })).out, "trunk", "the project, with the repository's default branch");
   await deploy("attic", [], { token: pia.token, as: "pv-pia" });
   await box.stop();
-}, { timeout: 120_000 });
+});
 await step("the access log says who was let in and who was not, and never a path", async () => {
   const line = await until("the access lines", async () => {
     const out = (await weft(["logs", P, "--lines", "1000"], { code: 0, max: 1e7 })).out.split("\n").filter((l) => / access /.test(l));

@@ -10,7 +10,7 @@ import test, { after } from "node:test";
 const out = fs.mkdtempSync(path.join(os.tmpdir(), "walk-lib-"));
 after(() => fs.rmSync(out, { recursive: true, force: true }));
 Object.assign(process.env, { WALK_OUT: path.join(out, "walk"), WEFT_E2E: path.join(out, "e2e"), WALK_TREE: path.join(out, "tree"), WALK_PATIENCE: "1" });
-const { area, built, commit, deployFolder, lacks, put, SRV_A, step, W } = await import("./lib.mjs");
+const { area, built, commit, DEPLOY_ENDS, deployFolder, lacks, put, SRV_A, step, W } = await import("./lib.mjs");
 area("lib", "What the areas share");
 
 /** The line a step that does `fn` leaves in the job's log, with a control plane that answers `routes` and what it was asked. */
@@ -73,4 +73,26 @@ test("a list that holds the operator's server is told from one with a server who
   lacks(listed("srv_a2vm8yvtjqq568r2"), SRV_A);
   assert.throws(() => lacks(listed("srv_a"), SRV_A), /holds/);
   assert.throws(() => lacks(JSON.stringify([{ id: "srv_a" }]), SRV_A), /holds/);
+});
+
+/** The steps in `text`, an area's, that wait for a deployment and have a limit of their own that ends no later than its. */
+function endsBeforeItsDeploy(text) {
+  const lines = text.split("\n");
+  return lines.flatMap((line, at) => {
+    const indent = /^( *)await step\(/.exec(line)?.[1];
+    if (indent === undefined) return [];
+    const last = line.endsWith(");") ? at : lines.findIndex((other, i) => i > at && other.startsWith(`${indent}}`));
+    const limit = /\}, \{[^{}]*\btimeout: ([\d_]+)[^{}]*\}\);$/.exec(lines[last])?.[1];
+    const waits = /\b(deploy|deployFolder)\(|\bbuilt\((?!.*\btimeout:)/.test(lines.slice(at, last + 1).join("\n"));
+    return waits && limit && Number(limit.replaceAll("_", "")) <= DEPLOY_ENDS ? [line.trim()] : [];
+  });
+}
+test("a step that waits for a deployment has a longer limit than the deployment", () => {
+  // As it stood in previews.mjs: on a slow machine it said "took longer than 120 s", and not what became of the deploy.
+  const step = (limit) => `await step("a private repository deploys", async () => {\n  await deploy("attic", [], { token: pia.token, as: "pv-pia" });\n  await box.stop();\n}${limit});`;
+  assert.equal(endsBeforeItsDeploy(step(", { timeout: 120_000 }")).length, 1);
+  assert.deepEqual([step(""), step(", { timeout: 240_000 }"), step(", { timeout: 120_000 }").replace("deploy(", "visit(")].flatMap(endsBeforeItsDeploy), []);
+  const areas = new URL("./areas/", import.meta.url);
+  const found = fs.readdirSync(areas).flatMap((file) => endsBeforeItsDeploy(fs.readFileSync(new URL(file, areas), "utf8")).map((what) => `${file}: ${what}`));
+  assert.deepEqual(found, [], "give each more than DEPLOY_ENDS, or no limit of its own");
 });
