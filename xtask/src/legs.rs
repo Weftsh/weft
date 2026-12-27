@@ -169,8 +169,8 @@ fn last(root: &Path, mode: Mode, plan: &Plan, beside: Beside) -> Result {
         step("licences, advisories, bans", || gates::deny(root, mode))?;
     }
     // With the machine to itself: beside the browser features, TLC slowed them 2.3 times on CI's runner.
-    if plan.specs.runs() {
-        step("TLA+ specs", || tlc::check(root, mode, &plan.specs))?;
+    if plan.specs.runs() || plan.drop_rules {
+        step("TLA+ specs", || tlc::check(root, mode, &plan.specs, plan.drop_rules))?;
     }
     if plan.app_sdk {
         step("app SDK", || app_sdk::gate(root, mode))?;
@@ -285,7 +285,7 @@ pub(crate) fn describe(changed: Option<&[String]>, plan: &Plan, leg: Leg, part: 
         "      Semgrep: {}; cargo-deny: {}; TLA+: {}; web lint: {}; app SDK: {}; marketing site: {}; dashboard: {}",
         ran(plan.semgrep.runs()),
         ran(plan.deny),
-        ran(plan.specs.runs()),
+        ran(plan.specs.runs() || plan.drop_rules),
         ran(plan.web_lint),
         ran(plan.app_sdk),
         ran(plan.site.is_some()),

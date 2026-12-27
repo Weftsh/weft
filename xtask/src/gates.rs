@@ -192,7 +192,7 @@ fn side_by_side(checks: &[&(dyn Fn() -> Vec<String> + Sync)]) -> Vec<String> {
 
 /// Every TLA+ model, as `cargo xtask specs` checks them.
 pub(crate) fn specs(root: &Path, mode: Mode) -> Result {
-    tlc::check(root, mode, &Specs::All)
+    tlc::check(root, mode, &Specs::All, false)
 }
 
 pub(crate) fn clippy(root: &Path, scope: &Scope) -> Result {

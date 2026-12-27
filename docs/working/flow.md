@@ -20,7 +20,10 @@ in this order, every time. None is optional because a change feels small or urge
    a build) hides all that can happen meanwhile. A claim reads a history of its own, never a mark the rule itself writes:
    a rule that writes the mark wrongly moves such a claim with it, and passes. Once it holds, get each clause of the rule
    wrong in turn, both ways (more and less, always and never): one that still holds is a claim that is missing, unless it
-   is the same rule in other words. What it takes for given about a service outside, such as GitHub, is tried there first.
+   is the same rule in other words. **`tools/check-specs.sh --drop <Name>MC` does the plainest of these for you**, on a new
+   model and on a changed one: it takes each guard and each condition of an `IF` away once and prints those whose loss no
+   claim notices. It is no gate. Each line it prints gets a claim, a `must-fail` config, or a reason in the pull request,
+   and so does each it could not know. What it takes for given about a service outside, such as GitHub, is tried there first.
 3. **Find its home in `architecture.json`, first.** The crate that owns the domain. A new crate is declared
    (layer, `description` in its `Cargo.toml`) before its code exists. A new vendor gets a port, an adapter
    crate that alone imports it, a `vendors` entry and a contract suite every adapter passes. Then

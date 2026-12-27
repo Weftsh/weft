@@ -8,6 +8,9 @@ use crate::Result;
 use crate::gates::{Mode, has_tool, missing, run, skip};
 use crate::specs::{self, Specs};
 
+/// The test of `tools/check-specs.sh --drop`: it needs TLC, so it is run here and not with the scripts' other tests.
+pub(crate) const DROP_RULES_TEST: &str = "tools/drop-rules/drop_rules_test.py";
+
 /// The arguments to `bash` that check the models `which` asks for, or `None` when there is nothing to check (said
 /// why, or a missing Java skipped on a laptop).
 fn command(root: &Path, mode: Mode, which: &Specs) -> Result<Option<Vec<String>>> {
@@ -30,8 +33,17 @@ fn command(root: &Path, mode: Mode, which: &Specs) -> Result<Option<Vec<String>>
     Ok(Some(std::iter::once("tools/check-specs.sh".to_owned()).chain(models).collect()))
 }
 
-/// The models `which` asks for, checked now.
-pub(crate) fn check(root: &Path, mode: Mode, which: &Specs) -> Result {
-    let Some(args) = command(root, mode, which)? else { return Ok(()) };
-    run(root, "bash", &args.iter().map(String::as_str).collect::<Vec<_>>())
+/// The models `which` asks for, checked now, and with `drop_rules` the test of `tools/check-specs.sh --drop`, which
+/// lists the rules of a model that no claim would miss: that is run by hand, so CI only tests it, when it changed.
+pub(crate) fn check(root: &Path, mode: Mode, which: &Specs, drop_rules: bool) -> Result {
+    if let Some(args) = command(root, mode, which)? {
+        run(root, "bash", &args.iter().map(String::as_str).collect::<Vec<_>>())?;
+    }
+    if !drop_rules {
+        return Ok(());
+    }
+    if !has_tool("java", &["-version"]) {
+        return missing("java (for TLC)", mode);
+    }
+    run(root, "python3", &[DROP_RULES_TEST])
 }

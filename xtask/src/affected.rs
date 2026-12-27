@@ -78,6 +78,8 @@ const HOW_GATES_RUN: [&str; 2] = [CI_WORKFLOW, "xtask/"];
 /// How TLC checks a model: its release, its JVM's flags, and what counts as a model holding or a must-fail config
 /// breaking. A model's answer depends on this, its own files and nothing else.
 const HOW_TLC_CHECKS: &str = "tools/check-specs.sh";
+/// What `tools/check-specs.sh --drop` runs, with its test, which needs TLC. No model's answer depends on it.
+const DROP_RULES: &str = "tools/drop-rules/";
 /// The model TLC checks, with its must-fail configs, when how the gates run changed but how TLC checks did not:
 /// proof that it still starts and judges on the runner, where every other model would give the answer it gave.
 pub(crate) const TLC_SMOKE: &str = "CloudLimit";
@@ -202,6 +204,8 @@ pub(crate) struct Plan {
     pub(crate) rust: Scope,
     /// Which TLA+ models TLC checks.
     pub(crate) specs: Specs,
+    /// Whether the test of `tools/check-specs.sh --drop` runs, beside those models.
+    pub(crate) drop_rules: bool,
     /// Whether cargo-deny runs.
     pub(crate) deny: bool,
     /// Whether the marketing site's gate runs (build, browser tests), and the pages Lighthouse judges.
@@ -222,6 +226,7 @@ impl Plan {
     pub(crate) const EVERYTHING: Self = Self {
         rust: Scope::Everything,
         specs: Specs::All,
+        drop_rules: true,
         deny: true,
         site: Some(Pages::Every),
         dashboard: true,
@@ -314,13 +319,24 @@ pub(crate) fn plan_for(changed: &[String], packages: &[Package]) -> Plan {
     } else {
         Specs::of(changed)
     };
+    let drop_rules = changed.iter().any(|file| file == HOW_TLC_CHECKS || file.starts_with(DROP_RULES));
     // A crate's coverage moves with its own code and tests: the crates a change has files of are measured.
     let own: BTreeSet<String> =
         changed.iter().filter_map(|file| owner(file, packages)).map(str::to_owned).collect();
     let measure = Measure::Touched(own.clone());
     let semgrep = Lint::of(changed);
     if global {
-        return Plan { site, dashboard, app_sdk, web_lint, specs, measure, semgrep, ..Plan::EVERYTHING };
+        return Plan {
+            site,
+            dashboard,
+            app_sdk,
+            web_lint,
+            specs,
+            drop_rules,
+            measure,
+            semgrep,
+            ..Plan::EVERYTHING
+        };
     }
     let mut touched = own;
     for file in changed {
@@ -338,6 +354,7 @@ pub(crate) fn plan_for(changed: &[String], packages: &[Package]) -> Plan {
     Plan {
         rust: Scope::Packages(rust),
         specs,
+        drop_rules,
         deny: changed.iter().any(|f| f.ends_with("Cargo.toml") || f.ends_with("deny.toml")),
         site,
         dashboard,
