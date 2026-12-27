@@ -13,7 +13,8 @@ pub enum RolloutStoreError {
 
 /// The one rollout, with a revision that every save moves on.
 ///
-/// - `current` reads the rollout and its revision, or `None` if none was ever saved.
+/// - `current` reads the rollout and its revision, or `None` if none was ever saved: the rollout and the servers that
+///   took it as one save left them, whatever is saved meanwhile.
 /// - `save` keeps `rollout` only if the stored revision is still `revision` (`None`: only if none was ever
 ///   saved), and returns the new revision; `None` if another save came first, in which case nothing changed and
 ///   the caller reads again. A rollout is saved whole: the servers that took it are exactly those it holds.

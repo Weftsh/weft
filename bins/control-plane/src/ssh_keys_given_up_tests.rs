@@ -9,7 +9,11 @@ use weft_ports::{
 
 use super::*;
 use crate::http::tests::state;
+use crate::loop_places::Places;
 use crate::state::InMemory;
+
+#[path = "ssh_keys_given_up_teams_tests.rs"]
+mod teams;
 
 type State = AppState<InMemory>;
 
@@ -196,4 +200,140 @@ async fn a_turn_begins_on_no_server_once_the_control_plane_is_stopping() {
     let (_asks, stopping) = tokio::sync::watch::channel(true);
     assert_eq!(turn(&state, &stopping).await, 0);
     assert!(held(&state, "srv_1", &acme).await && servers.ran().is_empty());
+}
+
+/// A server that answers at once, and at each sign-in how many keys were forgotten by then and how many teams told.
+#[derive(Clone)]
+struct Counting {
+    servers: FakeServers,
+    /// The control plane's stores, by a state with another shell.
+    state: State,
+    seen: Arc<std::sync::Mutex<Vec<(usize, usize)>>>,
+}
+
+fn of_eight(n: usize) -> TeamId {
+    TeamId::parse(&format!("team_{}", n % 8)).unwrap()
+}
+
+impl RemoteShell for Counting {
+    async fn run(
+        &self,
+        remote: &Remote<'_>,
+        command: &str,
+        stdin: &[u8],
+        limit: Duration,
+    ) -> Result<Ran, RemoteError> {
+        let (mut forgotten, mut told) = (0, 0);
+        for n in 0..32 {
+            forgotten += usize::from(!held(&self.state, &format!("srv_{n}"), &of_eight(n)).await);
+        }
+        for t in 0..8 {
+            let entries = self.state.activity.recent(&of_eight(t), 100).await.unwrap();
+            told += entries.iter().filter(|entry| entry.what.starts_with("gave up its SSH key")).count();
+        }
+        self.seen.lock().unwrap().push((forgotten, told));
+        self.servers.run(remote, command, stdin, limit).await
+    }
+}
+
+/// What a crash between the two leaves no word of (decision 0251) does not grow with how many keys are due.
+#[tokio::test]
+async fn a_key_that_was_forgotten_goes_before_those_that_were_not() {
+    let (servers, mut state) = (FakeServers::default(), state());
+    state.database.loop_places = Places::among(5);
+    assert_eq!(state.database.loop_places.most(), 1);
+    for n in 0..32 {
+        installed(&state, &servers, &format!("srv_{n}"), &format!("198.51.100.{n}"), &of_eight(n)).await;
+    }
+    let shell = Counting { servers: servers.clone(), state: state.clone(), seen: Arc::default() };
+    let state = state.with_shell(shell.clone());
+    assert_eq!(turn(&state, &running()).await, 32);
+    let seen = shell.seen.lock().unwrap().clone();
+    assert!(seen[0].0 <= 2, "signed in to the first server after {} keys were forgotten", seen[0].0);
+    // A few are begun while the first servers are asked. All 32, where those not begun wait beside those that are.
+    assert!(seen.iter().all(|(forgotten, told)| forgotten - told <= 8), "forgotten and told: {seen:?}");
+}
+
+/// Every place the loops share, had by others.
+async fn every_place(places: &Places) -> Vec<Option<tokio::sync::SemaphorePermit<'_>>> {
+    let mut had = Vec::new();
+    for _ in 0..places.most() {
+        had.push(places.place().await);
+    }
+    had
+}
+
+/// A control plane where `srv_1`'s key is due, the places its loops share, and its servers.
+async fn one_due() -> (State, Places, TeamId, FakeServers) {
+    let servers = FakeServers::default();
+    let state = state().with_shell(servers.clone());
+    let acme = TeamId::parse("acme").unwrap();
+    installed(&state, &servers, "srv_1", "198.51.100.1", &acme).await;
+    let places = state.database.loop_places.clone();
+    (state, places, acme, servers)
+}
+
+/// `srv_1`'s key given up in a turn that began `ago`, up to where it waits for a place.
+async fn waiting(state: &State, ago: Duration, stopping: Stopping) -> tokio::task::JoinHandle<bool> {
+    let began = Instant::now().checked_sub(ago).unwrap();
+    let giving = tokio::spawn(give_up(state.clone(), ServerId::parse("srv_1").unwrap(), began, stopping));
+    tokio::task::yield_now().await;
+    assert!(!giving.is_finished(), "it waited for no place");
+    giving
+}
+
+/// It had time as it began to wait, and none once it had a place.
+#[tokio::test]
+async fn a_server_that_waited_too_long_for_a_place_keeps_its_key() {
+    let (state, places, acme, servers) = one_due().await;
+    let had = every_place(&places).await;
+    let short = Duration::from_millis(300);
+    let giving = waiting(&state, STARTS_WITHIN - short, running()).await;
+    tokio::time::sleep(short).await;
+    drop(had);
+    assert!(!giving.await.unwrap());
+    assert!(held(&state, "srv_1", &acme).await && servers.ran().is_empty());
+    assert_eq!(turn(&state, &running()).await, 1, "the next turn's");
+}
+
+/// Nobody gives a place back, and the control plane leaves all the same.
+#[tokio::test]
+async fn a_server_that_waits_for_a_place_as_the_control_plane_is_stopped_keeps_its_key() {
+    let (state, places, acme, servers) = one_due().await;
+    let _had = every_place(&places).await;
+    let (asks, stopping) = tokio::sync::watch::channel(false);
+    let giving = waiting(&state, Duration::ZERO, stopping).await;
+    asks.send_replace(true);
+    let gave_up = tokio::time::timeout(Duration::from_secs(5), giving).await;
+    assert!(!gave_up.expect("it waits for a place still").unwrap());
+    assert!(held(&state, "srv_1", &acme).await && servers.ran().is_empty());
+}
+
+/// The key is forgotten by then: no later turn would say which line is left.
+#[tokio::test(start_paused = true)]
+async fn a_control_plane_that_is_stopped_writes_down_what_it_began_whoever_has_the_places() {
+    let (state, places, acme, servers) = one_due().await;
+    let signed_in = Arc::new(Notify::new());
+    let silent = Slow { servers, after: Duration::from_secs(3600), signed_in: Arc::clone(&signed_in) };
+    let state = state.with_shell(silent);
+    let mut loops = crate::loops::Loops::default();
+    loops.start_finishing("SSH keys given up", |stopping| run(state.clone(), stopping));
+    signed_in.notified().await;
+    let _had = every_place(&places).await;
+    let asked = tokio::time::Instant::now();
+    let finished = tokio::time::timeout(Duration::from_secs(60), loops.finish()).await;
+    assert!(finished.is_ok() && asked.elapsed() < Duration::from_secs(5), "{:?}", asked.elapsed());
+    let told = state.activity.recent(&acme, 10).await.unwrap();
+    assert_eq!(told[0].what, "gave up its SSH key to srv_1", "{told:?}");
+    assert!(told[0].why.contains("remove this line from ~/.ssh/authorized_keys there"), "{told:?}");
+}
+
+/// The session's first entry is refused, so nothing is run on the server; the place is given back.
+#[tokio::test]
+async fn a_server_whose_team_has_no_audit_trail_is_not_signed_in_to() {
+    let (state, places, acme, servers) = one_due().await;
+    state.activity.refuse_for(&acme);
+    assert_eq!(turn(&state, &running()).await, 1);
+    assert!(servers.ran().is_empty() && !servers.authorized("198.51.100.1", "root").is_empty());
+    assert_eq!(places.free(), places.most());
 }

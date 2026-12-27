@@ -4,13 +4,14 @@
 // then each server's own router, straight from the browser (it answers anyone holding the link, with no cookie), the
 // answers added up. A server that does not answer is named, and the rest are shown without it. Read again a minute
 // after each round ends, with fresh links, since each lasts five; a round that fails, or that no server answers,
-// leaves the last figures, for the page to say that they are old. The links, and each router, have a minute to come: one
-// that never does is not waited for longer, so neither the control plane nor one silent server stops the rounds.
+// leaves the last figures, for the page to say that they are old, and to offer the next round at once. The links, and
+// each router, have a minute to come: one that never does is not waited for longer, so neither the control plane nor one
+// silent server stops the rounds.
 
 import { call, type FullMetrics, readLink } from "@weft/sdk";
 import { useEffect, useState } from "react";
 
-import { asApiError } from "./api-error.ts";
+import { asApiError, mends } from "./api-error.ts";
 import { forMinutes, routersSlow, together, whyMissing } from "./full-metrics.ts";
 import { CONTROL_PLANE_SLOW, SLOW_MS, type Unanswered } from "./old-answer.tsx";
 import { named } from "./use-operation.ts";
@@ -34,17 +35,25 @@ export interface ServersRead extends Unanswered {
   readonly missing: readonly Missing[];
 }
 
-/** What the page shows once a round has ended with these answers, given what it showed `was`. */
-function after(was: ServersRead, answers: readonly PromiseSettledResult<FullMetrics>[], names: readonly string[]) {
+/** What the page shows once a round has ended with these answers, given what it showed `was`. Where no server answered,
+ * `again` asks them all once more. */
+function after(
+  was: ServersRead,
+  answers: readonly PromiseSettledResult<FullMetrics>[],
+  names: readonly string[],
+  again: () => void,
+): ServersRead {
   const kept = answers.flatMap((answer) => (answer.status === "fulfilled" ? [answer.value] : []));
   const missing: Missing[] = answers.flatMap((answer, index) =>
     answer.status === "rejected" ? [{ server: names[index] ?? "", why: whyMissing(answer.reason) }] : [],
   );
-  if (was.metrics && missing.length > 0 && kept.length === 0) {
-    const silent = missing.map((m) => `${m.server} (${m.why})`).join(", ");
-    return { ...was, slow: undefined, error: `no server answered: ${silent}` };
+  const silent = missing.length > 0 && kept.length === 0;
+  if (was.metrics && silent) {
+    const named = missing.map((m) => `${m.server} (${m.why})`).join(", ");
+    return { ...was, slow: undefined, error: `no server answered: ${named}`, again, reading: false };
   }
-  return { metrics: together(kept), servers: names.length, missing, at: Date.now() };
+  const read = { metrics: together(kept), servers: names.length, missing, at: Date.now() };
+  return silent ? { ...read, again } : read;
 }
 
 /** The last `minutes` of `name`, as its servers keep them. */
@@ -60,7 +69,13 @@ export function useFullMetrics(name: string, minutes: number): ServersRead {
       clearTimeout(late);
       late = setTimeout(() => setState((was) => ({ ...was, slow: what() })), SLOW_MS);
     }
+    let reading = false;
+    const press = () => void again();
     async function again() {
+      if (reading) return;
+      reading = true;
+      clearTimeout(next);
+      setState((was) => ({ ...was, reading: true }));
       waitFor(() => CONTROL_PLANE_SLOW);
       try {
         const { links } = await within(GIVE_UP_MS, stop.signal, (signal) => call("metrics.full", { name }, { signal }));
@@ -76,16 +91,23 @@ export function useFullMetrics(name: string, minutes: number): ServersRead {
           ),
         );
         if (stop.signal.aborted) return;
-        setState((was) => after(was, answers, names));
+        setState((was) => after(was, answers, names, press));
       } catch (thrown) {
         await named();
         // A read cut short because the tab closed, or asked for other minutes, is no error.
         if (stop.signal.aborted) return;
-        const error = asApiError(thrown).message;
-        setState((was) => ({ ...was, slow: undefined, error }));
+        const error = asApiError(thrown);
+        const failed = {
+          slow: undefined,
+          error: error.message,
+          again: mends(error) ? press : undefined,
+          reading: false,
+        };
+        setState((was) => ({ ...was, ...failed }));
       }
+      reading = false;
       clearTimeout(late);
-      next = setTimeout(() => void again(), EVERY_MS);
+      next = setTimeout(press, EVERY_MS);
     }
     void again();
     return () => {

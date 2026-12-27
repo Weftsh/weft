@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use weft_domain::ObjectKey;
 use weft_ports::{ObjectStore, StoreError, StoreOperation};
@@ -15,8 +16,21 @@ pub struct MemoryStore {
     denied: Mutex<BTreeSet<Denied>>,
     /// The operations it never answers.
     silent: Mutex<BTreeSet<Denied>>,
+    /// The objects it does not let go of.
+    held_on_to: Mutex<BTreeMap<ObjectKey, HeldOnTo>>,
+    /// How many deletes it was asked for, whatever it answered.
+    deletes: AtomicUsize,
     /// The URLs it signed (decision 0058), by the grant each carries.
     pub(crate) grants: Mutex<crate::blobs::Grants>,
+}
+
+/// What a `delete` of an object that stays comes to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HeldOnTo {
+    /// `PermissionDenied`, as for an object under a retention rule.
+    Refused,
+    /// No answer.
+    Silent,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -54,6 +68,16 @@ impl MemoryStore {
         lock(&self.silent).insert(Denied::Delete);
     }
 
+    /// From now on, hold on to the object `key` alone, saying so or not.
+    pub fn holds_on_to(&self, key: &ObjectKey, how: HeldOnTo) {
+        lock(&self.held_on_to).insert(key.clone(), how);
+    }
+
+    /// How many times a `delete` was asked for.
+    pub fn deletes_asked(&self) -> usize {
+        self.deletes.load(Ordering::Relaxed)
+    }
+
     pub(crate) fn check(&self, operation: StoreOperation) -> Result<(), StoreError> {
         if lock(&self.denied).contains(&operation.into()) {
             Err(StoreError::PermissionDenied { operation })
@@ -83,8 +107,13 @@ impl ObjectStore for MemoryStore {
     }
 
     async fn delete(&self, key: &ObjectKey) -> Result<(), StoreError> {
+        self.deletes.fetch_add(1, Ordering::Relaxed);
         self.check(StoreOperation::Delete)?;
-        if lock(&self.silent).contains(&Denied::Delete) {
+        let held = lock(&self.held_on_to).get(key).copied();
+        if held == Some(HeldOnTo::Refused) {
+            return Err(StoreError::PermissionDenied { operation: StoreOperation::Delete });
+        }
+        if held == Some(HeldOnTo::Silent) || lock(&self.silent).contains(&Denied::Delete) {
             std::future::pending::<()>().await;
         }
         lock(&self.objects).remove(key);

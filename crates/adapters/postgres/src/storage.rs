@@ -1,8 +1,10 @@
 //! Each team's own bucket connection (decision 0046): one row per team, replaced by an upsert, its secret kept
 //! sealed as the control plane sealed it.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use weft_domain::{BucketPlace, StorageConnection, TeamId, Timestamp};
-use weft_ports::{StorageStore, StorageStoreError};
+use weft_ports::{ConnectionOfEach, StorageStore, StorageStoreError};
 
 use crate::{PgStores, corrupt, readable};
 
@@ -66,6 +68,25 @@ impl StorageStore for PgStores {
         row.map(read).transpose()
     }
 
+    async fn connections_of(&self, teams: &[TeamId]) -> Result<ConnectionOfEach, StorageStoreError> {
+        let ids: Vec<&str> = teams.iter().map(TeamId::as_str).collect();
+        let rows: Vec<Row> = sqlx::query_as(
+            "SELECT team, endpoint, region, bucket, prefix, access_key, sealed_secret, connected_at \
+             FROM storage_connections WHERE team = ANY($1)",
+        )
+        .bind(&ids)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        let mut kept: BTreeMap<String, Row> = rows.into_iter().map(|row| (row.0.clone(), row)).collect();
+        let asked: BTreeSet<&TeamId> = teams.iter().collect();
+        let each = asked.into_iter().map(|team| {
+            // Not left out as an unread row of a list is: that would say the team has none.
+            (team.clone(), kept.remove(team.as_str()).map(read).transpose())
+        });
+        Ok(each.collect())
+    }
+
     async fn disconnect(&self, team: &TeamId) -> Result<bool, StorageStoreError> {
         let done = sqlx::query("DELETE FROM storage_connections WHERE team = $1")
             .bind(team.as_str())
@@ -81,5 +102,36 @@ impl StorageStore for PgStores {
             .await
             .map_err(unavailable)?;
         Ok(readable(teams, |(team,)| TeamId::parse(&team).map_err(|e| corrupt("storage_connections", e))))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use weft_testkit::storage_store::connection;
+
+    use super::*;
+    use crate::tests::{fresh, run};
+
+    /// `connected` names the team all the same.
+    #[test]
+    fn a_bucket_that_does_not_read_back_is_neither_a_bucket_nor_none_and_costs_no_other_team() {
+        run(async {
+            let (stores, ()) = fresh().await;
+            let kept = connection("team_b", "acme-weft", None);
+            stores.connect(connection("team_a", "globex", None)).await.unwrap();
+            stores.connect(kept.clone()).await.unwrap();
+            let moon = "UPDATE storage_connections SET endpoint = 'the moon', sealed_secret = 'sealed-one' \
+                        WHERE team = $1";
+            sqlx::query(moon).bind("team_a").execute(&stores.pool).await.unwrap();
+            let teams = ["team_a", "team_b", "team_c"].map(|team| TeamId::parse(team).unwrap());
+            assert_eq!(stores.connected().await.unwrap(), teams[..2]);
+            let each = stores.connections_of(&teams).await.unwrap();
+            assert_eq!((&each[&teams[1]], &each[&teams[2]]), (&Ok(Some(kept)), &Ok(None)));
+            let unread = stores.connection(&teams[0]).await.unwrap_err();
+            assert_eq!(each[&teams[0]], Err(unread.clone()), "as its own read says");
+            let said = unread.to_string();
+            assert!(said.contains("a row in `storage_connections` does not read back"), "{said}");
+            assert!(!said.contains("sealed") && !said.contains("AKIA"), "{said}");
+        });
     }
 }

@@ -15,14 +15,17 @@ use std::time::Duration;
 
 use weft_adapter_crypto::StandardWebhooks;
 use weft_adapter_fetch::HttpWebhooks;
-use weft_application::{DeliveryPass, Ended, Webhooks, WebhooksError};
+use weft_adapter_postgres::on_one_connection;
+use weft_application::{DeliveryPass, Ended, Happened, Webhooks, WebhooksError};
 use weft_domain::{
-    HYGIENE_FRESH_MS, JobId, Project, Revision, RevisionStatus, ServerId, TeamId, Timestamp, WebhookEventType,
+    HYGIENE_FRESH_MS, JobId, Project, Revision, RevisionStatus, ServerId, TeamId, Timestamp, WebhookDelivery,
+    WebhookEventType,
 };
 use weft_ports::{
     Clock, Ids, JobQueue, ProjectStore, Sealer, ServerStore, WebhookPostError, WebhookPoster, WebhookSigner,
 };
 
+use crate::side_by_side::side_by_side;
 use crate::state::{AppState, Stores};
 
 /// How often the outbox is looked at: a delivery is attempted within half a minute of being due.
@@ -119,17 +122,42 @@ impl PostWebhook for PosterDown {
     }
 }
 
-/// Sends what is due, a pass after another while each is full.
+/// Sends what is due, a pass after another while each is full. All a pass asks the database it asks in the places the
+/// loops share, and it holds none while an endpoint is asked (decision 1288).
 pub async fn send<S: Stores>(state: &AppState<S>) -> Result<DeliveryPass, WebhooksError> {
     let mut sent = DeliveryPass::default();
     for _ in 0..MOST_PASSES {
-        let pass = state.hooks().deliver().await?;
+        let claimed = state.database.loop_places.ask(state.hooks().claim()).await?;
+        // How many a pass claims is the most that go at once.
+        let sending = side_by_side(&[], claimed.into_iter().map(|one| deliver(state.clone(), one))).await;
+        // One that panicked is claimed again once its lease is up.
+        let pass = sending
+            .into_iter()
+            .map(|one| one.unwrap_or(DeliveryPass::LET_GO))
+            .fold(DeliveryPass::default(), |pass, one| pass.and(&one));
         sent = sent.and(&pass);
         if !pass.is_full() {
             break;
         }
     }
     Ok(sent)
+}
+
+/// Sends one claimed `delivery`, and keeps how that ended as soon as it is known, whatever becomes of the others. An end
+/// goes before the reads of those not sent yet: one that is not kept in time is sent again.
+pub(crate) async fn deliver<S: Stores>(state: AppState<S>, delivery: WebhookDelivery) -> DeliveryPass {
+    let (hooks, places) = (state.hooks(), &state.database.loop_places);
+    let place = places.place_to_begin().await;
+    let read = on_one_connection(hooks.read(&delivery)).await;
+    drop(place);
+    let end = match read {
+        Ok(endpoint) => hooks.post(&delivery, &endpoint).await,
+        Err(end) => Some(end),
+    };
+    match end {
+        Some(end) => places.ask(hooks.keep(&delivery, end)).await,
+        None => DeliveryPass::LET_GO,
+    }
 }
 
 /// Fails the deploys whose server went quiet on every attempt, carries on those left half ended, and tells their teams'
@@ -181,7 +209,8 @@ async fn note<S: Stores>(
 
 /// `server.offline` for each server the store holds as offline that `told` names, its team told just now, or that went
 /// offline in the last hour. Read from the store rather than passed on, since a failover tells a team before any look
-/// does, and what told them may have failed on the way: an outage has one id, so asking again queues it once.
+/// does, and what told them may have failed on the way: an outage has one id, so asking again queues it once. One read
+/// says which webhooks miss which outage, however many servers are offline (`specs/tla/OutageEvents.tla`).
 pub(crate) async fn servers_offline<S: Stores>(state: &AppState<S>, told: &[ServerId]) {
     let event = WebhookEventType::ServerOffline;
     let now = state.clock.now();
@@ -189,13 +218,22 @@ pub(crate) async fn servers_offline<S: Stores>(state: &AppState<S>, told: &[Serv
         Ok(fleet) => fleet,
         Err(error) => return tracing::error!(%event, %error, "a webhook's event was not queued"),
     };
-    for server in &fleet {
-        let Some(since) = server.offline_since else { continue };
-        if told.contains(&server.id) || now.since(since) <= OUTAGE_IS_NEWS {
-            let data = serde_json::json!({ "server": server.id.as_str() }).to_string();
-            let about = format!("{}_{}", server.id, since.as_millis());
-            note(state, &server.team, event, &about, &data).await;
-        }
+    let is_news = |id: &ServerId, since: Timestamp| told.contains(id) || now.since(since) <= OUTAGE_IS_NEWS;
+    let outages: Vec<_> = fleet
+        .iter()
+        .filter_map(|server| Some((server, server.offline_since?)))
+        .filter(|(server, since)| is_news(&server.id, *since))
+        .map(|(server, since)| Happened {
+            team: server.team.clone(),
+            about: format!("{}_{}", server.id, since.as_millis()),
+            data_json: serde_json::json!({ "server": server.id.as_str() }).to_string(),
+        })
+        .collect();
+    if outages.is_empty() {
+        return;
+    }
+    if let Err(error) = state.hooks().emit_missing(event, &outages).await {
+        tracing::error!(%event, %error, "a webhook's event was not queued");
     }
 }
 

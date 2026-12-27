@@ -205,9 +205,26 @@ impl<U: UploadStore + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Uploads<'_, U,
         upload: &Upload,
         bucket: Option<&B>,
     ) -> Result<(), UploadsError> {
+        self.let_go(upload, bucket).await?;
+        self.forget(upload).await
+    }
+
+    /// The first half of `remove`, which asks the team's `bucket` alone: `upload` is no longer in it.
+    pub async fn let_go<B: ObjectStore>(
+        &self,
+        upload: &Upload,
+        bucket: Option<&B>,
+    ) -> Result<(), UploadsError> {
         if let (UploadPlace::Bucket, Some(bucket)) = (upload.place, bucket) {
             bucket.delete(&upload.key()).await?;
         }
+        Ok(())
+    }
+
+    /// The second half of `remove`, which asks the store alone: the record of `upload` goes, with any archive held for
+    /// it. Only ever after `let_go`, or what is left in the bucket has nothing to be found by (`FolderUpload.tla`,
+    /// `must-fail-unordered`).
+    pub async fn forget(&self, upload: &Upload) -> Result<(), UploadsError> {
         Ok(self.store.remove(&upload.team, &upload.id).await?)
     }
 

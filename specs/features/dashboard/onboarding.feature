@@ -74,6 +74,48 @@ Feature: The dashboard: new-user onboarding
     When I dismiss worth doing next
     Then I do not see "Worth doing next"
 
+  Scenario: Each line of "Worth doing next" leads to the place it is done
+    Given octocat is a member of the team
+    And onboarding guidance is fresh
+    And the team has a project "not-yet" from "acme/not-yet"
+    And the team has a project "onward" from "acme/onward"
+    And "onward" has a ready deployment of "main"
+    When I open the dashboard
+    And I sign in with GitHub as "octocat"
+    Then worth doing next lists "Add a custom domain, Freeze production when idle, Invite a teammate"
+    And I see "Let projects call each other privately: Networks"
+    And axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone
+    And under worth doing next, "Add a custom domain" leads to the "Domains" tab of "onward"
+    And under worth doing next, "Freeze production when idle" leads to the "Settings" tab of "onward"
+    And under worth doing next, "Invite a teammate" leads to the team's members
+
+  Scenario: "Worth doing next" passes over a project that answers no visitors
+    Given octocat is a member of the team
+    And onboarding guidance is fresh
+    And the team has a project "aside" from "acme/aside"
+    And "aside" runs only a worker
+    And "aside" has a ready deployment of "main"
+    And the team has a project "onward" from "acme/onward"
+    And "onward" has a ready deployment of "main"
+    When I open the dashboard
+    And I sign in with GitHub as "octocat"
+    Then worth doing next lists "Add a custom domain, Freeze production when idle, Invite a teammate"
+    And under worth doing next, "Add a custom domain" leads to the "Domains" tab of "onward"
+    And under worth doing next, "Freeze production when idle" leads to the "Settings" tab of "onward"
+
+  Scenario: What is done already is not worth doing next
+    Given octocat is a member of the team
+    And onboarding guidance is fresh
+    And the team has a project "onward" from "acme/onward"
+    And "onward" has a ready deployment of "main"
+    And DNS answers "onward.example" with production's address
+    And the team has a project "onward" with the domain "onward.example"
+    And production of "onward" freezes after 30 idle minutes
+    When I open the dashboard
+    And I sign in with GitHub as "octocat"
+    Then worth doing next lists "Invite a teammate"
+
   Scenario: Picking a listed repository prefills the project name and shows a future URL
     Given octocat is a member of the team
     And a server is connected

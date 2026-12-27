@@ -70,7 +70,8 @@ Look(p) ==
     /\ looked' = [looked EXCEPT ![p] = day]
     /\ UNCHANGED <<day, active, kept, known, sent, lost, stops>>
 
-\* p takes the day in one step, or finds it taken and is done.
+\* p takes the day in one step, or finds it taken and is done. The code reads first which teams' days are taken and asks
+\* for none of those: the second branch, come to sooner, as a day once taken stays so while it lasts.
 Take(p) ==
     /\ Variant \in {"safe", "late"}
     /\ phase[p] = "read"

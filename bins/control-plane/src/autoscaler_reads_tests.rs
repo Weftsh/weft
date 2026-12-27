@@ -3,14 +3,24 @@
 
 use weft_adapter_fakes::{CloudAccounts, FakeCloud, ManualClock, MemoryServers};
 use weft_domain::{
-    AgentReport, BOOT_DEADLINE, CloudAccount, CloudKind, CloudServer, RESERVATION_SETTLES, ScalingMode,
-    ServerId, ServerPhase, machine_name, phase_of,
+    AgentReport, BOOT_DEADLINE, CloudAccount, CloudKind, CloudServer, EnvTarget, MinuteTotals, Placement,
+    ProjectId, RESERVATION_SETTLES, Revision, RevisionStatus, ScalingMode, ServerId, ServerPhase,
+    machine_name, phase_of,
 };
-use weft_ports::{ActivityStore, Clock as _, ComputeProvider, ProviderError};
-use weft_testkit::{TracedEvent, heard_on_every_thread, traced_through};
+use weft_ports::{
+    ActivityStore, Clock as _, ComputeProvider, DeploymentStore, MINUTE_MS, MetricRow, MetricStore,
+    MoveStore, ProjectStore, ProviderError, StorageStore,
+};
+use weft_testkit::deployment_store::revision;
+use weft_testkit::project_store::project;
+use weft_testkit::storage_store::connection;
+use weft_testkit::{TracedEvent, block_on, heard_on_every_thread, traced_through};
 
 use super::*;
 use crate::state::InMemory;
+
+#[path = "autoscaler_apps_tests.rs"]
+mod apps;
 
 const HETZNER: CloudKind = CloudKind::Hetzner;
 
@@ -84,6 +94,49 @@ impl World {
         self.state.clouds(team).create_server(cloud, HETZNER, &release, None).await.unwrap_err();
         let made = self.state.clouds.servers(team).await.unwrap();
         made.into_iter().find(|server| server.machine.is_none()).unwrap().id
+    }
+
+    /// `team`'s own server runs `memory_mb` of an app, whose id this is.
+    async fn runs(&self, team: &TeamId, name: &str, memory_mb: u64) -> ProjectId {
+        let project = project(&format!("prj_{name}_{team}"), team.as_str(), name);
+        let placement = Placement {
+            project: project.id.clone(),
+            environment: EnvTarget::Production,
+            server: ServerId::parse(&format!("srv_own_{team}")).unwrap(),
+            memory_mb,
+            placed_at: self.clock.now(),
+        };
+        let id = project.id.clone();
+        self.state.projects.create(project).await.unwrap();
+        self.state.servers.place_regardless(placement).await.unwrap();
+        id
+    }
+
+    /// `team` has a bucket and two servers of its own, one of them kept busy by two apps deployed from a folder.
+    async fn busy(&self, team: &TeamId) {
+        let now = self.clock.now();
+        let own = format!("srv_own_{team}");
+        for server in [&own, &format!("srv_quiet_{team}")] {
+            let report = AgentReport { cpus: Some(2), ..AgentReport::new("0.1.0", Some(4096)) };
+            let server = ServerId::parse(server).unwrap();
+            assert!(self.state.servers.seen(&server, team, &report, now).await.unwrap());
+        }
+        self.state.storage.connect(connection(team.as_str(), "acme-weft", None)).await.unwrap();
+        let last = now.as_millis() - now.as_millis() % MINUTE_MS - MINUTE_MS;
+        for (name, percent) in [("shop", 60), ("blog", 30)] {
+            let id = self.runs(team, name, 512).await;
+            let ready = revision(&format!("rev_{id}"), id.as_str(), RevisionStatus::Ready, 1);
+            self.state.deployments.add_revision(Revision { commit: None, ..ready.clone() }).await.unwrap();
+            let cpu_ms = Some(percent * 2 * MINUTE_MS / 100);
+            let totals = MinuteTotals { requests: 600, p95_us: 20_000, cpu_ms, ..MinuteTotals::default() };
+            let minute = |back| MetricRow {
+                revision: ready.id.to_string(),
+                server: own.clone(),
+                minute: last - back * MINUTE_MS,
+                totals,
+            };
+            self.state.metrics.record(&id, (0..15).map(minute).collect(), now).await.unwrap();
+        }
     }
 
     /// What `team`'s log says, oldest first.
@@ -230,4 +283,99 @@ async fn a_pool_whose_old_rows_cannot_be_read_again_is_not_weighed_and_the_other
     world.state.servers.fail_list(a, false);
     assert_eq!(world.errors_of_a_pass().await, []);
     assert_eq!(world.log(a).await[1..], [format!("draining {idle}, which runs no apps, to remove it")]);
+}
+
+/// `specs/tla/ServerLifecycle.tla`, `must-fail-anymode`: what a look does, it does as its own team's account allows.
+#[tokio::test]
+async fn of_two_teams_only_the_one_whose_account_is_on_and_not_in_a_dry_run_has_servers_changed() {
+    let world = World::new().await;
+    let [on, dry] = &world.teams;
+    assert!(world.state.clouds.set_scaling(dry, HETZNER, ScalingMode::DryRun).await.unwrap());
+    for team in &world.teams {
+        world.runs(team, "shop", 4_000).await;
+    }
+    assert_eq!(world.errors_of_a_pass().await, []);
+    let added = world.log(on).await;
+    assert!(added.len() == 1 && added[0].starts_with("added srv_"), "{added:?}");
+    assert_eq!(world.log(dry).await, ["would add a server in hetzner"]);
+    assert_eq!((world.machines(0).await.len(), world.machines(1).await.len()), (1, 0));
+}
+
+/// The pass read an account that was on. It is switched, and six seconds go by, before the look at it begins, and in the
+/// other case while the upkeep asks its cloud.
+#[tokio::test]
+async fn an_account_switched_to_a_dry_run_after_the_pass_read_gets_no_server() {
+    for looks_before in [1, 2] {
+        let world = World::new().await;
+        let [team, _] = &world.teams;
+        let retired = world.retired(team).await;
+        let busy = ProviderError::Unavailable("timed out".to_owned());
+        world.accounts[0].refuse_to_destroy(&machine_name(&retired), busy);
+        world.runs(team, "shop", 4_000).await;
+        let (clock, clouds, switched) =
+            (Arc::clone(&world.clock), Arc::clone(&world.state.clouds), team.clone());
+        let goes = move |_: &MemoryServers| {
+            clock.advance(Duration::from_secs(6));
+            assert!(block_on(clouds.set_scaling(&switched, HETZNER, ScalingMode::DryRun)).unwrap());
+        };
+        after_looks(&world.state.servers, looks_before, Box::new(goes));
+        assert_eq!(world.errors_of_a_pass().await, []);
+        let said = world.log(team).await;
+        assert_eq!(said[1..], ["would add a server in hetzner"], "{looks_before}: {said:?}");
+        assert_eq!(world.machines(0).await, [machine_name(&retired)], "{looks_before}");
+    }
+}
+
+/// `specs/tla/Autoscaler.tla`, `must-fail-only`: with a bucket nobody could read, the only build of an app may be on its
+/// server.
+#[tokio::test]
+async fn a_bucket_that_does_not_read_back_keeps_its_own_teams_apps_where_they_are_and_no_others() {
+    let world = World::new().await;
+    let [a, b] = &world.teams;
+    world.busy(a).await;
+    world.busy(b).await;
+    world.state.storage.fail_for(a);
+    let unread = "storage connections are unavailable: the row does not read back";
+    assert_eq!(world.errors_of_a_pass().await, [(a.to_string(), unread.to_owned())]);
+    let moving = world.state.servers.moving().await.unwrap();
+    let from: Vec<_> = moving.iter().map(|one| one.from.to_string()).collect();
+    assert_eq!(from, [format!("srv_own_{b}")]);
+}
+
+#[tokio::test]
+async fn a_read_of_every_bucket_that_fails_stops_no_look_moves_no_app_and_is_said_once() {
+    let world = World::new().await;
+    let [a, b] = &world.teams;
+    world.busy(a).await;
+    let theirs = world.retired(b).await;
+    world.state.storage.fail(true);
+    let unread = "storage connections are unavailable: the connection was lost";
+    assert_eq!(world.errors_of_a_pass().await, [(TeamId::first().to_string(), unread.to_owned())]);
+    assert_eq!(world.state.servers.moving().await.unwrap(), []);
+    assert_eq!(world.log(b).await, [format!("destroyed {theirs} in hetzner")]);
+    world.state.storage.fail(false);
+    assert_eq!(world.errors_of_a_pass().await, []);
+    assert_eq!(world.state.servers.moving().await.unwrap().len(), 1, "once it is read again");
+}
+
+#[tokio::test]
+async fn a_read_of_the_accounts_or_the_last_entries_that_fails_skips_the_pass() {
+    let world = World::new().await;
+    let [a, b] = &world.teams;
+    let retired = [world.retired(a).await, world.retired(b).await];
+    for (accounts, unread) in [(true, "the fake clouds were told to fail"), (false, "told to refuse them")] {
+        let fails = |failing| match accounts {
+            true => world.state.clouds.fail_accounts(failing),
+            false => world.state.activity.fail_recent_by(failing),
+        };
+        fails(true);
+        let said = world.errors_of_a_pass().await;
+        assert!(said.len() == 1 && said[0].1.ends_with(unread), "{said:?}");
+        assert_eq!((world.log(a).await, world.log(b).await), (vec![], vec![]), "no team was looked at");
+        fails(false);
+    }
+    assert_eq!(world.errors_of_a_pass().await, []);
+    for (team, server) in world.teams.iter().zip(retired) {
+        assert_eq!(world.log(team).await, [format!("destroyed {server} in hetzner")]);
+    }
 }

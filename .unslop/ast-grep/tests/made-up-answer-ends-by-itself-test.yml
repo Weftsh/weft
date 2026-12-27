@@ -1,0 +1,149 @@
+id: made-up-answer-ends-by-itself
+valid:
+  # `deployments.ts` as #1284 left it: a later step turns `yetToMove` over.
+  - |
+    Given("{string} is read as ready before production has moved", async ({ page }, name: string) => {
+      const before = (live: Deployment) => ({ ...live, production: false, going_live: true });
+      yetToMove.add(page);
+      await page.route(`**/v1/projects/${name}/deployments`, async (route) => {
+        if (route.request().method() !== "GET") return route.fallback();
+        const response = await route.fetch();
+        const [newest, ...others] = response.ok() ? ((await response.json()) as Deployment[]) : [];
+        if (!newest?.production || !yetToMove.has(page)) return route.fulfill({ response });
+        return route.fulfill({ response, json: [before(newest), ...others] });
+      });
+      await page.route("**/v1/projects", async (route) => {
+        if (route.request().method() !== "GET") return route.fallback();
+        const response = await route.fetch();
+        const all = response.ok() ? ((await response.json()) as Project[]) : [];
+        const live = all.find((project) => project.name === name)?.production;
+        if (!live || !yetToMove.has(page)) return route.fulfill({ response });
+        const json = all.map(({ production, ...project }) =>
+          project.name === name ? { ...project, newest: before(live) } : { ...project, production },
+        );
+        return route.fulfill({ response, json });
+      });
+    });
+  # `connection.ts` as #1317 left it: the refusal waits for the clock to stand still.
+  - |
+    async function readAgainInPlace(page: Page, path: string, read: string, button: string): Promise<void> {
+      let refused = true;
+      let refuse = () => {};
+      const clockStands = new Promise<void>((resolve) => (refuse = resolve));
+      const asked = (url: URL) => url.pathname === read;
+      await page.route(asked, async (route) => {
+        if (!refused) return route.fallback();
+        await clockStands;
+        await route.fulfill({ status: 500, json: { code: "internal", message: CANNOT } });
+      });
+      const sent = page.waitForRequest((request) => asked(new URL(request.url())));
+      await page.goto(new URL(path, page.url()).href);
+      await sent;
+      await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
+      refuse();
+      const again = page.getByRole("button", { name: `Try again to read ${button}`, exact: true });
+      // The clock goes on only while the button is not there, for a tab whose code came late.
+      const offered = async () => {
+        if (await again.isVisible()) return true;
+        await page.clock.runFor(REACT_WAITS_MS);
+        return false;
+      };
+      await expect.poll(offered, { message: `${path} offers to read ${button} again`, intervals: [100] }).toBe(true);
+      await expect(page.getByRole("alert").filter({ hasText: CANNOT })).toBeVisible();
+      // A page loaded anew would have lost this.
+      await page.evaluate(() => (document.body.dataset.same = "yes"));
+      refused = false;
+      await again.click();
+      await expect(page.getByText(CANNOT), `${path} once ${button} answered`).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
+      await expect(page.locator("body")).toHaveAttribute("data-same", "yes");
+      await page.clock.resume();
+      await page.unroute(asked);
+    }
+  # The same, by the other way to wait.
+  - |
+    async function refusedOnceTheClockStands(page: Page) {
+      await page.route("**/v1/me", (route) => clockStands.then(() => route.fulfill({ status: 500 })));
+      await page.goto("/");
+      await page.clock.pauseAt(Date.now() + 1000);
+      refuse();
+    }
+  # `page-returns.ts`: installed and stopped before the page is opened, so no timer runs yet.
+  - |
+    async function comeBackToEach(page: Page, from: Opened) {
+      await page.clock.install();
+      await page.clock.pauseAt(Date.now() + 1000);
+      await routersKeep(page, NOTHING_KEPT);
+      await page.goto(from.href);
+    }
+  - |
+    async function refused(page: Page) {
+      await page.route("**/v1/me", (route) => route.fulfill({ status: 500 }));
+      await page.clock.install();
+      await page.clock.pauseAt(Date.now() + 1000);
+      await page.goto("/");
+    }
+  # `connection.ts` and `project-page.ts`: a step takes the handler away, not the handler itself.
+  - 'When("whoami and client errors recover", async ({ page }) => { await page.unroute("**/v1/me"); });'
+  # What is held back and then let through is the API's own answer.
+  - 'await page.route(url, async (route) => { await page.unroute(url); return route.continue(); });'
+invalid:
+  # `deployments.ts` before 4c7d4127 (#1284).
+  - |
+    Given("{string} is first read as ready before production has moved", async ({ page }, name: string) => {
+      const before = (live: Deployment) => ({ ...live, production: false, going_live: true });
+      await page.route(`**/v1/projects/${name}/deployments`, async (route) => {
+        if (route.request().method() !== "GET") return route.fallback();
+        const response = await route.fetch();
+        const [newest, ...others] = response.ok() ? ((await response.json()) as Deployment[]) : [];
+        if (!newest?.production) return route.fulfill({ response });
+        await page.unroute(`**/v1/projects/${name}/deployments`);
+        return route.fulfill({ response, json: [before(newest), ...others] });
+      });
+      await page.route("**/v1/projects", async (route) => {
+        if (route.request().method() !== "GET") return route.fallback();
+        const response = await route.fetch();
+        const all = response.ok() ? ((await response.json()) as Project[]) : [];
+        const live = all.find((project) => project.name === name)?.production;
+        if (!live) return route.fulfill({ response });
+        await page.unroute("**/v1/projects");
+        const json = all.map(({ production, ...project }) =>
+          project.name === name ? { ...project, newest: before(live) } : { ...project, production },
+        );
+        return route.fulfill({ response, json });
+      });
+    });
+  # `connection.ts` before 6fc44dff (#1317). Its handler asks a flag, which mends no clock that is stopped too late.
+  - |
+    async function readAgainInPlace(page: Page, path: string, read: string, button: string): Promise<void> {
+      let refused = true;
+      const asked = (url: URL) => url.pathname === read;
+      await page.route(asked, (route) =>
+        refused ? route.fulfill({ status: 500, json: { code: "internal", message: CANNOT } }) : route.fallback(),
+      );
+      await page.goto(new URL(path, page.url()).href);
+      const again = page.getByRole("button", { name: `Try again to read ${button}`, exact: true });
+      await expect(again, `${path} offers to read ${button} again`).toBeVisible();
+      await expect(page.getByRole("alert").filter({ hasText: CANNOT })).toBeVisible();
+      // A page loaded anew would have lost this.
+      await page.evaluate(() => (document.body.dataset.same = "yes"));
+      // The page's own next read waits, or it could answer before the press.
+      await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
+      refused = false;
+      await again.click();
+      await expect(page.getByText(CANNOT), `${path} once ${button} answered`).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
+      await expect(page.locator("body")).toHaveAttribute("data-same", "yes");
+      await page.clock.resume();
+      await page.unroute(asked);
+    }
+  # A clock installed before the page is opened runs until it is stopped.
+  - |
+    async function refused(page: Page) {
+      await page.route("**/v1/me", (route) => route.fulfill({ status: 500 }));
+      await page.clock.install();
+      await page.goto("/");
+      await page.clock.pauseAt(Date.now() + 1000);
+    }
+  # An answer that never comes is made up too.
+  - 'await page.route(url, async (route) => { await page.unroute(url); return route.abort(); });'

@@ -7,6 +7,7 @@ import { Button, Card, Notice } from "@weft/ui";
 import { useState } from "react";
 
 import { money } from "./cloud-words.ts";
+import { NotRead } from "./old-answer.tsx";
 import { useOperation, type Read } from "./use-operation.ts";
 
 function LinkCard({ view }: { view: ReferralView }) {
@@ -66,7 +67,7 @@ function Counts({ view }: { view: ReferralView }) {
 }
 
 function Body({ read }: { read: Read<ReferralView> }) {
-  if (read.error) return <Notice tone="error">{read.error.message}</Notice>;
+  if (read.error) return <NotRead read={read} what="the referrals" />;
   if (!read.data) {
     return (
       <p aria-busy="true" className="text-sm text-muted-foreground">

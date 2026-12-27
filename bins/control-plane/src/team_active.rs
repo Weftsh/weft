@@ -51,24 +51,25 @@ pub async fn run<S: Stores>(state: AppState<S>) {
     }
 }
 
-/// One look at every team. One that cannot be read is left for the next look, and keeps no other from being heard of.
+/// One look at every team, in as many reads for all as for one. Where one of them fails every team is left for the next
+/// look. A team whose day cannot be taken is left alone, and keeps no other from being heard of.
 pub(crate) async fn pass<S: Stores>(state: &AppState<S>) {
     if state.analytics.is_none() {
         return;
     }
     let active = state.team_active();
-    let teams = match active.teams().await {
-        Ok(teams) => teams,
+    let looked = match active.look().await {
+        Ok(looked) => looked,
         Err(error) => {
             tracing::error!(%error, "no team was looked at for whether it is active");
             return;
         }
     };
-    for team in teams {
-        match active.claim(&team).await {
-            Ok(Some(active)) => state.capture(&team, TEAM_ACTIVE, about(active)),
-            Ok(None) => {}
-            Err(error) => tracing::error!(%team, %error, "whether a team is active could not be read"),
+    for (team, has) in looked {
+        match active.take(&team).await {
+            Ok(true) => state.capture(&team, TEAM_ACTIVE, about(has)),
+            Ok(false) => {}
+            Err(error) => tracing::error!(%team, %error, "the day of an active team could not be taken"),
         }
     }
 }

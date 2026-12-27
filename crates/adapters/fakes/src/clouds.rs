@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use weft_domain::{
     CloudAccount, CloudKind, CloudServer, MonthlyPrice, ScalingMode, ServerCap, ServerId, TeamId,
@@ -18,12 +19,18 @@ pub struct MemoryClouds {
     servers: Mutex<BTreeMap<ServerId, CloudServer>>,
     /// How often one team's servers were read.
     looks: crate::reads::Reads,
+    unread: AtomicBool,
 }
 
 impl MemoryClouds {
     /// How often the servers made for one team were read.
     pub fn looks(&self) -> usize {
         self.looks.so_far()
+    }
+
+    /// Whether no accounts can be read from now on, as when a store fails part of the way through a pass.
+    pub fn fail_accounts(&self, failing: bool) {
+        self.unread.store(failing, Ordering::Relaxed);
     }
 }
 
@@ -44,6 +51,9 @@ impl CloudStore for MemoryClouds {
     }
 
     async fn accounts(&self, team: &TeamId) -> Result<Vec<CloudAccount>, CloudStoreError> {
+        if self.unread.load(Ordering::Relaxed) {
+            return Err(CloudStoreError::Unavailable("the fake clouds were told to fail".to_owned()));
+        }
         Ok(lock(&self.accounts).values().filter(|a| &a.team == team).cloned().collect())
     }
 

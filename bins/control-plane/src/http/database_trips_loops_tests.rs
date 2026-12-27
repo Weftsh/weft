@@ -2,24 +2,28 @@
 //! dashboard's calls are. A loop looks after every team at once, every half minute or so: a read for each project, or for
 //! each team, is a pass that gets slower with every customer, and nobody waits for it on a page to see that.
 
+#[path = "database_trips_loops_history_tests.rs"]
+mod history;
 #[path = "database_trips_loops_passes_tests.rs"]
 mod passes;
+#[path = "database_trips_loops_reputation_tests.rs"]
+mod reputation;
 
 use std::collections::BTreeSet;
 use std::future::ready;
 use std::sync::Arc;
 
 use weft_adapter_fakes::{
-    FakeGitHubApp, FakeReputation, FakeStripe, MemoryChangeFeed, MemoryInstallations, MemoryMailer,
-    PLAN_PRICE, RecordingAnalytics,
+    CannedProbe, FakeGitHubApp, FakeReputation, FakeStripe, MemoryChangeFeed, MemoryInstallations,
+    MemoryMailer, PLAN_PRICE, RecordingAnalytics,
 };
 use weft_adapter_fetch::HttpProbe;
-use weft_domain::{AgentReport, CloudKind, ServerId, Standing, TeamId};
-use weft_ports::ServerStore as _;
+use weft_domain::{AgentReport, CloudKind, EdgeAsked, ServerId, Standing, TeamId, Timestamp};
+use weft_ports::{ComputeProvider as _, EdgeStore as _, ServerStore as _};
 use weft_testkit::{heard_on_every_thread, traced_through};
 
 use self::passes::{Now, World};
-use super::relay::{new_database, run};
+use super::relay::{Trip, new_database, run};
 use super::{teams, verdict_in};
 use crate::changes::Changes;
 use crate::config::Config;
@@ -37,27 +41,27 @@ const SIZES: [(usize, usize); 3] = [(2, 1), (2, 50), (10, 1)];
 /// Each loop that goes to the database by itself. A pass is one with something to look at and nothing to change. What a
 /// loop then does for an item that is due is no part of it: a webhook sent, an upload swept, a check of a production.
 const LOOPS: [Row; 21] = [
-    ("autoscaler", [31, 31, 135], Some(1239)),
-    ("billing", [3, 3, 11], Some(1229)),
+    ("autoscaler", [21, 21, 61], Some(1239)),
+    ("billing", [2, 2, 2], None),
     ("Stripe's events", [1, 1, 1], None),
     ("referrals", [1, 1, 1], None),
-    ("edge", [31, 31, 127], Some(1252)),
+    ("edge", [12, 12, 12], None),
     ("background jobs' upkeep", [3, 3, 3], None),
     ("uploads' sweep", [1, 1, 1], None),
     ("gone previews' builds", [3, 3, 3], None),
     ("deleted projects' sweep", [30, 30, 30], None),
     ("SSH keys given up", [1, 1, 1], None),
     ("deleted branches' previews", [1, 1, 1], None),
-    ("moves", [28, 28, 124], Some(1232)),
-    ("servers' standing", [8, 204, 32], Some(1233)),
+    ("moves", [7, 7, 7], None),
+    ("servers' standing", [3, 3, 3], None),
     ("alerts", [1, 1, 1], None),
-    ("active teams", [20, 118, 92], Some(1234)),
+    ("active teams", [7, 7, 7], None),
     ("webhooks", [5, 5, 5], None),
     ("failover", [4, 4, 4], None),
     ("uptime", [8, 8, 8], None),
-    ("reputation", [4, 102, 12], Some(1235)),
+    ("reputation", [3, 3, 3], None),
     ("secret key's pass", [8, 8, 8], None),
-    ("names", [18, 214, 50], Some(1236)),
+    ("names", [14, 14, 14], None),
 ];
 
 /// Each loop that needs no number, and why.
@@ -104,6 +108,22 @@ async fn hold(size: usize) {
     assert!(wrong.is_empty(), "{wrong}");
 }
 
+/// The code against `specs/tla/SpreadTable.tla`: a failover makes a spread the app's home in one transaction, so with the
+/// placements read first an app could be on none of the servers it runs on (`SpreadTableMC.must-fail-placements.cfg`),
+/// and with the moves before them one that switches in between would have left the server that still forwards for it.
+/// Each is read once, for all teams and before any look.
+#[tokio::test]
+async fn a_pass_of_the_autoscaler_reads_spreads_then_placements_then_moves() {
+    let made = World::of(2, 1).await.count("autoscaler").await;
+    let tables = ["spreads", "projects", "placements", "moves"];
+    let read = |trip: &Trip| {
+        let Trip::Ran(words) = trip else { return None };
+        tables.into_iter().find(|table| words.contains(&format!(" FROM {table} ")))
+    };
+    let asked: Vec<&str> = made.trips.iter().filter_map(read).collect();
+    assert_eq!(asked, tables, "{:?}", made.trips);
+}
+
 /// A server of `team_octocat` that does not read back, and one made for it in a cloud, are left out and said: its team is
 /// looked at without them, and `team_hubot`'s look destroys what it would have.
 #[tokio::test]
@@ -145,6 +165,66 @@ async fn a_server_that_does_not_read_back_costs_no_other_team_its_look_at_the_po
     let rows: Vec<&str> = left_out.map(|line| line.fields["rows"].as_str()).collect();
     // Once a process each: the first by the read that says which teams to look at, the second by the pass's own.
     assert_eq!(rows, ["srv_dozing", "srv_moon"]);
+}
+
+/// A pass that cannot read every team's moves, servers or spreads takes nobody's turn, and says why.
+#[tokio::test]
+async fn a_pass_over_moves_that_cannot_look_is_left_to_the_next() {
+    let url = new_database("moves_unread").await;
+    let state = teams::plane(&url).await;
+    teams::two_teams(&state, 1).await;
+    teams::booked(&state, "octocat", 1).await;
+    let still = vec![(TeamId::parse("team_octocat").unwrap(), Ok(false))];
+    for table in ["moves", "servers", "spreads"] {
+        run(&url, &format!("ALTER TABLE {table} RENAME TO away")).await;
+        let turns = crate::moving::step_every_team(&state).await;
+        assert!(!turns.is_empty() && turns.iter().all(|(_, turn)| turn.is_err()), "{table}: {turns:?}");
+        run(&url, &format!("ALTER TABLE away RENAME TO {table}")).await;
+        assert_eq!(crate::moving::step_every_team(&state).await, still, "{table}");
+    }
+}
+
+/// An edge whose account or servers a pass cannot read waits for the next pass, said of no team and once by each half that
+/// reads them, and an address that was asked for and that no edge holds is looked at all the same: given back, or said
+/// to be there still.
+#[tokio::test]
+async fn edges_whose_accounts_or_servers_cannot_be_read_wait_and_other_addresses_do_not() {
+    for (table, halves, became) in [
+        ("cloud_servers", 2, "gave "),
+        ("placements", 1, "gave "),
+        ("team_cloud_accounts", 1, "hetzner still holds "),
+    ] {
+        let url = new_database("edges_unreadable").await;
+        let state = teams::plane(&url).await;
+        teams::two_teams(&state, 1).await;
+        let team = TeamId::parse("team_octocat").unwrap();
+        let (cloud, kind) = (state.provider(CloudKind::Hetzner).unwrap(), CloudKind::Hetzner);
+        let release = super::super::servers::release(&state, &team);
+        let (made, _) = state.clouds(&team).create_server(cloud, kind, &release, None).await.unwrap();
+        let report = AgentReport { edge_ready: true, ..AgentReport::new("0.3.0", Some(4_096)) };
+        assert!(state.servers.seen(&made.id, &team, &report, state.clock.now()).await.unwrap());
+        state.edge(&team).enable(cloud, kind).await.unwrap();
+        let left = cloud.create_address("provider-token", "fra1", "left over").await.unwrap();
+        let asked = EdgeAsked {
+            team: team.clone(),
+            cloud: kind,
+            label: "left over".to_owned(),
+            at: Timestamp::from_millis(0),
+            before: Vec::new(),
+            made: Some((left.id, left.address)),
+            told: false,
+        };
+        state.servers.ask_address(&asked).await.unwrap();
+        run(&url, &format!("ALTER TABLE {table} RENAME TO {table}_away")).await;
+
+        let (probe, long_ago) = (CannedProbe::default(), Timestamp::from_millis(0));
+        let looked = crate::edge::edge_every_team(&state, &probe, long_ago).await;
+        let unread: Vec<_> = looked.iter().filter(|(whose, _)| whose.is_none()).collect();
+        assert_eq!(unread.len(), halves, "{table}: {looked:?}");
+        assert!(looked.iter().all(|(whose, told)| whose.is_none() == told.is_err()), "{table}: {looked:?}");
+        let wrote: Vec<_> = looked.iter().filter_map(|(_, told)| told.as_ref().ok()).flatten().collect();
+        assert!(wrote.len() == 1 && wrote[0].what.starts_with(became), "{table}: {looked:?}");
+    }
 }
 
 /// A connection on its way back to the pool may prepare again what visitors wait for most, and forgets another statement

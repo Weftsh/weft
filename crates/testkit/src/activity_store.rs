@@ -72,6 +72,33 @@ pub async fn keeps_each_teams_log_apart(store: &impl ActivityStore) {
     assert_eq!(their_log.iter().map(|e| e.what.as_str()).collect::<Vec<_>>(), ["added srv_b"]);
 }
 
+/// The newest of many teams at once are what each asked team's own read answers: one with many takes none from one with
+/// few, a person's are not among them, and no other team's are.
+pub async fn gives_one_authors_newest_of_each_team_asked_for(store: &impl ActivityStore) {
+    let teams = |asked: &[&str]| asked.iter().map(|t| TeamId::parse(t).unwrap()).collect::<Vec<_>>();
+    let [few, many, other] = teams(&["team_a", "team_b", "team_c"]).try_into().unwrap();
+    for at in 0..60 {
+        for (team, entries) in [(&many, 60), (&other, 60), (&few, 3)] {
+            if at < entries {
+                let ours = Activity { team: team.clone(), ..entry(at, &format!("added srv_{at}"), true) };
+                store.record(ours.clone()).await.unwrap();
+                store.record(Activity { by: "octocat".to_owned(), ..ours }).await.unwrap();
+            }
+        }
+    }
+    let asked = teams(&["team_b", "team_a", "team_none", "team_b"]);
+    let read = store.recent_by_of(&asked, "autoscaler", 50).await.unwrap();
+    let said: Vec<_> = read.iter().map(|e| (e.team.clone(), e.by.as_str(), e.at.as_millis())).collect();
+    let newest = |team: &TeamId, at: std::ops::Range<u64>| {
+        at.rev().map(|at| (team.clone(), "autoscaler", at)).collect::<Vec<_>>()
+    };
+    assert_eq!(said, [newest(&few, 0..3), newest(&many, 10..60)].concat(), "by team, each once");
+    let mut one_by_one = store.recent_by(&few, "autoscaler", 50).await.unwrap();
+    one_by_one.extend(store.recent_by(&many, "autoscaler", 50).await.unwrap());
+    assert_eq!(read, one_by_one);
+    assert_eq!(store.recent_by_of(&[], "autoscaler", 50).await.unwrap(), [], "no team asked for is no entry");
+}
+
 /// What a server said of itself is in the log's words.
 pub async fn takes_text_whatever_a_program_put_in_it(store: &impl ActivityStore) {
     store.record(entry(1, crate::HOSTILE, true)).await.unwrap();
@@ -88,7 +115,7 @@ macro_rules! activity_store_contract {
                 takes_text_whatever_a_program_put_in_it, keeps_every_entry_and_gives_the_newest_first,
                 gives_one_authors_newest_entries_alone,
                 gives_what_was_done_and_what_was_not_each_its_share,
-                keeps_each_teams_log_apart);
+                gives_one_authors_newest_of_each_team_asked_for, keeps_each_teams_log_apart);
         }
     };
     ($make:expr) => {
@@ -99,7 +126,7 @@ macro_rules! activity_store_contract {
                 takes_text_whatever_a_program_put_in_it, keeps_every_entry_and_gives_the_newest_first,
                 gives_one_authors_newest_entries_alone,
                 gives_what_was_done_and_what_was_not_each_its_share,
-                keeps_each_teams_log_apart);
+                gives_one_authors_newest_of_each_team_asked_for, keeps_each_teams_log_apart);
         }
     };
 }

@@ -39,7 +39,9 @@ arrive though the control plane is told of it twice, or by some way other than a
   is gone before any look at the servers does, and a control plane may stop between telling the team and queueing the
   event. So after each look, and each failover that told a team, `server.offline` is queued for every server the store
   holds as offline that was told just now or went offline in the last hour. An outage has one id, its server's and when
-  the server last called, so asking again queues it once. A webhook added in that hour hears of it too.
+  the server last called, so asking again queues it once. A webhook added in that hour hears of it too. One read says, for
+  every such outage of every team, which webhooks miss it, and only those are queued it, so that a look costs the store no
+  more with every agent cut off than with one (`specs/tla/OutageEvents.tla`).
 - **The status is the answer.** A receiver that answers 2xx has taken the event, whatever its body does after that. The
   body is never read.
 - **A change writes only the fields it names**, so that one person turning a webhook off and another changing its events
@@ -84,6 +86,8 @@ arrive though the control plane is told of it twice, or by some way other than a
 - The store's contract, run on Postgres and the fake: the teams' turns, a message queued once, the two limits, a change
   that writes only what it names, an endpoint's deliveries gone with it, an address kept before its rule read as it was.
 - On Postgres, many connections at once and rows another release wrote (`tests_webhooks.rs`).
+- The model of an outage's event (`specs/tla/OutageEvents.tla`), and a look at the servers held to one number of
+  statements, however many teams and servers (`LOOPS` in `database_trips_loops_tests.rs`).
 - Each way a deploy ends, a server failed over, and an outage told with its event not queued, through the agents' own
   calls and the loops' own passes (`hooks_events_tests.rs`).
 - Every event a webhook may ask for is named in a test beside the place that raises it, and one offered with no such

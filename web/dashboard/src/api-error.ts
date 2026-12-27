@@ -10,6 +10,12 @@ function isConnectionFailure(error: ApiError): boolean {
   return error.status === 0 || error.status === 502 || error.status === 503 || error.status === 504;
 }
 
+/** Whether the same read may be answered if it is made again: not where the API said no to it (not signed in, no
+ * permission, no such thing), unless it waited too long (408) or was one too many (429). */
+export function mends({ status }: ApiError): boolean {
+  return status < 400 || status >= 500 || status === 408 || status === 429;
+}
+
 /** An `ApiError` for whatever a call threw: the API's refusal, or the network's failure in words. */
 export function asApiError(error: unknown): ApiError {
   if (error instanceof ApiError) {

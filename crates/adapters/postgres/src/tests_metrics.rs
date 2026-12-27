@@ -33,14 +33,19 @@ async fn all(stores: &PgStores) -> Report {
     stores.read_projects(&projects, 0).await.unwrap()
 }
 
-/// Has Postgres run `body` before it does `before` to a row: to be slow there, or to fail.
-async fn on_each_row(stores: &PgStores, before: &'static str, body: &'static str) {
+/// Has Postgres run `body` before it does `before` to a row of `table`: to be slow there, or to fail.
+pub(super) async fn on_each_row(
+    stores: &PgStores,
+    table: &'static str,
+    before: &'static str,
+    body: &'static str,
+) {
     let function = format!(
-        "CREATE FUNCTION each_row() RETURNS trigger LANGUAGE plpgsql AS \
+        "CREATE OR REPLACE FUNCTION each_row() RETURNS trigger LANGUAGE plpgsql AS \
          $$ BEGIN {body}; RETURN COALESCE(NEW, OLD); END $$"
     );
     let trigger = format!(
-        "CREATE TRIGGER each_row BEFORE {before} ON metric_minutes FOR EACH ROW EXECUTE FUNCTION each_row()"
+        "CREATE TRIGGER each_row BEFORE {before} ON {table} FOR EACH ROW EXECUTE FUNCTION each_row()"
     );
     for statement in [function, trigger] {
         // nosemgrep: sql-built-at-run-time -- made of this file's own words
@@ -50,7 +55,7 @@ async fn on_each_row(stores: &PgStores, before: &'static str, body: &'static str
 
 /// Two reports at the same moment, through two control planes, each row of which takes a millisecond: both are kept.
 async fn at_once(stores: &PgStores, one: Report, other: Report, now: Timestamp) {
-    on_each_row(stores, "INSERT OR DELETE", "PERFORM pg_sleep(0.001)").await;
+    on_each_row(stores, "metric_minutes", "INSERT OR DELETE", "PERFORM pg_sleep(0.001)").await;
     let beside = reconnect(stores).await;
     let both = tokio::join!(stores.record_projects(one, now), beside.record_projects(other, now));
     assert_eq!(both, (Ok(()), Ok(())));
@@ -110,7 +115,7 @@ fn a_report_that_fails_half_way_keeps_nothing_and_forgets_nothing() {
         let before = report("srv_a", 0, 1);
         stores.record_projects(before.clone(), at(0)).await.unwrap();
         let fails = "IF OLD.project = 'prj_30' THEN RAISE EXCEPTION 'the disk is full'; END IF";
-        on_each_row(&stores, "DELETE", fails).await;
+        on_each_row(&stores, "metric_minutes", "DELETE", fails).await;
         let day = KEPT_METRIC_MINUTES + 1;
         let refused = stores.record_projects(report("srv_a", day, 2), at(day)).await;
         assert!(

@@ -158,13 +158,13 @@ pub use runtime::{
 };
 pub use sealed::{SealedAt, SealedKind, SealedStoreError, SealedValue, SealedValues};
 pub use secrets::{KeyId, MessageAuth, OpenError, Sealer, SshKeyPair, SshKeys, Tokens};
-pub use servers::{KeySeen, ServerStore, ServerStoreError};
+pub use servers::{Heartbeat, KeySeen, ServerStore, ServerStoreError};
 pub use share_links::{ShareLinkStore, ShareLinkStoreError};
 pub use signatures::{SignatureCheck, Signer};
 pub use source::{Fetched, Source, SourceError};
 pub use spreads::SpreadStore;
 pub use ssh_installs::{InstallBegun, SshInstallStore};
-pub use storage::{Buckets, StorageStore, StorageStoreError};
+pub use storage::{Buckets, ConnectionOfEach, StorageStore, StorageStoreError};
 pub use stripe_events::{StripeEvent, StripeEventStore, TakenEvent};
 pub use tells::{
     EndOf, Mail, Recorded, TellsOfRollout, TellsOfServers, TellsOfTakedowns, TellsOfUptime, Word,

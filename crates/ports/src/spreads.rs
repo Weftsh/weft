@@ -29,7 +29,8 @@ use crate::ServerStoreError;
 ///   failed: it answers nothing, so it leaves nothing), and says how many it ended.
 /// - `spreads` lists every spread, oldest first, `spreads_of` those of `projects`, and `spreads_in` those of `team`.
 ///
-/// Elsewhere in the same store: a drain (`ServerStore::stand` from active to draining) ends the server's spreads in
+/// Elsewhere in the same store: a deploy handed its memory changes or ends spreads in the same step, and one that is
+/// live changes them (`FigureStore`, decision 1028); a drain (`ServerStore::stand` from active to draining) ends the server's spreads in
 /// the same step, a starting one at once and a serving one by leaving; `MoveStore::book` books no move of an app
 /// onto a server that runs a spread of it; `MoveStore::fail_over` counts spreads in the target's room, refuses a
 /// target whose spread of the app starts or leaves, and makes a serving one the home, ending it in the same step;

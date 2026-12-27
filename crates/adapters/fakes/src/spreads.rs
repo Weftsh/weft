@@ -6,7 +6,8 @@ use std::collections::BTreeMap;
 
 use weft_domain::moves::busy;
 use weft_domain::{
-    EnvTarget, Move, Need, ProjectId, ServerId, Spread, SpreadEvent, SpreadPhase, Standing, TeamId, Timestamp,
+    EnvTarget, Move, Need, ProjectId, ServerId, ServerRecord, Spread, SpreadEvent, SpreadMemory, SpreadPhase,
+    SpreadStep, Standing, TeamId, Timestamp,
 };
 use weft_ports::{ServerStoreError, SpreadStore};
 
@@ -23,6 +24,47 @@ pub(crate) fn drain(spreads: &mut Spreads, server: &ServerId) {
     for spread in spreads.values_mut().filter(|s| &s.server == server && s.phase == SpreadPhase::Serving) {
         spread.phase = SpreadPhase::Leaving;
         spread.left_at = None;
+    }
+}
+
+/// The spreads that start or serve of the app of `key`, as a deploy of it changes them, `taken` saying what is taken on a
+/// server. A preview has none.
+pub(crate) fn counting(
+    spreads: &Spreads,
+    (project, environment): &(ProjectId, &'static str),
+    servers: &BTreeMap<ServerId, ServerRecord>,
+    taken: impl Fn(&ServerId) -> u64,
+) -> Vec<SpreadMemory> {
+    let production = *environment == EnvTarget::Production.as_str();
+    let its = spreads.values().filter(|s| production && &s.project == project);
+    let counts = its.filter(|s| matches!(s.phase, SpreadPhase::Starting | SpreadPhase::Serving));
+    let memory = counts.map(|spread| {
+        let on = servers.get(&spread.server);
+        SpreadMemory {
+            server: spread.server.clone(),
+            serves: spread.phase == SpreadPhase::Serving,
+            aside_mb: spread.memory_mb,
+            takes_memory: on.is_some_and(|server| server.takes_memory),
+            free_mb: on.and_then(|s| s.memory_mb).map(|all| all.saturating_sub(taken(&spread.server))),
+        }
+    });
+    memory.collect()
+}
+
+/// Does what a deploy changes of `project`'s spreads.
+pub(crate) fn take(spreads: &mut Spreads, project: &ProjectId, steps: &[SpreadStep]) {
+    for step in steps {
+        let (SpreadStep::Gets { server, .. } | SpreadStep::Ends { server, .. }) = step;
+        let key = (project.clone(), server.clone());
+        match (step, spreads.get_mut(&key)) {
+            (SpreadStep::Gets { memory_mb, .. }, Some(spread)) => spread.memory_mb = *memory_mb,
+            (SpreadStep::Ends { served: true, .. }, Some(spread)) => {
+                spread.phase = SpreadPhase::Leaving;
+                spread.left_at = None;
+            }
+            (SpreadStep::Ends { served: false, .. }, _) => drop(spreads.remove(&key)),
+            (_, None) => {}
+        }
     }
 }
 

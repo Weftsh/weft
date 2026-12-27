@@ -1,0 +1,60 @@
+id: entry-written-apart
+language: rust
+severity: error
+message: An activity entry is written in the store's step that makes the change it tells of.
+note: |
+  Saved first and told of in a later call, the entry is lost for good when anything between the two fails: the next look
+  finds the change made and nothing left to do. Hand the store a `Word` and let its step write both, or neither
+  (`crates/ports/src/tells.rs`). Where nothing saved is lost, put `// ast-grep-ignore: entry-written-apart` on the line
+  before with why. An entry that says something was not done (`done: false`) tells of no change: a function that has
+  one, and no `done: true` beside it, is passed over.
+files:
+  - bins/control-plane/src/**
+  - crates/application/src/**
+# Under an issue: what that issue mends. `cargo xtask check` says to take a file off once nothing in it is found
+# (`xtask/src/rule_pack.rs`), so this list only shrinks. The lone `#` between two of them stays when one goes, so that
+# two branches that each take one off merge without a conflict.
+ignores:
+  - "**/*_tests.rs"
+  - "**/tests_*.rs"
+  # The audit trail itself: its entries tell of a request or a session, not of a change a store made.
+  - bins/control-plane/src/audit.rs
+  - crates/application/src/ssh_sessions.rs
+  #
+  # #1390
+  - bins/control-plane/src/http/agent.rs
+  #
+  # #1395, #1396, #1401
+  - crates/application/src/moving.rs
+  #
+  # #1397
+  - crates/application/src/moves_led.rs
+  #
+  # #1398, #1399
+  - crates/application/src/failover.rs
+  #
+  # #1400, #1401
+  - crates/application/src/autoscaling.rs
+  #
+  # #1402
+  - crates/application/src/domains.rs
+  #
+  # #1403
+  - crates/application/src/edge.rs
+  #
+  # #1404
+  - crates/application/src/billing_stripe.rs
+  #
+rule:
+  any:
+    - pattern: $A.activity.record($$$E)
+    - pattern: $A.activity.record_alert($$$E)
+    - pattern: activity.record($$$E)
+    - pattern: activity.record_alert($$$E)
+  not:
+    inside:
+      stopBy: end
+      kind: function_item
+      all:
+        - has: {stopBy: end, kind: field_initializer, regex: '^done: false$'}
+        - not: {has: {stopBy: end, kind: field_initializer, regex: '^done: true$'}}

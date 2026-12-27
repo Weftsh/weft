@@ -33,6 +33,8 @@ pub(crate) struct Log {
     pub(crate) next_alert: u64,
     /// The team whose entries a test has refused.
     pub(crate) refusing: Option<TeamId>,
+    /// Whether one author's entries cannot be read.
+    pub(crate) unread: bool,
     /// What naming an address, and reading those there are, fails with.
     pub(crate) failing_addresses: Option<String>,
 }
@@ -43,6 +45,11 @@ impl MemoryActivity {
     /// From now on `team`'s entries cannot be written, as when a store fails part of the way through a pass.
     pub fn refuse_for(&self, team: &TeamId) {
         lock(&self.0).refusing = Some(team.clone());
+    }
+
+    /// Whether one author's entries cannot be read from now on, as when a store fails part of the way through a pass.
+    pub fn fail_recent_by(&self, failing: bool) {
+        lock(&self.0).unread = failing;
     }
 
     /// Makes naming an address for alerts, and reading those there are, fail from now on, saying `words`: a database's
@@ -109,6 +116,9 @@ impl ActivityStore for MemoryActivity {
         limit: usize,
     ) -> Result<Vec<Activity>, ActivityStoreError> {
         let log = lock(&self.0);
+        if log.unread {
+            return Err(ActivityStoreError::Unavailable(REFUSED.to_owned()));
+        }
         Ok(log.entries.iter().rev().filter(|e| &e.team == team && e.by == by).take(limit).cloned().collect())
     }
 }

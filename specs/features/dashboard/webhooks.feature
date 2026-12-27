@@ -27,3 +27,17 @@ Feature: The dashboard: outbound webhooks
     And I open the deliveries of "https://hooks.example.com/long-reason"
     Then all of "gateway_for_outbound_requests_of_the_staging_environment_in_frankfurt" can be read at desktop and phone widths
     And nothing scrolls sideways on a phone
+
+  Scenario: An endpoint's deliveries that were refused are read again once "Try again" is pressed
+    Given the page's timers run as the scenario says
+    And the "endpoint's deliveries" are slow to come
+    When I open the team's webhooks signed in as "octocat"
+    And I add the webhook "https://hooks.example.com/again" for "deploy.succeeded"
+    And I open the deliveries of "https://hooks.example.com/again"
+    And the "endpoint's deliveries" are refused, saying "the database did not answer"
+    Then I see "the database did not answer"
+    And axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone
+    When I press "Try again to read the deliveries for https://hooks.example.com/again"
+    And the "endpoint's deliveries" come
+    Then I see "No deliveries yet"

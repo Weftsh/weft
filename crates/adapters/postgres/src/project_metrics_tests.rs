@@ -7,6 +7,8 @@ use weft_testkit::project_store::project;
 
 use super::{PAGE, ProjectMetrics};
 use crate::PgStores;
+use crate::deployments::newest_routed;
+use crate::gathered::id_of_the_project;
 use crate::tests::{fresh, run};
 
 /// `#` is the team's number. `a` is its project `shop`, and `b` another of its projects.
@@ -111,7 +113,9 @@ fn a_name_the_team_has_no_project_of_has_no_metrics_whoever_else_has_one() {
 #[test]
 fn every_table_is_asked_for_the_team_s_rows_alone() {
     let own = "project = (SELECT id FROM projects WHERE team = $1 AND name = $3)";
-    let asked = PAGE.replace(own, "team = $1");
+    let newest = newest_routed!(id_of_the_project!("$3"));
+    assert!(PAGE.contains(newest), "{PAGE}");
+    let asked = PAGE.replace(newest, "revisions WHERE team = $1").replace(own, "team = $1");
     let tables: Vec<&str> = asked.split(" FROM ").skip(1).filter(|read| !read.starts_with('(')).collect();
     assert_eq!(tables.len(), 5, "{tables:#?}");
     for table in tables {

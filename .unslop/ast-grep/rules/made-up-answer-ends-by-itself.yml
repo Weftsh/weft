@@ -1,0 +1,48 @@
+id: made-up-answer-ends-by-itself
+language: TypeScript
+severity: error
+message: The page's own next read ends the answer this scenario made up, on a busy machine before the scenario has looked
+note: |
+  A page reads again by itself every few seconds, and the answer has to stand until the scenario ends it (the reviews of
+  #1284 and #1317). Which mend is for which:
+  - A handler that calls `unroute` is gone at the next of these reads. Let it ask a flag that a later step turns over
+    (`yetToMove` in `steps/deployments.ts`).
+  - `clock.pauseAt` jumps past the timer of that read and fires it, whatever flag the handler asks. Let the handler wait
+    for a promise that is resolved once the clock stands still (`clockStands` in `steps/connection.ts`), or stop the
+    clock before the page is opened.
+files:
+  - web/dashboard/tests/**/*.ts
+utils:
+  # `page.route(..., handler)` whose handler makes the answer up.
+  makes-an-answer-up:
+    kind: call_expression
+    all:
+      - has: { field: function, regex: '\.route$' }
+      - has: { stopBy: end, kind: member_expression, regex: '\.(fulfill|abort)$' }
+  # The handler waits for a promise of the scenario's: `await held`, or `held.then(...)`.
+  waits-to-be-let-go:
+    has:
+      stopBy: end
+      any:
+        - { kind: await_expression, has: { kind: identifier } }
+        - { pattern: $HELD.then($$$THEN), has: { field: function, has: { field: object, kind: identifier } } }
+  opens-the-page:
+    has: { stopBy: end, pattern: $OPENED.goto($$$WHERE) }
+rule:
+  any:
+    # A handler that takes itself away: what it made up is on screen until the page's next read.
+    - pattern: $PAGE.unroute($$$WHICH)
+      inside: { stopBy: end, matches: makes-an-answer-up }
+    # A clock stopped under a page that has the made-up answer already, and so a timer that runs. One stopped before the
+    # page is opened has no timer to fire.
+    - pattern: $PAGE.clock.pauseAt($$$WHEN)
+      inside:
+        stopBy: end
+        inside: { kind: statement_block }
+        follows:
+          stopBy: end
+          has: { stopBy: end, all: [{ matches: makes-an-answer-up }, { not: { matches: waits-to-be-let-go } }] }
+        not:
+          all:
+            - precedes: { stopBy: end, matches: opens-the-page }
+            - not: { follows: { stopBy: end, matches: opens-the-page } }

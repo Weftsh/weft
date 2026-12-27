@@ -209,6 +209,8 @@ glance. Choosing edge servers as placement does keeps them where there is headro
   Changed 23 December 2026: a router that is asked and never answers holds up its own team alone. The teams whose servers
   can be chosen from the store come first, as before; the routers of the others' quiet servers are asked side by side,
   with nothing locked, and each team's servers are chosen, announced and told to the provider as its own have answered.
+  Changed 27 December 2026 (decision 1253): the team's edge lock is no longer taken to see that an address is where the
+  record says. That look has no lock and writes nothing, and only one that finds something to do goes on under the lock.
 - A production with a custom domain on an A record is still moved only by a person's drain (decision 0071), edge mode
   or not: its owner may have pointed the record at the server before edge mode was on, and Weft can see neither which
   address a domain's record holds nor when the domain was added. Its forwarding window, and the server kept for it,

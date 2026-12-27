@@ -3,7 +3,7 @@
 // Core: every page of it, which reads through most of the API
 // Covers: web/{dashboard,ui,sdk} bins/control-plane/src/http/{dashboard,page_policy,pages,project_list,related}
 // Covers: bins/control-plane/src/{project_list_reads,project_deployments_reads,server_list_reads}
-import { address, also, api, area, built, check, CP, done, equal, includes, lacks, quietly, repo, step, until, write } from "../lib.mjs";
+import { address, also, api, area, built, check, CP, deploy, done, equal, includes, lacks, quietly, repo, step, until, write } from "../lib.mjs";
 import { close, github, lookAtEach, person, settled, shot, sideways, signIn, words } from "../browser.mjs";
 import { asked, removing, reveal } from "../forms.mjs";
 import { furnish, pages } from "../furnished.mjs";
@@ -62,6 +62,49 @@ await step("every page and tab, as the owner and as someone they added, at 1280 
   for (const l of looks) write(`${l.login} at ${l.width}:\n${l.lines.join("\n")}`);
   equal(faults.flat(), [], "faults");
 }, { timeout: 170_000 });
+await step("each line under Worth doing next leads to the place it is done: the project's domains, its settings, the team's members", async () => {
+  const page = await person();
+  await quietly(() => signIn(page, "da-own"));
+  for (const [line, at] of [["Add a custom domain", "/project/?name=gallery&tab=domains"], ["Freeze production when idle", "/project/?name=gallery&tab=settings"], ["Invite a teammate", "/team/?tab=members"]]) {
+    await page.goto(`${CP}/`);
+    await page.locator("section", { hasText: "Worth doing next" }).getByRole("link", { name: line, exact: true }).click();
+    await page.waitForURL(`${CP}${at}`);
+    await settled(page);
+    equal(await page.locator("main h1").count(), 1, `headings of the page "${line}" leads to`);
+  }
+  equal(page.met, [], "what went wrong in the browser");
+  await page.context().close();
+});
+await step("the lines under Worth doing next pass over a project that runs only a worker, though it is listed first", async () => {
+  await repo("crew", { "worker.js": "setInterval(() => {}, 60000);\n", Procfile: "worker: node worker.js\n" });
+  await own.weft("projects create crew --repo acme/crew", { code: 0 });
+  equal((await deploy("crew", [], { token: own.token, as: "da-own" })).running?.no_site, true, "what the API says: no_site");
+  const page = await person();
+  await quietly(() => signIn(page, "da-own"));
+  await page.goto(`${CP}/`);
+  const next = page.locator("section", { hasText: "Worth doing next" });
+  await page.getByRole("link", { name: "crew", exact: true }).waitFor();
+  for (const [line, tab] of [["Add a custom domain", "domains"], ["Freeze production when idle", "settings"]]) {
+    equal(await next.getByRole("link", { name: line, exact: true }).getAttribute("href"), `/project/?name=gallery&tab=${tab}`, line);
+  }
+  await page.context().close();
+  await own.weft("projects delete crew", { code: 0 });
+}, { timeout: 170_000 });
+await step("the freeze line under Worth doing next passes over a static site listed first, which the custom domain line leads to", async () => {
+  await repo("flyer", { "index.html": "<h1>flyer</h1>\n" });
+  await own.weft("projects create flyer --repo acme/flyer", { code: 0 });
+  equal((await deploy("flyer", [], { token: own.token, as: "da-own" })).running?.site?.kind, "files", "what the API says it runs");
+  const page = await person();
+  await quietly(() => signIn(page, "da-own"));
+  await page.goto(`${CP}/`);
+  const next = page.locator("section", { hasText: "Worth doing next" });
+  await page.getByRole("link", { name: "flyer", exact: true }).waitFor();
+  for (const [line, at] of [["Add a custom domain", "flyer&tab=domains"], ["Freeze production when idle", "gallery&tab=settings"]]) {
+    equal(await next.getByRole("link", { name: line, exact: true }).getAttribute("href"), `/project/?name=${at}`, line);
+  }
+  await page.context().close();
+  await own.weft("projects delete flyer", { code: 0 });
+}, { timeout: 170_000 });
 await step("a page left for hours and opened again while its answer is slow says how old it is, until that is in", async () => {
   const back = await person({ width: 375, height: 800 });
   await back.clock.install();
@@ -109,6 +152,22 @@ await step("a variable is set, seen in the list without its value, and removed o
   await removing(page, "Remove", "PAINT");
   await until("PAINT to be gone", async () => !(await mine("/v1/projects/gallery/env")).variables.some((v) => v.name === "PAINT"));
 }, { guarded: true });
+await step("a tab whose list was refused says why, and Try again reads it there and then", async () => {
+  const env = "**/v1/projects/gallery/env";
+  await page.route(env, (route) => route.fulfill({ status: 500, json: { code: "internal", message: "the database did not answer" } }));
+  await go("/project/?name=gallery&tab=variables");
+  const again = page.getByRole("button", { name: "Try again to read the variables" });
+  await again.waitFor();
+  includes(await words(page), "the database did not answer", "the tab whose list was refused");
+  await shot(page, "variables-refused");
+  equal(await sideways(page), 0, "pixels past the page's edge");
+  await page.unroute(env);
+  // The refusals made up above are no errors of the app's: the last step looks for those. One after the press is.
+  page.met = page.met.filter((m) => !(/\b500\b/.test(m) && m.includes("/v1/projects/gallery/env")));
+  await again.click();
+  await page.getByRole("list", { name: "Variables" }).waitFor();
+  lacks(await words(page), "the database did not answer", "the tab once it was read again");
+});
 await step("a button, a field and a box to tick look like what they are: apart from the page around them", async () => {
   await go("/project/?name=gallery&tab=variables");
   await reveal(page, "Set a variable");

@@ -12,7 +12,9 @@ use core::net::IpAddr;
 
 use weft_domain::edge::{not_routed, region_of, turned_off};
 use weft_domain::edge_chosen::{SortedOut, sort_out};
-use weft_domain::{Activity, CloudKind, CloudServer, EdgeRecord, ServerId, ServerRecord, TeamId};
+use weft_domain::{
+    Activity, CloudKind, CloudServer, EdgeRecord, Placement, ServerId, ServerRecord, TeamId, Timestamp,
+};
 use weft_ports::{
     ActivityStore, ActivityStoreError, AlertStore, Clock, CloudStore, ComputeProvider, EdgeStore,
     EdgeWritten, Ids, ProviderError, Sealer, ServerStore, ServerStoreError,
@@ -106,7 +108,7 @@ pub struct Brought {
 }
 
 impl Brought {
-    const fn nothing() -> Self {
+    pub(crate) const fn nothing() -> Self {
         Self { changed: false, moving: false, told: Ok(None) }
     }
 }
@@ -117,6 +119,34 @@ pub(crate) struct Sorted {
     pub out: SortedOut,
     pub servers: Vec<ServerRecord>,
     pub made: Vec<CloudServer>,
+}
+
+/// One team's rows, as they were read, by which its servers are sorted.
+#[derive(Debug, Default)]
+pub(crate) struct Rows {
+    /// Those Weft made, in any cloud.
+    pub made: Vec<CloudServer>,
+    /// Retired ones too: why a holder went is said by its row.
+    pub servers: Vec<ServerRecord>,
+    /// Those on `servers`.
+    pub placements: Vec<Placement>,
+}
+
+impl Rows {
+    /// The servers for an address of `kind` as `Edge::sorted` has it, quiet or not by `now`.
+    pub(crate) fn sorted(
+        self,
+        kind: CloudKind,
+        region: Option<&str>,
+        holder: Option<&ServerId>,
+        now: Timestamp,
+    ) -> Sorted {
+        let Self { mut made, servers, placements } = self;
+        made.retain(|server| server.kind == kind);
+        let region = region_of(region, holder, &made);
+        let out = sort_out(&servers, &placements, &made, kind, region, now);
+        Sorted { out, servers, made }
+    }
 }
 
 impl Sorted {
@@ -154,19 +184,11 @@ where
         region: Option<&str>,
         holder: Option<&ServerId>,
     ) -> Result<Sorted, EdgeError> {
-        let made: Vec<CloudServer> = self
-            .clouds
-            .servers(self.team)
-            .await
-            .map_err(CloudError::from)?
-            .into_iter()
-            .filter(|s| s.kind == kind)
-            .collect();
+        let made = self.clouds.servers(self.team).await.map_err(CloudError::from)?;
         let servers = self.servers.list(self.team).await?;
         let placements = self.servers.placements_in(self.team).await?;
-        let region = region_of(region, holder, &made);
-        let out = sort_out(&servers, &placements, &made, kind, region, self.clock.now());
-        Ok(Sorted { out, servers, made })
+        let rows = Rows { made, servers, placements };
+        Ok(rows.sorted(kind, region, holder, self.clock.now()))
     }
 
     /// Turns edge mode off: the next pass over the team's names points each at its server again, and the address is given

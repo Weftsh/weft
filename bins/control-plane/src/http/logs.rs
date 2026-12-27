@@ -1,6 +1,6 @@
 //! `logs.get` and `deployments.logs`, and the agent route that feeds them (`POST /v1/agent/logs`).
 
-use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 
 use axum::Json;
 use axum::extract::rejection::JsonRejection;
@@ -68,7 +68,7 @@ fn view(lines: Vec<LogLine>, after: Option<u64>) -> LogView {
     LogView { lines, next }
 }
 
-/// Keeps a batch of lines from an agent, grouped by project. Lines for a project that is not its team's are
+/// Keeps a batch of lines from an agent, all at once. Lines for a project that is not its team's are
 /// not kept (decision 0041), and the answer counts only the lines that were: a batch is never refused for one of them,
 /// since its agent would send it again.
 pub(super) async fn record<S: Stores>(
@@ -78,23 +78,21 @@ pub(super) async fn record<S: Stores>(
 ) -> Result<Json<serde_json::Value>, Failure> {
     let Json(batch) = body?;
     agent.as_server(&batch.server)?;
-    let mut count = 0;
-    let mut by_project: BTreeMap<String, Vec<NewLogLine>> = BTreeMap::new();
+    let ours = state.projects().list(&agent.team).await?;
+    let ours: BTreeSet<ProjectId> = ours.into_iter().map(|project| project.id).collect();
+    let mut lines = Vec::new();
     for line in batch.lines {
-        by_project.entry(line.project.into()).or_default().push(NewLogLine {
+        let project = ProjectId::parse(&line.project).ok().filter(|id| ours.contains(id));
+        let Some(project) = project else { continue };
+        let line = NewLogLine {
             revision: line.revision.into(),
             process: line.process.into(),
             at: Timestamp::from_millis(line.at),
             text: line.text.into(),
-        });
+        };
+        lines.push((project, line));
     }
-    let (ours, now) = (state.projects().list(&agent.team).await?, state.clock.now());
-    for (project, lines) in by_project {
-        let project = ProjectId::parse(&project).ok().filter(|id| ours.iter().any(|p| p.id == *id));
-        if let Some(project) = project {
-            count += lines.len();
-            state.logs().record(&project, lines, now).await?;
-        }
-    }
-    Ok(Json(serde_json::json!({ "kept": count })))
+    let kept = lines.len();
+    state.logs().record_projects(lines, state.clock.now()).await?;
+    Ok(Json(serde_json::json!({ "kept": kept })))
 }

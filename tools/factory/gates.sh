@@ -41,7 +41,9 @@ with_database() {
   port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
   (cd "$work" && ${as[@]+"${as[@]}"} "$bin/initdb" -D "$work/data" -U weft --auth=trust -E UTF8 --no-sync &&
     ${as[@]+"${as[@]}"} "$bin/pg_ctl" -D "$work/data" -l "$work/log" -w -s start \
-      -o "-p $port -k $work -c listen_addresses=127.0.0.1 -c max_connections=300 -c fsync=off") >"$work.said" 2>&1 ||
+      -o "-p $port -k $work -c listen_addresses=127.0.0.1 -c max_connections=300 -c fsync=off \
+        -c shared_preload_libraries=pg_stat_statements -c pg_stat_statements.max=100000 \
+        -c pg_stat_statements.track_utility=off") >"$work.said" 2>&1 ||
     stop "Postgres did not start: $(cat "$work.said" "$work/log" 2>/dev/null | tail -n 3)"
   WEFT_TEST_DATABASE_URL="postgres://weft@127.0.0.1:$port/postgres" "$@"
   status=$?

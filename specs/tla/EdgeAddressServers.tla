@@ -27,11 +27,12 @@ VARIABLES
     read,       \* the record: the server a pass last read the address at, or None
     provider,   \* where the provider routes the address, or None
     moving,     \* the server that a move the provider accepted is on its way to, or None
-    pc,         \* pc[p]: "idle", "read" (it has read and chosen), "call" (it is to bring the provider to the record)
+    pc,         \* pc[p]: "idle", "read" (it has read and chosen), "call" (it is to bring the provider to the record), "look"
+                \* (it asks where the address is, with no lock) or "lock" (that look did not find it at the holder)
     seen,       \* seen[p]: the holder and the standby as plane p read them
     want,       \* want[p]: the holder and the standby it chose
     faults,     \* faults[p]: what must never happen, that its choice would do
-    target,     \* target[p]: the holder plane p read, to route the address to ("unlocked" only)
+    target,     \* target[p]: the holder plane p read, to look for the address at, or to route it to ("unlocked" only)
     again,      \* the `routes` and `read` a read after a yes is about to write while the record is as it was, or Unasked
     going,      \* servers whose destroy has checked and not yet acted ("unlocked" only)
     building,   \* servers whose table is being built, the record read and with no part for them ("edgefirst" only)

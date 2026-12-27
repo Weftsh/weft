@@ -8,6 +8,7 @@ use sqlx::{Postgres, Transaction};
 use weft_domain::{Health, Rollout, ServerId, Stage, Taken, TeamId};
 use weft_ports::{RolloutStore, RolloutStoreError, TellsOfRollout, Word};
 
+use crate::gathered::{self, gathered};
 use crate::{PgStores, corrupt, readable};
 
 fn unavailable(error: impl std::fmt::Display) -> RolloutStoreError {
@@ -26,7 +27,7 @@ fn unsigned(n: i64) -> Result<u64, RolloutStoreError> {
     u64::try_from(n).map_err(|_| bad(format!("time {n}")))
 }
 
-type HeadRow = (i64, String, String, bool, Option<String>, i64, Option<i64>, Option<i64>);
+type HeadRow = (i64, String, String, bool, Option<String>, i64, Option<i64>, Option<i64>, Option<String>);
 type ServerRow = (String, Option<String>, String, i64, Option<String>, Option<i64>, Option<String>);
 
 /// Each column of the servers that took the release, for one `UNNEST`.
@@ -59,28 +60,23 @@ impl<'a> Columns<'a> {
 
 impl RolloutStore for PgStores {
     async fn current(&self) -> Result<Option<(Rollout, u64)>, RolloutStoreError> {
-        let mut tx = self.pool.begin().await.map_err(unavailable)?;
-        let head: Option<HeadRow> = sqlx::query_as(
-            "SELECT revision, version, stage, halted, halted_because, started_at, finished_at, stage_at \
-             FROM agent_rollouts WHERE id = 1",
-        )
-        .fetch_optional(&mut *tx)
+        // One row, which has every server's in it: asked for as all, so that `cargo xtask check` goes on listing who asks.
+        let mut read: Vec<HeadRow> = sqlx::query_as(concat!(
+            "SELECT revision, version, stage, halted, halted_because, started_at, finished_at, stage_at, ",
+            gathered!(
+                "r.server, COALESCE(r.team, s.team), r.previous, r.taken_at, r.health, r.healthy_at, r.detail",
+                "agent_rollout_servers r LEFT JOIN servers s ON s.id = r.server",
+                "r.server"
+            ),
+            " FROM agent_rollouts WHERE id = 1"
+        ))
+        .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        let Some((revision, version, stage, halted, halted_because, started_at, finished_at, stage_at)) =
-            head
-        else {
-            return Ok(None);
-        };
-        let rows: Vec<ServerRow> = sqlx::query_as(
-            "SELECT r.server, COALESCE(r.team, s.team), r.previous, r.taken_at, r.health, r.healthy_at, \
-             r.detail \
-             FROM agent_rollout_servers r LEFT JOIN servers s ON s.id = r.server ORDER BY r.server",
-        )
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(unavailable)?;
-        tx.commit().await.map_err(unavailable)?;
+        let Some(head) = read.pop() else { return Ok(None) };
+        let (revision, version, stage, halted, halted_because, started_at, finished_at, stage_at, taken) =
+            head;
+        let rows: Vec<ServerRow> = gathered::rows(taken.as_deref()).map_err(bad)?;
         // Written by the release before this one, of a server the registry no longer knows: it calls in no more.
         let known =
             rows.into_iter().filter_map(|(server, team, previous, at, health, healthy_at, detail)| {

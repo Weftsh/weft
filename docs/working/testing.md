@@ -22,12 +22,16 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
 - **So does one pass of each of the control plane's loops** (`LOOPS` in `database_trips_loops_tests.rs` beside it), for two
   teams of one project, two of fifty, and ten of one. The three are the same, or the row names the issue that mends it. A
   loop with no row is refused, unless `UNCOUNTED` says why it needs none.
+- **And no pass reads more because its projects deployed more** (`database_trips_loops_history_tests.rs` beside it): every
+  loop in `LOOPS`, with 400 old deployments a project and with 1,600. A statement that touches over twice the blocks is
+  refused, unless `GROWS` names the open issue that mends it.
 - **A new adapter passes the port's contract unchanged**: one line, `weft_testkit::object_store_contract!(make())`,
   generates a `#[test]` per case. If the contract must change, it changes for every
   adapter in the same commit.
 - **A bug fix starts with a test that fails for the bug's reason.**
 - **Name a test for what the thing does**, in plain words: `refuses_a_preview_for_someone_outside_the_org`.
 - **Time and ids are injected** (a `Clock` port, an id generator). No sleeps; wait on a condition.
+  The rule pack refuses a fixed one in a `*.test.ts` or `*.test.mjs` (`test-sleeps-a-fixed-time-typescript`, `-javascript`).
 - **A Rust test or a `weft-features` scenario you add or edit holds on a busy machine**: run `cargo xtask shake` before you
   push it, as CI does; `--scenario <file>:<line>` runs one scenario. One that fails there waits for a time; let it wait
   for what the code itself says, or hold the clock (`ManualClock`). A wider limit is no fix.

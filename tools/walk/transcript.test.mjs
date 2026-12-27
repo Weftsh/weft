@@ -7,16 +7,22 @@ import path from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
 
-/** The transcript of one step that runs `body`, in a process of its own: an area ends its process. To `end`, -1 for its result too. */
-function transcript(body, end = -2) {
+/**
+ * The transcript of one step that runs `body`, in a process of its own: an area ends its process. To `end`, -1 for its result
+ * too. `program` is a shell script that stands in for `weft`.
+ */
+function transcript(body, end = -2, program = "exit 0") {
   const out = fs.mkdtempSync(path.join(os.tmpdir(), "walk-transcript-"));
   try {
+    fs.mkdirSync(path.join(out, "target/debug"), { recursive: true });
+    fs.writeFileSync(path.join(out, "target/debug/weft"), `#!/bin/sh\n${program}\n`, { mode: 0o755 });
     execFileSync(process.execPath, ["--no-warnings", "--input-type=module", "-e", `
       import { area, done, equal, quietly, step, together, write } from ${JSON.stringify(new URL("./transcript.mjs", import.meta.url).href)};
+      import { run, weft } from ${JSON.stringify(new URL("./send.mjs", import.meta.url).href)};
       const turn = () => new Promise((yes) => setImmediate(yes));
       area("one", "One");
       await step("a step", async () => { ${body} });
-      done();`], { env: { ...process.env, WALK_OUT: out, WEFT_E2E: out }, stdio: "pipe" });
+      done();`], { env: { ...process.env, WALK_OUT: out, WEFT_E2E: out, WALK_TREE: out, WALK_PATIENCE: "0.5" }, stdio: "pipe" });
     return fs.readFileSync(path.join(out, "raw/one.txt"), "utf8").split("\n").slice(3, end);
   } finally {
     fs.rmSync(out, { recursive: true, force: true });
@@ -53,6 +59,26 @@ test("a list that a check refuses is whole in the transcript, however long, and 
   assert.deepEqual(refused(faults.slice(0, 1)), [`-> FAIL     a step: faults: wanted [], got ["${faults[0]}"]`]);
 });
 
+test("a command that its limit ends says so, in its exit line and in the error for it", () => {
+  const hangs = "echo so far; exec sleep 60";
+  assert.deepEqual(transcript(`
+    const ran = await run("sh", ["-c", "${hangs}"], { timeout: 4_000 });
+    write(JSON.stringify([ran.code, ran.out, ran.all]));`), [
+    `$ sh -c '${hangs}'`, "  so far", "  = SIGKILL (its limit of 2 s ended it)", JSON.stringify([null, "so far\n", "its limit of 2 s ended it: so far\n"]),
+  ]);
+  assert.deepEqual(transcript('await weft("projects list", { code: 0, token: "made-up", timeout: 4_000 });', -1, hangs).slice(1), [
+    "  so far", "  = SIGKILL (its limit of 2 s ended it)",
+    "-> FAIL     a step: `weft projects list` ended SIGKILL, not 0: its limit of 2 s ended it: so far | ",
+  ]);
+});
+
+test("a command that ends any other way says nothing of a limit, killed by another or not", () => {
+  for (const [how, ended] of [["exit 0", "0"], ["exit 3", "3"], ["kill -9 $$", "SIGKILL"], ["kill -15 $$", "SIGTERM"]]) {
+    assert.deepEqual(transcript(`write(JSON.stringify((await run("sh", ["-c", "${how}"])).all));`), [`$ sh -c '${how}'`, `  = ${ended}`, '""'], how);
+  }
+  assert.equal(transcript('await weft("projects list", { code: 0, token: "made-up" });', -1, "kill -9 $$").pop(), "-> FAIL     a step: `weft projects list` ended SIGKILL, not 0: ");
+});
+
 /**
  * The lines that `steps` leave in the job's log, at a twentieth of their times, in a process of its own: `building` is a
  * deployment that never ends, as its control plane has it. Every one is started at once, since most of what they do is wait.
@@ -86,6 +112,13 @@ const cut = (what, limit, spent = 0) => (said) => {
   const [waited, took] = line.exec(said).slice(1).map(Number);
   assert.ok(waited >= (limit - spent) / 2 && waited + spent <= took + 0.1, `waited ${waited} s of the ${took} s of a step that spent ${spent} s before`);
 };
+/** The same of a wait whose own time, `own` seconds, was over before, while what it asked had not answered: how long it was at it. */
+const stillAsking = (what, own, limit) => (said) => {
+  const line = new RegExp(`^\\[one\\] FAIL +a step: (?:took longer than ${limit} s; )?${what}: not within ${own} s, and was still asking after ([\\d.]+) s, when the step's ${limit} s were over \\(`, "m");
+  assert.match(said, line);
+  const waited = Number(line.exec(said)[1]);
+  assert.ok(waited >= limit / 2, `waited ${waited} s in a step of ${limit} s`);
+};
 const BECAME = /; rev_one is building, its error: none, its build's output ends: npm install \(/;
 const CASES = {
   "a deploy that may take longer than its step (#1094)": {
@@ -112,10 +145,17 @@ const CASES = {
     steps: `await step("a step", () => until("an answer", () => new Promise(() => {})), { timeout: 20_000 });`,
     says: [cut("an answer", 1)],
   },
-  // Twenty, since a timer may fire a moment before the time it was set for, by the clock that a step reads.
+  "a wait whose own time is over first, and whose asking still has no answer when the step is over (#1349)": {
+    steps: `await step("a step", () => until("an answer", () => new Promise(() => {}), { timeout: 10_000 }), { timeout: 60_000 });`,
+    says: [stillAsking("an answer", 0.5, 3)],
+  },
+  // The clock stands still, as it may to a timer that fired a moment early: only the timer says that the limit is over. And
+  // a machine that holds the process before the wait begins changes nothing.
   "a wait that is caught, in a step that goes on past its limit": {
-    steps: `for (let i = 0; i < 20; i++) await step("a step", () => until("it to have gone", () => false).catch(() => {}), { timeout: 2_000 });`,
-    says: [/^(\[one\] FAIL +a step: took longer than 0\.1 s; it to have gone: not within [\d.]+ s, when the step's 0\.1 s were over.*(\n|$)){20}$/],
+    steps: `const now = Date.now();
+      Date.now = () => now;
+      await step("a step", () => until("it to have gone", () => false).catch(() => {}), { timeout: 2_000 });`,
+    says: [/^\[one\] FAIL +a step: took longer than 0\.1 s; it to have gone: not within 0 s, when the step's 0\.1 s were over/],
   },
   "a wait that is caught, in a step that then says it cannot work here": {
     steps: `await step("a step", () => until("it", () => false).catch(() => notHere("no containers")), { timeout: 20_000 });`,

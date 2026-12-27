@@ -264,11 +264,15 @@ When("the browser has no mark of its sign-in", async ({ context }) => {
 });
 
 let refused = 0;
+/** Called with a chunk that has come, once the scenario has nothing left to do: it goes on when the browser is closed. */
+let atTheEnd: (() => Promise<void>) | undefined;
 
 Given("the code that keeps the answers cannot be loaded", async ({ context }) => {
   refused = 0;
+  atTheEnd = undefined;
   await context.route("**/_next/static/chunks/*.js", async (route) => {
     const response = await route.fetch();
+    await atTheEnd?.();
     // It alone takes the lock.
     if (!/\.request\("weft_kept"/.test(await response.text())) return route.fulfill({ response });
     refused += 1;
@@ -279,6 +283,22 @@ Given("the code that keeps the answers cannot be loaded", async ({ context }) =>
 Then("the page says nothing went wrong", async ({ page }) => {
   expect(refused, "the page asked for that code").toBeGreaterThan(0);
   await expect(page.getByRole("alert").filter({ hasText: /\S/ })).toHaveCount(0);
+});
+
+// The last step: the chunk's handler is still at work when the scenario ends (routes-end.ts).
+Then("nobody is told of code that is still on its way as I leave", async ({ page, context }) => {
+  const closed = new Promise<void>((resolve) => context.once("close", () => resolve()));
+  const cameLate = new Promise<void>((resolve) => {
+    atTheEnd = () => {
+      resolve();
+      return closed;
+    };
+  });
+  await page.evaluate(() => {
+    const { src } = document.querySelector<HTMLScriptElement>('script[src*="/_next/static/chunks/"]')!;
+    void fetch(src, { cache: "no-store" }).catch(() => undefined);
+  });
+  await cameLate;
 });
 
 /** What the scenario's team has that no browser may keep, by what it is. */

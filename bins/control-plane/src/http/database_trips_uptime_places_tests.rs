@@ -5,7 +5,9 @@ use std::sync::atomic::{AtomicU16, Ordering};
 
 use weft_ports::{ActivityStore as _, ProjectStore};
 
+use super::super::sweep_places::stale_uploads;
 use super::*;
+use crate::upload_sweep::sweep;
 use crate::uptime_places::TELLING;
 
 /// A few milliseconds: enough for every check that may go on beside another to do so.
@@ -66,6 +68,22 @@ async fn a_pass_over_five_hundred_productions_holds_no_more() {
 #[tokio::test]
 async fn a_control_plane_with_fewer_than_ten_connections_gives_a_pass_one() {
     assert_eq!(most_out((1, 30), 9, AWAY).await, 1);
+}
+
+/// Each has two places of its own (decision 1288).
+#[tokio::test]
+async fn a_pass_and_the_uploads_sweep_at_once_hold_four_connections_at_most() {
+    let url = new_database("uptime_and_sweep").await;
+    let before = World::on(&url).await;
+    filled(&before, 1, 30).await;
+    let buckets = Arc::default();
+    stale_uploads(&before.state, &buckets, 32).await;
+    let (relay, mut world) = far(&url, 10, AWAY).await;
+    world.state = world.state.with_buckets(buckets);
+    let (checked, swept) = tokio::join!(world.pass(), sweep(&world.state));
+    assert_eq!((checked.len(), swept), (30, 64));
+    let most = relay.most_out();
+    assert!((3..=4).contains(&most), "{most}: fewer than three, and the two were not at work at once");
 }
 
 /// `specs/tla/Uptime.tla` with two planes: a minute's check is made once, by whichever claimed it first

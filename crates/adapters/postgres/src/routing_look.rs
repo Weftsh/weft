@@ -13,7 +13,7 @@ use crate::clouds::cloud_server_columns;
 use crate::deployments::{newest_routed, revision_columns};
 use crate::edges::edge_columns;
 use crate::figures::say_columns;
-use crate::gathered::{gathered, gathered_by_name, of_the_team, rows};
+use crate::gathered::{gathered, gathered_by_name, ids_of_the_team, of_the_team, rows};
 use crate::jobs::{job_columns, read_job, untold_before};
 use crate::members::member_columns;
 use crate::moves::{in_flight, move_columns};
@@ -136,7 +136,7 @@ macro_rules! openers {
 macro_rules! serving {
     () => {
         concat!(
-            gathered!(revision_columns!(), newest_routed!(of_the_team!()), "seq DESC"),
+            gathered!(revision_columns!(), newest_routed!(ids_of_the_team!()), "seq DESC"),
             ", ",
             gathered!(
                 "project, current",

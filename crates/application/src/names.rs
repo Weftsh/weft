@@ -9,12 +9,12 @@ use core::net::IpAddr;
 use weft_domain::{
     Connection, EdgeRecord, EnvTarget, MoveId, OurDomains, Placement, ProjectId, ServerId, ServerRecord,
     Spread, SpreadPhase, Standing, TeamId, Timestamp, Zone, ZoneChange, app_names, failover,
-    moves::led::as_led, spreads, wanted_zone, zone_changes, zone_name,
+    moves::led::as_led, production_host, project_scope, spreads, wanted_zone, zone_changes, zone_name,
 };
 use weft_ports::{
     AbuseStore, AbuseStoreError, ChallengeStore, DeploymentStore, DeploymentStoreError, Dns, DnsError,
-    EdgeStore, MoveStore, ProjectStore, ProjectStoreError, PublishedNameStore, ServerStore, ServerStoreError,
-    SpreadStore,
+    EdgeStore, MoveStore, ProjectStore, ProjectStoreError, PublishedNameStore, Routed, ServerStore,
+    ServerStoreError, SpreadStore,
 };
 
 use crate::challenges::{ChallengesPass, kept_challenges, publish_challenges};
@@ -77,6 +77,18 @@ struct Unrecorded {
     edges: Vec<EdgeRecord>,
 }
 
+/// The zone as it should be, and what of each team and project it goes by, for `nothing_left_out`.
+#[derive(Debug, Default)]
+struct Wanted {
+    zone: Zone,
+    /// Whose each of its names is, those that lead nowhere among them.
+    teams: BTreeMap<String, TeamId>,
+    /// The address every name of a team with edge mode on points at.
+    edges: BTreeMap<TeamId, IpAddr>,
+    /// The production name of each project that serves nothing there.
+    unserved: BTreeMap<String, ProjectId>,
+}
+
 #[derive(Debug)]
 pub struct Names<'a, P, D, S, N, A> {
     pub projects: &'a P,
@@ -129,9 +141,10 @@ where
         let published = self.dns.listed().await?;
         let challenges = publish_challenges(self.dns, self.servers, published.challenges, now).await?;
         let unrecorded = self.to_record().await?;
-        let (wanted, teams) = self.wanted_by_team(now).await?;
+        let wanted = self.wanted_by_team(now).await?;
         let mut pass = Pass { challenges, calls: published.calls, ..Pass::default() };
-        let changes = zone_changes(&published.names, &wanted, self.domains);
+        let changes = zone_changes(&published.names, &wanted.zone, self.domains);
+        self.nothing_left_out(&changes, &wanted).await?;
         let (removed, set): (Vec<_>, Vec<_>) = changes.into_iter().partition(ZoneChange::removes);
         for change in removed.into_iter().chain(set) {
             match self.dns.publish(&change.name, &change.addresses).await {
@@ -152,12 +165,13 @@ where
             self.servers.edge_names_left(edge, now).await?;
         }
         let refused = pass.refused.iter().map(|(change, _)| change.name.as_str()).collect();
-        let to = ToRecord::between(self.servers.published_names().await?, &wanted, &teams, &refused);
+        let to =
+            ToRecord::between(self.servers.published_names().await?, &wanted.zone, &wanted.teams, &refused);
         if !to.teams.is_empty() {
             self.servers.record_published(&to.kept, &to.gone).await?;
         }
         pass.recorded = to.teams;
-        pass.wanted = wanted;
+        pass.wanted = wanted.zone;
         Ok(pass)
     }
 
@@ -210,44 +224,69 @@ where
     /// before the takedown and published after it is put right by the next (`specs/tla/Takedown.tla`). Nor has a
     /// private one, which answers only calls from inside its networks (decision 0167).
     pub async fn wanted(&self, now: Timestamp) -> Result<Zone, NamesError> {
-        Ok(self.wanted_by_team(now).await?.0)
+        Ok(self.wanted_by_team(now).await?.zone)
     }
 
-    /// The zone as it should be, and whose each of its names is.
-    async fn wanted_by_team(&self, now: Timestamp) -> Result<(Zone, BTreeMap<String, TeamId>), NamesError> {
+    /// The zone as it should be, and what it goes by. Each read is one for every team and project.
+    async fn wanted_by_team(&self, now: Timestamp) -> Result<Wanted, NamesError> {
         let down: BTreeSet<ProjectId> =
             self.abuse.taken_down().await?.into_iter().map(|t| t.project).collect();
         let mut projects = self.projects.all().await?;
         projects.retain(|project| !down.contains(&project.id) && !project.access.private);
         let mut servers: BTreeMap<TeamId, Vec<ServerRecord>> = BTreeMap::new();
-        let mut edges: BTreeMap<TeamId, IpAddr> = BTreeMap::new();
-        for team in projects.iter().map(|p| &p.team).collect::<BTreeSet<_>>() {
-            servers.insert(team.clone(), self.servers.list(team).await?);
-            if let Some(edge) = self.servers.edge(team).await?.filter(EdgeRecord::has_names) {
-                edges.insert(team.clone(), edge.address);
-            }
+        let teams: BTreeSet<&TeamId> = projects.iter().map(|project| &project.team).collect();
+        let teams: Vec<TeamId> = teams.into_iter().cloned().collect();
+        for server in self.servers.list_of(&teams).await? {
+            servers.entry(server.team.clone()).or_default().push(server);
         }
+        let edges = self.servers.edges().await?.into_iter().filter(EdgeRecord::has_names);
+        let mut wanted =
+            Wanted { edges: edges.map(|edge| (edge.team, edge.address)).collect(), ..Wanted::default() };
         // In this order, as a routing table reads them: a failover between the two names the app's one live server twice,
         // where the other way round it would name none but the server that failed (`specs/tla/SpreadTable.tla`).
         let spreads = self.servers.spreads().await?;
         // The moves last: an app read on its new server then always comes with a move that has switched.
         let placements = self.servers.placements().await?;
         let placements = as_led(placements, &self.servers.moving().await?);
-        let (mut names, mut teams) = (Vec::new(), BTreeMap::new());
+        let ids: Vec<ProjectId> = projects.iter().map(|project| project.id.clone()).collect();
+        let mut routed: BTreeMap<ProjectId, Routed> =
+            self.deployments.routed(&ids).await?.into_iter().map(|of| (of.project.clone(), of)).collect();
+        let mut names = Vec::new();
         for project in &projects {
-            let revisions = self.deployments.revisions(&project.id).await?;
-            let alias = self.deployments.alias(&project.id).await?;
+            let Some(Routed { production, ready, .. }) = routed.remove(&project.id) else { continue };
+            if production.is_none() {
+                let host = production_host(&project.name, &project_scope(&project.id), self.domains.platform);
+                wanted.unserved.insert(zone_name(&host), project.id.clone());
+            }
             let team = servers.get(&project.team).map_or(&[][..], Vec::as_slice);
-            for name in app_names(&project.name, &project.id, alias.current(), &revisions, self.domains) {
-                let at = match edges.get(&project.team) {
+            for name in app_names(&project.name, &project.id, production.as_ref(), &ready, self.domains) {
+                let at = match wanted.edges.get(&project.team) {
                     Some(edge) => BTreeSet::from([*edge]),
                     None => named_at(team, &placements, &spreads, &project.id, name.runs_as, now),
                 };
-                teams.insert(zone_name(&name.host), project.team.clone());
+                wanted.teams.insert(zone_name(&name.host), project.team.clone());
                 names.push((name.host, at));
             }
         }
-        Ok((wanted_zone(names, self.domains, self.private), teams))
+        wanted.zone = wanted_zone(names, self.domains, self.private);
+        Ok(wanted)
+    }
+
+    /// Fails the pass where one of `changes` comes of a team's edge or a production's alias that does not read back: a
+    /// list leaves it out, so the team would seem to have no edge, or the production to serve nothing. Asked for alone it
+    /// fails, and the name stays where it is. Where nothing changes, nothing is asked.
+    ///
+    /// Of a build's row nothing is asked: one left out takes its preview name, as it takes its route, even where an older
+    /// ready build of the branch reads. A routing table takes the same newest one of each branch, so neither is served.
+    async fn nothing_left_out(&self, changes: &[ZoneChange], wanted: &Wanted) -> Result<(), NamesError> {
+        let moved = changes.iter().filter_map(|change| wanted.teams.get(&change.name));
+        for team in moved.filter(|team| !wanted.edges.contains_key(*team)).collect::<BTreeSet<_>>() {
+            self.servers.edge(team).await?;
+        }
+        for project in changes.iter().filter_map(|change| wanted.unserved.get(&change.name)) {
+            self.deployments.alias(project).await?;
+        }
+        Ok(())
     }
 }
 

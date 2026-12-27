@@ -11,7 +11,7 @@ use tokio::sync::{Semaphore, watch};
 use tokio::time::{Instant, MissedTickBehavior};
 use weft_adapter_fetch::HttpProbe;
 use weft_adapter_postgres::Shares;
-use weft_application::{Answers, Brought, Edge, Look, ask_routers};
+use weft_application::{Answers, Brought, Edge, EdgeRead, EdgeRows, Look, ask_routers};
 use weft_domain::{Activity, CloudKind, EdgeAsked, TeamId, Timestamp};
 use weft_ports::{Clock, EdgeStore, Ids, Sealer, UptimeProbe};
 
@@ -59,31 +59,31 @@ impl<S: Stores> AppState<S> {
 pub(crate) type Looked = (Option<TeamId>, Result<Vec<Activity>, String>);
 
 /// The first half of a look at every team's edge: what each wrote in its activity log, or why it could not look. It
-/// asks no provider, so none can keep a team waiting, and one team's failure never keeps the others from their look. The
-/// teams whose servers can be chosen from the store alone come first. Then the routers of the others' quiet servers are
-/// asked through `probe`, side by side, and each team's servers are chosen as its own have answered. `chosen` is told
-/// once the first are chosen, and again of each change after that, so the provider half waits for no router either.
-/// The control plane started at `started`.
+/// asks no provider, so none can keep a team waiting. What it goes by is read once for all of them (`EdgeRows`), and
+/// where that fails nobody is looked at; one team's failed write keeps no other from its look. The teams whose servers
+/// can be chosen from the store alone come first. Then the routers of the others' quiet servers are asked through
+/// `probe`, side by side, and each team's servers are chosen as its own have answered. `chosen` is told once the first
+/// are chosen, and again of each change after that, so the provider half waits for no router either. The control plane
+/// started at `started`.
 async fn choose_every_team<S: Stores, U: UptimeProbe>(
     state: &AppState<S>,
     probe: &U,
     started: Timestamp,
     chosen: impl Fn(),
 ) -> Vec<Looked> {
-    let edges = match state.servers.edges().await {
-        Ok(edges) => edges,
+    let read = match EdgeRows::all(&*state.servers, &*state.clouds, &*state.clock).await {
+        Ok(read) => read,
         Err(error) => {
             chosen();
             return vec![(None, Err(error.to_string()))];
         }
     };
-    let (mut done, mut asking) = (Vec::with_capacity(edges.len()), Vec::new());
-    for edge in edges {
-        match state.edge(&edge.team).look(started).await {
-            Ok(Some(look)) if look.asks() => asking.push(look),
-            Ok(Some(look)) => done.push(choose_by(state, &look, Answers::new()).await),
-            Ok(None) => done.push((Some(edge.team), Ok(Vec::new()))),
-            Err(error) => done.push((Some(edge.team), Err(error.to_string()))),
+    let (mut done, mut asking) = (Vec::with_capacity(read.len()), Vec::new());
+    for look in read.into_iter().map(|read| Look::of(read, started)) {
+        if look.asks() {
+            asking.push(look);
+        } else {
+            done.push(choose_by(state, &look, Answers::new()).await);
         }
     }
     chosen();
@@ -142,7 +142,8 @@ impl Default for EdgePlaces {
     }
 }
 
-/// The other half, for the teams whose address is in `cloud`: the provider brought to each record, then asked of every
+/// The other half, for the teams whose address is in `cloud`: the provider brought to each record, with no lock where the
+/// address rests by what is read here once for all of them (`EdgeRead`, decision 1253), then asked of every
 /// address that was asked of it and that no edge holds (`Edge::settle`). What each wrote in its team's activity log, or
 /// why it could not. A few teams at once (`EdgePlaces`), so one whose account is slow to answer for keeps the others from no look.
 /// `moving` is told of each team whose move the provider said yes to, at once. A team whose routing tables now say
@@ -156,13 +157,20 @@ async fn bring_every_team_in<S: Stores>(
         Ok(edges) => edges,
         Err(error) => return vec![(None, Err(error.to_string()))],
     };
-    let teams = edges.into_iter().filter(|edge| edge.cloud == cloud).map(|edge| edge.team).collect();
+    let edges = edges.into_iter().filter(|edge| edge.cloud == cloud).collect();
+    let (read, unread) = match EdgeRead::all(&*state.clouds, edges).await {
+        Ok(read) => (read, None),
+        Err(error) => (Vec::new(), Some((None, Err(error.to_string())))),
+    };
+    let teams = read.iter().map(|read| read.team().clone()).collect();
+    let mut read = read.into_iter();
     let brought = teams_together(state.database.edge_places.each, teams, |team| {
-        let (state, moving) = (state.clone(), moving.clone());
+        let (state, moving, read) = (state.clone(), moving.clone(), read.next());
         async move {
+            let Some(read) = read else { return Ok(Vec::new()) };
             let place =
                 state.database.edge_places.all.acquire().await.map_err(|closed| closed.to_string())?;
-            let brought = state.edge(&team).bring_provider(state.provider_in(cloud)?).await;
+            let brought = state.edge(&team).bring_unless_at_rest(state.provider_in(cloud)?, &read).await;
             drop(place);
             let Brought { changed, moving: moves, told } = brought;
             if moves {
@@ -176,6 +184,7 @@ async fn bring_every_team_in<S: Stores>(
         }
     });
     let mut done: Vec<Looked> = brought.await.into_iter().map(|(team, told)| (Some(team), told)).collect();
+    done.extend(unread);
     match state.servers.addresses_asked().await {
         Ok(mut asked) => {
             asked.retain(|asked| asked.cloud == cloud);

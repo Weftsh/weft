@@ -80,7 +80,7 @@ function readAt(url: string): SessionOperationId {
 
 /** How long React may keep back a part whose code came late, by a timer: `later.tsx`. It does so before a page's first
  * read too, so on a clock that never moved one page in eight asked for nothing when its scripts came in another order. */
-const REACT_WAITS_MS = 300;
+export const REACT_WAITS_MS = 300;
 /** A page that has asked for nothing this long, and has all it asked for, is done, or waits for its clock. */
 const IDLE_MS = 250;
 /** So often a page's clock may go on by that: what a page repeats is asked for again after two seconds at the soonest. */

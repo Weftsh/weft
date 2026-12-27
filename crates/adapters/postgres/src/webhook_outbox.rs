@@ -7,12 +7,12 @@ use std::time::Duration;
 
 use weft_domain::{
     TeamId, Timestamp, WEBHOOK_DELIVERIES_KEPT, WEBHOOK_GIVE_UP_AFTER, WebhookDelivery, WebhookDeliveryEnd,
-    WebhookDeliveryStatus, WebhookEndpointId, WebhookEventType,
+    WebhookDeliveryStatus, WebhookEndpoint, WebhookEndpointId, WebhookEventType,
 };
 use weft_ports::{WebhookMessage, WebhookQueued, WebhookStoreError};
 
 use crate::connections::Connections;
-use crate::webhooks::{limit, unavailable};
+use crate::webhooks::{endpoint, limit, unavailable};
 use crate::{corrupt, millis, readable, timestamp};
 
 type DeliveryRow = (
@@ -30,6 +30,9 @@ type DeliveryRow = (
     i64,
     Option<i64>,
 );
+
+/// An `EndpointRow`, and the place, from 1, of what it misses.
+type MissingRow = (String, String, String, Vec<String>, bool, Vec<u8>, i64, i64, i64);
 
 fn delivery(row: DeliveryRow) -> Result<WebhookDelivery, String> {
     let (
@@ -118,6 +121,33 @@ pub(crate) async fn enqueue(
     .map_err(unavailable)?;
     tx.commit().await.map_err(unavailable)?;
     Ok(WebhookQueued::Queued(id))
+}
+
+/// Judged by the row there is, whatever its status: a delivery that ended was queued too. Only what `enqueue` asks again
+/// under the endpoint's lock decides, so two that read at once queue it once (`specs/tla/OutageEvents.tla`).
+pub(crate) async fn missing(
+    pool: &Connections,
+    event: WebhookEventType,
+    told: &[(&TeamId, &str)],
+) -> Result<Vec<(usize, WebhookEndpoint)>, WebhookStoreError> {
+    let (teams, ids): (Vec<_>, Vec<_>) = told.iter().map(|(team, id)| (team.as_str(), *id)).unzip();
+    let rows: Vec<MissingRow> = sqlx::query_as(
+        "SELECT e.id, e.team, e.url, e.events, e.enabled, e.sealed_secret, e.created_at, e.updated_at, told.place \
+         FROM unnest($1::text[], $2::text[]) WITH ORDINALITY AS told (team, msg_id, place) \
+         JOIN webhook_endpoints e ON e.team = told.team AND e.enabled AND $3 = ANY(e.events) \
+         WHERE NOT EXISTS (SELECT 1 FROM webhook_deliveries d WHERE d.team = e.team AND d.endpoint_id = e.id \
+         AND d.msg_id = told.msg_id) ORDER BY told.place, e.id",
+    )
+    .bind(teams)
+    .bind(ids)
+    .bind(event.as_str())
+    .fetch_all(pool)
+    .await
+    .map_err(unavailable)?;
+    Ok(readable(rows, |(id, team, url, events, enabled, secret, created, updated, place)| {
+        let place = usize::try_from(place - 1).map_err(|e| corrupt("webhook_endpoints", e.to_string()))?;
+        Ok::<_, String>((place, endpoint((id, team, url, events, enabled, secret, created, updated))?))
+    }))
 }
 
 /// The due rows of each team are numbered, oldest first, and taken by that number: every team's first before any

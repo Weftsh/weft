@@ -98,9 +98,7 @@ impl<D: DeploymentStore, S: ServerStore + MoveStore + EdgeStore> DomainRecords<'
             projects.iter().filter(|project| !is_placed(&placements, project)).cloned().collect();
         let mut live = BTreeSet::new();
         if !nowhere.is_empty() {
-            let stands = self.deployments.standing(&nowhere).await.map_err(|e| unavailable(&e))?;
-            let serving = nowhere.iter().zip(stands).filter(|(_, stands)| stands.production.is_some());
-            live.extend(serving.map(|(project, _)| project.clone()));
+            live = self.deployments.in_production(&nowhere).await.map_err(|e| unavailable(&e))?;
             if nowhere.len() == projects.len() && live.is_empty() {
                 return Ok(Reached::default());
             }

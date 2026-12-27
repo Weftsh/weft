@@ -9,6 +9,10 @@ mod agents;
 mod claims;
 #[path = "database_trips_deliveries_tests.rs"]
 mod deliveries;
+#[path = "database_trips_given_up_places_tests.rs"]
+mod given_up_places;
+#[path = "database_trips_gone_builds_places_tests.rs"]
+mod gone_builds_places;
 #[path = "database_trips_keys_tests.rs"]
 mod keys;
 #[path = "database_trips_links_tests.rs"]
@@ -17,6 +21,8 @@ mod links;
 mod looks;
 #[path = "database_trips_loops_tests.rs"]
 mod loops;
+#[path = "database_trips_names_tests.rs"]
+mod names;
 #[path = "database_trips_pages_tests.rs"]
 mod pages;
 #[path = "database_trips_projects_tests.rs"]
@@ -29,6 +35,8 @@ mod relay;
 mod routes;
 #[path = "database_trips_servers_tests.rs"]
 mod servers;
+#[path = "database_trips_sweep_places_tests.rs"]
+mod sweep_places;
 #[path = "database_trips_tabs_tests.rs"]
 mod tabs;
 #[path = "database_trips_teams_tests.rs"]
@@ -41,6 +49,8 @@ mod two_copies;
 mod uptime;
 #[path = "database_trips_waits_tests.rs"]
 mod waits;
+#[path = "database_trips_webhook_places_tests.rs"]
+mod webhook_places;
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;

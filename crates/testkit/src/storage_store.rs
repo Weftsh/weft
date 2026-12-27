@@ -60,6 +60,21 @@ pub async fn names_every_team_that_has_a_bucket(store: &impl StorageStore) {
     assert_eq!(store.connected().await.unwrap(), [team("team_a"), team("team_b")]);
 }
 
+/// The buckets of many teams at once are what each asked team's own read answers, and no other team's.
+pub async fn answers_for_each_of_the_teams_asked_for(store: &impl StorageStore) {
+    let kept = [("team_c", "globex"), ("team_b", "initech"), ("team_a", "acme-weft")]
+        .map(|(of, bucket)| connection(of, bucket, None));
+    for one in &kept {
+        store.connect(one.clone()).await.unwrap();
+    }
+    let [c, _, a] = kept;
+    let asked = ["team_c", "team_none", "team_a", "team_c"].map(team);
+    let expected =
+        [(team("team_a"), Ok(Some(a))), (team("team_c"), Ok(Some(c))), (team("team_none"), Ok(None))];
+    assert_eq!(store.connections_of(&asked).await.unwrap(), expected.into(), "and nothing of team_b's");
+    assert!(store.connections_of(&[]).await.unwrap().is_empty(), "no team asked for is no answer");
+}
+
 #[macro_export]
 macro_rules! storage_store_contract {
     (async $make:expr, $run:path) => {
@@ -69,7 +84,7 @@ macro_rules! storage_store_contract {
             $crate::__contract_cases!(storage_store; async $make, $run;
                 keeps_a_teams_bucket_as_it_was_given, connecting_again_replaces_the_teams_bucket,
                 never_reads_or_removes_another_teams_bucket, disconnecting_forgets_the_bucket_and_says_so,
-                names_every_team_that_has_a_bucket);
+                names_every_team_that_has_a_bucket, answers_for_each_of_the_teams_asked_for);
         }
     };
     ($make:expr) => {
@@ -79,7 +94,7 @@ macro_rules! storage_store_contract {
             $crate::__contract_cases!(storage_store; sync $make;
                 keeps_a_teams_bucket_as_it_was_given, connecting_again_replaces_the_teams_bucket,
                 never_reads_or_removes_another_teams_bucket, disconnecting_forgets_the_bucket_and_says_so,
-                names_every_team_that_has_a_bucket);
+                names_every_team_that_has_a_bucket, answers_for_each_of_the_teams_asked_for);
         }
     };
 }

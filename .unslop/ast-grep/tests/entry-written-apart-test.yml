@@ -1,0 +1,73 @@
+id: entry-written-apart
+valid:
+  # A store's step that is handed the word writes both, or neither.
+  - |
+    async fn tell(&self, server: &ServerId, last: Timestamp, entry: Activity) -> Result<bool, OfflineError> {
+        let word = Word::mailed(entry);
+        Ok(self.servers.went_offline(self.activity, server, last, &word).await?)
+    }
+  # An entry that says something was not done tells of no change.
+  - |
+    async fn refused(&self, team: &TeamId, why: String) -> Result<(), BuildError> {
+        let entry = Activity {
+            team: team.clone(),
+            at: self.clock.now(),
+            by: "weft".to_owned(),
+            what: "refused a deploy".to_owned(),
+            why,
+            done: false,
+        };
+        self.activity.record(entry).await.map_err(unavailable)
+    }
+  # Reading the log writes nothing.
+  - |
+    async fn list(&self, team: &TeamId) -> Result<Vec<Activity>, ActivityStoreError> {
+        self.activity.recent(team, 50).await
+    }
+invalid:
+  # As #1375 was: `take` had committed the end of the spread, and a failure here lost its entry.
+  - |
+    async fn tell_team<S: Stores>(state: &AppState<S>, team: &TeamId, claim: &Claim, ours: &[Project]) {
+        let now = state.clock.now();
+        for entry in claim.spreads.iter().filter_map(|changed| changed.entry(team, ours, now)) {
+            let what = entry.what.clone();
+            if let Err(error) = state.activity.record(entry).await {
+                tracing::error!(%team, what, %error, "the activity log does not say that a spread ended");
+            }
+        }
+    }
+  # An alert is an entry too, and one that says `done: true` tells of a change.
+  - |
+    async fn take_down(&self, takedown: &Takedown) -> Result<(), AbuseError> {
+        self.store.take_down(takedown).await?;
+        let entry = Activity { team, at, by, what, why, done: true };
+        self.activity.record_alert(entry).await?;
+        Ok(())
+    }
+  # The log handed on by itself.
+  - |
+    async fn end(servers: &impl ServerStore, activity: &impl ActivityStore, entry: Activity) -> Result<(), Error> {
+        servers.end_spread(&entry.team).await?;
+        activity.record(entry).await?;
+        Ok(())
+    }
+  # Another function's `done: false` says nothing of this one.
+  - |
+    async fn kept(&self) -> Activity {
+        Activity { team, at, by, what, why, done: false }
+    }
+    async fn moved(&self, entry: Activity) -> Result<(), MoveError> {
+        self.servers.advance(&self.id).await?;
+        Ok(self.activity.record(entry).await?)
+    }
+  # As the review of #1414 found: the refusal's `done: false` hid the entry of the change saved after it.
+  - |
+    async fn switch(&self, team: &TeamId, to: &ServerId) -> Result<(), MoveError> {
+        if let Some(why) = self.full(to).await? {
+            let entry = Activity { team, at, by, what, why, done: false };
+            return Ok(self.activity.record(entry).await?);
+        }
+        self.servers.switch(team, to).await?;
+        let entry = Activity { team, at, by, what, why, done: true };
+        Ok(self.activity.record(entry).await?)
+    }

@@ -313,7 +313,18 @@ macro_rules! spread_store_contract {
                 of_two_spreads_onto_room_for_one_one_lands,
                 a_small_apps_spread_sets_aside_its_figure_or_what_an_older_agent_holds_it_to,
                 a_large_app_never_spreads_where_an_older_agent_would_give_it_less,
-                an_app_with_the_default_spreads_alike_whatever_the_agent);
+                an_app_with_the_default_spreads_alike_whatever_the_agent,
+                a_deploy_sets_more_aside_at_the_home_and_on_every_spread_in_one_step,
+                a_spread_without_room_for_more_leaves_or_is_gone_if_it_only_starts,
+                a_spread_that_an_older_agent_would_hold_to_less_leaves,
+                a_home_without_room_for_more_leaves_its_spreads_as_they_are,
+                less_is_set_aside_on_every_server_in_one_step_once_the_deploy_is_live,
+                an_older_agents_spread_keeps_the_default_until_that_agent_is_updated,
+                a_spread_that_leaves_keeps_what_it_has,
+                a_move_that_holds_room_leaves_every_server_as_it_is,
+                a_figure_that_came_with_the_homes_new_server_is_not_its_spreads,
+                a_spread_with_less_than_its_new_home_gets_as_much_or_leaves_at_the_next_deploy,
+                an_older_agents_default_is_the_figure_of_the_deploy_that_lands_there);
         }
     };
     ($make:expr) => {
@@ -342,7 +353,18 @@ macro_rules! spread_store_contract {
                 of_two_spreads_onto_room_for_one_one_lands,
                 a_small_apps_spread_sets_aside_its_figure_or_what_an_older_agent_holds_it_to,
                 a_large_app_never_spreads_where_an_older_agent_would_give_it_less,
-                an_app_with_the_default_spreads_alike_whatever_the_agent);
+                an_app_with_the_default_spreads_alike_whatever_the_agent,
+                a_deploy_sets_more_aside_at_the_home_and_on_every_spread_in_one_step,
+                a_spread_without_room_for_more_leaves_or_is_gone_if_it_only_starts,
+                a_spread_that_an_older_agent_would_hold_to_less_leaves,
+                a_home_without_room_for_more_leaves_its_spreads_as_they_are,
+                less_is_set_aside_on_every_server_in_one_step_once_the_deploy_is_live,
+                an_older_agents_spread_keeps_the_default_until_that_agent_is_updated,
+                a_spread_that_leaves_keeps_what_it_has,
+                a_move_that_holds_room_leaves_every_server_as_it_is,
+                a_figure_that_came_with_the_homes_new_server_is_not_its_spreads,
+                a_spread_with_less_than_its_new_home_gets_as_much_or_leaves_at_the_next_deploy,
+                an_older_agents_default_is_the_figure_of_the_deploy_that_lands_there);
         }
     };
 }

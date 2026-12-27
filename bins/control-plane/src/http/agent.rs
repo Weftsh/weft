@@ -5,13 +5,13 @@ use axum::extract::rejection::JsonRejection;
 use axum::extract::{Extension, Path, State};
 use std::time::Duration;
 
-use weft_application::{BuildError, Ended, MoveStep};
+use weft_application::{BuildError, Claim, Ended, MoveStep};
 use weft_contracts::{AgentHello, AssignedJob, Claimed, ErrorCode, LinesFrom, MAX_HOLD_SECONDS, MoveReached};
 use weft_domain::{
     BuildEnd, DeployUrls, EnvTarget, JobId, JobKind, LeaseError, OurDomains, Project, RevisionId, ServerId,
     TeamId, previous_commit,
 };
-use weft_ports::{JobQueueError, ServerStore};
+use weft_ports::{ActivityStore, Heartbeat, JobQueueError, ServerStore};
 
 use super::agent_caller::AgentCaller;
 use super::agent_report::move_failed;
@@ -135,11 +135,9 @@ async fn claim_one<S: Stores>(
     bucket: bool,
 ) -> Result<Option<AssignedJob>, Failure> {
     let ours = state.projects().list(team).await?;
-    let claim = state.builds().claim_for(server, team, bucket, &ours, hello.runs).await?;
-    crate::hooks::found_ended(state, claim.ended).await;
-    if claim.queued_ahead || claim.new_app_waits || claim.deploy_waits {
-        state.changes.announce(Some(team)).await;
-    }
+    let mut claim = state.builds().claim_for(server, team, bucket, &ours, hello.runs).await?;
+    crate::hooks::found_ended(state, std::mem::take(&mut claim.ended)).await;
+    tell_team(state, team, &claim, &ours).await;
     let Some(job) = claim.job else {
         return Ok(None);
     };
@@ -199,6 +197,21 @@ async fn claim_one<S: Stores>(
         crate::hooks::deploy_started(state, found, revision.as_str(), branch, target.as_str()).await;
     }
     Ok(Some(assigned.with_memory(memory).reached_at(told.urls, told.previous).with_github(told.github)))
+}
+
+/// Tells the team's other servers what `claim` left or changed for them, and its activity log of each spread that ended
+/// for the memory of a deploy.
+async fn tell_team<S: Stores>(state: &AppState<S>, team: &TeamId, claim: &Claim, ours: &[Project]) {
+    let now = state.clock.now();
+    for entry in claim.spreads.iter().filter_map(|changed| changed.entry(team, ours, now)) {
+        let what = entry.what.clone();
+        if let Err(error) = state.activity.record(entry).await {
+            tracing::error!(%team, what, %error, "the activity log does not say that a spread ended");
+        }
+    }
+    if claim.queued_ahead || claim.new_app_waits || claim.deploy_waits || !claim.spreads.is_empty() {
+        state.changes.announce(Some(team)).await;
+    }
 }
 
 /// `job`, claimed by `server` and not handed to it, for `why`: it ends as one its agent reports failed.
@@ -301,26 +314,25 @@ const MOST_MOVES: usize = 16;
 
 /// Every claim is a heartbeat, and every renewal of a job's lease: it is how the control plane knows the server is
 /// there, and an agent busy with a long build claims nothing until it ends. A server's first one is the funnel's
-/// `server_connected` (decision 0028), looked for only when analytics are on.
+/// `server_connected` (decision 0028), which the write itself says it was (`specs/tla/FirstCall.tla`).
 async fn heartbeat<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
     server: &ServerId,
     hello: &AgentHello,
 ) -> Result<(), Failure> {
-    let new = match state.analytics {
-        Some(_) => !state.servers.list(team).await.map_err(unavailable)?.iter().any(|r| &r.id == server),
-        None => false,
-    };
     let report = crate::agent_report::report(hello);
-    // A server is the team's whose agent first called for it: another team's agent naming it is turned away.
-    if !state.servers().heartbeat(server, team, &report).await.map_err(unavailable)? {
-        let why = format!("{server} is another team's server: this agent cannot act for it");
-        return Err(Failure::new(weft_contracts::ErrorCode::Forbidden, why));
-    }
-    if new {
-        let properties = std::collections::BTreeMap::from([("server".to_owned(), server.to_string())]);
-        state.capture(team, weft_domain::funnel::SERVER_CONNECTED, properties);
+    match state.servers().heartbeat(server, team, &report).await.map_err(unavailable)? {
+        Heartbeat::Again => {}
+        Heartbeat::First => {
+            let properties = std::collections::BTreeMap::from([("server".to_owned(), server.to_string())]);
+            state.capture(team, weft_domain::funnel::SERVER_CONNECTED, properties);
+        }
+        // A server is the team's whose agent first called for it: another team's agent naming it is turned away.
+        Heartbeat::AnotherTeams => {
+            let why = format!("{server} is another team's server: this agent cannot act for it");
+            return Err(Failure::new(ErrorCode::Forbidden, why));
+        }
     }
     Ok(())
 }

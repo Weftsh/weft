@@ -1,6 +1,6 @@
 //! Idempotency keys in memory: one lock around the map, so taking a key is atomic.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 
 use weft_domain::Timestamp;
@@ -16,7 +16,23 @@ pub(crate) struct Record {
 }
 
 #[derive(Debug, Default)]
-pub struct MemoryIdempotency(pub(crate) Mutex<BTreeMap<(String, String), Record>>);
+pub struct MemoryIdempotency(
+    pub(crate) Mutex<BTreeMap<(String, String), Record>>,
+    /// The keys that cannot be taken (`MemoryIdempotency::fail_take`).
+    Mutex<BTreeSet<String>>,
+);
+
+impl MemoryIdempotency {
+    /// Makes every later `take` of `key` fail (`true`), or work again (`false`), in any scope.
+    pub fn fail_take(&self, key: &str, failing: bool) {
+        let mut untaken = lock(&self.1);
+        if failing {
+            untaken.insert(key.to_owned())
+        } else {
+            untaken.remove(key)
+        };
+    }
+}
 
 impl IdempotencyStore for MemoryIdempotency {
     async fn take(
@@ -27,6 +43,9 @@ impl IdempotencyStore for MemoryIdempotency {
         now: Timestamp,
         expired_before: Timestamp,
     ) -> Result<Taken, IdempotencyStoreError> {
+        if lock(&self.1).contains(key) {
+            return Err(IdempotencyStoreError::Unavailable("the fake keys were told to fail".to_owned()));
+        }
         let mut records = lock(&self.0);
         let id = (scope.to_owned(), key.to_owned());
         match records.get(&id) {
@@ -44,6 +63,20 @@ impl IdempotencyStore for MemoryIdempotency {
                 Ok(Taken::Fresh)
             }
         }
+    }
+
+    async fn taken(
+        &self,
+        scope: &str,
+        keys: &[String],
+        expired_before: Timestamp,
+    ) -> Result<BTreeSet<String>, IdempotencyStoreError> {
+        let records = lock(&self.0);
+        let taken = |key: &&String| {
+            let record = records.get(&(scope.to_owned(), (*key).clone()));
+            record.is_some_and(|record| record.taken_at >= expired_before)
+        };
+        Ok(keys.iter().filter(taken).cloned().collect())
     }
 
     async fn answer(

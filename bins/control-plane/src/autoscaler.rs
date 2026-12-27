@@ -10,9 +10,9 @@ use std::slice::from_ref;
 use std::sync::Arc;
 use std::time::Duration;
 
-use weft_application::{LookedAfter, PoolRows, Release};
+use weft_application::{AppRows, AutoscaleError, LookedAfter, PoolRows, Release};
 use weft_domain::{ServerRecord, Spread, Standing, TeamId, Timestamp};
-use weft_ports::{CloudStore, ServerStore, SpreadStore};
+use weft_ports::{CloudStore, ServerStore, ServerStoreError, SpreadStore};
 
 use crate::side_by_side::each_team;
 use crate::state::{AppState, Stores};
@@ -20,19 +20,39 @@ use crate::state::{AppState, Stores};
 /// How often the pool is looked at. Not a setting: the PRD keeps one, the limit on servers.
 pub const EVERY: Duration = Duration::from_secs(30);
 
-/// One look at `team`'s pool, whose servers it reads for that team alone.
+/// One look at `team`'s pool, for which it reads that team's rows alone.
 pub async fn autoscale_once<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
     cloud: bool,
 ) -> Result<LookedAfter, String> {
-    let rows = pool_rows(state, from_ref(team)).await?;
-    look(state, team, cloud, rows).await
+    let rows = team_rows(state, team).await.map_err(|e| e.to_string())?;
+    look(state, team, cloud, &rows).await
 }
 
-/// The servers of `teams`, and those made for them in a cloud, each in one read.
-async fn pool_rows<S: Stores>(state: &AppState<S>, teams: &[TeamId]) -> Result<PoolRows, String> {
-    PoolRows::read(&*state.clouds, &*state.servers, &*state.clock, teams).await.map_err(|e| e.to_string())
+/// Every team's spreads, and when their read began: the first of what a look goes by.
+type Spreads = (Timestamp, Vec<Spread>);
+
+async fn spreads<S: Stores>(state: &AppState<S>) -> Result<Spreads, ServerStoreError> {
+    let since = state.clock.now();
+    Ok((since, state.servers.spreads().await?))
+}
+
+/// What a look at `team` goes by, read now.
+async fn team_rows<S: Stores>(state: &AppState<S>, team: &TeamId) -> Result<PoolRows, AutoscaleError> {
+    pool_rows(state, from_ref(team), spreads(state).await?).await
+}
+
+/// What a look at each of `teams` goes by, each part of it in one read for all of them, after `spreads`.
+async fn pool_rows<S: Stores>(
+    state: &AppState<S>,
+    teams: &[TeamId],
+    (since, spreads): Spreads,
+) -> Result<PoolRows, AutoscaleError> {
+    let (clouds, servers, activity) = (&*state.clouds, &*state.servers, &*state.activity);
+    let rows = PoolRows::read(clouds, servers, activity, &*state.clock, teams).await?;
+    let apps = AppRows::read(&*state.projects, servers, spreads, teams).await?;
+    Ok(rows.with_apps(apps, since).with_buckets(&*state.storage, teams).await)
 }
 
 /// What a server made for `team` installs, and calls home with.
@@ -48,74 +68,74 @@ fn release<'a, S: Stores>(state: &'a AppState<S>, team: &'a TeamId) -> Release<'
     }
 }
 
-/// One look at `team`'s pool, going by `rows`, its part of what was read: the activity-log entries it wrote, and what it
+/// One look at `team`'s pool, going by its part of `rows`: the activity-log entries it wrote, and what it
 /// could not do. A server it makes calls home with its own key, which names the team. Only a team with a `cloud` account
 /// has its plan read: no other adds a server.
 async fn look<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
     cloud: bool,
-    rows: PoolRows,
+    rows: &PoolRows,
 ) -> Result<LookedAfter, String> {
     let release = release(state, team);
     // The apps the last failover pass left on failed servers wait for a server, as builds placed nowhere do.
     let stranded = state.stranded.of(team);
     let mut scaling = state.autoscaling(team);
     scaling.stranded = &stranded;
-    // One that cannot be read is said, and no app that hangs on it is moved or spread in this look.
-    let bucket = state.storage(team).connection().await;
-    scaling.bucket = bucket.as_ref().ok().map(Option::is_some);
     // A third server needs the plan (decision 0087): what it would add waits, said once in the team's log.
     scaling.plan = match if cloud { state.may_add_server(team).await } else { Ok(None) } {
         Ok(cap) => Ok(cap),
         Err(weft_application::PlanError::NeedsPlan(why)) => Err(why),
         Err(other) => return Err(other.to_string()),
     };
-    let looked = scaling.tick_on(rows, |kind| state.provider(kind), &release).await;
-    let mut looked = looked.map_err(|e| e.to_string())?;
-    looked.failed.extend(bucket.err().map(|error| error.to_string()));
-    Ok(looked)
+    let again = || team_rows(state, team);
+    let looked = scaling.tick_on(rows, again, |kind| state.provider(kind), &release).await;
+    looked.map_err(|e| e.to_string())
 }
 
 /// One look at the pool of every team with a cloud account, and of every team without one that may spread a
-/// production (`teams_to_look_at`): what each wrote, or why it could not look. Their servers are read once for all of
-/// them, and each look is handed its own team's (decision 1240): where that read fails, no team is looked at. After it,
+/// production (`teams_to_look_at`): what each wrote, or why it could not look. What they go by is read once for all of
+/// them, and each look goes by its own team's (decision 1240): where that read fails, no team is looked at, but for the
+/// read of their buckets, whose failure comes last here, once, and which each look does without. After it,
 /// one team's failure never keeps the others from their look, and neither does a cloud slow to answer for it: they are
 /// taken side by side. A look that wrote something (a server drained or added, an app's move booked, a spread made)
 /// moves where apps go: the team's held claims look again at once.
 pub async fn autoscale_every_team<S: Stores>(
     state: &AppState<S>,
 ) -> Vec<(TeamId, Result<LookedAfter, String>)> {
-    let teams = match teams_to_look_at(state).await {
-        Ok(teams) => teams,
+    let (teams, spreads) = match teams_to_look_at(state).await {
+        Ok(read) => read,
         Err(error) => return vec![(TeamId::first(), Err(error))],
     };
     let clouds: BTreeSet<TeamId> =
         teams.iter().filter(|(_, cloud)| *cloud).map(|(team, _)| team.clone()).collect();
     let teams: Vec<TeamId> = teams.into_iter().map(|(team, _)| team).collect();
-    let rows = match pool_rows(state, &teams).await {
+    let rows = match pool_rows(state, &teams, spreads).await {
         Ok(rows) => Arc::new(rows),
-        Err(error) => return vec![(TeamId::first(), Err(error))],
+        Err(error) => return vec![(TeamId::first(), Err(error.to_string()))],
     };
-    each_team(teams, |team| {
+    let unread = rows.buckets_unread().map(|error| (TeamId::first(), Err(error.to_string())));
+    let mut looks = each_team(teams, |team| {
         let (state, cloud, rows) = (state.clone(), clouds.contains(&team), Arc::clone(&rows));
         async move {
-            let looked = look(&state, &team, cloud, rows.of(&team)).await?;
+            let looked = look(&state, &team, cloud, &rows).await?;
             if !looked.wrote.is_empty() {
                 state.changes.announce(Some(&team)).await;
             }
             Ok(looked)
         }
     })
-    .await
+    .await;
+    looks.extend(unread);
+    looks
 }
 
-/// The teams `looked_at` says, from the store.
-async fn teams_to_look_at<S: Stores>(state: &AppState<S>) -> Result<Vec<(TeamId, bool)>, String> {
+/// The teams `looked_at` says, from the store, and the spreads it went by, which their looks go by as well.
+async fn teams_to_look_at<S: Stores>(state: &AppState<S>) -> Result<(Vec<(TeamId, bool)>, Spreads), String> {
     let clouds = state.clouds.teams().await.map_err(|e| e.to_string())?;
     let fleet = state.servers.fleet(Timestamp::from_millis(0)).await.map_err(|e| e.to_string())?;
-    let spreads = state.servers.spreads().await.map_err(|e| e.to_string())?;
-    Ok(looked_at(clouds, &fleet, &spreads))
+    let spreads = spreads(state).await.map_err(|e| e.to_string())?;
+    Ok((looked_at(clouds, &fleet, &spreads.1), spreads))
 }
 
 /// Each team with a cloud account, then each without one that has two or more servers, one of them taking spreads,

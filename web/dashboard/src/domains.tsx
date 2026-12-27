@@ -26,6 +26,7 @@ import {
   type Check,
 } from "./domain-words.ts";
 import { cloudflareNotInFront } from "./firewall-words.ts";
+import { NotRead } from "./old-answer.tsx";
 import { Reveal } from "./reveal.tsx";
 import { useOperation } from "./use-operation.ts";
 
@@ -295,7 +296,7 @@ function DomainList({ project }: { project: Project }) {
           <AddDomain name={project.name} onAdded={list.reload} />
         </Card>
       </Reveal>
-      {list.error ? <Notice tone="error">{list.error.message}</Notice> : null}
+      <NotRead read={list} what="the domains" />
       {!domains && !list.error ? (
         <p aria-busy="true" className="text-sm text-muted-foreground">
           Loading domains…

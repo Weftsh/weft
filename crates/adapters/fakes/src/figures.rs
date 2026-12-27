@@ -14,6 +14,7 @@ use weft_ports::{FigureStore, ServerStoreError};
 use crate::lock;
 use crate::room::taken;
 use crate::servers::MemoryServers;
+use crate::spreads::{counting, take};
 
 /// By project and environment, as the placements are.
 pub(crate) type Says = Mutex<BTreeMap<(ProjectId, &'static str), AppSay>>;
@@ -34,10 +35,12 @@ impl MemoryServers {
         self.20.so_far()
     }
 
-    /// What the deploy `live` changes of what is set aside for the app of `key`, and does so if told to.
+    /// What the deploy `live` changes of what is set aside for the app of `key` and its spreads, and does so if told to.
     fn settled(&self, key: &(ProjectId, &'static str), live: &RevisionId, change: bool) -> bool {
+        let servers = lock(&self.0);
         let mut placements = lock(&self.2);
-        let (moves, says) = (lock(&self.3), lock(&self.18));
+        let (moves, mut spreads, says) = (lock(&self.3), lock(&self.7), lock(&self.18));
+        let its = counting(&spreads, key, &servers, |_| 0);
         let Some(placed) = placements.get_mut(key) else { return false };
         let app = AppMemory {
             placed_on: placed.server.clone(),
@@ -47,19 +50,20 @@ impl MemoryServers {
             takes_memory: false,
             free_mb: None,
         };
-        let settled = app.settled(live);
-        if let Some(less_mb) = settled.filter(|_| change) {
-            placed.memory_mb = less_mb;
+        let settled = app.settled(live, &its);
+        if let Some((aside_mb, steps)) = settled.as_ref().filter(|_| change) {
+            placed.memory_mb = *aside_mb;
+            take(&mut spreads, &key.0, steps);
         }
         settled.is_some()
     }
 }
 
 impl FigureStore for MemoryServers {
-    async fn hand_memory(&self, wants: &Wants) -> Result<Result<u64, NotHanded>, ServerStoreError> {
+    async fn hand_memory(&self, wants: &Wants) -> Result<Result<Handed, NotHanded>, ServerStoreError> {
         let servers = lock(&self.0);
         let mut placements = lock(&self.2);
-        let (moves, spreads, mut says) = (lock(&self.3), lock(&self.7), lock(&self.18));
+        let (moves, mut spreads, mut says) = (lock(&self.3), lock(&self.7), lock(&self.18));
         let key = (wants.project.clone(), wants.environment.as_str());
         let asks = servers.get(&wants.server);
         let promised = taken(&wants.server, &placements, &moves, &spreads);
@@ -71,16 +75,18 @@ impl FigureStore for MemoryServers {
             takes_memory: asks.is_some_and(|server| server.takes_memory),
             free_mb: asks.and_then(|server| server.memory_mb).map(|all| all.saturating_sub(promised)),
         });
-        let Handed { memory_mb, write } = match hand(wants, app.as_ref()) {
+        let its = counting(&spreads, &key, &servers, |on| taken(on, &placements, &moves, &spreads));
+        let handed = match hand(wants, app.as_ref(), &its) {
             Ok(handed) => handed,
             Err(why) => return Ok(Err(why)),
         };
-        if let (Some((aside_mb, say)), Some(placed)) = (write, placements.get_mut(&key)) {
-            placed.memory_mb = aside_mb;
-            let (project, environment) = (wants.project.clone(), wants.environment);
+        if let (Some((aside_mb, say)), Some(placed)) = (&handed.write, placements.get_mut(&key)) {
+            placed.memory_mb = *aside_mb;
+            take(&mut spreads, &wants.project, &handed.spreads);
+            let (project, environment, say) = (wants.project.clone(), wants.environment, say.clone());
             says.insert(key, AppSay { project, environment, say });
         }
-        Ok(Ok(memory_mb))
+        Ok(Ok(handed))
     }
 
     async fn settle_memory(

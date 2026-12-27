@@ -4,10 +4,11 @@
 // split-channel encrypted export (decisions 0042, 0109, 0198). Values are never revealed in the browser.
 
 import { type Project } from "@weft/sdk";
-import { Card, Notice, Words } from "@weft/ui";
+import { Card, Words } from "@weft/ui";
 
 import { CopyVariables } from "./copy-variables.tsx";
 import { ExportEncryptedEnv } from "./export-variables.tsx";
+import { NotRead } from "./old-answer.tsx";
 import { Reveal } from "./reveal.tsx";
 import { SetVariable } from "./set-variable.tsx";
 import { useOperation } from "./use-operation.ts";
@@ -31,7 +32,7 @@ export function Variables({ project }: { project: Project }) {
           <SetVariable name={project.name} onSet={list.reload} />
         </Card>
       </Reveal>
-      {list.error ? <Notice tone="error">{list.error.message}</Notice> : null}
+      <NotRead read={list} what="the variables" />
       {!variables && !list.error ? (
         <p aria-busy="true" className="text-sm text-muted-foreground">
           Loading variables…

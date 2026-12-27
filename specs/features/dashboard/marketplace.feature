@@ -18,10 +18,9 @@ Feature: The dashboard: marketplace catalog while Neon is Coming soon
     And axe finds nothing wrong at desktop and phone widths
     And nothing scrolls sideways on a phone
 
-  Scenario: The main nav and the list of projects lead to the marketplace
+  Scenario: The main nav leads to the marketplace
     When I open the dashboard signed in as "octocat"
     Then the main nav leads to the marketplace
-    And the list of projects leads to the marketplace
 
   Scenario: A backup asked for is read again until it can be restored
     Given the team has the service "shop-db" with no backup yet

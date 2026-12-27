@@ -6,7 +6,7 @@ use weft_ports::{MetricRow, MetricStoreError};
 
 use crate::deployments::{newest_routed, revision_columns};
 use crate::deployments_row::{self, revision};
-use crate::gathered::{gathered, of_the_project, rows};
+use crate::gathered::{gathered, id_of_the_project, of_the_project, rows};
 use crate::metrics::{Row, minute_columns, row, signed, unavailable};
 use crate::{PgStores, corrupt, readable};
 
@@ -40,7 +40,7 @@ pub(crate) const PAGE: &str = concat!(
     " AND id = $4), (SELECT current FROM aliases WHERE ",
     of_the_project!(),
     "), ",
-    gathered!(revision_columns!(), newest_routed!(of_the_project!()), "seq DESC"),
+    gathered!(revision_columns!(), newest_routed!(id_of_the_project!("$3")), "seq DESC"),
 );
 
 /// In the order `PAGE` selects them.

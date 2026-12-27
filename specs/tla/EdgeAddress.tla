@@ -25,9 +25,11 @@
 (* also says at which server a pass last read the address, and at none     *)
 (* from when a move is about to be asked for. After a yes a plane reads    *)
 (* the address again without the lock, asking for nothing, and writes what *)
-(* it found by compare-and-set. A server is retired and destroyed only     *)
-(* once the record neither names it nor, while another is to take the      *)
-(* address, says so of it.                                                 *)
+(* it found by compare-and-set. A pass that reads a record whose address   *)
+(* rests at its holder asks the provider first with no lock, writes        *)
+(* nothing, and goes on under the lock only where the address is not       *)
+(* there. A server is retired and destroyed only once the record neither   *)
+(* names it nor, while another is to take the address, says so of it.      *)
 (*                                                                         *)
 (* Mode "correct": the write is judged against the servers as they stand   *)
 (* (a server that started draining is never written in), and the provider  *)
@@ -53,14 +55,16 @@
 (* written as a read. "started": turning on writes the holder as read.     *)
 (* "older": asking for a move leaves the older read. "late": what a read   *)
 (* after a yes found is written whatever the record says by then.          *)
+(* "glanced": the address being at the holder is enough for the look with  *)
+(* no lock, whatever else the record says.                                 *)
 (*                                                                         *)
 (* The rules are decision 0086's of 22 December 2026. The tests of         *)
 (* weft_domain::edge and routing_edge_tests.rs hold the code to be neither *)
 (* "pair" nor "edgefirst", edge_moves_tests.rs none of "dropped", "heard", *)
 (* "accepted", "two", "yes", "started" and "older", nor                    *)
-(* edge_read_again_tests.rs "late", those of weft_domain::edge_chosen,     *)
-(* edge_quiet_tests.rs and edge_told_tests.rs none of "unasked",           *)
-(* "forever", "named" and "untold".                                        *)
+(* edge_read_again_tests.rs "late", nor edge_resting_tests.rs "glanced",   *)
+(* those of weft_domain::edge_chosen, edge_quiet_tests.rs and              *)
+(* edge_told_tests.rs none of "unasked", "forever", "named" and "untold".  *)
 (***************************************************************************)
 EXTENDS EdgeAddressServers
 
@@ -178,8 +182,28 @@ Before(to) == ((IF Mode = "two" THEN {} ELSE routes) \cup {provider, to}) \ {Non
 \* And where it says the address was read, which it then no longer is.
 Unread == IF Mode = "older" THEN read ELSE None
 
+\* The first step of a look with no lock: the record is read, and the address rests at its holder (EdgeRecord::rests_at).
+\* `target` is the holder it read, which may be old by the time the provider answers.
+Glance(p) ==
+    /\ pc[p] = "call" /\ holder # None /\ (Mode = "glanced" \/ (read = holder /\ routes = {holder}))
+    /\ pc' = [pc EXCEPT ![p] = "look"] /\ target' = [target EXCEPT ![p] = holder]
+    /\ UNCHANGED <<serverVars, table, budget, recordVars, placeVars, providerVars, seen, want, faults, again>>
+    /\ UNCHANGED <<going, building, wrong>>
+
+\* The other step: the provider says where the address is. At that holder the pass is over, with nothing written;
+\* anywhere else it goes on under the lock, and reads the record again there.
+Glanced(p) ==
+    /\ pc[p] = "look"
+    /\ LET there == provider = target[p] IN
+        /\ pc' = [pc EXCEPT ![p] = IF there THEN "idle" ELSE "lock"]
+        /\ target' = [target EXCEPT ![p] = IF ~there /\ Mode = "unlocked" THEN @ ELSE None]
+    /\ UNCHANGED <<serverVars, table, budget, recordVars, placeVars, providerVars, seen, want, faults, again>>
+    /\ UNCHANGED <<going, building, wrong>>
+
+\* A pass may go under the lock without that look too: it read the record before the address came to rest, or could not
+\* open the account's token.
 CallOver(p) ==
-    /\ pc[p] = "call"
+    /\ pc[p] \in {"call", "lock"}
     /\ pc' = [pc EXCEPT ![p] = "idle"] /\ target' = [target EXCEPT ![p] = None]
     /\ again' = IF Mode = "late" \/ placeVars' = placeVars THEN again ELSE Unasked
     /\ UNCHANGED <<serverVars, table, recordVars, provider, seen, want, faults, going, building, wrong>>
@@ -236,7 +260,7 @@ MoveFails == MoveOver /\ Changing /\ UNCHANGED provider
 -----------------------------------------------------------------------------
 \* What the servers do by themselves, and a pass over the edge.
 Settling(s) == WaitEnds(s) \/ Fetch(s) \/ Retire(s) \/ Destroy(s)
-Pass(p) == Read(p) \/ Decide(p) \/ Reconcile(p)
+Pass(p) == Read(p) \/ Decide(p) \/ Glance(p) \/ Glanced(p) \/ Reconcile(p)
 
 Next ==
     \/ \E s \in Servers :
@@ -262,7 +286,7 @@ TypeOK ==
     /\ holder \in Servers \cup {None} /\ standby \in Servers \cup {None}
     /\ provider \in Servers \cup {None} /\ moving \in Servers \cup {None}
     /\ budget \in 0..Changes /\ routes \subseteq Servers /\ read \in Servers \cup {None}
-    /\ pc \in [Planes -> {"idle", "read", "call"}]
+    /\ pc \in [Planes -> {"idle", "read", "call", "look", "lock"}]
     /\ going \subseteq Servers /\ building \subseteq Servers /\ wrong \subseteq {"lost", "stale", "untold", "early"}
 
 TwoServers == holder = None \/ holder # standby

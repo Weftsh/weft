@@ -2,11 +2,11 @@
 
 use weft_adapter_fakes::MemoryServers;
 use weft_domain::{
-    AgentReport, AppSay, ConnectionKey, Move, MoveEvent, MoveId, NeedsPlan, NotHanded, Placement, ProjectId,
-    ServerCap, ServerConnection, ServerId, ServerRecord, Spread, SpreadEvent, Standing, TeamId, Timestamp,
-    Wants,
+    AgentReport, AppSay, ConnectionKey, Handed, Move, MoveEvent, MoveId, NeedsPlan, NotHanded, Placement,
+    ProjectId, ServerCap, ServerConnection, ServerId, ServerRecord, Spread, SpreadEvent, Standing, TeamId,
+    Timestamp, Wants,
 };
-use weft_ports::{FigureStore, KeySeen, MoveStore, ServerStore, ServerStoreError, SpreadStore};
+use weft_ports::{FigureStore, Heartbeat, KeySeen, MoveStore, ServerStore, ServerStoreError, SpreadStore};
 
 /// A server whose read of the placements is stale: another server placed the app after it read them
 /// (`Placement.tla`'s race). Everything else is the memory store's.
@@ -15,14 +15,14 @@ pub(super) struct ReadBeforeAnotherPlaced(pub(super) MemoryServers);
 type Connected = Result<Result<(), NeedsPlan>, ServerStoreError>;
 
 impl ServerStore for ReadBeforeAnotherPlaced {
-    async fn seen(
+    async fn called(
         &self,
         s: &ServerId,
         team: &TeamId,
         report: &AgentReport,
         t: Timestamp,
-    ) -> Result<bool, ServerStoreError> {
-        self.0.seen(s, team, report, t).await
+    ) -> Result<Heartbeat, ServerStoreError> {
+        self.0.called(s, team, report, t).await
     }
     async fn list(&self, team: &TeamId) -> Result<Vec<ServerRecord>, ServerStoreError> {
         self.0.list(team).await
@@ -102,7 +102,7 @@ impl ServerStore for ReadBeforeAnotherPlaced {
 }
 
 impl FigureStore for ReadBeforeAnotherPlaced {
-    async fn hand_memory(&self, wants: &Wants) -> Result<Result<u64, NotHanded>, ServerStoreError> {
+    async fn hand_memory(&self, wants: &Wants) -> Result<Result<Handed, NotHanded>, ServerStoreError> {
         self.0.hand_memory(wants).await
     }
     async fn settle_memory(

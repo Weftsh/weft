@@ -10,6 +10,7 @@ use crate::affected::{Plan, Scope};
 use crate::background::Background;
 use crate::gates::{self, Mode, step};
 use crate::shake::Wanted;
+use crate::specs::Specs;
 use crate::{
     app_sdk, containers, coverage, dashboard, layout, rule_pack, rust_tests, semgrep, site, tlc, web_lint,
 };
@@ -20,8 +21,11 @@ pub(crate) enum Leg {
     /// Every gate, in order (local `gates` / `affected`, and CI without `--leg`).
     All,
     /// Every gate that runs no Rust test and no page of ours: format, static checks, the rule pack, Semgrep, clippy, the
-    /// web lint and the walk's browser tests, unused dependencies, cargo-deny, TLC, the app SDK.
+    /// web lint and the walk's browser tests, unused dependencies, cargo-deny, TLC on the models a change reaches, the
+    /// app SDK.
     Lint,
+    /// Every TLA+ model, when how TLC checks them changed: too many for the lint leg (#1377).
+    Specs,
     /// The crates' tests, but for those that make containers and those coverage measures.
     Rust,
     /// The tests that make real containers, as root.
@@ -35,12 +39,13 @@ pub(crate) enum Leg {
 }
 
 impl Leg {
-    const NAMED: [(&str, Self); 7] = [
+    const NAMED: [(&str, Self); 8] = [
         ("all", Self::All),
         ("lint", Self::Lint),
         ("rust", Self::Rust),
         ("containers", Self::Containers),
         ("coverage", Self::Coverage),
+        ("specs", Self::Specs),
         ("site", Self::Site),
         ("dashboard", Self::Dashboard),
     ];
@@ -90,15 +95,16 @@ impl std::fmt::Display for Part {
 /// Runs the gates of `plan` that `leg` owns, or the `part` of them.
 pub(crate) fn run(root: &Path, mode: Mode, plan: &Plan, leg: Leg, part: Part) -> Result {
     let started = Instant::now();
-    if part != Part::WHOLE && !matches!(leg, Leg::Rust | Leg::Dashboard) {
-        return Err(format!("the {} leg is not split: only rust and dashboard are", leg.name()).into());
+    if part != Part::WHOLE && !matches!(leg, Leg::Rust | Leg::Specs | Leg::Dashboard) {
+        return Err(format!("the {} leg is not split: only rust, specs and dashboard are", leg.name()).into());
     }
     match leg {
         Leg::All => all(root, mode, plan)?,
         Leg::Lint => {
             let beside = first(root, mode, plan)?;
-            last(root, mode, plan, beside)?;
+            last(root, mode, plan, plan.specs.beside_lint(), beside)?;
         }
+        Leg::Specs => step("TLA+ specs", || tlc::check(root, mode, &plan.specs, part))?,
         Leg::Rust => {
             let scope = split_off(&plan.rust, &coverage::names(root, &plan.measure)?);
             step("tests", || rust_tests::part(root, &scope, mode, part))?;
@@ -121,7 +127,7 @@ fn all(root: &Path, mode: Mode, plan: &Plan) -> Result {
     let names = floors.iter().map(|c| c.name.clone()).collect();
     let tests_started = SystemTime::now();
     step("tests", || rust_tests::tests(root, &plan.rust.without_all(&names), mode))?;
-    last(root, mode, plan, beside)?;
+    last(root, mode, plan, &plan.specs, beside)?;
     // Last of the Rust gates: in CI it builds the workspace's crates again, instrumented.
     measured(root, mode, &floors)?;
     marketing_site(root, mode, plan)?;
@@ -156,8 +162,8 @@ fn first(root: &Path, mode: Mode, plan: &Plan) -> Result<Beside> {
     Ok(Beside { semgrep, web_lint })
 }
 
-/// The gates `first` left: what it started, and those that read a manifest, a model or the app SDK.
-fn last(root: &Path, mode: Mode, plan: &Plan, beside: Beside) -> Result {
+/// The gates `first` left: what it started, and those that read a manifest, a model (`specs`) or the app SDK.
+fn last(root: &Path, mode: Mode, plan: &Plan, specs: &Specs, beside: Beside) -> Result {
     if beside.semgrep.is_some() {
         step("Semgrep", || semgrep::finish(beside.semgrep))?;
     }
@@ -169,8 +175,11 @@ fn last(root: &Path, mode: Mode, plan: &Plan, beside: Beside) -> Result {
         step("licences, advisories, bans", || gates::deny(root, mode))?;
     }
     // With the machine to itself: beside the browser features, TLC slowed them 2.3 times on CI's runner.
-    if plan.specs.runs() || plan.drop_rules {
-        step("TLA+ specs", || tlc::check(root, mode, &plan.specs, plan.drop_rules))?;
+    if specs.runs() {
+        step("TLA+ specs", || tlc::check(root, mode, specs, Part::WHOLE))?;
+    }
+    if plan.drop_rules {
+        step("TLA+ specs, the test of --drop", || tlc::drop_rules(root, mode))?;
     }
     if plan.app_sdk {
         step("app SDK", || app_sdk::gate(root, mode))?;
@@ -206,15 +215,17 @@ fn split_off(scope: &Scope, floors: &std::collections::BTreeSet<String>) -> Scop
 }
 
 /// The names of what `cargo xtask plan` prints, which ci.yml's plan job declares (`workflows_ci.rs` holds it to them).
-pub(crate) const OUTPUTS: [&str; 13] = [
+pub(crate) const OUTPUTS: [&str; 15] = [
     "rust",
     "shake",
     "shake_dashboard",
     "containers",
     "coverage",
+    "specs",
     "site",
     "dashboard",
     "rust_parts",
+    "specs_parts",
     "dashboard_parts",
     "rust_minutes",
     "node",
@@ -236,9 +247,11 @@ pub(crate) fn outputs(root: &Path, plan: &Plan, shaken: Wanted) -> Result<Vec<(&
         ("shake_dashboard", shaken.dashboard.to_string()),
         ("containers", alone(containers::CRATE).to_string()),
         ("coverage", (!floors.is_empty()).to_string()),
+        ("specs", plan.specs.in_their_own_leg().to_string()),
         ("site", plan.site.is_some().to_string()),
         ("dashboard", plan.dashboard.to_string()),
         ("rust_parts", listed(rust_parts(&rust))),
+        ("specs_parts", listed(tlc::parts(root)?)),
         ("dashboard_parts", listed(DASHBOARD_PARTS)),
         ("rust_minutes", plan.gate_minutes().to_string()),
         // What the lint leg installs.
