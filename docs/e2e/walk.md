@@ -49,7 +49,9 @@ what says nothing, and what names a step that is gone; then what is walked. It w
 Every night `main` is walked on GitHub's runner (the `walk` job of `.github/workflows/heavy.yml`, decision 0243), and any
 branch when asked: `gh api -X POST repos/Weftsh/weft/actions/workflows/heavy.yml/dispatches -f ref=<branch> -f
 'inputs[suites]=walk'`. The run's page has the counts, each step that failed, each `known` mark that can go and each step
-not run there (`tools/walk/page.mjs`); its artifact `walk` has what every step said, the screens and the stack's logs.
+not run there (`tools/walk/page.mjs`); its artifact `walk` has what every step said, the screens and the stack's logs. Below
+that the page says what was answered otherwise than in the last walk of `main` before it (`tools/walk/otherwise.mjs`; whole in
+the artifact's `otherwise.txt`): a report to read, which makes nothing red.
 
 A step that wants something of the app waits for the app's own word of it (`until`): that something was sent, or that a
 second has passed, says nothing of a busy machine. A fixed `sleep` stands only where a step looks that something does not

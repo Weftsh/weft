@@ -86,7 +86,9 @@ COLOUR = re.compile(r"\x1b\[[0-9;]*m")
 # How cargo-nextest names a test that failed, and Playwright one. TESTS in main_again.py is both in one, and takes a step
 # of a scenario for a test: here each is looked up, so it has to be the name alone. nextest's words are in nextest_lines_test.txt.
 RUST = re.compile(
-    r"^\S+ +(?:FAIL(?: \+ LEAK)?|LEAK-FAIL|TIMEOUT|ABORT|SIG[A-Z]+) \[[^]]*\] +(?:\([^)]*\) +)?(\S+ (?:\S+::)?(\w+))\s*$", re.M
+    r"^\S+ +(?:FAIL(?: \+ LEAK)?|LEAK-FAIL|TIMEOUT|ABORT(?: SIG \d+)?|SIG[A-Z]+) \[[^]]*\] +(?:\([^)]*\) +)?"
+    r"(\S+ (?:\S+::)?(\w+))\s*$",
+    re.M,
 )
 BROWSER = re.compile(r"^\S+ +(?:\[\d+/\d+\] +)?✘ +\d+ \S+:\d+:\d+ › (.*?)(?: @\S+)*(?: \([\d.]+(?:ms|s|m|h)\))?\s*$", re.M)
 # What crates/features/src/failed.rs prints: its place, its name, the step.

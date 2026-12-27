@@ -1,0 +1,26 @@
+id: spawned-sleep-looked-at
+language: Rust
+severity: error
+message: A `sleep` is given a variable or a group to be found by, and cannot say that it runs, so a test may look too early
+note: |
+  `spawn` returns before `/proc/<pid>/environ` holds the new program's environment. A test that looks at once finds
+  nothing: it fails while the code is right, or passes and has tried nothing (#1263). Start a program that says it runs,
+  and read that byte before you look: `sh -c 'echo; read _'` with `stdin` and `stdout` piped, as `runs_with` does in
+  `xtask/src/shake_leftovers.rs`. It ends when its stdin is closed, which `wait` does: a test that means it was killed
+  asks for the signal. No `exec` after the `echo`: that opens the same moment again.
+
+  It reads every Rust file, as tests stand in files of any name. A `sleep` nobody looks for needs neither a variable nor
+  a group, and is let through.
+rule:
+  pattern: $CHAIN.spawn()
+  all:
+    - has:
+        stopBy: end
+        kind: call_expression
+        all:
+          - has: { field: function, regex: '(^|::)Command::new$' }
+          - has: { field: arguments, regex: '^\(\s*"sleep"\s*\)$' }
+    - has:
+        stopBy: end
+        kind: field_expression
+        has: { field: field, regex: ^(envs?|env_clear|process_group)$ }

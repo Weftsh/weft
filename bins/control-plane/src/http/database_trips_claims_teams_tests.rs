@@ -25,6 +25,8 @@ use crate::state::{AppState, Postgres};
 
 #[path = "database_trips_servers_teams_tests.rs"]
 mod servers;
+#[path = "database_trips_turns_teams_tests.rs"]
+mod turns;
 
 /// One team, whose server `srv_<name>_1` its apps are placed on, and `srv_<name>_2`.
 struct Team<'a> {
@@ -181,18 +183,26 @@ const OF_ONE_APP: &str = "SELECT p.server, p.memory_mb, (SELECT to_server FROM m
 /// yes or no about that server, though of its moves the phase is asked first.
 const OF_ONE_SERVER: &str = "SELECT EXISTS (SELECT 1 FROM placements WHERE server = $1) O";
 
+/// How the two looks at one app and the servers it goes between begin, as its move is booked (`MoveStore::book`): what is
+/// set aside for it where it is placed, and whether it or either server moves already, of which the phase is asked first.
+const OF_ONE_BOOKING: [&str; 2] = [
+    "SELECT p.memory_mb, t.takes_memory FROM placements p JOIN se",
+    "SELECT EXISTS (SELECT 1 FROM moves WHERE (phase IN ('booked'",
+];
+
 /// The tables of what is placed, spread and moving that were read since `relay` was last taken from, each by a team, its
 /// projects or one server, or one move by its id.
 fn read_by_team(relay: &Relay, when: &str) -> BTreeSet<&'static str> {
     let mut read = BTreeSet::new();
     for trip in relay.take().trips {
         let Trip::Ran(words) = trip else { continue };
-        if words.starts_with(OF_ONE_APP) || words.starts_with(OF_ONE_SERVER) {
+        let mut of_one = OF_ONE_BOOKING.into_iter().chain([OF_ONE_APP, OF_ONE_SERVER]);
+        if of_one.any(|begins| words.starts_with(begins)) {
             continue;
         }
         for table in ["placements", "spreads", "moves"] {
             let Some((_, which)) = words.split_once(&format!(" FROM {table} ")) else { continue };
-            let own = ["team", "project", "server", "id"].map(|by| format!("WHERE {by} = "));
+            let own = ["team", "project", "server", "from_server", "id"].map(|by| format!("WHERE {by} = "));
             assert!(
                 own.iter().any(|by| which.starts_with(by)),
                 "{when}, every team's {table} are read: {words}"
