@@ -9,12 +9,14 @@ use regex_lite::Regex;
 const FORGETS: &str = "unset $(git rev-parse --local-env-vars)";
 
 /// A command that makes a repository or writes to one: `git`, what may stand before its subcommand, and that. A word may
-/// have quotes and a `$(...)` in it, and a line may go on after a `\`.
+/// have quotes and a `$(...)` in it, and a line may go on after a `\`. The value of a long option is the next word, or
+/// stands after its `=`.
 fn writes() -> Result<Regex, regex_lite::Error> {
     const WORD: &str = r#"(?:"(?:[^"\\]|\\[\s\S])*"|'[^']*'|\$\([^()]*\)|\\[^\n]|[^\s"'\\;|&()])+"#;
     const GAP: &str = r"(?:[ \t]|\\\n)+";
+    const TAKES_A_WORD: &str = "-[Cc]|--(?:git-dir|work-tree|namespace|config-env|attr-source)";
     Regex::new(&format!(
-        r#"(?:^|[^\w.$-])git{GAP}(?:(?:-[Cc]{GAP}{WORD}|-[pP]|--{WORD}){GAP})*(?:init|clone|add|commit|commit-tree|update-index|read-tree|worktree{GAP}add)(?:$|[\s;|&(){{}}<>"'`\\])"#
+        r#"(?:^|[^\w.$-])git{GAP}(?:(?:(?:{TAKES_A_WORD}){GAP}{WORD}|-[pP]|--{WORD}){GAP})*(?:init|clone|add|commit|commit-tree|update-index|read-tree|worktree{GAP}add)(?:$|[\s;|&(){{}}<>"'`\\])"#
     ))
 }
 

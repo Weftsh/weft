@@ -228,7 +228,7 @@ summary() { # 2. how every app was answered, from its first deploy on
 case "${1:-}" in
   evens | labels | deploys) ;;
   down) down; exit ;;
-  *) sed -n '2,24s/^# \{0,1\}//p' "$0"; exit 2 ;;
+  *) sed -n '1d;/^#/!q;s/^# \{0,1\}//p' "$0"; exit 2 ;;
 esac
 [ "$(id -u)" = 0 ] || { echo "tools/e2e/spread.sh needs root: its routers listen on port 80"; exit 2; }
 [ "${KEEP:-0}" = 1 ] || trap down EXIT

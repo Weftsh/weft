@@ -15,12 +15,13 @@ pub(crate) const FOR_TESTS: [&str; 2] =
 /// Where `weft_testkit::git` is, the one place of the crates' test code that starts git by name.
 const GIT_HELPER: &str = "crates/testkit/src/git.rs";
 
-/// `program` for a test to start, which says the same whatever language its caller has, and reaches no repository the
-/// caller's variables name.
+/// `program` for a test to start, which says the same whatever language its caller has, reaches no repository the
+/// caller's variables name, and has none of the caller's settings for git: with `commit.gpgsign` a script that commits
+/// asks for their signature, and fails when that cannot be had.
 #[cfg(test)]
 pub(crate) fn program(name: &str) -> std::process::Command {
     let mut command = crate::gates::command(Path::new("."), name, &[], &[]).unwrap();
-    command.env("LC_ALL", "C");
+    command.env("LC_ALL", "C").env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_SYSTEM", "/dev/null");
     command
 }
 

@@ -7,7 +7,7 @@ use crate::test_programs::program;
 
 /// What writes to a repository, in the ways our scripts say it. The last is `tools/e2e/repos.sh`'s own, which put its
 /// "v1" on its caller's branch (#1550).
-const WRITES: [&str; 13] = [
+const WRITES: [&str; 17] = [
     "git init -q",
     r#"git -C "$a b/c" init"#,
     r#"git -c user.name=x -c user.email="a b" commit -qm x"#,
@@ -15,6 +15,10 @@ const WRITES: [&str; 13] = [
     r#"v=$(git -C "$1" add -A)"#,
     r#"commit() { git -C "$1" add -A; }"#,
     "git --git-dir=x add .",
+    r#"git --git-dir "$x" add ."#,
+    r#"git -C "$d" --work-tree "$d/a b" commit -m x"#,
+    "git --namespace \\\n  x --no-pager clone a b",
+    "git --exec-path=x --config-env user.name=WHO commit -qm x",
     "git -C x worktree add y",
     "git \\\n  -C \"$x\" commit",
     r#"git -C "$(dirname "$0")/x" read-tree HEAD"#,
