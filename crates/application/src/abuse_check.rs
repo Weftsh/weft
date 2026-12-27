@@ -99,8 +99,7 @@ where
             return Ok(BTreeSet::new());
         }
         let ids: Vec<ProjectId> = projects.iter().map(|project| project.id.clone()).collect();
-        let routed = self.deployments.routed(&ids).await.map_err(unavailable)?;
-        Ok(routed.into_iter().filter(|of| of.production.is_some()).map(|of| of.project).collect())
+        self.deployments.promoted(&ids).await.map_err(unavailable)
     }
 }
 

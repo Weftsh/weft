@@ -1,5 +1,6 @@
 //! What stands of many projects at once: each one's newest deployment and the one in production
-//! (`DeploymentStore::standing`), or only which have one there (`DeploymentStore::in_production`).
+//! (`DeploymentStore::standing`), or only which have one there (`DeploymentStore::in_production`), or whose alias names
+//! one (`DeploymentStore::promoted`).
 
 use std::collections::BTreeSet;
 
@@ -7,7 +8,7 @@ use weft_domain::ProjectId;
 use weft_ports::{DeploymentStoreError, Standing};
 
 use crate::deployments::joined_revision_columns;
-use crate::deployments_row::{Row, revision, stood, unavailable};
+use crate::deployments_row::{Row, revision, served_by, stood, unavailable};
 use crate::{PgStores, readable};
 
 /// The newest deployment of each of the projects `$1` names, looked up for each: of all its deployments only that is read.
@@ -47,6 +48,28 @@ pub(crate) async fn in_production(
 ) -> Result<BTreeSet<ProjectId>, DeploymentStoreError> {
     let served = rows(stores, served!(), projects).await?;
     Ok(readable(served, revision).into_iter().map(|revision| revision.project).collect())
+}
+
+/// One read of the aliases alone, whatever the number of projects and of what they deployed.
+pub(crate) async fn promoted(
+    stores: &PgStores,
+    projects: &[ProjectId],
+) -> Result<BTreeSet<ProjectId>, DeploymentStoreError> {
+    let serving = served_by(serving(stores, projects).await?);
+    Ok(projects.iter().filter(|project| serving.contains_key(project.as_str())).cloned().collect())
+}
+
+/// Each of `projects` whose alias names a deployment, with the id it names.
+pub(crate) async fn serving(
+    stores: &PgStores,
+    projects: &[ProjectId],
+) -> Result<Vec<(String, String)>, DeploymentStoreError> {
+    let ids: Vec<&str> = projects.iter().map(ProjectId::as_str).collect();
+    sqlx::query_as("SELECT project, current FROM aliases WHERE project = ANY($1) AND current IS NOT NULL")
+        .bind(ids)
+        .fetch_all(&stores.pool)
+        .await
+        .map_err(unavailable)
 }
 
 async fn rows(

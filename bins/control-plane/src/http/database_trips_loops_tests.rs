@@ -57,7 +57,7 @@ const LOOPS: [Row; 21] = [
     ("webhooks", [5, 5, 5], None),
     ("failover", [4, 4, 4], None),
     ("uptime", [8, 8, 8], None),
-    ("reputation", [4, 4, 4], None),
+    ("reputation", [3, 3, 3], None),
     ("secret key's pass", [8, 8, 8], None),
     ("names", [14, 14, 14], None),
 ];
