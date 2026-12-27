@@ -1,0 +1,124 @@
+id: test-sleeps-a-fixed-time-typescript
+valid:
+  # web/dashboard/tests/browser/unanswered.test.ts at ad42296d: it asks at once, and no timer is waited for.
+  - |
+    const later = (ask: () => void, ms: number) => {
+      assert.equal(ms, 28_000, "it asks two seconds before the scenario's time is up");
+      ask();
+      return undefined;
+    };
+    for (const status of ["passed", "timedOut"] as const) {
+      assert.deepEqual(lines, []);
+      reporter.onTestBegin({ timeout: 30_000 });
+      reporter.onTestEnd({ title: "a page made to hang" }, { status });
+      await reporter.onEnd();
+    }
+  # Only what is ready has to run.
+  - |
+    await new Promise((done) => setImmediate(done));
+  - |
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  - |
+    import { setTimeout as sleep } from "node:timers/promises";
+    await sleep(0);
+  # It looks again until something is so.
+  - |
+    import { setTimeout as sleep } from "node:timers/promises";
+    while (pids().length < 2) await sleep(20);
+  - |
+    import { setTimeout as sleep } from "node:timers/promises";
+    async function until(what, holds) {
+      const late = Date.now() + 10_000;
+      while (!(await holds())) {
+        if (Date.now() > late) throw new Error(`not within 10 seconds: ${what}`);
+        await sleep(20);
+      }
+    }
+  - |
+    do {
+      await new Promise((done) => setTimeout(done, 20));
+    } while (!done());
+  # web/dashboard/tests/again.test.ts: a limit, which the work ends before.
+  - |
+    import { setTimeout as sleep } from "node:timers/promises";
+    const how = await Promise.race([running.ended.then(() => "ended"), sleep(10_000, "still running", { ref: false })]);
+  - |
+    await Promise.race([ended, new Promise((_, late) => setTimeout(late, 10_000))]);
+  - |
+    await new Promise((done) => {
+      server.once("close", done);
+      setTimeout(done, 10_000);
+    });
+  # The clock is held.
+  - |
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    t.mock.timers.tick(20);
+  # What a stand-in does later, which nobody waits for by the clock.
+  - |
+    setTimeout(() => answer.end("]"), 60);
+  # A `sleep` of the program's own.
+  - |
+    import { sleep } from "./held-clock.ts";
+    await sleep(50);
+invalid:
+  # Pull request 583, web/dashboard/tests/browser/unanswered.test.ts at b1e33d70.
+  - |
+    import { setTimeout as sleep } from "node:timers/promises";
+    async function said(port, hang) {
+      try {
+        await hang(page);
+        // Two seconds are left when it asks: it does so at once.
+        reporter.onTestBegin({ timeout: 2_000 });
+        await sleep(50);
+        reporter.onTestEnd({ title: "a page made to hang" }, { status: "timedOut" });
+        await reporter.onEnd();
+      } finally {
+        await browser.close();
+      }
+    }
+  - |
+    import { setTimeout as sleep } from "node:timers/promises";
+    for (const status of ["passed", "timedOut"] as const) {
+      assert.deepEqual(lines, []);
+      reporter.onTestBegin({ timeout: 1 });
+      await sleep(50);
+      reporter.onTestEnd({ title: "a page made to hang" }, { status });
+      await reporter.onEnd();
+    }
+  # Pull request 1154, web/dashboard/src/kept.test.ts at dd260ea1.
+  - |
+    const settled = () => new Promise((done) => setTimeout(done, 20));
+  # web/dashboard/src/use-operation.test.ts, so that `Date.now()` moved on.
+  - |
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  - |
+    await new Promise<void>((done) => {
+      // long enough
+      setTimeout(() => done(), 10_000);
+    });
+  - |
+    await new Promise(function (done) {
+      setTimeout(done, 0.5);
+    });
+  # Whatever name the file gives it.
+  - |
+    import { setTimeout as pause } from "timers/promises";
+    const settled = () => pause(20);
+  - |
+    import { setImmediate, setTimeout } from "node:timers/promises";
+    async function settled() {
+      return setTimeout(20);
+    }
+  - |
+    import timers from "node:timers/promises";
+    await timers.setTimeout(20);
+  - |
+    import * as timers from "node:timers/promises";
+    await timers.setTimeout(20);
+  # The `while` is around the test, and looks at nothing the sleep waits for.
+  - |
+    while (left()) {
+      test("settles", async () => {
+        await new Promise((done) => setTimeout(done, 20));
+      });
+    }
