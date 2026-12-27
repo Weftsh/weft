@@ -11,12 +11,17 @@ without waiting for a Mac?
 
 ## Decision
 
-`cargo xtask check` (through `tools_lib` → `tools_python`) runs `ast.parse(..., feature_version=(3, 9))` on every
-`*.py` under `tools/`, then walks for what that still accepts on a newer interpreter: PEP 701 f-strings, `a[*b]`,
-`zip(..., strict=...)`, `int.bit_count`, `itertools.pairwise`, `aiter` / `anext`, `isinstance`/`issubclass` with
-`X | Y`, type-alias `X | Y`, `@dataclass(slots=|kw_only=|match_args=...)`, and `X | Y` in annotations that 3.9
-evaluates (module/class/`def` signatures — not function locals) without `from __future__ import annotations`. Each
-refusal names the 3.9-compatible fix. The exact line that broke the Mac is the regression test.
+`cargo xtask check` (through `tools_lib` → `tools_python`) holds every `*.py` under `tools/` to 3.9 on Linux.
+`.github/workflows/mac.yml` remains the authority that the scripts actually run on a Mac's own python3.
+
+`ast.parse(..., feature_version=(3, 9))` is best effort: on the python3 CI runs (3.12+), it still accepts some newer
+forms. The checker therefore also walks the tree and the source for each form it refuses, with a regression test for
+each: PEP 701 f-strings (same outer delimiter, backslash, comment, or newline inside `{...}` on a non-triple string);
+bare `a[*b]` / `a[b, *c]` (not `a[(*b,)]`, which 3.9 already allows); `*Ts` in annotations; `zip(..., strict=...)`;
+`int.bit_count`; `itertools.pairwise`; `aiter` / `anext`; `isinstance` / `issubclass` with `X | Y`; type-alias
+`X | Y`; `@dataclass(slots=|kw_only=|match_args=...)`; `datetime.UTC`; and `X | Y` in annotations that 3.9 evaluates
+(module/class/`def` signatures — not function locals) without `from __future__ import annotations`. Each refusal names
+the 3.9-compatible fix. The exact `zip(..., strict=True)` line that broke the Mac is the first regression test.
 
 ## Not chosen
 

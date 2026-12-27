@@ -113,6 +113,29 @@ def walk(source: str, tree: ast.AST, postponed: bool) -> list[tuple[int, str]]:
             for alias in node.names:
                 if alias.name == "pairwise":
                     found.append((node.lineno, pairwise_message()))
+        if isinstance(node, ast.ImportFrom) and node.module == "datetime":
+            for alias in node.names:
+                if alias.name == "UTC":
+                    found.append(
+                        (
+                            node.lineno,
+                            "datetime.UTC is Python 3.11+, a Mac's Python is 3.9: use "
+                            "datetime.timezone.utc",
+                        )
+                    )
+        if (
+            isinstance(node, ast.Attribute)
+            and node.attr == "UTC"
+            and isinstance(node.value, ast.Name)
+            and node.value.id == "datetime"
+        ):
+            found.append(
+                (
+                    node.lineno,
+                    "datetime.UTC is Python 3.11+, a Mac's Python is 3.9: use "
+                    "datetime.timezone.utc",
+                )
+            )
         if isinstance(node, ast.Call):
             found.extend(of_call(node))
         if isinstance(node, ast.Attribute) and node.attr == "bit_count":
@@ -122,7 +145,7 @@ def walk(source: str, tree: ast.AST, postponed: bool) -> list[tuple[int, str]]:
                     "int.bit_count is Python 3.10+, a Mac's Python is 3.9: bin(n).count(\"1\")",
                 )
             )
-        if isinstance(node, ast.Subscript) and starred_slice(node.slice):
+        if isinstance(node, ast.Subscript) and pep646_subscript(source, node):
             found.append(
                 (
                     node.lineno,
@@ -130,6 +153,16 @@ def walk(source: str, tree: ast.AST, postponed: bool) -> list[tuple[int, str]]:
                     "build the key another way",
                 )
             )
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for annotation in signature_annotations(node):
+                if contains_starred(annotation):
+                    found.append(
+                        (
+                            annotation.lineno,
+                            "*Ts in an annotation is Python 3.11+, a Mac's Python is 3.9: "
+                            "annotate without the star, or use typing constructs 3.9 has",
+                        )
+                    )
         if isinstance(node, ast.Assign):
             found.extend(of_type_alias(node))
     if not postponed:
@@ -205,12 +238,66 @@ def expression_has_comment(expr: str) -> bool:
     return False
 
 
+def pep646_subscript(source: str, node: ast.Subscript) -> bool:
+    """True for `a[*b]` / `a[b, *c]`. False for `a[(*b,)]`, which 3.9 already allows."""
+    if not starred_slice(node.slice):
+        return False
+    full = ast.get_source_segment(source, node)
+    if full is None:
+        return True
+    start, end = full.find("["), full.rfind("]")
+    if start < 0 or end < 0 or end <= start:
+        return True
+    return bare_star_unpack(full[start + 1 : end])
+
+
 def starred_slice(slice_node: ast.AST) -> bool:
     if isinstance(slice_node, ast.Starred):
         return True
     return isinstance(slice_node, ast.Tuple) and any(
         isinstance(elt, ast.Starred) for elt in slice_node.elts
     )
+
+
+def bare_star_unpack(inside: str) -> bool:
+    """A `*` that unpacks at the top level of a subscript, not `b*c` or `(*b,)`."""
+    try:
+        tokens = list(tokenize.generate_tokens(io.StringIO(inside).readline))
+    except tokenize.TokenError:
+        return True
+    depth = 0
+    expect_operand = True
+    for tok in tokens:
+        if tok.type in (
+            tokenize.NL,
+            tokenize.NEWLINE,
+            tokenize.INDENT,
+            tokenize.DEDENT,
+            tokenize.ENCODING,
+            tokenize.ENDMARKER,
+            tokenize.COMMENT,
+        ):
+            continue
+        if tok.type == tokenize.OP:
+            if tok.string in "([{":
+                depth += 1
+                expect_operand = True
+            elif tok.string in ")]}":
+                depth = max(0, depth - 1)
+                expect_operand = False
+            elif tok.string == "," and depth == 0:
+                expect_operand = True
+            elif tok.string == "*" and depth == 0 and expect_operand:
+                return True
+            else:
+                expect_operand = True
+            continue
+        expect_operand = False
+    return False
+
+
+def contains_starred(node: ast.AST) -> bool:
+    return any(isinstance(child, ast.Starred) for child in ast.walk(node))
 
 
 def of_call(node: ast.Call) -> list[tuple[int, str]]:

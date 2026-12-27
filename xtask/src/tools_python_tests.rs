@@ -16,6 +16,11 @@ fn refuses(file: &str, text: &str, needle: &str) {
     assert!(found[0].contains(needle), "{file}: {needle}: {found:?}");
 }
 
+fn allows(file: &str, text: &str) {
+    let root = root_with(file, text);
+    assert_eq!(shape(&root), Vec::<String>::new(), "{file}");
+}
+
 /// The line that made `e2e-env_test.py` fail on a Mac and nowhere else (e3da1a28).
 #[test]
 fn refuses_zip_strict_that_broke_the_mac() {
@@ -32,7 +37,7 @@ fn refuses_zip_strict_that_broke_the_mac() {
 
 #[test]
 fn passes_python_39() {
-    let root = root_with(
+    allows(
         "tools/lib/ok.py",
         concat!(
             "from __future__ import annotations\n",
@@ -42,10 +47,11 @@ fn passes_python_39() {
             "    return dict(zip(['a'], ['b']))\n",
             "flags = 1 | 2\n",
             "f\"{d['a']}\"\n",
+            "f\"{x}\\n\"\n",
             "f\"\"\"{d[\"a\"]}\"\"\"\n",
+            "a[(*b,)]\n",
         ),
     );
-    assert_eq!(shape(&root), Vec::<String>::new());
 }
 
 #[test]
@@ -61,20 +67,25 @@ fn refuses_match_and_runtime_apis() {
     }
 }
 
-/// What `feature_version=(3, 9)` still accepts on Python 3.12+, and the review of #1571 asked for.
+/// What `feature_version=(3, 9)` still accepts on the python3 CI runs; the review of #1571.
 #[test]
-fn refuses_pep701_fstrings_and_starred_subscripts() {
+fn refuses_pep701_fstrings_and_starred_forms() {
     for (file, text, needle) in [
-        ("tools/f1.py", "f\"{d[\"a\"]}\"\n", "PEP 701"),
+        ("tools/f1.py", "print(f\"{row[\"name\"]}\")\n", "PEP 701"),
         ("tools/f2.py", "f\"{'\\n'}\"\n", "PEP 701"),
-        ("tools/f3.py", "a[*b]\n", "a[*b] is Python 3.11+"),
+        ("tools/f3.py", "a[*b] = 1\n", "a[*b] is Python 3.11+"),
+        ("tools/f4.py", "def f(*a: *Ts): pass\n", "*Ts in an annotation"),
     ] {
         refuses(file, text, needle);
     }
+    allows("tools/f_ok1.py", "f\"{d['k']}\"\n");
+    allows("tools/f_ok2.py", "f\"{x}\\n\"\n");
+    allows("tools/f_ok3.py", "f\"\"\"{d[\"k\"]}\"\"\"\n");
+    allows("tools/f_ok4.py", "a[(*b,)] = 1\n");
 }
 
 #[test]
-fn refuses_runtime_unions_and_dataclass_keywords() {
+fn refuses_runtime_unions_dataclass_and_utc() {
     for (file, text, needle) in [
         ("tools/u1.py", "isinstance(1, int | str)\n", "isinstance(..., X | Y)"),
         ("tools/u2.py", "MaybeStr = str | None\n", "type alias"),
@@ -88,6 +99,7 @@ fn refuses_runtime_unions_and_dataclass_keywords() {
             "import dataclasses\n@dataclasses.dataclass(kw_only=True)\nclass C: pass\n",
             "kw_only",
         ),
+        ("tools/u5.py", "from datetime import UTC\n", "datetime.UTC"),
     ] {
         refuses(file, text, needle);
     }
@@ -96,8 +108,7 @@ fn refuses_runtime_unions_and_dataclass_keywords() {
 /// Locals' annotations are not evaluated on 3.9; the review of #1571.
 #[test]
 fn passes_union_on_a_function_local() {
-    let root = root_with("tools/local.py", "def f():\n    x: int | str = 1\n");
-    assert_eq!(shape(&root), Vec::<String>::new());
+    allows("tools/local.py", "def f():\n    x: int | None = None\n");
 }
 
 #[test]
