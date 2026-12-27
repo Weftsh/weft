@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The sums tools/program-pins.sh holds Zola's archives to: the repository's whenever GitHub is asked, so that a
-# WEFT_PINS_SUMS left set never makes the suite `pins` pass on another file (issue 1473). Run by `cargo xtask check` and
-# by hand.
+# WEFT_PINS_* left set never makes the suite `pins` pass on something else (issue 1473). Run by `cargo xtask check` and by
+# hand.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 tmp=$(mktemp -d)
@@ -20,18 +20,25 @@ if ! command -v sha256sum >/dev/null; then
 fi
 pins() { env PATH="$tmp/bin:$PATH" "$@" bash "$root/tools/program-pins.sh" 2>&1; } # <variable>=<value>...
 
-# Another file of sums, but GitHub's own releases: refused, by name, before anything is fetched.
+# A trial setting without the two that make a trial: refused, by name, before anything is fetched.
 : >"$tmp/sums"
-for releases in "" WEFT_PINS_RELEASES=; do
-  if said=$(pins WEFT_PINS_SUMS="$tmp/sums" ${releases:+"$releases"}); then fail "held GitHub's archives to another file: $said"; fi
-  grep -q 'WEFT_PINS_SUMS.*WEFT_PINS_RELEASES' <<<"$said" || fail "does not say why it refuses: $said"
-  [ ! -e "$tmp/asked" ] || fail "fetched before it refused: $(cat "$tmp/asked")"
-done
+sums=WEFT_PINS_SUMS="$tmp/sums" releases=WEFT_PINS_RELEASES="$tmp/pages" downloads=WEFT_PINS_DOWNLOADS="file://$tmp"
+refused() { # <variable>=<value>...
+  if said=$(pins "$@"); then fail "passed with only $*: $said"; fi
+  grep -q 'WEFT_PINS_SUMS.*WEFT_PINS_RELEASES' <<<"$said" || fail "does not say why it refuses $*: $said"
+  [ ! -e "$tmp/asked" ] || fail "fetched before it refused $*: $(cat "$tmp/asked")"
+}
+refused "$sums"
+refused "$sums" WEFT_PINS_RELEASES=
+refused "$releases"
+refused "$downloads"
+refused "$sums" "$downloads"
+refused "$releases" "$downloads"
 
 # With releases of the test's own it is held to that file: one that pins nothing, the right sum, and a wrong one.
 archive=zola-v0.5.0-x86_64-unknown-linux-gnu.tar.gz
 printf '[{"draft": false, "tag_name": "v0.5.0", "assets": [{"name": "%s"}]}]\n' "$archive" >"$tmp/pages/releases-1.json"
-both=(WEFT_PINS_SUMS="$tmp/sums" WEFT_PINS_RELEASES="$tmp/pages")
+both=("$sums" "$releases")
 said=$(pins "${both[@]}") || fail "a file that pins nothing: $said"
 sum=$(echo an archive | PATH="$tmp/bin:$PATH" sha256sum | cut -d' ' -f1)
 grep -qx "$sum  $archive" <<<"$said" || fail "does not print the line to add: $said"

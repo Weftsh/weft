@@ -12,13 +12,14 @@
 # on a GitHub runner by the heavy suite `pins`, never written by hand.
 #
 # Needs gh (with GH_TOKEN), jq, curl and sha256sum. To try it away from GitHub: WEFT_PINS_RELEASES names a folder of
-# the API's pages (releases-1.json, releases-2.json, ...), WEFT_PINS_DOWNLOADS where the archives are in place of
-# https://github.com, and WEFT_PINS_SUMS the file to hold them to: only with WEFT_PINS_RELEASES, as what GitHub lists is
-# held to zola.sums and to nothing else.
+# the API's pages (releases-1.json, releases-2.json, ...), WEFT_PINS_SUMS the file to hold them to, and
+# WEFT_PINS_DOWNLOADS, where it is wanted, where the archives are in place of https://github.com. A trial has the first
+# two; any of the three without them is refused, as what GitHub serves is held to zola.sums and to nothing else.
 set -euo pipefail
 
-if [ -n "${WEFT_PINS_SUMS:-}" ] && [ -z "${WEFT_PINS_RELEASES:-}" ]; then
-    echo "WEFT_PINS_SUMS is set without WEFT_PINS_RELEASES: GitHub's releases are held to zola.sums alone. Unset it" >&2
+if [ -n "${WEFT_PINS_SUMS:-}${WEFT_PINS_RELEASES:-}${WEFT_PINS_DOWNLOADS:-}" ] &&
+    { [ -z "${WEFT_PINS_SUMS:-}" ] || [ -z "${WEFT_PINS_RELEASES:-}" ]; }; then
+    echo "WEFT_PINS_* is for a trial, which sets both WEFT_PINS_SUMS and WEFT_PINS_RELEASES: unset what is left of it" >&2
     exit 2
 fi
 
