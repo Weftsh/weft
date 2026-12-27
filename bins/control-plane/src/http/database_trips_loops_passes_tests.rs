@@ -72,7 +72,12 @@ impl World {
     /// With `teams` teams of `each` servers and as many projects, whose plans are on, and who each deleted a project just
     /// now.
     pub(super) async fn of(teams: usize, each: usize) -> Self {
-        let relay = Relay::to(&new_database(&format!("loops_{teams}_{each}")).await).await;
+        Self::on(&new_database(&format!("loops_{teams}_{each}")).await, teams, each).await
+    }
+
+    /// The same on the database at `url`, with nothing in it yet.
+    pub(super) async fn on(url: &str, teams: usize, each: usize) -> Self {
+        let relay = Relay::to(url).await;
         let clock = Arc::new(ManualClock::at(teams::NOW));
         let mut state = teams::plane(&relay.url).await.with_secret_keys(switched());
         state.clock = clock.clone();
@@ -151,7 +156,7 @@ impl World {
 
     /// One pass of the loop called `name`. One that failed on the way is no measure: those here say so in the log alone,
     /// and the others are asked.
-    async fn pass(&self, name: &str) {
+    pub(super) async fn pass(&self, name: &str) {
         let state = &self.state;
         match name {
             "Stripe's events" => crate::stripe_events::handle_due(state).await,

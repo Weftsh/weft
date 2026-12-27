@@ -310,8 +310,9 @@ impl Client {
         client
     }
 
-    /// Sends `messages` together, the last of them one that has Postgres answer, and waits until it has.
-    async fn send(&mut self, messages: &[(u8, &str)]) {
+    /// Sends `messages` together, the last of them one that has Postgres answer, and waits until it has: the
+    /// rows it gave, a NULL as an empty text.
+    async fn send(&mut self, messages: &[(u8, &str)]) -> Vec<Vec<String>> {
         let mut bytes = Vec::new();
         for (kind, body) in messages {
             bytes.push(*kind);
@@ -319,23 +320,37 @@ impl Client {
             bytes.extend(body.as_bytes());
         }
         self.0.write_all(&bytes).await.unwrap();
-        self.answered().await;
+        self.answered().await
     }
 
-    async fn answered(&mut self) {
+    async fn answered(&mut self) -> Vec<Vec<String>> {
+        let mut rows = Vec::new();
         loop {
             let (kind, length) = (self.0.read_u8().await.unwrap(), self.0.read_u32().await.unwrap());
             let mut body = vec![0; length as usize - 4];
             self.0.read_exact(&mut body).await.unwrap();
             let said = String::from_utf8_lossy(&body);
             match kind {
-                b'Z' => return,
+                b'Z' => return rows,
+                b'D' => rows.push(columns(&body)),
                 b'E' => panic!("Postgres refused: {said}"),
                 b'R' => assert_eq!(body, [0; 4], "this test's Postgres asks for no password"),
                 _ => {}
             }
         }
     }
+}
+
+/// A row's columns: how many there are, then each with its length before it, which is -1 for a NULL.
+fn columns(row: &[u8]) -> Vec<String> {
+    let mut rest = &row[2..];
+    let mut columns = Vec::new();
+    while let Some((length, after)) = rest.split_first_chunk() {
+        let (column, after) = after.split_at(i32::from_be_bytes(*length).max(0) as usize);
+        columns.push(String::from_utf8_lossy(column).into_owned());
+        rest = after;
+    }
+    columns
 }
 
 /// A new database named for `what`, with nothing in it, on the throwaway Postgres `cargo xtask` starts: its address.
@@ -354,6 +369,11 @@ pub(super) async fn new_database(what: &str) -> String {
 /// Runs `statement` on the database at `url`, as whoever looks after it would.
 pub(super) async fn run(url: &str, statement: &str) {
     Client::connect(url).await.send(&[(b'Q', &format!("{statement}\0"))]).await;
+}
+
+/// The rows `statement` gives on the database at `url`, asked past any relay.
+pub(super) async fn rows(url: &str, statement: &str) -> Vec<Vec<String>> {
+    Client::connect(url).await.send(&[(b'Q', &format!("{statement}\0"))]).await
 }
 
 #[path = "database_trips_relay_itself_tests.rs"]

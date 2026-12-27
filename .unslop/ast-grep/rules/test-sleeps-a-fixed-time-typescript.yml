@@ -1,0 +1,119 @@
+id: test-sleeps-a-fixed-time-typescript
+language: TypeScript
+severity: error
+message: A test sleeps a fixed time and then takes the work for done, which on a busy machine it is not
+note: |
+  50 ms for a timer and 20 ms for a read were enough on a quiet machine: on a busy one the test failed while the code
+  was right (#583, #1154). A longer sleep is no fix: it fails less often, and costs its time in every run. Instead, the
+  first of these that can be:
+  - await the promise the program gives: the read, the answer, the event (`once(server, "listening")`);
+  - hold the clock (`t.mock.timers.enable(...)`, then `t.mock.timers.tick(5)`) where time itself has to pass;
+  - `await new Promise((done) => setImmediate(done))` where only what is ready already has to run;
+  - where nothing says that it is done, look again inside a `while`, up to a deadline.
+  The rule finds a `new Promise` that does nothing but `setTimeout`, and a call of `setTimeout` from
+  `node:timers/promises`, whatever name the file gives it, that is awaited, returned or all of an arrow function. It
+  passes over one inside a `while` or a `do`, which looks again, and one raced against the work (`Promise.race`), which
+  is a limit. It sees a time written as a number and more than 0: not one behind a name, nor a sleep that another file
+  exports.
+  A line it is wrong for takes `// ast-grep-ignore: test-sleeps-a-fixed-time-typescript` on the line before, with why.
+files:
+  - "**/*.test.ts"
+rule:
+  any:
+    - matches: promise-of-a-timer
+    - all:
+        - matches: sleep-by-its-import
+        - inside:
+            any:
+              - kind: await_expression
+              - kind: return_statement
+              - kind: arrow_function
+  not:
+    inside:
+      stopBy: { matches: function }
+      any:
+        - kind: while_statement
+        - kind: do_statement
+        - kind: call_expression
+          has: { field: function, regex: ^Promise\.(race|any)$ }
+utils:
+  function:
+    any:
+      - kind: arrow_function
+      - kind: function_expression
+      - kind: function_declaration
+      - kind: method_definition
+  # A number more than 0, however it is written: 20, 10_000, 0.5.
+  some-time:
+    kind: number
+    regex: ^[0-9_.]*[1-9]
+  # `new Promise((done) => setTimeout(done, 20))`, or with a block that holds nothing else.
+  promise-of-a-timer:
+    kind: new_expression
+    all:
+      - has: { field: constructor, regex: ^Promise$ }
+      - has:
+          field: arguments
+          has:
+            any:
+              - kind: arrow_function
+              - kind: function_expression
+            has:
+              field: body
+              any:
+                - matches: timer
+                - kind: statement_block
+                  has:
+                    kind: expression_statement
+                    nthChild: { position: 1, ofRule: { not: { kind: comment } } }
+                    has: { matches: timer }
+                    not: { precedes: { stopBy: end, not: { any: [{ kind: comment }, { regex: "^}$" }] } } }
+  timer:
+    kind: call_expression
+    all:
+      - has: { field: function, regex: ^((globalThis|window)\.)?setTimeout$ }
+      - has: { field: arguments, has: { nthChild: 2, matches: some-time } }
+  sleep-by-its-import:
+    kind: call_expression
+    all:
+      - has: { field: arguments, has: { nthChild: 1, matches: some-time } }
+      - any:
+          # import { setTimeout as sleep } from "node:timers/promises"
+          - all:
+              - has: { field: function, kind: identifier, pattern: $SLEEP }
+              - inside:
+                  stopBy: end
+                  kind: program
+                  has:
+                    matches: import-of-timers
+                    has:
+                      stopBy: end
+                      kind: import_specifier
+                      all:
+                        - has: { field: name, regex: ^setTimeout$ }
+                        - any:
+                            - has: { field: alias, pattern: $SLEEP }
+                            - all:
+                                - not: { has: { field: alias, regex: . } }
+                                - has: { field: name, pattern: $SLEEP }
+          # import timers from "node:timers/promises", or `* as timers`
+          - all:
+              - has:
+                  field: function
+                  kind: member_expression
+                  all:
+                    - has: { field: object, kind: identifier, pattern: $TIMERS }
+                    - has: { field: property, regex: ^setTimeout$ }
+              - inside:
+                  stopBy: end
+                  kind: program
+                  has:
+                    matches: import-of-timers
+                    has:
+                      kind: import_clause
+                      any:
+                        - has: { kind: identifier, pattern: $TIMERS }
+                        - has: { kind: namespace_import, has: { kind: identifier, pattern: $TIMERS } }
+  import-of-timers:
+    kind: import_statement
+    has: { field: source, regex: "^.(node:)?timers/promises.$" }

@@ -19,8 +19,11 @@ const INSTEAD: Record<string, string> = {
   "posthog-js": "export default await given.load();",
 };
 let run = 0;
+/** The runs in which the script itself asked for PostHog. */
+const asked: number[] = [];
 registerHooks({
   resolve(name, from, next) {
+    if (name === "posthog-js" && from.parentURL?.endsWith(`/analytics.ts?${run}`)) asked.push(run);
     const instead = INSTEAD[name];
     // Each run has modules of its own: `given` differs.
     if (instead) return { url: `data:text/javascript,${encodeURIComponent(instead)}//${run}`, shortCircuit: true };
@@ -66,16 +69,22 @@ async function opened(timeZone: string, key: string, load: (posthog: object) => 
   return { link, started, headline, read };
 }
 
-/** Lets the script's own import of PostHog end. */
-const settled = () => new Promise((then) => setTimeout(then, 50));
+/** Lets the script's own import of PostHog end: the same module is imported here, and ends for both at once. */
+async function settled() {
+  await import("posthog-js").catch(() => undefined);
+  await new Promise((done) => setImmediate(done));
+}
 const NOW = `${SIGN_IN}?utm_source=x&ref=https%3A%2F%2Fnews.example%2F`;
 
 test("carries PostHog's id for the visitor on the links to sign-in once it has loaded, and not before", async () => {
   let arrives = (_: object) => undefined as void;
+  const loading = Promise.withResolvers<void>();
   const { link, started } = await opened("America/New_York", KEY, (posthog) => {
+    loading.resolve();
     return new Promise((then) => (arrives = () => then(posthog)));
   });
-  await settled();
+  await loading.promise;
+  await new Promise((done) => setImmediate(done));
   assert.deepEqual([link.href, started.length], [NOW, 0]);
   arrives({});
   await settled();
@@ -86,10 +95,9 @@ test("carries PostHog's id for the visitor on the links to sign-in once it has l
 });
 
 test("leaves the links as they are where there is no key, or PostHog is blocked", async () => {
-  const load = mock.fn();
-  const { link } = await opened("America/New_York", "", load);
+  const { link } = await opened("America/New_York", "", () => undefined);
   await settled();
-  assert.deepEqual([link.href, load.mock.callCount()], [NOW, 0]);
+  assert.deepEqual([link.href, asked.includes(run)], [NOW, false]);
 
   const unhandled = mock.fn();
   const others = process.listeners("unhandledRejection");
@@ -97,7 +105,7 @@ test("leaves the links as they are where there is no key, or PostHog is blocked"
   const blocked = await opened("America/New_York", KEY, () => Promise.reject(new TypeError("Failed to fetch")));
   await settled();
   for (const other of others) process.on("unhandledRejection", other);
-  assert.deepEqual([blocked.link.href, blocked.started.length], [NOW, 0]);
+  assert.deepEqual([blocked.link.href, blocked.started.length, asked.includes(run)], [NOW, 0, true]);
   assert.equal(unhandled.mock.callCount(), 1, "PostHog was asked for, and did not come");
 });
 
