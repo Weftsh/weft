@@ -71,8 +71,10 @@ pub enum Outside {
     VercelSettings,
     /// The number Stripe gave a credit, by which it is found there. It says nothing of who has it.
     StripePayment,
-    /// The fields of an event logged with `telemetry::TARGET`, whose line in the code names each: `tracing` hands them over
-    /// as text.
+    /// The fields of an event logged with `telemetry::TARGET`, which `tracing` hands over as text: how Weft's own jobs end.
+    /// The one such line, `finished` in `traced_jobs.rs`, sends fixed words, counts and the project's id (decision 0172);
+    /// why a job failed stays in the team's log. The compiler does not hold a new field to that, only that line's test
+    /// does, and nothing holds a new line: whoever adds one does.
     Telemetry,
 }
 
