@@ -134,7 +134,7 @@ fn the_helper_gives_a_program_a_language_that_is_there() {
 }
 
 #[test]
-fn refuses_git_in_a_crates_test_code_and_leaves_what_the_product_starts() {
+fn refuses_git_in_a_crates_test_code_and_leaves_the_two_places_the_product_starts_it() {
     let root = TempFolder::new("crate-git");
     let of = |file: &str, text: &str| {
         std::fs::create_dir_all(root.join(file).parent().unwrap()).unwrap();
@@ -153,15 +153,59 @@ fn refuses_git_in_a_crates_test_code_and_leaves_what_the_product_starts() {
         assert!(found[0].starts_with(&format!("{file}:3: starts `git`")), "{found:?}");
         assert!(found[0].contains("`weft_testkit::git(folder)`"), "{found:?}");
     }
-    let file = "crates/adapters/git/src/lib.rs";
-    assert_eq!(of(file, &whole), Vec::<String>::new());
     let below =
         format!("{whole}\n#[cfg(test)]\nmod tests {{\n    fn upstream() {{\n{SEEN_OF_GIT}\n    }}\n}}\n");
-    let found = of(file, &below);
-    assert_eq!(found.len(), 1, "{found:?}");
-    assert!(found[0].starts_with(&format!("{file}:13: starts `git`")), "{found:?}");
+    for file in ["crates/adapters/git/src/lib.rs", "bins/cli/src/git.rs"] {
+        assert_eq!(of(file, &whole), Vec::<String>::new());
+        let found = of(file, &below);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].starts_with(&format!("{file}:13: starts `git`")), "{found:?}");
+        assert!(found[0].contains("`weft_testkit::git(folder)`"), "{found:?}");
+    }
     let helped = SEEN_OF_GIT.replace("Command::new(\"git\")", "weft_testkit::git(at)");
     assert_eq!(of("crates/adapters/git/src/http_tests.rs", &helped), Vec::<String>::new());
+}
+
+/// As it stood in `git` of the CLI: with `GIT_DIR` set, `weft link` asked the repository it names (#1548).
+const SEEN_IN_WHAT_SHIPS: &str = r#"pub(crate) fn git(folder: &Path) -> Command {
+    let mut git = Command::new("git");
+    git.arg("-C").arg(folder);"#;
+
+#[test]
+fn refuses_git_anywhere_else_in_what_the_product_ships() {
+    let root = TempFolder::new("shipped-git");
+    let of = |file: &str, text: &str| {
+        std::fs::create_dir_all(root.join(file).parent().unwrap()).unwrap();
+        std::fs::write(root.join(file), text).unwrap();
+        shape(&root, &[file.to_owned()])
+    };
+    let ships = format!("{SEEN_IN_WHAT_SHIPS}\n}}\n");
+    for file in ["bins/cli/src/link.rs", "bins/agent/src/git.rs", "crates/adapters/git/src/http.rs"] {
+        let found = of(file, &ships);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].starts_with(&format!("{file}:2: starts `git`")), "{found:?}");
+        assert!(found[0].contains("`bins/cli/src/git.rs`"), "{found:?}");
+        assert!(!found[0].contains("weft_testkit"), "{found:?}");
+    }
+}
+
+#[test]
+fn refuses_git_in_the_inline_tests_of_xtask_and_leaves_its_gates() {
+    let root = TempFolder::new("xtask-git");
+    std::fs::create_dir_all(root.join("xtask/src")).unwrap();
+    let of = |file: &str, text: &str| {
+        std::fs::write(root.join(file), text).unwrap();
+        shape(&root, &[file.to_owned()])
+    };
+    let whole = format!("fn a() {{\n{SEEN_OF_GIT}\n}}\n");
+    let below = format!("{whole}\n#[cfg(test)]\nmod tests {{\n    fn b() {{\n{SEEN_OF_GIT}\n    }}\n}}\n");
+    assert_eq!(of("xtask/src/gates.rs", &whole), Vec::<String>::new());
+    for (file, text, line) in [("xtask/src/gates.rs", &below, 13), ("xtask/src/x_tests.rs", &whole, 3)] {
+        let found = of(file, text);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].starts_with(&format!("{file}:{line}: starts `git`")), "{found:?}");
+        assert!(found[0].contains("`crate::test_programs::program(\"git\")`"), "{found:?}");
+    }
 }
 
 #[test]
