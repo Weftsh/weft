@@ -158,7 +158,8 @@ fn binaries() -> Option<PathBuf> {
     Path::new(path.trim()).parent().filter(|_| found.status.success()).map(Path::to_path_buf)
 }
 
-/// The options with which a server counts what the tests ask it. `with_database` in `tools/factory/gates.sh` has them too.
+/// The options with which a server counts what the tests ask it. `with_database` in `tools/factory/gates.sh` has them too,
+/// and so has what those tests say to somebody with a server of their own (`all_it_needs`).
 fn counting() -> String {
     format!(
         "-c shared_preload_libraries={COUNTS} -c {COUNTS}.max={MOST_COUNTED} -c {COUNTS}.track_utility=off"
@@ -203,20 +204,53 @@ fn check(command: &mut Command, name: &str) -> Result {
 mod tests {
     use super::*;
 
+    const SCRIPT: &str = include_str!("../../tools/factory/gates.sh");
+    const TRIPS: &str =
+        include_str!("../../bins/control-plane/src/http/database_trips_loops_history_tests.rs");
+    /// The function whose sentence says how to start a server of one's own.
+    const SENTENCE: &str = "fn all_it_needs() -> String {";
+
     /// A test run by hand gets its Postgres from the script. With another option there it stops for what the gates never
     /// meet: `this Postgres does not count what a statement reads`, or `Postgres threw counted statements away` (#1493).
+    /// Whoever then starts one as that message says meets the same again, if it says another option (#1512).
     #[test]
-    fn the_script_that_starts_one_by_hand_gives_it_the_same_options_for_counting() {
-        let script = include_str!("../../tools/factory/gates.sh");
-        let from = script.split_once("\nwith_database() {").expect("gates.sh has no with_database").1;
-        let body = from.split_once("\n}").expect("with_database does not end").0;
-        assert_eq!(for_counting(body), for_counting(&counting()));
-        assert_eq!(for_counting(body).len(), 3, "{body}");
+    fn whoever_starts_one_by_hand_is_given_the_same_options_for_counting() {
+        let counting = counting();
+        let ours = for_counting(&counting);
+        assert_eq!(ours.len(), 3, "{ours:?}");
+        assert_eq!(for_counting(body(SCRIPT, "with_database() {")), ours);
+        assert_eq!(for_counting(body(TRIPS, SENTENCE)), ours);
     }
 
-    /// Each `-c name=value` of `options` that is about counting, in the order of their names.
+    #[test]
+    fn a_sentence_with_another_number_or_one_option_less_is_not_the_same() {
+        let counting = counting();
+        let ours = for_counting(&counting);
+        let sentence = body(TRIPS, SENTENCE);
+        let fewer = format!("{COUNTS}.max={}", MOST_COUNTED / 2);
+        for option in &ours {
+            for instead in ["", &fewer] {
+                assert_ne!(for_counting(&sentence.replace(option, instead)), ours, "{option}");
+            }
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "nothing begins with `fn all_it_needs() -> String {`")]
+    fn a_file_without_the_sentence_is_refused() {
+        body(&TRIPS.replace("all_it_needs", "what_it_needs"), SENTENCE);
+    }
+
+    /// What is in the function of `source` that begins with the line `opening`.
+    fn body<'a>(source: &'a str, opening: &str) -> &'a str {
+        let from = source.split_once(&format!("\n{opening}\n"));
+        let (_, from) = from.unwrap_or_else(|| panic!("nothing begins with `{opening}`"));
+        from.split_once("\n}").unwrap_or_else(|| panic!("`{opening}` does not end")).0
+    }
+
+    /// Each `name=value` of `options` that is about counting, in the order of their names.
     fn for_counting(options: &str) -> Vec<&str> {
-        let words = options.split(|c: char| c.is_whitespace() || "\"()".contains(c));
+        let words = options.split(|c: char| c.is_whitespace() || "\"(),".contains(c));
         let mut found: Vec<_> = words.filter(|word| word.contains(COUNTS)).collect();
         found.sort_unstable();
         found
