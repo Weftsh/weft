@@ -31,10 +31,13 @@ fn passes_their_fixes() {
         "sleep 1 # not pkill -f weft-agent",
         "echo \"$*\" >> pkill.log; command -v pkill || true; rm -f x",
         "pkill -x weft-agent; grep -f patterns file",
+        "x=$(pkill -f \"^$BIN/weft-\")",
+        "x=$(pkill -x weft-agent) y=$(grep -f patterns file)",
     ] {
         assert_eq!(refused("tools/a.sh", line), 0, "{line}");
     }
     assert_eq!(refused("docs/e2e.md", "stop the agent (`pkill -x weft-agent`), set"), 0);
+    assert_eq!(refused("docs/e2e.md", "`pkill -x weft-agent`, not with `-f weft-agent`"), 0);
 }
 
 #[test]
@@ -50,6 +53,10 @@ fn refuses_every_way_to_write_it() {
         "sleep 1; /usr/bin/pkill -f 'http.server 80 '",
         "x=$(pkill -f weft-agent)",
         "pkill -f \\",
+        // A substitution among the words does not end the command.
+        "pkill -u $(id -u) -f weft-agent",
+        "pkill -u $(id -u $(cat f)) -f weft-agent",
+        "pkill -u `id -u` -f weft-agent",
     ] {
         assert_eq!(refused("tools/a.sh", line), 1, "{line}");
     }

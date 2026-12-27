@@ -6,13 +6,15 @@
 
 use std::collections::HashMap;
 use std::future::Future;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use tokio::sync::{Semaphore, SemaphorePermit, oneshot, watch};
+use tokio::sync::{oneshot, watch};
 use tokio::time::Instant;
-use weft_adapter_postgres::{Shares, on_one_connection};
+use weft_adapter_postgres::on_one_connection;
 use weft_domain::TeamId;
+
+use crate::loop_places::Places;
 
 /// How long after its start a pass is over. It starts a second into the minute, and one that ran into the next would have
 /// that one's checks left out: a second is left for what nobody can reckon.
@@ -24,34 +26,6 @@ const LOOK: Duration = Duration::from_secs(10);
 /// A check that takes production down asks the database this many times what a claim does, and nobody knows before it is
 /// made which one will: `database_trips_uptime_places_tests.rs` counts both.
 pub(crate) const TELLING: u32 = 12;
-
-/// How many connections a pass may have at once.
-#[derive(Debug, Clone)]
-pub(crate) struct UptimePlaces {
-    most: usize,
-    /// Served in the order asked.
-    free: Arc<Semaphore>,
-}
-
-impl UptimePlaces {
-    /// Two of the `connections` this control plane may open, and one where they are fewer than ten.
-    pub(crate) fn among(connections: u32) -> Self {
-        let most = if connections < 10 { 1 } else { 2 };
-        Self { most, free: Arc::new(Semaphore::new(most)) }
-    }
-
-    async fn place(&self) -> Option<SemaphorePermit<'_>> {
-        // Never closed, so a place always comes.
-        self.free.acquire().await.ok()
-    }
-}
-
-impl Default for UptimePlaces {
-    /// What a control plane has that is told nothing of its database.
-    fn default() -> Self {
-        Self::among(Shares::default().all())
-    }
-}
 
 /// How fast the database is in this pass, and what is still to be kept.
 #[derive(Debug, Clone, Copy, Default)]
@@ -152,7 +126,7 @@ pub(crate) fn each_team_in_turn<T>(due: Vec<T>, team: impl Fn(&T) -> &TeamId) ->
 /// One minute's pass, from its first read on.
 #[derive(Debug)]
 pub(crate) struct Pass {
-    places: UptimePlaces,
+    places: Places,
     began: Instant,
     line: Mutex<Line>,
     pace: watch::Sender<Pace>,
@@ -199,7 +173,7 @@ impl Drop for UnderWay<'_> {
 }
 
 impl Pass {
-    pub(crate) fn begin(places: &UptimePlaces, began: Instant) -> Self {
+    pub(crate) fn begin(places: &Places, began: Instant) -> Self {
         Self { places: places.clone(), began, line: Mutex::default(), pace: watch::Sender::default() }
     }
 
@@ -230,8 +204,7 @@ impl Pass {
 
     /// What `read` comes to, asked in one of the places.
     pub(crate) async fn read<T>(&self, read: impl Future<Output = T>) -> T {
-        let _place = self.places.place().await;
-        on_one_connection(read).await
+        self.places.ask(read).await
     }
 
     /// What `claim` comes to for one of `team`'s, asked in one of the places once its turn comes, or `None` with nothing
@@ -247,7 +220,7 @@ impl Pass {
             let place = self.places.place().await;
             // Looked at after the wait, which may have been long.
             let pace = *paces.borrow_and_update();
-            match pace.next(self.began.elapsed(), self.places.most) {
+            match pace.next(self.began.elapsed(), self.places.most()) {
                 Next::Starts => {
                     let (under_way, asked) = (UnderWay::begin(self, team), Instant::now());
                     let came_to = on_one_connection(claim).await;

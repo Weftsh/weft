@@ -64,7 +64,7 @@ fn past_its_namespace(file: &str, text: &str) -> Vec<String> {
         .zip(strip_hash_comments(text).lines())
         .filter(|(_, line)| {
             ["pkill", "pgrep"].iter().flat_map(|name| runs_of(line, name)).any(|(before, after)| {
-                let words = words(after);
+                let words = words(before, after);
                 // `pgrep -a` in a message is for a person, who sees what is whose.
                 let ends = by_command_line(&words).is_some_and(|pattern| pattern.is_none_or(&of_the_stack))
                     && !words.iter().any(|word| word == "-af");
@@ -94,8 +94,8 @@ fn runs_of<'a>(line: &'a str, name: &'a str) -> impl Iterator<Item = (&'a str, &
 
 /// Whether a line runs `pkill` on whole command lines with a pattern that does not start with `^`.
 fn ends_its_own_shell(line: &str) -> bool {
-    runs_of(line, "pkill").any(|(_, after)| {
-        by_command_line(&words(after)).is_some_and(|pattern| {
+    runs_of(line, "pkill").any(|(before, after)| {
+        by_command_line(&words(before, after)).is_some_and(|pattern| {
             !pattern.is_some_and(|pattern| pattern.trim_start_matches(['"', '\'']).starts_with('^'))
         })
     })
@@ -124,8 +124,10 @@ fn by_command_line(words: &[String]) -> Option<Option<&str>> {
     full.then_some(pattern)
 }
 
-/// The words up to the end of the command, without their quotes.
-fn words(text: &str) -> Vec<String> {
+/// The words after a program up to the end of its command, without their quotes. A substitution among them is part of its
+/// word; a backtick ends the command where one `before` it started it.
+fn words(before: &str, text: &str) -> Vec<String> {
+    let in_backticks = before.matches('`').count() % 2 == 1;
     let (mut words, mut word, mut quote) = (Vec::new(), String::new(), None);
     let mut chars = text.chars();
     while let Some(c) = chars.next() {
@@ -134,6 +136,22 @@ fn words(text: &str) -> Vec<String> {
             _ if quote == Some(c) => quote = None,
             _ if quote.is_some() => word.push(c),
             '"' | '\'' => quote = Some(c),
+            '$' | '<' if chars.as_str().starts_with('(') => {
+                word.push(c);
+                let mut open = 0_usize;
+                for c in chars.by_ref() {
+                    word.push(c);
+                    match c {
+                        '(' => open += 1,
+                        ')' => open = open.saturating_sub(1),
+                        _ => {}
+                    }
+                    if open == 0 {
+                        break;
+                    }
+                }
+            }
+            '`' if !in_backticks => word.extend(chars.by_ref().take_while(|c| *c != '`')),
             ';' | '|' | '&' | ')' | '`' => break,
             _ if c.is_whitespace() => words.push(std::mem::take(&mut word)),
             _ => word.push(c),
