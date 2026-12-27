@@ -71,16 +71,17 @@ const WAITING: [usize; 2] = [1, 20];
 const AGENT_CALLS: &[Call] = &[
     // Read only when a claim says that it changed (decision 0043): a claim that is held costs none of it.
     ("the routing table", (Method::Get, "/v1/agent/routes"), None, (2, 2), (2, 2)),
-    // Its look, its key's check, the switch for log lines, the heartbeat and the agent's release.
-    (HELD, CLAIM, None, (5, 5), (5, 5)),
+    // Its look, its key's check, the switch for log lines, the heartbeat and the agent's release: what is asked before it
+    // is held on one connection, and the rest on another.
+    (HELD, CLAIM, None, (5, 2), (5, 2)),
     // The fleet the release goes to.
-    (WHILE_ONE_GOES_OUT, CLAIM, Some(HELD), (1, 1), (1, 1)),
+    (WHILE_ONE_GOES_OUT, CLAIM, Some(HELD), (1, 0), (1, 0)),
     // Two reads say that the build is not its server's to take.
-    (WHILE_ONE_WAITS, CLAIM, Some(WHILE_ONE_GOES_OUT), (2, 2), (2, 2)),
+    (WHILE_ONE_WAITS, CLAIM, Some(WHILE_ONE_GOES_OUT), (2, 0), (2, 0)),
     // What the team's plan is.
-    (WHILE_ONE_WAITS_BILLED, CLAIM, Some(WHILE_ONE_WAITS), (1, 1), (1, 1)),
+    (WHILE_ONE_WAITS_BILLED, CLAIM, Some(WHILE_ONE_WAITS), (1, 0), (1, 0)),
     // Asked for background jobs beside the claim for work.
-    (DELIVERIES_HELD, DELIVERIES, None, (2, 2), (2, 2)),
+    (DELIVERIES_HELD, DELIVERIES, None, (2, 1), (2, 1)),
     // What became of each app's production.
     ("the apps' states", weft_contracts::APPS_ROUTE, None, (10, 7), (10, 7)),
     // A minute of each app's requests.

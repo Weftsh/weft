@@ -33,8 +33,9 @@ dns() { curl -s --noproxy '*' -XPOST http://127.0.0.1:4708/_stand-in/records -d 
 $W domains remove storefront www.storefront.example         # so a new project can take it
 dns '{"name":"www.storefront.example","cname":"cname.vercel-dns.com"}'
 VERCEL_TOKEN=$(cat $E/vercel-token) $W import vercel storefront --name shop6
+H=$(host shop6.weft.localhost)      # its free address, taken before the domain is verified
 $W deploy shop6 && ready shop6                               # step 1
-dns '{"name":"www.storefront.example","cname":"shop6.weft.localhost"}' && $W domains list shop6   # step 2, 20 s later
+dns '{"name":"www.storefront.example","cname":"'$H'"}' && $W domains list shop6   # step 2, 20 s later
 r www.storefront.example /
 ```
 

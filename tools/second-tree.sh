@@ -9,6 +9,8 @@
 # Only what cargo judges before it uses it is copied. A finished program (`target/debug/weft`) is not: `tools/e2e/up.sh`
 # starts it as it finds it, so it is there once somebody has built it in the new tree.
 set -euo pipefail
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 refuse() { echo "second-tree: $*" >&2; exit 1; }
 

@@ -12,6 +12,7 @@ use super::moves::ANSWER;
 use super::pool::{WITHIN, pool, server};
 use super::projects::weft;
 use super::spreads_roll::asked;
+use super::traffic::by_status;
 use crate::world::{TOKEN, Weft};
 
 /// The branch is deployed, built by the server its previews are placed on, and ready.
@@ -66,7 +67,11 @@ async fn every_request_was_answered(world: &mut Weft, before: String, after: Str
     let deadline = Instant::now() + WITHIN;
     // The requests go on past the change, for the last of them to be the new deployment's.
     while pool.answered.lock().unwrap().iter().filter(|answer| **answer == after).count() < 20 {
-        assert!(Instant::now() < deadline, "no request was answered {after:?}");
+        assert!(
+            Instant::now() < deadline,
+            "fewer than 20 were answered {after:?}: {}",
+            by_status(&pool.answered)
+        );
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     if let Some((stop, _)) = &pool.traffic {

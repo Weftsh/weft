@@ -12,8 +12,9 @@ every two seconds what each address answers for it and what the name server says
 
 ```sh
 $W projects create shop --repo acme/shop && $W deploy shop
-curl -s -H "Host: $(host shop.weft.localhost)" http://127.0.0.2/   # hello from shop
-dig +short @127.0.0.1 -p 5355 shop.weft.localhost         # 127.0.0.2
+H=$(host shop.weft.localhost)
+curl -s -H "Host: $H" http://127.0.0.2/   # hello from shop
+dig +short @127.0.0.1 -p 5355 $H         # 127.0.0.2
 kill -KILL $SRV_TWO_AGENT                                   # cut off: for a minute and more, nothing moves
 # start srv_two's agent again; once it reads online, stop the whole machine:
 kill -KILL $SRV_TWO_AGENT $SRV_TWO_ROUTER $(pgrep -P $SRV_TWO_AGENT pasta)

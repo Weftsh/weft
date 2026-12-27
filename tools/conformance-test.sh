@@ -28,6 +28,8 @@
 # Builds go to target/release (or CARGO_TARGET_DIR); logs to target/conformance/log. Needs git, python3, openssl, curl
 # and ss, and the network a server has (the corpus's repositories, nodejs.org, the npm registry).
 set -eEuo pipefail
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 U=${WEFT_CONFORMANCE_DIR:-$ROOT/target/conformance}
 SOURCES=$ROOT/tools/conformance/sources.tsv

@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use weft_adapter_fakes::{FakeBuckets, MemoryStore};
+use weft_adapter_postgres::without_a_place;
 use weft_adapter_s3::{S3Location, S3Store, Turn};
 use weft_application::Storage;
 use weft_domain::{BucketPlace, ObjectKey, TeamId};
@@ -106,10 +107,14 @@ impl ObjectStore for Opened {
     }
 
     async fn delete(&self, key: &ObjectKey) -> Result<(), StoreError> {
-        match self {
-            Self::S3(store) => store.delete(key).await,
-            Self::Fake(store) => store.delete(key).await,
-        }
+        // A claim that ends a deploy has its folder removed, and a bucket may take long.
+        without_a_place(async {
+            match self {
+                Self::S3(store) => store.delete(key).await,
+                Self::Fake(store) => store.delete(key).await,
+            }
+        })
+        .await
     }
 
     async fn list(&self, prefix: &str) -> Result<Vec<ObjectKey>, StoreError> {

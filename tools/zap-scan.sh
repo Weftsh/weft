@@ -16,6 +16,8 @@
 # the scan sends it reaches GitHub, a cloud or Vercel. Its ports (control plane :4780, router :8180) and folders are its
 # own, so the e2e stack can stay up beside it. Logs go to target/zap-scan/log. Needs git, python3, openssl, curl, ss.
 set -eEuo pipefail
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 # shellcheck source=tools/lib/e2e-stop.sh
 . "$ROOT/tools/lib/e2e-stop.sh"

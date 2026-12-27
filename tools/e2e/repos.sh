@@ -1,6 +1,8 @@
 #!/bin/bash
 # The repositories, as bare repos the agent clones through the GitHub stand-in (WEFT_GIT_BASE=http://127.0.0.1:4701).
 set -eu
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
 E=${WEFT_E2E:-/tmp/weft-e2e}
 rm -rf $E/git $E/work && mkdir -p $E/git/acme $E/work
 commit() { git -C "$1" add -A && git -C "$1" -c user.name=e2e -c user.email=e2e@example.com commit -qm "$2"; }

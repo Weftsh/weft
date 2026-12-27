@@ -3,8 +3,9 @@
 The stack and shop of flow 38, with its bypass token, from 02:27:57 to 02:28:00 UTC:
 
 ```sh
-node signin.cjs http://feature-who--shop.preview.weft.localhost/who octocat    # "octocat, checked, for 60 s"
-node signin.cjs http://feature-who--shop.preview.weft.localhost/who monalisa   # the control plane's "Not allowed"
+H=$(host feature-who--shop.preview.weft.localhost)
+node signin.cjs http://$H/who octocat    # "octocat, checked, for 60 s"
+node signin.cjs http://$H/who monalisa   # the control plane's "Not allowed"
 r feature-who--shop.preview.weft.localhost /who                                  # 401
 r feature-who--shop.preview.weft.localhost /who -H 'x-weft-protection-bypass: wbt_not_ours'    # 401
 r feature-who--shop.preview.weft.localhost "/who?token=wst_should_not_be_logged" -H "x-weft-protection-bypass: $BYPASS"   # 3 times

@@ -7,9 +7,11 @@ import os
 import re
 import sys
 import unittest
+from unittest import mock
 
 sys.dont_write_bytecode = True
-from release_publish_test import HEAVY, PUBLISH, REHEARSE, SUITES, WORKFLOW, Commands
+import release
+from release_publish_test import HEAVY, PUBLISH, REHEARSE, REPO, SUITES, WORKFLOW, Commands
 
 # As the first job of release.yml asks it since #365.
 TAKES = WORKFLOW + '      - run: bash tools/lib/release-walk.sh "$UNWALKED"\n'
@@ -179,6 +181,39 @@ class Publish(Walks):
         self.release()
         self.command(2, "publish", "--apply")
         self.starts(PUBLISH)
+
+
+class StartedByAHook(Walks):
+    """A commit hook names its own repository to all it starts, and git heeds that before the folder it runs in (#1550)."""
+
+    def test_the_callers_repository_is_left_alone_and_never_asked_for_the_commit(self):
+        self.recorded()
+        self.clone()
+        # A walk of another app than the release's: asked of this HEAD the answer would be that nobody walked it.
+        (self.here / "app.rs").write_text("two")
+        self.git("commit", "-qam", "Ours", at=self.here)
+        (self.here / "app.rs").write_text("staged")
+        self.git("add", "app.rs", at=self.here)
+        os.chdir(self.here)
+        at = self.here / ".git"
+        kept = lambda: [self.git("for-each-ref", at=self.here), *((at / name).read_bytes() for name in ("HEAD", "index", "config"))]
+        before = kept()
+        os.environ.update({"GIT_DIR": str(at), "GIT_INDEX_FILE": str(at / "index")})
+        names = set(self.git("rev-parse", "--local-env-vars").split())
+
+        with release.of_its_own() as folder:
+            self.assertTrue((folder / ".git/HEAD").is_file())
+            self.assertEqual({line.split("=")[0] for line in release.ask("env", cwd=folder).splitlines()} & names, set())
+        with mock.patch.object(release.subprocess, "Popen", wraps=release.subprocess.Popen) as started:
+            self.assertEqual(release.not_mains(self.tip), [])
+            self.assertEqual(release.walked_by_hand(self.tip), WALKED)
+            self.assertEqual(release.unwalked(REPO, mock.Mock(version="0.1.16", unwalked=""), self.tip), "")
+        there = [call for call in started.call_args_list if call.kwargs["cwd"]]
+        scripts = {os.path.basename(part) for call in there for part in call.args[0] if part.endswith(".sh")}
+        self.assertEqual(scripts, {"release-commit.sh", "walked.sh", "release-walk.sh"})
+        for call in there:
+            self.assertEqual(set(call.kwargs["env"]) & names, set(), call.args[0])
+        self.assertEqual(kept(), before)
 
 
 if __name__ == "__main__":

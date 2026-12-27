@@ -11,6 +11,7 @@ use weft_ports::{MoveStore, ServerStore};
 use super::builds::ask;
 use super::pool::{WITHIN, everyone_calls_in, join, pool, server, watch};
 use super::projects::weft;
+use super::traffic::by_status;
 use crate::world::{TOKEN, Weft};
 
 /// shop's production, as browsers ask for it, and what it answers there.
@@ -123,7 +124,7 @@ async fn stop_requests(world: &mut Weft) {
     let enough = pool.answered.lock().unwrap().len() + 20;
     let deadline = Instant::now() + WITHIN;
     while pool.answered.lock().unwrap().len() < enough {
-        assert!(Instant::now() < deadline, "requests stopped being answered");
+        assert!(Instant::now() < deadline, "requests stopped being answered: {}", by_status(&pool.answered));
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     stop.store(true, Ordering::SeqCst);

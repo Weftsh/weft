@@ -9,14 +9,15 @@ WEFT_PUBLIC_URL=https://localhost:4443 tools/e2e/up.sh && source tools/e2e/env.s
 node tools/e2e/https.mjs &                              # https://localhost:4443 to the control plane on :4700
 grep 'previews at' /tmp/weft-e2e/cp.log                 # whether previews share a site with the apps or the dashboard
 $W projects create shop --repo acme/shop && $W deploy shop --branch feature/login && ready shop
-tools/e2e/cert.sh feature-login--shop.preview.weft.localhost && tools/e2e/cert.sh evil.preview.weft.localhost
+H=$(host feature-login--shop.preview.weft.localhost)
+tools/e2e/cert.sh $H && tools/e2e/cert.sh evil.preview.weft.localhost
 pkill -x weft-router; cd /tmp/weft-e2e && WEFT_ROUTER_TLS_LISTEN=127.0.0.1:8443 WEFT_ROUTER_SCHEME=https \
   WEFT_ACME_DIRECTORY=http://127.0.0.1:9/directory WEFT_DATA_DIR=$PWD/data-a WEFT_ROUTER_LISTEN=127.0.0.1:8080 \
   nohup ~/weft/target/debug/weft-router >> router-a.log 2>&1 &
 ```
 
 In Chrome (certificate errors allowed, as the stack's authority is its own): sign in to the dashboard at
-https://localhost:4443 and read its cookie; open https://feature-login--shop.preview.weft.localhost:8443/, and read
+https://localhost:4443 and read its cookie; open https://$H:8443/ (`echo $H` says it), and read
 each Cookie header Chrome sends it. In a second browser, open https://evil.preview.weft.localhost:8443/ and set
 `document.cookie` to the first browser's preview session with `Domain=preview.weft.localhost`, under the plain name and
 the `__Host-` one; then open the preview. Plant the dashboard's session as `weft_session` on `localhost` and open the
