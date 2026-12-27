@@ -51,13 +51,13 @@ const WAITING: [usize; 2] = [1, 20];
 /// until #1102.
 ///
 /// Of what a held claim costs, one statement is its look, one its key's check and one the switch for log lines. The other
-/// seven are the heartbeat and the agent's release, which #1062 makes one statement each. While a
+/// three are the heartbeat, the agent's release and, as that goes out in stages here, the fleet it goes to. While a
 /// build waits that is not its server's to take, two reads more say so, and a third what the team's plan is.
 const AGENT_CALLS: [Call; 13] = [
     ("the routing table", (Method::Get, "/v1/agent/routes"), (2, 2), (2, 2)),
-    ("a held claim", CLAIM, (10, 8), (10, 8)),
-    (WHILE_ONE_WAITS, CLAIM, (12, 10), (12, 10)),
-    (WHILE_ONE_WAITS_BILLED, CLAIM, (13, 11), (13, 11)),
+    ("a held claim", CLAIM, (6, 6), (6, 6)),
+    (WHILE_ONE_WAITS, CLAIM, (8, 8), (8, 8)),
+    (WHILE_ONE_WAITS_BILLED, CLAIM, (9, 9), (9, 9)),
     ("a held deliveries claim", DELIVERIES, (2, 2), (2, 2)),
     ("the apps' states", weft_contracts::APPS_ROUTE, (10, 7), (10, 7)),
     ("metrics", (Method::Post, "/v1/agent/metrics"), (7, 5), (7, 5)),
@@ -71,7 +71,7 @@ const AGENT_CALLS: [Call; 13] = [
 
 /// What an idle server's turn costs, statements and pings together: it reads its table, and has a claim and a deliveries
 /// claim held until they run out.
-const IDLE_TURN: usize = 26;
+const IDLE_TURN: usize = 20;
 
 /// The routes that need no number, and why.
 const NOT_REPEATED: [(Route, &str); 8] = [

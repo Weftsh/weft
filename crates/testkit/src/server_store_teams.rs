@@ -1,7 +1,8 @@
-//! The `ServerStore` contract's case on where one team's apps are placed: whose server it is decides, never whose app.
+//! The `ServerStore` contract's cases on whose a server is: the team's whose agent called first, which one call alone
+//! did, and where one team's apps are placed: whose server it is decides, never whose app.
 
-use weft_domain::{EnvTarget, Timestamp};
-use weft_ports::ServerStore;
+use weft_domain::{AgentReport, EnvTarget, Timestamp};
+use weft_ports::{Heartbeat, ServerStore};
 
 use super::{ours, placement, seen, server, team};
 
@@ -34,4 +35,37 @@ pub async fn lists_the_placements_on_a_teams_own_servers_alone(store: &impl Serv
     let others = [first, preview, last];
     assert_eq!(store.placements_in(&theirs).await.unwrap(), others, "whoever else has an app of the project");
     assert_eq!(store.placements_in(&team("team_c")).await.unwrap(), [], "a team with nothing");
+}
+
+/// `specs/tla/FirstCall.tla`: a call at the same millisecond as the first is not one, nor is that of a server its team
+/// buried, and another team's says nothing but that it is.
+pub async fn says_of_one_call_alone_that_it_was_a_servers_first(store: &impl ServerStore) {
+    let (report, theirs) = (AgentReport::new("0.1.0", None), team("team_b"));
+    let at = Timestamp::from_millis(5);
+    let call =
+        async |id: &str, of: &weft_domain::TeamId| store.called(&server(id), of, &report, at).await.unwrap();
+    assert_eq!(call("srv_1", &ours()).await, Heartbeat::First);
+    assert_eq!(call("srv_1", &ours()).await, Heartbeat::Again);
+    let before = store.list(&ours()).await.unwrap();
+    let newer = AgentReport::new("6.6.6", Some(1));
+    let refused = store.called(&server("srv_1"), &theirs, &newer, Timestamp::from_millis(9)).await.unwrap();
+    assert_eq!(refused, Heartbeat::AnotherTeams);
+    assert_eq!((store.list(&ours()).await.unwrap(), store.list(&theirs).await.unwrap()), (before, vec![]));
+    assert_eq!(call("srv_2", &theirs).await, Heartbeat::First, "each server has its own");
+    assert!(store.bury(&server("srv_3"), &ours(), at).await.unwrap());
+    assert_eq!(call("srv_3", &ours()).await, Heartbeat::Again, "its record was there");
+}
+
+pub async fn says_first_to_one_of_many_calls_at_once(store: &impl ServerStore) {
+    let (report, at) = (AgentReport::new("0.1.0", None), Timestamp::from_millis(5));
+    for n in 0..10 {
+        let id = server(&format!("srv_{n}"));
+        let of = [ours(), team("team_b")];
+        let calls = (0..8).map(|i| store.called(&id, &of[i % 2], &report, at)).collect();
+        let answers: Vec<Heartbeat> =
+            crate::all_at_once(calls).await.into_iter().map(|answer| answer.unwrap()).collect();
+        let count = |what| answers.iter().filter(|answer| **answer == what).count();
+        let each = [Heartbeat::First, Heartbeat::Again, Heartbeat::AnotherTeams].map(count);
+        assert_eq!(each, [1, 3, 4], "one is the first, and its team's the others: {answers:?}");
+    }
 }

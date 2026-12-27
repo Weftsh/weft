@@ -158,7 +158,7 @@ pub use runtime::{
 };
 pub use sealed::{SealedAt, SealedKind, SealedStoreError, SealedValue, SealedValues};
 pub use secrets::{KeyId, MessageAuth, OpenError, Sealer, SshKeyPair, SshKeys, Tokens};
-pub use servers::{KeySeen, ServerStore, ServerStoreError};
+pub use servers::{Heartbeat, KeySeen, ServerStore, ServerStoreError};
 pub use share_links::{ShareLinkStore, ShareLinkStoreError};
 pub use signatures::{SignatureCheck, Signer};
 pub use source::{Fetched, Source, SourceError};

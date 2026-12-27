@@ -125,6 +125,35 @@ pub async fn keeps_one_of_two_saves_from_the_same_read(store: &impl RolloutStore
     assert_eq!(current, saves[kept[0]]);
 }
 
+/// Each save takes the place of a rollout and of the server it holds: a read beside it finds the two of one save.
+pub async fn reads_a_rollout_and_its_servers_of_one_moment(store: &impl RolloutStore) {
+    let of = |n: u64| {
+        let mut rollout = Rollout::new(format!("1.4.{n}"), 500 + n);
+        rollout.took((&server(&format!("srv_{n}")), &team("team_a")), "1.3.0", 600 + n);
+        rollout
+    };
+    let mut revision = store.save(&of(0), None).await.unwrap().unwrap();
+    for n in 1..=50 {
+        let next = of(n);
+        let save = async {
+            revision = store.save(&next, Some(revision)).await.unwrap().unwrap();
+            Vec::new()
+        };
+        let read = async {
+            let mut read = Vec::new();
+            for _ in 0..4 {
+                read.push(store.current().await.unwrap().unwrap().0);
+            }
+            read
+        };
+        let both: Vec<std::pin::Pin<Box<dyn Future<Output = Vec<Rollout>> + '_>>> =
+            vec![Box::pin(read), Box::pin(save)];
+        for found in crate::all_at_once(both).await.into_iter().flatten() {
+            assert!([of(n - 1), of(n)].contains(&found), "of two saves: {found:?}");
+        }
+    }
+}
+
 /// A server's word of why it could not run the release, and the rollout it halts.
 pub async fn takes_text_whatever_a_program_put_in_it(store: &impl RolloutStore) {
     let mut rollout = Rollout::new("1.4.0", 500);
@@ -148,7 +177,7 @@ macro_rules! rollout_store_contract {
                 takes_text_whatever_a_program_put_in_it, keeps_when_a_rollout_finished_until_another_starts,
                 keeps_when_a_server_first_called_in_on_the_release, refuses_a_save_from_a_stale_read,
                 keeps_only_the_servers_the_saved_rollout_holds,
-                keeps_one_of_two_saves_from_the_same_read);
+                keeps_one_of_two_saves_from_the_same_read, reads_a_rollout_and_its_servers_of_one_moment);
         }
     };
     ($make:expr) => {
@@ -160,7 +189,7 @@ macro_rules! rollout_store_contract {
                 takes_text_whatever_a_program_put_in_it, keeps_when_a_rollout_finished_until_another_starts,
                 keeps_when_a_server_first_called_in_on_the_release, refuses_a_save_from_a_stale_read,
                 keeps_only_the_servers_the_saved_rollout_holds,
-                keeps_one_of_two_saves_from_the_same_read);
+                keeps_one_of_two_saves_from_the_same_read, reads_a_rollout_and_its_servers_of_one_moment);
         }
     };
 }

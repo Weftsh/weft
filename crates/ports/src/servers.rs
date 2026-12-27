@@ -17,6 +17,17 @@ pub enum ServerStoreError {
     Unavailable(String),
 }
 
+/// What an agent's call for a server came to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Heartbeat {
+    /// Its server had no record: this call made it.
+    First,
+    /// Its server has called before, or was buried before it ever did.
+    Again,
+    /// The server is another team's: nothing was written.
+    AnotherTeams,
+}
+
 /// What the caller of `swap_key` saw a connection hold.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeySeen<'a> {
@@ -29,10 +40,11 @@ pub enum KeySeen<'a> {
 
 /// Servers, by id, each a team's (decision 0041).
 ///
-/// - `seen` records an agent's call for a server of `team`: a new server is added as that team's, a known
+/// - `called` records an agent's call for a server of `team`: a new server is added as that team's, a known
 ///   one of that team gets its version, memory, address and last contact updated (its first contact is kept). A known
-///   server of another team is left as it is, and `seen` says `false`: an agent never takes over another
-///   team's server. While its agent says the team's bucket does not answer it, the store keeps the time of the first
+///   server of another team is left as it is, and `called` says so: an agent never takes over another
+///   team's server. Of calls made at once one alone is the server's first (`specs/tla/FirstCall.tla`). `seen` is the same
+///   and says only whether the server is the team's. While its agent says the team's bucket does not answer it, the store keeps the time of the first
 ///   call that said so, with the last call's reason; a call that does not say so forgets it (decision 0169).
 /// - `list` returns a team's servers, sorted by id. `fleet` returns every team's servers that called in at
 ///   `since` or later and are not retired, sorted by id: what an agent rollout counts (decision 0069), and only the
@@ -84,13 +96,23 @@ pub enum KeySeen<'a> {
 /// - How much memory a placed app has set aside changes as a deploy is handed out, in the same store: `FigureStore`.
 /// - What a server's team was last told of it changes with the word that tells it: `TellsOfServers`.
 pub trait ServerStore: FigureStore {
+    fn called(
+        &self,
+        server: &ServerId,
+        team: &TeamId,
+        report: &AgentReport,
+        now: Timestamp,
+    ) -> impl Future<Output = Result<Heartbeat, ServerStoreError>> + Send;
+
     fn seen(
         &self,
         server: &ServerId,
         team: &TeamId,
         report: &AgentReport,
         now: Timestamp,
-    ) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
+    ) -> impl Future<Output = Result<bool, ServerStoreError>> + Send {
+        async move { Ok(self.called(server, team, report, now).await? != Heartbeat::AnotherTeams) }
+    }
 
     fn list(&self, team: &TeamId)
     -> impl Future<Output = Result<Vec<ServerRecord>, ServerStoreError>> + Send;
