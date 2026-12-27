@@ -170,10 +170,20 @@ def newer_in_source(source: str, tree: ast.AST) -> list[tuple[int, str]]:
     # The innermost open bracket at each token, by the position `ast` gives (columns in UTF-8 bytes).
     inside: dict[tuple[int, int], str] = {}
     fstrings: list[FString] = []
+    # Last two tokens: a gap after `!r` / `!s` / `!a` before `}` or `:` is PEP 701 (3.9 wants them tight).
+    before: list[tokenize.TokenInfo] = []
     for token in tokenize.generate_tokens(io.StringIO(source).readline):
         row, column = token.start
         if row <= len(lines):
             inside[(row, len(lines[row - 1][:column].encode()))] = brackets[-1] if brackets else ""
+        if (
+            fstrings
+            and len(before) == 2
+            and before[0].string == "!"
+            and (before[1].end != token.start or token.string not in ("}", ":"))
+        ):
+            found.append((row, FSTRING_MESSAGE))
+        before = [*before[-1:], token]
         if token.type == tokenize.OP and token.string in ("(", "[", "{"):
             brackets.append(token.string)
         elif token.type == tokenize.OP and token.string in (")", "]", "}") and brackets:
