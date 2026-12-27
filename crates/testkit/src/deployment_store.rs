@@ -330,9 +330,14 @@ pub async fn says_which_of_the_revisions_named_are_a_projects(store: &impl Deplo
     for (id, of) in [("rev_1", "prj_a"), ("rev_2", "prj_a"), ("rev_3", "prj_b")] {
         store.add_revision(revision(id, of, RevisionStatus::Ready, 1)).await.unwrap();
     }
-    let named = ["rev_1", "rev_3", "rev_9"].map(rev).into();
-    assert_eq!(store.known(&project("prj_a"), &named).await.unwrap(), [rev("rev_1")].into());
-    assert!(store.known(&project("prj_a"), &std::collections::BTreeSet::new()).await.unwrap().is_empty());
+    let pair = |(of, id): (&str, &str)| (project(of), rev(id));
+    let (first, third) = (("prj_a", "rev_1"), ("prj_b", "rev_3"));
+    // Each of these is there, but under the other's project: only as a pair is it told that they do not belong together.
+    let crossed = [("prj_a", "rev_3"), ("prj_b", "rev_1")];
+    let named = [first, third, crossed[0], crossed[1], ("prj_a", "rev_9"), ("prj_z", "rev_2")];
+    let known = store.known(&named.map(pair).into()).await.unwrap();
+    assert_eq!(known, [first, third].map(pair).into());
+    assert!(store.known(&[].into()).await.unwrap().is_empty());
 }
 
 pub async fn says_which_of_the_revisions_named_are_building(store: &impl DeploymentStore) {

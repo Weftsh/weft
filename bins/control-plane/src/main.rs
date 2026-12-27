@@ -322,7 +322,7 @@ async fn serve<S: Stores>(
             loops.start(name, weft_control_plane::posthog_logs::send_on(kept, posthog));
         }
     }
-    let mut name_server = publish_names(&state, config, &mut loops).await?;
+    let mut name_server = publish_names(&state, config, env, &mut loops).await?;
     let changes = state.changes.clone();
     let (stopped, how) = tokio::sync::oneshot::channel();
     let stopping = async move {

@@ -126,6 +126,18 @@ Feature: The dashboard: a project's deployments
     And I do not see "the database did not answer"
     And the page never had two of the "deployments list" on their way
 
+  Scenario: A deploy read between its build and production moving is shown in production, without loading the page again
+    Given the team has a project "quay" from "acme/quay"
+    And a server is connected
+    And "quay" is building "main"
+    And "quay" is read as ready before production has moved
+    When I open the project "quay" signed in as "octocat"
+    Then the newest deployment is of "main" and "building"
+    When a server builds every waiting deployment
+    Then the newest deployment is of "main" and "ready"
+    When production has moved
+    Then the newest deployment serves production
+
   Scenario: A list of deployments refused at first is asked for again, and shown when it comes
     Given the team has a project "tide" from "acme/tide"
     And "tide" has two ready deployments of "main"

@@ -219,7 +219,7 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
             if !made.iter().any(|r| &r.id == revision && !r.gone(&alias)) {
                 return Ok(());
             }
-            let newer = made.iter().take_while(|r| Some(&r.id) != alias.current()).any(|r| &r.id == revision);
+            let newer = made.iter().take_while(|r| !alias.ends_newer(&r.id)).any(|r| &r.id == revision);
             if !alias.promote_finished(revision, RevisionStatus::Ready, newer, read)? {
                 return Ok(());
             }

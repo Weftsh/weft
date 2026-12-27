@@ -91,7 +91,7 @@ starts tests "$@" || exit 2
 [ "$mode" = record ] || [ "$walked" -ne 0 ] || whole sh "$WALK/walked.sh" write || exit 1
 [ "$mode" != steps ] || exit "$walked"
 if [ "$mode" = check ]; then
-  node "$WALK/compare.mjs" "$RECORDED" "$OUT" || { echo "read what differs: some of it can be what else was walked at the time; if it is meant, tools/walk.sh record"; exit 1; }
+  node "$WALK/compare.mjs" "$RECORDED" "$OUT" || { echo "read what differs: from a recording of another kind of machine some of it can be the machine's; if it is meant, tools/walk.sh record"; exit 1; }
   exit "$walked"
 fi
 # An area that ended before it wrote anything down is not among what is read here: the walk itself says so.

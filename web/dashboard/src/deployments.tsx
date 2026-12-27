@@ -8,7 +8,7 @@
 // the preview (`remove-preview.tsx`); what went with it stays in the list, and says who removed it (decision 0258).
 // Moving production carries `data-agent-confirm`, so a browser agent leaves it to a person (decision 0042). "Deploy a
 // branch" opens its form above the list (most deploys come from a push or `weft deploy`). The list is read again
-// every two seconds while a build is running, and every half minute while an app is idle or waking; one that cannot be
+// every two seconds until a build is over and live, and every half minute while an app is idle or waking; one that cannot be
 // read again stays, and says that it is old.
 
 import { call, type Deployment, type Project } from "@weft/sdk";
@@ -177,9 +177,10 @@ function Row({ name, deployment, oldSince, address, isPrivate, openAtFirst = fal
 }
 
 /** How long until the list is read again. An idle app's "freezes in" counts down, a waking one is soon running, and a
- * build production waits for ends: read again while any is shown, sooner while one is building or no list has come. */
+ * build production waits for ends: read again while any is shown, sooner while one is building or still to go live once
+ * built (`specs/tla/GoingLive.tla`), or no list has come. */
 function untilNext(list: readonly Deployment[] | undefined): number | undefined {
-  if (!list || list.some((d) => d.status === "building")) return 2000;
+  if (!list || list.some((d) => d.status === "building" || d.going_live)) return 2000;
   const settling = (d: Deployment) =>
     d.app?.state === "idle" || d.app?.state === "waking" || d.moving_over !== undefined;
   return list.some(settling) ? 30_000 : undefined;

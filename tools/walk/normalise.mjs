@@ -48,6 +48,8 @@ const RULES = [
   [/<ago> {2,}/g, "<ago>  "],
   [/\b(Max-Age=)\d+/g, "$1<n>"],
   [/\b(retry-after: )\d+/g, "$1<n>"],
+  // How long the control plane says an answer took (timing.rs); how many statements it ran is an answer, and stays.
+  [/(\bserver-timing: total;dur=)\d+\.\d(, db;dur=)\d+\.\d(?=;desc="\d+ statements")/g, "$1<n>$2<n>"],
   [/\b\d+(\.\d+)?\s?(ms|µs)\b/g, "<n> ms"],
   [/\b\d+(\.\d+)?\s?s\b/g, "<n> s"],
   [/\b\d+(\.\d+)? seconds?\b/g, "<n> seconds"],

@@ -32,7 +32,7 @@ export const buttons = (page, within = "body") =>
         .map(({ el, at }) => {
           const name = (el.getAttribute("aria-label") ?? el.labels?.[0]?.innerText ?? el.innerText ?? "").trim().replace(/\s+/g, " ") || "(no name)";
           count[name] = (count[name] ?? 0) + 1;
-          return { at, name, nth: count[name], choice: /^(checkbox|radio|switch)$/.test(el.getAttribute("role") ?? el.type), off: el.disabled || el.getAttribute("aria-disabled") === "true", reachable: el.tabIndex >= 0 || el.type === "radio" || Boolean(el.closest("[role=radiogroup]")?.querySelector('[tabindex="0"]')), agent: el.closest("[data-agent-confirm]")?.getAttribute("data-agent-confirm") ?? null };
+          return { at, name, nth: count[name], choice: /^(checkbox|radio|switch)$/.test(el.getAttribute("role") ?? el.type), off: el.disabled || el.getAttribute("aria-disabled") === "true", reachable: el.tabIndex >= 0 || el.type === "radio" || Boolean(el.closest("[role=radiogroup]")?.querySelector('[tabindex="0"]')), agent: el.closest("[data-agent-confirm]")?.getAttribute("data-agent-confirm") ?? null, row: el.closest("li[aria-label]")?.getAttribute("aria-label") ?? null };
         });
     },
     [BUTTONS, within],
@@ -192,12 +192,13 @@ export async function every(name, at, opened, wanted = () => true) {
   return { said: [name, ...told(ways[0].results, ways[1].results)], broken: ways.flatMap((w) => w.broken) };
 }
 /** The buttons in the page's order, but for rows that each are one server's, token's or webhook's: a page lists those by
- * ids made up for the run, so they come in the order of what they say. */
+ * ids made up for the run, so they come in the order of what they say. A button whose own name has no id ("Details" of a
+ * server's install) is of the row it stands in, where that is named by one. */
 function inOrder(results) {
   const [out, rows] = [[], new Map()];
   const end = () => (out.push(...[...rows.values()].map((row) => [normalise(JSON.stringify(row.map(({ button, said }) => [button.name, said]))), row]).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).flatMap(([, row]) => row)), rows.clear());
   for (const one of results) {
-    const id = /\b(?:srv|tok|whook)_[a-z0-9]{16}\b/.exec(one.button.name)?.[0];
+    const id = /\b(?:srv|tok|whook)_[a-z0-9]{16}\b/.exec(`${one.button.name} ${one.button.row ?? ""}`)?.[0];
     if (!id) (end(), out.push(one));
     else if (rows.has(id)) rows.get(id).push(one);
     else rows.set(id, [one]);
@@ -205,12 +206,15 @@ function inOrder(results) {
   end();
   return out;
 }
-/** What came of each button by mouse, and what of it was otherwise by keyboard: `{ button, said }` each. */
+/** What came of each button by mouse, and what of it was otherwise by keyboard: `{ button, said }` each. Buttons of one name
+ * are numbered as they are written down here: `nth` is the page's order, which made-up ids decide. */
 export function told(mouse, keyboard) {
-  const said = [];
+  const [said, count] = [[], new Map()];
   inOrder(mouse).forEach(({ button, said: by }) => {
     const other = keyboard.find((r) => named(r.button) === named(button))?.said ?? ["is not there"];
-    said.push(`  "${button.name}"${button.nth > 1 ? ` (${button.nth})` : ""}${button.agent ? ` [a person's: ${button.agent}]` : ""}`);
+    const number = (count.get(button.name) ?? 0) + 1;
+    count.set(button.name, number);
+    said.push(`  "${button.name}"${number > 1 ? ` (${number})` : ""}${button.agent ? ` [a person's: ${button.agent}]` : ""}`);
     said.push(...by.map((line) => `    ${line}`));
     // How long ago a thing was is another by the time it is pressed again.
     if (normalise(other.join("\n")) === normalise(by.join("\n"))) said.push("    and the same by keyboard");

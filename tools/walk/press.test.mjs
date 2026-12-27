@@ -10,7 +10,7 @@ import test, { after } from "node:test";
 const out = fs.mkdtempSync(path.join(os.tmpdir(), "walk-press-"));
 after(() => fs.rmSync(out, { recursive: true, force: true }));
 Object.assign(process.env, { WALK_OUT: path.join(out, "walk"), WEFT_E2E: path.join(out, "e2e") });
-const { caught, named, pressed, timeless, told } = await import("./press.mjs");
+const { buttons, caught, named, pressed, timeless, told } = await import("./press.mjs");
 const { close, person } = await import("./browser.mjs");
 const { normalise } = await import("./normalise.mjs");
 const button = (name, said, nth = 1) => ({ button: { name, nth, reachable: true }, said: [said] });
@@ -36,6 +36,33 @@ test("a server's buttons stay together and in their order, and the page's others
   assert.equal(said, normalise(told(other, other).join("\n")));
   assert.deepEqual(said.match(/(?<=^ {2}").*(?=")/gm), ["Add a server", "Server srv_<id> Online Details", "Diagnose srv_<id>", "Server srv_<id> Step 2 of 4 Details", "Diagnose srv_<id>", "On"]);
   assert.match(said, /downloads Online[^]*downloads Step 2 of 4/);
+});
+test("a button whose name has no id is of the server's row it stands in, and one that stands in none, or in a row of no id, stays where it was", async () => {
+  const row = (id, ...names) => `<li aria-label="srv_${id}">${names.map((name) => `<button>${name.replace("srv_", `srv_${id}`)}</button>`).join("")}</li>`;
+  const [placed, installing] = [["Change what srv_ takes", "Diagnose srv_"], ["Install runtime Step 2 of 4 7m 54s Details", "Diagnose srv_"]];
+  const page = await person();
+  const read = async (...rows) => {
+    await page.setContent(`<button>Add a server</button><ul>${rows.join("")}</ul><ul><li aria-label="Zebra"><button>Zebra</button></li><li><button>Apple</button></li></ul>`);
+    const all = (await buttons(page)).map((b) => ({ button: b, said: ["shows: Hide"] }));
+    return normalise(told(all, all).join("\n"));
+  };
+  try {
+    const said = await read(row(LOW, ...installing), row(HIGH, ...placed));
+    assert.equal(said, await read(row(LOW, ...placed), row(HIGH, ...installing)));
+    assert.deepEqual(said.match(/(?<=^ {2}").*(?=")/gm), ["Add a server", "Change what srv_<id> takes", "Diagnose srv_<id>", "Install runtime Step 2 of 4 <a while> Details", "Diagnose srv_<id>", "Zebra", "Apple"]);
+  } finally {
+    await close();
+  }
+});
+test("two rows that each have a button of one name number it in the order they are written down in, whichever id came first", () => {
+  const row = (id, does, nth) => [button(`${does} srv_${id}`, "shows: Hide"), { button: { name: "Details", nth, reachable: true, row: `srv_${id}` }, said: [`shows: to ${does}`] }];
+  const page = (first, second) => [button("Details", "shows: the page's own"), ...row(LOW, first, 2), ...row(HIGH, second, 3)];
+  const [one, other] = [page("Diagnose", "Remove"), page("Remove", "Diagnose")];
+  const said = normalise(told(one, one).join("\n"));
+  assert.equal(said, normalise(told(other, other).join("\n")));
+  assert.deepEqual(said.match(/^ {2}".*/gm).map((line) => line.trim()), ['"Details"', '"Diagnose srv_<id>"', '"Details" (2)', '"Remove srv_<id>"', '"Details" (3)']);
+  // By keyboard it is still the same button that is looked up, not the one that has the number written down.
+  assert.ok(!said.includes("by keyboard shows"), said);
 });
 test("a button does the same by keyboard though a clock went on meanwhile, and otherwise when it does", () => {
   const by = (said) => [button("Details", said)];

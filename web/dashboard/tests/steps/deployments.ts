@@ -3,6 +3,7 @@
 // a build prints as an agent sends its lines (`POST /v1/agent/logs`, the process `build`).
 
 import { assertNoHorizontalOverflow, watchPage, type PageHealth } from "@weft/guardrails";
+import type { Deployment, Project } from "@weft/sdk";
 import { expect, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
@@ -151,6 +152,39 @@ Then("I am on the servers page", async ({ page }) => {
 
 When("a server builds every waiting deployment", async ({ request }) => {
   expect(await buildEverything(request)).toBeGreaterThan(0);
+});
+
+/** The pages on which production is still to move, as the scenario has it. */
+const yetToMove = new WeakSet<Page>();
+
+/** Until `production has moved`, each list that has the newest deployment of `name` in production is put as one read
+ * between the store keeping its build and production moving to it (`deployment_tests.rs` in the control plane holds what
+ * the API says then). The scenario ends it, not the page's next read: a slow machine may look after that one. */
+Given("{string} is read as ready before production has moved", async ({ page }, name: string) => {
+  const before = (live: Deployment) => ({ ...live, production: false, going_live: true });
+  yetToMove.add(page);
+  await page.route(`**/v1/projects/${name}/deployments`, async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const response = await route.fetch();
+    const [newest, ...others] = response.ok() ? ((await response.json()) as Deployment[]) : [];
+    if (!newest?.production || !yetToMove.has(page)) return route.fulfill({ response });
+    return route.fulfill({ response, json: [before(newest), ...others] });
+  });
+  await page.route("**/v1/projects", async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const response = await route.fetch();
+    const all = response.ok() ? ((await response.json()) as Project[]) : [];
+    const live = all.find((project) => project.name === name)?.production;
+    if (!live || !yetToMove.has(page)) return route.fulfill({ response });
+    const json = all.map(({ production, ...project }) =>
+      project.name === name ? { ...project, newest: before(live) } : { ...project, production },
+    );
+    return route.fulfill({ response, json });
+  });
+});
+
+When("production has moved", ({ page }) => {
+  yetToMove.delete(page);
 });
 
 When("I roll back production", async ({ page }) => {

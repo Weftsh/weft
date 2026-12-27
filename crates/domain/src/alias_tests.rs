@@ -164,6 +164,13 @@ fn leaves_a_person_the_builds_they_passed_over() {
     let many = alias.passing_over((0..200).map(rev));
     assert_eq!(many.passed_over().len(), MOST_PASSED_OVER);
     assert_eq!(many.passed_over().first(), Some(&rev(0)), "the newest are kept");
+    let ends: Vec<_> = (0..200).filter(|n| many.ends_newer(&rev(*n))).collect();
+    assert_eq!(ends, [3, 49], "production serves the one, and what is older than the other may be forgotten");
+    let few = many.passing_over([rev(5), rev(4)]);
+    assert!(
+        !few.ends_newer(&rev(4)),
+        "none is forgotten: an older one still building goes live once it is ready"
+    );
 }
 
 #[derive(Debug, Clone)]

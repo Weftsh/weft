@@ -51,6 +51,8 @@ await step("production is open to everyone, and a branch's preview asks who is t
   first = await deploy(P);
   await quietly(() => ask("http://127.0.0.1:4701/_pulls?repo=acme/desk&branch=feature/login&number=7", { method: "POST" }));
   const branch = await deploy(P, ["--branch", "feature/login"]);
+  // Its server says what `GET /` answered a moment after it is ready.
+  await until("the preview's smoke test", async () => (await weft("--json projects get desk", { code: 0 })).json().newest?.smoke);
   host = hostOf((await weft("--json projects get desk", { code: 0 })).json().url ?? `http://${host}`);
   if (branch.url) preview = hostOf(branch.url);
   await serves(host, "/", (a) => a.status === 200 && a.text.includes("greeting live"));

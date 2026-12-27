@@ -733,7 +733,7 @@ $   (as da-own)
 < 200
 <   cache-control: no-store
 <   content-type: application/json
-<   server-timing: total;dur=3.7, db;dur=1.7;desc="3 statements"
+<   server-timing: total;dur=<n>, db;dur=<n>;desc="3 statements"
 <   x-content-type-options: nosniff
   {
    "id": "prj_<id>",

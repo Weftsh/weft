@@ -93,6 +93,9 @@ impl Following {
                     "building" => {
                         Standing::Working(text(&mine, "waits").unwrap_or_else(|| "building".to_owned()))
                     }
+                    _ if mine.get("going_live") == Some(&Value::Bool(true)) => {
+                        Standing::Working("going live".to_owned())
+                    }
                     _ => Standing::Ended { answer: mine, failed: status == "failed" },
                 })
             }
