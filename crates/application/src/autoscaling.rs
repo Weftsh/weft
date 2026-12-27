@@ -25,7 +25,6 @@ use crate::clouds::{CloudError, Clouds};
 use crate::edge_leaving::guarded;
 use crate::moving::{MoveError, Moving, says_moved};
 use crate::pool::{Waiting, pool_of};
-use crate::pool_load::{Minutes, add_loads};
 use crate::server_install::Release;
 use crate::server_upkeep::{LookedAfter, destroyed};
 
@@ -198,13 +197,12 @@ where
         let jobs = rows.waiting(self.jobs, &projects, now).await?;
         let waiting = Waiting { jobs: &jobs, projects: &projects, stranded: self.stranded };
         let edge = rows.edge(self.servers, self.team).await?;
+        let stores = (self.metrics, self.deployments);
+        let did = rows.did(stores, &self.policy, &projects, &whereabouts.placements, now).await?;
         let PoolRows { made, records, recent, .. } = rows;
         let mut pool =
             pool_of(account.max_servers, &made, &records, &whereabouts, edge.as_ref(), waiting, now);
-        let minutes =
-            Minutes::read((self.metrics, self.deployments), &self.policy, &projects, &whereabouts, now)
-                .await?;
-        add_loads(&mut pool, &records, &whereabouts, &minutes, &self.policy, now);
+        did.weigh(&mut pool, &records, &whereabouts, &projects, &self.policy);
         let last_action = recent.iter().find(|e| e.by == AUTOSCALER && e.done).map(|e| e.at);
         let decision = self.decided(&mut pool, last_action, now).await?;
         let why = self.why(&decision, account, &pool);

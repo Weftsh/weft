@@ -2,6 +2,8 @@
 //! dashboard's calls are. A loop looks after every team at once, every half minute or so: a read for each project, or for
 //! each team, is a pass that gets slower with every customer, and nobody waits for it on a page to see that.
 
+#[path = "database_trips_loops_builds_tests.rs"]
+mod builds;
 #[path = "database_trips_loops_history_tests.rs"]
 mod history;
 #[path = "database_trips_loops_passes_tests.rs"]
@@ -41,7 +43,7 @@ const SIZES: [(usize, usize); 3] = [(2, 1), (2, 50), (10, 1)];
 /// Each loop that goes to the database by itself. A pass is one with something to look at and nothing to change. What a
 /// loop then does for an item that is due is no part of it: a webhook sent, an upload swept, a check of a production.
 const LOOPS: [Row; 21] = [
-    ("autoscaler", [18, 18, 34], Some(1239)),
+    ("autoscaler", [17, 17, 25], Some(1239)),
     ("billing", [2, 2, 2], None),
     ("Stripe's events", [1, 1, 1], None),
     ("referrals", [1, 1, 1], None),

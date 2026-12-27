@@ -12,7 +12,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use weft_application::{AppRows, AutoscaleError, LookedAfter, PoolRows, Release};
-use weft_domain::{ServerRecord, Spread, Standing, TeamId, Timestamp};
+use weft_domain::{ScalingPolicy, ServerRecord, Spread, Standing, TeamId, Timestamp};
 use weft_ports::{CloudStore, ServerStore, ServerStoreError, SpreadStore};
 
 use crate::side_by_side::each_team;
@@ -57,7 +57,9 @@ async fn pool_rows<S: Stores>(
     let published = state.names_published.load(Ordering::Relaxed);
     let rows = rows.with_apps(apps, since);
     let rows = rows.with_pins_and_waiting(domains, servers, published, jobs, &*state.clock).await?;
-    Ok(rows.with_edges(servers, teams).await?.with_buckets(&*state.storage, teams).await)
+    let rows = rows.with_edges(servers, teams).await?.with_buckets(&*state.storage, teams).await;
+    let did = (&*state.metrics, &*state.deployments);
+    rows.with_loads_and_only_builds(did, &ScalingPolicy::default(), &*state.clock, teams).await
 }
 
 /// What a server made for `team` installs, and calls home with.
