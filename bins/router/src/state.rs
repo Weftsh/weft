@@ -9,7 +9,7 @@ use std::time::{Duration, SystemTime};
 
 use axum::extract::Request;
 use weft_adapter_crypto::RandomTokens;
-use weft_contracts::{HostRoute, PreviewSignIn, Upstreams};
+use weft_contracts::{HostRoute, Upstreams};
 use weft_domain::Timestamp;
 use weft_domain::{AccessPolicy, DeploySpec, Grantee, Serves, TokenScope};
 use weft_ports::{Clock, ImageFetcher, ImageOptimizer, Tokens};
@@ -262,60 +262,11 @@ impl RouterState {
         self
     }
 
-    /// How people sign in to previews, from the newest routes.json.
-    pub(crate) fn sign_in(&self) -> Option<PreviewSignIn> {
-        self.table(|table| table.sign_in.clone())
-    }
-
-    /// Whether `token` is one of the project's bypass tokens, by its digest in the newest routes.json, and opens what is
-    /// asked for. One for something this router does not know, from a newer control plane, opens nothing.
-    pub(crate) fn bypass_allows(&self, project: &str, token: &str, production: bool) -> bool {
-        let digest = RandomTokens.digest(token);
-        self.table(|table| {
-            table.bypass.iter().any(|entry| {
-                entry.project == project
-                    && entry.digest == digest
-                    && match TokenScope::parse(&entry.scope) {
-                        Some(TokenScope::PreviewsAndProduction) => true,
-                        Some(TokenScope::Previews) => !production,
-                        None => false,
-                    }
-            })
-        })
-    }
-
-    /// The public keys a grant or share link may be signed under, from the newest routes.json: every key the control
-    /// plane checks grants under while its secret key changes (decision 0176), else the one it signs with.
-    pub(crate) fn signing_keys(&self) -> Vec<String> {
-        self.table(|table| {
-            if !table.keys.is_empty() {
-                return table.keys.clone();
-            }
-            let key = table.key.clone().or_else(|| table.sign_in.as_ref().map(|s| s.key.clone()));
-            key.into_iter().collect()
-        })
-    }
-
-    /// Whether `signature` over `message` was made under a key grants may be signed under.
+    /// Whether `signature` over `message` was made under a key grants may be signed under (`Loaded::signed`), one that a
+    /// change another caller is reading adds too.
     pub(crate) fn signed(&self, message: &[u8], signature: &[u8]) -> bool {
-        use weft_ports::SignatureCheck;
-        self.signing_keys()
-            .iter()
-            .any(|key| weft_adapter_crypto::Ed25519Check.verify(key, message, signature))
-    }
-
-    /// The project's access policy, from the newest routes.json (decision 0019): the default when the table names none.
-    /// Someone it names whom this router cannot read, a kind of a later release's, is let in by nothing, and so is
-    /// everyone else the policy does not name.
-    pub(crate) fn access_of(&self, project: &str) -> AccessPolicy {
-        let Some(access) = self.table(|table| table.access.iter().find(|a| a.project == project).cloned())
-        else {
-            return AccessPolicy::default();
-        };
-        // Never the default for want of one name: that lets in the whole team, which this policy may have left out.
-        let read: Vec<Grantee> = access.allowed.iter().filter_map(|who| Grantee::parse(who).ok()).collect();
-        let policy = AccessPolicy::from_grantees(&read, access.protect_production);
-        AccessPolicy { revoked_links: access.revoked_links.into_iter().collect(), ..policy }
+        let by = |table: &Loaded| table.signed(message, signature);
+        self.table(by) || self.fresh_table(by)
     }
 
     /// The routes of `route`'s build, compiled once.
@@ -347,6 +298,62 @@ impl RouterState {
 
     fn builds(&self, route: &HostRoute) -> PathBuf {
         self.data_dir.join("builds").join(&route.project)
+    }
+}
+
+/// What one routing table says of who may see a project: read off the same table throughout a judgement
+/// (`preview::gate`).
+impl Loaded {
+    /// Whether it has `project` at `host`. One that does not has none of its rules either, and says nothing of who may
+    /// come to it: a project without any lets in its whole team, and any address.
+    pub(crate) fn has(&self, host: &str, project: &str) -> bool {
+        self.every_route().any(|route| route.host.eq_ignore_ascii_case(host) && route.project == project)
+    }
+
+    /// Whether `token` is one of the project's bypass tokens, by its digest, and opens what is asked for. One for
+    /// something this router does not know, from a newer control plane, opens nothing.
+    pub(crate) fn bypass_allows(&self, project: &str, token: &str, production: bool) -> bool {
+        let digest = RandomTokens.digest(token);
+        self.bypass.iter().any(|entry| {
+            entry.project == project
+                && entry.digest == digest
+                && match TokenScope::parse(&entry.scope) {
+                    Some(TokenScope::PreviewsAndProduction) => true,
+                    Some(TokenScope::Previews) => !production,
+                    None => false,
+                }
+        })
+    }
+
+    /// The public keys a grant or share link may be signed under: every key the control plane checks grants under while
+    /// its secret key changes (decision 0176), else the one it signs with.
+    pub(crate) fn signing_keys(&self) -> Vec<String> {
+        if !self.keys.is_empty() {
+            return self.keys.clone();
+        }
+        let key = self.key.clone().or_else(|| self.sign_in.as_ref().map(|s| s.key.clone()));
+        key.into_iter().collect()
+    }
+
+    /// Whether `signature` over `message` was made under a key grants may be signed under.
+    pub(crate) fn signed(&self, message: &[u8], signature: &[u8]) -> bool {
+        use weft_ports::SignatureCheck;
+        self.signing_keys()
+            .iter()
+            .any(|key| weft_adapter_crypto::Ed25519Check.verify(key, message, signature))
+    }
+
+    /// The project's access policy (decision 0019): the default when the table names none. Someone it names whom this
+    /// router cannot read, a kind of a later release's, is let in by nothing, and so is everyone else the policy does
+    /// not name.
+    pub(crate) fn access_of(&self, project: &str) -> AccessPolicy {
+        let Some(access) = self.access.iter().find(|a| a.project == project).cloned() else {
+            return AccessPolicy::default();
+        };
+        // Never the default for want of one name: that lets in the whole team, which this policy may have left out.
+        let read: Vec<Grantee> = access.allowed.iter().filter_map(|who| Grantee::parse(who).ok()).collect();
+        let policy = AccessPolicy::from_grantees(&read, access.protect_production);
+        AccessPolicy { revoked_links: access.revoked_links.into_iter().collect(), ..policy }
     }
 }
 
