@@ -6,20 +6,22 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use axum::Router;
-use axum::http::{Method, StatusCode};
+use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 use weft_adapter_fakes::ManualClock;
+use weft_application::ServerKeys;
 use weft_contracts::RoutingTable;
 use weft_domain::abuse::{Takedown, TakenDownBy};
 use weft_domain::{
     AgentReport, BuildEnd, CloudKind, CustomDomain, EdgeRecord, EnvTarget, MemoryFigure, MemoryFigures,
-    MoveEvent, ProjectId, RevisionId, Wants,
+    MoveEvent, ProjectId, RevisionId, Standing, Wants,
 };
 use weft_ports::{AbuseStore, DomainStore, EdgeStore, EdgeWritten, FigureStore, ServerStore};
 
 use super::router;
 use super::routing_table::{table_for, tagged};
 use super::server_list_teams_tests::{NOW, Team};
+use super::session_tests::send;
 use super::tests::{call, state};
 use crate::state::{AppState, Stores};
 
@@ -83,13 +85,35 @@ impl<'a, S: Stores> Placed<'a, S> {
     }
 
     /// The deployment of `project` that is live now.
-    async fn deploys(&self, project: &str) -> RevisionId {
-        let started = self.ask(Method::POST, &format!("{project}/deployments"), json!({})).await;
-        let live = RevisionId::parse(started["id"].as_str().unwrap()).unwrap();
-        let of = self.id(project).await;
-        let (deployments, built) = (self.team.state.deployments(), BuildEnd::Ready);
-        deployments.finish(&of, &live, built, Vec::new(), None, None).await.unwrap();
-        live
+    pub(super) async fn deploys(&self, project: &str) -> RevisionId {
+        self.builds(project, "deployments", json!({})).await
+    }
+
+    /// The deployment that asking `project`'s `path` for one with `body` started, built.
+    pub(super) async fn builds(&self, project: &str, path: &str, body: Value) -> RevisionId {
+        let started = self.ask(Method::POST, &format!("{project}/{path}"), body).await;
+        let built = RevisionId::parse(started["id"].as_str().unwrap()).unwrap();
+        let (of, end) = (self.id(project).await, BuildEnd::Ready);
+        let deployments = self.team.state.deployments();
+        deployments.finish(&of, &built, end, Vec::new(), None, None).await.unwrap();
+        built
+    }
+
+    /// What `GET /v1/agent/routes` answers each of the team's servers that was not removed, by its name.
+    pub(super) async fn answers(&self) -> BTreeMap<String, String> {
+        let Team { state, id, .. } = &self.team;
+        let mut answers = BTreeMap::new();
+        let servers = state.servers.list(id).await.unwrap();
+        for server in servers.into_iter().filter(|server| server.standing != Standing::Retired) {
+            let key = ServerKeys { auth: state.server_keys.as_ref() }.issue(id, &server.id);
+            let headers = [(header::AUTHORIZATION, &*format!("Bearer {key}"))];
+            let path = format!("/v1/agent/routes?server={}", server.id);
+            let sent = send(self.app, Method::GET, &path, &headers, None).await;
+            assert_eq!(sent.status, StatusCode::OK, "{path}");
+            let name = server.id.as_str().split('_').next_back().unwrap().to_owned();
+            answers.insert(name, String::from_utf8(sent.body).unwrap());
+        }
+        answers
     }
 
     pub(super) async fn id(&self, project: &str) -> ProjectId {

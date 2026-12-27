@@ -4,27 +4,21 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::IpAddr;
-use std::sync::atomic::Ordering;
 
 use weft_contracts::HostRoute;
-use weft_domain::{TeamId, zone_name};
-use weft_ports::PublishedNameStore;
-
-use super::agent::unavailable;
-use super::failure::Failure;
-use crate::state::{AppState, Stores};
+use weft_domain::zone_name;
+use weft_ports::PublishedName;
 
 /// The addresses each name of a team was published with, by the name.
 pub(super) type Published = BTreeMap<String, BTreeSet<IpAddr>>;
 
-/// Where `team`'s names are published. Nothing is read where no publisher is configured: a record left from when one was
-/// says nothing of today.
-pub(super) async fn published<S: Stores>(state: &AppState<S>, team: &TeamId) -> Result<Published, Failure> {
-    if !state.names_published.load(Ordering::Relaxed) {
-        return Ok(Published::new());
+/// Where a team's names are published, by the `recorded` ones. None where no publisher is configured, as `publishes`
+/// says: a record left from when one was says nothing of today.
+pub(super) fn published(recorded: Vec<PublishedName>, publishes: bool) -> Published {
+    if !publishes {
+        return Published::new();
     }
-    let recorded = state.servers.published_names_of(team).await.map_err(unavailable)?;
-    Ok(recorded.into_iter().map(|kept| (kept.name, kept.addresses)).collect())
+    recorded.into_iter().map(|kept| (kept.name, kept.addresses)).collect()
 }
 
 /// Marks each of a team's `routes` for visitors whose host is among its `published` names with its addresses. A private

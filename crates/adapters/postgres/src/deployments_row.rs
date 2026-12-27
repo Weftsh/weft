@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use weft_domain::{GitHubIds, ProjectId, Removed, Revision, RevisionId, RevisionStatus, Running, SmokeTest};
-use weft_ports::{DeploymentStoreError, Standing};
+use weft_ports::{DeploymentStoreError, Routed, Standing};
 
 use crate::{corrupt, readable, timestamp};
 
@@ -127,4 +127,26 @@ pub(crate) fn stood<'a>(
         production: production.get(project).cloned(),
     };
     projects.into_iter().map(stands).collect()
+}
+
+/// What each of `projects` routes, in their order, by the rows of the `ready` builds, newest first, and of what each
+/// production's alias names as `serving`, whether or not that build's row reads back. Rows of another project are left out.
+pub(crate) fn routed(projects: &[ProjectId], ready: Vec<Row>, serving: Vec<(String, String)>) -> Vec<Routed> {
+    let production: HashMap<String, RevisionId> = readable(serving, |(project, current)| {
+        RevisionId::parse(&current).map(|current| (project, current)).map_err(|e| corrupt("aliases", e))
+    })
+    .into_iter()
+    .collect();
+    let mut by_project: HashMap<ProjectId, Vec<Revision>> = HashMap::new();
+    for revision in readable(ready, revision) {
+        by_project.entry(revision.project.clone()).or_default().push(revision);
+    }
+    projects
+        .iter()
+        .map(|project| Routed {
+            project: project.clone(),
+            production: production.get(project.as_str()).cloned(),
+            ready: by_project.remove(project).unwrap_or_default(),
+        })
+        .collect()
 }
