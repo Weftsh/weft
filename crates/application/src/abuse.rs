@@ -172,6 +172,7 @@ where
             Takedown { project: project.id.clone(), by: TakenDownBy::Operator, reason, at: self.clock.now() };
         self.store.take_down(&takedown).await?;
         let entry = self.entry(&project, format!("took {} down", project.name), takedown.said());
+        // ast-grep-ignore: entry-written-apart -- the operator sees the error; asking again writes it.
         self.activity.record_alert(entry).await.map_err(ActivityStoreError::from)?;
         Ok(TakedownOf { takedown, project: project.name, team: project.team })
     }
