@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use weft_domain::{Fullness, MinuteTotals, ProjectId, Timestamp};
 use weft_ports::{MetricRow, MetricStore, MetricStoreError, kept_metric_minutes};
 
@@ -77,6 +79,7 @@ pub(crate) fn row(
 /// Each column of a batch of rows, for one `UNNEST`.
 #[derive(Default)]
 struct Columns<'a> {
+    projects: Vec<&'a str>,
     revisions: Vec<&'a str>,
     servers: Vec<&'a str>,
     numbers: [Vec<i64>; 9],
@@ -87,10 +90,14 @@ struct Columns<'a> {
 }
 
 impl<'a> Columns<'a> {
-    fn of(rows: &'a [MetricRow]) -> Self {
+    /// Those of `rows` in the order of their keys, the last of any with the same: one `INSERT` may not write a row twice.
+    fn of(rows: &'a [(ProjectId, MetricRow)]) -> Self {
+        let keyed = rows.iter().map(|(p, r)| ((p.as_str(), r.minute, &*r.revision, &*r.server), r));
+        let in_order: BTreeMap<_, _> = keyed.collect();
         let mut columns = Self::default();
-        for r in rows {
+        for ((project, ..), r) in in_order {
             let t = &r.totals;
+            columns.projects.push(project);
             columns.revisions.push(&r.revision);
             columns.servers.push(&r.server);
             let values = [
@@ -117,25 +124,27 @@ impl<'a> Columns<'a> {
 }
 
 impl MetricStore for PgStores {
-    /// One statement for the whole batch, each row in place of any for its minute, then the project's minutes
-    /// from more than a day before `now`, or after it, go in the same transaction.
-    async fn record(
+    /// One statement for the whole batch, each row in place of any for its minute, then the projects' minutes from more
+    /// than a day before `now`, or after it, go in the same transaction. It holds the rows of every project until it ends,
+    /// so all write theirs in one order, and none waits for an old row that another is deleting: Postgres would end one of
+    /// two that wait for each other (`specs/tla/MinuteReports.tla`).
+    async fn record_projects(
         &self,
-        project: &ProjectId,
-        rows: Vec<MetricRow>,
+        rows: Vec<(ProjectId, MetricRow)>,
         now: Timestamp,
     ) -> Result<(), MetricStoreError> {
         if rows.is_empty() {
             return Ok(());
         }
-        let Columns { revisions, servers, numbers, cpu, memory, used, limit } = Columns::of(&rows);
+        let Columns { mut projects, revisions, servers, numbers, cpu, memory, used, limit } =
+            Columns::of(&rows);
         let [minutes, requests, ok, redirects, client, server_errors, p50, p95, bytes] = numbers;
         let mut tx = self.pool.begin().await.map_err(unavailable)?;
         sqlx::query(
             "INSERT INTO metric_minutes (project, revision, server, minute, requests, ok, redirects, \
              client_errors, server_errors, p50_us, p95_us, bytes_out, cpu_ms, memory_mb, \
              fullest_used_mb, fullest_limit_mb) \
-             SELECT $1, * FROM UNNEST($2::text[], $3::text[], $4::bigint[], $5::bigint[], $6::bigint[], \
+             SELECT * FROM UNNEST($1::text[], $2::text[], $3::text[], $4::bigint[], $5::bigint[], $6::bigint[], \
              $7::bigint[], $8::bigint[], $9::bigint[], $10::bigint[], $11::bigint[], $12::bigint[], \
              $13::bigint[], $14::bigint[], $15::bigint[], $16::bigint[]) \
              ON CONFLICT (project, minute, revision, server) DO UPDATE SET requests = EXCLUDED.requests, \
@@ -144,7 +153,7 @@ impl MetricStore for PgStores {
              bytes_out = EXCLUDED.bytes_out, cpu_ms = EXCLUDED.cpu_ms, memory_mb = EXCLUDED.memory_mb, \
              fullest_used_mb = EXCLUDED.fullest_used_mb, fullest_limit_mb = EXCLUDED.fullest_limit_mb",
         )
-        .bind(project.as_str())
+        .bind(&projects)
         .bind(revisions)
         .bind(servers)
         .bind(minutes)
@@ -164,13 +173,18 @@ impl MetricStore for PgStores {
         .await
         .map_err(unavailable)?;
         let window = kept_metric_minutes(now);
-        sqlx::query("DELETE FROM metric_minutes WHERE project = $1 AND (minute < $2 OR minute > $3)")
-            .bind(project.as_str())
-            .bind(signed(*window.start()))
-            .bind(signed(*window.end()))
-            .execute(&mut *tx)
-            .await
-            .map_err(unavailable)?;
+        projects.dedup();
+        sqlx::query(
+            "DELETE FROM metric_minutes WHERE (project, minute, revision, server) IN \
+             (SELECT project, minute, revision, server FROM metric_minutes \
+             WHERE project = ANY($1) AND (minute < $2 OR minute > $3) FOR UPDATE SKIP LOCKED)",
+        )
+        .bind(projects)
+        .bind(signed(*window.start()))
+        .bind(signed(*window.end()))
+        .execute(&mut *tx)
+        .await
+        .map_err(unavailable)?;
         tx.commit().await.map_err(unavailable)
     }
 

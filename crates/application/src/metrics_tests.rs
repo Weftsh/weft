@@ -103,6 +103,38 @@ fn keeps_a_row_at_the_start_of_its_minute() {
     assert_eq!(read.minutes.iter().map(|m| (m.at, m.totals.requests)).collect::<Vec<_>>(), [(TWO, 4)]);
 }
 
+/// A project whose every minute is too old, or dated ahead, is as good as not named: none of its own goes.
+#[test]
+fn keeps_what_it_may_of_each_project_and_counts_that_alone() {
+    let store = MemoryMetrics::default();
+    let metrics = Metrics { store: &store };
+    let (shop, blog) = (project(), ProjectId::parse("prj_blog").unwrap());
+    let day = KEPT_METRIC_MINUTES * MINUTE;
+    let of = |project: &ProjectId, minute| (project.clone(), row("rev_1", "srv_a", minute, 1, 1));
+    let first = vec![of(&shop, TWO), of(&blog, TWO)];
+    assert_eq!(block_on(metrics.record_projects(first, at(TWO))), Ok(2));
+    let now = TWO + day + MINUTE;
+    let later = vec![of(&blog, TWO), of(&shop, now + 17_250), of(&blog, now + day)];
+    assert_eq!(block_on(metrics.record_projects(later, at(now + 17_250))), Ok(1));
+    let kept = |project| {
+        let rows = block_on(store.read(project, None, 0)).unwrap();
+        rows.iter().map(|row| row.minute).collect::<Vec<_>>()
+    };
+    assert_eq!((kept(&shop), kept(&blog)), (vec![now], vec![TWO]));
+}
+
+#[test]
+fn refuses_more_minutes_than_one_batch_may_send_of_all_its_projects_together() {
+    let store = MemoryMetrics::default();
+    let of = |n: usize| {
+        let project = ProjectId::parse(&format!("prj_{}", n % 50)).unwrap();
+        (project, row("rev_1", "srv_a", TWO + n as u64 * MINUTE, 1, 1))
+    };
+    let rows = (0..=MAX_ROWS_PER_BATCH).map(of).collect();
+    let refused = block_on(Metrics { store: &store }.record_projects(rows, at(TWO)));
+    assert_eq!(refused, Err(MetricsError::TooMany));
+}
+
 #[test]
 fn shows_no_minute_an_older_release_kept_from_the_future() {
     let store = MemoryMetrics::default();

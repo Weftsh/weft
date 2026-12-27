@@ -1,6 +1,6 @@
 //! `metrics.get`, and the agent route that feeds it (`POST /v1/agent/metrics`, decision 0054).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use axum::Json;
 use axum::extract::rejection::JsonRejection;
@@ -73,7 +73,7 @@ fn fullest(
     (production, previews)
 }
 
-/// Keeps an agent's minutes, grouped by project, each as from the server the agent runs on. Minutes of a
+/// Keeps an agent's minutes, all at once, each as from the server the agent runs on. Minutes of a
 /// project that is not its team's (decision 0041), or of a revision that is not one of the project's
 /// deployments, or whose time is not of the last day by this clock, are not kept, so an agent cannot fill the store with
 /// made-up rows nor have true ones forgotten; the answer counts the minutes that were.
@@ -87,22 +87,19 @@ pub(super) async fn record<S: Stores>(
     let ours = state.projects().list(&agent.team).await?;
     let named = batch.minutes.iter().filter_map(|minute| pair(&minute.project, &minute.revision));
     let known = known_deployments(&state, &ours, named).await?;
-    let mut by_project: BTreeMap<ProjectId, Vec<MetricRow>> = BTreeMap::new();
+    let mut rows = Vec::new();
     for minute in batch.minutes {
         let named = pair(&minute.project, &minute.revision).filter(|pair| known.contains(pair));
         let Some((project, revision)) = named else { continue };
-        by_project.entry(project).or_default().push(MetricRow {
+        let row = MetricRow {
             revision: revision.to_string(),
             server: batch.server.to_string(),
             minute: minute.minute,
             totals: minute.totals,
-        });
+        };
+        rows.push((project, row));
     }
-    let metrics = Metrics { store: &*state.metrics };
-    let mut kept = 0;
-    for (project, rows) in by_project {
-        kept += metrics.record(&project, rows, state.clock.now()).await?;
-    }
+    let kept = Metrics { store: &*state.metrics }.record_projects(rows, state.clock.now()).await?;
     Ok(Json(serde_json::json!({ "kept": kept })))
 }
 
