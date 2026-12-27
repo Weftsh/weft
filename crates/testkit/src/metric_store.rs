@@ -100,6 +100,34 @@ pub async fn keeps_projects_apart(store: &impl MetricStore) {
     assert_eq!(store.read(&project("prj_a"), None, 0).await.unwrap(), [row("rev_1", "srv_a", 1, 1)]);
 }
 
+pub async fn keeps_the_minutes_of_several_projects_at_once(store: &impl MetricStore) {
+    let [a, b, c] = ["prj_a", "prj_b", "prj_c"].map(project);
+    let of =
+        |project: &ProjectId, minute, requests| (project.clone(), row("rev_1", "srv_a", minute, requests));
+    let first = vec![of(&c, 1, 3), of(&a, 1, 1), of(&b, 1, 2), of(&a, 2, 4), of(&c, 1, 5)];
+    store.record_projects(first, at(5)).await.unwrap();
+    let read = store.read(&c, None, 0).await.unwrap();
+    assert_eq!(read, [row("rev_1", "srv_a", 1, 5)], "the later of two in one report");
+    store.record_projects(vec![of(&b, 1, 7), of(&a, 2, 9)], at(5)).await.unwrap();
+    let kept = [(&a, vec![(1, 1), (2, 9)]), (&b, vec![(1, 7)]), (&c, vec![(1, 5)])];
+    for (project, its) in kept {
+        let its: Vec<_> = its.into_iter().map(|(minute, n)| row("rev_1", "srv_a", minute, n)).collect();
+        assert_eq!(store.read(project, None, 0).await.unwrap(), its, "{project}");
+    }
+}
+
+pub async fn forgets_the_old_minutes_of_the_projects_named_alone(store: &impl MetricStore) {
+    let [a, b, unnamed] = ["prj_a", "prj_b", "prj_c"].map(project);
+    let of = |project: &ProjectId, minute| (project.clone(), row("rev_1", "srv_a", minute, 1));
+    let old = [&a, &b, &unnamed].into_iter().flat_map(|project| [of(project, 0), of(project, 9)]);
+    store.record_projects(old.collect(), at(9)).await.unwrap();
+    let day = KEPT_METRIC_MINUTES + 5;
+    store.record_projects(vec![of(&b, day), of(&a, day)], at(day)).await.unwrap();
+    for (project, left) in [(&a, [9, day]), (&b, [9, day]), (&unnamed, [0, 9])] {
+        assert_eq!(minutes(&store.read(project, None, 0).await.unwrap()), left, "{project}");
+    }
+}
+
 pub async fn reads_several_projects_at_once(store: &impl MetricStore) {
     store
         .record(&project("prj_b"), vec![row("rev_2", "srv_a", 2, 2), row("rev_2", "srv_a", 1, 1)], at(5))
@@ -169,6 +197,8 @@ macro_rules! metric_store_contract {
                 keeps_each_minute_whole_and_reads_them_in_order, keeps_the_last_sent_of_a_minute,
                 keeps_the_fullest_instance_last_sent_of_a_minute,
                 keeps_each_deployment_and_server_apart, reads_from_a_minute_on, keeps_projects_apart,
+                keeps_the_minutes_of_several_projects_at_once,
+                forgets_the_old_minutes_of_the_projects_named_alone,
                 reads_several_projects_at_once, forgets_minutes_more_than_a_day_before_the_control_planes_clock,
                 a_minute_a_server_dates_ahead_has_no_other_forgotten,
                 forgets_minutes_dated_after_the_control_planes_clock);
@@ -182,6 +212,8 @@ macro_rules! metric_store_contract {
                 keeps_each_minute_whole_and_reads_them_in_order, keeps_the_last_sent_of_a_minute,
                 keeps_the_fullest_instance_last_sent_of_a_minute,
                 keeps_each_deployment_and_server_apart, reads_from_a_minute_on, keeps_projects_apart,
+                keeps_the_minutes_of_several_projects_at_once,
+                forgets_the_old_minutes_of_the_projects_named_alone,
                 reads_several_projects_at_once, forgets_minutes_more_than_a_day_before_the_control_planes_clock,
                 a_minute_a_server_dates_ahead_has_no_other_forgotten,
                 forgets_minutes_dated_after_the_control_planes_clock);

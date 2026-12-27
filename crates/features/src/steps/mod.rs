@@ -116,6 +116,8 @@ mod turns;
 mod uptime;
 mod vercel_servers;
 pub(crate) mod visitors;
+mod waiting_build;
 mod webhooks;
+mod weft_logs;
 mod whole_logs;
 mod wildcard;

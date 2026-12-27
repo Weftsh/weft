@@ -145,6 +145,28 @@ pub(crate) const LABEL_SERVER: Operation = Operation {
     ],
 };
 
+pub(crate) const WEFT_LOGS: Operation = Operation {
+    id: "servers.weft_logs",
+    guard: Guard::Team,
+    method: Method::Put,
+    path: "/v1/servers/{id}/weft-logs",
+    cli: &["servers", "weft-logs"],
+    mcp_tool: "send_weft_logs",
+    effect: Effect::OVERWRITES.outside(),
+    summary: "Send the log lines of Weft's own agent and router on a server to the PostHog project of whoever runs \
+              this control plane (on), or stop (off): never the logs of its apps. Every server is off until this turns \
+              it on",
+    inputs: &[
+        Input {
+            name: "id",
+            summary: "The server's id, from `weft servers list`",
+            required: true,
+            flag: false,
+        },
+        Input { name: "weft_logs", summary: "on or off", required: true, flag: false },
+    ],
+};
+
 pub(crate) const CREATE_SERVER: Operation = Operation {
     id: "servers.create",
     guard: Guard::Team,

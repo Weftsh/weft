@@ -34,6 +34,7 @@ Made from `Operation::effect` in this crate's catalog: after changing one, run `
 | `list_cloud_sizes_for_token` | yes | no | yes | yes |
 | `list_activity` | yes | no | yes | no |
 | `label_server` | no | yes | yes | yes |
+| `send_weft_logs` | no | yes | yes | yes |
 | `create_server` | no | no | no | yes |
 | `destroy_server` | no | yes | yes | yes |
 | `show_billing` | yes | no | yes | no |

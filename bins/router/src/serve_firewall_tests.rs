@@ -15,6 +15,7 @@ use tower::ServiceExt;
 use weft_adapter_fakes::ManualClock;
 use weft_testkit::TempDir;
 
+use crate::state::tests::{once_another_has_read, waited_for, while_another_reads};
 use crate::{RouterState, router};
 
 const KEY: &str = "4f1c0ffee4f1c0ffee4f1c0ffee4f1c0ffee4f1c0ffee4f1c0ffee4f1c0ffee12";
@@ -239,4 +240,82 @@ async fn a_private_projects_name_answers_this_servers_own_requests_alone() {
     let wrong = "0".repeat(KEY.len());
     assert_eq!(send(&state, Some("127.0.0.1"), &[(key.0, &wrong)]).await, unknown, "a wrong key");
     assert_eq!(send(&state, None, &[key]).await, unknown, "a connection whose address is unknown");
+}
+
+/// Puts `firewall` in the table in `dir`, as a change does.
+fn change_to(dir: &TempDir, firewall: &Value) {
+    let path = dir.path().join("routes.json");
+    let mut table: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    table["firewalls"] = json!([firewall]);
+    std::fs::write(&path, table.to_string()).unwrap();
+}
+
+/// An allow rule added, a block rule removed, a domain no longer behind Cloudflare, a rule this router can read again, and
+/// a rate limit lifted (`specs/tla/TableLooks.tla`). Who is let in is the visitor by the change, not by the table before.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn lets_in_an_address_that_a_change_another_caller_is_reading_lets_in() {
+    let allow = |range: &str| json!({"range": range, "action": "allow"});
+    let rules = |rules: Value| json!({"project": "prj_1", "rules": rules});
+    let limit = json!({"project": "prj_1", "rate_limit": {"requests": 1, "per_seconds": 60}});
+    let through =
+        json!({"project": "prj_1", "rules": [allow("2606:4700::1")], "cloudflare": ["api.weft.test"]});
+    let cases = [
+        (rules(json!([allow("198.51.100.4")])), rules(json!([allow("198.51.100.4"), allow("2606:4700::1")]))),
+        (block("2606:4700::1"), rules(json!([]))),
+        (through, rules(json!([allow("2606:4700::1")]))),
+        (rules(json!([{"range": "198.51.100.4", "action": "quarantine"}])), block("198.51.100.4")),
+        (limit, rules(json!([]))),
+    ];
+    let mut turned_away = Vec::new();
+    for (case, (before, change)) in cases.iter().enumerate() {
+        let dir = data(before.clone()).await;
+        let clock = Arc::new(ManualClock::at(1_000_000));
+        let state = Arc::new(RouterState::new(dir.path()).with_clock(clock));
+        // Cloudflare's own address, and a visitor it names that only the table before believes it about.
+        let named = [("cf-connecting-ip", "203.0.113.7")];
+        let asks = || waited_for(send(&state, Some("2606:4700::1"), &named));
+        if case == 4 {
+            assert_eq!(asks().0, StatusCode::OK);
+            assert_eq!(asks().0, StatusCode::TOO_MANY_REQUESTS);
+        } else {
+            assert_eq!(asks().0, StatusCode::FORBIDDEN, "case {case}: by the table before");
+        }
+        change_to(&dir, change);
+        let let_in = once_another_has_read(&state, asks);
+        if let_in != (StatusCode::OK, "for 2606:4700::1 key -".to_owned()) {
+            turned_away.push((case, let_in));
+        }
+    }
+    assert_eq!(turned_away, []);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_address_neither_table_lets_in_is_refused_and_one_the_table_before_lets_in_waits_for_no_change() {
+    let limited = |rules: Value| json!({"project": "prj_1", "rules": rules, "rate_limit": {"requests": 2, "per_seconds": 60}});
+    let blocked = json!({"range": "203.0.113.7", "action": "block"});
+    let dir = data(limited(json!([blocked]))).await;
+    let state = Arc::new(RouterState::new(dir.path()).with_clock(Arc::new(ManualClock::at(1_000_000))));
+    let asks = |from: &'static str| {
+        let state = Arc::clone(&state);
+        move || waited_for(send(&state, Some(from), &[])).0
+    };
+    assert_eq!(asks("203.0.113.7")(), StatusCode::FORBIDDEN);
+    let unchanged = while_another_reads(&state, asks("203.0.113.7"));
+    assert_eq!(unchanged, Some(StatusCode::FORBIDDEN), "with no wait where the table has not changed");
+
+    change_to(&dir, &limited(json!([blocked, {"range": "192.0.2.1", "action": "block"}])));
+    assert_eq!(while_another_reads(&state, asks("198.51.100.4")), Some(StatusCode::OK));
+    assert_eq!(once_another_has_read(&state, asks("203.0.113.7")), StatusCode::FORBIDDEN);
+
+    // The refusals took nothing of its limit, and a request let in by the change takes one, not two.
+    change_to(&dir, &limited(json!([])));
+    assert_eq!(once_another_has_read(&state, asks("203.0.113.7")), StatusCode::OK);
+    assert_eq!(asks("203.0.113.7")(), StatusCode::OK);
+    assert_eq!(asks("203.0.113.7")(), StatusCode::TOO_MANY_REQUESTS);
+
+    // A change that takes the project away takes its rules too, which lets nobody in.
+    change_to(&dir, &block("203.0.113.7"));
+    assert_eq!(asks("203.0.113.7")(), StatusCode::FORBIDDEN);
+    std::fs::write(dir.path().join("routes.json"), json!({"routes": []}).to_string()).unwrap();
+    assert_eq!(once_another_has_read(&state, asks("203.0.113.7")), StatusCode::FORBIDDEN);
 }

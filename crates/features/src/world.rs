@@ -152,6 +152,8 @@ pub(crate) struct Weft {
     pub(crate) made_by_autoscaler: Option<String>,
     /// What the server's last turn did: `Some(None)` when there was nothing to do.
     pub(crate) done: Option<Option<Done>>,
+    /// Its turn while the build it was given waits for the scenario.
+    pub(crate) building: Option<tokio::task::JoinHandle<Option<Done>>>,
     /// The scenario's buckets, which the control plane opens (decision 0046), and the one it made last.
     pub(crate) buckets: Option<Arc<weft_adapter_fakes::FakeBuckets>>,
     pub(crate) bucket: Option<Arc<MemoryStore>>,

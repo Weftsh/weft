@@ -1,9 +1,11 @@
 //! All that `servers.list` shows of a team, in two statements however much the team has (decision 0265, `crate::gathered`).
 
+use std::collections::BTreeSet;
+
 use serde_json::{Map, Value};
 use weft_domain::{
     CloudKind, CloudServer, CustomDomain, EnvTarget, Move, Placement, Project, ProjectId, ServerApps,
-    ServerHygiene, ServerRecord, ShownConnection, Spread, Standing, TeamId, Timestamp,
+    ServerHygiene, ServerId, ServerRecord, ShownConnection, Spread, Standing, TeamId, Timestamp,
 };
 use weft_ports::{CloudStoreError, ServerStoreError};
 
@@ -13,11 +15,12 @@ use crate::gathered::{gathered, gathered_by_name, of_the_team, rows};
 use crate::moves::{MoveRow, in_flight, move_columns};
 use crate::pool::{PlacementRow, placement_columns};
 use crate::projects::project_columns;
+use crate::server_lines::sending_lines;
 use crate::server_rows::{ServerRow, server_columns};
 use crate::servers::unavailable;
 use crate::spreads::{SpreadRow, spread_columns};
 use crate::{PgStores, clouds, domains, hygiene, millis, moves, pool, projects, readable, server_rows};
-use crate::{app_states, servers, spreads};
+use crate::{app_states, server_lines, servers, spreads};
 
 /// What a team's list of servers is made of, but for the servers being made in a cloud account.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,6 +38,8 @@ pub struct ServerList {
     pub connections: Vec<ShownConnection>,
     pub words: Vec<ServerApps>,
     pub hygiene: Vec<ServerHygiene>,
+    /// The servers Weft's own lines may be taken from (`ServerStore::sending_lines`).
+    pub sending: BTreeSet<ServerId>,
 }
 
 /// The newest move of each production with a domain off each of the team's servers not removed, over or not, gathered.
@@ -87,6 +92,8 @@ pub(crate) const LIST: &str = concat!(
     gathered!(word_columns!(), concat!("(", word_rows!(), ") words"), word_order!()),
     ", ",
     gathered!("server, at, body", "server_hygiene WHERE team = $1 AND at >= $3", "server COLLATE \"C\""),
+    ", ",
+    gathered!("id", concat!("servers WHERE ", sending_lines!("$1", "$5")), "id"),
 );
 
 /// The kinds of the team's cloud accounts, with no token, and the servers made in them.
@@ -103,6 +110,7 @@ pub(crate) const MADE: &str = concat!(
 
 /// One text a table, in the order `LIST` selects them.
 type Gathered = (
+    Option<String>,
     Option<String>,
     Option<String>,
     Option<String>,
@@ -179,8 +187,19 @@ impl PgStores {
 }
 
 fn listed(all: &Gathered) -> Result<ServerList, serde_json::Error> {
-    let (servers, projects, placements, spreads, domains, last_off, moving, connections, words, hygiene) =
-        all;
+    let (
+        servers,
+        projects,
+        placements,
+        spreads,
+        domains,
+        last_off,
+        moving,
+        connections,
+        words,
+        hygiene,
+        sending,
+    ) = all;
     Ok(ServerList {
         servers: readable(rows::<ServerRow>(servers.as_deref())?, server_rows::record),
         projects: readable(&rows::<Map<String, Value>>(projects.as_deref())?, projects::project),
@@ -192,6 +211,7 @@ fn listed(all: &Gathered) -> Result<ServerList, serde_json::Error> {
         connections: readable(rows(connections.as_deref())?, shown),
         words: app_states::words(rows::<WordRow>(words.as_deref())?),
         hygiene: readable(rows(hygiene.as_deref())?, hygiene::report),
+        sending: readable(rows(sending.as_deref())?, server_lines::id).into_iter().collect(),
     })
 }
 

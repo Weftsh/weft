@@ -4356,6 +4356,10 @@
                 "type": "null"
               }
             ]
+          },
+          "weft_logs": {
+            "description": "Whether the log lines of Weft's own agent and router on it go to whoever runs the control plane, as\n`servers.weft_logs` turned on. Absent when they do not.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -4364,6 +4368,27 @@
           "status",
           "first_seen",
           "last_seen"
+        ],
+        "type": "object"
+      },
+      "ServerWeftLogs": {
+        "description": "Whether the log lines of Weft's own agent and router on a server go to whoever runs the control plane.",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "says": {
+            "description": "What is sent from now on, what is not, and to whom, in words for a person.",
+            "type": "string"
+          },
+          "weft_logs": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "weft_logs",
+          "says"
         ],
         "type": "object"
       },
@@ -13272,6 +13297,80 @@
         ],
         "x-weft-cli": "weft servers undrain",
         "x-weft-mcp-tool": "undrain_server",
+        "x-weft-token": "a person's or the operator's; never an agent token"
+      }
+    },
+    "/v1/servers/{id}/weft-logs": {
+      "put": {
+        "operationId": "servers.weft_logs",
+        "parameters": [
+          {
+            "description": "The server's id, from `weft servers list`",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The same key on a retry gets the first answer back, and the write happens once",
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "weft_logs": {
+                    "description": "on or off",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "weft_logs"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerWeftLogs"
+                }
+              }
+            },
+            "description": "Done"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused or failed: its code, which says the HTTP status, and why in words"
+          }
+        },
+        "summary": "Send the log lines of Weft's own agent and router on a server to the PostHog project of whoever runs this control plane (on), or stop (off): never the logs of its apps. Every server is off until this turns it on",
+        "tags": [
+          "servers"
+        ],
+        "x-weft-cli": "weft servers weft-logs",
+        "x-weft-mcp-tool": "send_weft_logs",
         "x-weft-token": "a person's or the operator's; never an agent token"
       }
     },

@@ -40,7 +40,7 @@ const LOOPS: [Row; 21] = [
     ("edge", [31, 31, 127], Some(1252)),
     ("background jobs' upkeep", [3, 3, 3], None),
     ("uploads' sweep", [1, 1, 1], None),
-    ("gone previews' builds", [5, 5, 21], Some(1231)),
+    ("gone previews' builds", [3, 3, 3], None),
     ("deleted projects' sweep", [30, 30, 30], None),
     ("SSH keys given up", [1, 1, 1], None),
     ("deleted branches' previews", [1, 1, 1], None),

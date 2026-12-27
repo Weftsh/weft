@@ -27,6 +27,8 @@ mod clouds;
 mod contracts;
 #[path = "tests_deleted_branches.rs"]
 mod deleted_branches;
+#[path = "tests_disk_writes.rs"]
+mod disk_writes;
 #[path = "tests_domains.rs"]
 mod domains;
 #[path = "tests_edges.rs"]
@@ -37,6 +39,8 @@ mod failover;
 mod gone_projects;
 #[path = "tests_install_keys.rs"]
 mod install_keys;
+#[path = "tests_metrics.rs"]
+mod metrics;
 #[path = "tests_migrations.rs"]
 mod migrations;
 #[path = "tests_networks.rs"]

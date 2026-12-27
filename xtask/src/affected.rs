@@ -24,11 +24,11 @@ use web::{APP_SDK_INPUTS, DASHBOARD_INPUTS, SITE_INPUTS, WEB_LINT_INPUTS, reache
 const CI_WORKFLOW: &str = ".github/workflows/ci.yml";
 /// Files whose change can alter how every crate builds, lints or is checked: these force a full run.
 const GLOBAL_FILES: [&str; 4] = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "rustfmt.toml"];
-const GLOBAL_DIRS: [&str; 4] = [".cargo/", ".unslop/", CI_WORKFLOW, "xtask/"];
+const GLOBAL_DIRS: [&str; 5] = [".cargo/", ".config/", ".unslop/", CI_WORKFLOW, "xtask/"];
 /// What only the static checks and the rule pack read, both of which every run starts with on every file: a change to
 /// a rule runs xtask's own tests, which hold each rule to what broke it, and no crate's, which it cannot move. Before,
 /// a new rule cost a full run, which is a reason not to write one (decision 0215).
-const RULES_ALONE: [&str; 30] = [
+const RULES_ALONE: [&str; 31] = [
     ".unslop/ast-grep/",
     ".unslop/sgconfig.yml",
     ".unslop/requirements.txt",
@@ -37,6 +37,7 @@ const RULES_ALONE: [&str; 30] = [
     "xtask/src/astro_css",
     "xtask/src/changelog",
     "xtask/src/cursor_paths",
+    "xtask/src/date_millis",
     "xtask/src/deploy_scripts",
     "xtask/src/licence_words",
     "xtask/src/map.rs",
@@ -104,7 +105,7 @@ const READ_BY: [(&str, &str); 13] = [
 ];
 
 /// Files only a crate's own tests read: that crate is tested, and nothing that depends on it.
-const READ_BY_TESTS: [(&str, &str); 33] = [
+const READ_BY_TESTS: [(&str, &str); 35] = [
     // Its lines on what a browser's session is given and refused are held to the contract's lists.
     ("docs/decisions/0042-the-dashboard.md", "weft-contracts"),
     // The domain's cron parser, written again for weft.sh: the site's test holds it to `cron_answers.json`, and the
@@ -119,6 +120,9 @@ const READ_BY_TESTS: [(&str, &str); 33] = [
     // that no script is forgotten.
     (".github/", "xtask"),
     ("tools/", "xtask"),
+    // `.config/nextest.toml` runs it before the tests of these two, and of xtask.
+    ("tools/lib/linked-tmp.sh", "weft-cli"),
+    ("tools/lib/linked-tmp.sh", "weft-folders"),
     // `tools/walk/needs.sh` reads these two.
     ("crates/adapters/runc/src/network_version.rs", "xtask"),
     ("crates/application/src/install_pasta_keepalive.rs", "xtask"),

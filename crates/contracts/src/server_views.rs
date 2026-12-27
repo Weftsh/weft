@@ -76,6 +76,26 @@ pub struct ServerView {
     /// You own your server's security; this is informational posture, not managed security.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hygiene: Option<crate::HygieneView>,
+    /// Whether the log lines of Weft's own agent and router on it go to whoever runs the control plane, as
+    /// `servers.weft_logs` turned on. Absent when they do not.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub weft_logs: bool,
+}
+
+/// `servers.weft_logs`'s input: `on` or `off`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SendWeftLogs {
+    pub weft_logs: String,
+}
+
+/// Whether the log lines of Weft's own agent and router on a server go to whoever runs the control plane.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct ServerWeftLogs {
+    pub id: String,
+    pub weft_logs: bool,
+    /// What is sent from now on, what is not, and to whom, in words for a person.
+    pub says: String,
 }
 
 /// `servers.label`'s input.

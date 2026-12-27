@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use weft_contracts::{HostRoute, RouteEnvironment, Upstreams};
 
-use super::RouterState;
+use super::{Loaded, RouterState};
 
 /// Looks at `state`'s table with `look` on a thread of its own while another caller reads a change, or would: what it
 /// found, or nothing when it waited for that caller.
@@ -221,12 +221,17 @@ fn checks_under_every_key_a_changing_control_plane_names_and_its_one_key_otherwi
     assert!(!state.signed(b"grant", &by_old), "a table that names no key believes no grant");
 
     naming_keys(dir.path(), &[new.public_key(), old.public_key()]);
-    assert_eq!(state.signing_keys(), [new.public_key(), old.public_key()]);
+    assert_eq!(state.table(Loaded::signing_keys), [new.public_key(), old.public_key()]);
     assert!(state.signed(b"grant", &by_old) && state.signed(b"grant", &by_new));
     assert!(!state.signed(b"another grant", &by_old), "a signature over something else");
 
     naming_keys(dir.path(), &[new.public_key()]);
-    assert_eq!(state.signing_keys(), [new.public_key()]);
+    assert_eq!(state.table(Loaded::signing_keys), [new.public_key()]);
     assert!(state.signed(b"grant", &by_new));
     assert!(!state.signed(b"grant", &by_old), "the old key, once the change is over");
+
+    // A grant for a project's whole log or full metrics, by a key a change another caller is reading adds.
+    naming_keys(dir.path(), &[new.public_key(), old.public_key()]);
+    assert!(once_another_has_read(&state, || state.signed(b"grant", &by_old)));
+    assert_eq!(while_another_reads(&state, || state.signed(b"another", &by_old)), Some(false), "no wait");
 }

@@ -91,6 +91,27 @@ await step("the log lines an operator has sent to PostHog name a team by the id 
   check(!/team_|li-ann/.test(fs.readFileSync(POSTHOG.got, "utf8")), "a team's own id or a login was sent");
   includes(fs.readFileSync(`${E}/walk/cp-strict.log`, "utf8"), "team=team_default");
 });
+await step("a server's own Weft lines reach the operator's PostHog only while its team has them switched on", async () => {
+  const headers = { authorization: `Bearer ${POSTHOG.agent}`, "content-type": "application/json" };
+  const says = async (path, body) => equal((await ask(`${AT}/v1/agent/${path}`, { method: "POST", who: "an agent", headers, body: JSON.stringify({ server: "srv_limits", ...body }) })).status, 200, path);
+  const sends = (message) => says("weft-lines", { program: "agent", release: "0.1.20", lines: [{ at: Date.now(), level: "warn", module: "weft_agent::freeze", message }] });
+  await says("claim", { version: "0.1.0" });
+  const got = (message) => fs.readFileSync(POSTHOG.got, "utf8").includes(message);
+  await sends("an app was slow to freeze before");
+  const on = await op("servers weft-logs srv_limits on", { code: 0 });
+  includes(on.all, "PostHog project of whoever runs it");
+  await sends("an app was slow to freeze first");
+  includes((await op("servers list", { code: 0 })).all, "sends Weft's own log lines");
+  await op("servers weft-logs srv_limits off", { code: 0 });
+  await sends("an app was slow to freeze between");
+  await op("servers weft-logs srv_limits on", { code: 0 });
+  // Lines leave in the order they came: one that should have stayed is there before this one is.
+  await sends("an app was slow to freeze last");
+  await until("the last line to reach PostHog", async () => got("slow to freeze last"), { timeout: 20_000 });
+  equal(["before", "first", "between", "last"].filter((when) => got(`slow to freeze ${when}`)), ["first", "last"], "what PostHog has");
+  await op("servers weft-logs srv_9 on", { code: 5 });
+  await op("servers weft-logs srv_limits maybe", { code: 3 });
+});
 await step("the vercel.json check tells PostHog which settings Weft does not support, and no file or domain", async () => {
   const theirs = { functions: { "api/li-billing.ts": { runtime: "edge" } }, "shop.li-corp.com": 1 };
   const answer = await ask(`${AT}/api/tools/vercel-json-check`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ vercel_json: theirs }) });

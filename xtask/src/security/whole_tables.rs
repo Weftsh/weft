@@ -35,7 +35,7 @@ const LISTED: &[Listed] = &[
     ("migrate.rs", "apply", "a start of the control plane: a row for each migration"),
     ("moves.rs", "moving", "members, agents and passes: the moves in flight, few at once"),
     ("pool.rs", "placements", "members, agents and passes: a row for each app that runs"),
-    ("projects.rs", "all", "the names', uptime and reputation passes, and the operator"),
+    ("projects.rs", "all", "the names', uptime, reputation and gone builds' passes, and the operator"),
     ("rollouts.rs", "current", "agents and the operator: a row for each server"),
     (
         "storage.rs",

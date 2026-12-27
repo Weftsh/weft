@@ -72,6 +72,7 @@ impl ReadServerList for InMemory {
             connections: connections.into_iter().map(ShownConnection::from).collect(),
             words: state.app_states.read(team, words_since).await.map_err(said)?,
             hygiene: state.hygiene.read(team, hygiene_since).await.map_err(said)?,
+            sending: state.servers.sending_lines(team).await.map_err(said)?,
             servers,
             projects,
         })

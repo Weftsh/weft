@@ -15,16 +15,15 @@ pub struct MemoryDiskWrites {
 }
 
 impl DiskWriteStore for MemoryDiskWrites {
-    async fn record(
+    async fn record_all(
         &self,
-        project: &ProjectId,
         server: &str,
-        measured: Vec<(String, DiskWrites)>,
+        measured: Vec<(ProjectId, String, DiskWrites)>,
         at: u64,
     ) -> Result<(), DiskWriteStoreError> {
         let mut projects = lock(&self.projects);
-        let kept = projects.entry(project.clone()).or_default();
-        for (revision, writes) in measured {
+        for (project, revision, writes) in measured {
+            let kept = projects.entry(project).or_default();
             let key = (revision, server.to_owned());
             if writes.is_empty() {
                 kept.remove(&key);

@@ -224,7 +224,7 @@ pub use server_install::{FACTS_COMMAND, Install, InstallError, Installed, Releas
 pub use server_keys::ServerKeys;
 pub use server_removal::{Removal, RemoveError, TakenOff, UNINSTALL_BY_HAND};
 pub use server_upkeep::LookedAfter;
-pub use servers::{LabelServerError, Servers};
+pub use servers::{LabelServerError, SendLinesError, Servers};
 pub use share_links::{LinkRevoked, ShareLinks};
 pub use spreads_served::{Said, ServedError, SpreadsServed};
 pub use ssh_key::{KeyError, Revoked, Rotated, SshKey};

@@ -36,3 +36,14 @@ server's get there, and who says that they may?
 - A project's id in a line, as a job's or a deployment's, is the server's word. Its team and its server are not.
 - A plain word in a message, outside quotes, passes, as 0252 says of every line, and so does a number in a field that is on
   the list. So a changed agent can have its own server's words and numbers reach the operator, under its own team.
+
+## Who switches it, and what they are told (2026-12-27, issue #267)
+
+- **`servers.weft_logs`**, `on` or `off` and no other word for them, asked of whoever may label a server: the team's
+  members and the operator's token. An agent's token, an app's key and a client let in to read are refused.
+- **The answer to `on` is what the team agrees to**, in words: whose lines, from which level, what is never sent, and that
+  they go to the PostHog project of whoever runs this control plane.
+- **`on` is refused where nothing would be sent**: on a control plane that does not send its own lines, and for a removed
+  server. `off` is not: a server switched on before the setting was taken away can be switched off.
+- **Another team's server, one that does not exist and one whose agent never called** are refused in the same words.
+- **The activity log says which way**, beside the operation and its path, which are the same for both.
