@@ -3,6 +3,8 @@
 //! connections are busy with while nobody does anything. A connection is busy for each statement (a `BEGIN` and a
 //! `COMMIT` too) and for each ping it is given back with (decision 0244), so both are counted.
 
+#[path = "database_trips_agents_disk_tests.rs"]
+mod disk;
 #[path = "database_trips_agents_rows_tests.rs"]
 mod rows;
 
@@ -10,17 +12,16 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use axum::http::{Method as Verb, StatusCode, header};
+use axum::http::{Method as Verb, header};
 use serde_json::{Value, json};
 use weft_adapter_fakes::{FakeStripe, MemoryDns, PLAN_PRICE};
 use weft_adapter_postgres::Shares;
 use weft_contracts::weft_lines::WEFT_LINES_ROUTE;
 use weft_contracts::{AGENT_ROUTES, Method, VERSION};
 use weft_domain::{
-    MinuteTotals, PlanStanding, ProjectId, RevisionId, RevisionStatus, Rollout, ServerId, Stage, TeamBilling,
-    TeamId,
+    MinuteTotals, PlanStanding, RevisionId, RevisionStatus, Rollout, ServerId, Stage, TeamBilling, TeamId,
 };
-use weft_ports::{DiskWriteStore, MINUTE_MS, RolloutStore, ServerStore};
+use weft_ports::{MINUTE_MS, RolloutStore, ServerStore};
 
 use self::rows::{PARTS, part_to_change, whole};
 use super::super::billing::tests::SECRET;
@@ -129,40 +130,6 @@ async fn a_database_that_answers_pings_late_changes_no_number() {
 #[tokio::test]
 async fn each_call_a_server_repeats_makes_its_numbers_for_a_team_of_fifty() {
     hold(50, Duration::ZERO, |(.., fifty)| fifty).await;
-}
-
-/// The first app's measure is taken back before the last one's is refused.
-#[tokio::test]
-async fn a_report_of_disks_that_fails_half_way_is_answered_503_and_keeps_nothing() {
-    let database = new_database("half_a_report").await;
-    let state = teams::plane(&database).await;
-    teams::two_teams(&state, 3).await;
-    let (app, key) = (router(state.clone()), teams::key_of(&state, SERVER));
-    let path = "/v1/agent/disk";
-    let mut report = body(&state, "disk", path, "").await.unwrap();
-    let projects: Vec<_> =
-        report["apps"].as_array().unwrap().iter().map(|app| app["project"].clone()).collect();
-    let sent = async |report: &Value| {
-        send(&app, Verb::POST, path, &[(header::AUTHORIZATION, &key)], Some(report.clone())).await.status
-    };
-    let kept = async || {
-        let mut kept = Vec::new();
-        for project in &projects {
-            let project = ProjectId::parse(project.as_str().unwrap()).unwrap();
-            kept.push(state.disk_writes.read(&project, 0).await.unwrap());
-        }
-        kept
-    };
-    assert_eq!(sent(&report).await, StatusCode::OK);
-    let before = kept().await;
-    assert!(before.len() == 3 && before.iter().all(|measures| measures.len() == 1), "{before:?}");
-    let refused = "ALTER TABLE disk_writes ADD CONSTRAINT refused CHECK (writes NOT LIKE '%:7,%') NOT VALID";
-    run(&database, refused).await;
-    report["apps"][0]["writes"] = json!({"files": 0, "bytes": 0});
-    report["apps"][1]["writes"] = json!({"files": 2, "bytes": 2});
-    report["apps"][2]["writes"] = json!({"files": 7, "bytes": 7});
-    assert_eq!(sent(&report).await, StatusCode::SERVICE_UNAVAILABLE);
-    assert_eq!(kept().await, before);
 }
 
 /// Those of `routes` with neither a number nor a reason to need none.
