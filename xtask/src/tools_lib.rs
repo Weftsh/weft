@@ -2,7 +2,7 @@
 //! every `*.sh`, and every `*_test.sh` and `*_test.py` must pass (decision 0208). Nothing else ran those smoke tests, so a
 //! regression in `prebuilt-bins.sh` could sit green in CI while the helper itself was broken. None may hold what a Mac's
 //! bash takes apart. No script under `tools/` but one may ask bash for whichever job ends next, and none may take a process
-//! for ended because its command line reads empty.
+//! for ended because its command line reads empty, or start a program for each process to learn its folder.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -65,10 +65,17 @@ pub(crate) fn shape(root: &Path) -> Vec<String> {
 const EMPTY_IN_AN_EXEC: &str =
     r#"(?:\[|\btest)\s+(?:!\s+)?-[nz]\s+"?\$\([^;|&]*/proc/[^;|&]*/(?:cmdline|environ)\b"#;
 
-/// Each `wait -n` in a `*.sh` in `dir` or below it, but for the script that may, and each `EMPTY_IN_AN_EXEC`.
+/// A `readlink` of `cwd` in a folder that a variable names, as a loop over the machine's processes asks for each.
+const FOLDER_OF_EACH: &str = r"\breadlink\s[^;|&)]*\$\{?[A-Za-z_][^\s;|&)]*/cwd\b";
+
+/// Each `wait -n` in a `*.sh` in `dir` or below it, but for the script that may, each `EMPTY_IN_AN_EXEC`, and each
+/// `FOLDER_OF_EACH`.
 fn refused_lines(root: &Path, dir: &Path) -> Vec<String> {
     let Ok(empty) = Regex::new(EMPTY_IN_AN_EXEC) else {
         return vec!["EMPTY_IN_AN_EXEC is no pattern".to_owned()];
+    };
+    let Ok(folder) = Regex::new(FOLDER_OF_EACH) else {
+        return vec!["FOLDER_OF_EACH is no pattern".to_owned()];
     };
     let mut entries: Vec<_> = match std::fs::read_dir(dir) {
         Ok(entries) => entries.flatten().collect(),
@@ -93,6 +100,13 @@ fn refused_lines(root: &Path, dir: &Path) -> Vec<String> {
                 problems.push(format!(
                     "{rel}:{}: a process that runs has an empty command line and environment for a moment in every \
                      `exec`: it has ended when `/proc/<pid>` is gone, or its state in `/proc/<pid>/stat` is `Z`",
+                    number + 1
+                ));
+            }
+            if folder.is_match(line) {
+                problems.push(format!(
+                    "{rel}:{}: a `readlink` for each process takes seconds on a busy machine (issue 1406): \
+                     `weft_e2e_folders <pid>...` of tools/lib/e2e-stop.sh says the folders of them all at once",
                     number + 1
                 ));
             }

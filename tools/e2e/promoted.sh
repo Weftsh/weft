@@ -12,6 +12,8 @@
 # AGENTS=<folder> takes the agents and routers from another build, to try a release beside the one before.
 set -u
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+# shellcheck source=tools/lib/e2e-stop.sh
+. "$ROOT/tools/lib/e2e-stop.sh"
 BIN=$(cd "${BIN:-$ROOT/target/debug}" && pwd) || exit 1
 AGENTS=$(cd "${AGENTS:-$BIN}" && pwd) || exit 1
 W=${W:-/tmp/w-prom}; P=${PORT:-4830}; BUILD=${BUILD_SECONDS:-10}
@@ -25,9 +27,10 @@ finish() {
   kill "${PIDS[@]}" 2>/dev/null
   for pid in "${PIDS[@]}"; do timeout 60 tail --pid="$pid" -f /dev/null; done
   # The apps outlive their agents (decision 0034): those that run in W's own builds.
-  for proc in /proc/[0-9]*; do
-    case "$(readlink "$proc/cwd")" in "$W"/[ab]/builds/*) kill "${proc#/proc/}" 2>/dev/null ;; esac
-  done
+  all=(/proc/[0-9]*)
+  while read -r pid cwd; do
+    case "$cwd" in "$W"/[ab]/builds/*) kill "$pid" 2>/dev/null ;; esac
+  done < <(weft_e2e_folders "${all[@]#/proc/}")
 }
 trap finish EXIT
 trap 'exit 143' INT TERM
