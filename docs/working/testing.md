@@ -55,6 +55,8 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
   What was left out is said on stderr, and so is a file the steps use that holds none (`world.rs`): run some by hand.
 - **`TMPDIR` is a link in the tests of `xtask`, `weft-cli` and `weft-folders`, as on a Mac** (`tools/lib/linked-tmp.sh`, run by
   nextest): compare a path after `canonicalize`, `realpath` or `fs.realpathSync`.
+- **A test of xtask's gets at a file of the repository through `crate::own_tree::file("<path from the root>")`**, which
+  refuses one whose change would not start the test, and says the line to add (`xtask/src/own_tree.rs`).
 - **Never skip, delete, `#[ignore]` or loosen a test to get green.** `@pending` marks a scenario whose surface
   does not exist yet, and nothing else.
 - **A security claim needs a test that tries the attack**: the forged header, the other tenant's token, the
