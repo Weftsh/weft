@@ -145,6 +145,35 @@ struct ServerMinute {
     sent: bool,
 }
 
+/// Which of the window's `trend` minutes, from `first` on, `row` is of, if any.
+fn minute_of(row: &MetricRow, first: u64, trend: usize) -> Option<usize> {
+    let i = usize::try_from(row.minute.checked_sub(first)? / MINUTE_MS).ok()?;
+    (i < trend).then_some(i)
+}
+
+/// Each server's minutes. It is given nothing that says which app a row is, so a row that is no known app's still
+/// counts for its server, which would look idle without it.
+fn server_minutes(
+    rows: &[(ProjectId, MetricRow)],
+    first: u64,
+    trend: usize,
+) -> BTreeMap<&str, Vec<ServerMinute>> {
+    let mut servers: BTreeMap<&str, Vec<ServerMinute>> = BTreeMap::new();
+    for (_, row) in rows {
+        let Some(i) = minute_of(row, first, trend) else { continue };
+        let server =
+            servers.entry(row.server.as_str()).or_insert_with(|| vec![ServerMinute::default(); trend]);
+        if let Some(minute) = server.get_mut(i) {
+            minute.sent = true;
+            if let Some(cpu_ms) = row.totals.cpu_ms {
+                minute.told = true;
+                minute.cpu_ms = minute.cpu_ms.saturating_add(cpu_ms);
+            }
+        }
+    }
+    servers
+}
+
 /// Each app's requests and slowest p95 each minute, wherever it ran.
 type Asked = (Vec<u64>, Vec<u64>);
 
@@ -163,17 +192,10 @@ pub fn add_loads(
     let first = window_start(policy, now);
     let placed_alone = placed_alone(&whereabouts.placements);
     let mut asked: BTreeMap<(ProjectId, EnvTarget), Asked> = BTreeMap::new();
-    let mut servers: BTreeMap<&str, Vec<ServerMinute>> = BTreeMap::new();
+    let servers = server_minutes(&minutes.rows, first, trend);
     let mut used: BTreeMap<(&str, ProjectId, EnvTarget), u64> = BTreeMap::new();
     for (project, row) in &minutes.rows {
-        let Some(i) =
-            row.minute.checked_sub(first).map(|ms| ms / MINUTE_MS).and_then(|i| usize::try_from(i).ok())
-        else {
-            continue;
-        };
-        if i >= trend {
-            continue;
-        }
+        let Some(i) = minute_of(row, first, trend) else { continue };
         let alone = || placed_alone.get(project).copied();
         let ran_as = minutes.apps.get(&row.revision).and_then(|apps| ran_as(apps, project, row, whereabouts));
         let Some(environment) = ran_as.or_else(alone) else { continue };
@@ -183,19 +205,9 @@ pub fn add_loads(
             *requests = requests.saturating_add(row.totals.requests);
             *p95 = (*p95).max(row.totals.p95_us);
         }
-        let server =
-            servers.entry(row.server.as_str()).or_insert_with(|| vec![ServerMinute::default(); trend]);
-        if let Some(minute) = server.get_mut(i) {
-            minute.sent = true;
-            if let Some(cpu_ms) = row.totals.cpu_ms {
-                minute.told = true;
-                minute.cpu_ms = minute.cpu_ms.saturating_add(cpu_ms);
-                if i >= trend - sustained {
-                    let app_used =
-                        used.entry((row.server.as_str(), project.clone(), environment)).or_default();
-                    *app_used = app_used.saturating_add(cpu_ms);
-                }
-            }
+        if let Some(cpu_ms) = row.totals.cpu_ms.filter(|_| i >= trend - sustained) {
+            let app_used = used.entry((row.server.as_str(), project.clone(), environment)).or_default();
+            *app_used = app_used.saturating_add(cpu_ms);
         }
     }
     for server in pool.servers.iter_mut().filter(|s| s.state != PoolState::Provisioning) {
