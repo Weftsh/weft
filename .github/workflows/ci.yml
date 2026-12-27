@@ -98,9 +98,11 @@ jobs:
       shake_dashboard: ${{ steps.want.outputs.shake_dashboard }}
       containers: ${{ steps.want.outputs.containers }}
       coverage: ${{ steps.want.outputs.coverage }}
+      specs: ${{ steps.want.outputs.specs }}
       site: ${{ steps.want.outputs.site }}
       dashboard: ${{ steps.want.outputs.dashboard }}
       rust_parts: ${{ steps.want.outputs.rust_parts }}
+      specs_parts: ${{ steps.want.outputs.specs_parts }}
       dashboard_parts: ${{ steps.want.outputs.dashboard_parts }}
       rust_minutes: ${{ steps.want.outputs.rust_minutes }}
       node: ${{ steps.want.outputs.node }}
@@ -120,14 +122,19 @@ jobs:
         run: |
           passed=$(tools/lib/main-runs.sh passed) || echo "GitHub did not say what passed"
           echo "BASE=${passed:-unknown}" >> "$GITHUB_ENV"
+      # Without the base every gate runs, and each leg is told `unknown`. A leg told a commit fetches it or is red: with
+      # another plan than this one, it would leave to other legs what those were never started for (#1377).
       # This fetch and main's below have a filter that leaves nothing out, unlike the other jobs' own: git 2.56 stops
       # with a `BUG:` on a history without its files whose commits name one it fetched with no filter, as those of a
       # branch that merged the newest main do.
       - name: Fetch the base commit
         id: base
         run: |
-          git fetch --no-tags --filter=blob:limit=1g --depth=1 origin "$BASE" ||
-            echo "base $BASE not fetched; every gate will run"
+          if [ -z "$BASE" ] || ! git fetch --no-tags --filter=blob:limit=1g --depth=1 origin "$BASE"; then
+            echo "base '$BASE' not fetched; every gate will run"
+            BASE=unknown
+            echo "BASE=$BASE" >> "$GITHUB_ENV"
+          fi
           echo "base=$BASE" >> "$GITHUB_OUTPUT"
       # What a pull request gives users stands in its own commits' messages (decision 0110), those of its second parent
       # that main, its first, does not have. Main's files come first: the history after them is commits alone. Without
@@ -175,7 +182,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 1
       - name: Fetch the base commit
-        run: git fetch --no-tags --depth=1 origin "$BASE" || echo "base $BASE not fetched; every gate will run"
+        run: test "$BASE" = unknown || git fetch --no-tags --depth=1 origin "$BASE"
       - name: Read the pinned toolchain
         run: |
           toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
@@ -276,7 +283,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 1
       - name: Fetch the base commit
-        run: git fetch --no-tags --depth=1 origin "$BASE" || echo "base $BASE not fetched; every gate will run"
+        run: test "$BASE" = unknown || git fetch --no-tags --depth=1 origin "$BASE"
       - name: Read the pinned toolchain
         run: |
           toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
@@ -407,7 +414,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 1
       - name: Fetch the base commit
-        run: git fetch --no-tags --depth=1 origin "$BASE" || echo "base $BASE not fetched; every gate will run"
+        run: test "$BASE" = unknown || git fetch --no-tags --depth=1 origin "$BASE"
       - name: Read the pinned toolchain
         run: |
           toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
@@ -473,7 +480,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 1
       - name: Fetch the base commit
-        run: git fetch --no-tags --depth=1 origin "$BASE" || echo "base $BASE not fetched; every gate will run"
+        run: test "$BASE" = unknown || git fetch --no-tags --depth=1 origin "$BASE"
       - name: Read the pinned toolchain
         run: |
           toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
@@ -546,7 +553,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 1
       - name: Fetch the base commit
-        run: git fetch --no-tags --depth=1 origin "$BASE" || echo "base $BASE not fetched; every gate will run"
+        run: test "$BASE" = unknown || git fetch --no-tags --depth=1 origin "$BASE"
       - name: Read the pinned toolchain
         run: |
           toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
@@ -578,6 +585,48 @@ jobs:
       - name: The marketing site gate
         run: cargo xtask ci --base "$BASE" --leg site
 
+  # Every TLA+ model, only when how TLC checks them changed, in as many parts as the plan says, each on a runner of its
+  # own: together they take longer than `lint` may (#1377). The models a changed spec reaches stay in `lint`.
+  specs:
+    needs: plan
+    if: needs.plan.outputs.specs == 'true'
+    runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.plan.outputs.specs_parts) }}
+    timeout-minutes: 15
+    env:
+      BASE: ${{ needs.plan.outputs.base }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Fetch the base commit
+        run: test "$BASE" = unknown || git fetch --no-tags --depth=1 origin "$BASE"
+      - name: Read the pinned toolchain
+        run: |
+          toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          echo "TOOLCHAIN=$toolchain-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
+            ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
+          key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
+      - run: cargo --version
+      # With the TLC jar, which main's lint leg keeps there.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ci-lint
+          save-if: false
+          cache-directories: ~/.cache/weft
+      - name: This part of the models
+        env:
+          PART: ${{ matrix.part }}
+        run: cargo xtask ci --base "$BASE" --leg specs --part "$PART"
+
   # The dashboard's browser features, in as many parts as the plan says, each on a runner of its own.
   dashboard:
     needs: plan
@@ -596,7 +645,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 1
       - name: Fetch the base commit
-        run: git fetch --no-tags --depth=1 origin "$BASE" || echo "base $BASE not fetched; every gate will run"
+        run: test "$BASE" = unknown || git fetch --no-tags --depth=1 origin "$BASE"
       - name: Read the pinned toolchain
         run: |
           toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
@@ -696,7 +745,7 @@ jobs:
   # legs of a change that reached them and passed (decision 0215).
   gates:
     if: always() && !cancelled()
-    needs: [plan, lint, rust, shake, shake_dashboard, containers, coverage, site, dashboard]
+    needs: [plan, lint, rust, shake, shake_dashboard, containers, coverage, specs, site, dashboard]
     runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 2
     steps:
@@ -714,6 +763,8 @@ jobs:
           WANT_CONTAINERS: ${{ needs.plan.outputs.containers }}
           COVERAGE: ${{ needs.coverage.result }}
           WANT_COVERAGE: ${{ needs.plan.outputs.coverage }}
+          SPECS: ${{ needs.specs.result }}
+          WANT_SPECS: ${{ needs.plan.outputs.specs }}
           SITE: ${{ needs.site.result }}
           WANT_SITE: ${{ needs.plan.outputs.site }}
           DASHBOARD: ${{ needs.dashboard.result }}
@@ -733,6 +784,7 @@ jobs:
           leg shake_dashboard "$WANT_SHAKE_DASHBOARD" "$SHAKE_DASHBOARD"
           leg containers "$WANT_CONTAINERS" "$CONTAINERS"
           leg coverage "$WANT_COVERAGE" "$COVERAGE"
+          leg specs "$WANT_SPECS" "$SPECS"
           leg site "$WANT_SITE" "$SITE"
           leg dashboard "$WANT_DASHBOARD" "$DASHBOARD"
           exit "$failed"

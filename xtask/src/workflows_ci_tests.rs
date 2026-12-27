@@ -27,7 +27,7 @@ fn passes_cis_own_workflow() {
 
 /// The `gates` job's script, run with what GitHub would give it. `said` is the plan's word for each leg that may be
 /// skipped, `ended` how that leg ended.
-fn gates(plan: &str, lint: &str, said: [&str; 7], ended: [&str; 7]) -> bool {
+fn gates(plan: &str, lint: &str, said: [&str; 8], ended: [&str; 8]) -> bool {
     let text = ci();
     let jobs = jobs(&text);
     let step = jobs.iter().find(|job| job.name == "gates").unwrap().steps.first().unwrap();
@@ -36,7 +36,7 @@ fn gates(plan: &str, lint: &str, said: [&str; 7], ended: [&str; 7]) -> bool {
     for (name, value) in &step.env {
         let from = value.trim_start_matches("${{ needs.").trim_end_matches(" }}");
         let leg = |name: &str| {
-            ["rust", "shake", "shake_dashboard", "containers", "coverage", "site", "dashboard"]
+            ["rust", "shake", "shake_dashboard", "containers", "coverage", "specs", "site", "dashboard"]
                 .iter()
                 .position(|l| *l == name)
         };
@@ -52,15 +52,15 @@ fn gates(plan: &str, lint: &str, said: [&str; 7], ended: [&str; 7]) -> bool {
     command.output().unwrap().status.success()
 }
 
-const ALL: [&str; 7] = ["true"; 7];
-const PASSED: [&str; 7] = ["success"; 7];
+const ALL: [&str; 8] = ["true"; 8];
+const PASSED: [&str; 8] = ["success"; 8];
 
 #[test]
 fn the_required_check_passes_when_every_leg_did_what_the_plan_said() {
     assert!(gates("success", "success", ALL, PASSED));
-    assert!(gates("success", "success", ["false"; 7], ["skipped"; 7]));
-    let some = ["true", "false", "true", "false", "true", "false", "true"];
-    let ended = ["success", "skipped", "success", "skipped", "success", "skipped", "success"];
+    assert!(gates("success", "success", ["false"; 8], ["skipped"; 8]));
+    let some = ["true", "false", "true", "false", "true", "false", "true", "false"];
+    let ended = ["success", "skipped", "success", "skipped", "success", "skipped", "success", "skipped"];
     assert!(gates("success", "success", some, ended));
 }
 
@@ -68,7 +68,7 @@ fn the_required_check_passes_when_every_leg_did_what_the_plan_said() {
 /// check, which took any skip, passed.
 #[test]
 fn the_required_check_fails_on_a_leg_skipped_that_the_plan_did_not_say_to_skip() {
-    for at in 0..7 {
+    for at in 0..8 {
         for said in ["", "true", "maybe"] {
             let (mut plan, mut ended) = (ALL, PASSED);
             plan[at] = said;
@@ -293,4 +293,42 @@ fn a_push_is_checked_against_a_commit_that_passed_or_against_none() {
     }
     std::fs::remove_dir_all(&dir).unwrap();
     assert_eq!(crate::affected::changed_files(&root(), "unknown").unwrap(), None);
+}
+
+/// Without the base a leg took every gate for wanted, and left out what another leg has then: `lint` every model, `rust`
+/// every crate with a coverage floor. The plan had started no such leg, so nobody ran them, and the run was green
+/// (#1377). Only the plan may go on without a base, and then it hands every leg none.
+#[test]
+fn no_leg_goes_on_without_the_base_the_plan_compared_with() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = TempFolder::new("base-not-fetched");
+    std::fs::write(dir.join("git"), "#!/bin/sh\nexit 128\n").unwrap();
+    std::fs::set_permissions(dir.join("git"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:{}", dir.display(), std::env::var("PATH").unwrap());
+    let passes = |step: &str, base: &str| {
+        let mut command = program("bash");
+        command.args(["-eo", "pipefail", "-c", step]).env("PATH", &path).env("BASE", base);
+        command.env("GITHUB_OUTPUT", dir.join("output")).env("GITHUB_ENV", dir.join("env"));
+        command.output().unwrap().status.success()
+    };
+    let text = ci();
+    let jobs = jobs(&text);
+    let mut legs = 0;
+    for job in jobs.iter().filter(|job| job.body.contains("cargo xtask ci --base")) {
+        let mut steps = job.steps.iter().filter_map(|step| step.run.as_deref());
+        let fetch = steps.find(|run| run.contains("git fetch")).unwrap();
+        assert!(!passes(fetch, "c0ffee"), "{} goes on without its base: {fetch}", job.name);
+        assert!(passes(fetch, "unknown"), "{} stops where the plan had no base: {fetch}", job.name);
+        legs += 1;
+    }
+    assert_eq!(legs, 7, "the legs that compare with a base");
+    // Empty on a run started by hand.
+    for base in ["c0ffee", "unknown", ""] {
+        for file in ["output", "env"] {
+            std::fs::write(dir.join(file), "").unwrap();
+        }
+        assert!(passes(&plans_fetches()[0], base), "{base:?}");
+        assert_eq!(std::fs::read_to_string(dir.join("output")).unwrap(), "base=unknown\n", "{base:?}");
+        assert_eq!(std::fs::read_to_string(dir.join("env")).unwrap(), "BASE=unknown\n", "{base:?}");
+    }
 }
