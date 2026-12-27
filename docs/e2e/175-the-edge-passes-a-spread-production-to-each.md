@@ -17,7 +17,7 @@ ip route add local 127.0.1.2 dev lo table local src 127.0.1.1
 $W edge enable --cloud hetzner                     # held by the larger server, the other standing by
 $W projects create hot --repo acme/busy && $W deploy hot        # placed on the larger server
 H=$(host hot.weft.localhost)   # the address its certificate is for
-# a certificate for hot.weft.localhost from the stack's authority in data-1/certs and data-2/certs, and both servers
+# a certificate for $H from the stack's authority in data-1/certs and data-2/certs, and both servers
 # started again as above
 curl --resolve $H:8443:127.0.1.1 https://$H:8443/burn
 $W activity          # within about four minutes: spreading hot's production to the other server
