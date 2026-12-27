@@ -37,7 +37,8 @@ a Rust test sees, so they run xtask's own tests and the web gates, not every cra
 (`.unslop/ast-grep`, xtask's checks) runs xtask's tests and no crate's, as every run holds every file to it anyway; a
 new check's file joins that list. GitHub's other workflows and `.github/deploy` run the tests that read them.
 `xtask/src/affected.rs` holds those lists; a crate that reads files outside its own directory at compile time is
-listed there too (`READ_BY`), so a change to `specs/tla` reruns the domain's conformance test.
+listed there too (`READ_BY`), so a change to `specs/tla` reruns the domain's conformance test
+(not one to a model's `.md` alone, which no test reads).
 
 The heavy suites run in `.github/workflows/heavy.yml`, never on a push: every night on `main`, the mutants on Sunday
 alone (`nightly.yml`, decision 0243), and by hand. What fails on `main` is an issue. They are the domain's mutation

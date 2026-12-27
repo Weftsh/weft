@@ -340,7 +340,7 @@ pub(crate) fn plan_for(changed: &[String], packages: &[Package]) -> Plan {
         };
     }
     let mut touched = own;
-    for file in changed {
+    for file in changed.iter().filter(|file| !crate::specs::is_said_of_a_model(file)) {
         for (dir, package) in READ_BY {
             if file.starts_with(dir) {
                 touched.insert(package.to_owned());

@@ -322,3 +322,6 @@ fn still_valid_is_the_models_re_check_of_drains_and_reliefs() {
     }
     assert!(refused_for_the_build > 1_000, "{refused_for_the_build} refused for the build alone");
 }
+
+#[path = "autoscaling_only_builds_reads_tests.rs"]
+mod reads;

@@ -21,10 +21,11 @@ pub(crate) enum Specs {
 }
 
 impl Specs {
-    /// What changed files under `specs/tla/` ask for.
+    /// What changed files under `specs/tla/` ask for: nothing, where only what is said of a model changed.
     pub(crate) fn of(changed: &[String]) -> Self {
         let touched: BTreeSet<String> = changed
             .iter()
+            .filter(|file| !is_said_of_a_model(file))
             .filter_map(|file| file.strip_prefix("specs/tla/"))
             .filter_map(|name| name.split('.').next())
             .filter(|module| !module.is_empty())
@@ -58,6 +59,11 @@ impl Specs {
     pub(crate) const fn in_their_own_leg(&self) -> bool {
         matches!(self, Self::All)
     }
+}
+
+/// Whether `file` is the words beside a model, `<Name>.md`, which neither TLC nor any crate's test reads.
+pub(crate) fn is_said_of_a_model(file: &str) -> bool {
+    file.starts_with("specs/tla/") && file.ends_with(".md")
 }
 
 /// How many configs `dir` holds, those that must break too.
@@ -181,6 +187,7 @@ mod tests {
             files(&["specs/tla/CloudLimit.tla", "specs/tla/CloudLimitMC.must-fail-stale.cfg", "x.rs"]);
         assert_eq!(Specs::of(&changed), Specs::Touching(set(&["CloudLimit", "CloudLimitMC"])));
         assert_eq!(Specs::of(&files(&["specs/README.md", "Cargo.lock"])), Specs::Skip);
+        assert_eq!(Specs::of(&files(&["specs/tla/CloudLimit.md"])), Specs::Skip, "TLC reads no words");
     }
 
     #[test]

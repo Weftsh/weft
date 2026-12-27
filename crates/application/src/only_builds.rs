@@ -1,8 +1,8 @@
 //! No move is booked for an app that has its only build on the server it would leave (decision 0071,
 //! `BooksWhatCanGo` in `specs/tla/UnroutedMoves.tla`): it was deployed from a folder, and the team has no bucket, so
 //! no other server can ever get the build. A drain asks it of every app on the server before it moves any, and of
-//! each as its turn comes; the autoscaler's moves ask it of theirs. The autoscaler asks it of all the team's apps at
-//! once as well, at the start of each look, and chooses none of them (`specs/tla/Autoscaler.tla`).
+//! each as its turn comes; the autoscaler's moves ask it of theirs. The autoscaler asks it of the apps of every team
+//! without a bucket at once as well, as each pass begins, and chooses none of them (`specs/tla/Autoscaler.tla`).
 
 use std::collections::BTreeSet;
 
@@ -17,6 +17,9 @@ use weft_ports::{
 use crate::cloud_errors::listed;
 use crate::moving::{MoveError, Moving};
 use crate::moving_target::Next;
+
+/// Apps with their only build on the server they run on.
+pub(crate) type OnlyBuilds = BTreeSet<(ProjectId, EnvTarget)>;
 
 /// Where a team's builds are kept, which every booking of a move asks.
 #[derive(Debug)]
@@ -44,13 +47,14 @@ impl<R: DeploymentStore + ?Sized> BuildsKept<'_, R> {
 
     /// Those of `projects`' apps in `placements` that have their only build on the server they run on, or may have where
     /// that cannot be told now. Their deployments are read once for them all, no other team's are, and with a bucket none.
-    pub(crate) async fn only_builds(
+    pub(crate) async fn only_builds<'p>(
         &self,
-        projects: &[Project],
+        projects: impl IntoIterator<Item = &'p Project>,
         placements: &[Placement],
-    ) -> Result<BTreeSet<(ProjectId, EnvTarget)>, DeploymentStoreError> {
-        let placed = |id: &ProjectId| placements.iter().any(|p| &p.project == id);
-        let ids: Vec<ProjectId> = projects.iter().map(|p| p.id.clone()).filter(placed).collect();
+    ) -> Result<OnlyBuilds, DeploymentStoreError> {
+        let placed: BTreeSet<&ProjectId> = placements.iter().map(|p| &p.project).collect();
+        let ids = projects.into_iter().map(|p| &p.id).filter(|id| placed.contains(id));
+        let ids: Vec<ProjectId> = ids.cloned().collect();
         if self.bucket == Some(true) || ids.is_empty() {
             return Ok(BTreeSet::new());
         }

@@ -1,4 +1,4 @@
-// Holds what is kept in the browser to the model `KeptAnswers` (specs/tla), rule by rule as specs/README.md numbers
+// Holds what is kept in the browser to the model `KeptAnswers`, rule by rule as specs/tla/KeptAnswers.md numbers
 // them under "What the dashboard has to keep": two tabs, one storage, one lock. Then what the storage may do to it.
 
 import assert from "node:assert/strict";
