@@ -5,12 +5,13 @@
 
 use std::collections::BTreeSet;
 
-use weft_domain::{EnvTarget, Move, Placement, ProjectId, Spread};
+use weft_domain::{EnvTarget, Move, Placement, Project, ProjectId, Spread};
 use weft_ports::{ActivityStore, Clock, DomainStore, Ids, MoveStore, ProjectStore, ServerStore, SpreadStore};
 
+use crate::autoscale_reads::AppRows;
 use crate::lingering::Lingering;
 use crate::moving::{MoveError, Moving};
-use crate::pinned::Pinned;
+use crate::pinned::{Pinned, pinned_productions};
 
 #[derive(Debug, Clone, Default)]
 pub struct Whereabouts {
@@ -44,13 +45,24 @@ where
     I: Ids + ?Sized,
     C: Clock + ?Sized,
 {
-    /// Where the team's apps are, read once.
+    /// Where the team's apps are, read for it alone.
     pub async fn whereabouts(&self) -> Result<Whereabouts, MoveError> {
-        let spreads = self.servers.spreads().await?;
-        let placements = self.servers.placements().await?;
-        let moving = self.servers.moving().await?;
-        let pinned = self.pinned().await?;
+        let spreads = self.servers.spreads_in(self.team).await?;
+        let servers = self.servers.list(self.team).await?;
+        let apps = AppRows::read(self.projects, self.servers, spreads).await?.of(self.team, &servers);
+        Ok(self.whereabouts_by(apps).await?.1)
+    }
+
+    /// The team's projects, and where their apps are, by `apps`, its part of what was read.
+    pub(crate) async fn whereabouts_by(
+        &self,
+        apps: AppRows,
+    ) -> Result<(Vec<Project>, Whereabouts), MoveError> {
+        let AppRows { projects, spreads, placements, moving } = apps;
+        let ids: Vec<ProjectId> = projects.iter().map(|project| project.id.clone()).collect();
+        let pinned = pinned_productions(self.domains, &ids, self.published).await?;
         let lingering = self.lingering_among(&pinned, &placements).await?;
-        Ok(Whereabouts { placements, moving, pinned, lingering, spreads, only_builds: BTreeSet::new() })
+        let only_builds = BTreeSet::new();
+        Ok((projects, Whereabouts { placements, moving, pinned, lingering, spreads, only_builds }))
     }
 }

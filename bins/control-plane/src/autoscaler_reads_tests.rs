@@ -19,6 +19,9 @@ use weft_testkit::{TracedEvent, block_on, heard_on_every_thread, traced_through}
 use super::*;
 use crate::state::InMemory;
 
+#[path = "autoscaler_apps_tests.rs"]
+mod apps;
+
 const HETZNER: CloudKind = CloudKind::Hetzner;
 
 /// Two teams, `team_a` and `team_b`, each with a server of its own and an account of its own at one provider.

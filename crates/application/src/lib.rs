@@ -160,7 +160,7 @@ pub use agent_tokens::{Holder, NewAgentToken};
 pub use agent_updates::{AgentUpdateError, AgentUpdates, Calling, RolloutOverview, UpdateAnswer};
 pub use allowances::{AllowanceError, Allowances, Slot};
 pub use app_keys::{AppKeys, app_key};
-pub use autoscale_reads::{OLD_AFTER, PoolRows};
+pub use autoscale_reads::{AppRows, OLD_AFTER, PoolRows};
 pub use autoscaling::{AUTOSCALER, AutoscaleError, Autoscaling};
 pub use background_jobs::{BackgroundJobs, JobsError};
 pub use billing::{Billing, PlanError, PlanMoved, PlanShown, STRIPE};

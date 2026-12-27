@@ -21,7 +21,7 @@ use weft_ports::{ComputeProvider as _, EdgeStore as _, ServerStore as _};
 use weft_testkit::{heard_on_every_thread, traced_through};
 
 use self::passes::{Now, World};
-use super::relay::{new_database, run};
+use super::relay::{Trip, new_database, run};
 use super::{teams, verdict_in};
 use crate::changes::Changes;
 use crate::config::Config;
@@ -39,7 +39,7 @@ const SIZES: [(usize, usize); 3] = [(2, 1), (2, 50), (10, 1)];
 /// Each loop that goes to the database by itself. A pass is one with something to look at and nothing to change. What a
 /// loop then does for an item that is due is no part of it: a webhook sent, an upload swept, a check of a production.
 const LOOPS: [Row; 21] = [
-    ("autoscaler", [28, 28, 108], Some(1239)),
+    ("autoscaler", [21, 21, 61], Some(1239)),
     ("billing", [3, 3, 11], Some(1229)),
     ("Stripe's events", [1, 1, 1], None),
     ("referrals", [1, 1, 1], None),
@@ -104,6 +104,22 @@ async fn hold(size: usize) {
         wrong.extend(verdict_in("LOOPS", &pass, trips, &made));
     }
     assert!(wrong.is_empty(), "{wrong}");
+}
+
+/// The code against `specs/tla/SpreadTable.tla`: a failover makes a spread the app's home in one transaction, so with the
+/// placements read first an app could be on none of the servers it runs on (`SpreadTableMC.must-fail-placements.cfg`),
+/// and with the moves before them one that switches in between would have left the server that still forwards for it.
+/// Each is read once, for all teams and before any look.
+#[tokio::test]
+async fn a_pass_of_the_autoscaler_reads_spreads_then_placements_then_moves() {
+    let made = World::of(2, 1).await.count("autoscaler").await;
+    let tables = ["spreads", "projects", "placements", "moves"];
+    let read = |trip: &Trip| {
+        let Trip::Ran(words) = trip else { return None };
+        tables.into_iter().find(|table| words.contains(&format!(" FROM {table} ")))
+    };
+    let asked: Vec<&str> = made.trips.iter().filter_map(read).collect();
+    assert_eq!(asked, tables, "{:?}", made.trips);
 }
 
 /// A server of `team_octocat` that does not read back, and one made for it in a cloud, are left out and said: its team is

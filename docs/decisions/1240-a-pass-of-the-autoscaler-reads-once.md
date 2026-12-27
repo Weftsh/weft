@@ -30,8 +30,9 @@ which servers are destroyed: how old may a row be when a look goes by it, and wh
   called in.
 
 `PoolRows` (`crates/application/src/autoscale_reads.rs`) holds what a pass read, when, and one team's part. Servers,
-those made in a cloud, cloud accounts, the autoscaler's last entries and buckets are read so now; #1241, #1242, #1243 and
-#1245 bring the rest.
+those made in a cloud, cloud accounts, the autoscaler's last entries, buckets and where apps are (#1241) are read so now;
+#1242, #1243 and #1245 bring the rest. The spreads come first, and the age of all rows is counted from there. An app is a
+team's by its project or by its server.
 
 `specs/tla/Autoscaler.tla` and `specs/tla/ServerLifecycle.tla` hold as they are: a decision may be applied later than it was
 made, because the store judges it again, and a pass settles and destroys only its own team's.
@@ -43,4 +44,5 @@ made, because the store judges it again, and a pass settles and destroys only it
 - The cooldown is no compare-and-set. It goes by the last entries, which are up to five seconds old as the look begins,
   and older after a slow upkeep. So of two control planes, the second can miss the server the first has just added, and
   its entry, and add another that is billed. The account's limit still holds: the store counts it as the server is made.
+- Reading again where one team's apps are reads every team's, as each look did before.
 - Such a skipped pass costs every team half a minute, where one failed read cost one team its look before.

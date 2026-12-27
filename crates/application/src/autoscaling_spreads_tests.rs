@@ -1,6 +1,10 @@
 //! The autoscaler spreading a busy production across the team's servers, and ending its spread once they are quiet
 //! (decision 0178), for a team with a cloud and for one without.
 
+use std::slice::from_ref;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use weft_domain::{AccessPolicy, SpreadEvent, SpreadPhase};
 use weft_ports::SpreadStore;
 
@@ -167,4 +171,29 @@ fn a_team_with_no_cloud_moves_and_adds_nothing() {
     world.calls_in("srv_two", 2);
     assert_eq!(world.tick(), None, "two, but neither takes spreads, and nothing moves for it");
     assert!(block_on(world.servers.moving()).unwrap().is_empty());
+}
+
+/// Its projects cannot be read, and the next read of placements or spreads would be seen.
+#[test]
+fn a_look_reads_nothing_of_where_apps_are_before_it_has_decided() {
+    for cloud in [true, false] {
+        let (world, _) = busy_shop(ScalingMode::On);
+        let world = if cloud { world } else { world.without_cloud() };
+        let rows = block_on(world.read_with_apps(from_ref(&world.team))).unwrap();
+        let (seen, reads) = (Arc::new(AtomicBool::new(false)), world.servers.whole_reads());
+        let read = Arc::clone(&seen);
+        world.servers.after_the_next_read(move |_| read.store(true, Ordering::SeqCst));
+        world.projects.fail(true);
+        let again = || world.read_with_apps(from_ref(&world.team));
+        let looked =
+            block_on(world.autoscaling().tick_on(rows, again, |_| Some(&world.cloud), &test_release()))
+                .unwrap();
+        let said: Vec<&str> = looked.wrote.iter().map(|entry| entry.what.as_str()).collect();
+        assert_eq!(said, ["spreading shop's production from srv_own to srv_two"], "cloud: {cloud}");
+        assert_eq!(
+            (seen.load(Ordering::SeqCst), world.servers.whole_reads()),
+            (false, reads),
+            "cloud: {cloud}"
+        );
+    }
 }

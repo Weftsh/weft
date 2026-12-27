@@ -1,0 +1,80 @@
+//! Where apps are, as a pass over two teams reads it once for both (decision 1240).
+
+use weft_domain::Move;
+use weft_testkit::gone_projects::{booking, spreading};
+
+use super::*;
+
+impl World {
+    /// `team`'s own server is all but full of two apps of `memory_mb`: one booked to move to a second server, one that
+    /// spreads to a third, neither with room for more.
+    async fn full(&self, team: &TeamId, memory_mb: u64) {
+        let (servers, now) = (&self.state.servers, self.clock.now());
+        let [own, to, third] =
+            ["own", "to", "spread"].map(|name| ServerId::parse(&format!("srv_{name}_{team}")).unwrap());
+        for server in [&to, &third] {
+            let report = AgentReport { takes_memory: true, ..AgentReport::new("0.1.0", Some(2_100)) };
+            assert!(servers.seen(server, team, &report, now).await.unwrap());
+        }
+        let mover = self.runs(team, "mover", memory_mb).await;
+        let spreads = self.runs(team, "spreads", memory_mb).await;
+        let spread = Spread { team: team.clone(), server: third, ..spreading(&spreads) };
+        assert!(servers.spread(spread, Timestamp::from_millis(0)).await.unwrap());
+        let moving = Move { team: team.clone(), from: own, to, memory_mb, ..booking(&mover) };
+        assert!(servers.book(moving).await.unwrap());
+    }
+}
+
+/// With the other's apps, spreads or moves among its own, a team's reason would name another number.
+#[tokio::test]
+async fn a_pass_decides_for_each_team_what_a_look_at_it_alone_does() {
+    let (together, apart) = (World::new().await, World::new().await);
+    for world in [&together, &apart] {
+        for (team, memory_mb) in world.teams.iter().zip([2_000, 1_900]) {
+            world.full(team, memory_mb).await;
+        }
+    }
+    let looks = autoscale_every_team(&together.state).await;
+    let of_full = ["8000 of 8296 MB on active servers (96%)", "7600 of 8296 MB on active servers (91%)"];
+    for ((team, look), of_full) in looks.into_iter().zip(of_full) {
+        let alone = autoscale_once(&apart.state, &team, true).await.unwrap();
+        let look = look.unwrap();
+        assert_eq!((look.failed.len(), alone.failed.len()), (0, 0), "{look:?} {alone:?}");
+        let [entry] = look.wrote.as_slice() else { panic!("{team}: {look:?}") };
+        assert!(entry.done && entry.what.starts_with("added srv_"), "{entry:?}");
+        assert_eq!(entry.why, format!("apps set aside {of_full}, above 80%"), "{team}");
+        assert_eq!(alone.wrote.iter().map(|entry| &entry.why).collect::<Vec<_>>(), [&entry.why], "{team}");
+    }
+}
+
+#[tokio::test]
+async fn a_read_of_where_apps_are_that_fails_skips_the_pass_and_says_so_once() {
+    let world = World::new().await;
+    let retired = [world.retired(&world.teams[0]).await, world.retired(&world.teams[1]).await];
+    world.state.projects.fail(true);
+    let said = world.errors_of_a_pass().await;
+    assert!(said.len() == 1 && said[0].1.ends_with("the fake projects were told to fail"), "{said:?}");
+    for team in &world.teams {
+        assert_eq!(world.log(team).await, [""; 0], "no team was looked at");
+    }
+    world.state.projects.fail(false);
+    assert_eq!(world.errors_of_a_pass().await, []);
+    for (team, server) in world.teams.iter().zip(retired) {
+        assert_eq!(world.log(team).await, [format!("destroyed {server} in hetzner")]);
+    }
+}
+
+/// The spreads are the first that a pass reads, before it knows which teams to look at. The five seconds go by right
+/// after that, and all the rest is new.
+#[tokio::test]
+async fn what_a_pass_read_is_as_old_as_its_spreads() {
+    for (passed, read_again) in [(Duration::from_millis(4_999), 0), (weft_application::OLD_AFTER, 2)] {
+        let world = World::new().await;
+        let clock = Arc::clone(&world.clock);
+        world.state.servers.after_the_next_read(move |_| clock.advance(passed));
+        let reads = world.state.clouds.looks();
+        assert_eq!(world.errors_of_a_pass().await, []);
+        // The fakes read for a list of teams by reading for each.
+        assert_eq!(world.state.clouds.looks() - reads, 2 + read_again, "{passed:?}");
+    }
+}

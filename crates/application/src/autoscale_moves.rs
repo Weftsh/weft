@@ -6,6 +6,7 @@ use weft_ports::{
     MetricStore, MoveStore, ProjectStore, Sealer, ServerStore, SpreadStore,
 };
 
+use crate::autoscale_reads::AppRows;
 use crate::autoscaling::{AUTOSCALER, AutoscaleError, Autoscaling};
 use crate::moving::MoveError;
 use crate::only_builds::BuildsKept;
@@ -30,9 +31,32 @@ where
         BuildsKept { deployments: self.deployments, bucket: self.bucket }
     }
 
+    /// The team's projects and where their apps are, by `apps`, its part of what a pass read; read now where the pass did
+    /// not ask.
+    pub(crate) async fn located(
+        &self,
+        apps: Option<AppRows>,
+    ) -> Result<(Vec<Project>, Whereabouts), AutoscaleError> {
+        let Some(apps) = apps else {
+            let projects = self.projects.list(self.team).await?;
+            let whereabouts = self.whereabouts(&projects).await?;
+            return Ok((projects, whereabouts));
+        };
+        let (projects, whereabouts) = self.moving().whereabouts_by(apps).await?;
+        let whereabouts = self.with_only_builds(&projects, whereabouts).await?;
+        Ok((projects, whereabouts))
+    }
+
     /// Where the team's apps are, with those of `projects`, all of the team's, that no other server can get the build of.
     pub(crate) async fn whereabouts(&self, projects: &[Project]) -> Result<Whereabouts, AutoscaleError> {
-        let whereabouts = self.moving().whereabouts().await?;
+        self.with_only_builds(projects, self.moving().whereabouts().await?).await
+    }
+
+    async fn with_only_builds(
+        &self,
+        projects: &[Project],
+        whereabouts: Whereabouts,
+    ) -> Result<Whereabouts, AutoscaleError> {
         let only_builds = self.builds().only_builds(projects, &whereabouts.placements).await?;
         Ok(Whereabouts { only_builds, ..whereabouts })
     }
