@@ -14,13 +14,15 @@ pub(crate) struct Places {
     most: usize,
     /// Served in the order asked.
     free: Arc<Semaphore>,
+    /// The one turn there is at waiting for a place to begin something new.
+    begins: Arc<Semaphore>,
 }
 
 impl Places {
     /// Two of the `connections` this control plane may open, and one where they are fewer than ten.
     pub(crate) fn among(connections: u32) -> Self {
         let most = if connections < 10 { 1 } else { 2 };
-        Self { most, free: Arc::new(Semaphore::new(most)) }
+        Self { most, free: Arc::new(Semaphore::new(most)), begins: Arc::new(Semaphore::new(1)) }
     }
 
     pub(crate) fn most(&self) -> usize {
@@ -31,6 +33,14 @@ impl Places {
     pub(crate) async fn place(&self) -> Option<SemaphorePermit<'_>> {
         // Never closed, so a place always comes.
         self.free.acquire().await.ok()
+    }
+
+    /// One to begin something with that is to be ended soon after, and asks for a place again to end it. Only one such
+    /// waits among those that ask for a place, the others for that one: so what is begun waits behind one that is not,
+    /// however many there are.
+    pub(crate) async fn place_to_begin(&self) -> Option<SemaphorePermit<'_>> {
+        let _next = self.begins.acquire().await.ok();
+        self.place().await
     }
 
     /// What `work` comes to, which asks the database and waits for nothing else, in a place of its own: that is free
