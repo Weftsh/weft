@@ -85,14 +85,12 @@ fn servers(text: &str) -> BTreeSet<String> {
 /// The text of every `{...}`, and of what is around them, each with only the `{` of the ones inside it.
 fn objects(text: &str) -> Vec<String> {
     let (mut closed, mut open) = (Vec::new(), vec![String::new()]);
-    for c in text.chars() {
-        match c {
-            '{' => {
-                open.last_mut().into_iter().for_each(|object| object.push(c));
-                open.push(String::new());
-            }
-            '}' => closed.extend(open.pop()),
-            c => open.last_mut().into_iter().for_each(|object| object.push(c)),
+    for part in text.split_inclusive(['{', '}']) {
+        open.last_mut().into_iter().for_each(|object| object.push_str(part.trim_end_matches('}')));
+        if part.ends_with('{') {
+            open.push(String::new());
+        } else if part.ends_with('}') {
+            closed.extend(open.pop());
         }
     }
     closed.extend(open);
@@ -109,10 +107,14 @@ fn each(path: &str) -> Vec<String> {
     }
 }
 
+/// What every file that `path` reaches starts with. Most files are nowhere near most paths, and every one is asked about
+/// each, so this is asked first.
+fn literal(path: &str) -> &str {
+    path.split('*').next().unwrap_or_default().trim_end_matches('/')
+}
+
 fn reaches(path: &str, file: &str) -> bool {
-    // Most files are nowhere near most paths, and every one is asked about each.
-    let literal = path.split('*').next().unwrap_or_default().trim_end_matches('/');
-    if !file.starts_with(literal) {
+    if !file.starts_with(literal(path)) {
         return false;
     }
     let mut parts = file.split('/');
@@ -155,7 +157,11 @@ fn problems(areas: &[Area], files: &[&String]) -> Vec<String> {
                  (xtask/src/walk_areas.rs), or `tools/walk.sh changed` never walks it"
             ));
         }
-        for path in covers.iter().filter(|path| !files.iter().any(|file| reaches(path, file))) {
+        let nowhere = |path: &&String| {
+            let near = literal(path);
+            !files.iter().any(|file| file.starts_with(near) && reaches(path, file))
+        };
+        for path in covers.iter().filter(nowhere) {
             found.push(format!(
                 "{AREAS}{name}.mjs covers {path}, which does not exist: name what took its place"
             ));
