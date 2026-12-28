@@ -24,9 +24,10 @@ apps' states, metrics, disk, log lines, hygiene, gone builds, the bucket and Wef
   and disk 9 and not 12.
 - **Every route of `AGENT_ROUTES` is in the share, or in `NOT_REPEATED` with its reason**: a build's lease and report, a
   delivery, a seal. A person mostly waits for those, and they take any connection.
-- **Metrics, disk and apps' states are a sign of their server, as its claim is** (`SIGNS_OF_ITS_SERVER`), written with the
-  key's check, no trip more. The claim comes after them, and with the share full that was past the minute after which a
-  server reads offline. Log lines are none: an agent that cannot take its table sends those too.
+- **Metrics, disk and apps' states with a server's own key are a sign of it, as its claim is**
+  (`SIGNS_OF_ITS_SERVER`), written with the key's check, no trip more. The claim comes after them, and with the share full
+  that was past the minute after which a server reads offline. Log lines are none: an agent that cannot take its table sends
+  those too.
 
 ## Measured
 
@@ -54,3 +55,5 @@ alone 44, for longer. With thirty connections 155, 158 ms and none.
 - More servers than the connections carry, or busy ones, still read offline at moments, before pages slow down: they want
   more connections.
 - A server whose claims fail while its reports are taken reads online.
+- An agent on the operator's token (`WEFT_AGENT_TOKEN`, started by hand) gives no sign with its reports, only with its
+  claim: its server can read offline while reports wait more than a minute.
