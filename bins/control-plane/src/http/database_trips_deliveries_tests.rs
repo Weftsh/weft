@@ -13,11 +13,12 @@ use weft_application::ServerKeys;
 use weft_domain::abuse::{Takedown, TakenDownBy};
 use weft_domain::background_job::BACKOFF;
 use weft_domain::{
-    BackgroundJob, BackgroundJobId, DELIVERY_LEASE, EnvTarget, JobRequest, Outcome, Placement, ProjectId,
-    ServerId, TeamId, Timestamp,
+    BackgroundJob, BackgroundJobId, DELIVERY_LEASE, EnvTarget, JobRequest, Outcome, Placement, Project,
+    ProjectId, ServerId, Stop, TeamId, Timestamp,
 };
 use weft_ports::{AbuseStore, BackgroundJobStore, ProjectStore, ServerStore};
 use weft_testkit::project_store::project;
+use weft_testkit::stopped_project;
 
 use super::super::session_tests::send;
 use super::super::tests;
@@ -51,7 +52,19 @@ impl<'a, S: Stores> Plane<'a, S> {
 
     /// The team's project `name`, with its `environment` placed on the server `on`.
     async fn has(&self, name: &str, environment: EnvTarget, on: &str) -> ProjectId {
+        self.has_one(name, environment, on, None).await
+    }
+
+    /// The same, stopped by the team if there is a `stopped`.
+    async fn has_one(
+        &self,
+        name: &str,
+        environment: EnvTarget,
+        on: &str,
+        stopped: Option<Stop>,
+    ) -> ProjectId {
         let made = project(&format!("prj_{}_{name}", self.login), self.team().as_str(), name);
+        let made = Project { stopped, ..made };
         let id = made.id.clone();
         self.state.projects.create(made).await.unwrap();
         let placed =
@@ -82,7 +95,12 @@ impl<'a, S: Stores> Plane<'a, S> {
         self.state.background_jobs.report(&job, &server("srv_1"), 1, outcome, NOW).await.unwrap();
     }
 
-    /// Jobs due long before, of a production on srv_2, of a preview and of a project taken down.
+    /// The project `name`, stopped, whose production is on srv_1.
+    async fn has_stopped(&self, name: &str) -> ProjectId {
+        self.has_one(name, EnvTarget::Production, "srv_1", stopped_project().stopped).await
+    }
+
+    /// Jobs due long before, of a production on srv_2, of a preview, and of a project taken down and one stopped.
     async fn has_jobs_srv_1_does_not_deliver(&self) {
         let elsewhere = self.has("elsewhere", EnvTarget::Production, "srv_2").await;
         let preview = self.has("preview", EnvTarget::Preview, "srv_1").await;
@@ -90,7 +108,8 @@ impl<'a, S: Stores> Plane<'a, S> {
         let (by, reason) = (TakenDownBy::Operator, "a report".to_owned());
         let takedown = Takedown { project: down.clone(), by, reason, at: NOW };
         self.state.reports.take_down(&takedown).await.unwrap();
-        for project in [&elsewhere, &preview, &down] {
+        let stopped = self.has_stopped("stopped").await;
+        for project in [&elsewhere, &preview, &down, &stopped] {
             self.queues(project, Timestamp::from_millis(1)).await;
         }
     }
@@ -208,6 +227,36 @@ async fn from_queued_to_dead<S: Stores>(mut state: AppState<S>) {
 async fn a_job_is_never_handed_out_early_and_is_dead_in_the_end_whose_attempts_all_fail() {
     from_queued_to_dead(tests::state()).await;
     from_queued_to_dead(teams::plane(&new_database("deliveries_settle").await).await).await;
+}
+
+/// `BackgroundJobs.tla` hands out no job of an app that `ProjectStop.tla` runs nowhere: one queued and one that waits out
+/// its backoff as the team stops the app are owed until it starts again, each with the attempts it had.
+async fn from_stopped_to_started<S: Stores>(mut state: AppState<S>) {
+    let clock = Arc::new(ManualClock::at(teams::NOW));
+    state.clock = clock.clone();
+    let plane = Plane::of(&state, "octocat");
+    let (shop, blog) =
+        (plane.has_stopped("shop").await, plane.has("blog", EnvTarget::Production, "srv_1").await);
+    plane.answers(&shop, Outcome::Answered(500)).await;
+    let tried = format!("bjob_octocat_shop_{}", teams::NOW);
+    let queued = plane.queues(&shop, Timestamp::from_millis(5)).await;
+    for _ in 0..3 {
+        assert_eq!((plane.look().await.next, plane.claims("srv_1", None).await), (None, Vec::new()));
+        clock.advance(BACKOFF[0]);
+    }
+    let of_blog = plane.queues(&blog, NOW).await;
+    assert_eq!(plane.claims("srv_1", None).await, [(of_blog.to_string(), 1)], "the team's other app's");
+
+    assert!(state.projects.start(&shop).await.unwrap());
+    let mut handed = plane.claims("srv_1", None).await;
+    handed.sort_by_key(|(_, attempt)| *attempt);
+    assert_eq!(handed, [(queued.to_string(), 1), (tried, 2)]);
+}
+
+#[tokio::test]
+async fn the_jobs_of_a_stopped_app_wait_with_every_attempt_they_had_and_are_delivered_once_it_starts() {
+    from_stopped_to_started(tests::state()).await;
+    from_stopped_to_started(teams::plane(&new_database("deliveries_stopped").await).await).await;
 }
 
 /// From here on every look at the database has begun, and sees what was there then, and waits until `OPEN`.

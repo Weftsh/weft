@@ -14,10 +14,13 @@ use weft_domain::{
     BuildEnd, CustomDomain, EnvTarget, MoveEvent, MoveId, Placement, ProjectId, RevisionId, ServerId, Spread,
     SpreadEvent, SpreadPhase, TeamId, failover,
 };
-use weft_ports::{AbuseStore, Clock, DomainStore, MoveStore, ServerStore, SignatureCheck, SpreadStore};
+use weft_ports::{
+    AbuseStore, Clock, DomainStore, MoveStore, ProjectStore, ServerStore, SignatureCheck, SpreadStore,
+};
 
 use super::server_list_teams_tests::{OVER, moves};
 use super::tests::{AGENT_TOKEN, State, agent, authed, call, project_with_builds, state};
+use crate::fixtures::stop;
 
 #[tokio::test]
 async fn links_each_server_that_serves_the_project_on_its_production_host_for_five_minutes() {
@@ -193,7 +196,7 @@ async fn links_no_server_an_app_is_moving_away_from_and_the_one_it_moves_to_from
 }
 
 #[tokio::test]
-async fn links_no_server_of_a_private_project_or_one_taken_down() {
+async fn links_no_server_of_a_project_that_is_private_taken_down_or_stopped() {
     let shop = Shop::placed(["srv_1", "srv_2"]).await;
     assert_eq!(shop.links().await.len(), 2);
     let (by, reason) = (TakenDownBy::Operator, "Phishing".to_owned());
@@ -206,6 +209,12 @@ async fn links_no_server_of_a_private_project_or_one_taken_down() {
     let (status, said) = authed(&shop.app, Method::PUT, "/v1/projects/shop/access/private", private).await;
     assert_eq!(status, StatusCode::OK, "{said}");
     assert_eq!(shop.links().await, [], "private");
+
+    let shop = Shop::placed(["srv_1", "srv_2"]).await;
+    stop(&shop.state, &shop.state.projects.by_id(&shop.id).await.unwrap().unwrap()).await;
+    assert_eq!(shop.links().await, [], "stopped: its router answers every path with 503");
+    assert!(shop.state.projects.start(&shop.id).await.unwrap());
+    assert_eq!(shop.links().await.len(), 2, "started again");
 }
 
 #[tokio::test]
