@@ -46,6 +46,8 @@ pub struct FakeCloud {
     offered: BTreeMap<String, Vec<String>>,
     /// The sizes it describes when asked what it offers in a region, besides those named by `offering`.
     described: Vec<OfferedSize>,
+    /// How often it was asked what it offers in a region.
+    asked_sizes: Mutex<u32>,
     /// The size each server was made of, by its name.
     sizes_made: Mutex<BTreeMap<String, String>>,
     faults: Mutex<faults::Faults>,
@@ -63,6 +65,7 @@ impl FakeCloud {
             addresses: Mutex::default(),
             offered: BTreeMap::new(),
             described: Vec::new(),
+            asked_sizes: Mutex::default(),
             sizes_made: Mutex::default(),
             faults: Mutex::default(),
         }
@@ -118,6 +121,11 @@ impl FakeCloud {
     /// for its prices).
     pub fn set_price(&self, price: Option<MonthlyPrice>) {
         *lock(&self.price) = price;
+    }
+
+    /// How often it was asked what sizes it offers.
+    pub fn asked_for_sizes(&self) -> u32 {
+        *lock(&self.asked_sizes)
     }
 
     /// The size the server named `name` was made of.
@@ -205,6 +213,7 @@ impl ComputeProvider for FakeCloud {
     }
 
     async fn sizes(&self, token: &str, region: &str) -> Result<Vec<OfferedSize>, ProviderError> {
+        *lock(&self.asked_sizes) += 1;
         self.check(token)?;
         let price = lock(&self.price).clone();
         let mut names: Vec<String> = self.described.iter().map(|s| s.slug.clone()).collect();

@@ -22,6 +22,7 @@ use weft_ports::{
 
 use crate::autoscale_moves::Did;
 use crate::autoscale_reads::PoolRows;
+use crate::autoscaling_words::would;
 use crate::billing::PlanError;
 use crate::clouds::{CloudError, Clouds};
 use crate::edge_leaving::guarded;
@@ -203,13 +204,20 @@ where
         let now = self.clock.now();
         let (projects, whereabouts) = self.located(rows.apps.take()).await?;
         let jobs = rows.waiting(self.jobs, &projects, now).await?;
-        let waiting = Waiting { jobs: &jobs, projects: &projects, stranded: self.stranded };
         let edge = rows.edge(self.servers, self.team).await?;
         let stores = (self.metrics, self.deployments);
         let did = rows.did(stores, &self.policy, &projects, &whereabouts.placements, now).await?;
         let PoolRows { made, records, recent, .. } = rows;
-        let mut pool =
-            pool_of(account.max_servers, &made, &records, &whereabouts, edge.as_ref(), waiting, now);
+        let weigh = |new_server_mb| {
+            let waiting =
+                Waiting { jobs: &jobs, projects: &projects, stranded: self.stranded, new_server_mb };
+            pool_of(account.max_servers, &made, &records, &whereabouts, edge.as_ref(), waiting, now)
+        };
+        let mut pool = weigh(None);
+        // How large a new server is may take asking the provider, which only an app left without room is worth.
+        if pool.waiting_mb > 0 {
+            pool = weigh(self.cloud().new_server_mb(provider, account, &made, &records).await);
+        }
         did.weigh(&mut pool, &records, &whereabouts, &projects, &self.policy);
         let last_action = recent.iter().find(|e| e.by == AUTOSCALER && e.done).map(|e| e.at);
         let decision = self.decided(&mut pool, last_action, now).await?;
@@ -366,22 +374,6 @@ where
             Ok((token, self.clouds.servers(self.team).await?))
         };
         guarded(self.servers, provider, account, server, self.clock.now(), leave).await
-    }
-}
-
-/// What a decision would do, in the activity log's words.
-fn would(decision: &Scaling, kind: &str) -> String {
-    match decision {
-        Scaling::ScaleOut => format!("would add a server in {kind}"),
-        Scaling::Drain(id) => format!("would move apps off {id} and remove it"),
-        Scaling::Undrain(id) => format!("would keep {id}, which was being removed"),
-        Scaling::Destroy(id) => format!("would destroy {id}"),
-        Scaling::Relieve { from, to, .. } | Scaling::Even { from, to, .. } => {
-            format!("would move an app off {from} to {to}")
-        }
-        Scaling::Spread { from, to, .. } => format!("would spread an app from {from} to {to}"),
-        Scaling::EndSpread { server, .. } => format!("would end an app's spread on {server}"),
-        Scaling::Hold(reason) => format!("would hold: {reason:?}"),
     }
 }
 
