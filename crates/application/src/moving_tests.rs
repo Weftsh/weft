@@ -366,6 +366,8 @@ fn a_move_whose_target_stops_calling_in_is_cancelled_before_the_switch() {
 
 #[path = "moving_for_memory_tests.rs"]
 mod for_memory;
+#[path = "moving_for_memory_booked_tests.rs"]
+mod for_memory_booked;
 #[path = "moving_kinds_tests.rs"]
 mod kinds;
 #[path = "moving_labels_tests.rs"]
