@@ -1,8 +1,9 @@
 //! A stopped app's visitors read that it is stopped, over HTTPS, on every name it has (#1837): the routing table lists
 //! its hosts under `stopped`, and has no route for them.
 
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use axum::body::Body;
@@ -13,11 +14,15 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 use weft_adapter_fakes::{ManualClock, TestCa};
 use weft_domain::Timestamp;
+use weft_ports::Http01;
 use weft_testkit::TempDir;
 
+use crate::crossing::tests::{HERE, THERE};
+use crate::names::CHALLENGE_SENT_ON;
 use crate::serve::tls_tests::{https_get, site, state};
 use crate::state::tests::{once_another_has_read, waited_for};
-use crate::{Forwarder, RouterState, router};
+use crate::tls::SwitchableDns;
+use crate::{Certificates, Forwarder, RouterState, router};
 
 const HOST: &str = "shop.example.com";
 const DAY: Duration = Duration::from_secs(24 * 3600);
@@ -211,4 +216,129 @@ async fn no_request_to_it_is_counted() {
         assert_eq!(ask(&state, Method::GET, path, BROWSER).await.0, StatusCode::SERVICE_UNAVAILABLE);
     }
     assert_eq!(counted(&state), [1], "neither as a visit nor as an error of the app's");
+}
+
+/// shop, stopped, on a server whose table says `keeps` of where its challenges go: nothing, where that is null.
+fn keeping(keeps: &Value) -> TempDir {
+    let dir = stopped();
+    let mut table = table(&[], true);
+    if !keeps.is_null() {
+        let mut of_host = keeps.clone();
+        of_host["hosts"] = json!([0]);
+        table["stopped"][0]["challenges"] = json!([of_host]);
+    }
+    write(&dir, &table);
+    dir
+}
+
+/// The routers of two of the team's servers, here and there, with shop stopped on both, and how many requests came to
+/// each from the other. An authority waits for the answer to `theirs`, which the one there has.
+struct Two {
+    here: Arc<RouterState>,
+    asked_here: Arc<AtomicUsize>,
+    asked_there: Arc<AtomicUsize>,
+    _kept: [TempDir; 2],
+}
+
+fn two(here: &Value, there: &Value) -> Two {
+    let kept = [keeping(here), keeping(there)];
+    let [at_here, at_there] = weft_testkit::listeners([HERE, THERE]);
+    let port = at_here.local_addr().unwrap().port();
+    let serve = |dir: &TempDir, listener: std::net::TcpListener, token: &str| {
+        let certificates = Arc::new(Certificates::load(dir.path().join("certs"), TestCa::new().unwrap()));
+        certificates.put(token, &format!("{token}.thumbprint"));
+        let state = RouterState::new(dir.path()).with_tls(certificates);
+        let state = Arc::new(state.with_forwarder(Forwarder::plain(port)));
+        let asked = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&asked);
+        let service =
+            router(Arc::clone(&state)).layer(axum::middleware::map_request(move |request: Request| {
+                counted.fetch_add(1, Ordering::SeqCst);
+                std::future::ready(request)
+            }));
+        listener.set_nonblocking(true).unwrap();
+        let listener = tokio::net::TcpListener::from_std(listener).unwrap();
+        let service = service.into_make_service_with_connect_info::<SocketAddr>();
+        tokio::spawn(async move { axum::serve(listener, service).await.unwrap() });
+        (state, asked)
+    };
+    let (here, asked_here) = serve(&kept[0], at_here, "ours");
+    let (_, asked_there) = serve(&kept[1], at_there, "theirs");
+    Two { here, asked_here, asked_there, _kept: kept }
+}
+
+/// What the authority is told of `token` by the router of `state`; or another router, which `marked` it as sent on.
+async fn challenge(state: &Arc<RouterState>, token: &str, marked: bool) -> (StatusCode, String) {
+    let request = Request::builder().uri(format!("/.well-known/acme-challenge/{token}")).header("host", HOST);
+    let request = if marked { request.header(CHALLENGE_SENT_ON, "1") } else { request };
+    let mut request = request.body(Body::empty()).unwrap();
+    request.extensions_mut().insert(ConnectInfo(SocketAddr::from(([198, 51, 100, 7], 50_000))));
+    let (head, body) = router(Arc::clone(state)).oneshot(request).await.unwrap().into_parts();
+    let body = body.collect().await.unwrap().to_bytes();
+    (head.status, String::from_utf8_lossy(&body).trim_end().to_owned())
+}
+
+/// Its names stay as they are, so an authority may ask any server of a spread, or the one a moved app left.
+#[tokio::test]
+async fn a_challenge_gets_the_answer_of_the_server_that_asked_for_the_certificate() {
+    let none = (StatusCode::NOT_FOUND, "No such challenge.".to_owned());
+    let spread = (json!({"servers": [THERE]}), json!({"servers": [HERE]}));
+    let moved = (
+        json!({"moving": {"part": "forwarding", "id": "mov_1", "to": THERE}}),
+        json!({"moving": {"part": "arrived", "id": "mov_1"}}),
+    );
+    for (here, there) in [spread, moved] {
+        let two = two(&here, &there);
+        let asked = || (two.asked_there.load(Ordering::SeqCst), two.asked_here.load(Ordering::SeqCst));
+        let ours = (StatusCode::OK, "ours.thumbprint".to_owned());
+        assert_eq!(challenge(&two.here, "ours", false).await, ours, "its own");
+        assert_eq!(challenge(&two.here, "theirs", true).await, none, "one sent on goes no further: {here}");
+        assert_eq!(ask(&two.here, Method::GET, "/cart", "*/*").await.2, LINE);
+        assert_eq!(asked(), (0, 0), "nothing else is sent anywhere: {here}");
+
+        let theirs = (StatusCode::OK, "theirs.thumbprint".to_owned());
+        assert_eq!(challenge(&two.here, "theirs", false).await, theirs, "{here}");
+        assert_eq!(challenge(&two.here, "nobodys", false).await, none, "{here}");
+        assert_eq!(asked(), (2, 0), "each once, and never back: {here}");
+    }
+    let alone = two(&Value::Null, &Value::Null);
+    assert_eq!(challenge(&alone.here, "theirs", false).await, none, "with nowhere to pass it to");
+    assert_eq!(alone.asked_there.load(Ordering::SeqCst), 0);
+}
+
+/// Its names lead to another server alone: worth an order only where that one passes the challenge on to here.
+#[tokio::test]
+async fn its_certificate_is_asked_for_where_that_of_a_running_app_is() {
+    let other = IpAddr::from([95, 217, 0, 51]);
+    let cases = [
+        (json!({"servers": [other]}), 1),
+        (json!({"moving": {"part": "arrived", "id": "mov_1"}}), 1),
+        (json!({"moving": {"part": "forwarding", "id": "mov_1", "to": other}}), 0),
+        (Value::Null, 0),
+    ];
+    for (keeps, orders) in cases {
+        let mut runs = route();
+        if let Some(moving) = keeps.get("moving") {
+            runs["moving"] = moving.clone();
+        }
+        if keeps.get("servers").is_some() {
+            runs["servers"] = json!([{"id": "srv_b", "address": other}]);
+        }
+        let running = site();
+        write(&running, &table(&[runs], false));
+        for (dir, how) in [(running, "running"), (keeping(&keeps), "stopped")] {
+            let path = dir.path().join("routes.json");
+            let mut table: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            if keeps["moving"]["part"] == "arrived" {
+                table["forwarders"] = json!([other]);
+            }
+            write(&dir, &table);
+            let authority = Arc::new(TestCa::new().unwrap());
+            let certificates = Certificates::load(dir.path().join("certs"), Arc::clone(&authority));
+            let certificates = certificates.with_dns(SwitchableDns::pointing_at(&[other]));
+            let state = RouterState::new(dir.path()).with_tls(Arc::new(certificates));
+            state.issue_certificates().await;
+            assert_eq!(authority.issued().len(), orders, "{how}: {keeps}");
+        }
+    }
 }

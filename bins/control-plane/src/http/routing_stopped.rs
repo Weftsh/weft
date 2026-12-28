@@ -7,8 +7,9 @@ use weft_contracts::{HostRoute, RouteMove, StoppedProject};
 use weft_domain::Project;
 
 /// Takes the routes of those of `projects` that are stopped out of `routes` and `private`, and says of each its stop, with
-/// the hosts that `routes` had for it. One still arriving is not served here yet, so its hosts are not among them: this
-/// server's router would ask for certificates that no authority's challenge reaches it for.
+/// the hosts that `routes` had for it and where an authority's challenges for them go on to (`StoppedProject::keep`). One
+/// still arriving is not served here yet, so its hosts are not among them: this server's router would ask for certificates
+/// that no authority's challenge reaches it for.
 pub(super) fn take_out(
     projects: &[Project],
     routes: &mut Vec<HostRoute>,
@@ -20,13 +21,14 @@ pub(super) fn take_out(
             project: project.id.to_string(),
             number: stop.number,
             hosts: Vec::new(),
+            challenges: Vec::new(),
             starts_with: stop.starts_with.as_ref().map(ToString::to_string),
         })
         .collect();
     routes.retain(|route| {
         let Some(of) = stopped.iter_mut().find(|of| of.project == route.project) else { return true };
         if !matches!(route.moving, Some(RouteMove::Arriving { .. })) {
-            of.hosts.push(route.host.clone());
+            of.keep(route.clone());
         }
         false
     });

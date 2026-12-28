@@ -46,16 +46,47 @@ fn a_table_names_the_stopped_projects_and_an_agent_and_a_router_from_before_read
         project: "prj_2".to_owned(),
         number: 3,
         hosts: vec!["blog.weft.app".to_owned(), "blog.example.com".to_owned()],
+        challenges: Vec::new(),
         starts_with: Some("rev_9".to_owned()),
     };
-    let private =
-        StoppedProject { project: "prj_3".to_owned(), number: 1, hosts: Vec::new(), starts_with: None };
+    let private = StoppedProject {
+        project: "prj_3".to_owned(),
+        number: 1,
+        hosts: Vec::new(),
+        challenges: Vec::new(),
+        starts_with: None,
+    };
     assert_eq!(table.stopped, [blog, private]);
     assert_eq!(serde_json::to_value(&table).unwrap(), said, "and the agent writes it on for its router");
 
     let later = with(TABLE, "stopped_of_a_later_release", &stopped);
     let before: RoutingTable = serde_json::from_str(TABLE).unwrap();
     assert_eq!(serde_json::from_value::<RoutingTable>(later).unwrap(), before);
+}
+
+/// A router from before `challenges` reads past them, as one from now reads a table without them (above).
+#[test]
+fn a_stopped_host_says_where_its_challenges_go_and_a_router_from_before_reads_past_it() {
+    let challenges = json!([
+        { "hosts": [0], "servers": ["203.0.113.8", "2001:db8::8"] },
+        { "hosts": [1, 7], "moving": { "part": "forwarding", "id": "mov_1", "to": "203.0.113.9" } },
+    ]);
+    let hosts = json!(["blog.weft.app", "blog.example.com"]);
+    let mut blog = json!({ "project": "prj_2", "number": 3, "hosts": hosts, "challenges": challenges });
+    let read: StoppedProject = serde_json::from_value(blog.clone()).unwrap();
+    assert_eq!(serde_json::to_value(&read).unwrap(), blog);
+    let to = Some(RouteMove::Forwarding { id: "mov_1".to_owned(), to: [203, 0, 113, 9].into() });
+    let told: Vec<_> = read.challenged().map(|(host, of)| (host, &of.moving)).collect();
+    assert_eq!(
+        told,
+        [("blog.weft.app", &None), ("blog.example.com", &to)],
+        "a place with no host is passed over"
+    );
+
+    let said = blog.as_object_mut().unwrap().remove("challenges").unwrap();
+    blog["challenges_of_a_later_release"] = said;
+    let before: StoppedProject = serde_json::from_value(blog).unwrap();
+    assert_eq!(before, StoppedProject { challenges: Vec::new(), ..read });
 }
 
 #[test]

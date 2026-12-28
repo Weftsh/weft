@@ -1,6 +1,7 @@
 //! With TLS on, what a request meets before anything else (decision 0018): the authority's HTTP-01 challenges,
 //! answered for any host, or sent on to the server an app moved to when this router has no answer (decision 0071),
-//! or tried on the other servers of a production spread across them (decision 0178);
+//! or tried on the other servers of a production spread across them (decision 0178), an app its team stopped as one
+//! that runs, since its names still lead where they did;
 //! and plain HTTP sent to HTTPS for every host with a certificate, but for the server's own requests (its crons,
 //! background jobs and smoke tests), which follow no redirect and never leave the server.
 
@@ -79,9 +80,11 @@ pub(crate) async fn first(state: &RouterState, request: Request, host: &str) -> 
         }
         let path = request.uri().path();
         // By one table: one read since `edge::to_pass` looked may pass the host on by now.
-        let find = |table: &Loaded| {
-            let known = crate::edge::route_or_pass(table, host);
-            known.map(|route| (route.moving.clone(), route.servers.clone()))
+        let find = |table: &Loaded| match crate::edge::route_or_pass(table, host) {
+            Ok(route) => {
+                Ok((route.moving.clone(), route.servers.iter().map(|server| server.address).collect()))
+            }
+            Err(pass) => crate::stopped::challenges_go(table, host).ok_or(pass),
         };
         // A host the table lacks may be in a change another caller is reading (`specs/tla/TableLooks.tla`).
         let known = match state.table(find) {

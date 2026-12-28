@@ -1,10 +1,13 @@
 //! What a visitor of an app its team stopped is told (#1828): its hosts have no route in the routing table, which lists
-//! them under `stopped` instead. The app is back when the team starts it, so there is no time to come back after.
+//! them under `stopped` instead. An authority's challenge for one still goes where it went while the app ran, as its
+//! names do (`challenges_go`). The app is back when the team starts it, so there is no time to come back after.
+
+use std::net::IpAddr;
 
 use axum::extract::Request;
 use axum::http::StatusCode;
 use axum::response::Response;
-use weft_contracts::RoutingTable;
+use weft_contracts::{RouteMove, RoutingTable, StoppedProject};
 
 use crate::edge::Passing;
 use crate::proxy::plain;
@@ -22,12 +25,21 @@ pub(crate) enum Unrouted {
 impl Unrouted {
     /// What `table`, which has no route for `host` and this `pass` for it, says of it.
     pub(crate) fn of(table: &RoutingTable, host: &str, pass: Option<Passing>) -> Self {
-        if hosts(table).any(|stopped| stopped.eq_ignore_ascii_case(host)) {
-            Self::Stopped
-        } else {
-            Self::Elsewhere(pass)
-        }
+        if is_stopped(table, host) { Self::Stopped } else { Self::Elsewhere(pass) }
     }
+}
+
+fn is_stopped(table: &RoutingTable, host: &str) -> bool {
+    hosts(table).any(|stopped| stopped.eq_ignore_ascii_case(host))
+}
+
+/// Of `host`, where its app is stopped: this server's part in the app's move and the app's other servers, by which a
+/// challenge goes on from here as by a route's (`challenges::first`).
+pub(crate) fn challenges_go(table: &RoutingTable, host: &str) -> Option<(Option<RouteMove>, Vec<IpAddr>)> {
+    let mut all = table.stopped.iter().flat_map(StoppedProject::challenged);
+    let its = all.find(|(of, _)| of.eq_ignore_ascii_case(host));
+    let goes = || its.map(|(_, of)| (of.moving.clone(), of.servers.clone())).unwrap_or_default();
+    is_stopped(table, host).then(goes)
 }
 
 /// The hosts of the stopped apps this server would serve.

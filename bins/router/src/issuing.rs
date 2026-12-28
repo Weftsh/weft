@@ -4,7 +4,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::net::IpAddr;
 
-use weft_contracts::{HostRoute, RouteMove, RoutingTable};
+use weft_contracts::{HostRoute, RouteMove, RoutingTable, StoppedProject};
 
 use super::RouterState;
 use crate::tls::Problem;
@@ -53,6 +53,10 @@ fn passing(table: &RoutingTable) -> HashMap<String, BTreeSet<IpAddr>> {
     let mut passing: HashMap<String, BTreeSet<IpAddr>> = HashMap::new();
     for route in &table.routes {
         passing.entry(route.host.to_ascii_lowercase()).or_default().extend(table.challenges_passed_by(route));
+    }
+    for (host, of) in table.stopped.iter().flat_map(StoppedProject::challenged) {
+        let from = table.stopped_challenges_passed_by(of);
+        passing.entry(host.to_ascii_lowercase()).or_default().extend(from);
     }
     passing
 }
