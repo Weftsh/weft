@@ -204,7 +204,8 @@ Second, a connected account is autoscaled (decision 0025): every half minute the
 when apps set aside more than 80% of the memory on active servers, or the apps waiting for a server do not all fit
 on the ones there are, it adds a server there, within the limit. It adds none for an app larger than a server of the
 size it makes there, which would wait beside that one too (decision 1678): that app's deploy says how much memory those
-servers have, and to lower its own or pick a larger size. An app that already runs waits for a server too, once its next
+servers have, and to lower its own or pick a larger size. Where a server Weft made is being drained and has room for such an
+app, it is kept, and the app gets it. An app that already runs waits for a server too, once its next
 deploy needs more memory than any of your servers has left (decision 0257): the server is added, the app moves there, and
 the deploy goes live, while the version that runs goes on answering. None is added where something else than room keeps the
 app on its server, such as a custom domain that reaches it by that server's address, nor once a move of it was cancelled for

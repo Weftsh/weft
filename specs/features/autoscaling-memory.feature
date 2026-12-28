@@ -3,7 +3,8 @@ Feature: A server is added for an app that has grown out of every server, and no
   (`autoscaling.feature`). It adds none for an app whose own memory is more than one of the size it makes there has: the
   app would wait beside that one too, and beside the next, up to the account's limit. Told to take less, the app gets its
   server. An app that runs and is set to more than any server has left gets one as well, and moves there
-  (`moves-for-memory.feature`), unless something else than room keeps it where it is.
+  (`moves-for-memory.feature`), unless something else than room keeps it where it is. A server Weft made that is being
+  drained is kept where it is the only one that could hold an app that waits.
 
   Background:
     Given the control plane is running
@@ -119,3 +120,27 @@ Feature: A server is added for an app that has grown out of every server, and no
     When the autoscaler looks at the pool
     Then the cloud holds 1 server of Weft's
     And shop's production is still served by srv_1
+
+  Scenario: A server Weft made that is being drained is kept for an app that only it could hold
+    Given a server with 1024 MB is connected
+    And the server took its next job
+    And I ran `weft clouds connect hetzner --region fsn1 --max-servers 3 --size cx32` with the hetzner token "provider-token"
+    And I ran `weft servers create hetzner`
+    And the server Weft made with 16384 MB calls in, its agent one that takes an app's memory
+    And the server Weft made runs blog too
+    # The servers Weft makes there from now on have 4096 MB.
+    And I ran `weft clouds connect hetzner --region fsn1 --max-servers 3 --size cx22` with the hetzner token "provider-token"
+    When the autoscaler looks at the pool
+    Then `weft servers list` shows the new server as "draining"
+    Given shop's production is set to 8192 MB
+    And I ran `weft deploy shop`
+    And the server Weft made with 16384 MB calls in, its agent one that takes an app's memory
+    When the autoscaler looks at the pool
+    And I run `weft activity`
+    Then it prints ", which was being removed"
+    And it prints "apps waiting for a server need 8192 MB"
+    And it does not print "autoscaler: added srv_"
+    And the cloud holds 1 server of Weft's
+    When the server Weft made, whose agent takes an app's memory, asks for work
+    Then it is given the build of shop
+    And `weft servers list` shows 2 apps on the server Weft made

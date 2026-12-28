@@ -13,16 +13,16 @@ use weft_domain::{
 };
 
 use crate::new_server::memory_on_new;
-use crate::placing::{app_of, memory_there};
-use crate::pool_grown::{Counted, Grown};
+use crate::placing::{App, app_of, memory_there};
+use crate::pool_grown::{Counted, Grown, Waits, may_be_kept};
 use crate::whereabouts::Whereabouts;
 
 /// What waits for a server: the builds of apps placed nowhere yet, the apps failed servers hold for want of a
 /// server fit for them (decision 0177), and those that have `grown` out of every server and move once there is one
 /// (decision 0257). They count together: only those the pool has no room for beside the others.
 /// `jobs` are oldest first, as the queue lists them, and `projects` the team's, whose memory figures their apps go by.
-/// One that a server Weft would make could not hold waits for none (decision 1678): `new_server_mb` is what such a server
-/// has, `None` where that is not known, and every app counts.
+/// One that a server Weft would make could not hold waits for none (decision 1678), unless one that Weft is draining could:
+/// `new_server_mb` is what a new server has, `None` where that is not known, and every app counts.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Waiting<'a> {
     pub jobs: &'a [Job],
@@ -54,7 +54,8 @@ pub fn pool_of(
     now: Timestamp,
 ) -> Pool {
     let Whereabouts { placements, moving, pinned, spreads, .. } = whereabouts;
-    let grown = waiting.grown.map(|g| g.counted((waiting.jobs, waiting.projects), records, whereabouts, now));
+    let grown =
+        waiting.grown.map(|g| g.counted((waiting.jobs, waiting.projects), (records, made), whereabouts, now));
     let Counted { to_book, waiting: grown } = grown.unwrap_or_default();
     let keeps = |server: &ServerId| {
         let holds = placements.iter().any(|p| {
@@ -117,7 +118,10 @@ pub fn pool_of(
     let gone_quiet = made.iter().filter(|m| !servers.iter().any(|s| s.id == m.id)).count();
     // `decide` compares the whole pool with the limit; the account's limit is on the servers Weft made.
     let limit = (max_servers as usize + fixed).saturating_sub(gone_quiet);
-    let waiting_mb = left_over_mb(waiting, &grown, placements, room);
+    let kept = room.iter().zip(&online).filter(|(_, record)| may_be_kept(record, made));
+    // `capacities` has a draining server offline, which takes nothing. Were it kept, it would take what it has room for.
+    let kept = kept.map(|(c, _)| ServerCapacity { online: true, ..c.clone() }).collect();
+    let waiting_mb = left_over_mb(waiting, &grown, placements, room, kept);
     let in_pool = |server: &ServerId| servers.iter().any(|s| &s.id == server);
     let spreads = spreads.iter().filter(|s| in_pool(&s.server)).cloned().collect();
     // Only the team's: `moving` has every team's moves.
@@ -127,19 +131,20 @@ pub fn pool_of(
 }
 
 /// The memory of the waiting apps that find no room in `room`, each that fits taking its memory where placement would put
-/// it. The apps of failed servers come first, since visitors wait for them, then new apps, the oldest deploy first. One of
-/// a failed server takes less where that is all there is room for, as the failover gives it (`lands`). A new one takes what
-/// it needs on its server (`Need`). Where there is no room, either counts with what it would take on a server Weft makes,
-/// whose agent takes figures (decision 0257), and not at all where it would not fit there either (`memory_on_new`). An app
+/// it. The apps of failed servers come first, since visitors wait for them, then new apps, the oldest deploy first. Where
+/// there is no room, either counts with what it would take on a server Weft makes, whose agent takes figures (decision
+/// 0257). Where it would not fit there either (`memory_on_new`), it counts with what it would take on one of `kept`, those
+/// being drained that Weft may keep, beside the others that count for that, and not at all where none has room. An app
 /// counts once, and not at all where it has a server that is not the failed one. Those of `grown` found no room already, and
-/// count with their whole figure where a server Weft makes would hold it.
+/// count in the same way with their whole figure.
 fn left_over_mb(
     waiting: Waiting<'_>,
-    grown: &[(EnvTarget, u64)],
+    grown: &[Waits],
     placements: &[Placement],
     mut room: Vec<ServerCapacity>,
+    mut kept: Vec<ServerCapacity>,
 ) -> u64 {
-    let server_of = |(project, environment): &(ProjectId, EnvTarget)| {
+    let server_of = |(project, environment): &App| {
         placements.iter().find(|p| &p.project == project && &p.environment == environment).map(|p| &p.server)
     };
     let stranded = waiting.stranded.iter().filter_map(|placed| {
@@ -154,29 +159,51 @@ fn left_over_mb(
         let need = Need::by_figures(app.1, &figures_of(&app.0).unwrap_or_default());
         (app, need.memory_mb, Some(need))
     });
+    let mut left_over = 0_u64;
+    for app in grown {
+        let on_new = memory_on_new(app.environment, app.memory_mb, false, waiting.new_server_mb);
+        let waits = on_new.filter(|_| app.by_a_new_one).or_else(|| {
+            let server = kept.iter_mut().find(|c| Some(&c.id) == app.by_keeping.as_ref());
+            set_aside(app.memory_mb, server.filter(|c| c.free_mb() >= app.memory_mb)?)
+        });
+        left_over = left_over.saturating_add(waits.unwrap_or(0));
+    }
     let mut counted = BTreeSet::new();
-    let on_new =
-        |(environment, mb): &(_, u64)| memory_on_new(*environment, *mb, false, waiting.new_server_mb);
-    let mut left_over = grown.iter().filter_map(on_new).fold(0_u64, u64::saturating_add);
     for (app, memory_mb, new) in stranded.chain(new) {
-        if !counted.insert(app.clone()) {
+        if !counted.insert(app.clone()) || takes_room(app.1, memory_mb, new.as_ref(), &mut room).is_some() {
             continue;
         }
-        let lands = match &new {
-            None => lands(app.1, memory_mb, &room).ok(),
-            Some(need) => {
-                place(need, &room).ok().and_then(|id| memory_there(need, &id, &room).map(|mb| (id, mb)))
-            }
-        };
-        match lands.and_then(|(id, mb)| room.iter_mut().find(|c| c.id == id).map(|c| (c, mb))) {
-            Some((server, mb)) => server.memory_reserved_mb = server.memory_reserved_mb.saturating_add(mb),
-            None => {
-                let waits = memory_on_new(app.1, memory_mb, new.is_none(), waiting.new_server_mb);
-                left_over = left_over.saturating_add(waits.unwrap_or(0));
-            }
-        }
+        let waits = memory_on_new(app.1, memory_mb, new.is_none(), waiting.new_server_mb)
+            .or_else(|| takes_room(app.1, memory_mb, new.as_ref(), &mut kept));
+        left_over = left_over.saturating_add(waits.unwrap_or(0));
     }
     left_over
+}
+
+/// The megabytes an app takes where it goes among `room`, set aside there: a `new` one what it needs on that server
+/// (`Need`), one of a failed server no more than there is room for, as the failover gives it (`lands`). `None` where none
+/// has room.
+fn takes_room(
+    environment: EnvTarget,
+    memory_mb: u64,
+    new: Option<&Need>,
+    room: &mut [ServerCapacity],
+) -> Option<u64> {
+    let (id, mb) = match new {
+        None => lands(environment, memory_mb, room).ok()?,
+        Some(need) => {
+            let id = place(need, room).ok()?;
+            let mb = memory_there(need, &id, room)?;
+            (id, mb)
+        }
+    };
+    set_aside(mb, room.iter_mut().find(|c| c.id == id)?)
+}
+
+/// `memory_mb`, once they are set aside on `server`.
+fn set_aside(memory_mb: u64, server: &mut ServerCapacity) -> Option<u64> {
+    server.memory_reserved_mb = server.memory_reserved_mb.saturating_add(memory_mb);
+    Some(memory_mb)
 }
 
 /// The apps placed on `server`, with those moving off it whose move is not over, those it still forwards for, and the

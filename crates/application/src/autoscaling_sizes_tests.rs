@@ -176,3 +176,27 @@ fn an_app_that_outgrew_every_server_gets_one_and_at_the_limit_a_hold_that_is_mai
         assert_eq!(look(&list), None, "once");
     }
 }
+
+/// The account's size was made smaller since the server was made, which had 16384 MB. It is being drained and still runs an
+/// app, and has the only room for another.
+#[test]
+fn keeps_a_server_it_drains_for_an_app_too_large_for_a_new_one() {
+    for mode in [ScalingMode::On, ScalingMode::DryRun] {
+        let world = World::roomy("3", mode);
+        let made = world.made_and_called_in(16384).id;
+        world.reports(&made, 16384);
+        world.place_on(&made, "prj_9", 512);
+        assert!(block_on(world.servers.stand(&made, Standing::Active, Standing::Draining, true)).unwrap());
+        let account = block_on(world.clouds.accounts(&world.team)).unwrap().remove(0);
+        assert!(block_on(world.clouds.set_size(&account, Some("small".to_owned()), None)).unwrap());
+        world.waits_with("prj_1", 8192);
+        let entry = world.tick().expect("it acts, or says what it would do");
+        let (what, standing) = match mode {
+            ScalingMode::On => (format!("kept {made}, which was being removed"), Standing::Active),
+            _ => (format!("would keep {made}, which was being removed"), Standing::Draining),
+        };
+        assert_eq!(entry.what, what);
+        assert!(entry.why.starts_with("apps waiting for a server need 8192 MB"), "{}", entry.why);
+        assert_eq!((world.standing(&made), world.machines()), (standing, 1), "none is added");
+    }
+}
