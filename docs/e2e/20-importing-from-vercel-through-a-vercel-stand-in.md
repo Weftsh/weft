@@ -6,6 +6,7 @@ Vercel's API (the project, its variables decrypted, its domains) and points the 
 `long-names`, whose one variable has a name wider than a phone, and `loose`, linked to nothing.
 
 ```sh
+source tools/e2e/env.sh
 umask 077; [ -f $E/vercel-token ] || openssl rand -hex 16 > $E/vercel-token
 VERCEL_TOKEN=bad-token $W import vercel storefront                 # 4: Vercel did not accept the token
 VERCEL_TOKEN=$(cat $E/vercel-token) $W import vercel nothing-here  # 5: no project called nothing-here

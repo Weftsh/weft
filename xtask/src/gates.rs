@@ -142,6 +142,7 @@ pub(crate) fn static_checks(root: &Path) -> Result {
     problems.extend(crate::tools_proxy::shape(root));
     problems.extend(crate::tools_schema::shape(root));
     problems.extend(crate::tool_hosts::shape(root));
+    problems.extend(crate::e2e_env::shape(root));
     problems.extend(crate::e2e_hosts::shape(root));
     problems.extend(crate::posthog::shape(root));
     problems.extend(crate::privacy_page::shape(root));

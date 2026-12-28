@@ -21,6 +21,8 @@ mod cursor_paths;
 mod dashboard;
 mod date_millis;
 mod deploy_scripts;
+mod e2e_env;
+mod e2e_fences;
 mod e2e_hosts;
 #[cfg(test)]
 mod factory_check_history_tests;
@@ -67,6 +69,7 @@ mod security;
 mod semgrep;
 mod shake;
 mod shake_loops;
+mod shell_commands;
 mod site;
 mod site_buttons;
 mod site_cli;

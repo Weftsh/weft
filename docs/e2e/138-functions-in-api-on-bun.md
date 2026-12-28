@@ -9,6 +9,7 @@ on the npm registry (`@oven/bun-linux-x64`), through this sandbox's proxy as a s
 #   Bun.version), api/echo.ts (answers the JSON body it was sent), api/_lib/greet.ts; no package.json
 # acme/vbunfnpkg: package.json { "engines": { "bun": "1.x" } }, api/who.js
 # acme/vbunsite: index.html and vercel.json { "bunVersion": "1.x" }, nothing else
+source tools/e2e/env.sh
 $W projects create vbunfn --repo acme/vbunfn && $W deploy vbunfn && $W deployments list vbunfn
 r vbunfn.weft.localhost '/api/hello?name=Ada' && r vbunfn.weft.localhost /api/users/7 && r vbunfn.weft.localhost /
 r vbunfn.weft.localhost /api/hello.ts && r vbunfn.weft.localhost /api/_lib/greet.ts
