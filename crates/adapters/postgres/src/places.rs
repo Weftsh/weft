@@ -25,13 +25,22 @@ pub struct Places {
     door: Door,
     /// Other work's places, taken where one of those comes free first.
     beside: Option<Arc<Semaphore>>,
+    /// Whether who has a team's lock is in line for them all the same.
+    with_locks: bool,
 }
 
 impl Places {
     /// As many as `free` has.
     #[must_use]
     pub fn of(free: Arc<Semaphore>) -> Self {
-        Self { free, door: Door::default(), beside: None }
+        Self { free, door: Door::default(), beside: None, with_locks: false }
+    }
+
+    /// The same, for work that has a place for what it asks under a team's lock too: a loop's, of which many teams' at once
+    /// would else take a connection each past the share. Whoever waits for that lock then waits for the place as well.
+    #[must_use]
+    pub fn under_locks_too(self) -> Self {
+        Self { with_locks: true, ..self }
     }
 
     /// The same places for work of another kind, one of which is in line for its first beside one of this kind: however
@@ -79,10 +88,11 @@ struct Share {
 pub(crate) struct PastTheShare(#[expect(dead_code, reason = "counted, never read")] Arc<()>);
 
 impl Share {
-    /// Whether what it asks now is asked without a place: under a team's lock, whose others would wait in line with it, or
-    /// with the places closed.
+    /// Whether what it asks now is asked without a place: under a team's lock, whose others would wait in line with it
+    /// (but for `Places::under_locks_too`), or with the places closed.
     fn is_past(&self) -> bool {
-        Arc::strong_count(&self.locks) > 1 || self.places.free.is_closed()
+        let has_a_lock = Arc::strong_count(&self.locks) > 1;
+        (has_a_lock && !self.places.with_locks) || self.places.free.is_closed()
     }
 
     fn has_one_without_a_place(&self) -> bool {
@@ -121,6 +131,20 @@ pub async fn in_places<T>(places: &Places, work: impl Future<Output = T>) -> T {
 pub async fn without_a_place<T>(wait: impl Future<Output = T>) -> T {
     let_go();
     SHARE.scope(None, wait).await
+}
+
+/// Waits until the `in_places` around this has a place for what it asks next, if it has none: for work that notes the time,
+/// or looks how old something is, before it asks. The wait is then over, and none of it comes after that.
+pub async fn have_a_place() {
+    let has_one = |share: &Share| {
+        let hand = share.hand.take();
+        let has_one = hand.is_some();
+        share.hand.set(hand);
+        has_one
+    };
+    if of_the_share(has_one) == Some(false) {
+        leave(next().await);
+    }
 }
 
 /// Lets the `in_places` around this go past those that wait for their first place as it does, once `changed` says that

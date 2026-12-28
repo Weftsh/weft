@@ -6,7 +6,8 @@ use std::future::Future;
 use std::sync::Arc;
 
 use tokio::sync::{Semaphore, SemaphorePermit};
-use weft_adapter_postgres::{Shares, on_one_connection};
+use weft_adapter_postgres::{Places as Share, Shares, have_a_place, on_one_connection};
+use weft_application::{Comes, Turns};
 
 /// Places at the database, each one connection. Clones share them.
 #[derive(Debug, Clone)]
@@ -51,6 +52,12 @@ impl Places {
         on_one_connection(work).await
     }
 
+    /// The same places for work that `in_places` runs: it has one from what it asks first until it waits for something else.
+    /// What it asks under a team's lock it asks in one too, or as many teams' looks as there are locks were past them.
+    pub(crate) fn in_a_row(&self) -> Share {
+        Share::of(self.themselves()).under_locks_too()
+    }
+
     /// The places themselves, for what may take one while no loop does (`claim_places.rs`).
     pub(crate) fn themselves(&self) -> Arc<Semaphore> {
         Arc::clone(&self.free)
@@ -60,6 +67,16 @@ impl Places {
     #[cfg(test)]
     pub(crate) fn free(&self) -> usize {
         self.free.available_permits()
+    }
+}
+
+/// A look of the autoscaler has its turn when it has a place, in those it runs in.
+#[derive(Debug)]
+pub(crate) struct AtTheDatabase;
+
+impl Turns for AtTheDatabase {
+    fn comes(&self) -> Comes<'_> {
+        Box::pin(have_a_place())
     }
 }
 

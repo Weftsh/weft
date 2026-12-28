@@ -7,12 +7,13 @@
 //! else waiting: it is said once, and mailed where only a person can put it right, as the machine is billed until then.
 
 use weft_domain::{Activity, CloudAccount, CloudKind, CloudServer, ScalingMode, ServerId, ServerPhase};
-use weft_domain::{ServerRecord, lost, phase_of};
+use weft_domain::{ServerRecord, lost, phase_of, unsettled};
 use weft_ports::{
     ActivityStore, AlertStore, Clock, ComputeProvider, Ids, JobQueue, ProjectStore, ProviderError, Sealer,
     ServerStore, TellsOfClouds, TellsOfMoves, TellsOfServers,
 };
 
+use crate::autoscale_reads::PoolRows;
 use crate::autoscaling::{AUTOSCALER, AutoscaleError, Autoscaling};
 use crate::clouds::CloudError;
 
@@ -60,6 +61,17 @@ where
     I: Ids + ?Sized,
     C: Clock + ?Sized,
 {
+    /// Whether by `rows` the upkeep has a cloud, or the stores, to ask for anything.
+    pub(crate) fn owes_upkeep(&self, rows: &PoolRows) -> bool {
+        let now = self.clock.now();
+        rows.made.iter().any(|server| {
+            let record = rows.records.iter().find(|record| record.id == server.id);
+            unsettled(server, now)
+                || phase_of(server, record) == ServerPhase::Retired
+                || lost(server, record, now)
+        })
+    }
+
     /// The upkeep of every account in `accounts`: what it wrote, and what each provider would not do. What still stands
     /// is taken out of `recent`, so that the last word on the pool is found behind it.
     pub(crate) async fn upkeep<'p, P: ComputeProvider + 'p>(

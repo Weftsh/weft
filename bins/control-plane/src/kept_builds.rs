@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use futures_util::{StreamExt, stream};
 use tokio::sync::OnceCell;
+use weft_adapter_postgres::without_a_place;
 use weft_application::{InBucket, KeptBuilds, Says};
 use weft_domain::kept::KeptObject;
 use weft_domain::{ObjectKey, TeamId};
@@ -96,7 +97,7 @@ impl<S: Stores> TeamsBuilds<'_, S> {
                 }
             }
         };
-        if let Err(late) = self.time.spend(asked).await {
+        if let Err(late) = without_a_place(self.time.spend(asked)).await {
             why = Some(format!("the bucket {late}"));
         }
         let held = said.iter().filter(|(_, says)| **says == InBucket::Held).map(|(key, _)| key.clone());

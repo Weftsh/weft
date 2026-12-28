@@ -13,6 +13,7 @@ use weft_ports::{Clock, Ids, MessageAuth, Sealer, SshKeys, Tokens};
 
 use crate::billing::BillingOf;
 use crate::cloud::Cloud;
+use crate::loop_places::AtTheDatabase;
 use crate::shell::Shell;
 use crate::state::{AbuseOf, AppState, AutoscalingOf, MovingOf, Stores};
 
@@ -311,6 +312,7 @@ impl<S: Stores> AppState<S> {
             plan: Ok(None),
             stranded: &[],
             still_short: &[],
+            turns: &AtTheDatabase,
         }
     }
 

@@ -4,8 +4,13 @@
 use std::future::Future;
 
 use weft_domain::{CloudServer, Timestamp};
-use weft_ports::{ComputeProvider, EdgeStore, ProviderError};
+use weft_ports::{
+    ActivityStore, AlertStore, Clock, ComputeProvider, DeploymentStore, DomainStore, EdgeStore, Ids,
+    JobQueue, MetricStore, ProjectStore, ProviderError, Sealer, ServerStore, SpreadStore, TellsOfClouds,
+    TellsOfMoves, TellsOfServers,
+};
 
+use crate::autoscaling::Autoscaling;
 use crate::cloud_errors::lets_go;
 use crate::clouds::CloudError;
 
@@ -57,4 +62,44 @@ where
     .await;
     servers.unlock_edge(held).await;
     outcome
+}
+
+impl<Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C> Autoscaling<'_, Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C>
+where
+    Sv: ServerStore + SpreadStore + EdgeStore + TellsOfMoves<A> + TellsOfServers<A>,
+    Cl: TellsOfClouds<A>,
+    Q: JobQueue,
+    A: ActivityStore + AlertStore,
+    Pr: ProjectStore,
+    D: DomainStore,
+    Me: MetricStore,
+    Dp: DeploymentStore,
+    X: Sealer + ?Sized,
+    I: Ids + ?Sized,
+    C: Clock + ?Sized,
+{
+    /// Destroys `server`, retired already, but not while the team's edge keeps it (`leaving`).
+    pub(crate) async fn destroy_server(
+        &self,
+        provider: &impl ComputeProvider,
+        server: &CloudServer,
+    ) -> Result<(), CloudError> {
+        self.leaving(provider, server, self.cloud().destroy_server(provider, server)).await
+    }
+
+    /// Does `leave`, which retires `server` or destroys it, but not while the team's edge names it or its address leads
+    /// visitors to it (`guarded`).
+    pub(crate) async fn leaving<T, E: From<CloudError>>(
+        &self,
+        provider: &impl ComputeProvider,
+        server: &CloudServer,
+        leave: impl Future<Output = Result<T, E>>,
+    ) -> Result<T, E> {
+        let cloud = self.cloud();
+        let account = async {
+            let (_, token) = cloud.account(server.kind).await?;
+            Ok((token, self.clouds.servers(self.team).await?))
+        };
+        guarded(self.servers, provider, account, server, self.clock.now(), leave).await
+    }
 }

@@ -5,6 +5,8 @@
 
 #[path = "database_trips_agents_tests.rs"]
 mod agents;
+#[path = "database_trips_autoscaler_places_tests.rs"]
+mod autoscaler_places;
 #[path = "database_trips_claim_news_tests.rs"]
 mod claim_news;
 #[path = "database_trips_claim_places_tests.rs"]

@@ -111,7 +111,7 @@ pub use delivery_look::DeliveryLook;
 pub use job_details::JobDetails;
 pub use locks::PgLock;
 pub use marketplace_list::MarketplaceList;
-pub use places::{Places, go_first_once, in_places, let_go, without_a_place};
+pub use places::{Places, go_first_once, have_a_place, in_places, let_go, without_a_place};
 pub use project_deletion::Deletion;
 pub use project_deployments::ProjectDeployments;
 pub use project_key::ProjectKey;

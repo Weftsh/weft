@@ -213,3 +213,58 @@ fn another_kind_takes_a_place_beside_these_and_gives_it_back() {
         assert!(timeout(Duration::from_millis(50), claim).await.is_err(), "a claim has none but its own");
     });
 }
+
+/// Whoever notes the time once it has its place has waited by then, and asks at once.
+#[test]
+fn a_place_is_had_before_anything_is_asked_and_given_back_by_who_panics_with_it() {
+    run(async {
+        let stores = all_idle().await;
+        let (free, places) = one_place();
+        let taken = free.acquire().await.unwrap();
+        let mut asks = std::pin::pin!(in_places(&places, async {
+            have_a_place().await;
+            assert_eq!(free.available_permits(), 0);
+            let first = who(&stores).await;
+            have_a_place().await;
+            assert_eq!(who(&stores).await, first, "it had one");
+        }));
+        assert!(timeout(Duration::from_millis(50), asks.as_mut()).await.is_err(), "it did not wait");
+        drop(taken);
+        timeout(Duration::from_secs(5), asks).await.expect("it waits for a second place");
+        drop(free.acquire().await.unwrap());
+        let shared = places.clone();
+        let panics = tokio::spawn(async move {
+            in_places(&shared, async {
+                have_a_place().await;
+                panic!("made up");
+            })
+            .await
+        });
+        assert!(panics.await.unwrap_err().is_panic());
+        assert_eq!(free.available_permits(), 1);
+        // In no share there is none to wait for.
+        have_a_place().await;
+    });
+}
+
+/// A loop's work: 32 teams' looks, each under its own team's lock, are else past the share together.
+#[test]
+fn who_has_a_teams_lock_is_in_line_where_the_places_are_for_that_too() {
+    run(async {
+        let stores = all_idle().await;
+        let (free, places) = one_place();
+        let team = TeamId::parse("team_a").unwrap();
+        in_places(&places.under_locks_too(), async {
+            who(&stores).await;
+            let lock = stores.lock_edge(&team).await.unwrap();
+            let taken =
+                timeout(Duration::from_secs(5), free.acquire()).await.expect("held for a lock").unwrap();
+            let mut asks = std::pin::pin!(who(&stores));
+            assert!(timeout(Duration::from_millis(50), asks.as_mut()).await.is_err(), "it has no place");
+            drop(taken);
+            asks.await;
+            stores.unlock_edge(lock).await;
+        })
+        .await;
+    });
+}

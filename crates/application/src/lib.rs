@@ -15,6 +15,7 @@ mod autoscale_moves;
 mod autoscale_reads;
 mod autoscale_spreads;
 mod autoscale_stays;
+mod autoscale_turns;
 pub mod autoscaling;
 mod autoscaling_words;
 pub mod background_jobs;
@@ -173,6 +174,7 @@ pub use agent_updates::{AgentUpdateError, AgentUpdates, Calling, RolloutOverview
 pub use allowances::{AllowanceError, Allowances, Slot};
 pub use app_keys::{AppKeys, app_key};
 pub use autoscale_reads::{AppRows, OLD_AFTER, PoolRows};
+pub use autoscale_turns::{AnyTime, Comes, Turns};
 pub use autoscaling::{AUTOSCALER, AutoscaleError, Autoscaling};
 pub use background_jobs::{BackgroundJobs, JobsError};
 pub use billing::{Billing, PlanError, PlanMoved, PlanShown, STRIPE};
