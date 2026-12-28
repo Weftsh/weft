@@ -38,21 +38,21 @@ const WAYS: [Way; 4] = [
 ];
 
 /// A rule of the pack, as its two files have it.
-struct Rule {
-    name: String,
-    text: String,
-    cases: String,
+pub(super) struct Rule {
+    pub(super) name: String,
+    pub(super) text: String,
+    pub(super) cases: String,
 }
 
-/// A case a rule has to refuse, as it stands in the YAML, and the ways the comments above it let it off.
+/// A case of a rule, as it stands in the YAML, and the ways the comments above it let it off.
 #[derive(Debug, Default, PartialEq)]
-struct Case {
-    text: String,
+pub(super) struct Case {
+    pub(super) text: String,
     let_off: Vec<String>,
 }
 
-/// Holds every Rust rule of the pack in `root` to its cases in each of the ways.
-pub(super) fn check(root: &Path, program: &str) -> Result {
+/// Every Rust rule of the pack in `root`.
+pub(super) fn rust_rules(root: &Path) -> Result<Vec<Rule>> {
     let mut rules = Vec::new();
     for name in stems(&root.join(RULES))? {
         let text = std::fs::read_to_string(root.join(RULES).join(format!("{name}.yml")))?;
@@ -61,7 +61,12 @@ pub(super) fn check(root: &Path, program: &str) -> Result {
             rules.push(Rule { name, text, cases });
         }
     }
-    held(&rules, |way, copy| tested(program, way, copy))
+    Ok(rules)
+}
+
+/// Holds each of the Rust `rules` to its cases in each of the ways.
+pub(super) fn check(rules: &[Rule], program: &str) -> Result {
+    held(rules, |way, copy| tested(program, way, copy))
 }
 
 /// Asks `tested` of each way at once, and says what every one of them found.
@@ -90,7 +95,7 @@ fn copy(rules: &[Rule], way: &Way) -> Result<TempFolder> {
     }
     for Rule { name, text, cases } in rules {
         let (mut valid, mut invalid) = (String::new(), String::new());
-        for case in refused(cases).map_err(|error| format!("{CASES}/{name}-test.yml: {error}"))? {
+        for case in listed(cases, "invalid").map_err(|error| format!("{CASES}/{name}-test.yml: {error}"))? {
             let let_off = case.let_off.iter().any(|name| name == way.name);
             let written = (way.of)(&case.text);
             if written != case.text {
@@ -178,16 +183,16 @@ fn told(way: &Way, printed: &str, error: &str) -> String {
     said
 }
 
-/// The `invalid` cases of a rule's test file, read by the text as the pack writes it: a case begins with `- ` two spaces
+/// The cases under `list`, `valid` or `invalid`, of a rule's test file, read by the text as the pack writes it: a case begins with `- ` two spaces
 /// in, what goes on with it stands further in, and a comment above one less far than that. A list laid out any other way
 /// is an error: its cases would be asked nothing, and nobody would know.
-fn refused(test: &str) -> Result<Vec<Case>> {
+pub(super) fn listed(test: &str, list: &str) -> Result<Vec<Case>> {
     let (mut cases, mut let_off, mut inside) = (Vec::<Case>::new(), Vec::new(), false);
     for line in test.lines() {
         let said = line.trim_start();
         let indent = line.len() - said.len();
         if indent == 0 && !said.is_empty() && !said.starts_with(['#', '-']) {
-            inside = line.trim_end() == "invalid:";
+            inside = line.trim_end().strip_suffix(':') == Some(list);
             continue;
         }
         if !inside {
@@ -213,7 +218,7 @@ fn refused(test: &str) -> Result<Vec<Case>> {
             None if said.is_empty() => {}
             _ => {
                 return Err(format!(
-                    "`{line}` is not read: write each case of `invalid` as `- ` two spaces in, and what goes on with \
+                    "`{line}` is not read: write each case of `{list}` as `- ` two spaces in, and what goes on with \
                      it four spaces in or more"
                 )
                 .into());
@@ -221,7 +226,10 @@ fn refused(test: &str) -> Result<Vec<Case>> {
         }
     }
     if cases.is_empty() {
-        return Err("it has no case under `invalid:`, each as `- ` two spaces in on a line of its own".into());
+        return Err(format!(
+            "it has no case under `{list}:`, each as `- ` two spaces in on a line of its own"
+        )
+        .into());
     }
     Ok(cases)
 }

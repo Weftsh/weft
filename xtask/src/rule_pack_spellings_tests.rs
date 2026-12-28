@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use super::{Case, Rule, WAYS, after, all_ran, before, bound, copy, far, held, refused, tested, told};
+use super::{Case, Rule, WAYS, after, all_ran, before, bound, copy, far, held, listed, tested, told};
 use crate::Result;
 
 #[test]
@@ -103,7 +103,7 @@ fn reads_the_cases_to_refuse_and_what_lets_each_off() {
         case(two, &["bound", "after"]),
         case("  - 'fn three() {}'\n", &[]),
     ];
-    assert_eq!(refused(TEST).unwrap(), cases);
+    assert_eq!(listed(TEST, "invalid").unwrap(), cases);
 }
 
 #[test]
@@ -111,7 +111,8 @@ fn letting_a_case_off_names_a_way_and_says_why() {
     for comment in
         [r#"Let off "bound":"#, r#"Let off "bound" by name"#, r#"Let off "aftre": why"#, "Let off after: why"]
     {
-        let refused = refused(&format!("invalid:\n  # {comment}\n  - a.await?\n")).unwrap_err().to_string();
+        let refused =
+            listed(&format!("invalid:\n  # {comment}\n  - a.await?\n"), "invalid").unwrap_err().to_string();
         assert!(refused.contains(comment) && refused.contains("before"), "{refused}");
     }
 }
@@ -132,7 +133,7 @@ fn cases_laid_out_another_way_are_refused_and_not_passed_over() {
         assert!(refused.contains("some-rule-test.yml") && refused.contains(line), "{line} in {refused}");
     }
     let after_the_list = format!("{TEST}# Of no list.\nother:\n- one\n");
-    assert_eq!(refused(&after_the_list).unwrap(), refused(TEST).unwrap());
+    assert_eq!(listed(&after_the_list, "invalid").unwrap(), listed(TEST, "invalid").unwrap());
 }
 
 fn rule(name: &str, text: &str, cases: &str) -> Rule {

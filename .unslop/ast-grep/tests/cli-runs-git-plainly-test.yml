@@ -7,6 +7,13 @@ valid:
     mod tests {
         fn commits(folder: &Path) { Command::new("git").arg("init").arg(folder).status(); }
     }
+  # A comment under the attribute takes nothing from it (#1761).
+  - |
+    #[cfg(test)]
+    // why
+    mod tests {
+        fn commits(folder: &Path) { Command::new("git").arg("init").arg(folder).status(); }
+    }
 invalid:
   # As a folder was packed until 21 December 2026.
   - |

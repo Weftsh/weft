@@ -15,6 +15,17 @@ valid:
     mod tests {
         fn makes_a_pipe() { assert!(Command::new("mkfifo").arg("pipe").status().unwrap().success()); }
     }
+  # A comment under the attribute takes nothing from it (#1761).
+  - |
+    #[cfg(test)]
+    // why
+    mod tests {
+        fn makes_a_pipe() { let made = Command::new("mkfifo").arg("pipe").status().unwrap(); }
+    }
+  - |
+    #[test]
+    /* why */
+    fn makes_a_pipe() { let made = Command::new("mkfifo").arg("pipe").status().unwrap(); }
 invalid:
   - 'fn fetch(&self) { let output = command.args(["fetch", "--depth", "1"]).arg(url).output()?; }'
   - 'fn version(&self) { Command::new(program).arg("--version").output().ok()?; }'

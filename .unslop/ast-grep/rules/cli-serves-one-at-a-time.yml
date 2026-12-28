@@ -32,4 +32,7 @@ rule:
       - inside:
           stopBy: end
           kind: mod_item
-          follows: { kind: attribute_item, regex: "^#\\[cfg\\(test\\)\\]$" }
+          follows:
+            stopBy: { not: { any: [{ kind: attribute_item }, { kind: line_comment }, { kind: block_comment }] } }
+            kind: attribute_item
+            regex: "^#\\[cfg\\(test\\)\\]$"
