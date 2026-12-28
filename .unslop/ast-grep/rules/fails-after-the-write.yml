@@ -5,12 +5,15 @@ message: What comes after a handler's `writing` must not fail its answer.
 note: |
   The write is done, so a 5xx here says that it was not, and whoever sent it does it again. Read what the answer needs
   before the write, or answer without what cannot be read (decision 0031, bins/control-plane/src/writing.rs).
+
+  It goes by how the code is written, so it does not see a `?` inside a macro's `(..)`, a `match` or an `if` that was
+  bound with `let` first and is then the answer, nor a failure given to a function that hands it on.
 files:
   - bins/control-plane/src/**/*.rs
 ignores:
   - "**/*_tests.rs"
 utils:
-  # A statement (or the last expression) after the one that writes.
+  # A statement, a last expression or an argument after the one that writes.
   after-the-write:
     follows:
       stopBy: end
@@ -29,53 +32,102 @@ utils:
       - matches: fails-alone
       - kind: match_arm
       - kind: else_clause
+  # Where the write itself went wrong, which is its own failure to tell.
+  of-the-write:
+    any:
+      # The arms of the `match` that writes: `written` looks at the one where it went well.
+      - kind: match_block
+      # `let Ok(..) = writing(..).await else { .. }`, `if let Err(..) = writing(..).await { .. }`.
+      - { kind: block, inside: { kind: let_declaration, field: alternative } }
+      - kind: block
+        inside:
+          kind: if_expression
+          has: { field: condition, kind: let_condition, has: { field: pattern, regex: '^Err' } }
+  # The write is done by the time this is reached.
+  written:
+    any:
+      - matches: after-the-write
+      - inside:
+          stopBy: { matches: fails-alone }
+          not: { any: [{ matches: elsewhere }, { matches: of-the-write }] }
+          matches: after-the-write
+      # In the arm where it went well.
+      - inside:
+          stopBy: { matches: fails-alone }
+          kind: match_arm
+          has: { field: pattern, regex: '^Ok' }
+          inside:
+            kind: match_block
+            inside:
+              kind: match_expression
+              has: { field: value, stopBy: end, pattern: writing($$$WRITE) }
+  # What the handler answers with: what it returns, its last expression, and the last of each arm and branch of that.
+  answer:
+    any:
+      - inside: { kind: return_expression }
+      - inside: { kind: function_item, field: body }
+      - inside: { kind: block, matches: answer }
+      # A last `match` or `if` is a statement to the parser, one without a `;`.
+      - inside:
+          kind: expression_statement
+          not: { regex: ';$' }
+          nthChild: { position: 1, reverse: true, ofRule: { not: { kind: line_comment } } }
+          inside: { kind: block, matches: answer }
+      - inside:
+          kind: match_arm
+          field: value
+          inside: { kind: match_block, inside: { kind: match_expression, matches: answer } }
+      - inside: { kind: if_expression, field: consequence, matches: answer }
+      - inside: { kind: else_clause, inside: { kind: if_expression, matches: answer } }
+  # A step that hands a failure on, or makes one. `unwrap_or_default` and its like let it go.
+  hands-on:
+    kind: call_expression
+    has:
+      field: function
+      kind: field_expression
+      has: { field: field, regex: '^(map|map_err|and_then|or_else|ok_or|ok_or_else|inspect|inspect_err|flatten|transpose)$' }
+  # Something awaited, its failure with it, through any number of steps.
+  awaited:
+    any:
+      - kind: await_expression
+      - matches: hands-on
+        has: { field: function, has: { stopBy: end, kind: await_expression } }
+  # The same by the name it was bound to first.
+  after-its-let:
+    follows:
+      stopBy: end
+      kind: let_declaration
+      all:
+        - has: { field: pattern, pattern: $READ }
+        - has: { field: value, matches: awaited }
+      not: { has: { stopBy: end, pattern: writing($$$WRITE) } }
+  bound:
+    all:
+      - { kind: identifier, pattern: $READ }
+      - any:
+          - matches: after-its-let
+          - inside: { stopBy: end, matches: after-its-let }
 rule:
   any:
-    # A `?`, whatever it stands on: a read may have been bound first, or its failure turned into another.
+    # A `?`, whatever it stands on.
     - kind: try_expression
-      inside:
-        stopBy: { matches: fails-alone }
-        not: { matches: elsewhere }
-        matches: after-the-write
-    # Something awaited whose answer, a failure too, is the handler's own.
+      any:
+        - matches: after-the-write
+        - inside:
+            stopBy: { matches: fails-alone }
+            not: { matches: elsewhere }
+            matches: after-the-write
+    # Something awaited last in a block, also one whose value is not the answer yet.
     - kind: await_expression
       inside: { kind: block }
       matches: after-the-write
-    # The same with its failure or its value turned into another first.
-    - kind: call_expression
-      any:
-        - pattern: $R.await.map_err($$$A)
-        - pattern: $R.await.map($$$A)
-        - pattern: $R.await.and_then($$$A)
-      inside: { kind: block }
-      matches: after-the-write
-    # The same, or a failure, by `return`.
-    - kind: return_expression
-      any:
-        - has: { stopBy: end, kind: await_expression }
-        - pattern: return Err($$$E)
-      inside:
-        stopBy: { matches: fails-alone }
-        not:
-          any:
-            - matches: elsewhere
-            # The arms of the `match` that writes: the next one looks at them.
-            - kind: match_block
-            # The write's own failure: `let Ok(..) = writing(..).await else { .. }`, `if let Err(..) = ..`.
-            - { kind: block, inside: { kind: let_declaration, field: alternative } }
-            - kind: block
-              inside:
-                kind: if_expression
-                has: { field: condition, kind: let_condition, has: { field: pattern, regex: '^Err' } }
-        matches: after-the-write
-    # A failure in the arm where the write went well.
-    - pattern: return Err($$$E)
-      inside:
-        stopBy: { matches: fails-alone }
-        kind: match_arm
-        has: { field: pattern, regex: '^Ok' }
-        inside:
-          kind: match_block
-          inside:
-            kind: match_expression
-            has: { field: value, stopBy: end, pattern: writing($$$WRITE) }
+    # An answer that may be a failure. What costs least to ask comes first.
+    - all:
+        - matches: answer
+        - matches: written
+        - any:
+            - matches: awaited
+            - matches: bound
+            - matches: hands-on
+              has: { field: function, has: { stopBy: end, matches: bound } }
+            - pattern: Err($$$E)

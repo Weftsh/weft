@@ -64,8 +64,8 @@ arrive at once?
   changed nothing" was wrong of a write that was done and could not be read back for its answer: an agent that sent its
   rollback again, as the guide says it may, moved production back twice. Now:
   - What comes after a write no longer fails its answer: a deploy, a promotion, a rollback, a change of variables and a
-    rotated key answer with what is known, leaving out what could not be read. The Rust rule pack refuses a `?` after a
-    handler's write (`fails-after-the-write`).
+    rotated key answer with what is known, leaving out what could not be read. The Rust rule pack refuses an
+    answer that can fail after a handler's write (`fails-after-the-write`).
   - A handler makes the one write that must not be done twice inside `writing` (`bins/control-plane/src/writing.rs`): a
     deploy, a promotion or a rollback, a job, a one-off command, a server made or connected. A failure from there on (the
     store's reply lost, a cloud that did not answer) leaves the key in flight, and the retry is told `409`: see what it
