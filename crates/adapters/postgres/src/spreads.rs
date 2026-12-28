@@ -25,6 +25,13 @@ macro_rules! spread_columns {
 }
 pub(crate) use spread_columns;
 
+/// The spreads of the projects `$1`.
+pub(crate) const OF_PROJECTS: &str = concat!(
+    "SELECT ",
+    spread_columns!(),
+    " FROM spreads WHERE project = ANY($1) ORDER BY made_at, project, server"
+);
+
 pub(crate) type SpreadRow = (String, String, String, i64, String, i64, Option<i64>);
 
 pub(crate) fn read(
@@ -338,15 +345,8 @@ impl SpreadStore for PgStores {
 
     async fn spreads_of(&self, projects: &[ProjectId]) -> Result<Vec<Spread>, ServerStoreError> {
         let ids: Vec<&str> = projects.iter().map(ProjectId::as_str).collect();
-        let rows: Vec<SpreadRow> = sqlx::query_as(concat!(
-            "SELECT ",
-            spread_columns!(),
-            " FROM spreads WHERE project = ANY($1) ORDER BY made_at, project, server"
-        ))
-        .bind(&ids)
-        .fetch_all(&self.pool)
-        .await
-        .map_err(unavailable)?;
+        let rows: Vec<SpreadRow> =
+            sqlx::query_as(OF_PROJECTS).bind(&ids).fetch_all(&self.pool).await.map_err(unavailable)?;
         Ok(readable(rows, read))
     }
 

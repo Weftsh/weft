@@ -220,3 +220,25 @@ change, the same day and data:
 
 The one of 506 ms waited a trip for a connection: its `db` was as the others'. Each change also wakes the agent's claim and
 the loops, which now and then have all of the ten connections for a moment. Of 164 more calls none took 480 ms.
+
+Measured again 28 December 2026 (#1631), after #1628 to #1630 had connections prepare a deploy's statements while they are
+idle (decision 0268): the ten deploys in a row of #1431, from one minute after a start, the same way and at the same
+distance, on another machine. `weft deploy` of a static site until served, two runs of each:
+
+| | a81c1d3c (#1431) | d5f5c36f | 446c49b1, six statements more (#1631) |
+| --- | --- | --- | --- |
+| the first after a start | 9.7 and 11.2 s | 7.2 and 7.2 s | 8.4 and 7.2 s |
+| the eighth to the tenth, aim 6 s | 5.6–6.9 s | **6.2–6.7 s**, none of six within it | **6.3–6.5 s**, none of six |
+| the first less the middle one of those, aim 1 s | 3.1 and 4.8 s | 0.6 and 0.8 s | **2.0** and 0.7 s |
+| statements prepared during the first | 129 | 90 and 106, of them 36 and 40 by idle connections | 112 and 98, of them 45 and 39 |
+
+On this machine the commit before #1628, 8f403957, took 9.9 s for the first and 6.8–7.5 s for the eighth to the tenth, in
+one run. What still takes the time is not the statements:
+
+- **A deploy right after another waits for the agent**, which says its apps' metrics, disk and states of the last one before
+  it claims: the claim began 1.0 to 1.6 s after the deploy was answered, in nine of nine (#1842). Six seconds apart, once a
+  claim is held, a deploy takes **5.04–5.14 s**, five of five. The first after a start finds a claim held too, so the third
+  row flatters it: against those it is 2 s slower.
+- **A build and its report wait for the apps' states** where the agent sends those beside them. The 8.4 s was one such: the
+  new table was read a second after the report was answered (#1842).
+- **A minute after the start the connections are not all prepared** yet: 62% was there, and all after 88 to 96 s (#1843).

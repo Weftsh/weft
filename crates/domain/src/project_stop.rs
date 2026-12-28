@@ -1,0 +1,21 @@
+//! That a team stopped its app: production, previews, workers, crons and background jobs, until it is started again.
+
+use std::collections::BTreeSet;
+
+use crate::ids::{RevisionId, ServerId};
+use crate::time::Timestamp;
+
+/// One stop of a project, kept for as long as the project is stopped.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stop {
+    /// Which of the project's stops it is: one more at each, so that a server's word about an earlier one is not taken
+    /// for this one's. Zero, which no stop has, where it cannot be read.
+    pub number: u64,
+    /// Who stopped it, as the activity log names them.
+    pub by: String,
+    pub at: Timestamp,
+    /// The deploy that starts the project when it goes live, if one was asked for since.
+    pub starts_with: Option<RevisionId>,
+    /// The servers that have not yet said that nothing of the project runs on them.
+    pub waits: BTreeSet<ServerId>,
+}

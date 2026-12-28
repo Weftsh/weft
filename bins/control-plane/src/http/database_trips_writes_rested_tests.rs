@@ -33,7 +33,7 @@ const MOST_IN_A_ROW: usize = 10;
 pub(super) const ANNOUNCED: &str = "SELECT pg_notify($1, $2)";
 
 /// What is prepared last on each connection.
-const LAST: &str = "UPDATE jobs SET untold_since = NULL WHERE id = $1";
+const LAST: &str = "DELETE FROM app_states WHERE server = $1";
 
 /// The fewest connections, all of them there from the start: none is opened meanwhile that would still have to be
 /// prepared as a deploy is counted.
@@ -252,13 +252,34 @@ async fn the_first_claim_after_a_start_is_handed_a_build_and_renews_it_with_noth
     }
 }
 
+/// What its apps do, which the server says beside a build once a minute or when it changed: the build is not over before
+/// that is answered, and a build that waits is claimed after it.
+#[tokio::test]
+async fn the_first_word_on_the_apps_after_a_start_prepares_nothing() {
+    let world = World::of(1).await;
+    let path = weft_contracts::APPS_ROUTE.1;
+    let body = agents::body(&world.state, "the apps' states", path, "").await;
+    let relay = Relay::to(&world.database).await;
+    let stores = rested(&relay, "").await;
+    let state = hosted(&stores);
+    let key = teams::key_of(&state, SERVER);
+    let headers = [(header::AUTHORIZATION, key.as_str())];
+    let sent = send(&router(state), Method::POST, path, &headers, body).await;
+    assert_eq!(sent.status, StatusCode::OK, "{}", String::from_utf8_lossy(&sent.body));
+    let said: Value = serde_json::from_slice(&sent.body).unwrap();
+    assert_eq!(said, json!({"kept": 1}));
+    relay.all_given_back(shares().kept()).await;
+    let made = relay.take();
+    assert!(!made.prepares(), "{made:?}");
+}
+
 /// Each statement then takes one trip more: the connection forgets another for it.
 #[tokio::test]
 async fn a_connection_that_is_full_is_kept_from_callers_no_longer() {
     let world = World::of(1).await;
     let relay = Relay::to(&world.database).await;
     // Room for what is prepared and nothing else.
-    let stores = rested(&relay, "&statement-cache-capacity=65").await;
+    let stores = rested(&relay, "&statement-cache-capacity=71").await;
     let app = router(hosted(&stores));
     let headers = [(header::COOKIE, world.keys[0].as_str())];
     let calls = ["clouds", "edge", "storage", "members", "tokens"].map(str::to_owned);

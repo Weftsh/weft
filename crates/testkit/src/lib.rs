@@ -70,6 +70,7 @@ pub mod network_store;
 pub mod object_store;
 pub mod project_memory;
 mod project_settings;
+mod project_stops;
 pub mod project_store;
 pub mod published_name_store;
 pub mod pull_requests;

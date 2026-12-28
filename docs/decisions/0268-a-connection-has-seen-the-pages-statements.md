@@ -1,7 +1,7 @@
 # 0268: A connection has the dashboard's statements prepared before anyone is handed it
 
 Date: 2026-12-24. Status: accepted. Issue #411, of epic #398. It adds to 0244 and 0265. Changed 2026-12-28 (#1628,
-#1630, #1629): "At rest".
+#1630, #1629, #1631): "At rest".
 
 ## Question
 
@@ -34,7 +34,7 @@ After a start, ten deploys and more took 9.7 to 11.2 s, and 5.1 to 5.5 s once ne
 - **A deploy on a new connection is to be as fast as on an old one.** `AHEAD` cannot grow, so its statements are prepared
   while the connection is idle: `AT_REST` in `prepared_at_rest.rs`, held by `database_trips_writes_rested_tests.rs`.
 - **So is what its server then asks and says**: the claim that is handed the build and its lease renewed (#1629), log
-  lines, the report of a build that goes live, the routing table (#1630). A deploy's own come first.
+  lines, a build's report, the routing table (#1630), what its apps do (#1631). A deploy's own come first.
 - **As people run it**: the tests' control plane has a secret key and a GitHub App, or a claim's four statements for
   those are missed.
 - **One connection at a time, ten trips at most** with its ping, then the next. So a call that finds no other idle waits

@@ -220,6 +220,7 @@ fn bodies() -> Vec<Body> {
                 apps: vec![app].into(),
                 tls: certificates(),
                 answers_sent_on_challenges: true,
+                stopped: vec![EndedProject { project: "prj_1".into(), number: 1 }].into(),
             },
         ),
         body(post("/v1/agent/smoke-tests"), &smoke),

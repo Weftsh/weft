@@ -12,7 +12,7 @@ use weft_application::key_ring::KeyPhase;
 use weft_application::{AppKeys, KeyedProject, ProjectError};
 use weft_contracts::ErrorCode;
 use weft_domain::{AppKey, EnvTarget, ProjectId, ProjectSlug, RevisionId, TeamId};
-use weft_ports::{DeploymentStore, KeyedRevisions, MessageAuth};
+use weft_ports::{KeyedRevisions, MessageAuth};
 
 use super::agent::unavailable;
 use super::failure::Failure;
@@ -50,19 +50,20 @@ pub(super) struct DeliveredWith {
     pub(super) under: Option<Arc<dyn MessageAuth>>,
 }
 
-/// What each of `projects`, named as `here` names them, has its jobs delivered with.
+/// What each of `projects`, named as `here` names them, has its jobs delivered with: the key of the revision that its
+/// production `serves`, as the claim's look read it. That is not read here: by now the jobs are claimed, each at the cost
+/// of an attempt, and the look left out an app whose row does not read back.
 pub(super) async fn delivered_with<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
-    here: &BTreeMap<ProjectId, ProjectSlug>,
+    (here, serves): (&BTreeMap<ProjectId, ProjectSlug>, &BTreeMap<ProjectId, RevisionId>),
     projects: BTreeSet<&ProjectId>,
 ) -> Result<BTreeMap<ProjectId, DeliveredWith>, Failure> {
     let changing = state.secret_keys.as_ref().filter(|keys| keys.phase() != KeyPhase::Settled);
     let mut with = BTreeMap::new();
     for project in projects {
         let Some(name) = here.get(project) else { continue };
-        let alias = state.deployments.alias(project).await.map_err(unavailable)?;
-        let serves = alias.current();
+        let serves = serves.get(project);
         let keyed = KeyedProject { team, id: project, name };
         let key = state.production_keys().for_delivery(keyed, serves).await.map_err(unavailable)?;
         // Read only while the secret key changes: a settled control plane signs every app's key under its one key.

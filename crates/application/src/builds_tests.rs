@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use weft_adapter_fakes::{ManualClock, MemoryDeployments, MemoryJobs, MemoryServers, SequentialIds};
-use weft_domain::{AgentReport, JobKind, NoPlacement, ProjectSlug, RepoRef, RevisionId, Timestamp};
+use weft_domain::{AgentReport, JobKind, NoPlacement, RevisionId, Timestamp};
 use weft_ports::{DeploymentStore, ServerStore};
 use weft_testkit::block_on;
 
@@ -56,26 +56,8 @@ const PUSHED: &str = "abc1230000000000000000000000000000000000";
 const NEXT: &str = "def4560000000000000000000000000000000000";
 fn project() -> Project {
     Project {
-        id: ProjectId::parse("prj_1").unwrap(),
-        team: TeamId::first(),
-        name: ProjectSlug::parse("shop").unwrap(),
-        repo: RepoRef::parse("acme/shop").unwrap(),
-        root: None,
-        access: weft_domain::AccessPolicy::default(),
-        freeze: weft_domain::FreezePolicy::default(),
-        memory: weft_domain::MemoryFigures::default(),
-        firewall: weft_domain::Firewall::default(),
-        production_branch: "main".to_owned(),
-        branch_previews_enabled: true,
-        auto_deploy: true,
-        worker_only: false,
-        uptime_alerts_enabled: true,
-        uptime_recovery_alerts: true,
-        downtime_alert_delay_seconds: None,
-        pause_alerts_during_deploy: None,
-        imported_from: None,
-        build: Default::default(),
         created_at: Timestamp::from_millis(0),
+        ..weft_testkit::project_store::project("prj_1", TeamId::first().as_str(), "shop")
     }
 }
 

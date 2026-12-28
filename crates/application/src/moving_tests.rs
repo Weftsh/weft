@@ -89,6 +89,7 @@ impl World {
             downtime_alert_delay_seconds: None,
             pause_alerts_during_deploy: None,
             imported_from: None,
+            stopped: None,
             build: Default::default(),
             created_at: self.clock.now(),
         };

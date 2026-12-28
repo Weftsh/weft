@@ -308,8 +308,11 @@ fn holds_a_key(job: &Job) -> Vec<(usize, String)> {
         return Vec::new();
     }
     let mut found = Vec::new();
-    let named =
-        job.body.lines().any(|line| key_value(line.trim()).is_some_and(|(key, _)| key == "environment"));
+    // A job's own keys stand behind four columns: deeper, it is a line of a script or an action's input.
+    let named = job
+        .body
+        .lines()
+        .any(|line| indent(line) == 4 && key_value(line.trim()).is_some_and(|(key, _)| key == "environment"));
     if secret && !named {
         found.push((
             job.line,

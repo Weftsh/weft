@@ -16,7 +16,7 @@ mod tests {
     use super::*;
     use crate::{
         BypassDigest, HostRoute, IpRuleView, ProjectAccess, ProjectFirewall, RateLimitView, RouteEnvironment,
-        RoutingTable,
+        RoutingTable, StoppedProject,
     };
 
     /// How many routes one project has here: nothing caps them, and this many is a busy project's.
@@ -64,6 +64,13 @@ mod tests {
             // The most an app may have (decision 0257).
             memory_mb: std::num::NonZeroU64::new(65_536),
         };
+        // A project is routed or stopped, never both. It is counted as both here, which is more than one can take.
+        let stopped = StoppedProject {
+            project: project(),
+            number: u64::MAX,
+            hosts: vec!["h".repeat(253); ROUTES],
+            starts_with: Some(format!("rev_{}", "0".repeat(16))),
+        };
         RoutingTable {
             // One for each custom domain, and each branch that was ever built: as many as somebody builds (`ROUTES`).
             routes: vec![route; ROUTES],
@@ -85,6 +92,7 @@ mod tests {
             // Held as `routes` are: a project's are in one or the other.
             private: Vec::new(),
             names: [(project(), "n".repeat(weft_domain::MAX_PROJECT_LEN))].into(),
+            stopped: vec![stopped],
         }
     }
 

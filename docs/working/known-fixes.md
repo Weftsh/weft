@@ -272,8 +272,8 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   if it is depth, not recursion; then run each feature alone (`WEFT_FEATURE=<name>.feature`) to find the one that aborts.
   When every feature aborts before its first step ends, it is the scenario's world: cucumber's futures hold `Weft` by
   value, and a debug build copies it dozens of times a frame (at 6 KB it took the whole 2 MiB, 360 KB in one frame). A
-  field holding more than a few hundred bytes inline is boxed (`config`, `control_plane`, `mcp`). `gdb -batch -ex run
-  -ex bt` on the binary `cargo nextest list -p weft-features --message-format json` names shows the frame.
+  field holding more than a few hundred bytes inline is boxed (`config`, `control_plane`, `mcp`, `routing_table`).
+  `gdb -batch -ex run -ex bt` on the binary `cargo nextest list -p weft-features --message-format json` names shows the frame.
 - An app under gVisor said "cannot create /run/weft/output: Permission denied", and chowning the file first did not
   help: a detached `runsc run` hands the stdio file it is given to root. Under gVisor the app keeps the output runsc
   hands it, with no reopen and no output mount (decision 0107); runc's wrapper still reopens it, for CRIU.

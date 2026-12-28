@@ -88,6 +88,8 @@ fn reads_a_tool_or_a_path_however_the_call_is_written() {
         "await fetch(`/api/tools/size`);",
         "await fetch(`/api/tools/size?source=${from}`, {});",
         "await fetch(\n  \"/api/tools/size\",\n);",
+        "await fetch(\n  \"/api/tools/size\"\n);",
+        "await fetch(\"/api/tools/size?source=\" + from);",
     ] {
         let refused = found(&[], &[STARTS, script(code), MODULE, ROUTE, HANDLER, ADAPTER]);
         assert_eq!(refused.len(), 3, "{code}: {refused:?}");
@@ -114,6 +116,9 @@ fn refuses_a_call_that_does_not_say_what_it_asks() {
         "const sizes = answersOf<Size>(big ? \"size\" : \"sizes\");",
         "await fetch(`/api/tools/${tool}?source=web-widget`, {});",
         "await fetch(`/api/tools/size${more}`);",
+        "await fetch(\"/api/tools/\" + tool);",
+        "await fetch(`/api/tools/` + tool);",
+        "await fetch(\"/api/tools/size\"\n  + more, {});",
     ] {
         let refused = found(&[TOOLS], &[STARTS, script(code), MODULE, route]);
         assert_eq!(refused.len(), 1, "{code}: {refused:?}");
@@ -140,6 +145,35 @@ fn finds_a_file_that_a_template_literal_names() {
     let refused = found(&[], &[STARTS, page, NEW]);
     assert_eq!(refused.len(), 1, "{refused:?}");
     assert!(refused[0].starts_with("docs/new.md: web/site/tests/new.ts names it"), "{refused:?}");
+}
+
+#[test]
+fn refuses_a_path_out_of_web_that_is_not_said_whole() {
+    for code in [
+        "readFileSync(new URL(\"../../../docs/\" + name, import.meta.url));",
+        "readFileSync(new URL(`../../../docs/${name}.md`, import.meta.url));",
+        "readFileSync(new URL(`../../../docs/`\n  + name, import.meta.url));",
+        "readFileSync(new URL(`../../../${name}`, import.meta.url));",
+        "readFileSync(new URL(\"../../../../\" + name, import.meta.url));",
+        "readFileSync(new URL(`../../../web${name}`, import.meta.url));",
+    ] {
+        let refused = found(&[], &[STARTS, ("web/site/tests/new.ts", code), NEW]);
+        assert_eq!(refused.len(), 1, "{code}: {refused:?}");
+        assert!(refused[0].starts_with("web/site/tests/new.ts: names "), "{refused:?}");
+        assert!(refused[0].contains("does not say"), "{refused:?}");
+    }
+}
+
+#[test]
+fn passes_over_a_path_not_said_whole_that_stays_in_web_or_is_in_a_comment() {
+    for code in [
+        "readFileSync(new URL(`../../dist${SHARE_IMAGE.path}`, import.meta.url));",
+        "readFileSync(new URL(\"../../\" + name, import.meta.url));",
+        "// new URL(`../../../docs/${name}`)\n/* \"../../../docs/\" + name */",
+        "import text from \"../../../docs/gone.md?raw\" + more;",
+    ] {
+        assert!(found(&[], &[STARTS, ("web/site/tests/new.ts", code), NEW]).is_empty(), "{code}");
+    }
 }
 
 #[test]
