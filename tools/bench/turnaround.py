@@ -9,8 +9,9 @@
 
 The router is asked for the address the control plane says PROJECT has. The CLI is $W (`source tools/e2e/env.sh` sets it;
 export it too), with the token from the environment, WEFT_TOKEN. A `call` is made as the CLI makes it, or, with SESSION the
-value of a browser's `weft_session` cookie, as the dashboard does, with an `Idempotency-Key`. ROUTER is another server's router, `http://127.0.0.2:8080`
-for srv_b's, and LIMIT how many seconds to wait before giving up: 120 for a deploy, 30 for the others.
+value of a browser's `weft_session` cookie, as the dashboard does, with an `Idempotency-Key`. ROUTER is another server's
+router, `http://127.0.0.2:8080` for srv_b's, and LIMIT how many seconds to wait before giving up: 120 for a deploy, 30 for
+the others.
 """
 
 import json
