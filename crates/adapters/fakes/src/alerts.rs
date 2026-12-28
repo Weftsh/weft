@@ -8,7 +8,7 @@ use weft_domain::{
 };
 use weft_ports::{AddedAddress, AlertStore, AlertStoreError};
 
-use crate::activity::{Log, MemoryActivity, Named, Outboxed};
+use crate::activity::{Log, MemoryActivity, Named, Outboxed, REFUSED};
 use crate::lock;
 
 /// What was sent in the day before `now` that bears on one more by `team` to `address`.
@@ -122,6 +122,9 @@ impl AlertStore for MemoryActivity {
 
     async fn record_alert(&self, entry: Activity) -> Result<(), AlertStoreError> {
         let mut log = lock(&self.0);
+        if log.refusing.as_ref() == Some(&entry.team) {
+            return Err(AlertStoreError::Unavailable(REFUSED.to_owned()));
+        }
         log.mail(&entry, entry.at);
         log.entries.push(entry);
         Ok(())

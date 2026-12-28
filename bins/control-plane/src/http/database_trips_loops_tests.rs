@@ -22,6 +22,7 @@ use weft_adapter_fakes::{
     CannedProbe, FakeGitHubApp, FakeReputation, FakeStripe, MemoryInstallations, MemoryMailer, PLAN_PRICE,
     RecordingAnalytics,
 };
+use weft_domain::edge_asked::Giving;
 use weft_domain::{AgentReport, CloudKind, EdgeAsked, ServerId, Standing, TeamId, Timestamp};
 use weft_ports::{ComputeProvider as _, EdgeStore as _, ServerStore as _};
 use weft_testkit::{heard_on_every_thread, traced_through};
@@ -252,6 +253,7 @@ async fn edges_whose_accounts_or_servers_cannot_be_read_wait_and_other_addresses
             before: Vec::new(),
             made: Some((left.id, left.address)),
             told: false,
+            giving: Giving::No,
         };
         state.servers.ask_address(&asked).await.unwrap();
         run(&url, &format!("ALTER TABLE {table} RENAME TO {table}_away")).await;

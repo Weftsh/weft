@@ -30,6 +30,42 @@ pub struct EdgeAsked {
     pub made: Option<(String, IpAddr)>,
     /// The team was told that it is still there.
     pub told: bool,
+    pub giving: Giving,
+}
+
+/// What is kept of Weft giving the address back, from before the provider is asked to take it: once it is gone, nothing
+/// else says whose doing that was.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Giving {
+    /// Nobody asked for it to be taken back.
+    #[default]
+    No,
+    /// The provider is about to be asked, or was, and its answer is not known.
+    Asked,
+    /// The account was left, or is about to be: to another account's token the address is not there, which says nothing.
+    Left,
+    /// The provider answered that it is gone, and the team is still to be told.
+    Given,
+}
+
+impl Giving {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::No => "no",
+            Self::Asked => "asked",
+            Self::Left => "left",
+            Self::Given => "given",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        [Self::No, Self::Asked, Self::Left, Self::Given].into_iter().find(|giving| giving.as_str() == text)
+    }
+
+    /// Whether the provider may still be asked about the address, with the token Weft holds.
+    pub const fn looks_on(self) -> bool {
+        matches!(self, Self::No | Self::Asked)
+    }
 }
 
 /// What an address the account holds is to what was asked for.
@@ -43,6 +79,17 @@ pub enum Held {
 }
 
 impl EdgeAsked {
+    /// What is about to be asked of `cloud`, whose account holds the addresses `before`.
+    pub const fn before_asking(
+        team: TeamId,
+        cloud: CloudKind,
+        label: String,
+        at: Timestamp,
+        before: Vec<String>,
+    ) -> Self {
+        Self { team, cloud, label, at, before, made: None, told: false, giving: Giving::No }
+    }
+
     /// Whether `edge` holds the address, which is then its own to give back. An id is one provider's alone.
     pub fn held_by(&self, edge: Option<&EdgeRecord>) -> bool {
         self.made.as_ref().zip(edge).is_some_and(|((id, _), e)| (self.cloud, id) == (e.cloud, &e.address_id))
@@ -143,6 +190,7 @@ mod tests {
             before: vec!["203.0.113.1".to_owned()],
             made: None,
             told: false,
+            giving: Giving::No,
         }
     }
 

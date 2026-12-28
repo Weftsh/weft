@@ -65,15 +65,13 @@ where
             let edge = self.servers.edge(self.team).await.map_err(unavailable)?;
             let ours = self.asked_of(kind).await.map_err(|e| unread(&e))?;
             let edge = edge.filter(|edge| edge.cloud == kind).map(|edge| (edge.address_id, edge.address));
-            let mut addresses: Vec<EdgeAddress> =
-                ours.iter().filter_map(|asked| asked.made.clone()).collect();
+            // None that is gone, or that was asked of an account left before this one.
+            let ours = ours.into_iter().filter(|asked| asked.giving.looks_on());
+            let mut addresses: Vec<EdgeAddress> = ours.filter_map(|asked| asked.made).collect();
             addresses.extend(edge);
-            let old = self.token_of(kind).await;
-            let account = self.cloud().connect_as(provider, kind, asked, offered, &addresses).await?;
-            if asked.leave_servers {
-                self.let_go(provider, old, ours).await.map_err(|e| unread(&e))?;
-            }
-            Ok(account)
+            let cloud = self.cloud();
+            let connected = cloud.connect_as(provider, kind, asked, offered, &addresses);
+            if asked.leave_servers { self.leaving(provider, kind, connected).await } else { connected.await }
         }
         .await;
         self.servers.unlock_edge(held).await;
