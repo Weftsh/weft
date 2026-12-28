@@ -74,12 +74,14 @@ enum Operation<'a> {
     Unread,
 }
 
-/// The operation that `arguments`, what stands behind the `(` of a call, start with.
+/// The operation that `arguments`, what stands behind the `(` of a call, start with. A word behind its name (`as Name`)
+/// adds nothing to it.
 fn operation(arguments: &str) -> Operation<'_> {
+    let adds_nothing = |c: char| c == ',' || c == ')' || c.is_alphabetic();
     let Some(quote) = arguments.chars().next() else { return Operation::Unread };
     let Some(rest) = arguments.strip_prefix(['"', '\'', '`']) else { return Operation::Elsewhere };
     match rest.split_once(quote) {
-        Some((id, after)) if !id.contains("${") && after.trim_start().starts_with([',', ')']) => {
+        Some((id, after)) if !id.contains("${") && after.trim_start().starts_with(adds_nothing) => {
             Operation::Whole(id)
         }
         _ => Operation::Unread,
@@ -158,9 +160,41 @@ mod tests {
     }
 
     #[test]
+    fn takes_no_text_of_a_page_for_a_call_it_cannot_read() {
+        for page in [
+            "<p>Each deploy is one API call</p>",
+            "<td>per call</td>",
+            "<p>Then call <b>now</b>, or call <a href=\"/a\">us</a></p>",
+            "<p>One call<br />each</p>",
+            r#"<p>One call ("GET" or "POST") each</p>"#,
+        ] {
+            assert_eq!(unasked("a.tsx", page, &taking(ROUTED)), None, "{page}");
+        }
+    }
+
+    #[test]
+    fn sees_what_is_taken_away_behind_the_text_of_a_page_and_with_its_type_said() {
+        for call in [
+            r#"<p>a // b</p>; call("marketplace.delete", {});"#,
+            r#"call("marketplace.delete" as Operation, {})"#,
+            r#"call<{ a: ">" }>("marketplace.delete", {})"#,
+        ] {
+            let found = unasked("a.tsx", call, &taking(ROUTED)).unwrap_or_default();
+            assert!(found.contains("calls marketplace.delete and"), "{call}: {found}");
+        }
+        let hidden = r#"call</* a > b */ Gone>("marketplace.delete", {})"#;
+        assert!(unasked("a.tsx", hidden, &taking(ROUTED)).unwrap().contains("cannot be read"));
+    }
+
+    #[test]
     fn counts_nothing_in_a_comment() {
         let call = r#"call("marketplace.delete", { service })"#;
-        for comment in ["// under `<Confirm`", "/* <Confirm */", "{/* data-agent-confirm={going} */}"] {
+        for comment in [
+            "// under `<Confirm`",
+            "/* <Confirm */",
+            "{/* data-agent-confirm={going} */}",
+            "go(); // <Confirm>a</Confirm>",
+        ] {
             assert!(unasked("a.tsx", &format!("{comment}\n{call}"), &taking(ROUTED)).is_some(), "{comment}");
         }
         assert_eq!(unasked("a.tsx", &format!("// {call}\n/* {call} */"), &taking(ROUTED)), None);

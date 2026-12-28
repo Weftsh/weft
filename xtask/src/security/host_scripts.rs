@@ -57,12 +57,13 @@ fn refused(file: &str, text: &str) -> Vec<String> {
 }
 
 /// The lines of `code`, counted from 0, with a call that resolves a request's own path against an address:
-/// `new URL(req.url, base)`.
+/// `new URL(req.url, base)`. A comma with nothing behind it brings no address.
 fn resolve_what_was_asked(code: &str) -> Vec<usize> {
     let resolves = |given: &str| {
         let given = past_comments(given);
         let first = given.split([',', ')']).next().unwrap_or_default();
-        first.contains(".url") && given.get(first.len()..).is_some_and(|rest| rest.starts_with(','))
+        let base = given.get(first.len()..).and_then(|rest| rest.strip_prefix(',')).map(past_comments);
+        first.contains(".url") && base.is_some_and(|base| !base.starts_with(')'))
     };
     code.match_indices("new URL(")
         .filter_map(|(at, call)| Some((code.get(..at)?, code.get(at + call.len()..)?)))
@@ -92,6 +93,8 @@ mod tests {
         assert_eq!(refused("a.mjs", was).len(), 1);
         for fine in [
             "const url = new URL(request.url);",
+            "const url = new URL(\n  origin + req.url,\n);",
+            "const url = new URL(\n  origin + req.url, // joined\n  /* no base */\n);",
             "return new Request(`${proto}://${host}${req.url}`, { method: req.method });",
             "names.map((name) => new URL(name, base))",
             "new URL('./helpers.mjs', import.meta.url)",

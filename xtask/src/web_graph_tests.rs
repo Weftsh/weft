@@ -106,6 +106,11 @@ fn sees_a_package_in_every_layout() {
 }
 
 #[test]
+fn sees_a_package_behind_the_text_of_a_page() {
+    assert_eq!(refusals(r#"<p>a // b</p>; await import("left-pad");"#).len(), 1);
+}
+
+#[test]
 fn takes_no_import_in_a_comment_for_one() {
     for comment in [
         "/*\nimport pad from \"left-pad\";\n*/",

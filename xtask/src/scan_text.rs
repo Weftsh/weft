@@ -79,7 +79,8 @@ pub(crate) fn strip_ts_comments(text: &str) -> String {
     strip(text, &TYPESCRIPT)
 }
 
-/// The same without its `/* … */` comments too, but for one that may be none: that stays, and nothing after it is hidden.
+/// The same without its `/* … */` comments too, but for a comment of either kind that may be none: that stays, and nothing
+/// after it is hidden.
 pub(crate) fn strip_all_ts_comments(text: &str) -> String {
     strip(text, &TYPESCRIPT_CODE)
 }
@@ -104,7 +105,7 @@ fn strip(text: &str, marks: &Marks) -> String {
     let mut rest = text;
     let mut before = '\n';
     while let Some(c) = rest.chars().next() {
-        let kept = if rest.starts_with(marks.line) && opens_a_comment(before, marks) {
+        let kept = if rest.starts_with(marks.line) && opens_a_comment(before, rest, marks) {
             rest = rest.find('\n').and_then(|end| rest.get(end..)).unwrap_or_default();
             continue;
         } else if let Some(end) = match marks.blocks {
@@ -136,9 +137,27 @@ fn strip(text: &str, marks: &Marks) -> String {
     out
 }
 
-/// Whether the mark after `before` opens a comment: a `#` inside a word does not, nor the `//` of an address.
-fn opens_a_comment(before: char, marks: &Marks) -> bool {
-    if marks.apart { before.is_whitespace() } else { !(marks.line == "//" && before == ':') }
+/// Whether the mark `text` starts with, after `before`, opens a comment: a `#` inside a word does not, nor the `//` of an
+/// address, nor for a check that may hide no code one in the text of a page.
+fn opens_a_comment(before: char, text: &str, marks: &Marks) -> bool {
+    if marks.apart {
+        return before.is_whitespace();
+    }
+    let of_a_page = || matches!(marks.blocks, Blocks::WhereClear) && closes_a_tag_before_it(text);
+    !(marks.line == "//" && (before == ':' || of_a_page()))
+}
+
+/// Whether the first line of `text` closes a tag that it did not open, as `// b</p>` in `<p>a // b</p>` does.
+fn closes_a_tag_before_it(text: &str) -> bool {
+    let line = text.lines().next().unwrap_or_default();
+    let opens = |(at, _)| {
+        let behind = line.get(at + 1..).and_then(|behind| behind.chars().next());
+        behind.is_some_and(|c| c.is_ascii_alphabetic() || c == '>')
+    };
+    let opened = line.match_indices('<').filter(|found| opens(*found)).count();
+    let count = |mark: &str| line.matches(mark).count();
+    // A `</>` holds both marks and closes one.
+    count("</") + count("/>") > opened + count("</>")
 }
 
 /// Where the block comment `text` starts with ends, those inside it counted. One nobody closes is none, so it takes

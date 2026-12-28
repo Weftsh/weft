@@ -81,6 +81,21 @@ fn all_comments_go_but_a_block_mark_that_may_open_none() {
     }
 }
 
+/// A `//` with a closing tag behind it on its line that nothing behind it opened stands in the text of a page.
+#[test]
+fn a_line_mark_in_the_text_of_a_page_hides_nothing_after_it() {
+    for kept in ["<p>a // b</p>; go();", "<p>a // b <br /> <b>c</b></p>; go();", "<>a // b</>; go();"] {
+        assert_eq!(strip_all_ts_comments(kept), kept);
+    }
+    for (text, code) in [
+        ("a(); // <p>b</p>\nc();", "a(); \nc();"),
+        ("a(); // <Confirm />\n<p>b</p>", "a(); \n<p>b</p>"),
+        ("// <>b</> of <C d={() => e()} />", ""),
+    ] {
+        assert_eq!(strip_all_ts_comments(text), code);
+    }
+}
+
 /// The `*/` further on is a page's own text too: one that closes a comment has a space, a closing mark or nothing after it.
 #[test]
 fn a_block_mark_closes_no_comment_before_a_word() {
