@@ -13,7 +13,8 @@ its own section, and no other change writes here: [decision 0110](docs/decisions
   --memory-production 128 --memory-previews 128`, the API or MCP. A tiny app leaves room for others on its server, and
   a large one gets what it needs: where its server has no room, it moves to one that has, or with autoscaling on, to a
   new one. The amount holds from the next deploy, `default` goes back, and an amount no server of yours could hold is
-  refused as you set it (#1878).
+  refused as you set it. The project's Settings tab in the dashboard shows both amounts and changes them too
+  (#1878, #1891).
 - `weft projects get` shows the memory an app has and what its next deploy gets. It names a server that still serves
   your production with 512 MB because its agent is from before memory settings, also where production is only spread
   to it (#1878, #1888).
@@ -32,6 +33,10 @@ its own section, and no other change writes here: [decision 0110](docs/decisions
 
 - With autoscaling on, a server Weft is removing is kept while it still runs apps, when it is the only one with room
   for an app that waits, and the app's deploy goes live there (#1850).
+- `weft servers list` and a server's row on the dashboard say how much memory is free and which apps that is room for. A
+  server is called full only when not even an app set to 128 MB fits (#1892).
+- The activity log always says when Weft destroyed a server in your cloud account, also when something failed right
+  after it did (#1894).
 - Pages no longer load slowly while Weft looks after many teams' cloud servers at once (#1860).
 
 ### Known
