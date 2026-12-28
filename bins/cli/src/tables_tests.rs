@@ -195,13 +195,24 @@ fn says_under_each_server_how_many_of_its_apps_sleep_and_how_many_more_fit() {
     };
     let mut sleeping = server("srv_1");
     sleeping.states = Some(weft_contracts::StatesView { frozen: 1, ..Default::default() });
-    sleeping.room = Some(weft_contracts::RoomView { productions: 3, previews: 7 });
+    sleeping.room = Some(weft_contracts::RoomView {
+        productions: 3,
+        previews: 7,
+        free_mb: Some(1792),
+        takes_memory: true,
+    });
     let mut full = server("srv_2");
-    full.room = Some(weft_contracts::RoomView { productions: 0, previews: 0 });
+    full.room = Some(weft_contracts::RoomView {
+        productions: 0,
+        previews: 0,
+        free_mb: Some(127),
+        takes_memory: true,
+    });
     let printed = servers(&[sleeping, full], 100_000);
     assert!(
         printed.contains(
-            "\n    shop previews; 1 frozen; room for 3 more productions or 7 more projects' previews\n"
+            "\n    shop previews; 1 frozen; 1,792 MB free: room for 3 more productions (512 MB each) or 7 more projects' \
+             previews (256 MB each)\n"
         ),
         "{printed}"
     );

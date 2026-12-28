@@ -58,4 +58,4 @@ Feature: Which apps run, idle and sleep, and how many more fit
     When nobody opens anything on the server for 16 minutes
     And the server next says what its apps are doing
     And I run `weft servers list`
-    Then it prints "shop previews; 1 frozen; room for 3 more productions or 7 more projects' previews"
+    Then it prints "shop previews; 1 frozen; 1,792 MB free: room for 3 more productions (512 MB each) or 7 more projects' previews (256 MB each)"

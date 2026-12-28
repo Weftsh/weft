@@ -45,26 +45,45 @@ test("a server's room says how much its apps set aside of all it has, and how fu
   });
 });
 
-test("a server with less free than the smallest app is full: new apps wait for another server", () => {
+test("a server the API counts no room on is full only with less free than the least an app is set to", () => {
   assert.equal(roomOn(server(2048, 2048))?.full, true);
-  assert.equal(roomOn(server(2048, 1900))?.full, true);
-  assert.equal(roomOn(server(2048, 1792))?.full, false);
+  assert.equal(roomOn(server(2048, 1921))?.full, true);
+  assert.equal(roomOn(server(2048, 1920))?.full, false);
+  assert.equal(roomOn({ ...server(2048, 1024), status: "draining" })?.fits, undefined);
 });
 
-test("a server the API counts the room on says how many more fit, by what it takes, or that it is full", () => {
-  const counted = (productions: number, previews: number) => ({
-    ...server(4096, 768),
-    room: { productions, previews },
+test("a server the API counts the room on says what is free and what fits, by what it takes, or that it is full", () => {
+  const counted = (
+    free_mb: number,
+    productions: number,
+    previews: number,
+    more: Partial<Server> = {},
+    takes = true,
+  ) => ({
+    ...server(4096, 4096 - free_mb),
+    labels: ["build", "preview", "prod"],
+    room: { productions, previews, free_mb, takes_memory: takes },
+    ...more,
   });
-  assert.deepEqual(roomOn(counted(6, 13)), {
-    text: "768 MB of 4,096 MB set aside",
-    used: 0.1875,
+  assert.deepEqual(roomOn(counted(1800, 3, 7)), {
+    text: "2,296 MB of 4,096 MB set aside",
+    used: 2296 / 4096,
     full: false,
-    fits: "room for 6 more productions or 13 more projects' previews",
+    fits: "1,800 MB free: room for 3 more productions (512 MB each) or 7 more projects' previews (256 MB each)",
   });
-  assert.equal(roomOn(counted(6, 0))?.fits, "room for 6 more productions", "a server that takes no previews");
-  assert.equal(roomOn(counted(0, 0))?.full, true, "a server that takes neither has no room for either");
-  assert.equal(roomOn(counted(0, 0))?.fits, undefined);
+  assert.equal(
+    roomOn(counted(300, 0, 1))?.fits,
+    "300 MB free: room for 1 more project's previews (256 MB), and no production at 512 MB",
+  );
+  assert.equal(
+    roomOn(counted(300, 0, 1, { labels: ["preview"] }))?.fits,
+    "300 MB free: room for 1 more project's previews (256 MB)",
+  );
+  const less = roomOn(counted(200, 0, 0));
+  assert.deepEqual([less?.full, less?.fits], [false, "200 MB free: room only for an app set to less memory"]);
+  assert.equal(roomOn(counted(128, 0, 0))?.full, false);
+  for (const full of [roomOn(counted(127, 0, 0)), roomOn(counted(200, 0, 0, {}, false))])
+    assert.deepEqual([full?.full, full?.fits], [true, undefined], "the page says it in words of its own");
 });
 
 test("a server whose size is not known yet says only what is set aside, or nothing", () => {
