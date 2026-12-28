@@ -278,3 +278,18 @@ same ten deploys, from one minute after a start, on one machine and the same dat
 
 With the three calls never answered at all, three deploys in a row took 4.8 to 4.9 s; the agent before served neither of
 two within 30 s.
+
+Measured again 28 December 2026 (#1631), with all of that and with every idle connection prepared half a minute after a
+start (#1843): the ten deploys in a row of #1431 from one minute after a start, the same way, on another machine. **Both
+limits of #1631 hold**: the first deploys after a start are as fast as later ones.
+
+| | a81c1d3c (#1431) | 1553ca34, two runs |
+| --- | --- | --- |
+| the first after a start | 9.7 and 11.2 s | 5.08 and 5.09 s |
+| the eighth to the tenth, aim 6 s | 5.6–6.9 s, two of six within it | **5.07–5.08 s**, all six |
+| the first less the middle one of those, aim 1 s | 3.1 and 4.8 s | **0.00 and 0.01 s** |
+| statements prepared during the first | 129 | 28 and 36, none of them by idle connections |
+
+No call that the build waited for prepared one. They are of the control plane's loops and of the claim for deliveries, but
+for `SELECT team FROM servers` in one run: `/v1/agent/apps` asks it for an agent on the operator's token alone, beside the
+build.
