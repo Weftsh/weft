@@ -1,11 +1,14 @@
 //! One team's webhooks beside another's, and one endpoint's beside the next: what is slow, full or unreadable is
 //! nobody else's to wait for, and an event told again is queued once.
 
-use weft_domain::{MOST_WEBHOOK_DELIVERIES_WAITING, WEBHOOK_LEASE, WebhookDeliveryStatus, WebhookEventType};
+use weft_domain::{
+    MOST_WEBHOOK_DELIVERIES_WAITING, WEBHOOK_LEASE, WebhookDeliveryStatus, WebhookEndpoint, WebhookEventType,
+};
+use weft_ports::Clock;
 use weft_testkit::block_on;
 
 use super::super::deliver::PER_PASS;
-use super::{ShownSecret, WHEN, World, team};
+use super::{ShownSecret, WHEN, World, create, team};
 use crate::webhooks::{Happened, WebhooksError};
 
 fn create_for(world: &World, name: &str) -> ShownSecret {
@@ -17,6 +20,19 @@ fn create_for(world: &World, name: &str) -> ShownSecret {
 /// Tells `name`'s webhooks that `about` was deployed; how many it was queued for.
 fn emit(world: &World, name: &str, about: &str) -> usize {
     block_on(world.webhooks().emit(&team(name), WebhookEventType::DeploySucceeded, about, "{}")).unwrap()
+}
+
+/// Has as many wait for `hook` as may, with those that do already.
+fn fill(world: &World, hook: &ShownSecret) {
+    let WebhookEndpoint { id, team, .. } = &hook.endpoint;
+    let waiting = block_on(world.webhooks().deliveries(team, id)).unwrap().len();
+    for _ in waiting..MOST_WEBHOOK_DELIVERIES_WAITING {
+        block_on(world.webhooks().test(team, id, None)).unwrap();
+    }
+}
+
+fn kept(world: &World, hook: &ShownSecret) -> WebhookEndpoint {
+    block_on(world.webhooks().get(&hook.endpoint.team, &hook.endpoint.id)).unwrap().unwrap()
 }
 
 fn urls(world: &World) -> Vec<String> {
@@ -107,11 +123,62 @@ fn a_test_is_refused_while_too_many_wait_and_taken_once_one_is_sent() {
     let world = World::at(WHEN);
     let hook = create_for(&world, "team_a");
     let test = || block_on(world.webhooks().test(&team("team_a"), &hook.endpoint.id, None));
-    for _ in 0..MOST_WEBHOOK_DELIVERIES_WAITING {
-        test().unwrap();
-    }
+    fill(&world, &hook);
     assert_eq!(test(), Err(WebhooksError::Full));
+    assert_eq!(kept(&world, &hook), hook.endpoint, "whoever asked was told: the webhook says nothing of it");
     assert_eq!(emit(&world, "team_a", "rev_1"), 0, "and an event is not kept either");
     block_on(world.webhooks().deliver()).unwrap();
     test().unwrap();
+}
+
+/// Only the control plane's log said so, and whoever repaired the receiver took its events for complete.
+#[test]
+fn an_event_left_out_is_kept_on_its_webhook_whichever_way_it_was_told() {
+    let world = World::at(WHEN);
+    let [full, beside] = ["a", "b"].map(|path| create(&world, &format!("https://hooks.example.com/{path}")));
+    let (a, event) = (team("team_a"), WebhookEventType::DeploySucceeded);
+    assert_eq!(emit(&world, "team_a", "rev_before"), 2);
+    fill(&world, &full);
+    let told = |missing: bool, about: &str| {
+        let happened = Happened { team: a.clone(), about: about.into(), data_json: "{}".into() };
+        if missing {
+            block_on(world.webhooks().emit_missing(event, &[happened]))
+        } else {
+            block_on(world.webhooks().emit(&a, event, about, "{}"))
+        }
+    };
+    for (missing, about) in [(false, "rev_1"), (true, "rev_2")] {
+        world.clock.advance(WEBHOOK_LEASE);
+        let before = kept(&world, &full);
+        assert_eq!(told(missing, "rev_before"), Ok(0));
+        assert_eq!(
+            block_on(world.webhooks().emit(&a, WebhookEventType::ServerOffline, "srv_1", "{}")),
+            Ok(0)
+        );
+        assert_eq!(
+            kept(&world, &full),
+            before,
+            "one it has, and one it does not listen for, are not left out"
+        );
+        assert_eq!(told(missing, about), Ok(1), "the webhook beside it is queued the event");
+        let now = Some(world.clock.now());
+        assert_eq!(kept(&world, &full), WebhookEndpoint { left_out_at: now, ..full.endpoint.clone() });
+        assert_eq!(kept(&world, &beside), beside.endpoint);
+    }
+}
+
+#[test]
+fn a_time_that_cannot_be_kept_is_answered_once_every_other_webhook_is_queued_the_event() {
+    let world = World::at(WHEN);
+    let [full, beside] = ["a", "b"].map(|path| create(&world, &format!("https://hooks.example.com/{path}")));
+    fill(&world, &full);
+    world.store.refuse_left_out();
+    let (a, event) = (team("team_a"), WebhookEventType::DeploySucceeded);
+    let missed = [Happened { team: a.clone(), about: "rev_2".into(), data_json: "{}".into() }];
+    let told = [
+        block_on(world.webhooks().emit(&a, event, "rev_1", "{}")),
+        block_on(world.webhooks().emit_missing(event, &missed)),
+    ];
+    assert!(told.iter().all(|one| matches!(one, Err(WebhooksError::Store(_)))), "{told:?}");
+    assert_eq!(block_on(world.webhooks().deliveries(&a, &beside.endpoint.id)).unwrap().len(), 2);
 }

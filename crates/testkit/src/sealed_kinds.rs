@@ -296,6 +296,7 @@ impl<S: WebhookStore + SealedValues> Kind for WebhookSecrets<'_, S> {
                 sealed_secret: sealed.to_vec(),
                 created_at: Timestamp::from_millis(7),
                 updated_at: Timestamp::from_millis(7),
+                left_out_at: None,
             })
             .await
             .unwrap();

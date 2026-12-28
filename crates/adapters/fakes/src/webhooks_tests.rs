@@ -25,6 +25,7 @@ fn endpoint(n: u8, sealed: &[u8]) -> WebhookEndpoint {
         sealed_secret: sealed.to_vec(),
         created_at: Timestamp::from_millis(1),
         updated_at: Timestamp::from_millis(1),
+        left_out_at: None,
     }
 }
 
@@ -110,6 +111,7 @@ fn the_poster_records_the_post_and_refuses_what_it_was_told() {
 
 weft_testkit::webhook_store_contract!((MemoryWebhooks::default(), ()));
 weft_testkit::missing_webhooks_contract!((MemoryWebhooks::default(), ()));
+weft_testkit::left_out_webhooks_contract!((MemoryWebhooks::default(), ()));
 weft_testkit::sealed_values_contract!(WebhookSecrets; (MemoryWebhooks::default(), ()));
 
 #[test]

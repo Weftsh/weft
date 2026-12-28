@@ -181,6 +181,39 @@ await step("a deploy that starts, one that succeeds and one that fails are each 
   equal(events(await deliveries(second)), ["deploy.failed", "deploy.started", "deploy.succeeded"], "what it is told once one fails");
   await ann.weft(["webhooks", "delete", second], { code: 0 });
 }, { timeout: 200_000 });
+await step("a webhook 1,000 deliveries wait for says, in the CLI and on the tab, that an event was left out, and its deliveries say why", async () => {
+  const url = "https://hooks.walk.example/full";
+  const id = /whook_\w+/.exec((await ann.weft(["webhooks", "create", "--url", url, "--event", "deploy.failed"], { code: 0 })).out)[0];
+  try {
+    // As they are once its receiver was down for long, each due a day ahead, so that none is sent.
+    const day = "(extract(epoch FROM now()) * 1000)::bigint + 86400000";
+    const waiting = `INSERT INTO webhook_deliveries (endpoint_id, team, event, msg_id, payload, status, tries, due, last_status_code, last_error, created_at) SELECT id, team, 'deploy.failed', 'msg_walk_' || n, '{}', 'failed', 9, ${day}, 503, 'the webhook endpoint answered HTTP 503', ${day} - 86400000 FROM webhook_endpoints, generate_series(1, 1000) n WHERE id = '${id}'`;
+    await quietly(() => run("psql", ["-qAt", "postgres://weft@127.0.0.1:13432/postgres", "-c", waiting], { code: 0 }));
+    lacks((await ann.weft("webhooks", { code: 0 })).out, "left out", "the list, before");
+    await deploy("hooked", [], { token: ann.token, as: "wh-ann", status: "failed" });
+    await until("the webhook to say so", async () => (await quietly(() => ann.weft(["--json", "webhooks", "show", id], { code: 0 }))).json().left_out_at, { timeout: 20_000 });
+    const list = (await ann.weft("webhooks", { code: 0 })).out;
+    equal(list.split("\n").filter((line) => line.includes("An event was left out")).length, 1, "webhooks that say so");
+    check(new RegExp(`An event was left out \\d+[sm] ago: 1,000 deliveries waited for this webhook already\\. See why with \`weft webhooks deliveries ${id}\``).test(list), `the list says ${list}`);
+    includes((await ann.weft(["webhooks", "deliveries", id], { code: 0, short: (text) => text.split("\n").slice(0, 2).join("\n") })).out, "\n  the webhook endpoint answered HTTP 503", "why they wait");
+    const page = await person();
+    await signIn(page, "wh-ann");
+    await page.goto(`${new URL(page.url()).origin}/team/?tab=webhooks`);
+    const row = page.getByRole("list", { name: "Webhooks" }).getByRole("listitem").filter({ hasText: url });
+    await row.getByText(/^An event was left out .+: 1,000 deliveries waited for this webhook already\. Deliveries says why\.$/).waitFor();
+    equal(await page.getByText("An event was left out").count(), 1, "rows that say so");
+    await settled(page);
+    await shot(page, "webhooks-left-out-1280");
+    await page.setViewportSize({ width: 375, height: 800 });
+    await settled(page);
+    equal(await sideways(page), 0, "pixels it scrolls sideways at 375");
+    await shot(page, "webhooks-left-out-375");
+    equal(page.met, [], "what went wrong in the browser");
+    await page.context().close();
+  } finally {
+    await ann.weft(["webhooks", "delete", id], { code: 0 });
+  }
+}, { timeout: 240_000 });
 await step("turned off it is told of nothing, and its address and events are changed with its secret kept", async () => {
   const before = (await deliveries(first)).length;
   await ann.weft(["webhooks", "update", first, "--enabled", "off"], { code: 0 });

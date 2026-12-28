@@ -48,6 +48,7 @@ pub(crate) fn endpoint(of: &str, name: &str, events: &[WebhookEventType], enable
         sealed_secret: b"sealed".to_vec(),
         created_at: at(1),
         updated_at: at(1),
+        left_out_at: None,
     }
 }
 

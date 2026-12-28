@@ -24,6 +24,7 @@ fn endpoint(team: &str, id: &str) -> WebhookEndpoint {
         sealed_secret: b"sealed".to_vec(),
         created_at: NOW,
         updated_at: NOW,
+        left_out_at: None,
     }
 }
 

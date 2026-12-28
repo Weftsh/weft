@@ -13,7 +13,7 @@ use weft_contracts::{
     WebhookDeliveryView, WebhookSecretRotated, WebhookTested, WebhookView,
 };
 use weft_domain::{
-    WebhookDelivery, WebhookEndpoint, WebhookEndpointId, WebhookEventRefused, WebhookEventType,
+    Timestamp, WebhookDelivery, WebhookEndpoint, WebhookEndpointId, WebhookEventRefused, WebhookEventType,
 };
 
 use super::Team;
@@ -54,7 +54,8 @@ async fn list<S: Stores>(
     Team(team): Team,
 ) -> Result<Json<Vec<WebhookView>>, Failure> {
     let hooks = state.hooks().list(&team).await?;
-    Ok(Json(hooks.iter().map(view).collect()))
+    let now = state.clock.now();
+    Ok(Json(hooks.iter().map(|hook| view(hook, now)).collect()))
 }
 
 async fn create<S: Stores>(
@@ -79,7 +80,7 @@ async fn show<S: Stores>(
         .get(&team, &id)
         .await?
         .ok_or_else(|| Failure::new(ErrorCode::NotFound, format!("no webhook `{id}`")))?;
-    Ok(Json(view(&endpoint)))
+    Ok(Json(view(&endpoint, state.clock.now())))
 }
 
 async fn update<S: Stores>(
@@ -98,7 +99,7 @@ async fn update<S: Stores>(
         ),
     };
     let endpoint = state.hooks().update(&team, &id, input.url.as_deref(), events.as_deref(), enabled).await?;
-    Ok(Json(view(&endpoint)))
+    Ok(Json(view(&endpoint, state.clock.now())))
 }
 
 async fn remove<S: Stores>(
@@ -160,7 +161,7 @@ fn named_events(names: &[String]) -> Result<Vec<WebhookEventType>, Failure> {
     names.iter().map(|name| Ok(WebhookEventType::offered(name.trim())?)).collect()
 }
 
-fn view(endpoint: &WebhookEndpoint) -> WebhookView {
+fn view(endpoint: &WebhookEndpoint, now: Timestamp) -> WebhookView {
     WebhookView {
         id: endpoint.id.to_string(),
         url: endpoint.url.to_string(),
@@ -168,11 +169,12 @@ fn view(endpoint: &WebhookEndpoint) -> WebhookView {
         enabled: endpoint.enabled,
         created_at: endpoint.created_at.as_millis(),
         updated_at: endpoint.updated_at.as_millis(),
+        left_out_at: endpoint.left_out(now).map(Timestamp::as_millis),
     }
 }
 
 fn created_view(endpoint: &WebhookEndpoint, secret: &str) -> WebhookCreated {
-    let shown = view(endpoint);
+    let shown = view(endpoint, endpoint.created_at);
     WebhookCreated {
         id: shown.id,
         url: shown.url,

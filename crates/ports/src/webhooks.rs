@@ -45,6 +45,9 @@ pub enum WebhookQueued {
 /// - `delete` removes the endpoint and every delivery to it.
 /// - `enqueue` writes one delivery of the message, once for each `msg_id`, unless `most` wait for the endpoint already;
 ///   two at once never pass either.
+/// - `left_out` keeps that an event of `at` was not queued for the endpoint, which had no room: the latest such time,
+///   whatever order they are told in. It writes nothing else of the endpoint, and nothing for one that is not the
+///   team's.
 /// - `claim` hands out up to `limit` deliveries due at `now`, every team's oldest before any team's second, each
 ///   leased until `now + lease` with `tries` counting the claim. One that cannot be read holds up no other.
 /// - `end` records the claim's outcome only while the store still holds that claim's try count.
@@ -101,6 +104,13 @@ pub trait WebhookStore: Send + Sync {
         message: &WebhookMessage<'_>,
         most: usize,
     ) -> impl Future<Output = Result<WebhookQueued, WebhookStoreError>> + Send;
+
+    fn left_out(
+        &self,
+        team: &TeamId,
+        id: &WebhookEndpointId,
+        at: Timestamp,
+    ) -> impl Future<Output = Result<(), WebhookStoreError>> + Send;
 
     fn claim(
         &self,

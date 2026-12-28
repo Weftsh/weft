@@ -23,12 +23,12 @@ fn names(events: &[WebhookEventType]) -> Vec<String> {
     events.iter().copied().map(WebhookEventType::as_str).map(str::to_owned).collect()
 }
 
-type EndpointRow = (String, String, String, Vec<String>, bool, Vec<u8>, i64, i64);
+type EndpointRow = (String, String, String, Vec<String>, bool, Vec<u8>, i64, i64, Option<i64>);
 
 /// An event a later release added is one this one never sends: the endpoint listens for the rest, and keeps it. Its
 /// address is read as it was kept, whatever is asked now of one a person names.
 pub(crate) fn endpoint(
-    (id, team, url, events, enabled, sealed_secret, created_at, updated_at): EndpointRow,
+    (id, team, url, events, enabled, sealed_secret, created_at, updated_at, left_out_at): EndpointRow,
 ) -> Result<WebhookEndpoint, String> {
     let bad = |what: String| corrupt("webhook_endpoints", what);
     Ok(WebhookEndpoint {
@@ -40,13 +40,15 @@ pub(crate) fn endpoint(
         sealed_secret,
         created_at: timestamp(created_at),
         updated_at: timestamp(updated_at),
+        left_out_at: left_out_at.map(timestamp),
     })
 }
 
 macro_rules! endpoints {
     ($rest:literal) => {
         concat!(
-            "SELECT id, team, url, events, enabled, sealed_secret, created_at, updated_at FROM webhook_endpoints ",
+            "SELECT id, team, url, events, enabled, sealed_secret, created_at, updated_at, left_out_at \
+             FROM webhook_endpoints ",
             $rest
         )
     };
@@ -125,7 +127,7 @@ impl WebhookStore for PgStores {
              updated_at = $6, events = CASE WHEN $4::text[] IS NULL THEN events ELSE $4::text[] || \
              ARRAY(SELECT event FROM unnest(events) event WHERE event <> ALL($7::text[])) END \
              WHERE team = $1 AND id = $2 \
-             RETURNING id, team, url, events, enabled, sealed_secret, created_at, updated_at",
+             RETURNING id, team, url, events, enabled, sealed_secret, created_at, updated_at, left_out_at",
         )
         .bind(team.as_str())
         .bind(id.as_str())
@@ -178,6 +180,25 @@ impl WebhookStore for PgStores {
         most: usize,
     ) -> Result<WebhookQueued, WebhookStoreError> {
         webhook_outbox::enqueue(&self.pool, (team, endpoint_id), message, most).await
+    }
+
+    async fn left_out(
+        &self,
+        team: &TeamId,
+        id: &WebhookEndpointId,
+        at: Timestamp,
+    ) -> Result<(), WebhookStoreError> {
+        // `GREATEST` passes over a time that is missing.
+        sqlx::query(
+            "UPDATE webhook_endpoints SET left_out_at = GREATEST(left_out_at, $3) WHERE team = $1 AND id = $2",
+        )
+        .bind(team.as_str())
+        .bind(id.as_str())
+        .bind(millis(at))
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(())
     }
 
     async fn claim(
