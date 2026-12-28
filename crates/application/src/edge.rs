@@ -17,7 +17,7 @@ use weft_domain::{
 };
 use weft_ports::{
     ActivityStore, ActivityStoreError, AlertStore, Clock, CloudStore, ComputeProvider, EdgeStore,
-    EdgeWritten, Ids, ProviderError, Sealer, ServerStore, ServerStoreError,
+    EdgeWritten, Ids, Mail, ProviderError, Sealer, ServerStore, ServerStoreError, TellsOfEdges, Word,
 };
 
 use crate::clouds::{CloudError, Clouds};
@@ -192,18 +192,21 @@ where
     }
 
     /// Turns edge mode off: the next pass over the team's names points each at its server again, and the address is given
-    /// back two TTLs after that. The edge as it now stands.
-    pub async fn disable(&self) -> Result<EdgeRecord, EdgeError> {
+    /// back two TTLs after that. Its entry is saved with it, or it stays on. The edge as it now stands.
+    pub async fn disable(&self) -> Result<EdgeRecord, EdgeError>
+    where
+        S: TellsOfEdges<A>,
+    {
         for _ in 0..3 {
             let Some(edge) = self.servers.edge(self.team).await? else { return Err(EdgeError::Off) };
             if !edge.on() {
                 return self.left_if_unpublished(edge).await;
             }
+            let word = self.word(turned_off(edge.address));
+            let (servers, at) = (self.servers, word.entry.at);
             if let EdgeWritten::Done(ended) =
-                self.servers.end_edge(self.team, edge.revision, self.clock.now()).await?
+                servers.end_edge_telling(self.activity, self.team, edge.revision, at, &word).await?
             {
-                let (what, why) = turned_off(ended.address);
-                self.log(what, why).await?;
                 return self.left_if_unpublished(*ended).await;
             }
         }
@@ -324,8 +327,15 @@ where
         Activity { team, at, by, what, why, done: true }
     }
 
+    /// An entry that a step of the store writes as it changes the edge, and that is mailed to nobody.
+    pub(crate) fn word(&self, (what, why): (String, String)) -> Word {
+        Word { entry: self.entry(what, why), mail: Mail::None }
+    }
+
+    /// Writes an entry by itself. One that tells of a change to the edge's record goes with that change (`word`).
     pub(crate) async fn log(&self, what: String, why: String) -> Result<Activity, EdgeError> {
         let entry = self.entry(what, why);
+        // ast-grep-ignore: entry-written-apart -- edge mode turned on, for a person who reads the error, and an address given back, whose entry can still be lost (#1645).
         self.activity.record(entry.clone()).await?;
         Ok(entry)
     }
