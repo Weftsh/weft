@@ -20,7 +20,7 @@ gh() {
 fn told(answer: &str, code: &str) -> (String, bool) {
     let ran = program("bash")
         .args(["-c", WITH_GH])
-        .env("SCRIPT", concat!(env!("CARGO_MANIFEST_DIR"), "/../tools/branch-rules.sh"))
+        .env("SCRIPT", crate::own_tree::file("tools/branch-rules.sh"))
         .env("ANSWER", answer)
         .env("CODE", code)
         .output()

@@ -1,5 +1,4 @@
 use crate::test_programs::program;
-use std::path::Path;
 
 use super::{key_ok, key_problem, shape};
 
@@ -46,7 +45,7 @@ fn refuses_whitespace_and_short_or_wrong_prefix_keys() {
 
 #[test]
 fn shell_validator_agrees_on_valid_empty_and_malformed_fixture() {
-    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../.github/deploy/posthog-key.sh");
+    let script = crate::own_tree::file(".github/deploy/posthog-key.sh");
     assert!(script.is_file(), "{}", script.display());
 
     let run = |key: &str| {
@@ -60,6 +59,5 @@ fn shell_validator_agrees_on_valid_empty_and_malformed_fixture() {
 
 #[test]
 fn static_gates_pass_on_the_repo() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    assert_eq!(shape(&root), Vec::<String>::new());
+    assert_eq!(shape(crate::own_tree::whole()), Vec::<String>::new());
 }

@@ -1,5 +1,3 @@
-use std::path::Path;
-
 use super::*;
 use crate::scan::{Strings, at_the_edges};
 
@@ -7,9 +5,9 @@ use crate::scan::{Strings, at_the_edges};
 /// runs this test (`READ_BY_TESTS`); one to a feature file does not, for its own runner refuses a step nobody defined.
 #[test]
 fn finds_a_definition_for_every_step_the_runners_run() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    let files = crate::scan::repo_files(&root).unwrap();
-    let all = all_run(&root).unwrap();
+    let root = crate::own_tree::whole();
+    let files = crate::scan::repo_files(root).unwrap();
+    let all = all_run(root).unwrap();
     for runner in &RUNNERS {
         let of_steps = files.iter().filter(|file| file.starts_with(runner.steps) && runner.has(file));
         let steps: Vec<Definition> = of_steps

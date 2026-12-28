@@ -106,7 +106,7 @@ fn finds_a_public_ipv6_address_and_nothing_that_only_looks_like_one() {
 #[test]
 fn a_name_to_hide_goes_in_the_file_git_ignores_and_never_in_the_table() {
     assert_eq!(BANNED_DOMAIN_HASHES.len(), 6, "a new name goes in .weft-private-names, never here");
-    let ignored = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../.gitignore")).unwrap();
+    let ignored = std::fs::read_to_string(crate::own_tree::file(".gitignore")).unwrap();
     assert!(ignored.lines().any(|line| line == "/.weft-private-names"), "git would commit the list");
     let list = banned("# customers\nTenant-Example.test\n\n");
     assert_eq!(list.len(), 7);
@@ -225,14 +225,14 @@ fn cfg_test_line_numbers_survive_crlf_and_utf8() {
 
 #[test]
 fn repo_docs_and_tests_pass_including_this_file() {
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
-    let files = crate::scan::repo_files(&root).expect("git ls-files");
+    let root = crate::own_tree::whole();
+    let files = crate::scan::repo_files(root).expect("git ls-files");
     assert!(
         files.iter().any(|f| f == "xtask/src/public_leaks_tests.rs"),
         "test file must be tracked and scanned"
     );
     assert!(files.iter().any(|f| f == "CHANGELOG.md"), "CHANGELOG.md must be scanned as a full file");
-    assert_eq!(shape(&root, &files), Vec::<String>::new(), "{:?}", shape(&root, &files));
+    assert_eq!(shape(root, &files), Vec::<String>::new(), "{:?}", shape(root, &files));
 }
 
 #[test]
