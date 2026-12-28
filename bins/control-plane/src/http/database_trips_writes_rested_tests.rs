@@ -111,11 +111,13 @@ impl ChangeFeed for Feed {
     }
 }
 
-/// What a deploy costs `app`, made with `headers`.
-async fn deploy(app: &Router, relay: &Relay, headers: &[(HeaderName, &str)]) -> Counted {
+/// What a deploy costs `app`, made with `headers`, with the other control planes told of it through its `changes`: they are
+/// told beside the answer.
+async fn deploy(app: &Router, changes: &Changes, relay: &Relay, headers: &[(HeaderName, &str)]) -> Counted {
     let path = format!("/v1/projects/{}/deployments", teams::PROJECT);
     let sent = send(app, Method::POST, &path, headers, Some(json!({"branch": "main"}))).await;
     assert_eq!(sent.status, StatusCode::ACCEPTED, "{}", String::from_utf8_lossy(&sent.body));
+    changes.all_told().await;
     relay.all_given_back(shares().kept()).await;
     relay.take()
 }
@@ -135,9 +137,10 @@ async fn the_first_deploy_after_a_start_makes_its_number_and_prepares_nothing() 
     assert_eq!(relay.most_out(), 1, "the most connections that were prepared at once");
     assert!(relay.longest() <= MOST_IN_A_ROW, "{} trips in a row", relay.longest());
 
-    let app = router(hosted(&stores));
+    let state = hosted(&stores);
+    let (changes, app) = (state.changes.clone(), router(state));
     let headers = [(header::COOKIE, world.keys[0].as_str()), (header::ORIGIN, teams::HERE)];
-    let made = deploy(&app, &relay, &headers).await;
+    let made = deploy(&app, &changes, &relay, &headers).await;
     let (_, _, number, _) = *WRITES.iter().find(|row| row.0 == DEPLOY).unwrap();
     let counted = ("trips to the database", made.trips.len(), number);
     let wrong = verdict_in("WRITES", &format!("{DEPLOY}, the first after a start,"), counted, &made);
@@ -157,14 +160,15 @@ async fn the_first_deploy_with_a_token_prepares_nothing_either() {
     let stores = rested(&relay, "").await;
 
     let feed = Feed { tells: stores.change_feed(), listens: world.state.projects.change_feed() };
-    let app = router(hosted(&stores).with_changes(Changes::shared(feed).await.unwrap()));
+    let changes = Changes::shared(feed).await.unwrap();
+    let app = router(hosted(&stores).with_changes(changes.clone()));
     let headers = [(header::AUTHORIZATION, token.as_str())];
-    let first = deploy(&app, &relay, &headers).await;
+    let first = deploy(&app, &changes, &relay, &headers).await;
     assert!(!first.prepares(), "{first:?}");
     assert!(first.trips.contains(&Trip::Ran(ANNOUNCED.to_owned())), "{first:?}");
     let mut later = first.clone();
     for _ in 0..5 {
-        later = deploy(&app, &relay, &headers).await;
+        later = deploy(&app, &changes, &relay, &headers).await;
     }
     assert_eq!(first.trips.len(), later.trips.len(), "{first:?}, and later {later:?}");
 }

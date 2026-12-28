@@ -3,6 +3,11 @@
 
 use axum::routing::{get, post};
 use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
+use tokio::sync::Semaphore;
+use tokio::time::timeout;
+use weft_adapter_fakes::MemoryChangeFeed;
+use weft_domain::TeamId;
+use weft_ports::{ChangeFeed, ChangeFeedError, Heard, Listening};
 
 use super::*;
 
@@ -159,6 +164,39 @@ async fn serves_a_listener_and_says_who_called() {
     drop(stop);
     serving.await.unwrap();
     assert!(TcpStream::connect(kept.address()).await.is_err(), "stopped, it lets its port go");
+}
+
+/// A feed that tells the others only once it is let, or fails then.
+struct Slow {
+    lets: Arc<Semaphore>,
+    fails: bool,
+}
+
+impl ChangeFeed for Slow {
+    async fn announce(&self, _team: Option<&TeamId>) -> Result<(), ChangeFeedError> {
+        self.lets.acquire().await.unwrap().forget();
+        if self.fails { Err(ChangeFeedError::Unavailable("made up".into())) } else { Ok(()) }
+    }
+
+    async fn listen(&self, heard: Arc<dyn Fn(Heard) + Send + Sync>) -> Result<Listening, ChangeFeedError> {
+        ChangeFeed::listen(&MemoryChangeFeed::default(), heard).await
+    }
+}
+
+/// `Leave` in `specs/tla/HeldClaim.tla`: the program ends as this returns, and what it had not told by then is lost.
+#[tokio::test(start_paused = true)]
+async fn stopped_it_returns_only_once_the_other_control_planes_were_told_or_could_not_be() {
+    for fails in [false, true] {
+        let lets = Arc::new(Semaphore::new(0));
+        let changes = Changes::shared(Slow { lets: Arc::clone(&lets), fails }).await.unwrap();
+        changes.announce_aside(&TeamId::parse("team_shop").unwrap());
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut serving = std::pin::pin!(serve_until_told(listener, app(), async {}, &changes));
+        let early = timeout(Duration::from_secs(60), &mut serving).await;
+        assert!(early.is_err(), "it returned with a change untold");
+        lets.add_permits(1);
+        timeout(Duration::from_secs(60), serving).await.expect("it returns once the feed is let");
+    }
 }
 
 #[test]
