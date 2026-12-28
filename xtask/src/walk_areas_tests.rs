@@ -94,11 +94,15 @@ fn a_server_is_what_has_a_name_and_an_address() {
         servers("{\n  address: HERE,\n  name: \"n\",\n  internet: { dns: \"127.0.0.14\" },\n}"),
         ["n"]
     );
-    // Known only once it runs, a project's own name, and what takes one.
+    // An object between the two, as the review of #1848 has it.
+    assert_eq!(servers(r#"server(zoe, { name: "e", env: { X: "1" }, address: "127.0.0.48" })"#), ["e"]);
+    assert_eq!(servers(r#"{ name: "w", internet: { dns: "127.0.0.14" }, address: "127.0.0.23" }"#), ["w"]);
+    // Known only once it runs, a project's own name, what takes one, and an address that is another's.
     for none in [
         "new Server({ id, key, name: `bl${n}`, address: `127.0.0.${27 + n}` })",
         r#"{ name: "gate", scripts: { start: "node server.js" } }"#,
         "function furnish({ login, name, at })",
+        r#"{ name: "gate", internet: { address: "127.0.0.14" } }"#,
     ] {
         assert_eq!(servers(none), [""; 0], "{none}");
     }
