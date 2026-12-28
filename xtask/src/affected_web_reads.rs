@@ -37,6 +37,7 @@ fn problems(files: &[String], inputs: &[&str], read: impl Fn(&str) -> Option<Str
         )
     }));
     problems.extend(unread);
+    problems.extend(half_said(files, &read));
     problems
 }
 
@@ -52,8 +53,18 @@ pub(super) fn folder(file: &str) -> &str {
 
 /// What stands in `text` after each `before`, up to the first character no path here holds.
 pub(super) fn paths_after<'a>(text: &'a str, before: &str) -> Vec<&'a str> {
-    let ends = |c: char| c.is_whitespace() || "\"'`?$".contains(c);
-    text.split(before).skip(1).filter_map(|rest| rest.split(ends).next()).collect()
+    text.split(before).skip(1).filter_map(|rest| rest.split(ends_a_path).next()).collect()
+}
+
+fn ends_a_path(c: char) -> bool {
+    c.is_whitespace() || "\"'`?$".contains(c)
+}
+
+/// The site's own code, of `files`.
+fn site_code(files: &[String]) -> impl Iterator<Item = &String> {
+    files.iter().filter(|file| {
+        file.starts_with("web/site/") && [".ts", ".mjs", ".astro"].iter().any(|end| file.ends_with(end))
+    })
 }
 
 /// The files outside `web/` that the site's pages, scripts and tests name by a relative path, each with one that does.
@@ -62,11 +73,8 @@ pub(super) fn read_by_the_site(
     read: impl Fn(&str) -> Option<String>,
 ) -> BTreeMap<String, String> {
     let there: BTreeSet<&str> = files.iter().map(String::as_str).collect();
-    let code = |file: &&String| {
-        file.starts_with("web/site/") && [".ts", ".mjs", ".astro"].iter().any(|end| file.ends_with(end))
-    };
     let mut named = BTreeMap::new();
-    for file in files.iter().filter(code) {
+    for file in site_code(files) {
         let text = read(file).unwrap_or_default();
         for path in paths_after(&text, "\"../").into_iter().chain(paths_after(&text, "`../")) {
             let Some(path) = from_root(folder(file), &format!("../{path}")) else { continue };
@@ -76,6 +84,36 @@ pub(super) fn read_by_the_site(
         }
     }
     named
+}
+
+/// What is wrong with each relative path of the site's that may lead out of `web/` and is not said whole
+/// (`"../../../docs/" + name`): `read_by_the_site` takes it for the folder before what is not known, which is no file.
+fn half_said(files: &[String], read: impl Fn(&str) -> Option<String>) -> Vec<String> {
+    let mut problems = Vec::new();
+    for file in site_code(files) {
+        let text = strip_all_ts_comments(&read(file).unwrap_or_default());
+        for quote in ['"', '`'] {
+            for rest in text.split(&format!("{quote}../")).skip(1) {
+                let (path, after) = rest.split_at(rest.find(ends_a_path).unwrap_or(rest.len()));
+                let goes_on = after.starts_with("${")
+                    || after.strip_prefix(quote).is_some_and(|more| more.trim_start().starts_with('+'));
+                if goes_on && !stays_in_web(folder(file), path) {
+                    problems.push(format!(
+                        "{file}: names `../{path}` and more, and does not say which file that is, so nothing knows \
+                         whether a change to it runs the site's gate: write the path whole"
+                    ));
+                }
+            }
+        }
+    }
+    problems
+}
+
+/// Whether `../` and `path`, the known start of a path in a file of the folder `dir`, is inside `web/`.
+fn stays_in_web(dir: &str, path: &str) -> bool {
+    let whole_folder = path.is_empty() || path.ends_with('/');
+    from_root(dir, &format!("../{path}"))
+        .is_some_and(|known| known.starts_with("web/") || (known == "web" && whole_folder))
 }
 
 /// The control plane's code that answers the site's pages, which the site's gate starts it for: the files beside the one
@@ -148,11 +186,16 @@ fn asked(code: &str) -> (Vec<String>, Vec<String>) {
         }
     }
     for arguments in calls(code, "fetch") {
-        let Some(path) = ["\"/api/", "`/api/"].iter().find_map(|open| arguments.strip_prefix(open)) else {
+        let Some((quote, asked)) = ['"', '`']
+            .into_iter()
+            .find_map(|quote| Some((quote, arguments.strip_prefix(quote)?.strip_prefix("/api/")?)))
+        else {
             continue;
         };
-        let path = path.split(|c: char| c.is_whitespace() || "\"'`?".contains(c)).next().unwrap_or_default();
-        if path.contains("${") {
+        let end = asked.find(|c: char| c.is_whitespace() || "\"'`?".contains(c)).unwrap_or(asked.len());
+        let (path, after) = asked.split_at(end);
+        let whole = after.starts_with('?') || after.strip_prefix(quote).is_some_and(ends_an_argument);
+        if path.contains("${") || !whole {
             unread.push(format!(
                 "fetches `/api/{path}`, and does not say which path that is, so nothing knows which code answers it: \
                  write the path whole"
@@ -198,7 +241,12 @@ fn after_types(text: &str) -> Option<&str> {
 /// The string in double quotes that is the whole first one of `arguments`.
 fn one_string(arguments: &str) -> Option<&str> {
     let (string, rest) = arguments.strip_prefix('"')?.split_once('"')?;
-    rest.trim_start().starts_with([',', ')']).then_some(string)
+    ends_an_argument(rest).then_some(string)
+}
+
+/// Whether nothing is added to the argument that `rest` stands behind.
+fn ends_an_argument(rest: &str) -> bool {
+    rest.trim_start().starts_with([',', ')'])
 }
 
 /// Whether the code of `text` holds the string `path`, quotes and all. Few files do, so few have their comments read out.

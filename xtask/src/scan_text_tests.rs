@@ -81,6 +81,16 @@ fn all_comments_go_but_a_block_mark_that_may_open_none() {
     }
 }
 
+/// The `*/` further on is a page's own text too: one that closes a comment has a space, a closing mark or nothing after it.
+#[test]
+fn a_block_mark_closes_no_comment_before_a_word() {
+    let kept = "<p>Disallow: /*</p>\n<script>fetch(\"/api/gone\")</script>\n<p>*/5 * * * *</p>";
+    assert_eq!(strip_all_ts_comments(kept), kept);
+    for end in ["\n", " ", ")", "}", "]", ",", ";", ""] {
+        assert_eq!(strip_all_ts_comments(&format!("a(/* b */{end}")), format!("a( {end}"));
+    }
+}
+
 #[test]
 fn a_block_comment_nobody_closes_takes_nothing_with_it() {
     let kept = "SELECT 1; /* a\nDROP TABLE b;";
