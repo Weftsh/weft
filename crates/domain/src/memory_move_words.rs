@@ -1,5 +1,5 @@
 //! What a deploy that waits for memory says, in words: that its app moves first, or why it stays and what helps, by what
-//! `ShortOfMemory` decided.
+//! `ShortOfMemory` decided; or that it is too large for any server Weft would add.
 
 use core::fmt;
 
@@ -19,6 +19,40 @@ pub struct ShortWhereItRuns {
     pub server: ServerId,
     /// What the app could have there, counting what it has.
     pub room_mb: u64,
+}
+
+/// The megabytes for apps on a server that Weft would make in the team's cloud account now, and how that is known.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NewServerMemory {
+    /// One of its size reported it.
+    Reported(u64),
+    /// It is a little less than the provider lists for its size.
+    Listed(u64),
+}
+
+impl NewServerMemory {
+    #[must_use]
+    pub const fn megabytes(self) -> u64 {
+        match self {
+            Self::Reported(mb) | Self::Listed(mb) => mb,
+        }
+    }
+
+    /// What a deploy of `app` says that would have `need_mb` on such a server, where that is more than the server has.
+    #[must_use]
+    pub fn too_little_for(self, app: &ProjectSlug, environment: EnvTarget, need_mb: u64) -> Option<String> {
+        let have = match self {
+            Self::Reported(mb) => format!("have {mb} MB"),
+            Self::Listed(mb) => format!("have about {mb} MB"),
+        };
+        (need_mb > self.megabytes()).then(|| {
+            format!(
+                "{}, and the servers Weft makes in this account {have}: lower {} memory, or pick a larger size",
+                needs(app, environment, need_mb),
+                words(environment).their
+            )
+        })
+    }
 }
 
 /// Of the app alone, whatever becomes of it.
@@ -41,12 +75,20 @@ struct Words {
 
 impl ShortWhereItRuns {
     /// What a deploy of it says now that `decided` is what becomes of the app, whose project is `down` where it is taken
-    /// down.
-    pub fn said(&self, decided: &MemoryMove, down: Option<&Takedown>) -> String {
+    /// down, and a server that Weft would add for it has what `new` says, where that is known.
+    pub fn said(
+        &self,
+        decided: &MemoryMove,
+        down: Option<&Takedown>,
+        new: Option<NewServerMemory>,
+    ) -> String {
         let Words { they, s, .. } = self.words();
         match decided {
             MemoryMove::To { server, .. } => format!("{}: {they} move{s} to {server} first", self.short()),
-            MemoryMove::Stays { why, .. } => self.stays(why, down),
+            MemoryMove::Stays { why, memory_mb } => new
+                .filter(|_| why.for_want_of_a_server())
+                .and_then(|new| new.too_little_for(&self.app, self.environment, *memory_mb))
+                .unwrap_or_else(|| self.stays(why, down)),
         }
     }
 
@@ -122,25 +164,15 @@ impl ShortWhereItRuns {
     }
 
     fn words(&self) -> Words {
-        match self.environment {
-            EnvTarget::Production => {
-                Words { they: "it", them: "it", their: "its", are: "is", have: "has", s: "s" }
-            }
-            EnvTarget::Preview => {
-                Words { they: "they", them: "them", their: "their", are: "are", have: "have", s: "" }
-            }
-        }
+        words(self.environment)
     }
 
     fn named(&self) -> String {
-        match self.environment {
-            EnvTarget::Production => self.app.to_string(),
-            EnvTarget::Preview => format!("{}'s previews", self.app),
-        }
+        named(&self.app, self.environment)
     }
 
     fn needs(&self) -> String {
-        format!("{} need{} {} MB", self.named(), self.words().s, self.need_mb)
+        needs(&self.app, self.environment, self.need_mb)
     }
 
     fn short(&self) -> String {
@@ -151,6 +183,28 @@ impl ShortWhereItRuns {
     fn no_room(&self) -> String {
         format!("{}, which {} has no room for", self.needs(), self.server)
     }
+}
+
+fn words(environment: EnvTarget) -> Words {
+    match environment {
+        EnvTarget::Production => {
+            Words { they: "it", them: "it", their: "its", are: "is", have: "has", s: "s" }
+        }
+        EnvTarget::Preview => {
+            Words { they: "they", them: "them", their: "their", are: "are", have: "have", s: "" }
+        }
+    }
+}
+
+fn named(app: &ProjectSlug, environment: EnvTarget) -> String {
+    match environment {
+        EnvTarget::Production => app.to_string(),
+        EnvTarget::Preview => format!("{app}'s previews"),
+    }
+}
+
+fn needs(app: &ProjectSlug, environment: EnvTarget, need_mb: u64) -> String {
+    format!("{} need{} {need_mb} MB", named(app, environment), words(environment).s)
 }
 
 /// "the only server with that much free, srv_3,", "the servers with that much free, srv_3 and srv_4,".

@@ -39,7 +39,7 @@ const ONCE_OVER: &str = "shop needs 2048 MB, and srv_1, where it runs, has room 
 
 fn says(cases: &[(MemoryMove, &str)], environment: EnvTarget) {
     for (decided, words) in cases {
-        assert_eq!(short(environment).said(decided, None), *words, "{decided:?}");
+        assert_eq!(short(environment).said(decided, None, None), *words, "{decided:?}");
     }
 }
 
@@ -120,7 +120,7 @@ fn a_taken_down_projects_deploy_says_what_a_refused_one_is_told() {
     let project = ProjectId::parse("prj_shop").unwrap();
     let (by, at) = (TakenDownBy::Operator, Timestamp::from_millis(0));
     let down = Takedown { project, by, reason: "phishing".to_owned(), at };
-    let said = short(EnvTarget::Production).said(&stays(Stays::TakenDown), Some(&down));
+    let said = short(EnvTarget::Production).said(&stays(Stays::TakenDown), Some(&down), None);
     assert_eq!(said, down.refusal("shop"));
 }
 
@@ -129,7 +129,7 @@ fn a_taken_down_projects_deploy_says_what_a_refused_one_is_told() {
 fn a_move_that_does_not_end_the_wait_is_not_said_to() {
     let there = ShortWhereItRuns { server: id("srv_2"), ..short(EnvTarget::Production) };
     let moved = moving("srv_2", MoveCause::Memory, 2048);
-    assert_eq!(there.said(&moved, None), ONCE_OVER.replace("srv_1", "srv_2"));
+    assert_eq!(there.said(&moved, None, None), ONCE_OVER.replace("srv_1", "srv_2"));
     says(&[(moving("srv_2", MoveCause::Memory, 1536), ONCE_OVER)], EnvTarget::Production);
 }
 
@@ -182,4 +182,64 @@ fn previews_are_spoken_of_as_many() {
         ],
         EnvTarget::Preview,
     );
+}
+
+const REPORTED: Option<NewServerMemory> = Some(NewServerMemory::Reported(2047));
+
+/// Every reason another server could take away.
+fn for_want_of_a_server() -> [Stays; 5] {
+    [
+        Stays::NoRoom { most_free_mb: 700, server: id("srv_2") },
+        Stays::NoOtherServer,
+        Stays::OlderAgents(ids(&["srv_3"])),
+        Stays::RunsSpread(ids(&["srv_2"])),
+        Stays::OtherProcessor(ids(&["srv_3"])),
+    ]
+}
+
+#[test]
+fn an_app_too_large_for_the_servers_weft_makes_says_so_with_their_size() {
+    let production = "shop needs 2048 MB, and the servers Weft makes in this account have 2047 MB: lower its memory, or \
+                      pick a larger size";
+    let previews = "shop's previews need 2048 MB, and the servers Weft makes in this account have 2047 MB: lower their \
+                    memory, or pick a larger size";
+    for why in for_want_of_a_server() {
+        for (environment, words) in [(EnvTarget::Production, production), (EnvTarget::Preview, previews)] {
+            assert_eq!(short(environment).said(&stays(why.clone()), None, REPORTED), words, "{why:?}");
+        }
+        let listed = Some(NewServerMemory::Listed(2047));
+        let said = short(EnvTarget::Production).said(&stays(why), None, listed);
+        assert_eq!(said, production.replace("have 2047", "have about 2047"));
+    }
+}
+
+#[test]
+fn an_app_a_new_server_could_hold_or_that_another_would_not_help_keeps_its_words() {
+    let shop = short(EnvTarget::Production);
+    for why in for_want_of_a_server().map(stays) {
+        let holds_it = Some(NewServerMemory::Reported(2048));
+        assert_eq!(shop.said(&why, None, holds_it), shop.said(&why, None, None), "{why:?}");
+    }
+    let domain = CustomDomain::parse("shop.example", &[]).unwrap();
+    for decided in [
+        to("srv_2"),
+        moving("srv_2", MoveCause::Memory, 2048),
+        cancelled(None),
+        stays(Stays::TakenDown),
+        stays(Stays::Pinned(domain)),
+        stays(Stays::OnlyBuildHere),
+        stays(Stays::BuildUnknown),
+        stays(Stays::Draining),
+        stays(Stays::AwaitsMove { server: id("srv_2") }),
+    ] {
+        assert_eq!(shop.said(&decided, None, REPORTED), shop.said(&decided, None, None), "{decided:?}");
+    }
+}
+
+/// On an agent from before figures it needs 512 MB, and on a new server what its project says.
+#[test]
+fn the_figure_is_the_one_it_would_have_on_a_new_server() {
+    let there = ShortWhereItRuns { need_mb: 512, ..short(EnvTarget::Production) };
+    let said = there.said(&stays(Stays::NoOtherServer), None, Some(NewServerMemory::Reported(1024)));
+    assert!(said.starts_with("shop needs 2048 MB, and the servers Weft makes"), "{said}");
 }

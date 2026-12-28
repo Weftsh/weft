@@ -11,7 +11,7 @@ use crate::{PgStores, millis};
 
 /// The key first, and only then the caller's other expired records, but for those another request holds: a statement that
 /// waited for one of those while it held its own could wait for one that waits for it.
-const TAKE: &str = "WITH taken AS (INSERT INTO idempotency_keys AS held (scope, key, fingerprint, taken_at) \
+pub(crate) const TAKE: &str = "WITH taken AS (INSERT INTO idempotency_keys AS held (scope, key, fingerprint, taken_at) \
      VALUES ($1, $2, $3, $4) ON CONFLICT (scope, key) DO UPDATE SET fingerprint = excluded.fingerprint, \
      taken_at = excluded.taken_at, status = NULL, body = NULL WHERE held.taken_at < $5 RETURNING 1), \
      expired AS MATERIALIZED (SELECT key AS expired_key FROM idempotency_keys \
@@ -19,6 +19,9 @@ const TAKE: &str = "WITH taken AS (INSERT INTO idempotency_keys AS held (scope, 
      FOR UPDATE SKIP LOCKED), \
      tidied AS (DELETE FROM idempotency_keys USING expired WHERE scope = $1 AND key = expired_key) \
      SELECT count(*) FROM taken";
+
+pub(crate) const ANSWER: &str =
+    "UPDATE idempotency_keys SET status = $3, body = $4 WHERE scope = $1 AND key = $2";
 
 fn unavailable(error: impl std::fmt::Display) -> IdempotencyStoreError {
     IdempotencyStoreError::Unavailable(error.to_string())
@@ -101,7 +104,7 @@ impl IdempotencyStore for PgStores {
         status: u16,
         sealed_body: Vec<u8>,
     ) -> Result<(), IdempotencyStoreError> {
-        sqlx::query("UPDATE idempotency_keys SET status = $3, body = $4 WHERE scope = $1 AND key = $2")
+        sqlx::query(ANSWER)
             .bind(scope)
             .bind(key)
             .bind(i32::from(status))

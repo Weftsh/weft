@@ -28,6 +28,50 @@ async fn a_change_on_another_control_plane_reaches_a_claim_held_here() {
     assert!(waiting.has_changed().unwrap());
 }
 
+/// A feed that says who is told only once it is let, or fails then.
+struct Slow {
+    feed: MemoryChangeFeed,
+    lets: Arc<tokio::sync::Semaphore>,
+    fails: bool,
+}
+
+impl ChangeFeed for Slow {
+    async fn announce(&self, team: Option<&TeamId>) -> Result<(), ChangeFeedError> {
+        self.lets.acquire().await.unwrap().forget();
+        match self.fails {
+            true => Err(ChangeFeedError::Unavailable("made up".into())),
+            false => ChangeFeed::announce(&self.feed, team).await,
+        }
+    }
+
+    async fn listen(&self, heard: Arc<dyn Fn(Heard) + Send + Sync>) -> Result<Listening, ChangeFeedError> {
+        ChangeFeed::listen(&self.feed, heard).await
+    }
+}
+
+/// `HeldClaimMC.must-fail-leaves.cfg`: a control plane that stopped sooner would leave claims held elsewhere asleep.
+#[tokio::test(start_paused = true)]
+async fn a_change_told_aside_is_heard_here_at_once_and_all_is_told_once_the_others_were() {
+    for fails in [false, true] {
+        let (store, lets) = (MemoryChangeFeed::default(), Arc::new(tokio::sync::Semaphore::new(0)));
+        let slow = Slow { feed: store.clone(), lets: Arc::clone(&lets), fails };
+        let (here, there) = (Changes::shared(slow).await.unwrap(), Changes::shared(store).await.unwrap());
+        let shop = team("team_shop");
+        let (mine, theirs) = (here.counters.subscribe(&shop), there.counters.subscribe(&shop));
+        here.all_told().await;
+        for _ in 0..2 {
+            here.announce_aside(&shop);
+        }
+        assert!(mine.has_changed().unwrap() && !theirs.has_changed().unwrap());
+        lets.add_permits(1);
+        let told = tokio::time::timeout(Duration::from_secs(1), here.all_told()).await;
+        assert!(told.is_err(), "one of the two is untold");
+        lets.add_permits(1);
+        here.all_told().await;
+        assert_eq!(theirs.has_changed().unwrap(), !fails);
+    }
+}
+
 #[tokio::test]
 async fn a_change_of_any_team_here_or_on_another_control_plane_moves_the_counter_of_everything() {
     let store = MemoryChangeFeed::default();

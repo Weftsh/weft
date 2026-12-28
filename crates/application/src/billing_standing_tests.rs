@@ -49,6 +49,39 @@ fn moved_with_no_event(status: &str) -> World {
 
 const LAPSED: &str = "plan lapsed: new deploys and servers wait for a card";
 
+/// Of a prompt that moves the plan to `standing` while its entry cannot be written, `StepToldMC.must-fail-split.cfg`: the
+/// plan is as before, and the same prompt again saves it and writes `says`, once.
+fn waits_for_its_entry(world: &World, prompt: &Prompt, standing: PlanStanding, says: &str) {
+    let kept = || block_on(world.plan().billing(&world.team)).unwrap();
+    let (before, logged) = (kept(), world.logged());
+    world.activity.refuse_for(&world.team);
+    let refused = block_on(world.plan().prompt(prompt));
+    assert!(matches!(refused, Err(PlanError::Unavailable(_))), "to be handled again: {refused:?}");
+    assert_eq!((kept(), world.logged()), (before, logged.clone()));
+    world.activity.refuse_for(&TeamId::parse("team_other").unwrap());
+    for _ in 0..2 {
+        block_on(world.plan().prompt(prompt)).unwrap();
+        assert_eq!(kept().standing, standing);
+        assert_eq!(world.logged(), [&[says.to_owned()], logged.as_slice()].concat());
+    }
+}
+
+#[test]
+fn a_plan_starts_once_the_log_can_say_so() {
+    let world = World::new();
+    world.checkout().unwrap();
+    world.stripe.pay(&world.session());
+    let paid = Prompt::Session(world.session());
+    waits_for_its_entry(&world, &paid, PlanStanding::Active, "plan on: 1 server, $5.00 a month");
+}
+
+#[test]
+fn a_plan_lapses_once_the_log_can_say_so() {
+    let world = moved_with_no_event("canceled");
+    let ended = Prompt::Subscription(world.subscription());
+    waits_for_its_entry(&world, &ended, PlanStanding::Lapsed, LAPSED);
+}
+
 #[test]
 fn a_plan_that_ended_with_its_event_lost_reads_as_lapsed_when_a_person_looks() {
     let world = moved_with_no_event("canceled");

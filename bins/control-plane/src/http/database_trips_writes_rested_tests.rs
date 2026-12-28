@@ -28,7 +28,7 @@ use crate::state::{AppState, Postgres};
 const MOST_IN_A_ROW: usize = 10;
 
 /// What is prepared last on each connection.
-const LAST: &str = "SELECT pg_notify($1, $2)";
+pub(super) const LAST: &str = "SELECT pg_notify($1, $2)";
 
 /// The fewest connections, all of them there from the start: none is opened meanwhile that would still have to be
 /// prepared as a deploy is counted.
@@ -73,9 +73,9 @@ fn hosted(stores: &PgStores) -> AppState<Postgres> {
 
 /// The change feed, but for the connection that listens for as long as the program runs: the relay waits until every one
 /// is given back, so this one goes past it.
-struct Feed {
-    tells: PgChangeFeed,
-    listens: PgChangeFeed,
+pub(super) struct Feed {
+    pub(super) tells: PgChangeFeed,
+    pub(super) listens: PgChangeFeed,
 }
 
 impl ChangeFeed for Feed {
@@ -152,7 +152,7 @@ async fn a_connection_that_is_full_is_kept_from_callers_no_longer() {
     let world = World::of(1).await;
     let relay = Relay::to(&world.database).await;
     // Room for what is prepared and nothing else.
-    let stores = rested(&relay, "&statement-cache-capacity=17").await;
+    let stores = rested(&relay, "&statement-cache-capacity=19").await;
     let app = router(hosted(&stores));
     let headers = [(header::COOKIE, world.keys[0].as_str())];
     let calls = ["clouds", "edge", "storage", "members", "tokens"].map(str::to_owned);

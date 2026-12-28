@@ -10,11 +10,12 @@ use weft_domain::{TeamId, Timestamp};
 use super::failure::Failure;
 use crate::state::{AppState, Stores};
 
-/// What a deploy of each of `short`, apps of `team`, says. For none, nothing is read.
+/// What a deploy of each of `short`, apps of `team`, says, where a server that Weft would add has what `new` says. For
+/// none, nothing is read.
 pub(super) async fn said<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
-    (to, short): (&WhereTo, &[ShortApp]),
+    (to, short, new): (&WhereTo, &[ShortApp], Option<weft_domain::memory_moves::NewServerMemory>),
     (pinned, down): (&Pinned, &[Takedown]),
     now: Timestamp,
 ) -> Result<BTreeMap<App, String>, Failure> {
@@ -25,7 +26,7 @@ pub(super) async fn said<S: Stores>(
     let builds = state.builds_kept(state.has_bucket(team).await);
     let answers = MemoryAnswers { team, to, servers: &*state.servers, builds: &builds, pinned, down, now };
     for app in short {
-        said.insert(app.app(), answers.said(app).await?);
+        said.insert(app.app(), answers.said(app, new).await?);
     }
     Ok(said)
 }

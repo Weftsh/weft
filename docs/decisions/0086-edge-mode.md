@@ -53,7 +53,11 @@ apex needs an A record that follows it (decision 0064). How does a team get one 
   the address may still be there and where to delete it. The mark alone does not prove that the account was left, since
   the leaving may have stopped right after it (#1683): while the account connected before the mark was made is still
   there, Weft goes on looking with its token and gives the address back. Connecting the same account again makes its time
-  anew, so what was read of an address whose id Weft has is written back first (#1696).
+  anew, so what was read of an address is written back first (#1696). An address whose answer was lost has no id to check
+  a new token against, so an account connected since, without `--leave-servers`, may be another one. The connect goes
+  through all the same, since nobody is kept in an account. An address found there by its name is given back, and of one
+  that is not there the team is told that it may be in another account, with the name Weft asked for (#1703). It is told
+  so of one never made too, as nothing shows which it is.
 - **Every name of the team points at it.** While edge mode is on, Weft's DNS (decision 0050) answers each of the
   team's names, production's and previews', with the edge address alone, and the record a custom domain needs
   (decision 0064) is an A record to it. No move and no failover changes it. Only while no server can hold the address

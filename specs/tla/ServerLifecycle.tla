@@ -21,7 +21,9 @@
 (* whose agent has not called in gets the same tombstone, at any time.     *)
 (* The account's owner may delete a machine at the provider at any time:   *)
 (* no list shows it then and its agent goes quiet, its reservation settled *)
-(* or not and apps placed on it or not.                                    *)
+(* or not and apps placed on it or not. A person may connect another       *)
+(* account in its place (decision 0171), which shows no machine made with  *)
+(* the token before: refused while one runs or a create may still make it. *)
 (*                                                                         *)
 (* Each team has accounts of its own, each with its own limit and its own  *)
 (* mode (decisions 0021, 0025, 0041), and the autoscaler's pass for a team *)
@@ -43,7 +45,8 @@
 (* name, and forgotten. "quiet" is a person's removal that forgets a       *)
 (* reservation in no list by that alone, though its agent had called in    *)
 (* and an app is placed on it. "kept" keeps such a reservation for its     *)
-(* record, even once retired.                                              *)
+(* record, even once retired. "connects" takes a reservation that neither  *)
+(* account shows for one never made while its create may still act.        *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 
@@ -57,7 +60,7 @@ CONSTANTS
     AccountsOf, \* AccountsOf[t]: team t's accounts, numbered in the order they are read
     Modes,      \* the modes a team may set an account to: "on", "dry-run" and "off", or fewer
     Variant     \* "safe", "forget", "nodeadline", "unfenced", "noreconcile", "crossteam", "oneaccount", "anymode",
-                \* "byhand", "quiet" or "kept"
+                \* "byhand", "quiet", "kept" or "connects"
 
 VARIABLES
     row,        \* row[s]: the control plane's record of s: "none", "reserved" (no machine id) or "made"
@@ -69,9 +72,10 @@ VARIABLES
     late,       \* late[s]: s's boot deadline passed before its agent called in
     pc,         \* pc[p]: what plane p is part-way through, on which server, and with which team's token
     crashes,    \* crashes so far
-    mode        \* mode[a]: how the autoscaler treats account a, as its team set it
+    mode,       \* mode[a]: how the autoscaler treats account a, as its team set it
+    before      \* before[s]: s's machine stands, or may yet be made, in an account another has taken the place of
 
-steps == <<row, machine, boots, record, called, apps, late, pc, crashes>>
+steps == <<row, machine, boots, record, called, apps, late, pc, crashes, before>>
 vars == <<steps, mode>>
 
 Teams == {TeamOf[s] : s \in Ids}
@@ -90,8 +94,8 @@ Scaled(t, a) ==
 Mine(t, s) ==
     \/ Variant = "crossteam"
     \/ TeamOf[s] = t /\ (Variant = "oneaccount" => Scaled(t, AccountOf[s]))
-\* What the provider lists in team t's account.
-Listed(t, s) == machine[s] = "running" /\ TeamOf[s] = t
+\* What the provider lists in team t's account, the one that is connected now.
+Listed(t, s) == machine[s] = "running" /\ TeamOf[s] = t /\ ~before[s]
 
 \* The phases a server goes through, as `weft servers list` shows them, and every step between two of them.
 States == {"none", "reserved", "booting", "active", "draining", "retired", "gone"}
@@ -124,26 +128,17 @@ Phase(s) ==
 TypeOK ==
     /\ row \in [Ids -> {"none", "reserved", "made"}]
     /\ machine \in [Ids -> {"none", "running", "gone"}]
-    /\ boots \in [Ids -> BOOLEAN]
     /\ record \in [Ids -> {"none", "active", "draining", "retired"}]
-    /\ called \in [Ids -> BOOLEAN]
-    /\ apps \in [Ids -> BOOLEAN]
-    /\ late \in [Ids -> BOOLEAN]
+    /\ {boots, called, apps, late, before} \subseteq [Ids -> BOOLEAN]
     /\ pc \in [Planes -> [op : Ops, s : Ids \cup {"none"}, t : Teams \cup {"none"}]]
     /\ crashes \in 0..MaxCrashes
     /\ mode \in [Accounts -> Modes]
 
 Init ==
     /\ mode \in [Accounts -> Modes]
-    /\ row = [s \in Ids |-> "none"]
-    /\ machine = [s \in Ids |-> "none"]
-    /\ boots = [s \in Ids |-> FALSE]
-    /\ record = [s \in Ids |-> "none"]
-    /\ called = [s \in Ids |-> FALSE]
-    /\ apps = [s \in Ids |-> FALSE]
-    /\ late = [s \in Ids |-> FALSE]
-    /\ pc = [p \in Planes |-> Free]
-    /\ crashes = 0
+    /\ row = [s \in Ids |-> "none"] /\ machine = row /\ record = row
+    /\ boots = [s \in Ids |-> FALSE] /\ called = boots /\ apps = boots /\ late = boots /\ before = boots
+    /\ pc = [p \in Planes |-> Free] /\ crashes = 0
 
 \* No plane is part-way through making s: in the code, the reservation is older than a create call may take.
 Settled(s) == \A q \in Planes : ~(pc[q].s = s /\ pc[q].op \in {"create", "record", "release"})
@@ -157,6 +152,7 @@ Reserve(p, s) ==
     /\ Cardinality({u \in Ids : row[u] # "none" /\ AccountOf[u] = AccountOf[s]}) < Max
     /\ row' = [row EXCEPT ![s] = "reserved"]
     /\ pc' = [pc EXCEPT ![p] = At("create", s, TeamOf[s])]
+    /\ before' = [before EXCEPT ![s] = FALSE]
     /\ UNCHANGED <<machine, boots, record, called, apps, late, crashes>>
 
 \* The provider is asked. It makes the machine and says so; refuses (a bad region, its own limit); or the answer
@@ -168,13 +164,13 @@ Create(p) ==
           /\ \E b \in BOOLEAN : boots' = [boots EXCEPT ![s] = b]
           /\ pc' = [pc EXCEPT ![p] = At("record", s, pc[p].t)]
        \/ /\ pc' = [pc EXCEPT ![p] = At("release", s, pc[p].t)]
-          /\ UNCHANGED <<machine, boots>>
+          /\ UNCHANGED <<machine, boots, before>>
        \/ /\ \E m \in {"none", "running"}, b \in BOOLEAN :
                 /\ machine' = [machine EXCEPT ![s] = m]
                 /\ boots' = [boots EXCEPT ![s] = b]
           \* The safe code keeps the reservation for the next pass to settle; "forget" frees it.
           /\ pc' = [pc EXCEPT ![p] = IF Variant = "forget" THEN At("release", s, pc[p].t) ELSE Free]
-    /\ UNCHANGED <<row, record, called, apps, late, crashes>>
+    /\ UNCHANGED <<row, record, called, apps, late, crashes, before>>
 
 \* CloudStore::created: the machine's id is recorded.
 Record(p) ==
@@ -182,7 +178,7 @@ Record(p) ==
     /\ pc[p].op = "record"
     /\ row' = [row EXCEPT ![s] = "made"]
     /\ pc' = [pc EXCEPT ![p] = Free]
-    /\ UNCHANGED <<machine, boots, record, called, apps, late, crashes>>
+    /\ UNCHANGED <<machine, boots, record, called, apps, late, crashes, before>>
 
 \* CloudStore::forget, for a reservation the provider refused.
 Release(p) ==
@@ -190,7 +186,7 @@ Release(p) ==
     /\ pc[p].op = "release"
     /\ row' = [row EXCEPT ![s] = "none"]
     /\ pc' = [pc EXCEPT ![p] = Free]
-    /\ UNCHANGED <<machine, boots, record, called, apps, late, crashes>>
+    /\ UNCHANGED <<machine, boots, record, called, apps, late, crashes, before>>
 
 (* ---- The machine, its agent and its apps ---- *)
 
@@ -200,33 +196,33 @@ CallIn(s) ==
     /\ machine[s] = "running" /\ boots[s] /\ ~called[s]
     /\ called' = [called EXCEPT ![s] = TRUE]
     /\ record' = [record EXCEPT ![s] = IF record[s] = "none" THEN "active" ELSE record[s]]
-    /\ UNCHANGED <<row, machine, boots, apps, late, pc, crashes>>
+    /\ UNCHANGED <<row, machine, boots, apps, late, pc, crashes, before>>
 
 \* Placement puts an app only on an active server that called in (ServerStore::place, a compare-and-set).
 Place(s) ==
     /\ called[s] /\ record[s] = "active" /\ machine[s] = "running" /\ ~apps[s]
     /\ apps' = [apps EXCEPT ![s] = TRUE]
-    /\ UNCHANGED <<row, machine, boots, record, called, late, pc, crashes>>
+    /\ UNCHANGED <<row, machine, boots, record, called, late, pc, crashes, before>>
 
 \* The app goes (deleted, or moved off a draining server).
 Leave(s) ==
     /\ apps[s]
     /\ apps' = [apps EXCEPT ![s] = FALSE]
-    /\ UNCHANGED <<row, machine, boots, record, called, late, pc, crashes>>
+    /\ UNCHANGED <<row, machine, boots, record, called, late, pc, crashes, before>>
 
 \* The account's owner deletes the machine at the provider, whatever runs on it. Its agent is quiet from then on, and
 \* its apps are placed on it until they are moved (`Leave`; `ServerFailover.tla`).
 Vanish(s) ==
     /\ machine[s] = "running"
     /\ machine' = [machine EXCEPT ![s] = "gone"]
-    /\ UNCHANGED <<row, boots, record, called, apps, late, pc, crashes>>
+    /\ UNCHANGED <<row, boots, record, called, apps, late, pc, crashes, before>>
 
 \* The boot deadline passes with no call from the agent.
 Late(s) ==
     /\ Variant # "nodeadline"
     /\ machine[s] # "none" /\ ~called[s] /\ ~late[s]
     /\ late' = [late EXCEPT ![s] = TRUE]
-    /\ UNCHANGED <<row, machine, boots, record, called, apps, pc, crashes>>
+    /\ UNCHANGED <<row, machine, boots, record, called, apps, pc, crashes, before>>
 
 (* ---- The autoscaler's passes ---- *)
 
@@ -240,7 +236,7 @@ Found(p, t, s) ==
     /\ pc[p] = Free /\ Settled(s) /\ Mine(t, s)
     /\ row[s] = "reserved" /\ Listed(t, s)
     /\ row' = [row EXCEPT ![s] = "made"]
-    /\ UNCHANGED <<machine, boots, record, called, apps, late, pc, crashes>>
+    /\ UNCHANGED <<machine, boots, record, called, apps, late, pc, crashes, before>>
 
 NotFound(p, t, s) ==
     /\ Variant # "noreconcile"
@@ -248,7 +244,7 @@ NotFound(p, t, s) ==
     /\ row[s] = "reserved" /\ ~Listed(t, s)
     /\ record[s] \in (IF Variant = "kept" THEN {"none"} ELSE {"none", "retired"})
     /\ row' = [row EXCEPT ![s] = "none"]
-    /\ UNCHANGED <<machine, boots, record, called, apps, late, pc, crashes>>
+    /\ UNCHANGED <<machine, boots, record, called, apps, late, pc, crashes, before>>
 
 \* ServerStore::stand, compare-and-sets. A person's removal drains a reservation too, once it is settled that no list
 \* has it and its agent is quiet (`retire_unlisted`).
@@ -256,18 +252,18 @@ Drain(p, s) ==
     /\ pc[p] = Free /\ record[s] = "active"
     /\ row[s] = "made" \/ (row[s] = "reserved" /\ Settled(s) /\ machine[s] = "gone")
     /\ record' = [record EXCEPT ![s] = "draining"]
-    /\ UNCHANGED <<row, machine, boots, called, apps, late, pc, crashes>>
+    /\ UNCHANGED <<row, machine, boots, called, apps, late, pc, crashes, before>>
 
 Undrain(p, s) ==
     /\ pc[p] = Free /\ record[s] = "draining"
     /\ record' = [record EXCEPT ![s] = "active"]
-    /\ UNCHANGED <<row, machine, boots, called, apps, late, pc, crashes>>
+    /\ UNCHANGED <<row, machine, boots, called, apps, late, pc, crashes, before>>
 
 \* ServerStore::retire: a draining server with no app on it.
 Retire(p, s) ==
     /\ pc[p] = Free /\ record[s] = "draining" /\ ~apps[s]
     /\ record' = [record EXCEPT ![s] = "retired"]
-    /\ UNCHANGED <<row, machine, boots, called, apps, late, pc, crashes>>
+    /\ UNCHANGED <<row, machine, boots, called, apps, late, pc, crashes, before>>
 
 \* Giving up on a server whose agent never called in: a tombstone record, retired, written only if there is no
 \* record (ServerStore::bury), and only where the account's mode lets Weft remove servers by itself: elsewhere it says
@@ -281,7 +277,7 @@ Lost(p, t, s) ==
          ELSE /\ record[s] = "none"
               /\ record' = [record EXCEPT ![s] = "retired"]
               /\ UNCHANGED pc
-    /\ UNCHANGED <<row, machine, boots, called, apps, late, crashes>>
+    /\ UNCHANGED <<row, machine, boots, called, apps, late, crashes, before>>
 
 \* A person removes a server whose agent has not called in, however lately it was made: the tombstone first, as
 \* above, and `StartDestroy` after it. A reservation is settled first (`Found`, `NotFound`), and refused until it can
@@ -295,7 +291,7 @@ RemoveByHand(p, s) ==
          ELSE /\ row[s] = "made"
               /\ record' = [record EXCEPT ![s] = "retired"]
               /\ UNCHANGED pc
-    /\ UNCHANGED <<row, machine, boots, called, apps, late, crashes>>
+    /\ UNCHANGED <<row, machine, boots, called, apps, late, crashes, before>>
 
 \* "quiet": a person removes a reservation in no list, whose agent called in and went quiet, and it is forgotten there
 \* and then, as one never made is.
@@ -303,36 +299,44 @@ ForgetQuiet(p, s) ==
     /\ Variant = "quiet"
     /\ pc[p] = Free /\ Settled(s) /\ row[s] = "reserved" /\ machine[s] = "gone"
     /\ row' = [row EXCEPT ![s] = "none"]
-    /\ UNCHANGED <<machine, boots, record, called, apps, late, pc, crashes>>
+    /\ UNCHANGED <<machine, boots, record, called, apps, late, pc, crashes, before>>
 
 \* A retired server Weft made is destroyed, with its team's token, then forgotten.
 StartDestroy(p, t, s) ==
     /\ pc[p] = Free /\ Mine(t, s) /\ row[s] = "made" /\ record[s] = "retired"
     /\ pc' = [pc EXCEPT ![p] = At("destroy", s, t)]
-    /\ UNCHANGED <<row, machine, boots, record, called, apps, late, crashes>>
+    /\ UNCHANGED <<row, machine, boots, record, called, apps, late, crashes, before>>
 
 \* The provider removes it from the account whose token asked; one not there counts as removed, as one already
 \* gone must.
 Destroy(p) ==
     LET s == pc[p].s IN
     /\ pc[p].op = "destroy"
-    /\ machine' = [machine EXCEPT ![s] = IF TeamOf[s] = pc[p].t THEN "gone" ELSE machine[s]]
+    /\ machine' = [machine EXCEPT ![s] = IF TeamOf[s] = pc[p].t /\ ~before[s] THEN "gone" ELSE machine[s]]
     /\ pc' = [pc EXCEPT ![p] = At("forget", s, pc[p].t)]
-    /\ UNCHANGED <<row, boots, record, called, apps, late, crashes>>
+    /\ UNCHANGED <<row, boots, record, called, apps, late, crashes, before>>
 
 Forget(p) ==
     LET s == pc[p].s IN
     /\ pc[p].op = "forget"
     /\ row' = [row EXCEPT ![s] = "none"]
     /\ pc' = [pc EXCEPT ![p] = Free]
-    /\ UNCHANGED <<machine, boots, record, called, apps, late, crashes>>
+    /\ UNCHANGED <<machine, boots, record, called, apps, late, crashes, before>>
+
+\* Another account takes the place of account a with no machine left behind (`Clouds::check_token`): neither token shows
+\* one, and no create can still be on its way, which "connects" did not wait for.
+Connects(a) ==
+    /\ \A s \in Ids : AccountOf[s] = a /\ row[s] # "none" =>
+        machine[s] # "running" /\ (Settled(s) \/ Variant = "connects")
+    /\ before' = [s \in Ids |-> before[s] \/ (AccountOf[s] = a /\ (machine[s] = "running" \/ ~Settled(s)))]
+    /\ UNCHANGED <<row, machine, boots, record, called, apps, late, pc, crashes>>
 
 \* A control plane stops between two steps, and starts again knowing only what the stores hold.
 Crash(p) ==
     /\ pc[p] # Free /\ crashes < MaxCrashes
     /\ pc' = [pc EXCEPT ![p] = Free]
     /\ crashes' = crashes + 1
-    /\ UNCHANGED <<row, machine, boots, record, called, apps, late>>
+    /\ UNCHANGED <<row, machine, boots, record, called, apps, late, before>>
 
 \* The mode is what the team set it to; what a pass does in each is what is modelled, not the setting of it.
 Next ==
@@ -344,6 +348,7 @@ Next ==
                \/ ForgetQuiet(p, s)
                \/ \E t \in Teams : Found(p, t, s) \/ NotFound(p, t, s) \/ Lost(p, t, s) \/ StartDestroy(p, t, s)
        \/ \E s \in Ids : CallIn(s) \/ Place(s) \/ Leave(s) \/ Late(s) \/ Vanish(s)
+       \/ \E a \in Accounts : Connects(a)
 
 \* What the control planes and the provider always get round to; the customer's apps and people do as they like.
 Fairness ==

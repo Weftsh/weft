@@ -20,7 +20,7 @@ use crate::edge::{Edge, EdgeError, unread};
 enum Found {
     /// Weft gave it back, just now or before: what was asked, with the address and that the provider has it no more.
     Given(EdgeAsked),
-    /// The provider does not hold it, and Weft never asked it to take it back.
+    /// The provider does not show it to this token, and Weft never asked it to take it back.
     Gone,
     /// Any of these may be it: the provider names none.
     Perhaps(Vec<IpAddr>),
@@ -95,23 +95,24 @@ where
         if !asked.settles_in(now).is_zero() {
             return Ok(None);
         }
-        let said = match self.look_for(provider, self.token_of(asked.cloud).await, &asked, false).await? {
+        let account = self.cloud().account(asked.cloud).await;
+        let elsewhere = account.as_ref().is_ok_and(|(account, _)| asked.maybe_elsewhere(account));
+        let token = account.map(|(_, token)| token);
+        let said = match self.look_for(provider, token, &asked, false).await? {
             Found::Still(..) if asked.told || !asked.overdue(now) => return Ok(None),
             Found::Still(said, kept) => {
                 let entry = self.alert(asked.still_there(&said, true)).await?;
                 self.servers.ask_address(&EdgeAsked { told: true, ..kept }).await?;
                 return Ok(Some(entry));
             }
+            Found::Gone if elsewhere => Some(self.alert(asked.elsewhere(&[])).await?),
             Found::Gone => None,
             Found::Given(given) => self.tell_given(&given).await?,
+            Found::Perhaps(addresses) if elsewhere => Some(self.alert(asked.elsewhere(&addresses)).await?),
             Found::Perhaps(addresses) => Some(self.alert(asked.perhaps(&addresses)).await?),
         };
         self.servers.address_settled(&asked).await?;
         Ok(said)
-    }
-
-    pub(crate) async fn token_of(&self, kind: CloudKind) -> Result<String, CloudError> {
-        self.cloud().account(kind).await.map(|(_, token)| token)
     }
 
     /// Tells of an address that the provider is not asked about any more, from what was kept of it.
@@ -216,8 +217,7 @@ where
         .await;
         match left {
             Ok(done) => {
-                let token = account.map(|(_, token)| token);
-                self.let_go(provider, token, all).await.map_err(|e| unread(&e))?;
+                self.let_go(provider, account, all).await.map_err(|e| unread(&e))?;
                 Ok(done)
             }
             Err(error) => {
@@ -232,14 +232,14 @@ where
         }
     }
 
-    /// Gives back what was asked of an account that Weft now holds another token for, or none, with the `token` it held:
+    /// Gives back what was asked of an `account` that Weft now holds another token for, or none, with the token it held:
     /// its last chance to, so an address it cannot be sure of is said, with where to look for it. One that the team's
     /// edge holds is its own, and only forgotten here, as `settle` does. What could not be written is kept, and said by
     /// the next look, and keeps none of the others from being given back (the model's `LastLook`).
     async fn let_go(
         &self,
         provider: &impl ComputeProvider,
-        token: Result<String, CloudError>,
+        account: Result<(CloudAccount, String), CloudError>,
         all: Vec<EdgeAsked>,
     ) -> Result<(), EdgeError> {
         let edge = self.servers.edge(self.team).await?;
@@ -248,7 +248,7 @@ where
             let told = if asked.held_by(edge.as_ref()) {
                 Ok(())
             } else {
-                self.tell_last(provider, token.clone(), &asked).await
+                self.tell_last(provider, account.clone(), &asked).await
             };
             let settled = match told {
                 Ok(()) => self.servers.address_settled(&asked).await.map_err(EdgeError::from),
@@ -259,23 +259,31 @@ where
         outcome
     }
 
-    /// The last look at the address `asked` for, with the `token` of the account that was left, and what it found said.
+    /// The last look at the address `asked` for, with the token of the `account` that was left, and what it found said.
     async fn tell_last(
         &self,
         provider: &impl ComputeProvider,
-        token: Result<String, CloudError>,
+        account: Result<(CloudAccount, String), CloudError>,
         asked: &EdgeAsked,
     ) -> Result<(), EdgeError> {
         // Of an account left before this one, whose token this is not.
         if self.tell_kept(asked).await?.is_none() {
             let settled = asked.settles_in(self.clock.now()).is_zero();
+            let elsewhere = account.as_ref().is_ok_and(|(account, _)| asked.maybe_elsewhere(account));
+            let token = account.map(|(_, token)| token);
             match self.look_for(provider, token, asked, true).await? {
                 Found::Given(given) => {
                     self.tell_given(&given).await?;
                 }
+                Found::Gone if elsewhere => {
+                    self.alert(asked.elsewhere(&[])).await?;
+                }
                 Found::Gone if settled || asked.made.is_some() => {}
                 Found::Gone => {
                     self.alert(asked.still_there(&"no such address yet", false)).await?;
+                }
+                Found::Perhaps(addresses) if elsewhere => {
+                    self.alert(asked.elsewhere(&addresses)).await?;
                 }
                 Found::Perhaps(addresses) => {
                     self.alert(asked.perhaps(&addresses)).await?;

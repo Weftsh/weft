@@ -97,9 +97,15 @@ async fn a_promoted_preview_waits_for_productions_server() {
     assert_eq!(shops(&app, TOKEN).await["waits"], words);
 }
 
+#[path = "waits_too_large_tests.rs"]
+mod too_large;
+
 /// `shop` is live on `srv_1`, which has 688 MB left beside the 512 it set aside for it, and its project says 2048.
 async fn shop_wants_more_than_its_server_has() -> (Router, crate::http::tests::State) {
-    let state = state();
+    shop_wants_more_on(state()).await
+}
+
+async fn shop_wants_more_on(state: crate::http::tests::State) -> (Router, crate::http::tests::State) {
     let app = router(state.clone());
     let project = json!({"name": "shop", "repo": "acme/shop"});
     authed(&app, Method::POST, "/v1/projects", Some(project)).await;

@@ -6,10 +6,10 @@ use std::sync::{Arc, Mutex};
 use std::task::{Poll, Waker};
 
 use weft_domain::{TeamBilling, TeamId};
-use weft_ports::{BillingStore, BillingStoreError, MOST_WAIT_FOR_BILLING};
+use weft_ports::{BillingStore, BillingStoreError, MOST_WAIT_FOR_BILLING, TellsOfBilling, Word};
 
-use crate::lock;
 use crate::stripe_events::Events;
+use crate::{MemoryActivity, lock};
 
 /// Each team's billing, by team, and who holds or waits for a team's billing lock.
 #[derive(Debug, Default)]
@@ -77,6 +77,25 @@ impl MemoryBilling {
     fn held(&self, team: &TeamId) -> HeldBilling {
         HeldBilling { team: team.clone(), locks: Arc::clone(&self.locks) }
     }
+
+    /// `BillingStore::save_billing`; with `told`, told of in the same step (`specs/tla/StepTold.tla`): the word is written
+    /// while the billings are held, and before this one is kept, so one that cannot be written leaves it.
+    fn saved(
+        &self,
+        held: &HeldBilling,
+        billing: &TeamBilling,
+        told: Option<(&MemoryActivity, &Word)>,
+    ) -> Result<(), BillingStoreError> {
+        if held.team != billing.team {
+            return Err(BillingStoreError::Unavailable("another team's billing lock is held".to_owned()));
+        }
+        let mut billings = lock(&self.billings);
+        if let Some((activity, word)) = told {
+            activity.say(word).map_err(BillingStoreError::Unavailable)?;
+        }
+        billings.insert(billing.team.clone(), billing.clone());
+        Ok(())
+    }
 }
 
 impl BillingStore for MemoryBilling {
@@ -101,11 +120,7 @@ impl BillingStore for MemoryBilling {
     }
 
     async fn save_billing(&self, held: &HeldBilling, billing: &TeamBilling) -> Result<(), BillingStoreError> {
-        if held.team != billing.team {
-            return Err(BillingStoreError::Unavailable("another team's billing lock is held".to_owned()));
-        }
-        lock(&self.billings).insert(billing.team.clone(), billing.clone());
-        Ok(())
+        self.saved(held, billing, None)
     }
 
     async fn lock_billing(&self, team: &TeamId) -> Result<HeldBilling, BillingStoreError> {
@@ -143,6 +158,18 @@ impl BillingStore for MemoryBilling {
     }
 }
 
+impl TellsOfBilling<MemoryActivity> for MemoryBilling {
+    async fn save_billing_telling(
+        &self,
+        activity: &MemoryActivity,
+        held: &HeldBilling,
+        billing: &TeamBilling,
+        word: &Word,
+    ) -> Result<(), BillingStoreError> {
+        self.saved(held, billing, Some((activity, word)))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::future::Future;
@@ -150,6 +177,7 @@ mod tests {
     use super::*;
 
     weft_testkit::billing_store_contract!((MemoryBilling::default(), ()));
+    weft_testkit::tells_of_billing_contract!(((MemoryBilling::default(), MemoryActivity::default()), ()));
 
     #[test]
     fn a_second_holder_of_a_teams_billing_lock_waits_for_the_first() {

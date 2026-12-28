@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use weft_domain::abuse::Takedown;
-use weft_domain::memory_moves::{MemoryMove, ShortOfMemory, ShortWhereItRuns};
+use weft_domain::memory_moves::{MemoryMove, NewServerMemory, ShortOfMemory, ShortWhereItRuns};
 use weft_domain::{Job, Move, NoPlacement, Placement, Revision, TeamId, Timestamp};
 use weft_ports::{DeploymentStore, MoveStore};
 
@@ -114,10 +114,10 @@ impl<S: MoveStore + ?Sized, R: DeploymentStore + ?Sized> MemoryAnswers<'_, S, R>
         Ok(Answer { decided, cancelled })
     }
 
-    /// The same, in the words its deploys show.
-    pub async fn said(&self, app: &ShortApp) -> Result<String, MoveError> {
+    /// The same, in the words its deploys show, where a server that Weft would add has what `new` says, if that is known.
+    pub async fn said(&self, app: &ShortApp, new: Option<NewServerMemory>) -> Result<String, MoveError> {
         let Answer { decided, .. } = self.answer(app, &self.to.moving).await?;
-        Ok(app.short.said(&decided, self.takedown(app)))
+        Ok(app.short.said(&decided, self.takedown(app), new))
     }
 
     fn takedown(&self, app: &ShortApp) -> Option<&Takedown> {

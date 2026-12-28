@@ -95,3 +95,60 @@ fn a_failed_servers_app_would_take_what_the_failover_gives_it() {
         }
     }
 }
+
+/// What the next server would have of a team with an account of each of `accounts`, treated so, in each of which one
+/// server reported this much; and how often a provider was asked, which is only `asked` where it is given.
+fn next_server(
+    accounts: &[(CloudKind, ScalingMode, Option<u64>)],
+    asked: bool,
+) -> (Option<NewServerMemory>, u32) {
+    let (team, store, sealer) = (TeamId::first(), MemoryClouds::default(), TestSealer::default());
+    let (ids, clock, cloud) = (SequentialIds::default(), ManualClock::at(5), FakeCloud::for_token(TOKEN));
+    let clouds = Clouds { team: &team, store: &store, sealer: &sealer, ids: &ids, clock: &clock };
+    let kept = MemoryServers::default();
+    for (n, (kind, scaling, memory_mb)) in accounts.iter().enumerate() {
+        block_on(clouds.connect(&cloud, *kind, "fra1", "3", TOKEN)).unwrap();
+        block_on(clouds.set_scaling(*kind, *scaling)).unwrap();
+        if memory_mb.is_some() {
+            let made = CloudServer {
+                id: id(n),
+                team: team.clone(),
+                kind: *kind,
+                machine: None,
+                region: "fra1".to_owned(),
+                created_at: Timestamp::from_millis(1),
+                size: Some(kind.size().to_owned()),
+                price: None,
+            };
+            block_on(store.reserve(made, None)).unwrap();
+            let report = AgentReport::new("0.5.0", *memory_mb);
+            block_on(kept.seen(&id(n), &team, &report, Timestamp::from_millis(5))).unwrap();
+        }
+    }
+    let records = block_on(kept.list(&team)).unwrap();
+    let to = WhereTo::among(&[], records, Vec::new(), Vec::new(), &[], Timestamp::from_millis(5));
+    let before = cloud.asked_for_sizes();
+    let said = block_on(clouds.next_server(&to, |_| asked.then_some(&cloud))).unwrap();
+    (said, cloud.asked_for_sizes() - before)
+}
+
+#[test]
+fn the_next_server_is_one_of_the_first_account_the_autoscaler_scales() {
+    use CloudKind::{DigitalOcean, Hetzner};
+    use ScalingMode::{DryRun, Off, On};
+    for (first, second, reported) in
+        [(On, On, Some(1900)), (DryRun, On, Some(1900)), (Off, On, Some(3900)), (Off, Off, None)]
+    {
+        let accounts = [(DigitalOcean, first, Some(1900)), (Hetzner, second, Some(3900))];
+        let said = (reported.map(NewServerMemory::Reported), 0);
+        assert_eq!(next_server(&accounts, true), said, "{first:?}, {second:?}");
+    }
+    assert_eq!(next_server(&[], true), (None, 0), "no account");
+}
+
+#[test]
+fn a_provider_is_asked_for_the_next_servers_size_only_where_one_is_given() {
+    let accounts = [(CloudKind::Hetzner, ScalingMode::On, None)];
+    assert_eq!(next_server(&accounts, true), (Some(NewServerMemory::Listed(3584)), 1));
+    assert_eq!(next_server(&accounts, false), (None, 0));
+}

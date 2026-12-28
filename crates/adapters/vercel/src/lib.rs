@@ -12,6 +12,11 @@ const CALL_LIMIT: Duration = Duration::from_secs(20);
 /// Where Vercel's API is, unless a client is made [`at`](VercelApi::at) another address.
 pub const API: &str = "https://api.vercel.com";
 
+/// The most domains Vercel answers at a time.
+const PER_PAGE: usize = 100;
+/// More pages than any project's domains have: a list that goes on past them is an answer Weft cannot read.
+const MOST_PAGES: usize = 50;
+
 /// Build settings Vercel's dashboard can set, by `vercel.json`'s names.
 const SETTINGS: [&str; 5] = ["buildCommand", "installCommand", "outputDirectory", "devCommand", "framework"];
 
@@ -84,6 +89,13 @@ struct Domain {
 #[derive(Deserialize)]
 struct Domains {
     domains: Vec<Domain>,
+    pagination: Option<Pagination>,
+}
+
+#[derive(Deserialize)]
+struct Pagination {
+    /// What the next page is asked for with, as `until`; none on the last.
+    next: Option<u64>,
 }
 
 fn encode(text: &str) -> String {
@@ -93,6 +105,19 @@ fn encode(text: &str) -> String {
             _ => format!("%{b:02X}"),
         })
         .collect()
+}
+
+/// Every domain of a project, each page asked of `read` by its query.
+fn every_page(read: impl Fn(&str) -> Result<Domains, ImportError>) -> Result<Vec<Domain>, ImportError> {
+    let mut all = Vec::new();
+    let mut query = format!("limit={PER_PAGE}");
+    for _ in 0..MOST_PAGES {
+        let here = read(&query)?;
+        all.extend(here.domains);
+        let Some(next) = here.pagination.and_then(|p| p.next) else { return Ok(all) };
+        query = format!("limit={PER_PAGE}&until={next}");
+    }
+    Err(ImportError::Unavailable(format!("Vercel's list of domains goes on past {MOST_PAGES} pages")))
 }
 
 impl VercelApi {
@@ -147,7 +172,8 @@ impl VercelApi {
         let project: Project = self.get(token, &format!("/v9/projects/{id}{}", query("")), name)?;
         let envs: Envs =
             self.get(token, &format!("/v10/projects/{id}/env{}", query("decrypt=true")), name)?;
-        let domains: Domains = self.get(token, &format!("/v9/projects/{id}/domains{}", query("")), name)?;
+        let domains =
+            every_page(|page| self.get(token, &format!("/v9/projects/{id}/domains{}", query(page)), name))?;
         let repo = project
             .link
             .as_ref()
@@ -178,7 +204,7 @@ impl VercelApi {
             })
             .collect();
         let (branch, production): (Vec<Domain>, Vec<Domain>) =
-            domains.domains.into_iter().partition(|d| d.git_branch.is_some());
+            domains.into_iter().partition(|d| d.git_branch.is_some());
         Ok(ImportedProject {
             id: project.id,
             name: project.name,
