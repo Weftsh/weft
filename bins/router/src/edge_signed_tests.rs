@@ -3,10 +3,11 @@
 //! server could send from its address is tried as that app would send it. Its plain requests go over the channel.
 
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use axum::http::StatusCode;
-use serde_json::json;
+use serde_json::{Value, json};
+use tokio::io::AsyncWriteExt;
 use weft_adapter_crypto::RouterKey;
 use weft_adapter_fakes::TestCa;
 use weft_testkit::TempDir;
@@ -182,9 +183,91 @@ async fn passes_a_visitor_on_once_where_two_servers_each_say_the_app_runs_on_the
     let port = https(&here, &authority, |port| on(port).with_hop(hop(&first))).await;
     let at = std::net::SocketAddr::from(([127, 0, 0, 3], port));
     https_at(&there, &authority, |port| on(port).with_hop(hop(&second)), at).await;
-    let answer = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+    let answer = tokio::time::timeout(Duration::from_secs(10), async {
         get(from([127, 0, 0, 2], port).await, &authority, b"").await
     });
     let answer = answer.await.expect("the connection went round and round");
     assert_eq!(answer.as_deref(), Ok("srv_2 | / | 127.0.0.1"));
+}
+
+/// Whom a router's table lists at 127.0.0.1, where the servers here connect from: nobody, or an edge server whose router
+/// signs with `key`, or one from before keys.
+fn lists(listed: bool, key: Option<&RouterKey>) -> Value {
+    let there =
+        json!({"id": "srv_edge", "address": "127.0.0.1", "router_key": key.map(RouterKey::public_key)});
+    let named = if listed { vec![there] } else { Vec::new() };
+    let forwarders = if listed { vec!["127.0.0.1"] } else { Vec::new() };
+    json!({"routes": [shop()], "forwarders": forwarders, "forwarding": named})
+}
+
+/// What visitors get whom an edge server passes on with each of `headers`, by a router whose table is `tables[0]` at the
+/// header's first byte and `tables[1]` once the rest of it is there.
+async fn across(tables: [&Value; 2], own: &RouterKey, headers: [&[u8]; 2]) -> [Result<String, String>; 2] {
+    let authority = Arc::new(TestCa::new().unwrap());
+    let dir = server(tables[0], Some(&app("srv_2").await));
+    let port = https(&dir, &authority, |_| Forwarder::plain(1).with_hop(hop(own))).await;
+    let mut begun = Vec::new();
+    for header in headers {
+        let mut stream = from([127, 0, 0, 1], port).await;
+        stream.write_all(&header[..1]).await.unwrap();
+        begun.push((stream, &header[1..]));
+    }
+    // Long enough for the router to read the first byte and look for who sent it.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    std::fs::write(dir.path().join("routes.json"), tables[1].to_string()).unwrap();
+    let mut answers = Vec::new();
+    for (stream, rest) in begun {
+        answers.push(get(stream, &authority, rest).await);
+    }
+    answers.try_into().unwrap()
+}
+
+/// `TableLooks.tla`, `UnsignedOnlyWithoutAKey`: the table there is once the whole header is says both whether its sender
+/// is listed and with which key.
+#[tokio::test]
+async fn judges_a_header_by_the_one_table_there_is_once_the_whole_of_it_came() {
+    let (own, edge) = (key(), key());
+    let header = proxy_v2::header("198.51.100.7:50000".parse().unwrap(), "203.0.113.10:443".parse().unwrap());
+    let (keyed, keyless, unlisted) = (lists(true, Some(&edge)), lists(true, None), lists(false, None));
+    let mut only_a_router = unlisted.clone();
+    only_a_router["routers"] = keyed["forwarding"].clone();
+    let and_another = |table: &Value| {
+        let mut table = table.clone();
+        table["forwarders"] = json!(["127.0.0.1", "127.0.0.8"]);
+        table["forwarding"].as_array_mut().unwrap().push(json!({"id": "srv_8", "address": "127.0.0.8"}));
+        table
+    };
+    let (keyed_still, keyless_still) = (and_another(&keyed), and_another(&keyless));
+    for (what, before, after, unsigned_in, signed_in) in [
+        ("listed with a key, then not listed", &keyed, &unlisted, false, false),
+        ("listed with a key, then only one of the team's routers", &keyed, &only_a_router, false, false),
+        ("listed with no key, then not listed", &keyless, &unlisted, false, false),
+        ("listed with no key, then with one", &keyless, &keyed, false, true),
+        ("listed with a key in both", &keyed, &keyed_still, false, true),
+        ("listed with no key in both", &keyless, &keyless_still, true, true),
+    ] {
+        let signed = signed_pass::sign(header.clone(), &hop(&edge), now(), &own.public_key());
+        let [unsigned, signed] = across([before, after], &own, [&header, &signed]).await;
+        for (sent, answer, let_in) in [("unsigned", unsigned, unsigned_in), ("signed", signed, signed_in)] {
+            let visitor = let_in.then_some("srv_2 | / | 198.51.100.7");
+            assert_eq!(answer.as_deref().ok(), visitor, "{what}, {sent}: {answer:?}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn says_whom_it_closed_once_where_the_table_lists_them_no_more_when_the_whole_header_came() {
+    let (own, edge) = (key(), key());
+    let header = proxy_v2::header("198.51.100.7:50000".parse().unwrap(), "203.0.113.10:443".parse().unwrap());
+    let logs = TempDir::new("router-edge-log");
+    let file = Arc::new(std::fs::File::create(logs.path().join("log")).unwrap());
+    let log = tracing_subscriber::fmt().with_ansi(false).with_writer(file).finish();
+    let _kept = tracing::subscriber::set_default(log);
+    let tables = [&lists(true, Some(&edge)), &lists(false, None)];
+    let answers = across(tables, &own, [&header, &header]).await;
+    assert!(answers.iter().all(Result::is_err), "{answers:?}");
+    let written = std::fs::read_to_string(logs.path().join("log")).unwrap();
+    let closed: Vec<&str> = written.lines().filter(|line| line.contains("closed a connection")).collect();
+    assert_eq!(closed.len(), 1, "once a minute, however many come: {written}");
+    assert!(closed[0].contains("by a server the table does not list peer=127.0.0.1"), "{written}");
 }

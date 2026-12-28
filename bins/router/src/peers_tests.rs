@@ -4,6 +4,7 @@ use weft_contracts::{CallServer, Calls, ForwardingServer, RoutingTable};
 use weft_testkit::TempDir;
 
 use super::*;
+use crate::state::tests::{once_another_has_read, while_another_reads};
 
 fn server(id: &str, address: [u8; 4], key: &str) -> CallServer {
     CallServer { id: id.to_owned(), address: IpAddr::from(address), router_key: format!("ed25519:{key}") }
@@ -17,8 +18,12 @@ fn forwarding(id: &str, address: Option<[u8; 4]>, key: Option<&str>) -> Forwardi
 /// A router whose table is `table`.
 fn router_with(table: &RoutingTable) -> (RouterState, TempDir) {
     let dir = TempDir::new("router-peers");
-    std::fs::write(dir.path().join("routes.json"), serde_json::to_vec(table).unwrap()).unwrap();
+    write(&dir, table);
     (RouterState::new(dir.path()), dir)
+}
+
+fn write(dir: &TempDir, table: &RoutingTable) {
+    std::fs::write(dir.path().join("routes.json"), serde_json::to_vec(table).unwrap()).unwrap();
 }
 
 fn at(address: &str) -> SocketAddr {
@@ -82,8 +87,8 @@ fn a_server_that_says_it_is_at_a_forwarders_address_is_no_forwarder_and_its_key_
     };
     let (router, _dir) = router_with(&table);
     assert!(forwards_here(&router, "srv_edge") && !forwards_here(&router, "srv_c"));
-    assert_eq!(forwarders_keys(&router, IpAddr::from(edge)), ["ed25519:ee"]);
-    assert_eq!(forwarders_keys(&router, IpAddr::from(liar)), Vec::<String>::new());
+    assert_eq!(Sender::now(&router, IpAddr::from(edge)), Sender::Keyed(vec!["ed25519:ee".to_owned()]));
+    assert_eq!(Sender::now(&router, IpAddr::from(liar)), Sender::Unlisted);
     assert_eq!(believed_by_address(&table), Vec::<IpAddr>::new());
 }
 
@@ -110,5 +115,52 @@ fn reads_a_table_from_before_forwarders_were_named() {
     };
     let (router, _dir) = router_with(&table);
     assert!(forwards_here(&router, "srv_edge") && !forwards_here(&router, "srv_2"));
-    assert_eq!(forwarders_keys(&router, IpAddr::from([198, 51, 100, 1])), ["ed25519:ee"]);
+}
+
+/// The three things a table can say of who sent a header, one that names `forwarding` and one from before it.
+#[test]
+fn tells_a_server_the_table_does_not_list_from_one_it_lists_with_no_key() {
+    let [keyed, keyless, elsewhere] = [1, 2, 3].map(|last| [198, 51, 100, last]);
+    let before = RoutingTable {
+        forwarders: vec![IpAddr::from(keyed), IpAddr::from(keyless)],
+        routers: vec![server("srv_edge", keyed, "ee"), server("srv_2", elsewhere, "bb")],
+        ..RoutingTable::default()
+    };
+    let named = RoutingTable {
+        forwarding: vec![
+            forwarding("srv_edge", Some(keyed), Some("ee")),
+            forwarding("srv_next", Some(keyed), Some("ff")),
+            forwarding("srv_old", Some(keyless), None),
+        ],
+        ..before.clone()
+    };
+    for (table, keys) in [(before, vec!["ed25519:ee"]), (named, vec!["ed25519:ee", "ed25519:ff"])] {
+        let keys = keys.into_iter().map(str::to_owned).collect();
+        assert_eq!(Sender::of(&table, IpAddr::from(keyed)), Sender::Keyed(keys));
+        assert_eq!(Sender::of(&table, IpAddr::from(keyless)), Sender::Keyless);
+        let unlisted = Sender::of(&table, IpAddr::from(elsewhere));
+        assert_eq!(unlisted, Sender::Unlisted, "one of the team's routers, and no forwarder");
+    }
+}
+
+/// `TableLooks.tla`: only a server listed with a key is taken from the table a change another caller reads replaces.
+#[test]
+fn waits_for_the_change_another_caller_is_reading_unless_it_knows_a_key() {
+    let edge = IpAddr::from([198, 51, 100, 1]);
+    let listed = |key| RoutingTable {
+        forwarders: vec![edge],
+        forwarding: vec![forwarding("srv_edge", Some([198, 51, 100, 1]), key)],
+        ..RoutingTable::default()
+    };
+    let keyed = Sender::Keyed(vec!["ed25519:ee".to_owned()]);
+    for (before, said) in [(RoutingTable::default(), Sender::Unlisted), (listed(None), Sender::Keyless)] {
+        let (router, dir) = router_with(&before);
+        assert_eq!(Sender::now(&router, edge), said);
+        write(&dir, &listed(Some("ee")));
+        assert_eq!(once_another_has_read(&router, || Sender::now(&router, edge)), keyed);
+    }
+    let (router, dir) = router_with(&listed(Some("ee")));
+    assert_eq!(Sender::now(&router, edge), keyed);
+    write(&dir, &RoutingTable::default());
+    assert_eq!(while_another_reads(&router, || Sender::now(&router, edge)), Some(keyed));
 }
