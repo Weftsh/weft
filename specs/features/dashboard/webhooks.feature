@@ -30,7 +30,6 @@ Feature: The dashboard: outbound webhooks
 
   Scenario: A webhook that left an event out says when, on its own row
     Given the webhook "https://hooks.example.com/full" left an event out 3 hours ago
-    And the first webhook I add is slow to be answered
     When I open the team's webhooks signed in as "octocat"
     And I add the webhook "https://hooks.example.com/full" for "deploy.succeeded"
     And I add the webhook "https://hooks.example.com/with-room" for "deploy.succeeded"

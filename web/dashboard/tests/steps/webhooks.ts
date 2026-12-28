@@ -67,24 +67,16 @@ Given("every delivery failed, saying {string}", async ({ page }, reason: string)
 Given("the webhook {string} left an event out {int} hours ago", async ({ page }, url: string, hours: number) => {
   const left_out_at = Date.now() - hours * 3_600_000;
   await page.route(/\/v1\/hooks$/, async (route) => {
-    if (route.request().method() !== "GET") return route.fallback();
+    if (route.request().method() !== "GET") {
+      // An add is answered later than a next step takes to begin: one that did not wait for it would lose its form.
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      return route.fallback();
+    }
     const response = await route.fetch();
     // Asked before anybody has signed in, it is refused.
     if (!response.ok()) return route.fulfill({ response });
     const hooks = (await response.json()) as Hook[];
     await route.fulfill({ response, json: hooks.map((hook) => (hook.url === url ? { ...hook, left_out_at } : hook)) });
-  });
-});
-
-// Longer than a next step takes to begin: one that does not wait for this add then finds its form still open.
-Given("the first webhook I add is slow to be answered", async ({ page }) => {
-  let first = true;
-  await page.route(/\/v1\/hooks$/, async (route) => {
-    if (first && route.request().method() === "POST") {
-      first = false;
-      await new Promise((resolve) => setTimeout(resolve, 500));
-    }
-    await route.fallback();
   });
 });
 
