@@ -341,9 +341,7 @@ async fn serve<S: Stores>(
         // Names are answered for as long as anything is.
         drop(stopped.send((ended, name_server)));
     };
-    weft_control_plane::serving::serve(listener, router(state), stopping).await;
-    // Beside the last answers, the other control planes are told of what they changed: this process ends only after that.
-    changes.all_told().await;
+    weft_control_plane::serving::serve_until_told(listener, router(state), stopping, &changes).await;
     if let Ok((Some(ended), _)) = how.await {
         // What runs the control plane starts it again once it ends: one that served on without the loop never was.
         anyhow::bail!("{ended}, so the control plane stops, to be started again");

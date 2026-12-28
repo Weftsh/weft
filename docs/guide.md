@@ -204,7 +204,11 @@ Second, a connected account is autoscaled (decision 0025): every half minute the
 when apps set aside more than 80% of the memory on active servers, or the apps waiting for a server do not all fit
 on the ones there are, it adds a server there, within the limit. It adds none for an app larger than a server of the
 size it makes there, which would wait beside that one too (decision 1678): that app's deploy says how much memory those
-servers have, and to lower its own or pick a larger size. It weighs load as well (decision 0093): a server running two or
+servers have, and to lower its own or pick a larger size. An app that already runs waits for a server too, once its next
+deploy needs more memory than any of your servers has left (decision 0257): the server is added, the app moves there, and
+the deploy goes live, while the version that runs goes on answering. None is added where something else than room keeps the
+app on its server, such as a custom domain that reaches it by that server's address, nor once a move of it was cancelled for
+that deploy (decision 1679): deploy the app again to try once more. It weighs load as well (decision 0093): a server running two or
 more apps is busy when they use more than 80% of its processors for three minutes running, when one of them answers
 at least twice as slowly while asked half as often again, or when their requests are rising fast enough to fill it within ten
 minutes, about the time a new server takes to take its first app. Then the busiest app (the slow one, when that is
@@ -277,7 +281,9 @@ a PROXY header naming the visitor, so that app's firewall and access log see who
 servers (above) is passed to each server serving it in turn, connection by connection, and an edge server that runs it
 answers its own turns. `weft edge` says who
 holds it; `weft edge disable` points every name back at its own server and gives the address back two minutes
-after the last of Weft's names has left it. Until then your cloud bills it, and the account cannot be disconnected. The provider then gives that address to another customer, so
+after the last of Weft's names has left it. Until then your cloud bills it, and the account cannot be disconnected. If a name still leads there ten minutes after
+you turned edge mode off, as the DNS provider has not taken Weft's change of it, the team reads why once, in its activity log
+and by mail. The provider then gives that address to another customer, so
 `weft edge disable` lists each custom domain whose A record may be it, with the record to make instead. The Servers page in the dashboard does the same.
 
 ## Deploying

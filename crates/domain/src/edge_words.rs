@@ -1,5 +1,5 @@
-//! What the activity log says of a team's edge (decision 0086): that it is on or off, who took the address and why, and
-//! that the provider did not route it.
+//! What the activity log says of a team's edge (decision 0086): that it is on or off, who took the address and why, that
+//! the provider did not route it, and that it is kept for the names that still lead there.
 
 use core::net::IpAddr;
 
@@ -74,5 +74,23 @@ pub fn turned_off(address: IpAddr) -> (String, String) {
     (
         format!("edge mode is off: {address} is given back"),
         "each app answers at its own server's address again".to_owned(),
+    )
+}
+
+/// The activity log's words for the address of an edge turned off that is kept for `names` of Weft's, whose change the DNS
+/// provider refused. They count the names and list none, as one may be of a deleted project, and say nothing of what the
+/// provider answered, which is about the operator's own account there.
+pub fn not_given_back(edge: &EdgeRecord, names: usize) -> (String, String) {
+    let (kind, address) = (edge.cloud.as_str(), edge.address);
+    let (lead, them, left) = match names {
+        1 => ("leads", "it", "the name has left it"),
+        _ => ("lead", "them", "the last of them has left it"),
+    };
+    (
+        format!("{address} is not given back yet: {names} of Weft's names still {lead} there"),
+        format!(
+            "the DNS provider has not taken Weft's change of {them}. {kind} bills the address until it is given back, two \
+             minutes after {left}. Weft goes on trying, and what the provider answered is in the control plane's log"
+        ),
     )
 }

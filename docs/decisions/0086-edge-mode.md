@@ -177,7 +177,12 @@ apex needs an A record that follows it (decision 0064). How does a team get one 
   from there, whosever it is, keeps the address, which another customer would be given with that name on it; every pass
   tries the name again. There is no limit in time, so the team's cloud bills the address for as long as the publisher
   refuses. A refused name that is listed elsewhere, or that Weft has nothing published for (its owner's own record is
-  there), holds nothing up. The last server that carried the address waits by the same rule. A control plane that
+  there), holds nothing up. The team reads so once, in its activity log and by mail, from ten minutes after edge mode was
+  turned off (`edge_kept.rs`): how many names still lead there, that the cloud bills the address until it is given back,
+  and when that is. It names none of them, as one may be of a deleted project, and says nothing of what the publisher
+  answered, which is about the operator's token and stays in the control plane's log. Ten minutes, so that a publisher's
+  short trouble mails nobody; and no second entry once the address is given back, as `weft edge` and the Servers page say
+  at any time how it stands. The last server that carried the address waits by the same rule. A control plane that
   publishes no names has none to wait for. `edge.disable` also answers each custom domain reached by address, with the
   record it needs now, as removing a server does; the CLI and the dashboard say them.
   Weft waits for no owner to change one: an address held until then could be billed for ever.

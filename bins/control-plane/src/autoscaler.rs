@@ -98,10 +98,13 @@ async fn look<S: Stores>(
 ) -> Result<LookedAfter, String> {
     let release = release(state, team);
     // The apps the last failover pass left on failed servers wait for a server, as builds placed nowhere do.
-    let stranded = state.stranded.of(team);
+    let stranded = state.without_server.stranded.of(team);
+    // So do those that the last pass of the moves loop found no server with enough memory for.
+    let still_short = state.without_server.still_short.of(team);
     let kept = state.kept_builds(team);
     let mut scaling = state.autoscaling(team);
     scaling.stranded = &stranded;
+    scaling.still_short = &still_short;
     scaling.kept = &kept;
     let again = || team_rows(state, team, cloud);
     let looked = scaling.tick_on(rows, again, |kind| state.provider(kind), &release).await;

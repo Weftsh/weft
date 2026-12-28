@@ -4,7 +4,8 @@
 //! only while the pool is as it was when it was decided.
 //!
 //! Whether the team's bucket has the builds of the apps a decision hangs on is asked here in the same way, whatever was
-//! decided (decision 0071): an app whose build is not there yet keeps no other from what could be done for it.
+//! decided (decision 0071): an app whose build is not there yet, or whose production does not read back, keeps no other from
+//! what could be done for it.
 
 use std::collections::BTreeSet;
 
@@ -61,10 +62,10 @@ where
                 pass_over(&mut pool, project, *environment, why);
                 continue;
             }
-            // With no bucket, or one nobody could read, the pool has no such app going anywhere already.
-            let hangs_on =
-                if self.bucket == Some(true) { hangs_on(&decision, &self.policy, &pool) } else { Vec::new() };
-            let ask: Vec<_> = hangs_on.into_iter().filter(|app| asked.insert(app.clone())).collect();
+            // With no bucket, or one nobody could read, the pool has no app from a folder going anywhere already, but may
+            // have one whose production does not read back: a list takes that to serve nothing.
+            let ask = hangs_on(&decision, &self.policy, &pool).into_iter();
+            let ask: Vec<_> = ask.filter(|app| asked.insert(app.clone())).collect();
             let apps: Vec<_> = ask.iter().map(|(project, environment)| (project, *environment)).collect();
             let said = self.builds().each_elsewhere(&apps).await?;
             let stay: Vec<_> = ask.iter().zip(said).filter(|(_, said)| *said != InBucket::Held).collect();

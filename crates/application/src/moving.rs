@@ -36,6 +36,11 @@ pub enum MoveError {
     /// Never "it has none": nothing is booked, and no drain ends, until it can be asked.
     #[error("whether the team's bucket holds the builds that would move cannot be told right now")]
     BucketUnread,
+    /// The same of an app whose production's row does not read back.
+    #[error(
+        "{0} cannot be moved right now: its row in `aliases` does not read back, so what it serves is not known"
+    )]
+    ProductionUnread(String),
     #[error("{app} is moving onto {server}: drain it once {app} runs there")]
     Arriving { server: String, app: String },
     #[error(
@@ -51,6 +56,11 @@ impl MoveError {
     /// Whether it says that a server's next app cannot leave it: a drain ends there, and the server takes apps again.
     pub(crate) const fn stops_a_drain(&self) -> bool {
         matches!(self, Self::FitsNowhere { .. } | Self::OnlyBuildsHere { .. } | Self::Pinned { .. })
+    }
+
+    /// Whether it says that the next app cannot leave yet, or that this cannot be told now: a drain waits, and asks again.
+    pub(crate) const fn holds_up_a_drain(&self) -> bool {
+        matches!(self, Self::BucketUnread | Self::BuildsNotInBucket { .. } | Self::ProductionUnread(_))
     }
 }
 

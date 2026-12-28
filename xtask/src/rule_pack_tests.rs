@@ -1,4 +1,7 @@
-use super::{CASES, RULES, counts_comments, files_of, mended, pinned, stems, untested, without_listed};
+use super::{
+    CASES, RULES, counts_comments, files_of, found, mended, pinned, stems, untested, version, without_listed,
+};
+use crate::temp_folder::TempFolder;
 
 fn names(list: &[&str]) -> Vec<String> {
     list.iter().map(|name| (*name).to_owned()).collect()
@@ -71,12 +74,79 @@ fn a_file_left_out_under_an_issue_is_named_once_its_rule_finds_nothing_in_it() {
 
 #[test]
 fn what_a_rule_leaves_out_for_good_is_not_looked_at() {
-    let (whole, listed) = without_listed(LISTING);
+    let (whole, listed) = without_listed(LISTING).unwrap();
     assert_eq!(listed, names(&["src/edge.rs", "src/moving.rs"]));
     assert!(whole.contains("- src/audit.rs") && whole.contains("**/*_tests.rs"), "{whole}");
     assert!(whole.contains("- pattern: $A.activity.record($$$E)"), "an entry of another list stays: {whole}");
     let no_issue = "ignores:\n  # The audit trail itself.\n  - src/audit.rs\nrule:\n  kind: x\n";
     assert!(mended(no_issue, |_, _| panic!("nothing to look at")).unwrap().is_empty());
+}
+
+/// A comment with an issue behind an entry was passed over, and so was every list on one line: nobody was told once such
+/// a file was mended.
+#[test]
+fn a_comment_with_an_issue_counts_above_an_entry_and_beside_it_in_any_layout() {
+    let cases: [(&str, &[&str], &str); 11] = [
+        ("ignores:\n  - \"a.rs\" # #1396\n  - b.rs\n", &["a.rs"], "ignores:\n  - \"\" # #1396\n  - b.rs\n"),
+        ("ignores: [\"a.rs\", 'b.rs'] # #1396\n", &["a.rs", "b.rs"], "ignores: [\"\", \"\"] # #1396\n"),
+        ("\"ignores\": [a.rs, # #1396\n  b.rs]\n", &["a.rs"], "\"ignores\": [\"\", # #1396\n  b.rs]\n"),
+        (
+            "ignores: [\n  # #1396\n  a.rs, b.rs,\n  # For good.\n  c.rs]\n",
+            &["a.rs", "b.rs"],
+            "ignores: [\n  # #1396\n  \"\", \"\",\n  # For good.\n  c.rs]\n",
+        ),
+        ("ignores:\n  # #1396\n  [a.rs]\n", &["a.rs"], "ignores:\n  # #1396\n  [\"\"]\n"),
+        // What stands beside one says nothing of the next, and takes nothing from what stands above them.
+        (
+            "ignores:\n- a.rs\n# #1\n- b.rs # Why.\n- c.rs\n",
+            &["b.rs", "c.rs"],
+            "ignores:\n- a.rs\n# #1\n- \"\" # Why.\n- \"\"\n",
+        ),
+        (
+            "ignores:\n  # Why.\n  - a.rs # #1\n  - b.rs\n",
+            &["a.rs"],
+            "ignores:\n  # Why.\n  - \"\" # #1\n  - b.rs\n",
+        ),
+        (
+            "ignores:\n  - |- # #1\n    a.rs\n  - 'b\n    c' # #2\n  - d\n",
+            &["a.rs"],
+            "ignores:\n  - \"\"\n  - 'b\n    c' # #2\n  - d\n",
+        ),
+        (
+            "ignores:\n  - \"é#.rs\" # #1\n  - \"b # #2\"\n",
+            &["é#.rs"],
+            "ignores:\n  - \"\" # #1\n  - \"b # #2\"\n",
+        ),
+        // Of the key, and of another list.
+        ("# #1\nignores: # #2\n  - a.rs\n", &[], "# #1\nignores: # #2\n  - a.rs\n"),
+        (
+            "files:\n  - a.rs # #1\nrule:\n  ignores: [b.rs] # #2\n",
+            &[],
+            "files:\n  - a.rs # #1\nrule:\n  ignores: [b.rs] # #2\n",
+        ),
+    ];
+    for (rule, left_out, asked) in cases {
+        let (whole, listed) = without_listed(rule).unwrap();
+        assert_eq!((whole.as_str(), listed), (asked, names(left_out)), "{rule}");
+    }
+}
+
+/// With ast-grep itself, so passed over where it is not installed: an entry put as `""` leaves no file out.
+#[test]
+fn a_file_under_an_issue_is_read_in_either_layout() {
+    if version("ast-grep").is_none() {
+        eprintln!("SKIPPED: ast-grep is not installed here");
+        return;
+    }
+    let folder = TempFolder::new("listed-test");
+    std::fs::write(folder.join("held.rs"), "fn f() { g(); }\n").unwrap();
+    std::fs::write(folder.join("mended.rs"), "fn f() {}\n").unwrap();
+    for ignores in ["[held.rs, mended.rs] # #1396", "\n  # #1396\n  - held.rs\n  - mended.rs"] {
+        let rule = format!("id: x\nlanguage: Rust\nrule:\n  pattern: g()\nignores: {ignores}\n");
+        let look = |whole: &str, files: &[String]| found(&folder, "ast-grep", whole, files);
+        assert_eq!(look(&rule, &names(&["held.rs"])).unwrap(), names(&[]), "it is left out: {rule}");
+        assert_eq!(mended(&rule, look).unwrap(), names(&["mended.rs"]), "{rule}");
+    }
 }
 
 /// A rule in `language` with `line` in it, on its fourth line.
@@ -101,19 +171,36 @@ fn a_place_that_counts_a_comment_is_refused() {
         // What leaves them out stands beside the place, not in it.
         "all: [{ nthChild: 1 }, { not: { any: [{ kind: line_comment }, { kind: block_comment }] } }]",
         "\"nthChild\": 1",
-        // Over several lines: it is to be written on one.
         "nthChild:\n    position: 1",
-        "nthChild: { position: 1,\n    ofRule: { not: { any: [{ kind: line_comment }, { kind: block_comment }] } } }",
+        "? nthChild\n  : 1",
+        "'nthChild':\n    1",
+        "nthChild:\n    position: 1\n    ofRule:\n      not:\n        any:\n          - kind: line_comment",
     ];
     for line in rust {
         for language in ["Rust", "rust"] {
-            let refused = counts_comments(&rule_with(language, line));
+            let refused = counts_comments(&rule_with(language, line)).unwrap();
             assert_eq!(refused.iter().map(|(at, _)| *at).collect::<Vec<_>>(), [4], "{language}: {line}");
         }
     }
     for language in ["JavaScript", "TypeScript", "Python"] {
-        assert_eq!(counts_comments(&rule_with(language, "nthChild: 2")).len(), 1, "{language}");
+        assert_eq!(counts_comments(&rule_with(language, "nthChild: 2")).unwrap().len(), 1, "{language}");
     }
+}
+
+#[test]
+fn a_place_in_what_an_anchor_names_is_refused_once_where_it_is_written() {
+    let rule = "any:\n    - &counted\n      kind: x\n      nthChild: 1\n    - has: *counted\n    - *counted\n    - nthChild: 2";
+    let refused = counts_comments(&rule_with("Rust", rule)).unwrap();
+    assert_eq!(refused.iter().map(|(line, _)| *line).collect::<Vec<_>>(), [7, 10]);
+}
+
+#[test]
+fn a_rule_that_cannot_be_read_is_an_error_with_its_file_and_line() {
+    let root = TempFolder::new("unread-rule-test");
+    std::fs::create_dir_all(root.join(RULES)).unwrap();
+    std::fs::write(root.join(RULES).join("x.yml"), "id: x\nrule: [\nkind: y\n").unwrap();
+    let said = super::places(&root).unwrap_err().to_string();
+    assert!(said.starts_with(&format!("{RULES}/x.yml: line 2: ")), "{said}");
 }
 
 /// A place below text of several lines was taken for more of that text where the text's key stands behind a `- `.
@@ -127,7 +214,7 @@ fn a_place_below_text_of_several_lines_is_refused() {
             (6, format!("any:\n    - - pattern: {opens}\n          f($A)\n        nthChild: 1")),
             (5, format!("pattern: {opens}\n    f($A)\n  nthChild: 1")),
         ] {
-            let refused = counts_comments(&rule_with("Rust", &rule));
+            let refused = counts_comments(&rule_with("Rust", &rule)).unwrap();
             let refused = refused.iter().map(|(line, _)| line - 1).collect::<Vec<_>>();
             assert_eq!(refused, [at], "{rule}");
         }
@@ -139,7 +226,7 @@ fn a_place_below_text_of_several_lines_is_refused() {
             format!("any:\n    - {opens}\n      nthChild: 1"),
             format!("note: {opens}\n    nthChild: 1"),
         ] {
-            assert_eq!(counts_comments(&rule_with("Rust", &rule)), [], "{rule}");
+            assert_eq!(counts_comments(&rule_with("Rust", &rule)).unwrap(), [], "{rule}");
         }
     }
 }
@@ -166,15 +253,27 @@ fn a_place_counted_without_the_comments_passes() {
         ("Rust", "# nthChild: 1 counts a comment."),
         ("Rust", "kind: arguments # nthChild: 1 counts a comment."),
         ("Rust", "note: |\n    With nthChild: 1 a comment is a place.\n\n    So is it with nthChild: 2."),
+        ("Rust", "pattern: \"a\n    nthChild: 1\""),
+        ("Rust", "kind: nthChild"),
+        // Over several lines too.
+        (
+            "Rust",
+            "nthChild: { position: 1,\n    ofRule: { not: { any: [{ kind: line_comment }, { kind: block_comment }] } } }",
+        ),
+        (
+            "Rust",
+            "nthChild:\n    position: 1\n    ofRule:\n      not:\n        any:\n          - kind: line_comment\n          - kind: block_comment",
+        ),
+        ("Python", "nthChild:\n    ofRule:\n      not:\n        kind: \"comment\" # Any.\n    position: 1"),
     ];
     for (language, line) in passes {
-        assert_eq!(counts_comments(&rule_with(language, line)), [], "{language}: {line}");
+        assert_eq!(counts_comments(&rule_with(language, line)).unwrap(), [], "{language}: {line}");
     }
 }
 
 #[test]
 fn a_refused_place_is_told_what_to_write_in_its_language() {
-    let told = |language, line| counts_comments(&rule_with(language, line)).remove(0).1;
+    let told = |language, line| counts_comments(&rule_with(language, line)).unwrap().remove(0).1;
     // Every way ast-grep takes for Rust.
     for rust in ["Rust", "rust", "rs", "\"Rust\"", "'rs'", "Rust # The agent's."] {
         assert_eq!(

@@ -74,9 +74,9 @@ async fn runs_shops_production(world: &mut Weft, id: String, memory_mb: u64) {
     deploy_shop(world, &id).await;
 }
 
-#[given(regex = r"^(srv_\d+) with (\d+) MB is connected$")]
+#[given(regex = r"^(srv_\d+|the server Weft made) with (\d+) MB is connected$")]
 async fn is_connected(world: &mut Weft, id: String, memory_mb: u64) {
-    join(world, &id, memory_mb).await;
+    join(world, &named(world, &id), memory_mb).await;
 }
 
 /// The server Weft made in the scenario's cloud, with more room than any other, so shop is placed there.

@@ -28,8 +28,10 @@ use crate::billing::PlanError;
 use crate::clouds::{CloudError, Clouds};
 use crate::edge_leaving::guarded;
 use crate::moving::{MoveError, Moving, says_moved};
+use crate::moving_for_memory::StillShort;
 use crate::only_builds::KeptBuilds;
 use crate::pool::{Waiting, pool_of};
+use crate::pool_grown::Grown;
 use crate::server_install::Release;
 use crate::server_upkeep::{LookedAfter, destroyed};
 
@@ -98,6 +100,9 @@ pub struct Autoscaling<'a, Sv, Cl, Q, A, Pr, D, Me, Dp, X: ?Sized, I: ?Sized, C:
     /// The apps failed servers hold for want of a server fit for them, as the last failover pass left them (decision
     /// 0177): waiting for a server, as a waiting build is.
     pub stranded: &'a [Placement],
+    /// The apps that found no server with the memory their next deploy needs, as the last pass of the moves loop left them:
+    /// waiting for one too, where a new one helps.
+    pub still_short: &'a [StillShort],
 }
 
 impl<Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C> Autoscaling<'_, Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C>
@@ -211,9 +216,10 @@ where
         let stores = (self.metrics, self.deployments);
         let did = rows.did(stores, &self.policy, &projects, &whereabouts.placements, now).await?;
         let PoolRows { made, records, recent, .. } = rows;
+        let grown = Grown { apps: self.still_short, arch: account.kind.arch() };
         let weigh = |new_server_mb| {
-            let waiting =
-                Waiting { jobs: &jobs, projects: &projects, stranded: self.stranded, new_server_mb };
+            let (stranded, grown) = (self.stranded, Some(grown));
+            let waiting = Waiting { jobs: &jobs, projects: &projects, stranded, grown, new_server_mb };
             pool_of(account.max_servers, &made, &records, &whereabouts, edge.as_ref(), waiting, now)
         };
         let mut pool = weigh(None);

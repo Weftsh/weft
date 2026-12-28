@@ -144,6 +144,8 @@ pub(crate) struct Weft {
     pub(crate) certificates: Option<Arc<weft_adapter_fakes::MemoryCertificates>>,
     /// The control plane answering DNS for its domains, and its names loop, when a scenario has them.
     pub(crate) dns: Option<crate::steps::names::Answering>,
+    /// The DNS provider that publishes Weft's names in its place, as passes the scenario makes leave it.
+    pub(crate) dns_provider: Option<Box<weft_adapter_fakes::MemoryDns>>,
     /// What the last of them was given when it asked for work.
     pub(crate) claimed: Option<weft_contracts::Claimed>,
     /// The job each of them was last given.
