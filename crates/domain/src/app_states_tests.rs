@@ -98,11 +98,12 @@ fn of_two_servers_words_on_one_deployment_takes_the_more_awake() {
 
 #[test]
 fn counts_the_room_left_by_what_placement_sets_aside() {
-    assert_eq!(Room::left(2048, 256), Room { productions: 3, previews: 7 });
-    assert_eq!(Room::left(2048, 768), Room { productions: 2, previews: 5 });
-    assert!(!Room::left(2048, 1792).full(), "a project's previews still fit");
-    assert!(Room::left(2048, 1793).full());
-    assert_eq!(Room::left(512, 768), Room { productions: 0, previews: 0 }, "more set aside than it has");
+    let room = |free_mb, productions, previews| Room { free_mb, productions, previews };
+    assert_eq!(Room::left(2048, 256), room(1792, 3, 7));
+    assert_eq!(Room::left(2048, 768), room(1280, 2, 5));
+    assert_eq!(Room::left(2048, 1792), room(256, 0, 1), "a project's previews still fit");
+    assert_eq!(Room::left(2048, 1793), room(255, 0, 0));
+    assert_eq!(Room::left(512, 768), room(0, 0, 0), "more set aside than it has");
 }
 
 #[test]

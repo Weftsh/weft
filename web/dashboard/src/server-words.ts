@@ -3,27 +3,19 @@
 
 import type { BucketKeyHeld, Domain, Move, Server, ServerDrained, ServerUndrained } from "@weft/sdk";
 
-import { fits } from "./server-apps-words.ts";
+import { fits, grouped, isFull, LEAST_APP_MB } from "./server-apps-words.ts";
 import { stamp } from "./stamp.ts";
 import { ago, iso } from "./when.ts";
-
-/** The least an app sets aside (a preview's 256 MB; production takes 512): a server with less free takes no more. */
-export const SMALLEST_APP_MB = 256;
 
 export interface Room {
   /** "1,024 MB of 2,048 MB set aside". */
   readonly text: string;
   /** How full it is, from 0 to 1, when its size is known. */
   readonly used?: number;
-  /** Not even the smallest app fits: new ones wait for another server. */
+  /** Not even an app set to the least memory fits: new ones wait for another server. */
   readonly full: boolean;
-  /** How many more fit, as the API counts them by what the server takes (decision 0097), while any do. */
+  /** What is free and which apps that is room for, as the API counts it by what the server takes, while any fit. */
   readonly fits?: string;
-}
-
-/** A whole number as it is read, "1,024", without `Intl`, as in when.ts. */
-function grouped(whole: number): string {
-  return String(whole).replace(/\B(?=(\d{3})+$)/g, ",");
 }
 
 export function roomOn(server: Server): Room | undefined {
@@ -35,10 +27,10 @@ export function roomOn(server: Server): Room | undefined {
   const used = Math.min(1, server.reserved_mb / server.memory_mb);
   const room = server.room;
   if (room) {
-    const full = room.productions === 0 && room.previews === 0;
-    return full ? { text, used, full } : { text, used, full, fits: fits(room) };
+    const full = isFull(room);
+    return full ? { text, used, full } : { text, used, full, fits: fits(room, server.labels) };
   }
-  return { text, used, full: server.memory_mb - server.reserved_mb < SMALLEST_APP_MB };
+  return { text, used, full: server.memory_mb - server.reserved_mb < LEAST_APP_MB };
 }
 
 /** When the server was last heard of: made or connected, until its agent first calls. */

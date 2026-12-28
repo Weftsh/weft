@@ -2,7 +2,10 @@
 //! agent's to the control plane, and what each deployment and server shows of it.
 
 use serde::{Deserialize, Serialize};
-use weft_domain::{OneLine, ServerApp, ServerId, ServerTls, StateCounts, Timestamp};
+use weft_domain::{
+    OneLine, PREVIEW_MEMORY_MB, PRODUCTION_MEMORY_MB, Room, ServerApp, ServerId, ServerTls, StateCounts,
+    Timestamp,
+};
 
 use crate::bounded::{First, Name};
 
@@ -150,54 +153,141 @@ impl StatesView {
     }
 }
 
-/// How many more apps a server's free memory holds, by what placement sets aside for each, of the kinds its labels let
-/// it take (decision 0097).
+/// How much of a server's memory is free, and how many more apps at Weft's own figures it holds, of the kinds its labels
+/// let it take (decision 0097).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct RoomView {
+    /// Productions of 512 MB each.
     pub productions: u64,
-    /// A project's previews, all its branches together.
+    /// A project's previews, all its branches together, at 256 MB for each project.
     pub previews: u64,
-}
-
-impl From<weft_domain::Room> for RoomView {
-    fn from(room: weft_domain::Room) -> Self {
-        Self { productions: room.productions, previews: room.previews }
-    }
+    /// What its apps leave free. Absent only from a control plane from before it said so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub free_mb: Option<u64>,
+    /// Whether its agent holds an app to the memory its project says, so that one set to less than 256 MB fits where no
+    /// other does.
+    #[serde(default)]
+    pub takes_memory: bool,
 }
 
 impl RoomView {
-    /// `room for 3 more productions or 7 more projects' previews`, or that only previews fit, or that new apps wait for
-    /// another server.
-    pub fn said(&self) -> String {
-        let productions = match self.productions {
-            1 => "1 more production".to_owned(),
-            n => format!("{n} more productions"),
+    /// Not even an app set to the least memory fits: new apps wait for another server.
+    pub fn full(&self) -> bool {
+        let fits_less = self.takes_memory && self.free_mb.is_some_and(|free| free >= Room::LEAST_MB);
+        self.productions == 0 && self.previews == 0 && !fits_less
+    }
+
+    /// `1,800 MB free: room for 3 more productions (512 MB each) or 7 more projects' previews (256 MB each)`, or what
+    /// less there is room for, on a server that carries `labels`.
+    pub fn said(&self, labels: &[String]) -> String {
+        if self.full() {
+            return "full: new apps wait for another server".to_owned();
+        }
+        let each = |count: u64, one: &str, more: &str, mb: u64| match count {
+            1 => format!("1 more {one} ({mb} MB)"),
+            n => format!("{n} more {more} ({mb} MB each)"),
         };
-        let previews = match self.previews {
-            1 => "1 more project's previews".to_owned(),
-            n => format!("{n} more projects' previews"),
-        };
-        match (self.productions, self.previews) {
-            (0, 0) => "full: new apps wait for another server".to_owned(),
-            (0, _) => format!("room for {previews}, and no production"),
+        let productions = each(self.productions, "production", "productions", PRODUCTION_MEMORY_MB);
+        let previews = each(self.previews, "project's previews", "projects' previews", PREVIEW_MEMORY_MB);
+        let room = match (self.productions, self.previews) {
+            (0, 0) => "room only for an app set to less memory".to_owned(),
+            (0, _) if labels.iter().any(|label| label == "prod") => {
+                format!("room for {previews}, and no production at {PRODUCTION_MEMORY_MB} MB")
+            }
+            (0, _) => format!("room for {previews}"),
             (_, 0) => format!("room for {productions}"),
             _ => format!("room for {productions} or {previews}"),
+        };
+        match self.free_mb {
+            Some(free) => format!("{} MB free: {room}", grouped(free)),
+            None => room,
         }
     }
+}
+
+/// `whole` as it is read: 1,800.
+fn grouped(whole: u64) -> String {
+    let digits = whole.to_string();
+    let mut said = String::new();
+    for (at, digit) in digits.chars().enumerate() {
+        if at > 0 && (digits.len() - at).is_multiple_of(3) {
+            said.push(',');
+        }
+        said.push(digit);
+    }
+    said
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// What is said of a server with `free_mb` left that carries `labels`, counted as the control plane counts it.
+    fn said(free_mb: u64, labels: &[&str], takes_memory: bool) -> String {
+        let count = |label, mb| if labels.contains(&label) { free_mb / mb } else { 0 };
+        let (productions, previews) = (count("prod", 512), count("preview", 256));
+        let labels: Vec<String> = labels.iter().map(|&label| label.to_owned()).collect();
+        RoomView { productions, previews, free_mb: Some(free_mb), takes_memory }.said(&labels)
+    }
+
+    const FULL: &str = "full: new apps wait for another server";
+    const LESS: &str = "room only for an app set to less memory";
+
     #[test]
-    fn says_how_many_more_fit_or_that_none_do() {
-        let said = |productions, previews| RoomView { productions, previews }.said();
-        assert_eq!(said(3, 7), "room for 3 more productions or 7 more projects' previews");
-        assert_eq!(said(1, 3), "room for 1 more production or 3 more projects' previews");
-        assert_eq!(said(0, 1), "room for 1 more project's previews, and no production");
-        assert_eq!(said(2, 0), "room for 2 more productions", "a server that takes no previews");
-        assert_eq!(said(0, 0), "full: new apps wait for another server");
+    fn says_what_is_free_and_which_apps_that_is_room_for() {
+        let every = |free_mb| said(free_mb, &["build", "preview", "prod"], true);
+        assert_eq!(
+            every(1800),
+            "1,800 MB free: room for 3 more productions (512 MB each) or 7 more projects' previews (256 MB each)"
+        );
+        assert_eq!(
+            every(512),
+            "512 MB free: room for 1 more production (512 MB) or 2 more projects' previews (256 MB each)"
+        );
+        for free_mb in [511, 300, 256] {
+            let previews = "room for 1 more project's previews (256 MB), and no production at 512 MB";
+            assert_eq!(every(free_mb), format!("{free_mb} MB free: {previews}"));
+        }
+        for free_mb in [255, 200, 128] {
+            assert_eq!(every(free_mb), format!("{free_mb} MB free: {LESS}"));
+        }
+        assert_eq!((every(127), every(0)), (FULL.to_owned(), FULL.to_owned()));
+        assert!(every(1_048_576).starts_with("1,048,576 MB free: room for 2048 more productions"));
+    }
+
+    #[test]
+    fn leaves_out_the_kind_a_server_does_not_take() {
+        let productions = |free_mb| said(free_mb, &["prod"], true);
+        assert_eq!(productions(1800), "1,800 MB free: room for 3 more productions (512 MB each)");
+        assert_eq!(productions(511), format!("511 MB free: {LESS}"));
+        assert_eq!(productions(128), format!("128 MB free: {LESS}"));
+        assert_eq!(productions(127), FULL);
+        let previews = |free_mb| said(free_mb, &["build", "preview"], true);
+        assert_eq!(previews(1800), "1,800 MB free: room for 7 more projects' previews (256 MB each)");
+        assert_eq!(previews(300), "300 MB free: room for 1 more project's previews (256 MB)");
+        assert_eq!(previews(200), format!("200 MB free: {LESS}"));
+    }
+
+    #[test]
+    fn a_server_whose_agent_takes_no_figures_is_full_once_weft_s_own_do_not_fit() {
+        let every = |free_mb| said(free_mb, &["preview", "prod"], false);
+        assert_eq!(
+            every(300),
+            "300 MB free: room for 1 more project's previews (256 MB), and no production at 512 MB"
+        );
+        assert_eq!((every(255), every(128)), (FULL.to_owned(), FULL.to_owned()));
+        assert_eq!(said(512, &["prod"], false), "512 MB free: room for 1 more production (512 MB)");
+        assert_eq!(said(511, &["prod"], false), FULL);
+    }
+
+    #[test]
+    fn a_control_plane_from_before_the_free_memory_is_said_makes_no_server_full_that_is_not() {
+        let said = |room: serde_json::Value| serde_json::from_value::<RoomView>(room).unwrap().said(&[]);
+        assert_eq!(
+            said(serde_json::json!({"productions": 3, "previews": 7})),
+            "room for 3 more productions (512 MB each) or 7 more projects' previews (256 MB each)"
+        );
+        assert_eq!(said(serde_json::json!({"productions": 0, "previews": 0})), FULL);
     }
 
     #[test]

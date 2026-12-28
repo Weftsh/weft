@@ -43,6 +43,9 @@ does each surface say?
   says, in the API (`room` on `servers.list`), the CLI and the dashboard, how many more productions or projects'
   previews its free memory holds, or that it is full and new apps wait for another server, and how many of the apps
   it serves run, are idle, frozen or waking (`states`).
+  Since a project says its own memory (decision 0257), what is said names the free memory and the two figures it counts
+  with, and a server is full only under 128 MB, the least an app is set to; one whose agent takes no figures is full
+  once neither of the two fits.
 
 ## Why
 
