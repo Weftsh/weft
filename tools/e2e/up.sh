@@ -207,10 +207,12 @@ next() { # The last lines: what people who use the stack by hand looked for long
   local env=""
   [ "$E" = /tmp/weft-e2e ] || env="export WEFT_E2E=$E; "
   [ "${WEFT_E2E_PROFILE:-debug}" = debug ] || env+="export WEFT_E2E_PROFILE=$WEFT_E2E_PROFILE; "
+  # After env.sh the operator's token wins over a folder, so it is taken out.
+  local as="who=\$(node $ROOT/tools/e2e/login.mjs <login>) && env -u WEFT_TOKEN WEFT_CONFIG_DIR=\$who \$W whoami"
   if [ "${WEFT_OPEN_SIGN_UP:-0}" = 1 ]; then
-    echo "A second team: \`unset WEFT_TOKEN; \$W login\` as any other login (this stack has WEFT_OPEN_SIGN_UP=1)"
+    echo "A second team: \`$as\` with any other login, and no browser (this stack has WEFT_OPEN_SIGN_UP=1). A member of the first: the same after \`\$W members add <login>\`"
   else
-    echo "A second team: WEFT_OPEN_SIGN_UP=1 before tools/e2e/up.sh or tools/factory/stack.sh up --keep-data, then \`unset WEFT_TOKEN; \$W login\` as any other login"
+    echo "A second team: WEFT_OPEN_SIGN_UP=1 before tools/e2e/up.sh or tools/factory/stack.sh up --keep-data, then \`$as\` with any other login, and no browser. A member of the first: the same after \`\$W members add <login>\`"
   fi
   echo "Next: \`${env}source $ROOT/tools/e2e/env.sh\`. To sign in to the dashboard: \`\$W members add octocat\`, then sign in as octocat, or reload the page. The database: \`psql postgres://weft@127.0.0.1:13432/postgres\`"
 }

@@ -230,7 +230,9 @@ fn keeps_no_more_servers_than_the_limit_when_many_reserve_at_once() {
         let reservations = (0..10).map(|n| {
             let stores = stores.clone();
             tokio::spawn(async move {
-                weft_ports::CloudStore::reserve(&stores, hetzner_server(n), None).await.unwrap()
+                weft_ports::CloudStore::reserve(&stores, &hetzner_allowing(3), hetzner_server(n), None)
+                    .await
+                    .unwrap()
             })
         });
         let reservations: Vec<_> = reservations.collect();
@@ -274,22 +276,20 @@ fn hetzner_server(n: usize) -> weft_domain::CloudServer {
 /// leave more servers kept than the limit that stands (`specs/tla/CloudLimit.tla`).
 #[test]
 fn a_limit_lowered_while_servers_are_reserved_is_never_passed() {
+    use weft_ports::CloudStore as _;
     run(async {
         let (stores, ()) = fresh().await;
         weft_ports::CloudStore::connect(&stores, hetzner_allowing(10)).await.unwrap();
         let reservations: Vec<_> = (0..10)
             .map(|n| {
-                let stores = stores.clone();
-                tokio::spawn(async move {
-                    weft_ports::CloudStore::reserve(&stores, hetzner_server(n), None).await
-                })
+                let (stores, account) = (stores.clone(), hetzner_allowing(10));
+                let server = hetzner_server(n);
+                tokio::spawn(async move { stores.reserve(&account, server, None).await })
             })
             .collect();
         let lowering = {
             let stores = stores.clone();
-            tokio::spawn(async move {
-                weft_ports::CloudStore::set_limit(&stores, &hetzner_allowing(10), 3, None).await
-            })
+            tokio::spawn(async move { stores.set_limit(&hetzner_allowing(10), 3, None).await })
         };
         for reservation in reservations {
             reservation.await.unwrap().unwrap();

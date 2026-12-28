@@ -6,7 +6,7 @@
 // `core::net` holds addresses alone, no sockets.
 use core::net::IpAddr;
 
-use weft_domain::{CloudAccount, CloudKind, CloudServer, MonthlyPrice, machine_name};
+use weft_domain::{CloudAccount, CloudKind, CloudServer, MonthlyPrice, ServerId, machine_name, settles_in};
 use weft_ports::{
     ActivityStore, AlertStore, Clock, CloudStore, ComputeProvider, EdgeStore, Ids, ProviderError, Sealer,
     ServerStore,
@@ -69,8 +69,8 @@ where
             let ours: Vec<_> = ours.into_iter().filter(|asked| asked.giving.looks_on()).collect();
             if !asked.leave_servers {
                 // As read beside the account as it is: connecting makes its time anew, and a leaving cut off before this
-                // would then read as one that was done. Only those the new token is checked against (the model's `Renew`).
-                for asked in ours.iter().filter(|asked| asked.made.is_some()) {
+                // would then read as one that was done (the model's `Renew`).
+                for asked in &ours {
                     self.servers.ask_address(asked).await.map_err(unavailable)?;
                 }
             }
@@ -125,7 +125,9 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
     /// Checks the token `asked` names with the provider: that it opens an account, and the one Weft's servers and
     /// `addresses` stand in. What it does not see is asked of the token it replaces: what neither sees is gone, and what the
     /// old one sees stands in another account. Where the old one answers no more, one thing seen says it is the same
-    /// account.
+    /// account. A server whose create lost its answer may yet be made in the old one's, so that neither shows it says
+    /// nothing until the call can act no more (`specs/tla/ServerLifecycle.tla`, `ConnectChecks`). Answers the servers it
+    /// checked, for the store to refuse the account where one was reserved since; none where they are left.
     pub(crate) async fn check_token(
         &self,
         provider: &impl ComputeProvider,
@@ -133,30 +135,41 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
         kind: CloudKind,
         before: Option<&CloudAccount>,
         addresses: &[EdgeAddress],
-    ) -> Result<(), CloudError> {
+    ) -> Result<Option<Vec<ServerId>>, CloudError> {
         let token = asked.token.trim();
         if asked.leave_servers {
             provider.list(token, CLOUD_TAG).await.map_err(|e| refused(kind, e))?;
-            return Ok(());
+            return Ok(None);
         }
         let mut made = self.store.servers(self.team).await?;
         made.retain(|server| server.kind == kind);
+        let checked: Vec<ServerId> = made.iter().map(|server| server.id.clone()).collect();
+        // Before either account is asked: a list read by then may miss a machine made after it.
+        let asked_at = self.clock.now();
         let mut unseen = unseen(provider, token, &made, addresses).await.map_err(|e| refused(kind, e))?;
         if unseen.is_empty() {
-            return Ok(());
+            return Ok(Some(checked));
         }
         let some_seen = unseen.len() < made.len() + addresses.len();
         let gone = match before.and_then(|account| self.token(account).ok()) {
             Some(old) => self::unseen(provider, &old, &made, addresses).await.ok(),
             None => None,
         };
+        let mut to_come = None;
         match gone {
-            Some(gone) => unseen.retain(|name| !gone.contains(name)),
+            Some(gone) => {
+                to_come = made.iter().find(|server| {
+                    let id = server.id.to_string();
+                    let may_come = server.machine.is_none() && !settles_in(server, asked_at).is_zero();
+                    may_come && unseen.contains(&id) && gone.contains(&id)
+                });
+                unseen.retain(|name| !gone.contains(name));
+            }
             None if some_seen => unseen.clear(),
             None => {}
         }
         if unseen.is_empty() {
-            return Ok(());
+            return to_come.map_or(Ok(Some(checked)), |server| Err(self.not_said_yet(server)));
         }
         Err(CloudError::AnotherAccount { kind: kind.as_str(), unseen })
     }

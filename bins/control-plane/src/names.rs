@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use weft_application::{ChallengesPass, Names, NamesError, Pass};
+use weft_application::{ChallengesPass, HeldBack, Names, NamesError, Pass};
 use weft_domain::OurDomains;
 use weft_ports::{Allowance, Clock, Dns, DnsError};
 
@@ -58,7 +58,8 @@ pub async fn publish_once<S: Stores, D: Dns>(
 
 /// Passes until the process stops: one at once, then one every `EVERY` and one whenever something changes that would
 /// move a name, here or on another control plane, at least `settle` apart, and further apart as `Pace` says. Each says
-/// in the log what it changed, and which names the publisher began refusing (once each, not every pass while it goes on).
+/// in the log what it changed, and which names the publisher began refusing, or were held back as what they hang on does
+/// not read back (once each, not every pass while it goes on).
 ///
 /// From the moment it is called, before the passes are first polled, production's name follows production, so a
 /// custom domain added from then on is told to point at it (decision 0064): a request served before the spawned task
@@ -101,6 +102,20 @@ fn say_names(pass: &Pass, refused_before: &BTreeSet<String>) {
         .for_each(|(change, error)| tracing::warn!(domain = %change.name, %error, "a name is not published"));
 }
 
+/// Says whose names `pass` held back and why, of those not in `held_before`.
+fn say_held(pass: &Pass, held_before: &BTreeSet<HeldBack>) {
+    for (row, error) in pass.held.iter().filter(|(row, _)| !held_before.contains(row)) {
+        match row {
+            HeldBack::Edge(team) => {
+                tracing::error!(%team, %error, "a team's names are left as they are in DNS");
+            }
+            HeldBack::Production(project) => {
+                tracing::error!(%project, %error, "a project's production name is left as it is in DNS");
+            }
+        }
+    }
+}
+
 /// Says why a pass failed; the next is after `wait`.
 fn say_failed(error: &NamesError, wait: Duration) {
     match error {
@@ -115,6 +130,7 @@ async fn passes<S: Stores, D: Dns>(state: AppState<S>, dns: D, private: bool, se
     // Subscribed before the first pass reads anything, so a change made during it is heard.
     let mut changed = state.changes.subscribe_all();
     let mut refused_before = BTreeSet::new();
+    let mut held_before = BTreeSet::new();
     let mut pace = Pace::new(settle, D::ALLOWANCE);
     loop {
         let pass = publish_once(&state, &dns, private).await;
@@ -126,6 +142,8 @@ async fn passes<S: Stores, D: Dns>(state: AppState<S>, dns: D, private: bool, se
                 say_challenges(&pass.challenges);
                 say_names(&pass, &refused_before);
                 refused_before = pass.refused.iter().map(|(change, _)| change.name.clone()).collect();
+                say_held(&pass, &held_before);
+                held_before = pass.held.keys().cloned().collect();
                 Some(pass)
             }
             Err(error) => {

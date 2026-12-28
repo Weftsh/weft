@@ -85,3 +85,5 @@ invalid:
   # In a macro.
   - fn f() { let read = tokio::try_join!(self.servers.placements_of(&ids), self.servers.moving())?; }
   - fn f() { let read = vec![state.servers.spreads().await?]; }
+  # The same, given a step before it is awaited (#1727).
+  - fn f() { let moving = self.moving().map_err(unavailable).await?; }

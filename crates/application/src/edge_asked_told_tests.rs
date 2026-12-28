@@ -336,9 +336,9 @@ fn an_account_is_not_connected_again_until_it_is_kept_that_it_was_not_left() {
     assert_eq!(world.settle(&world.cloud), [GIVEN]);
 }
 
-/// The provider's answer was lost, so nothing shows that the new token is of the account the address was asked of.
+/// The team was told that Weft held the account's token no more, though it was the same account (`ToldOnlyOfOneLeft`).
 #[test]
-fn an_address_without_an_id_is_told_once_its_account_is_connected_again_after_a_leaving_cut_off() {
+fn an_address_without_an_id_is_given_back_once_its_account_is_connected_again_after_a_leaving_cut_off() {
     let world = World::new(&[8192]);
     world.clock.advance(Duration::from_secs(1));
     world.cloud.lose_next_address();
@@ -347,10 +347,10 @@ fn an_address_without_an_id_is_told_once_its_account_is_connected_again_after_a_
     world.cut_a_leaving_off();
     world.clock.advance(Duration::from_secs(1));
     world.connect_same().unwrap();
-    let name = world.asked()[0].label.clone();
-    let may = format!("hetzner may hold an address Weft asked for and does not use, named {name}");
-    assert_eq!(world.settle(&world.cloud), [may]);
-    assert!(world.asked().is_empty());
+    assert!(world.settle(&world.cloud).is_empty(), "the call may still act");
+    world.clock.advance(TEN_MINUTES);
+    assert_eq!(world.settle(&world.cloud), [GIVEN]);
+    assert!(world.billed().is_empty() && world.asked().is_empty() && world.alerts().is_empty());
 }
 
 /// The new token does not see the address, which the account it would replace still holds.
@@ -394,3 +394,6 @@ fn nothing_is_told_of_an_address_while_the_store_cannot_say_which_account_is_the
     world.clouds.fail_accounts(false);
     assert_eq!(world.settle(&world.cloud), [GIVEN]);
 }
+
+#[path = "edge_asked_another_tests.rs"]
+mod another;

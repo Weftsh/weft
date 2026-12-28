@@ -73,7 +73,7 @@ impl Agent {
             return;
         }
         let keeping = Arc::clone(&self.keeping.one);
-        std::thread::spawn(move || {
+        self.beside.start(move || {
             let _one_at_a_time = keeping.lock().unwrap_or_else(PoisonError::into_inner);
             let sent = bucket.keep_file(&object, &packed, Some(&job));
             let _ = std::fs::remove_file(&packed);

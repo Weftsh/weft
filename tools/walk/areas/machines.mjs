@@ -91,7 +91,7 @@ for (const cloud of CLOUDS) {
     check(id, "no server named to remove");
     const wait = await eli.weft(["servers", "destroy", id]);
     check(wait.code !== 0, "it said the server was destroyed, with its machine still at the provider");
-    includes(wait.all, `${cloud.kind} has not said yet whether it made ${id}, so Weft cannot remove it: try again in 10 min`);
+    includes(wait.all, `${cloud.kind} has not said yet whether it made ${id}: try again in 10 min`);
     equal((await machines(cloud)).length, 1, "machines at the provider");
     await earlier(id, 11);
     await until("Weft to ask the provider what it holds", async () => (await quietly(() => eli.weft("activity"))).all.includes(id) && (await quietly(() => eli.weft(["servers", "destroy", id]))).code === 0, { timeout: 75_000, every: 3000 });
@@ -148,6 +148,23 @@ await step("one that calls in while the provider lists no such server is not for
   write("(its agent stopped, as it does when it is deleted in the console; a minute later the same command removes it)");
   await none(cloud);
 }, { timeout: 240_000 });
+await step("another account is not connected while the provider may still make a server it never answered about, and is once it can not", async () => {
+  const [cloud] = CLOUDS;
+  await next(cloud, { create: "lost" });
+  check((await eli.weft(["servers", "create", cloud.kind])).code !== 0, "it said the server was made");
+  const [[machine], [id]] = [await machines(cloud), await listed(cloud)];
+  check(machine && id, "no machine at the provider, or none that Weft lists");
+  // Neither account lists it, as before the provider gets round to making it.
+  equal((await asked(cloud, `${cloud.list}/${machine.id}`, { method: "DELETE" })).status, 200, "gone from the provider's list");
+  const connect = (name, code) => eli.weft(["clouds", "connect", cloud.kind, "--region", cloud.region, "--max-servers", "3"], { env: { [cloud.env]: name }, code });
+  includes((await connect(`${token(cloud)}-other`, 6)).all, `${cloud.kind} has not said yet whether it made ${id}: try again in 10 min`);
+  equal(await listed(cloud), [id], "the servers Weft lists there");
+  await earlier(id, 11);
+  await connect(`${token(cloud)}-other`, 0);
+  await connect(token(cloud), 0);
+  await until("its place to be free", async () => (await listed(cloud)).length === 0, { timeout: 75_000, every: 3000 });
+  await none(cloud);
+}, { timeout: 200_000 });
 await step("a dry run gives up on no server: the log says which one it would, once; switched on, it does, and a provider that refuses holds nothing up", async () => {
   const [cloud] = CLOUDS;
   const id = await make(cloud);
@@ -171,6 +188,29 @@ await step("a dry run gives up on no server: the log says which one it would, on
   for (const s of (await listed(cloud))) await quietly(() => eli.weft(["servers", "destroy", s], { code: 0 }));
   await none(cloud);
 }, { timeout: 300_000 });
+await step("the autoscaler gives up on a server that never calls in only once the activity log can say why", async () => {
+  const [cloud] = CLOUDS;
+  const psql = (sql) => quietly(() => run("psql", ["-qAt", "postgres://weft@127.0.0.1:13432/postgres", "-c", sql], { code: 0 })).then((ran) => ran.out.trim());
+  const id = await make(cloud);
+  const says = `what = 'gave up on ${id}'`;
+  const given = () => psql(`SELECT (SELECT count(*) FROM servers WHERE id = '${id}'), (SELECT count(*) FROM activity WHERE ${says})`);
+  await earlier(id, 16);
+  // The refusal is counted by a sequence, which a transaction that is undone leaves as it is.
+  await psql(`CREATE SEQUENCE walk_refused; CREATE FUNCTION walk_untold() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM nextval('walk_refused'); RAISE 'the walk refuses it'; END $$; CREATE TRIGGER walk_untold BEFORE INSERT ON activity FOR EACH ROW WHEN (NEW.${says}) EXECUTE FUNCTION walk_untold()`);
+  try {
+    await eli.weft(["clouds", "scaling", cloud.kind, "on"], { code: 0 });
+    await until("the log to refuse the entry", async () => (await psql("SELECT is_called FROM walk_refused")) === "t", { timeout: 45_000, every: 1000 });
+    equal(await given(), "0|0", "its records, and what the log says of it, while the log refuses");
+  } finally {
+    await psql("DROP TRIGGER walk_untold ON activity; DROP FUNCTION walk_untold(); DROP SEQUENCE walk_refused");
+  }
+  await until("it to be destroyed", async () => !(await listed(cloud)).includes(id), { timeout: 110_000, every: 2000 });
+  await eli.weft(["clouds", "scaling", cloud.kind, "off"], { code: 0 });
+  equal(await given(), "1|1", "its records, and what the log says of it, once the log takes entries again");
+  includes((await eli.weft("activity", { code: 0 })).out, `gave up on ${id}`, "the activity log");
+  for (const s of (await listed(cloud))) await quietly(() => eli.weft(["servers", "destroy", s], { code: 0 }));
+  await none(cloud);
+}, { timeout: 240_000 });
 await step("the autoscaler, switched on while one is removed, ends with as many machines as Weft lists", async () => {
   const [cloud] = CLOUDS;
   const id = await make(cloud);

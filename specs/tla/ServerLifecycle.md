@@ -2,24 +2,29 @@
 
 ## What it models
 
-A server Weft makes in a team's cloud account, from the reservation under the account's limit to the machine's removal
-(decision 0038): two control planes reserving, asking the provider (whose answer may be lost), recording the machine and
-crashing between any two steps; first boots that call in or never do; placement, draining, retiring, the boot deadline's
-tombstone, destroying, a person removing a server whatever phase it is in, and the account's owner deleting a machine at
-the provider; every pass listing the provider to settle lost answers. The phases it moves through equal
-`crates/domain/src/server_phase.rs`'s table (a conformance test)
+A server Weft makes in a team's cloud account (what must hold of it is in `ServerLifecycleClaims.tla`), from the
+reservation under the account's limit to the machine's removal (decision 0038): two control planes reading the account's
+token, reserving, asking the provider (whose answer may be lost), recording the machine and crashing between any two
+steps; first boots that call in or never do; placement, draining, retiring, the boot deadline's tombstone, destroying, a
+person removing a server whatever phase it is in, a person connecting another account in the account's place, in two
+steps (the servers kept are read and checked, then the account is kept), one connect at a time, and the account's owner
+deleting a machine at the provider; every pass listing the provider to settle lost answers. The phases it moves through
+equal `crates/domain/src/server_phase.rs`'s table (a conformance test)
 
 ## What was checked
 
-**Yes**, every CI run that touches a spec: every state of `ServerLifecycleMC` (18,816 of them: one team, two servers,
-two control planes, a limit of one, one crash), of `ServerLifecycleTeamsMC` (57,232: two teams with a server each,
-passes for either team) and of `ServerLifecycleAccountsMC` (1,980: a team's second account, in every mode the two may be
-set to), with liveness. Ten naive versions must break, one of them in two ways: one that frees the reservation when the
-answer is lost, one with no boot deadline, one that gives up on a silent server without the tombstone, one that never
-lists the provider, one that forgets a quiet server in no list with an app placed on it, one that keeps its place for
-ever once it is retired, one whose pass for one team settles and destroys another's servers, one that looks only at the
-account it adds servers in, one that gives up on servers in a dry run, and one where a person's removal destroys at
-once, with no tombstone and no settling, which loses an app just placed and forgets a machine that runs
+**Yes**, every CI run that touches a spec: every state of `ServerLifecycleMC` (80,544 of them: one team, two servers,
+two control planes, a limit of one, one crash), of `ServerLifecycleTeamsMC` (59,200: two teams with a server each,
+passes for either team, and no account connected in the place of another, which touches one team alone) and of
+`ServerLifecycleAccountsMC` (7,308: a team's second account, in every mode the two may be set to), with liveness.
+Thirteen naive versions must break, one of them in two ways: one that frees the reservation when the answer is lost, one
+with no boot deadline, one that gives up on a silent server without the tombstone, one that never lists the provider,
+one that forgets a quiet server in no list with an app placed on it, one that keeps its place for ever once it is
+retired, one whose pass for one team settles and destroys another's servers, one that looks only at the account it adds
+servers in, one that gives up on servers in a dry run, one that connects another account while a create is on its way,
+one that reserves a place with the token of an account replaced since, one that connects another account over a place
+reserved since it was checked, and one where a person's removal destroys at once, with no tombstone and no settling,
+which loses an app just placed and forgets a machine that runs
 
 ## What `ServerLifecycle` claims
 
@@ -34,6 +39,15 @@ once, with no tombstone and no settling, which loses an app just placed and forg
   `must-fail-crossteam` settles and destroys every team's servers against the one account its pass lists: the
   other team's reservation, whose machine runs in its own account, is freed as "not found", and its machine is
   "removed" from an account it was never in, then forgotten while still billed.
+  Another account is connected in an account's place only once no create can still make a machine there.
+  `must-fail-connects` takes a reservation that neither account shows for one never made: the machine is made after it,
+  the new account does not show it, and its reservation is freed (#1703). The token a server is made with is read a step
+  before its place is reserved, and the servers a connect checks a step before the account is kept, so each of the two
+  writes compares what was read (#1721). `must-fail-stale` reserves a place whichever account is connected by then, and
+  the machine is made in the one that was replaced. `must-fail-unchecked` keeps the account though a place was reserved
+  in the one before it since the check. In the code these are `CloudStore::reserve` and `CloudStore::connect_checked`,
+  held to it by the store's contract and, both at once, by a test on Postgres. A person who leaves the servers behind on
+  purpose (`leave_servers`) is not in the model: they are told that what still runs there is billed.
 - `NoAppLost`: a machine is only removed with no app on it. A server that never called in is given up on with a
   tombstone written only where no record exists; `must-fail-unfenced` destroys it from what it read, after its
   agent called in and took an app.

@@ -256,7 +256,8 @@ fn frees_the_place_of_a_reservation_whose_machine_was_never_made() {
         size: None,
         price: None,
     };
-    assert!(block_on(world.store.reserve(reserved.clone(), None)).unwrap() == Reserved::Kept);
+    let account = block_on(world.clouds().account(CloudKind::Hetzner)).unwrap().0;
+    assert!(block_on(world.store.reserve(&account, reserved.clone(), None)).unwrap() == Reserved::Kept);
     world.clock.advance(weft_domain::RESERVATION_SETTLES);
     let done = block_on(world.clouds().settle(&world.cloud, CloudKind::Hetzner, &[reserved], &[])).unwrap();
     assert_eq!(done, ["freed srv_half's place: hetzner never made it"]);
@@ -297,8 +298,9 @@ fn never_settles_nor_destroys_another_teams_server() {
         price: None,
     };
     let ours = block_on(world.store.accounts(&world.team)).unwrap().remove(0);
-    block_on(world.store.connect(CloudAccount { team: theirs.team.clone(), ..ours })).unwrap();
-    assert!(block_on(world.store.reserve(theirs.clone(), None)).unwrap() == Reserved::Kept);
+    let account = CloudAccount { team: theirs.team.clone(), ..ours };
+    block_on(world.store.connect(account.clone())).unwrap();
+    assert!(block_on(world.store.reserve(&account, theirs.clone(), None)).unwrap() == Reserved::Kept);
     world.clock.advance(weft_domain::RESERVATION_SETTLES);
     let done =
         block_on(world.clouds().settle(&world.cloud, CloudKind::Hetzner, std::slice::from_ref(&theirs), &[]))
@@ -390,3 +392,6 @@ fn ends_the_providers_words_once_before_saying_what_token_to_make() {
 
 #[path = "clouds_settling_tests.rs"]
 mod settling;
+
+#[path = "clouds_another_tests.rs"]
+mod another;

@@ -40,6 +40,13 @@ its own, judged against the standing the store holds, and told by its own entry.
 `a_server_stands_as_it_did_when_the_word_cannot_be_written`, `a_server_that_may_not_stand_so_tells_nobody` and
 `of_two_callers_at_once_one_alone_has_the_server_drain_and_tells` in `weft_testkit::tells_of_servers_contract`.
 
+A server given up on because its agent never called in is such a step too (`TellsOfServers::bury_telling` there), with one
+entry: from no record to a retired one, which never comes back. It is judged against the record the store holds then, which
+the agent's first call may have made. When it is due is `ServerLifecycle`'s. The same two versions are held off by
+`a_server_given_up_on_has_its_entry_right_after_it`, `a_server_has_no_record_when_the_word_cannot_be_written`,
+`a_server_that_has_a_record_is_not_given_up_on_and_tells_nobody` and
+`of_two_callers_at_once_one_alone_gives_up_on_the_server_and_tells` in `weft_testkit::tells_of_servers_contract`.
+
 An app that starts elsewhere takes a move along where one had switched it onto the failed server: two things of this
 model that go by one step, each with its entry. A control plane that did not read that move has no word for it, so the
 step is not taken, and is due still for the next pass, which reads it. A move that this release cannot read (a cause a
@@ -99,6 +106,15 @@ from any row to none. None makes a row, so none comes back. Which entry a server
 `a_server_that_is_not_forgotten_tells_nobody`,
 `of_two_callers_at_once_one_alone_changes_the_server_and_tells` and
 `of_one_that_records_and_one_that_frees_at_once_one_alone_tells` in `weft_testkit::tells_of_clouds_contract`.
+
+A team's plan that starts, lapses or has a payment declined is such a step too (`TellsOfBilling::save_billing_telling` in
+`crates/ports/src/tells_of_billing.rs`), with one entry. It is judged by its caller, who reads where the plan stands and
+saves it under the team's billing lock: the lock is what makes the read and the step one here, and the store refuses
+another team's. A plan may lapse and start again, where a thing of this model does not come back: each time is then a
+step of its own, told by its own entry. What the standing becomes is `PlanStanding`'s. A step whose entry cannot be
+written is due still when Stripe's event is handled again. The same two versions are held off by
+`a_plan_that_moves_has_its_entry_right_after_it`, `a_plan_stays_as_it_was_when_the_word_cannot_be_written` and
+`a_plan_saved_under_another_teams_lock_is_refused_and_tells_nobody` in `weft_testkit::tells_of_billing_contract`.
 
 What it does not claim: when a step is due and what its entry says, which are its caller's, and what a move's steps are,
 which is `Moves`'s, or a spread's, which is `Spreads`'s. A thing never comes back to a place it left, as a move does not;

@@ -68,7 +68,7 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
         // Connecting again (a new token, a new limit) keeps how the account is scaled, and its size unless
         // another is asked.
         let before = self.store.accounts(self.team).await?.into_iter().find(|a| a.kind == kind);
-        self.check_token(provider, asked, kind, before.as_ref(), addresses).await?;
+        let checked = self.check_token(provider, asked, kind, before.as_ref(), addresses).await?;
         // Asked again where another size was picked while this waited for the lock.
         let same = offered.kept == before.as_ref().and_then(|a| a.size.clone());
         let offered = if same { offered } else { self.offered(provider, kind, asked).await? };
@@ -83,7 +83,11 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
             price: offered.price,
             size: offered.size,
         };
-        set(kind, self.store.connect(account.clone()).await?)?;
+        let kept = match checked {
+            Some(checked) => self.store.connect_checked(account.clone(), &checked).await?,
+            None => self.store.connect(account.clone()).await?,
+        };
+        set(kind, kept)?;
         Ok(account)
     }
 
@@ -191,7 +195,9 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
         };
         // Reserved before the provider is asked, with a compare-and-set against the limit the store holds, so a
         // person and the autoscaler (or two control planes) creating at once never pass it together
-        // (`Autoscaler.tla`), nor pass a limit lowered as they reserve (`CloudLimit.tla`), nor the team's cap.
+        // (`Autoscaler.tla`), nor pass a limit lowered as they reserve (`CloudLimit.tla`), nor the team's cap. And
+        // against the account as it was read: a machine made with the token of one replaced since would be billed there
+        // with nobody told (`ServerLifecycle.tla`, `must-fail-stale`).
         let reserved = CloudServer {
             id,
             team: self.team.clone(),
@@ -202,8 +208,15 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
             size: Some(account.size().to_owned()),
             price: account.price.clone(),
         };
-        match self.store.reserve(reserved.clone(), cap).await? {
+        match self.store.reserve(&account, reserved.clone(), cap).await? {
             Reserved::Kept => {}
+            Reserved::Replaced => {
+                return Err(CloudError::Unavailable(format!(
+                    "{}'s account was connected anew or disconnected as a server was about to be made in it, so none \
+                     was made: try again",
+                    kind.as_str()
+                )));
+            }
             Reserved::AtLimit => {
                 return Err(CloudError::AtLimit { kind: kind.as_str(), limit: account.max_servers });
             }
@@ -292,7 +305,7 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
             .ok_or_else(|| CloudError::NoSuchServer(id.to_owned()))
     }
 
-    /// Why `server`, a reservation, is not removed: the provider may have made it, and may say so yet.
+    /// Why `server`, a reservation, is not removed, nor another account connected in its account's place: the provider may have made it, and may say so yet.
     pub(crate) fn not_said_yet(&self, server: &CloudServer) -> CloudError {
         let minutes = settles_in(server, self.clock.now()).as_secs().div_ceil(60).max(1);
         CloudError::NotSaidYet { kind: server.kind.as_str(), server: server.id.to_string(), minutes }
@@ -356,6 +369,11 @@ fn set(kind: CloudKind, outcome: LimitSet) -> Result<(), CloudError> {
         LimitSet::Set => Ok(()),
         LimitSet::NoAccount => Err(CloudError::NotConnected(kind.as_str())),
         LimitSet::BelowServers(running) => Err(CloudError::BelowServers { kind: kind.as_str(), running }),
+        LimitSet::ServerSince => Err(CloudError::Unavailable(format!(
+            "Weft began to make a server in {}'s account as the new token was checked, so the account is as it was: \
+             try again",
+            kind.as_str()
+        ))),
     }
 }
 

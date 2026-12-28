@@ -16,6 +16,16 @@ valid:
   - |
     #[test]
     fn t() { let dir = std::env::temp_dir().join("weft-test"); }
+  # A comment is no argument, wherever it stands (#1737).
+  - 'fn f() -> io::Result<PrivateDir> { PrivateDir::in_folder(/* where */ Path::new("/tmp"), "weft-pasta") }'
+  - |
+    fn f() -> io::Result<PrivateDir> {
+        PrivateDir::in_folder(
+            // where
+            Path::new("/tmp"),
+            "weft-pasta",
+        )
+    }
 invalid:
   # The runtime's pasta upgrade, as root.
   - |

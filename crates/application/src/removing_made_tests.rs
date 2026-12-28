@@ -79,8 +79,8 @@ fn never_forgets_a_machine_whose_id_it_was_not_told() {
         assert_eq!(
             refused,
             format!(
-                "hetzner has not said yet whether it made {}, so Weft cannot remove it: try again in 10 min, when \
-                 Weft asks hetzner what it holds",
+                "hetzner has not said yet whether it made {}: try again in 10 min, when Weft asks hetzner what it \
+                 holds",
                 row.id
             )
         );
@@ -105,7 +105,8 @@ fn frees_a_place_whose_machine_was_never_made_when_it_is_removed() {
         size: None,
         price: None,
     };
-    assert_eq!(block_on(world.clouds.reserve(row.clone(), None)), Ok(weft_ports::Reserved::Kept));
+    let account = block_on(world.clouds.accounts(&world.team)).unwrap().remove(0);
+    assert_eq!(block_on(world.clouds.reserve(&account, row.clone(), None)), Ok(weft_ports::Reserved::Kept));
     world.clock.advance(weft_domain::RESERVATION_SETTLES);
     remove(&world, &row).unwrap();
     assert!(kept(&world).is_empty());

@@ -374,6 +374,7 @@ case "$*" in *" stop") {stop} {pid} ;; *" start") {start} ;; esac
                 said = self.up(WEFT_E2E_SRV_A=server)
                 self.assertRegex(said, r"(?m)^up: ")
                 self.assertIn("WEFT_OPEN_SIGN_UP=1", said)
+                self.assertIn(f"node {self.tree}/tools/e2e/login.mjs <login>", said)
                 last = said.splitlines()[-1]
                 self.assertIn(f"source {self.tree}/tools/e2e/env.sh", last)
                 self.assertIn("$W members add octocat", last)

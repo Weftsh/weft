@@ -14,7 +14,7 @@ use crate::{Arch, CustomDomain, EnvTarget, known_to_differ};
 
 #[path = "memory_move_words.rs"]
 mod words;
-pub use words::ShortWhereItRuns;
+pub use words::{NewServerMemory, ShortWhereItRuns};
 
 /// An app whose newest waiting deploy finds too little memory on its server (`Short` in the model), which whoever asks
 /// has found out, and what it is judged by, all as it is `now`.
@@ -96,6 +96,26 @@ impl Stays {
     pub const fn whatever_the_servers(&self) -> bool {
         matches!(self, Self::TakenDown | Self::Pinned(_) | Self::OnlyBuildHere | Self::BuildUnknown)
     }
+
+    /// Whether it stays only because none of the servers there are will do, so that another one might.
+    #[must_use]
+    pub const fn for_want_of_a_server(&self) -> bool {
+        match self {
+            Self::NoRoom { .. }
+            | Self::NoOtherServer
+            | Self::OlderAgents(_)
+            | Self::RunsSpread(_)
+            | Self::OtherProcessor(_) => true,
+            Self::TakenDown
+            | Self::Pinned(_)
+            | Self::OnlyBuildHere
+            | Self::BuildUnknown
+            | Self::Draining
+            | Self::Moving { .. }
+            | Self::Cancelled { .. }
+            | Self::AwaitsMove { .. } => false,
+        }
+    }
 }
 
 /// What a server that Weft would add does for the app.
@@ -129,25 +149,8 @@ impl ShortOfMemory<'_> {
         };
         match why {
             Stays::AwaitsMove { server } if server != self.app.server => NewServer::HasOne(server),
-            Stays::NoRoom { .. }
-            | Stays::NoOtherServer
-            | Stays::OlderAgents(_)
-            | Stays::RunsSpread(_)
-            | Stays::OtherProcessor(_) => {
-                if self.would_do_on_a_new(kind) {
-                    NewServer::Helps
-                } else {
-                    NewServer::NoHelp
-                }
-            }
-            Stays::TakenDown
-            | Stays::Pinned(_)
-            | Stays::OnlyBuildHere
-            | Stays::BuildUnknown
-            | Stays::Draining
-            | Stays::Moving { .. }
-            | Stays::Cancelled { .. }
-            | Stays::AwaitsMove { .. } => NewServer::NoHelp,
+            why if why.for_want_of_a_server() && self.would_do_on_a_new(kind) => NewServer::Helps,
+            _ => NewServer::NoHelp,
         }
     }
 

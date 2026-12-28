@@ -7,7 +7,7 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { ask, check, CP, E, Failed, quietly, run, SCRATCH, sleep, TREE, until, W, weft, write } from "./lib.mjs";
 
-export const GITHUB = "http://127.0.0.1:4701";
+export const GITHUB = process.env.WALK_GITHUB ?? "http://127.0.0.1:4701";
 /** The fields of the first form on a page, or of the first with a field called `field`, as a browser would send them. */
 export function form(html, field) {
   const text = (html.match(/<form[\s\S]*?<\/form>/g) ?? []).find((one) => !field || one.includes(`name="${field}"`)) ?? "";
@@ -102,10 +102,10 @@ export class Person {
   }
   /**
    * `weft login` on their machine, confirmed in their browser and there at GitHub; answers their token, how the CLI ended and, where a team
-   * had asked them, the page that said so, answered with `which`.
+   * had asked them, the page that said so, answered with `which`. `program` is the `weft` that signs in.
    */
-  async login_({ which } = {}) {
-    const cli = await terminal(this.login);
+  async login_({ which, program } = {}) {
+    const cli = await terminal(this.login, program);
     try {
       let page = await quietly(() => this.through(cli.url));
       const asked = /\/v1\/auth\/join\b/.test(page.url) ? page.text : undefined;
@@ -113,6 +113,8 @@ export class Person {
       const { action, fields, found } = form(page.text);
       check(found && action === "/v1/auth/cli", `no "Sign the CLI in" on ${page.url}: ${page.text.slice(0, 300)}`);
       const back = await quietly(() => this.through(`${CP}${action}`, { method: "POST", body: new URLSearchParams(fields).toString(), headers: { "content-type": "application/x-www-form-urlencoded" } }));
+      // The CLI waits ten minutes for a browser that does not come back.
+      check(new URL(back.url).pathname === "/callback", `${this.login} was not sent back to the CLI, but to ${back.url}: ${back.status} ${back.text.slice(0, 300)}`);
       const code = await cli.ended;
       return { code, out: cli.said(), page: back.text, asked, token: cli.token(), config: cli.config };
     } finally {

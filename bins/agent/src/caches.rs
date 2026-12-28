@@ -122,7 +122,7 @@ impl Agent {
             .collect();
         let (data_dir, notes) = (self.config.data_dir.clone(), self.apps.notes());
         let (revisions, took) = (Arc::clone(&self.caches.revisions), Arc::clone(&self.caches.took));
-        std::thread::spawn(move || {
+        self.beside.start(move || {
             let _busy = busy;
             let mut revisions = revisions.lock().unwrap_or_else(PoisonError::into_inner);
             let took = std::mem::take(&mut *took.lock().unwrap_or_else(PoisonError::into_inner));

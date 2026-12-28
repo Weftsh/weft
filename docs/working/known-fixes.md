@@ -774,9 +774,6 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
 - A second `weft servers drain`, back the other way, moves nothing ("forwards its requests until its names point at"): an app
   takes no other move until its last one has ended, ten minutes after its names and visitors were led to the new server
   (`FORWARD_WINDOW`). Wait for that, or start afresh: `tools/factory/stack.sh down`, then `up`.
-- `weft login --no-browser`, scripted, still waits after "Sign the CLI in" on the test stack: that button goes through GitHub
-  once more (decision 0013), so the stand-in's page comes a second time. Send the same login there again. `terminal` and
-  `Person` in `tools/walk/team.mjs` do all of it.
 - `lint` was cancelled at its 15 minutes in "TLA+ specs", with an orphan `java` (#1377): a change to `tools/check-specs.sh`
   checked every model there, 16 minutes by then. They have a leg of their own now, with a runner more for each 150
   configs. One run of TLC 1.7.4 stood still for ever beside it (a lost wake-up, `StateQueue.suspendAll` in `jstack`): the
@@ -786,12 +783,12 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   (0700) and goes back to that after a `chmod`. Give it a folder of its own in `/var/tmp`, with `chown postgres`.
 - `1 bucket secret is sealed under no key this control plane holds, so it does not start`, after a row of
   `storage_connections` was copied to another team in SQL: a bucket's secret is sealed for its own team, so the copy
-  does not open. Delete the copy. Sign each team in (`WEFT_OPEN_SIGN_UP=1`, then `$W login` as another login) and
-  connect its bucket with `$W storage connect`.
+  does not open. Delete the copy. Sign each team in (`WEFT_OPEN_SIGN_UP=1`, then `node tools/e2e/login.mjs <login>`)
+  and connect its bucket with `$W storage connect`.
 - ``send `Authorization: Bearer <token>` with a valid token``, for a row put in `api_tokens` by hand: its login has no
   row in `members` for that team, or `created_at` is in seconds. It is in milliseconds, and with no
   `personal_expires_at` a token lasts 90 days from it. Better, make no row: start the stack with `WEFT_OPEN_SIGN_UP=1`,
-  then `unset WEFT_TOKEN; $W login` as another login makes a second team.
+  then `node tools/e2e/login.mjs <login>` makes a second team, with no browser (`docs/e2e/stack.md`).
 - `violates check constraint "revisions_status_check"`, when a deployment's row is to be made unreadable by hand:
   `status` takes its own words only. `UPDATE revisions SET promoted_from = 'no id' WHERE id = '...'` does it: `left out
   of a list: this release cannot read these rows` in the control plane's log. The space matters: `damaged` is a right

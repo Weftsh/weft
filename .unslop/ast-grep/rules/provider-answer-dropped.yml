@@ -11,11 +11,39 @@ files:
   - bins/control-plane/src/**/*.rs
 ignores:
   - '**/*_tests.rs'
+utils:
+  answer:
+    kind: await_expression
+    has:
+      kind: call_expression
+      has:
+        field: function
+        kind: field_expression
+        has: { field: field, regex: '^(create|destroy|create_address|route_address|delete_address)$' }
+  # The same by the name it was bound to first.
+  answer-by-name:
+    kind: identifier
+    pattern: $ASKED
+    inside:
+      stopBy: { kind: function_item }
+      follows:
+        stopBy: end
+        kind: let_declaration
+        all:
+          - has: { field: pattern, pattern: $ASKED }
+          - has: { field: value, matches: answer }
+  # The provider's answer, or that with anything done to it, through any number of steps.
+  answered:
+    any:
+      - matches: answer
+      - matches: answer-by-name
+      - kind: call_expression
+        has:
+          field: function
+          kind: field_expression
+          has: { field: value, matches: answered }
 rule:
   any:
-    - pattern: let _ = $PROVIDER.$CALL($$$ARGS).await;
-    - pattern: let _ = $PROVIDER.$CALL($$$ARGS).await.$WITH($$$MORE);
-    - pattern: $PROVIDER.$CALL($$$ARGS).await.ok()
-    - pattern: drop($PROVIDER.$CALL($$$ARGS).await)
-constraints:
-  CALL: { regex: '^(create|destroy|create_address|route_address|delete_address)$' }
+    - { pattern: let _ = $ANSWER;, has: { field: value, matches: answered } }
+    - { pattern: $ANSWER.ok(), has: { field: function, has: { field: value, matches: answered } } }
+    - { pattern: drop($ANSWER), has: { field: arguments, has: { matches: answered } } }

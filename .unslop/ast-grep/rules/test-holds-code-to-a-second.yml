@@ -21,7 +21,39 @@ utils:
     kind: call_expression
     all:
       - has: { field: function, regex: '(^|::|\.)(recv_)?timeout$' }
-      - has: { field: arguments, has: { nthChild: 1, matches: a-second-or-less } }
+      - has:
+          field: arguments
+          has:
+            nthChild: { position: 1, ofRule: { not: { any: [{ kind: line_comment }, { kind: block_comment }] } } }
+            matches: a-second-or-less
+  wait:
+    any:
+      - matches: waits-a-second-or-less
+      - { kind: await_expression, has: { matches: waits-a-second-or-less } }
+  # The same by the name it was bound to first.
+  wait-by-name:
+    kind: identifier
+    pattern: $ASKED
+    inside:
+      stopBy: { kind: function_item }
+      follows:
+        stopBy: end
+        kind: let_declaration
+        all:
+          - has: { field: pattern, pattern: $ASKED }
+          - has: { field: value, matches: wait }
+  # What a wait came to, through any number of steps after it.
+  waited:
+    any:
+      - matches: wait
+      - matches: wait-by-name
+      - kind: call_expression
+        has:
+          field: function
+          kind: field_expression
+          all:
+            - has: { field: field, regex: ^(map|map_err|inspect|inspect_err|and_then|or_else|ok)$ }
+            - has: { field: value, matches: waited }
 rule:
   # A limit of two seconds and more is most often a net around a wait for something real, and is let through.
   any:
@@ -64,9 +96,7 @@ rule:
           - has: { field: field, regex: ^(expect|unwrap)$ }
           - has:
               field: value
-              any:
-                - matches: waits-a-second-or-less
-                - { kind: await_expression, has: { matches: waits-a-second-or-less } }
+              matches: waited
   not:
     inside:
       stopBy: end

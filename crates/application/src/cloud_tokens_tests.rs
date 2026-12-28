@@ -27,6 +27,12 @@ impl World {
         block_on(self.edge().connect(provider, CloudKind::Hetzner, asked)).map(|_| ())
     }
 
+    fn ask_for_one(&self) -> Result<(), CloudError> {
+        let edge = self.edge();
+        let (clouds, release) = (edge.cloud(), test_release());
+        block_on(clouds.create_server(&self.cloud, CloudKind::Hetzner, &release, None)).map(|_| ())
+    }
+
     fn token_kept(&self) -> String {
         block_on(self.edge().cloud().account(CloudKind::Hetzner)).unwrap().1
     }
@@ -165,4 +171,60 @@ fn a_server_it_sees_does_not_speak_for_one_that_stands_in_the_account_before() {
     block_on(world.edge().cloud().create_server(&other, CloudKind::Hetzner, &test_release(), None)).unwrap();
     let back = world.connect_again(&both, &asked("provider-token"));
     assert_eq!(back, unseen(&[world.id(1).as_str()]), "that one's machine is billed in the other account");
+}
+
+/// A server asked for whose answer was lost, and which no list of the account shows yet.
+fn unlisted() -> (World, String) {
+    let world = World::new(&[]);
+    world.cloud.lose_next_answer();
+    world.ask_for_one().unwrap_err();
+    let name = block_on(world.cloud.list("provider-token", "weft")).unwrap().remove(0).name;
+    world.cloud.leave_out_of_lists(&name, u32::MAX);
+    (world, name)
+}
+
+/// Neither account showed the machine, which was taken for proof that there was none while the call could still make it:
+/// the next look then freed its place, and it was billed in the first account with nobody told (#1703).
+#[test]
+fn refuses_another_account_while_a_server_asked_for_may_still_be_made_in_this_one() {
+    let ((world, name), other) = (unlisted(), another());
+    let both = CloudAccounts(vec![&world.cloud, &other]);
+    world.clock.advance(Duration::from_secs(4 * 60));
+    let waits = |minutes| {
+        Err(CloudError::NotSaidYet { kind: "hetzner", server: world.made()[0].id.to_string(), minutes })
+    };
+    let account = || block_on(world.edge().cloud().account(CloudKind::Hetzner)).unwrap();
+    let before = account();
+    assert_eq!(world.connect_again(&both, &asked("other-token")), waits(6));
+    assert_eq!(account(), before, "the account stays as it was");
+    // It is there after all, and stands in the account before.
+    world.cloud.leave_out_of_lists(&name, 0);
+    assert_eq!(world.connect_again(&both, &asked("other-token")), unseen(&[world.made()[0].id.as_str()]));
+    world.cloud.leave_out_of_lists(&name, u32::MAX);
+    world.clock.advance(Duration::from_secs(6 * 60));
+    world.connect_again(&both, &asked("other-token")).unwrap();
+    assert_eq!(world.token_kept(), "other-token", "the call can act no more, and neither shows it");
+}
+
+#[test]
+fn a_server_that_may_still_be_made_keeps_nobody_who_leaves_it_in_the_account() {
+    let ((world, _), other) = (unlisted(), another());
+    let left = AccountAsked { leave_servers: true, ..asked("other-token") };
+    world.connect_again(&other, &left).unwrap();
+    assert_eq!(world.token_kept(), "other-token");
+}
+
+/// The old token shows nothing, so what the new one sees speaks for the rest, as for any server.
+#[test]
+fn a_new_token_is_taken_beside_a_server_that_may_still_be_made_once_the_old_one_ran_out() {
+    let world = World::new(&[4096]);
+    world.cloud.lose_next_answer();
+    world.ask_for_one().unwrap_err();
+    let machines = block_on(world.cloud.list("provider-token", "weft")).unwrap();
+    let seen = weft_domain::machine_name(&world.id(0));
+    let lost = machines.into_iter().find(|machine| machine.name != seen).unwrap().name;
+    world.cloud.leave_out_of_lists(&lost, u32::MAX);
+    world.cloud.renew_token("new-token");
+    world.connect_again(&world.cloud, &asked("new-token")).unwrap();
+    assert_eq!(world.token_kept(), "new-token");
 }

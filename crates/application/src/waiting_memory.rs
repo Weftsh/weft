@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use weft_domain::memory_moves::ShortWhereItRuns;
+use weft_domain::memory_moves::{NewServerMemory, ShortWhereItRuns};
 use weft_domain::{
     AppMemory, Job, Move, NoPlacement, NotHanded, ProjectId, Revision, RevisionId, Say, Timestamp,
 };
@@ -33,6 +33,22 @@ impl WhereTo {
     /// for it. None once a server has it, whatever its project says since.
     pub fn no_room_for(&self, queue: &Queue, deploy: &Revision) -> Option<NoPlacement> {
         queue.waiting_for(&deploy.id).and_then(|job| self.no_room_of(job))
+    }
+
+    /// Why no server can take `deploy` now (`nowhere_for`), in the words it shows (`nowhere_in_words`).
+    pub fn nowhere_said(&self, deploy: &Revision, new: Option<NewServerMemory>) -> Option<String> {
+        let why = self.nowhere_for(deploy)?;
+        Some(self.nowhere_in_words(&(deploy.project.clone(), deploy.environment), &why, new))
+    }
+
+    /// `why` no server can take `app`, which runs nowhere, in the words its deploys show: that it is too large for the
+    /// servers Weft makes as well, where it waits for memory and one of those has what `new` says.
+    pub fn nowhere_in_words(&self, app: &App, why: &NoPlacement, new: Option<NewServerMemory>) -> String {
+        let too_large = || {
+            let need_mb = self.figures.need(app).memory_mb;
+            new.filter(|_| why.for_want_of_memory())?.too_little_for(self.names.get(&app.0)?, app.1, need_mb)
+        };
+        too_large().unwrap_or_else(|| why.to_string())
     }
 
     /// The deploys of `queue` that wait for memory.

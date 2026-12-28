@@ -27,9 +27,6 @@ ignores:
   # #1400
   - crates/application/src/autoscaling.rs
   #
-  # #1404
-  - crates/application/src/billing_stripe.rs
-  #
 rule:
   any:
     - pattern: $A.activity.record($$$E)

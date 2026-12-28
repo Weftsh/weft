@@ -17,6 +17,7 @@ mod apps;
 mod archive;
 mod archive_open;
 mod archive_pack;
+mod beside;
 mod bucket_watch;
 mod build_cache;
 mod build_hooks;
@@ -88,6 +89,7 @@ use weft_contracts::{ApiError, RoutingTable};
 use weft_ports::{CommandRunner, ImageBuilder, Runtime, Source};
 
 use crate::apps::Apps;
+pub use crate::beside::Beside;
 use crate::client::Client;
 pub use crate::config::Config;
 use crate::crons::Crons;
@@ -147,6 +149,8 @@ pub struct Agent {
     buckets: shelf::Opener,
     /// Builds sent to the team's bucket, one at a time, and those it has not taken yet (`keeping`).
     keeping: keeping::Keeping,
+    /// The threads it started and goes on without (`beside`).
+    beside: Beside,
     /// The releases this agent takes and goes back between (decision 0069).
     releases: Releases,
     /// Which apps answered before the release it runs, and which stopped since (decision 0069).
@@ -238,6 +242,7 @@ impl Agent {
             shipping,
             buckets,
             keeping,
+            beside: Beside::default(),
             releases,
             answers,
             images: None,

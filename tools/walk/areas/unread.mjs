@@ -2,12 +2,13 @@
 // going back a release, and costs the one project that has it. And how much of a thing one project may hold.
 // Covers: crates/adapters/postgres/src/{rows,trouble,projects,projects_fields,room} bins/control-plane/src/left_behind
 // Covers: crates/application/src/{builds_figures,builds_unbuilt,live_apps} crates/adapters/postgres/src/figures
+// Covers: crates/application/src/{names,names_held,names_recorded}
 // Covers: crates/domain/src/{stored_text,access,firewall} crates/contracts/src/bounded crates/ports/src/bounded
-import { address, api, area, built, check, deploy, done, equal, includes, lacks, quietly, repo, run, step, until, visit, weft, write } from "../lib.mjs";
+import { TREE, address, api, area, built, check, deploy, done, equal, includes, lacks, quietly, repo, run, step, until, visit, weft, write } from "../lib.mjs";
 
 area("unread", "What this release cannot read, and how much a project may hold");
 const sql = (words) => quietly(() => run("psql", ["-qAt", "postgres://weft@127.0.0.1:13432/postgres", "-c", words], { code: 0 })).then((ran) => ran.out.trim());
-const [ONE, WELL] = ["unone", "unwell"];
+const [ONE, WELL, NEW] = ["unone", "unwell", "unnew"];
 const hosts = {};
 const answers = (name, status) => until(`${name} to be answered ${status}`, async () => (await visit(hosts[name], "/")).status === status, { timeout: 30_000 });
 const listed = async () => (await weft("projects list", { code: 0, short: (text) => text.split("\n").filter((l) => /^un/.test(l)).join("\n") })).out;
@@ -91,6 +92,26 @@ await step("a deploy of an app on the move whose production nobody can read wait
     await sql(`DROP TRIGGER IF EXISTS un_moves ON jobs; DROP FUNCTION IF EXISTS un_moves(); UPDATE aliases SET current = '${was}' WHERE project = '${id}'; DELETE FROM moves WHERE id = 'mov_un'`);
   }
   await built(ONE, { id: waits });
+});
+await step("a production nobody can read keeps its name in DNS, and a new project gets one", async () => {
+  const resolve = (name) => run("node", [`${TREE}/tools/e2e/resolve.mjs`, hosts[name]]);
+  const id = await sql(`SELECT id FROM projects WHERE name = '${ONE}'`);
+  const was = await sql(`SELECT current FROM aliases WHERE project = '${id}'`);
+  await until("its name to be in DNS", async () => (await resolve(ONE)).code === 0);
+  await sql(`UPDATE aliases SET current = 'no id' WHERE project = '${id}'`);
+  try {
+    await repo(NEW, { "index.html": `<h1>${NEW}</h1>\n` });
+    await weft(`projects create ${NEW} --repo acme/${NEW}`, { code: 0 });
+    await deploy(NEW);
+    hosts[NEW] = await address(NEW);
+    await until("the new project's name to be in DNS", async () => (await resolve(NEW)).code === 0);
+    equal((await resolve(ONE)).code, 0, "looking up the name of the one nobody can read");
+  } finally {
+    await sql(`UPDATE aliases SET current = '${was}' WHERE project = '${id}'`);
+  }
+  await answers(ONE, 200);
+  await weft(`projects delete ${NEW}`, { code: 0 });
+  await until("the deleted project's name to leave DNS", async () => (await resolve(NEW)).code !== 0, { timeout: 40_000 });
 });
 await step("a project whose record says nothing of where its code is, is left out of the list and named to the operator", async () => {
   const was = await sql(`SELECT repo FROM projects WHERE name = '${ONE}'`);

@@ -29,3 +29,32 @@ Feature: No server is added for an app that a new server could not hold
     Then it prints "autoscaler: added srv_"
     And it prints "apps waiting for a server need 2048 MB"
     And the cloud holds 1 server of Weft's
+
+  Scenario: A new app larger than the servers Weft makes says so, with their size, wherever its deploy waits
+    Given a server with 1024 MB is connected
+    And the server took its next job
+    And I ran `weft clouds connect hetzner --region fsn1 --max-servers 3` with the hetzner token "provider-token"
+    And shop's production is set to 8192 MB
+    # No server of that size has said what it has, so the dry run goes by what the provider lists, and a list asks nobody.
+    When I run `weft deploy shop --dry-run`
+    Then it prints "shop needs 8192 MB, and the servers Weft makes in this account have about 3584 MB: lower its memory, or pick a larger size"
+    Given I ran `weft deploy shop`
+    Then `weft deployments list shop` says "8192 MB free (the most free is 1024 MB)"
+    Given I ran `weft servers create hetzner`
+    And the server Weft made with 3900 MB calls in, its agent one that takes an app's memory
+    Then `weft deployments list shop` says "shop needs 8192 MB, and the servers Weft makes in this account have 3900 MB: lower its memory, or pick a larger size"
+    When I run `weft deploy shop --dry-run`
+    Then it prints "shop needs 8192 MB, and the servers Weft makes in this account have 3900 MB: lower its memory, or pick a larger size"
+
+  Scenario: So does an app that runs, whose next deploy needs more than those servers have
+    Given the repository acme/shop is an app that answers "hello"
+    And srv_1 with 1024 MB runs shop's production
+    And I ran `weft clouds connect hetzner --region fsn1 --max-servers 3` with the hetzner token "provider-token"
+    And I ran `weft servers create hetzner`
+    And the server Weft made with 3900 MB calls in, its agent one that takes an app's memory
+    And shop's production is set to 8192 MB
+    When I run `weft deploy shop --dry-run`
+    Then it prints "shop needs 8192 MB, and the servers Weft makes in this account have 3900 MB: lower its memory, or pick a larger size"
+    Given I ran `weft deploy shop`
+    Then `weft deployments list shop` says "shop needs 8192 MB, and the servers Weft makes in this account have 3900 MB: lower its memory, or pick a larger size"
+    And shop's production is still served by srv_1

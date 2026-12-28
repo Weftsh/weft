@@ -198,6 +198,19 @@ pub enum NoPlacement {
     NotEnoughWhereItRuns(ShortWhereItRuns),
 }
 
+impl NoPlacement {
+    /// Whether a new app waits because no server that could take it has the memory it needs.
+    #[must_use]
+    pub const fn for_want_of_memory(&self) -> bool {
+        matches!(
+            self,
+            Self::NotEnoughMemory { .. }
+                | Self::NotEnoughOnOlderAgents { .. }
+                | Self::NotEnoughOnEither { .. }
+        )
+    }
+}
+
 /// What a server is doing as a new app looks for one, in the order a new app goes to them (decision 0247).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Work {

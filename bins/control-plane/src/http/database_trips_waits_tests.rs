@@ -75,9 +75,9 @@ async fn who_is_at_work_is_read_in_as_many_trips_however_many_deploys_wait_as_wh
     assert_eq!(trips(of_all), [none_waits; 3], "{of_all:?}");
 }
 
-/// Who has the say over the apps' memory is one trip more, and what becomes of the app four, however many of its deploys
-/// wait for it: the team's bucket, the moves of it that were cancelled, and, with no bucket, its deployments and which of
-/// them is live. None is made while no deploy waits for memory.
+/// Who has the say over the apps' memory is one trip more, the team's cloud accounts another, and what becomes of the app
+/// four, however many of its deploys wait for it: the team's bucket, the moves of it that were cancelled, and, with no
+/// bucket, its deployments and which of them is live. None is made while no deploy waits for memory.
 #[tokio::test]
 async fn what_a_deploy_that_waits_for_memory_says_is_read_only_when_one_does() {
     let database = new_database("waits_memory").await;
@@ -102,5 +102,44 @@ async fn what_a_deploy_that_waits_for_memory_says_is_read_only_when_one_does() {
     let words = "shop needs 2048 MB, and srv_1, where it runs, has room for 1200 MB, and no other server takes it: lower its memory, or connect a server";
     let waits: Vec<_> = list.as_array().unwrap().iter().map(|deploy| deploy["waits"].as_str()).collect();
     assert_eq!(waits, [Some(words), Some(words), None], "{list}");
-    assert_eq!(short.trips.len(), fits.trips.len() + 1 + 4, "{fits:?}\n{short:?}");
+    assert_eq!(short.trips.len(), fits.trips.len() + 1 + 1 + 4, "{fits:?}\n{short:?}");
+}
+
+/// How large a server is that Weft would add is two trips, the team's cloud accounts and the servers made there, however
+/// many new apps wait for memory; one where no account is scaled; and none while no app does.
+#[tokio::test]
+async fn how_large_a_new_server_is_is_read_once_and_only_when_an_app_waits_for_memory() {
+    let database = new_database("waits_too_large").await;
+    let app = router(plane(&database).await);
+    let hello = json!({"server": "srv_1", "memory_mb": 1200, "takes_memory": true});
+    ask(&app, Method::POST, "/v1/agent/claim", Some(hello)).await;
+    let connect =
+        json!({"provider": "hetzner", "region": "fra1", "max_servers": "3", "token": "provider-token"});
+    ask(&app, Method::POST, "/v1/clouds", Some(connect)).await;
+    let made = ask(&app, Method::POST, "/v1/clouds/hetzner/servers", None).await;
+    let hello = json!({"server": made["id"], "memory_mb": 1900, "takes_memory": true});
+    ask(&app, Method::POST, "/v1/agent/claim", Some(hello)).await;
+    for name in ["shop", "blog", "docs"] {
+        let project = json!({"name": name, "repo": format!("acme/{name}")});
+        ask(&app, Method::POST, "/v1/projects", Some(project)).await;
+        ask(&app, Method::POST, &format!("/v1/projects/{name}/deployments"), None).await;
+    }
+    let (_, fits) = read(&database, "/v1/projects").await;
+    let mut more = Vec::new();
+    for (statement, too_large) in [
+        ("UPDATE projects SET memory_production_mb = 2048 WHERE name = 'shop'", 1),
+        ("UPDATE projects SET memory_production_mb = 2048", 3),
+        ("UPDATE team_cloud_accounts SET scaling = 'off'", 0),
+    ] {
+        run(&database, statement).await;
+        let (projects, made) = read(&database, "/v1/projects").await;
+        let says = |project: &&Value| {
+            let waits = project["newest"]["waits"].as_str().unwrap_or_default();
+            waits.contains("needs 2048 MB, and the servers Weft makes in this account have 1900 MB")
+        };
+        let said = projects.as_array().unwrap().iter().filter(says).count();
+        assert_eq!(said, too_large, "{statement}: {projects}");
+        more.push(made.trips.len() - fits.trips.len());
+    }
+    assert_eq!(more, [2, 2, 1], "{fits:?}");
 }
