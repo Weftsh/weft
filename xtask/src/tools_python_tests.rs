@@ -164,10 +164,27 @@ fn refuses_runtime_unions_dataclass_and_utc() {
 
 const POSTPONED: &str = "from __future__ import annotations\n";
 
+/// What is said of each text, a file of its own, by one run of the checker: starting python3 takes a Mac a second.
+fn found_in_each(texts: &[String]) -> Vec<Vec<String>> {
+    let root = TempFolder::new("tools-python");
+    std::fs::create_dir_all(root.join("tools")).unwrap();
+    for (number, text) in texts.iter().enumerate() {
+        std::fs::write(root.join(format!("tools/{number:02}.py")), text).unwrap();
+    }
+    let found = shape(&root);
+    let of = |number| {
+        let file = format!("tools/{number:02}.py:");
+        found.iter().filter_map(|line| line.strip_prefix(&file)).map(str::to_owned).collect()
+    };
+    let each: Vec<Vec<String>> = (0..texts.len()).map(of).collect();
+    assert_eq!(each.iter().flatten().count(), found.len(), "of no file: {found:?}");
+    each
+}
+
 /// Each of these raises `TypeError` on CPython 3.9.25, also under the `__future__` import (#1591).
 #[test]
 fn refuses_a_union_wherever_39_evaluates_it() {
-    for text in [
+    let texts = [
         "A: TypeAlias = str | None",
         "Rows = list[str | None]",
         "cast(int | str, x)",
@@ -179,14 +196,13 @@ fn refuses_a_union_wherever_39_evaluates_it() {
         "isinstance(x, Mine | Other)",
         // Once a line, however many unions it holds.
         "Rows = dict[int | str | None, str | None]",
-    ] {
-        let line = text.lines().count();
-        for (before, line) in [("", line), (POSTPONED, line + 1)] {
-            let root = root_with("tools/a.py", &format!("{before}{text}\n"));
-            let found = shape(&root);
-            assert_eq!(found.len(), 1, "{before}{text}: {found:?}");
-            assert!(found[0].starts_with(&format!("tools/a.py:{line}: ")), "{before}{text}: {found:?}");
-            assert!(found[0].contains("a Mac's Python is 3.9: use "), "{before}{text}: {found:?}");
+    ];
+    for before in ["", POSTPONED] {
+        let files = texts.map(|text| format!("{before}{text}\n"));
+        for (text, found) in files.iter().zip(found_in_each(&files)) {
+            assert_eq!(found.len(), 1, "{text}: {found:?}");
+            assert!(found[0].starts_with(&format!("{}: ", text.lines().count())), "{text}: {found:?}");
+            assert!(found[0].contains("a Mac's Python is 3.9: use "), "{text}: {found:?}");
         }
     }
 }
@@ -194,30 +210,34 @@ fn refuses_a_union_wherever_39_evaluates_it() {
 /// An annotation is evaluated in a signature and in a module's or class's own body, once a line, and names its own way out.
 #[test]
 fn refuses_a_union_in_an_annotation_39_evaluates() {
-    for text in [
+    let texts = [
         "def f(a: int | str, *b: str | None) -> int | str | None: pass\n",
         "a: Mine | Other = 1\n",
         "def f():\n  class K:\n    a: int | None = None\n",
         "def f():\n  def g(a: int | None): pass\n",
-    ] {
-        refuses("tools/a.py", text, "add `from __future__ import annotations`");
-        allows("tools/a.py", &format!("{POSTPONED}{text}"));
+    ];
+    for (text, found) in texts.iter().zip(found_in_each(&texts.map(str::to_owned))) {
+        assert_eq!(found.len(), 1, "{text}: {found:?}");
+        assert!(found[0].contains("add `from __future__ import annotations`"), "{text}: {found:?}");
     }
+    let found = found_in_each(&texts.map(|text| format!("{POSTPONED}{text}")));
+    assert!(found.iter().all(Vec::is_empty), "{found:?}");
 }
 
 /// What 3.9 runs: integers and flags, a string, and a function local's annotation, which it never evaluates.
 #[test]
 fn passes_what_only_looks_like_an_evaluated_union() {
-    for text in [
+    let texts = [
         "x = 1 | 2\n",
         "flags = re.M | re.S\n",
         "cast(\"int | str\", x)\n",
         "def f():\n    x: int | None = None\n",
         "def f():\n  if x:\n    y: list[int | None] = []\n",
         "class K:\n  def f(self):\n    self.a: int | None = 1\n",
-    ] {
-        allows("tools/a.py", text);
-        allows("tools/a.py", &format!("{POSTPONED}{text}"));
+    ];
+    for before in ["", POSTPONED] {
+        let found = found_in_each(&texts.map(|text| format!("{before}{text}")));
+        assert!(found.iter().all(Vec::is_empty), "{before}: {found:?}");
     }
 }
 
