@@ -51,6 +51,16 @@ as it moves, with one entry for the team it leaves, or none where that project n
 `a_domain_stays_where_it_was_when_the_word_cannot_be_written`, `a_domain_that_does_not_move_writes_nothing` and
 `of_two_teams_at_once_one_alone_gets_the_domain_and_one_entry_is_written` in `weft_testkit::tells_of_domains_contract`.
 
+A choice of who holds a team's edge address and who stands by, and edge mode turned off, are such steps too
+(`TellsOfEdges` in `crates/ports/src/tells_of_edges.rs`), each with one entry and judged against the revision of the
+edge that was read. An address may come back to a server it left, where a thing of this model does not: the revision
+never does while the team keeps the edge, so each time is a step of its own, told by its own entry. Who holds the
+address is `EdgeAddress`'s, and what a look goes by `EdgeLooks`'s. The same two versions are held off by
+`a_choice_has_its_entry_right_after_it`, `an_end_has_its_entry_right_after_it`,
+`a_choice_that_is_refused_writes_nothing`, `an_end_that_is_refused_writes_nothing`,
+`of_two_callers_at_once_one_alone_changes_the_edge_and_tells` and
+`leaves_the_edge_as_it_was_when_the_word_cannot_be_written` in `weft_testkit::tells_of_edges_contract`.
+
 What it does not claim: when a step is due and what its entry says, which are its caller's, and what a move's steps are,
 which is `Moves`'s, or a spread's, which is `Spreads`'s. A thing never comes back to a place it left, as a move does not;
 a server that goes offline again is `ServerOffline`'s. An entry no store can ever write is not modelled: it would hold its
