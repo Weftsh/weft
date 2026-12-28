@@ -165,6 +165,17 @@ fn refuses_a_secret_read_outside_an_environment() {
     assert_eq!(said("deploy.yml", &workflow(public)), "");
 }
 
+#[test]
+fn takes_no_line_of_a_step_for_the_jobs_environment() {
+    for step in [
+        "      - run: |\n          environment: release\n",
+        "      - uses: actions/github-script@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v7.0.1\n        with:\n          environment: release\n",
+    ] {
+        let text = workflow(&format!("    steps:\n{step}        env:\n          T: ${{{{ secrets.T }}}}\n"));
+        assert!(said("release.yml", &text).contains("with no `environment:`"), "{step}");
+    }
+}
+
 const WARM: &str = include_str!("../../.github/workflows/warm.yml");
 
 /// warm.yml with `step` as the first step of its job `job`.
