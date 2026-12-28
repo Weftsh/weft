@@ -68,6 +68,7 @@ await step("a deploy built ahead on the team's build server runs its release com
   await sleep(25_000);
   await repo("ah-rel", files("rel v1", { Procfile: "web: node server.js\nrelease: echo RELEASE RAN\n" }));
   await ivo.weft("projects create ah-rel --repo acme/ah-rel", { code: 0 });
+  const hook = /whook_\w+/.exec((await ivo.weft(["webhooks", "create", "--url", "https://hooks.walk.example/ahead", "--event", "deploy.started", "--event", "deploy.succeeded", "--event", "deploy.failed"], { code: 0 })).out)[0];
   const one = await deploy("ah-rel", [], mine());
   await answers(live, "ah-rel", "rel v1");
   includes(builds.said(), `${one.id}}: succeeded`, "what the build server's agent did");
@@ -75,6 +76,9 @@ await step("a deploy built ahead on the team's build server runs its release com
   await until("the release's word in the deployment's log", async () => ran(await log()) > 0);
   await sleep(2000);
   equal(ran(await log()), 1, "times the release ran");
+  const told = (await quietly(() => ivo.weft(["--json", "webhooks", "deliveries", hook], { code: 0 }))).json().map((d) => d.event).sort();
+  equal(told, ["deploy.started", "deploy.succeeded"], "what the team's webhook is told of it, each once");
+  await quietly(() => ivo.weft(["webhooks", "delete", hook], { code: 0 }));
   write("one release, and the app's own server took the build from the bucket");
 }, { timeout: 250_000 });
 await step("rolled back on that server once its build is gone, a deployment comes back from the bucket and is not released again", async () => {

@@ -9,17 +9,15 @@ use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use weft_adapter_fakes::{CannedProbe, ManualClock, MemoryWebhookPoster, RecordingControlPlaneLog};
 use weft_application::BuildPolicy;
-use weft_domain::{
-    AgentReport, ServerHygiene, ServerId, ServerLabel, TeamId, Timestamp, UnattendedStanding,
-    WebhookEventType,
-};
-use weft_ports::{Clock, DeploymentStore, HygieneStore, ServerStore};
+use weft_domain::{ServerHygiene, ServerId, TeamId, Timestamp, UnattendedStanding, WebhookEventType};
+use weft_ports::{Clock, DeploymentStore, HygieneStore};
 
 use super::tests::{State, agent, authed, state};
 use crate::posthog_logs::send_on;
 use crate::telemetry::subscriber;
 
-const POLICY: BuildPolicy = BuildPolicy { lease: Duration::from_secs(30), max_attempts: 2, max_renewals: 2 };
+pub(super) const POLICY: BuildPolicy =
+    BuildPolicy { lease: Duration::from_secs(30), max_attempts: 2, max_renewals: 2 };
 
 /// A project called shop with a deploy waiting, and a webhook told of everything deploys do.
 async fn shop() -> (Router, State, Arc<ManualClock>) {
@@ -46,7 +44,7 @@ async fn claimed(app: &Router, server: &str) -> Option<String> {
     claimed["job"]["id"].as_str().map(str::to_owned)
 }
 
-async fn report(app: &Router, job: &str, server: &str, succeeded: bool) -> StatusCode {
+pub(super) async fn report(app: &Router, job: &str, server: &str, succeeded: bool) -> StatusCode {
     let body = json!({"server": server, "succeeded": succeeded});
     agent(app, &format!("/v1/agent/jobs/{job}/report"), body).await.0
 }
@@ -147,30 +145,6 @@ async fn a_deploy_left_ready_as_the_control_plane_stopped_is_told_succeeded_once
     }
     assert_eq!(report(&app, &job, "srv_1", true).await, StatusCode::OK, "its server was there after all");
     assert_eq!(told(&app).await, ["deploy.started", "deploy.succeeded"]);
-}
-
-/// A deploy built ahead ends with its prebuild when that fails, and its own job is never handed out (decision 0094).
-#[tokio::test]
-async fn a_deploy_whose_prebuild_fails_is_told_failed() {
-    let (app, state, _) = shop().await;
-    let team = TeamId::first();
-    for (id, labels, builds_ahead) in [("srv_app", "prod,preview", false), ("srv_build", "build", true)] {
-        let report = AgentReport { builds_ahead, ..AgentReport::new("0.1.0", Some(4096)) };
-        let server = ServerId::parse(id).unwrap();
-        state.servers.seen(&server, &team, &report, state.clock.now()).await.unwrap();
-        state.servers.label(&team, &server, ServerLabel::parse_set(labels).unwrap()).await.unwrap();
-    }
-    let projects = state.projects().list(&team).await.unwrap();
-    let asks = |id: &str| {
-        let (state, team, server) = (state.clone(), team.clone(), ServerId::parse(id).unwrap());
-        let projects = projects.clone();
-        async move { state.builds().claim_for(&server, &team, true, &projects, true).await.unwrap().job }
-    };
-    assert_eq!(asks("srv_app").await, None, "its job waits for the prebuild");
-    let ahead = asks("srv_build").await.unwrap();
-    assert!(ahead.kind.is_ahead());
-    assert_eq!(report(&app, ahead.id.as_str(), "srv_build", false).await, StatusCode::OK);
-    assert_eq!(told(&app).await, ["deploy.failed"]);
 }
 
 /// A failover tells the team first, half a minute before any look does, and its telling queued nothing: a team whose
