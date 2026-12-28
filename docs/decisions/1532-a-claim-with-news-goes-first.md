@@ -20,7 +20,9 @@ places given?
   a turn earlier to be refused, and never have more than every second turn.
 - **News is what the team's counter says** (`Changes::any_since_now`), the one that wakes held claims, so a change made on
   another control plane counts too. It is looked at as a turn is given: nothing wakes, and nothing is asked of the database.
-- **Reports keep their order** (1416): whoever made the change waits for no report.
+- **Reports keep their order** (1416), and the routing table a server reads after a claim answered `changed` is one: it waits
+  its turn in the reports' line, so a promote can wait a second time there. News as counted here would not put it first:
+  the change was made before that call came.
 
 ## Measured
 
