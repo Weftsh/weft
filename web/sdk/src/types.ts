@@ -16,7 +16,7 @@ import type { Job, JobList } from "./job-types.ts";
 import type { MetricsView, UptimeView } from "./metrics-types.ts";
 import type { MarketplaceAnswers } from "./marketplace-types.ts";
 import type { Network, NetworkDeleted, ProjectDeleted } from "./network-types.ts";
-import type { Freeze, PreviewRemoved, ProjectBuild, Takedown } from "./project-types.ts";
+import type { Freeze, Memory, PreviewRemoved, ProjectBuild, Site, Takedown } from "./project-types.ts";
 import type { RouterLink } from "./router-link.ts";
 import type {
   BucketKeyHeld,
@@ -38,7 +38,7 @@ import type { Timeline } from "./timeline-types.ts";
 import type { OperationId } from "./operations.ts";
 
 export type { Timeline, TimelineStep } from "./timeline-types.ts";
-export type { Freeze, ProjectBuild, Takedown } from "./project-types.ts";
+export type { AppMemory, Freeze, Memory, ProjectBuild, Site, Takedown } from "./project-types.ts";
 export type { BucketUnanswered, StoragePolicy, StorageStatus, StorageView } from "./storage-types.ts";
 
 /** `ProjectView` */
@@ -69,6 +69,8 @@ export interface Project {
   readonly private?: boolean;
   /** When its apps freeze once nobody opens them; absent from a control plane older than decision 0051. */
   readonly freeze?: Freeze;
+  /** How much memory its apps get; absent from a control plane older than decision 0257. */
+  readonly memory?: Memory;
   /** Its own build settings, each where it sets one (decision 0098); absent when it sets none. */
   readonly build?: ProjectBuild;
   readonly created_at: number;
@@ -82,13 +84,6 @@ export interface Project {
 
 /** `DeploymentStatus` */
 export type DeploymentStatus = "building" | "ready" | "failed" | "skipped";
-
-/** `Site`: what serves a deployment's web requests, as its build found it (decision 0080). */
-export type Site =
-  | { readonly kind: "files"; readonly directory?: string }
-  | { readonly kind: "server"; readonly command: string; readonly framework?: string }
-  | { readonly kind: "image"; readonly dockerfile: string }
-  | { readonly kind: "output" };
 
 /** `Running`: what a deployment runs, as its build found it (decision 0080). Empty lists are left out. */
 export interface Running {
