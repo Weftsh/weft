@@ -33,7 +33,7 @@ Feature: The dashboard: outbound webhooks
     When I open the team's webhooks signed in as "octocat"
     And I add the webhook "https://hooks.example.com/full" for "deploy.succeeded"
     And I add the webhook "https://hooks.example.com/with-room" for "deploy.succeeded"
-    Then the webhook "https://hooks.example.com/full" says "An event was left out 3 hours ago: 1,000 deliveries waited for this webhook already. Deliveries says why."
+    Then the webhook "https://hooks.example.com/full" says "An event was left out 3 hours ago: 1,000 deliveries waited for this webhook already. Check that your receiver did not miss it."
     And the webhook "https://hooks.example.com/with-room" says nothing was left out
     And all of "An event was left out" can be read at desktop and phone widths
     And axe finds nothing wrong at desktop and phone widths
