@@ -189,6 +189,20 @@ fn an_account_that_is_kept_after_all_gives_the_address_back() {
     assert_eq!(world.settle(&world.cloud), [GIVEN]);
 }
 
+/// The store disconnected the account and its answer was lost: what was asked of it stays marked as left.
+#[test]
+fn an_account_that_went_without_an_answer_is_not_taken_for_kept() {
+    let world = World::left_over(&timed_out());
+    let edge = world.edge();
+    let lost = async {
+        edge.cloud().disconnect(CloudKind::Hetzner).await?;
+        Err::<(), _>(CloudError::Unavailable("no answer".to_owned()))
+    };
+    block_on(edge.leaving(&world.cloud, CloudKind::Hetzner, lost)).unwrap_err();
+    assert_eq!(world.settle(&another_account()), [STILL]);
+    assert!(world.asked().is_empty());
+}
+
 /// The control plane stopped as the account was left, and the account that is there now is left as well.
 #[test]
 fn an_account_left_again_asks_nothing_about_an_address_of_the_one_before() {

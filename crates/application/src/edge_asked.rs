@@ -7,7 +7,7 @@
 use core::net::IpAddr;
 
 use weft_domain::edge_asked::{Giving, Held};
-use weft_domain::{Activity, CloudKind, EdgeAsked};
+use weft_domain::{Activity, CloudAccount, CloudKind, EdgeAsked};
 use weft_ports::{
     ActivityStore, ActivityStoreError, AlertStore, Clock, CloudStore, ComputeProvider, EdgeStore, Ids,
     ProviderError, Sealer, ServerStore,
@@ -195,7 +195,10 @@ where
         leave: impl Future<Output = Result<T, CloudError>>,
     ) -> Result<T, CloudError> {
         let all = self.asked_of(kind).await.map_err(|e| unread(&e))?;
-        let token = self.token_of(kind).await;
+        let account = self.cloud().account(kind).await;
+        let connected = |account: &Result<(CloudAccount, String), CloudError>| {
+            account.as_ref().map(|(account, _)| account.created_at).map_err(Clone::clone)
+        };
         let left = async {
             for asked in all.iter().filter(|asked| asked.giving.looks_on()) {
                 let left = EdgeAsked { giving: Giving::Left, ..asked.clone() };
@@ -206,12 +209,13 @@ where
         .await;
         match left {
             Ok(done) => {
+                let token = account.map(|(_, token)| token);
                 self.let_go(provider, token, all).await.map_err(|e| unread(&e))?;
                 Ok(done)
             }
             Err(error) => {
                 // Still the same account: as it was. What cannot be kept so is told by the next look as left.
-                if self.token_of(kind).await == token {
+                if connected(&self.cloud().account(kind).await) == connected(&account) {
                     for asked in &all {
                         let _ = self.servers.ask_address(asked).await;
                     }
