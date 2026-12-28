@@ -26,6 +26,7 @@ use super::routing_published::mark_published;
 use super::routing_read::TeamReading;
 use super::routing_routers::{forwarding, routers};
 use super::routing_spreads::SpreadParts;
+use super::routing_stopped::take_out;
 use crate::state::{AppState, Stores};
 
 pub(super) async fn routes<S: Stores>(
@@ -77,7 +78,8 @@ pub(super) async fn table_for<S: Stores>(
 /// move, or forwarded on from it once moved, on a custom domain on its address (decision 0071). All of it is of the
 /// one team that was `read`. A private project's routes are kept apart, with the team's networks and the apps in
 /// them, for calls inside those networks (decision 0167). A production spread across the team's servers is routed on
-/// each of them, each route naming the app's other serving servers (decision 0178).
+/// each of them, each route naming the app's other serving servers (decision 0178). A stopped project has no route, and
+/// every server is told of it (decision 1829).
 pub(super) fn table_of(read: &TeamReading, asking: Option<&ServerId>, now: Timestamp) -> RoutingTable {
     let TeamReading { projects, placements, servers, domains, .. } = read;
     let parts = Parts::of(read, asking);
@@ -98,7 +100,7 @@ pub(super) fn table_of(read: &TeamReading, asking: Option<&ServerId>, now: Times
     for (project, list) in projects.iter().zip(&read.routed) {
         sorted.add(project, list, ours, &serves, &parts, read.freeze_previews_after);
     }
-    let Sorted { mut routes, private, mut elsewhere, live_of } = sorted;
+    let Sorted { mut routes, mut private, mut elsewhere, live_of } = sorted;
     on_domains(domains, projects, &live_of, (edge.passes(), &parts), &mut routes, &mut elsewhere);
     spreads.mark(&mut routes);
     mark_published(&read.published, &mut routes);
@@ -107,6 +109,8 @@ pub(super) fn table_of(read: &TeamReading, asking: Option<&ServerId>, now: Times
     let (team_edge, edge_at) = (edge.team_address, edge.at.clone());
     let forwarders = parts.forwarding();
     let (edge, forwarders) = edge.role(&routes, &elsewhere, (&parts.led, servers), forwarders);
+    // After the edge's part, which a stopped app keeps, and before what is said of the apps that run here.
+    let stopped = take_out(projects, &mut routes, &mut private);
     let forwarding = forwarding(&forwarders, servers, now);
     let forwarders: BTreeSet<_> = forwarding.iter().filter_map(|server| server.address).collect();
     let here: BTreeSet<&str> = routes.iter().chain(&private).map(|route| route.project.as_str()).collect();
@@ -130,7 +134,7 @@ pub(super) fn table_of(read: &TeamReading, asking: Option<&ServerId>, now: Times
         calls,
         routers: Vec::new(),
         names,
-        stopped: Vec::new(),
+        stopped,
     };
     table.routers = routers(&table, servers, now);
     table

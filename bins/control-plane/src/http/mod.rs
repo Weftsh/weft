@@ -92,6 +92,7 @@ mod routing_published;
 mod routing_read;
 mod routing_routers;
 mod routing_spreads;
+mod routing_stopped;
 mod routing_table;
 mod runs;
 mod seals;
