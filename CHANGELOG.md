@@ -5,6 +5,43 @@ its own section, and no other change writes here: [decision 0110](docs/decisions
 
 ## Unreleased
 
+## 0.1.28 (2026-12-28)
+
+### Servers
+
+- **Draining a server that the autoscaler is already emptying makes the drain yours**: production with a custom domain
+  moves off it too, and the autoscaler no longer ends the drain (#1484).
+- `weft activity` always says of each busy app that a failed server stopped serving it, also when something went wrong
+  as Weft wrote it down (#1577).
+
+### Apps
+
+- A deploy is answered sooner, and a site is served sooner after its build, where the control plane's database is far
+  away (#1547, #1535).
+
+### Dashboard
+
+- The dashboard stays quick while many servers ask for work: a page no longer waits behind them for the database
+  (#1539).
+- Every change you make in the dashboard, and every write sent with an idempotency key, is answered sooner where the
+  control plane's database is far away (#1560, #1572).
+
+### CLI
+
+- `weft link`, `weft dev` and `weft deploy --folder` use the repository of the folder you give them, also when they are
+  started from a git hook or anything else that sets `GIT_DIR` (#1551).
+
+### Weft's own checks
+
+- Weft's look at weft.sh and the dashboard after each deploy opens a page once more when the browser gave no picture of
+  it, before it calls the page broken (#1538).
+
+### Known
+
+- On a control plane with a hundred servers or more and its database far away, a promote can reach its server some
+  seconds later than before while many servers ask for work at once. It is answered as soon as before:
+  <https://github.com/Weftsh/weft/issues/1532>.
+
 ## 0.1.27 (2026-12-27)
 
 ### Servers
