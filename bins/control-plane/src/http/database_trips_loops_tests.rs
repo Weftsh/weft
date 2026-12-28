@@ -6,6 +6,8 @@
 mod builds;
 #[path = "database_trips_loops_history_tests.rs"]
 mod history;
+#[path = "database_trips_loops_memory_tests.rs"]
+mod memory;
 #[path = "database_trips_loops_passes_tests.rs"]
 mod passes;
 #[path = "database_trips_loops_reputation_tests.rs"]

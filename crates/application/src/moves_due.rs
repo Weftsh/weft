@@ -2,10 +2,10 @@
 //! teams' turns would change nothing, so the loop takes none for them, and a pass in which everything waits for an agent
 //! reads as much for ten teams as for two.
 //!
-//! Each reason here is a step of `Moving::step`, `Moving::end_unrouted_spreads`, `Moving::carry_unrouted` or
-//! `MovesLed::lead`, but for a deploy that waits for memory (`short_of_memory`), whose step is still to come. A new step
-//! there needs its reason here, or it is never taken: the control plane's property test holds the two together. A reason
-//! may be given where the turn then finds nothing to do, since a turn reads for itself.
+//! Each reason here is a step of `Moving::step`, `Moving::make_room`, `Moving::end_unrouted_spreads`,
+//! `Moving::carry_unrouted` or `MovesLed::lead`. A new step there needs its reason here, or it is never taken: the control
+//! plane's property test holds the two together. A reason may be given where the turn then finds nothing to do, since a
+//! turn reads for itself.
 
 use std::collections::{BTreeMap, BTreeSet};
 
