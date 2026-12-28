@@ -67,6 +67,34 @@ async fn a_turn_books_the_move_to_a_server_with_room_and_the_held_claims_look_ag
     assert_eq!(step_every_team(&state).await, [(shop.team, Ok(false))], "once");
 }
 
+/// Each pass leaves its autoscaler what it found, in place of what the one before it left, and by team.
+#[tokio::test]
+async fn a_pass_keeps_the_apps_it_leaves_short_by_team_until_the_next() {
+    let (state, shop) = shop(512, "8192").await;
+    state.builds().deploy(&shop, "main", None).await.unwrap();
+    let kept = |team: &TeamId| -> Vec<String> {
+        state
+            .without_server
+            .still_short
+            .of(team)
+            .iter()
+            .map(|short| short.placed.project.to_string())
+            .collect()
+    };
+    assert!(kept(&shop.team).is_empty());
+    step_every_team(&state).await;
+    assert_eq!(kept(&shop.team), [shop.id.to_string()]);
+    assert!(kept(&TeamId::parse("team_other").unwrap()).is_empty());
+
+    let mut back = |settings: &mut Settings| {
+        settings.memory = MemoryFigures::default();
+        true
+    };
+    state.projects.change_settings(&shop.id, &mut back).await.unwrap().unwrap();
+    assert_eq!(step_every_team(&state).await, [], "no team has a turn");
+    assert!(kept(&shop.team).is_empty());
+}
+
 /// For each app of a world, whether its project says more than is set aside, and whether a deploy of it waits then.
 pub(super) fn wanted() -> impl Strategy<Value = Vec<Option<bool>>> {
     prop::collection::vec(prop::option::of(any::<bool>()), 5)

@@ -14,10 +14,12 @@ use weft_domain::{
 
 use crate::new_server::memory_on_new;
 use crate::placing::{app_of, memory_there};
+use crate::pool_grown::{Counted, Grown};
 use crate::whereabouts::Whereabouts;
 
-/// What waits for a server: the builds of apps placed nowhere yet, and the apps failed servers hold for want of a
-/// server fit for them (decision 0177). They count together: only those the pool has no room for beside the others.
+/// What waits for a server: the builds of apps placed nowhere yet, the apps failed servers hold for want of a
+/// server fit for them (decision 0177), and those that have `grown` out of every server and move once there is one
+/// (decision 0257). They count together: only those the pool has no room for beside the others.
 /// `jobs` are oldest first, as the queue lists them, and `projects` the team's, whose memory figures their apps go by.
 /// One that a server Weft would make could not hold waits for none (decision 1678): `new_server_mb` is what such a server
 /// has, `None` where that is not known, and every app counts.
@@ -26,6 +28,7 @@ pub struct Waiting<'a> {
     pub jobs: &'a [Job],
     pub projects: &'a [Project],
     pub stranded: &'a [Placement],
+    pub grown: Option<Grown<'a>>,
     pub new_server_mb: Option<u64>,
 }
 
@@ -38,7 +41,9 @@ pub struct Waiting<'a> {
 /// an app with its only build there, keeps its apps. A server the team's `edge` names, or whose address may lead
 /// visitors to it, is kept as well (decision 0086). A spread holds its room and counts as
 /// one of its server's apps until it is gone (decision 0178), and a server takes spreads where it takes productions and
-/// its agent says it takes spreads. What each server is labelled for says which apps may move to it.
+/// its agent says it takes spreads. What each server is labelled for says which apps may move to it. An app that has grown
+/// out of its server and has another to go to holds its room there as if its move were booked, and that server is not
+/// drained before it is.
 pub fn pool_of(
     max_servers: u32,
     made: &[CloudServer],
@@ -49,12 +54,16 @@ pub fn pool_of(
     now: Timestamp,
 ) -> Pool {
     let Whereabouts { placements, moving, pinned, spreads, .. } = whereabouts;
+    let grown = waiting.grown.map(|g| g.counted((waiting.jobs, waiting.projects), records, whereabouts, now));
+    let Counted { to_book, waiting: grown } = grown.unwrap_or_default();
     let keeps = |server: &ServerId| {
-        placements.iter().any(|p| {
+        let holds = placements.iter().any(|p| {
             let is_pinned = p.environment == EnvTarget::Production && pinned.contains_key(&p.project);
             &p.server == server && (is_pinned || whereabouts.only_here(&p.project, p.environment))
-        })
+        });
+        holds || to_book.iter().any(|m| &m.to == server)
     };
+    let moving = &[moving.as_slice(), to_book.as_slice()].concat();
     let online: Vec<ServerRecord> = records
         .iter()
         .filter(|r| r.connection(now) == Connection::Online && r.standing != Standing::Retired)
@@ -108,7 +117,7 @@ pub fn pool_of(
     let gone_quiet = made.iter().filter(|m| !servers.iter().any(|s| s.id == m.id)).count();
     // `decide` compares the whole pool with the limit; the account's limit is on the servers Weft made.
     let limit = (max_servers as usize + fixed).saturating_sub(gone_quiet);
-    let waiting_mb = left_over_mb(waiting, placements, room);
+    let waiting_mb = left_over_mb(waiting, &grown, placements, room);
     let in_pool = |server: &ServerId| servers.iter().any(|s| &s.id == server);
     let spreads = spreads.iter().filter(|s| in_pool(&s.server)).cloned().collect();
     // Only the team's: `moving` has every team's moves.
@@ -122,8 +131,14 @@ pub fn pool_of(
 /// a failed server takes less where that is all there is room for, as the failover gives it (`lands`). A new one takes what
 /// it needs on its server (`Need`). Where there is no room, either counts with what it would take on a server Weft makes,
 /// whose agent takes figures (decision 0257), and not at all where it would not fit there either (`memory_on_new`). An app
-/// counts once, and not at all where it has a server that is not the failed one.
-fn left_over_mb(waiting: Waiting<'_>, placements: &[Placement], mut room: Vec<ServerCapacity>) -> u64 {
+/// counts once, and not at all where it has a server that is not the failed one. Those of `grown` found no room already, and
+/// count with their whole figure where a server Weft makes would hold it.
+fn left_over_mb(
+    waiting: Waiting<'_>,
+    grown: &[(EnvTarget, u64)],
+    placements: &[Placement],
+    mut room: Vec<ServerCapacity>,
+) -> u64 {
     let server_of = |(project, environment): &(ProjectId, EnvTarget)| {
         placements.iter().find(|p| &p.project == project && &p.environment == environment).map(|p| &p.server)
     };
@@ -140,7 +155,9 @@ fn left_over_mb(waiting: Waiting<'_>, placements: &[Placement], mut room: Vec<Se
         (app, need.memory_mb, Some(need))
     });
     let mut counted = BTreeSet::new();
-    let mut left_over = 0_u64;
+    let on_new =
+        |(environment, mb): &(_, u64)| memory_on_new(*environment, *mb, false, waiting.new_server_mb);
+    let mut left_over = grown.iter().filter_map(on_new).fold(0_u64, u64::saturating_add);
     for (app, memory_mb, new) in stranded.chain(new) {
         if !counted.insert(app.clone()) {
             continue;
