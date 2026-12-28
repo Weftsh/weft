@@ -36,10 +36,6 @@ pub(crate) struct Secure;
 /// where a browser would ignore it.
 pub(crate) const TRANSPORT_SECURITY: &str = "max-age=63072000";
 
-/// How long a connection has for its TLS handshake once its first bytes have come (`edge::open` waits for those): a
-/// client that sends its ClientHello slowly, or never sends its last message, holds no connection open for ever.
-const HANDSHAKE_WITHIN: Duration = Duration::from_secs(10);
-
 /// A connection whose TLS handshake is done.
 enum Shaken<S> {
     /// A visitor's, with the certificate for the name it asked for.
@@ -83,11 +79,12 @@ pub async fn serve_until(
             let Some(Here { stream, visitor, passed }) = crate::edge::open(&state, stream, peer).await else {
                 return;
             };
-            let stream = match shaken(&state, stream, visitors, passed, HANDSHAKE_WITHIN).await {
+            let stream = match shaken(&state, stream, visitors, passed, state.waits.handshake).await {
                 Some(Shaken::Visitor(stream)) => stream,
                 Some(Shaken::Router(stream)) => return crossed(stream, state, app, peer, stop).await,
                 None => return,
             };
+            let head = state.waits.head;
             let service = hyper::service::service_fn(move |mut request: hyper::Request<Incoming>| {
                 request.extensions_mut().insert(ConnectInfo::<SocketAddr>(visitor));
                 request.extensions_mut().insert(Secure);
@@ -97,7 +94,7 @@ pub async fn serve_until(
                 let answered = app.clone().oneshot(request.map(Body::new));
                 async move { answered.await.map(strict) }
             });
-            crate::serving::connection(Counted::new(stream, place), service, stop).await;
+            crate::serving::connection(Counted::new(stream, place), service, stop, head).await;
         });
     }
     drop(listener);
@@ -163,6 +160,7 @@ async fn crossed(
     let Some(from) = crate::crossing::from(&state, stream.get_ref().1.peer_certificates(), peer.ip()) else {
         return;
     };
+    let head = state.waits.head;
     let service = hyper::service::service_fn(move |mut request: hyper::Request<Incoming>| {
         match crate::hopped::taken(&state, &mut request, &from) {
             Some(forwarded) => {
@@ -181,7 +179,7 @@ async fn crossed(
         }
         app.clone().oneshot(request.map(Body::new))
     });
-    crate::serving::connection(stream, service, stop).await;
+    crate::serving::connection(stream, service, stop, head).await;
 }
 
 #[cfg(test)]

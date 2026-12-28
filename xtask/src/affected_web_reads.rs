@@ -77,7 +77,7 @@ pub(super) fn read_by_the_site(
 }
 
 /// The control plane's code that answers the site's pages, which the site's gate starts it for: the files beside the one
-/// that names the paths they fetch (`"/api/tools/vps-size"`), and the adapters those hand their answer on from. And
+/// that names the paths they ask (`"/api/tools/vps-size"`), and the adapters those hand their answer on from. And
 /// what keeps this from finding it.
 pub(super) fn answers_the_site(
     files: &[String],
@@ -101,7 +101,9 @@ pub(super) fn answers_the_site(
         .collect();
     let mut folders = BTreeSet::new();
     for script in files.iter().filter(|file| file.starts_with("web/site/src/")) {
-        for path in paths_after(&read(script).unwrap_or_default(), "fetch(\"/api/") {
+        let text = read(script).unwrap_or_default();
+        let fetched = paths_after(&text, "fetch(\"/api/").into_iter().map(str::to_owned);
+        for path in fetched.chain(tools_asked(&text).map(|tool| format!("tools/{tool}"))) {
             let path = format!("\"/api/{path}\"");
             match code.iter().find(|(_, text)| names(text, &path)) {
                 Some((route, _)) => {
@@ -124,6 +126,15 @@ pub(super) fn answers_the_site(
         }
     }
     (answers, problems)
+}
+
+/// The tools that `text` asks through `web/site/src/scripts/tool-answers.ts`: `vps-size` of
+/// `answersOf<StackAnswer>("vps-size", …)`, the only way a script of the site may ask one (decision 0211).
+fn tools_asked(text: &str) -> impl Iterator<Item = &str> {
+    text.split("answersOf<").skip(1).filter_map(|call| {
+        let (_, asked) = call.split_once(">(")?;
+        asked.trim_start().strip_prefix('"')?.split('"').next()
+    })
 }
 
 /// Whether the code of `text` holds the string `path`, quotes and all. Few files do, so few have their comments read out.

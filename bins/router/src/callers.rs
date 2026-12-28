@@ -95,6 +95,7 @@ async fn apply(
 /// Takes the calls of the app running `caller`'s revision, each marked as its own, until the task is let go (when
 /// the connections it took carry on to their end) or the router stops (when they close once answered).
 pub(crate) async fn accept(listener: TcpListener, state: Arc<RouterState>, caller: Caller, stop: Stop) {
+    let head = state.waits.head;
     let app = crate::router(state);
     loop {
         let Some((stream, from)) = taken(listener.accept().await).await else { continue };
@@ -109,7 +110,7 @@ pub(crate) async fn accept(listener: TcpListener, state: Arc<RouterState>, calle
                 }
                 app.clone().oneshot(request.map(Body::new))
             });
-            connection(stream, service, stop).await;
+            connection(stream, service, stop, head).await;
         });
     }
 }

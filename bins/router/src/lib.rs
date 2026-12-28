@@ -100,6 +100,7 @@ pub mod tls;
 mod told_app;
 mod transforms;
 mod turns;
+mod waits;
 mod waking;
 mod watched;
 mod whole;

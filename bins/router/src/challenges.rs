@@ -58,7 +58,7 @@ pub(crate) async fn asked_there(
     path: &str,
     once: bool,
 ) -> Result<Response, String> {
-    let sender = state.forwarder.connect(to, host, true).await?;
+    let sender = state.forwarder.connect(to, host, true, &state.waits).await?;
     let mut asked = Request::get(path).header(header::HOST, host);
     if once {
         asked = asked.header(CHALLENGE_SENT_ON, "1");

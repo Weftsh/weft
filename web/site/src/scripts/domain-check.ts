@@ -1,5 +1,7 @@
 // Domain readiness widget: POST /api/tools/domain-check with source web-widget.
 
+import { answersOf } from "./tool-answers.ts";
+
 type Advice = {
   domain: string;
   zone: string;
@@ -14,6 +16,8 @@ type Advice = {
 
 /** The last answer, held here: analytics records the attributes of what is clicked, and those around it. */
 let last: Advice | undefined;
+
+const advices = answersOf<Advice>("domain-check", "Could not reach the domain API.");
 
 /** The domain this page's address names: in the fragment, which no request carries and analytics leaves out
  *  (`analytics.ts`), or in the query, as links made before 21 December 2026 name it. */
@@ -32,70 +36,66 @@ function root(): HTMLElement | null {
   return document.querySelector("[data-domain-check]");
 }
 
+function draw(el: HTMLElement, advice: Advice): void {
+  const dns = advice.recommended.dns;
+  (el.querySelector("#dc-summary") as HTMLElement).textContent = advice.apex
+    ? `${advice.domain} is a zone apex: use an A or AAAA record.`
+    : `${advice.domain} can CNAME to production's Weft name.`;
+  const warning = noHttps(advice);
+  const warned = el.querySelector("#dc-no-https") as HTMLElement;
+  warned.textContent = warning ?? "";
+  warned.hidden = warning === undefined;
+  (el.querySelector("#dc-caa-part") as HTMLElement).hidden = warning !== undefined;
+  const dl = el.querySelector("#dc-dns") as HTMLDListElement;
+  dl.replaceChildren();
+  for (const [label, value] of [
+    ["Type", dns.type],
+    ["Name", dns.name],
+    ["Zone", dns.zone],
+    ["Value", dns.value],
+    ["Note", dns.note],
+  ] as const) {
+    const dt = document.createElement("dt");
+    dt.textContent = label;
+    const dd = document.createElement("dd");
+    dd.textContent = value;
+    dl.append(dt, dd);
+  }
+  const caa = el.querySelector("#dc-caa") as HTMLUListElement;
+  caa.replaceChildren();
+  for (const row of advice.recommended.caa) {
+    const li = document.createElement("li");
+    li.textContent = `0 ${row.tag} "${row.value}"`;
+    caa.append(li);
+  }
+  (el.querySelector("#dc-https") as HTMLElement).textContent = advice.https;
+  (el.querySelector("#dc-card") as HTMLElement).hidden = false;
+  (el.querySelector("#dc-status") as HTMLElement).textContent = "Updated.";
+  last = advice;
+}
+
+function refuse(el: HTMLElement, words: string): void {
+  const status = el.querySelector("#dc-status") as HTMLElement;
+  status.dataset.tone = "error";
+  status.textContent = words;
+  (el.querySelector("#dc-card") as HTMLElement).hidden = true;
+}
+
 async function run(el: HTMLElement): Promise<void> {
   const form = el.querySelector("#dc-form") as HTMLFormElement;
   const status = el.querySelector("#dc-status") as HTMLElement;
-  const card = el.querySelector("#dc-card") as HTMLElement;
   const domain = String(new FormData(form).get("domain") ?? "").trim();
   history.replaceState(null, "", `${location.pathname}#${new URLSearchParams({ domain })}`);
   status.dataset.tone = "";
   status.textContent = "Checking…";
+  const told = await advices.ask({ domain });
+  if (told.is === "late") return;
+  if (told.is === "refused") return refuse(el, told.words);
   try {
-    const response = await fetch("/api/tools/domain-check?source=web-widget", {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-weft-tool-source": "web-widget",
-      },
-      body: JSON.stringify({ domain }),
-    });
-    const payload = await response.json();
-    if (!response.ok) {
-      status.dataset.tone = "error";
-      status.textContent = payload.error ?? `Request failed (${response.status})`;
-      card.hidden = true;
-      return;
-    }
-    const advice = payload as Advice;
-    const dns = advice.recommended.dns;
-    (el.querySelector("#dc-summary") as HTMLElement).textContent = advice.apex
-      ? `${advice.domain} is a zone apex: use an A or AAAA record.`
-      : `${advice.domain} can CNAME to production's Weft name.`;
-    const warning = noHttps(advice);
-    const warned = el.querySelector("#dc-no-https") as HTMLElement;
-    warned.textContent = warning ?? "";
-    warned.hidden = warning === undefined;
-    (el.querySelector("#dc-caa-part") as HTMLElement).hidden = warning !== undefined;
-    const dl = el.querySelector("#dc-dns") as HTMLDListElement;
-    dl.replaceChildren();
-    for (const [label, value] of [
-      ["Type", dns.type],
-      ["Name", dns.name],
-      ["Zone", dns.zone],
-      ["Value", dns.value],
-      ["Note", dns.note],
-    ] as const) {
-      const dt = document.createElement("dt");
-      dt.textContent = label;
-      const dd = document.createElement("dd");
-      dd.textContent = value;
-      dl.append(dt, dd);
-    }
-    const caa = el.querySelector("#dc-caa") as HTMLUListElement;
-    caa.replaceChildren();
-    for (const row of advice.recommended.caa) {
-      const li = document.createElement("li");
-      li.textContent = `0 ${row.tag} "${row.value}"`;
-      caa.append(li);
-    }
-    (el.querySelector("#dc-https") as HTMLElement).textContent = advice.https;
-    card.hidden = false;
-    status.textContent = "Updated.";
-    last = advice;
+    draw(el, told.answer);
   } catch (error) {
-    status.dataset.tone = "error";
-    status.textContent = error instanceof Error ? error.message : "Could not reach the domain API.";
-    card.hidden = true;
+    // An answer without what the page shows, as from a control plane newer than this page.
+    refuse(el, error instanceof Error ? error.message : "The answer could not be read.");
   }
 }
 

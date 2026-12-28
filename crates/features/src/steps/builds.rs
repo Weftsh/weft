@@ -321,7 +321,7 @@ fn two_minutes_pass(world: &mut Weft) {
 /// The router beside a server's agent, listening for real (cron calls go through it): where it listens, its state,
 /// and where it serves HTTPS when it has an authority to get certificates from: on `channel` when given, where it takes
 /// the team's other routers' channel too, proving itself with the key its agent reports.
-async fn router_beside(
+pub(super) async fn router_beside(
     world: &Weft,
     data: &mut ServerData,
     listener: Option<tokio::net::TcpListener>,
@@ -341,7 +341,12 @@ async fn router_beside(
     let remote = weft_adapter_fakes::FakeImageHost::default()
         .answering("/photos/remote.png", 200, &weft_testkit::image_optimizer::TINY_PNG)
         .answering("/photos/page.html", 200, b"<html><script>alert(1)</script></html>");
-    let mut router_state = weft_router::RouterState::new(data.path()).with_agent(socket).with_fetcher(remote);
+    // No scenario is about how long a router waits for whoever connects, so no busy machine may reach that: a handshake
+    // took over the 10 s a real visitor has, and the visitor was turned away (#1793).
+    let mut router_state = weft_router::RouterState::new(data.path())
+        .with_agent(socket)
+        .with_fetcher(remote)
+        .with_waits(2 * ANSWERED_WITHIN);
     if let Some(clock) = &world.clock {
         router_state = router_state.with_clock(Arc::clone(clock));
     }

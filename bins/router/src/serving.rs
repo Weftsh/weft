@@ -24,11 +24,6 @@ use crate::stopping::{DRAIN, Stop};
 /// inside the drain, and long enough for a TLS handshake and a request from across the world.
 const FIRST_REQUEST_WITHIN: Duration = Duration::from_secs(DRAIN.as_secs() / 2);
 
-/// How long a visitor has for each request's head, from the moment the connection waits for one, so a connection idle
-/// between requests is closed after as long: a client that sends its head slowly, or never, holds no connection open
-/// for ever. A browser opens another for its next request, as it does for any server's.
-const HEAD_WITHIN: Duration = Duration::from_secs(30);
-
 /// The most files the process may have open, each connection one: what Weft's units ask of systemd (decision 0204).
 const OPEN_FILES: u64 = 65_536;
 
@@ -59,13 +54,13 @@ pub async fn serve_until(listener: TcpListener, state: Arc<RouterState>, mut sto
         while connections.try_join_next().is_some() {}
         let Some((stream, visitor)) = taken(accepted).await else { continue };
         let Some(place) = let_in(&state, visitor.ip()) else { continue };
-        let (app, stop) = (app.clone(), stop.clone());
+        let (app, stop, head) = (app.clone(), stop.clone(), state.waits.head);
         connections.spawn(async move {
             let service = hyper::service::service_fn(move |mut request: hyper::Request<Incoming>| {
                 request.extensions_mut().insert(ConnectInfo::<SocketAddr>(visitor));
                 app.clone().oneshot(request.map(Body::new))
             });
-            connection(Counted::new(stream, place), service, stop).await;
+            connection(Counted::new(stream, place), service, stop, head).await;
         });
     }
     drop(listener);
@@ -105,23 +100,9 @@ pub(crate) async fn taken(
 /// Serves one visitor's connection until it closes, or until the router is asked to stop, when it closes once its
 /// request is answered. hyper closes a connection that has not yet been asked anything at once when told to stop, so a
 /// visitor whose connection was taken a moment before, with the request on its way, would be turned away: such a
-/// connection is first given a moment for its request (decision 0115). Each request's head has [`HEAD_WITHIN`].
-pub(crate) async fn connection<I, S>(io: I, service: S, stop: Stop)
-where
-    I: AsyncRead + AsyncWrite + Unpin + Send + 'static,
-    S: hyper::service::Service<
-            hyper::Request<Incoming>,
-            Response = axum::response::Response,
-            Error = Infallible,
-        > + Send
-        + 'static,
-    S::Future: Send + 'static,
-{
-    connection_within(io, service, stop, HEAD_WITHIN).await;
-}
-
-/// `connection`, each request's head given `head_within`.
-async fn connection_within<I, S>(io: I, service: S, mut stop: Stop, head_within: Duration)
+/// connection is first given a moment for its request (decision 0115). Each request's head has
+/// `head_within`.
+pub(crate) async fn connection<I, S>(io: I, service: S, mut stop: Stop, head_within: Duration)
 where
     I: AsyncRead + AsyncWrite + Unpin + Send + 'static,
     S: hyper::service::Service<

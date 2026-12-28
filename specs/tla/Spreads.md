@@ -38,7 +38,11 @@ spread leave before it is gone. `SpreadsMC.must-fail-unchecked.cfg` has the stor
 without checking again: the failover has meanwhile made that server the home, which then holds a spread of its own
 app. `SpreadsMC.must-fail-abrupt.cfg` has a serving spread end at once: a visitor whose resolver still names its
 server is refused there. `SpreadsMC.must-fail-early.cfg` has a leaving spread go while a resolver still names its
-server: a visitor it sends there is refused. `SpreadsMC.must-fail-keep.cfg` has a drain leave its server's spreads
+server: a visitor it sends there is refused. No pass that records is in this model. When the names have left is recorded
+(`left_at`) by the rule a move's `names_at` follows, `Record` of `MovedCertificates.tla`: by a pass that leaves none of the
+app's names at the spread's server, also while the DNS provider refuses a change.
+`a_spread_is_not_recorded_as_left_while_the_dns_refuses_to_take_productions_name_from_its_server`
+(`crates/application/src/names_spreads_tests.rs`) holds the code to it. `SpreadsMC.must-fail-keep.cfg` has a drain leave its server's spreads
 serving. `SpreadsMC.must-fail-kept.cfg` has the failover make a spread's server the home and keep the spread.
 `SpreadsMC.must-fail-again.cfg` has a router send on a request another router sent it.
 `SpreadsMC.must-fail-uncertified.cfg` has a spread serve as soon as its app runs: names lead visitors to a server that

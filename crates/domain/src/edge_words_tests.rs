@@ -51,3 +51,24 @@ fn says_when_edge_mode_is_turned_on_and_off() {
     assert_eq!(turned_on(address, &id("srv_1"), None).1, "nothing stands by yet");
     assert_eq!(turned_off(address).0, "edge mode is off: 203.0.113.50 is given back");
 }
+
+#[test]
+fn says_for_how_many_names_an_address_is_kept_and_until_when_it_is_billed() {
+    let edge = EdgeRecord { address: "95.217.0.50".parse().unwrap(), ..record(None, None) };
+    let (what, why) = not_given_back(&edge, 2);
+    assert_eq!(what, "95.217.0.50 is not given back yet: 2 of Weft's names still lead there");
+    assert_eq!(
+        why,
+        "the DNS provider has not taken Weft's change of them. hetzner bills the address until it is given back, two \
+         minutes after the last of them has left it. Weft goes on trying, and what the provider answered is in the \
+         control plane's log"
+    );
+    let (what, why) = not_given_back(&edge, 1);
+    assert_eq!(what, "95.217.0.50 is not given back yet: 1 of Weft's names still leads there");
+    assert_eq!(
+        why,
+        "the DNS provider has not taken Weft's change of it. hetzner bills the address until it is given back, two \
+         minutes after the name has left it. Weft goes on trying, and what the provider answered is in the control \
+         plane's log"
+    );
+}

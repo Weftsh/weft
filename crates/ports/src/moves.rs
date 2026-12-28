@@ -41,8 +41,8 @@ use crate::ServerStoreError;
 ///   the old one aside again, with no look for room (decision 0257). Where nobody has the say, nobody gets it, and
 ///   with the same figure that deploy keeps its own, which may be less until it is live. A cancellation records
 ///   `why`. Booking is `book`'s alone, and ending a move by a failure `fail_over`'s.
-/// - `names_moved` records when the app's names were first seen pointing at the target, once, and says whether it
-///   did.
+/// - `names_moved` records when a names pass first left none of the app's names at the server the move leaves, once, and
+///   says whether it did. While the DNS provider refuses to take one away from there, no pass asks for it.
 /// - `lead` records since when visitors are led to the target, once, and says whether it did: only of a move that is
 ///   switched or started, so one before its switch, and one that is over, stays as it is.
 /// - `moving` lists the moves in flight, oldest booking first; `find_move` finds any move, over or not; and

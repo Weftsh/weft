@@ -193,7 +193,8 @@ pub struct Move {
     pub booked_at: Timestamp,
     /// When the phase last changed.
     pub changed_at: Timestamp,
-    /// When the app's names were first seen pointing at the target, from which the forwarding window runs.
+    /// When a names pass first left none of the app's names at the server it leaves, once the move was led: the forwarding
+    /// window runs from then.
     pub names_at: Option<Timestamp>,
     /// Since when visitors are led to the target (`specs/tla/MovedCertificates.tla`): written once, after the switch.
     pub led_at: Option<Timestamp>,

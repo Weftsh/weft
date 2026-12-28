@@ -1,6 +1,8 @@
 // Live Vercel → Weft calculator: syncs the form to the URL, calls POST /api/tools/vercel-savings with
 // source web-widget, and draws a PNG receipt for sharing.
 
+import { answersOf } from "./tool-answers.ts";
+
 interface MoneyLine {
   label: string;
   amount_usd: number;
@@ -31,6 +33,8 @@ const money = (n: number) =>
 
 /** The last answer, held here: analytics records the attributes of what is clicked, and those around it. */
 let last: SavingsAnswer | undefined;
+
+const bills = answersOf<SavingsAnswer>("vercel-savings", "Could not reach the calculator API.");
 
 function root(): HTMLElement | null {
   return document.querySelector("[data-vercel-calculator]");
@@ -128,52 +132,48 @@ function drawReceipt(canvas: HTMLCanvasElement, answer: SavingsAnswer): void {
   ctx.fillText("Estimate only · rates as published on weft.sh/llms.txt", 64, h - 48);
 }
 
-async function refresh(el: HTMLElement): Promise<void> {
-  const form = formOf(el);
+function calculating(el: HTMLElement): void {
   const status = el.querySelector("#calc-status") as HTMLElement;
-  const compare = el.querySelector("#calc-compare") as HTMLElement;
-  const savings = el.querySelector("#calc-savings") as HTMLElement;
-  const body = readParams(form);
-  writeUrl(body);
   status.dataset.tone = "";
   status.textContent = "Calculating…";
+}
 
+function draw(el: HTMLElement, answer: SavingsAnswer): void {
+  (el.querySelector("#vercel-total") as HTMLElement).textContent = money(answer.vercel.total_usd);
+  (el.querySelector("#weft-total") as HTMLElement).textContent = money(answer.weft.total_usd);
+  fillLines(el.querySelector("#vercel-lines") as HTMLUListElement, answer.vercel.lines);
+  fillLines(el.querySelector("#weft-lines") as HTMLUListElement, answer.weft.lines);
+  (el.querySelector("#droplet-note") as HTMLElement).textContent = answer.weft.droplet.rationale;
+  (el.querySelector("#savings-monthly") as HTMLElement).textContent = money(answer.savings.monthly_usd);
+  (el.querySelector("#savings-annual") as HTMLElement).textContent = money(answer.savings.annual_usd);
+  (el.querySelector("#savings-percent") as HTMLElement).textContent = String(answer.savings.percent);
+  (el.querySelector("#calc-compare") as HTMLElement).hidden = false;
+  (el.querySelector("#calc-savings") as HTMLElement).hidden = false;
+  (el.querySelector("#calc-status") as HTMLElement).textContent = "Updated.";
+  last = answer;
+  drawReceipt(document.querySelector("#receipt-canvas") as HTMLCanvasElement, answer);
+}
+
+function refuse(el: HTMLElement, words: string): void {
+  const status = el.querySelector("#calc-status") as HTMLElement;
+  status.dataset.tone = "error";
+  status.textContent = words;
+  (el.querySelector("#calc-compare") as HTMLElement).hidden = true;
+  (el.querySelector("#calc-savings") as HTMLElement).hidden = true;
+}
+
+async function refresh(el: HTMLElement): Promise<void> {
+  const body = readParams(formOf(el));
+  writeUrl(body);
+  calculating(el);
+  const told = await bills.ask(body);
+  if (told.is === "late") return;
+  if (told.is === "refused") return refuse(el, told.words);
   try {
-    const response = await fetch("/api/tools/vercel-savings?source=web-widget", {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-weft-tool-source": "web-widget",
-      },
-      body: JSON.stringify(body),
-    });
-    const payload = await response.json();
-    if (!response.ok) {
-      status.dataset.tone = "error";
-      status.textContent = payload.error ?? `Request failed (${response.status})`;
-      compare.hidden = true;
-      savings.hidden = true;
-      return;
-    }
-    const answer = payload as SavingsAnswer;
-    (el.querySelector("#vercel-total") as HTMLElement).textContent = money(answer.vercel.total_usd);
-    (el.querySelector("#weft-total") as HTMLElement).textContent = money(answer.weft.total_usd);
-    fillLines(el.querySelector("#vercel-lines") as HTMLUListElement, answer.vercel.lines);
-    fillLines(el.querySelector("#weft-lines") as HTMLUListElement, answer.weft.lines);
-    (el.querySelector("#droplet-note") as HTMLElement).textContent = answer.weft.droplet.rationale;
-    (el.querySelector("#savings-monthly") as HTMLElement).textContent = money(answer.savings.monthly_usd);
-    (el.querySelector("#savings-annual") as HTMLElement).textContent = money(answer.savings.annual_usd);
-    (el.querySelector("#savings-percent") as HTMLElement).textContent = String(answer.savings.percent);
-    compare.hidden = false;
-    savings.hidden = false;
-    status.textContent = "Updated.";
-    last = answer;
-    drawReceipt(document.querySelector("#receipt-canvas") as HTMLCanvasElement, answer);
+    draw(el, told.answer);
   } catch (error) {
-    status.dataset.tone = "error";
-    status.textContent = error instanceof Error ? error.message : "Could not reach the calculator API.";
-    compare.hidden = true;
-    savings.hidden = true;
+    // An answer without what the page shows, as from a control plane newer than this page.
+    refuse(el, error instanceof Error ? error.message : "The answer could not be read.");
   }
 }
 
@@ -184,6 +184,8 @@ function boot(): void {
   applyUrlToForm(form);
   let timer = 0;
   const schedule = () => {
+    bills.changed();
+    calculating(el);
     window.clearTimeout(timer);
     timer = window.setTimeout(() => void refresh(el), 180);
   };
