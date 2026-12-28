@@ -46,6 +46,7 @@ process.env.WEFT_TEST_AGENT_TOKEN ??= randomBytes(32).toString("hex");
 process.env.WEFT_TEST_URL = `http://127.0.0.1:${CONTROL_PLANE}`;
 // Where the fixture `anew` asks for a new control plane.
 process.env.WEFT_TEST_ANEW ??= `http://127.0.0.1:${ANEW}/`;
+process.env.WEFT_TEST_HETZNER = `http://127.0.0.1:${HETZNER}`;
 process.env.WEFT_TEST_S3 = `http://127.0.0.1:${S3}`;
 process.env.WEFT_TEST_DNS = `http://127.0.0.1:${DNS_RECORDS}`;
 process.env.WEFT_TEST_BILLED_URL = `http://127.0.0.2:${BILLED}`;

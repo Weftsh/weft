@@ -73,11 +73,7 @@ export function ConnectCloud({ onConnected }: { onConnected: (said: string) => v
       onConnected(connected(cloud));
     } catch (thrown) {
       const refused = asApiError(thrown);
-      if (!leaving && refused.code === "conflict") {
-        const clouds = await call("clouds.list", {}).catch(() => []);
-        const held = clouds.find((cloud) => cloud.provider === asked.provider);
-        setUnseen(mayLeaveServers(refused.code, asked.max_servers, held));
-      }
+      if (!leaving) setUnseen(mayLeaveServers(refused));
       throw refused;
     }
   }

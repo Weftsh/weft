@@ -26,6 +26,13 @@ async fn calls_in(world: &mut Weft, id: String, memory_mb: u64, agent: String) {
     assert_eq!(claim(world, hello).await.job, None, "it was given a deploy that is not to run there");
 }
 
+/// The first, played, says so from its next call on. The other is a real one, whose agent says what this machine has.
+#[given(regex = r"^(srv_\d+) has another kind of processor than srv_\d+$")]
+async fn has_another_kind_of_processor(world: &mut Weft, id: String) {
+    let kind = if std::env::consts::ARCH == "aarch64" { "x86_64" } else { "aarch64" };
+    world.processor_kinds.push((id, kind.to_owned()));
+}
+
 #[then(regex = r"^`weft servers list` shows (\d+/\d+ MB) set aside on (srv_\d+)$")]
 async fn shows_set_aside(world: &mut Weft, memory: String, id: String) {
     let listed = weft(world, "weft servers list", TOKEN).await.stdout;
