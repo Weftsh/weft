@@ -29,13 +29,19 @@ test("says each change to a cloud account as the CLI does", () => {
   assert.match(scaled({ ...hetzner, scaling: "off" }), /^Autoscaling is off in hetzner:/);
 });
 
+// The control plane's words (`CloudError`), which crates/application/src/cloud_tokens_tests.rs holds to these.
 test("offers to leave servers behind only where the token does not see them", () => {
-  const held = { ...hetzner, servers: ["srv_1", "srv_2"] };
-  assert.equal(mayLeaveServers("conflict", "2", held), true);
-  assert.equal(mayLeaveServers("conflict", "3", undefined), true, "the edge address alone may be what is not seen");
-  assert.equal(mayLeaveServers("conflict", "1", held), false, "refused for its limit, below the servers it has");
-  assert.equal(mayLeaveServers("invalid_input", "2", held), false);
-  assert.equal(mayLeaveServers("unavailable", "2", held), false);
+  const says = (message: string, code = "conflict") => mayLeaveServers({ code, message });
+  const unseen =
+    "this token does not see srv_1, which Weft made in hetzner with the token before it: it opens another account or " +
+    "project. Connect with a token of that one. Where they are gone from it, or yours to remove there, connect all the " +
+    "same (`weft clouds connect --leave-servers`): Weft cannot remove them then";
+  assert.equal(says(unseen), true);
+  const wait =
+    "hetzner has not said yet whether it made srv_1: try again in 6 min, when Weft asks hetzner what it holds";
+  assert.equal(says(wait), false, "a machine still to come would be billed in the account left");
+  assert.equal(says("hetzner runs 2 of Weft's servers: set at least 2, or remove servers first"), false);
+  assert.equal(says("there is no region --leave-servers", "invalid_input"), false);
 });
 
 test("says where a new server is, and leaves out an address the provider did not give", () => {
