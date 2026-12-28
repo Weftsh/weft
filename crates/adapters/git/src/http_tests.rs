@@ -12,7 +12,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use weft_domain::{RepoRef, RepoToken, Timestamp};
 use weft_ports::{Source, SourceError};
-use weft_testkit::TempDir;
+use weft_testkit::{TempDir, told_when_stopped};
 
 use super::tests::upstream;
 use super::{GitSource, without};
@@ -241,14 +241,20 @@ fn stops_git_when_its_host_never_answers() {
         drop(held);
     });
     let dir = TempDir::new("git-silent");
-    let source = GitSource { within: std::time::Duration::from_millis(300), ..GitSource::new(base) };
-    let (done, said) = std::sync::mpsc::channel();
-    let into = dir.path().join("checkout");
-    std::thread::spawn(move || {
-        done.send(source.fetch(&RepoRef::parse("acme/shop").unwrap(), "main", None, None, &into)).unwrap();
-    });
-    let fetched = said.recv_timeout(std::time::Duration::from_secs(20)).expect("git is still waiting");
-    assert!(matches!(&fetched, Err(SourceError::Failed(why)) if why.contains("was stopped")), "{fetched:?}");
+    told_when_stopped(
+        |within| {
+            let source = GitSource { within, ..GitSource::new(&base) };
+            let (done, said) = std::sync::mpsc::channel();
+            let into = dir.path().join(format!("{within:?}"));
+            std::thread::spawn(move || done.send(source.fetch(&shop(), "main", None, None, &into)).unwrap());
+            let fetched = said.recv_timeout(within + std::time::Duration::from_secs(20));
+            let Err(SourceError::Failed(why)) = fetched.expect("git is still waiting") else {
+                panic!("it fetched from a host that says nothing");
+            };
+            why
+        },
+        |limit| format!("git had not ended after {limit}, and was stopped"),
+    );
 }
 
 /// Long before its time is up, git gives up by itself on a host that sends nothing.
@@ -271,16 +277,23 @@ fn says_what_git_had_said_when_its_time_ran_out_and_never_the_token() {
     let dir = TempDir::new("git-stuck");
     upstream(dir.path());
     let (base, seen) = server(Serve::Stuck(dir.path().to_path_buf()));
-    let source = GitSource { within: std::time::Duration::from_secs(3), ..GitSource::new(base) };
-    let fetched = source.fetch(&shop(), "main", None, Some(&token(TOKEN)), &dir.path().join("a"));
-    let Err(SourceError::Failed(why)) = fetched else { panic!("{fetched:?}") };
-    let stopped = "git had not ended after 3 s, and was stopped";
-    let begins = format!("{stopped}\ngit said:\nremote: counting objects for Basic [redacted]");
-    assert!(why.starts_with(&begins), "{why}");
-    assert!(why.ends_with(&format!("\n{stopped}")), "{why}");
     let basic = STANDARD.encode(format!("x-access-token:{TOKEN}"));
+    told_when_stopped(
+        |within| {
+            let source = GitSource { within, ..GitSource::new(&base) };
+            let into = dir.path().join(format!("{within:?}"));
+            let fetched = source.fetch(&shop(), "main", None, Some(&token(TOKEN)), &into);
+            let Err(SourceError::Failed(why)) = fetched else { panic!("{fetched:?}") };
+            assert!(!why.contains(&basic) && !why.contains(TOKEN), "{why}");
+            why.lines().map(|line| line.trim_end().to_owned()).collect::<Vec<_>>()
+        },
+        |limit| {
+            let stopped = format!("git had not ended after {limit}, and was stopped");
+            let said = "remote: counting objects for Basic [redacted]".to_owned();
+            vec![stopped.clone(), "git said:".to_owned(), said, stopped]
+        },
+    );
     assert!(seen.lock().unwrap().iter().flatten().any(|auth| auth.ends_with(&basic)), "the host had it");
-    assert!(!why.contains(&basic) && !why.contains(TOKEN), "{why}");
 }
 
 /// Git is stopped at any moment, in the middle of a word too, and puts spaces after each line of its host's.
