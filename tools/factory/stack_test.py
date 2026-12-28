@@ -26,7 +26,8 @@ BIN = {
     # A program is a shell that waits until it is stopped, under the program's name.
     "cargo": """echo "cargo $*" >>"$FAKE/asked"; meet cargo pnpm
 [ ! -e "$FAKE/cargo-fails" ] || { seq 100; echo 'error: could not compile `weft-domain`'; exit 101; }
-mkdir -p target/debug; for n in control-plane agent router; do cp --remove-destination "$REAL_BASH" "target/debug/weft-$n"; done""",
+bin=target/${WEFT_E2E_PROFILE:-debug}; mkdir -p "$bin"
+for n in control-plane agent router; do cp --remove-destination "$REAL_BASH" "$bin/weft-$n"; done""",
     "pnpm": """echo "pnpm $*" >>"$FAKE/asked"; runs pnpm "$$"; meet pnpm cargo
 [ ! -e "$FAKE/pnpm-hangs" ] || { echo 'the dashboard builds'; read -r _ <>"$FAKE/never"; }""",
     # Moto is found by its port alone: one that a real stack beside this test has is not this test's to stop.
@@ -67,7 +68,7 @@ for n in control-plane agent router; do
   log=$n-a.log; [ $n != control-plane ] || log=cp.log
   { echo "$n began"; cat "$FAKE/$n-says" 2>/dev/null; } >$log
   [ ! -e "$FAKE/$n-ends" ] || continue
-  WEFT_MEMORY_MB=@MEMORY@ nohup "$ROOT/target/debug/weft-$n" -c 'read -r _ <>"$0"' "$FAKE/never" >>$log 2>&1 &
+  WEFT_MEMORY_MB=@MEMORY@ nohup "$ROOT/target/${WEFT_E2E_PROFILE:-debug}/weft-$n" -c 'read -r _ <>"$0"' "$FAKE/never" >>$log 2>&1 &
   runs $n "$!"
   # Until then it is a copy of this shell, about to become the program.
   until grep -qa "^$ROOT/target" "/proc/$!/cmdline"; do sleep 0.02; done
@@ -161,6 +162,7 @@ class Stack(unittest.TestCase):
         up = UP.replace("@PG@", str(self.pg)).replace("@WAIT@", waits[0]).replace("@MEMORY@", memory[0])
         self.program(tree / "tools/e2e/up.sh", up)
         self.program(tree / "tools/e2e/repos.sh", '#!/bin/bash\necho repos.sh >>"$FAKE/asked"; mkdir -p "$WEFT_E2E/git"\n')
+        (tree / "Cargo.toml").write_text("[profile.release]\nstrip = true\n\n[profile.small]\ninherits = \"release\"\n")
         (tree / "tools/e2e/github.mjs").write_text('read -r _ <>"$1"\n')
         subprocess.run(["git", "init", "-q", str(tree)], check=True)
         return tree
@@ -296,6 +298,71 @@ class Stack(unittest.TestCase):
         _, last = self.run_it("up", code=2)
         self.assertIn("only partly up", last)
         self.assertTrue(self.alive(self.pid("control-plane")))
+
+    def made_before(self, folder):
+        """Programs nobody builds here: of a release, or of another commit."""
+        (self.tree / "target" / folder).mkdir(parents=True)
+        for name in ("weft", "weft-control-plane", "weft-agent", "weft-router"):
+            shutil.copy(shutil.which("bash"), self.tree / "target" / folder / name)
+
+    def started_from(self):
+        """The folder in target/ of the control plane that runs."""
+        return Path(f"/proc/{self.pid('control-plane')}/cmdline").read_text().split("\0")[0].split("/")[-2]
+
+    def test_programs_made_before_are_started_as_they_are(self):
+        self.made_before("main-copy")
+        self.env["WEFT_E2E_PROFILE"] = "main-copy"
+        said, last = self.run_it("up")
+        asked = self.asked()
+        self.assertNotIn("cargo", asked)
+        self.assertIn("pnpm --dir web/dashboard build", asked)
+        self.assertIn("the programs in target/main-copy as they are", said)
+        self.assertEqual(self.started_from(), "main-copy")
+        self.assertTrue(last.endswith(f"export WEFT_E2E_PROFILE=main-copy; source {self.tree}/tools/e2e/env.sh"), last)
+        # Asked for others while these run: it says which run, and how to get the others.
+        self.made_before("v0.1.11")
+        self.env["WEFT_E2E_PROFILE"] = "v0.1.11"
+        _, last = self.run_it("up")
+        self.assertIn(f"Already up, and nothing changed: the programs in {self.tree}/target/main-copy,", last)
+        self.assertRegex(last, r"`WEFT_E2E_PROFILE=v0\.1\.11 bash \S+/stack\.sh up --keep-data`")
+        self.assertTrue(last.endswith(f"export WEFT_E2E_PROFILE=main-copy; source {self.tree}/tools/e2e/env.sh"), last)
+        self.run_it("up", "--keep-data")
+        self.assertEqual(self.started_from(), "v0.1.11")
+        # Stopped by their name too, though the folder they came from is gone.
+        shutil.rmtree(self.tree / "target/v0.1.11")
+        self.run_it("down")
+        self.assertTrue(self.ends(self.pid("control-plane")))
+
+    def test_a_folder_that_lacks_a_program_is_refused_and_changes_nothing(self):
+        self.run_it("up")
+        self.asked()
+        self.made_before("main-copy")
+        self.env["WEFT_E2E_PROFILE"] = "main-copy"
+        for name in ("weft", "weft-control-plane", "weft-agent", "weft-router"):
+            program = self.tree / "target/main-copy" / name
+            program.rename(self.tmp / "away")
+            for args in (["up"], ["up", "--keep-data"]):
+                _, last = self.run_it(*args, code=2)
+                self.assertIn(f"no program {name} in {self.tree}/target/main-copy,", last)
+                self.assertRegex(last, r"Next: put .* there, or .* `git worktree` .* `bash \S+/stack\.sh up --keep-data`")
+            (self.tmp / "away").rename(program)
+        # down.sh and stack.sh find what runs in `target/<one folder>/` alone, so neither could stop these.
+        for name in ("deeper/main-copy", "main copy", "main\tcopy"):
+            self.made_before(name)
+            self.env["WEFT_E2E_PROFILE"] = name
+            for args in (["up"], ["up", "--keep-data"]):
+                self.assertIn("WEFT_E2E_PROFILE is the name of one folder in target/", self.run_it(*args, code=2)[1])
+        self.assertEqual(self.asked(), "")
+        self.assertTrue(self.alive(self.pid("control-plane")))
+        self.assertEqual(self.started_from(), "debug")
+
+    def test_a_profile_of_cargos_is_built(self):
+        for name, profile in ((None, "dev"), ("debug", "dev"), ("release", "release"), ("small", "small")):
+            if name:
+                self.env["WEFT_E2E_PROFILE"] = name
+            self.run_it("up", *(["--keep-data"] if name else []))
+            self.assertIn(f"cargo build --profile {profile} -p weft-control-plane ", self.asked())
+            self.assertEqual(self.started_from(), name or "debug")
 
     def test_down_stops_the_stack_and_nothing_else(self):
         self.run_it("up")
@@ -547,7 +614,7 @@ class Stack(unittest.TestCase):
     def test_help_says_what_it_does(self):
         said, _ = self.run_it("--help")
         for word in ("stack.sh up ", "--keep-data", "stack.sh down", "180 seconds", "WEFT_E2E_SRV_A=0",
-                     "WEFT_E2E_MEMORY_MB=2048", "Exit code 0"):
+                     "WEFT_E2E_MEMORY_MB=2048", "WEFT_E2E_PROFILE=<folder>", "Exit code 0"):
             self.assertIn(word, said)
         # A new project goes to the server with the most free memory: beside 65536 MB that is not the second one.
         self.assertIn("To try a full server, or a second one that new projects should land on and that says more "
