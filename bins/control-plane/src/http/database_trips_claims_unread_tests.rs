@@ -35,8 +35,7 @@ async fn shop_is_live(name: &str, billed: bool) -> (String, AppState<Postgres>, 
         ask(&app, "/v1/projects/blog/deployments", json!({})).await;
     }
     let shop = claimed(&app).await;
-    let report = format!("/v1/agent/jobs/{}/report", shop["id"].as_str().unwrap());
-    ask(&app, &report, json!({"server": "srv_1", "succeeded": true})).await;
+    built(&app, &shop).await;
     (database, state, app)
 }
 
@@ -44,6 +43,12 @@ async fn shop_is_live(name: &str, billed: bool) -> (String, AppState<Postgres>, 
 async fn claimed(app: &Router) -> Value {
     let mut said = ask(app, "/v1/agent/claim", json!({"server": "srv_1", "memory_mb": 65536})).await;
     said["job"].take()
+}
+
+/// srv_1 says that `job` is built.
+async fn built(app: &Router, job: &Value) {
+    let report = format!("/v1/agent/jobs/{}/report", job["id"].as_str().unwrap());
+    ask(app, &report, json!({"server": "srv_1", "succeeded": true})).await;
 }
 
 async fn id(state: &AppState<Postgres>, project: &str) -> ProjectId {
@@ -84,7 +89,10 @@ async fn a_look_passes_over_a_moving_app_whose_production_does_not_read_back() {
     )
     .await;
     run(&database, UNREAD).await;
-    assert_eq!(claimed(&app).await["work"]["project"], id(&state, "blog").await.as_str(), "shop's is older");
+    let blog = claimed(&app).await;
+    assert_eq!(blog["work"]["project"], id(&state, "blog").await.as_str(), "shop's is older");
+    built(&app, &blog).await;
+    assert_eq!(stand(&state, "blog").await, [RevisionStatus::Ready]);
     assert_eq!(claimed(&app).await, Value::Null);
     assert_eq!(stand(&state, "shop").await, [RevisionStatus::Building, RevisionStatus::Ready]);
     run(&database, READ).await;

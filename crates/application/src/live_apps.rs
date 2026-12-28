@@ -76,3 +76,11 @@ impl LiveApps {
         held
     }
 }
+
+/// Whether the plan holds a deploy of `app` back is not known now: it is neither put live nor ended.
+pub(crate) fn in_doubt(app: &BranchApp) -> PlanError {
+    let BranchApp { project, branch } = app;
+    unavailable(format!(
+        "whether {branch} of {project} may go live hangs on a row of `aliases` that does not read back"
+    ))
+}

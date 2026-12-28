@@ -247,7 +247,10 @@ fn a_moving_app_whose_production_does_not_read_back_waits_and_both_its_servers_b
         let world = World::new();
         let [shops, blogs] = one_moves_beside_blog(&world, on);
         world.deployments.unread_alias(&project().id, true);
-        assert_eq!(claims(&world, on), Ok(Some(blogs)), "blog lives on {on}");
+        assert_eq!(claims(&world, on), Ok(Some(blogs.clone())), "blog lives on {on}");
+        let builds = world.builds();
+        let built = block_on(builds.report(&blogs, &server(on), BuildEnd::Ready, Vec::new(), None, None));
+        assert_eq!(built.unwrap().status, RevisionStatus::Ready, "blog lives on {on}");
         assert_eq!((claims(&world, "s1"), claims(&world, "s2")), (Ok(None), Ok(None)), "blog on {on}");
         let waits = block_on(world.jobs.get(&shops)).unwrap().unwrap().lease;
         assert_eq!((waits.state, waits.attempts), (JobState::Queued, 0), "blog on {on}");

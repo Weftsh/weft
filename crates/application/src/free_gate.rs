@@ -8,7 +8,6 @@
 use std::collections::BTreeSet;
 use std::slice::from_ref;
 
-use weft_domain::billing::may_go_on;
 use weft_domain::{
     Activity, BranchApp, BuildEnd, Job, JobKind, NeedsPlan, Project, Revision, RevisionId, RevisionStatus,
     ServerId, TeamId,
@@ -22,12 +21,12 @@ use crate::billing::{Billing, PlanError, unavailable};
 use crate::builds::{BuildError, Builds};
 use crate::deployments::DeployError;
 use crate::ended::{BuildNotes, Reported};
-use crate::live_apps::{Held, LiveApps};
+use crate::live_apps::{Held, LiveApps, in_doubt};
 
 /// Whether deploys accepted already go on.
 ///
 /// - `held` is why a deploy of `app` may not go on, if it may not: asked before its build starts, and in its turn before
-///   it goes live.
+///   it goes live. It fails where that hangs on what does not read back.
 /// - `held_among` is that of several apps of `team` at once: those that do not go on now, in the order asked, and why they
 ///   may not, or None where that hangs on what does not read back: a deploy of one waits.
 /// - `turn` waits for the turn of `app`'s team to put a deploy live, which is held until `over`.
@@ -167,11 +166,10 @@ where
 
     async fn held(&self, app: &BranchApp) -> Result<Option<NeedsPlan>, PlanError> {
         let Some(team) = self.team_of(app).await? else { return Ok(None) };
-        let standing = self.billing(&team).await?.standing;
-        if standing.is_on() {
-            return Ok(None);
+        match self.held_among(&team, from_ref(app)).await?.pop() {
+            Some((app, None)) => Err(in_doubt(&app)),
+            held => Ok(held.and_then(|(_, why)| why)),
         }
-        Ok(may_go_on(standing, &self.live_apps(&team).await?, app).err())
     }
 
     /// One read of the team's billing, and one of its live apps where no plan is on. An app of a project the team no

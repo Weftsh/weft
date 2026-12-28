@@ -3,7 +3,7 @@
 //! waits where the plan's answer hangs on it, and only there.
 
 use weft_domain::{BranchApp, JobState, NeedsPlan};
-use weft_ports::JobQueue;
+use weft_ports::{JobQueue, UNTOLD_AFTER};
 
 use super::*;
 use crate::builds::BuildError;
@@ -42,6 +42,13 @@ impl Team {
         })
     }
 
+    /// Why the report that `taken` is built is refused.
+    fn fails_to_report(&self, (server, job): &(&'static str, Job)) -> String {
+        let server = ServerId::parse(server).unwrap();
+        let said = block_on(self.builds().report(&job.id, &server, BuildEnd::Ready, Vec::new(), None, None));
+        said.unwrap_err().to_string()
+    }
+
     /// What production serves of `project` was removed, and is served still: the team's one live app.
     fn serves_one_removed(&self, project: &Project) {
         self.reports(&self.taken(), BuildEnd::Ready);
@@ -65,6 +72,9 @@ fn where_another_app_is_live_its_deploy_is_built_and_only_one_of_the_removed_bra
     let claims = [team.asks("srv_a"), team.asks("srv_b")];
     let handed: Vec<_> = claims.iter().filter_map(|claim| claim.job.as_ref()).collect();
     assert_eq!(handed.iter().map(|job| job.kind.revision()).collect::<Vec<_>>(), [&next]);
+    let taken = if claims[0].job.is_some() { "srv_a" } else { "srv_b" };
+    team.reports(&(taken, handed[0].clone()), BuildEnd::Ready);
+    assert_eq!((team.status(&blog, &next), team.production(&blog)), (LIVE, Some(next)));
     assert_eq!(team.status(&docs, &held), wants_a_card(), "blog is live, whatever shop serves");
     assert_eq!(team.stands(&shop, &hangs), WAITS);
     team.world.deployments.unread_alias(&shop.id, false);
@@ -81,11 +91,37 @@ fn where_nothing_else_is_live_the_others_wait_and_a_deploy_of_that_app_is_built(
     team.serves_one_removed(&shop);
     let next = team.queues(&shop, "main");
     team.world.deployments.unread_alias(&shop.id, true);
-    assert_eq!(team.taken().1.kind.revision(), &next, "live or not, shop's main goes on");
+    let taken = team.taken();
+    assert_eq!(taken.1.kind.revision(), &next, "live or not, shop's main goes on");
     assert_eq!((team.asks("srv_a"), team.asks("srv_b")), (Claim::default(), Claim::default()));
     assert_eq!(team.stands(&blog, &hangs), WAITS);
-    team.world.deployments.unread_alias(&shop.id, false);
+    let failed = team.fails_to_report(&taken);
+    assert!(failed.contains("a row in `aliases` does not read back"), "{failed}");
+    assert_eq!(team.status(&shop, &next), LIVE, "built once: only what production serves waits for the row");
     team.asks("srv_a");
+    assert_eq!(team.status(&blog, &hangs), wants_a_card(), "shop is live now, whatever the row says");
+    team.world.deployments.unread_alias(&shop.id, false);
+    team.world.clock.advance(UNTOLD_AFTER);
+    let ended = block_on(team.builds().expire()).unwrap();
+    assert!(ended.0.iter().any(|revision| revision.id == next));
+    assert_eq!(team.production(&shop), Some(next));
+}
+
+/// Its build began before the row went unread: it is neither live nor ended on a guess, and is judged once the row reads.
+#[test]
+fn a_deploy_that_was_built_is_not_live_while_whether_it_may_be_hangs_on_the_row() {
+    let team = Team::new();
+    let (shop, blog) = (team.world.project("prj_1", "shop"), team.world.project("prj_2", "blog"));
+    let hangs = team.deploys(&blog, "main");
+    let taken = team.taken();
+    team.deploys(&shop, "main");
+    team.serves_one_removed(&shop);
+    team.world.deployments.unread_alias(&shop.id, true);
+    let failed = team.fails_to_report(&taken);
+    assert!(failed.contains("does not read back"), "{failed}");
+    assert_eq!(team.status(&blog, &hangs), (RevisionStatus::Building, None));
+    team.world.deployments.unread_alias(&shop.id, false);
+    team.reports(&taken, BuildEnd::Ready);
     assert_eq!(team.status(&blog, &hangs), wants_a_card());
 }
 
