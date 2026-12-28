@@ -68,7 +68,8 @@ pub(crate) fn problems_in(file: &str, text: &str) -> Vec<String> {
 }
 
 /// Load and `host` events on `code`, in byte order (so `source …; host` loads first).
-/// Quoted text is skipped, except command substitution inside double quotes (`"$(host …)"`).
+/// Quoted text is skipped, except command substitution inside double quotes (`"$(host …)"`,
+/// `` "`host …`" ``).
 fn events_in(code: &str) -> Vec<(usize, Event)> {
     let mut events = Vec::new();
     let bytes = code.as_bytes();
@@ -92,14 +93,18 @@ fn events_in(code: &str) -> Vec<(usize, Event)> {
                 i += 1;
                 continue;
             }
-            // Double-quoted command substitution still runs.
-            if q == b'"'
-                && code.get(i..).is_some_and(|rest| rest.starts_with("$("))
-                && let Some((at, form, next)) = dollar_host_at(code, i)
-            {
-                events.push((at, Event::Host(form)));
-                i = next;
-                continue;
+            // Double-quoted command substitution still runs (`$(…)` and backticks).
+            if q == b'"' {
+                if let Some((at, form, next)) = dollar_host_at(code, i) {
+                    events.push((at, Event::Host(form)));
+                    i = next;
+                    continue;
+                }
+                if let Some((at, form, next)) = backtick_host_at(code, i) {
+                    events.push((at, Event::Host(form)));
+                    i = next;
+                    continue;
+                }
             }
             i += 1;
             continue;
@@ -126,15 +131,10 @@ fn events_in(code: &str) -> Vec<(usize, Event)> {
             i = next;
             continue;
         }
-        if c == b'`' {
-            let start = i + 1;
-            let after = code.get(start..).unwrap_or("").trim_start();
-            let host_at = start + (code.get(start..).unwrap_or("").len() - after.len());
-            if is_host_word(code, host_at) {
-                events.push((host_at, Event::Host("`host …`")));
-                i = host_at + "host".len();
-                continue;
-            }
+        if let Some((at, form, next)) = backtick_host_at(code, i) {
+            events.push((at, Event::Host(form)));
+            i = next;
+            continue;
         }
         i += 1;
     }
@@ -150,6 +150,16 @@ fn dollar_host_at(code: &str, i: usize) -> Option<(usize, &'static str, usize)> 
     let after = code.get(start..).unwrap_or("").trim_start();
     let host_at = start + (code.get(start..).unwrap_or("").len() - after.len());
     if is_host_word(code, host_at) { Some((host_at, "$(host …)", host_at + "host".len())) } else { None }
+}
+
+fn backtick_host_at(code: &str, i: usize) -> Option<(usize, &'static str, usize)> {
+    if code.as_bytes().get(i) != Some(&b'`') {
+        return None;
+    }
+    let start = i + 1;
+    let after = code.get(start..).unwrap_or("").trim_start();
+    let host_at = start + (code.get(start..).unwrap_or("").len() - after.len());
+    if is_host_word(code, host_at) { Some((host_at, "`host …`", host_at + "host".len())) } else { None }
 }
 
 /// If `code[i..]` is `source`/`.` of a path ending in env.sh, the index just past that path.

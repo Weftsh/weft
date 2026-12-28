@@ -111,6 +111,14 @@ fn host_inside_double_quotes_still_runs_and_is_flagged() {
 }
 
 #[test]
+fn backtick_host_inside_double_quotes_is_flagged() {
+    let md = "```sh\ncurl -H \"Host: `host shop.weft.localhost`\" http://127.0.0.1:8080/\n```\n";
+    let found = problems_in("docs/e2e/x.md", md);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].contains("`host …`"), "{found:?}");
+}
+
+#[test]
 fn passes_env_sh_earlier_in_same_fence() {
     let md = "\
 ```sh
