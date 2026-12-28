@@ -15,7 +15,7 @@ use http_body_util::BodyExt;
 use weft_application::{FetchFrom, SendTo, UploadsError};
 use weft_contracts::{CreateUpload, ErrorCode, FolderArchive, UploadReceived, UploadView};
 use weft_domain::upload::SEND_WITHIN;
-use weft_domain::{Project, ProjectId, RevisionId, TeamId, Upload, UploadId, UploadRefused};
+use weft_domain::{Project, ProjectId, RevisionId, TeamId, Upload, UploadId, UploadPlace, UploadRefused};
 use weft_ports::UploadStore;
 
 use super::Team;
@@ -181,22 +181,23 @@ pub(super) async fn deploy<S: Stores>(
     Ok(revision)
 }
 
-/// What the build of `revision` is handed in place of a clone, when it was deployed from a folder.
+/// What a build is handed in place of a clone, when it was deployed from the `folder` uploaded. The team's bucket is
+/// opened, with its secret, only for a folder kept there.
 pub(super) async fn archive_for<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
-    project: &ProjectId,
-    revision: &RevisionId,
+    folder: Option<&Upload>,
 ) -> Result<Option<FolderArchive>, Failure> {
-    let bucket = state.storage(team).open(&state.buckets).await?;
-    let Some((upload, from)) = state.uploads().for_build(project, revision, bucket.as_ref()).await? else {
-        return Ok(None);
+    let Some(upload) = folder else { return Ok(None) };
+    let bucket = match upload.place {
+        UploadPlace::Bucket => state.storage(team).open(&state.buckets).await?,
+        UploadPlace::ControlPlane => None,
     };
-    let url = match from {
+    let url = match state.uploads().for_build(upload, bucket.as_ref()) {
         FetchFrom::Bucket(signed) => signed.url,
         FetchFrom::ControlPlane => weft_contracts::uploads::FETCH_ROUTE.1.replace("{id}", upload.id.as_str()),
     };
-    Ok(Some(FolderArchive { url, bytes: upload.bytes, sha256: upload.sha256 }))
+    Ok(Some(FolderArchive { url, bytes: upload.bytes, sha256: upload.sha256.clone() }))
 }
 
 /// Removes the folder `revision` was deployed from, now that its build has ended; one the bucket would not let go

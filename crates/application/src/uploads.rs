@@ -149,23 +149,16 @@ impl<U: UploadStore + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Uploads<'_, U,
         Ok(Upload { arrived: true, ..upload })
     }
 
-    /// The upload `revision` of `project` was deployed from, if it was, and where its server fetches it: by a URL
-    /// signed for an hour from the team's `bucket`, or from the control plane. One kept in a bucket the team has since
-    /// let go of is fetched from the control plane too, which has nothing for it, so its build fails saying so.
-    pub async fn for_build<B: BlobStore>(
-        &self,
-        project: &ProjectId,
-        revision: &RevisionId,
-        bucket: Option<&B>,
-    ) -> Result<Option<(Upload, FetchFrom)>, UploadsError> {
-        let Some(upload) = self.store.for_revision(project, revision).await? else { return Ok(None) };
-        let from = match (upload.place, bucket) {
+    /// Where the server that builds a deploy of `upload` fetches it: by a URL signed for an hour from the team's
+    /// `bucket`, or from the control plane. One kept in a bucket the team has since let go of is fetched from the control
+    /// plane too, which has nothing for it, so its build fails saying so.
+    pub fn for_build<B: BlobStore>(&self, upload: &Upload, bucket: Option<&B>) -> FetchFrom {
+        match (upload.place, bucket) {
             (UploadPlace::Bucket, Some(bucket)) => {
                 FetchFrom::Bucket(bucket.sign(SignedFor::Get, &upload.key(), FETCH_WITHIN, self.clock.now()))
             }
             _ => FetchFrom::ControlPlane,
-        };
-        Ok(Some((upload, from)))
+        }
     }
 
     /// The archive the control plane holds for `team`'s upload `id`, once it has arrived.

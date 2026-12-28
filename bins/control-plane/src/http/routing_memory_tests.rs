@@ -12,12 +12,14 @@ use weft_domain::{
     MemoryFigure, MoveCause, MoveEvent, MoveId, MovePhase, Rebuild, RevisionId, SpreadPhase, TeamId,
     Timestamp, failover,
 };
-use weft_ports::{Clock, ProjectStore, Settings};
+use weft_ports::{Clock, MoveStore, ProjectStore, ServerStore, Settings, SpreadStore};
 
 use super::super::routing_table::table_for;
 use super::super::standing_in_tests::points_at;
 use super::super::tests::{AGENT_TOKEN, State, agent, authed, call, state};
 use super::*;
+use crate::job_details_reads::ReadJobDetails as _;
+use crate::state::InMemory;
 use EnvTarget::{Preview, Production};
 
 /// A project's names, each without its scope and domain, and the figure its route says.
@@ -175,8 +177,10 @@ impl Shop {
             again: Some(Rebuild { server: id(server), folder: "fld_1".to_owned(), round: 0 }),
             ahead: false,
         };
-        let figure = for_job(&self.state, Some(&project), &id(server), &kind, &[runs_as]).await;
-        figure.ok().unwrap().map(NonZeroU64::get)
+        let (team, its) = (TeamId::first(), (&project.id, kind.revision()));
+        let of = std::slice::from_ref(&project.id);
+        let details = InMemory::job_details(&self.state, &team, its, of).await.unwrap();
+        for_job(&details, &id(server), &kind, &[runs_as]).map(NonZeroU64::get)
     }
 
     pub(super) async fn told(&self, server: &str) -> Figures {

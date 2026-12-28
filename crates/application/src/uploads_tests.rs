@@ -228,20 +228,23 @@ fn hands_the_build_a_url_signed_for_an_hour_from_the_bucket_or_the_control_plane
     let SendTo::Bucket(put) = to else { panic!("not to the bucket") };
     world.bucket.answer("PUT", &put.url, b"abcd".to_vec(), world.clock.now());
     let (revision, _) = world.deploy(&shop(), &upload).unwrap();
-    let found = block_on(world.uploads().for_build(&shop().id, &revision.id, Some(&world.bucket))).unwrap();
-    let Some((_, FetchFrom::Bucket(get))) = found else { panic!("not from the bucket") };
+    let its = |id: &RevisionId| block_on(world.uploads.for_revision(&shop().id, id)).unwrap();
+    let upload = its(&revision.id).unwrap();
+    let FetchFrom::Bucket(get) = world.uploads().for_build(&upload, Some(&world.bucket)) else {
+        panic!("not from the bucket")
+    };
     assert_eq!(get.expires_at.as_millis(), 1_000_000 + 3_600_000);
     assert_eq!(world.bucket.answer("GET", &get.url, Vec::new(), world.clock.now()), (200, b"abcd".to_vec()));
-    let let_go = block_on(world.uploads().for_build(&shop().id, &revision.id, NO_BUCKET)).unwrap();
-    assert!(matches!(let_go, Some((_, FetchFrom::ControlPlane))), "a bucket let go of is no longer reached");
+    let let_go = world.uploads().for_build(&upload, NO_BUCKET);
+    assert_eq!(let_go, FetchFrom::ControlPlane, "a bucket let go of is no longer reached");
 
     let (held, _) = world.upload(false);
     world.receive(&held, b"abcd", DIGEST).unwrap();
     let (from_folder, _) = world.deploy(&shop(), &held).unwrap();
-    let found = block_on(world.uploads().for_build(&shop().id, &from_folder.id, NO_BUCKET)).unwrap();
-    assert!(matches!(found, Some((_, FetchFrom::ControlPlane))));
+    let held = its(&from_folder.id).unwrap();
+    assert_eq!(world.uploads().for_build(&held, NO_BUCKET), FetchFrom::ControlPlane);
     let other = block_on(world.builds().deploy(&shop(), "main", Some("a".repeat(40)))).unwrap().0;
-    assert_eq!(block_on(world.uploads().for_build(&shop().id, &other.id, NO_BUCKET)).unwrap(), None);
+    assert_eq!(its(&other.id), None);
 }
 
 #[test]

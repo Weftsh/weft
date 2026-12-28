@@ -4,12 +4,12 @@ use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Extension, Path, State};
 
-use weft_adapter_postgres::without_a_place;
+use weft_adapter_postgres::{JobDetails, without_a_place};
 use weft_application::{BuildError, Claim, ClaimFailed, Ended, MoveStep};
 use weft_contracts::{AgentHello, AssignedJob, Claimed, ErrorCode, LinesFrom, MoveReached};
 use weft_domain::{
-    BuildEnd, DeployUrls, EnvTarget, JobId, JobKind, LeaseError, OurDomains, Project, RevisionId, ServerId,
-    TeamId, previous_commit,
+    BuildEnd, DeployUrls, EnvTarget, JobId, JobKind, LeaseError, OurDomains, Project, ProjectId, RevisionId,
+    ServerId, TeamId, previous_commit,
 };
 use weft_ports::{Heartbeat, JobQueueError, ServerStore};
 
@@ -17,6 +17,7 @@ use super::agent_caller::AgentCaller;
 use super::agent_report::move_failed;
 use super::anything_here::{Here, anything_here};
 use super::failure::Failure;
+use super::related::{domains_of, related};
 use super::routing_read::TeamReading;
 use super::routing_table;
 use crate::changes::{HeldFor, held_for};
@@ -179,26 +180,24 @@ async fn claim_one<S: Stores>(
     }
     // A private repository is read with a token for it alone, from the team's own installation (decision 0045).
     let token = super::github_app::token_for_build(state, team, project, revision.as_str(), repo).await;
+    // All the stores hold of it beside its variables, at one moment (decision 0265).
+    let ids: Vec<ProjectId> = projects.keys().cloned().collect();
+    let details = S::job_details(state, team, (project, revision), &ids).await.map_err(unavailable)?;
     // A rebuild runs on the Node and package manager its first build ran on (decision 0090).
-    let ran = match again {
-        Some(_) => state.deployments().get(project, revision).await?.and_then(|r| r.running?.toolchain),
-        None => None,
-    };
+    let first = details.revisions.iter().find(|r| again.is_some() && &r.id == revision);
+    let ran = first.and_then(|r| r.running.as_ref()?.toolchain);
     // A deploy from a folder is fetched from where it was sent, in place of a clone (decision 0096).
-    let folder = super::uploads::archive_for(state, team, project, revision).await?;
+    let folder = super::uploads::archive_for(state, team, details.folder.as_ref()).await?;
     // The project's own build settings as they are now, as its variables are (decision 0098).
     let settings = projects.get(project).map(|found| found.build.clone()).unwrap_or_default();
     // Where it is reached, what its branch last went live with and what GitHub said of it, as Vercel tells a deploy
     // (decisions 0139 and 0142).
-    let told = match projects.get(project) {
-        Some(found) => told(state, found, branch, revision).await?,
-        None => Told::default(),
-    };
+    let ours = OurDomains { platform: &state.domains.platform, previews: &state.domains.previews };
+    let told = projects.get(project).map(|found| told(&details, found, branch, revision, ours));
+    let told = told.unwrap_or_default();
     // And the team's projects its deploy file may name as related, as Vercel tells a deploy of them (decision 0167).
-    let related = match projects.get(project) {
-        Some(found) => super::related::related(state, found, &projects, branch).await?,
-        None => Vec::new(),
-    };
+    let related = projects.get(project).map(|found| related(&details, found, &projects, branch, ours));
+    let related = related.unwrap_or_default();
     let worker_only = projects.get(project).is_some_and(|found| found.worker_only);
     let assigned = AssignedJob::of(&job, lease_seconds, env).with_token(token).on_toolchain(ran);
     let assigned = assigned.after_a_prebuild(claim.built_ahead);
@@ -208,9 +207,7 @@ async fn claim_one<S: Stores>(
         return refused(state, team, server, &job, why).await;
     }
     // What it is held to on this server, as its routes will say (decision 0257).
-    let memory =
-        super::routing_memory::for_job(state, projects.get(project), server, &job.kind, &told.runs_as)
-            .await?;
+    let memory = super::routing_memory::for_job(&details, server, &job.kind, &told.runs_as);
     if let Some(found) = projects.get(project).filter(|_| job.kind.is_deploy()) {
         crate::hooks::deploy_started(state, found, revision.as_str(), branch, target.as_str()).await;
     }
@@ -264,25 +261,24 @@ struct Told {
 
 /// Where a deploy of `branch` of `project` is reached, the commit that branch last went live with before `revision`,
 /// what GitHub said of `revision`, and the apps it runs as.
-async fn told<S: Stores>(
-    state: &AppState<S>,
+fn told(
+    details: &JobDetails,
     project: &Project,
     branch: &str,
     revision: &RevisionId,
-) -> Result<Told, Failure> {
-    let domains = state.custom_domains().list(project).await?;
-    let ours = OurDomains { platform: &state.domains.platform, previews: &state.domains.previews };
-    let mut urls = DeployUrls::of(&project.name, &project.id, branch, &domains, ours);
-    let revisions = state.deployments().list(&project.id).await?;
-    let this = revisions.revisions.iter().find(|r| &r.id == revision);
+    ours: OurDomains<'_>,
+) -> Told {
+    let mut urls =
+        DeployUrls::of(&project.name, &project.id, branch, &domains_of(details, &project.id), ours);
+    let this = details.revisions.iter().find(|r| &r.id == revision);
     if this.is_some_and(|r| r.promoted_from.is_some()) {
         // Its branch's address serves the preview it was made of, never this build (decision 0248).
         urls.branch.clone_from(&urls.production);
     }
     let github = this.and_then(|r| r.github.clone());
-    let runs_as = this.map(|r| r.runs_as(revisions.production.as_ref()).collect()).unwrap_or_default();
-    let previous = previous_commit(&revisions.revisions, branch, revision);
-    Ok(Told { urls: Some(urls), previous, github, runs_as })
+    let runs_as = this.map(|r| r.runs_as(details.alias.current()).collect()).unwrap_or_default();
+    let previous = previous_commit(&details.revisions, branch, revision);
+    Told { urls: Some(urls), previous, github, runs_as }
 }
 
 /// Queues a build, for this server alone, of each routed revision it says it has no build for (decision 0036):

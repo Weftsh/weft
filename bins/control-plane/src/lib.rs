@@ -41,6 +41,7 @@ mod idempotency;
 mod importer;
 mod inputs;
 mod install_stamp;
+mod job_details_reads;
 pub mod job_upkeep;
 pub mod left_behind;
 mod loop_places;
