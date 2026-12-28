@@ -6,8 +6,8 @@
 use std::collections::BTreeSet;
 
 use weft_domain::{
-    BuildEnd, EnvTarget, GitHubIds, Job, JobId, JobState, LeaseError, Move, NoPlacement, Placement, Project,
-    ProjectId, Revision, RevisionId, RevisionStatus, ServerId, TeamId, built_on, routed_as,
+    BuildEnd, EnvTarget, GitHubIds, Job, JobId, JobState, LeaseError, Move, Placement, Project, ProjectId,
+    Revision, RevisionStatus, ServerId, TeamId, built_on, routed_as,
 };
 use weft_ports::{
     Clock, DeploymentStore, Ids, JobQueue, JobQueueError, MoveStore, ServerStore, ServerStoreError,
@@ -17,7 +17,7 @@ use weft_ports::{
 use crate::build_starts::{ReadToDeploy, room_among};
 use crate::builds_figures::SpreadChanged;
 use crate::builds_kept::kept_message;
-use crate::deployments::{DeployError, Deployments, check};
+use crate::deployments::{DeployError, Deployments};
 use crate::ended::{BuildNotes, Reported};
 use crate::free_gate::PlanGate;
 use crate::offers::{Offer, ToHandOut};
@@ -36,16 +36,6 @@ pub enum BuildError {
     /// As many of the team's deploys wait to go live as may: nothing was changed, and the server reports again.
     #[error("too many of this team's deploys end at once: report it again in a moment")]
     Busy,
-}
-
-/// What a deploy would do (`--dry-run`): nothing queued, nothing placed.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DeployPlan {
-    pub environment: EnvTarget,
-    /// What production serves now, which a ready build of the production branch replaces.
-    pub replaces: Option<RevisionId>,
-    /// The server that would build and serve it, or why it would wait for one.
-    pub server: Result<ServerId, NoPlacement>,
 }
 
 #[derive(Debug)]
@@ -99,27 +89,6 @@ impl<
         let message = kept_message(read.made, branch, commit.as_deref());
         let id = self.deployments().next_id()?;
         self.start_as(project, branch, commit, id, github, message).await
-    }
-
-    /// What `deploy` would do, refused for whatever `deploy` would be refused for. `ours` are all of its team's projects,
-    /// whose apps take room on its servers and whose jobs say which of them are at work.
-    pub async fn plan(
-        &self,
-        project: &Project,
-        branch: &str,
-        commit: Option<&str>,
-        ours: &[Project],
-    ) -> Result<DeployPlan, BuildError> {
-        check(branch, commit).map_err(DeployError::from)?;
-        let environment = project.environment_for(branch);
-        let replaces = match environment {
-            EnvTarget::Production => self.deployments().list(&project.id).await?.production,
-            EnvTarget::Preview => None,
-        };
-        let at_work = self.at_work(&ids_of(ours)).await?;
-        let to = self.where_to(&project.team, ours).await?;
-        let server = self.server_now(&to, &(project.id.clone(), environment), &at_work).await?;
-        Ok(DeployPlan { environment, replaces, server })
     }
 
     /// The next job for `server`, one of `team`'s, among those of `ours`, its projects, for a team with no bucket of its own.

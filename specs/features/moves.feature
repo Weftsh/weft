@@ -66,6 +66,25 @@ Feature: Moving apps between servers
     Then `weft activity` says the move of shop to srv_2 stopped, and why
     And shop's production is still served by srv_1
 
+  Scenario: A deploy that waits for memory says that its app moves first, and to which server
+    Given srv_1 with 1200 MB runs shop's production
+    And srv_2's agent, which takes memory figures, has called in with 4096 MB
+    And shop's production is set to 2048 MB
+    When I run `weft deploy shop --dry-run`
+    Then it prints "shop needs 2048 MB, and srv_1, where it runs, has room for 1200 MB: it moves to srv_2 first"
+    When I run `weft deploy shop`
+    And Weft takes its moves a step
+    Then `weft deployments list shop` says "shop is moving to srv_2, which has room for its 2048 MB: the deploy starts once it is there"
+    And shop's production is still served by srv_1
+
+  Scenario: A deploy that waits for memory no server has says what helps
+    Given srv_1 with 1200 MB runs shop's production
+    And srv_2's agent, which takes memory figures, has called in with 700 MB
+    And shop's production is set to 2048 MB
+    When I run `weft deploy shop`
+    Then `weft deployments list shop` says "shop needs 2048 MB, and no server has that much free (the most is 700 MB on srv_2): lower its memory, or connect a server"
+    And shop's production is still served by srv_1
+
   Scenario: Production that runs a promoted preview is drained after the previews, and no request fails
     Given srv_1 with 1024 MB runs shop's production
     And shop's production on srv_1 runs the preview of branch idea, promoted

@@ -136,6 +136,14 @@ async fn another_server_calls_in(world: &mut Weft, server: String, memory_mb: u6
     assert_eq!(claimed.job, None, "it calls in before there is anything for it");
 }
 
+/// It calls in and does nothing else, so a move booked onto it stays where it is.
+#[given(expr = "{word}'s agent, which takes memory figures, has called in with {int} MB")]
+async fn takes_figures_and_called_in(world: &mut Weft, server: String, memory_mb: u64) {
+    world.other_servers.push((server.clone(), memory_mb));
+    let hello = AgentHello { takes_memory: true, ..hello_of(world, &server) };
+    assert_eq!(claim(world, hello).await.job, None, "it calls in before there is anything for it");
+}
+
 #[when(expr = "{word} asks for work")]
 async fn asks_for_work(world: &mut Weft, server: String) {
     world.claimed = Some(ask_for_work(world, &server).await);

@@ -50,6 +50,11 @@ impl Queue {
         self.waiting.iter().filter(|job| job.kind.is_deploy())
     }
 
+    /// Those of them that no server has and whose deployment has not ended.
+    pub(crate) fn still_wait(&self) -> impl Iterator<Item = &Job> {
+        self.deploys().filter(|job| !self.is_over(job) && !self.is_leased(job))
+    }
+
     /// The jobs of those of `deploys` that no server has.
     fn of(&self, deploys: &[&Revision]) -> Vec<&Job> {
         deploys.iter().filter_map(|deploy| self.waiting_for(&deploy.id)).collect()
@@ -65,6 +70,11 @@ impl Queue {
     pub(crate) fn waiting_for(&self, revision: &RevisionId) -> Option<&Job> {
         let own = |job: &&Job| job.kind.is_deploy() && job.kind.revision() == revision;
         self.waiting.iter().find(own).filter(|job| !self.is_leased(job))
+    }
+
+    /// The app `deploy` waits to be built for, by its job, while no server has it.
+    pub fn app_waited_for(&self, deploy: &Revision) -> Option<App> {
+        self.waiting_for(&deploy.id).map(app_of)
     }
 
     fn is_leased(&self, job: &Job) -> bool {

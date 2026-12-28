@@ -4,11 +4,12 @@
 
 use std::collections::BTreeMap;
 use std::slice::from_ref;
+use std::sync::atomic::Ordering;
 
 use axum::extract::State;
 use axum::{Extension, Json};
 use weft_adapter_postgres::ProjectList;
-use weft_application::{ProjectError, Queue, Reached, WhereTo, unrouted};
+use weft_application::{Pinned, ProjectError, Queue, Reached, ShortApp, WhereTo, pinned_among, unrouted};
 use weft_contracts::ProjectView;
 use weft_domain::{Caller, ProductionAlias, Project, ProjectId, Revision, RevisionId, TeamId, Timestamp};
 use weft_ports::Clock;
@@ -117,7 +118,7 @@ pub(super) fn reached(read: &ProjectList) -> Reached {
 
 /// Why each of `revisions`, the team's, waits, if it does: by the room and the jobs of every project of the team, told
 /// in the names of those `caller` may see. Who has the say over an app's memory is read only where a deploy would else
-/// be said to wait for more.
+/// be said to wait for more, and what becomes of the app only where one of `revisions` does.
 pub(super) async fn waits<'r, S: Stores>(
     state: &AppState<S>,
     read: &ProjectList,
@@ -125,9 +126,31 @@ pub(super) async fn waits<'r, S: Stores>(
     revisions: impl Iterator<Item = &'r Revision>,
     now: Timestamp,
 ) -> Result<BTreeMap<RevisionId, String>, Failure> {
+    let revisions: Vec<&Revision> = revisions.collect();
     let (to, queue) = apps_and_jobs(read, now);
     let to = to.deciding(&queue, &*state.servers).await.map_err(unavailable)?;
-    Ok(super::waits::among(&to, &queue, read.bucket, &read.projects, caller, revisions))
+    let short = to.short_apps_of(&queue, &revisions);
+    let mut memory = BTreeMap::new();
+    if let Some(project) = read.projects.first() {
+        let pinned = pinned(state, read, &short).await?;
+        let going_by = (&pinned, &read.takedowns[..]);
+        memory = super::waits_memory::said(state, &project.team, (&to, &short), going_by, now).await?;
+    }
+    Ok(super::waits::among((&to, &queue), &memory, read.bucket, &read.projects, caller, revisions))
+}
+
+/// The domains that keep the productions of `short` on their servers.
+async fn pinned<S: Stores>(
+    state: &AppState<S>,
+    read: &ProjectList,
+    short: &[ShortApp],
+) -> Result<Pinned, Failure> {
+    let mut domains = Vec::new();
+    for (project, _) in short.iter().map(ShortApp::app) {
+        let its = S::domains_of(state, read, &project).await.map_err(unavailable)?;
+        domains.extend(its.into_iter().map(|domain| (domain, project.clone())));
+    }
+    Ok(pinned_among(&domains, state.names_published.load(Ordering::Relaxed)))
 }
 
 /// Where the team's apps are and may go, and its jobs, by what was `read` at `now`.

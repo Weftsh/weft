@@ -5,19 +5,18 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use weft_domain::memory_moves::{MemoryMove, ShortOfMemory};
-use weft_domain::{
-    Job, Move, MoveCause, MoveId, MovePhase, NoPlacement, Placement, ProjectId, RevisionId, ServerId,
-};
+use weft_domain::memory_moves::MemoryMove;
+use weft_domain::{Job, Move, MoveCause, MoveId, MovePhase, Placement, ProjectId, RevisionId, ServerId};
 use weft_ports::{
     AbuseStore, ActivityStore, Clock, DeploymentStore, DomainStore, FigureStore, Ids, JobQueue,
     JobQueueError, MoveStore, ProjectStore, ServerStore, SpreadStore, TellsOfMoves, TellsOfServers,
 };
 
+use crate::memory_answers::MemoryAnswers;
 use crate::moving::{MoveError, Moving, in_words};
 use crate::only_builds::BuildsKept;
 use crate::pinned::pinned_productions;
-use crate::placing::{App, Placing, app_of};
+use crate::placing::Placing;
 use crate::waiting::Queue;
 
 /// What says which deploys wait, and what else keeps their apps where they are.
@@ -64,61 +63,43 @@ where
         // After the deploys: one handed out in between has what it needs set aside by now, and is no longer short.
         let to = Placing { servers: self.servers, clock: self.clock }.where_to(self.team, &ours).await?;
         let queue = Queue {
+            building: waiting.iter().map(|job| job.kind.revision().clone()).collect(),
             waiting,
             leased: Vec::new(),
             prebuilds: BTreeMap::new(),
-            building: BTreeSet::new(),
             unrouted: BTreeSet::new(),
             now: self.clock.now(),
         };
         let to = to.deciding(&queue, self.servers).await?;
-        // The oldest first, so the newest of each app is the one that stays.
-        let newest: BTreeMap<App, &Job> = queue.deploys().map(|job| (app_of(job), job)).collect();
-        let room_mb = |job: &Job| match to.no_room_of(job) {
-            Some(NoPlacement::NotEnoughWhereItRuns { room_mb, .. }) => Some(room_mb),
-            _ => None,
-        };
-        let mut short: Vec<(App, &Job, u64)> =
-            newest.into_iter().filter_map(|(app, job)| Some((app, job, room_mb(job)?))).collect();
+        let short = to.short_apps(&queue);
         if short.is_empty() {
             return Ok(false);
         }
-        short.sort_by_key(|(_, job, _)| job.created_at);
-        let ids: BTreeSet<ProjectId> = short.iter().map(|(app, ..)| app.0.clone()).collect();
+        let ids: BTreeSet<ProjectId> = short.iter().map(|short| short.placed.project.clone()).collect();
         let ids = Vec::from_iter(ids);
-        let pinned = pinned_productions(self.domains, &ids, self.published).await?;
-        let down = deploys.abuse.taken_down_of(&ids).await?;
+        let answers = MemoryAnswers {
+            team: self.team,
+            to: &to,
+            servers: self.servers,
+            builds: deploys.builds,
+            pinned: &pinned_productions(self.domains, &ids, self.published).await?,
+            down: &deploys.abuse.taken_down_of(&ids).await?,
+            now: self.clock.now(),
+        };
         // With what this turn books: a server takes part in one move at a time.
         let mut moves = to.moving.clone();
-        for ((project, environment), job, room_mb) in &short {
-            let Some(app) = to.placed(&(project.clone(), *environment)) else { continue };
-            // After the moves, so that one cancelled in between is among either.
-            let cancelled = self.servers.cancelled_for_memory(project, *environment, job.created_at).await?;
-            let rule = ShortOfMemory {
-                app,
-                team: self.team,
-                figures: &to.figures.said_by(project),
-                taken_down: down.iter().any(|takedown| &takedown.project == project),
-                pinned_by: pinned.get(project).map_or(&[], Vec::as_slice),
-                only_build_here: deploys.builds.only_here(project, *environment).await?,
-                servers: &to.records,
-                placements: &to.placements,
-                moves: &moves,
-                spreads: &to.spreads,
-                cancelled: &cancelled,
-                now: self.clock.now(),
-            };
-            let MemoryMove::To { server, memory_mb } = rule.decide() else { continue };
-            let booking = self.booking(app, server, memory_mb)?;
+        for app in &short {
+            let MemoryMove::To { server, memory_mb } = answers.answer(app, &moves).await? else { continue };
+            let booking = self.booking(&app.placed, server, memory_mb)?;
             // Refused where the servers or the app are no longer as they were read: the next turn looks again.
             if !self.servers.book(booking.clone()).await? {
                 continue;
             }
-            let name = in_words(&ours, project, *environment);
+            let name = in_words(&ours, &booking.project, booking.environment);
             let what = format!("moving {name} from {} to {}", booking.from, booking.to);
             let why = format!(
-                "its next deploy needs {memory_mb} MB, and {} has room for {room_mb} MB",
-                booking.from
+                "its next deploy needs {memory_mb} MB, and {} has room for {} MB",
+                booking.from, app.short.room_mb
             );
             self.log(MoveCause::Memory.as_str(), what, why).await?;
             moves.push(booking);

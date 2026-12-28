@@ -34,6 +34,7 @@ mod codes;
 mod cookies;
 mod dashboard;
 mod deliveries;
+mod deploy_plan;
 pub(crate) mod deployments;
 mod diagnose;
 mod disk;
@@ -109,6 +110,7 @@ pub(crate) mod tools;
 mod uploads;
 mod uptime;
 mod waits;
+mod waits_memory;
 mod weft_lines;
 
 pub(crate) use self::agent_report::deploy_over;

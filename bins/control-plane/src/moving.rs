@@ -87,14 +87,7 @@ async fn step_team<S: Stores>(
 ) -> Result<bool, String> {
     // First, so that a move led now is seen as led by the rest of the turn.
     let led = lead_moves(state, team, None, by).await.map_err(|failure| failure.message().to_owned())?;
-    // One that cannot be read is not "none", which would end a drain: only what hangs on it waits for the next turn.
-    let bucket = match state.storage(team).connection().await {
-        Ok(connected) => Some(connected.is_some()),
-        Err(error) => {
-            tracing::warn!(%team, %error, "whether a team has a bucket is read again on its next turn");
-            None
-        }
-    };
+    let bucket = state.has_bucket(team).await;
     let unrouted = Unrouted { deployments: &*state.deployments, abuse: &*state.reports, bucket };
     let moving = state.moving(team);
     let ended = moving.end_unrouted_spreads(&*state.reports).await.map_err(|e| e.to_string())?;
