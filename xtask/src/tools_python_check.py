@@ -179,7 +179,10 @@ def newer_in_source(source: str, tree: ast.AST) -> list[tuple[int, str]]:
         if (
             fstrings
             and len(before) == 2
+            and before[0].type == tokenize.OP
             and before[0].string == "!"
+            and before[1].type == tokenize.NAME
+            and before[1].string in ("r", "s", "a")
             and (before[1].end != token.start or token.string not in ("}", ":"))
         ):
             found.append((row, FSTRING_MESSAGE))

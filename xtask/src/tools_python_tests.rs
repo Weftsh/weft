@@ -125,6 +125,10 @@ fn passes_syntax_that_looks_newer() {
         r#"f"{x!r}""#,
         r#"f"{x!r:=^4}""#,
         r#"f"{x != y}""#,
+        // Format fill `!`, not a conversion — 3.9 reads it; a7034bf false-positive (QA of #1571).
+        r#"f"{n:}""#,
+        r#"f"{n:!}""#,
+        r#"f"{n:!^10}""#,
         r"f'\N{EM DASH}{x}{{}}'",
         "a[(*b,)] = 1",
         "a[(*b, c), d]",
