@@ -80,6 +80,19 @@ fn refuses_two_areas_that_name_a_server_the_same() {
 }
 
 #[test]
+fn refuses_two_areas_that_make_a_project_of_one_name() {
+    let area = |lines: &str| format!("// Core: most apps are one\n// Covers: web\n{lines}\n");
+    let (freeze, networks) = (area(projects::tests::FREEZE), area(projects::tests::NETWORKS));
+    let problems = found(&[("freeze", &freeze), ("networks", &networks)], &["web/a.ts"]);
+    let [problem] = problems.as_slice() else { panic!("{problems:?}") };
+    let said = "tools/walk/areas/freeze.mjs and tools/walk/areas/networks.mjs both make a project `tardy`";
+    assert!(problem.starts_with(said), "{problem}");
+    // One area may ask for a name again, to see it refused.
+    let again = format!("{networks}{}\n", projects::tests::NETWORKS);
+    assert_eq!(found(&[("networks", &again)], &["web/a.ts"]), [""; 0]);
+}
+
+#[test]
 fn a_server_is_what_has_a_name_and_an_address() {
     let servers = |text| Area::read("shop", text).servers.into_iter().collect::<Vec<_>>();
     assert_eq!(servers(DASHBOARD), ["e"]);

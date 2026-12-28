@@ -1,7 +1,7 @@
 // A program that speaks MCP to the control plane itself (/v1/mcp), as Claude Code or Cursor does: it registers, sends a
 // person's browser to be let in, trades the code it is given back for a token, and calls the tools with it.
 import crypto from "node:crypto";
-import { api, ask, CP, equal, titled, write } from "./lib.mjs";
+import { api, ask, CP, equal, makes, titled, write } from "./lib.mjs";
 
 const BACK = "http://127.0.0.1:13123/callback";
 export const HELLO = { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "walk", version: "1" } } };
@@ -19,6 +19,7 @@ export class Client {
   say = (body, options = {}) => message(body, { token: this.token, who: this.who, ...options });
   /** A tool called: its answer as an agent is handed it, in parts, and the first of them read. */
   async call(name, args = {}, options = {}) {
+    if (name === "create_project") makes(args.name, this.token, options.base);
     const answer = await this.say({ jsonrpc: "2.0", id: this.next++, method: "tools/call", params: { name, arguments: args } }, options);
     if (answer.status !== 200) return { status: answer.status, error: true, parts: [], text: answer.text };
     const said = answer.json();

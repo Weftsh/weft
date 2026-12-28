@@ -2,8 +2,10 @@
 // it can be sent again (recorded.mjs reads them back): a request on lines that begin with `>`, a command on one that
 // begins with `$`, what it needs besides (who sends it, where to, its input) under it, and what came back indented.
 import { spawn } from "node:child_process";
+import fs from "node:fs";
 import http from "node:http";
 import https from "node:https";
+import path from "node:path";
 import { CP, operator, PATIENCE, SCRATCH, sleep, W } from "./stack.mjs";
 import { normalise } from "./normalise.mjs";
 import { Failed, quietly, within, write } from "./transcript.mjs";
@@ -144,8 +146,25 @@ export function ask(url, { method = "GET", headers = {}, body, host, to, from, t
 }
 /** A visitor's request through srv_a's router. */
 export const visit = (host, at = "/", options = {}) => ask(`http://${host}${at}`, { to: "127.0.0.1:8080", ...options });
+/**
+ * Areas run side by side in the operator's team: a project there is the area's that makes it first, and another that makes
+ * one of its name is told whose it is. `cargo xtask check` finds those it can read (`xtask/src/walk_areas_projects.rs`).
+ * A link is there with what it says at once, so of two areas at one moment one is the first.
+ */
+export function makes(project, token, base = CP) {
+  if (base !== CP || token !== operator() || !/^[a-z0-9-]+$/.test(project ?? "")) return;
+  const [mine, by] = [path.basename(process.argv[1]), `${SCRATCH}/project-${project}`];
+  try {
+    fs.symlinkSync(mine, by);
+  } catch (error) {
+    if (error.code !== "EEXIST") throw error;
+  }
+  const first = fs.readlinkSync(by);
+  if (first !== mine) throw new Failed(`a project called ${project} is another area's: ${first} makes it, and so does ${mine}`);
+}
 /** A call to the API: `token` (the operator's unless given; null for none), `body` as JSON. */
 export function api(method, at, { token = operator(), who = token === null ? "nobody" : "the operator", body, headers = {}, base = CP, ...rest } = {}) {
+  if (method === "POST" && at === "/v1/projects") makes(body?.name, token, base);
   return ask(`${base}${at}`, {
     method,
     who,
@@ -207,6 +226,8 @@ export function run(command, args, { env = {}, cwd = SCRATCH, stdin, shown, besi
 /** A `weft` command. `as` names who runs it in the transcript, `token` is theirs (the operator's unless given). */
 export async function weft(args, { token = operator(), as = "the operator", code, env = {}, api: base = CP, ...rest } = {}) {
   const list = typeof args === "string" ? args.split(" ") : args;
+  const create = list.findIndex((word, i) => word === "projects" && list[i + 1] === "create");
+  if (create >= 0) makes(list[create + 2], token, base);
   const vars = { WEFT_API_URL: base, WEFT_CONFIG_DIR: `${SCRATCH}/no-config`, ...env };
   if (token) vars.WEFT_TOKEN = token;
   const beside = [

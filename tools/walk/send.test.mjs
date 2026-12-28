@@ -9,7 +9,8 @@ import test, { after } from "node:test";
 const out = fs.mkdtempSync(path.join(os.tmpdir(), "walk-send-"));
 after(() => fs.rmSync(out, { recursive: true, force: true }));
 Object.assign(process.env, { WALK_OUT: path.join(out, "walk"), WEFT_E2E: path.join(out, "e2e") });
-const { shownBody } = await import("./send.mjs");
+const { api, shownBody, weft } = await import("./send.mjs");
+const { Client } = await import("./over-http.mjs");
 const { normalise } = await import("./normalise.mjs");
 /** The same answer from two runs, whose ids were made up in another order. */
 const alike = (one, other) => assert.equal(normalise(shownBody(one, 8000)), normalise(shownBody(other, 8000)));
@@ -51,4 +52,28 @@ test("a list whose order says something keeps it: deployments, a webhook's deliv
   const deliveries = '[{"id": 9, "event": "deploy.succeeded"}, {"id": 8, "event": "deploy.failed"}]';
   assert.equal(shownBody(deliveries, 8000), `  ${deliveries}`);
   assert.equal(shownBody("zebra\napple\n", 8000), "  zebra\n  apple");
+});
+test("a project that two areas make in the operator's team is refused with whose it is, however it is made", async () => {
+  fs.mkdirSync(path.join(out, "e2e/walk"), { recursive: true });
+  fs.writeFileSync(path.join(out, "e2e/token"), "the-operators\n");
+  const was = process.argv[1];
+  // Nothing answers at the control plane here and there is no `weft`: what is not refused gets as far as that.
+  const said = async (area, making) => {
+    process.argv[1] = `/walk/areas/${area}.mjs`;
+    try {
+      return await making().then((answer) => String(answer?.all), (error) => error.message);
+    } finally {
+      process.argv[1] = was;
+    }
+  };
+  const refused = /^a project called tardy is another area's: freeze\.mjs makes it, and so does networks\.mjs$/;
+  const create = (options) => () => weft("--json projects create tardy --repo acme/tardy", options);
+  assert.doesNotMatch(await said("freeze", create()), /another area's/);
+  assert.doesNotMatch(await said("freeze", create()), /another area's/, "its own again");
+  assert.match(await said("networks", create()), refused);
+  assert.match(await said("networks", () => weft(["projects", "create", "tardy", "--repo", "acme/tardy"])), refused);
+  assert.match(await said("networks", async () => api("POST", "/v1/projects", { body: { name: "tardy", repo: "acme/tardy" } })), refused);
+  assert.match(await said("networks", () => new Client("the-operators", "the operator").call("create_project", { name: "tardy", repo: "acme/tardy" })), refused);
+  // Another team, a control plane of an area's own, and what makes none.
+  for (const making of [create({ token: "ada's" }), create({ api: "http://127.0.0.1:9" }), () => weft("projects get tardy"), () => weft("projects create")]) assert.doesNotMatch(await said("networks", making), /another area's/);
 });
