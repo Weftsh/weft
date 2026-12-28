@@ -152,16 +152,19 @@ fn a_team_with_no_cloud_cools_down_from_a_spread_another_control_plane_made_in_t
 /// shop spread to srv_two by a team with no cloud, `phase` there, and twenty minutes on, both servers quiet.
 fn quiet_after_spreading(phase: SpreadPhase) -> World {
     let (world, shop) = busy_shop(ScalingMode::On);
-    let world = world.without_cloud();
+    quiet_later(world.without_cloud(), &shop, phase)
+}
+
+fn quiet_later(world: World, shop: &ProjectId, phase: SpreadPhase) -> World {
     world.tick().expect("it spreads");
     if phase == SpreadPhase::Serving {
-        assert!(block_on(world.servers.advance_spread(&shop, &id("srv_two"), SpreadEvent::Serve)).unwrap());
+        assert!(block_on(world.servers.advance_spread(shop, &id("srv_two"), SpreadEvent::Serve)).unwrap());
     }
     world.clock.advance(Duration::from_secs(20 * 60));
     world.taking_spreads("srv_own");
     world.taking_spreads("srv_two");
-    world.used(&shop, "srv_own", 10);
-    world.used(&shop, "srv_two", 10);
+    world.used(shop, "srv_own", 10);
+    world.used(shop, "srv_two", 10);
     world
 }
 
@@ -189,6 +192,49 @@ fn a_serving_spread_leaves_once_its_servers_are_quiet() {
     world.taking_spreads("srv_own");
     world.taking_spreads("srv_two");
     assert_eq!(world.tick(), None, "a leaving spread is not ended again");
+}
+
+/// While the log takes no entry a look changes nothing; the next one makes the change and says so, once.
+fn acts_only_once_the_log_can_say_so(world: &World, what: &str, then: &[(String, String, SpreadPhase)]) {
+    let (as_it_was, before) = (world.spreads(), world.entries());
+    world.log_refuses();
+    // With a cloud a look says what failed beside what it did; without one it fails.
+    let look = world.autoscaling();
+    let looked = block_on(look.tick(|_| Some(&world.cloud), &test_release()));
+    assert!(looked.is_err() || looked.is_ok_and(|l| l.wrote.is_empty() && l.failed.len() == 1), "{what}");
+    assert_eq!((world.spreads(), world.entries()), (as_it_was, before.clone()), "{what}: nothing changed");
+    world.log_writes();
+    let told = world.tick().expect("the next look acts");
+    assert_eq!((told.what.as_str(), told.by.as_str(), told.done), (what, AUTOSCALER, true));
+    assert_eq!(world.spreads(), then, "{what}");
+    assert_eq!(world.tick(), None, "{what}: it rests after its entry");
+    assert_eq!(world.entries()[before.len()..], [told.what], "one entry");
+}
+
+/// `StepToldMC.must-fail-split.cfg`, for a team with a cloud and for one without.
+#[test]
+fn a_spread_begins_only_once_the_log_can_say_so() {
+    for cloud in [true, false] {
+        let (world, _) = busy_shop(ScalingMode::On);
+        let world = if cloud { world } else { world.without_cloud() };
+        let what = "spreading shop's production from srv_own to srv_two";
+        acts_only_once_the_log_can_say_so(&world, what, &spread_on_two(SpreadPhase::Starting));
+    }
+}
+
+/// The same, for a spread that is gone at once and for one that leaves.
+#[test]
+fn a_spread_ends_only_once_the_log_can_say_so() {
+    for cloud in [true, false] {
+        for (phase, what, then) in [
+            (SpreadPhase::Starting, "stopped spreading shop's production to srv_two", vec![]),
+            (SpreadPhase::Serving, "shop's production leaves srv_two", spread_on_two(SpreadPhase::Leaving)),
+        ] {
+            let (world, shop) = busy_shop(ScalingMode::On);
+            let world = if cloud { world } else { world.without_cloud() };
+            acts_only_once_the_log_can_say_so(&quiet_later(world, &shop, phase), what, &then);
+        }
+    }
 }
 
 #[test]

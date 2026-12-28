@@ -19,7 +19,7 @@ use weft_ports::{
     ActivityStore, ActivityStoreError, AlertStore, Clock, ComputeProvider, DeploymentStore,
     DeploymentStoreError, DomainStore, DomainStoreError, EdgeStore, Ids, JobQueue, JobQueueError, Machine,
     MetricStore, MetricStoreError, ProjectStore, ProjectStoreError, Sealer, ServerStore, ServerStoreError,
-    SpreadStore, TellsOfClouds, TellsOfMoves, TellsOfServers,
+    TellsOfClouds, TellsOfMoves, TellsOfServers, TellsOfSpreads,
 };
 
 use crate::autoscale_moves::Did;
@@ -110,7 +110,7 @@ pub struct Autoscaling<'a, Sv, Cl, Q, A, Pr, D, Me, Dp, X: ?Sized, I: ?Sized, C:
 
 impl<Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C> Autoscaling<'_, Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C>
 where
-    Sv: ServerStore + SpreadStore + EdgeStore + TellsOfMoves<A> + TellsOfServers<A>,
+    Sv: ServerStore + EdgeStore + TellsOfMoves<A> + TellsOfServers<A> + TellsOfSpreads<A>,
     Cl: TellsOfClouds<A>,
     Q: JobQueue,
     A: ActivityStore + AlertStore,
@@ -296,7 +296,9 @@ where
             Scaling::Hold(HoldReason::AtMaxServers) => Some((account.held(), false)),
             Scaling::Hold(_) => None,
             Scaling::Even { .. } => return self.even(decision, pool).await,
-            Scaling::Spread { .. } | Scaling::EndSpread { .. } => self.spread_act(decision, pool).await?,
+            Scaling::Spread { .. } | Scaling::EndSpread { .. } => {
+                return Ok(self.spread_act(decision, pool).await?.map(Did::Told));
+            }
             Scaling::ScaleOut => match self.scale_out(account.kind, provider, release).await {
                 Ok((server, _)) => {
                     let kept = u32::try_from(made.len()).unwrap_or(u32::MAX).saturating_add(1);
@@ -337,7 +339,7 @@ where
 
     /// Writes an entry, unless it is a hold or a dry run that says what the pool's newest entry says already: a move's end is
     /// none, nor is what stands of one server.
-    pub(crate) async fn write(
+    async fn write(
         &self,
         recent: &[Activity],
         (what, why, done): (String, String, bool),

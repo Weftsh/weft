@@ -62,7 +62,11 @@ struct Unfinished<'a> {
 
 impl<Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C> Autoscaling<'_, Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C>
 where
-    Sv: ServerStore + weft_ports::SpreadStore + weft_ports::EdgeStore + TellsOfMoves<A> + TellsOfServers<A>,
+    Sv: ServerStore
+        + weft_ports::EdgeStore
+        + TellsOfMoves<A>
+        + TellsOfServers<A>
+        + weft_ports::TellsOfSpreads<A>,
     Cl: TellsOfClouds<A>,
     Q: JobQueue,
     A: ActivityStore + AlertStore,

@@ -1,5 +1,6 @@
-//! The contract of what a team is told as its productions' spreads end: as a deploy's memory ends them (decisions 0178
-//! and 1028, `specs/tla/SpreadEnded.tla`), and as a failover drops them (`TellsOfSpreads`, `specs/tla/StepTold.tla`):
+//! The contract of what a team is told of its productions' spreads: as a deploy's memory ends them (decisions 0178 and
+//! 1028, `specs/tla/SpreadEnded.tla`), and as a failover drops them and the autoscaler begins and ends them
+//! (`TellsOfSpreads`, `specs/tla/StepTold.tla`):
 //! `weft_testkit::tells_of_spreads_contract!(((servers, activity), guard))`, or `(async make(), run)`, the servers and
 //! the activity log of one store. It looks in the log right after the step, with no call in between: nothing may be left
 //! to its caller.
@@ -15,6 +16,10 @@ use super::server_store::server;
 use super::spread_store::{has, on, pool, serves_on, shop_with, spread, wants_on};
 use super::tells_of_servers::{confirmed, said, unwritable, word};
 use crate::all_at_once;
+
+#[path = "tells_of_spreads_steps.rs"]
+mod steps;
+pub use steps::*;
 
 /// What a team is told of a spread that ends, and of no other.
 fn of_an_end(step: &SpreadStep) -> Option<Word> {
@@ -236,6 +241,13 @@ macro_rules! __tells_of_spreads_cases {
             a_spread_with_no_word_stays_and_the_word_of_one_that_is_gone_is_not_written,
             a_server_that_called_since_the_cutoff_loses_no_spread_and_nothing_is_told,
             of_two_control_planes_dropping_at_once_one_alone_tells,
-            every_spread_stays_when_the_word_of_one_cannot_be_written);
+            every_spread_stays_when_the_word_of_one_cannot_be_written,
+            a_spread_that_begins_has_its_entry_right_after_it,
+            a_spread_that_ends_has_the_entry_that_holds_right_after_it,
+            a_spread_that_may_not_begin_writes_nothing,
+            a_spread_that_leaves_already_or_is_not_there_ends_with_no_entry,
+            of_two_control_planes_at_once_one_alone_begins_or_ends_a_spread_and_tells,
+            a_spread_does_not_begin_when_its_word_cannot_be_written,
+            a_spread_stays_as_it_was_when_the_word_of_its_end_cannot_be_written);
     };
 }

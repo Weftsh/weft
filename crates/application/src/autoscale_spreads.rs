@@ -8,12 +8,13 @@ use std::ops::ControlFlow;
 
 use weft_domain::failover::cutoff;
 use weft_domain::{
-    Activity, EnvTarget, Pool, ProjectId, Scaling, ServerId, Spread, SpreadEvent, SpreadPhase, Standing,
-    explain, spreading,
+    Activity, EnvTarget, Pool, ProjectId, Scaling, ServerId, Spread, SpreadPhase, Standing, explain,
+    spreading,
 };
 use weft_ports::{
     ActivityStore, AlertStore, Clock, DeploymentStore, DomainStore, EdgeStore, Ids, JobQueue, MetricStore,
-    MoveStore, ProjectStore, Sealer, ServerStore, SpreadStore, TellsOfClouds, TellsOfMoves, TellsOfServers,
+    MoveStore, ProjectStore, Sealer, ServerStore, TellsOfClouds, TellsOfMoves, TellsOfServers,
+    TellsOfSpreads,
 };
 
 use crate::autoscale_reads::{PoolRows, is_old};
@@ -23,7 +24,7 @@ use crate::pool::{Waiting, pool_of};
 
 impl<Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C> Autoscaling<'_, Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C>
 where
-    Sv: ServerStore + MoveStore + SpreadStore + EdgeStore + TellsOfMoves<A> + TellsOfServers<A>,
+    Sv: ServerStore + MoveStore + EdgeStore + TellsOfMoves<A> + TellsOfServers<A> + TellsOfSpreads<A>,
     Cl: TellsOfClouds<A>,
     Q: JobQueue,
     A: ActivityStore + AlertStore,
@@ -97,23 +98,21 @@ where
                 return Ok(ControlFlow::Continue(()));
             }
         }
-        let Some((what, done)) = self.spread_act(&decision, &pool).await? else {
-            return Ok(ControlFlow::Break(None));
-        };
-        let why = explain(&decision, &self.policy, &pool);
-        self.write(&recent, (what, why, done), false).await.map(ControlFlow::Break)
+        self.spread_act(&decision, &pool).await.map(ControlFlow::Break)
     }
 
-    /// Does what a spread or a spread's end says: what it did, in the activity log's words, or `None` when the store
-    /// refused it because the pool changed since it was read, or the decision is neither.
+    /// Does what a spread or a spread's end says, decided on `pool`: its entry, which the log has from the step that did it
+    /// (`specs/tla/StepTold.tla`), or `None` when the store refused it because the pool changed since it was read, or the
+    /// decision is neither.
     pub(crate) async fn spread_act(
         &self,
         decision: &Scaling,
         pool: &Pool,
-    ) -> Result<Option<(String, bool)>, AutoscaleError> {
+    ) -> Result<Option<Activity>, AutoscaleError> {
+        let why = explain(decision, &self.policy, pool);
         match decision {
-            Scaling::Spread { from, to, project } => self.spread(pool, from, to, project).await,
-            Scaling::EndSpread { project, server } => self.end_spread(pool, project, server).await,
+            Scaling::Spread { from, to, project } => self.spread(pool, from, to, project, why).await,
+            Scaling::EndSpread { project, server } => self.end_spread(pool, project, server, why).await,
             _ => Ok(None),
         }
     }
@@ -126,7 +125,8 @@ where
         from: &ServerId,
         to: &ServerId,
         project: &ProjectId,
-    ) -> Result<Option<(String, bool)>, AutoscaleError> {
+        why: String,
+    ) -> Result<Option<Activity>, AutoscaleError> {
         let busy = pool.servers.iter().find(|s| &s.id == from);
         // ast-grep-ignore: every-teams-rows-for-one -- what one app's load says of itself: no store is read.
         let Some(app) = busy.and_then(|s| s.load.apps.iter().find(|a| &a.project == project && a.spreads()))
@@ -146,8 +146,9 @@ where
             made_at: now,
             left_at: None,
         };
-        let made = self.servers.spread(spread, cutoff(now)).await?;
-        Ok(made.then(|| (format!("spreading {} from {from} to {to}", app.name), true)))
+        let word = self.moving().word(AUTOSCALER, format!("spreading {} from {from} to {to}", app.name), why);
+        let made = self.servers.spread_telling(self.activity, spread, cutoff(now), &word).await?;
+        Ok(made.then_some(word.entry))
     }
 
     /// Ends `project`'s spread on `server`: at once while it starts, by leaving once it serves.
@@ -156,20 +157,15 @@ where
         pool: &Pool,
         project: &ProjectId,
         server: &ServerId,
-    ) -> Result<Option<(String, bool)>, AutoscaleError> {
-        if !self.servers.advance_spread(project, server, SpreadEvent::End).await? {
-            return Ok(None);
-        }
+        why: String,
+    ) -> Result<Option<Activity>, AutoscaleError> {
         let mut lines = pool.servers.iter().flat_map(|s| &s.load.apps);
         let app = lines.find(|a| &a.project == project && a.environment == EnvTarget::Production);
         let name = app.map_or_else(|| format!("{project}'s production"), |a| a.name.clone());
-        let left = self.servers.spreads_of(std::slice::from_ref(project)).await?;
-        let leaving = left.iter().any(|s| &s.server == server && s.phase == SpreadPhase::Leaving);
-        let what = if leaving {
-            format!("{name} leaves {server}")
-        } else {
-            format!("stopped spreading {name} to {server}")
-        };
-        Ok(Some((what, true)))
+        let word = |what| self.moving().word(AUTOSCALER, what, why.clone());
+        let gone = word(format!("stopped spreading {name} to {server}"));
+        let leaves = word(format!("{name} leaves {server}"));
+        let went = self.servers.end_telling(self.activity, project, server, &gone, &leaves).await?;
+        Ok(went.map(|phase| if phase == SpreadPhase::None { gone.entry } else { leaves.entry }))
     }
 }
