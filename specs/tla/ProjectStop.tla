@@ -7,24 +7,31 @@
 (* and the servers that have not said yet that nothing of it runs. Each    *)
 (* server reads its table, ends what no table routes, and says so with the *)
 (* number its table gave. Meanwhile people stop, start and deploy, builds  *)
-(* end late, the app moves, and a server may be out of reach.              *)
+(* take long, the app moves, and a server may be out of reach.             *)
 (*                                                                         *)
-(* On a server three things start a process: a build, before any table     *)
-(* names it (bins/agent/src/building.rs); the loop that keeps house, by    *)
-(* the table on its disk; and the crons, by a table they read themselves   *)
-(* (bins/agent/src/crons.rs). A build and a cron read first, and start a   *)
-(* step later.                                                             *)
+(* On a server three things run something of the app: a build, which       *)
+(* compiles and then starts it before any table names it                   *)
+(* (bins/agent/src/building.rs); the loop that keeps house, by the table   *)
+(* on its disk; and the crons, by a table they read themselves             *)
+(* (bins/agent/src/crons.rs). What takes time has a start and an end here, *)
+(* so that anything may happen in between.                                 *)
 (*                                                                         *)
 (* Mode "correct" is the design. Each other one gets one rule wrong:       *)
 (*   "old-table"  a server answers by a table that names no stop           *)
+(*   "queued"     a server builds what it was handed, whatever its table   *)
+(*                says by then                                             *)
+(*   "once"       it looks as it is handed the build, not as it begins     *)
+(*   "unasked"    it asks for no table then, and goes by the one it has    *)
+(*   "compiling"  it answers while it compiles                             *)
 (*   "building"   it answers while it is about to start a build            *)
+(*   "held"       a build that was not started goes live all the same      *)
 (*   "cron"       it answers while a cron is about to start                *)
 (*   "placed"     only the server the app is placed on is asked            *)
 (*   "named"      only those it is placed on, moves from or to, and those  *)
 (*                whose last word names it: not one it has left            *)
 (*   "unnumbered" a word names no stop, so that of an earlier one counts   *)
 (*   "any"        any deploy that goes live starts the app                 *)
-(*   "unlooked"   nobody looks whether a deploy was live as it was noted   *)
+(*   "queued-first" a deploy's build is queued before the deploy is noted  *)
 (*   "late-note"  a deploy is noted for whatever stop there is by then     *)
 (*   "older-note" a deploy is noted in place of a newer one                *)
 (*   "same-stop"  a stop of an app that is stopped keeps the number        *)
@@ -46,13 +53,15 @@ VARIABLES
     moved,      \* what may happen once has: a move, or a server out of reach
     live,       \* the deploy production points at
     \* The deploys.
-    job,        \* job[d]: "none", "queued", "about" (built, about to start), "started", "held" (built, not started),
-                \* "live" (its end is not told yet), "over"
-    on,         \* on[d]: the server that built and starts it, until it is reported
+    job,        \* job[d]: "none", "asked", "queued", "leased", "live" (its end is not told yet), "over", "failed", or
+                \* "refused": not built, or not started, because the app is stopped
+    on,         \* on[d]: the server that holds its lease
     asked,      \* asked[d]: until it is noted, the number of the stop its request read, 0 where the app ran
-    note,       \* note[d]: "none", "owed" (not noted yet), "look" (noted; whether it is live is not looked at yet)
+    owed,       \* the deploys that are asked for and not noted yet
     \* The servers.
     table,      \* table[s]: the last one it read, [stop, starts, runs]
+    build,      \* build[s]: [of, at], the deploy it has in hand, and how far that is: "taken", "builds" (it compiles),
+                \* "about" (to be started), "started"; "sure" and "held" in the modes "once" and "held"
     procs,      \* procs[s]: the deploys whose processes run there
     cron,       \* cron[s]: its command cron: "none", "about" (a table is read), "runs"
     word,       \* word[s]: the stop its word under way says nothing runs for, 0 while none is
@@ -62,19 +71,22 @@ VARIABLES
     since       \* while the app is stopped, the deploys a person asked for since anybody last said stop
 
 project == <<stop, placed, other, moved, live>>
-deploys == <<job, on, asked, note>>
-server == <<table, procs, cron, word, away, named>>
+deploys == <<job, on, asked, owed>>
+server == <<table, build, procs, cron, word, away, named>>
 vars == <<project, deploys, server, since>>
 
 First == "d0"       \* what production points at to begin with
 All == Deploys \cup {First}
+Idle == [of |-> "none", at |-> "none"]
 
 TypeOK ==
     /\ stop \in [on: BOOLEAN, number: 0..Stops, starts: Deploys \cup {"none"}, waits: SUBSET Servers]
     /\ placed \in Servers /\ other \in Servers \cup {"none"} /\ moved \in BOOLEAN /\ live \in All
-    /\ job \in [Deploys -> {"none", "queued", "about", "started", "held", "live", "over"}]
+    /\ job \in [Deploys -> {"none", "asked", "queued", "leased", "live", "over", "failed", "refused"}]
     /\ on \in [Deploys -> Servers \cup {"none"}]
-    /\ asked \in [Deploys -> 0..Stops] /\ note \in [Deploys -> {"none", "owed", "look"}]
+    /\ asked \in [Deploys -> 0..Stops] /\ owed \subseteq Deploys
+    /\ build \in [Servers -> [of: Deploys \cup {"none"},
+                             at: {"none", "taken", "sure", "builds", "held", "about", "started"}]]
     /\ table \in [Servers -> [stop: 0..Stops, starts: Deploys \cup {"none"}, runs: All \cup {"none"}]]
     /\ procs \in [Servers -> SUBSET All]
     /\ cron \in [Servers -> {"none", "about", "runs"}]
@@ -92,8 +104,9 @@ Init ==
     /\ stop = [on |-> FALSE, number |-> 0, starts |-> "none", waits |-> {}]
     /\ placed = "a" /\ other = "none" /\ moved = FALSE /\ live = First
     /\ job = [d \in Deploys |-> "none"] /\ on = [d \in Deploys |-> "none"]
-    /\ asked = [d \in Deploys |-> 0] /\ note = [d \in Deploys |-> "none"]
+    /\ asked = [d \in Deploys |-> 0] /\ owed = {}
     /\ table = [s \in Servers |-> TableOf(s)]
+    /\ build = [s \in Servers |-> Idle]
     /\ procs = [s \in Servers |-> IF s = "a" THEN {First} ELSE {}]
     /\ cron = [s \in Servers |-> "none"]
     /\ word = [s \in Servers |-> 0] /\ away = "none" /\ named = [s \in Servers |-> Mode = "named" /\ s = "a"]
@@ -124,39 +137,29 @@ Start ==
     /\ stop' = Runs /\ since' = {}
     /\ UNCHANGED <<placed, other, moved, live, deploys, server>>
 
-\* A push, or a person's deploy. A push builds nothing while the app is stopped, so one that is asked for then is a
-\* person's, and is noted in a later step.
+\* A push, or a deploy somebody asks for: the request reads the project here, and goes on in a later step. A push builds
+\* nothing while the app is stopped, so what is asked for then is no push.
 Ask(d) ==
     /\ job[d] = "none" /\ (d = "d2" => job["d1"] # "none")
-    /\ job' = [job EXCEPT ![d] = "queued"]
+    /\ job' = [job EXCEPT ![d] = IF Mode = "queued-first" THEN "queued" ELSE "asked"]
     /\ asked' = [asked EXCEPT ![d] = IF stop.on THEN stop.number ELSE 0]
-    /\ note' = [note EXCEPT ![d] = IF stop.on \/ Mode = "late-note" THEN "owed" ELSE "none"]
+    /\ owed' = owed \cup {d}
     /\ since' = IF stop.on THEN since \cup {d} ELSE since
     /\ UNCHANGED <<project, on, server>>
 
 Newer(d, e) == d = "d2" /\ e = "d1"
 
-\* Noted as the one that starts the app, for the stop its request read and no other, in place of an older one alone ...
+\* Noted as the one that starts the app, for the stop its request read and no other, in place of an older one alone. Its
+\* build is queued after that, so whoever is handed it finds the note. Nothing looks at either in between: one step.
 Note(d) ==
-    /\ note[d] = "owed"
-    /\ note' = [note EXCEPT ![d] = "look"] /\ asked' = [asked EXCEPT ![d] = 0]
+    /\ d \in owed
+    /\ owed' = owed \ {d} /\ asked' = [asked EXCEPT ![d] = 0]
+    /\ job' = IF job[d] = "asked" THEN [job EXCEPT ![d] = "queued"] ELSE job
     /\ stop' = IF /\ stop.on
                   /\ stop.number = asked[d] \/ Mode = "late-note"
                   /\ ~Newer(stop.starts, d) \/ Mode = "older-note"
                THEN [stop EXCEPT !.starts = d] ELSE stop
-    /\ UNCHANGED <<placed, other, moved, live, job, on, server, since>>
-
-StartedBy(d) ==
-    IF stop.on /\ (stop.starts = d \/ Mode = "any")
-    THEN stop' = Runs /\ since' = {}
-    ELSE UNCHANGED <<stop, since>>
-
-\* ... and only then is it looked at: one that went live before it was noted starts the app here.
-Look(d) ==
-    /\ note[d] = "look"
-    /\ note' = [note EXCEPT ![d] = "none"]
-    /\ IF live = d /\ Mode # "unlooked" THEN StartedBy(d) ELSE UNCHANGED <<stop, since>>
-    /\ UNCHANGED <<placed, other, moved, live, job, on, asked, server>>
+    /\ UNCHANGED <<placed, other, moved, live, on, server, since>>
 
 -----------------------------------------------------------------------------
 \* The app's place.
@@ -184,43 +187,85 @@ Failover(s) ==
 
 At(s) == away # s
 
-\* Built, however long that took. Its server claimed it while the app was placed there, which it may not be any more, and
-\* asks the last table it read whether it is started ...
-Built(d, s) ==
-    /\ job[d] = "queued" /\ (s = placed \/ moved)
-    /\ \A e \in Deploys : on[e] # s
-    /\ IF table[s].stop = 0 \/ table[s].starts = d
-       THEN job' = [job EXCEPT ![d] = "about"] /\ on' = [on EXCEPT ![d] = s]
-       ELSE job' = [job EXCEPT ![d] = "held"] /\ UNCHANGED on
-    /\ UNCHANGED <<project, asked, note, server, since>>
+\* A table that says the app is stopped, and not that this deploy is to start it.
+Bars(t, d) == t.stop # 0 /\ t.starts # d
 
-\* ... and it is started a step later, whatever table was read meanwhile.
-Launch(d) ==
-    /\ job[d] = "about"
-    /\ job' = [job EXCEPT ![d] = "started"]
-    /\ procs' = [procs EXCEPT ![on[d]] = @ \cup {d}]
-    /\ UNCHANGED <<project, on, asked, note, table, cron, word, away, named, since>>
+\* How a deploy's job ends, if this server still holds it.
+Ends(d, s, how) ==
+    IF on[d] = s THEN job' = [job EXCEPT ![d] = how] /\ on' = [on EXCEPT ![d] = "none"] ELSE UNCHANGED <<job, on>>
 
-Fail(d) ==
-    /\ job[d] = "started"
-    /\ job' = [job EXCEPT ![d] = "over"] /\ on' = [on EXCEPT ![d] = "none"]
-    /\ UNCHANGED <<project, asked, note, server, since>>
+\* A server is handed the build, and asks for its table after that: one step, for nobody sees a build that was handed out.
+\* Any server: the app's, the one it was on as the deploy was asked for, or one that builds ahead for it (decision 0094).
+Take(d, s) ==
+    /\ job[d] = "queued" /\ At(s) /\ build[s] = Idle
+    /\ job' = [job EXCEPT ![d] = "leased"] /\ on' = [on EXCEPT ![d] = s]
+    /\ table' = IF Mode = "unasked" THEN table ELSE [table EXCEPT ![s] = TableOf(s)]
+    /\ build' = [build EXCEPT ![s] =
+           [of |-> d, at |-> IF Mode = "once" /\ ~Bars(TableOf(s), d) THEN "sure" ELSE "taken"]]
+    /\ UNCHANGED <<project, asked, owed, procs, cron, word, away, named, since>>
 
-\* It goes live, unless a newer one has (decision 0040) ...
-Report(d) ==
-    /\ job[d] \in {"started", "held"} /\ (away = "none" \/ away # on[d])
-    /\ IF Newer(live, d)
-       THEN job' = [job EXCEPT ![d] = "over"] /\ UNCHANGED live
-       ELSE job' = [job EXCEPT ![d] = "live"] /\ live' = d
-    /\ on' = [on EXCEPT ![d] = "none"]
-    /\ UNCHANGED <<stop, placed, other, moved, asked, note, server, since>>
+\* It begins to compile, or refuses, by the last table it has as it begins ...
+Begin(s) ==
+    /\ build[s].at \in {"taken", "sure"}
+    /\ LET d == build[s].of IN
+       IF Bars(table[s], d) /\ build[s].at = "taken" /\ Mode # "queued"
+       THEN build' = [build EXCEPT ![s] = Idle] /\ Ends(d, s, "refused")
+       ELSE build' = [build EXCEPT ![s].at = "builds"] /\ UNCHANGED <<job, on>>
+    /\ UNCHANGED <<project, asked, owed, table, procs, cron, word, away, named, since>>
+
+\* ... and, however much later it has compiled, looks again before it starts it ...
+Built(s) ==
+    /\ build[s].at = "builds"
+    /\ LET d == build[s].of IN
+       IF Bars(table[s], d) /\ Mode # "held"
+       THEN build' = [build EXCEPT ![s] = Idle] /\ Ends(d, s, "refused")
+       ELSE build' = [build EXCEPT ![s].at = IF Bars(table[s], d) THEN "held" ELSE "about"] /\ UNCHANGED <<job, on>>
+    /\ UNCHANGED <<project, asked, owed, table, procs, cron, word, away, named, since>>
+
+\* ... which it does a step later, whatever table was read meanwhile.
+Launch(s) ==
+    /\ build[s].at = "about"
+    /\ build' = [build EXCEPT ![s].at = "started"]
+    /\ procs' = [procs EXCEPT ![s] = @ \cup {build[s].of}]
+    /\ UNCHANGED <<project, deploys, table, cron, word, away, named, since>>
+
+\* It does not compile, or does not stand its check.
+Fail(s) ==
+    /\ build[s].at \in {"builds", "started"}
+    /\ build' = [build EXCEPT ![s] = Idle] /\ Ends(build[s].of, s, "failed")
+    /\ UNCHANGED <<project, asked, owed, table, procs, cron, word, away, named, since>>
+
+\* Checked, it goes live, unless a newer one has (decision 0040) ...
+Report(s) ==
+    /\ build[s].at \in {"started", "held"} /\ At(s) /\ on[build[s].of] = s
+    /\ LET d == build[s].of IN
+       /\ IF Newer(live, d)
+          THEN job' = [job EXCEPT ![d] = "over"] /\ UNCHANGED live
+          ELSE job' = [job EXCEPT ![d] = "live"] /\ live' = d
+       /\ on' = [on EXCEPT ![d] = "none"]
+    /\ build' = [build EXCEPT ![s] = Idle]
+    /\ UNCHANGED <<stop, placed, other, moved, asked, owed, table, procs, cron, word, away, named, since>>
 
 \* ... and starts the app in a later step, if it is the one that is to.
 Tell(d) ==
     /\ job[d] = "live"
     /\ job' = [job EXCEPT ![d] = "over"]
-    /\ StartedBy(d)
-    /\ UNCHANGED <<placed, other, moved, live, on, asked, note, server>>
+    /\ IF stop.on /\ (stop.starts = d \/ Mode = "any")
+       THEN stop' = Runs /\ since' = {}
+       ELSE UNCHANGED <<stop, since>>
+    /\ UNCHANGED <<placed, other, moved, live, on, asked, owed, server>>
+
+\* The lease of a server out of reach runs out, and the build is queued again. That server goes on with it ...
+Lapse(d) ==
+    /\ job[d] = "leased" /\ away = on[d]
+    /\ job' = [job EXCEPT ![d] = "queued"] /\ on' = [on EXCEPT ![d] = "none"]
+    /\ UNCHANGED <<project, asked, owed, server, since>>
+
+\* ... until it hears that it is not its own any more.
+Drop(s) ==
+    /\ build[s] # Idle /\ At(s) /\ on[build[s].of] # s
+    /\ build' = [build EXCEPT ![s] = Idle]
+    /\ UNCHANGED <<project, deploys, table, procs, cron, word, away, named, since>>
 
 -----------------------------------------------------------------------------
 \* A server.
@@ -229,61 +274,64 @@ Tell(d) ==
 Goes ==
     /\ ~moved
     /\ away' = placed /\ moved' = TRUE
-    /\ UNCHANGED <<stop, placed, other, live, deploys, table, procs, cron, word, named, since>>
+    /\ UNCHANGED <<stop, placed, other, live, deploys, table, build, procs, cron, word, named, since>>
 
 Returns ==
     /\ away \in Servers
     /\ away' = "none"
-    /\ UNCHANGED <<project, deploys, table, procs, cron, word, named, since>>
+    /\ UNCHANGED <<project, deploys, table, build, procs, cron, word, named, since>>
 
 Read(s) ==
     /\ At(s) /\ table[s] # TableOf(s)
     /\ table' = [table EXCEPT ![s] = TableOf(s)]
-    /\ UNCHANGED <<project, deploys, procs, cron, word, away, named, since>>
+    /\ UNCHANGED <<project, deploys, build, procs, cron, word, away, named, since>>
 
 \* Keeping house: what its table routes and does not run, crashed or never started, is started. One step: it and the
 \* answer below take turns, as whatever keeps house does today (`keeping`, bins/agent/src/building.rs).
 Keep(s) ==
     /\ table[s].runs \notin procs[s] \cup {"none"}
     /\ procs' = [procs EXCEPT ![s] = @ \cup {table[s].runs}]
-    /\ UNCHANGED <<project, deploys, table, cron, word, away, named, since>>
+    /\ UNCHANGED <<project, deploys, table, build, cron, word, away, named, since>>
 
 \* What no table routes ends, some time after the table was read. What is being built is left alone.
 End(s, d) ==
     /\ d \in procs[s] /\ table[s].runs # d
-    /\ d \in Deploys => on[d] # s
+    /\ build[s].of # d
     /\ procs' = [procs EXCEPT ![s] = @ \ {d}]
-    /\ UNCHANGED <<project, deploys, table, cron, word, away, named, since>>
+    /\ UNCHANGED <<project, deploys, table, build, cron, word, away, named, since>>
 
 \* The crons read a table of their own, never by one kept while the server is out of reach.
 CronDue(s) ==
     /\ Crons /\ cron[s] = "none" /\ At(s) /\ s = placed /\ ~stop.on
     /\ cron' = [cron EXCEPT ![s] = "about"]
-    /\ UNCHANGED <<project, deploys, table, procs, word, away, named, since>>
+    /\ UNCHANGED <<project, deploys, table, build, procs, word, away, named, since>>
 
 CronRuns(s) ==
     /\ cron[s] = "about"
     /\ cron' = [cron EXCEPT ![s] = "runs"]
-    /\ UNCHANGED <<project, deploys, table, procs, word, away, named, since>>
+    /\ UNCHANGED <<project, deploys, table, build, procs, word, away, named, since>>
 
 \* It ends by itself, whatever the table says by then.
 CronEnds(s) ==
     /\ cron[s] = "runs"
     /\ cron' = [cron EXCEPT ![s] = "none"]
-    /\ UNCHANGED <<project, deploys, table, procs, word, away, named, since>>
+    /\ UNCHANGED <<project, deploys, table, build, procs, word, away, named, since>>
 
-\* Nothing of the app runs here, nor is about to, but for the deploy that is to start it.
+\* Nothing of the app runs here or is built, nor is about to be started, but for the deploy that is to start it. A build
+\* that it was handed and has not begun does not count: it will look at this table, or a newer one, as it begins.
 Quiet(s) ==
     /\ procs[s] \subseteq {table[s].starts}
     /\ cron[s] = "none" \/ (Mode = "cron" /\ cron[s] = "about")
-    /\ \A d \in Deploys : on[d] = s => d = table[s].starts \/ Mode = "building"
+    /\ \/ build[s].at \in {"none", "taken", "sure", "held"} \/ build[s].of = table[s].starts
+       \/ Mode = "compiling" /\ build[s].at = "builds"
+       \/ Mode = "building" /\ build[s].at = "about"
 
 \* Said again with every word, for as long as its table names the stop.
 Answer(s) ==
     /\ At(s) /\ Quiet(s) /\ word[s] = 0
     /\ word' = [word EXCEPT ![s] = IF Mode = "old-table" THEN stop.number ELSE table[s].stop]
     /\ word'[s] # 0
-    /\ UNCHANGED <<project, deploys, table, procs, cron, away, named, since>>
+    /\ UNCHANGED <<project, deploys, table, build, procs, cron, away, named, since>>
 
 \* A word is taken however late it comes. It counts only for the stop it names.
 Hear(s) ==
@@ -291,13 +339,13 @@ Hear(s) ==
     /\ word' = [word EXCEPT ![s] = 0]
     /\ stop' = IF stop.on /\ (word[s] = stop.number \/ Mode = "unnumbered")
                THEN [stop EXCEPT !.waits = @ \ {s}] ELSE stop
-    /\ UNCHANGED <<placed, other, moved, live, deploys, table, procs, cron, away, named, since>>
+    /\ UNCHANGED <<placed, other, moved, live, deploys, table, build, procs, cron, away, named, since>>
 
 \* The word it sends of the apps it serves today, which lists what its table routes.
 Lists(s) ==
     /\ Mode = "named" /\ At(s) /\ named[s] # (table[s].runs # "none")
     /\ named' = [named EXCEPT ![s] = ~@]
-    /\ UNCHANGED <<project, deploys, table, procs, cron, word, away, since>>
+    /\ UNCHANGED <<project, deploys, table, build, procs, cron, word, away, since>>
 
 -----------------------------------------------------------------------------
 \* The app runs, and nobody has anything more to ask: a place to rest.
@@ -306,10 +354,10 @@ Rest == ~stop.on /\ live \in procs[placed] /\ UNCHANGED vars
 Next ==
     \/ Rest \/ Stop \/ Start \/ Goes \/ Returns
     \/ \E d \in Deploys :
-        \/ Ask(d) \/ Note(d) \/ Look(d) \/ Launch(d) \/ Fail(d) \/ Report(d) \/ Tell(d)
-        \/ \E s \in Servers : Built(d, s)
+        \/ Ask(d) \/ Note(d) \/ Tell(d) \/ Lapse(d) \/ \E s \in Servers : Take(d, s)
     \/ \E s \in Servers :
         \/ Move(s) \/ MoveOver(s) \/ Failover(s) \/ Read(s) \/ Keep(s)
+        \/ Begin(s) \/ Built(s) \/ Launch(s) \/ Fail(s) \/ Report(s) \/ Drop(s)
         \/ CronDue(s) \/ CronRuns(s) \/ CronEnds(s) \/ Answer(s) \/ Hear(s) \/ Lists(s)
         \/ \E d \in All : End(s, d)
 
@@ -318,44 +366,11 @@ Next ==
 Fairness ==
     /\ WF_vars(Returns)
     /\ \A d \in Deploys :
-        /\ WF_vars(Note(d)) /\ WF_vars(Look(d)) /\ WF_vars(Launch(d)) /\ WF_vars(Report(d))
-        /\ WF_vars(Tell(d))
+        /\ WF_vars(Note(d)) /\ WF_vars(Tell(d)) /\ WF_vars(\E s \in Servers : Take(d, s))
     /\ \A s \in Servers :
         /\ WF_vars(Read(s)) /\ WF_vars(Keep(s)) /\ WF_vars(CronRuns(s)) /\ WF_vars(CronEnds(s))
+        /\ WF_vars(Begin(s)) /\ WF_vars(Built(s)) /\ WF_vars(Launch(s)) /\ WF_vars(Report(s)) /\ WF_vars(Drop(s))
         /\ WF_vars(Answer(s)) /\ WF_vars(Hear(s)) /\ \A d \in All : WF_vars(End(s, d))
 
 Spec == Init /\ [][Next]_vars /\ Fairness
-
------------------------------------------------------------------------------
-\* What a server runs of the app, beside the build of a deploy asked for since the stop.
-RunsOn(s) == procs[s] \ since # {} \/ cron[s] = "runs"
-
-\* "Stopped" is said only once it is so.
-StoppedIsTrue == stop.on /\ stop.waits = {} => \A s \in Servers : ~RunsOn(s)
-
-\* Whoever says stop, the app is stopped, and no deploy asked for before it is to start it.
-StopStops == [][stop'.number # stop.number => stop'.on /\ stop'.starts = "none"]_vars
-
-\* Only a person starts the app, whose step is of no deploy, or a deploy a person asked for since anybody last said stop,
-\* and then what production points at is one of those: the version that was stopped does not come back first.
-StartedOnPurpose ==
-    [][stop.on /\ ~stop'.on =>
-        \/ deploys' = deploys
-        \/ live \in since /\ \E d \in since : job'[d] # job[d] \/ note'[d] # note[d]]_vars
-
-\* A server is waited for until its word about this very stop is there.
-OwnWord ==
-    [][\A s \in stop.waits : stop'.on /\ stop'.number = stop.number /\ s \notin stop'.waits
-                                => word[s] = stop.number]_vars
-
-\* A stopped app ends everywhere, and then that is said.
-EndsEverywhere == stop.on ~> (~stop.on \/ \A s \in Servers : ~RunsOn(s))
-SaysSo == stop.on ~> (~stop.on \/ stop.waits = {})
-
-\* Started, it runs again where it is placed.
-RunsAgain == ~stop.on ~> (stop.on \/ live \in procs[placed])
-
-\* The newest deploy asked for while the app is stopped starts it once it is live, unless somebody says stop again.
-Newest(d) == d \in since /\ \A e \in since : ~Newer(e, d)
-DeployStarts == \A d \in Deploys : (stop.on /\ live = d /\ Newest(d)) ~> (~stop.on \/ ~Newest(d))
 =============================================================================

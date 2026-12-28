@@ -1,6 +1,6 @@
 -------------------------- MODULE ProjectStopEndsMC --------------------------
 (* The same with nothing deployed: what must happen in the end.             *)
-EXTENDS ProjectStop
+EXTENDS ProjectStopClaims
 
 MCServers == {"a", "b"}
 MCDeploys == {}
