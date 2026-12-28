@@ -780,3 +780,22 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   checked every model there, 16 minutes by then. They have a leg of their own now, with a runner more for each 150
   configs. One run of TLC 1.7.4 stood still for ever beside it (a lost wake-up, `StateQueue.suspendAll` in `jstack`): the
   script ends one that uses no processor time for a minute, and starts it again once.
+- A Postgres started by hand dies in the middle of a run (`PANIC: could not open file ".../global/pg_control":
+  Permission denied`), and later tests time out in numbers: its data was under `/tmp/claude-0`, which is root's alone
+  (0700) and goes back to that after a `chmod`. Give it a folder of its own in `/var/tmp`, with `chown postgres`.
+- `1 bucket secret is sealed under no key this control plane holds, so it does not start`, after a row of
+  `storage_connections` was copied to another team in SQL: a bucket's secret is sealed for its own team, so the copy
+  does not open. Delete the copy. Sign each team in (`WEFT_OPEN_SIGN_UP=1`, then `$W login` as another login) and
+  connect its bucket with `$W storage connect`.
+- ``send `Authorization: Bearer <token>` with a valid token``, for a row put in `api_tokens` by hand: its login has no
+  row in `members` for that team, or `created_at` is in seconds. It is in milliseconds, and with no
+  `personal_expires_at` a token lasts 90 days from it. Better, make no row: start the stack with `WEFT_OPEN_SIGN_UP=1`,
+  then `unset WEFT_TOKEN; $W login` as another login makes a second team.
+- `violates check constraint "revisions_status_check"`, when a deployment's row is to be made unreadable by hand:
+  `status` takes its own words only. `UPDATE revisions SET promoted_from = 'no id' WHERE id = '...'` does it: `left out
+  of a list: this release cannot read these rows` in the control plane's log. The space matters: `damaged` is a right
+  id, and the row still reads.
+- A move put in `moves` by hand keeps an empty `led_at` for up to 150 s on a control plane just started, and nothing is
+  wrong. In its first 60 s no server's silence and no passed day lead a move (`led_by` in
+  `bins/control-plane/src/moving.rs`); then the old server's word has to be 60 s newer than the move's last step
+  (`WORD_SETTLES`); and it looks every 30 s. Wait three minutes before you call it a fault.

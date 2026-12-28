@@ -1,8 +1,9 @@
 # 17. Two teams on one control plane
 
-Nothing in the product makes a second team yet (open sign-up is next, decision 0041), so give one a member
-and a personal token in Postgres: a token `wbt_<64 hex>` kept in `$E/other-token`, and rows in `members`
-(`team_other`, `octocat`) and `api_tokens` (`team_other`, its `sha256:` digest). With that token, `projects
+With `WEFT_OPEN_SIGN_UP=1` somebody new who signs in gets a team of their own (`docs/e2e/stack.md`), under an id made for it.
+This flow counts on `team_other`, so give that one a member and a personal token in Postgres: a token `wbt_<64 hex>` kept in
+`$E/other-token`, and rows in `members` (`team_other`, `octocat`, `added_at`) and `api_tokens` (an id, `team_other`,
+`octocat`, the token's `sha256:` digest, `created_at`), both times in milliseconds. With that token, `projects
 list` is empty; `projects get shop`, `deploy shop` and `env list shop` are 5 (no project called shop);
 `projects create shop` is 6, "shop is taken: a project's name is its address on the platform"; `projects
 create blog --repo acme/site` works, and the operator's list still shows only its own. The operator's agent
