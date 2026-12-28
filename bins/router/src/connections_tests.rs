@@ -14,6 +14,7 @@ use weft_testkit::TempDir;
 use super::*;
 use crate::state::tests::{once_another_has_read, while_another_reads};
 use crate::stopping::Stop;
+use crate::waits::Waits;
 
 fn ip(text: &str) -> IpAddr {
     text.parse().unwrap()
@@ -156,8 +157,12 @@ async fn a_websocket_keeps_its_place_until_it_closes() {
         let agreed = axum::http::Response::builder().status(101).header("connection", "upgrade");
         async { Ok::<_, Infallible>(agreed.header("upgrade", "websocket").body(Body::empty()).unwrap()) }
     });
-    let serving =
-        tokio::spawn(crate::serving::connection(Counted::new(server, place), service, Stop::never()));
+    let serving = tokio::spawn(crate::serving::connection(
+        Counted::new(server, place),
+        service,
+        Stop::never(),
+        Waits::REAL.head,
+    ));
     let asked = b"GET / HTTP/1.1\r\nhost: a\r\nconnection: upgrade\r\nupgrade: websocket\r\n\r\n";
     visitor.write_all(asked).await.unwrap();
     let socket = socket.await.unwrap();

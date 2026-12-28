@@ -16,12 +16,10 @@ use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
 
 use crate::hop::{HOP_NAME, HopKey};
+use crate::waits::Waits;
 
 /// One connection to another router, ready for one request after another.
 pub(crate) type Sender = hyper::client::conn::http1::SendRequest<Body>;
-
-/// How long a connection to another router may take before it counts as not answering.
-const CONNECT_WITHIN: Duration = Duration::from_secs(5);
 
 /// How this router reaches the others: on the ports it listens on itself, every router's being the same.
 #[derive(Clone)]
@@ -81,7 +79,13 @@ impl Forwarder {
     /// A connection to the router at `to` for requests to `host`: over HTTPS when routers serve it, unless `plain`
     /// (an authority's challenge). Connected before anything is sent, so a router that does not answer yet leaves
     /// the request to be sent later.
-    pub(crate) async fn connect(&self, to: IpAddr, host: &str, plain: bool) -> Result<Sender, String> {
+    pub(crate) async fn connect(
+        &self,
+        to: IpAddr,
+        host: &str,
+        plain: bool,
+        waits: &Waits,
+    ) -> Result<Sender, String> {
         let connecting = async {
             match (&self.tls, plain) {
                 (Some((port, connector)), false) => {
@@ -94,13 +98,18 @@ impl Forwarder {
                 _ => handshake(tcp(SocketAddr::new(to, self.plain)).await?).await,
             }
         };
-        within(to, connecting).await
+        within(to, waits.connect, connecting).await
     }
 
     /// A connection over the channel to the router at `to`, which must prove itself with the key `pinned` (a
     /// SubjectPublicKeyInfo) as this one proves itself with its own: on the port routers serve HTTPS on, so only
     /// where they serve it, and only once this router has a key.
-    pub(crate) async fn connect_hop(&self, to: IpAddr, pinned: Vec<u8>) -> Result<Sender, String> {
+    pub(crate) async fn connect_hop(
+        &self,
+        to: IpAddr,
+        pinned: Vec<u8>,
+        waits: &Waits,
+    ) -> Result<Sender, String> {
         let (Some((port, _)), Some(hop)) = (&self.tls, &self.hop) else {
             return Err("this router serves no HTTPS, or has no key to prove itself with".to_owned());
         };
@@ -113,18 +122,19 @@ impl Forwarder {
                 connector.connect(name, tcp).await.map_err(|e| format!("the channel with {to}: {e}"))?;
             handshake(tls).await
         };
-        within(to, connecting).await
+        within(to, waits.connect, connecting).await
     }
 }
 
 /// `connecting`, given up once it has taken longer than a router answering would.
 async fn within(
     to: IpAddr,
+    limit: Duration,
     connecting: impl Future<Output = Result<Sender, String>>,
 ) -> Result<Sender, String> {
-    tokio::time::timeout(CONNECT_WITHIN, connecting)
+    tokio::time::timeout(limit, connecting)
         .await
-        .unwrap_or_else(|_| Err(format!("{to} did not answer within {} seconds", CONNECT_WITHIN.as_secs())))
+        .unwrap_or_else(|_| Err(format!("{to} did not answer within {} seconds", limit.as_secs())))
 }
 
 async fn tcp(address: SocketAddr) -> Result<TcpStream, String> {

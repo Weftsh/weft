@@ -45,10 +45,10 @@ pub(crate) async fn connect(
     plain: bool,
 ) -> Result<Connected, String> {
     if let Some(pinned) = over_channel(state, to) {
-        let sender = state.forwarder.connect_hop(to.address, pinned).await?;
+        let sender = state.forwarder.connect_hop(to.address, pinned, &state.waits).await?;
         return Ok(Connected { sender, channel: true });
     }
-    let sender = state.forwarder.connect(to.address, host, plain).await?;
+    let sender = state.forwarder.connect(to.address, host, plain, &state.waits).await?;
     Ok(Connected { sender, channel: false })
 }
 

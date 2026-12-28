@@ -23,6 +23,7 @@ use crate::lifecycle::{AgentLink, Lifecycle};
 use crate::names::FORWARDED_FOR;
 use crate::proxy::{AppClient, client};
 use crate::tls::Certificates;
+use crate::waits::Waits;
 use crate::watched::Watched;
 
 #[path = "issuing.rs"]
@@ -60,6 +61,8 @@ pub struct RouterState {
     pub(crate) lifecycle: Option<Arc<Lifecycle>>,
     /// How long a browser waits on a waking app before the waking page, and how long anything else waits.
     pub(crate) wake_waits: (Duration, Duration),
+    /// How long whoever is at the other end of a connection has for each step of it.
+    pub(crate) waits: Waits,
     /// HTTPS: the certificates it serves and issues; without them, plain HTTP only.
     pub(crate) certificates: Option<Arc<Certificates>>,
     /// Resizes images for `/_vercel/image`.
@@ -116,6 +119,7 @@ impl RouterState {
             clock: Arc::new(WallClock),
             lifecycle: None,
             wake_waits: (crate::waking::PAGE_AFTER, crate::waking::HARD_LIMIT),
+            waits: Waits::REAL,
             certificates: None,
             images: crate::image_work::ImageWork::over(weft_adapter_images::RasterImages),
             fetcher: None,
@@ -208,6 +212,14 @@ impl RouterState {
     #[must_use]
     pub fn with_wake_waits(mut self, page_after: Duration, hard_limit: Duration) -> Self {
         self.wake_waits = (page_after, hard_limit);
+        self
+    }
+
+    /// Gives whoever is at the other end of a connection `within` for each step of it, in place of the seconds a real
+    /// visitor or router has: for a test whose machine may stop for longer, and which is about none of those limits.
+    #[must_use]
+    pub const fn with_waits(mut self, within: Duration) -> Self {
+        self.waits = Waits::all(within);
         self
     }
 

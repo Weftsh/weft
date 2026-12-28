@@ -203,7 +203,11 @@ async fn channel_to(
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     let port = serve_there(&there, router_at(&there, 1, Some(&there_key))).await;
     let pinned = ed25519_spki(&there_public).unwrap();
-    let sender = router_at(&dir, port, Some(&caller.0)).forwarder.connect_hop(THERE, pinned).await.unwrap();
+    let sender = router_at(&dir, port, Some(&caller.0))
+        .forwarder
+        .connect_hop(THERE, pinned, &crate::waits::Waits::REAL)
+        .await
+        .unwrap();
     (there, sender)
 }
 
