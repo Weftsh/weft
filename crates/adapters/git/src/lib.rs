@@ -210,7 +210,7 @@ mod http_tests;
 
 #[cfg(test)]
 mod tests {
-    use weft_testkit::TempDir;
+    use weft_testkit::{TempDir, told_when_stopped};
 
     use super::*;
 
@@ -348,14 +348,22 @@ mod tests {
         // It takes each connection, and says nothing on it.
         let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let dir = TempDir::new("git-silent");
-        let within = Duration::from_millis(200);
-        let source =
-            GitSource { within, ..GitSource::new(format!("http://{}", silent.local_addr().unwrap())) };
+        silent.set_nonblocking(true).unwrap();
+        let base = format!("http://{}", silent.local_addr().unwrap());
         let commit = "a".repeat(40);
         for (name, commit) in [("by-branch", None), ("by-commit", Some(commit.as_str()))] {
-            let fetched = source.fetch(&shop(), "main", commit, None, &dir.path().join(name));
-            let Err(SourceError::Failed(why)) = fetched else { panic!("{name}: {fetched:?}") };
-            assert_eq!(why, "git had not ended after 200 ms, and was stopped", "{name}");
+            told_when_stopped(
+                |within| {
+                    let source = GitSource { within, ..GitSource::new(&base) };
+                    let into = dir.path().join(format!("{name}-{within:?}"));
+                    let fetched = source.fetch(&shop(), "main", commit, None, &into);
+                    let Err(SourceError::Failed(why)) = fetched else { panic!("{name}: {fetched:?}") };
+                    // A git stopped before it came to its host says nothing of one that never answers.
+                    let asked = std::iter::from_fn(|| silent.accept().ok()).count() > 0;
+                    (asked, why)
+                },
+                |limit| (true, format!("git had not ended after {limit}, and was stopped")),
+            );
         }
     }
 

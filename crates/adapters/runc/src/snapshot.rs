@@ -210,6 +210,8 @@ fn why(runc_said: &[u8], criu_log: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
+    use weft_testkit::told_when_stopped;
+
     use super::*;
 
     #[test]
@@ -239,47 +241,58 @@ mod tests {
         );
     }
 
+    /// What is told of a snapshot that `script` makes in runc's place, given the path of CRIU's log.
+    fn saved(script: &str, dir: &Path, limit: Duration) -> String {
+        let mut checkpoint = Command::new("sh");
+        checkpoint.args(["-c", script, "sh"]).arg(dir.join("dump.log"));
+        saved_within(&mut checkpoint, dir, limit).unwrap_err()
+    }
+
+    const LOGS: &str = "echo '(00.02) Error (criu/seize.c:1): Busy' > \"$1\"";
+    const LOGGED: &str = "(00.02) Error (criu/seize.c:1): Busy";
+
     #[test]
     fn a_snapshot_stopped_at_its_limit_is_told_with_criu_s_errors() {
         let dir = weft_testkit::TempDir::new("runc-save-stopped");
-        let stopped = |script: &str| {
-            let mut checkpoint = Command::new("sh");
-            checkpoint.args(["-c", script, "sh"]).arg(dir.path().join("dump.log"));
-            saved_within(&mut checkpoint, dir.path(), Duration::from_millis(500)).unwrap_err()
+        let stopped = |script: &str, told: &dyn Fn(&str) -> String| {
+            told_when_stopped(
+                |limit| saved(script, dir.path(), limit),
+                |limit| told(&format!("sh had not ended after {limit}, and was stopped")),
+            );
         };
-        let only = "sh had not ended after 500 ms, and was stopped";
-        assert_eq!(stopped("sleep 60"), format!("cannot run runc: {only}"));
-        let logged = "echo '(00.02) Error (criu/seize.c:1): Busy' > \"$1\"";
-        let error = "(00.02) Error (criu/seize.c:1): Busy";
-        assert_eq!(
-            stopped(&format!("{logged}; sleep 60")),
-            format!("cannot run runc: {only}\n{error}\n{only}")
-        );
-        assert_eq!(
-            stopped(&format!("{logged}; echo freezing >&2; sleep 60")),
-            format!("cannot run runc: {only}\nsh said:\nfreezing\n{error}\n{only}")
-        );
-        assert_eq!(stopped(&format!("{logged}; exit 1")), error);
+        stopped("sleep 60", &|only| format!("cannot run runc: {only}"));
+        stopped(&format!("{LOGS}; sleep 60"), &|only| format!("cannot run runc: {only}\n{LOGGED}\n{only}"));
+        stopped(&format!("{LOGS}; echo freezing >&2; sleep 60"), &|only| {
+            format!("cannot run runc: {only}\nsh said:\nfreezing\n{LOGGED}\n{only}")
+        });
+    }
+
+    /// However long a busy machine takes to run it: this one takes longer than the 500 ms a stopped one is given first.
+    #[test]
+    fn a_snapshot_that_fails_by_itself_is_told_by_criu_s_errors_alone() {
+        let dir = weft_testkit::TempDir::new("runc-save-failed");
+        assert_eq!(saved(&format!("{LOGS}; sleep 0.6; exit 1"), dir.path(), cli::QUICK), LOGGED);
     }
 
     #[test]
     fn a_restore_stopped_at_its_limit_is_told_with_criu_s_errors() {
         let dir = weft_testkit::TempDir::new("runc-restore-stopped");
         let log = dir.path().join("restore.log");
-        let stopped = |script: &str| {
-            let mut restore = Command::new("sh");
-            restore.args(["-c", script, "sh"]).arg(&log).stdin(Stdio::null());
-            let limit = Duration::from_millis(500);
-            made_within(&mut restore, "runc", limit, || why(&[], &log)).unwrap_err()
+        let stopped = |script: &str, told: &dyn Fn(&str) -> String| {
+            told_when_stopped(
+                |limit| {
+                    let mut restore = Command::new("sh");
+                    restore.args(["-c", script, "sh"]).arg(&log).stdin(Stdio::null());
+                    made_within(&mut restore, "runc", limit, || why(&[], &log)).unwrap_err()
+                },
+                |limit| told(&format!("sh had not ended after {limit}, and was stopped")),
+            );
         };
-        let only = "sh had not ended after 500 ms, and was stopped";
-        assert_eq!(stopped("sleep 60"), format!("cannot run runc: {only}"));
-        let errors =
-            "echo '(00.01) Restoring' > \"$1\"; echo '(00.02) Error (criu/mount.c:1): Busy' >> \"$1\"";
-        assert_eq!(
-            stopped(&format!("{errors}; sleep 60")),
+        stopped("sleep 60", &|only| format!("cannot run runc: {only}"));
+        let logs = "echo '(00.01) Restoring' > \"$1\"; echo '(00.02) Error (criu/mount.c:1): Busy' >> \"$1\"";
+        stopped(&format!("{logs}; sleep 60"), &|only| {
             format!("cannot run runc: {only}\n(00.02) Error (criu/mount.c:1): Busy\n{only}")
-        );
+        });
     }
 }
 

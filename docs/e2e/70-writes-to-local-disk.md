@@ -9,7 +9,7 @@ a Procfile and a Python server that opens `db.sqlite3` beside itself as it start
 weft projects create notes --repo acme/notes && weft deploy notes
 weft deployments list notes        # "writes to its server's disk: 1 file, 8 KiB, in db.sqlite3", then where such
                                    # files belong: "a database or the team's bucket (`weft blobs`)"
-curl -H 'Host: notes.weft.localhost' http://127.0.0.1:8090/sign   # three times
+curl -H 'Host: notes.weft.localhost' http://127.0.0.1:8090/sign  # weft-bare-host: own control plane (#1554); three times
 weft deployments list notes        # 56 s later: "2 files, 9 KiB, in data/guestbook/ and db.sqlite3"
 weft --json deployments list notes # "disk_writes": {"files": 2, "bytes": 8213, "places": [...]}
 weft projects create jobsy --repo acme/jobsy && weft deploy jobsy   # writes nothing: no line, no disk_writes

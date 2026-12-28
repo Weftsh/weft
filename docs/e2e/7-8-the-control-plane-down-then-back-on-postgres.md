@@ -3,6 +3,7 @@
 Take the three addresses first, as `r` cannot ask for them while the control plane is down, and give it these:
 
 ```sh
+source tools/e2e/env.sh
 SITE=$(host site.weft.localhost) SHOP=$(host shop.weft.localhost)
 PREVIEW=$(host feature-login--shop.preview.weft.localhost)
 ```

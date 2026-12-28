@@ -5,6 +5,7 @@ production's are (decision 0167): the agent sends them through its router with t
 matches a private project's names for those requests alone.
 
 ```sh
+source tools/e2e/env.sh
 $W access private shop on                       # acme/shop's vercel.json runs /api/tick every minute
 r shop.weft.localhost /api/tick                 # 404 "No app is deployed at shop-<scope>.weft.localhost."
 curl -H "Host: $(host shop.weft.localhost)" -H "x-weft-local-key: $(openssl rand -hex 32)" 127.0.0.1:8080/api/tick   # 404

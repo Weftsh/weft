@@ -11,6 +11,7 @@ with 2048 MB, and srv_two at 127.0.0.2 with 4096 MB, so a new app goes to srv_tw
 every two seconds what each address answers for it and what the name server says:
 
 ```sh
+source tools/e2e/env.sh
 $W projects create shop --repo acme/shop && $W deploy shop
 H=$(host shop.weft.localhost)
 curl -s -H "Host: $H" http://127.0.0.2/   # hello from shop

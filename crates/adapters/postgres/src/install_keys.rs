@@ -1,11 +1,11 @@
 //! How far each server's install keys have gone (decision 0180) and the call key bound to it (decision 0181), in
 //! `install_keys`: each change a single statement, so no other call comes between its read and its write.
 
-use weft_domain::{ServerId, TeamId};
+use weft_domain::{ServerId, TeamId, Timestamp};
 use weft_ports::{InstallAdmission, InstallKeyStore, OwnAdmission, ServerStoreError};
 
-use crate::PgStores;
 use crate::servers::unavailable;
+use crate::{PgStores, millis};
 
 impl InstallKeyStore for PgStores {
     async fn admit(
@@ -14,6 +14,7 @@ impl InstallKeyStore for PgStores {
         team: &TeamId,
         stamp: u64,
         key: &str,
+        there: Option<Timestamp>,
     ) -> Result<InstallAdmission, ServerStoreError> {
         // Stamps are a clock's milliseconds: one past what a column holds was never signed.
         let Ok(stamp) = i64::try_from(stamp) else { return Ok(InstallAdmission::Spent) };
@@ -29,13 +30,17 @@ impl InstallKeyStore for PgStores {
                SET used = GREATEST(k.used, excluded.used), call_key = excluded.call_key, call_key_for = excluded.used \
                WHERE (k.call_key_for < excluded.used AND k.sealed < excluded.used) \
                   OR (k.call_key_for = excluded.used AND k.call_key = excluded.call_key) \
-               RETURNING 1) \
+               RETURNING 1), \
+             there AS ( \
+               UPDATE servers SET last_seen = $5 WHERE id = $1 AND team = $2 AND standing <> 'retired' \
+               AND last_seen < $5 AND EXISTS (SELECT 1 FROM admitted)) \
              SELECT EXISTS (SELECT 1 FROM gone), EXISTS (SELECT 1 FROM admitted)",
         )
         .bind(server.as_str())
         .bind(team.as_str())
         .bind(stamp)
         .bind(key)
+        .bind(there.map(millis))
         .fetch_one(&self.pool)
         .await
         .map_err(unavailable)?;
@@ -51,19 +56,26 @@ impl InstallKeyStore for PgStores {
         server: &ServerId,
         team: &TeamId,
         presented: Option<&str>,
+        there: Option<Timestamp>,
     ) -> Result<OwnAdmission, ServerStoreError> {
         // `Binding::own_key`, admitted, seals every install key accepted so far. A statement in WITH that changes rows
-        // runs to its end whether or not the query reads it; it seals only where the key bound is the one presented.
+        // runs to its end whether or not the query reads it; it seals, and takes the server for `there`, only where the
+        // key bound is the one presented.
         let (retired, bound): (bool, Option<String>) = sqlx::query_as(
             "WITH sealed AS ( \
                UPDATE install_keys SET sealed = used \
-               WHERE server = $1 AND team = $2 AND sealed < used AND call_key IS NOT DISTINCT FROM $3 RETURNING 1) \
+               WHERE server = $1 AND team = $2 AND sealed < used AND call_key IS NOT DISTINCT FROM $3 RETURNING 1), \
+             there AS ( \
+               UPDATE servers SET last_seen = $4 \
+               WHERE id = $1 AND team = $2 AND standing <> 'retired' AND last_seen < $4 \
+               AND (SELECT call_key FROM install_keys WHERE server = $1 AND team = $2) IS NOT DISTINCT FROM $3) \
              SELECT EXISTS (SELECT 1 FROM servers WHERE id = $1 AND standing = 'retired'), \
                (SELECT call_key FROM install_keys WHERE server = $1 AND team = $2)",
         )
         .bind(server.as_str())
         .bind(team.as_str())
         .bind(presented)
+        .bind(there.map(millis))
         .fetch_one(&self.pool)
         .await
         .map_err(unavailable)?;

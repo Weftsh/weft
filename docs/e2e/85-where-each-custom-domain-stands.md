@@ -7,6 +7,7 @@ trusting the stack's throwaway authority (`$E/ca`) as browsers trust Let's Encry
 (`WEFT_DNS_PRIVATE_ADDRESSES=1`).
 
 ```sh
+source tools/e2e/env.sh
 dns() { curl -s --noproxy '*' -XPOST http://127.0.0.1:4708/_stand-in/records -d "$1"; }
 H=$(host shop.weft.localhost)       # its free address, taken before a domain is verified
 $W domains add shop www.shop.example.com                    # no record yet

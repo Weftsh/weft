@@ -6,7 +6,7 @@
 // Covers: bins/control-plane/src/{alerts,failover,offline,mail_settings}
 // Covers: crates/adapters/postgres/src/{alerts,alert_confirmations} bins/cli/src/alerts
 // Covers: web/dashboard/src/{alerts,alert-settings} web/sdk/src/alert-types crates/adapters/smtp tools/e2e/smtp.mjs
-import { address as addressOf, area, ask, check, CP, deploy, done, equal, quietly, repo, step, until, write } from "../lib.mjs";
+import { address as addressOf, area, ask, check, CP, deploy, done, equal, quietly, repo, run, step, until, write } from "../lib.mjs";
 import { confirm, mail } from "../mail.mjs";
 import { newcomer, server } from "../team.mjs";
 
@@ -16,6 +16,7 @@ const one = async (id) => {
   const got = (await quietly(() => rut.weft("--json servers list", { code: 0 }))).json();
   return (got.servers ?? got).find((s) => s.id === id);
 };
+const psql = (sql) => quietly(() => run("psql", ["-qAt", "postgres://weft@127.0.0.1:13432/postgres", "-c", sql], { code: 0 })).then((ran) => ran.out.trim());
 const address = "ops@walk.example";
 await step("alerts go to an address once it confirms, from the link mailed to it, and settings say when", async () => {
   rut = await newcomer("fa-rut");
@@ -39,12 +40,22 @@ await step("a server that fails is mailed about, its app starts on the team's ot
   host = await addressOf("hold", { token: rut.token });
   await until("hold to answer on its server", async () => (await h.visit(host)).status === 200);
   i = await server(rut, { name: "i", address: "127.0.0.8" });
-  // Its agent, its router and its apps go at once, as when the machine does.
-  await h.die();
+  // At first the log takes no entry of the app's new start, and counts how often it was asked to: a sequence keeps its
+  // count when the rest is undone. Until it can be told, the app is not started elsewhere.
+  await psql(`CREATE SEQUENCE walk_unsaid; CREATE FUNCTION walk_unsaid() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM nextval('walk_unsaid'); RAISE 'the walk refuses it'; END $$; CREATE TRIGGER walk_unsaid BEFORE INSERT ON activity FOR EACH ROW WHEN (NEW.what LIKE 'started hold%s production again on %') EXECUTE FUNCTION walk_unsaid()`);
+  try {
+    // Its agent, its router and its apps go at once, as when the machine does.
+    await h.die();
+    await until("the log to refuse the entry", async () => (await psql("SELECT is_called FROM walk_unsaid")) === "t", { timeout: 90_000, every: 1000 });
+    equal(await psql("SELECT l.server FROM placements l JOIN projects p ON p.id = l.project WHERE p.name = 'hold' AND l.environment = 'production'"), h.id, "where hold is while nobody can be told that it moved");
+  } finally {
+    await psql("DROP TRIGGER walk_unsaid ON activity; DROP FUNCTION walk_unsaid(); DROP SEQUENCE walk_unsaid");
+  }
   await until("hold to run on the other server", async () => (await i.visit(host)).status === 200, { timeout: 170_000, every: 1000 });
   write("hold answers on the team's other server");
   const log = await until("the activity log to say so", async () => { const { out } = await rut.weft("activity", { code: 0 }); return /went offline/.test(out) && /started hold's production again/.test(out) && out; }, { timeout: 60_000 });
   write(log.split("\n").filter((l) => /went offline|again on/.test(l)).join("\n"));
+  equal(log.match(/started hold's production again/g).length, 1, "how often the log says it");
   // Mailed once it has been quiet four minutes (decision 0196), so that an upgrade or a blip mails nobody.
   await mail(address, (m) => m.subject.includes("offline"), { timeout: 300_000 });
   await h.router().starts();

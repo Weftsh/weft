@@ -1,15 +1,18 @@
 // An idle app freezes, and wakes for the next visitor; replicas, and an app that asks for more than there is.
 // Covers: crates/domain/src/{freeze,wake,lifecycle,replicas} crates/contracts/src/wake
-// Covers: bins/router/src/{waking,lifecycle} bins/agent/src/{freezing,replicas,over_memory}
+// Covers: bins/router/src/{waking,lifecycle} bins/agent/src/{claims,freezing,over_memory,reconciling,replicas,turns,upstreams}
 // Covers: web/dashboard/src/{freeze,freeze-words}
+import fs from "node:fs";
 import net from "node:net";
-import { address, area, check, deploy, deployments, done, equal, includes, PATIENCE, repo, serves, sleep, step, together, until, visit, weft, write } from "../lib.mjs";
+import { address, area, built, check, deploy, deployments, done, E, equal, includes, PATIENCE, repo, serves, sleep, step, together, until, visit, weft, write } from "../lib.mjs";
 
 area("freeze", "Idle apps freeze and wake", { told: true });
 const app = `const boot = Date.now();
 module.exports = require("node:http").createServer((q, r) => { r.setHeader("content-type", "text/plain"); r.end("nap v1 " + q.url + " pid"); });
 // Two seconds to start, in which a visitor may leave.
-setTimeout(() => module.exports.listen(process.env.PORT), 2000);`;
+setTimeout(() => module.exports.listen(process.env.PORT), 2000);
+// Every second it runs, started or restored, the time goes into a file beside it, which outlives a freeze.
+setInterval(() => require("node:fs").appendFileSync("ran-at.txt", Date.now() + "\\n"), 1000);`;
 await step("a project says when its production and previews freeze, and refuses a time that is none", async () => {
   await repo("nap", { "server.js": app, "package.json": { name: "nap", scripts: { start: "node server.js" } } });
   await weft("projects create nap --repo acme/nap", { code: 0 });
@@ -21,6 +24,12 @@ await step("a project says when its production and previews freeze, and refuses 
     "functions/page.func/.vc-config.json": { runtime: "nodejs22.x", handler: "index.js", launcherType: "Nodejs" },
     "functions/page.func/index.js": `module.exports = (q, r) => r.end("rendered\\n");`,
     "functions/page.prerender-config.json": { expiration: 1, allowHeader: [] } };
+  // One that sleeps until a deploy goes on beside it, and one whose deploy waits 20 seconds for it to listen.
+  for (const [name, after] of [["drowsy", 0], ["tardy", 20_000]]) {
+    await repo(name, { "server.js": app.replace("2000", after), "package.json": { name, scripts: { start: "node server.js" } } });
+    await weft(`projects create ${name} --repo acme/${name}`, { code: 0 });
+  }
+  await weft("projects update drowsy --freeze-production 1", { code: 0 });
   await repo("dozer", { "vercel.json": { buildCommand: "mkdir -p .vercel && cp -a prebuilt .vercel/output" },
     ...Object.fromEntries(Object.entries(page).map(([name, text]) => [`prebuilt/${name}`, text])) });
   await weft("projects create dozer --repo acme/dozer", { code: 0 });
@@ -30,6 +39,7 @@ let [live, nap, dozer] = [];
 await step("an app nobody visits for its minute is frozen", async () => {
   live = await deploy("nap");
   await deploy("dozer");
+  await deploy("drowsy");
   dozer = await address("dozer");
   await serves(dozer, "/", (a) => a.status === 200 && a.text.includes("rendered"));
   nap = await address("nap");
@@ -38,14 +48,34 @@ await step("an app nobody visits for its minute is frozen", async () => {
   await weft("deployments list nap", { code: 0 });
 }, { timeout: 200_000 });
 const frozen = async () => /frozen|asleep|sleep/i.test((await weft("deployments list nap")).out);
+await step("a frozen app wakes while another app's deploy waits for that app to listen", async () => {
+  const drowsy = await address("drowsy");
+  await until("drowsy to freeze", async () => /frozen|asleep|sleep/i.test((await weft("deployments list drowsy")).out), { timeout: 140_000, every: 3000 });
+  const said = (await weft("--json deploy tardy", { code: 0 })).json();
+  const { id } = said.deployment ?? said;
+  await until("tardy's deploy to wait for it", async () => /Waiting on \d+/.test((await weft(`deployments logs tardy ${id}`)).out), { timeout: 60_000 });
+  const from = Date.now();
+  equal((await visit(drowsy, "/beside")).status, 200, "what drowsy's visitor is answered");
+  check(Date.now() - from < 8_000 * PATIENCE, `waking took ${Date.now() - from} ms`);
+  equal((await deployments("tardy"))[0].status, "building", "tardy's deploy, once drowsy was awake");
+  await built("tardy", { id });
+}, { timeout: 280_000 });
 await step("a visitor who leaves while it wakes does not keep it up: it is frozen again after its minute", async () => {
   const socket = net.connect(8080, "127.0.0.1");
   await new Promise((yes) => socket.once("connect", yes));
   socket.write(`GET /gone HTTP/1.1\r\nhost: ${nap}\r\n\r\n`);
   await sleep(400);
   socket.destroy();
-  await until("nap to be said awake", async () => !(await frozen()), { timeout: 30_000, every: 1000 });
-  await until("nap to freeze again", frozen, { timeout: 140_000, every: 3000 });
+  const gone = Date.now();
+  // By the app's own lines. Its state is said once a turn of the agent, and one whose wake waited behind another app's
+  // deploy may be frozen again before it was ever said awake; what it printed since that turn goes with it.
+  const builds = `${E}/data-a/builds`;
+  const file = fs.readdirSync(builds).map((project) => `${builds}/${project}/${live.id}/ran-at.txt`).find((one) => fs.existsSync(one));
+  check(file, "nap wrote down no time it ran");
+  const ranAt = () => Number(fs.readFileSync(file, "utf8").trim().split("\n").at(-1));
+  await until("nap to run for the visitor who had gone", async () => ranAt() > gone, { timeout: 90_000, every: 1000 });
+  // "Frozen" may still be what was said before it woke, so its lines have to have stopped too.
+  await until("nap to freeze again", async () => Date.now() - ranAt() > 10_000 && (await frozen()), { timeout: 140_000, every: 3000 });
   write("woken for a visitor who had gone, it froze again");
 }, { timeout: 240_000 });
 await step("its next visitor wakes it and is answered, not turned away; so are twenty who come at once", async () => {
@@ -67,7 +97,9 @@ await step("an uptime check of a frozen app whose front page is prerendered is a
   await sleep(25_000);
   check(await asleep(), "the check woke it");
   equal((await visit(dozer, "/")).text.trim(), "rendered", "what a visitor is answered");
-  await until("the visitor to have woken it", async () => !(await asleep()), { timeout: 60_000, every: 1000 });
+  // That page was a kept one, so its wake may still wait behind another app's deploy, past the visit's idle minute. Visitors
+  // who go on coming keep the app up until it is said to be.
+  await until("the visitor to have woken it", async () => (await visit(dozer, "/")) && !(await asleep()), { timeout: 60_000, every: 1000 });
 }, { timeout: 200_000 });
 await step("an app told never to freeze stays up", async () => {
   await weft("projects update nap --freeze-production never", { code: 0 });

@@ -92,12 +92,9 @@ fn the_static_checks_read_the_words_of_every_doc_and_ci_runs_for_each() {
         assert_eq!((plan.site, plan.rust), (None, crates(&[])), "{doc} needs neither a browser nor a build");
     }
     let ci = std::fs::read_to_string(root.join(".github/workflows/ci.yml")).expect("read ci.yml");
-    assert_eq!(
-        ci.matches("- \"docs/**\"").count(),
-        2,
-        "a push and a pull request that touch only docs start CI"
-    );
+    assert_eq!(ci.matches("- \"docs/**\"").count(), 1, "a push that touches only docs starts CI");
     assert!(!ci.contains("!docs/"), "no doc is left out of what starts CI");
+    assert_eq!(pull_request_filters(&ci), Some(Vec::new()), "and every pull request does");
 }
 
 /// Each model's words were in `specs/README.md` until #791, and a change to them alone started no gate.
@@ -231,55 +228,62 @@ fn ci_glob_at(pattern: &[u8], path: &[u8]) -> bool {
     si == path.len()
 }
 
-/// `paths:` lists under both `push:` and `pull_request:` in `.github/workflows/ci.yml`.
-fn ci_workflow_paths(text: &str) -> (Vec<String>, Vec<String>) {
-    let mut push = Vec::new();
-    let mut pull = Vec::new();
-    let mut section = "";
-    let mut in_paths = false;
-    for line in text.lines() {
-        let trimmed = line.trim();
-        if trimmed.starts_with("push:") {
-            section = "push";
-            in_paths = false;
-            continue;
-        }
-        if trimmed.starts_with("pull_request:") {
-            section = "pull";
-            in_paths = false;
-            continue;
-        }
-        if trimmed.starts_with("workflow_dispatch:") || trimmed.starts_with("concurrency:") {
-            section = "";
-            in_paths = false;
-            continue;
-        }
-        if section.is_empty() {
-            continue;
-        }
-        if trimmed == "paths:" {
-            in_paths = true;
-            continue;
-        }
-        if !in_paths {
-            continue;
-        }
-        if let Some(rest) = trimmed.strip_prefix("- ") {
-            let entry = rest.trim().trim_matches('"').to_owned();
-            match section {
-                "push" => push.push(entry),
-                "pull" => pull.push(entry),
-                _ => {}
-            }
-        } else if !trimmed.is_empty() && !trimmed.starts_with('#') {
-            in_paths = false;
-        }
-    }
-    (push, pull)
+/// What `on` says of `event` in a workflow, its comments left out and up to the next event. `None` where the event has
+/// no line of its own, as in `on: [push, pull_request]` or `pull_request: { paths: [docs/**] }`.
+fn event_lines(text: &str, event: &str) -> Option<Vec<String>> {
+    let text = crate::scan::strip_hash_comments(text);
+    let (_, on) = text.split_once("\non:\n")?;
+    let lines = on.lines().map(str::trim_end).filter(|line| !line.is_empty());
+    let mut lines = lines.take_while(|line| line.starts_with(' '));
+    lines.find(|line| *line == format!("  {event}:"))?;
+    Some(lines.take_while(|line| line.starts_with("   ")).map(|line| line.trim().to_owned()).collect())
 }
 
-/// The site's scenario and the static checks read the same copy, and CI starts for every piece of it, so no word is
-/// changed that neither reads (#99).
+/// What keeps some pull requests from starting a workflow: anything said under `pull_request:` does.
+fn pull_request_filters(text: &str) -> Option<Vec<String>> {
+    event_lines(text, "pull_request")
+}
+
+/// The `paths:` of the pushes that start ci.yml.
+fn ci_push_paths(text: &str) -> Vec<String> {
+    let push = event_lines(text, "push").expect("ci.yml starts on a push");
+    let paths = push.iter().skip_while(|line| *line != "paths:").skip(1);
+    paths.map_while(|line| line.strip_prefix("- ")).map(|path| path.trim_matches('"').to_owned()).collect()
+}
+
+/// `main` asks every pull request for `gates`, a job of ci.yml. While `pull_request:` had `paths`, one that changed only
+/// `specs/tla/StepTold.md` never got that check, and waited for ever with nothing red (#1617).
+#[test]
+fn every_pull_request_starts_the_workflow_of_the_check_that_main_asks_for() {
+    let ci = std::fs::read_to_string(crate::own_tree::file(".github/workflows/ci.yml")).expect("read ci.yml");
+    assert!(ci.contains("\n  gates:\n"), "the check `gates` is a job of ci.yml");
+    assert_eq!(
+        pull_request_filters(&ci),
+        Some(Vec::new()),
+        "a pull request that this leaves out never gets `gates`, and can never be merged: ci.yml's plan leaves out \
+         what a change does not reach"
+    );
+
+    let on = |pull_request: &str| format!("name: CI\n\non:\n  push:\n{pull_request}\npermissions:\n");
+    for whole in
+        ["  pull_request:\n", "  pull_request: # every one\n    # No `paths`.\n  workflow_dispatch:\n"]
+    {
+        assert_eq!(pull_request_filters(&on(whole)), Some(Vec::new()), "{whole}");
+    }
+    // The first is ci.yml's own, as it was.
+    for some in [
+        "  pull_request:\n    paths:\n      - \"**\"\n      - \"!**/*.md\"\n",
+        "  pull_request:\n    # Why.\n\n    paths-ignore:\n      - \"**/*.md\"\n",
+        "  pull_request:\n    paths-ignore: [\"**/*.md\"]\n",
+        "  pull_request: { paths-ignore: [\"**/*.md\"] }\n",
+        "  workflow_dispatch:\n",
+    ] {
+        assert_ne!(pull_request_filters(&on(some)), Some(Vec::new()), "{some}");
+    }
+}
+
+/// The site's scenario and the static checks read the same copy, and CI starts for every piece of it, pushed or in a pull
+/// request, so no word is changed that neither reads (#99).
 #[test]
 fn every_licence_copy_path_is_read_by_the_static_checks_and_is_in_ci_paths() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
@@ -311,9 +315,9 @@ fn every_licence_copy_path_is_read_by_the_static_checks_and_is_in_ci_paths() {
     }
 
     let ci = std::fs::read_to_string(root.join(".github/workflows/ci.yml")).expect("read ci.yml");
-    let (push, pull) = ci_workflow_paths(&ci);
-    assert_eq!(push, pull, "push.paths and pull_request.paths must stay identical");
-    assert!(!push.is_empty(), "ci.yml paths lists were empty");
+    assert_eq!(pull_request_filters(&ci), Some(Vec::new()), "a pull request with any of them starts CI");
+    let push = ci_push_paths(&ci);
+    assert!(!push.is_empty(), "ci.yml's list of paths for a push was empty");
     // Every COPY_DIRS tree can hold `.md` (`COPY_EXT`); each must stay re-included after `!**/*.md`.
     for path in &samples {
         assert!(

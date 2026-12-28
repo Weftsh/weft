@@ -72,8 +72,8 @@ async fn installed(store: &impl Stores, id: &ServerId, stamp: u64, worked: bool)
 /// The agent of the install stamped `stamp` is handed srv_1's own key, and calls with it.
 async fn agent_calls(store: &impl Stores, stamp: u64) {
     let (id, signed) = (server("srv_1"), format!("ed25519:{stamp:02x}"));
-    assert_eq!(store.admit(&id, &ours(), stamp, &signed).await.unwrap(), InstallAdmission::Accepted);
-    let own = store.own_key_used(&id, &ours(), Some(&signed)).await.unwrap();
+    assert_eq!(store.admit(&id, &ours(), stamp, &signed, None).await.unwrap(), InstallAdmission::Accepted);
+    let own = store.own_key_used(&id, &ours(), Some(&signed), None).await.unwrap();
     assert_eq!(own, OwnAdmission::Admitted);
 }
 
@@ -109,7 +109,7 @@ async fn goes(store: &impl Stores) {
 pub async fn due_after_an_install_by_the_script_once_its_agent_has_called(store: &impl Stores) {
     let id = srv_1(store).await;
     stays(store, "nothing was installed").await;
-    assert_eq!(store.admit(&id, &ours(), 5, "ed25519:05").await.unwrap(), InstallAdmission::Accepted);
+    assert_eq!(store.admit(&id, &ours(), 5, "ed25519:05", None).await.unwrap(), InstallAdmission::Accepted);
     stays(store, "its agent has not called with the server's own key").await;
     agent_calls(store, 5).await;
     goes(store).await;
@@ -258,10 +258,13 @@ pub async fn lists_every_teams_servers_that_are_due(store: &impl Stores) {
         connected(store, id, whose.clone(), false).await;
         let signed = Some("ed25519:aa");
         assert_eq!(
-            store.admit(&server(id), &whose, 5, "ed25519:aa").await.unwrap(),
+            store.admit(&server(id), &whose, 5, "ed25519:aa", None).await.unwrap(),
             InstallAdmission::Accepted
         );
-        assert_eq!(store.own_key_used(&server(id), &whose, signed).await.unwrap(), OwnAdmission::Admitted);
+        assert_eq!(
+            store.own_key_used(&server(id), &whose, signed, None).await.unwrap(),
+            OwnAdmission::Admitted
+        );
     }
     assert_eq!(store.keys_due(BEGAN).await.unwrap(), [server("srv_1"), server("srv_3")]);
     let given_up = store.give_up_key(&server("srv_3"), BEGAN).await.unwrap().unwrap();

@@ -3,7 +3,7 @@
 
 use std::future::Future;
 
-use weft_domain::{ServerId, TeamId};
+use weft_domain::{ServerId, TeamId, Timestamp};
 
 use crate::ServerStoreError;
 
@@ -45,6 +45,10 @@ pub enum OwnAdmission {
 ///   `Binding::own_key` says, and the server's being retired before anything: the one read a call with the server's own
 ///   key makes, in place of `ServerStore::retired`. Of calls presenting different keys to a server with none bound, one
 ///   binds its key and the others are refused.
+/// - `there`, where the call shows its server is there at that time (decision 1416): a call either admits is then the
+///   last one that server made, in the same step, as `ServerStore::called` would write it. It is no first call, it takes
+///   no later one back, and one that is refused, or names a server that is another team's, writes nothing. The call that
+///   binds a server's key may leave it to the next.
 pub trait InstallKeyStore: Send + Sync {
     fn admit(
         &self,
@@ -52,6 +56,7 @@ pub trait InstallKeyStore: Send + Sync {
         team: &TeamId,
         stamp: u64,
         key: &str,
+        there: Option<Timestamp>,
     ) -> impl Future<Output = Result<InstallAdmission, ServerStoreError>> + Send;
 
     fn own_key_used(
@@ -59,5 +64,6 @@ pub trait InstallKeyStore: Send + Sync {
         server: &ServerId,
         team: &TeamId,
         presented: Option<&str>,
+        there: Option<Timestamp>,
     ) -> impl Future<Output = Result<OwnAdmission, ServerStoreError>> + Send;
 }

@@ -7,7 +7,7 @@ folder.
 ```sh
 $W projects create shop --repo acme/shop && $W projects update shop --freeze-previews 3
 $W deploy shop --folder . && $W deploy shop --folder . --branch feature/login
-curl --noproxy '*' -H 'Host: feature-login--shop.preview.weft.localhost' -H "x-weft-protection-bypass: <token>" http://127.0.0.41:8093/
+curl --noproxy '*' -H 'Host: feature-login--shop.preview.weft.localhost' -H "x-weft-protection-bypass: <token>" http://127.0.0.41:8093/  # weft-bare-host: own control plane (#1554)
 $W deployments list shop          # again over the next minutes; and --json, and MCP's list_deployments
 $W servers list
 kill <the agent>                  # then, three minutes later, both again

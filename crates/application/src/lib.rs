@@ -91,6 +91,7 @@ pub mod moves_due;
 pub mod moves_led;
 pub mod moving;
 mod moving_drain;
+mod moving_for_memory;
 mod moving_relief;
 mod moving_reported;
 mod moving_spreads;
@@ -209,6 +210,7 @@ pub use metrics::{DEFAULT_MINUTES, MAX_ROWS_PER_BATCH, Metrics, MetricsError, Mi
 pub use moves_due::{MovesLook, short_of_memory};
 pub use moves_led::{LedBy, MovesLed};
 pub use moving::{Drained, MoveError, MoveStep, Moving};
+pub use moving_for_memory::DeploysWait;
 pub use moving_undrain::Undrained;
 pub use names::{Names, NamesError, Pass};
 pub use networks::{Networks, NetworksError};

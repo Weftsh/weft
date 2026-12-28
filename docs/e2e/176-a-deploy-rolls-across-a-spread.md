@@ -6,6 +6,7 @@ start (decisions 0039, 0177 and 0178). The stack as for 174, with no cloud:
 
 ```sh
 WEFT_E2E_HTTPS=1 WEFT_CPUS=1 tools/e2e/up.sh       # srv_a at 127.0.0.1
+source tools/e2e/env.sh
 WEFT_E2E_HTTPS=1 WEFT_CPUS=1 tools/e2e/server.sh start b        # srv_b at 127.0.0.2
 $W projects create busy --repo acme/busy && $W deploy busy      # placed on srv_a
 curl -H "Host: $(host busy.weft.localhost)" http://127.0.0.1:8080/burn   # until busy spreads to srv_b (174)

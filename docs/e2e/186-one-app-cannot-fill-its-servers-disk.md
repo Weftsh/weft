@@ -8,7 +8,7 @@ an app that writes a megabyte a visit:
 ```sh
 mount -t tmpfs -o size=48m tmpfs /tmp/w186/a                  # the server's data folder
 WEFT_DATA_DIR=/tmp/w186/a weft-agent &                        # "keeps some of the disk ... space_percent=10 inodes_percent=5"
-for i in $(seq 60); do curl -H 'Host: shop.weft.localhost' http://127.0.0.1:18680/; done   # 503 once under 10%
+for i in $(seq 60); do curl -H 'Host: shop.weft.localhost' http://127.0.0.1:18680/; done  # weft-bare-host: agent-only setup, no env.sh host (#1554); 503 once under 10%
 weft deployments list shop                                    # failed: "its server stopped it ..."
 weft deploy shop                                              # failed while short: "... keeps 10% free ..."
 rm <some of visits/>; weft projects update shop --production-branch v2; weft deploy shop   # v2 runs

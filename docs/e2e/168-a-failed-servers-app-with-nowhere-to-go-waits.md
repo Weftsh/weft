@@ -6,6 +6,7 @@ does: where the team has a cloud connected, the autoscaler adds one, and the nex
 previews, the control plane started with `WEFT_HETZNER_API_URL` naming the cloud stand-in:
 
 ```sh
+source tools/e2e/env.sh
 node tools/e2e/cloud.mjs 4792 &
 $W servers label srv_two preview                  # no production; takes preview
 $W projects create shop --repo acme/shop && $W deploy shop   # placed on srv_one

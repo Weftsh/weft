@@ -6,6 +6,7 @@ stand-in, and the two servers Weft makes there, started with `tools/e2e/server.s
 
 ```sh
 WEFT_E2E_HTTPS=1 WEFT_CPUS=1 tools/e2e/up.sh       # srv_a at 127.0.0.1
+source tools/e2e/env.sh
 HCLOUD_TOKEN=e2e-hetzner $W clouds connect hetzner --region fsn1 --max-servers 2
 $W servers create hetzner && $W servers create hetzner
 export WEFT_E2E_HTTPS=1 WEFT_CPUS=1

@@ -6,8 +6,8 @@
 //!
 //! Which apps are frozen is kept in `<data>/frozen.json`, written before a process stops and cleared only
 //! once its app listens again, so the reconcile loop, and the next agent after a restart, never starts a
-//! frozen app. Freezing, waking, reconciling and launching take turns (`Apps::changes`), so none of them
-//! acts on what another is halfway through. An app the disk floor stopped (`filled`) is neither frozen nor woken:
+//! frozen app. Freezing, waking, launching and restarting one app take turns (`turns`), so none of them acts on
+//! what another is halfway through; what is done to different apps does not wait for each other. An app the disk floor stopped (`filled`) is neither frozen nor woken:
 //! it stays stopped until a deploy (decision 0185).
 
 use std::collections::BTreeSet;
@@ -28,7 +28,7 @@ impl Apps {
     /// Records `app` frozen, then takes a snapshot of each process a wake would start, where the runtime can,
     /// and stops the rest. Any older snapshot is forgotten first.
     pub(crate) fn freeze(&self, app: &str) -> Result<(), String> {
-        let _turn = self.changes.lock().unwrap_or_else(PoisonError::into_inner);
+        let _turn = self.turns.of(app);
         let (project, revision) = app.split_once('/').ok_or_else(|| format!("`{app}` is not an app"))?;
         // An app the disk floor stopped is stopped already, and stays so (decision 0185).
         if self.is_stopped(project, revision) {
@@ -69,7 +69,10 @@ impl Apps {
 
     /// Checkpoints a running process into its image, then records the image whole, with the process's port.
     fn snapshot(&self, id: &str) -> Result<(), String> {
-        let port = self.listening().remove(id).map(|(_, port)| port);
+        let port = self.listening().get(id).map(|(_, port)| *port);
+        // Its record is to have it, and it is no other's until then.
+        let _claim = port.map(|port| self.claims.keep(port));
+        self.listening().remove(id);
         self.retiring_now().remove(id);
         self.tell_of_memory_at_last(id, false);
         let image = self.snapshots.image(id);
@@ -88,7 +91,7 @@ impl Apps {
     /// the ones that did are stopped, it stays frozen, and why goes into its project's logs: visitors are
     /// told only that it could not start.
     pub(crate) fn wake(&self, app: &str) -> Result<(), String> {
-        let _turn = self.changes.lock().unwrap_or_else(PoisonError::into_inner);
+        let _turn = self.turns.of(app);
         let (project, revision) = app.split_once('/').ok_or_else(|| format!("`{app}` is not an app"))?;
         // An app moving to or from this server runs where the move says, never woken here meanwhile (decision 0071).
         if self.held_back(app) {
@@ -123,6 +126,7 @@ impl Apps {
                 for id in &started {
                     self.stop(id);
                 }
+                self.unpublish(app);
                 return Err(reason);
             }
             started.push(process.id.clone());
@@ -136,6 +140,8 @@ impl Apps {
     /// Restores a process from its snapshot, its record taken away first so nothing restores it twice; starts
     /// it afresh when it has none or the restore fails. Its snapshot is forgotten either way.
     fn bring_back(&self, process: &WantedProcess) -> Result<(), String> {
+        // Claimed before its record goes: it is no other's while it is restored.
+        let _claim = self.snapshots.port(&process.id).map(|port| self.claims.keep(port));
         let woken = match self.snapshots.take(&process.id) {
             None => self.start(process),
             Some(record) => self.restore(process, record.port).or_else(|reason| {

@@ -1,6 +1,6 @@
 //! A move for memory (decision 0257) empties no server: it neither says who drains the one its app leaves, nor stops a
-//! drain of it when it is cancelled, and the autoscaler begins none meanwhile. Nothing books one yet, so each is booked
-//! here as the store takes it.
+//! drain of it when it is cancelled, and the autoscaler begins none meanwhile. Each is booked
+//! here as the store takes it; `moving_for_memory_booked_tests` tries what books one.
 
 use std::time::Duration;
 

@@ -52,6 +52,7 @@ weft_testkit::disk_write_store_contract!(async fresh(), run);
 weft_testkit::app_state_store_contract!(async fresh(), run);
 weft_testkit::hygiene_store_contract!(async fresh(), run);
 weft_testkit::tells_of_domains_contract!(async fresh_twice(), run);
+weft_testkit::tells_of_edges_contract!(async fresh_twice(), run);
 weft_testkit::tells_of_moves_contract!(async fresh_twice(), run);
 weft_testkit::tells_of_rollout_contract!(async fresh_twice(), run);
 weft_testkit::tells_of_servers_contract!(async fresh_twice(), run);

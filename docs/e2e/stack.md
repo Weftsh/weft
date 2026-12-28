@@ -67,7 +67,11 @@ node tools/e2e/as-server.mjs a POST /v1/agent/claim body.json
 ```
 
 `WEFT_E2E_PROFILE=release` on all of them runs release builds (`cargo build --release -p ...` first), which is how
-anything timed is run (flow 22).
+anything timed is run (flow 22). To all of them it is a folder in `target/`: `WEFT_E2E_PROFILE=v0.1.11` runs the `weft`,
+`weft-control-plane`, `weft-agent` and `weft-router` in `target/v0.1.11`, of a release or of another commit.
+`tools/factory/stack.sh up` takes it too. It builds `debug`, `release` and any profile `Cargo.toml` defines, and starts what
+is in a folder of another name as it is, with this checkout's dashboard. Where one of the four is missing it changes nothing
+and says so.
 
 Everything lives in `$WEFT_E2E` (`/tmp/weft-e2e` unless set). Tokens are made there, readable by you alone,
 and never put on a command line. `FREEZE_MINUTES=1 tools/e2e/up.sh` starts it with previews freezing after

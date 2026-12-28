@@ -30,7 +30,7 @@ setpriv --reuid wefttry --regid wefttry --init-groups env WEFT_DATA_DIR=/tmp/wg 
 $W projects create shop --repo acme/shop && $W projects create front --repo acme/front
 $W networks create shopnet && $W networks add shopnet shop front
 $W deploy shop && $W deploy front
-curl -H 'Host: shop.weft.localhost' 127.0.0.1:8090/ ; curl -H 'Host: front.weft.localhost' 127.0.0.1:8090/   # 200, 200
+curl -H 'Host: shop.weft.localhost' 127.0.0.1:8090/ ; curl -H 'Host: front.weft.localhost' 127.0.0.1:8090/  # weft-bare-host: own control plane on :4790 (#1554); 200, 200
 setpriv --reuid wefttry ... runsc --root /tmp/wg/gvisor/state exec <app> node -e '...'   # what it reaches
 ```
 

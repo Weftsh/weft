@@ -157,3 +157,56 @@ fn what_is_begun_waits_behind_one_that_is_not_however_many_there_are() {
         assert_eq!(*answered.lock().unwrap(), ["one", "begun", "two", "three"]);
     });
 }
+
+/// Or claims would wait behind every report that is sent, and reports behind every claim.
+#[test]
+fn a_new_one_waits_behind_one_new_one_of_another_kind_however_many_there_are() {
+    run(async {
+        let stores = all_idle().await;
+        let (free, places) = one_place();
+        let taken = free.acquire().await.unwrap();
+        let answered = std::sync::Mutex::new(Vec::new());
+        let asks = async |places: &Places, name: &'static str| {
+            let one = async {
+                who(&stores).await;
+                answered.lock().unwrap().push(name);
+            };
+            in_places(places, one).await;
+        };
+        let others = places.for_another_kind(Arc::new(Semaphore::new(0)));
+        let all = async {
+            let claims = async { tokio::join!(asks(&places, "a"), asks(&places, "b"), asks(&places, "c")) };
+            let reports = async { tokio::join!(asks(&others, "1"), asks(&others, "2"), asks(&others, "3")) };
+            tokio::join!(claims, reports)
+        };
+        let mut all = std::pin::pin!(all);
+        assert!(timeout(Duration::from_millis(50), all.as_mut()).await.is_err());
+        drop(taken);
+        all.await;
+        assert_eq!(*answered.lock().unwrap(), ["a", "1", "b", "2", "c", "3"]);
+    });
+}
+
+/// It waits for whichever comes first, and those the place beside is for never wait for these.
+#[test]
+fn another_kind_takes_a_place_beside_these_and_gives_it_back() {
+    run(async {
+        let stores = all_idle().await;
+        let ((free, places), beside) = (one_place(), Arc::new(Semaphore::new(1)));
+        let others = places.for_another_kind(Arc::clone(&beside));
+        let _taken = free.acquire().await.unwrap();
+        in_places(&others, async {
+            who(&stores).await;
+            assert_eq!(beside.available_permits(), 0);
+        })
+        .await;
+        let its = timeout(Duration::from_secs(5), beside.acquire()).await.expect("it is given back").unwrap();
+        let mut waits = std::pin::pin!(in_places(&others, who(&stores)));
+        assert!(timeout(Duration::from_millis(50), waits.as_mut()).await.is_err());
+        let mut claim = std::pin::pin!(in_places(&places, who(&stores)));
+        assert!(timeout(Duration::from_millis(50), claim.as_mut()).await.is_err());
+        drop(its);
+        waits.await;
+        assert!(timeout(Duration::from_millis(50), claim).await.is_err(), "a claim has none but its own");
+    });
+}

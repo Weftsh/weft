@@ -43,8 +43,8 @@ fn world(keep_key: bool) -> World {
         created_at: Timestamp::from_millis(5),
     };
     block_on(store.connect(connection, None)).unwrap().unwrap();
-    block_on(store.admit(&server, &TeamId::first(), 7, "ed25519:07")).unwrap();
-    block_on(store.own_key_used(&server, &TeamId::first(), Some("ed25519:07"))).unwrap();
+    block_on(store.admit(&server, &TeamId::first(), 7, "ed25519:07", None)).unwrap();
+    block_on(store.own_key_used(&server, &TeamId::first(), Some("ed25519:07"), None)).unwrap();
     let servers = FakeServers::default();
     servers.add(HOST, |_command, _stdin| (0, Vec::new(), Vec::new()));
     servers.authorize(HOST, "deploy", OWN);

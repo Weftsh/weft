@@ -7,10 +7,10 @@ use std::sync::atomic::Ordering;
 use weft_domain::autoscale_even::EvenSeen;
 use weft_domain::moves::busy;
 use weft_domain::{
-    EnvTarget, Move, MoveCause, MoveEvent, MoveId, MovePhase, Need, Placement, ProjectId, ServerId,
-    SpreadPhase, Standing, TeamId, Timestamp,
+    EnvTarget, Move, MoveCause, MoveEvent, MoveId, MovePhase, Need, Placement, ProjectId, ServerId, Standing,
+    TeamId, Timestamp,
 };
-use weft_ports::{MoveStore, ServerStoreError};
+use weft_ports::{FailedApp, MoveStore, ServerStoreError};
 
 use crate::lock;
 use crate::room::{fits, taken};
@@ -211,42 +211,6 @@ impl MoveStore for MemoryServers {
         now: Timestamp,
         why: &str,
     ) -> Result<bool, ServerStoreError> {
-        let servers = lock(&self.0);
-        let mut placements = lock(&self.2);
-        let mut moves = lock(&self.3);
-        let mut spreads = lock(&self.7);
-        let failed =
-            servers.get(&app.server).filter(|s| s.standing != Standing::Retired && s.last_seen <= cutoff);
-        let target = servers.get(to).filter(|s| s.standing == Standing::Active && s.last_seen > cutoff);
-        let (Some(failed), Some(target)) = (failed, target) else { return Ok(false) };
-        let own = (app.environment == EnvTarget::Production).then(|| (app.project.clone(), to.clone()));
-        let spread_there = own.as_ref().and_then(|own| spreads.get(own)).map(|s| s.phase);
-        if spread_there.is_some_and(|phase| phase != SpreadPhase::Serving) {
-            return Ok(false);
-        }
-        // The spread that becomes its home holds the app's memory there already.
-        let its = own.as_ref().and_then(|own| spreads.get(own)).map_or(0, |s| s.memory_mb);
-        let held = taken(to, &placements, &moves, &spreads).saturating_sub(its);
-        let moving = moves.values().any(|m| m.phase.holds_room() && m.of(app));
-        let Some(placement) = placements.values_mut().find(|p| {
-            let same = p.project == app.project && p.environment == app.environment;
-            same && p.server == app.server && p.memory_mb == app.memory_mb
-        }) else {
-            return Ok(false);
-        };
-        if target.team != failed.team || moving || !fits(target, held, memory_mb) {
-            return Ok(false);
-        }
-        self.land(placement, (to, target.takes_memory), memory_mb, now);
-        if let Some(own) = own {
-            spreads.remove(&own);
-        }
-        let caught = moves.values_mut().filter(|m| m.of(app) && m.to == app.server);
-        for (ended, next) in caught.filter_map(|m| m.phase.after(MoveEvent::Fail).map(|next| (m, next))) {
-            ended.phase = next;
-            ended.changed_at = now;
-            ended.why = Some(why.to_owned());
-        }
-        Ok(true)
+        self.failed_over(FailedApp { app, to, memory_mb, cutoff, now, why }, None)
     }
 }
