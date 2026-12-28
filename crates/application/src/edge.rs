@@ -335,7 +335,7 @@ where
     /// Writes an entry by itself. One that tells of a change to the edge's record goes with that change (`word`).
     pub(crate) async fn log(&self, what: String, why: String) -> Result<Activity, EdgeError> {
         let entry = self.entry(what, why);
-        // ast-grep-ignore: entry-written-apart -- edge mode turned on, for a person who reads the error, and an address given back, told before it is settled.
+        // ast-grep-ignore: entry-written-apart -- edge mode turned on, for a person who reads the error, and an address given back, whose entry can still be lost (#1645).
         self.activity.record(entry.clone()).await?;
         Ok(entry)
     }
