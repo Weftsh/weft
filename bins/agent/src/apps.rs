@@ -19,10 +19,10 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use weft_application::{plan_processes, wanted_processes};
-use weft_contracts::{AgentLogLine, RoutingTable, Upstreams};
+use weft_application::wanted_processes;
+use weft_contracts::{AgentLogLine, Upstreams};
 use weft_domain::{AppLimits, DeploySpec, Timestamp};
-use weft_ports::{Clock, ProcessStatus, Runtime};
+use weft_ports::{Clock, Runtime};
 
 #[path = "app_set.rs"]
 mod app_set;
@@ -34,6 +34,8 @@ mod building;
 mod caller_ports;
 #[path = "calling.rs"]
 mod calling;
+#[path = "claims.rs"]
+mod claims;
 #[path = "down.rs"]
 mod down;
 pub(crate) use down::leave_out_the_unanswered;
@@ -53,6 +55,8 @@ mod minutes;
 mod moved;
 #[path = "over_memory.rs"]
 mod over_memory;
+#[path = "reconciling.rs"]
+mod reconciling;
 #[path = "remembered.rs"]
 mod remembered;
 #[path = "replicas.rs"]
@@ -68,6 +72,10 @@ mod spreads;
 pub(crate) use spreads::{is_spread, spread_here};
 #[path = "starting.rs"]
 mod starting;
+#[path = "turns.rs"]
+mod turns;
+#[path = "upstreams.rs"]
+mod upstreams;
 #[path = "whole_log.rs"]
 mod whole_log;
 
@@ -104,17 +112,21 @@ pub(crate) struct Apps {
     filled: AppSet,
     /// Their processes' snapshots, where the runtime can take them.
     snapshots: Snapshots,
-    /// Held while processes are started or stopped, so launching, reconciling, freezing and waking take
+    /// Taken while an app's processes are started or stopped, so its launch, its freeze, its wake and the rest take
     /// turns.
-    changes: Mutex<()>,
+    turns: turns::Turns,
+    /// Held while the house is kept (`reconcile`), by one thread at a time.
+    keeping: Mutex<()>,
+    /// The ports of the turns under way.
+    claims: claims::Claims,
     /// How many replicas each app runs (decision 0035).
     replicas: Mutex<BTreeMap<String, ReplicaState>>,
     /// Replicas unpublished and waiting for the router to let go of them.
     retiring: Mutex<BTreeMap<String, Retiring>>,
     /// The generation each web replica was first published in.
     published: Mutex<Published>,
-    /// The generation of the last upstreams written.
-    generation: Mutex<u64>,
+    /// The last upstreams written.
+    table: Mutex<upstreams::Table>,
     /// What each app's processes are held to.
     held: Held,
     /// The builds whose logs are being sent.
@@ -154,7 +166,9 @@ impl Apps {
             filled: AppSet::load(&data_dir, "filled-disk.json"),
             callers: caller_ports::Callers::load(&data_dir),
             snapshots: Snapshots::new(&data_dir),
-            changes: Mutex::new(()),
+            turns: turns::Turns::default(),
+            keeping: Mutex::default(),
+            claims: claims::Claims::default(),
             data_dir,
             runtime,
             start_timeout,
@@ -165,7 +179,7 @@ impl Apps {
             replicas: Mutex::new(remembered.replicas),
             retiring: Mutex::default(),
             published: Mutex::default(),
-            generation: Mutex::new(0),
+            table: Mutex::default(),
             held: Held::at_start(&table),
             clock,
             crashes: Mutex::default(),
@@ -235,15 +249,16 @@ impl Apps {
         spread: bool,
         progress: Option<&std::path::Path>,
     ) -> Result<(), String> {
-        let _turn = self.changes.lock().unwrap_or_else(PoisonError::into_inner);
+        let key = Upstreams::key(project, revision);
+        let _turn = self.turns.of(&key);
         if self.is_stopped(project, revision) {
             return Err(format!(
                 "{project}/{revision} was stopped for filling this server's disk: deploy again"
             ));
         }
-        let key = Upstreams::key(project, revision);
         self.held.launched(key.clone(), limits);
-        self.replica_states().insert(key, ReplicaState { count: replicas.max(1), ..ReplicaState::default() });
+        self.replica_states()
+            .insert(key.clone(), ReplicaState { count: replicas.max(1), ..ReplicaState::default() });
         let mut wanted = wanted_processes([(project, revision, spec)], |_, _| replicas.max(1));
         wanted.retain(|wanted| wanted.is_web() || !spread);
         for process in &wanted {
@@ -251,6 +266,7 @@ impl Apps {
                 for started in &wanted {
                     self.stop(&started.id);
                 }
+                self.unpublish(&key);
                 return Err(reason);
             }
         }
@@ -259,87 +275,6 @@ impl Apps {
             crate::work::say(log, "weft:progress step=cutover");
         }
         self.write_upstreams().map(|_| ())
-    }
-
-    /// Runs what the routing table points at and nothing else, leaving frozen and stopped apps, and the revision
-    /// being built, as they are. Returns what went wrong, for the log; a process that cannot start is tried again next
-    /// time. Its caller holds `changes` (`keep_routed`).
-    fn reconcile(&self, table: &RoutingTable) -> Vec<String> {
-        let routed: BTreeSet<(&str, &str)> =
-            table.every_route().map(|r| (r.project.as_str(), r.revision.as_str())).collect();
-        let mut problems = Vec::new();
-        let keys = routed.iter().map(|(project, revision)| Upstreams::key(project, revision));
-        let keys = keys.chain(self.being_built()).collect();
-        for kept in [&self.frozen, &self.filled] {
-            if let Err(reason) = kept.keep_only(&keys) {
-                problems.push(reason);
-            }
-        }
-        let frozen =
-            |id: &str| split_id(id).is_some_and(|(project, revision, _)| self.is_frozen(project, revision));
-        let forget = |id: &str| self.runtime.forget_snapshot(id).map_err(|e| e.to_string());
-        problems.extend(self.snapshots.clean_up(frozen, forget));
-        // An app moving here runs once it has arrived, and one leaving stops once the router lets go of it.
-        let held_back = crate::moves::held_back(table);
-        // A revision built on another server has no deploy spec here, and nothing to run here.
-        let specs: Vec<(&str, &str, DeploySpec)> = routed
-            .into_iter()
-            .filter(|(project, revision)| {
-                !self.is_frozen(project, revision) && !self.is_stopped(project, revision)
-            })
-            .filter(|(project, revision)| {
-                let key = Upstreams::key(project, revision);
-                !held_back.contains(&key) && !self.builds(&key)
-            })
-            .filter_map(|(project, revision)| Some((project, revision, self.spec(project, revision)?)))
-            .collect();
-        self.hold_back(held_back);
-        let routed_keys: BTreeSet<String> = specs.iter().map(|(p, r, _)| Upstreams::key(p, r)).collect();
-        let web_apps: BTreeSet<String> = specs
-            .iter()
-            .filter(|(_, _, spec)| spec.web().is_some())
-            .map(|(p, r, _)| Upstreams::key(p, r))
-            .collect();
-        let load = self.read_load();
-        self.scale(table, &web_apps, load.as_ref());
-        let mut wanted =
-            wanted_processes(specs.iter().map(|(p, r, spec)| (*p, *r, spec)), |p, r| self.replicas_of(p, r));
-        // A spread's crons, workers and jobs run at its home (decision 0178).
-        spreads::web_alone(&mut wanted, &spread_here(table));
-        // Not told what runs, nothing is taken for gone: each app runs on, and is sent to, as it was.
-        let Some(actual) = self.listed() else { return problems };
-        self.tell_of_memory(&actual, &wanted);
-        // What went is no longer sent to, while it starts again below.
-        if self.follow_running(&actual)
-            && let Err(reason) = self.write_upstreams()
-        {
-            problems.push(reason);
-        }
-        let plan = plan_processes(&wanted, &self.beside_the_build(&actual));
-        self.held.follow(table, &keys);
-        problems.extend(self.hold(wanted.iter().filter(|w| !plan.start.contains(&w.id))));
-        // Out of service the way `specs/tla/Replicas.tla` holds safe: unpublished, then stopped once drained.
-        for id in &plan.stop {
-            self.retire(id, &routed_keys, load.as_ref());
-            self.crashes.lock().unwrap_or_else(PoisonError::into_inner).remove(id);
-        }
-        self.finish_retiring(load.as_ref());
-        let starting = wanted.iter().filter(|w| plan.start.contains(&w.id));
-        problems.extend(self.follow_calls(table, &keys, starting.map(|w| w.revision.as_str())));
-        for process in wanted.iter().filter(|w| plan.start.contains(&w.id)) {
-            let exited =
-                actual.iter().any(|(id, s)| *id == process.id && matches!(s, ProcessStatus::Exited { .. }));
-            if !self.may_restart(&process.id, exited) {
-                continue;
-            }
-            if let Err(reason) = self.start(process) {
-                problems.push(format!("{}: {reason}", process.id));
-            }
-        }
-        if let Err(reason) = self.write_upstreams() {
-            problems.push(reason);
-        }
-        problems
     }
 
     pub(crate) fn spec(&self, project: &str, revision: &str) -> Option<DeploySpec> {
@@ -352,37 +287,15 @@ impl Apps {
         self.remember();
         self.runtime.hand_over();
     }
-
-    /// Tells the router where each app's healthy replicas listen, none the runtime has not listed running (`down`);
-    /// the generation written, which grows with every write so the
-    /// agent can tell when the router has loaded it.
-    fn write_upstreams(&self) -> Result<u64, String> {
-        let generation = {
-            let mut last = self.generation.lock().unwrap_or_else(PoisonError::into_inner);
-            *last = (*last + 1).max(self.clock.now().as_millis());
-            *last
-        };
-        let down = self.down().clone();
-        let mut listening = self.listening().clone();
-        listening.retain(|id, _| !down.contains(id));
-        let mut upstreams: BTreeMap<String, Vec<String>> = BTreeMap::new();
-        for (key, port) in listening.values() {
-            upstreams.entry(key.clone()).or_default().push(format!("127.0.0.1:{port}"));
-        }
-        {
-            let mut published = self.published_at();
-            published.retain(|id, _| listening.contains_key(id));
-            for id in listening.keys() {
-                published.entry(id.clone()).or_insert(generation);
-            }
-        }
-        down::send(&self.data_dir, &Upstreams { upstreams, generation, filled_disk: self.stopped_apps() })?;
-        Ok(generation)
-    }
 }
 
 /// `<project>.<revision>.<service>` into its parts.
 fn split_id(id: &str) -> Option<(&str, &str, &str)> {
     let mut parts = id.splitn(3, '.');
     Some((parts.next()?, parts.next()?, parts.next()?))
+}
+
+/// The app process `id` is of, as `<project>/<revision>`.
+fn app_of(id: &str) -> Option<String> {
+    split_id(id).map(|(project, revision, _)| Upstreams::key(project, revision))
 }

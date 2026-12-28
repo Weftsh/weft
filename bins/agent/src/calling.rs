@@ -40,9 +40,8 @@ impl Apps {
         if let Err(why) = self.callers.keep_only(|revision| runs(revision) || routed.contains(revision)) {
             problems.push(why);
         }
-        let taken = self.ports_in_use();
         for revision in starting.collect::<BTreeSet<_>>() {
-            if let Err(why) = self.callers.give(revision, &taken) {
+            if let Err(why) = self.give_caller_port(revision) {
                 problems.push(format!("{revision}: {why}"));
             }
         }
@@ -55,7 +54,7 @@ impl Apps {
         if !self.runtime.takes_calls() {
             return None;
         }
-        let why = match self.callers.calls(&process.revision, &self.ports_in_use()) {
+        let why = match self.callers.calls(&process.revision, || self.give_caller_port(&process.revision)) {
             Ok(calls) => return Some(calls),
             Err(why) => why,
         };
@@ -70,14 +69,6 @@ impl Apps {
         };
         self.notes.lock().unwrap_or_else(PoisonError::into_inner).push(line);
         None
-    }
-
-    /// Every port an app listens on, a frozen app will wake on, or a revision's calls reach the router on.
-    pub(super) fn ports_in_use(&self) -> BTreeSet<u16> {
-        let mut taken: BTreeSet<u16> = self.listening().values().map(|(_, port)| *port).collect();
-        taken.extend(self.snapshots.ports());
-        taken.extend(self.callers.ports());
-        taken
     }
 }
 
