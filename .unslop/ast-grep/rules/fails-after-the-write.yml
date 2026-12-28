@@ -96,30 +96,44 @@ utils:
   asked-by-name:
     kind: identifier
     pattern: $ASKED
-    inside:
-      stopBy: { matches: fails-alone }
-      follows:
-        stopBy: end
-        kind: let_declaration
-        all:
-          - has: { field: pattern, pattern: $ASKED }
-          - has: { field: value, kind: await_expression }
-        not: { has: { stopBy: end, pattern: writing($$$WRITE) } }
-  # The same by the name it was bound to first.
+    matches: asked-last
+  # The nearest `let` of that name binds it to something awaited: back through what stands before it, then out of its
+  # block. A `stopBy` does not know what $ASKED is, and would stop at a `let` of any name.
+  asked-last:
+    any:
+      - follows:
+          any:
+            - kind: let_declaration
+              all:
+                - has: { field: pattern, pattern: $ASKED }
+                - has: { field: value, kind: await_expression }
+              not: { has: { stopBy: end, pattern: writing($$$WRITE) } }
+            - { not: { matches: names-asked }, matches: asked-last }
+      - not: { follows: { regex: '' } }
+        inside: { not: { matches: fails-alone }, matches: asked-last }
+  names-asked:
+    kind: let_declaration
+    has: { field: pattern, any: [{ pattern: $ASKED }, { has: { stopBy: end, pattern: $ASKED } }] }
+  # The same by the name it was bound to first, looked up the same way.
   after-its-let:
-    follows:
-      stopBy: end
-      kind: let_declaration
-      all:
-        - has: { field: pattern, pattern: $READ }
-        - has: { field: value, matches: awaited }
-      not: { has: { stopBy: end, pattern: writing($$$WRITE) } }
+    any:
+      - follows:
+          any:
+            - kind: let_declaration
+              all:
+                - has: { field: pattern, pattern: $READ }
+                - has: { field: value, matches: awaited }
+              not: { has: { stopBy: end, pattern: writing($$$WRITE) } }
+            - { not: { matches: names-read }, matches: after-its-let }
+      - not: { follows: { regex: '' } }
+        inside: { not: { kind: function_item }, matches: after-its-let }
+  names-read:
+    kind: let_declaration
+    has: { field: pattern, any: [{ pattern: $READ }, { has: { stopBy: end, pattern: $READ } }] }
   bound:
     all:
       - { kind: identifier, pattern: $READ }
-      - any:
-          - matches: after-its-let
-          - inside: { stopBy: end, matches: after-its-let }
+      - matches: after-its-let
 rule:
   any:
     # A `?`, whatever it stands on.

@@ -24,14 +24,23 @@ utils:
   answer-by-name:
     kind: identifier
     pattern: $ASKED
-    inside:
-      stopBy: { kind: function_item }
-      follows:
-        stopBy: end
-        kind: let_declaration
-        all:
-          - has: { field: pattern, pattern: $ASKED }
-          - has: { field: value, matches: answer }
+    matches: named-last
+  # The nearest `let` of that name binds it to the answer: back through what stands before it, then out of its block. A
+  # `stopBy` does not know what $ASKED is, and would stop at a `let` of any name.
+  named-last:
+    any:
+      - follows:
+          any:
+            - kind: let_declaration
+              all:
+                - has: { field: pattern, pattern: $ASKED }
+                - has: { field: value, matches: answer }
+            - { not: { matches: names-it }, matches: named-last }
+      - not: { follows: { regex: '' } }
+        inside: { not: { kind: function_item }, matches: named-last }
+  names-it:
+    kind: let_declaration
+    has: { field: pattern, any: [{ pattern: $ASKED }, { has: { stopBy: end, pattern: $ASKED } }] }
   # The provider's answer, or that with anything done to it, through any number of steps.
   answered:
     any:
