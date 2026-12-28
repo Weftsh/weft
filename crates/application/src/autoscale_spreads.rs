@@ -60,7 +60,7 @@ where
         let mut pool = pool_of(0, &[], &records, &whereabouts, None, Waiting::default(), now);
         did.weigh(&mut pool, &records, &whereabouts, &projects, &self.policy);
         let last_action = recent.iter().find(|e| e.by == AUTOSCALER && e.done).map(|e| e.at);
-        let decision = self.decided(spreading, &mut pool, last_action, now).await?;
+        let (decision, pool) = self.decided(spreading, &pool, last_action, now).await?;
         let Some((what, done)) = self.spread_act(&decision, &pool).await? else { return Ok(None) };
         let why = explain(&decision, &self.policy, &pool);
         self.write(&recent, (what, why, done), false).await

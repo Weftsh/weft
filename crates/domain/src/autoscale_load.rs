@@ -69,8 +69,8 @@ pub enum PassedOver {
     Moved,
     /// A move of it was cancelled within the policy's rest.
     Cancelled,
-    /// It has its only build where it runs (`only_build_here`), for good or until the team's bucket has it: no server
-    /// takes it now, for this or anything else.
+    /// It has its only build where it runs (`only_build_here`): no server ever takes it, for this or anything else. Never
+    /// one whose build the team's bucket may yet get: a person is told what to do about this one.
     Folder,
 }
 

@@ -116,3 +116,6 @@ fn neither_adds_a_server_nor_lacks_one_for_a_busy_server_whose_apps_cannot_go_ye
         assert!(said.starts_with(expected), "at most {most}: {said}");
     }
 }
+
+#[path = "autoscaling_holds_with_builds_on_their_way_tests.rs"]
+mod holds;

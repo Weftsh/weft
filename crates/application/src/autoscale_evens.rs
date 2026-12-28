@@ -37,38 +37,42 @@ where
     I: Ids + ?Sized,
     C: Clock + ?Sized,
 {
-    /// What `rule` says to do about `pool`. Each app that would even servers out is asked whether it may go now, and each
-    /// that the decision hangs on whether another server can get its build, once a look. One that may not is passed over in
-    /// `pool`, and the rule asked again, until nothing is left to ask. The cooldown is left out of that: whether an app is
-    /// left to move says in it, too, whether there is a hold at the limit to tell of.
+    /// What `rule` says to do about `read`, and the pool it says so of. Each app that would even servers out is asked
+    /// whether it may go now, and each that the decision hangs on whether another server can get its build, once a look. One
+    /// that may not is passed over in that pool, and the rule asked again, until nothing is left to ask. The cooldown is left
+    /// out of that: whether an app is left to move says in it, too, whether there is a hold at the limit to tell of.
+    ///
+    /// That pool is this decision's alone. What the bucket answered is so for this moment, and not a thing to tell anyone
+    /// of an app (`why`), so `read` stays as it was read.
     pub(crate) async fn decided(
         &self,
         rule: Rule,
-        pool: &mut Pool,
+        read: &Pool,
         last_action: Option<Timestamp>,
         now: Timestamp,
-    ) -> Result<Scaling, AutoscaleError> {
+    ) -> Result<(Scaling, Pool), AutoscaleError> {
+        let mut pool = read.clone();
         let mut asked = BTreeSet::new();
         loop {
-            let decision = rule(&self.policy, pool, None, now);
+            let decision = rule(&self.policy, &pool, None, now);
             if let Scaling::Even { project, environment, .. } = &decision
                 && let Some(why) = self.passed_over(project, *environment, now).await?
             {
-                pass_over(pool, project, *environment, why);
+                pass_over(&mut pool, project, *environment, why);
                 continue;
             }
             // With no bucket, or one nobody could read, the pool has no such app going anywhere already.
             let hangs_on =
-                if self.bucket == Some(true) { hangs_on(&decision, &self.policy, pool) } else { Vec::new() };
+                if self.bucket == Some(true) { hangs_on(&decision, &self.policy, &pool) } else { Vec::new() };
             let ask: Vec<_> = hangs_on.into_iter().filter(|app| asked.insert(app.clone())).collect();
             let apps: Vec<_> = ask.iter().map(|(project, environment)| (project, *environment)).collect();
             let said = self.builds().each_elsewhere(&apps).await?;
             let stay: Vec<_> = ask.iter().zip(said).filter(|(_, said)| *said != InBucket::Held).collect();
             if stay.is_empty() {
-                return Ok(rule(&self.policy, pool, last_action, now));
+                return Ok((rule(&self.policy, &pool, last_action, now), pool));
             }
             for ((project, environment), _) in stay {
-                stays_home(pool, project, *environment);
+                stays_home(&mut pool, project, *environment);
             }
         }
     }
@@ -110,9 +114,9 @@ pub(crate) fn pass_over(pool: &mut Pool, project: &ProjectId, environment: EnvTa
     }
 }
 
-/// Marks `project`'s `environment` in `pool` as `pool_of` and `add_loads` mark an app with its only build where it runs.
+/// Has `project`'s `environment` go nowhere in `pool`, as `pool_of` and `add_loads` do an app with its only build where it
+/// runs. It is not said to be one (`PassedOver::Folder`): the bucket may have the build a minute from now.
 fn stays_home(pool: &mut Pool, project: &ProjectId, environment: EnvTarget) {
-    pass_over(pool, project, environment, PassedOver::Folder);
     for server in &mut pool.servers {
         for app in &mut server.load.apps {
             if &app.project == project && app.environment == environment {

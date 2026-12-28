@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use weft_domain::autoscale_even::evening_out;
+use weft_domain::autoscale_load::PassedOver;
 use weft_domain::{
     CloudAccount, CloudKind, CloudServer, Headroom, HoldReason, Pool, PoolServer, Project, ProjectId,
     Scaling, ScalingMode, explain, stays,
@@ -37,15 +38,30 @@ where
     C: Clock + ?Sized,
 {
     /// Why `decision` was made in `account`, for the activity log and the mail: a hold at the limit says why no app
-    /// moves to make room as well.
-    pub(crate) fn why(&self, decision: &Scaling, account: &CloudAccount, pool: &Pool) -> String {
-        let why = explain(decision, &self.policy, pool);
+    /// moves to make room as well. It was made on `on`; why apps stay is told of `read`, the pool as it was read, asked
+    /// what the list of accounts asks. So it says nothing of an app whose build the bucket may yet get, as the list does.
+    pub(crate) async fn why(
+        &self,
+        decision: &Scaling,
+        account: &CloudAccount,
+        on: &Pool,
+        mut read: Pool,
+    ) -> Result<String, AutoscaleError> {
+        let why = explain(decision, &self.policy, on);
         if *decision != Scaling::Hold(HoldReason::AtMaxServers) {
-            return why;
+            return Ok(why);
         }
         let not_on = (account.scaling != ScalingMode::On).then_some(account.kind);
-        let said = stays(&self.policy, pool, not_on);
-        if said.is_empty() { why } else { format!("{why}. {}", said.join(" ")) }
+        if not_on.is_none() {
+            // Whether there is a bucket could not be read: that one server alone has a build would be a guess.
+            let mut apps = read.servers.iter().flat_map(|s| &s.load.apps);
+            if self.bucket.is_none() && apps.any(|app| app.passed_over == Some(PassedOver::Folder)) {
+                return Ok(why);
+            }
+            self.ask_every_app(&mut read).await?;
+        }
+        let said = stays(&self.policy, &read, not_on);
+        Ok(if said.is_empty() { why } else { format!("{why}. {}", said.join(" ")) })
     }
 
     /// Why no app moves to an emptier server, for each of `accounts`, the team's with the servers Weft made there, that

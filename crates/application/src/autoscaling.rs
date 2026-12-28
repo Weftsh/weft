@@ -12,7 +12,7 @@ use std::slice::from_ref;
 use weft_domain::autoscale::decide;
 use weft_domain::{
     Activity, CloudAccount, CloudKind, CloudServer, Headroom, HoldReason, NeedsPlan, Placement, Pool,
-    Scaling, ScalingMode, ScalingPolicy, ServerCap, TeamId,
+    Scaling, ScalingMode, ScalingPolicy, ServerCap, TeamId, explain,
 };
 use weft_ports::{
     ActivityStore, ActivityStoreError, AlertStore, Clock, ComputeProvider, DeploymentStore,
@@ -223,10 +223,10 @@ where
         }
         did.weigh(&mut pool, &records, &whereabouts, &projects, &self.policy);
         let last_action = recent.iter().find(|e| e.by == AUTOSCALER && e.done).map(|e| e.at);
-        let decision = self.decided(decide, &mut pool, last_action, now).await?;
-        let why = self.why(&decision, account, &pool);
+        let (decision, on) = self.decided(decide, &pool, last_action, now).await?;
+        let why = self.why(&decision, account, &on, pool).await?;
         let did = match account.scaling {
-            ScalingMode::On => self.act(&decision, account, &pool, &made, provider, release).await?,
+            ScalingMode::On => self.act(&decision, account, &on, &made, provider, release).await?,
             _ => Some(Did::ToTell(would(&decision, account.kind.as_str()), false)),
         };
         let quiet = matches!(decision, Scaling::Hold(r) if r != HoldReason::AtMaxServers);
@@ -276,7 +276,7 @@ where
                 Err(error) => Some((format!("could not add a server in {kind}: {error}"), false)),
             },
             Scaling::Drain(_) | Scaling::Undrain(_) => {
-                return self.stand_as(decision, pool, &self.why(decision, account, pool)).await;
+                return self.stand_as(decision, pool, &explain(decision, &self.policy, pool)).await;
             }
             Scaling::Relieve { from, to, project, environment } => {
                 self.relieve(from, to, project, *environment).await?
