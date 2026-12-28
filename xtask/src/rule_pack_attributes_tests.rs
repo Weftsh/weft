@@ -1,4 +1,5 @@
 use super::{ITSELF, Rule, check, of_its_cases, places, told, under_attributes, written};
+use crate::scan::{Strings, at_the_edges};
 use crate::temp_folder::TempFolder;
 
 #[test]
@@ -11,6 +12,13 @@ fn puts_the_comment_under_each_attribute_and_under_nothing_else() {
     {
         assert_eq!(under_attributes(left, "// why\n"), left);
     }
+}
+
+#[test]
+fn a_quote_a_comment_or_a_string_hides_no_attribute() {
+    at_the_edges("#[cfg(test)]\nmod tests {}", Strings::Skipped, |text| {
+        under_attributes(text, "// why\n") != text
+    });
 }
 
 #[test]
@@ -61,6 +69,20 @@ fn a_rule_that_sees_none_of_its_cases_fails_and_does_not_pass_as_the_same() {
     assert!(said.contains("found nothing in a case") && said.contains("some-rule: fn f()"), "{said}");
     let everywhere = asked.iter().flat_map(|asked| asked.files.clone()).map(|file| (file, 1)).collect();
     told(&asked, &everywhere).unwrap();
+}
+
+/// What `told` compares, held where ast-grep is not installed too, as in CI.
+#[test]
+fn a_rule_that_finds_less_with_a_comment_under_an_attribute_is_named() {
+    let folder = TempFolder::new("attributes-told-test");
+    let asked = written(&[rule("id: some-rule\n")], &folder).unwrap();
+    let without = asked.iter().map(|asked| (asked.files[0].clone(), 1)).collect();
+    let said = told(&asked, &without).unwrap_err().to_string();
+    assert!(said.contains("rules/some-rule.yml, 4 such answers"), "{said}");
+    assert!(
+        said.contains("in a `#[test] fn`, 0 found with `// why` under the attribute and 1 without"),
+        "{said}"
+    );
 }
 
 /// `shared-temp-folder` as it was until #1767, of the module alone, with `STOP` where it says how far it looks back.
