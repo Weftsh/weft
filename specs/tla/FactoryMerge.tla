@@ -30,6 +30,17 @@
 (* saw it. If not it runs them once more, and no third time: the script    *)
 (* ends, and is run again. It also ends when their time no longer fits.    *)
 (*                                                                         *)
+(* The pull request may stand on another one: its base is that one's       *)
+(* branch, and GitHub may hold both in a stack. GitHub refuses to merge    *)
+(* one in a stack by the call that names a commit, and the call it has for *)
+(* those merges what is below as well, passed or not. So the merger takes  *)
+(* the stack apart first, which is one call and moves no base, and looks   *)
+(* again. While the lower one is not merged, the merger lets go of this    *)
+(* one. Once it is, this one's merger is started again, and makes main its *)
+(* base. A CI that ran before that joined the commit with the other branch *)
+(* and saw no main, so the commands have to run. A run of the script may   *)
+(* be ended at any step.                                                   *)
+(*                                                                         *)
 (* What is left: main can still move between the merger's last look and    *)
 (* the merge. GitHub holds a merge to the pull request's commit, and not   *)
 (* to main's.                                                              *)
@@ -39,7 +50,9 @@
 (* refused, and "stale" merges when the CI it waited for passed, on what   *)
 (* the look before the wait said of the rest. "blind" never asks whether   *)
 (* main moved, and "hasty" merges right after the commands, without a new  *)
-(* look.                                                                   *)
+(* look. "unaware" does not ask whether it is in a stack. "whole" merges   *)
+(* the stack as one. "trusting" takes a CI that saw another branch for one *)
+(* that saw main. "silent" starts nobody once the lower one is merged.     *)
 (***************************************************************************)
 EXTENDS Naturals
 
@@ -47,6 +60,9 @@ CONSTANTS
     Commits,    \* how many commits the pull request gets at most, the first one included
     Stops,      \* how often stop-all is opened at most
     Moves,      \* how many other pull requests are merged at most
+    Upper,      \* whether it stands on another pull request, in a stack with it
+    Stackings,  \* how often somebody puts it in a stack again at most
+    Ends,       \* how many runs of the script are ended from outside at most
     Mode
 
 VARIABLES
@@ -56,7 +72,7 @@ VARIABLES
     stop,       \* whether an issue with stop-all is open, or a label on the pull request says it is another agent's
     stops,      \* how often one was opened
     tip,        \* where main is: how many others were merged
-    joined,     \* of each commit: the main its CI was joined with
+    joined,     \* of each commit: the main its CI was joined with, or Other
     merger,     \* where the merger is: "look", "read", "ask", "wait", "run", "merge" or "over"
     saw,        \* the commit it read as the newest, or 0
     onto,       \* the main it read after that
@@ -65,13 +81,24 @@ VARIABLES
     late,       \* whether this run of the script waited for CI, so that the commands may no longer fit
     clear,      \* whether no stop was there when GitHub last answered the merger, the merge itself left out, or when
                 \* the commands ended, if that was later
-    main        \* the commit that main got, or 0
+    main,       \* the commit that main got, or 0
+    base,       \* the pull request's base: "main", or "lower", the branch of the one it stands on
+    lower,      \* whether that one is merged, by its own merger and its own verdicts
+    told,       \* whether this one's merger was started again since
+    stack,      \* whether GitHub holds it in a stack
+    stacked,    \* how often somebody put it in one again
+    on,         \* the base and the stack that the merger read with the newest commit
+    ended       \* how many runs were ended from outside
 
 pull == <<head, ci, joined>>
 script == <<held, runs, late>>
-vars == <<pull, ok, stop, stops, tip, merger, saw, onto, script, clear, main>>
+under == <<base, lower, told, stack, stacked, on, ended>>
+vars == <<pull, ok, stop, stops, tip, merger, saw, onto, script, clear, main, under>>
 
 None == <<0, 0>>
+
+(* What a CI saw that joined the commit with another branch than main. *)
+Other == Moves + 1
 
 May(c) == ci[c] = "passed" /\ c \in ok
 
@@ -85,8 +112,8 @@ TypeOK ==
     /\ stop \in BOOLEAN
     /\ stops \in 0..Stops
     /\ tip \in 0..Moves
-    /\ joined \in [1..Commits -> 0..Moves]
-    /\ merger \in {"look", "read", "ask", "wait", "run", "merge", "over"}
+    /\ joined \in [1..Commits -> 0..Other]
+    /\ merger \in {"look", "read", "ask", "wait", "run", "merge", "over", "unstack", "rebase", "gone"}
     /\ saw \in 0..Commits
     /\ onto \in 0..Moves
     /\ held \in {None} \cup ((1..Commits) \X (0..Moves))
@@ -94,6 +121,11 @@ TypeOK ==
     /\ late \in BOOLEAN
     /\ clear \in BOOLEAN
     /\ main \in 0..Commits
+    /\ base \in {"main", "lower"}
+    /\ {lower, told, stack} \subseteq BOOLEAN
+    /\ stacked \in 0..Stackings
+    /\ on \in [base: {"main", "lower"}, stack: BOOLEAN]
+    /\ ended \in 0..Ends
 
 Init ==
     /\ head = 1
@@ -102,7 +134,7 @@ Init ==
     /\ stop = FALSE
     /\ stops = 0
     /\ tip = 0
-    /\ joined = [c \in 1..Commits |-> 0]
+    /\ joined = [c \in 1..Commits |-> IF Upper THEN Other ELSE 0]
     /\ merger = "look"
     /\ saw = 0
     /\ onto = 0
@@ -111,6 +143,13 @@ Init ==
     /\ late = FALSE
     /\ clear = FALSE
     /\ main = 0
+    /\ base = IF Upper THEN "lower" ELSE "main"
+    /\ lower = ~Upper
+    /\ told = FALSE
+    /\ stack = Upper
+    /\ stacked = 0
+    /\ on = [base |-> "main", stack |-> FALSE]
+    /\ ended = 0
 
 (* What others do. *)
 
@@ -118,8 +157,8 @@ Push ==
     /\ main = 0
     /\ head < Commits
     /\ head' = head + 1
-    /\ joined' = [joined EXCEPT ![head'] = tip]
-    /\ UNCHANGED <<ci, ok, stop, stops, tip, merger, saw, onto, script, clear, main>>
+    /\ joined' = [joined EXCEPT ![head'] = IF base = "main" THEN tip ELSE Other]
+    /\ UNCHANGED <<ci, ok, stop, stops, tip, merger, saw, onto, script, clear, main, under>>
 
 (* CI ends, or is run again after it failed: with the main it had. *)
 Run(c) ==
@@ -127,31 +166,58 @@ Run(c) ==
     /\ c <= head
     /\ \/ ci[c] = "runs" /\ \E end \in {"passed", "failed"}: ci' = [ci EXCEPT ![c] = end]
        \/ ci[c] = "failed" /\ ci' = [ci EXCEPT ![c] = "runs"]
-    /\ UNCHANGED <<head, joined, ok, stop, stops, tip, merger, saw, onto, script, clear, main>>
+    /\ UNCHANGED <<head, joined, ok, stop, stops, tip, merger, saw, onto, script, clear, main, under>>
 
 Pass ==
     /\ main = 0
     /\ ok' = ok \cup {head}
-    /\ UNCHANGED <<pull, stop, stops, tip, merger, saw, onto, script, clear, main>>
+    /\ UNCHANGED <<pull, stop, stops, tip, merger, saw, onto, script, clear, main, under>>
 
 Open ==
     /\ ~stop
     /\ stops < Stops
     /\ stop' = TRUE
     /\ stops' = stops + 1
-    /\ UNCHANGED <<pull, ok, tip, merger, saw, onto, script, clear, main>>
+    /\ UNCHANGED <<pull, ok, tip, merger, saw, onto, script, clear, main, under>>
 
 Close ==
     /\ stop
     /\ stop' = FALSE
-    /\ UNCHANGED <<pull, ok, stops, tip, merger, saw, onto, script, clear, main>>
+    /\ UNCHANGED <<pull, ok, stops, tip, merger, saw, onto, script, clear, main, under>>
 
 (* Another pull request is merged. *)
 Move ==
     /\ main = 0
     /\ tip < Moves
     /\ tip' = tip + 1
-    /\ UNCHANGED <<pull, ok, stop, stops, merger, saw, onto, script, clear, main>>
+    /\ UNCHANGED <<pull, ok, stop, stops, merger, saw, onto, script, clear, main, under>>
+
+(* The lower one is merged, by a run of its own. Where main is then says nothing new here: no CI saw it yet, and the
+   merger reads it after the base. *)
+Lower ==
+    /\ ~lower
+    /\ lower' = TRUE
+    /\ UNCHANGED <<pull, ok, stop, stops, tip, merger, saw, onto, script, clear, main, base, told, stack, stacked, on, ended>>
+
+(* That run then puts this one's label on again. *)
+Tell ==
+    /\ Mode # "silent"
+    /\ lower /\ ~told /\ Upper
+    /\ told' = TRUE
+    /\ UNCHANGED <<pull, ok, stop, stops, tip, merger, saw, onto, script, clear, main, base, lower, stack, stacked, on, ended>>
+
+(* GitHub makes main the base when somebody deletes the merged branch, and a person can. *)
+Retarget ==
+    /\ lower /\ base = "lower" /\ main = 0
+    /\ base' = "main"
+    /\ UNCHANGED <<pull, ok, stop, stops, tip, merger, saw, onto, script, clear, main, lower, told, stack, stacked, on, ended>>
+
+Stack ==
+    /\ main = 0 /\ ~stack
+    /\ stacked < Stackings
+    /\ stack' = TRUE
+    /\ stacked' = stacked + 1
+    /\ UNCHANGED <<pull, ok, stop, stops, tip, merger, saw, onto, script, clear, main, base, lower, told, on, ended>>
 
 (* What the merger does. What it hands on, repairs or stops at comes back to it in the end: it looks again. *)
 
@@ -162,29 +228,44 @@ Again ==
     /\ runs' = 0
     /\ late' = FALSE
 
+(* A run is ended from outside, whatever it was doing. *)
+End ==
+    /\ merger \notin {"look", "over", "gone"}
+    /\ ended < Ends
+    /\ ended' = ended + 1
+    /\ Again
+    /\ UNCHANGED <<pull, ok, stop, stops, tip, saw, onto, clear, main, base, lower, told, stack, stacked, on>>
+
+(* The newest commit, the base and the stack come in one answer. *)
 Look ==
     /\ merger = "look"
     /\ saw' = head
+    /\ on' = [base |-> base, stack |-> stack]
     /\ merger' = "read"
-    /\ UNCHANGED <<pull, ok, stop, stops, tip, onto, script, clear, main>>
+    /\ UNCHANGED <<pull, ok, stop, stops, tip, onto, script, clear, main, base, lower, told, stack, stacked, ended>>
 
 Read ==
     /\ merger = "read"
     /\ onto' = tip
     /\ merger' = "ask"
-    /\ UNCHANGED <<pull, ok, stop, stops, tip, saw, script, clear, main>>
+    /\ UNCHANGED <<pull, ok, stop, stops, tip, saw, script, clear, main, under>>
 
 (* CI is asked for by the commit, the verdicts by the pull request. *)
 Ask ==
     /\ merger = "ask"
     /\ \E about \in {saw, head}:
-        IF stop \/ about \notin ok \/ ci[saw] = "failed" THEN Again
+        IF stop \/ about \notin ok THEN Again
+        ELSE IF on.base = "lower" /\ Mode # "whole" THEN
+            /\ merger' = IF ~lower THEN "gone" ELSE IF on.stack THEN "unstack" ELSE "rebase"
+            /\ UNCHANGED script
+        ELSE IF ci[saw] = "failed" THEN Again
         ELSE IF ci[saw] = "runs" THEN merger' = "wait" /\ UNCHANGED script
-        ELSE IF Passed(saw, onto) \/ Mode = "blind" THEN merger' = "merge" /\ UNCHANGED script
+        ELSE IF on.stack /\ Mode \notin {"unaware", "whole"} THEN merger' = "unstack" /\ UNCHANGED script
+        ELSE IF Passed(saw, onto) \/ Mode = "blind" \/ (Mode = "trusting" /\ joined[saw] = Other) THEN merger' = "merge" /\ UNCHANGED script
         ELSE \/ runs < 2 /\ merger' = "run" /\ UNCHANGED script
              \/ (runs > 0 \/ late) /\ Again
     /\ clear' = ~stop
-    /\ UNCHANGED <<pull, ok, stop, stops, tip, saw, onto, main>>
+    /\ UNCHANGED <<pull, ok, stop, stops, tip, saw, onto, main, under>>
 
 (* An answer that CI still runs changes nothing, so it is no step here. *)
 Hear ==
@@ -193,13 +274,13 @@ Hear ==
     /\ merger' = IF Mode = "stale" /\ ci[saw] = "passed" THEN "merge" ELSE "look"
     /\ late' = TRUE
     /\ clear' = ~stop
-    /\ UNCHANGED <<pull, ok, stop, stops, tip, saw, onto, held, runs, main>>
+    /\ UNCHANGED <<pull, ok, stop, stops, tip, saw, onto, held, runs, main, under>>
 
 (* The ten minutes are over: nothing is merged, and the merger runs the script again. *)
 GiveUp ==
     /\ merger = "wait"
     /\ Again
-    /\ UNCHANGED <<pull, ok, stop, stops, tip, saw, onto, clear, main>>
+    /\ UNCHANGED <<pull, ok, stop, stops, tip, saw, onto, clear, main, under>>
 
 (* The commands on the commit it saw, joined with the main it read. *)
 Good ==
@@ -208,26 +289,56 @@ Good ==
     /\ runs' = runs + 1
     /\ merger' = IF Mode = "hasty" THEN "merge" ELSE "look"
     /\ clear' = ~stop
-    /\ UNCHANGED <<pull, ok, stop, stops, tip, saw, onto, late, main>>
+    /\ UNCHANGED <<pull, ok, stop, stops, tip, saw, onto, late, main, under>>
 
 (* They failed, or did not end in their time. *)
 Bad ==
     /\ merger = "run"
     /\ Again
     /\ clear' = ~stop
-    /\ UNCHANGED <<pull, ok, stop, stops, tip, saw, onto, main>>
+    /\ UNCHANGED <<pull, ok, stop, stops, tip, saw, onto, main, under>>
 
+(* The stack is taken apart. No base changes. *)
+Unstack ==
+    /\ merger = "unstack"
+    /\ stack' = FALSE
+    /\ merger' = "look"
+    /\ UNCHANGED <<pull, ok, stop, stops, tip, saw, onto, script, clear, main, base, lower, told, stacked, on, ended>>
+
+Rebase ==
+    /\ merger = "rebase"
+    /\ base' = "main"
+    /\ merger' = "look"
+    /\ UNCHANGED <<pull, ok, stop, stops, tip, saw, onto, script, clear, main, lower, told, stack, stacked, on, ended>>
+
+(* It let go while the lower one was not merged, and is started again. *)
+Started ==
+    /\ merger = "gone"
+    /\ told
+    /\ Again
+    /\ UNCHANGED <<pull, ok, stop, stops, tip, saw, onto, clear, main, under>>
+
+(* GitHub refuses this for one in a stack, whatever the commit. Asking again changes nothing, so the run ends. *)
 Merge ==
     /\ merger = "merge"
+    /\ stack => Mode = "whole"
     /\ IF Mode = "unnamed" \/ head = saw
         THEN main' = head /\ merger' = "over"
         ELSE main' = main /\ merger' = (IF Mode = "once" THEN "over" ELSE "look")
-    /\ UNCHANGED <<pull, ok, stop, stops, tip, saw, onto, script, clear>>
+    /\ UNCHANGED <<pull, ok, stop, stops, tip, saw, onto, script, clear, under>>
+
+Refused ==
+    /\ merger = "merge"
+    /\ stack /\ Mode # "whole"
+    /\ Again
+    /\ UNCHANGED <<pull, ok, stop, stops, tip, saw, onto, clear, main, under>>
 
 Next ==
     \/ Push \/ Pass \/ Open \/ Close \/ Move
     \/ \E c \in 1..Commits: Run(c)
-    \/ Look \/ Read \/ Ask \/ Hear \/ GiveUp \/ Good \/ Bad \/ Merge
+    \/ Lower \/ Tell \/ Retarget \/ Stack \/ End
+    \/ Look \/ Read \/ Ask \/ Hear \/ GiveUp \/ Good \/ Bad \/ Merge \/ Refused
+    \/ Unstack \/ Rebase \/ Started
 
 (* Only the merger has to go on: a push, an end of CI, a verdict, a stop-all or another merge may come or not. The commands
    may fail or hang any number of times. That a join passes means that they pass on it in the end. *)
@@ -235,6 +346,7 @@ Spec ==
     /\ Init /\ [][Next]_vars
     /\ WF_vars(Look) /\ WF_vars(Read) /\ WF_vars(Ask) /\ WF_vars(Hear) /\ WF_vars(GiveUp) /\ WF_vars(Merge)
     /\ WF_vars(Good \/ Bad) /\ SF_vars(Good)
+    /\ WF_vars(Refused) /\ WF_vars(Unstack) /\ WF_vars(Rebase) /\ WF_vars(Started) /\ WF_vars(Tell)
 
 (* What must never happen: main gets another commit than the one looked at and allowed. *)
 OnlyWhatItLookedAt == main # 0 => main = saw /\ May(main)
@@ -246,7 +358,10 @@ OnlyWhatPassedJoined == main # 0 => Passed(main, onto)
    the commands ran, counts. *)
 NeverPastAStop == main # 0 => clear
 
+(* It takes nothing in with it: the one it stands on was merged before, by its own merger. *)
+OnlyItself == main # 0 => lower
+
 (* What must happen in the end: one that may merge, and whose join with main passes, is merged once both stop changing,
-   while no stop-all is open. *)
-Merged == ~<>[](main = 0 /\ May(head) /\ ~stop)
+   while no stop-all is open and the one it stands on is merged. *)
+Merged == ~<>[](main = 0 /\ May(head) /\ ~stop /\ lower)
 =============================================================================

@@ -17,6 +17,10 @@ minutes: some 3 minutes the first time, and the next run goes on from what is bu
 Both need Rust. When both sides added a migration, it runs neither: main has to be merged in, so that CI tries the two on
 one database.
 
+One that GitHub holds in a stack cannot be merged by its commit, so --act takes the stack apart first, before it runs
+anything. One whose base is the branch of a pull request that is on main gets main as its base. After a merge, the merger
+of each pull request that stands on that one is started again.
+
 It prints a line for each thing that stands in the way. The last line is the answer, the number and what to do next:
   yes      it may merge. Nothing was changed
   no       it may not. Nothing was changed
@@ -27,8 +31,8 @@ It prints a line for each thing that stands in the way. The last line is the ans
   wait     something is not finished yet. It is still yours: run this again
   stopped  an open issue has the label stop-all: stop
   gone     it is closed, a draft, or another agent has it: stop
-  error    GitHub or git did not answer, a check could not run or did not end, or FACTORY_ACCOUNT is not set. The exit
-           code is 1, and nothing was merged unless the line says so
+  error    GitHub or git did not answer, GitHub refused for good, a check could not run or did not end, or
+           FACTORY_ACCOUNT is not set. The exit code is 1, and nothing was merged unless the line says so
 
 FACTORY_ACCOUNT is the GitHub account the factory acts as: only its verdicts count. Run it from main
 (docs/working/factory.md), inside a checkout of Weftsh/weft. It needs `gh` and git 2.41 or newer.
@@ -57,6 +61,7 @@ from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
+from urllib.parse import quote
 
 REPO = "repos/Weftsh/weft"
 BUSY = {"needs-qa", "needs-review", "needs-fix", "needs-lundin", "hold"}
@@ -106,8 +111,20 @@ GIVEN = {
 }  # fmt: skip
 
 
+# How often one run takes a stack apart or changes a base, and the seconds until GitHub shows it.
+MOVES, SHOWN = 3, 4
+
+
 class Failed(Exception):
     """Why there is no answer but `error`."""
+
+
+class Refused(Failed):
+    """GitHub said no, with this status. `for_good`: asking again changes nothing."""
+
+    def __init__(self, why, code, for_good):
+        super().__init__(why)
+        self.code, self.for_good = code, for_good
 
 
 def github(method, path, *fields, missing_is_fine=False):
@@ -121,11 +138,17 @@ def github(method, path, *fields, missing_is_fine=False):
         if code == 404 and missing_is_fine:
             return None
         if ran.returncode == 0 and 200 <= code < 300:
-            return json.loads(body)
+            return json.loads(body) if code != 204 else {}
         why = ran.stderr.strip() or f"status {code or 'unknown'}"
     except (OSError, subprocess.TimeoutExpired, ValueError) as error:
         why = str(error)
-    raise Failed(f"GitHub did not say yes to {method} {path}: {' '.join(why.split())[:300]}")
+        code = 0
+    why = f"GitHub did not say yes to {method} {path}: {' '.join(why.split())[:300]}"
+    if code < 400:
+        raise Failed(why)
+    # A 403 is also how GitHub says that it was asked too often, and that passes.
+    often = re.search(r"rate limit|^retry-after:|^x-ratelimit-remaining: 0\s*$", f"{why}\n{head}", re.I | re.M)
+    raise Refused(why, code, code == 422 or code == 403 and not often)
 
 
 def read(path, kind=dict):
@@ -289,8 +312,8 @@ def pull(number):
     return found
 
 
-def ci_saw(sha):
-    """Up to when the CI of `sha` saw main, or None when that cannot be told.
+def ci_saw(number, sha):
+    """Up to when the CI of `sha` saw main, or None when that cannot be told, or when it saw another branch.
 
     What it joined the commit with is the newest commit of main, along --first-parent, from a minute before CI's newest run
     was made, however often its jobs were run again."""
@@ -299,7 +322,11 @@ def ci_saw(sha):
     # One that has not passed yet is not the one whose green checks were read.
     if not newest or newest["conclusion"] != "success":
         return None
-    return when(newest["created_at"]) - timedelta(seconds=60)
+    until = when(newest["created_at"]) - timedelta(seconds=60)
+    # GitHub says of a run what the base is now, and not what it was then.
+    based = ("base_ref_changed", "automatic_base_change_succeeded")
+    events = every(f"{REPO}/issues/{number}/events")
+    return None if any(e["event"] in based and when(e["created_at"]) >= until for e in events) else until
 
 
 def when(said):
@@ -403,6 +430,9 @@ class Look:
     lost: bool = False
     stopped: bool = False
     next: str | None = None
+    branch: str | None = None
+    stack: int | None = None
+    based: str | None = None  # The reason, when all it lacks to be looked at is `main` as its base.
     reasons: list = field(default_factory=list)
 
     def no(self, reason, turn=None):
@@ -415,23 +445,62 @@ class Look:
         self.no(reason)
 
 
-def look(number, account):
-    p = pull(number)
-    sha = p["head"]["sha"]
-    seen = Look(sha, merged=bool(p.get("merged")))
-    if p["state"] != "open" or p["draft"] or p["base"]["ref"] != "main":
-        seen.not_ours("not an open, ready pull request to main")
-        return seen
-    main = read(f"{REPO}/commits/main")
-    seen.main = main["sha"]
-    ours = (p["head"]["repo"] or {}).get("full_name") == "Weftsh/weft"
-    if not ours and p["author_association"] not in ("OWNER", "MEMBER", "COLLABORATOR"):
-        seen.no("is a stranger's code from a fork, which no agent runs or merges", "needs-lundin")
-    labels = {label["name"] for label in p["labels"]}
+def whose(p, seen):
+    labels = names(p)
     if "review-pass" not in labels:
         seen.not_ours("no review-pass label")
     if labels & BUSY:
         seen.not_ours("another agent has it: " + ", ".join(sorted(labels & BUSY)))
+
+
+def names(p):
+    return {label["name"] for label in p["labels"]}
+
+
+def stop_all(seen):
+    if every(f"{REPO}/issues?state=open&labels=stop-all"):
+        seen.stopped = True
+        seen.no("an open issue has the stop-all label")
+
+
+def on_a_branch(p, seen):
+    """One whose base is another branch than main: whether it is the branch of a pull request that is on main."""
+    ref = p["base"]["ref"]
+    whose(p, seen)
+    of = f"{REPO}/pulls?head=Weftsh:{quote(ref, safe='')}&state="
+    lower = [one["number"] for one in every(f"{of}closed&base=main") if one["merged_at"]]
+    if not lower or every(f"{of}open"):
+        seen.not_ours(f"not an open, ready pull request to main: its base is {ref}, which is not merged")
+    if seen.lost:
+        return
+    stop_all(seen)
+    # What it has of that branch must be on main. The rest was in no diff that QA and the reviewer read.
+    left = read(f"{REPO}/compare/{quote(ref, safe='')}...{seen.sha}?per_page=1")["merge_base_commit"]["sha"]
+    if read(f"{REPO}/compare/main...{left}?per_page=1")["status"] not in ("identical", "behind"):
+        seen.no(f"holds commits of its base {ref} that came after #{lower[0]} was merged: nobody passed them", "needs-fix")
+    else:
+        seen.based = f"its base is {ref}, the branch of #{lower[0]}, which is on main: main has to be its base"
+        seen.no(seen.based)
+
+
+def look(number, account, based=False):
+    """`based`: this run made main its base, which GitHub may not list yet."""
+    p = pull(number)
+    sha = p["head"]["sha"]
+    ours = (p["head"]["repo"] or {}).get("full_name") == "Weftsh/weft"
+    seen = Look(sha, merged=bool(p.get("merged")), branch=p["head"]["ref"] if ours else None)
+    if p["state"] != "open" or p["draft"]:
+        seen.not_ours("not an open, ready pull request to main")
+        return seen
+    seen.stack = p["stack"]["number"] if p.get("stack") else None
+    if p["base"]["ref"] != "main":
+        on_a_branch(p, seen)
+        return seen
+    main = read(f"{REPO}/commits/main")
+    seen.main = main["sha"]
+    if not ours and p["author_association"] not in ("OWNER", "MEMBER", "COLLABORATOR"):
+        seen.no("is a stranger's code from a fork, which no agent runs or merges", "needs-lundin")
+    whose(p, seen)
     if p["mergeable"] is None:
         seen.no("GitHub has not worked out whether it merges yet")
     elif not p["mergeable"]:
@@ -441,9 +510,7 @@ def look(number, account):
         seen.no("CI failed", "repair")
     elif state != "passed":
         seen.no(CI_RUNS)
-    if every(f"{REPO}/issues?state=open&labels=stop-all"):
-        seen.stopped = True
-        seen.no("an open issue has the stop-all label")
+    stop_all(seen)
 
     comments = every(f"{REPO}/issues/{number}/comments")
     said = {word: verdict(comments, word, account) for word in VERDICTS}
@@ -493,7 +560,7 @@ def look(number, account):
                 "needs-review",
             )
     if not seen.reasons:
-        seen.until = ci_saw(sha)
+        seen.until = None if based else ci_saw(number, sha)
         # No other commit of main is newer than its newest one, so that one's own date is all there is to ask.
         seen.moved = not seen.until or when(main["commit"]["committer"]["date"]) > seen.until
     return seen
@@ -636,6 +703,41 @@ def hand_on(number, sha, label, reasons):
     return True
 
 
+def start_above(branch):
+    """Starts the merger of each pull request that stands on this branch: the one before let go of it as long as this was
+    not merged. What came of each, in words."""
+    said = []
+    try:
+        above = every(f"{REPO}/pulls?state=open&base={quote(branch, safe='')}")
+        for one in above:
+            if one["draft"] or "review-pass" not in names(one) or names(one) & BUSY:
+                continue
+            item = f"{REPO}/issues/{one['number']}"
+            try:
+                if github("DELETE", f"{item}/labels/review-pass", missing_is_fine=True) is not None:
+                    github("POST", f"{item}/labels", "labels[]=review-pass")
+                    said.append(f"#{one['number']} stands on this one: its merger was started again")
+            except Failed as why:
+                said.append(f"#{one['number']} stands on this one, and its merger may not start: take review-pass off it, if it"
+                            f" is there, and put it on. {why}")  # fmt: skip
+    except (Failed, LookupError, TypeError) as why:
+        said.append(f"what stands on this one could not be read, so no merger was started for it. {why}")
+    return said
+
+
+def to_main(number, seen):
+    """One step to where it can be merged by its commit: out of its stack, which moves no base, or main as its base."""
+    try:
+        if seen.stack:
+            github("POST", f"{REPO}/stacks/{seen.stack}/unstack", missing_is_fine=True)
+        else:
+            github("PATCH", f"{REPO}/pulls/{number}", "base=main")
+    except Refused as why:
+        if why.code != 409:  # Somebody else is changing the stack.
+            raise
+    time.sleep(SHOWN)
+
+
 def after_ci(sha, left):
     """The seconds left once the CI of `sha` has ended, or None when they ran out first.
 
@@ -652,6 +754,7 @@ def act(number, account, started):
     """The last look, and the answer."""
     asked, seen, left = None, None, PATIENCE
     held, checks = None, 0  # The commit and the main whose join passed the checks, and how often they ran.
+    moves, based = 0, False
     while True:
         try:
             if seen:  # What a check and GitHub took is not waited for once more.
@@ -663,7 +766,7 @@ def act(number, account, started):
                 left = left - PAUSE if left > PAUSE else None
             if left is None:
                 return seen, "wait"
-            seen = look(number, account)
+            seen = look(number, account, based)
         except Failed as why:
             if asked:
                 raise Failed(f"GitHub was asked to merge {asked} and may have: look at the pull request. {why}") from why
@@ -672,6 +775,14 @@ def act(number, account, started):
             return seen, "merged"
         if seen.lost:
             return seen, "gone"
+        if seen.reasons == [seen.based] or seen.stack and not seen.reasons:
+            if moves == MOVES:
+                raise Failed(f"GitHub still has it in a stack, or on another base than main, after {MOVES} tries")
+            moves += 1
+            based = based or not seen.stack
+            to_main(number, seen)
+            seen = None
+            continue
         if seen.moved and held != (seen.sha, seen.main):
             if checks == 2:
                 seen.no("main moved again while the checks ran on the two joined")
@@ -691,6 +802,8 @@ def act(number, account, started):
                 github("PUT", f"{REPO}/pulls/{number}/merge", f"sha={seen.sha}", "merge_method=merge")
                 return seen, "merged"
             except Failed as why:
+                if isinstance(why, Refused) and why.for_good:
+                    raise Failed(f"commit {asked} was not merged, and asking again changes nothing. {why}") from why
                 # It moved since the look, or the answer got lost: only another look can tell.
                 seen.no(f"the merge was not confirmed. {why}")
         if seen.stopped:
@@ -717,6 +830,9 @@ NEXT = {
 def answer(asked, account, started):
     if asked.act:
         seen, word = act(asked.number, account, started)
+        # Also when an earlier run merged it and was ended before this.
+        if seen.branch and (word == "merged" or seen.merged):
+            seen.reasons += start_above(seen.branch)
         return seen, word, seen.next
     seen = look(asked.number, account)
     if asked.to_fixer is None:
@@ -730,6 +846,8 @@ def would(seen):
     """What --act does with a pull request that may not merge."""
     if seen.lost or seen.stopped:
         return "stop"
+    if seen.reasons == [seen.based]:
+        return "make main its base and look again"
     return {None: "wait", "repair": "ask you to repair it"}.get(seen.next, f"hand it on as {seen.next}")
 
 
@@ -762,6 +880,7 @@ def main(args):
         print(f"- {reason}")
     first = f". main has moved since its CI, so --act first runs `{CHECK}` on the two joined" if seen.moved else ""
     first += f", and `{' '.join(COMPILE)}` when both changed Rust" if seen.moved else ""
+    first = f". GitHub has it in a stack, which --act takes apart first{first}" if seen.stack else first
     print(f"{word} {asked.number}: {NEXT[word].format(sha=seen.sha, label=label, would=would(seen), first=first)}")
     return 0
 
