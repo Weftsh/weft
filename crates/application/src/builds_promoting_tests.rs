@@ -174,6 +174,27 @@ fn a_preview_promoted_again_after_a_newer_push_is_built_anew_and_goes_live() {
     }
 }
 
+/// From before a stop, the build under way never goes live (decision 1829).
+#[test]
+fn a_preview_promoted_again_after_its_project_was_stopped_is_built_anew_and_goes_live() {
+    let (world, [_, _, preview]) = with_a_preview();
+    let under_way = promote(&world, &preview).unwrap();
+    let started = Project { stops: 1, ..project() };
+    let promote = || {
+        let ours = [started.clone()];
+        block_on(world.builds().promote(&ours, &started, &preview)).unwrap().id
+    };
+    let again = promote();
+    assert_ne!(again, under_way.id);
+    assert_eq!(promote(), again, "the build under way, asked for since the stop");
+    let claim = world.builds();
+    let ours = std::slice::from_ref(&started);
+    let job = block_on(claim.claim(&server("s1"), &TeamId::first(), ours)).unwrap().unwrap();
+    assert_eq!((job.kind.revision(), world.status(&under_way.id)), (&again, RevisionStatus::Failed));
+    block_on(claim.report(&job.id, &server("s1"), BuildEnd::Ready, Vec::new(), None, None)).unwrap();
+    assert_eq!(world.production(), Some(again));
+}
+
 #[test]
 fn a_push_that_failed_since_leaves_the_build_under_way_the_one_that_goes_live() {
     let (world, [_, _, preview]) = with_a_preview();

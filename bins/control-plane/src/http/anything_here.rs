@@ -27,7 +27,8 @@ pub(super) enum Here {
 
 /// What there may be for a claim of `team`'s `server`, whose agent takes runs or does not (`runs`). A build of what was
 /// removed ends with the next claim of any of the team's servers (`specs/tla/PreviewRemovalQueue.tla`), and so does a
-/// deploy the plan holds back (decision 0087); one of which that is not known now is the claim's to pass over. It is
+/// deploy the plan holds back (decision 0087); one of which that is not known now is the claim's to pass over. A deploy from
+/// before its project was stopped ends so too (decision 1829), which costs a project that never was no read. It is
 /// `Nothing` only when that is sure: a claim that is not made is a build that waits.
 pub(super) async fn anything_here<S: Stores>(
     state: &AppState<S>,
@@ -52,7 +53,9 @@ pub(super) async fn anything_here<S: Stores>(
     }
     let (to, queue) = apps_and_jobs(&read, now);
     if to.nothing_for(&queue, read.bucket, server, runs) {
-        return Ok(Here::Nothing);
+        // A deploy from before a stop ends as any server asks: the one it would be for may be away.
+        let passed = state.builds().passed_by_stop(&read.projects, &queue.waiting).await?;
+        return Ok(if passed.is_empty() { Here::Nothing } else { Here::ToEnd });
     }
     Ok(Here::ToHandOut(Box::new(LookedAt { projects: read.projects, to, queue })))
 }

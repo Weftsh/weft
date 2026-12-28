@@ -2,10 +2,11 @@
 //! that it is handed the build as soon as something makes it its server's. A build that nothing hands out ends as any
 //! server of the team asks (`specs/tla/PreviewRemovalQueue.tla`, decision 0087).
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use weft_adapter_fakes::{FakeStripe, PLAN_PRICE};
-use weft_domain::{Move, MoveCause, MoveId, MovePhase, ServerId};
+use weft_domain::{Move, MoveCause, MoveId, MovePhase, ProjectSlug, ServerId};
 use weft_ports::{Clock, MoveStore, ServerStore};
 
 use super::super::billing::tests::SECRET;
@@ -211,6 +212,21 @@ async fn a_deploy_that_waits_and_was_removed_ends_with_the_claim_of_a_server_tha
     assert_eq!(team.newest("shop").await.0, "building", "nobody has asked since");
     assert_eq!(team.asks("srv_1").await, json!({}));
     assert_eq!(team.newest("shop").await.0, "skipped");
+}
+
+/// `OldEnds` of `specs/tla/ProjectStop.tla`: the server it would be for may be away, or there may be none.
+#[tokio::test]
+async fn a_deploy_from_before_its_project_was_stopped_ends_with_the_claim_of_a_server_that_could_not_build_it()
+ {
+    let team = a_preview_waits().await;
+    assert_eq!(team.asks("srv_1").await, json!({}));
+    let (id, shop) = (TeamId::first(), ProjectSlug::parse("shop").unwrap());
+    team.state.projects.stop_project(&id, &shop, "octocat", team.state.clock.now(), BTreeSet::new());
+    assert_eq!(team.newest("shop").await.0, "building", "nobody has asked since");
+    assert_eq!(team.asks("srv_1").await, json!({}));
+    let (status, why) = team.newest("shop").await;
+    assert_eq!(status, "failed");
+    assert!(why.as_str().is_some_and(|why| why.starts_with("shop was stopped after this deploy")), "{why}");
 }
 
 #[tokio::test]
