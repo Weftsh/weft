@@ -14,15 +14,16 @@ use crate::connections::{Connections, answered};
 use crate::prepared::{AHEAD, prepare};
 use crate::{
     api_tokens, app_keys, billing, changes, deployments_history, deployments_removed, deployments_row, env,
-    figures, install_keys, job_details, job_inserts, jobs, logs, members, pool, project_deletion, projects,
-    rollouts, routing_look, server_lines, server_rows, spreads, storage, uploads, webhooks,
+    figures, install_keys, installations, job_details, job_inserts, jobs, keyed, logs, members, pool,
+    project_deletion, projects, rollouts, routing_look, server_lines, server_rows, spreads, storage, uploads,
+    webhooks,
 };
 
 /// What is prepared, as in `AHEAD`: by what a person would look for in the log, each the constant its call runs. Those of
 /// a deploy's call come first, then what its server says and asks. A call that is to prepare nothing once a control plane
 /// has been up for a moment has all its statements here or there, and is in
 /// `bins/control-plane/src/http/database_trips_writes_rested_tests.rs`, which finds one that is missing.
-pub(crate) const AT_REST: [(&str, &str); 51] = [
+pub(crate) const AT_REST: [(&str, &str); 55] = [
     ("a call's API token", api_tokens::BY_DIGEST),
     ("the members of a token's team", members::OF_TEAM),
     ("a team's plan", billing::OF_TEAM),
@@ -33,6 +34,7 @@ pub(crate) const AT_REST: [(&str, &str); 51] = [
     ("the build that stands for a deploy", job_inserts::STANDS),
     ("what tells the other control planes of a change", changes::ANNOUNCE),
     ("the check of a server's key", install_keys::OWN_KEY),
+    ("which key a server called with", keyed::KEY_SERVER),
     ("a server's word", server_rows::CALLED),
     ("the release going out", rollouts::CURRENT),
     ("the servers seen since", server_rows::SEEN_SINCE),
@@ -51,6 +53,9 @@ pub(crate) const AT_REST: [(&str, &str); 51] = [
     ("an app key's rotation", app_keys::PRODUCTION),
     ("an app key's generation written", app_keys::GIVE),
     ("an app key's generation", app_keys::GIVEN),
+    ("which key an app holds", keyed::REVISION_KEY),
+    ("which key an app is given", keyed::KEY_REVISION),
+    ("a team's GitHub App installations", installations::OF_TEAM),
     ("what a build is handed with", job_details::DETAILS),
     ("the servers that send their lines", server_lines::ON),
     ("a team's projects", projects::OF_TEAM),

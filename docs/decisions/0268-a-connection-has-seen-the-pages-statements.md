@@ -35,6 +35,8 @@ After a start, ten deploys and more took 9.7 to 11.2 s, and 5.1 to 5.5 s once ne
   while the connection is idle: `AT_REST` in `prepared_at_rest.rs`, held by `database_trips_writes_rested_tests.rs`.
 - **So is what its server then asks and says**: the claim that is handed the build and its lease renewed (#1629), log
   lines, the report of a build that goes live, the routing table (#1630). A deploy's own come first.
+- **As people run it**: the tests' control plane has a secret key and a GitHub App, or a claim's four statements for
+  those are missed.
 - **One connection at a time, ten trips at most** with its ping, then the next. So a call that finds no other idle waits
   for less than opening one takes.
 - **Right after a start, then in rounds**, soon 30 seconds apart: one opened later has them within a minute. Where all
@@ -45,7 +47,7 @@ After a start, ten deploys and more took 9.7 to 11.2 s, and 5.1 to 5.5 s once ne
   fifth of a second, and the turn is over: no caller waits a second.
 - **The program starts it**, not `PgStores::connect`: tests that count trips count their calls alone.
 - **Memory**, measured for #1629 (`pg_backend_memory_contexts`, Postgres 16): ten connections take 32.3 MiB with `AHEAD`,
-  55.3 with `AT_REST` too (43.1 before the claim's), 60.0 when full.
+  55.3 with `AT_REST` too (43.1 before the claim's), 60.0 when full. Those four came later: 0.5 more.
 
 Not chosen: a pool of our own that hands out prepared connections first (sqlx's queue is first in, first out), and
 copying from a connection that saw them (the first deploys after each release stay slow).
