@@ -85,6 +85,7 @@ mod tlc;
 mod tool_hosts;
 mod tools_lib;
 mod tools_proxy;
+mod tools_python;
 mod tools_schema;
 mod unnamed_files;
 mod upgrade_wiring;
