@@ -8,6 +8,8 @@ use weft_domain::{
 };
 use weft_ports::{WebhookMessage, WebhookQueued, WebhookStore};
 
+pub use crate::webhook_store_kept::an_address_no_longer_taken_is_shown_changed_and_removed;
+
 pub(crate) fn team(name: &str) -> TeamId {
     TeamId::parse(name).unwrap()
 }
@@ -214,25 +216,6 @@ pub async fn a_change_writes_only_what_it_names(store: &impl WebhookStore) {
         (b"rotated".as_slice(), at(1), "https://hooks.example.com/other", at(10)),
     );
     assert_eq!((kept.enabled, kept.events), (false, vec![WebhookEventType::DeploySucceeded]));
-}
-
-/// What `WebhookUrl::parse` refuses grew after some were kept: such a webhook was on no list, and counted still.
-pub async fn an_address_no_longer_taken_is_shown_changed_and_removed(store: &impl WebhookStore) {
-    let listens = [WebhookEventType::DeploySucceeded];
-    let long = format!("https://hooks.example.com/weft?token={}", "a".repeat(3_000));
-    for url in [long.as_str(), "https://hooks.example.com/a b?c=\"<d>", "https://10.0.0.1/weft"] {
-        assert!(WebhookUrl::parse(url).is_err(), "{url}");
-        let mut hook = endpoint("team_a", "whook_a", &listens, true);
-        hook.url = WebhookUrl::kept(url).unwrap();
-        store.create(&hook).await.unwrap();
-        assert_eq!(store.list(&hook.team).await.unwrap(), [hook.clone()], "{url}");
-        assert_eq!(store.listening(&hook.team, listens[0]).await.unwrap(), [hook.clone()], "{url}");
-        assert_eq!(again_as(store, &hook.id).await, hook);
-        let off = WebhookChange { enabled: Some(false), ..WebhookChange::default() };
-        let changed = store.change(&hook.team, &hook.id, &off, at(2)).await.unwrap().unwrap();
-        assert_eq!((changed.url, changed.enabled), (hook.url, false));
-        assert!(store.delete(&hook.team, &hook.id).await.unwrap());
-    }
 }
 
 pub async fn a_team_holds_no_more_than_the_most_webhooks(store: &impl WebhookStore) {
