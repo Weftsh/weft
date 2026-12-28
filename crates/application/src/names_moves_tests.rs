@@ -214,3 +214,115 @@ fn a_name_that_waits_at_an_old_server_with_no_address_or_retired_leads_nowhere()
     world.switched(&shop, EnvTarget::Production);
     assert_eq!(world.wanted(false), []);
 }
+
+fn at(all: &[&str]) -> BTreeSet<IpAddr> {
+    all.iter().map(|address| address.parse().unwrap()).collect()
+}
+
+impl World {
+    /// `name` listed at `addresses`, whatever Weft wants, and every change of it refused from now on.
+    pub(super) fn stuck(&self, name: &str, addresses: &[&str]) {
+        self.dns.accept(name);
+        block_on(self.dns.publish(name, &at(addresses))).unwrap();
+        self.dns.refuse(name);
+    }
+}
+
+/// The model's `must-fail-kept`: the ten minutes would run, and the old server forget the app, with the name still there.
+/// Every change a team makes asks whether a pass is due: none is for the refused name alone.
+#[test]
+fn a_move_is_not_recorded_as_followed_while_the_dns_refuses_to_take_the_apps_name_from_the_server_it_leaves()
+{
+    let names = [
+        (EnvTarget::Production, prod("prj_shop", "shop")),
+        (EnvTarget::Preview, prev("prj_shop", "login", "shop")),
+    ];
+    for (environment, name) in names {
+        let (world, shop) = shop_on_a();
+        world.pass(NOW);
+        let id = world.switched(&shop, environment);
+        world.lead(&id);
+        world.dns.refuse(&name);
+        let settled = |last: &Pass| block_on(world.names(false).settled(last, NOW)).unwrap();
+        for seconds in [30, 60] {
+            let pass = world.pass(after(seconds));
+            assert_eq!(world.dns.addresses(&name), [OLD.parse::<IpAddr>().unwrap()]);
+            assert_eq!(world.names_at(&id), None, "{environment:?}, after {seconds} seconds");
+            assert_eq!(pass.moves_kept, BTreeSet::from([id.clone()]));
+            assert!(settled(&pass), "{environment:?}: nothing is left but the refused name");
+        }
+        world.dns.accept(&name);
+        let pass = world.pass(after(90));
+        assert_eq!(world.dns.addresses(&name), [NEW.parse::<IpAddr>().unwrap()]);
+        assert_eq!(world.names_at(&id), Some(after(90)), "{environment:?}");
+        assert!(pass.moves_kept.is_empty() && settled(&pass));
+    }
+}
+
+#[test]
+fn a_refused_name_that_is_not_the_moving_apps_or_not_at_the_server_it_leaves_holds_up_no_move() {
+    let production = prod("prj_shop", "shop");
+    let cases = [
+        ("another app's", prod("prj_blog", "blog"), vec![OLD]),
+        ("the project's other environment's", prev("prj_shop", "login", "shop"), vec![OLD]),
+        ("its owner's own record", production.clone(), vec![]),
+        ("at another address only", production, vec!["95.217.0.9"]),
+    ];
+    for (whose, name, listed) in cases {
+        let world = World::default();
+        let shop = world.project("prj_shop", "team_a", "shop", &["main", "login"]);
+        let blog = world.project("prj_blog", "team_a", "blog", &["main"]);
+        world.server("srv_a", "team_a", Some(OLD), 0);
+        world.server("srv_b", "team_a", Some(NEW), 0);
+        world.place(&shop, EnvTarget::Production, "srv_a");
+        for (elsewhere, environment) in [(&shop, EnvTarget::Preview), (&blog, EnvTarget::Production)] {
+            world.place(elsewhere, environment, "srv_b");
+        }
+        world.pass(NOW);
+        let id = world.switched(&shop, EnvTarget::Production);
+        world.lead(&id);
+        world.stuck(&name, &listed);
+        let pass = world.pass(after(30));
+        assert_eq!(pass.refused.len(), 1, "{whose}");
+        assert_eq!(world.dns.addresses(&name), Vec::from_iter(at(&listed)), "{whose}");
+        assert_eq!((pass.moves_kept.len(), world.names_at(&id)), (0, Some(after(30))), "{whose}");
+    }
+}
+
+#[test]
+fn a_server_left_that_never_said_its_address_holds_up_no_move() {
+    let world = World::default();
+    let shop = world.project("prj_shop", "team_a", "shop", &["main"]);
+    world.server("srv_a", "team_a", None, 0);
+    world.server("srv_b", "team_a", Some(NEW), 0);
+    world.place(&shop, EnvTarget::Production, "srv_a");
+    let id = world.switched(&shop, EnvTarget::Production);
+    world.lead(&id);
+    world.stuck(&prod("prj_shop", "shop"), &[OLD]);
+    assert_eq!(world.pass(after(30)).refused.len(), 1);
+    assert_eq!(world.names_at(&id), Some(after(30)));
+}
+
+/// What a change that was cut off half way leaves. Of a production that is spread, the address of the server it leaves may
+/// be a serving spread's too, where both are behind one: the name belongs there still.
+#[test]
+fn a_refused_name_at_the_old_server_and_the_new_one_holds_a_move_up_unless_it_is_still_wanted_there() {
+    let name = prod("prj_shop", "shop");
+    for (other, held_up) in [("95.217.0.3", true), (OLD, false)] {
+        let (world, shop) = shop_on_a();
+        world.server("srv_c", "team_a", Some(other), 0);
+        super::spreads::spread(&world, &shop, "srv_c", &[SpreadEvent::Serve]);
+        world.pass(NOW);
+        let id = world.switched(&shop, EnvTarget::Production);
+        world.lead(&id);
+        world.stuck(&name, &[OLD, NEW, "95.217.0.9"]);
+        let pass = world.pass(after(10));
+        assert_eq!(pass.refused.len(), 1);
+        assert_eq!(pass.moves_kept.contains(&id), held_up, "the spread is at {other}");
+        assert_eq!(world.names_at(&id), (!held_up).then(|| after(10)), "the spread is at {other}");
+        world.dns.accept(&name);
+        world.pass(after(20));
+        assert_eq!(world.dns.addresses(&name), Vec::from_iter(at(&[NEW, other])));
+        assert_eq!(world.names_at(&id), Some(after(if held_up { 20 } else { 10 })));
+    }
+}

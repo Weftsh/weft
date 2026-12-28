@@ -40,6 +40,10 @@
 (* and said so. A word that names nothing leads no move until Old has had  *)
 (* the time for that.                                                      *)
 (*                                                                         *)
+(* The DNS provider may refuse to change Weft's names for a while. A names *)
+(* pass then finishes with the names where they were, and records nothing: *)
+(* the ten minutes run from a pass that leaves none of them at Old.        *)
+(*                                                                         *)
 (* A visitor's connection takes no steps of its own: the claims say of     *)
 (* every state where one that comes now ends up. The 24 hours may pass at  *)
 (* any moment after the switch, or never: each claim says which it takes.  *)
@@ -53,7 +57,8 @@
 (* "bounced": New passes a challenge it cannot answer back to Old.         *)
 (* "unnamed": a word of Old's that names nothing leads the move at once.   *)
 (* "unlisted": New's table lists Old from the switch on, not before,       *)
-(* unless New holds the edge address.                                      *)
+(* unless New holds the edge address. "kept": a names pass records that    *)
+(* the names have moved though the provider refused to move them.          *)
 (*                                                                         *)
 (* Left out: the steps before the switch, a cancelled move, New's start    *)
 (* and its death (`Moves.tla`); the times between refused orders           *)
@@ -83,7 +88,8 @@ VARIABLES
     named,      \* Old's last word names its certificate for the app
     names,      \* without an edge, the server Weft's names give
     seen,       \* and those a resolver may still give
-    pass,       \* a names pass: "idle", "read", "published"
+    takes,      \* the DNS provider takes a change of them
+    pass,       \* a names pass: "idle", "read", "published", or "refused": it finished with the names where they were
     knew,       \* the stage it read
     moved,      \* it is recorded that the names have moved (`names_at`)
     cert,       \* New has a certificate
@@ -94,7 +100,7 @@ VARIABLES
     sent        \* how often each server was passed it by another
 
 move == <<stage, day, named>>
-zone == <<names, seen, pass, knew, moved>>
+zone == <<names, seen, takes, pass, knew, moved>>
 order == <<cert, ordering, willing>>
 challenge == <<asked, from, sent>>
 vars == <<edge, move, table, old, zone, order, challenge>>
@@ -119,7 +125,7 @@ EndsAt(door) == IF edge = None THEN door ELSE HolderLeads(door)
 Init ==
     /\ edge \in Holders /\ stage = "none" /\ table = [s \in Servers |-> "none"]
     /\ old = "calls" /\ day = FALSE /\ named = TRUE
-    /\ names = Old /\ seen = {Old} /\ pass = "idle" /\ knew = "none" /\ moved = FALSE
+    /\ names = Old /\ seen = {Old} /\ takes \in {TRUE, edge # None} /\ pass = "idle" /\ knew = "none" /\ moved = FALSE
     /\ cert = FALSE /\ ordering = FALSE /\ willing \in BOOLEAN
     /\ asked = None /\ from = None /\ sent = [s \in Servers |-> 0]
 
@@ -182,25 +188,34 @@ PassReads ==
     /\ pass = "idle" /\ stage # "done"
     /\ ~moved \/ (edge = None /\ names # Leads(stage))
     /\ pass' = "read" /\ knew' = stage
-    /\ UNCHANGED <<edge, move, table, old, names, seen, moved, order, challenge>>
+    /\ UNCHANGED <<edge, move, table, old, names, seen, takes, moved, order, challenge>>
 
 Publish ==
-    /\ pass = "read" /\ pass' = "published"
-    /\ names' = (IF edge = None THEN Leads(knew) ELSE names) /\ seen' = seen \cup {names'}
-    /\ UNCHANGED <<edge, move, table, old, knew, moved, order, challenge>>
+    /\ pass = "read"
+    /\ LET to == IF edge = None THEN Leads(knew) ELSE names
+       IN IF takes \/ to = names
+          THEN pass' = "published" /\ names' = to /\ seen' = seen \cup {to}
+          ELSE pass' = "refused" /\ UNCHANGED <<names, seen>>
+    /\ UNCHANGED <<edge, move, table, old, takes, knew, moved, order, challenge>>
 
 Record ==
-    /\ pass = "published" /\ pass' = "idle"
-    /\ moved' = (moved \/ CASE Mode = "reread" -> stage = "led"
+    /\ pass \in {"published", "refused"} /\ pass' = "idle"
+    /\ moved' = (moved \/ CASE pass = "refused" /\ Mode # "kept" -> FALSE
+                            [] Mode = "reread" -> stage = "led"
                             [] Mode \in {"ended", "placed"} -> knew \in {"switched", "led"}
                             [] OTHER -> knew = "led")
     /\ knew' = "none"
-    /\ UNCHANGED <<edge, move, table, old, names, seen, order, challenge>>
+    /\ UNCHANGED <<edge, move, table, old, names, seen, takes, order, challenge>>
+
+\* It refuses for a while from the start: the names have nothing to change before the move is led.
+Takes ==
+    /\ ~takes /\ takes' = TRUE
+    /\ UNCHANGED <<edge, move, table, old, names, seen, pass, knew, moved, order, challenge>>
 
 \* A minute after the names changed no resolver gives the old answer.
 Forget ==
     /\ seen # {names} /\ seen' = {names}
-    /\ UNCHANGED <<edge, move, table, old, names, pass, knew, moved, order, challenge>>
+    /\ UNCHANGED <<edge, move, table, old, names, takes, pass, knew, moved, order, challenge>>
 
 (* ---------------------------- the certificate ---------------------------- *)
 
@@ -245,12 +260,12 @@ Next ==
     \/ Book \/ Switch \/ Lead \/ DayOver \/ Says \/ End
     \/ \E s \in Servers : Read(s)
     \/ \E how \in {"cut", "back", "dead"} : Falls(how)
-    \/ PassReads \/ Publish \/ Record \/ Forget
+    \/ PassReads \/ Publish \/ Record \/ Takes \/ Forget
     \/ Order \/ Relents \/ Ask \/ PassOn \/ Settle
 
 Fairness ==
     /\ WF_vars(Switch) /\ WF_vars(Lead) /\ WF_vars(Says) /\ WF_vars(End) /\ \A s \in Servers : WF_vars(Read(s))
-    /\ WF_vars(PassReads) /\ WF_vars(Publish) /\ WF_vars(Record) /\ WF_vars(Forget)
+    /\ WF_vars(PassReads) /\ WF_vars(Publish) /\ WF_vars(Record) /\ WF_vars(Takes) /\ WF_vars(Forget)
     /\ WF_vars(Order) /\ WF_vars(Ask) /\ WF_vars(PassOn) /\ WF_vars(Settle)
 
 Spec == Init /\ [][Next]_vars /\ Fairness
@@ -260,8 +275,8 @@ Spec == Init /\ [][Next]_vars /\ Fairness
 TypeOK ==
     /\ edge \in Servers \cup {None} /\ stage \in Stages /\ table \in [Servers -> Stages]
     /\ old \in {"calls", "cut", "back", "dead"} /\ names \in {Old, New} /\ seen \subseteq {Old, New}
-    /\ pass \in {"idle", "read", "published"} /\ knew \in Stages
-    /\ {day, named, moved, cert, ordering, willing} \subseteq BOOLEAN
+    /\ pass \in {"idle", "read", "published", "refused"} /\ knew \in Stages
+    /\ {day, named, takes, moved, cert, ordering, willing} \subseteq BOOLEAN
     /\ {asked, from} \subseteq Servers \cup {None} /\ sent \in [Servers -> 0..2]
 
 \* While Old's agent has never gone quiet and the 24 hours are not over, a visitor's TLS ends where there is a
@@ -287,7 +302,8 @@ NoneRefused == \A door \in Doors : (EndsAt(door) = Old /\ old = "dead") \/ Knows
 \* No server is passed the same challenge by another twice.
 NeverPassedTwice == \A s \in Servers : sent[s] < 2
 
-\* If a move that is not over sees its 24 hours pass, it ends, whatever the authority does.
+\* If a move that is not over sees its 24 hours pass, it ends, whatever the authority does, and once the DNS provider
+\* takes the change.
 MoveEnds == WF_vars(DayOver) => (stage = "booked" ~> stage = "done")
 
 \* An authority that answers in the end has given New its certificate, though the 24 hours never pass. (Unless the edge

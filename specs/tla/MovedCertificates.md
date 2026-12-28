@@ -7,17 +7,19 @@ Which server a visitor of a moving app is led to, so that none arrives where the
 servers' words, their silence and the time; the edge address and the names lead by it,
 `crates/application/src/names.rs`): the switch and the lead (`led_at`) as two steps, the edge address at any of the
 three servers or no edge and Weft's names instead, each router acting on a table it read earlier, a names pass reading,
-publishing and recording, resolvers keeping the old answer, the old server's agent going quiet and coming back while its
-router serves on, that server dying, its word on its certificates naming none of an app it is handing over, 24 hours
-passing, and an authority that refuses for as long as it likes, whose challenge goes from router to router
+publishing and recording, the DNS provider refusing the change for a while, resolvers keeping the old answer, the old
+server's agent going quiet and coming back while its router serves on, that server dying, its word on its certificates
+naming none of an app it is handing over, 24 hours passing, and an authority that refuses for as long as it likes, whose
+challenge goes from router to router
 
 ## What was checked
 
-**Yes**, every CI run that touches a spec: every state of `MovedCertificatesMC` (139,386 of them: one app, one move),
-with liveness. Nine naive versions must break: leading to where the app is placed, a holder that answers for an app only
+**Yes**, every CI run that touches a spec: every state of `MovedCertificatesMC` (154,164 of them: one app, one move),
+with liveness. Ten naive versions must break: leading to where the app is placed, a holder that answers for an app only
 arriving there, forwarding that ends by the names' move alone, a dead server that leads on, a move with no limit, a
-names pass that records by a lead it read after it had published, a new server that passes a challenge back, a lead by a
-word that says nothing of the app, and a new server told the old one's key only from the switch
+names pass that records by a lead it read after it had published, one that records names the provider refused to move, a
+new server that passes a challenge back, a lead by a word that says nothing of the app, and a new server told the old
+one's key only from the switch
 
 ## What `MovedCertificates` claims
 
@@ -34,13 +36,18 @@ word that says nothing of the app, and a new server told the old one's key only 
   the old address: the ten minutes pass with the names still at the old server.
   `a_pass_records_nothing_for_a_move_led_while_it_runs_and_the_next_one_does`
   (`crates/application/src/names_moves_tests.rs`) holds the names pass to it.
+  `MovedCertificatesMC.must-fail-kept.cfg` records that the names have moved though the DNS provider refused to change
+  them: the ten minutes pass in the same way.
+  `a_move_is_not_recorded_as_followed_while_the_dns_refuses_to_take_the_apps_name_from_the_server_it_leaves`, in the same
+  file, holds the names pass to it.
   `MovedCertificatesMC.must-fail-unlisted.cfg` is the control plane as it was until 24 December 2026: the new server's
   table listed the old one's key from the switch on, so an old server that read the switch first sent visitors on to a
   router that refused it. `the_server_an_app_moves_to_takes_what_the_old_one_sends_on_from_the_booking_until_the_move_is_over`
   (`bins/control-plane/src/http/moves_forwarded_tests.rs`) holds the table to it.
 - `NeverPassedTwice`: no server is passed the same challenge by another twice, so none goes round. In
   `MovedCertificatesMC.must-fail-bounced.cfg` the new server passes one it cannot answer back to the old one.
-- `MoveEnds`: a move ends, whatever the authority does, if its 24 hours pass while it waits.
+- `MoveEnds`: a move ends, whatever the authority does, if its 24 hours pass while it waits and the
+  DNS provider takes the change of the names in the end.
   `MovedCertificatesMC.must-fail-endless.cfg` has no limit, and an authority that always refuses keeps it for good.
 - `CertificateComes`: an authority that answers in the end has given the new server its certificate, though the 24 hours
   never pass: the old server passes the challenge on.
