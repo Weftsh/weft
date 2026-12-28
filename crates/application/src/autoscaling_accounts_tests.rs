@@ -14,7 +14,7 @@ impl World {
     }
 
     /// A server Weft made in the account that is retired: drained, with no app on it.
-    fn made_and_retired(&self) -> CloudServer {
+    pub(super) fn made_and_retired(&self) -> CloudServer {
         let made = self.made_and_called_in(2048);
         self.retire(&made.id);
         made
@@ -27,7 +27,7 @@ impl World {
     }
 
     /// What the team's log says, oldest first.
-    fn entries(&self) -> Vec<String> {
+    pub(super) fn entries(&self) -> Vec<String> {
         let mut entries = block_on(self.activity.recent(&self.team, 50)).unwrap();
         entries.reverse();
         entries.into_iter().map(|entry| entry.what).collect()
