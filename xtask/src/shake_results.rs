@@ -249,7 +249,7 @@ pub(super) fn words(event: &Value) -> String {
 }
 
 /// Seconds with one digit after the point, and none for a whole number.
-fn tenths(spent: Duration) -> f64 {
+pub(super) fn tenths(spent: Duration) -> f64 {
     (spent.as_secs_f64() * 10.0).round() / 10.0
 }
 
