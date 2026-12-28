@@ -1,6 +1,10 @@
 //! The layouts every check that reads a call or an object in TypeScript or JavaScript is asked by its own tests, through
 //! `in_every_layout`: a check that knows only the one its author looked at takes every other for nothing there (#1864).
 //! `scan_edges.rs` is the same for Rust.
+//!
+//! A piece it cannot read fails the test that asks with it, and never just gets fewer layouts (#1879).
+
+use super::strip_all_ts_comments;
 
 /// An object inside the one a check reads.
 const NESTED: &str = "env: { X: \"1\" }";
@@ -56,6 +60,10 @@ pub(crate) fn misled_by_layouts(
 /// `piece` in each other layout that `read` may stand in, by the layout's name.
 fn layouts(piece: &str, read: &str) -> Vec<(&'static str, String)> {
     assert_eq!(piece.matches(read).count(), 1, "{read} has to stand in the piece once: {piece}");
+    assert!(
+        !has_a_comment(piece),
+        "a comment stands in the piece, and may hide what a layout adds: take it out, as comments are asked anyway: {piece}"
+    );
     let (before, after) = piece.split_once(read).unwrap_or_default();
     let mut asked = vec![
         ("next line", format!("{before}\n  {read}{after}")),
@@ -74,7 +82,14 @@ fn layouts(piece: &str, read: &str) -> Vec<(&'static str, String)> {
         asked.push(("type arguments", format!("{name}<() => Size>({read}{after}")));
         asked.push(("no type arguments", format!("{name}({read}{after}")));
     }
-    if let Some((others, end)) = is_a_value(before).then(|| rest_of_object(after)).flatten() {
+    if is_a_value(before) && !goes_on(after) {
+        let rest = rest_of_object(after);
+        assert!(
+            rest.is_some(),
+            "cannot tell where the object around {read} ends: close it, with no regular expression or division behind \
+             {read}: {piece}"
+        );
+        let (others, end) = rest.unwrap_or_default();
         if !others.is_empty() {
             asked.push(("nested object between", format!("{before}{read}, {NESTED}{after}")));
         }
@@ -107,34 +122,79 @@ fn before_types(callee: &str) -> Option<&str> {
     None
 }
 
-/// Whether `before` ends with a key of an object and its `:`.
+/// Whether a comment stands in `piece`. The reader leaves in what may be text of a page (`1/* why */`, `name:// why`), so
+/// each mark is set apart first. In a string that makes no comment of it.
+fn has_a_comment(piece: &str) -> bool {
+    let apart = piece.replace("/*", " /*").replace("*/", "*/ ").replace("://", ": //");
+    strip_all_ts_comments(&apart) != apart
+}
+
+/// Whether `before` ends with a key of an object and its `:`. The key is a word, a string or computed (`[key]`).
 fn is_a_value(before: &str) -> bool {
     let Some(key) = before.trim_end().strip_suffix(':').map(str::trim_end) else { return false };
-    let ahead = key.trim_end_matches(|c: char| c.is_alphanumeric() || "_$-\"'".contains(c));
-    ahead.len() < key.len() && ahead.trim_end().ends_with(['{', ','])
+    let follows = |ahead: &str| ahead.trim_end().ends_with(['{', ',']);
+    let opens = match key.chars().next_back() {
+        Some(quote @ ('"' | '\'')) => quote,
+        Some(']') => '[',
+        _ => {
+            let ahead = key.trim_end_matches(|c: char| c.is_alphanumeric() || "_$-".contains(c));
+            return ahead.len() < key.len() && follows(ahead);
+        }
+    };
+    key.rmatch_indices(opens).any(|(at, _)| {
+        let (ahead, whole) = key.split_at(at);
+        let inside = whole.strip_prefix(opens).unwrap_or_default();
+        let is_one = if opens == '[' {
+            closing(inside).is_some_and(|end| end + 1 == inside.len())
+        } else {
+            !inside.is_empty() && outside_strings(whole).next().is_none()
+        };
+        is_one && follows(ahead)
+    })
+}
+
+/// Whether the value that `after` stands behind is not whole yet: `SIZE` in `SIZE + 1`.
+fn goes_on(after: &str) -> bool {
+    !after.trim_start().is_empty() && !after.trim_start().starts_with([',', '}'])
 }
 
 /// The keys behind a value that `after` stands behind, without a comma at their end, and the rest from the `}` of their
-/// object on. `None` where the value goes on or no `}` closes its object.
+/// object on. `None` where no `}` surely closes it: a `/` may open a regular expression, whose brackets and quotes are
+/// none.
 fn rest_of_object(after: &str) -> Option<(&str, &str)> {
-    let (mut open, mut quote, mut escaped) = (0_usize, None, false);
-    for (at, c) in after.char_indices() {
-        match quote {
-            Some(_) if escaped => escaped = false,
-            Some(_) if c == '\\' => escaped = true,
-            Some(end) if c == end => quote = None,
-            None if "\"'`".contains(c) => quote = Some(c),
-            None if "([{".contains(c) => open += 1,
-            None if c == '}' && open == 0 => {
-                let (others, end) = after.split_at(at);
-                let others = others.trim_end().trim_end_matches(',');
-                return (others.is_empty() || others.trim_start().starts_with(',')).then_some((others, end));
-            }
-            None if ")]}".contains(c) => open = open.checked_sub(1)?,
+    let (others, end) = after.split_at_checked(closing(after)?)?;
+    let clear = end.starts_with('}') && outside_strings(others).all(|(_, c)| c != '/');
+    clear.then(|| (others.trim_end().trim_end_matches(','), end))
+}
+
+/// Where the bracket stands that closes what `text` is the inside of.
+fn closing(text: &str) -> Option<usize> {
+    let mut open = 0_usize;
+    for (at, c) in outside_strings(text) {
+        match c {
+            '(' | '[' | '{' => open += 1,
+            ')' | ']' | '}' if open == 0 => return Some(at),
+            ')' | ']' | '}' => open -= 1,
             _ => {}
         }
     }
     None
+}
+
+/// Each character of `text` that is in no string, nor a quote of one, and where it stands.
+fn outside_strings(text: &str) -> impl Iterator<Item = (usize, char)> {
+    let (mut quote, mut escaped) = (None, false);
+    text.char_indices().filter(move |(_, c)| {
+        match quote {
+            Some(_) if escaped => escaped = false,
+            Some(_) if *c == '\\' => escaped = true,
+            Some(end) if *c == end => quote = None,
+            None if "\"'`".contains(*c) => quote = Some(*c),
+            None => return true,
+            _ => {}
+        }
+        false
+    })
 }
 
 #[cfg(test)]

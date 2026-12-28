@@ -63,6 +63,79 @@ fn asks_a_value_of_an_object_with_another_object_between_and_behind() {
 }
 
 #[test]
+fn asks_a_key_that_is_no_plain_word_like_one() {
+    let nested = "env: { X: \"1\" }";
+    let keys = [
+        "\"weft.sh\"",
+        "\"walk:site\"",
+        "'a b'",
+        "\"a, b\"",
+        "\"a \\\", b\"",
+        "[key]",
+        "[\"]\"]",
+        "[keys[0]]",
+    ];
+    for key in keys {
+        let asked = more(&format!("f({{ {key}: \"edge\", at: 1 }})"), NAME);
+        let between = format!("f({{ {key}: \"edge\", {nested}, at: 1 }})");
+        let behind = format!("f({{ {key}: \"edge\", at: 1, {nested} }})");
+        assert_eq!(
+            asked[2..],
+            [("nested object between", between), ("nested object behind", behind)],
+            "{key}"
+        );
+        let asked = more(&format!("f({{ at: 1, {key}: \"edge\" }})"), NAME);
+        let behind = format!("f({{ at: 1, {key}: \"edge\", {nested} }})");
+        assert_eq!(asked[2..], [("nested object behind", behind)], "{key}");
+    }
+}
+
+/// What the helper says of a piece that it makes no layouts from.
+fn refusal(piece: &str, read: &str) -> String {
+    let asked = std::panic::catch_unwind(|| layouts(piece, read));
+    let said = asked.expect_err(piece);
+    said.downcast_ref::<String>().cloned().unwrap_or_default()
+}
+
+#[test]
+fn refuses_a_piece_with_a_comment_in_it() {
+    for piece in [
+        "f({ // one\n name: \"edge\" })",
+        "f({ name: \"edge\", // it's\n at: 1 })",
+        "f({ name: \"edge\", /* } */ at: 1 })",
+        "f({ name: \"edge\", at: 1 // x\n })",
+        // Those the reader of comments leaves in, as they may be none in a page's own text.
+        "f({ name: \"edge\"/* } */, at: 1 })",
+        "f({ name:/* why */\"edge\", at: 1 })",
+        "f({ name:// why\n \"edge\", at: 1 })",
+        "f(\"edge\", 1 /* why */)",
+    ] {
+        let said = refusal(piece, NAME);
+        assert!(said.starts_with("a comment stands in the piece"), "{piece}: {said}");
+    }
+    // An address or a pattern in a string is no comment.
+    for other in ["\"https://weft.sh\"", "\"api/*\", b: \"*/5\""] {
+        let asked = more(&format!("f({{ name: \"edge\", at: {other} }})"), NAME);
+        assert_eq!(names(&asked)[2..], ["nested object between", "nested object behind"], "{other}");
+    }
+}
+
+#[test]
+fn refuses_an_object_it_cannot_find_the_end_of() {
+    for piece in [
+        "f({ name: \"edge\", re: /'/ })",
+        // The first bracket here that closes is the regular expression's.
+        "f({ name: \"edge\", re: /}/, at: 1 })",
+        "f({ name: \"edge\", re: /[)]/ })",
+        "f({ name: \"edge\", at: 1",
+        "f({ name: \"edge\"",
+    ] {
+        let said = refusal(piece, NAME);
+        assert!(said.starts_with("cannot tell where the object around \"edge\" ends"), "{piece}: {said}");
+    }
+}
+
+#[test]
 fn asks_a_piece_only_what_it_can_stand_in() {
     let call = ["type arguments", "no type arguments"];
     for (piece, read, asked) in [
@@ -73,6 +146,8 @@ fn asks_a_piece_only_what_it_can_stand_in() {
         ("const size = big ? SIZE : 1;", "SIZE", &[]),
         ("const size = big ? 1 : SIZE;", "SIZE", &[]),
         ("f({ size: SIZE + 1, b })", "SIZE", &[]),
+        ("f({ size: big ? \"a, \" : SIZE, b })", "SIZE", &[]),
+        ("f({ size: big ? [a, b] : SIZE, b })", "SIZE", &[]),
     ] {
         assert_eq!(names(&more(piece, read)), asked, "{piece}");
     }
