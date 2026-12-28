@@ -20,7 +20,7 @@ fn mixed(third: Option<Arch>, room_mb: u64) -> World {
 }
 
 fn drained_by(world: &World, cause: MoveCause) -> Result<Drained, MoveError> {
-    block_on(world.moving().drain_for("srv_1", cause, "autoscaler", &world.builds()))
+    block_on(world.moving().drain_for("srv_1", cause, "autoscaler", "", &world.builds()))
 }
 
 fn goes_to(drained: Drained) -> String {

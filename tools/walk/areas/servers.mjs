@@ -116,6 +116,27 @@ await step("a second server joins, the first is drained, and its app moves witho
   await kai.weft("activity", { code: 0 });
   await kai.weft(["servers", "undrain", b.id], { code: 0 });
 }, { timeout: 150_000 });
+await step("a server that runs no apps starts or stops draining only once the activity log can say so", async () => {
+  const psql = (sql) => quietly(() => run("psql", ["-qAt", "postgres://weft@127.0.0.1:13432/postgres", "-c", sql], { code: 0 })).then((ran) => ran.out.trim());
+  const says = `what ~ '^(drained|stopped draining) ${b.id}'`;
+  const stands = () => psql(`SELECT standing, (SELECT count(*) FROM activity WHERE ${says}) FROM servers WHERE id = '${b.id}'`);
+  const drained = async (how, from, to) => {
+    const [was, told] = (await stands()).split("|");
+    equal(was, from, "how it stands at first");
+    await psql(`CREATE FUNCTION walk_untold() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE 'the walk refuses it'; END $$; CREATE TRIGGER walk_untold BEFORE INSERT ON activity FOR EACH ROW WHEN (NEW.${says}) EXECUTE FUNCTION walk_untold()`);
+    try {
+      check((await kai.weft(["servers", how, b.id])).code !== 0, `${how} went through with nothing said of it`);
+      equal(await stands(), `${from}|${told}`, "how it stands, and what the log says of it, while the log refuses");
+    } finally {
+      await psql("DROP TRIGGER walk_untold ON activity; DROP FUNCTION walk_untold()");
+    }
+    await kai.weft(["servers", how, b.id], { code: 0 });
+    equal(await stands(), `${to}|${Number(told) + 1}`, "how it stands once asked again, and what the log says of it");
+  };
+  await drained("drain", "active", "draining");
+  await drained("undrain", "draining", "active");
+  includes((await kai.weft("activity", { code: 0 })).out, `drained ${b.id}, which runs no apps`, "the activity log");
+}, { timeout: 60_000 });
 await step("a server's key is changed over SSH, or by installing it again: the agent takes the new one and the old ones open nothing", async () => {
   includes((await kai.weft(["servers", "rotate-key", b.id], { code: 7 })).all, "SSH", "rotating with no SSH to the server");
   const at = (key, whose) => ask(`${CP}/v1/agent/routes?server=${b.id}`, { headers: { authorization: `Bearer ${key}`, "x-weft-server": b.id }, who: whose });

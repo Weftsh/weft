@@ -33,15 +33,17 @@ where
         let record = self.record(server).await?;
         let moving = self.servers.moving_in(self.team).await?;
         let moving = moving.into_iter().find(|m| m.from == record.id && m.phase.under_way());
-        let was_draining = record.standing == Standing::Draining
-            && self.servers.stand(&record.id, Standing::Draining, Standing::Active, false).await?;
+        let mut was_draining = record.standing == Standing::Draining;
         if was_draining {
             let mut why = "it takes apps again, and the apps already moved stay moved".to_owned();
             if let Some(moving) = &moving {
                 let app = self.app(&moving.project, moving.environment).await?;
                 why.push_str(&format!("; {app} still moves to {}, as it had begun to", moving.to));
             }
-            self.log(by, format!("stopped draining {}", record.id), why).await?;
+            let word = self.word(by, format!("stopped draining {}", record.id), why);
+            let (is, to) = (Standing::Draining, Standing::Active);
+            was_draining =
+                self.servers.stand_telling(self.activity, &record.id, is, to, false, &word).await?;
         }
         Ok(Undrained { server: record.id, was_draining, moving })
     }

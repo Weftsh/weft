@@ -1,9 +1,9 @@
 //! What a team is told, written in the transaction that makes the change it tells of (`specs/tla/ServerOffline.tla`,
-//! `specs/tla/Uptime.tla`): the activity log and the alerts' outbox are tables of the same database, so a write that
-//! fails, or a control plane that stops, leaves neither the change nor the word.
+//! `specs/tla/Uptime.tla`, `specs/tla/StepTold.tla`): the activity log and the alerts' outbox are tables of the same
+//! database, so a write that fails, or a control plane that stops, leaves neither the change nor the word.
 
 use sqlx::{Postgres, Transaction};
-use weft_domain::{Activity, ServerId, Timestamp};
+use weft_domain::{Activity, ServerId, Standing, Timestamp};
 use weft_ports::{EndOf, Mail, ServerStoreError, TellsOfServers, Word};
 
 use crate::{PgStores, millis};
@@ -88,7 +88,7 @@ async fn told(
     Ok(changed > 0)
 }
 
-/// Each is one conditional update, judged against the row as it is then, with its word.
+/// Each is judged against the server as it is then, and changes it with its word.
 impl TellsOfServers<PgStores> for PgStores {
     async fn went_offline(
         &self,
@@ -153,5 +153,20 @@ impl TellsOfServers<PgStores> for PgStores {
         .await
         .map_err(unavailable)?;
         told(tx, done.rows_affected(), word).await
+    }
+
+    /// Under the pool's lock, as `ServerStore::stand` is (`crate::stand`).
+    async fn stand_telling(
+        &self,
+        _: &PgStores,
+        server: &ServerId,
+        from: Standing,
+        to: Standing,
+        autoscaler: bool,
+        word: &Word,
+    ) -> Result<bool, ServerStoreError> {
+        let mut tx = crate::pool::locked(self).await?;
+        let stands = crate::stand::stood(&mut tx, server, from, to, autoscaler).await?;
+        told(tx, u64::from(stands), word).await
     }
 }

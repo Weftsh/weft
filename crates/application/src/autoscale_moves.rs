@@ -1,6 +1,6 @@
 //! The autoscaler's moves of apps off a server (decision 0071): off one it means to remove, and off a busy one.
 
-use weft_domain::{EnvTarget, MoveCause, Project, ProjectId, ServerId};
+use weft_domain::{Activity, EnvTarget, MoveCause, Pool, Project, ProjectId, Scaling, ServerId, Standing};
 use weft_ports::{
     ActivityStore, AlertStore, Clock, CloudStore, DeploymentStore, DomainStore, EdgeStore, Ids, JobQueue,
     MetricStore, MoveStore, ProjectStore, Sealer, ServerStore, SpreadStore, TellsOfMoves, TellsOfServers,
@@ -11,6 +11,15 @@ use crate::autoscaling::{AUTOSCALER, AutoscaleError, Autoscaling};
 use crate::moving::MoveError;
 use crate::only_builds::BuildsKept;
 use crate::whereabouts::Whereabouts;
+
+/// What came of acting on a decision, in the activity log's words.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Did {
+    /// The log says it already: it was written in the step that did it.
+    Told(Activity),
+    /// What there is to say, and whether anything was done.
+    ToTell(String, bool),
+}
 
 impl<Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C> Autoscaling<'_, Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C>
 where
@@ -65,6 +74,35 @@ where
         Ok(Whereabouts { only_builds, ..whereabouts })
     }
 
+    /// Drains the server `decision` says, or keeps one it was removing, because of `why`, which the log says in the step
+    /// that does it (`specs/tla/StepTold.tla`); `None` when another control plane (or a person) got there first.
+    pub(crate) async fn stand_as(
+        &self,
+        decision: &Scaling,
+        pool: &Pool,
+        why: &str,
+    ) -> Result<Option<Did>, AutoscaleError> {
+        let (id, from, to, what) = match decision {
+            Scaling::Drain(id) if pool.servers.iter().any(|s| &s.id == id && s.apps > 0) => {
+                return self.drain_with_apps(id, why).await;
+            }
+            Scaling::Drain(id) => {
+                let what = format!("draining {id}, which runs no apps, to remove it");
+                (id, Standing::Active, Standing::Draining, what)
+            }
+            Scaling::Undrain(id) => {
+                let what = format!("kept {id}, which was being removed");
+                (id, Standing::Draining, Standing::Active, what)
+            }
+            _ => return Ok(None),
+        };
+        let word = self.moving().word(AUTOSCALER, what, why.to_owned());
+        // A drain it begins is its own, and held to its rules; one that ends may be anybody's by now.
+        let begins = to == Standing::Draining;
+        let stands = self.servers.stand_telling(self.activity, id, from, to, begins, &word).await?;
+        Ok(stands.then_some(Did::Told(word.entry)))
+    }
+
     /// Drains `id`, moving its apps to the team's other servers one at a time (decision 0071): what it did, or
     /// `None` when another control plane got there first. The moves themselves are in the log as `Moving` books
     /// them; when the first app fits nowhere, or any has its only build there, the server is kept, and the log says why
@@ -72,17 +110,14 @@ where
     pub(crate) async fn drain_with_apps(
         &self,
         id: &ServerId,
-    ) -> Result<Option<(String, bool)>, AutoscaleError> {
-        match self.moving().drain_for(id.as_str(), MoveCause::Autoscaler, AUTOSCALER, &self.builds()).await {
-            Ok(drained) if drained.moving.is_some() => Ok(Some((
-                format!(
-                    "draining {id} to remove it: its apps move to the team's other servers, one at a time"
-                ),
-                true,
-            ))),
-            Ok(_) | Err(MoveError::BucketUnread) => Ok(None),
+        why: &str,
+    ) -> Result<Option<Did>, AutoscaleError> {
+        let (cause, builds) = (MoveCause::Autoscaler, self.builds());
+        match self.moving().drain_for(id.as_str(), cause, AUTOSCALER, why, &builds).await {
+            Ok(drained) => Ok(drained.told.map(Did::Told)),
+            Err(MoveError::BucketUnread) => Ok(None),
             Err(kept) if kept.stops_a_drain() || matches!(kept, MoveError::Arriving { .. }) => {
-                Ok(Some((format!("kept {id}: {kept}"), false)))
+                Ok(Some(Did::ToTell(format!("kept {id}: {kept}"), false)))
             }
             Err(other) => Err(other.into()),
         }

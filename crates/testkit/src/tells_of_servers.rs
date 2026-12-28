@@ -9,6 +9,10 @@ use weft_ports::{ActivityStore, AlertStore, EndOf, Mail, ServerStore, TellsOfSer
 
 use super::server_store::{ours, server};
 
+#[path = "tells_of_servers_stand.rs"]
+mod stand;
+pub use stand::*;
+
 fn at(ms: u64) -> Timestamp {
     Timestamp::from_millis(ms)
 }
@@ -282,6 +286,10 @@ macro_rules! __tells_of_servers_cases {
             never_tells_a_team_its_server_is_back_before_it_calls_again,
             changes_nothing_when_the_word_cannot_be_written,
             takes_back_the_mail_of_what_ended_before_it_was_sent,
-            mails_the_end_of_what_was_mailed);
+            mails_the_end_of_what_was_mailed,
+            a_server_that_starts_or_stops_draining_has_its_entry_right_after_it,
+            a_server_that_may_not_stand_so_tells_nobody,
+            of_two_callers_at_once_one_alone_has_the_server_drain_and_tells,
+            a_server_stands_as_it_did_when_the_word_cannot_be_written);
     };
 }

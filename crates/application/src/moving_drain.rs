@@ -5,7 +5,7 @@
 use weft_domain::{Move, MoveCause, Placement, ServerId, Standing};
 use weft_ports::{
     ActivityStore, Clock, DeploymentStore, DomainStore, Ids, MoveStore, ProjectStore, ServerStore,
-    SpreadStore, TellsOfMoves, TellsOfServers,
+    SpreadStore, TellsOfMoves, TellsOfServers, Word,
 };
 
 use crate::moving::{Drained, MoveError, Moving};
@@ -32,17 +32,18 @@ where
         by: &str,
         builds: &BuildsKept<'_, R>,
     ) -> Result<Drained, MoveError> {
-        self.drain_for(server, MoveCause::Drain, by, builds).await
+        self.drain_for(server, MoveCause::Drain, by, "", builds).await
     }
 
     /// A drain for `cause`. The autoscaler's never drains the team's last active server, one that drains already or one
     /// an app is leaving for memory (and then does nothing: `ServerStore::stand` holds it to that, whatever was booked
-    /// since), and moves no production a custom domain pins.
+    /// since), and moves no production a custom domain pins. `why` is its reason, which the entry of its beginning gives.
     pub async fn drain_for<R: DeploymentStore + ?Sized>(
         &self,
         server: &str,
         cause: MoveCause,
         by: &str,
+        why: &str,
         builds: &BuildsKept<'_, R>,
     ) -> Result<Drained, MoveError> {
         let autoscaler = cause == MoveCause::Autoscaler;
@@ -58,7 +59,7 @@ where
             let apps = placed.len();
             let active = record.standing == Standing::Active;
             if autoscaler && (!active || leaves_for_memory(&record.id, &moving)) {
-                return Ok(Drained { server: record.id, apps, moving: None });
+                return Ok(Drained { server: record.id, apps, moving: None, told: None });
             }
             if active && apps > 0 {
                 // Refused before it stops taking apps: a drain that could move nothing would only strand it.
@@ -67,19 +68,35 @@ where
                 let leaving = |p: &&Placement| moving.iter().any(|m| m.phase.holds_room() && m.of(p));
                 self.all_can_go(&record.id, placed.iter().filter(|p| !leaving(p)), builds).await?;
             }
+            let word = self.begins(&record.id, apps, autoscaler, by, why);
             // From where it was seen to stand. One that drains already does so from here on for the person who asks.
-            if self.servers.stand(&record.id, record.standing, Standing::Draining, autoscaler).await? {
-                let moving = if apps > 0 { self.next(&record.id, cause, by, builds).await? } else { None };
-                if apps == 0 {
-                    self.log(by, format!("drained {}, which runs no apps", record.id), String::new()).await?;
+            let (is, to) = (record.standing, Standing::Draining);
+            let stands = match &word {
+                Some(word) => {
+                    self.servers.stand_telling(self.activity, &record.id, is, to, autoscaler, word).await?
                 }
-                return Ok(Drained { server: record.id, apps, moving });
+                None => self.servers.stand(&record.id, is, to, autoscaler).await?,
+            };
+            if stands {
+                let moving = if apps > 0 { self.next(&record.id, cause, by, builds).await? } else { None };
+                return Ok(Drained { server: record.id, apps, moving, told: word.map(|word| word.entry) });
             }
             if autoscaler {
-                return Ok(Drained { server: record.id, apps, moving: None });
+                return Ok(Drained { server: record.id, apps, moving: None, told: None });
             }
         }
         Err(MoveError::Unavailable(format!("{server} keeps starting and stopping to drain")))
+    }
+
+    /// What is told as a drain of `server`, which runs `apps`, begins: nothing of a person's while it runs any, since its
+    /// first move says it.
+    fn begins(&self, server: &ServerId, apps: usize, autoscaler: bool, by: &str, why: &str) -> Option<Word> {
+        let none = || self.word(by, format!("drained {server}, which runs no apps"), String::new());
+        let moves_off = || {
+            let how = "its apps move to the team's other servers, one at a time";
+            self.word(by, format!("draining {server} to remove it: {how}"), why.to_owned())
+        };
+        if apps == 0 { Some(none()) } else { autoscaler.then(moves_off) }
     }
 }
 

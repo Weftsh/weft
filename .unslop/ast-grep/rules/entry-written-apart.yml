@@ -21,7 +21,7 @@ ignores:
   - bins/control-plane/src/audit.rs
   - crates/application/src/ssh_sessions.rs
   #
-  # #1395, #1396, #1401
+  # #1395, #1396
   - crates/application/src/moving.rs
   #
   # #1397
@@ -30,7 +30,7 @@ ignores:
   # #1398, #1399
   - crates/application/src/failover.rs
   #
-  # #1400, #1401
+  # #1400
   - crates/application/src/autoscaling.rs
   #
   # #1403

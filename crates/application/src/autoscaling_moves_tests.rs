@@ -5,6 +5,7 @@ use weft_ports::{DomainStore, MoveStore};
 use weft_testkit::deployment_store::revision;
 
 use super::*;
+use crate::autoscale_moves::Did;
 
 impl World {
     /// How many apps the autoscaler counts on `server`.
@@ -146,8 +147,8 @@ fn refuses_to_move_an_app_with_its_only_build_there_that_came_from_a_folder_sinc
         block_on(world.activity.recent(&world.team, 5)).unwrap().iter().all(|e| !e.what.contains("shop"))
     );
     assert_eq!(
-        block_on(world.autoscaling().drain_with_apps(&made)).unwrap(),
-        Some((
+        block_on(world.autoscaling().drain_with_apps(&made, "")).unwrap(),
+        Some(Did::ToTell(
             format!(
                 "kept {made}: no other server can get the build of shop's production, which was deployed from a \
                  folder (connect a bucket with `weft storage connect` and deploy it again, or deploy it from its \
@@ -163,11 +164,11 @@ fn refuses_to_move_an_app_with_its_only_build_there_that_came_from_a_folder_sinc
     );
     assert!(block_on(world.servers.moving()).unwrap().is_empty());
     let unread = Autoscaling { bucket: None, ..world.autoscaling() };
-    assert_eq!(block_on(unread.drain_with_apps(&made)).unwrap(), None, "nothing is said on a guess");
+    assert_eq!(block_on(unread.drain_with_apps(&made, "")).unwrap(), None, "nothing is said on a guess");
     assert_eq!(world.standing(&made), Standing::Active);
     let with_a_bucket = Autoscaling { bucket: Some(true), ..world.autoscaling() };
-    let drained = block_on(with_a_bucket.drain_with_apps(&made)).unwrap();
-    assert!(drained.is_some_and(|(_, done)| done), "the bucket has its build");
+    let drained = block_on(with_a_bucket.drain_with_apps(&made, "")).unwrap();
+    assert!(matches!(drained, Some(Did::Told(_))), "the bucket has its build");
 }
 
 /// An app leaves the server for more memory (decision 0257): each look finds the same and says nothing, and the first once
@@ -196,6 +197,61 @@ fn says_nothing_of_a_server_an_app_leaves_for_memory_and_looks_again() {
     assert!(step(MoveEvent::Start));
     world.tick();
     assert_eq!(world.standing(&made), Standing::Draining);
+}
+
+/// A drain whose first move has to wait, here for one that leaves already, is told of all the same.
+#[test]
+fn tells_of_a_drain_whose_first_move_has_to_wait() {
+    let world = World::new(8192, "2", ScalingMode::On);
+    let made = world.made_running_an_app();
+    let previews = Placement {
+        project: ProjectId::parse("prj_2").unwrap(),
+        environment: EnvTarget::Preview,
+        server: made.id.clone(),
+        memory_mb: 256,
+        placed_at: world.clock.now(),
+    };
+    block_on(world.servers.place(previews)).unwrap();
+    let _leaving = world.booked_off(&made.id, MoveCause::Autoscaler, 512);
+    let entry = world.tick().expect("it acts");
+    let (what, made) = ("its apps move to the team's other servers, one at a time", made.id);
+    assert_eq!((entry.what, entry.done), (format!("draining {made} to remove it: {what}"), true));
+    assert!(entry.why.ends_with("below 30%"), "{}", entry.why);
+    assert_eq!(world.standing(&made), Standing::Draining);
+    assert_eq!(block_on(world.servers.moving()).unwrap().len(), 1, "nothing more is booked yet");
+}
+
+/// `StepToldMC.must-fail-split.cfg`: `server` stands as it did while the log cannot say that the autoscaler drains or keeps
+/// it, and the next look does it and says `what`, once.
+fn stands_so_only_once_told(world: &World, server: &ServerId, to: Standing, what: &str) {
+    let from = world.standing(server);
+    world.activity.refuse_for(&world.team);
+    let looked = world.look(|_| Some(&world.cloud));
+    assert!(looked.wrote.is_empty() && looked.failed.len() == 1, "{looked:?}");
+    assert_eq!(world.standing(server), from);
+    world.activity.refuse_for(&TeamId::parse("team_other").unwrap());
+    assert_eq!(world.tick().expect("the next look does it").what, what);
+    assert_eq!(world.standing(server), to);
+    let log = block_on(world.activity.recent(&world.team, 20)).unwrap();
+    assert_eq!(log.iter().filter(|e| e.what == what).count(), 1, "{log:?}");
+}
+
+#[test]
+fn drains_an_empty_server_only_where_the_log_can_say_so() {
+    let world = World::new(4096, "2", ScalingMode::On);
+    let made = world.made_and_called_in(4096).id;
+    let what = format!("draining {made}, which runs no apps, to remove it");
+    stands_so_only_once_told(&world, &made, Standing::Draining, &what);
+}
+
+#[test]
+fn keeps_a_server_it_was_removing_only_where_the_log_can_say_so() {
+    let world = World::new(4096, "2", ScalingMode::On);
+    let made = world.made_running_an_app().id;
+    let _leaving = world.drained_by(&made, MoveCause::Autoscaler);
+    world.place("prj_9", 4000);
+    let what = format!("kept {made}, which was being removed");
+    stands_so_only_once_told(&world, &made, Standing::Active, &what);
 }
 
 /// The server an app moved off forwards to it until the move is over: it is not destroyed before (decision 0071).

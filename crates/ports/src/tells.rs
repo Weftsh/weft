@@ -7,7 +7,7 @@
 use std::future::Future;
 
 use weft_domain::abuse::Takedown;
-use weft_domain::{Activity, Check, ProjectId, Rollout, ServerId, Timestamp, UptimeChange};
+use weft_domain::{Activity, Check, ProjectId, Rollout, ServerId, Standing, Timestamp, UptimeChange};
 
 use crate::{
     AbuseStore, AbuseStoreError, RolloutStore, RolloutStoreError, ServerStoreError, UptimeStore,
@@ -69,6 +69,10 @@ pub struct EndOf {
 ///   was told nothing and the server is not retired, whatever its agent has done since.
 /// - `came_back` clears `offline_since` only if it is `since`, the call the word counts from, and the agent has called
 ///   after `cutoff` and after it.
+///
+/// And what each server's standing becomes, with the word that says so (`specs/tla/StepTold.tla`): `stand_telling` takes
+/// what `ServerStore::stand` takes, changes what it changes by the same rules, spreads included, and writes the word in
+/// that step. A server that was not to stand so tells nobody.
 pub trait TellsOfServers<A: ?Sized>: Send + Sync {
     fn went_offline(
         &self,
@@ -92,6 +96,16 @@ pub trait TellsOfServers<A: ?Sized>: Send + Sync {
         server: &ServerId,
         since: Timestamp,
         cutoff: Timestamp,
+        word: &Word,
+    ) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
+
+    fn stand_telling(
+        &self,
+        activity: &A,
+        server: &ServerId,
+        from: Standing,
+        to: Standing,
+        autoscaler: bool,
         word: &Word,
     ) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
 }
