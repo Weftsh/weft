@@ -8,14 +8,23 @@
 /// How a language writes its comments and its strings.
 struct Marks {
     line: &'static str,
-    /// Whether `/* … */` is a comment too, and one may stand in another.
-    blocks: bool,
+    blocks: Blocks,
     /// Each character that opens and closes a string, and what may stand in one.
     quotes: &'static [Quote],
     /// Whether a comment starts only after a space or at the start of a line, as YAML's `#` does.
     apart: bool,
     /// Whether a backslash takes the next character with it outside strings, as in a regular expression.
     escapes: bool,
+}
+
+/// What a reader makes of `/* … */`.
+enum Blocks {
+    /// It is text like any other.
+    Stay,
+    /// It is a comment, and one may stand in another.
+    Nest,
+    /// It is a comment where nothing else can be meant (`clear_block_end`), and else stays.
+    WhereClear,
 }
 
 struct Quote {
@@ -29,7 +38,7 @@ struct Quote {
 /// which only a parser tells from a comment, and one taken for a comment hides every line up to the next `*/`.
 const TYPESCRIPT: Marks = Marks {
     line: "//",
-    blocks: false,
+    blocks: Blocks::Stay,
     quotes: &[
         Quote { mark: '"', escapes: true, spans: false },
         Quote { mark: '\'', escapes: true, spans: false },
@@ -39,10 +48,13 @@ const TYPESCRIPT: Marks = Marks {
     escapes: true,
 };
 
+/// For a check that refuses what it cannot read, and so may not read a comment as code.
+const TYPESCRIPT_CODE: Marks = Marks { blocks: Blocks::WhereClear, ..TYPESCRIPT };
+
 /// Postgres's: block comments nest, and a doubled quote closes a string and opens the next, which comes to the same.
 const SQL: Marks = Marks {
     line: "--",
-    blocks: true,
+    blocks: Blocks::Nest,
     quotes: &[
         Quote { mark: '\'', escapes: false, spans: true },
         Quote { mark: '"', escapes: false, spans: true },
@@ -52,7 +64,8 @@ const SQL: Marks = Marks {
 };
 
 /// YAML's and a shell's: a `#` inside a word (`a#b`) is part of it.
-const HASH: Marks = Marks { line: "#", blocks: false, quotes: HASH_QUOTES, apart: true, escapes: false };
+const HASH: Marks =
+    Marks { line: "#", blocks: Blocks::Stay, quotes: HASH_QUOTES, apart: true, escapes: false };
 
 /// A `#` outside a string is always a comment, with a space before it (`[dependencies] # a`) or none.
 const TOML: Marks = Marks { apart: false, ..HASH };
@@ -64,6 +77,11 @@ const HASH_QUOTES: &[Quote] =
 /// own text (`https://`) is none.
 pub(crate) fn strip_ts_comments(text: &str) -> String {
     strip(text, &TYPESCRIPT)
+}
+
+/// The same without its `/* … */` comments too, but for one that may be none: that stays, and nothing after it is hidden.
+pub(crate) fn strip_all_ts_comments(text: &str) -> String {
+    strip(text, &TYPESCRIPT_CODE)
 }
 
 /// SQL without its `--` and nested `/* … */` comments.
@@ -89,7 +107,11 @@ fn strip(text: &str, marks: &Marks) -> String {
         let kept = if rest.starts_with(marks.line) && opens_a_comment(before, marks) {
             rest = rest.find('\n').and_then(|end| rest.get(end..)).unwrap_or_default();
             continue;
-        } else if let Some(end) = marks.blocks.then(|| block_end(rest)).flatten() {
+        } else if let Some(end) = match marks.blocks {
+            Blocks::Stay => None,
+            Blocks::Nest => block_end(rest),
+            Blocks::WhereClear => clear_block_end(before, rest),
+        } {
             let gone = rest.get(..end).unwrap_or_default();
             // What stood either side of it stays apart.
             out.push(' ');
@@ -133,6 +155,14 @@ fn block_end(text: &str) -> Option<usize> {
         }
     }
     Some(at)
+}
+
+/// Where the block comment `text` starts with ends, when it is surely one. A `/*` inside a word or a class (`api/*`,
+/// `/[/*]/`) is none, and one with another `/*` before the next `*/` may be a page's own text (`Disallow: /*`).
+fn clear_block_end(before: char, text: &str) -> Option<usize> {
+    let (inside, _) = text.strip_prefix("/*")?.split_once("*/")?;
+    let clear = (before.is_whitespace() || "({,;".contains(before)) && !inside.contains("/*");
+    clear.then_some("/*".len() + inside.len() + "*/".len())
 }
 
 /// Where the string `text` starts with ends, its closing quote counted.

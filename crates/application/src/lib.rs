@@ -116,6 +116,7 @@ mod only_builds;
 pub mod pinned;
 pub mod placing;
 pub mod pool;
+mod pool_grown;
 pub mod pool_load;
 mod prebuilds;
 pub mod preview_comments;

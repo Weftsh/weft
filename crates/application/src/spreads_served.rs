@@ -12,13 +12,14 @@ use std::time::Duration;
 use weft_domain::host_tls::MAX_TLS_HOSTS;
 use weft_domain::moves::led::lacking;
 use weft_domain::{
-    Awake, EnvTarget, OurDomains, Project, ProjectId, RevisionId, ServerApps, ServerTls, Spread, SpreadEvent,
-    SpreadPhase,
+    Awake, EnvTarget, OurDomains, Project, ProjectId, RevisionId, ServerApp, ServerApps, ServerTls, Spread,
+    SpreadEvent, SpreadPhase,
 };
 use weft_ports::{
     DeploymentStore, DeploymentStoreError, DomainStore, ServerStore, ServerStoreError, SpreadStore,
 };
 
+use crate::deployments::{alias_beside, say_unread};
 use crate::moves_led::names_of;
 use crate::moving::MoveError;
 
@@ -87,18 +88,21 @@ where
 
     /// Takes what a server has just `said`: each of the spreads `starting` there whose production's current revision it
     /// says runs, and which lacks no certificate its home has, is made serving. The projects it made serving; a word of
-    /// another revision, or of one waking or frozen, makes none.
+    /// another revision, or of one waking or frozen, makes none, nor does one of an app whose production does not read back:
+    /// a later word does.
     pub async fn said(&self, said: Said<'_>, starting: &[Spread]) -> Result<Vec<ProjectId>, ServedError> {
         let mut served = Vec::new();
         for spread in starting {
-            let alias = self.deployments.alias(&spread.project).await?;
+            let runs = |app: &&ServerApp| app.project == spread.project && app.awake == Awake::Running;
+            let running = said.word.apps.iter().filter(runs);
+            let running: Vec<_> = running.filter_map(|app| RevisionId::parse(&app.revision).ok()).collect();
+            let Some(first) = running.first() else { continue };
+            let Some(alias) = alias_beside(self.deployments, &spread.project, first).await? else {
+                say_unread(&spread.project, "whether its spread runs what it serves");
+                continue;
+            };
             let Some(current) = alias.current() else { continue };
-            let runs = said.word.apps.iter().any(|app| {
-                app.project == spread.project
-                    && app.revision == current.as_str()
-                    && app.awake == Awake::Running
-            });
-            if runs
+            if running.contains(current)
                 && !self.lacks_a_certificate(said, spread, current).await?
                 && self.servers.advance_spread(&spread.project, &spread.server, SpreadEvent::Serve).await?
             {

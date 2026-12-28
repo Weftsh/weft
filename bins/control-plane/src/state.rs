@@ -190,8 +190,8 @@ pub struct Parts<S: Stores> {
     pub(crate) challenges_published: Arc<tokio::sync::watch::Sender<weft_domain::Challenges>>,
     /// What the database's connections allow, and what its failures are (decision 0244).
     pub(crate) database: crate::database_settings::Database,
-    /// The apps failed servers hold for want of a server, as the last failover pass left them (decision 0177).
-    pub(crate) stranded: Arc<crate::stranded::Stranded>,
+    /// The apps that wait for a server, as the last passes of the loops that find them left them.
+    pub(crate) without_server: Arc<crate::still_short::WithoutServer>,
 }
 
 impl<S: Stores> AppState<S> {
@@ -281,7 +281,7 @@ impl<S: Stores> AppState<S> {
             preview_wildcard: config.preview_wildcard,
             challenges_published: Arc::new(tokio::sync::watch::Sender::new(weft_domain::Challenges::new())),
             database: crate::database_settings::Database::default(),
-            stranded: Arc::default(),
+            without_server: Arc::default(),
         }))
     }
 }

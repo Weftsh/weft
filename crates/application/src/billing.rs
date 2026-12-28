@@ -148,19 +148,20 @@ where
         Ok(servers.iter().filter(|s| s.standing != Standing::Retired).count() as u64)
     }
 
-    /// The team's apps that are live.
+    /// The team's apps that are live, without those of which that is not known, as a row does not read back.
     pub(crate) async fn live_apps(&self, team: &TeamId) -> Result<Vec<BranchApp>, PlanError> {
         let projects = self.projects.list(team).await.map_err(unavailable)?;
-        LiveApps::of(self.deployments, &projects).await?.known()
+        Ok(LiveApps::of(self.deployments, &projects).await?.for_sure())
     }
 
-    /// Whether one of the team's apps is live.
+    /// Whether one of the team's apps is live, as far as that reads back.
     pub async fn first_app_live(&self, team: &TeamId) -> Result<bool, PlanError> {
         Ok(!self.live_apps(team).await?.is_empty())
     }
 
     /// Whether the team may start a new build: no card until its first app is live (decision 0087). One that may is
-    /// judged again before it is built and before it is live (`free_gate.rs`).
+    /// judged again before it is built and before it is live (`free_gate.rs`), and waits there while whether one is live hangs
+    /// on a row that does not read back.
     pub async fn may_build(&self, team: &TeamId) -> Result<(), PlanError> {
         let standing = self.billing(team).await?.standing;
         if standing.is_on() {

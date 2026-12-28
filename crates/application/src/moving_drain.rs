@@ -105,10 +105,7 @@ where
 /// booked, and may not say what it said before: that refuses the drain no more. It waits, as at every later turn
 /// (`drain_on`), and whoever asked for it is told that it stands.
 fn waits_for_the_bucket(unbooked: MoveError) -> Result<Option<Move>, MoveError> {
-    match unbooked {
-        MoveError::BucketUnread | MoveError::BuildsNotInBucket { .. } => Ok(None),
-        unbooked => Err(unbooked),
-    }
+    if unbooked.holds_up_a_drain() { Ok(None) } else { Err(unbooked) }
 }
 
 /// Whether an app is leaving `server` for more memory, and does not run on its target yet.

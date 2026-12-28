@@ -11,7 +11,9 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use weft_application::moves_due::{drains, may_end};
-use weft_application::{DeploysWait, FiguresOwed, LedBy, MovesLook, Unrouted, short_of_memory, unrouted_of};
+use weft_application::{
+    DeploysWait, FiguresOwed, LedBy, MovesLook, StillShort, Unrouted, short_of_memory, unrouted_of,
+};
 use weft_domain::{Move, ProjectId, ServerRecord, Spread, TeamId, Timestamp, failover};
 use weft_ports::{AbuseStore, JobQueue, MoveStore, ProjectStore, ServerStore, SpreadStore};
 
@@ -24,7 +26,8 @@ pub const EVERY: Duration = Duration::from_secs(30);
 /// The figures owed (`settle_figures`), then every team with a move in flight, a server draining, a spread or something
 /// else due, of which those with something due take a turn: whether that changed something of the team, or why it could
 /// not take its turn. One team's failure never keeps the others from theirs. A move booked, led, cancelled or ended
-/// changes routing tables: that team's held claims look again at once.
+/// changes routing tables: that team's held claims look again at once. The apps that stay short of memory are kept for the
+/// autoscaler, which adds a server for those that one helps.
 pub async fn step_every_team<S: Stores>(state: &AppState<S>) -> Vec<(TeamId, Result<bool, String>)> {
     turns(state, LedBy::Anything).await
 }
@@ -40,18 +43,23 @@ async fn turns<S: Stores>(state: &AppState<S>, by: LedBy) -> Vec<(TeamId, Result
             return done;
         }
     };
+    let mut still_short = BTreeMap::new();
     for team in teams {
         if !due.contains(&team) {
             done.push((team, Ok(false)));
             continue;
         }
         let short = short.get(&team).map_or(&[][..], Vec::as_slice);
-        let outcome = step_team(state, &team, names_published, by, short).await;
+        let outcome = step_team(state, &team, names_published, by, short).await.map(|(changed, left)| {
+            still_short.insert(team.clone(), left);
+            changed
+        });
         if outcome == Ok(true) {
             state.changes.announce(Some(&team)).await;
         }
         done.push((team, outcome));
     }
+    state.without_server.still_short.keep(still_short);
     done
 }
 
@@ -77,14 +85,15 @@ async fn settle_figures<S: Stores>(state: &AppState<S>) -> Vec<(TeamId, Result<b
 
 /// One team's turn. The spreads and moves no agent sees go first, so a server they leave free books its next app in the
 /// same turn. The drains come before the apps with too little memory, since a server takes part in one move at a time:
-/// `short` are the projects of those, as the look found them, and only says whose deploys to ask about.
+/// `short` are the projects of those, as the look found them, and only says whose deploys to ask about. Whether it changed
+/// something, and the apps it leaves short.
 async fn step_team<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
     names_published: bool,
     by: LedBy,
     short: &[ProjectId],
-) -> Result<bool, String> {
+) -> Result<(bool, Vec<StillShort>), String> {
     // First, so that a move led now is seen as led by the rest of the turn.
     let led = lead_moves(state, team, None, by).await.map_err(|failure| failure.message().to_owned())?;
     let kept = state.kept_builds(team);
@@ -96,7 +105,7 @@ async fn step_team<S: Stores>(
     let stepped = moving.step(names_published, &builds).await.map_err(|e| e.to_string())?;
     let deploys = DeploysWait { jobs: &*state.jobs, builds: &builds, abuse: &*state.reports };
     let room = moving.make_room(short, deploys).await.map_err(|e| e.to_string())?;
-    Ok(stepped || room.booked || led || carried || ended)
+    Ok((stepped || room.booked || led || carried || ended, room.still_short))
 }
 
 /// What one look at every team found.

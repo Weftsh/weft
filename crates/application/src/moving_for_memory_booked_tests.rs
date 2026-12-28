@@ -111,6 +111,10 @@ impl Waits {
     }
 
     fn room_made(&self, ids: &impl Ids) -> RoomMade {
+        self.tries_to_make_room(ids).unwrap()
+    }
+
+    fn tries_to_make_room(&self, ids: &impl Ids) -> Result<RoomMade, MoveError> {
         let world = &self.world;
         let asked: Vec<_> =
             block_on(world.projects.list(&world.team)).unwrap().into_iter().map(|p| p.id).collect();
@@ -118,7 +122,7 @@ impl Waits {
         let deploys = DeploysWait { jobs: &self.jobs, builds: &builds, abuse: &self.abuse };
         let Moving { team, servers, projects, activity, domains, published, clock, .. } = world.moving();
         let moving = Moving { team, servers, projects, activity, domains, published, ids, clock };
-        block_on(moving.make_room(&asked, deploys)).unwrap()
+        block_on(moving.make_room(&asked, deploys))
     }
 
     /// One turn of the loop, half a minute after the last, with every server calling in: whether it booked a move for memory.

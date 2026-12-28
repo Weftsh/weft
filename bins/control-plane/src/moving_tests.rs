@@ -337,7 +337,9 @@ fn a_team_the_look_passes_over_has_nothing_a_turn_would_do() {
                 }
                 let before = rows(&state).await;
                 prop_assert_eq!(
-                    step_team(&state, team, world.2, LedBy::Anything, short).await,
+                    step_team(&state, team, world.2, LedBy::Anything, short)
+                        .await
+                        .map(|(changed, _)| changed),
                     Ok(false),
                     "{}",
                     team
