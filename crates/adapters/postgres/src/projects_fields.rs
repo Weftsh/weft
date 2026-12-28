@@ -1,8 +1,16 @@
-//! How a project's freeze, memory, build settings and access grantees are kept in the projects table.
+//! How a project's freeze, memory, build settings, access grantees and stop are kept in the projects table.
 
-use sqlx::PgConnection;
-use weft_domain::{AccessPolicy, FreezeAfter, Grantee, MemoryFigure, ProjectBuild, ProjectId, RootDirectory};
-use weft_ports::Settings;
+use sqlx::postgres::PgArguments;
+use sqlx::query::Query;
+use sqlx::{PgConnection, Postgres};
+use weft_domain::{
+    AccessPolicy, FreezeAfter, Grantee, MemoryFigure, ProjectBuild, ProjectId, RevisionId, RootDirectory,
+    ServerId, Stop, Timestamp,
+};
+use weft_ports::{ProjectStoreError, Settings};
+
+use crate::rows::Columns;
+use crate::{PgStores, timestamp};
 
 /// When an environment freezes, as kept: a week of minutes fits an `integer` many times over.
 pub(crate) fn stored(after: FreezeAfter) -> Option<i32> {
@@ -97,4 +105,56 @@ pub(crate) async fn keep(
             .await?;
     }
     Ok(())
+}
+
+/// Where a stop names a server or a person in words this release cannot read. As a server it is waited for, and none
+/// has it as its id, so nobody is told that nothing of the project runs any more while that is not known.
+const UNREAD: &str = "cannot-be-read";
+
+/// That a project is stopped, from its row. Only a row that says it is not is one that runs: whatever else this release
+/// cannot read of a stop, the project is stopped, and `start` ends that.
+pub(crate) fn stopped<R: Columns>(row: &R) -> Option<Stop> {
+    let at = match row.column::<Option<i64>>("stopped_at") {
+        Ok(at) => timestamp(at?),
+        Err(_) => Timestamp::from_millis(0),
+    };
+    let text = |name: &str| row.column::<Option<String>>(name).ok().flatten();
+    let waits = row.column::<Vec<String>>("stop_waits").unwrap_or_else(|_| vec![UNREAD.to_owned()]);
+    Some(Stop {
+        number: row.column::<i64>("stops").ok().and_then(|number| u64::try_from(number).ok()).unwrap_or(0),
+        by: text("stopped_by").unwrap_or_else(|| UNREAD.to_owned()),
+        at,
+        starts_with: text("stop_starts_with").and_then(|revision| RevisionId::parse(&revision).ok()),
+        waits: waits
+            .iter()
+            .filter_map(|server| ServerId::parse(server).or_else(|_| ServerId::parse(UNREAD)).ok())
+            .collect(),
+    })
+}
+
+/// What ends a stop. How many there were, `stops`, stays.
+macro_rules! start {
+    () => {
+        "UPDATE projects SET stopped_at = NULL, stopped_by = NULL, stop_starts_with = NULL, stop_waits = '{}' \
+         WHERE id = $1 AND stopped_at IS NOT NULL"
+    };
+}
+
+pub(crate) const START: &str = start!();
+
+pub(crate) const STARTED_BY: &str = concat!(start!(), " AND stop_starts_with = $2");
+
+pub(crate) const STARTS_WITH: &str = "UPDATE projects SET stop_starts_with = $2 \
+     WHERE id = $1 AND stopped_at IS NOT NULL AND stop_starts_with IS DISTINCT FROM $2";
+
+pub(crate) const ENDED_ON: &str = "UPDATE projects SET stop_waits = array_remove(stop_waits, $2) \
+     WHERE id = $1 AND stopped_at IS NOT NULL AND stops = $3 AND $2 = ANY (stop_waits)";
+
+/// Whether `write`, one of those, changed the project's row.
+pub(crate) async fn changed(
+    write: Query<'_, Postgres, PgArguments>,
+    stores: &PgStores,
+) -> Result<bool, ProjectStoreError> {
+    let done = write.execute(&stores.pool).await.map_err(crate::projects::unavailable)?;
+    Ok(done.rows_affected() > 0)
 }

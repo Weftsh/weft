@@ -4,7 +4,7 @@ use std::future::Future;
 
 use weft_domain::{
     AccessPolicy, Firewall, FirewallChange, FirewallError, FreezePolicy, MemoryFigures, Project,
-    ProjectBuild, ProjectId, ProjectSlug, RepoRef, RootDirectory, TeamId,
+    ProjectBuild, ProjectId, ProjectSlug, RepoRef, RevisionId, RootDirectory, ServerId, TeamId,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -78,6 +78,9 @@ impl Settings {
 ///   repository may name it by (decision 0167), in place of any it had, and says whether the project exists.
 /// - `change_firewall` makes one change to the firewall the store holds for the project, in one step: two
 ///   changes at once both take effect, and neither takes it past its hundred rules (decision 0056).
+/// - `start`, `starts_with`, `started_by` and `ended_on` change the stop of a project that is stopped, each in one step
+///   that looks at the stop as it stands. Each says whether it changed anything, so never for a project that is not
+///   stopped, or that it does not have. How many stops there were is kept through a start.
 pub trait ProjectStore: Send + Sync {
     fn create(&self, project: Project) -> impl Future<Output = Result<(), ProjectStoreError>> + Send;
 
@@ -186,4 +189,29 @@ pub trait ProjectStore: Send + Sync {
         project: &ProjectId,
         change: FirewallChange,
     ) -> impl Future<Output = Result<FirewallChanged, ProjectStoreError>> + Send;
+
+    /// The project is not stopped any more.
+    fn start(&self, project: &ProjectId) -> impl Future<Output = Result<bool, ProjectStoreError>> + Send;
+
+    /// `revision` is the deploy that starts the project, in place of any earlier one; false also where it was already.
+    fn starts_with(
+        &self,
+        project: &ProjectId,
+        revision: &RevisionId,
+    ) -> impl Future<Output = Result<bool, ProjectStoreError>> + Send;
+
+    /// The project is not stopped any more, if `revision` is the deploy that starts it.
+    fn started_by(
+        &self,
+        project: &ProjectId,
+        revision: &RevisionId,
+    ) -> impl Future<Output = Result<bool, ProjectStoreError>> + Send;
+
+    /// Nothing of the project runs on `server` any more, said of the stop `number`: another stop still waits for it.
+    fn ended_on(
+        &self,
+        project: &ProjectId,
+        server: &ServerId,
+        number: u64,
+    ) -> impl Future<Output = Result<bool, ProjectStoreError>> + Send;
 }

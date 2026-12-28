@@ -2,7 +2,10 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use weft_domain::{FirewallChange, Project, ProjectId, ProjectSlug, RepoRef, RootDirectory, TeamId};
+use weft_domain::{
+    FirewallChange, Project, ProjectId, ProjectSlug, RepoRef, RevisionId, RootDirectory, ServerId, Stop,
+    TeamId,
+};
 use weft_ports::{FirewallChanged, ProjectStore, ProjectStoreError, Settings};
 
 use crate::lock;
@@ -186,9 +189,51 @@ impl ProjectStore for MemoryProjects {
             }
         })
     }
+
+    async fn start(&self, project: &ProjectId) -> Result<bool, ProjectStoreError> {
+        Ok(self.change_stop(project, |stopped| stopped.take().is_some()))
+    }
+
+    async fn starts_with(
+        &self,
+        project: &ProjectId,
+        revision: &RevisionId,
+    ) -> Result<bool, ProjectStoreError> {
+        Ok(self.change_stop(project, |stopped| {
+            stopped
+                .as_mut()
+                .is_some_and(|stop| stop.starts_with.replace(revision.clone()).as_ref() != Some(revision))
+        }))
+    }
+
+    async fn started_by(
+        &self,
+        project: &ProjectId,
+        revision: &RevisionId,
+    ) -> Result<bool, ProjectStoreError> {
+        Ok(self.change_stop(project, |stopped| {
+            stopped.take_if(|stop| stop.starts_with.as_ref() == Some(revision)).is_some()
+        }))
+    }
+
+    async fn ended_on(
+        &self,
+        project: &ProjectId,
+        server: &ServerId,
+        number: u64,
+    ) -> Result<bool, ProjectStoreError> {
+        Ok(self.change_stop(project, |stopped| {
+            stopped.as_mut().is_some_and(|stop| stop.number == number && stop.waits.remove(server))
+        }))
+    }
 }
 
 impl MemoryProjects {
+    /// What `change` says of the project's stop, made under the lock; false for a project it does not have.
+    fn change_stop(&self, project: &ProjectId, change: impl FnOnce(&mut Option<Stop>) -> bool) -> bool {
+        lock(&self.0).values_mut().find(|p| p.id == *project).is_some_and(|p| change(&mut p.stopped))
+    }
+
     /// Makes those reads fail (`true`), or work again (`false`).
     pub fn fail(&self, failing: bool) {
         self.1.store(failing, Ordering::SeqCst);

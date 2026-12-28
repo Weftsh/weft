@@ -12,6 +12,7 @@ use weft_ports::{FirewallChanged, ProjectStore, ProjectStoreError};
 pub use crate::project_memory::keeps_the_memory_a_projects_apps_get;
 pub use crate::project_settings::makes_each_change_to_the_settings_that_stand;
 use crate::project_settings::{with_access, with_build, with_freeze};
+pub use crate::project_stops::*;
 
 pub fn project(id: &str, team: &str, name: &str) -> Project {
     Project {
@@ -33,6 +34,7 @@ pub fn project(id: &str, team: &str, name: &str) -> Project {
         downtime_alert_delay_seconds: None,
         pause_alerts_during_deploy: None,
         imported_from: None,
+        stopped: None,
         build: Default::default(),
         created_at: Timestamp::from_millis(1),
     }
@@ -355,6 +357,9 @@ macro_rules! project_store_contract {
                 keeps_who_may_open_a_project, makes_each_change_to_the_settings_that_stand,
                 keeps_whether_branch_previews_deploy,
                 keeps_whether_auto_deploy_runs,
+                keeps_that_a_project_is_stopped, starts_a_stopped_project_and_no_other,
+                changes_no_stop_of_a_project_that_runs,
+                is_started_only_by_the_deploy_noted_last, waits_for_each_server_until_it_answers_this_stop,
                 keeps_whether_a_dockerfile_project_is_worker_only,
                 keeps_when_a_projects_apps_freeze, keeps_the_memory_a_projects_apps_get,
                 keeps_a_projects_build_settings,
@@ -380,6 +385,9 @@ macro_rules! project_store_contract {
                 keeps_who_may_open_a_project, makes_each_change_to_the_settings_that_stand,
                 keeps_whether_branch_previews_deploy,
                 keeps_whether_auto_deploy_runs,
+                keeps_that_a_project_is_stopped, starts_a_stopped_project_and_no_other,
+                changes_no_stop_of_a_project_that_runs,
+                is_started_only_by_the_deploy_noted_last, waits_for_each_server_until_it_answers_this_stop,
                 keeps_whether_a_dockerfile_project_is_worker_only,
                 keeps_when_a_projects_apps_freeze, keeps_the_memory_a_projects_apps_get,
                 keeps_a_projects_build_settings,
