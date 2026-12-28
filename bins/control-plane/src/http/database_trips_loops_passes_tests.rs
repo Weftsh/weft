@@ -61,7 +61,7 @@ impl UptimeProbe for Answers {
 /// A control plane with everything on, behind a relay, and its teams.
 pub(super) struct World {
     relay: Relay,
-    state: AppState<Postgres>,
+    pub(super) state: AppState<Postgres>,
     clock: Arc<ManualClock>,
     dns: MemoryDns,
     logins: &'static [&'static str],
@@ -285,7 +285,8 @@ async fn deploys_wait(teams: usize, short: bool) -> (World, String) {
     (world, url)
 }
 
-/// How many teams a pass over the moves takes a turn for, and how often it asks what waits.
+/// How many teams a pass over the moves takes a turn for, and how often it asks what waits: the look at every team once,
+/// and each turn once for its own team.
 async fn asks_what_waits(teams: usize, short: bool) -> (usize, usize) {
     let (world, _) = deploys_wait(teams, short).await;
     let made = world.count("moves").await;
@@ -295,10 +296,11 @@ async fn asks_what_waits(teams: usize, short: bool) -> (usize, usize) {
 }
 
 #[tokio::test]
-async fn a_pass_over_moves_asks_once_what_waits_and_only_where_an_app_has_too_little_memory() {
+async fn a_pass_over_moves_asks_what_waits_once_and_once_a_turn_and_only_where_an_app_has_too_little_memory()
+{
     let (enough, two, ten) =
         tokio::join!(asks_what_waits(2, false), asks_what_waits(2, true), asks_what_waits(10, true));
-    assert_eq!([enough, two, ten], [(0, 0), (2, 1), (10, 1)]);
+    assert_eq!([enough, two, ten], [(0, 0), (2, 1 + 2), (10, 1 + 10)]);
 }
 
 /// As where nothing else that is due can be told: each team with a move takes its turn, and no other.

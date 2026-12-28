@@ -3,6 +3,7 @@
 The stack and shop of flow 38, with its bypass token, from 02:27:57 to 02:28:00 UTC:
 
 ```sh
+source tools/e2e/env.sh
 H=$(host feature-who--shop.preview.weft.localhost)
 node signin.cjs http://$H/who octocat    # "octocat, checked, for 60 s"
 node signin.cjs http://$H/who monalisa   # the control plane's "Not allowed"

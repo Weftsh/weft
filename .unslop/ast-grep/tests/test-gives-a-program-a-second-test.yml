@@ -1,0 +1,29 @@
+id: test-gives-a-program-a-second
+valid:
+  - 'fn ends() { assert_eq!(saved(&script, dir.path(), cli::QUICK), LOGGED); }'
+  - 'fn ends() { status_within(&mut sh("exit 4"), LONG).unwrap(); }'
+  - 'fn ends() { output_within(&mut sh("exit 4"), Duration::from_secs(60)).unwrap(); }'
+  - 'fn stopped() { told_when_stopped(|limit| never_held("exec sleep 60", limit), |_| told.clone()); }'
+  - 'fn over() { drop(weft_os::wait_within(&mut pasta, Duration::ZERO)); }'
+  - 'fn waits() { std::thread::sleep(Duration::from_millis(20)); }'
+  - 'fn each() { let limit = Duration::from_millis(limit); }'
+  - 'fn gives_up() { let source = GitSource { within: Duration::from_secs(60), silence: Duration::from_secs(1), ..GitSource::new(base) }; }'
+  - 'fn stopped() { told_when_stopped(|within| fetched(GitSource { within, ..GitSource::new(&base) }), |_| told.clone()); }'
+  - 'fn ends() { assert_eq!(saved(&after(Duration::from_millis(20)), dir.path(), cli::QUICK), LOGGED); }'
+invalid:
+  # As #1603 found them.
+  - 'fn stopped() { saved_within(&mut checkpoint, dir.path(), Duration::from_millis(500)).unwrap_err() }'
+  - 'fn stopped() { let limit = Duration::from_millis(500); made_within(&mut restore, "runc", limit, || why(&[], &log)).unwrap_err() }'
+  - 'fn stopped() { made_within(&mut command, "runc", Duration::from_millis(500), said).unwrap_err() }'
+  - 'fn stopped() { let said = never_held(script, Duration::from_millis(500)); }'
+  # As the next one may be written.
+  - 'fn ends() { weft_os::output_at_most(&mut sh(script), std::time::Duration::from_secs(1), 10_000).unwrap(); }'
+  - 'fn a() { let said = saved(&script, dir.path(), Duration::from_millis(500)); }'
+  # In a macro's arguments.
+  - 'fn a() { assert_eq!(saved(&script, dir.path(), Duration::from_millis(500)), LOGGED); }'
+  - 'fn a() { assert_eq!(never_held("exec sleep 60", Duration::from_millis(500)), LOGGED); }'
+  - 'fn a() { assert!(weft_os::output_within(&mut sh(script), std::time::Duration::from_secs(1)).is_ok()); }'
+  # As #1606 found them.
+  - 'fn stopped() { let source = GitSource { within: std::time::Duration::from_secs(3), ..GitSource::new(base) }; }'
+  - 'fn stopped() { let source = GitSource { within: std::time::Duration::from_millis(300), ..GitSource::new(base) }; }'
+  - 'fn stopped() { let within = Duration::from_millis(200); }'

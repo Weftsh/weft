@@ -7,11 +7,11 @@ whatever headers it carries, never. A control plane on Postgres, one server's ag
 answers each connection's first request and closes it as the next arrives:
 
 ```sh
-curl -H 'Host: shop.weft.localhost' :18991/              # 200 "connection 6 read 0 bytes": kept in the router's pool
+curl -H 'Host: shop.weft.localhost' :18991/  # weft-bare-host: own control plane (#1554); 200 "connection 6 read 0 bytes": kept in the router's pool
 weft jobs enqueue shop --path /api/email --payload '{"to":"ada"}' --attempts 2
 weft jobs list shop      # "done, 1 of 2, answered 200" (the router before: "done, 2 of 2", 10 s later)
 cat app.log   # connection 6: POST /api/email attempt 1, closed unanswered; connection 7: the same, answered 200
-curl -X POST -H 'x-weft-job-id: bgj_forged' -d '{"to":"eve"}' -H 'Host: shop.weft.localhost' :18991/   # 502, once
+curl -X POST -H 'x-weft-job-id: bgj_forged' -d '{"to":"eve"}' -H 'Host: shop.weft.localhost' :18991/  # weft-bare-host: own control plane (#1554); 502, once
 ```
 
 Last run 12 December 2026: see below.

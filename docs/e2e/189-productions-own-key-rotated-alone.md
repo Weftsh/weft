@@ -8,10 +8,10 @@ which queues a job with its own key at `/queue` and says which key each delivery
 
 ```sh
 weft app-key show shop                     # "... was never rotated. Production holds the key now in use."
-curl -H 'Host: shop.weft.localhost' :18980/queue        # 200; its delivery: "own key"
+curl -H 'Host: shop.weft.localhost' :18980/queue  # weft-bare-host: own control plane (#1554); 200; its delivery: "own key"
 weft app-key rotate shop                   # "... the old key is refused from now on ... Deploying production again (...)"
 curl -H "Authorization: Bearer <the old key>" -d '{"path":"/api/email"}' $CP/v1/projects/shop/jobs   # 401
-curl -H 'Host: shop.weft.localhost' :18980/queue        # the new deploy: 200, its delivery "own key"
+curl -H 'Host: shop.weft.localhost' :18980/queue  # weft-bare-host: own control plane (#1554); the new deploy: 200, its delivery "own key"
 weft jobs enqueue shop --path /api/queued-before --delay 20; weft app-key rotate shop   # delivered after, own key
 weft rollback shop; weft app-key show shop # "Production holds a key rotated since, which is refused ..."; /queue 401
 WEFT_TOKEN=<a previews token> weft app-key rotate shop  # exit 4; the app's own key on either route: 403

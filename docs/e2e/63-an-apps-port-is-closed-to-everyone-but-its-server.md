@@ -11,7 +11,7 @@ weft --json servers connect 127.0.0.1                               # srv_2han31
 weft servers install-script srv_2han31bha3dh88rv | PATH=$STAND_IN:$PATH bash
 nft list table inet weft
 weft projects create web --repo acme/web && weft deploy web
-curl -H 'Host: web.weft.localhost' http://192.0.2.2/hi               # the router, at the server's own address
+curl -H 'Host: web.weft.localhost' http://192.0.2.2/hi  # weft-bare-host: own control plane (#1554); the router, at the server's own address
 curl -m 3 http://192.0.2.2:26741/hi                                  # the app, around the router
 curl http://127.0.0.1:26741/hi                                       # the app, as the router asks it
 nft delete table inet weft; curl -m 3 http://192.0.2.2:26741/hi      # the rules taken off by hand

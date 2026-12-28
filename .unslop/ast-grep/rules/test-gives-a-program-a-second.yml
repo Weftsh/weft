@@ -1,0 +1,51 @@
+id: test-gives-a-program-a-second
+language: Rust
+severity: error
+message: A test gives a program a second or less, or git less than a minute, which a busy machine uses up before the program has printed or ended
+note: |
+  CI on main was red for a script that ends by itself and had not within 500 ms (#1603): it was told as one that was stopped.
+  One that ends by itself is given a minute, which costs nothing as it ends. One that is to be stopped goes through
+  `weft_testkit::told_when_stopped`, which gives it half a second, and more where it had not printed yet. What `within`
+  names, git's limit, is held to a whole minute: three seconds went on starting git and asking its host (#1606).
+files:
+  - bins/agent/src/**/*.rs
+  - crates/adapters/buildah/src/**/*.rs
+  - crates/adapters/git/src/**/*.rs
+  - crates/adapters/process/src/**/*.rs
+  - crates/adapters/runc/src/**/*.rs
+  - crates/os/src/**/*.rs
+utils:
+  a-second-or-less:
+    regex: '^(\w+::)*(from_(micros|nanos)\([^()]*\)|from_millis\((\d{1,3}|1_?000)\)|from_secs\([01]\)|from_secs_f(32|64)\((0?\.\d+|1\.0*)\))$'
+  less-than-a-minute:
+    regex: '^(\w+::)*(from_(micros|nanos)\([^()]*\)|from_millis\([1-5]?\d(_?\d{3}|\d{0,2})\)|from_secs\([1-5]?\d\)|from_secs_f(32|64)\(([1-5]?\d)?\.\d*\))$'
+rule:
+  any:
+    - kind: call_expression
+      all:
+        - has: { field: function, regex: '(^|::)(\w+_within|output_at_most|never_held|saved)$' }
+        - has: { field: arguments, has: { matches: a-second-or-less } }
+    # The same limit under a name.
+    - kind: let_declaration
+      all:
+        - has: { field: pattern, regex: ^limit$ }
+        - has: { field: value, matches: a-second-or-less }
+    # In a macro's arguments a call is bare tokens: a name, then its brackets with the limit among them.
+    - kind: token_tree
+      follows: { kind: identifier, regex: '^(\w+_within|output_at_most|never_held|saved)$' }
+      has:
+        kind: token_tree
+        any:
+          - { regex: '^\((\d{1,3}|1_?000)\)$', follows: { kind: identifier, regex: ^from_millis$ } }
+          - { regex: '^\([01]\)$', follows: { kind: identifier, regex: ^from_secs$ } }
+          - { regex: '^\((0?\.\d+|1\.0*)\)$', follows: { kind: identifier, regex: '^from_secs_f(32|64)$' } }
+          - follows: { kind: identifier, regex: '^from_(micros|nanos)$' }
+    # The limit `GitSource` is given.
+    - kind: field_initializer
+      all:
+        - has: { field: field, regex: ^within$ }
+        - has: { field: value, matches: less-than-a-minute }
+    - kind: let_declaration
+      all:
+        - has: { field: pattern, regex: ^within$ }
+        - has: { field: value, matches: less-than-a-minute }

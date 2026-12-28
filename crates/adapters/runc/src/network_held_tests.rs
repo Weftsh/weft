@@ -1,5 +1,7 @@
 //! What is said of a pasta that makes no network, with `sh` in its place.
 
+use weft_testkit::told_when_stopped;
+
 use super::*;
 
 /// What `held` says of `script`, run as pasta is and given `limit`. A `sleep` it starts would be the holder, so a
@@ -18,11 +20,14 @@ fn never_held(script: &str, limit: Duration) -> String {
 fn a_network_not_made_in_time_is_told_with_what_pasta_had_said() {
     let script =
         "echo 'Failed to open /dev/net/tun' >&2; echo 'Failed to set up tap device' >&2; exec sleep 60";
-    let said = never_held(script, Duration::from_millis(500));
     let lines = "Failed to open /dev/net/tun\nFailed to set up tap device";
     // What failed is its last line too, the only one a list of failures shows.
-    assert_eq!(said, format!("pasta never made its network: {lines}\npasta never made its network"));
-    assert_eq!(never_held("exec sleep 60", Duration::from_millis(500)), "pasta never made its network");
+    let told = format!("pasta never made its network: {lines}\npasta never made its network");
+    told_when_stopped(|limit| never_held(script, limit), |_| told.clone());
+    told_when_stopped(
+        |limit| never_held("exec sleep 60", limit),
+        |_| "pasta never made its network".to_owned(),
+    );
 }
 
 #[test]

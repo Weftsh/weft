@@ -19,7 +19,7 @@ CMD ["node", "server.js"]
 weft projects create box --repo acme/box
 weft env set box GREETING "hello from a build variable"
 weft deploy box; weft deployments logs box <its id>
-r(){ curl -s -H "Host: box.weft.localhost" "http://127.0.0.1:8090$1"; }
+r(){ curl -s -H "Host: box.weft.localhost" "http://127.0.0.1:8090$1"; }  # weft-bare-host: own control plane (#1554)
 r /hello; r /reach                   # /reach: whether 127.0.0.1:4790, the control plane, answers from inside
 weft deploy box                      # again, with requests every 50 ms through the router
 weft projects update box --freeze-production 1    # then wait, then r /woken

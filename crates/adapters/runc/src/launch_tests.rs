@@ -1,35 +1,35 @@
 //! What is said of an engine that was stopped at its limit, with `sh` in the engine's place.
 
-use std::path::Path;
-
-use weft_testkit::TempDir;
+use weft_testkit::{TempDir, told_when_stopped};
 
 use super::*;
 
-/// Runs `script` as an engine is run, printing to `log`, for half a second at most.
-fn stopped(script: &str, log: &Path, said: impl FnOnce() -> String) -> String {
-    let log = File::options().create(true).append(true).open(log).unwrap();
-    let mut command = Command::new("sh");
-    command.args(["-c", script]).stdin(Stdio::null()).stdout(log.try_clone().unwrap()).stderr(log);
-    made_within(&mut command, "runc", Duration::from_millis(500), said).unwrap_err()
+/// Holds what is told of `script`, run as an engine is and stopped at its limit, to what `told` makes of the line that
+/// says so.
+fn stopped(script: &str, told: impl Fn(&str) -> String) {
+    let dir = TempDir::new("runc-launch-stopped");
+    let path = dir.path().join("log");
+    told_when_stopped(
+        |limit| {
+            let log = File::create(&path).unwrap();
+            let mut command = Command::new("sh");
+            command.args(["-c", script]).stdin(Stdio::null()).stdout(log.try_clone().unwrap()).stderr(log);
+            made_within(&mut command, "runc", limit, || output::tail(&path)).unwrap_err()
+        },
+        |limit| told(&format!("sh had not ended after {limit}, and was stopped")),
+    );
 }
-
-const STOPPED: &str = "sh had not ended after 500 ms, and was stopped";
 
 #[test]
 fn a_start_stopped_at_its_limit_is_told_with_the_end_of_the_output() {
-    let dir = TempDir::new("runc-launch-stopped");
-    let log = dir.path().join("log");
-    let why =
-        stopped("echo mounting; echo waiting for the cgroup >&2; sleep 60", &log, || output::tail(&log));
-    assert_eq!(why, format!("cannot run runc: {STOPPED}\nmounting\nwaiting for the cgroup\n{STOPPED}"));
+    stopped("echo mounting; echo waiting for the cgroup >&2; sleep 60", |only| {
+        format!("cannot run runc: {only}\nmounting\nwaiting for the cgroup\n{only}")
+    });
 }
 
 #[test]
 fn a_start_stopped_at_its_limit_that_printed_nothing_says_only_that() {
-    let dir = TempDir::new("runc-launch-quiet");
-    let log = dir.path().join("log");
-    assert_eq!(stopped("sleep 60", &log, || output::tail(&log)), format!("cannot run runc: {STOPPED}"));
+    stopped("sleep 60", |only| format!("cannot run runc: {only}"));
 }
 
 /// One that never ran printed nothing: what an earlier one left in the file is not its own.

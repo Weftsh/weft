@@ -21,7 +21,7 @@ $W deploy shop && $W deploy digest
 $W deployments list shop; $W deployments list digest
 # three minutes later
 $W logs shop; $W logs digest
-curl --noproxy '*' -H 'Host: shop.weft.localhost' http://127.0.0.1:8091/after-crons
+curl --noproxy '*' -H 'Host: shop.weft.localhost' http://127.0.0.1:8091/after-crons  # weft-bare-host: own control plane (#1554)
 # the agent stopped while a cron ran, then started again
 ```
 

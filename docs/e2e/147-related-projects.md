@@ -10,6 +10,7 @@ acme/relweb (`/tmp/weft-e2e/work/relweb`, made by hand for this run) depends on 
 then and now, and the variable itself. Its `feature` and `other` branches are its `main`.
 
 ```sh
+source tools/e2e/env.sh
 $W projects create relweb --repo acme/relweb && $W deploy relweb && ready relweb   # warns of prj_nowhere
 r relweb.weft.localhost /                       # front at https://front.weft.localhost, at build and run time
 $W deploy relweb --branch feature && ready relweb   # front has a preview of feature
