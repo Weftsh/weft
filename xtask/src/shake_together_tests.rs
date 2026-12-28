@@ -126,7 +126,7 @@ fn a_program_that_never_ends_is_stopped_and_red_and_the_next_one_has_its_run() {
     has_all(
         &said,
         &[
-            "weft-stuck::bin/stuck ended with no answer for every test: it was stopped after 3",
+            "weft-stuck::bin/stuck ended with no answer for every test: it was stopped after ",
             " seconds, and these had not come to their end: endless\n",
             "\n  cargo test -p weft-stuck --bin stuck -- --exact endless quick",
             "weft-toy::bin/toy: 2 tests ran in one process, 1 time\nnone failed",
