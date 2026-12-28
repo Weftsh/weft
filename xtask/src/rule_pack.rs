@@ -23,6 +23,8 @@ mod macros;
 use macros::Opened;
 #[path = "rule_pack_spellings.rs"]
 mod spellings;
+#[path = "rule_pack_yaml.rs"]
+mod yaml;
 
 /// The one package CI installs ast-grep with, at the release the rules are written for.
 const REQUIREMENTS: &str = ".unslop/requirements.txt";
@@ -256,7 +258,8 @@ fn places(root: &Path) -> Result {
     let mut wrong = Vec::new();
     for rule in stems(&root.join(RULES))? {
         let file = format!("{RULES}/{rule}.yml");
-        for (line, write) in counts_comments(&std::fs::read_to_string(root.join(&file))?) {
+        let counted = counts_comments(&std::fs::read_to_string(root.join(&file))?);
+        for (line, write) in counted.map_err(|error| format!("{file}: {error}"))? {
             wrong.push(format!("  {file}:{line}: write `{write}`, with its own position"));
         }
     }
@@ -273,10 +276,8 @@ fn places(root: &Path) -> Result {
 
 /// The lines of `rule`, a rule's whole text, with an `nthChild` that counts comments, or that does not end on its line,
 /// and what to write there in the rule's language.
-fn counts_comments(rule: &str) -> Vec<(usize, String)> {
-    let language = rule.lines().find_map(|line| without_comment(line).strip_prefix("language:"));
-    let language = language.unwrap_or_default().trim().trim_matches(['"', '\'']);
-    let rust = ["rust", "rs"].iter().any(|name| language.eq_ignore_ascii_case(name));
+fn counts_comments(rule: &str) -> Result<Vec<(usize, String)>> {
+    let rust = for_rust(rule)?;
     let kinds: &[&str] = if rust { &["line_comment", "block_comment"] } else { &["comment"] };
     let not =
         if rust { "{ any: [{ kind: line_comment }, { kind: block_comment }] }" } else { "{ kind: comment }" };
@@ -296,7 +297,14 @@ fn counts_comments(rule: &str) -> Vec<(usize, String)> {
             wrong.push((number, format!("nthChild: {{ position: 1, ofRule: {{ not: {not} }} }}")));
         }
     }
-    wrong
+    Ok(wrong)
+}
+
+/// Whether `rule`, a rule's whole text, is for Rust, by any name ast-grep takes for it.
+fn for_rust(rule: &str) -> Result<bool> {
+    let rule = yaml::read(rule)?;
+    let language = rule.at("language").and_then(yaml::Node::text).unwrap_or_default();
+    Ok(["rust", "rs"].iter().any(|name| language.eq_ignore_ascii_case(name)))
 }
 
 /// Where the key stands whose text begins below `said`, a line without its comment that ends in `|`, `>`, `|-` or the
