@@ -13,6 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use crate::Result;
+use crate::scan::strip_all_ts_comments;
 
 pub(crate) const AREAS: &str = "tools/walk/areas/";
 
@@ -62,30 +63,34 @@ pub(crate) fn read_all(root: &Path, files: &[String]) -> Result<Vec<Area>> {
     Ok(areas)
 }
 
-/// What is given a name in quotes and an address beside it: `{ name: "e", address: "127.0.0.47" }`, or `at:` as
-/// `furnish` has it. One named as it runs is held by the guard in `tools/walk/team.mjs` alone.
+/// What is given a name in quotes or backticks and an address beside it: `{ name: "e", address: "127.0.0.47" }`, or
+/// `at:` as `furnish` has it. One named as it runs is held by the guard in `tools/walk/team.mjs` alone.
 fn servers(text: &str) -> BTreeSet<String> {
     let mut found = BTreeSet::new();
-    for object in objects(text) {
+    for object in objects(&strip_all_ts_comments(text)) {
         let given = |key: &str| {
             object.split(',').find_map(|part| part.trim().strip_prefix(key)?.strip_prefix(':')).map(str::trim)
         };
-        let name = given("name").and_then(|name| name.strip_prefix('"')?.strip_suffix('"'));
-        if let Some(name) = name.filter(|_| given("address").or_else(|| given("at")).is_some()) {
+        let name = given("name").and_then(|name| {
+            ['"', '`'].into_iter().find_map(|quote| name.strip_prefix(quote)?.strip_suffix(quote))
+        });
+        let placed = given("address").or_else(|| given("at")).is_some();
+        if let Some(name) = name.filter(|name| placed && !name.contains("${")) {
             found.insert(name.to_owned());
         }
     }
     found
 }
 
-/// The text of every `{...}`, and of what is around them, each without that of the ones inside it.
+/// The text of every `{...}`, and of what is around them, each with only the `{` of the ones inside it.
 fn objects(text: &str) -> Vec<String> {
     let (mut closed, mut open) = (Vec::new(), vec![String::new()]);
-    for c in text.chars() {
-        match c {
-            '{' => open.push(String::new()),
-            '}' => closed.extend(open.pop()),
-            c => open.last_mut().into_iter().for_each(|object| object.push(c)),
+    for part in text.split_inclusive(['{', '}']) {
+        open.last_mut().into_iter().for_each(|object| object.push_str(part.trim_end_matches('}')));
+        if part.ends_with('{') {
+            open.push(String::new());
+        } else if part.ends_with('}') {
+            closed.extend(open.pop());
         }
     }
     closed.extend(open);
@@ -102,10 +107,14 @@ fn each(path: &str) -> Vec<String> {
     }
 }
 
+/// What every file that `path` reaches starts with. Most files are nowhere near most paths, and every one is asked about
+/// each, so this is asked first.
+fn literal(path: &str) -> &str {
+    path.split('*').next().unwrap_or_default().trim_end_matches('/')
+}
+
 fn reaches(path: &str, file: &str) -> bool {
-    // Most files are nowhere near most paths, and every one is asked about each.
-    let literal = path.split('*').next().unwrap_or_default().trim_end_matches('/');
-    if !file.starts_with(literal) {
+    if !file.starts_with(literal(path)) {
         return false;
     }
     let mut parts = file.split('/');
@@ -148,7 +157,11 @@ fn problems(areas: &[Area], files: &[&String]) -> Vec<String> {
                  (xtask/src/walk_areas.rs), or `tools/walk.sh changed` never walks it"
             ));
         }
-        for path in covers.iter().filter(|path| !files.iter().any(|file| reaches(path, file))) {
+        let nowhere = |path: &&String| {
+            let near = literal(path);
+            !files.iter().any(|file| file.starts_with(near) && reaches(path, file))
+        };
+        for path in covers.iter().filter(nowhere) {
             found.push(format!(
                 "{AREAS}{name}.mjs covers {path}, which does not exist: name what took its place"
             ));

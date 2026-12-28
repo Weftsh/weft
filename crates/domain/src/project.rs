@@ -8,7 +8,7 @@ use crate::time::Timestamp;
 
 #[path = "project_stop.rs"]
 mod project_stop;
-pub use project_stop::Stop;
+pub use project_stop::{Stop, Stopping};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum RepoError {

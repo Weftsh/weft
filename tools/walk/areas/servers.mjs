@@ -52,6 +52,7 @@ await step("the server comes online with its own key, and a key opens nothing fo
   check((await call(b.key, "srv_a")).status !== 200, "its key read srv_a's routes");
   const lines = (await quietly(() => kai.weft("servers list", { code: 0 }))).out;
   lacks(lines, SRV_A, "the team's servers, which name the operator's");
+  includes(lines, "8,192 MB free: room for 16 more productions (512 MB each) or 32 more projects' previews (256 MB each)", "what is free on it, and which apps that is room for");
 }, { guarded: true });
 await step("labels say what a server takes; one that is neither is refused", async () => {
   await kai.weft(["servers", "label", b.id, "production,preview"], { });
