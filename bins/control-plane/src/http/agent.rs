@@ -208,7 +208,9 @@ async fn claim_one<S: Stores>(
     }
     // What it is held to on this server, as its routes will say (decision 0257).
     let memory = super::routing_memory::for_job(&details, server, &job.kind, &told.runs_as);
-    if let Some(found) = projects.get(project).filter(|_| job.kind.is_deploy()) {
+    // Its own build or the one made ahead, whichever is handed out first: the event's name makes it one (decision 0236).
+    let begins = job.kind.is_deploy() || job.kind.is_ahead();
+    if let Some(found) = projects.get(project).filter(|_| begins) {
         crate::hooks::deploy_started(state, found, revision.as_str(), branch, target.as_str()).await;
     }
     Ok(Some(assigned.with_memory(memory).reached_at(told.urls, told.previous).with_github(told.github)))
