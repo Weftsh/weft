@@ -48,13 +48,13 @@ const psql = (sql) => quietly(() => run("psql", ["-qAt", "postgres://weft@127.0.
 /** Does `meanwhile` while the activity log takes no entry that `says` what, from the first it refused on. */
 const untold = async (says, begin, meanwhile) => {
   // The refusal is counted by a sequence, which a transaction that is undone leaves as it is.
-  await psql(`CREATE SEQUENCE walk_refused; CREATE FUNCTION walk_untold() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM nextval('walk_refused'); RAISE 'the walk refuses it'; END $$; CREATE TRIGGER walk_untold BEFORE INSERT ON activity FOR EACH ROW WHEN (NEW.${says}) EXECUTE FUNCTION walk_untold()`);
+  await psql(`CREATE SEQUENCE walk_machines_untold; CREATE FUNCTION walk_machines_untold() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM nextval('walk_machines_untold'); RAISE 'the walk refuses it'; END $$; CREATE TRIGGER walk_machines_untold BEFORE INSERT ON activity FOR EACH ROW WHEN (NEW.${says}) EXECUTE FUNCTION walk_machines_untold()`);
   try {
     await begin();
-    await until("the log to refuse the entry", async () => (await psql("SELECT is_called FROM walk_refused")) === "t", { timeout: 75_000, every: 1000 });
+    await until("the log to refuse the entry", async () => (await psql("SELECT is_called FROM walk_machines_untold")) === "t", { timeout: 75_000, every: 1000 });
     await meanwhile();
   } finally {
-    await psql("DROP TRIGGER walk_untold ON activity; DROP FUNCTION walk_untold(); DROP SEQUENCE walk_refused");
+    await psql("DROP TRIGGER walk_machines_untold ON activity; DROP FUNCTION walk_machines_untold(); DROP SEQUENCE walk_machines_untold");
   }
 };
 
