@@ -375,6 +375,9 @@ pub struct RoutingTable {
     /// What each project routed here is called, by its id: what its agent's own lines in the project's logs call it.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub names: BTreeMap<String, String>,
+    /// The team's stopped projects. None of them has a route here, so a router from before them never serves one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stopped: Vec<crate::StoppedProject>,
 }
 
 impl RoutingTable {

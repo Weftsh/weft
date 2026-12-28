@@ -264,6 +264,7 @@ impl Client {
             apps: apps.into(),
             tls: ServerTls::held(tls.into_iter().map(SaidTls::from)),
             answers_sent_on_challenges,
+            stopped: Vec::new().into(),
         };
         let _: serde_json::Value = self.post(weft_contracts::APPS_ROUTE.1, &report)?;
         Ok(())

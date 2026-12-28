@@ -57,6 +57,11 @@ pub struct AppsReport {
     /// lands: a server that does can get its certificate while a spread on it still starts. Absent when it does not say.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub answers_sent_on_challenges: bool,
+    /// The stopped projects of which nothing runs on the server any more, each with the number of its stop. As many are
+    /// read as apps are: one cut from the list would never be known to have ended.
+    #[serde(default, skip_serializing_if = "First::is_empty")]
+    #[schema(value_type = Vec<crate::EndedProject>)]
+    pub stopped: First<crate::EndedProject, MOST_SERVED>,
 }
 
 /// The most apps one server's word is read for: more than one server holds, and few enough to keep.
