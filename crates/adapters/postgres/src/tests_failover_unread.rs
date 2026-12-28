@@ -85,15 +85,24 @@ async fn starts(stores: &PgStores, app: &Placement, to: &str) -> bool {
     stores.fail_over_telling(stores, failed, &word(101, "started again"), None).await.unwrap()
 }
 
-/// mov_1 of `project` from `from` to `to`, booked or staged, with a cause nobody here can read.
-async fn left_moving(stores: &PgStores, project: &str, (from, to): (&str, &str), staged: bool) {
+/// mov_1 of `project` from `from` to `to`, taken as far as `events` go, with a cause nobody here can read.
+async fn left_after(stores: &PgStores, project: &str, (from, to): (&str, &str), events: &[MoveEvent]) {
     assert!(stores.book(booking("mov_1", project, from, to)).await.unwrap());
-    if staged {
-        let id = MoveId::parse("mov_1").unwrap();
-        assert!(stores.advance(&id, MoveEvent::Stage, at(6), None).await.unwrap());
+    let id = MoveId::parse("mov_1").unwrap();
+    for event in events {
+        assert!(stores.advance(&id, *event, at(6), None).await.unwrap(), "{event:?}");
     }
     unread(stores, "mov_1").await;
 }
+
+/// The same, booked or staged.
+async fn left_moving(stores: &PgStores, project: &str, ends: (&str, &str), staged: bool) {
+    left_after(stores, project, ends, if staged { &[MoveEvent::Stage] } else { &[] }).await;
+}
+
+/// What takes a booked move to switched, and to started.
+const SWITCHED: [&[MoveEvent]; 2] =
+    [&[MoveEvent::Stage, MoveEvent::Switch], &[MoveEvent::Stage, MoveEvent::Switch, MoveEvent::Start]];
 
 #[test]
 fn an_app_starts_where_a_spread_of_it_that_nobody_can_read_is_and_that_ends() {
@@ -183,6 +192,81 @@ fn a_move_off_a_failed_server_that_nobody_can_read_ends_though_its_app_stays() {
             assert_eq!(moves(&stores).await, [cancelled("mov_1")]);
             assert_eq!(stores.placements().await.unwrap(), [shop]);
             assert!(said(&stores).await.is_empty());
+        }
+    });
+}
+
+/// Shop, whose move off srv_1 nobody can read and has gone as far as `events`: it holds srv_1, which drains, and shop.
+async fn switched_off_srv_1(events: &[MoveEvent]) -> (PgStores, Placement) {
+    let stores = servers().await;
+    placed(&stores, "shop", "srv_1").await;
+    left_after(&stores, "shop", ("srv_1", "srv_2"), events).await;
+    assert!(stores.stand(&server("srv_1"), Standing::Active, Standing::Draining, false).await.unwrap());
+    assert!(!stores.retire(&server("srv_1")).await.unwrap(), "the move holds srv_1");
+    let again = booking("mov_2", "shop", "srv_2", "srv_3");
+    assert!(!stores.book(again).await.unwrap(), "the move holds its app");
+    let home = stores.placements().await.unwrap().remove(0);
+    (stores, home)
+}
+
+/// `FailoverCancelSwitched` in `specs/tla/Moves.tla`.
+async fn ends_and_its_app_stays_on_the_target(events: &[MoveEvent]) {
+    let (stores, home) = switched_off_srv_1(events).await;
+    assert_eq!(home.server, server("srv_2"));
+    assert_eq!(unread_on(&stores).await, [server("srv_1")], "nothing else is on it");
+    assert_eq!(ends(&stores, "srv_1").await, 1);
+    assert_eq!(moves(&stores).await, [cancelled("mov_1")]);
+    assert_eq!(stores.placements().await.unwrap(), [home]);
+    assert_eq!(unread_on(&stores).await, []);
+    assert!(said(&stores).await.is_empty(), "nobody has words for it");
+    assert!(stores.retire(&server("srv_1")).await.unwrap(), "nothing holds srv_1 in the pool");
+    let again = booking("mov_2", "shop", "srv_2", "srv_3");
+    assert!(stores.book(again).await.unwrap(), "shop and srv_2 take a booking again");
+}
+
+#[test]
+fn a_switched_move_off_a_failed_server_that_nobody_can_read_ends_and_its_app_stays() {
+    run(ends_and_its_app_stays_on_the_target(SWITCHED[0]));
+}
+
+#[test]
+fn a_started_move_off_a_failed_server_that_nobody_can_read_ends_and_its_app_stays() {
+    run(ends_and_its_app_stays_on_the_target(SWITCHED[1]));
+}
+
+/// The server it left forwards its app's requests still (`MovesFailMC.must-fail-hasty.cfg`).
+#[test]
+fn a_move_that_switched_onto_a_failed_server_and_nobody_can_read_ends_with_its_apps_failover_alone() {
+    run(async {
+        for events in SWITCHED {
+            let stores = servers().await;
+            placed(&stores, "shop", "srv_2").await;
+            left_after(&stores, "shop", ("srv_2", "srv_1"), events).await;
+            let as_it_was = moves(&stores).await;
+            assert_eq!(stores.unread_on(&[server("srv_1")]).await.unwrap(), [], "{events:?}");
+            assert_eq!(unread_on(&stores).await, [server("srv_2")], "{events:?}: it left srv_2");
+            assert_eq!(ends(&stores, "srv_1").await, 0, "{events:?}");
+            assert_eq!(ends(&stores, "srv_2").await, 0, "{events:?}: srv_2's agent calls");
+            assert_eq!(moves(&stores).await, as_it_was);
+
+            let shop = stores.placements().await.unwrap().remove(0);
+            assert!(starts(&stores, &shop, "srv_3").await);
+            assert_eq!(moves(&stores).await, [cancelled("mov_1")]);
+        }
+    });
+}
+
+#[test]
+fn a_move_that_switched_off_a_failed_server_and_reads_is_left() {
+    run(async {
+        for events in SWITCHED {
+            let stores = servers().await;
+            placed(&stores, "shop", "srv_1").await;
+            moved_by(&stores, "srv_2", events).await;
+            let as_it_was = moves(&stores).await;
+            assert_eq!(unread_on(&stores).await, []);
+            assert_eq!(ends(&stores, "srv_1").await, 0);
+            assert_eq!(moves(&stores).await, as_it_was);
         }
     });
 }
