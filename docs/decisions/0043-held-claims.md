@@ -66,6 +66,22 @@ the control plane to hold the claim open; how should it, with control planes sha
   as it was until it is, since the job that builds it waits for this one (decision 0036). `specs/tla/HeldClaim.tla` and `specs/tla/AppsWhileBuilding.tla`
   hold both, each with the way it was as a `must-fail` config. The two seconds are a poll, not a held call: it asks
   nothing new of a control plane, and only of a server with a job running.
+- **While no claim is held, the table is read at least every two seconds** (Changed 28 December 2026, #1815), whatever
+  the agent is doing and however long that takes: how long an app takes to start, to listen or to stop never decides when
+  the router learns of a change. A loop of its own looks every tenth of a second (`read_if_due`, `bins/agent/src/table.rs`)
+  and reads once two seconds have passed since anybody's last read, or since the end of a claim that was held with the
+  table on disk. So with reads answered, 2.5 seconds is the longest without one, and an idle server, whose claims are held,
+  asks for nothing more. It lets the thread beside a job and the claim loop's next try go first. After a read that failed
+  the next comes after the agent's poll interval, and the failure is logged once until a read works.
+  - What it reads is for the router at once, and for the apps as soon as the claim loop is done with the one before: if the
+    table was read since, it goes over the apps once more, then claims. Once only, so a table that moves at every read
+    keeps no claim from being made: the claim says the `ETag` of the table the apps were last gone over with, and
+    a newer one is answered `changed`.
+  - A built revision that such a read names before it runs is routed all the same, as beside a job, and its visitors wait
+    for it as at any start. One that a job is building is not, until a table read after the job's report.
+  - An app that is to leave this server is served here as before until the claim loop comes to it: the router would hold
+    its visitors from the read on, and only the claim loop says that it has stopped (decision 0071).
+  - Held by `specs/tla/HeldClaim.tla` (`must-fail-waits`) and `bins/agent/src/following_tests.rs`.
 
 ## Why
 

@@ -81,7 +81,7 @@ mod vercel_vars;
 mod work;
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
 use weft_adapter_system::SystemClock;
@@ -136,9 +136,8 @@ pub struct Agent {
     crons: Arc<Crons>,
     /// Delivers the background jobs of the productions placed here (`deliveries`).
     deliverer: Arc<deliveries::Deliverer>,
-    /// The `ETag` of the routing table last written, which a held claim carries (decision 0043). Held while a table
-    /// is fetched and written, so an older one never lands over a newer.
-    etag: Mutex<Option<String>>,
+    /// What is known of the routing table on disk, and what a held claim says of it (decision 0043).
+    table: table::Known,
     /// Held while a job is worked on, so what the house-keeping does only on a server with nothing to do waits.
     working: Mutex<()>,
     /// The job whose report the control plane has not answered, if one is (`owed`).
@@ -224,7 +223,7 @@ impl Agent {
         ));
         let crons = Arc::new(Crons::new(config.data_dir.clone(), &config.router));
         let deliverer = Arc::new(deliveries::Deliverer::new(config.data_dir.clone(), &config.router));
-        let (etag, working, shipping) = (Mutex::default(), Mutex::default(), Mutex::default());
+        let (working, shipping) = (Mutex::default(), Mutex::default());
         let (buckets, keeping) = (Box::new(shelf::s3) as shelf::Opener, keeping::Keeping::default());
         let floor =
             Arc::new(disk_floor::FloorWatch::of_this_server(config.data_dir.clone(), config.disk_floor));
@@ -236,7 +235,7 @@ impl Agent {
             apps,
             crons,
             deliverer,
-            etag,
+            table: table::Known::default(),
             working,
             owed: Mutex::default(),
             shipping,
@@ -303,6 +302,7 @@ impl Agent {
         if let Some(done) = self.tell_again()? {
             return Ok(Turn::Worked(done));
         }
+        self.go_over_what_moved()?;
         let table = self.asked_routes();
         // A routed revision with no build here (a new data folder, or an app moving here) is built here, from the
         // team's bucket or again from its commit.
@@ -310,12 +310,12 @@ impl Agent {
         // How far each move this server takes part in has got; a claim is not held while one waits on it.
         let moves = table.as_ref().map(|t| moves::reports(t, &*self.apps)).unwrap_or_default();
         let hold = hold.filter(|_| !table.as_ref().is_some_and(moves::acting));
-        let etag = self.etag.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        let holds = hold.zip(etag);
+        let holds = hold.zip(self.table.gone_over());
         let compared = holds.is_some();
         before_claim();
         let asked = Instant::now();
-        let claimed = self.client.claim(missing, holds, self.releases.went_back(), moves)?;
+        let claim = || self.client.claim(missing, holds.clone(), self.releases.went_back(), moves);
+        let claimed = self.table.claimed_with(holds.as_ref(), claim)?;
         self.told_of_lines(claimed.lines_from);
         // Answered: the release running is healthy, and what it went back from has been said.
         self.releases.called_in();

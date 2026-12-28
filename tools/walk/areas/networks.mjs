@@ -4,8 +4,8 @@
 // Covers: bins/cli/src/{networks,args_networks}
 // Covers: web/dashboard/src/{networks-page,network-card,network-words,new-network,make-private,private-address}
 // Covers: web/sdk/src/network-types crates/adapters/runc/src/{network,network_upgrade}
-// Covers: bins/agent/src/{hosts,caller_ports} bins/router/src/callers web/dashboard/app/networks
-import { address, area, check, deploy, done, equal, includes, lacks, serves, step, until, visit, weft } from "../lib.mjs";
+// Covers: bins/agent/src/{hosts,caller_ports,table} bins/router/src/callers web/dashboard/app/networks
+import { address, area, check, deploy, done, equal, includes, lacks, repo, serves, step, until, visit, weft } from "../lib.mjs";
 
 area("networks", "Private networks between a team's apps");
 let [front, shop] = [];
@@ -45,6 +45,29 @@ await step("a private project answers its network and nobody else", async () => 
   includes((await answers("shop", "caller", "checked")).text, "200");
   await weft("access private shop off", { code: 0 });
   await serves(shop, "/", (a) => a.status === 200);
+});
+await step("a project made private answers no visitor within seconds, while an app started again on its server does not listen", async () => {
+  const listensAfter = 30_000;
+  await repo("tardy", {
+    "package.json": { name: "tardy", private: true, scripts: { start: "node server.js" } },
+    "server.js": `const app = require("http").createServer((q, r) => { r.end("tardy\\n"); if (q.url === "/crash") setTimeout(() => process.exit(1), 50); });
+setTimeout(() => app.listen(process.env.PORT), ${listensAfter});
+`,
+  });
+  await weft("projects create tardy --repo acme/tardy", { code: 0 });
+  await deploy("tardy");
+  const tardy = await address("tardy");
+  await serves(tardy, "/", (a) => a.status === 200);
+  const crashed = Date.now();
+  await visit(tardy, "/crash");
+  // Whichever of these the agent hears of while it waits for the app, the next is read beside that wait.
+  for (let i = 0; i < 2; i++) {
+    await weft("access private shop on", { code: 0 });
+    await serves(shop, "/", (a) => a.status === 404);
+    await weft("access private shop off", { code: 0 });
+    await serves(shop, "/", (a) => a.status === 200);
+  }
+  check(Date.now() - crashed < listensAfter, "the changes waited for the app to listen");
 });
 await step("a project taken out of the network is refused again, and the log says who tried", async () => {
   await weft("networks remove backstage front", { code: 0 });

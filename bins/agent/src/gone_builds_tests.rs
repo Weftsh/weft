@@ -174,7 +174,7 @@ fn asks_nothing_about_a_build_that_runs_or_that_a_job_makes() {
 fn leaves_alone_what_is_in_use_since_it_asked() {
     let server = Server::new("gone-since");
     server.holds("rev_gone");
-    let started = server.agent.etag.lock().unwrap();
+    let started = server.agent.table.taking.lock().unwrap();
     server.looks();
     drop(started);
     assert_eq!(server.asked().len(), 1);
@@ -195,7 +195,7 @@ fn waits_while_a_table_is_fetched_an_app_started_a_build_sent_or_a_log_not_sent_
     let server = Server::new("gone-waits");
     server.holds("rev_gone");
     let (agent, whole) = (&server.agent, server.left_of("rev_gone").len());
-    let table = agent.etag.lock().unwrap();
+    let table = agent.table.taking.lock().unwrap();
     server.looks();
     assert_eq!(server.left_of("rev_gone").len(), whole, "a table is fetched");
     drop(table);
@@ -222,7 +222,7 @@ fn waits_while_a_table_is_fetched_an_app_started_a_build_sent_or_a_log_not_sent_
 fn deletes_nothing_in_the_turn_a_job_begins_in() {
     let server = Server::new("gone-after-a-job");
     server.holds("rev_gone");
-    let table = server.agent.etag.lock().unwrap();
+    let table = server.agent.table.taking.lock().unwrap();
     server.looks();
     drop(table);
     let begins = server.agent.deletion_turn();
