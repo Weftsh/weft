@@ -19,6 +19,15 @@ TYPE_NAMES = frozenset(
 
 DATACLASS_KW = frozenset({"slots", "kw_only", "match_args"})
 
+UNION_MESSAGE = (
+    "`X | Y` between types outside an annotation (a type alias, an argument, a default) is Python 3.10+, a Mac's "
+    "Python is 3.9: use Optional/Union"
+)
+ANNOTATION_MESSAGE = (
+    "`X | Y` in a runtime-evaluated annotation is Python 3.10+, a Mac's Python is 3.9: add "
+    "`from __future__ import annotations`, or use Optional/Union"
+)
+
 # Python 3.12 reads an f-string as tokens of its own. Before that it was one string, and the parser of 3.9 to 3.11
 # refuses by itself what 3.12 brought.
 FSTRING_START = getattr(tokenize, "FSTRING_START", None)
@@ -138,19 +147,7 @@ def walk(source: str, tree: ast.AST, postponed: bool) -> list[tuple[int, str]]:
                     "`*args: *Ts` is Python 3.11+, a Mac's Python is 3.9: annotate without the star",
                 )
             )
-        if isinstance(node, ast.Assign):
-            found.extend(of_type_alias(node))
-    if not postponed:
-        for annotation in runtime_evaluated_annotations(tree):
-            for bit_or in bit_ors(annotation):
-                found.append(
-                    (
-                        bit_or.lineno,
-                        "`X | Y` in a runtime-evaluated annotation is Python 3.10+, a Mac's "
-                        "Python is 3.9: add `from __future__ import annotations`, or use "
-                        "Optional/Union",
-                    )
-                )
+    found.extend(evaluated_unions(tree, postponed))
     return found
 
 
@@ -280,15 +277,6 @@ def of_call(node: ast.Call) -> list[tuple[int, str]]:
         and func.value.id == "itertools"
     ):
         found.append((node.lineno, pairwise_message()))
-    if isinstance(func, ast.Name) and func.id in {"isinstance", "issubclass"} and len(node.args) >= 2:
-        if bit_ors(node.args[1]):
-            found.append(
-                (
-                    node.lineno,
-                    f"{func.id}(..., X | Y) is Python 3.10+, a Mac's Python is 3.9: use a tuple "
-                    "of types, or Union",
-                )
-            )
     if is_dataclass_call(func):
         for keyword in node.keywords:
             if keyword.arg in DATACLASS_KW:
@@ -308,17 +296,44 @@ def is_dataclass_call(func: ast.AST) -> bool:
     return isinstance(func, ast.Attribute) and func.attr == "dataclass"
 
 
-def of_type_alias(node: ast.Assign) -> list[tuple[int, str]]:
-    if not isinstance(node.value, ast.BinOp) or not isinstance(node.value.op, ast.BitOr):
-        return []
-    if not looks_like_type_union(node.value):
-        return []
-    return [
-        (
-            node.lineno,
-            "`X | Y` as a type alias is Python 3.10+, a Mac's Python is 3.9: use Optional/Union",
-        )
-    ]
+def evaluated_unions(tree: ast.AST, postponed: bool) -> list[tuple[int, str]]:
+    """Each line where 3.9 evaluates `X | Y` between types, once.
+
+    In an annotation and as the types of `isinstance` every `|` is one. Elsewhere it may be an integer's or a set's, so
+    there `looks_like_type_union` tells. 3.9 evaluates everything but an annotation under
+    `from __future__ import annotations`, and one on a function's local.
+    """
+    found: dict[int, str] = {}
+    # A node, whether a function's own body holds it, and what to say of every `|` in it (None: only where it looks like
+    # types). A stack and not recursion: a long chain of `+` is nested deeper than Python recurses.
+    stack: list[tuple[ast.AST, bool, str | None]] = [(tree, False, None)]
+    while stack:
+        node, local, union = stack.pop()
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr) and (union or looks_like_type_union(node)):
+            found.setdefault(node.lineno, union or UNION_MESSAGE)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            local = True
+        elif isinstance(node, ast.ClassDef):
+            local = False
+        for name, value in ast.iter_fields(node):
+            inner = union
+            if name in ("annotation", "returns"):
+                if postponed or (local and isinstance(node, ast.AnnAssign)):
+                    continue
+                inner = ANNOTATION_MESSAGE
+            for child in value if isinstance(value, list) else [value]:
+                if isinstance(child, ast.AST):
+                    stack.append((child, local, instance_message(node, child) or inner))
+    return sorted(found.items())
+
+
+def instance_message(call: ast.AST, child: ast.AST) -> str | None:
+    """What to say of a `|` in `child` when it is the types of `isinstance` or `issubclass`."""
+    if not isinstance(call, ast.Call) or not isinstance(call.func, ast.Name) or call.args[1:2] != [child]:
+        return None
+    if call.func.id not in {"isinstance", "issubclass"}:
+        return None
+    return f"{call.func.id}(..., X | Y) is Python 3.10+, a Mac's Python is 3.9: use a tuple of types, or Union"
 
 
 def looks_like_type_union(node: ast.AST) -> bool:
@@ -338,68 +353,6 @@ def looks_like_type_union(node: ast.AST) -> bool:
 
 def pairwise_message() -> str:
     return "itertools.pairwise is Python 3.10+, a Mac's Python is 3.9: zip(xs, xs[1:])"
-
-
-def runtime_evaluated_annotations(tree: ast.AST) -> list[ast.AST]:
-    """Annotations 3.9 evaluates without `from __future__ import annotations`.
-
-    Module and class body `AnnAssign`, and function signatures/returns. Not annotations on
-    locals inside a function: those are not evaluated at runtime on 3.9.
-    """
-    out: list[ast.AST] = []
-
-    def body(stmts: list[ast.stmt], in_function: bool) -> None:
-        for stmt in stmts:
-            if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                out.extend(signature_annotations(stmt))
-                body(stmt.body, True)
-            elif isinstance(stmt, ast.ClassDef):
-                body(stmt.body, False)
-            elif isinstance(stmt, ast.AnnAssign) and stmt.annotation is not None and not in_function:
-                out.append(stmt.annotation)
-            else:
-                for nested in nested_bodies(stmt):
-                    body(nested, in_function)
-
-    body(list(getattr(tree, "body", [])), False)
-    return out
-
-
-def signature_annotations(node: ast.FunctionDef | ast.AsyncFunctionDef) -> list[ast.AST]:
-    out: list[ast.AST] = []
-    for arg in list(node.args.posonlyargs) + list(node.args.args) + list(node.args.kwonlyargs):
-        if arg.annotation is not None:
-            out.append(arg.annotation)
-    if node.args.vararg is not None and node.args.vararg.annotation is not None:
-        out.append(node.args.vararg.annotation)
-    if node.args.kwarg is not None and node.args.kwarg.annotation is not None:
-        out.append(node.args.kwarg.annotation)
-    if node.returns is not None:
-        out.append(node.returns)
-    return out
-
-
-def nested_bodies(stmt: ast.stmt) -> list[list[ast.stmt]]:
-    if isinstance(stmt, (ast.If, ast.While)):
-        return [stmt.body, stmt.orelse]
-    if isinstance(stmt, (ast.For, ast.AsyncFor)):
-        return [stmt.body, stmt.orelse]
-    if isinstance(stmt, (ast.With, ast.AsyncWith)):
-        return [stmt.body]
-    if isinstance(stmt, ast.Try):
-        bodies = [stmt.body, stmt.orelse, stmt.finalbody]
-        bodies.extend(handler.body for handler in stmt.handlers)
-        return bodies
-    return []
-
-
-def bit_ors(node: ast.AST) -> list[ast.BinOp]:
-    found: list[ast.BinOp] = []
-    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
-        found.append(node)
-    for child in ast.iter_child_nodes(node):
-        found.extend(bit_ors(child))
-    return found
 
 
 if __name__ == "__main__":

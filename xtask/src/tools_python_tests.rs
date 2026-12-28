@@ -162,10 +162,63 @@ fn refuses_runtime_unions_dataclass_and_utc() {
     }
 }
 
-/// Locals' annotations are not evaluated on 3.9; the review of #1571.
+const POSTPONED: &str = "from __future__ import annotations\n";
+
+/// Each of these raises `TypeError` on CPython 3.9.25, also under the `__future__` import (#1591).
 #[test]
-fn passes_union_on_a_function_local() {
-    allows("tools/local.py", "def f():\n    x: int | None = None\n");
+fn refuses_a_union_wherever_39_evaluates_it() {
+    for text in [
+        "A: TypeAlias = str | None",
+        "Rows = list[str | None]",
+        "cast(int | str, x)",
+        "def f(t=int | str): pass",
+        "T = TypeVar(\"T\", bound=int | str)",
+        "g = lambda t=int | None: t",
+        "class K(List[int | str]): pass",
+        "def f():\n  y: int = cast(int | str, 1)",
+        "isinstance(x, Mine | Other)",
+        // Once a line, however many unions it holds.
+        "Rows = dict[int | str | None, str | None]",
+    ] {
+        let line = text.lines().count();
+        for (before, line) in [("", line), (POSTPONED, line + 1)] {
+            let root = root_with("tools/a.py", &format!("{before}{text}\n"));
+            let found = shape(&root);
+            assert_eq!(found.len(), 1, "{before}{text}: {found:?}");
+            assert!(found[0].starts_with(&format!("tools/a.py:{line}: ")), "{before}{text}: {found:?}");
+            assert!(found[0].contains("a Mac's Python is 3.9: use "), "{before}{text}: {found:?}");
+        }
+    }
+}
+
+/// An annotation is evaluated in a signature and in a module's or class's own body, once a line, and names its own way out.
+#[test]
+fn refuses_a_union_in_an_annotation_39_evaluates() {
+    for text in [
+        "def f(a: int | str, *b: str | None) -> int | str | None: pass\n",
+        "a: Mine | Other = 1\n",
+        "def f():\n  class K:\n    a: int | None = None\n",
+        "def f():\n  def g(a: int | None): pass\n",
+    ] {
+        refuses("tools/a.py", text, "add `from __future__ import annotations`");
+        allows("tools/a.py", &format!("{POSTPONED}{text}"));
+    }
+}
+
+/// What 3.9 runs: integers and flags, a string, and a function local's annotation, which it never evaluates.
+#[test]
+fn passes_what_only_looks_like_an_evaluated_union() {
+    for text in [
+        "x = 1 | 2\n",
+        "flags = re.M | re.S\n",
+        "cast(\"int | str\", x)\n",
+        "def f():\n    x: int | None = None\n",
+        "def f():\n  if x:\n    y: list[int | None] = []\n",
+        "class K:\n  def f(self):\n    self.a: int | None = 1\n",
+    ] {
+        allows("tools/a.py", text);
+        allows("tools/a.py", &format!("{POSTPONED}{text}"));
+    }
 }
 
 #[test]
