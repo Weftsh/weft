@@ -4,6 +4,7 @@
 use weft_domain::{SpreadEvent, failover};
 use weft_ports::SpreadStore;
 
+use super::moves::after;
 use super::*;
 
 /// shop's production spread to `server`, then taken on by each of `events`.
@@ -139,4 +140,84 @@ fn names_the_server_left_running_the_app_when_a_failover_lands_while_they_are_wo
         world.wanted(false),
         [entry(&prev("prj_shop", "main", "shop"), &left), entry(&prod("prj_shop", "shop"), &left)]
     );
+}
+
+/// shop's production on srv_a, its names published at srv_b too, and the spread there leaving.
+fn leaving_b(world: &World) -> ProjectId {
+    let shop = shop_on_a(world);
+    spread(world, &shop, "srv_b", &[SpreadEvent::Serve]);
+    world.pass(NOW);
+    let srv_b = ServerId::parse("srv_b").unwrap();
+    assert!(block_on(world.servers.advance_spread(&shop, &srv_b, SpreadEvent::End)).unwrap());
+    shop
+}
+
+fn left_b(world: &World) -> Option<Timestamp> {
+    let all = block_on(world.servers.spreads()).unwrap();
+    all.into_iter().find(|s| s.server.as_str() == "srv_b").unwrap().left_at
+}
+
+/// As a move is (`specs/tla/MovedCertificates.tla`, `must-fail-kept`): the spread would go with the name still at its
+/// server.
+#[test]
+fn a_spread_is_not_recorded_as_left_while_the_dns_refuses_to_take_productions_name_from_its_server() {
+    let world = World::default();
+    let shop = leaving_b(&world);
+    let name = prod("prj_shop", "shop");
+    world.dns.refuse(&name);
+    let settled = |last: &Pass| block_on(world.names(false).settled(last, NOW)).unwrap();
+    for seconds in [30, 60] {
+        let pass = world.pass(after(seconds));
+        assert_eq!(world.dns.addresses(&name).len(), 2, "still at the server it leaves");
+        assert_eq!(left_b(&world), None, "after {seconds} seconds");
+        assert_eq!(pass.spreads_kept, BTreeSet::from([(shop.clone(), ServerId::parse("srv_b").unwrap())]));
+        assert!(settled(&pass), "nothing is left but the refused name");
+    }
+    world.dns.accept(&name);
+    let pass = world.pass(after(90));
+    assert_eq!(world.dns.addresses(&name), ["95.217.0.1".parse::<IpAddr>().unwrap()]);
+    assert_eq!(left_b(&world), Some(after(90)));
+    assert!(pass.spreads_kept.is_empty() && settled(&pass));
+}
+
+#[test]
+fn a_refused_name_that_is_not_productions_or_not_at_the_spreads_server_holds_up_no_spread() {
+    let production = prod("prj_shop", "shop");
+    let cases: [(_, _, &[&str]); 4] = [
+        ("another app's", prod("prj_blog", "blog"), &["95.217.0.2"]),
+        ("a preview's", prev("prj_shop", "login", "shop"), &["95.217.0.2"]),
+        ("its owner's own record", production.clone(), &[]),
+        ("at another address only", production, &["95.217.0.9"]),
+    ];
+    for (whose, name, listed) in cases {
+        let world = World::default();
+        for (project, app) in [("prj_blog", "blog"), ("prj_shop", "shop")] {
+            let branches: &[&str] = if app == "shop" { &["main", "login"] } else { &["main"] };
+            let project = world.project(project, "team_a", app, branches);
+            world.place(&project, EnvTarget::Production, "srv_a");
+            world.place(&project, EnvTarget::Preview, "srv_a");
+        }
+        for (server, address) in [("srv_a", "95.217.0.1"), ("srv_b", "95.217.0.2")] {
+            world.server(server, "team_a", Some(address), 0);
+        }
+        let shop = id("prj_shop");
+        spread(&world, &shop, "srv_b", &[SpreadEvent::Serve, SpreadEvent::End]);
+        world.stuck(&name, listed);
+        let pass = world.pass(after(30));
+        assert_eq!(pass.refused.len(), 1, "{whose}");
+        assert_eq!((pass.spreads_kept.len(), left_b(&world)), (0, Some(after(30))), "{whose}");
+    }
+}
+
+#[test]
+fn a_spreads_server_that_never_said_its_address_holds_up_no_spread() {
+    let world = World::default();
+    let shop = world.project("prj_shop", "team_a", "shop", &["main"]);
+    world.server("srv_a", "team_a", Some("95.217.0.1"), 0);
+    world.server("srv_b", "team_a", None, 0);
+    world.place(&shop, EnvTarget::Production, "srv_a");
+    spread(&world, &shop, "srv_b", &[SpreadEvent::Serve, SpreadEvent::End]);
+    world.stuck(&prod("prj_shop", "shop"), &["95.217.0.2"]);
+    assert_eq!(world.pass(after(30)).refused.len(), 1);
+    assert_eq!(left_b(&world), Some(after(30)));
 }

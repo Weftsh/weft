@@ -23,8 +23,9 @@ use crate::ServerStoreError;
 ///   and says whether it could: a compare-and-set. `Serve` makes a starting spread serving; `End` ends a starting
 ///   one at once and makes a serving one leave; `Gone` ends a leaving one. Making a spread is `spread`'s alone, and
 ///   dropping or promoting one the failover's (`drop_on`, `MoveStore::fail_over`).
-/// - `names_left` records, once and only while it leaves, when the app's names were first published without the
-///   spread's server, and says whether it did.
+/// - `names_left` records, once and only while it leaves, when a names pass first left none of the app's names at the
+///   spread's server, and says whether it did. While the DNS provider refuses to take one away from there, no pass asks
+///   for it.
 /// - `drop_on` ends every spread on `server` at once, only while its agent last called at `cutoff` or before (it has
 ///   failed: it answers nothing, so it leaves nothing), and says how many it ended.
 /// - `spreads` lists every spread, oldest first, `spreads_of` those of `projects`, and `spreads_in` those of `team`.

@@ -7,8 +7,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use core::net::IpAddr;
 
 use weft_domain::{
-    Connection, EdgeRecord, EnvTarget, Move, OurDomains, Placement, ProjectId, ServerId, ServerRecord,
-    Spread, SpreadPhase, Standing, TeamId, Timestamp, Zone, ZoneChange, app_names, failover,
+    Connection, EdgeRecord, EnvTarget, Move, MoveId, OurDomains, Placement, ProjectId, ServerId,
+    ServerRecord, Spread, SpreadPhase, Standing, TeamId, Timestamp, Zone, ZoneChange, app_names, failover,
     moves::led::as_led, production_host, project_scope, spreads, wanted_zone, zone_changes, zone_name,
 };
 use weft_ports::{
@@ -20,7 +20,7 @@ use weft_ports::{
 use crate::challenges::{ChallengesPass, kept_challenges, publish_challenges};
 use crate::names_held::{HeldBack, Whose};
 use crate::names_recorded::ToRecord;
-use crate::names_refused::{EdgeKept, kept};
+use crate::names_refused::{EdgeKept, Stayed};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum NamesError {
@@ -67,6 +67,10 @@ pub struct Pass {
     pub held: BTreeMap<HeldBack, String>,
     /// The teams whose edge's address a refused name still leads to, and how many do: it is not recorded as left.
     pub edges_kept: BTreeMap<TeamId, EdgeKept>,
+    /// The moves of which a refused name of the app still leads to the server they leave: not recorded as followed.
+    pub moves_kept: BTreeSet<MoveId>,
+    /// The leaving spreads of which one still leads to their server: not recorded as left.
+    pub spreads_kept: BTreeSet<(ProjectId, ServerId)>,
     /// The zone it brought what is published to, but for the names it held back.
     pub wanted: Zone,
     /// The teams of the names whose record in the store it changed: their servers' routing tables say so (decision 0210).
@@ -94,6 +98,8 @@ pub(crate) struct Wanted {
     pub(crate) edges: BTreeMap<TeamId, IpAddr>,
     /// The production name of each project that serves nothing there.
     pub(crate) unserved: BTreeMap<String, Whose>,
+    /// Where each server is that has said so, of the teams that have a name.
+    pub(crate) servers: BTreeMap<ServerId, IpAddr>,
 }
 
 #[derive(Debug)]
@@ -128,14 +134,16 @@ where
     /// A pass that finishes records, for each move that was led before it read where apps run, that the app's names
     /// point at its new server from `now`: the leaving router's forwarding window runs from then (decision 0071). A
     /// move led during the pass waits for the next, as this one may have read it before and published the old server
-    /// (`specs/tla/MovedCertificates.tla`). A name the publisher refuses holds back no move's end, and no spread's.
+    /// (`specs/tla/MovedCertificates.tla`). Nor is it recorded while a name of the app, one its process in the environment
+    /// that moves serves, leads to the server it leaves, as the publisher refused to take it away from there
+    /// (`crate::names_refused`): the next pass tries again, for as long as it takes. No other refused name holds it back.
     ///
     /// It records the same for each spread that was leaving before it read where apps run (decision 0178): its
-    /// server is out of the names from `now`, and the spread may go once a leaving window has run from then. And for each
-    /// edge at whose address no name belonged before that, as it was turned off or held by no server, and which has not
-    /// changed since: the address is given back, and the last server that carried it destroyed, only once no name leads
-    /// there. So it is not recorded where the publisher refused to take a name away from that address, whosever name it
-    /// is (`crate::names_refused`): the next pass tries again, for as long as it takes.
+    /// server is out of the names from `now`, and the spread may go once a leaving window has run from then. A refused name
+    /// of the production holds it back in the same way. And for each edge at whose address no name belonged before that,
+    /// as it was turned off or held by no server, and which has not changed since: the address is given back, and the last
+    /// server that carried it destroyed, only once no name leads there. So it is not recorded where the publisher refused
+    /// to take a name away from that address, whosever name it is.
     ///
     /// A name that hangs on a row that does not read back stays where it is, and holds back no other (`held_back`). None of
     /// the three is recorded where one of the names it is about was held back: the app's in the environment that moves, the
@@ -168,15 +176,23 @@ where
                 Err(down @ (DnsError::Unavailable(_) | DnsError::Limited { .. })) => return Err(down.into()),
             }
         }
-        let led = unrecorded.led.iter().filter(|led| !held.any_of_app(&led.project, led.environment));
-        for led in led {
+        let stayed = Stayed { refused: &pass.refused, listed: &published.names, wanted: &wanted };
+        for led in unrecorded.led.iter().filter(|led| !held.any_of_app(&led.project, led.environment)) {
+            if stayed.app_at(&led.project, led.environment, &led.from) {
+                pass.moves_kept.insert(led.id.clone());
+                continue;
+            }
             self.servers.names_moved(&led.id, now).await?; // conditional-write-dropped: already stamped, or the move ended; the next pass reads again
         }
         let leaving = unrecorded.leaving.iter();
         for (project, server) in leaving.filter(|(of, _)| !held.any_of_app(of, EnvTarget::Production)) {
+            if stayed.app_at(project, EnvTarget::Production, server) {
+                pass.spreads_kept.insert((project.clone(), server.clone()));
+                continue;
+            }
             self.servers.names_left(project, server, now).await?; // conditional-write-dropped: already stamped, or the spread moved on; the next pass reads again
         }
-        pass.edges_kept = kept(&unrecorded.edges, &pass.refused, &published.names);
+        pass.edges_kept = stayed.edges(&unrecorded.edges);
         let left = |edge: &&EdgeRecord| !held.any_of(&edge.team) && !pass.edges_kept.contains_key(&edge.team);
         for edge in unrecorded.edges.iter().filter(left) {
             self.servers.edge_names_left(edge, now).await?; // conditional-write-dropped: already stamped, or the edge moved on; the next pass reads again
@@ -206,6 +222,8 @@ where
         let kept = kept_challenges(self.servers, now).await?;
         let mut unrecorded = self.to_record().await?;
         // Kept for a name that is tried again by the pass every so often, and by no other for this alone.
+        unrecorded.led.retain(|led| !last.moves_kept.contains(&led.id));
+        unrecorded.leaving.retain(|spread| !last.spreads_kept.contains(spread));
         unrecorded.edges.retain(|edge| !last.edges_kept.get(&edge.team).is_some_and(|kept| kept.is(edge)));
         Ok(unrecorded == Unrecorded::default()
             && kept == last.challenges.published
@@ -265,8 +283,13 @@ where
             servers.entry(server.team.clone()).or_default().push(server);
         }
         let edges = self.servers.edges().await?.into_iter().filter(EdgeRecord::has_names);
-        let mut wanted =
-            Wanted { edges: edges.map(|edge| (edge.team, edge.address)).collect(), ..Wanted::default() };
+        let addressed =
+            servers.values().flatten().filter_map(|server| Some((server.id.clone(), server.address?)));
+        let mut wanted = Wanted {
+            edges: edges.map(|edge| (edge.team, edge.address)).collect(),
+            servers: addressed.collect(),
+            ..Wanted::default()
+        };
         // In this order, as a routing table reads them: a failover between the two names the app's one live server twice,
         // where the other way round it would name none but the server that failed (`specs/tla/SpreadTable.tla`).
         let spreads = self.servers.spreads().await?;

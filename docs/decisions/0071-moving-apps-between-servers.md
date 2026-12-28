@@ -79,7 +79,11 @@ while the app's names still point at the server it is leaving?
      app, to the target. The app's names follow to the target once the move is led (decision 0050, and "Visitors are led
      to the new server once it has the certificates" below).
   5. **Done.** The leaving router forwards for ten minutes after the names point at the target, well past the minute
-     resolvers may keep the old answer (`RECORD_TTL_SECONDS`), then forgets the app. A held request is answered by the
+     resolvers may keep the old answer (`RECORD_TTL_SECONDS`), then forgets the app. Since 28 December 2026 those minutes
+     run from a names pass that leaves none of the app's names at the address of the server it leaves, as the DNS
+     provider lists them: while the provider refuses to change one that is there, the move stays under way, for as long
+     as that takes. The app does not move again until then, and that server is not removed. Another app's name holds
+     nothing up, nor one of the project's other environment. A held request is answered by the
      target once it starts, or with a retryable 503 after the wait a wake has (decision 0017), never dropped. Where
      Weft publishes no names (no name server or DNS provider of its own, as in local runs), the window runs from the
      later of the switch and the lead.
