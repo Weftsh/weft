@@ -297,7 +297,7 @@ impl EdgeStore for PgStores {
         sqlx::query(
             "INSERT INTO edge_asked (team, label, cloud, asked_at, held_before, address_id, address, told, giving) \
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (team, label) DO UPDATE SET \
-             address_id = EXCLUDED.address_id, address = EXCLUDED.address, told = EXCLUDED.told, \
+             asked_at = EXCLUDED.asked_at, address_id = EXCLUDED.address_id, address = EXCLUDED.address, told = EXCLUDED.told, \
              giving = EXCLUDED.giving",
         )
         .bind(asked.team.as_str())
