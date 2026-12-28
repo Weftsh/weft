@@ -68,6 +68,7 @@ mod project_key;
 mod project_list;
 mod project_metrics;
 mod project_scopes;
+mod project_stops;
 mod projects;
 mod projects_fields;
 mod published_names;

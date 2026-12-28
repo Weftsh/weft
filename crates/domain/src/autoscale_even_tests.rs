@@ -51,6 +51,7 @@ pub(crate) fn pool(servers: Vec<PoolServer>) -> Pool {
         max_servers: 3,
         spreads: vec![],
         under_way: vec![],
+        wait_for_memory: BTreeSet::new(),
     }
 }
 

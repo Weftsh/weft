@@ -83,25 +83,46 @@ fn knows_each_reader_and_each_cut() {
         assert!(refused_for(&format!("fn read(text: &str) {{ {reader}(text); }}\n"), &format!("`{reader}`")));
     }
     for cut in CUTS {
-        for at in ["'('", "'{'", "\"call(\"", "\"new URL(\"", "\"call(\\\"\"", "r#\"call(\"\"#", "\"call<\""]
-        {
-            for given in [at.to_owned(), format!("&{at}"), format!("\n        {at},\n    ")] {
+        for at in [
+            "'('",
+            "'{'",
+            "\"(\"",
+            "\"{\"",
+            "\"call(\"",
+            "\"new URL(\"",
+            "\"call(\\\"\"",
+            "r#\"call(\"\"#",
+            "\"call<\"",
+        ] {
+            for given in
+                [at.to_owned(), format!("&{at}"), format!("\n        {at},\n    "), format!("[{at}, \")\"]")]
+            {
                 assert!(
                     refused_for(&cutting(&format!(".{cut}({given})")), &format!("`{at}`")),
                     "{cut} {given}"
                 );
             }
         }
-        for at in ["')'", "\"(\"", "\" (\"", "\"</\"", "\"call\"", "\"call()\"", "\"Vec::<\"", "|c| c == '{'"]
+        for at in ["')'", "\")\"", "\" (\"", "\"</\"", "\"call\"", "\"call()\"", "\"Vec::<\"", "|c| c == '{'"]
         {
             assert!(!refused_for(&cutting(&format!(".{cut}({at})")), ""), "{cut} {at}");
         }
+    }
+    // Each by its name, so that one taken off `CUTS` is missed here.
+    for cut in ["rfind", "rsplit", "rsplit_once"] {
+        assert!(refused_for(&cutting(&format!(".{cut}('(')")), "cuts it at `'('`"), "{cut}");
     }
     for list in ["['{', '}']", "['}', '{']", "&[',', '{'][..]", "[\n        ')',\n        '(',\n    ]"] {
         assert!(refused_for(&cutting(&format!(".split({list})")), "cuts it at"), "{list}");
     }
     // Another method's argument is no cut, whatever was cut before it.
-    for other in [".split(',').contains('{')", ".starts_with(\"call(\")", ".my_split('(')"] {
+    for other in [
+        ".split(',').contains('{')",
+        ".split(',').contains(\"{\")",
+        ".starts_with(\"call(\")",
+        ".starts_with(\"(\")",
+        ".my_split('(')",
+    ] {
         assert!(!refused_for(&cutting(other), ""), "{other}");
     }
 }

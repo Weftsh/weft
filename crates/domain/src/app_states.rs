@@ -10,7 +10,7 @@ use std::time::Duration;
 use crate::ids::{ProjectId, ServerId};
 use crate::lifecycle::AppState;
 use crate::one_line::SaidReason;
-use crate::placement::{PREVIEW_MEMORY_MB, PRODUCTION_MEMORY_MB};
+use crate::placement::{LEAST_MEMORY_MB, PREVIEW_MEMORY_MB, PRODUCTION_MEMORY_MB};
 use crate::time::Timestamp;
 
 /// Why an app its server stopped is not running (decision 0185).
@@ -177,24 +177,23 @@ pub fn most_awake<'a>(
     })
 }
 
-/// How many more apps a server's free memory holds, by what placement sets aside for each (decision 0024).
+/// How much of a server's memory is free, and how many more apps at Weft's own figures it holds (decision 0024).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Room {
+    pub free_mb: u64,
     pub productions: u64,
     /// A project's previews, all its branches together.
     pub previews: u64,
 }
 
 impl Room {
+    /// The least an app is set to: with less free, not even that one fits.
+    pub const LEAST_MB: u64 = LEAST_MEMORY_MB as u64;
+
     /// What `memory_mb` holds once `reserved_mb` of it is set aside.
     pub const fn left(memory_mb: u64, reserved_mb: u64) -> Self {
-        let free = memory_mb.saturating_sub(reserved_mb);
-        Self { productions: free / PRODUCTION_MEMORY_MB, previews: free / PREVIEW_MEMORY_MB }
-    }
-
-    /// Not even a project's previews fit: new apps wait for another server.
-    pub const fn full(self) -> bool {
-        self.previews == 0
+        let free_mb = memory_mb.saturating_sub(reserved_mb);
+        Self { free_mb, productions: free_mb / PRODUCTION_MEMORY_MB, previews: free_mb / PREVIEW_MEMORY_MB }
     }
 }
 

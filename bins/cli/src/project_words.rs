@@ -74,10 +74,13 @@ fn app_memory(what: &str, their: &str, app: &AppMemoryView) -> String {
         Some(now) if now != next => format!(" from {their} next deploy ({now} MB now)"),
         _ => String::new(),
     };
-    let older = app
-        .older_agent
-        .as_ref()
-        .map(|server| format!(": {server}'s agent is from before memory settings. Update it, then deploy"));
+    let older = app.older_agent.as_ref().map(|server| {
+        let whose = match app.older_agent_mb {
+            Some(there) => format!("{server} serves it at {there} MB, as its agent"),
+            None => format!("{server}'s agent"),
+        };
+        format!(": {whose} is from before memory settings. Update it, then deploy")
+    });
     format!("{what} {next} MB{when}{}", older.unwrap_or_default())
 }
 
@@ -87,7 +90,12 @@ mod tests {
 
     fn app(next_deploy_mb: u64, now_mb: Option<u64>, older_agent: Option<&str>) -> AppMemoryView {
         let older_agent = older_agent.map(str::to_owned);
-        AppMemoryView { setting: "128".to_owned(), next_deploy_mb, now_mb, older_agent }
+        AppMemoryView { setting: "128".to_owned(), next_deploy_mb, now_mb, older_agent, older_agent_mb: None }
+    }
+
+    /// Spread to `srv_2`, whose older agent holds it to 512 MB.
+    fn spread(now_mb: u64) -> AppMemoryView {
+        AppMemoryView { older_agent_mb: Some(512), ..app(128, Some(now_mb), Some("srv_2")) }
     }
 
     #[test]
@@ -105,6 +113,18 @@ mod tests {
                 app(256, None, Some("srv_2")),
                 "production 512 MB: srv_1's agent is from before memory settings. Update it, then deploy; previews 256 \
                  MB: srv_2's agent is from before memory settings. Update it, then deploy",
+            ),
+            (
+                spread(512),
+                app(256, None, None),
+                "production 128 MB from its next deploy (512 MB now): srv_2 serves it at 512 MB, as its agent is from \
+                 before memory settings. Update it, then deploy; previews 256 MB",
+            ),
+            (
+                spread(128),
+                app(256, None, None),
+                "production 128 MB: srv_2 serves it at 512 MB, as its agent is from before memory settings. Update it, \
+                 then deploy; previews 256 MB",
             ),
         ] {
             assert_eq!(memory_words(&MemoryView { production, previews }), said);

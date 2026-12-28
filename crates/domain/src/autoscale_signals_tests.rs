@@ -29,6 +29,7 @@ fn decide_now(servers: Vec<PoolServer>, max_servers: u32) -> Scaling {
             max_servers,
             spreads: vec![],
             under_way: vec![],
+            wait_for_memory: BTreeSet::new(),
         },
         None,
         NOW,
@@ -75,6 +76,7 @@ fn adds_a_server_for_a_busy_one_when_no_quiet_server_has_room_then_moves_an_app_
         max_servers: 3,
         spreads: vec![],
         under_way: vec![],
+        wait_for_memory: BTreeSet::new(),
     };
     assert_eq!(
         explain(&Scaling::ScaleOut, &ScalingPolicy::default(), &pool),
@@ -100,6 +102,7 @@ fn cools_down_before_moving_another_app() {
         max_servers: 3,
         spreads: vec![],
         under_way: vec![],
+        wait_for_memory: BTreeSet::new(),
     };
     let decided = decide(&ScalingPolicy::default(), &pool, Some(NOW), NOW);
     assert_eq!(decided, Scaling::Hold(HoldReason::CoolingDown));
@@ -114,6 +117,7 @@ fn says_which_server_is_busy_and_where_its_app_goes() {
         max_servers: 3,
         spreads: vec![],
         under_way: vec![],
+        wait_for_memory: BTreeSet::new(),
     };
     assert_eq!(
         explain(&relieve("s2", "prj_a"), &ScalingPolicy::default(), &pool),
@@ -179,6 +183,7 @@ fn rejects_a_stale_move_once_its_target_drains_or_its_app_has_gone() {
         max_servers: 3,
         spreads: vec![],
         under_way: vec![],
+        wait_for_memory: BTreeSet::new(),
     };
     assert!(still_valid(&decided, &ScalingPolicy::default(), &valid));
     let draining = PoolServer { state: PoolState::Draining, ..target.clone() };
@@ -260,6 +265,7 @@ fn a_relief_stays_valid_only_while_its_target_takes_the_app_as_the_model_has_it(
                     max_servers: 3,
                     spreads: vec![],
                     under_way: vec![],
+                    wait_for_memory: BTreeSet::new(),
                 };
                 let valid = state == PoolState::Active && labels.split(',').any(|label| label == kind);
                 assert_eq!(
@@ -322,7 +328,7 @@ proptest! {
             .collect();
         let waited_for = BTreeSet::new();
         let (spreads, under_way) = (vec![], vec![]);
-        let pool = Pool { servers, waiting_mb: 0, waited_for, max_servers, spreads, under_way };
+        let pool = Pool { servers, waiting_mb: 0, waited_for, max_servers, spreads, under_way, wait_for_memory: BTreeSet::new() };
         let last = if cooled { None } else { Some(NOW) };
         let decision = decide(&ScalingPolicy::default(), &pool, last, NOW);
         prop_assert!(still_valid(&decision, &ScalingPolicy::default(), &pool), "{decision:?} on {pool:?}");

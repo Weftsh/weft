@@ -75,7 +75,8 @@ pub(super) fn view(to: &WhereTo, project: &Project) -> MemoryView {
         AppMemoryView {
             next_deploy_mb: now.next_mb,
             now_mb: now.aside_mb,
-            older_agent: now.older_agent.map(|server| server.to_string()),
+            older_agent_mb: now.older_agent.as_ref().and_then(|older| older.spread_mb),
+            older_agent: now.older_agent.map(|older| older.server.to_string()),
             ..said
         }
     };

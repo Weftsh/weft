@@ -85,6 +85,12 @@ async fn spreads_to(world: &mut Weft, to: String) {
     eventually_served(world, &home, &[to.as_str()]).await;
 }
 
+/// A server played through the agent API, so its agent stays one from before what a real one here takes.
+#[given(regex = r"^shop's production is spread to (srv_\d+), which calls in and does nothing else$")]
+async fn is_spread_to_a_played_one(world: &mut Weft, to: String) {
+    spread_to(world, &to).await;
+}
+
 /// The spread's server cannot fetch the repository, so it builds nothing and runs nothing of shop's, while its
 /// router's table names shop's production with its home running it.
 #[given(regex = r"^shop's production spreads to (srv_\d+), which has not started it yet$")]

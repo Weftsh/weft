@@ -7,6 +7,8 @@
 
 use std::path::Path;
 
+use crate::affected::web_reads::calls;
+
 /// Playwright's options that add a header to every request of a page.
 const EVERY_REQUEST: [&str; 2] = ["extraHTTPHeaders", "setExtraHTTPHeaders"];
 
@@ -62,8 +64,8 @@ fn token_to_every_host(file: &str, text: &str) -> Vec<String> {
 
 fn posthog_told_all(file: &str, text: &str) -> Vec<String> {
     let mut problems = Vec::new();
-    for (at, _) in text.match_indices("posthog.init(") {
-        let call = said_in_call(text.get(at..).unwrap_or_default());
+    for given in calls(text, "posthog.init") {
+        let call = said_in_call(given);
         problems.extend(HELD.iter().filter(|held| !call.contains(*held)).map(|held| {
             format!(
                 "{file}: `posthog.init` without `{held}`: PostHog would be sent what a visitor typed, from the page's \
@@ -74,10 +76,10 @@ fn posthog_told_all(file: &str, text: &str) -> Vec<String> {
     problems
 }
 
-/// What the call `text` starts with is given, to the parenthesis that ends it, without its comments or what its strings
-/// say: an option named in either is not set.
+/// What a call is given, `text` being what stands behind its `(`, to the parenthesis that ends it, without its comments
+/// or what its strings say: an option named in either is not set.
 fn said_in_call(text: &str) -> String {
-    let (mut said, mut depth, mut rest) = (String::new(), 0usize, text);
+    let (mut said, mut depth, mut rest) = (String::new(), 1usize, text);
     while let Some(first) = rest.chars().next() {
         let past = |end: &str| rest.find(end).map_or(rest.len(), |at| at + end.len());
         let taken = match first {
@@ -133,6 +135,7 @@ fn answer_in_an_attribute(file: &str, text: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scan::in_every_layout;
 
     /// The skill's own words until 21 December 2026.
     const SKILL: &str =
@@ -195,6 +198,20 @@ mod tests {
         }
         for call in [&set, &format!("if (on) {{\n    {set}\n}}")] {
             assert_eq!(posthog_told_all("web/site/src/a.ts", call), Vec::<String>::new(), "{call}");
+        }
+    }
+
+    #[test]
+    fn sees_a_posthog_started_in_every_layout_and_not_one_only_named() {
+        let told = |text: &str| posthog_told_all("web/site/src/a.ts", text).len();
+        in_every_layout("posthog.init(KEY, { api_host: H })", "KEY", &[], |text| told(text) == HELD.len());
+        let options = HELD.map(|held| held.replace("before_send:", "before_send: cut(all)")).join(", ");
+        for quiet in [
+            &format!("posthog.init<() => Config>(KEY, {{ api_host: at(\"/\"), {options} }});"),
+            "if (posthog.initialized(KEY)) return;",
+            "const start = posthog.init;\nstart(KEY);",
+        ] {
+            assert_eq!(told(quiet), 0, "{quiet}");
         }
     }
 

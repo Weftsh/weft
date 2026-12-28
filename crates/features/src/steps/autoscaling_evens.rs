@@ -52,7 +52,7 @@ async fn runs_a_folder(world: &mut Weft, server: String, project: String) {
 }
 
 /// `project`, made if it is not yet.
-async fn made(world: &mut Weft, project: &str) {
+pub(super) async fn made(world: &mut Weft, project: &str) {
     let state = world.control_plane.clone().expect("the control plane is not running");
     if state.projects().get(&TeamId::first(), project).await.is_err() {
         let made = weft(world, &format!("weft projects create {project} --repo acme/{project}"), TOKEN).await;

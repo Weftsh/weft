@@ -9,7 +9,9 @@ Feature: The dashboard: a project's settings
   --build-command` and the rest set them, fill what vercel.json leaves unset (decision 0098), from its next build.
   The tab also says when the project's apps freeze once nobody
   opens them, and a member changes it for previews and for production apart, as `weft projects update
-  --freeze-previews --freeze-production` does, at once (decision 0051). It says whether GitHub pushes deploy at all
+  --freeze-previews --freeze-production` does, at once (decision 0051). It says how much memory each running instance
+  gets, and a member changes it as `weft projects update --memory-production --memory-previews` does, from the next
+  deploy of each (decision 0257). It says whether GitHub pushes deploy at all
   (auto-deploy), and a member turns that off or on as `weft projects update --auto-deploy` does, at once (decision
   0203); when off, the header and Deployments tab say so, and Deploy a branch still works. It says whether a
   Dockerfile project runs as a worker only, and a member turns that on or off as `weft projects update
@@ -29,7 +31,7 @@ Feature: The dashboard: a project's settings
     Then the settings stand under these headings, and nothing else does:
       | Deploys | Production branch, Auto-deploy, Branch previews                      |
       | Build   | Root directory, Builds with, Worker-only                             |
-      | Running | Freezes, Production key                                              |
+      | Running | Freezes, Memory, Production key                                      |
       | Alerts  | Uptime alerts, Recovery emails, Downtime delay, Pause during deploys |
     And "Delete project" is the last setting, in a box of its own
 
@@ -200,6 +202,52 @@ Feature: The dashboard: a project's settings
     And I freeze previews after "20000" idle minutes and save
     Then I see "is not a number of idle minutes from 1 to 10080"
     And the API says "idle-out" keeps previews "default" and production "default"
+
+  Scenario: Production gets less memory from its next deploy, and the line says so before and after it
+    Given the team has a project "small" from "acme/small"
+    And "small" has a ready deployment of "main"
+    When I open the settings of "small" signed in as "octocat"
+    Then the line "Memory" says "Production 512 MB, previews 256 MB"
+    When I set the memory of Production to "128" and save
+    Then a screen reader is told "Saved: production gets 128 MB from its next deploy. What runs now is not restarted."
+    And the page asked for '{ "memory_production": "128" }' alone, once
+    And the line "Memory" says "Production 128 MB from its next deploy (512 MB now), previews 256 MB"
+    When I open its "Deployments" tab
+    And I deploy the branch "main"
+    And a server builds every waiting deployment
+    And I open the settings of "small" signed in as "octocat"
+    Then the line "Memory" says "Production 128 MB, previews 256 MB"
+
+  Scenario: A member empties a field to leave the memory to Weft, and Save with nothing changed asks for nothing
+    Given the team has a project "small-back" from "acme/small"
+    When I open the settings of "small-back" signed in as "octocat"
+    And I set the memory of Previews to "1024" and save
+    Then a screen reader is told "Saved: previews get 1024 MB from their next deploy. What runs now is not restarted."
+    And the API says "small-back" gives production "default" and previews "1024"
+    When I set the memory of Previews to "" and save
+    Then a screen reader is told "Saved: previews get 256 MB from their next deploy. What runs now is not restarted."
+    And the API says "small-back" gives production "default" and previews "default"
+    When I save the memory as it is, by keyboard
+    Then a screen reader is told "Nothing was changed, so nothing was saved."
+    And the page asked for '{ "memory_previews": "default" }' alone, once
+
+  Scenario: Memory Weft does not give an app is refused in the API's words, and what was typed stays
+    Given the team has a project "small-out" from "acme/small"
+    When I open the settings of "small-out" signed in as "octocat"
+    And I set the memory of Production to "64" and save
+    Then I see "is not an amount of memory Weft gives an app: a whole number of megabytes from 128 to 65536"
+    And the memory of Production still holds "64"
+    And the API says "small-out" gives production "default" and previews "default"
+    And axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone
+
+  Scenario: The memory line names a server whose agent is from before memory settings, and what to do
+    Given the team has a project "small-old" from "acme/small"
+    And "small-old" has a ready deployment of "main" on a server whose agent is from before memory settings
+    When I open the settings of "small-old" signed in as "octocat"
+    And I set the memory of Production to "128" and save
+    Then the line "Memory" says "Production 512 MB, previews 256 MB"
+    And the line "Memory" says "srv_browser's agent is from before memory settings. Update it, then deploy."
 
   Scenario: A member rotates production's key after typing the project's name, and production is deployed again
     Given the team has a project "keyed" from "acme/keyed"

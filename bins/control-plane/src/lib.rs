@@ -64,6 +64,7 @@ mod project_deployments_reads;
 mod project_key_reads;
 mod project_list_reads;
 mod project_metrics_reads;
+mod project_stops;
 mod pull_requests;
 mod quotas;
 mod readers;

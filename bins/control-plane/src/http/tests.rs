@@ -372,7 +372,7 @@ async fn lists_the_servers_whose_agents_called() {
         servers,
         json!([{"id": "srv_1", "agent_version": "0.3.0", "router_version": "0.2.9", "status": "online", "first_seen": 1000, "last_seen": 1000,
             "memory_mb": 3936, "reserved_mb": 0, "labels": ["build", "preview", "prod"],
-            "room": {"productions": 7, "previews": 15}}])
+            "room": {"productions": 7, "previews": 15, "free_mb": 3936, "takes_memory": false}}])
     );
 }
 

@@ -11,7 +11,8 @@ const HELPER: &str = "in_every_layout";
 /// How the name of a script ends.
 const ENDINGS: [&str; 6] = [".ts", ".tsx", ".mjs", ".cjs", ".js", ".astro"];
 /// What cuts a text at the string, the character or the list of them it is given.
-const CUTS: [&str; 5] = ["split", "split_once", "match_indices", "find", "strip_prefix"];
+const CUTS: [&str; 8] =
+    ["split", "rsplit", "split_once", "rsplit_once", "match_indices", "find", "rfind", "strip_prefix"];
 
 /// What is wrong with the checks among `files` that read scripts, whose texts `read` gives, and with the list of those
 /// `not_asked`.
@@ -77,13 +78,16 @@ fn is_given_to_a_cut(before: &str) -> bool {
     CUTS.iter().any(|cut| call.strip_suffix(cut).is_some_and(|text| text.ends_with('.')))
 }
 
-/// Whether `literal` is where a call or an object opens: `'('`, `'{'`, or a string that ends in a word and `(`, `("` or
-/// `<`. One with `::` in it is Rust.
+/// Whether `literal` is where a call or an object opens: `(` or `{` alone, as a character or as a string, or a string
+/// that ends in a word and `(`, `("` or `<`. One with `::` in it is Rust.
 fn opens(literal: &str) -> bool {
     if ["'('", "'{'"].contains(&literal) {
         return true;
     }
     let Some(string) = inside(literal) else { return false };
+    if ["(", "{"].contains(&string) {
+        return true;
+    }
     let word = ["(", "(\\\"", "(\"", "<"].iter().find_map(|end| string.strip_suffix(end));
     !string.contains("::")
         && word.is_some_and(|word| word.ends_with(|c: char| c.is_alphanumeric() || c == '_'))

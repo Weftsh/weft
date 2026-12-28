@@ -100,6 +100,19 @@ Feature: A person says how much memory an app gets
     When I run `weft projects update shop --memory-production 128`
     Then it prints "Memory: production 512 MB: srv_1's agent is from before memory settings. Update it, then deploy; previews 256 MB"
 
+  Scenario: A server that production is spread to is named too, where its agent is from before memory settings
+    Given a server with 2048 MB is connected
+    And I ran `weft deploy shop`
+    And the server took its next job
+    And srv_2 with 2048 MB calls in, its agent from before an app's memory
+    And shop's production is spread to srv_2, which calls in and does nothing else
+    When I run `weft projects update shop --memory-production 128`
+    Then it prints "Memory: production 128 MB from its next deploy (512 MB now): srv_2 serves it at 512 MB, as its agent is from before memory settings. Update it, then deploy; previews 256 MB"
+    When I run `weft deploy shop`
+    And the server takes its next job
+    And I run `weft projects get shop`
+    Then it prints "Memory: production 128 MB: srv_2 serves it at 512 MB, as its agent is from before memory settings. Update it, then deploy; previews 256 MB"
+
   Scenario: A rollback keeps the memory production has
     Given a server with 2048 MB is connected
     And I ran `weft deploy shop`

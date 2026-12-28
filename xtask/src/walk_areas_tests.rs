@@ -1,4 +1,5 @@
 use super::*;
+use crate::scan::in_every_layout;
 
 fn found(areas: &[(&str, &str)], files: &[&str]) -> Vec<String> {
     let areas: Vec<Area> = areas.iter().map(|(name, text)| Area::read(name, text)).collect();
@@ -100,10 +101,21 @@ fn a_server_is_what_has_a_name_and_an_address() {
     // Known only once it runs, a project's own name, what takes one, and an address that is another's.
     for none in [
         "new Server({ id, key, name: `bl${n}`, address: `127.0.0.${27 + n}` })",
+        "{ name: `${kind}`, address: \"127.0.0.27\" }",
         r#"{ name: "gate", scripts: { start: "node server.js" } }"#,
         "function furnish({ login, name, at })",
         r#"{ name: "gate", internet: { address: "127.0.0.14" } }"#,
     ] {
         assert_eq!(servers(none), [""; 0], "{none}");
     }
+}
+
+#[test]
+fn sees_a_server_in_every_layout() {
+    let as_it_runs = "a name made as the walk runs is held by the guard in tools/walk/team.mjs";
+    let passed_over = [("put together", as_it_runs), ("by a name", as_it_runs)];
+    let server = "server(zoe, { name: \"edge\", address: \"127.0.0.47\" })";
+    in_every_layout(server, "\"edge\"", &passed_over, |text| {
+        Area::read("shop", text).servers.contains("edge")
+    });
 }

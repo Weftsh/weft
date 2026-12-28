@@ -222,6 +222,26 @@ Feature: Apps are placed on servers
     And the router on that server answers "shop.weft.test/" with "v2 at /"
     And every request was answered
 
+  Scenario: A server with 200 MB free says so, and still takes an app set to less memory
+    Given a server with 2376 MB is connected
+    And I ran `weft projects create blog --repo acme/shop`
+    And I ran `weft projects create news --repo acme/shop`
+    And I ran `weft projects update shop --memory-production 2048`
+    And I ran `weft projects update blog --memory-production 128`
+    And I ran `weft deploy shop`
+    And the server took its next job
+    And I ran `weft deploy blog`
+    And the server took its next job
+    When I run `weft servers list`
+    Then it prints "2176/2376 MB"
+    And it prints "200 MB free: room only for an app set to less memory"
+    When I run `weft projects update news --memory-production 128`
+    And I run `weft deploy news`
+    And the server takes its next job
+    Then the server built it and reported back
+    When I run `weft servers list`
+    Then it prints "full: new apps wait for another server"
+
   Scenario: Previews are an app of their own, placed apart from production
     Given a server with 2048 MB is connected
     And I ran `weft deploy shop`

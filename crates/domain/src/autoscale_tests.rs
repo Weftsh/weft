@@ -29,6 +29,7 @@ fn pool(servers: Vec<PoolServer>, waiting_mb: u64, max_servers: u32) -> Pool {
         max_servers,
         spreads: Vec::new(),
         under_way: vec![],
+        wait_for_memory: BTreeSet::new(),
     }
 }
 

@@ -222,6 +222,32 @@ await step("a domain is added with its record shown, and removed", async () => {
   await removing(page, "Remove", "form.walk.example.edu");
   await until("the domain to be gone", async () => !JSON.stringify(await mine("/v1/projects/gallery/domains")).includes("form.walk"));
 });
+// Before the step that rolls back: after that a deploy no longer goes to production by itself.
+await step("a project's memory is changed on its Settings tab, which says so before and after the deploy that gives it, and 64 is refused", async () => {
+  const line = page.getByRole("listitem", { name: "Memory", exact: true });
+  const says = (what) => line.getByText(what, { exact: true }).waitFor({ timeout: 10_000 });
+  const save = async (production) => {
+    await reveal(page, "Change the memory");
+    await line.getByRole("textbox", { name: "Production" }).fill(production);
+    await line.getByRole("button", { name: "Save the memory" }).click();
+  };
+  await go("/project/?name=gallery&tab=settings");
+  await says("Production 512 MB, previews 256 MB");
+  await save("64");
+  includes(await line.getByRole("alert").innerText(), "64 is not an amount of memory Weft gives an app", "what 64 is told");
+  await save("128");
+  equal(await line.getByRole("status").innerText(), "Saved: production gets 128 MB from its next deploy. What runs now is not restarted.", "what the change is told");
+  await says("Production 128 MB from its next deploy (512 MB now), previews 256 MB");
+  for (const width of [375, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    equal(await sideways(page), 0, `pixels past the edge at ${width}`);
+    await shot(page, `form-memory-${width}`);
+  }
+  await deploy("gallery", [], { token: own.token, as: "da-own" });
+  await until("the deploy's memory to be what is set aside", async () => (await mine("/v1/projects/gallery")).memory.production.now_mb === 128);
+  await go("/project/?name=gallery&tab=settings");
+  await says("Production 128 MB, previews 256 MB");
+}, { timeout: 170_000 });
 await step("a branch is deployed from the page, its build followed live, then promoted and rolled back", async () => {
   await go("/project/?name=gallery");
   await reveal(page, "Deploy a branch");

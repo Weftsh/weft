@@ -5,8 +5,11 @@ use std::time::Duration;
 
 use cucumber::{given, then, when};
 use weft_contracts::AgentHello;
+use weft_domain::{MemoryFigure, TeamId};
+use weft_ports::ProjectStore;
 
-use super::placement::{claim, hello_of};
+use super::autoscaling_load::COMMIT;
+use super::placement::{agent_call, claim, hello_of};
 use super::projects::weft;
 use crate::world::{TOKEN, Weft};
 
@@ -31,6 +34,32 @@ async fn asks_with_figures(world: &mut Weft, id: String) {
     let id = super::moves::named(world, &id);
     let hello = AgentHello { takes_memory: true, ..hello_of(world, &id) };
     world.claimed = Some(claim(world, hello).await);
+}
+
+/// `project`, made if it is not yet, is deployed there with the memory its project says.
+#[given(regex = r"^(srv_\d+|the server Weft made), whose agent takes an app's memory, runs (\w+)$")]
+async fn runs_with_figures(world: &mut Weft, id: String, project: String) {
+    super::autoscaling_evens::made(world, &project).await;
+    let deployed = weft(world, &format!("weft deploy {project}"), TOKEN).await;
+    assert_eq!(deployed.code, 0, "{deployed:?}");
+    let id = super::moves::named(world, &id);
+    let hello = AgentHello { takes_memory: true, ..hello_of(world, &id) };
+    let job = claim(world, hello).await.job.expect("it is given the build");
+    let done = serde_json::json!({ "server": id, "succeeded": true, "commit": COMMIT });
+    agent_call(world, "POST", format!("/v1/agent/jobs/{}/report", job.id), Some(done)).await;
+}
+
+/// As shop's is.
+#[given(regex = r"^api's production is set to (\d+) MB$")]
+async fn apis_production_is_set_to(world: &mut Weft, memory_mb: String) {
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    let api = state.projects().get(&TeamId::first(), "api").await.unwrap().id;
+    let production = MemoryFigure::parse(&memory_mb).unwrap();
+    let mut set = |settings: &mut weft_ports::Settings| {
+        settings.memory.production = production;
+        true
+    };
+    state.projects.change_settings(&api, &mut set).await.unwrap().expect("api is a project");
 }
 
 /// The first, played, says so from its next call on. The other is a real one, whose agent says what this machine has.
