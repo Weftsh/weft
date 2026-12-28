@@ -5,6 +5,11 @@ valid:
   - 'fn calls(&self) { self.beside.hold([std::thread::spawn(move || call(&due))]); }'
   - 'fn look(&self) { std::thread::scope(|scope| { scope.spawn(ask); }); }'
   - 'fn wait(&self) { let asked = std::thread::spawn(ask); asked.join(); }'
+  - 'fn lasting() -> Result<JoinHandle<()>> { Builder::new().name(name.to_owned()).spawn(move || work()) }'
+  - 'fn keep(&self) -> Result<()> { self.beside.hold([std::thread::Builder::new().spawn(move || send())?]); Ok(()) }'
+  - 'fn wait(&self) -> Result<()> { let _ = std::thread::Builder::new().spawn(ask)?.join(); Ok(()) }'
+  - 'fn wait(&self) { let _ = std::thread::spawn(ask).join(); }'
+  - 'fn run(&self) { let _status = Command::new("true").spawn(); }'
   - |
     #[cfg(test)]
     mod tests { fn answers() { std::thread::spawn(move || answer(stream)); } }
@@ -15,3 +20,11 @@ invalid:
   - 'fn keep(&self) { spawn(move || send()); }'
   - 'fn keep(&self) { drop(std::thread::spawn(move || send())); }'
   - 'fn keep(&self) { let _ = std::thread::spawn(move || send()); }'
+  - 'fn keep(&self) { let _sending = std::thread::spawn(move || send()); }'
+  - 'fn keep(&self) { std::thread::spawn(move || send()).thread().unpark(); }'
+  - 'fn keep(&self) -> Result<()> { std::thread::Builder::new().spawn(move || send())?; Ok(()) }'
+  - 'fn keep(&self) { Builder::new().name(name.to_owned()).spawn(move || send()).unwrap(); }'
+  - 'fn keep(&self) { let _ = thread::Builder::new().spawn(move || send()); }'
+  - 'fn keep(&self) { let _sending = std::thread::Builder::new().spawn(move || send()).ok(); }'
+  - 'fn keep(&self) -> Result<()> { drop(std::thread::Builder::new().spawn(move || send())?); Ok(()) }'
+  - 'fn keep(&self) { if let Err(error) = std::thread::Builder::new().spawn(move || send()) { warn(error); } }'

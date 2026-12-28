@@ -15,19 +15,32 @@ rule:
     - pattern: std::thread::spawn($BODY)
     - pattern: thread::spawn($BODY)
     - pattern: spawn($BODY)
-  # Its handle dropped: a statement by itself, `drop(..)`, or bound to `_`.
+    - all:
+        - pattern: $BUILDER.spawn($BODY)
+        - regex: '^(std::)?(thread::)?Builder::new\(\)'
+  # Its handle dropped, itself or at the end of what is called on it (`?`, `.ok()`): a statement by itself, `drop(..)`,
+  # bound to `_` or `_name`, or only its error looked at.
   inside:
+    stopBy: { not: { any: [{ kind: field_expression }, { kind: call_expression }, { kind: try_expression }] } }
     any:
       - kind: expression_statement
         regex: ';$'
       - kind: let_declaration
-        has: { field: pattern, regex: '^_$' }
+        has: { field: pattern, regex: '^_' }
+      - kind: let_condition
+        has: { field: pattern, regex: '^Err\b' }
       - kind: arguments
         inside: { kind: call_expression, has: { field: function, regex: '^(std::mem::|mem::)?drop$' } }
   not:
-    inside:
-      stopBy: end
-      kind: mod_item
-      follows:
-        kind: attribute_item
-        regex: ^#\[cfg\(test\)\]$
+    any:
+      # Waited for at once.
+      - inside:
+          stopBy: { not: { any: [{ kind: field_expression }, { kind: call_expression }, { kind: try_expression }] } }
+          kind: field_expression
+          has: { field: field, regex: '^join$' }
+      - inside:
+          stopBy: end
+          kind: mod_item
+          follows:
+            kind: attribute_item
+            regex: ^#\[cfg\(test\)\]$
