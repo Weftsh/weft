@@ -14,6 +14,9 @@ use crate::{PgStores, corrupt, millis, readable, timestamp};
 /// Held by every change to placements, standings and labels, for the length of its transaction.
 const POOL: i64 = 0x7765_6674_706c_6163;
 
+/// Takes it, once whoever has it is done.
+pub(crate) const LOCK: &str = "SELECT pg_advisory_xact_lock($1)";
+
 /// The columns a placement is read from.
 macro_rules! placement_columns {
     () => {
@@ -55,11 +58,7 @@ pub(crate) async fn locked(
 }
 
 async fn lock(tx: &mut sqlx::Transaction<'static, sqlx::Postgres>) -> Result<(), ServerStoreError> {
-    sqlx::query("SELECT pg_advisory_xact_lock($1)")
-        .bind(POOL)
-        .execute(&mut **tx)
-        .await
-        .map_err(unavailable)?;
+    sqlx::query(LOCK).bind(POOL).execute(&mut **tx).await.map_err(unavailable)?;
     Ok(())
 }
 

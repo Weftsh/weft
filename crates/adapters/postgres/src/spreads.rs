@@ -108,6 +108,16 @@ macro_rules! counts {
 }
 pub(crate) use counts;
 
+/// The spreads of a project that start or serve, and the room beside each, for `counting`.
+pub(crate) const COUNTING: &str = concat!(
+    "WITH its AS (SELECT * FROM spreads WHERE project = $1 AND ",
+    counts!(),
+    ") SELECT its.server, its.phase = 'serving', its.memory_mb, COALESCE(t.takes_memory, false), \
+     (t.memory_mb - ",
+    taken!("its.server"),
+    ")::bigint FROM its LEFT JOIN servers t ON t.id = its.server ORDER BY its.server"
+);
+
 /// The spreads that start or serve of the app, and the room beside each, read under the pool's lock. A preview has none.
 pub(crate) async fn counting(
     tx: &mut Tx,
@@ -117,18 +127,8 @@ pub(crate) async fn counting(
     if environment != EnvTarget::Production {
         return Ok(Vec::new());
     }
-    let rows: Vec<(String, bool, i64, bool, Option<i64>)> = sqlx::query_as(concat!(
-        "WITH its AS (SELECT * FROM spreads WHERE project = $1 AND ",
-        counts!(),
-        ") SELECT its.server, its.phase = 'serving', its.memory_mb, COALESCE(t.takes_memory, false), \
-         (t.memory_mb - ",
-        taken!("its.server"),
-        ")::bigint FROM its LEFT JOIN servers t ON t.id = its.server ORDER BY its.server"
-    ))
-    .bind(project.as_str())
-    .fetch_all(&mut **tx)
-    .await
-    .map_err(unavailable)?;
+    let rows: Vec<(String, bool, i64, bool, Option<i64>)> =
+        sqlx::query_as(COUNTING).bind(project.as_str()).fetch_all(&mut **tx).await.map_err(unavailable)?;
     let bad = |e: &dyn std::fmt::Display| unavailable(corrupt("spreads", e));
     Ok(readable(rows, |(server, serves, aside, takes_memory, free)| {
         Ok::<_, ServerStoreError>(SpreadMemory {

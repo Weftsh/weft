@@ -27,6 +27,17 @@ fn unsigned(n: i64) -> Result<u64, RolloutStoreError> {
     u64::try_from(n).map_err(|_| bad(format!("time {n}")))
 }
 
+/// The release going out, with the servers that took it.
+pub(crate) const CURRENT: &str = concat!(
+    "SELECT revision, version, stage, halted, halted_because, started_at, finished_at, stage_at, ",
+    gathered!(
+        "r.server, COALESCE(r.team, s.team), r.previous, r.taken_at, r.health, r.healthy_at, r.detail",
+        "agent_rollout_servers r LEFT JOIN servers s ON s.id = r.server",
+        "r.server"
+    ),
+    " FROM agent_rollouts WHERE id = 1"
+);
+
 type HeadRow = (i64, String, String, bool, Option<String>, i64, Option<i64>, Option<i64>, Option<String>);
 type ServerRow = (String, Option<String>, String, i64, Option<String>, Option<i64>, Option<String>);
 
@@ -61,18 +72,8 @@ impl<'a> Columns<'a> {
 impl RolloutStore for PgStores {
     async fn current(&self) -> Result<Option<(Rollout, u64)>, RolloutStoreError> {
         // One row, which has every server's in it: asked for as all, so that `cargo xtask check` goes on listing who asks.
-        let mut read: Vec<HeadRow> = sqlx::query_as(concat!(
-            "SELECT revision, version, stage, halted, halted_because, started_at, finished_at, stage_at, ",
-            gathered!(
-                "r.server, COALESCE(r.team, s.team), r.previous, r.taken_at, r.health, r.healthy_at, r.detail",
-                "agent_rollout_servers r LEFT JOIN servers s ON s.id = r.server",
-                "r.server"
-            ),
-            " FROM agent_rollouts WHERE id = 1"
-        ))
-        .fetch_all(&self.pool)
-        .await
-        .map_err(unavailable)?;
+        let mut read: Vec<HeadRow> =
+            sqlx::query_as(CURRENT).fetch_all(&self.pool).await.map_err(unavailable)?;
         let Some(head) = read.pop() else { return Ok(None) };
         let (revision, version, stage, halted, halted_because, started_at, finished_at, stage_at, taken) =
             head;

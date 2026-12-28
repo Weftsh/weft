@@ -1,7 +1,7 @@
 # 0268: A connection has the dashboard's statements prepared before anyone is handed it
 
 Date: 2026-12-24. Status: accepted. Issue #411, of epic #398. It adds to 0244 and 0265. Changed 2026-12-28 (#1628,
-#1630): "At rest".
+#1630, #1629): "At rest".
 
 ## Question
 
@@ -33,8 +33,8 @@ After a start, ten deploys and more took 9.7 to 11.2 s, and 5.1 to 5.5 s once ne
 
 - **A deploy on a new connection is to be as fast as on an old one.** `AHEAD` cannot grow, so its statements are prepared
   while the connection is idle: `AT_REST` in `prepared_at_rest.rs`, held by `database_trips_writes_rested_tests.rs`.
-- **So is what its server then says and asks** (#1630): log lines, the report of a build that goes live, the routing
-  table. A deploy's own come first.
+- **So is what its server then asks and says**: the claim that is handed the build and its lease renewed (#1629), log
+  lines, the report of a build that goes live, the routing table (#1630). A deploy's own come first.
 - **One connection at a time, ten trips at most** with its ping, then the next. So a call that finds no other idle waits
   for less than opening one takes.
 - **Right after a start, then in rounds**, soon 30 seconds apart: one opened later has them within a minute. Where all
@@ -44,8 +44,8 @@ After a start, ten deploys and more took 9.7 to 11.2 s, and 5.1 to 5.5 s once ne
 - **What cannot be prepared** is logged once for a connection and tried again each round. A locked table is waited for a
   fifth of a second, and the turn is over: no caller waits a second.
 - **The program starts it**, not `PgStores::connect`: tests that count trips count their calls alone.
-- **Memory**, measured for #1630 (`pg_backend_memory_contexts`, Postgres 16): ten connections take 27.8 MiB with `AHEAD`,
-  38.6 with `AT_REST` too, 42.7 when full.
+- **Memory**, measured for #1629 (`pg_backend_memory_contexts`, Postgres 16): ten connections take 32.3 MiB with `AHEAD`,
+  55.3 with `AT_REST` too (43.1 before the claim's), 60.0 when full.
 
 Not chosen: a pool of our own that hands out prepared connections first (sqlx's queue is first in, first out), and
 copying from a connection that saw them (the first deploys after each release stay slow).

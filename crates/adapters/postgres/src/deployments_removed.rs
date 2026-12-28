@@ -31,6 +31,14 @@ const GONE: &str = "SELECT r.project, r.id FROM unnest($1::text[], $2::text[]) A
 const KNOWN: &str = "SELECT r.project, r.id FROM unnest($1::text[], $2::text[]) AS named (project, id) \
      JOIN revisions r ON r.project = named.project AND r.id = named.id";
 
+/// Those of the deployments `$1` of the projects `$2` that are still building.
+pub(crate) const BUILDING: &str =
+    "SELECT id FROM revisions WHERE id = ANY($1) AND project = ANY($2) AND status = 'building'";
+
+/// Those of the deployments `$1` of the projects `$2` that were removed.
+pub(crate) const REMOVED: &str =
+    "SELECT id FROM revisions WHERE id = ANY($1) AND project = ANY($2) AND removed_at IS NOT NULL";
+
 impl PgStores {
     /// Which of `named`, each of one of `projects`, are still building.
     pub(crate) async fn building_among(
@@ -40,14 +48,12 @@ impl PgStores {
     ) -> Result<BTreeSet<RevisionId>, DeploymentStoreError> {
         let projects: Vec<&str> = projects.iter().map(ProjectId::as_str).collect();
         let ids: Vec<&str> = named.iter().map(RevisionId::as_str).collect();
-        let building: Vec<String> = sqlx::query_scalar(
-            "SELECT id FROM revisions WHERE id = ANY($1) AND project = ANY($2) AND status = 'building'",
-        )
-        .bind(ids)
-        .bind(projects)
-        .fetch_all(&self.pool)
-        .await
-        .map_err(unavailable)?;
+        let building: Vec<String> = sqlx::query_scalar(BUILDING)
+            .bind(ids)
+            .bind(projects)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(unavailable)?;
         Ok(named.iter().filter(|id| building.iter().any(|found| found == id.as_str())).cloned().collect())
     }
 
@@ -96,16 +102,14 @@ impl PgStores {
     ) -> Result<BTreeSet<RevisionId>, DeploymentStoreError> {
         let projects: Vec<&str> = projects.iter().map(ProjectId::as_str).collect();
         let ids: Vec<&str> = named.iter().map(RevisionId::as_str).collect();
-        let removed: BTreeSet<String> = sqlx::query_scalar(
-            "SELECT id FROM revisions WHERE id = ANY($1) AND project = ANY($2) AND removed_at IS NOT NULL",
-        )
-        .bind(ids)
-        .bind(projects)
-        .fetch_all(&self.pool)
-        .await
-        .map_err(unavailable)?
-        .into_iter()
-        .collect();
+        let removed: BTreeSet<String> = sqlx::query_scalar(REMOVED)
+            .bind(ids)
+            .bind(projects)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(unavailable)?
+            .into_iter()
+            .collect();
         Ok(named.iter().filter(|id| removed.contains(id.as_str())).cloned().collect())
     }
 

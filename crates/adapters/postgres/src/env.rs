@@ -11,6 +11,10 @@ fn unavailable(error: impl std::fmt::Display) -> EnvStoreError {
 /// service that wrote it.
 type Row = (String, String, Vec<u8>, bool, i64, Option<String>);
 
+/// A project's variables, with their sealed values.
+pub(crate) const OF_PROJECT: &str = "SELECT name, target, sealed, write_only, updated_at, service FROM env_vars WHERE project = $1 \
+     ORDER BY name, CASE target WHEN 'production' THEN 0 ELSE 1 END";
+
 impl EnvStore for PgStores {
     async fn set(&self, project: &ProjectId, value: StoredEnv) -> Result<(), EnvStoreError> {
         sqlx::query(
@@ -60,14 +64,11 @@ impl EnvStore for PgStores {
     }
 
     async fn list(&self, project: &ProjectId) -> Result<Vec<StoredEnv>, EnvStoreError> {
-        let rows: Vec<Row> = sqlx::query_as(
-            "SELECT name, target, sealed, write_only, updated_at, service FROM env_vars WHERE project = $1 \
-             ORDER BY name, CASE target WHEN 'production' THEN 0 ELSE 1 END",
-        )
-        .bind(project.as_str())
-        .fetch_all(&self.pool)
-        .await
-        .map_err(unavailable)?;
+        let rows: Vec<Row> = sqlx::query_as(OF_PROJECT)
+            .bind(project.as_str())
+            .fetch_all(&self.pool)
+            .await
+            .map_err(unavailable)?;
         // All or none of a project's variables: an app deployed without the one that does not read may serve what it guards.
         // ast-grep-ignore: list-read-fails-whole
         rows.into_iter()

@@ -12,6 +12,14 @@ use weft_ports::JobQueueError;
 use super::{read_job, unavailable};
 use crate::{PgStores, readable};
 
+/// The job queued under a key, its row locked until the transaction that takes it ends.
+pub(crate) const LOCKED_BY_KEY: &str =
+    concat!("SELECT ", columns!(), " FROM jobs WHERE work_key = $1 FOR UPDATE");
+
+/// The jobs queued under the keys `$1` for the projects `$2`.
+pub(crate) const BY_KEYS: &str =
+    concat!("SELECT ", columns!(), " FROM jobs WHERE work_key = ANY($1) AND project = ANY($2)");
+
 impl PgStores {
     /// `candidate` as it stands now, and the job beside it, both locked until `tx` ends. A job that has none beside it is
     /// not found while another transaction holds it: that one is taking it, or ending it.
@@ -39,11 +47,8 @@ impl PgStores {
 
     /// The job queued under `key`, once no other transaction holds it: each holds one for a few statements only.
     async fn locked(tx: &mut Transaction<'_, Postgres>, key: &str) -> Result<Option<Job>, JobQueueError> {
-        let row = sqlx::query(concat!("SELECT ", columns!(), " FROM jobs WHERE work_key = $1 FOR UPDATE"))
-            .bind(key)
-            .fetch_optional(&mut **tx)
-            .await
-            .map_err(unavailable)?;
+        let row =
+            sqlx::query(LOCKED_BY_KEY).bind(key).fetch_optional(&mut **tx).await.map_err(unavailable)?;
         Ok(readable(&row, read_job).pop())
     }
 
@@ -69,16 +74,12 @@ impl PgStores {
     ) -> Result<BTreeMap<RevisionId, Prebuild>, JobQueueError> {
         let projects: Vec<&str> = projects.iter().map(ProjectId::as_str).collect();
         let keys: Vec<String> = revisions.iter().map(prebuild_key).collect();
-        let rows = sqlx::query(concat!(
-            "SELECT ",
-            columns!(),
-            " FROM jobs WHERE work_key = ANY($1) AND project = ANY($2)"
-        ))
-        .bind(keys)
-        .bind(projects)
-        .fetch_all(&self.pool)
-        .await
-        .map_err(unavailable)?;
+        let rows = sqlx::query(BY_KEYS)
+            .bind(keys)
+            .bind(projects)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(unavailable)?;
         let found = readable(&rows, read_job);
         Ok(found.iter().map(|job| (job.kind.revision().clone(), Prebuild::of(job, now))).collect())
     }

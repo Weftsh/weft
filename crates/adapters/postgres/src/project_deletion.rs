@@ -54,14 +54,14 @@ pub(crate) const BY_ID: &[&str] = &[
     "DELETE FROM marketplace_links WHERE project = ANY($1)",
 ];
 
+/// The project's row held against its deletion, for `held`.
+pub(crate) const HOLD: &str = "SELECT 1 FROM projects WHERE id = $1 FOR KEY SHARE";
+
 /// Holds `project`'s row until `tx` ends, so that its deletion comes wholly before what `tx` writes for it or after
 /// (`specs/tla/GoneProject.tla`): false when it was deleted. The second look is a statement of its own, since one that
 /// waited for the deletion still sees what there was before it.
 pub(crate) async fn held(tx: &mut sqlx::PgConnection, project: &ProjectId) -> Result<bool, sqlx::Error> {
-    let there: Option<(i32,)> = sqlx::query_as("SELECT 1 FROM projects WHERE id = $1 FOR KEY SHARE")
-        .bind(project.as_str())
-        .fetch_optional(&mut *tx)
-        .await?;
+    let there: Option<(i32,)> = sqlx::query_as(HOLD).bind(project.as_str()).fetch_optional(&mut *tx).await?;
     if there.is_some() {
         return Ok(true);
     }

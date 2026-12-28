@@ -23,10 +23,12 @@ macro_rules! unended {
     };
 }
 
+pub(crate) const UNENDED: &str = unended!();
+
 impl PgStores {
     pub(super) async fn unended_jobs(&self, projects: &[ProjectId]) -> Result<Vec<Job>, JobQueueError> {
         let projects: Vec<&str> = projects.iter().map(ProjectId::as_str).collect();
-        let rows = sqlx::query(unended!()).bind(projects).fetch_all(&self.pool).await.map_err(unavailable)?;
+        let rows = sqlx::query(UNENDED).bind(projects).fetch_all(&self.pool).await.map_err(unavailable)?;
         Ok(readable(&rows, read_job))
     }
 }
