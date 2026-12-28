@@ -354,6 +354,29 @@ $   (as mc-eli)
 hetzner holds no machine, and Weft lists none there
 -> ok       one that calls in while the provider lists no such server is not forgotten: it says which, and what to do
 
+== another account is not connected while the provider may still make a server it never answered about, and is once it can not
+$ weft servers create hetzner
+$   (as mc-eli)
+  error: hetzner did not answer in time (Hetzner: io: Peer disconnected), so srv_<id> may have been made: it keeps its place under the limit, and the autoscaler asks hetzner what it holds within 10 minutes. `weft activity` will say
+  = 7
+$ weft clouds connect hetzner --region fsn1 --max-servers 3
+$   (as mc-eli)
+$   (HCLOUD_TOKEN=walk-hetzner-machines-other)
+  error: hetzner has not said yet whether it made srv_<id>: try again in 10 min, when Weft asks hetzner what it holds
+  = 6
+$ weft clouds connect hetzner --region fsn1 --max-servers 3
+$   (as mc-eli)
+$   (HCLOUD_TOKEN=walk-hetzner-machines-other)
+  Connected hetzner in fsn1: Weft may run up to 3 servers there, about €13.53 a month at most: €4.51 each. Create one with `weft servers create hetzner`.
+  = 0
+$ weft clouds connect hetzner --region fsn1 --max-servers 3
+$   (as mc-eli)
+$   (HCLOUD_TOKEN=walk-hetzner-machines)
+  Connected hetzner in fsn1: Weft may run up to 3 servers there, about €13.53 a month at most: €4.51 each. Create one with `weft servers create hetzner`.
+  = 0
+hetzner holds no machine, and Weft lists none there
+-> ok       another account is not connected while the provider may still make a server it never answered about, and is once it can not
+
 == a dry run gives up on no server: the log says which one it would, once; switched on, it does, and a provider that refuses holds nothing up
 $ weft --json servers create hetzner
 $   (as mc-eli)
