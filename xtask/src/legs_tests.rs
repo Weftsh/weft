@@ -5,10 +5,12 @@ use crate::affected::plan_for;
 use crate::metadata::workspace_packages;
 use crate::own_tree::whole;
 
-/// What `cargo xtask plan` prints for a change to `files` in this very workspace. Here and below, that reads two things:
+/// What `cargo xtask plan` prints for a change to `files` in this very workspace. Here and below, that reads three
+/// things:
 /// - the packages: a crate that is new, or that needs another one, changes `Cargo.lock`, which runs these tests;
 /// - `architecture.json`, whose layers say which crates have a coverage floor. No change to it has to run them, as all
 ///   they ask of it is that the domain and the adapters have one, and that no crate's tests are in two legs.
+/// - `specs/tla/`, counted for `specs_parts`: no test here asks how many, so no change to a model has to run them.
 fn planned(files: &[&str]) -> std::collections::BTreeMap<&'static str, String> {
     let files: Vec<String> = files.iter().map(|file| (*file).to_owned()).collect();
     let plan = plan_for(&files, &workspace_packages(whole()).unwrap());
