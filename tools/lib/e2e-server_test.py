@@ -49,11 +49,15 @@ esac
 NAMELESS = """echo >"$FAKE/look-1"; echo >"$FAKE/look-2"; exec "$(readlink "/proc/$$/exe")" </dev/null"""
 # The first question is answered once the agent is nameless, and it stays so until the second.
 # One cut off is asked for once it has spoken, so that no slow machine has it give up before.
+# A list is that of the team the token is for, and names a server from the moment it is made, before its agent has called.
 CLI = r"""[ "$1" = servers ] || exec cat "$FAKE/$1"
 for look in "$FAKE"/look-*; do [ ! -p "$look" ] || { read -r _ <"$look"; rm "$look"; echo '[]'; exit; }; done
 [ ! -e "$FAKE/cut-off" ] || until [ -e "$FAKE/spoke" ]; do sleep 0.02; done
-cd "$FAKE" && for one in seen-*; do printf '{"id": "%s", "status": "online", "last_seen": %s}\n' "${one#seen-}" "$(cat "$one")"; done |
-  paste -sd, | sed 's/.*/[&]/'"""
+[ -e "$FAKE/team-$WEFT_TOKEN" ] || { echo "error: this token is not known" >&2; exit 3; }
+cd "$FAKE" && while read -r id; do
+  status=provisioning seen=0; [ ! -e "seen-$id" ] || { status=online; seen=$(cat "seen-$id"); }
+  printf '{"id": "%s", "status": "%s", "last_seen": %s}\n' "$id" "$status" "$seen"
+done <"team-$WEFT_TOKEN" | paste -sd, | sed 's/.*/[&]/'"""
 
 
 # Run in a process namespace of its own: this tree's agent, a stand-in and an app of server b, none of which ends by itself.
@@ -149,6 +153,7 @@ class Server(unittest.TestCase):
 exec rm -r "$5" """)
         (self.e2e / "token").write_text("the-operators\n")
         (self.e2e / "agent-token").write_text("the-agents\n")
+        (self.fake / "team-the-operators").write_text("srv_b\nsrv_c\nsrv_cloud\n")
         self.scaling("off")
         self.addCleanup(self.run_it, "down.sh")
 
@@ -225,6 +230,25 @@ exec rm -r "$5" """)
         self.assertIn("no server 2", self.run_it("server.sh", "start", "2", code=1))
         self.assertIn("no server 1", self.run_it("server.sh", "start", "1", code=1, HCLOUD_TOKEN="another"))
         self.assertFalse((self.e2e / "user-data-2").exists())
+
+    def refused_before_anything_started(self, **more):
+        said = self.run_it("server.sh", "start", "1", code=1, **more)
+        self.assertNotRegex(said, "wse1|the-operators|monas|nobodys")
+        self.assertEqual(self.runs("1"), {})
+        for left in (self.e2e / "user-data-1", self.e2e / "agent-1.log", self.e2e / "router-1.log", self.tool):
+            self.assertFalse(left.exists(), left)
+        return said
+
+    def test_a_server_of_another_team_is_refused_at_once_and_started_with_that_teams_token(self):
+        (self.fake / "team-the-operators").write_text("srv_a\nsrv_cloud_2\n")
+        (self.fake / "team-monas").write_text("srv_cloud\n")
+        said = self.refused_before_anything_started()
+        self.assertRegex(said, "srv_cloud is another team's server.*WEFT_TOKEN=<.*> .*server.sh start 1\n$")
+        self.assertIn("up: srv_cloud", self.run_it("server.sh", "start", "1", WEFT_TOKEN="monas"))
+
+    def test_a_token_the_control_plane_refuses_is_refused_at_once_with_what_weft_said(self):
+        said = self.refused_before_anything_started(WEFT_TOKEN="nobodys")
+        self.assertRegex(said, "WEFT_TOKEN.*error: this token is not known\n$")
 
     def test_an_edge_program_that_was_there_stays_and_one_that_cannot_be_put_there_is_said(self):
         self.run_it("server.sh", "start", "1")

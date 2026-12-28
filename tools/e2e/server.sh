@@ -19,7 +19,7 @@
 #   WEFT_GIT_BASE            where it takes repositories from: the GitHub stand-in
 #   WEFT_E2E_PROXY=1         keeps HTTP_PROXY, HTTPS_PROXY and ALL_PROXY for a build that needs them (npm, a git host outside)
 #   HCLOUD_TOKEN             the account a number is looked up in: e2e-hetzner
-#   WEFT_TOKEN               for a number, whose server it is: the operator's
+#   WEFT_TOKEN               for a number, a token of the team whose server it is: the operator's. Another team's is refused
 # Any other variable of the agent's or the router's is handed on as it is.
 set -u
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
@@ -84,6 +84,8 @@ else
 fi
 
 # ---- who it is ---------------------------------------------------------------------------------------------------------
+: >"server-$NAME.log"
+weft() { WEFT_API_URL=$API WEFT_TOKEN=$ASKS "$BIN/weft" "$@" 2>>"$E/server-$NAME.log"; }
 if [ -n "$ID" ]; then
   ASKS=$(cat token) KEY=$(cat agent-token)
 else
@@ -102,11 +104,18 @@ else
   ID=$(weft_e2e_given "$GIVEN" WEFT_SERVER_ID) KEY=$(weft_e2e_given "$GIVEN" WEFT_AGENT_TOKEN)
   [ -n "$ID" ] && [ -n "$KEY" ] || refuse "the user data of server $NAME, in $GIVEN, names no server and token"
   ASKS=${WEFT_TOKEN:-$(cat token)}
+  # Only its own team's list ever names it, and that from the moment it is made: another's would be waited for in vain.
+  listed=$(weft servers list --json) || {
+    rm -f "$GIVEN"
+    refuse "the control plane does not list the servers of the team whose token this asks with (WEFT_TOKEN, the operator's unless set). \`weft servers list\` says: $(cat "server-$NAME.log")"
+  }
+  grep -qF "\"$ID\"" <<<"$listed" || {
+    rm -f "$GIVEN"
+    refuse "$ID is another team's server, not one of the team whose token this asks with (WEFT_TOKEN, the operator's unless set). Next, with HCLOUD_TOKEN as it is now: WEFT_TOKEN=<a token of the team that made it> $0 start $NAME"
+  }
   weft_e2e_put_edge_tool "$GIVEN" ||
     echo "Edge mode will refuse this server: there is no $WEFT_E2E_EDGE_TOOL, and it could not be put there (that takes root)"
 fi
-: >"server-$NAME.log"
-weft() { WEFT_API_URL=$API WEFT_TOKEN=$ASKS "$BIN/weft" "$@" 2>>"$E/server-$NAME.log"; }
 
 # ---- its programs ------------------------------------------------------------------------------------------------------
 # On cgroup v1 it has cgroups of its own, in place of this machine's in a view that is its alone: two agents that ran one
