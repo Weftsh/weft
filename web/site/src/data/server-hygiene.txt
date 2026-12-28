@@ -2,7 +2,7 @@
 # time (28 December 2026). Captured, never edited: run it again to change it.
 $ weft --json servers list | jq '.[].hygiene | select(.standing == "attention") | del(.cve_summary)'
 {
-  "checked_at": 1798490312478,
+  "checked_at": 1798493216416,
   "standing": "attention",
   "summary": "2 security updates, reboot required",
   "security_updates_pending": 2,
