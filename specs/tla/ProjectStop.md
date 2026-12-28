@@ -16,12 +16,12 @@ still run something of it.
 
 **Yes**, every CI run that touches it:
 
-- `ProjectStopMC`: what must never happen. Every state (1,518,666) of two servers, two stops, one deploy, a cron, and one
+- `ProjectStopMC`: what must never happen. Every state (2,053,837) of two servers, two stops, one deploy, a cron, and one
   move or one server out of reach.
 - `ProjectStopEndsMC`: what must happen in the end, too. Every state (15,567) of the same with no deploy.
-- `ProjectStopDeploysMC`: two deploys on one server and one stop. Every state (17,949), with what they start in the end.
+- `ProjectStopDeploysMC`: two deploys on one server and one stop. Every state (26,191), with what they start in the end.
 
-Sixteen broken versions must fail, each with one rule wrong (below).
+Seventeen broken versions must fail, each with one rule wrong (below).
 
 ## What `ProjectStop` claims
 
@@ -31,8 +31,11 @@ Sixteen broken versions must fail, each with one rule wrong (below).
 - `StopStops`: whoever says stop, the app is stopped, and no deploy asked for before that is to start it.
 - `StartedOnPurpose`: only a person's start, or a deploy that a person asked for since anybody last said stop, starts it. The
   deploy does so once it is live, so the version that was stopped does not come back first.
-- `LiveWasStarted`: production points only at what was started and stood its check, so a start brings back nothing that never
-  ran.
+- `NoOtherGoesLive`: a deploy asked for before a stop never goes live after it, also not once the app is started again, so a
+  start brings back what ran. While the app is stopped, only the deploy that is to start it goes live.
+- `OldNotHandedOut`: the build of such a deploy is handed to no server, if it still waits.
+- `OldEnds`: such a deploy ends, whatever came of its build, and can say so.
+- `LiveWasStarted`: production points only at what was started and stood its check.
 - `NotTurnedAway`: the deploy that is to start the app is never refused because the app is stopped.
 - `OwnWord`: a server is waited for until its word about this very stop is there.
 - `EndsEverywhere` and `SaysSo`: a stopped app ends on every server, and then the project says so.
@@ -41,8 +44,17 @@ Sixteen broken versions must fail, each with one rule wrong (below).
 
 Each rule below has a version that gets it wrong, and must fail.
 
-**What becomes of a build**: a server looks at its table as it begins to compile, and again before it starts the result. A
-build of a stopped app ends there, unless it is of the deploy that is to start the app
+**What goes live**: the control plane alone says so. A deploy keeps the number of the last stop as its request read it. If
+that number has moved, or the app is stopped and another deploy is to start it, its build is not handed out, and does not go
+live
+
+- `ProjectStopMC.must-fail-unchecked.cfg` takes the report of a build and does not compare. The server's looks do not help:
+  the stop comes after both, or the server has not read of it yet.
+- `ProjectStopMC.must-fail-handed.cfg` does not compare as it hands a build out. The app is stopped and started again, and
+  the server's table bars nothing any more.
+
+**What a server does with a build**: it looks at its table as it begins to compile, and again before it starts the result. A
+build of a stopped app ends there, unless it is of the deploy that is to start the app. This is what keeps "stopped" true
 
 - `ProjectStopMC.must-fail-queued.cfg` was the first design: a server builds what it was handed. A build that was queued as
   the app was stopped compiles after "stopped" is said.
@@ -50,7 +62,6 @@ build of a stopped app ends there, unless it is of the deploy that is to start t
 - `ProjectStopMC.must-fail-unasked.cfg` goes by the table the server has, and asks for none as it is handed a build. That one
   may be from before the deploy was noted, and the deploy that is to start the app is refused.
 - `ProjectStopDeploysMC.must-fail-queued-first.cfg` queues a deploy's build before it notes the deploy, with the same end.
-- `ProjectStopMC.must-fail-held.cfg` lets a build that was not started go live. A start then brings back what nobody checked.
 
 **What a server may say, and when**
 
@@ -71,15 +82,18 @@ build of a stopped app ends there, unless it is of the deploy that is to start t
 **Which deploy starts it**
 
 - `ProjectStopMC.must-fail-any.cfg` lets any deploy that goes live start it, one from before the stop too.
-- `ProjectStopMC.must-fail-late-note.cfg` notes a deploy for whatever stop there is by then. One asked for while the app ran
-  is noted after the stop and starts it. So the note carries the number of the stop that its request read.
+- `ProjectStopMC.must-fail-late-note.cfg` reads the number of the stop as the deploy is noted, not as it is asked for. One
+  asked for while the app ran is noted after the stop and starts it.
 - `ProjectStopMC.must-fail-same-stop.cfg` keeps the number when a stopped app is stopped again. A deploy asked for in between
   and noted after starts it. So the number moves with every stop; who, when and `waits` stay if no deploy was noted.
 - `ProjectStopDeploysMC.must-fail-older-note.cfg` lets an older deploy take a newer one's place where two requests note the
-  wrong way round. The newer goes live and starts nothing, and the older never goes live (decision 0040).
+  wrong way round. The newer is refused, and where the older's build fails nothing starts the app.
 
 ## What is taken as given
 
+- The number is compared in the write that moves production, not read before it: a stop could come in between. Today that
+  write compares the alias alone (`go_live_if_newest`, `crates/application/src/deployments.rs`). That a build ended ready is
+  kept in a write before it; a stop between the two is one before `Report`.
 - A server's table never goes back to an older one: whoever reads it writes it under one lock
   (`bins/agent/src/table.rs`).
 - House-keeping and the answer take turns. Today one lock (`keeping`) holds house-keeping, and words are sent without it:

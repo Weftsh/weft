@@ -1,8 +1,11 @@
 ------------------------- MODULE ProjectStopClaims --------------------------
-(* What `ProjectStop` claims: `since`, which only these read, holds the    *)
-(* deploys asked for since anybody last said stop. ProjectStop.md says each *)
-(* in words.                                                                *)
+(* What `ProjectStop` claims: `old`, which only these read, holds the      *)
+(* deploys asked for before anybody last said stop. ProjectStop.md says    *)
+(* each in words.                                                           *)
 EXTENDS ProjectStop
+
+\* The deploys asked for since then.
+since == {d \in Deploys : job[d] # "none"} \ old
 
 \* What a server compiles or runs of the app, beside a deploy asked for since the stop.
 RunsOn(s) ==
@@ -25,6 +28,16 @@ StartedOnPurpose ==
 
 \* What production points at was started and stood its check: a start brings back nothing that never ran.
 LiveWasStarted == [][live' # live => \E s \in Servers : build[s] = [of |-> live', at |-> "started"]]_vars
+
+\* A deploy asked for before a stop never goes live after it, also not once the app is started again: a start brings back what
+\* ran. While the app is stopped, only the deploy that is to start it goes live.
+NoOtherGoesLive == [][live' # live => live' \notin old /\ (stop.on => live' = stop.starts)]_vars
+
+\* Nor is its build handed to a server, if it still waits.
+OldNotHandedOut == [][\A d \in old : job'[d] = "leased" => job[d] = "leased"]_vars
+
+\* Its deploy ends, and says so: none waits for ever.
+OldEnds == \A d \in Deploys : d \in old ~> job[d] \in {"live", "over", "failed", "refused"}
 
 \* The deploy that is to start the app is not turned away because the app is stopped.
 NotTurnedAway == \A d \in Deploys : stop.on /\ stop.starts = d => job[d] # "refused"
