@@ -1,0 +1,21 @@
+name: Trial 1865
+on:
+  push:
+    branches: [claude/trial-1865-buildah]
+permissions:
+  contents: read
+jobs:
+  trial:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+        with:
+          tool: cargo-nextest@0.9.154
+      - run: |
+          command -v buildah || sudo apt-get install -y -qq buildah passt
+          cat /proc/self/cgroup; id -u; ls -ld /sys/fs/cgroup /sys/fs/cgroup/system.slice; ls -d /run/systemd/system
+          cargo nextest run -p weft-adapter-buildah --no-capture -E 'test(delegated_cgroup_caps_a_cpu) or test(systemd_starts_a_scope) or test(a_build_finds_no_cgroup)'
