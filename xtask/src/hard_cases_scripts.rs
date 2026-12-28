@@ -88,9 +88,9 @@ fn cut<'a>(code: &str, literals: &[(usize, &'a str)]) -> Option<&'a str> {
 /// Whether what stands behind `before` is what a cut is given, or the first of the list it is given.
 fn is_given_to_a_cut(before: &str) -> bool {
     let call = before.trim_end_matches(|c: char| c.is_whitespace() || "&[".contains(c));
-    // The count is a number or a name, so the `(` before it is the call's own.
+    // The count is a number or a name, so the `(` before it is the call's own, and a `)` before it closes another call.
     let (call, cuts) = match call.strip_suffix(',') {
-        Some(counted) => (counted.trim_end_matches(|c| c != '('), &COUNTED[..]),
+        Some(counted) => (counted.trim_end_matches(|c| c != '(' && c != ')'), &COUNTED[..]),
         None => (call, &CUTS[..]),
     };
     let Some(call) = call.strip_suffix('(') else { return false };
