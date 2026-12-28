@@ -1,5 +1,5 @@
 //! Setting how much memory a project's production and its previews get (decision 0257), and refusing more than any server
-//! could hold.
+//! could hold (decision 1878).
 
 use std::cmp::Reverse;
 use std::fmt;
