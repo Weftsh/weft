@@ -1,19 +1,43 @@
 // Next.js Dockerfile generator: POST /api/tools/nextjs-dockerfile with source web-widget.
 
+import { answersOf } from "./tool-answers.ts";
+
 type Answer = {
   dockerfile: string;
   next_config_snippet: string;
   notes: string[];
 };
 
+const dockerfiles = answersOf<Answer>("nextjs-dockerfile", "Could not reach the generator API.");
+
 function root(): HTMLElement | null {
   return document.querySelector("[data-nextjs-dockerfile]");
+}
+
+function draw(el: HTMLElement, answer: Answer): void {
+  (el.querySelector("#df-dockerfile") as HTMLElement).textContent = answer.dockerfile;
+  (el.querySelector("#df-config") as HTMLElement).textContent = answer.next_config_snippet;
+  const notes = el.querySelector("#df-notes") as HTMLUListElement;
+  notes.replaceChildren();
+  for (const note of answer.notes) {
+    const li = document.createElement("li");
+    li.textContent = note;
+    notes.append(li);
+  }
+  (el.querySelector("#df-out") as HTMLElement).hidden = false;
+  (el.querySelector("#df-status") as HTMLElement).textContent = "Updated.";
+}
+
+function refuse(el: HTMLElement, words: string): void {
+  const status = el.querySelector("#df-status") as HTMLElement;
+  status.dataset.tone = "error";
+  status.textContent = words;
+  (el.querySelector("#df-out") as HTMLElement).hidden = true;
 }
 
 async function run(el: HTMLElement): Promise<void> {
   const form = el.querySelector("#df-form") as HTMLFormElement;
   const status = el.querySelector("#df-status") as HTMLElement;
-  const out = el.querySelector("#df-out") as HTMLElement;
   const data = new FormData(form);
   const body = {
     package_manager: String(data.get("package_manager") ?? "npm"),
@@ -27,38 +51,14 @@ async function run(el: HTMLElement): Promise<void> {
   history.replaceState(null, "", `${location.pathname}?${params}`);
   status.dataset.tone = "";
   status.textContent = "Generating…";
+  const told = await dockerfiles.ask(body);
+  if (told.is === "late") return;
+  if (told.is === "refused") return refuse(el, told.words);
   try {
-    const response = await fetch("/api/tools/nextjs-dockerfile?source=web-widget", {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-weft-tool-source": "web-widget",
-      },
-      body: JSON.stringify(body),
-    });
-    const payload = await response.json();
-    if (!response.ok) {
-      status.dataset.tone = "error";
-      status.textContent = payload.error ?? `Request failed (${response.status})`;
-      out.hidden = true;
-      return;
-    }
-    const answer = payload as Answer;
-    (el.querySelector("#df-dockerfile") as HTMLElement).textContent = answer.dockerfile;
-    (el.querySelector("#df-config") as HTMLElement).textContent = answer.next_config_snippet;
-    const notes = el.querySelector("#df-notes") as HTMLUListElement;
-    notes.replaceChildren();
-    for (const note of answer.notes) {
-      const li = document.createElement("li");
-      li.textContent = note;
-      notes.append(li);
-    }
-    out.hidden = false;
-    status.textContent = "Updated.";
+    draw(el, told.answer);
   } catch (error) {
-    status.dataset.tone = "error";
-    status.textContent = error instanceof Error ? error.message : "Could not reach the generator API.";
-    out.hidden = true;
+    // An answer without what the page shows, as from a control plane newer than this page.
+    refuse(el, error instanceof Error ? error.message : "The answer could not be read.");
   }
 }
 

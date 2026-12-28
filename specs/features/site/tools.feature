@@ -127,17 +127,33 @@ Feature: weft.sh tools: what each works out, for a person on its page and for an
     And every visible button uses Weft's button styles, not the browser default
     And the page fits without scrolling sideways
 
-  Scenario: The VPS sizing page keeps the answer to what its form says, however late an earlier one comes
-    When a visitor opens the VPS sizing tool with 2 productions on a desktop
-    And they change its productions to 5 and then to 20, and the first change is answered last
-    Then the stack card is still the one for 20 productions, under "Updated."
-    And all of that card, and the picture they download, is as before the late answer came
+  Scenario Outline: A tool's page keeps the answer to its newest question, however late an earlier one comes
+    When a visitor opens "<page>" and asks for "<first>" and then for "<second>", and the first is answered last
+    Then the page still shows the answer for "<second>", under "Updated."
+    And all of that answer is as before the late one came, and what they copy or download is of "<second>"
 
-  Scenario: The VPS sizing page shows no answer to what its form no longer says
-    When a visitor opens the VPS sizing tool with 2 productions on a desktop
-    And they change its productions to 5 and then to 20, and the first change is answered before the second is asked
-    Then the stack card is still the one for 2 productions, under "Calculating…"
-    And the stack card becomes the one for 20 productions once the page has asked
+    Examples:
+      | page                     | first             | second                   |
+      | /tools/vps-size          | 5 productions     | 20 productions           |
+      | /tools/vercel-calculator | 5 seats           | 20 seats                 |
+      | /tools/domain-check      | www.acme.io       | www.shop.example         |
+      | /tools/domain-check      | www.acme.io       | #domain=www.shop.example |
+      | /tools/nextjs-dockerfile | pnpm on Node 22   | yarn on Node 20          |
+      | /tools/vercel-json-check | Redirects / crons | Unsupported Edge / KV    |
+
+  Scenario Outline: A tool that answers as its form changes shows no answer to what the form no longer says
+    When a visitor opens "<page>" and asks for "<first>" and then for "<second>", and the first is answered before the second is asked
+    Then the page still shows the answer for "<opened>", under "Calculating…"
+    And the page shows the answer for "<second>" once it has asked
+
+    Examples:
+      | page                                  | opened        | first         | second         |
+      | /tools/vps-size?productions=2         | 2 productions | 5 productions | 20 productions |
+      | /tools/vercel-calculator?team_seats=2 | 2 seats       | 5 seats       | 20 seats       |
+
+  Scenario: The vercel.json checker keeps saying that its editor holds no valid JSON
+    When a visitor presses "Redirects / crons", and then checks "{" before that is answered
+    Then the checker says "Editor must hold valid JSON.", and still does once the answer to the preset has come
 
   Scenario: The domain-check API advises CNAME and CAA without looking up DNS
     When an agent posts JSON to "/api/tools/domain-check" with body:
