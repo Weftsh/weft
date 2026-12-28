@@ -6,7 +6,7 @@
 
 use std::collections::BTreeSet;
 use std::fs::File;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -18,6 +18,7 @@ use crate::metadata::{cargo, field, workspace_packages};
 use crate::scan::{blank_literals, strip_comments_preserving_newlines};
 use crate::scenarios::{Named, to_run};
 use crate::shake_loops::{self, Loops};
+use crate::temp_folder::TempFolder;
 use crate::{Result, containers, images, postgres};
 
 const RUNS: usize = 10;
@@ -120,7 +121,7 @@ pub(crate) fn run(root: &Path, args: &[String]) -> Result {
     if !scripts.is_empty() {
         tell(format!("{} of scripts, side by side", Of::Scripts.count(scripts.len())));
         let ceiling = CEILING.saturating_sub(started.elapsed());
-        all.push(in_scripts::all(root, &scripts, &folder(), &|spent, any| {
+        all.push(in_scripts::all(root, &scripts, &folder()?, &|spent, any| {
             is_over(spent, limit, ceiling, any)
         }));
     }
@@ -343,15 +344,14 @@ fn is_over(spent: Duration, limit: Duration, ceiling: Duration, any: bool) -> bo
     spent >= limit && (spent >= ceiling || any)
 }
 
-/// Where what runs has its files: a name of this process's own.
-fn folder() -> PathBuf {
-    std::env::temp_dir().join(format!("weft-shake-{}", std::process::id()))
+/// Where what runs has its files, gone once it is dropped.
+fn folder() -> std::io::Result<TempFolder> {
+    TempFolder::made("shake")
 }
 
 /// Runs a batch until each of it had its runs or its time is over, and ends whatever it left running.
 fn shake(root: &Path, batch: &Batch, limit: Duration, ceiling: Duration) -> Result<Ended> {
-    let dir = folder();
-    std::fs::create_dir_all(&dir)?;
+    let dir = folder()?;
     let (json, log) = (dir.join("json"), dir.join("log"));
     let runs = RUNS.to_string();
     let mut args = vec!["nextest", "run", "--locked", "--no-fail-fast", "--stress-count", &runs];
@@ -361,7 +361,7 @@ fn shake(root: &Path, batch: &Batch, limit: Duration, ceiling: Duration) -> Resu
     let env = batch.env.iter().map(|(name, value)| (*name, value.as_str()));
     let env: Vec<(&str, &str)> = env.chain([("NEXTEST_EXPERIMENTAL_LIBTEST_JSON", "1")]).collect();
     let mut nextest = command(root, &cargo(), &args, &env)?
-        .env(leftovers::MARK, &dir)
+        .env(leftovers::MARK, &*dir)
         .stdout(File::create(&json)?)
         .stderr(File::create(&log)?)
         .spawn()?;
@@ -384,7 +384,6 @@ fn shake(root: &Path, batch: &Batch, limit: Duration, ceiling: Duration) -> Resu
     };
     leftovers::end(&dir)?;
     let (json, log, success) = (read(&json)?, read(&log)?, status.success());
-    std::fs::remove_dir_all(&dir)?;
     Ok(Ended { of: batch.of, json, log, stopped, success })
 }
 

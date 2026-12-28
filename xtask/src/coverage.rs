@@ -21,6 +21,7 @@ use crate::architecture::Architecture;
 use crate::gates::{Mode, has_tool, run_with};
 use crate::metadata::{self, Package, cargo, field};
 use crate::rust_tests::{self, How};
+use crate::temp_folder::TempFolder;
 
 /// The least share of its lines a crate's own tests must run, by layer (PRD, "Quality gates").
 const FLOORS: [(&str, f64); 4] =
@@ -190,15 +191,14 @@ fn llvm_cov(root: &Path, args: &[&str], env: &[(&str, &str)]) -> Result {
 
 /// What the last run counted, file by file.
 fn report(root: &Path, env: &[(&str, &str)]) -> Result<Value> {
-    let out = std::env::temp_dir().join(format!("weft-coverage-{}.json", std::process::id()));
+    let dir = TempFolder::made("coverage")?;
+    let out = dir.join("report.json");
     let out_arg = out.to_string_lossy().into_owned();
     let summary =
         ["report", "--json", "--summary-only", "--ignore-filename-regex", LEFT_OUT, "--output-path"];
     let args: Vec<&str> = summary.into_iter().chain([out_arg.as_str()]).collect();
     llvm_cov(root, &args, env)?;
-    let text = std::fs::read_to_string(&out)?;
-    std::fs::remove_file(&out)?;
-    Ok(serde_json::from_str(&text)?)
+    Ok(serde_json::from_str(&std::fs::read_to_string(&out)?)?)
 }
 
 /// The lines of each of `crates` in `report`, and how many of them ran.
