@@ -142,7 +142,8 @@ class FarDatabase(unittest.TestCase):
         self.assertGreaterEqual(self.ask() + self.ask() + self.ask(), 3 * FAR)
 
     def test_both_take_one_trip_on_a_machine_whose_timers_are_late(self):
-        self.connect(self.changed(TIMER, TIMER_LATE), delay=FAR)
+        # Twice as far: 400 ms of the room is taken on purpose, and the machine may still be as late as elsewhere.
+        self.connect(self.changed(TIMER, TIMER_LATE), delay=2 * FAR)
         for times in [1, 3]:
             with self.subTest(times=times):
                 self.takes_one_trip(times)
