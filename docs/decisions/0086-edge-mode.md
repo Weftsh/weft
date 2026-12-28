@@ -50,7 +50,9 @@ apex needs an A record that follows it (decision 0064). How does a team get one 
   person's to delete, and is forgotten without a word. That an account is about to be left is kept before it is, and put
   back where it is kept after all: to the next account's token the address is not there, which says nothing. So a later
   look asks the provider nothing about it. It says "gave … back" only where the provider had answered, and otherwise that
-  the address may still be there and where to delete it.
+  the address may still be there and where to delete it. The mark alone does not prove that the account was left, since
+  the leaving may have stopped right after it (#1683): while the account connected before the address was asked for is
+  still there, Weft goes on looking with its token and gives the address back.
 - **Every name of the team points at it.** While edge mode is on, Weft's DNS (decision 0050) answers each of the
   team's names, production's and previews', with the edge address alone, and the record a custom domain needs
   (decision 0064) is an A record to it. No move and no failover changes it. Only while no server can hold the address

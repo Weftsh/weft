@@ -6,7 +6,7 @@ use core::net::IpAddr;
 use std::fmt::Display;
 use std::time::Duration;
 
-use crate::cloud::CloudKind;
+use crate::cloud::{CloudAccount, CloudKind};
 use crate::edge::EdgeRecord;
 use crate::ids::TeamId;
 use crate::server_phase::RESERVATION_SETTLES;
@@ -43,6 +43,7 @@ pub enum Giving {
     /// The provider is about to be asked, or was, and its answer is not known.
     Asked,
     /// The account was left, or is about to be: to another account's token the address is not there, which says nothing.
+    /// Written before the account is left, it is no proof that it was (`EdgeAsked::read_beside`).
     Left,
     /// The provider answered that it is gone, and the team is still to be told.
     Given,
@@ -93,6 +94,17 @@ impl EdgeAsked {
     /// Whether `edge` holds the address, which is then its own to give back. An id is one provider's alone.
     pub fn held_by(&self, edge: Option<&EdgeRecord>) -> bool {
         self.made.as_ref().zip(edge).is_some_and(|((id, _), e)| (self.cloud, id) == (e.cloud, &e.address_id))
+    }
+
+    /// As it is to be read while `account` is the one connected at that provider. One connected before the address was
+    /// asked for is the one it was asked of, since connecting again makes `created_at` anew: a leaving that marked it
+    /// `Left` got no further, and Weft still holds the token that gives the address back.
+    pub fn read_beside(self, account: Option<&CloudAccount>) -> Self {
+        let never_left = account.is_some_and(|account| account.created_at < self.at);
+        match self.giving {
+            Giving::Left if never_left => Self { giving: Giving::Asked, ..self },
+            _ => self,
+        }
     }
 
     /// How long until what became of it can be read: a call whose answer was lost may act for a while yet, and an edge
