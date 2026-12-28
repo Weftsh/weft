@@ -29,8 +29,9 @@ async fn runs_both(world: &mut Weft, server: String, memory_mb: u64, first: Stri
     }
 }
 
-#[given(regex = r"^(srv_\w+) runs (\w+) too$")]
+#[given(regex = r"^(srv_\w+|the server Weft made) runs (\w+) too$")]
 async fn runs_another(world: &mut Weft, server: String, project: String) {
+    let server = named(world, &server);
     made(world, &project).await;
     deployed_on(world, &format!("weft deploy {project}"), &project, &server, Some(COMMIT)).await;
 }

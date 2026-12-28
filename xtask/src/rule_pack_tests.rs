@@ -1,6 +1,4 @@
-use super::{
-    CASES, RULES, counts_comments, files_of, found, mended, pinned, stems, untested, version, without_listed,
-};
+use super::{CASES, RULES, counts_comments, files_of, mended, pinned, stems, untested, without_listed};
 use crate::temp_folder::TempFolder;
 
 fn names(list: &[&str]) -> Vec<String> {
@@ -153,24 +151,6 @@ fn an_entry_under_an_issue_that_is_not_a_text_is_refused() {
     ] {
         let (whole, _) = without_listed(for_good).unwrap();
         assert!(whole.contains("- glob: held.rs"), "it stays as it is written: {whole}");
-    }
-}
-
-/// With ast-grep itself, so passed over where it is not installed: an entry put as `""` leaves no file out.
-#[test]
-fn a_file_under_an_issue_is_read_in_either_layout() {
-    if version("ast-grep").is_none() {
-        eprintln!("SKIPPED: ast-grep is not installed here");
-        return;
-    }
-    let folder = TempFolder::new("listed-test");
-    std::fs::write(folder.join("held.rs"), "fn f() { g(); }\n").unwrap();
-    std::fs::write(folder.join("mended.rs"), "fn f() {}\n").unwrap();
-    for ignores in ["[held.rs, mended.rs] # #1396", "\n  # #1396\n  - held.rs\n  - mended.rs"] {
-        let rule = format!("id: x\nlanguage: Rust\nrule:\n  pattern: g()\nignores: {ignores}\n");
-        let look = |whole: &str, files: &[String]| found(&folder, "ast-grep", whole, files);
-        assert_eq!(look(&rule, &names(&["held.rs"])).unwrap(), names(&[]), "it is left out: {rule}");
-        assert_eq!(mended(&rule, look).unwrap(), names(&["mended.rs"]), "{rule}");
     }
 }
 

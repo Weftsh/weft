@@ -25,6 +25,8 @@ pub(crate) struct Data {
     pub(crate) passes: BTreeMap<RevisionId, (Timestamp, bool)>,
     /// The deployments whose own row does not read back, and the projects whose alias does not.
     unreadable: (BTreeSet<RevisionId>, BTreeSet<ProjectId>),
+    /// The projects of whose revisions the key does not read back (`crate::keyed`).
+    pub(crate) unread_keys: BTreeSet<ProjectId>,
     /// Whether no deployment and no alias is answered for (`fail_reads`).
     silent: bool,
 }

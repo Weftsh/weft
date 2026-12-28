@@ -20,6 +20,13 @@ The provider is asked only when an app is left without room and no server of tha
 a failed server counts with what the failover would give it on a new server: its own figure, else the 512 or 256 MB of its
 environment, else nothing.
 
+**A server that is being drained is kept for an app that only it could hold.** After an account's size was made smaller, an
+older and larger server may be the only one with room. Where Weft made it and it still runs apps, an app that no new server
+would hold counts with what it would take there, by the rule that places it on an active one, and beside the other apps that
+count for that room. The look then stops the drain (`Undrain`) and adds nothing. Where several are being drained, one that
+such an app counts for comes before the one with the lowest id. A server that runs nothing any more is destroyed before
+anything that waits is weighed, as before. (#1708)
+
 **One eighth**, because a server reports less than its size is sold as: the kernel keeps some, and a larger part of a small
 server. A server that runs nothing is destroyed, and its row and its size go with it. With the size as it is sold, an app
 between the two figures would have servers made and destroyed for ever. What it costs: an app in that eighth gets no server

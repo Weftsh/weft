@@ -278,9 +278,11 @@ fn real_delegated_parent() -> Option<(PathBuf, String)> {
 fn delegated_cgroup_caps_a_cpu_burner_without_systemd_run() {
     let Some((root, base)) = real_delegated_parent() else {
         eprintln!(
-            "buildah capped_tests: no writable cgroup v2 parent here; skipped real CPU-cap proof \
-             (CI with Delegate= and a user-owned unit cgroup holds it)"
+            "buildah capped_tests: this user owns no cgroup v2 around its own; left out the real CPU-cap proof"
         );
+        // GitHub's runners run the tests in a unit of root's, as a user that may add no cgroup there, so CI leaves this
+        // out, and no other suite tries it: it runs only where whoever runs the tests owns the cgroup around their own.
+        // ast-grep-ignore: test-passed-over-in-ci
         return;
     };
     let own = format!("0::{base}/{AGENT_SUBGROUP}\n");
@@ -341,6 +343,7 @@ const SEEN: &str = "nice; own=$(sed -n 's/^0:://p' /proc/self/cgroup); echo \"$o
 #[test]
 fn systemd_starts_a_scope_with_a_builds_own_settings_and_holds_it_to_them() {
     if !Path::new("/run/systemd/system").is_dir() {
+        assert!(std::env::var_os("CI").is_none(), "systemd runs CI's runners");
         eprintln!("buildah capped_tests: systemd does not run here; left out starting a scope (CI does)");
         return;
     }

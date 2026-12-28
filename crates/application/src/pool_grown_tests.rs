@@ -226,3 +226,80 @@ fn an_app_known_to_run_on_another_kind_of_processor_is_not_counted() {
         assert_eq!(look.pool().waiting_mb, waiting_mb, "{arch:?}");
     }
 }
+
+/// `grown`, where a new server would have too little for shop's 2048 MB, and srv_big, which Weft made, has them. It is
+/// being drained, and still runs docs.
+fn only_a_drained_one_has_room() -> Look {
+    let mut look = Look { new_server_mb: Some(1800), ..grown() };
+    look.joined_by("srv_big", 512 + 2048);
+    look.records[1].standing = Standing::Draining;
+    let docs = Placement { project: ProjectId::parse("docs").unwrap(), ..shop_on("srv_big", 512) };
+    look.whereabouts.placements.push(docs);
+    look
+}
+
+/// It is kept, and then the app has a server to go to.
+#[test]
+fn a_server_being_drained_is_kept_for_an_app_that_only_it_would_help() {
+    let mut look = only_a_drained_one_has_room();
+    let big = ServerId::parse("srv_big").unwrap();
+    assert_eq!((look.pool().waiting_mb, decided(&look.pool())), (2048, Scaling::Undrain(big)));
+    look.records[1].standing = Standing::Active;
+    let pool = look.pool();
+    assert_eq!((pool.waiting_mb, server(&pool, "srv_big").memory_reserved_mb), (0, 512 + 2048));
+}
+
+/// One with a lower id that is being drained too has too little for it.
+#[test]
+fn of_two_servers_being_drained_the_one_that_would_help_the_app_is_kept() {
+    let mut look = only_a_drained_one_has_room();
+    look.joined_by("srv_a_small", 512 + 100);
+    let small = look.records.len() - 1;
+    look.records[small].standing = Standing::Draining;
+    let blog = Placement { project: ProjectId::parse("blog").unwrap(), ..shop_on("srv_a_small", 512) };
+    look.whereabouts.placements.push(blog);
+    let big = ServerId::parse("srv_big").unwrap();
+    assert_eq!((look.pool().waiting_mb, decided(&look.pool())), (2048, Scaling::Undrain(big)));
+}
+
+/// A server the team has still takes it where another cancelled a move of it (decision 1679), and so does this one.
+#[test]
+fn it_is_kept_after_another_server_cancelled_a_move_of_the_app_and_not_after_it_did_itself() {
+    for (cancelled_by, waiting_mb) in [("srv_gone", 2048), ("srv_big", 0)] {
+        let mut look = only_a_drained_one_has_room();
+        look.list[0].cancelled = vec![shops_move(cancelled_by, MovePhase::Cancelled)];
+        assert_eq!(look.pool().waiting_mb, waiting_mb, "{cancelled_by}");
+    }
+}
+
+#[test]
+fn it_is_not_kept_where_the_app_could_not_go_there() {
+    type Differs = (&'static str, fn(&mut Look));
+    let differs: [Differs; 5] = [
+        ("Weft did not make it", |look| look.made.clear()),
+        ("one megabyte too little is free", |look| look.records[1].memory_mb = Some(512 + 2047)),
+        ("its agent does not take figures", |look| look.records[1].takes_memory = false),
+        ("it runs a spread of the app", |look| {
+            look.records[1].memory_mb = Some(8192);
+            look.whereabouts.spreads = vec![shop_spread("srv_big", 512, SpreadPhase::Serving)];
+        }),
+        ("the app is on it, and leaves with the drain", |look| {
+            look.records[1].memory_mb = Some(8192);
+            look.whereabouts.placements = vec![shop_on("srv_big", 512)];
+            look.list[0].placed = shop_on("srv_big", 512);
+        }),
+    ];
+    for (case, change) in differs {
+        let mut look = only_a_drained_one_has_room();
+        change(&mut look);
+        assert_eq!(look.pool().waiting_mb, 0, "{case}");
+    }
+}
+
+#[test]
+fn of_two_that_only_it_would_help_one_is_counted_where_it_has_room_for_one() {
+    let mut look = only_a_drained_one_has_room();
+    look.records.push(newer("srv_b", 1024));
+    look.blog_grew_on("srv_b");
+    assert_eq!(look.pool().waiting_mb, 2048);
+}

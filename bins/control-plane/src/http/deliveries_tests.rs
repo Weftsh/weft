@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
-use weft_adapter_fakes::ManualClock;
+use weft_adapter_fakes::{ManualClock, RecordingControlPlaneLog};
 use weft_application::ServerKeys;
 use weft_domain::background_job::BACKOFF;
 use weft_domain::{DELIVERY_LEASE, ProjectId, ServerId, TeamId, Timestamp};
@@ -13,8 +13,11 @@ use weft_ports::ProjectStore;
 
 use super::app_key_tests::{claimed_env_in, key_in};
 use super::held_claim_tests::moment_of;
+use super::standing_in_tests::points_at;
 use super::tests::{State, TOKEN, call, state};
 use crate::changes::HeldFor;
+use crate::posthog_logs::send_on;
+use crate::telemetry::subscriber;
 
 const JOBS: &str = "/v1/projects/shop/jobs";
 const DEPLOYMENTS: &str = "/v1/projects/shop/deployments";
@@ -141,7 +144,7 @@ async fn production_that_serves_a_preview_itself_is_named_with_it_whatever_was_r
     call(&app, Method::POST, "/v1/agent/jobs/job_3/report", Some(built), Some(&key)).await;
     let (_, listed) = call(&app, Method::GET, DEPLOYMENTS, None, Some(TOKEN)).await;
     let preview = &listed[0]["id"];
-    super::standing_in_tests::points_at(&state, "shop", preview.as_str().unwrap()).await;
+    points_at(&state, "shop", preview.as_str().unwrap()).await;
     let app_key = "/v1/projects/shop/app-key";
     let (_, before) = call(&app, Method::GET, app_key, None, Some(TOKEN)).await;
     let (_, rotated) = call(&app, Method::POST, &format!("{app_key}/rotate"), None, Some(TOKEN)).await;
@@ -262,6 +265,11 @@ async fn a_takedown_holds_a_projects_jobs_until_it_is_restored() {
 /// `shop` and `blog` live on srv_1, each with a job of one attempt that is due: the API, srv_1's key, and the id of each
 /// with its job's path, in the order of the ids, which is that of the claim's loop.
 async fn two_apps(state: &State) -> (axum::Router, String, [(ProjectId, String); 2]) {
+    two_apps_trying(state, 1).await
+}
+
+/// The same, each job with so many `attempts`.
+async fn two_apps_trying(state: &State, attempts: u32) -> (axum::Router, String, [(ProjectId, String); 2]) {
     let (app, _) = claimed_env_in(state.clone(), "main").await;
     let key = server_key(state, "srv_1");
     let blog = json!({"name": "blog", "repo": "acme/blog"});
@@ -274,7 +282,7 @@ async fn two_apps(state: &State) -> (axum::Router, String, [(ProjectId, String);
     let mut apps = Vec::new();
     for project in state.projects.list(&TeamId::first()).await.unwrap() {
         let path = format!("/{}", project.name);
-        let job = json!({"path": path, "attempts": 1});
+        let job = json!({"path": path, "attempts": attempts});
         let queue = format!("/v1/projects/{}/jobs", project.name);
         let (status, queued) = call(&app, Method::POST, &queue, Some(job), Some(TOKEN)).await;
         assert_eq!(status, StatusCode::OK, "{queued}");
@@ -325,4 +333,55 @@ async fn a_database_that_does_not_say_what_production_serves_fails_the_claim_and
     state.deployments.unread_alias(&first, false);
     let attempts: Vec<u64> = handed(&claim(&app, "srv_1", &key).await).iter().map(|(_, n)| *n).collect();
     assert_eq!(attempts, [1, 1]);
+}
+
+/// What `claim` hands out, and what the log says meanwhile.
+async fn claim_logged(app: &axum::Router, key: &str) -> (Value, Vec<String>) {
+    let (subscriber, _events, switch) = subscriber();
+    let kept = switch.on(tracing::Level::WARN).unwrap();
+    let here = tracing::subscriber::set_default(subscriber);
+    let deliveries = claim(app, "srv_1", key).await;
+    // The last holds on the lines: `send_on` ends once they are sent.
+    drop((here, switch));
+    let log = RecordingControlPlaneLog::default();
+    send_on(kept, log.clone()).await;
+    (deliveries, log.sent().iter().map(|line| format!("{} {:?}", line.message(), line.fields())).collect())
+}
+
+/// Two apps have a job each, and what one's key is made from is `unread`: a claim hands out the other's alone, and logs
+/// whose it left out and `why`. Its own goes out once that reads and the lease is over.
+pub(super) async fn one_app_s_key_does_not_read_back(
+    mut state: State,
+    why: &str,
+    unread: impl Fn(&State, &ProjectId, bool),
+) {
+    let clock = Arc::new(ManualClock::at(1_000));
+    state.clock = clock.clone();
+    let (app, key, [(first, its), (_, other)]) = two_apps_trying(&state, 2).await;
+    for name in ["shop", "blog"] {
+        let path = format!("/v1/projects/{name}/deployments");
+        let (_, listed) = call(&app, Method::GET, &path, None, Some(TOKEN)).await;
+        points_at(&state, name, listed[0]["id"].as_str().unwrap()).await;
+    }
+    unread(&state, &first, true);
+    let (deliveries, said) = claim_logged(&app, &key).await;
+    assert_eq!(handed(&deliveries), [(other.as_str(), 1)]);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].contains(first.as_str()) && said[0].contains(why), "{said:?}");
+    let job = deliveries[0]["job"].as_str().unwrap();
+    report(&app, &key, job, json!({"server": "srv_1", "attempt": 1, "status": 200})).await;
+    unread(&state, &first, false);
+    assert_eq!(claim(&app, "srv_1", &key).await, json!([]), "its lease is not over");
+    clock.advance(DELIVERY_LEASE * 2);
+    let (deliveries, said) = claim_logged(&app, &key).await;
+    assert_eq!((handed(&deliveries), said), (vec![(its.as_str(), 2)], Vec::new()));
+}
+
+/// A row of `app_key_given` that a later release wrote: with a key guessed instead, the app would refuse its own job.
+#[tokio::test]
+async fn an_app_whose_given_key_does_not_read_back_gets_no_job_and_holds_up_no_other_s() {
+    one_app_s_key_does_not_read_back(state(), "app keys are unavailable", |state, project, unread| {
+        state.production_keys.unread_given(project, unread);
+    })
+    .await;
 }

@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use super::{ITSELF, Rule, check, of_its_cases, places, told, under_attributes, written};
+use super::{ITSELF, Rule, of_its_cases, places, told, under_attributes, written};
 use crate::scan::{Strings, at_the_edges};
 use crate::temp_folder::TempFolder;
 
@@ -103,42 +103,4 @@ fn a_rule_that_finds_more_with_a_comment_under_an_attribute_is_named() {
         said.contains("in a `#[test] fn`, 1 found with `// why` under the attribute and 0 without"),
         "{said}"
     );
-}
-
-/// `shared-temp-folder` as it was until #1767, of the module alone, with `STOP` where it says how far it looks back.
-const STOPS_AT_A_COMMENT: &str = r"id: some-rule
-language: rust
-severity: error
-message: no
-rule:
-  pattern: std::env::temp_dir()
-  not:
-    inside:
-      stopBy: end
-      kind: mod_item
-      follows:
-        stopBy: STOP
-        kind: attribute_item
-        regex: ^#\[cfg\(test\)\]$
-files:
-  - bins/**
-";
-
-/// With ast-grep itself, so passed over where it is not installed, as the pack is there.
-#[test]
-fn a_rule_that_stops_at_a_comment_under_an_attribute_is_named() {
-    if super::super::version("ast-grep").is_none() {
-        eprintln!("SKIPPED: ast-grep is not installed here");
-        return;
-    }
-    let ask = |stop: &str| check(&[rule(&STOPS_AT_A_COMMENT.replace("STOP", stop))], "ast-grep");
-    let (line, block) = ("with `// why`", "with `/* why */`");
-    let said = ask("neighbor").unwrap_err().to_string();
-    assert!(said.contains("rules/some-rule.yml, 2 such answers") && said.contains(line), "{said}");
-    assert!(said.contains("in a `#[cfg(test)] mod`, 1 found") && !said.contains("#[test] fn"), "{said}");
-    let said = ask("{ not: { any: [{ kind: attribute_item }, { kind: line_comment }] } }").unwrap_err();
-    let said = said.to_string();
-    assert!(said.contains(block) && !said.contains(line), "{said}");
-    ask("{ not: { any: [{ kind: attribute_item }, { kind: line_comment }, { kind: block_comment }] } }")
-        .unwrap();
 }

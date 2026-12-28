@@ -3,7 +3,10 @@
 //! itself, since that list may be half a minute old.
 
 use weft_domain::memory_moves::{NewServer, ShortOfMemory};
-use weft_domain::{Arch, Connection, EnvTarget, Job, Move, MoveId, Need, Project, ServerRecord, Timestamp};
+use weft_domain::{
+    Arch, CloudServer, Connection, EnvTarget, Job, Move, MoveId, Need, Project, ServerId, ServerRecord,
+    Standing, Timestamp,
+};
 
 use crate::moving_for_memory::{StillShort, move_for_memory};
 use crate::placing::{WhereTo, app_of};
@@ -23,8 +26,26 @@ pub struct Grown<'a> {
 pub(crate) struct Counted {
     /// The moves the loop has yet to book, as it will book them: each holds its room meanwhile.
     pub(crate) to_book: Vec<Move>,
-    /// Those that a new server helps, each with its whole new figure, since it moves as a whole.
-    pub(crate) waiting: Vec<(EnvTarget, u64)>,
+    /// Those that have no server to go to, and would with one more.
+    pub(crate) waiting: Vec<Waits>,
+}
+
+/// An app that has grown out of every server it could go to.
+#[derive(Debug)]
+pub(crate) struct Waits {
+    pub(crate) environment: EnvTarget,
+    /// Its whole new figure, since it moves as a whole.
+    pub(crate) memory_mb: u64,
+    /// Whether a new server helps it, if that has the room.
+    pub(crate) by_a_new_one: bool,
+    /// The one being drained that Weft may keep, where it would go then.
+    pub(crate) by_keeping: Option<ServerId>,
+}
+
+/// Whether `record` is being drained and is one of `made`, so that Weft may keep it after all, as `decide` does with
+/// `Undrain`.
+pub(crate) fn may_be_kept(record: &ServerRecord, made: &[CloudServer]) -> bool {
+    record.standing == Standing::Draining && made.iter().any(|m| m.id == record.id)
 }
 
 impl Grown<'_> {
@@ -33,7 +54,7 @@ impl Grown<'_> {
     pub(crate) fn counted(
         &self,
         (jobs, projects): (&[Job], &[Project]),
-        records: &[ServerRecord],
+        (records, made): (&[ServerRecord], &[CloudServer]),
         whereabouts: &Whereabouts,
         now: Timestamp,
     ) -> Counted {
@@ -77,14 +98,30 @@ impl Grown<'_> {
                 now,
             };
             let memory_mb = Need::by_figures(app.1, &figures).memory_mb;
-            match rule.new_server(self.arch) {
+            let by_a_new_one = match rule.new_server(self.arch) {
                 NewServer::HasOne(server) => {
                     let booked = move_for_memory(id.clone(), &home.team, placed, (server, memory_mb), now);
                     moves.push(booked.clone());
                     counted.to_book.push(booked);
+                    continue;
                 }
-                NewServer::Helps => counted.waiting.push((app.1, memory_mb)),
-                NewServer::NoHelp => {}
+                NewServer::Helps => true,
+                NewServer::NoHelp => false,
+            };
+            // The same rule, were those that may be kept active again. Not its own, which the drain takes it off.
+            let kept: Vec<ServerRecord> = records
+                .iter()
+                .map(|r| match r.id != placed.server && may_be_kept(r, made) {
+                    true => ServerRecord { standing: Standing::Active, ..r.clone() },
+                    false => r.clone(),
+                })
+                .collect();
+            let by_keeping = match (ShortOfMemory { servers: &kept, ..rule }).new_server(self.arch) {
+                NewServer::HasOne(server) => Some(server),
+                NewServer::Helps | NewServer::NoHelp => None,
+            };
+            if by_a_new_one || by_keeping.is_some() {
+                counted.waiting.push(Waits { environment: app.1, memory_mb, by_a_new_one, by_keeping });
             }
         }
         counted

@@ -164,6 +164,9 @@ fn a_build_finds_no_cgroup_but_its_own() {
         eprintln!(
             "buildah wall_tests: no cgroup v2 a test may add to here; what a build finds of them not tried"
         );
+        // GitHub's runners run the tests as a user that may make no cgroup, so CI leaves this out, and no other suite
+        // tries it: it runs where the tests are root's and cgroup v2 is there, as on the factory's own machines.
+        // ast-grep-ignore: test-passed-over-in-ci
         return;
     };
     let dir = TempDir::new("buildah-cgroup");
