@@ -1,0 +1,16 @@
+name: Trial 1739
+# What a Mac says for a port that is bound and not listening. On this branch alone, never merged.
+on:
+  push:
+    branches: [claude/trial-1739-mac-port]
+permissions:
+  contents: read
+jobs:
+  trial:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - run: PATH=/usr/bin:/bin:$PATH python3 trial-1739.py
