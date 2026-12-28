@@ -1,4 +1,4 @@
-//! A server made in a cloud account kept or forgotten on Postgres, with the word that tells of it or without, in one
+//! A server made in a cloud account recorded, freed or forgotten on Postgres, with the word that tells of it, in one
 //! transaction (`specs/tla/StepTold.tla`): a write that fails, or a control plane that stops, leaves neither the change
 //! nor the word. Each step is one conditional write, which its row's own lock judges.
 
@@ -6,52 +6,25 @@ use sqlx::{PgExecutor, Postgres, Transaction};
 use weft_domain::{CloudServer, MachineId, ServerId, TeamId};
 use weft_ports::{CloudStoreError, TellsOfClouds, Word};
 
-use crate::clouds::{price_columns, unavailable};
-use crate::{PgStores, millis};
+use crate::PgStores;
+use crate::clouds::unavailable;
 
-/// `CloudStore::forget`, by `on`.
+/// `CloudStore::forget`, by `on`; `unmade`, only while the server's row has no machine.
 pub(crate) async fn forgotten<'c>(
     on: impl PgExecutor<'c>,
     team: &TeamId,
     server: &ServerId,
+    unmade: bool,
 ) -> Result<bool, CloudStoreError> {
-    let gone = sqlx::query("DELETE FROM cloud_servers WHERE id = $1 AND team = $2")
-        .bind(server.as_str())
-        .bind(team.as_str())
-        .execute(on)
-        .await
-        .map_err(unavailable)?;
+    let gone =
+        sqlx::query("DELETE FROM cloud_servers WHERE id = $1 AND team = $2 AND (NOT $3 OR machine = '')")
+            .bind(server.as_str())
+            .bind(team.as_str())
+            .bind(unmade)
+            .execute(on)
+            .await
+            .map_err(unavailable)?;
     Ok(gone.rows_affected() > 0)
-}
-
-/// `CloudStore::created`, by `on`, and whether it kept `server`: it fills in the provider's id only of a server its own
-/// team reserved, and with `once` only where there is none yet.
-pub(crate) async fn made<'c>(
-    on: impl PgExecutor<'c>,
-    server: &CloudServer,
-    once: bool,
-) -> Result<bool, CloudStoreError> {
-    let (cents, currency) = price_columns(server.price.as_ref());
-    let kept = sqlx::query(
-        "INSERT INTO cloud_servers (id, team, provider, machine, region, created_at, size, price_cents, \
-         price_currency) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) \
-         ON CONFLICT (id) DO UPDATE SET machine = EXCLUDED.machine WHERE cloud_servers.team = EXCLUDED.team \
-         AND (NOT $10 OR cloud_servers.machine = '')",
-    )
-    .bind(server.id.as_str())
-    .bind(server.team.as_str())
-    .bind(server.kind.as_str())
-    .bind(server.machine.as_ref().map_or("", MachineId::as_str))
-    .bind(&server.region)
-    .bind(millis(server.created_at))
-    .bind(server.size.as_deref())
-    .bind(cents)
-    .bind(currency)
-    .bind(once)
-    .execute(on)
-    .await
-    .map_err(unavailable)?;
-    Ok(kept.rows_affected() > 0)
 }
 
 /// Keeps what `tx` holds with `word`, or neither: nothing where the step changed nothing.
@@ -75,6 +48,36 @@ async fn told(
 }
 
 impl TellsOfClouds<PgStores> for PgStores {
+    async fn created_telling(
+        &self,
+        _: &PgStores,
+        server: CloudServer,
+        word: &Word,
+    ) -> Result<bool, CloudStoreError> {
+        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        let filled =
+            sqlx::query("UPDATE cloud_servers SET machine = $3 WHERE id = $1 AND team = $2 AND machine = ''")
+                .bind(server.id.as_str())
+                .bind(server.team.as_str())
+                .bind(server.machine.as_ref().map_or("", MachineId::as_str))
+                .execute(&mut *tx)
+                .await
+                .map_err(unavailable);
+        told(tx, filled.map(|done| done.rows_affected() > 0), word).await
+    }
+
+    async fn freed_telling(
+        &self,
+        _: &PgStores,
+        team: &TeamId,
+        server: &ServerId,
+        word: &Word,
+    ) -> Result<bool, CloudStoreError> {
+        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        let gone = forgotten(&mut *tx, team, server, true).await;
+        told(tx, gone, word).await
+    }
+
     async fn forget_telling(
         &self,
         _: &PgStores,
@@ -83,18 +86,7 @@ impl TellsOfClouds<PgStores> for PgStores {
         word: &Word,
     ) -> Result<bool, CloudStoreError> {
         let mut tx = self.pool.begin().await.map_err(unavailable)?;
-        let gone = forgotten(&mut *tx, team, server).await;
+        let gone = forgotten(&mut *tx, team, server, false).await;
         told(tx, gone, word).await
-    }
-
-    async fn created_telling(
-        &self,
-        _: &PgStores,
-        server: CloudServer,
-        word: &Word,
-    ) -> Result<bool, CloudStoreError> {
-        let mut tx = self.pool.begin().await.map_err(unavailable)?;
-        let kept = made(&mut *tx, &server, true).await;
-        told(tx, kept, word).await
     }
 }

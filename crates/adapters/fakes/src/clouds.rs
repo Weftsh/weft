@@ -116,7 +116,11 @@ impl CloudStore for MemoryClouds {
     }
 
     async fn created(&self, server: CloudServer) -> Result<(), CloudStoreError> {
-        self.made(server, None).map(|_| ())
+        let mut servers = lock(&self.servers);
+        if servers.get(&server.id).is_none_or(|kept| kept.team == server.team) {
+            servers.insert(server.id.clone(), server);
+        }
+        Ok(())
     }
 
     async fn set_scaling(
@@ -151,7 +155,7 @@ impl CloudStore for MemoryClouds {
     }
 
     async fn forget(&self, team: &TeamId, server: &ServerId) -> Result<bool, CloudStoreError> {
-        self.forgotten(team, server, None)
+        self.forgotten(team, server, false, None)
     }
 }
 

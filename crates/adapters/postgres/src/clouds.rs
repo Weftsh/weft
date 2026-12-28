@@ -118,7 +118,7 @@ async fn kept(
     Ok(u32::try_from(count).unwrap_or(u32::MAX))
 }
 
-pub(crate) fn price_columns(price: Option<&MonthlyPrice>) -> (Option<i64>, Option<&str>) {
+fn price_columns(price: Option<&MonthlyPrice>) -> (Option<i64>, Option<&str>) {
     price.map_or((None, None), |p| (i64::try_from(p.cents).ok(), Some(p.currency.as_str())))
 }
 
@@ -319,8 +319,27 @@ impl CloudStore for PgStores {
         Ok(changed.rows_affected() > 0)
     }
 
+    /// Fills in the provider's id only of a server its own team reserved.
     async fn created(&self, server: CloudServer) -> Result<(), CloudStoreError> {
-        clouds_told::made(&self.pool, &server, false).await.map(|_| ())
+        let (cents, currency) = price_columns(server.price.as_ref());
+        sqlx::query(
+            "INSERT INTO cloud_servers (id, team, provider, machine, region, created_at, size, price_cents, \
+             price_currency) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) \
+             ON CONFLICT (id) DO UPDATE SET machine = EXCLUDED.machine WHERE cloud_servers.team = EXCLUDED.team",
+        )
+        .bind(server.id.as_str())
+        .bind(server.team.as_str())
+        .bind(server.kind.as_str())
+        .bind(server.machine.as_ref().map_or("", MachineId::as_str))
+        .bind(&server.region)
+        .bind(millis(server.created_at))
+        .bind(server.size.as_deref())
+        .bind(cents)
+        .bind(currency)
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(())
     }
 
     async fn set_size(
@@ -364,6 +383,6 @@ impl CloudStore for PgStores {
     }
 
     async fn forget(&self, team_id: &TeamId, server: &ServerId) -> Result<bool, CloudStoreError> {
-        clouds_told::forgotten(&self.pool, team_id, server).await
+        clouds_told::forgotten(&self.pool, team_id, server, false).await
     }
 }
