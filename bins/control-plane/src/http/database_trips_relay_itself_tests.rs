@@ -66,4 +66,5 @@ async fn a_known_number_of_statements_gives_that_number() {
     trips.extend([prepared("SELECT 2"), ran("SELECT 2"), ran("COMMIT"), Trip::Other]);
     assert_eq!(relay.take(), Counted { trips, pings: 2 });
     assert_eq!(relay.take(), Counted::default(), "each trip is counted once");
+    assert_eq!(relay.longest(), 6, "from the second statement prepared to the first ping");
 }

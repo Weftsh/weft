@@ -10,6 +10,7 @@ use sqlx::{Connection, Error, Executor, PgConnection, PgPool, SqlStr};
 use tokio::task::JoinSet;
 
 use crate::connections::answered;
+use crate::prepared_at_rest::has_room;
 use crate::{accounts, activity, deployments, project_deployments, project_list, server_list};
 
 /// What is prepared, by what a person would look for in the log. Each is the constant its call runs. A call that is to
@@ -57,14 +58,12 @@ pub(crate) async fn open(connection: &mut PgConnection, gives_up: Duration) -> R
     answered(gives_up, opens).await
 }
 
-/// How many statements sqlx keeps for a connection: those used last. The stores have many more.
-const KEPT: usize = 100;
-
-/// Prepares what is no longer, as a connection is given back that has as many as it keeps. No trip where all are there,
+/// Prepares what is no longer, as a connection is given back that has as many as it `keeps`, those used last: the stores
+/// have many more. `AT_REST` waits until nobody uses the connection (`prepared_at_rest`). No trip where all are there,
 /// and they count as just used. With fewer it forgot none, and one that could not be prepared is not asked for each time:
 /// if its table is locked, that would wait. One that fails here is said by its own call.
-pub(crate) async fn again(connection: &mut PgConnection) -> Result<(), Error> {
-    if connection.cached_statements_size() < KEPT {
+pub(crate) async fn again(connection: &mut PgConnection, keeps: usize) -> Result<(), Error> {
+    if !has_room(keeps) || connection.cached_statements_size() < keeps {
         return Ok(());
     }
     for (_, sql) in AHEAD {
@@ -74,7 +73,7 @@ pub(crate) async fn again(connection: &mut PgConnection) -> Result<(), Error> {
 }
 
 /// Why Postgres would not prepare `sql`, if it would not. An error where the connection is lost.
-async fn prepare(
+pub(crate) async fn prepare(
     connection: &mut PgConnection,
     sql: &'static str,
 ) -> Result<Option<Box<dyn DatabaseError>>, Error> {
