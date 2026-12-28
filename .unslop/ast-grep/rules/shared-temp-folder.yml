@@ -6,7 +6,8 @@ note: |
   Every user on a server writes in `/tmp`: a file or folder made there under a name that can be guessed may already be
   someone else's, or a link to somewhere else. Make a folder with `weft_os::PrivateDir`, which nobody else can foresee
   or open, and put the file in it; what must stay between runs (a lock, a cache) goes in the agent's data folder. Tests
-  use `weft_testkit::TempDir`.
+  use `weft_testkit::TempDir`. In xtask, which builds without the crates, take
+  `crate::temp_folder::TempFolder::made("label")`, and keep it as long as what is in it.
 rule:
   any:
     # Asked of the system, called or handed on, by its full name or brought in by a `use`.
@@ -61,4 +62,6 @@ ignores:
   - "crates/fuzz/**"
   - "fuzz/**"
   - "crates/adapters/fakes/**"
-  - "xtask/**"
+  - "xtask/src/temp_folder.rs"
+  # Used by tests alone, which `xtask/src/temp_folders.rs` reads.
+  - "xtask/src/deploy_scripts_sandbox.rs"

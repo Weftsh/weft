@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -23,7 +23,8 @@ pub(super) fn run(root: &Path, program: &Path, args: &[&str]) -> Result {
     let count = LOOPS_A_PROCESSOR * std::thread::available_parallelism()?.get();
     println!("{file}: {RUNS} runs, or as many as fit in {} seconds, beside {count} loops", LIMIT.as_secs());
     let loops = Loops::start(count, program, &[shake_loops::COMMAND])?;
-    let ran = shake(root, file, &folder(), &|spent, any| is_over(spent, LIMIT, CEILING, any));
+    let dir = folder()?;
+    let ran = shake(root, file, &dir.join("0"), &|spent, any| is_over(spent, LIMIT, CEILING, any));
     drop(loops);
     let (said, passed) = judge(file, ran?);
     println!("\n{said}");
@@ -55,7 +56,7 @@ pub(super) fn among(root: &Path, files: &[String]) -> Result<Vec<String>> {
     Ok(found)
 }
 
-/// Runs `files` side by side, each in a folder of its own beside `dir` until it had its runs or `is_over` says so of it,
+/// Runs `files` side by side, each in a folder of its own inside `dir` until it had its runs or `is_over` says so of it,
 /// as one after another would leave the later ones untried. What to tell of them, and whether none failed.
 pub(super) fn all(
     root: &Path,
@@ -64,8 +65,7 @@ pub(super) fn all(
     is_over: &(dyn Fn(Duration, bool) -> bool + Sync),
 ) -> (String, bool) {
     let one = |at: usize, file: &str| {
-        let dir = PathBuf::from(format!("{}-{at}", dir.display()));
-        shake(root, file, &dir, is_over)
+        shake(root, file, &dir.join(at.to_string()), is_over)
             .map_or_else(|error| (format!("its runs broke off: {error}"), false), |ran| judge(file, ran))
     };
     let ended: Vec<(String, bool)> = std::thread::scope(|scope| {
@@ -92,7 +92,7 @@ fn judge(file: &str, (ran, stopped): Shaken) -> (String, bool) {
 }
 
 /// Runs the file until it had its runs, or until `is_over` says so of the time spent and whether a run came to its end.
-/// Each run has `dir` to itself, which is gone after it, with whatever the run left running.
+/// Each run makes `dir` and has it to itself, and it is gone after the run, with whatever that left running.
 fn shake(root: &Path, file: &str, dir: &Path, is_over: &dyn Fn(Duration, bool) -> bool) -> Result<Shaken> {
     let started = Instant::now();
     let mut ran = Ran::default();
@@ -102,9 +102,7 @@ fn shake(root: &Path, file: &str, dir: &Path, is_over: &dyn Fn(Duration, bool) -
         if let Some(spent) = over() {
             return Ok((ran, Some(spent)));
         }
-        // A killed run that had the same process id may have left its own.
-        drop(std::fs::remove_dir_all(dir));
-        std::fs::create_dir_all(dir)?;
+        std::fs::create_dir(dir)?;
         let run = once(root, file, dir, &over);
         leftovers::end(dir)?;
         std::fs::remove_dir_all(dir)?;

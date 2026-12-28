@@ -13,6 +13,7 @@ use std::process::Command;
 use std::time::Instant;
 
 use crate::Result;
+use crate::temp_folder::TempFolder;
 
 /// How much longer than its base a tree may take to build clean without a sign-off (PRD, "Build speed rules").
 const LIMIT: f64 = 0.10;
@@ -94,14 +95,14 @@ pub(crate) fn run(root: &Path, args: &[String]) -> Result {
         return Err("--base <commit> names what this tree's clean build is held to".into());
     };
     let source = if args.iter().any(|a| a == "--pull-request") { Source::PullRequest } else { Source::Push };
-    let scratch = std::env::temp_dir().join(format!("weft-build-time-{}", std::process::id()));
+    let scratch = TempFolder::made("build-time")?;
     let worktree = scratch.join("base");
     let path = worktree.to_string_lossy().into_owned();
     git(root, &["worktree", "add", "--quiet", "--detach", &path, base])?;
     let measured = measure(root, &worktree, &scratch.join("target"));
     // The base's checkout goes whatever happened, with every build it made.
     let _ = git(root, &["worktree", "remove", "--force", &path]);
-    let _ = std::fs::remove_dir_all(&scratch);
+    drop(scratch);
     let (bases, trees) = measured?;
     let change = growth(&bases, &trees) * 100.0;
     println!("  {base}: {}; this tree: {} ({change:+.1}%)", seconds(&bases), seconds(&trees));

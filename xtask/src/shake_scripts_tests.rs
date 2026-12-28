@@ -131,9 +131,10 @@ fn all_of(
     for (file, (_, text)) in names.iter().zip(files) {
         std::fs::write(root.join(file), text).unwrap();
     }
+    std::fs::create_dir(root.join("run")).unwrap();
     // Where the first of them was to have its folder.
     if files.iter().any(|(name, _)| *name == "no-folder") {
-        std::fs::write(root.join("run-0"), "").unwrap();
+        std::fs::write(root.join("run/0"), "").unwrap();
     }
     let (said, passed) = all(&root, &names, &root.join("run"), over);
     (said, passed, root)

@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::Result;
+use crate::temp_folder::TempFolder;
 
 /// The crate whose tests all need a database.
 pub(crate) const CRATE: &str = "weft-adapter-postgres";
@@ -25,7 +26,7 @@ const MOST_COUNTED: u32 = 100_000;
 
 pub(crate) struct Throwaway {
     bin: PathBuf,
-    dir: PathBuf,
+    dir: TempFolder,
     as_postgres: bool,
     pub(crate) url: String,
 }
@@ -37,13 +38,9 @@ impl Throwaway {
             binaries().ok_or("no Postgres here: install it (initdb and pg_ctl), or set WEFT_POSTGRES_BIN")?;
         // Postgres refuses to run as root, so a root shell (a container, a sandbox) runs it as `postgres`.
         let as_postgres = is_root();
-        let dir = std::env::temp_dir().join(format!("weft-postgres-{}", std::process::id()));
-        if dir.exists() {
-            std::fs::remove_dir_all(&dir)?;
-        }
-        std::fs::create_dir_all(&dir)?;
+        let dir = TempFolder::made("postgres")?;
         if as_postgres {
-            check(Command::new("chown").arg("postgres").arg(&dir), "chown")?;
+            check(Command::new("chown").arg("postgres").arg(&*dir), "chown")?;
         }
         let port = free_port()?;
         let this = Self { bin, dir, as_postgres, url: format!("postgres://weft@127.0.0.1:{port}/postgres") };
@@ -127,6 +124,7 @@ impl Drop for Throwaway {
         if let Err(error) = stopped {
             eprintln!("  could not stop the test Postgres: {error}");
         }
+        // The folder goes by itself after this, and says nothing when it cannot.
         if let Err(error) = std::fs::remove_dir_all(&self.dir) {
             eprintln!("  could not remove {}: {error}", self.dir.display());
         }
