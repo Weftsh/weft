@@ -44,6 +44,7 @@ pub mod cloud_errors;
 pub mod cloud_sizes;
 pub mod cloud_tokens;
 pub mod clouds;
+mod clouds_told;
 pub mod connect;
 mod connection_alerts;
 pub mod crons;
@@ -224,7 +225,7 @@ pub use marketplace::{
 };
 pub use memory_answers::{MemoryAnswers, ShortApp};
 pub use memory_set::TooMuchMemory;
-pub use memory_shown::MemoryNow;
+pub use memory_shown::{MemoryNow, OlderAgent};
 pub use metrics::{DEFAULT_MINUTES, MAX_ROWS_PER_BATCH, Metrics, MetricsError, Minute};
 pub use moves_due::{MovesLook, short_of_memory};
 pub use moves_led::{LedBy, MovesLed};

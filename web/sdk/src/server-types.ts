@@ -39,7 +39,7 @@ export interface Server {
   readonly forwards?: readonly Domain[];
   /** How many of its apps are in each state, as it said in the last three minutes (decision 0097). */
   readonly states?: States;
-  /** How many more apps fit in the memory its apps leave free, for an active server of known size. */
+  /** What its apps leave free and how many more fit there, for an active server of known size. */
   readonly room?: RoomLeft;
   /** A live multi-step timeline while the server is being made or installed (decision 0224). */
   readonly timeline?: Timeline;
@@ -94,11 +94,16 @@ export interface States {
   readonly stopped?: number;
 }
 
-/** `RoomView`: how many more apps fit, of the kinds the server takes. */
+/** `RoomView`: how much is free, and how many more apps at Weft's own figures fit, of the kinds the server takes. */
 export interface RoomLeft {
+  /** Productions of 512 MB each. */
   readonly productions: number;
-  /** A project's previews, all its branches together. */
+  /** A project's previews, all its branches together, at 256 MB for each project. */
   readonly previews: number;
+  /** What its apps leave free. Absent only from a control plane from before it said so. */
+  readonly free_mb?: number;
+  /** Whether its agent holds an app to the memory its project says, so that one set to less than 256 MB fits. */
+  readonly takes_memory?: boolean;
 }
 
 /** `MoveView`: one app's move between two of the team's servers (decision 0071). */

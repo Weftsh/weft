@@ -228,7 +228,7 @@ pub use smoke::{
     screenshot_file, smoke_grant, smoke_grant_holds,
 };
 pub use standing_in::{MovingOverView, ReportedStandIn};
-pub use stopped::{EndedProject, StoppedProject};
+pub use stopped::{EndedProject, StopState, StopWaitsFor, StoppedProject, StoppedView};
 pub use storage::{
     AgentBucket, AgentStorage, BucketUnanswered, ConnectStorage, StoragePolicy, StorageStatus, StorageView,
 };

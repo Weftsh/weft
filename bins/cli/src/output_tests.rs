@@ -1,4 +1,7 @@
-use weft_contracts::{DeploymentStatus, DeploymentView, EnvValues, FreezeView, MemberAdded, ProjectView};
+use weft_contracts::{
+    DeploymentStatus, DeploymentView, EnvValues, FreezeView, MemberAdded, ProjectView, StopState,
+    StoppedView, TakedownView,
+};
 
 use super::*;
 use crate::done::Changed;
@@ -35,7 +38,59 @@ fn project(name: &str) -> ProjectView {
         production: None,
         newest: None,
         taken_down: None,
+        stopped: None,
     }
+}
+
+/// `shop`, `state` as `said`, with a deploy under way that is to start it or none.
+fn stopped(state: StopState, said: &str, starts_with: Option<&str>) -> ProjectView {
+    let stopped = StoppedView {
+        state,
+        by: "octocat".to_owned(),
+        at: 1,
+        waits_for: Vec::new(),
+        starts_with: starts_with.map(str::to_owned),
+        said: said.to_owned(),
+    };
+    ProjectView { stopped: Some(stopped), ..project("shop") }
+}
+
+#[test]
+fn says_that_a_project_is_stopping_or_stopped_and_then_how_to_start_it() {
+    let shown = |project: ProjectView| text(&Done::Project(project));
+    let stopping = "shop is being stopped by octocat: web-1 has not said yet that nothing of it runs (last heard from \
+                    12 seconds ago)";
+    let shop = shown(stopped(StopState::Stopping, stopping, None));
+    assert!(shop.ends_with(&format!("\n  {stopping}")), "{shop}");
+    let done = "shop was stopped by octocat 3 minutes ago, and nothing of it runs";
+    let shop = shown(stopped(StopState::Stopped, done, None));
+    assert!(shop.ends_with(&format!("\n  {done}. Start it: weft projects start shop")), "{shop}");
+    let started = format!("{done}. It starts once deployment dpl_1 is live");
+    let shop = shown(stopped(StopState::Stopped, &started, Some("dpl_1")));
+    assert!(shop.ends_with(&format!("\n  {started}")), "{shop}");
+    // Its team cannot start one that was taken down.
+    let down = TakedownView {
+        project: "shop".to_owned(),
+        team: "team_a".to_owned(),
+        by: "operator".to_owned(),
+        reason: "Phishing".to_owned(),
+        at: 1,
+        said: "taken down by this control plane's operator: Phishing".to_owned(),
+    };
+    let shop = shown(ProjectView { taken_down: Some(down), ..stopped(StopState::Stopped, done, None) });
+    assert!(shop.ends_with(&format!("operator: Phishing\n  {done}")), "{shop}");
+}
+
+#[test]
+fn marks_the_projects_that_are_stopping_or_stopped_in_the_list() {
+    let shop = stopped(StopState::Stopping, "", None);
+    let blog = ProjectView { name: "blog".to_owned(), ..stopped(StopState::Stopped, "", None) };
+    let listed = text(&Done::Projects(vec![shop, blog, project("docs")]));
+    assert_eq!(
+        listed,
+        "NAME  REPO       URL\nshop  acme/shop  https://shop.weft.test  stopping\n\
+         blog  acme/shop  https://shop.weft.test  stopped\ndocs  acme/docs  https://docs.weft.test"
+    );
 }
 
 #[test]

@@ -209,9 +209,9 @@ export interface Claimed {
 /** What the test server says it has: room for every app a scenario places on it, 512 MB a production. */
 export const MEMORY_MB = 65_536;
 
-/** Plays a server's agent claiming the next waiting build, if there is one. */
+/** Plays a server's agent, as today's is, claiming the next waiting build, if there is one. */
 export async function claim(request: APIRequestContext): Promise<Claimed | undefined> {
-  const hello = { server: SERVER, memory_mb: MEMORY_MB, address: SERVER_ADDRESS };
+  const hello = { server: SERVER, memory_mb: MEMORY_MB, address: SERVER_ADDRESS, takes_memory: true };
   const { job } = (await asAgent(request, "/v1/agent/claim", hello)) as { job?: Claimed };
   return job;
 }

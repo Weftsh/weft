@@ -18,13 +18,33 @@ export function inStates(states: States): string {
     .join(", ");
 }
 
-/** "room for 3 more productions or 7 more projects' previews", or that only previews fit, or that new apps wait for
- * another server, as `weft servers list` says it. */
-export function fits(room: RoomLeft): string {
-  const productions = room.productions === 1 ? "1 more production" : `${room.productions} more productions`;
-  const previews = room.previews === 1 ? "1 more project's previews" : `${room.previews} more projects' previews`;
-  if (room.productions === 0 && room.previews === 0) return "full: new apps wait for another server";
-  if (room.productions === 0) return `room for ${previews}, and no production`;
-  if (room.previews === 0) return `room for ${productions}`;
-  return `room for ${productions} or ${previews}`;
+/** The least an app can be set to: with less free, a server takes no more of any. */
+export const LEAST_APP_MB = 128;
+
+/** A whole number as it is read, "1,024", without `Intl`, as in when.ts. */
+export function grouped(whole: number): string {
+  return String(whole).replace(/\B(?=(\d{3})+$)/g, ",");
+}
+
+/** Whether not even an app set to the least memory fits: new ones wait for another server. */
+export function isFull(room: RoomLeft): boolean {
+  const fitsLess = room.takes_memory === true && (room.free_mb ?? 0) >= LEAST_APP_MB;
+  return room.productions === 0 && room.previews === 0 && !fitsLess;
+}
+
+function each(count: number, one: string, more: string, mb: number): string {
+  return count === 1 ? `1 more ${one} (${mb} MB)` : `${count} more ${more} (${mb} MB each)`;
+}
+
+/** "1,800 MB free: room for 3 more productions (512 MB each) or 7 more projects' previews (256 MB each)", or what less
+ * there is room for on a server that carries `labels`, as `weft servers list` says it. */
+export function fits(room: RoomLeft, labels: readonly string[] = []): string {
+  if (isFull(room)) return "full: new apps wait for another server";
+  const free = room.free_mb === undefined ? "" : `${grouped(room.free_mb)} MB free: `;
+  const productions = each(room.productions, "production", "productions", 512);
+  const previews = each(room.previews, "project's previews", "projects' previews", 256);
+  if (room.productions === 0 && room.previews === 0) return `${free}room only for an app set to less memory`;
+  if (room.previews === 0) return `${free}room for ${productions}`;
+  if (room.productions > 0) return `${free}room for ${productions} or ${previews}`;
+  return `${free}room for ${previews}${labels.includes("prod") ? ", and no production at 512 MB" : ""}`;
 }

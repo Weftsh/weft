@@ -197,8 +197,8 @@ fn of_record(
     }
 }
 
-/// How many more productions or projects' previews a server placement may still use holds, of those its labels let it
-/// take; none for a server placement does not use (draining, removed or offline), whose memory it does not know, or
+/// What a server placement may still use has free, and how many more productions or projects' previews that holds, of
+/// those its labels let it take; none for a server placement does not use (draining, removed or offline), whose memory it does not know, or
 /// that takes neither.
 fn room(record: &ServerRecord, connection: Connection, reserved_mb: u64) -> Option<RoomView> {
     let used = record.standing == Standing::Active && connection == Connection::Online;
@@ -210,7 +210,7 @@ fn room(record: &ServerRecord, connection: Connection, reserved_mb: u64) -> Opti
     let left = Room::left(memory, reserved_mb);
     let productions = if takes("prod") { left.productions } else { 0 };
     let previews = if takes("preview") { left.previews } else { 0 };
-    Some(RoomView { productions, previews })
+    Some(RoomView { productions, previews, free_mb: Some(left.free_mb), takes_memory: record.takes_memory })
 }
 
 fn not_installed(c: &ShownConnection) -> ServerView {

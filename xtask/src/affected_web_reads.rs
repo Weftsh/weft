@@ -215,7 +215,7 @@ fn asked(code: &str) -> (Vec<String>, Vec<String>) {
 
 /// What stands behind the `(` of each call of `name` in `code`, its type arguments passed over. Nothing stands there
 /// where those cannot be read, so the call is not taken for none.
-fn calls<'a>(code: &'a str, name: &'a str) -> impl Iterator<Item = &'a str> {
+pub(crate) fn calls<'a>(code: &'a str, name: &'a str) -> impl Iterator<Item = &'a str> {
     code.match_indices(name).filter_map(move |(at, _)| {
         let rest = code.get(at + name.len()..)?.trim_start();
         let opened = |rest: &'a str| rest.trim_start().strip_prefix('(').map(str::trim_start);

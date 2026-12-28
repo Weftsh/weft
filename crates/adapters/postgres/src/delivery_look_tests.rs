@@ -14,15 +14,16 @@ use crate::tests::{fresh, run};
 /// `#` is the team's number. On `srv_a` are `a`, whose job waits out a backoff, and `b`, one of whose jobs is being
 /// delivered. Every other project has a job that came due long before, and none of them is delivered there: `c` has a
 /// preview there alone, `d` is on another server, `e` is taken down, and the rows of `f` and `bad` are not to be read, nor is
-/// what the production of `g` serves. That of `b` serves a deployment, and that of `a` nothing yet.
-const ROWS: [&str; 5] = [
+/// what the production of `g` serves. The team stopped `h`. That of `b` serves a deployment, and that of `a` nothing yet.
+const ROWS: [&str; 6] = [
     "UPDATE projects SET repo = 'not a repository' WHERE id = 'prj_#bad'",
+    "UPDATE projects SET stops = 1, stopped_at = 5, stopped_by = 'octocat' WHERE id = 'prj_#h'",
     "INSERT INTO placements VALUES ('prj_#a', 'production', 'srv_a', 512, 1), \
      ('prj_#a', 'preview', 'srv_b', 512, 1), ('prj_#b', 'production', 'srv_a', 512, 1), \
      ('prj_#c', 'preview', 'srv_a', 512, 1), ('prj_#c', 'production', 'srv_b', 512, 1), \
      ('prj_#d', 'production', 'srv_b', 512, 1), ('prj_#e', 'production', 'srv_a', 512, 1), \
      ('prj_#f', 'production', 'srv_a', -1, 1), ('prj_#bad', 'production', 'srv_a', 512, 1), \
-     ('prj_#g', 'production', 'srv_a', 512, 1)",
+     ('prj_#g', 'production', 'srv_a', 512, 1), ('prj_#h', 'production', 'srv_a', 512, 1)",
     "INSERT INTO aliases (project, current, previous, keep, version) VALUES \
      ('prj_#b', 'rev_#b', '{}', 5, 1), ('prj_#g', 'no id', '{}', 5, 1)",
     "INSERT INTO takedowns (project, down, cleared, taken_by, reason, taken_at) VALUES \
@@ -38,10 +39,11 @@ const ROWS: [&str; 5] = [
      ('bjob_#e', 'team_#', 'prj_#e', '/', '', 1, 'waiting', 1, NULL, NULL, NULL, 0, 5), \
      ('bjob_#f', 'team_#', 'prj_#f', '/', '', 1, 'waiting', 1, NULL, NULL, NULL, 0, 5), \
      ('bjob_#bad', 'team_#', 'prj_#bad', '/', '', 1, 'waiting', 1, NULL, NULL, NULL, 0, 5), \
-     ('bjob_#g', 'team_#', 'prj_#g', '/', '', 1, 'waiting', 1, NULL, NULL, NULL, 0, 5)",
+     ('bjob_#g', 'team_#', 'prj_#g', '/', '', 1, 'waiting', 1, NULL, NULL, NULL, 0, 5), \
+     ('bjob_#h', 'team_#', 'prj_#h', '/', '', 1, 'waiting', 1, NULL, NULL, NULL, 0, 5)",
 ];
 
-const NAMES: [(&str, &str); 8] = [
+const NAMES: [(&str, &str); 9] = [
     ("a", "shop"),
     ("b", "docs"),
     ("c", "blog"),
@@ -50,6 +52,7 @@ const NAMES: [(&str, &str); 8] = [
     ("f", "low"),
     ("bad", "odd"),
     ("g", "later"),
+    ("h", "halted"),
 ];
 
 fn here() -> ServerId {
@@ -85,7 +88,8 @@ async fn one_by_one(stores: &PgStores, team: &TeamId) -> DeliveryLook {
         let on = |at: &weft_domain::Placement| {
             at.project == project.id && at.server == here() && at.environment == EnvTarget::Production
         };
-        placed.iter().any(on) && !down.iter().any(|takedown| takedown.project == project.id)
+        let halted = project.stopped.is_some() || down.iter().any(|takedown| takedown.project == project.id);
+        placed.iter().any(on) && !halted
     });
     let mut serves = BTreeMap::new();
     let mut read = Vec::new();

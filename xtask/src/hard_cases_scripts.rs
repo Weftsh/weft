@@ -11,7 +11,22 @@ const HELPER: &str = "in_every_layout";
 /// How the name of a script ends.
 const ENDINGS: [&str; 6] = [".ts", ".tsx", ".mjs", ".cjs", ".js", ".astro"];
 /// What cuts a text at the string, the character or the list of them it is given.
-const CUTS: [&str; 5] = ["split", "split_once", "match_indices", "find", "strip_prefix"];
+const CUTS: [&str; 12] = [
+    "split",
+    "rsplit",
+    "split_once",
+    "rsplit_once",
+    "split_inclusive",
+    "split_terminator",
+    "rsplit_terminator",
+    "match_indices",
+    "rmatch_indices",
+    "find",
+    "rfind",
+    "strip_prefix",
+];
+/// What cuts a text the same way, and is given first into how many pieces.
+const COUNTED: [&str; 2] = ["splitn", "rsplitn"];
 
 /// What is wrong with the checks among `files` that read scripts, whose texts `read` gives, and with the list of those
 /// `not_asked`.
@@ -73,17 +88,25 @@ fn cut<'a>(code: &str, literals: &[(usize, &'a str)]) -> Option<&'a str> {
 /// Whether what stands behind `before` is what a cut is given, or the first of the list it is given.
 fn is_given_to_a_cut(before: &str) -> bool {
     let call = before.trim_end_matches(|c: char| c.is_whitespace() || "&[".contains(c));
+    // The count is a number or a name, so the `(` before it is the call's own, and a `)` before it closes another call.
+    let (call, cuts) = match call.strip_suffix(',') {
+        Some(counted) => (counted.trim_end_matches(|c| c != '(' && c != ')'), &COUNTED[..]),
+        None => (call, &CUTS[..]),
+    };
     let Some(call) = call.strip_suffix('(') else { return false };
-    CUTS.iter().any(|cut| call.strip_suffix(cut).is_some_and(|text| text.ends_with('.')))
+    cuts.iter().any(|cut| call.strip_suffix(cut).is_some_and(|text| text.ends_with('.')))
 }
 
-/// Whether `literal` is where a call or an object opens: `'('`, `'{'`, or a string that ends in a word and `(`, `("` or
-/// `<`. One with `::` in it is Rust.
+/// Whether `literal` is where a call or an object opens: `(` or `{` alone, as a character or as a string, or a string
+/// that ends in a word and `(`, `("` or `<`. One with `::` in it is Rust.
 fn opens(literal: &str) -> bool {
     if ["'('", "'{'"].contains(&literal) {
         return true;
     }
     let Some(string) = inside(literal) else { return false };
+    if ["(", "{"].contains(&string) {
+        return true;
+    }
     let word = ["(", "(\\\"", "(\"", "<"].iter().find_map(|end| string.strip_suffix(end));
     !string.contains("::")
         && word.is_some_and(|word| word.ends_with(|c: char| c.is_alphanumeric() || c == '_'))

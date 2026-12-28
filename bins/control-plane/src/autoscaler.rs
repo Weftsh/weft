@@ -199,8 +199,8 @@ pub async fn run<S: Stores>(state: AppState<S>) {
 /// One look at every team's pool, saying in the process's log what it did.
 async fn pass<S: Stores>(state: &AppState<S>) {
     for (team, outcome) in autoscale_every_team(state).await {
-        let LookedAfter { wrote, failed } =
-            outcome.unwrap_or_else(|error| LookedAfter { wrote: Vec::new(), failed: vec![error] });
+        let LookedAfter { wrote, failed, .. } =
+            outcome.unwrap_or_else(|error| LookedAfter { failed: vec![error], ..LookedAfter::default() });
         for entry in wrote {
             tracing::info!(%team, what = entry.what, why = entry.why, "the autoscaler looked after a pool");
         }

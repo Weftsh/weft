@@ -1,10 +1,10 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use weft_domain::{
     FirewallChange, Project, ProjectId, ProjectSlug, RepoRef, RevisionId, RootDirectory, ServerId, Stop,
-    TeamId,
+    Stopping, TeamId, Timestamp,
 };
 use weft_ports::{FirewallChanged, ProjectStore, ProjectStoreError, Settings};
 
@@ -13,7 +13,12 @@ use crate::lock;
 /// Projects in memory, keyed by (team, name) so uniqueness is checked and enforced under one lock. Every clone is the
 /// same store. `fail` makes finding one by its scope or id, and listing a team's or all, fail, as a database out of reach.
 #[derive(Debug, Clone, Default)]
-pub struct MemoryProjects(pub(crate) Arc<Mutex<BTreeMap<(TeamId, ProjectSlug), Project>>>, Arc<AtomicBool>);
+pub struct MemoryProjects(
+    pub(crate) Arc<Mutex<BTreeMap<(TeamId, ProjectSlug), Project>>>,
+    Arc<AtomicBool>,
+    /// The number of the last stop of each project that was started again, taken after the projects.
+    Arc<Mutex<BTreeMap<ProjectId, u64>>>,
+);
 
 impl ProjectStore for MemoryProjects {
     async fn create(&self, project: Project) -> Result<(), ProjectStoreError> {
@@ -234,7 +239,40 @@ impl ProjectStore for MemoryProjects {
 impl MemoryProjects {
     /// What `change` says of the project's stop, made under the lock; false for a project it does not have.
     fn change_stop(&self, project: &ProjectId, change: impl FnOnce(&mut Option<Stop>) -> bool) -> bool {
-        lock(&self.0).values_mut().find(|p| p.id == *project).is_some_and(|p| change(&mut p.stopped))
+        let mut projects = lock(&self.0);
+        let Some(found) = projects.values_mut().find(|p| p.id == *project) else { return false };
+        let number = found.stopped.as_ref().map(|stop| stop.number);
+        let changed = change(&mut found.stopped);
+        if let (Some(number), None) = (number, &found.stopped) {
+            lock(&self.2).insert(project.clone(), number);
+        }
+        changed
+    }
+
+    /// Stops the team's project `name`, which then waits for `servers` (decision 1829).
+    pub fn stop_project(
+        &self,
+        team: &TeamId,
+        name: &ProjectSlug,
+        by: &str,
+        at: Timestamp,
+        servers: BTreeSet<ServerId>,
+    ) -> Stopping {
+        let mut projects = lock(&self.0);
+        let Some(project) = projects.get_mut(&(team.clone(), name.clone())) else {
+            return Stopping::NoProject;
+        };
+        if let Some(stop) = project.stopped.as_mut().filter(|stop| stop.starts_with.is_none()) {
+            stop.number += 1;
+            return Stopping::Again(stop.clone());
+        }
+        let last = match &project.stopped {
+            Some(stop) => stop.number,
+            None => lock(&self.2).get(&project.id).copied().unwrap_or(0),
+        };
+        let stop = Stop { number: last + 1, by: by.to_owned(), at, starts_with: None, waits: servers };
+        project.stopped = Some(stop.clone());
+        Stopping::Stopped(stop)
     }
 
     /// Makes those reads fail (`true`), or work again (`false`).

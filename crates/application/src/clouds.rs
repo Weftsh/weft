@@ -311,9 +311,22 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
         CloudError::NotSaidYet { kind: server.kind.as_str(), server: server.id.to_string(), minutes }
     }
 
-    /// Removes `server` from its account, and forgets it. One the provider has removed already counts as gone; one whose
-    /// machine the provider has not named may be a machine, so it is never forgotten here, only settled.
+    /// Removes `server` from its account, and forgets it, for a person: Weft's own look tells of it as it forgets it
+    /// (`crate::clouds_told`).
     pub async fn destroy_server(
+        &self,
+        provider: &impl ComputeProvider,
+        server: &CloudServer,
+    ) -> Result<(), CloudError> {
+        self.unmake(provider, server).await?;
+        self.store.forget(self.team, &server.id).await?; // conditional-write-dropped: already forgotten; the machine is gone at the provider either way
+        Ok(())
+    }
+
+    /// Has `server`'s machine destroyed by its provider, and leaves it for the caller to forget. One the provider has
+    /// removed already counts as gone; one whose machine the provider has not named may be a machine, so it is refused
+    /// here, and only settled.
+    pub(crate) async fn unmake(
         &self,
         provider: &impl ComputeProvider,
         server: &CloudServer,
@@ -326,11 +339,9 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
         };
         let (_, token) = self.account(server.kind).await?;
         match provider.destroy(&token, machine).await {
-            Ok(()) | Err(ProviderError::NotFound(_)) => {}
-            Err(error) => return Err(refused(server.kind, error)),
+            Ok(()) | Err(ProviderError::NotFound(_)) => Ok(()),
+            Err(error) => Err(refused(server.kind, error)),
         }
-        self.store.forget(self.team, &server.id).await?; // conditional-write-dropped: already forgotten; the machine is gone at the provider either way
-        Ok(())
     }
 }
 
