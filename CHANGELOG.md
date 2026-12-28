@@ -5,6 +5,46 @@ its own section, and no other change writes here: [decision 0110](docs/decisions
 
 ## Unreleased
 
+## 0.1.32 (2026-12-28)
+
+### Apps
+
+- **Say how much memory an app gets**, from 128 MB up, for production and for previews: `weft projects update shop
+  --memory-production 128 --memory-previews 128`, the API or MCP. A tiny app leaves room for others on its server, and
+  a large one gets what it needs: where its server has no room, it moves to one that has, or with autoscaling on, to a
+  new one. The amount holds from the next deploy, `default` goes back, and an amount no server of yours could hold is
+  refused as you set it. The project's Settings tab in the dashboard shows both amounts and changes them too
+  (#1878, #1891).
+- `weft projects get` shows the memory an app has and what its next deploy gets. It names a server that still serves
+  your production with 512 MB because its agent is from before memory settings, also where production is only spread
+  to it (#1878, #1888).
+- An app whose deploy waits for more memory is not moved by the autoscaler meanwhile, so the deploy never goes live
+  with less than you set. `weft clouds list` and the activity log say why the app stays (#1884).
+- **A rollback or a promotion made while another app on the server is still starting no longer leaves visitors
+  waiting**: the version that answers is served until the server can start the other. A server also hears of such a
+  change within about two seconds, whatever its apps are doing (#1825).
+- Background jobs of your team's other apps are delivered as before while the record or the key of one app cannot be
+  read, as while Weft is being updated. That app's own jobs wait, and those whose record cannot be read lose no
+  attempt (#1851, #1875).
+- From a minute after Weft was updated or restarted, the first deploys no longer wait for the database to learn what
+  they ask (#1874).
+
+### Servers
+
+- With autoscaling on, a server Weft is removing is kept while it still runs apps, when it is the only one with room
+  for an app that waits, and the app's deploy goes live there (#1850).
+- `weft servers list` and a server's row on the dashboard say how much memory is free and which apps that is room for. A
+  server is called full only when not even an app set to 128 MB fits (#1892).
+- The activity log always says when Weft destroyed a server in your cloud account, also when something failed right
+  after it did (#1894).
+- Pages no longer load slowly while Weft looks after many teams' cloud servers at once (#1860).
+
+### Known
+
+- When autoscaling holds at your cloud account's limit and you also have servers of your own, the activity log and the
+  mail name two different limits. The first, in the headline, is the account's own:
+  <https://github.com/Weftsh/weft/issues/1857>.
+
 ## 0.1.31 (2026-12-28)
 
 ### Servers
