@@ -314,6 +314,42 @@
         ],
         "type": "object"
       },
+      "AppMemoryView": {
+        "description": "What each running instance of one environment's app gets, in whole megabytes.",
+        "properties": {
+          "next_deploy_mb": {
+            "description": "What the app's next deploy gets.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "now_mb": {
+            "description": "What is set aside for the app now; absent while no server has it.",
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "older_agent": {
+            "description": "The app's server, where its agent is from before memory settings and holds the app to the default whatever\n`setting` says: update that agent, then deploy. Absent where the app gets what the project says.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "setting": {
+            "description": "What the project says: megabytes, or `default` (512 for production, 256 for a preview).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "setting",
+          "next_deploy_mb"
+        ],
+        "type": "object"
+      },
       "AppView": {
         "description": "What a deployment's app is doing, as the server serving it last said (decision 0097).",
         "properties": {
@@ -2706,6 +2742,22 @@
         ],
         "type": "object"
       },
+      "MemoryView": {
+        "description": "The memory of a project's production and of its previews.",
+        "properties": {
+          "previews": {
+            "$ref": "#/components/schemas/AppMemoryView"
+          },
+          "production": {
+            "$ref": "#/components/schemas/AppMemoryView"
+          }
+        },
+        "required": [
+          "previews",
+          "production"
+        ],
+        "type": "object"
+      },
       "MetricsView": {
         "description": "What `metrics.get` answers: the minutes something was sent for, oldest first.",
         "properties": {
@@ -3184,6 +3236,17 @@
           },
           "id": {
             "type": "string"
+          },
+          "memory": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MemoryView",
+                "description": "How much memory its production and its previews get; absent from a control plane older than the setting (decision\n0257)."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "name": {
             "type": "string"
@@ -9336,6 +9399,14 @@
                     "description": "The project's own install command, used where the repository's vercel.json sets none; \"\" clears it",
                     "type": "string"
                   },
+                  "memory_previews": {
+                    "description": "How much memory each running instance of a preview gets, from its next deploy: whole megabytes (128 to 65536), or default (256). Next.js needs 256 or more",
+                    "type": "string"
+                  },
+                  "memory_production": {
+                    "description": "How much memory each running instance of production gets, from its next deploy: whole megabytes (128 to 65536), or default (512). Next.js needs 256 or more",
+                    "type": "string"
+                  },
                   "node_version": {
                     "description": "Node version for builds (20, 22.x, 22.14.0, lts/*); wins over engines.node, .nvmrc and .node-version. Omit or \"\" / auto for auto-detect (repo pin, else Node 22 LTS)",
                     "type": "string"
@@ -9398,7 +9469,7 @@
             "description": "Refused or failed: its code, which says the HTTP status, and why in words"
           }
         },
-        "summary": "Change a project's settings: where it lives, its production branch and its build settings apply from its next deploy, when it freezes at once, whether auto-deploy and branch previews run, whether a Dockerfile runs as a worker only, and uptime alert prefs",
+        "summary": "Change a project's settings: where it lives, its production branch, its memory and its build settings apply from its next deploy, when it freezes at once, whether auto-deploy and branch previews run, whether a Dockerfile runs as a worker only, and uptime alert prefs",
         "tags": [
           "projects"
         ],

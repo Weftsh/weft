@@ -15,6 +15,16 @@ GET /v1/projects
       "production": "default"
     },
     "id": "prj_2",
+    "memory": {
+      "previews": {
+        "next_deploy_mb": 256,
+        "setting": "default"
+      },
+      "production": {
+        "next_deploy_mb": 512,
+        "setting": "default"
+      }
+    },
     "name": "blog",
     "production_branch": "main",
     "repo": "acme/blog",
@@ -31,6 +41,16 @@ GET /v1/projects
       "production": "default"
     },
     "id": "prj_1",
+    "memory": {
+      "previews": {
+        "next_deploy_mb": 256,
+        "setting": "default"
+      },
+      "production": {
+        "next_deploy_mb": 512,
+        "setting": "default"
+      }
+    },
     "name": "shop",
     "newest": {
       "branch": "feature/login",

@@ -22,6 +22,7 @@ fn project(name: &str) -> ProjectView {
         pause_alerts_during_deploy: None,
         url: format!("https://{name}.weft.test"),
         private: false,
+        memory: None,
         freeze: Some(FreezeView {
             previews: "default".to_owned(),
             production: "default".to_owned(),

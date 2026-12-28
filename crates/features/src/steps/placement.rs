@@ -15,7 +15,7 @@ async fn a_server_of_a_size(world: &mut Weft, memory_mb: u64) {
     super::builds::connect(world).await;
 }
 
-/// Through the store: no command sets an app's memory yet.
+/// Through the store, so that it may be more than any server has, as once a larger one was removed: the command refuses it.
 #[given(regex = r"^shop's production is set to (\d+) MB$")]
 pub(super) async fn shops_production_is_set_to(world: &mut Weft, memory_mb: String) {
     let state = world.control_plane.as_ref().expect("the control plane is not running");

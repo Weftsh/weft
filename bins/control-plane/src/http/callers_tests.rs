@@ -149,7 +149,7 @@ const SAYS_SOMETHING: &str = "
     bucket build_command bytes cloud command commit days delay dev_command dockerfile_path
     downtime_alert_delay_seconds dry_run enabled endpoint environment environments event events
     expires freeze_previews freeze_production host install_command keep_key key keys labels leave_servers lines login
-    max_servers minutes mode no_redeploy node_version only output_directory overwrite password path
+    max_servers memory_previews memory_production minutes mode no_redeploy node_version only output_directory overwrite password path
     pause_alerts_during_deploy payload per port prefix private production_branch promo_code protect
     provider range reach reason region repo report requests root_directory schedule scope secret
     secret_access_key sha256 size state template token uptime_alerts_enabled uptime_recovery_alerts

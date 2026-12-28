@@ -37,6 +37,8 @@ pub(crate) fn projects(client: &Client, command: ProjectsCommand) -> Result<Done
                 production_branch: args.production_branch,
                 freeze_previews: args.freeze_previews,
                 freeze_production: args.freeze_production,
+                memory_production: args.memory_production,
+                memory_previews: args.memory_previews,
                 install_command: args.install_command,
                 build_command: args.build_command,
                 output_directory: args.output_directory,
@@ -55,6 +57,8 @@ pub(crate) fn projects(client: &Client, command: ProjectsCommand) -> Result<Done
             let changed = done::Changed {
                 next_deploy: update.root_directory.is_some()
                     || update.production_branch.is_some()
+                    || update.memory_production.is_some()
+                    || update.memory_previews.is_some()
                     || !update.build_changes().is_empty(),
                 freeze: update.freeze_previews.is_some() || update.freeze_production.is_some(),
                 branch_previews: update.branch_previews_enabled.is_some()

@@ -12,6 +12,16 @@ use crate::placing::WhereTo;
 /// this many.
 const KEPT_BACK: u64 = 8;
 
+/// What the autoscaler would add to a team's servers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Adds {
+    /// Nothing: the team has no account, or none that it scales.
+    Nothing,
+    /// A server, and nobody says how large.
+    Unknown,
+    Server(NewServerMemory),
+}
+
 impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clouds<'_, S, X, I, C> {
     /// The megabytes a server made in `account` now would have for apps: what the newest of `made` of the account's size
     /// reported, by `records`, else a little less than the provider lists for that size, which it is asked for only then.
@@ -34,10 +44,23 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
         to: &WhereTo,
         provider_for: impl Fn(CloudKind) -> Option<&'p P>,
     ) -> Result<Option<NewServerMemory>, CloudStoreError> {
+        Ok(match self.adds(&to.records, provider_for).await? {
+            Adds::Server(memory) => Some(memory),
+            Adds::Nothing | Adds::Unknown => None,
+        })
+    }
+
+    /// The same, of a team whose servers `records` are, and whether it is none that is added or one nobody can tell of.
+    pub(crate) async fn adds<'p, P: ComputeProvider + 'p>(
+        &self,
+        records: &[ServerRecord],
+        provider_for: impl Fn(CloudKind) -> Option<&'p P>,
+    ) -> Result<Adds, CloudStoreError> {
         let accounts = self.store.accounts(self.team).await?;
-        let Some(account) = scaled(&accounts) else { return Ok(None) };
+        let Some(account) = scaled(&accounts) else { return Ok(Adds::Nothing) };
         let made = self.store.servers(self.team).await?;
-        Ok(self.new_server(provider_for(account.kind), account, &made, &to.records).await)
+        let new = self.new_server(provider_for(account.kind), account, &made, records).await;
+        Ok(new.map_or(Adds::Unknown, Adds::Server))
     }
 
     async fn new_server(

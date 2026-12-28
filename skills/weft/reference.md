@@ -937,7 +937,7 @@ Show one project and its URL.
 
 ## `weft projects update`
 
-Change a project's settings: where it lives, its production branch and its build settings apply from its next deploy, when it freezes at once, whether auto-deploy and branch previews run, whether a Dockerfile runs as a worker only, and uptime alert prefs.
+Change a project's settings: where it lives, its production branch, its memory and its build settings apply from its next deploy, when it freezes at once, whether auto-deploy and branch previews run, whether a Dockerfile runs as a worker only, and uptime alert prefs.
 
 - HTTP: `PUT /v1/projects/{name}`
 - MCP tool: `update_project`
@@ -950,6 +950,8 @@ Change a project's settings: where it lives, its production branch and its build
 | `production_branch` | optional | The branch whose deploys go to production from the next deploy; every other branch deploys a preview |
 | `freeze_previews` | optional | When its previews freeze once nobody opens them: idle minutes (1 to 10080), never, or default (the platform's) |
 | `freeze_production` | optional | When production freezes once nobody opens it: idle minutes (1 to 10080), never, or default (never) |
+| `memory_production` | optional | How much memory each running instance of production gets, from its next deploy: whole megabytes (128 to 65536), or default (512). Next.js needs 256 or more |
+| `memory_previews` | optional | How much memory each running instance of a preview gets, from its next deploy: whole megabytes (128 to 65536), or default (256). Next.js needs 256 or more |
 | `install_command` | optional | The project's own install command, used where the repository's vercel.json sets none; "" clears it |
 | `build_command` | optional | The project's own build command, used where the repository's vercel.json sets none; "" clears it |
 | `output_directory` | optional | The project's own output directory, inside the project's, used where the repository's vercel.json sets none; "" clears it |

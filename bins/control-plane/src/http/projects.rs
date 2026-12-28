@@ -1,5 +1,5 @@
 //! `projects.create`, `projects.get`, `projects.update` (its root directory, its production
-//! branch: decision 0065, and when its apps freeze: decision 0051).
+//! branch: decision 0065, when its apps freeze: decision 0051, and how much memory they get: decision 0257).
 
 use std::collections::BTreeMap;
 
@@ -20,6 +20,7 @@ use weft_ports::Standing;
 
 use super::Team;
 use super::failure::Failure;
+use crate::audit::AlsoNamed;
 use crate::state::{AppState, Stores};
 
 pub(super) async fn create<S: Stores>(
@@ -90,12 +91,12 @@ pub(super) async fn update<S: Stores>(
     Extension(caller): Extension<Caller>,
     Path(name): Path<String>,
     body: Result<Json<UpdateProject>, JsonRejection>,
-) -> Result<Json<ProjectView>, Failure> {
+) -> Result<(Option<Extension<AlsoNamed>>, Json<ProjectView>), Failure> {
     let Json(input) = body?;
     let projects = state.projects();
     let (previews, production) = (input.freeze_previews.as_deref(), input.freeze_production.as_deref());
-    // A freeze, a branch or a build setting that cannot be read is refused before anything is changed, the root
-    // directory included.
+    // A freeze, a branch, a build setting or an amount of memory that cannot be read, or that no server could hold, is
+    // refused before anything is changed, the root directory included.
     for setting in [previews, production].into_iter().flatten() {
         weft_domain::FreezeAfter::parse(setting).map_err(weft_application::ProjectError::from)?;
     }
@@ -104,11 +105,13 @@ pub(super) async fn update<S: Stores>(
     }
     let toggles = deploy_toggles(&input)?;
     let uptime = uptime_prefs(&input)?;
+    let memory = super::project_memory::Asked::read(&input)?;
     let build = input.build_changes();
     let mut checked = weft_domain::ProjectBuild::default();
     for (setting, value) in &build {
         checked.set(*setting, value).map_err(weft_application::ProjectError::from)?;
     }
+    memory.fits(&state, &team, &name).await?;
     let mut project = match &input.root_directory {
         Some(root) => projects.set_root(&team, &name, root).await?,
         None => projects.get(&team, &name).await?,
@@ -119,12 +122,14 @@ pub(super) async fn update<S: Stores>(
     if previews.is_some() || production.is_some() {
         project = projects.set_freeze(&team, &name, previews, production).await?;
     }
+    let memory = memory.keep(&state, &team, &name).await?;
     if !build.is_empty() {
         project = projects.set_build(&team, &name, &build).await?;
     }
     project = apply_deploy_toggles(&projects, &team, &name, project, toggles).await?;
     apply_uptime_prefs(&projects, &team, &name, project, uptime).await?;
-    Ok(Json(super::project_list::one(&state, &team, &name, &caller).await?))
+    let view = super::project_list::one(&state, &team, &name, &caller).await?;
+    Ok((memory.map(Extension), Json(view)))
 }
 
 struct DeployToggles {

@@ -178,7 +178,7 @@ pub enum ProjectsCommand {
         #[arg(long = "node-version")]
         node_version: Option<String>,
     },
-    /// Change a project's settings (root, branch, build, freeze, branch previews, auto-deploy, worker-only, uptime mail)
+    /// Change a project's settings (root, branch, build, freeze, memory, branch previews, auto-deploy, worker-only, uptime mail)
     Update(Box<ProjectUpdate>),
     /// List the team's projects
     List,
@@ -212,6 +212,14 @@ pub struct ProjectUpdate {
     /// When production freezes once nobody opens it: idle minutes (1 to 10080), never, or default (never)
     #[arg(long)]
     pub freeze_production: Option<String>,
+    /// How much memory each running instance of production gets, from its next deploy: whole megabytes (128 to 65536),
+    /// or default (512). Next.js needs 256 or more
+    #[arg(long, value_name = "MB|default")]
+    pub memory_production: Option<String>,
+    /// How much memory each running instance of a preview gets, from its next deploy: whole megabytes (128 to 65536),
+    /// or default (256). Next.js needs 256 or more
+    #[arg(long, value_name = "MB|default")]
+    pub memory_previews: Option<String>,
     /// The project's own install command, used where the repository's vercel.json sets none; "" clears it
     #[arg(long)]
     pub install_command: Option<String>,

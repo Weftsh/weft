@@ -232,7 +232,7 @@ impl<S: ProjectStore, I: Ids + ?Sized, C: Clock + ?Sized> Projects<'_, S, I, C> 
     }
 
     /// Makes one change to what the store holds of the project's settings; one it refuses changes nothing.
-    async fn change(
+    pub(crate) async fn change(
         &self,
         team: &TeamId,
         name: &str,

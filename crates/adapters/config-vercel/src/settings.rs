@@ -50,7 +50,7 @@ pub(crate) fn crons(value: &Value, commands: bool) -> Result<Vec<Cron>, ConfigEr
 }
 
 /// `maxDuration` becomes the function timeout, and `supportsCancellation` stops it as its visitor leaves; `memory` is
-/// ignored with a warning (autoscaling decides). With `ours`, as platform.json reads them: `maxBodySize` too, in MB, which
+/// ignored with a warning: an app's is a project setting (decision 0257). With `ours`, as platform.json reads them: `maxBodySize` too, in MB, which
 /// Vercel has no key for and stops a deploy at.
 pub(crate) fn functions(spec: &mut DeploySpec, value: &Value, ours: bool) -> Result<(), ConfigError> {
     for (pattern, settings) in object("functions", value)? {
@@ -66,7 +66,11 @@ pub(crate) fn functions(spec: &mut DeploySpec, value: &Value, ours: bool) -> Res
                     rule.most_body = Some(number(&at, setting)?.saturating_mul(1024 * 1024));
                 }
                 "maxBodySize" => spec.warn(FILE, &at, "ignored: Weft reads it in platform.json alone"),
-                "memory" => spec.warn(FILE, &at, "ignored: autoscaling decides memory"),
+                "memory" => spec.warn(
+                    FILE,
+                    &at,
+                    "ignored: an app's memory is a project setting (`weft projects update --memory-production`)",
+                ),
                 _ => spec.warn(FILE, &at, "not supported by Weft; ignored"),
             }
         }

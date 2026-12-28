@@ -146,12 +146,11 @@ async fn creates_a_project_and_serves_it_back() {
     let (status, created) =
         authed(&app, Method::POST, "/v1/projects", Some(json!({"name": "shop", "repo": "Acme/Shop"}))).await;
     assert_eq!(status, StatusCode::CREATED);
-    let mut shop = json!({"id": "prj_1", "name": "shop", "repo": "acme/shop", "created_at": 1000});
-    shop["production_branch"] = json!("main");
-    shop["url"] = json!("https://shop-1757ems0.weft.test");
-    shop["freeze"] = super::freeze_tests::left_to_weft();
-    shop["branch_previews_enabled"] = json!(true);
-    shop["auto_deploy"] = json!(true);
+    let shop = json!({"id": "prj_1", "name": "shop", "repo": "acme/shop", "created_at": 1000,
+        "production_branch": "main", "url": "https://shop-1757ems0.weft.test",
+        "freeze": super::freeze_tests::left_to_weft(),
+        "memory": weft_contracts::MemoryView::of(&weft_domain::MemoryFigures::default()),
+        "branch_previews_enabled": true, "auto_deploy": true});
     assert_eq!(created, shop);
     assert_eq!(authed(&app, Method::GET, "/v1/projects/shop", None).await, (StatusCode::OK, created.clone()));
     assert_eq!(authed(&app, Method::GET, "/v1/projects", None).await, (StatusCode::OK, json!([created])));

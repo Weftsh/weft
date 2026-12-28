@@ -40,6 +40,13 @@ pub struct UpdateProject {
     /// When production freezes once idle: minutes (1 to 10080), `never`, or `default` (never).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub freeze_production: Option<String>,
+    /// How much memory each running instance of production gets from its next deploy: whole megabytes (128 to 65536), or
+    /// `default` (512) (decision 0257).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_production: Option<String>,
+    /// The same of its previews, whose `default` is 256.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_previews: Option<String>,
     /// The project's own install command (decision 0098); empty clears it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub install_command: Option<String>,
@@ -150,6 +157,10 @@ pub struct ProjectView {
     /// decision 0051.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub freeze: Option<FreezeView>,
+    /// How much memory its production and its previews get; absent from a control plane older than the setting (decision
+    /// 0257).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory: Option<crate::MemoryView>,
     /// Its own build settings, each where it sets one (decision 0098): used where the repository's configuration
     /// leaves the same setting unset. Absent when it sets none.
     #[serde(default, skip_serializing_if = "weft_domain::ProjectBuild::is_empty")]
@@ -234,6 +245,7 @@ impl ProjectView {
                 production_after_minutes: policy.after_minutes(EnvTarget::Production, previews_default),
                 default_previews_after_minutes: previews_default.map(|seconds| seconds.div_ceil(60)),
             }),
+            memory: Some(crate::MemoryView::of(&project.memory)),
             build: project.build.clone(),
             created_at: project.created_at.as_millis(),
             production: None,

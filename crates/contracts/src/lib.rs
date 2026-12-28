@@ -16,6 +16,7 @@ pub mod agents;
 pub mod alerts;
 pub mod answers;
 pub mod app_key;
+mod app_memory;
 pub mod app_states;
 pub mod billing;
 mod blobs;
@@ -146,6 +147,7 @@ pub use alerts::{
     UpdateAlertSettings,
 };
 pub use app_key::{AppKeyRotated, AppKeyView};
+pub use app_memory::{AppMemoryView, MemoryView};
 pub use app_states::{APPS_ROUTE, AppView, AppsReport, ReportedApp, RoomView, SeenApp, StatesView};
 pub use billing::{BillingView, CheckoutLink, PortalLink};
 pub use blobs::{

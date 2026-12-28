@@ -1,5 +1,5 @@
 //! Making a project and changing its settings: where it lives, its production branch (decision 0065), and when
-//! its apps freeze (decision 0051).
+//! its apps freeze (decision 0051), and how much memory they get (decision 0257).
 
 use crate::effect::Effect;
 use crate::operations::{Guard, Input, Method, Operation};
@@ -39,6 +39,22 @@ const FREEZE_PREVIEWS: Input = Input {
 const FREEZE_PRODUCTION: Input = Input {
     name: "freeze_production",
     summary: "When production freezes once nobody opens it: idle minutes (1 to 10080), never, or default (never)",
+    required: false,
+    flag: false,
+};
+
+const MEMORY_PRODUCTION: Input = Input {
+    name: "memory_production",
+    summary: "How much memory each running instance of production gets, from its next deploy: whole megabytes (128 to \
+              65536), or default (512). Next.js needs 256 or more",
+    required: false,
+    flag: false,
+};
+
+const MEMORY_PREVIEWS: Input = Input {
+    name: "memory_previews",
+    summary: "How much memory each running instance of a preview gets, from its next deploy: whole megabytes (128 to \
+              65536), or default (256). Next.js needs 256 or more",
     required: false,
     flag: false,
 };
@@ -172,8 +188,8 @@ pub(crate) const UPDATE: Operation = Operation {
     cli: &["projects", "update"],
     mcp_tool: "update_project",
     effect: Effect::OVERWRITES.strangers(),
-    summary: "Change a project's settings: where it lives, its production branch and its build settings apply from \
-              its next deploy, when it freezes at once, whether auto-deploy and branch previews run, whether a \
+    summary: "Change a project's settings: where it lives, its production branch, its memory and its build \
+              settings apply from its next deploy, when it freezes at once, whether auto-deploy and branch previews run, whether a \
               Dockerfile runs as a worker only, and uptime alert prefs",
     inputs: &[
         PROJECT,
@@ -181,6 +197,8 @@ pub(crate) const UPDATE: Operation = Operation {
         NEW_PRODUCTION_BRANCH,
         FREEZE_PREVIEWS,
         FREEZE_PRODUCTION,
+        MEMORY_PRODUCTION,
+        MEMORY_PREVIEWS,
         INSTALL_COMMAND,
         BUILD_COMMAND,
         OUTPUT_DIRECTORY,
