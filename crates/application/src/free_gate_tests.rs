@@ -15,6 +15,8 @@ use crate::free_gate::{PlanGate, Unbilled};
 mod several_waiting;
 #[path = "free_gate_turns_tests.rs"]
 mod turns;
+#[path = "free_gate_unread_tests.rs"]
+mod unread;
 
 const FIRST_APP_LIVE: &str =
     "Your first app is live. Add a card to keep deploying: $5 a month with 2 servers (weft billing checkout)";

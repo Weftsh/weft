@@ -5,10 +5,13 @@
 //! anything of the report is written: a server told that too many wait still holds its job, and reports it again.
 //! `Builds` holds its gate, so no deploy is handed out or goes live around one.
 
+use std::collections::BTreeSet;
+use std::slice::from_ref;
+
 use weft_domain::billing::may_go_on;
 use weft_domain::{
-    Activity, BranchApp, BuildEnd, Job, JobKind, NeedsPlan, Project, Revision, RevisionStatus, ServerId,
-    TeamId,
+    Activity, BranchApp, BuildEnd, Job, JobKind, NeedsPlan, Project, Revision, RevisionId, RevisionStatus,
+    ServerId, TeamId,
 };
 use weft_ports::{
     ActivityStore, BillingProvider, BillingStore, Clock, CloudStore, DeploymentStore, Ids, JobQueue,
@@ -19,12 +22,14 @@ use crate::billing::{Billing, PlanError, unavailable};
 use crate::builds::{BuildError, Builds};
 use crate::deployments::DeployError;
 use crate::ended::{BuildNotes, Reported};
+use crate::live_apps::{Held, LiveApps};
 
 /// Whether deploys accepted already go on.
 ///
 /// - `held` is why a deploy of `app` may not go on, if it may not: asked before its build starts, and in its turn before
 ///   it goes live.
-/// - `held_among` is that of several apps of `team` at once: those that may not go on, and why, in the order asked.
+/// - `held_among` is that of several apps of `team` at once: those that do not go on now, in the order asked, and why they
+///   may not, or None where that hangs on what does not read back: a deploy of one waits.
 /// - `turn` waits for the turn of `app`'s team to put a deploy live, which is held until `over`.
 ///   None where the plan holds its deploys to nothing, so that it is not to be asked again, and `Busy` when as many wait
 ///   for it as may.
@@ -38,11 +43,11 @@ pub trait PlanGate: Send + Sync {
         &self,
         _team: &TeamId,
         apps: &[BranchApp],
-    ) -> impl Future<Output = Result<Vec<(BranchApp, NeedsPlan)>, PlanError>> + Send {
+    ) -> impl Future<Output = Result<Held, PlanError>> + Send {
         async move {
             let mut held = Vec::new();
             for app in apps {
-                held.extend(self.held(app).await?.map(|why| (app.clone(), why)));
+                held.extend(self.held(app).await?.map(|why| (app.clone(), Some(why))));
             }
             Ok(held)
         }
@@ -102,11 +107,7 @@ impl<G: PlanGate> PlanGate for Option<G> {
         }
     }
 
-    async fn held_among(
-        &self,
-        team: &TeamId,
-        apps: &[BranchApp],
-    ) -> Result<Vec<(BranchApp, NeedsPlan)>, PlanError> {
+    async fn held_among(&self, team: &TeamId, apps: &[BranchApp]) -> Result<Held, PlanError> {
         match self {
             Some(gate) => gate.held_among(team, apps).await,
             None => Unbilled.held_among(team, apps).await,
@@ -175,19 +176,15 @@ where
 
     /// One read of the team's billing, and one of its live apps where no plan is on. An app of a project the team no
     /// longer has was deleted meanwhile, and nothing holds it.
-    async fn held_among(
-        &self,
-        team: &TeamId,
-        apps: &[BranchApp],
-    ) -> Result<Vec<(BranchApp, NeedsPlan)>, PlanError> {
+    async fn held_among(&self, team: &TeamId, apps: &[BranchApp]) -> Result<Held, PlanError> {
         let standing = self.billing(team).await?.standing;
         if standing.is_on() {
             return Ok(Vec::new());
         }
         let projects = self.projects.list(team).await.map_err(unavailable)?;
-        let live = self.live_apps_of(&projects).await?;
+        let live = LiveApps::of(self.deployments, &projects).await?;
         let ours = apps.iter().filter(|app| projects.iter().any(|project| project.id == app.project));
-        Ok(ours.filter_map(|app| Some((app.clone(), may_go_on(standing, &live, app).err()?))).collect())
+        Ok(live.held(standing, ours))
     }
 
     /// The team's billing lock is its turn: a plan paid for is written under the same one, so it is on before the deploy
@@ -246,7 +243,7 @@ impl<
     /// deploy the plan holds back ends here, before its app has a place on a server or anything of it is built, and is
     /// one of `ended`. That it is held back is read again in the team's turn: a plan is written in one too, so no deploy
     /// ends for want of a plan its team has just paid for. While there is no turn to be had they wait on, for the next
-    /// ask.
+    /// ask, and so does one of which it is not known whether the plan holds it back; its prebuild is left as it is too.
     pub(crate) async fn let_on(
         &self,
         server: &ServerId,
@@ -259,40 +256,51 @@ impl<
             return Ok(waiting);
         }
         let may_not = self.gate.held_among(team, &deploys).await.map_err(gate_failed)?;
-        let (mut on, mut held) = (Vec::with_capacity(waiting.len()), Vec::new());
+        let (mut on, mut held, mut waits) = (Vec::with_capacity(waiting.len()), Vec::new(), BTreeSet::new());
         for job in waiting {
-            match deploy_of(&job) {
-                Some(app) if may_not.iter().any(|(held, _)| *held == app) => held.push((job, app)),
-                _ => on.push(job),
+            let app = deploy_of(&job);
+            match may_not.iter().find(|(held, _)| Some(held) == app.as_ref()) {
+                Some((app, Some(_))) => held.push((job, app)),
+                Some((_, None)) => drop(waits.insert(job.kind.revision().clone())),
+                None => on.push(job),
             }
         }
-        let Some((_, app)) = held.first() else { return Ok(on) };
-        let turn = match self.gate.turn(app).await {
-            Err(PlanError::Busy) => return Ok(on),
-            turned => turned.map_err(gate_failed)?.turn,
-        };
-        let judged = self.judged_again(server, held, &mut on, ended).await;
-        if let Some(turn) = turn {
-            self.gate.over(turn).await;
+        if let Some((_, app)) = held.first() {
+            match self.gate.turn(app).await {
+                Err(PlanError::Busy) => waits.extend(held.iter().map(|(job, _)| job.kind.revision().clone())),
+                turned => {
+                    let turn = turned.map_err(gate_failed)?.turn;
+                    let judged = self.judged_again((server, team), held, (&mut on, &mut waits), ended).await;
+                    if let Some(turn) = turn {
+                        self.gate.over(turn).await;
+                    }
+                    judged?;
+                }
+            }
         }
-        judged.map(|()| on)
+        // Its prebuild waits with it: without its deploy the claim would close it as one that nobody needs.
+        on.retain(|job| !job.kind.is_ahead() || !waits.contains(job.kind.revision()));
+        Ok(on)
     }
 
-    /// Ends those of `held` the plan still holds back, in their team's turn; the others go `on`.
+    /// Ends those of `held` the plan still holds back, in their team's turn; the others go `on`, or are of those that
+    /// `wait`, where that is not known now.
     async fn judged_again(
         &self,
-        server: &ServerId,
-        held: Vec<(Job, BranchApp)>,
-        on: &mut Vec<Job>,
+        (server, team): (&ServerId, &TeamId),
+        held: Vec<(Job, &BranchApp)>,
+        (on, wait): (&mut Vec<Job>, &mut BTreeSet<RevisionId>),
         ended: &mut crate::Ended,
     ) -> Result<(), BuildError> {
         for (job, app) in held {
-            let Some(why) = self.gate.held(&app).await.map_err(gate_failed)? else {
-                on.push(job);
-                continue;
-            };
-            if self.refuse(server, &job, why.to_string(), ended).await? {
-                self.gate.told(&app, why).await.map_err(gate_failed)?;
+            match self.gate.held_among(team, from_ref(app)).await.map_err(gate_failed)?.pop() {
+                None => on.push(job),
+                Some((_, None)) => drop(wait.insert(job.kind.revision().clone())),
+                Some((_, Some(why))) => {
+                    if self.refuse(server, &job, why.to_string(), ended).await? {
+                        self.gate.told(app, why).await.map_err(gate_failed)?;
+                    }
+                }
             }
         }
         Ok(())

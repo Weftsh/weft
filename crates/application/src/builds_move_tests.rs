@@ -2,13 +2,14 @@
 //! the app before the switch places it there.
 
 use weft_domain::{
-    AgentReport, BuildEnd, EnvTarget, JobId, JobKind, Move, MoveCause, MoveEvent, MoveId, MovePhase, Project,
-    ProjectId, ProjectSlug, REBUILD_ROUND, RevisionId, RevisionStatus, Standing, TeamId, Timestamp,
+    AgentReport, BuildEnd, EnvTarget, JobId, JobKind, JobState, Move, MoveCause, MoveEvent, MoveId,
+    MovePhase, Placement, Project, ProjectId, ProjectSlug, REBUILD_ROUND, RevisionId, RevisionStatus,
+    Standing, TeamId, Timestamp,
 };
-use weft_ports::{MoveStore, ServerStore};
+use weft_ports::{JobQueue, MoveStore, ServerStore};
 use weft_testkit::block_on;
 
-use super::{World, live_on_s1, project, server, shop};
+use super::{BuildError, World, live_on_s1, project, server, shop};
 
 fn called_in(world: &World, id: &str) {
     let report = AgentReport::new("0.1.0", Some(4096));
@@ -172,14 +173,9 @@ fn a_deploy_of_an_app_that_moves_for_memory_waits_and_its_server_builds_another_
     let id = drain.id.clone();
     let for_memory = Move { memory_mb: 2048, cause: MoveCause::Memory, ..drain };
     assert!(block_on(world.servers.book(for_memory)).unwrap());
-    let blog = Project {
-        id: ProjectId::parse("prj_2").unwrap(),
-        name: ProjectSlug::parse("blog").unwrap(),
-        ..project()
-    };
     let (_, shops) = block_on(world.builds().deploy(&project(), "main", None)).unwrap();
-    let (_, blogs) = block_on(world.builds().deploy(&blog, "main", None)).unwrap();
-    let ours = [project(), blog];
+    let (_, blogs) = block_on(world.builds().deploy(&blog(), "main", None)).unwrap();
+    let ours = [project(), blog()];
     let claims = |on: &str| {
         let given = block_on(world.builds().claim(&server(on), &TeamId::first(), &ours)).unwrap();
         given.map(|job| job.id)
@@ -217,4 +213,58 @@ fn rebuilds_only_a_ready_revision_of_an_app_placed_on_the_server_that_asks() {
     let (building, _) = block_on(world.builds().deploy(&project(), "main", None)).unwrap();
     assert_eq!(rebuild(&building.id, "s1", "f1"), None, "still building: its build is under way");
     assert_eq!(rebuild(&RevisionId::parse("rev_unknown").unwrap(), "s1", "f1"), None);
+}
+
+fn blog() -> Project {
+    Project { id: ProjectId::parse("prj_2").unwrap(), name: ProjectSlug::parse("blog").unwrap(), ..project() }
+}
+
+/// shop, with nothing routed, moves from s1 to s2, and blog lives `on` one of the two. A deploy of each waits, shop's the
+/// older: the jobs of both.
+fn one_moves_beside_blog(world: &World, on: &str) -> [JobId; 2] {
+    failed_on_s1(world);
+    let app = Placement {
+        project: blog().id,
+        environment: EnvTarget::Production,
+        server: server(on),
+        memory_mb: 512,
+        placed_at: Timestamp::from_millis(0),
+    };
+    block_on(world.servers.place(app)).unwrap();
+    drains_s1_onto_s2(world);
+    [project(), blog()].map(|app| block_on(world.builds().deploy(&app, "main", None)).unwrap().1.id)
+}
+
+fn claims(world: &World, on: &str) -> Result<Option<JobId>, BuildError> {
+    let claimed = block_on(world.builds().claim(&server(on), &TeamId::first(), &[project(), blog()]));
+    claimed.map(|job| job.map(|job| job.id))
+}
+
+/// Which of its two servers builds it hangs on whether production serves something: neither does until that is known.
+#[test]
+fn a_moving_app_whose_production_does_not_read_back_waits_and_both_its_servers_build_the_others() {
+    for on in ["s1", "s2"] {
+        let world = World::new();
+        let [shops, blogs] = one_moves_beside_blog(&world, on);
+        world.deployments.unread_alias(&project().id, true);
+        assert_eq!(claims(&world, on), Ok(Some(blogs)), "blog lives on {on}");
+        assert_eq!((claims(&world, "s1"), claims(&world, "s2")), (Ok(None), Ok(None)), "blog on {on}");
+        let waits = block_on(world.jobs.get(&shops)).unwrap().unwrap().lease;
+        assert_eq!((waits.state, waits.attempts), (JobState::Queued, 0), "blog on {on}");
+        world.deployments.unread_alias(&project().id, false);
+        assert_eq!((claims(&world, "s1"), claims(&world, "s2")), (Ok(None), Ok(Some(shops))), "blog on {on}");
+    }
+}
+
+#[test]
+fn a_store_that_does_not_answer_for_a_moving_app_fails_the_claim() {
+    let world = World::new();
+    let [shops, blogs] = one_moves_beside_blog(&world, "s1");
+    world.deployments.fail_reads(true);
+    for on in ["s1", "s2"] {
+        let failed = claims(&world, on).unwrap_err().to_string();
+        assert!(failed.contains("the connection was lost"), "{on}: {failed}");
+    }
+    world.deployments.fail_reads(false);
+    assert_eq!((claims(&world, "s1"), claims(&world, "s2")), (Ok(Some(blogs)), Ok(Some(shops))));
 }

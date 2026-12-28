@@ -38,6 +38,8 @@ mod led;
 mod moves;
 #[path = "database_trips_claims_teams_tests.rs"]
 mod own_team;
+#[path = "database_trips_claims_unread_tests.rs"]
+mod unread;
 
 async fn ask(app: &Router, path: &str, body: Value) -> Value {
     let token = if path.starts_with("/v1/agent/") { AGENT_TOKEN } else { TOKEN };

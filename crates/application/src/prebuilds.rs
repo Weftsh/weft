@@ -212,7 +212,7 @@ impl<
         let moving = self.servers.moving_in(&asking.team).await?;
         let placements = self.servers.placements_of(&projects_of(&prebuilds)).await?;
         for prebuild in prebuilds {
-            let on = self.server_of(&app_of(prebuild), &placements, &moving).await?;
+            let on = self.server_if_known(prebuild, &placements, &moving).await?;
             let on = on.and_then(|on| records.iter().find(|r| r.id == on));
             let may = on.is_some_and(|on| {
                 !on.labels.contains(&ServerLabel::build()) && may_build_for(asking, on, now)
