@@ -4,6 +4,7 @@ use weft_adapter_fakes::{
     ManualClock, MemoryActivity, MemoryDomains, MemoryProjects, MemoryResolver, TestMessageAuth,
 };
 use weft_domain::{ProjectId, ProjectSlug, RepoRef, TeamId, Timestamp};
+use weft_ports::{ActivityStore, DomainStore};
 use weft_testkit::block_on;
 
 use super::*;
@@ -63,7 +64,7 @@ impl World {
     }
 }
 
-impl<D: DomainStore> World<D> {
+impl<D: TellsOfDomains<MemoryActivity>> World<D> {
     fn over(domains: D) -> Self {
         Self {
             domains,
@@ -176,6 +177,31 @@ fn moves_a_domain_another_team_holds_once_dns_holds_its_proof() {
     assert!(world.told("team_other").is_empty());
 }
 
+/// Moved without its entry, the team it left would never learn why it stopped working: asking again finds it moved.
+#[test]
+fn moves_nothing_while_the_team_it_would_leave_cannot_be_told() {
+    let world = World::new();
+    let (shop, theirs) =
+        (project("prj_shop", "shop", "team_acme"), project("prj_theirs", "theirs", "team_other"));
+    world.has(&[&shop, &theirs]);
+    let uses = world.uses();
+    block_on(uses.add(&shop, "www.shop.example")).unwrap();
+    let proof = record(block_on(uses.add(&theirs, "www.shop.example")).unwrap_err());
+    world.resolver.answer_txt(&proof.host, &[&proof.value]);
+    world.activity.refuse_for(&shop.team);
+    let refused = block_on(uses.add(&theirs, "www.shop.example")).unwrap_err().to_string();
+    assert!(refused.starts_with("domains are unavailable right now: "), "{refused}");
+    assert_eq!(block_on(uses.list(&shop)).unwrap().len(), 1, "still the first team's: {refused}");
+    assert!(block_on(uses.list(&theirs)).unwrap().is_empty());
+    assert!(world.told("team_acme").is_empty());
+
+    // The log takes the first team's entries again.
+    world.activity.refuse_for(&TeamId::parse("team_third").unwrap());
+    block_on(uses.add(&theirs, "www.shop.example")).unwrap();
+    assert_eq!(block_on(uses.list(&theirs)).unwrap().len(), 1);
+    assert_eq!(world.told("team_acme").len(), 1, "{:?}", world.told("team_acme"));
+}
+
 #[test]
 fn shows_each_team_its_own_record_and_one_proves_nothing_for_another() {
     let world = World::new();
@@ -250,10 +276,6 @@ impl DomainStore for Contested {
         from: &ProjectId,
         to: &ProjectId,
     ) -> Result<bool, DomainStoreError> {
-        let [one, other] = &self.swap;
-        let (held_by, next) =
-            if self.inner.list(one).await?.contains(domain) { (one, other) } else { (other, one) };
-        self.inner.move_to(domain, held_by, next).await?;
         self.inner.move_to(domain, from, to).await
     }
 
@@ -267,6 +289,23 @@ impl DomainStore for Contested {
 
     async fn all(&self) -> Result<Vec<(CustomDomain, ProjectId)>, DomainStoreError> {
         self.inner.all().await
+    }
+}
+
+impl TellsOfDomains<MemoryActivity> for Contested {
+    async fn move_to_telling(
+        &self,
+        activity: &MemoryActivity,
+        domain: &CustomDomain,
+        from: &ProjectId,
+        to: &ProjectId,
+        word: Option<&Word>,
+    ) -> Result<bool, DomainStoreError> {
+        let [one, other] = &self.swap;
+        let (held_by, next) =
+            if self.inner.list(one).await?.contains(domain) { (one, other) } else { (other, one) };
+        self.inner.move_to(domain, held_by, next).await?;
+        self.inner.move_to_telling(activity, domain, from, to, word).await
     }
 }
 

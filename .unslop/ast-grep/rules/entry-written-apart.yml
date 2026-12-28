@@ -30,9 +30,6 @@ ignores:
   # #1400, #1401
   - crates/application/src/autoscaling.rs
   #
-  # #1402
-  - crates/application/src/domains.rs
-  #
   # #1403
   - crates/application/src/edge.rs
   #

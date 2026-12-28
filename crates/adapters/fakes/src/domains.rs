@@ -2,9 +2,9 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use weft_domain::{CustomDomain, MOST_DOMAINS, ProjectId};
-use weft_ports::{DomainStore, DomainStoreError};
+use weft_ports::{DomainStore, DomainStoreError, TellsOfDomains, Word};
 
-use crate::lock;
+use crate::{MemoryActivity, lock};
 
 /// Custom domains in memory. `fail` makes adding one and every read of them fail, as a database out of reach.
 #[derive(Debug, Default)]
@@ -48,15 +48,7 @@ impl DomainStore for MemoryDomains {
         from: &ProjectId,
         to: &ProjectId,
     ) -> Result<bool, DomainStoreError> {
-        let mut owners = lock(&self.owners);
-        if owners.get(domain) != Some(from) {
-            return Ok(false);
-        }
-        if has(&owners, to) >= MOST_DOMAINS {
-            return Err(DomainStoreError::TooMany);
-        }
-        owners.insert(domain.clone(), to.clone());
-        Ok(true)
+        self.moved(domain, from, to, None)
     }
 
     async fn holder(&self, domain: &CustomDomain) -> Result<Option<ProjectId>, DomainStoreError> {
@@ -86,7 +78,42 @@ impl DomainStore for MemoryDomains {
     }
 }
 
+impl TellsOfDomains<MemoryActivity> for MemoryDomains {
+    async fn move_to_telling(
+        &self,
+        activity: &MemoryActivity,
+        domain: &CustomDomain,
+        from: &ProjectId,
+        to: &ProjectId,
+        word: Option<&Word>,
+    ) -> Result<bool, DomainStoreError> {
+        self.moved(domain, from, to, word.map(|word| (activity, word)))
+    }
+}
+
 impl MemoryDomains {
+    /// `move_to`, with the word written under the domains' lock, so that both are made or neither.
+    fn moved(
+        &self,
+        domain: &CustomDomain,
+        from: &ProjectId,
+        to: &ProjectId,
+        told: Option<(&MemoryActivity, &Word)>,
+    ) -> Result<bool, DomainStoreError> {
+        let mut owners = lock(&self.owners);
+        if owners.get(domain) != Some(from) {
+            return Ok(false);
+        }
+        if has(&owners, to) >= MOST_DOMAINS {
+            return Err(DomainStoreError::TooMany);
+        }
+        if let Some((activity, word)) = told {
+            activity.say(word).map_err(DomainStoreError::Unavailable)?;
+        }
+        owners.insert(domain.clone(), to.clone());
+        Ok(true)
+    }
+
     /// How often every team's domains were read at once, which no call a server makes every few seconds may do
     /// (decision 0162).
     pub fn whole_reads(&self) -> usize {
@@ -123,4 +150,5 @@ mod tests {
     use super::*;
 
     weft_testkit::domain_store_contract!((MemoryDomains::default(), ()));
+    weft_testkit::tells_of_domains_contract!(((MemoryDomains::default(), MemoryActivity::default()), ()));
 }

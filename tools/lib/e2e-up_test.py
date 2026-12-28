@@ -97,7 +97,7 @@ class Up(unittest.TestCase):
         self.assertEqual(places, 1)
         self.script = self.tree / "tools/e2e/up.sh"
         self.text = re.sub(r"\b\d{4,5}\b", lambda port: self.ports.get(port[0], port[0]), up)
-        self.assertEqual(self.text.count("SECONDS + 5"), 1)
+        self.assertEqual(self.text.count("SECONDS + 5"), 2)
         # Making them takes a second, and is what one test is about.
         (self.e2e / "git").mkdir(parents=True)
         (self.tmp / "bin").mkdir()
@@ -160,6 +160,38 @@ class Up(unittest.TestCase):
         with subprocess.Popen([sys.executable, "-c", code, self.ports["4700"]], stdout=subprocess.PIPE) as holder:
             holder.stdout.readline()
             self.up()
+
+    def of_this_tree(self, on_stop):
+        """This tree's control plane, which holds its port and does `on_stop` when it is asked to end. The real pkill asks it,
+        and is given no other pattern than this tree's programs: one of up.sh's would end a stand-in of a stack beside this."""
+        self.program(self.tmp / "bin/pkill", f"""echo "pkill $*" >>"{self.ran}"
+case " $*" in *" -f ^{self.tree}/target/"*) exec {shutil.which("pkill")} "$@" ;; esac
+""")
+        code = f"""process.on("SIGTERM", () => {{ {on_stop} }});
+require("net").createServer().listen(Number(process.argv[1]), "127.0.0.1", () => console.log("listening"))"""
+        program = [self.tree / "target/debug/weft-control-plane", "-e", code, self.ports["4700"]]
+        holder = subprocess.Popen(program, executable=shutil.which("node"), stdout=subprocess.PIPE)
+        self.addCleanup(lambda: (holder.kill(), holder.communicate()))
+        holder.stdout.readline()
+        return holder
+
+    def test_a_program_of_this_tree_that_takes_its_time_to_end_is_waited_for(self):
+        """A busy control plane, asked to stop, was gone after nine seconds (issue 1588)."""
+        holder = self.of_this_tree("setTimeout(() => process.exit(0), 7000)")
+        self.up()
+        self.assertEqual(holder.wait(timeout=5), 0)
+
+    def test_a_program_of_this_tree_that_does_not_end_is_named_and_left_running(self):
+        self.assertEqual(self.text.count("SECONDS + 30"), 1)
+        self.text = self.text.replace("SECONDS + 30", "SECONDS + 2")
+        holder = self.of_this_tree('console.log("asked")')
+        said = self.up(code=1)
+        self.nothing_began()
+        self.assertEqual(holder.stdout.readline(), b"asked\n")
+        self.assertIsNone(holder.poll())
+        self.assertEqual(set(re.findall(PORT, said)), {self.ports["4700"]}, said)
+        if sys.platform == "linux" and shutil.which("fuser"):
+            self.assertIn(f": {self.tree}/target/debug/weft-control-plane (pid {holder.pid})", said)
 
     def test_every_port_it_starts_something_on_is_looked_at(self):
         """A stand-in added to up.sh and not to its ports would find its port taken, and go without a word."""

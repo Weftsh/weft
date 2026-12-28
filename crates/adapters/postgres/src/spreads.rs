@@ -320,25 +320,8 @@ impl SpreadStore for PgStores {
     }
 
     async fn drop_on(&self, server: &ServerId, cutoff: Timestamp) -> Result<u32, ServerStoreError> {
-        let mut tx = locked(self).await?;
-        // As `fail_over` does: holding the server's row, an agent's call lands wholly before this read of whether it
-        // is quiet or after its spreads are dropped.
-        sqlx::query("SELECT 1 FROM servers WHERE id = $1 FOR UPDATE")
-            .bind(server.as_str())
-            .execute(&mut *tx)
-            .await
-            .map_err(unavailable)?;
-        let done = sqlx::query(
-            "DELETE FROM spreads WHERE server = $1 \
-             AND EXISTS (SELECT 1 FROM servers WHERE id = $1 AND last_seen <= $2)",
-        )
-        .bind(server.as_str())
-        .bind(millis(cutoff))
-        .execute(&mut *tx)
-        .await
-        .map_err(unavailable)?;
-        tx.commit().await.map_err(unavailable)?;
-        Ok(u32::try_from(done.rows_affected()).unwrap_or(u32::MAX))
+        let ended = crate::spreads_told::step(self, server, cutoff, None).await?;
+        Ok(u32::try_from(ended.len()).unwrap_or(u32::MAX))
     }
 
     async fn spreads(&self) -> Result<Vec<Spread>, ServerStoreError> {

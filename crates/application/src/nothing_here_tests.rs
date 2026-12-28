@@ -10,6 +10,9 @@ use weft_domain::{JobKind, MoveCause, MoveId, MovePhase, Rebuild, Spread, Spread
 use super::*;
 use crate::Claim;
 
+#[path = "claims_by_look_tests.rs"]
+mod by_look;
+
 const PRODUCTION: EnvTarget = EnvTarget::Production;
 
 impl World {

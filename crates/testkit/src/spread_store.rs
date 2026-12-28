@@ -44,7 +44,7 @@ async fn placed(store: &impl ServerStore, name: &str, on: &str) {
 }
 
 /// srv_1, srv_2 and srv_3 of ours calling at 100 with 4 GB each, `shop` placed on srv_1 and `blog` on srv_3.
-async fn pool(store: &impl ServerStore) {
+pub(crate) async fn pool(store: &impl ServerStore) {
     for id in ["srv_1", "srv_2", "srv_3"] {
         calls(store, id, &ours(), 100, Some(4096)).await;
     }
@@ -65,7 +65,7 @@ fn spread_of(name: &str, to: &str, ms: u64) -> Spread {
     }
 }
 
-async fn spread(store: &impl SpreadStore, name: &str, to: &str, ms: u64) -> bool {
+pub(crate) async fn spread(store: &impl SpreadStore, name: &str, to: &str, ms: u64) -> bool {
     store.spread(spread_of(name, to, ms), at(CUTOFF)).await.unwrap()
 }
 

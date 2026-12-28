@@ -20,8 +20,8 @@ use crate::builds_kept::kept_message;
 use crate::deployments::{DeployError, Deployments, check};
 use crate::ended::{BuildNotes, Reported};
 use crate::free_gate::PlanGate;
-use crate::offers::Offer;
-use crate::placing::{Placed, Placing, app_of, booked_away, ids_of};
+use crate::offers::{Offer, ToHandOut};
+use crate::placing::{app_of, booked_away, ids_of};
 
 pub use crate::build_policy::{BuildPolicy, Claim, ClaimFailed};
 
@@ -149,46 +149,27 @@ impl<
         ours: &[Project],
         runs: bool,
     ) -> Result<Claim, ClaimFailed> {
-        let mut spreads = Vec::new();
-        match self.claim_changing(server, team, bucket, ours, runs, &mut spreads).await {
-            Ok(claim) => Ok(Claim { spreads, ..claim }),
-            Err(error) => Err(ClaimFailed { error, spreads }),
-        }
+        let read = self.read_to_hand_out(server, team, ours, runs).await;
+        self.claim_among(server, (team, ours), bucket, runs, read).await
     }
 
-    /// `claim_for`, which gives back what is put in `spreads` however this ends.
-    async fn claim_changing(
+    /// `claim_among`, which gives back what is put in `spreads` however this ends.
+    pub(crate) async fn claim_changing(
         &self,
         server: &ServerId,
-        team: &TeamId,
+        (team, ours): (&TeamId, &[Project]),
         bucket: bool,
-        ours: &[Project],
         runs: bool,
+        read: ToHandOut,
         spreads: &mut Vec<SpreadChanged>,
     ) -> Result<Claim, BuildError> {
-        let projects = &ids_of(ours);
-        let mut ended = self.expire().await?;
-        let now = self.clock.now();
-        let mut waiting = self.jobs.waiting(projects, now).await?;
-        waiting.retain(|job| runs || !job.kind.is_run());
-        let waiting = self.without_removed(server, waiting, &mut ended).await?;
-        let waiting = self.let_on(server, team, waiting, &mut ended).await?;
+        let ToHandOut { waiting, leased, placed, records, mut ended } = read;
         if waiting.is_empty() {
             return Ok(Claim { ended, ..Claim::default() });
         }
-        let placing = Placing { servers: self.servers, clock: self.clock };
-        // A rebuild is for the one server that asked for it, and a prebuild for any build server: neither places.
-        let deploys: Vec<&Job> = waiting.iter().filter(|job| job.kind.is_deploy()).collect();
-        let mut placed = Placed::default();
-        // Where the apps are is read for a deploy alone: another job may wait long for a server that is away.
-        if !deploys.is_empty() {
-            placed = placing.placed(server, &deploys).await?;
-            self.hand_to_move_target(server, team, &deploys, &mut placed.here).await?;
-        }
-        let leased = if deploys.is_empty() { Vec::new() } else { self.jobs.leased(projects, now).await? };
-        let records = self.servers.list(team).await?;
-        let here: Vec<&Job> =
-            deploys.iter().copied().filter(|job| placed.here.contains(&app_of(job))).collect();
+        let (projects, now) = (&ids_of(ours), self.clock.now());
+        let is_here = |job: &&Job| job.kind.is_deploy() && placed.here.contains(&app_of(job));
+        let here: Vec<&Job> = waiting.iter().filter(is_here).collect();
         let ahead = self.ahead(server, &records, bucket, &waiting, &here).await?;
         let (closed, passed) = Default::default();
         let mut offer = Offer {
@@ -251,15 +232,14 @@ impl<
     /// An app with nothing routed yet that is moving builds on the server it moves to, not the one it leaves, so a
     /// target that stages nothing still gets its first build and the move can go on. An app already routed keeps
     /// building where it is placed until the switch, but while it moves for memory its deploys wait: the store refuses
-    /// them to the server it leaves (`weft_domain::hand`). `deploys` are of `team`, and so is every move that can be theirs.
-    async fn hand_to_move_target(
+    /// them to the server it leaves (`weft_domain::hand`). `deploys` are of one team, and `moving` are its moves.
+    pub(crate) async fn hand_to_move_target(
         &self,
         server: &ServerId,
-        team: &TeamId,
+        moving: &[Move],
         deploys: &[&Job],
         mine: &mut BTreeSet<(ProjectId, EnvTarget)>,
     ) -> Result<(), BuildError> {
-        let moving = self.servers.moving_in(team).await?;
         let holding: Vec<_> = moving.iter().filter(|m| m.phase.holds_room()).collect();
         if holding.is_empty() {
             return Ok(());
@@ -277,7 +257,7 @@ impl<
             }
             // Read again for each app: one switched meanwhile is where its placement says, and no move's to hand over.
             let placements = self.servers.placements_of(std::slice::from_ref(&app.0)).await?;
-            match self.server_of(&app, &placements, &moving).await? {
+            match self.server_of(&app, &placements, moving).await? {
                 Some(on) if on == *server => mine.insert(app),
                 _ => mine.remove(&app),
             };

@@ -62,6 +62,13 @@ impl<
         Ok(on)
     }
 
+    /// Whether the deployment `job` is of was removed.
+    pub(crate) async fn is_removed(&self, job: &Job) -> Result<bool, BuildError> {
+        let named = BTreeSet::from([job.kind.revision().clone()]);
+        let removed = self.deployments.removed(&projects_of(&[job]), &named).await;
+        Ok(!removed.map_err(DeployError::from)?.is_empty())
+    }
+
     /// Whether production serves the deployment `job` is of, or can be rolled back to it. Read after it was found
     /// removed: from then on production is never pointed at one that it does not keep.
     async fn is_kept(&self, job: &Job) -> Result<bool, BuildError> {

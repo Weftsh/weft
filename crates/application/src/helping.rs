@@ -68,6 +68,10 @@ impl<
             {
                 continue;
             }
+            // Nothing asks this of a prebuild once it is taken (`settle`).
+            if self.is_removed(deploy).await? {
+                continue;
+            }
             let (prebuild, _) = self.queue_ahead(deploy).await?;
             let claimed = Traced(self.jobs)
                 .claim(offer.server, projects, now, self.policy.lease, &|job| job.id == prebuild.id)

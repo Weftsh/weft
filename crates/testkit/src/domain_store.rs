@@ -3,11 +3,11 @@
 use weft_domain::{CustomDomain, MOST_DOMAINS, ProjectId};
 use weft_ports::{DomainStore, DomainStoreError};
 
-fn project(id: &str) -> ProjectId {
+pub(super) fn project(id: &str) -> ProjectId {
     ProjectId::parse(id).unwrap()
 }
 
-fn domain(name: &str) -> CustomDomain {
+pub(super) fn domain(name: &str) -> CustomDomain {
     CustomDomain::parse(name, &[]).unwrap()
 }
 

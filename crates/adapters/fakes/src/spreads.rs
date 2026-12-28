@@ -69,7 +69,7 @@ pub(crate) fn take(spreads: &mut Spreads, project: &ProjectId, steps: &[SpreadSt
 }
 
 /// The spreads `asked` takes, oldest first.
-fn oldest_first(spreads: &Spreads, asked: impl Fn(&Spread) -> bool) -> Vec<Spread> {
+pub(crate) fn oldest_first(spreads: &Spreads, asked: impl Fn(&Spread) -> bool) -> Vec<Spread> {
     let mut some: Vec<Spread> = spreads.values().filter(|spread| asked(spread)).cloned().collect();
     some.sort_by(|a, b| {
         a.made_at
@@ -152,14 +152,8 @@ impl SpreadStore for MemoryServers {
     }
 
     async fn drop_on(&self, server: &ServerId, cutoff: Timestamp) -> Result<u32, ServerStoreError> {
-        let servers = lock(&self.0);
-        let mut spreads = lock(&self.7);
-        if servers.get(server).is_none_or(|s| s.last_seen > cutoff) {
-            return Ok(0);
-        }
-        let before = spreads.len();
-        spreads.retain(|_, s| &s.server != server);
-        Ok(u32::try_from(before.saturating_sub(spreads.len())).unwrap_or(u32::MAX))
+        let ended = self.dropped(server, cutoff, None)?;
+        Ok(u32::try_from(ended.len()).unwrap_or(u32::MAX))
     }
 
     async fn spreads(&self) -> Result<Vec<Spread>, ServerStoreError> {

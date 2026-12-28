@@ -212,6 +212,7 @@ pub use moving::{Drained, MoveError, MoveStep, Moving};
 pub use moving_undrain::Undrained;
 pub use names::{Names, NamesError, Pass};
 pub use networks::{Networks, NetworksError};
+pub use offers::LookedAt;
 pub use offline::{Looked, Offline, OfflineError, Told, WATCHER};
 pub use only_builds::BuildsKept;
 pub use pinned::{Pinned, pinned_among, pinned_productions};
