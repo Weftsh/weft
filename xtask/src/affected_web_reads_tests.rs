@@ -74,6 +74,74 @@ fn refuses_a_fetched_path_that_nobody_serves_with_the_script_that_fetches_it() {
     assert_eq!(found(&[], &[STARTS, SCRIPT, asks]), refused);
 }
 
+/// A script of the site's that holds `code`.
+fn script(code: &str) -> (&'static str, &str) {
+    (SCRIPT.0, code)
+}
+
+#[test]
+fn reads_a_tool_or_a_path_however_the_call_is_written() {
+    for code in [
+        "const sizes = answersOf(\"size\", \"No answer.\");",
+        "const sizes = answersOf(\n  // Why.\n  /* Which. */ \"size\",\n);",
+        "const sizes = answersOf<Map<string, () => Size>> (\"size\");",
+        "await fetch(`/api/tools/size`);",
+        "await fetch(`/api/tools/size?source=${from}`, {});",
+        "await fetch(\n  \"/api/tools/size\",\n);",
+    ] {
+        let refused = found(&[], &[STARTS, script(code), MODULE, ROUTE, HANDLER, ADAPTER]);
+        assert_eq!(refused.len(), 3, "{code}: {refused:?}");
+        assert!(refused.iter().all(|problem| problem.ends_with(LIST)), "{code}: {refused:?}");
+        assert_eq!(
+            found(&[], &[STARTS, script(code), MODULE]),
+            [
+                "web/site/src/scripts/size.ts: fetches \"/api/tools/size\", which no file of the control plane names"
+            ],
+            "{code}"
+        );
+    }
+}
+
+#[test]
+fn refuses_a_call_that_does_not_say_what_it_asks() {
+    // `/api/tools/` stands before what is not known, and is served.
+    let route = (ROUTE.0, "const ALL: &str = \"/api/tools/\";\nconst SIZE: &str = \"/api/tools/size\";\n");
+    for code in [
+        "const sizes = answersOf(SIZE, \"No answer.\");",
+        "const sizes = answersOf<Size>(SIZE, \"No answer.\");",
+        "const sizes = answersOf<Size>(`size`, \"No answer.\");",
+        "const sizes = answersOf(\"si\" + \"ze\", \"No answer.\");",
+        "const sizes = answersOf<Size>(big ? \"size\" : \"sizes\");",
+        "await fetch(`/api/tools/${tool}?source=web-widget`, {});",
+        "await fetch(`/api/tools/size${more}`);",
+    ] {
+        let refused = found(&[TOOLS], &[STARTS, script(code), MODULE, route]);
+        assert_eq!(refused.len(), 1, "{code}: {refused:?}");
+        assert!(refused[0].starts_with("web/site/src/scripts/size.ts: "), "{refused:?}");
+        assert!(refused[0].contains("does not say"), "{refused:?}");
+    }
+}
+
+#[test]
+fn passes_over_the_declaration_an_import_and_a_comment() {
+    for code in [
+        "import { answersOf } from \"./tool-answers.ts\";",
+        "// answersOf(SIZE), fetch(\"/api/gone\")",
+        "/** `answersOf(SIZE)` asks, as fetch(`/api/tools/${tool}`) did.\n * answersOf<Size>(SIZE) */",
+        "f(/* answersOf(SIZE) */);",
+    ] {
+        assert!(found(&[], &[STARTS, script(code), MODULE]).is_empty(), "{code}");
+    }
+}
+
+#[test]
+fn finds_a_file_that_a_template_literal_names() {
+    let page = ("web/site/tests/new.ts", "readFileSync(new URL(`../../../docs/new.md`, import.meta.url));");
+    let refused = found(&[], &[STARTS, page, NEW]);
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert!(refused[0].starts_with("docs/new.md: web/site/tests/new.ts names it"), "{refused:?}");
+}
+
 #[test]
 fn says_what_keeps_it_from_looking() {
     let other = (CONFIG, "command: \"../../target/debug/weft-tools\",");
