@@ -6,6 +6,8 @@ use weft_domain::{
 };
 use weft_ports::{CloudStore, Disconnected, LimitSet, Reserved};
 
+pub use super::cloud_store_replaced::*;
+
 pub(super) fn ours() -> TeamId {
     TeamId::parse("team_a").unwrap()
 }
@@ -52,7 +54,14 @@ pub(super) fn id(text: &str) -> ServerId {
 
 /// Whether `server` found a place, for a team held to no number of servers.
 pub(super) async fn reserved(store: &impl CloudStore, server: CloudServer) -> bool {
-    store.reserve(server, None).await.unwrap() == Reserved::Kept
+    reserve(store, server, None).await == Reserved::Kept
+}
+
+/// What became of a place asked for `server` in its team's account as it is now; `allowing`'s, where there is none.
+async fn reserve(store: &impl CloudStore, server: CloudServer, cap: Option<ServerCap>) -> Reserved {
+    let accounts = store.accounts(&server.team).await.unwrap();
+    let read = accounts.into_iter().find(|account| account.kind == server.kind);
+    store.reserve(&read.unwrap_or_else(|| allowing(server.kind, 3)), server, cap).await.unwrap()
 }
 
 pub async fn keeps_one_account_per_provider(store: &impl CloudStore) {
@@ -164,15 +173,15 @@ pub async fn reserves_no_server_past_what_its_team_may_hold(store: &impl CloudSt
     store.connect(allowing(CloudKind::Vultr, 9)).await.unwrap();
     store.connect(CloudAccount { team: theirs(), ..allowing(CloudKind::Hetzner, 9) }).await.unwrap();
     let their_server = CloudServer { team: theirs(), ..server("srv_t", CloudKind::Hetzner) };
-    assert_eq!(store.reserve(their_server, cap).await.unwrap(), Reserved::Kept);
-    assert_eq!(store.reserve(server("srv_a", CloudKind::Hetzner), cap).await.unwrap(), Reserved::Kept);
-    assert_eq!(store.reserve(server("srv_b", CloudKind::Vultr), cap).await.unwrap(), Reserved::Kept);
+    assert_eq!(reserve(store, their_server, cap).await, Reserved::Kept);
+    assert_eq!(reserve(store, server("srv_a", CloudKind::Hetzner), cap).await, Reserved::Kept);
+    assert_eq!(reserve(store, server("srv_b", CloudKind::Vultr), cap).await, Reserved::Kept);
     let third = || server("srv_c", CloudKind::Hetzner);
     let refused = Reserved::NeedsPlan(NeedsPlan::ThirdServer);
-    assert_eq!(store.reserve(third(), cap).await.unwrap(), refused, "across the team's accounts");
+    assert_eq!(reserve(store, third(), cap).await, refused, "across the team's accounts");
     assert_eq!(store.servers(&ours()).await.unwrap().len(), 2, "a refused one is not kept");
     assert!(store.forget(&ours(), &id("srv_b")).await.unwrap());
-    assert_eq!(store.reserve(third(), cap).await.unwrap(), Reserved::Kept, "a place was freed");
+    assert_eq!(reserve(store, third(), cap).await, Reserved::Kept, "a place was freed");
     assert!(reserved(store, server("srv_d", CloudKind::Hetzner)).await, "a team on a plan has no cap");
 }
 
@@ -348,6 +357,9 @@ macro_rules! cloud_store_contract {
                 keeps_the_servers_it_created_until_forgotten,
                 reserves_a_server_only_while_under_the_accounts_limit,
                 forgets_no_account_a_server_is_kept_in,
+                reserves_no_server_in_an_account_replaced_since_it_was_read,
+                reserves_a_server_in_an_account_changed_without_its_token,
+                connects_no_account_over_a_server_it_was_not_checked_against,
                 sets_a_limit_never_below_the_servers_kept,
                 reserves_under_the_limit_as_it_stands,
                 reserves_no_server_past_what_its_team_may_hold,
@@ -368,6 +380,9 @@ macro_rules! cloud_store_contract {
                 keeps_the_servers_it_created_until_forgotten,
                 reserves_a_server_only_while_under_the_accounts_limit,
                 forgets_no_account_a_server_is_kept_in,
+                reserves_no_server_in_an_account_replaced_since_it_was_read,
+                reserves_a_server_in_an_account_changed_without_its_token,
+                connects_no_account_over_a_server_it_was_not_checked_against,
                 sets_a_limit_never_below_the_servers_kept,
                 reserves_under_the_limit_as_it_stands,
                 reserves_no_server_past_what_its_team_may_hold,

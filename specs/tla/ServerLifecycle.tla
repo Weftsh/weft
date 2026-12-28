@@ -5,8 +5,9 @@
 (* (decision 0038; crates/application/src/clouds.rs, autoscaling.rs,       *)
 (* crates/domain/src/server_phase.rs).                                     *)
 (*                                                                         *)
-(* Control-plane instances reserve a slot (a compare-and-set against the   *)
-(* limit), ask the provider for a machine, and record its id. The          *)
+(* Control-plane instances read the account's token, reserve a slot (a     *)
+(* compare-and-set against the limit and the account that was read), ask   *)
+(* the provider for a machine, and record its id. The                      *)
 (* provider's answer may be lost (a timeout after the machine was made, or *)
 (* before), and a control plane may crash between any two steps. A         *)
 (* machine's first boot installs the agent, or fails and never calls in.   *)
@@ -23,14 +24,16 @@
 (* no list shows it then and its agent goes quiet, its reservation settled *)
 (* or not and apps placed on it or not. A person may connect another       *)
 (* account in its place (decision 0171), which shows no machine made with  *)
-(* the token before: refused while one runs or a create may still make it. *)
+(* the token before: refused while one runs or a create may still make it, *)
+(* and where a slot was reserved since the servers were read.              *)
 (*                                                                         *)
 (* Each team has accounts of its own, each with its own limit and its own  *)
 (* mode (decisions 0021, 0025, 0041), and the autoscaler's pass for a team *)
 (* lists each account's machines and acts with its token on that team's    *)
 (* servers in it alone. It adds servers in one account, but settles and    *)
 (* finishes what stands in every one, whatever its mode; only where the    *)
-(* mode is on does it give up on a server by itself.                       *)
+(* mode is on does it give up on a server by itself. What must hold of all *)
+(* this is in ServerLifecycleClaims.                                       *)
 (*                                                                         *)
 (* Variant "forget" frees the reservation when the provider's answer is    *)
 (* lost. "nodeadline" never gives up on a server that does not call in.    *)
@@ -47,6 +50,8 @@
 (* and an app is placed on it. "kept" keeps such a reservation for its     *)
 (* record, even once retired. "connects" takes a reservation that neither  *)
 (* account shows for one never made while its create may still act.        *)
+(* "stale" reserves a slot whichever account is connected by then, and     *)
+(* "unchecked" connects an account whatever was reserved since its check.  *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 
@@ -60,7 +65,7 @@ CONSTANTS
     AccountsOf, \* AccountsOf[t]: team t's accounts, numbered in the order they are read
     Modes,      \* the modes a team may set an account to: "on", "dry-run" and "off", or fewer
     Variant     \* "safe", "forget", "nodeadline", "unfenced", "noreconcile", "crossteam", "oneaccount", "anymode",
-                \* "byhand", "quiet", "kept" or "connects"
+                \* "byhand", "quiet", "kept", "connects", "stale" or "unchecked"
 
 VARIABLES
     row,        \* row[s]: the control plane's record of s: "none", "reserved" (no machine id) or "made"
@@ -73,17 +78,22 @@ VARIABLES
     pc,         \* pc[p]: what plane p is part-way through, on which server, and with which team's token
     crashes,    \* crashes so far
     mode,       \* mode[a]: how the autoscaler treats account a, as its team set it
-    before      \* before[s]: s's machine stands, or may yet be made, in an account another has taken the place of
+    before,     \* before[s]: s's machine stands, or may yet be made, in an account another has taken the place of
+    checked     \* checked[a]: whether another account is being connected in a's place, and the servers that were read
+                \* to check it: none of them can be left behind
 
 steps == <<row, machine, boots, record, called, apps, late, pc, crashes, before>>
-vars == <<steps, mode>>
+vars == <<steps, mode, checked>>
 
 Teams == {TeamOf[s] : s \in Ids}
 Free == [op |-> "idle", s |-> "none", t |-> "none"]
 At(op, s, t) == [op |-> op, s |-> s, t |-> t]
-Ops == {"idle", "create", "record", "release", "destroy", "forget"}
+Ops == {"idle", "reserve", "create", "record", "release", "destroy", "forget"}
 
 Accounts == UNION {AccountsOf[t] : t \in Teams}
+
+\* The accounts another may take the place of: every one, or those a model names where the others are like them.
+Replaceable == Accounts
 
 \* The account team t's pass adds servers in: the first whose mode is not off.
 Scaled(t, a) ==
@@ -125,35 +135,43 @@ Phase(s) ==
     ELSE IF machine[s] = "gone" THEN "gone"
     ELSE "none"
 
-TypeOK ==
-    /\ row \in [Ids -> {"none", "reserved", "made"}]
-    /\ machine \in [Ids -> {"none", "running", "gone"}]
-    /\ record \in [Ids -> {"none", "active", "draining", "retired"}]
-    /\ {boots, called, apps, late, before} \subseteq [Ids -> BOOLEAN]
-    /\ pc \in [Planes -> [op : Ops, s : Ids \cup {"none"}, t : Teams \cup {"none"}]]
-    /\ crashes \in 0..MaxCrashes
-    /\ mode \in [Accounts -> Modes]
+NotConnecting == [on |-> FALSE, saw |-> {}]
 
 Init ==
     /\ mode \in [Accounts -> Modes]
     /\ row = [s \in Ids |-> "none"] /\ machine = row /\ record = row
     /\ boots = [s \in Ids |-> FALSE] /\ called = boots /\ apps = boots /\ late = boots /\ before = boots
     /\ pc = [p \in Planes |-> Free] /\ crashes = 0
+    /\ checked = [a \in Accounts |-> NotConnecting]
 
 \* No plane is part-way through making s: in the code, the reservation is older than a create call may take.
 Settled(s) == \A q \in Planes : ~(pc[q].s = s /\ pc[q].op \in {"create", "record", "release"})
 
 (* ---- Making a server ---- *)
 
-\* CloudStore::reserve: a compare-and-set against the account's limit, before the provider is asked.
-Reserve(p, s) ==
+\* The account is read, and with it the token s will be made with. Its id is new: no connect has read it.
+ReadToken(p, s) ==
     /\ pc[p] = Free
     /\ row[s] = "none" /\ machine[s] = "none" /\ record[s] = "none"
-    /\ Cardinality({u \in Ids : row[u] # "none" /\ AccountOf[u] = AccountOf[s]}) < Max
-    /\ row' = [row EXCEPT ![s] = "reserved"]
-    /\ pc' = [pc EXCEPT ![p] = At("create", s, TeamOf[s])]
+    /\ \A q \in Planes : pc[q].s # s
+    /\ pc' = [pc EXCEPT ![p] = At("reserve", s, TeamOf[s])]
     /\ before' = [before EXCEPT ![s] = FALSE]
-    /\ UNCHANGED <<machine, boots, record, called, apps, late, crashes>>
+    /\ checked' = [checked EXCEPT ![AccountOf[s]].saw = @ \ {s}]
+    /\ UNCHANGED <<row, machine, boots, record, called, apps, late, crashes>>
+
+\* CloudStore::reserve: a compare-and-set against the account's limit, and against the account whose token was read,
+\* before the provider is asked. "stale" did not compare the account.
+Reserve(p) ==
+    LET s == pc[p].s
+        room == Cardinality({u \in Ids : row[u] # "none" /\ AccountOf[u] = AccountOf[s]}) < Max
+    IN
+    /\ pc[p].op = "reserve"
+    /\ IF room /\ (~before[s] \/ Variant = "stale")
+         THEN /\ row' = [row EXCEPT ![s] = "reserved"]
+              /\ pc' = [pc EXCEPT ![p] = At("create", s, pc[p].t)]
+         ELSE /\ pc' = [pc EXCEPT ![p] = Free]
+              /\ UNCHANGED row
+    /\ UNCHANGED <<machine, boots, record, called, apps, late, crashes, before>>
 
 \* The provider is asked. It makes the machine and says so; refuses (a bad region, its own limit); or the answer
 \* is lost (a timeout), with the machine made or not.
@@ -323,12 +341,29 @@ Forget(p) ==
     /\ pc' = [pc EXCEPT ![p] = Free]
     /\ UNCHANGED <<machine, boots, record, called, apps, late, crashes, before>>
 
-\* Another account takes the place of account a with no machine left behind (`Clouds::check_token`): neither token shows
-\* one, and no create can still be on its way, which "connects" did not wait for.
-Connects(a) ==
+\* Another account is to take the place of account a with no machine left behind (`Clouds::check_token`): the servers kept
+\* are read, neither token shows a machine of theirs, and no create can still be on its way, which "connects" did not
+\* wait for. One at a time: it holds the team's edge lock, and two teams' accounts share nothing.
+ConnectChecks(a) ==
+    /\ a \in Replaceable
+    /\ \A b \in Accounts : ~checked[b].on
     /\ \A s \in Ids : AccountOf[s] = a /\ row[s] # "none" =>
         machine[s] # "running" /\ (Settled(s) \/ Variant = "connects")
-    /\ before' = [s \in Ids |-> before[s] \/ (AccountOf[s] = a /\ (machine[s] = "running" \/ ~Settled(s)))]
+    /\ checked' = [checked EXCEPT ![a] = [on |-> TRUE, saw |-> {s \in Ids : AccountOf[s] = a /\ row[s] # "none"}]]
+    /\ UNCHANGED steps
+
+\* The token a plane holds for s, read and not yet done with.
+Held(s) == \E q \in Planes : pc[q].s = s /\ pc[q].op \in {"reserve", "create", "record", "release"}
+
+\* CloudStore::connect_checked: it is kept only while no server is kept that the check did not read; "unchecked" did not
+\* look again. Refused, or cut off, it leaves the account as it was.
+ConnectKeeps(a) ==
+    /\ checked[a].on
+    /\ checked' = [checked EXCEPT ![a] = NotConnecting]
+    /\ \/ /\ \/ {s \in Ids : AccountOf[s] = a /\ row[s] # "none"} \subseteq checked[a].saw
+             \/ Variant = "unchecked"
+          /\ before' = [s \in Ids |-> before[s] \/ (AccountOf[s] = a /\ (machine[s] = "running" \/ Held(s)))]
+       \/ UNCHANGED before
     /\ UNCHANGED <<row, machine, boots, record, called, apps, late, pc, crashes>>
 
 \* A control plane stops between two steps, and starts again knowing only what the stores hold.
@@ -341,19 +376,20 @@ Crash(p) ==
 \* The mode is what the team set it to; what a pass does in each is what is modelled, not the setting of it.
 Next ==
     /\ UNCHANGED mode
-    /\ \/ \E p \in Planes :
-           \/ Create(p) \/ Record(p) \/ Release(p) \/ Destroy(p) \/ Forget(p) \/ Crash(p)
+    /\ \/ \E p \in Planes, s \in Ids : ReadToken(p, s)
+       \/ \E a \in Accounts : ConnectChecks(a) \/ ConnectKeeps(a)
+       \/ UNCHANGED checked /\ \E p \in Planes :
+           \/ Reserve(p) \/ Create(p) \/ Record(p) \/ Release(p) \/ Destroy(p) \/ Forget(p) \/ Crash(p)
            \/ \E s \in Ids :
-               \/ Reserve(p, s) \/ Drain(p, s) \/ Undrain(p, s) \/ Retire(p, s) \/ RemoveByHand(p, s)
+               \/ Drain(p, s) \/ Undrain(p, s) \/ Retire(p, s) \/ RemoveByHand(p, s)
                \/ ForgetQuiet(p, s)
                \/ \E t \in Teams : Found(p, t, s) \/ NotFound(p, t, s) \/ Lost(p, t, s) \/ StartDestroy(p, t, s)
-       \/ \E s \in Ids : CallIn(s) \/ Place(s) \/ Leave(s) \/ Late(s) \/ Vanish(s)
-       \/ \E a \in Accounts : Connects(a)
+       \/ UNCHANGED checked /\ \E s \in Ids : CallIn(s) \/ Place(s) \/ Leave(s) \/ Late(s) \/ Vanish(s)
 
 \* What the control planes and the provider always get round to; the customer's apps and people do as they like.
 Fairness ==
     /\ \A p \in Planes :
-        /\ WF_steps(Create(p)) /\ WF_steps(Record(p)) /\ WF_steps(Release(p))
+        /\ WF_steps(Reserve(p)) /\ WF_steps(Create(p)) /\ WF_steps(Record(p)) /\ WF_steps(Release(p))
         /\ WF_steps(Destroy(p)) /\ WF_steps(Forget(p))
     \* Every pass looks at every server: one team's churn never keeps another's servers from being settled.
     /\ \A s \in Ids :
@@ -361,39 +397,4 @@ Fairness ==
     /\ \A s \in Ids : WF_steps(Late(s)) /\ WF_steps(CallIn(s))
 
 Spec == Init /\ [][Next]_vars /\ Fairness
-
-(***************************************************************************)
-(* What must hold.                                                         *)
-(***************************************************************************)
-
-\* No team pays for more machines in an account than the limit it set there.
-NeverOverMax == \A a \in Accounts : Cardinality({s \in Ids : AccountOf[s] = a /\ machine[s] = "running"}) <= Max
-
-\* A running machine is always one the control plane keeps a row for: it never forgets one still billed.
-NoneForgottenRunning == \A s \in Ids : machine[s] = "running" => row[s] # "none"
-
-\* Weft removes a machine only with no app on it.
-NoAppLost == \A p \in Planes : pc[p].op = "destroy" => ~apps[pc[p].s]
-
-\* A server is forgotten only with no app placed on it, and once nothing can be: one whose agent called in is retired.
-NoneForgottenInUse == \A s \in Ids : row[s] = "none" => ~apps[s] /\ record[s] \in {"none", "retired"}
-
-\* Every server moves only along the transition table that `server_phase.rs` mirrors.
-PhasesFollowTheTable ==
-    [][\A s \in Ids : Phase(s) = Phase(s)' \/ \E e \in {t[2] : t \in Transitions} : <<Phase(s), e, Phase(s)'>> \in Transitions]_vars
-
-\* Every running machine ends up known to the control plane (managed) or removed: none is billed in the dark.
-EveryMachineManaged == \A s \in Ids : (machine[s] = "running") ~> (row[s] = "made" \/ machine[s] = "gone")
-
-\* A machine whose agent never calls in is removed in the end: no dead server billed for ever, and none holding
-\* the autoscaler in "a server is booting" for ever.
-NoDeadServerForever ==
-    \A s \in Ids : (machine[s] = "running" /\ ~boots[s] /\ mode[AccountOf[s]] = "on") ~> (machine[s] = "gone")
-
-\* A retired server gives its place under the limit back in the end, whichever account it is in, whatever that account's
-\* mode is now and wherever its machine went: what was retired is destroyed first (`NoneForgottenRunning`).
-EveryPlaceGivenBack == \A s \in Ids : record[s] = "retired" ~> row[s] = "none"
-
-\* In an account in a dry run, or whose scaling is off, no pass gives up on a server.
-OnlyPeopleGiveUp == [][\A p \in Planes, t \in Teams, s \in Ids : Lost(p, t, s) => mode[AccountOf[s]] = "on"]_vars
 =============================================================================
