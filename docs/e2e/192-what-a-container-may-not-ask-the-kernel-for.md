@@ -9,7 +9,7 @@ agent runs containers as root, and shop, whose release phase and web process eac
 python3 -I probe.py      # as nobody on the machine: unshare(CLONE_NEWUSER) ok, keyctl ok, bpf EPERM, clone3 EINVAL
 weft deploy shop
 weft logs shop           # the release phase: unshare(CLONE_NEWUSER) EPERM, keyctl ENOSYS, bpf ENOSYS, clone3 ENOSYS
-curl -H 'Host: shop.weft.localhost' :18992/   # the app: the same, "a thread started"
+curl -H 'Host: shop.weft.localhost' :18992/  # weft-bare-host: own control plane (#1554); the app: the same, "a thread started"
 weft run shop "python3 -I probe.py"           # a one-off command: the same
 grep Seccomp /proc/<app pid>/status           # Seccomp: 2, Seccomp_filters: 1
 ```

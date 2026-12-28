@@ -6,7 +6,7 @@ Dockerfile), with the agent run as `wefttry`, an ordinary user as an installed a
 ```sh
 weft projects create box --repo acme/box && weft env set box GREETING "hello from a build variable"
 weft deploy box
-curl -H "Host: box.weft.localhost" http://127.0.0.1:8090/hello
+curl -H "Host: box.weft.localhost" http://127.0.0.1:8090/hello  # weft-bare-host: own control plane (#1554)
 ```
 
 This sandbox's cgroups are v1 and its first process is not systemd, so no cgroup can be handed to a user here. As

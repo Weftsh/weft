@@ -9,7 +9,7 @@ first, and writes down each connection it takes.
 ```sh
 weft projects create shop --repo acme/shop; weft deploy shop   # then the router with Host: shop.weft.localhost
 weft projects create slow --repo acme/slow; weft deploy slow   # the stranger takes its port before it listens
-curl -H 'Host: slow.weft.localhost' http://127.0.0.1:8090/     # five times
+curl -H 'Host: slow.weft.localhost' http://127.0.0.1:8090/  # weft-bare-host: own control plane (#1554); five times
 ```
 
 Shop was built and served in its container ("shop v1 greeting=undefined path=/"), its node process among the pids in

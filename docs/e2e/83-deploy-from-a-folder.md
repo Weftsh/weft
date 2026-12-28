@@ -10,7 +10,7 @@ cd site
 $W deploy shop --folder . --dry-run          # packs, sends nothing, says what it would deploy
 $W deploy shop --folder . --branch feature/login
 $W deploy shop --folder .
-curl --noproxy '*' -H 'Host: shop.weft.localhost' http://127.0.0.31:8093/      # and /ls
+curl --noproxy '*' -H 'Host: shop.weft.localhost' http://127.0.0.31:8093/  # weft-bare-host: own control plane (#1554); and /ls
 $W projects create mono --repo acme/mono --root-directory apps/web && $W deploy mono --folder .
 ```
 

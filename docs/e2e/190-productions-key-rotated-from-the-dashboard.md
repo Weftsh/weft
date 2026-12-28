@@ -8,7 +8,7 @@ GitHub stand-in for sign-in, one server as for 189 and shop's app, deployed, wit
 node ui.cjs signin; node ui.cjs shot before  # "Production key · Never rotated. Production holds the key now in use."
 kill -STOP <agent>                         # so the deploy that follows waits
 node ui.cjs rotate                         # typed "shop", Rotate shop: "Rotated shop's production key: ..."
-curl -H 'Host: shop.weft.localhost' :18990/queue        # 401 "shop's production key (WEFT_TOKEN) was rotated ..."
+curl -H 'Host: shop.weft.localhost' :18990/queue  # weft-bare-host: own control plane (#1554); 401 "shop's production key (WEFT_TOKEN) was rotated ..."
 kill -CONT <agent>                         # the new deploy serves with a new key; /queue 200
 node ui.cjs shot after                     # "Rotated by octocat 5 seconds ago. Production holds the key now in use."
 weft app-key show shop --json; weft activity            # 2 rotations by octocat; app_key.rotate, twice
