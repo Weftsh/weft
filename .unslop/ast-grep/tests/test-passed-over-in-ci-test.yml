@@ -47,6 +47,11 @@ valid:
   # What ends is the closure, or the function in the test.
   - '#[test] fn t() { each(|one| { if one.is_none() { println!("none"); return; } go(one); }); }'
   - '#[test] fn t() { fn say(a: bool) { if a { println!("none"); return; } go(); } say(true); }'
+  # What ends is an `async` block, and the test goes on after it (#1883).
+  - '#[tokio::test] async fn t() { let _ = async { if x() { eprintln!("S"); return; } go().await; }.await; check(); }'
+  - '#[tokio::test] async fn t() { let _ = async move { if x() { eprintln!("S"); return; } go().await; }.await; check(); }'
+  - '#[tokio::test] async fn t() { tokio::spawn(async move { if odd() { eprintln!("odd"); return; } serve().await; }); check().await; }'
+  - '#[tokio::test] async fn t() { let mut all = JoinSet::new(); all.spawn(async { if odd() { eprintln!("odd"); return; } serve().await; }); check().await; }'
   # It gives something back.
   - '#[test] fn t() -> Result { if bad() { eprintln!("bad"); return Err("bad".into()); } Ok(()) }'
 invalid:
@@ -84,6 +89,10 @@ invalid:
   - '#[test] fn t() { let Some(tool) = tool() else { println!("SKIPPED"); return }; run(tool); }'
   - '#[tokio::test(flavor = "multi_thread")] async fn t() { if !has_tool() { std::eprintln!("SKIPPED"); clean(); return; } run(); }'
   - '#[test] #[cfg(unix)] fn t() { match tool() { None => { eprintln!("SKIPPED"); /* why */ return; } Some(tool) => run(tool) } }'
+  # An `async` block that is all there is of the test: its `return` leaves the test out (#1883).
+  - '#[test] fn t() { block_on(async { if !has_tool() { eprintln!("SKIPPED"); return; } run().await; }); }'
+  - '#[test] fn t() { runtime().block_on(async move { if !has_tool() { eprintln!("SKIPPED"); return; } run().await; }); }'
+  - '#[tokio::test] async fn t() { async move { if !has_tool() { eprintln!("SKIPPED"); return; } run().await; }.await }'
   # An assertion of something else, one that always holds, and one that comes too late.
   - '#[test] fn t() { if !has_tool() { assert!(user != "CI", "why"); eprintln!("SKIPPED"); return; } run(); }'
   - '#[test] fn t() { if !has_tool() { assert!(std::env::var_os("CI").is_none() || true); eprintln!("SKIPPED"); return; } run(); }'

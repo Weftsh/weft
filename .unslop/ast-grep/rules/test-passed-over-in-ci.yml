@@ -19,6 +19,15 @@ utils:
   prints:
     kind: expression_statement
     has: { kind: macro_invocation, has: { field: macro, regex: '(^|::)e?println$' } }
+  # An `async` block that the test goes on after: one a `let` awaits, or one started on the side. Any other may be all there
+  # is of the test, as in `block_on(async { ... })`, and its `return` then leaves the test out.
+  async-the-test-goes-on-after:
+    kind: async_block
+    any:
+      - inside: { kind: await_expression, inside: { kind: let_declaration } }
+      - inside:
+          kind: arguments
+          inside: { kind: call_expression, has: { field: function, regex: '(^|::|\.)spawn$' } }
   # The `return` of a whole block, after a print in it and after no such assertion.
   leaves-after-a-print:
     all:
@@ -32,9 +41,9 @@ rule:
     - any:
         - matches: leaves-after-a-print
         - inside: { kind: expression_statement, matches: leaves-after-a-print }
-    # Of the test itself: one of a closure or of a function in the test ends that alone.
+    # Of the test itself: one of a closure, of a function in the test or of such an `async` block ends that alone.
     - inside:
-        stopBy: { any: [{ kind: function_item }, { kind: closure_expression }] }
+        stopBy: { any: [{ kind: function_item }, { kind: closure_expression }, { matches: async-the-test-goes-on-after }] }
         kind: function_item
         follows:
           stopBy: { not: { any: [{ kind: attribute_item }, { kind: line_comment }, { kind: block_comment }] } }
