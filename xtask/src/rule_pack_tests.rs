@@ -131,6 +131,31 @@ fn a_comment_with_an_issue_counts_above_an_entry_and_beside_it_in_any_layout() {
     }
 }
 
+/// ast-grep takes `glob` with `caseInsensitive` for an entry too. Under an issue it was passed over: the rule left the
+/// file out, and nobody was ever told to take it off.
+#[test]
+fn an_entry_under_an_issue_that_is_not_a_text_is_refused() {
+    let cases = [
+        ("ignores:\n  # #1396\n  - glob: held.rs\n    caseInsensitive: true\n", 3),
+        ("ignores:\n  - glob: held.rs # #1396\n", 2),
+        ("ignores:\n  # #1396\n  - a.rs\n  - glob: held.rs\n", 4),
+        ("ignores: [a.rs, { glob: held.rs }] # #1396\n", 1),
+        ("ignores:\n  # #1396\n  - [held.rs]\n", 3),
+    ];
+    for (rule, line) in cases {
+        let said = mended(rule, |_, _| files_of("")).map_err(|error| error.to_string());
+        assert_eq!(said, Err(format!("line {line}: write an entry under an issue as a path")), "{rule}");
+    }
+    for for_good in [
+        "ignores:\n  - glob: held.rs\n    caseInsensitive: true\n",
+        "ignores:\n  # #1396\n  - a.rs\n  # For good.\n  - glob: held.rs\n",
+        "ignores:\n  - a.rs # #1396\n  - glob: held.rs # Why.\n",
+    ] {
+        let (whole, _) = without_listed(for_good).unwrap();
+        assert!(whole.contains("- glob: held.rs"), "it stays as it is written: {whole}");
+    }
+}
+
 /// With ast-grep itself, so passed over where it is not installed: an entry put as `""` leaves no file out.
 #[test]
 fn a_file_under_an_issue_is_read_in_either_layout() {
