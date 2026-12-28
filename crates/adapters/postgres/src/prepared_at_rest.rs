@@ -12,12 +12,16 @@ use tokio::time::sleep;
 
 use crate::connections::{Connections, answered};
 use crate::prepared::{AHEAD, prepare};
-use crate::{api_tokens, billing, changes, deployments_row, job_inserts, members};
+use crate::{
+    api_tokens, billing, changes, deployments_history, deployments_row, figures, install_keys, job_inserts,
+    jobs, logs, members, projects, routing_look, storage, uploads, webhooks,
+};
 
-/// What is prepared, as in `AHEAD`: by what a person would look for in the log, each the constant its call runs. A call
-/// that is to prepare nothing once a control plane has been up for a moment has all its statements here or there, and is
-/// in `bins/control-plane/src/http/database_trips_writes_rested_tests.rs`, which finds one that is missing.
-pub(crate) const AT_REST: [(&str, &str); 9] = [
+/// What is prepared, as in `AHEAD`: by what a person would look for in the log, each the constant its call runs. Those of
+/// a deploy's call come first, then what its server says and asks. A call that is to prepare nothing once a control plane
+/// has been up for a moment has all its statements here or there, and is in
+/// `bins/control-plane/src/http/database_trips_writes_rested_tests.rs`, which finds one that is missing.
+pub(crate) const AT_REST: [(&str, &str); 31] = [
     ("a call's API token", api_tokens::BY_DIGEST),
     ("the members of a token's team", members::OF_TEAM),
     ("a team's plan", billing::OF_TEAM),
@@ -27,6 +31,28 @@ pub(crate) const AT_REST: [(&str, &str); 9] = [
     ("how much a project has asked for", job_inserts::ASKED_FOR),
     ("the build that stands for a deploy", job_inserts::STANDS),
     ("what tells the other control planes of a change", changes::ANNOUNCE),
+    ("the check of a server's key", install_keys::OWN_KEY),
+    ("a team's projects", projects::OF_TEAM),
+    ("log lines added", logs::ADD),
+    ("the oldest log lines taken out", logs::DROP_OLDEST),
+    ("whether log lines start a build", logs::STARTING),
+    ("a build's log lines added", logs::ADD_TO_BUILDS),
+    ("a build's oldest log lines taken out", logs::DROP_OLDEST_OF_BUILDS),
+    ("the log lines of the oldest builds taken out", logs::DROP_OLDEST_BUILDS),
+    ("a server's routing table", routing_look::TABLE),
+    ("a job", job_inserts::BY_ID),
+    ("a job that is being changed", job_inserts::LOCKED),
+    ("a job's lease written", job_inserts::WRITE),
+    ("a project", projects::BY_ID),
+    ("a deployment", deployments_row::ONE),
+    ("a deployment's end written", deployments_row::SET_STATUS),
+    ("what a deployment runs", deployments_row::SET_RUNNING),
+    ("a project's deployments, with what production serves", deployments_history::HISTORY),
+    ("the memory that deploys say", figures::SAYS_OF),
+    ("the webhooks that listen for an event", webhooks::LISTENING),
+    ("a team's bucket", storage::OF_TEAM),
+    ("a deployment's upload", uploads::OF_REVISION),
+    ("that a job's end was told", jobs::TOLD),
 ];
 
 /// How many statements a connection keeps beside `AT_REST`, those used last: sqlx's own number.

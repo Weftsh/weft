@@ -79,6 +79,13 @@ pub(crate) fn unavailable(error: impl std::fmt::Display) -> ProjectStoreError {
     ProjectStoreError::Unavailable(error.to_string())
 }
 
+/// A project by its id.
+pub(crate) const BY_ID: &str = concat!("SELECT ", project_columns!(), " FROM projects WHERE id = $1");
+
+/// A team's projects.
+pub(crate) const OF_TEAM: &str =
+    concat!("SELECT ", project_columns!(), " FROM projects WHERE team = $1 ORDER BY name");
+
 impl ProjectStore for PgStores {
     async fn create(&self, project: Project) -> Result<(), ProjectStoreError> {
         let mut tx = self.pool.begin().await.map_err(unavailable)?;
@@ -153,11 +160,7 @@ impl ProjectStore for PgStores {
 
     async fn by_id(&self, id: &ProjectId) -> Result<Option<Project>, ProjectStoreError> {
         let row: Option<PgRow> =
-            sqlx::query(concat!("SELECT ", project_columns!(), " FROM projects WHERE id = $1"))
-                .bind(id.as_str())
-                .fetch_optional(&self.pool)
-                .await
-                .map_err(unavailable)?;
+            sqlx::query(BY_ID).bind(id.as_str()).fetch_optional(&self.pool).await.map_err(unavailable)?;
         row.as_ref().map(project).transpose()
     }
 
@@ -184,15 +187,8 @@ impl ProjectStore for PgStores {
     }
 
     async fn list(&self, team: &TeamId) -> Result<Vec<Project>, ProjectStoreError> {
-        let rows: Vec<PgRow> = sqlx::query(concat!(
-            "SELECT ",
-            project_columns!(),
-            " FROM projects WHERE team = $1 ORDER BY name"
-        ))
-        .bind(team.as_str())
-        .fetch_all(&self.pool)
-        .await
-        .map_err(unavailable)?;
+        let rows: Vec<PgRow> =
+            sqlx::query(OF_TEAM).bind(team.as_str()).fetch_all(&self.pool).await.map_err(unavailable)?;
         Ok(readable(&rows, project))
     }
 

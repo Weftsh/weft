@@ -17,6 +17,10 @@ macro_rules! columns {
 }
 pub(crate) use columns as upload_columns;
 
+/// A deployment's upload.
+pub(crate) const OF_REVISION: &str =
+    concat!("SELECT ", columns!(), " FROM uploads WHERE project = $1 AND deployed = $2");
+
 fn unavailable(error: impl std::fmt::Display) -> UploadStoreError {
     UploadStoreError::Unavailable(error.to_string())
 }
@@ -154,13 +158,12 @@ impl UploadStore for PgStores {
         project: &ProjectId,
         revision: &RevisionId,
     ) -> Result<Option<Upload>, UploadStoreError> {
-        let row =
-            sqlx::query(concat!("SELECT ", columns!(), " FROM uploads WHERE project = $1 AND deployed = $2"))
-                .bind(project.as_str())
-                .bind(revision.as_str())
-                .fetch_optional(&self.pool)
-                .await
-                .map_err(unavailable)?;
+        let row = sqlx::query(OF_REVISION)
+            .bind(project.as_str())
+            .bind(revision.as_str())
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(unavailable)?;
         row.as_ref().map(read).transpose()
     }
 

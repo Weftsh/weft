@@ -7,6 +7,17 @@ use weft_ports::{InstallAdmission, InstallKeyStore, OwnAdmission, ServerStoreErr
 use crate::servers::unavailable;
 use crate::{PgStores, millis};
 
+/// Checks a call's own key and has the install keys before it sealed, for `own_key_used`.
+pub(crate) const OWN_KEY: &str = "WITH sealed AS ( \
+       UPDATE install_keys SET sealed = used \
+       WHERE server = $1 AND team = $2 AND sealed < used AND call_key IS NOT DISTINCT FROM $3 RETURNING 1), \
+     there AS ( \
+       UPDATE servers SET last_seen = $4 \
+       WHERE id = $1 AND team = $2 AND standing <> 'retired' AND last_seen < $4 \
+       AND (SELECT call_key FROM install_keys WHERE server = $1 AND team = $2) IS NOT DISTINCT FROM $3) \
+     SELECT EXISTS (SELECT 1 FROM servers WHERE id = $1 AND standing = 'retired'), \
+       (SELECT call_key FROM install_keys WHERE server = $1 AND team = $2)";
+
 impl InstallKeyStore for PgStores {
     async fn admit(
         &self,
@@ -61,24 +72,14 @@ impl InstallKeyStore for PgStores {
         // `Binding::own_key`, admitted, seals every install key accepted so far. A statement in WITH that changes rows
         // runs to its end whether or not the query reads it; it seals, and takes the server for `there`, only where the
         // key bound is the one presented.
-        let (retired, bound): (bool, Option<String>) = sqlx::query_as(
-            "WITH sealed AS ( \
-               UPDATE install_keys SET sealed = used \
-               WHERE server = $1 AND team = $2 AND sealed < used AND call_key IS NOT DISTINCT FROM $3 RETURNING 1), \
-             there AS ( \
-               UPDATE servers SET last_seen = $4 \
-               WHERE id = $1 AND team = $2 AND standing <> 'retired' AND last_seen < $4 \
-               AND (SELECT call_key FROM install_keys WHERE server = $1 AND team = $2) IS NOT DISTINCT FROM $3) \
-             SELECT EXISTS (SELECT 1 FROM servers WHERE id = $1 AND standing = 'retired'), \
-               (SELECT call_key FROM install_keys WHERE server = $1 AND team = $2)",
-        )
-        .bind(server.as_str())
-        .bind(team.as_str())
-        .bind(presented)
-        .bind(there.map(millis))
-        .fetch_one(&self.pool)
-        .await
-        .map_err(unavailable)?;
+        let (retired, bound): (bool, Option<String>) = sqlx::query_as(OWN_KEY)
+            .bind(server.as_str())
+            .bind(team.as_str())
+            .bind(presented)
+            .bind(there.map(millis))
+            .fetch_one(&self.pool)
+            .await
+            .map_err(unavailable)?;
         match (retired, bound.as_deref(), presented) {
             (true, ..) => Ok(OwnAdmission::Retired),
             (false, None, None) => Ok(OwnAdmission::Admitted),

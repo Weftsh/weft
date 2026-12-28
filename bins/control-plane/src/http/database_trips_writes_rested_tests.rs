@@ -1,5 +1,6 @@
-//! A deploy on a control plane that was just started: once its idle connections have been prepared for one
-//! (`AT_REST` in `crates/adapters/postgres/src/prepared_at_rest.rs`), it makes its number, and none to prepare a statement.
+//! A deploy on a control plane that was just started, and what its server then says and asks: once the idle connections
+//! have been prepared for them (`AT_REST` in `crates/adapters/postgres/src/prepared_at_rest.rs`), each makes its number,
+//! and none to prepare a statement.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -15,9 +16,9 @@ use weft_domain::{GitHubLogin, TeamId};
 use weft_ports::{ChangeFeed, ChangeFeedError, Heard, Listening};
 
 use super::super::super::billing::tests::SECRET;
-use super::super::relay::{Counted, Relay, Trip, new_database};
+use super::super::relay::{Counted, Relay, Trip, new_database, run};
 use super::super::{teams, verdict_in};
-use super::{DEPLOY, WRITES, World};
+use super::{DEPLOY, REPORT, SERVER, WRITES, World, goes_live};
 use crate::changes::Changes;
 use crate::database_settings;
 use crate::http::router;
@@ -27,8 +28,11 @@ use crate::state::{AppState, Postgres};
 /// The most trips the step makes on a connection before a caller can have it, the ping it gives it back with among them.
 const MOST_IN_A_ROW: usize = 10;
 
+/// What tells the other control planes of a change.
+pub(super) const ANNOUNCED: &str = "SELECT pg_notify($1, $2)";
+
 /// What is prepared last on each connection.
-pub(super) const LAST: &str = "SELECT pg_notify($1, $2)";
+const LAST: &str = "UPDATE jobs SET untold_since = NULL WHERE id = $1";
 
 /// The fewest connections, all of them there from the start: none is opened meanwhile that would still have to be
 /// prepared as a deploy is counted.
@@ -36,7 +40,7 @@ fn shares() -> Shares {
     Shares::of(Shares::FEWEST).unwrap().all_kept()
 }
 
-/// Stores through `relay`, their address with `more` said, once every connection was prepared for a deploy.
+/// Stores through `relay`, their address with `more` said, once every connection was prepared.
 async fn rested(relay: &Relay, more: &str) -> PgStores {
     let stores = PgStores::connect_sharing(&format!("{}{more}", relay.url), shares()).await.unwrap();
     let stores = stores.prepares_at_rest();
@@ -44,7 +48,7 @@ async fn rested(relay: &Relay, more: &str) -> PgStores {
     stores
 }
 
-/// Waits until `kept` connections were prepared for a deploy since `relay` was last asked, with nobody asking.
+/// Waits until `kept` connections were prepared since `relay` was last asked, with nobody asking.
 async fn all_prepared(relay: &Relay, kept: u32) {
     let prepared = async {
         let mut have = 0;
@@ -56,7 +60,7 @@ async fn all_prepared(relay: &Relay, kept: u32) {
     };
     timeout(Duration::from_secs(30), prepared)
         .await
-        .expect("a connection waits for a deploy to prepare its statements");
+        .expect("a connection waits for its calls to prepare their statements");
     relay.all_given_back(kept).await;
     relay.take();
 }
@@ -138,12 +142,50 @@ async fn the_first_deploy_with_a_token_prepares_nothing_either() {
     let headers = [(header::AUTHORIZATION, token.as_str())];
     let first = deploy(&app, &relay, &headers).await;
     assert!(!first.prepares(), "{first:?}");
-    assert!(first.trips.contains(&Trip::Ran(LAST.to_owned())), "{first:?}");
+    assert!(first.trips.contains(&Trip::Ran(ANNOUNCED.to_owned())), "{first:?}");
     let mut later = first.clone();
     for _ in 0..5 {
         later = deploy(&app, &relay, &headers).await;
     }
     assert_eq!(first.trips.len(), later.trips.len(), "{first:?}, and later {later:?}");
+}
+
+/// The first lines of a build, its report as it goes live, and the routing table its server is then given.
+#[tokio::test]
+async fn the_first_build_after_a_start_is_logged_reported_and_routed_with_nothing_prepared() {
+    let mut world = World::of(1).await;
+    // Builds that no server takes wait since `two_teams`.
+    run(&world.database, "DELETE FROM jobs").await;
+    let (new, job) = world.builds().await;
+    let line = json!({"project": world.project.as_str(), "revision": new, "process": "build",
+        "at": teams::NOW, "text": "Cloning"});
+    let (_, (_, report), number, _) = *WRITES.iter().find(|row| row.0 == REPORT).unwrap();
+    let calls = [
+        (Method::POST, "/v1/agent/logs", Some(json!({"server": SERVER, "lines": [line]}))),
+        (Method::POST, &*report.replace("{id}", &job), Some(goes_live())),
+        (Method::GET, "/v1/agent/routes", None),
+    ];
+    let relay = Relay::to(&world.database).await;
+    let stores = rested(&relay, "").await;
+    let state = hosted(&stores);
+    let key = teams::key_of(&state, SERVER);
+    let (app, headers) = (router(state), [(header::AUTHORIZATION, key.as_str())]);
+    let mut made = Vec::new();
+    for (method, path, body) in calls {
+        let sent = send(&app, method, path, &headers, body).await;
+        assert_eq!(sent.status, StatusCode::OK, "{path}: {}", String::from_utf8_lossy(&sent.body));
+        relay.all_given_back(shares().kept()).await;
+        made.push(relay.take());
+        assert!(!made.last().unwrap().prepares(), "{path}: {made:?}");
+    }
+    world.serves(&new, REPORT).await;
+    let goes =
+        |trip: &&Trip| matches!(trip, Trip::Ran(words) if words.starts_with("DELETE FROM build_log_lines"));
+    let gone = made[0].trips.iter().filter(goes).count();
+    assert_eq!(gone, 2, "not kept as the first lines of a build, which have the oldest builds go: {made:?}");
+    let counted = ("trips to the database", made[1].trips.len(), number);
+    let wrong = verdict_in("WRITES", &format!("{REPORT}, the first after a start,"), counted, &made[1]);
+    assert!(wrong.is_none(), "{}", wrong.unwrap_or_default());
 }
 
 /// Each statement then takes one trip more: the connection forgets another for it.
@@ -152,7 +194,7 @@ async fn a_connection_that_is_full_is_kept_from_callers_no_longer() {
     let world = World::of(1).await;
     let relay = Relay::to(&world.database).await;
     // Room for what is prepared and nothing else.
-    let stores = rested(&relay, "&statement-cache-capacity=19").await;
+    let stores = rested(&relay, "&statement-cache-capacity=41").await;
     let app = router(hosted(&stores));
     let headers = [(header::COOKIE, world.keys[0].as_str())];
     let calls = ["clouds", "edge", "storage", "members", "tokens"].map(str::to_owned);
