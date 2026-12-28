@@ -6,7 +6,7 @@ use weft_domain::{
 };
 use weft_ports::{FirewallChanged, ProjectStore, ProjectStoreError, Settings};
 
-use crate::projects_fields::{ENDED_ON, START, STARTED_BY, access, build, changed, root, stopped};
+use crate::projects_fields::{ENDED_ON, START, STARTED_BY, access, build, changed, root, stopped, stops};
 use crate::rows::Columns;
 use crate::{PgStores, corrupt, is_unique_violation, millis, readable, timestamp};
 
@@ -72,6 +72,7 @@ pub(crate) fn project<R: Columns>(row: &R) -> Result<Project, ProjectStoreError>
         build: build(maybe("build_settings")?.as_deref()),
         imported_from: maybe("imported_from")?,
         stopped: stopped(row),
+        stops: stops(row),
         created_at: timestamp(row.column::<i64>("created_at").map_err(|e| bad(&e))?),
     })
 }
@@ -128,7 +129,7 @@ impl ProjectStore for PgStores {
         .bind(project.imported_from.as_deref())
         .bind(crate::projects_fields::megabytes(project.memory.production))
         .bind(crate::projects_fields::megabytes(project.memory.previews))
-        .bind(stop.map_or(0, |stop| i64::try_from(stop.number).unwrap_or(i64::MAX)))
+        .bind(i64::try_from(project.stops).unwrap_or(i64::MAX))
         .bind(stop.map(|stop| millis(stop.at)))
         .bind(stop.map(|stop| stop.by.as_str()))
         .bind(stop.and_then(|stop| stop.starts_with.as_ref()).map(RevisionId::as_str))

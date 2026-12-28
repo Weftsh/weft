@@ -66,7 +66,8 @@ impl<
                 Some(preview) => {
                     self.room_for(project).await?;
                     let preview = self.deployments().find(&project.id, preview).await?;
-                    self.queue(project, self.deployments().start_promoted(&preview).await?, false).await?
+                    let build = self.deployments().start_promoted(project, &preview).await?;
+                    self.queue(project, build, false).await?
                 }
             };
             made.push((redeploy, revision));

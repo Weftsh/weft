@@ -152,6 +152,7 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
             smoke: None,
             github,
             promoted_from: None,
+            stops: project.stops,
             removed: None,
             created_at: self.clock.now(),
         })

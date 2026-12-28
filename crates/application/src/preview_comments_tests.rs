@@ -40,6 +40,7 @@ fn revision(status: RevisionStatus, failure: Option<&str>) -> Revision {
         smoke: None,
         github: None,
         promoted_from: None,
+        stops: 0,
         removed: None,
         created_at: Timestamp::from_millis(0),
     }

@@ -3,6 +3,9 @@
 use std::collections::BTreeSet;
 
 use crate::ids::{RevisionId, ServerId};
+use crate::names::ProjectSlug;
+use crate::project::Project;
+use crate::revision::Revision;
 use crate::time::Timestamp;
 
 /// One stop of a project, kept for as long as the project is stopped.
@@ -30,3 +33,36 @@ pub enum Stopping {
     /// It is stopped, and every server of the team is asked.
     Stopped(Stop),
 }
+
+/// Why a deploy may not go live because its project was stopped.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum PassedByStop {
+    #[error(
+        "{0} was stopped after this deploy was asked for, so it does not go live: deploy again to have it"
+    )]
+    AskedBefore(ProjectSlug),
+    #[error(
+        "{0} is stopped, and this deploy is not the one that starts it, so it does not go live: deploy again to have it"
+    )]
+    StartsNothing(ProjectSlug),
+}
+
+impl Project {
+    /// Whether `deploy`, one of its own, may go live as far as stops go (`Passed` in `specs/tla/ProjectStop.tla`): only one
+    /// asked for since the last stop, also once the project runs again, and while it is stopped only the one to start it.
+    pub fn lets_go_live(&self, deploy: &Revision) -> Result<(), PassedByStop> {
+        if deploy.stops != self.stops {
+            return Err(PassedByStop::AskedBefore(self.name.clone()));
+        }
+        match &self.stopped {
+            Some(stop) if stop.starts_with.as_ref() != Some(&deploy.id) => {
+                Err(PassedByStop::StartsNothing(self.name.clone()))
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "project_stop_tests.rs"]
+mod tests;

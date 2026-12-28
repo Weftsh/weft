@@ -296,6 +296,7 @@ fn moves_with_a_commit_or_a_bucket() {
         smoke: None,
         github: None,
         promoted_from: None,
+        stops: 0,
         removed: None,
         created_at: NOW,
     };

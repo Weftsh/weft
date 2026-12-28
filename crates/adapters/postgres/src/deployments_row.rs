@@ -2,16 +2,19 @@
 
 use std::collections::HashMap;
 
+use sqlx::Row as _;
+use sqlx::postgres::PgRow;
 use weft_domain::{GitHubIds, ProjectId, Removed, Revision, RevisionId, RevisionStatus, Running, SmokeTest};
 use weft_ports::{DeploymentStoreError, Routed, Standing};
 
+use crate::rows::Named;
 use crate::{corrupt, readable, timestamp};
 
 /// Writes a revision.
 pub(crate) const ADD: &str = concat!(
     "INSERT INTO revisions (",
     crate::deployments::revision_columns!(),
-    ") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)"
+    ") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)"
 );
 
 /// One deployment of a project.
@@ -29,24 +32,47 @@ pub(crate) const SET_STATUS: &str = "UPDATE revisions SET status = $3, failure =
 /// Writes what a deployment runs.
 pub(crate) const SET_RUNNING: &str = "UPDATE revisions SET running = $3 WHERE project = $1 AND id = $2";
 
-pub(crate) type Row = (
-    String,
-    String,
-    String,
-    Option<String>,
-    String,
-    Option<String>,
-    Vec<String>,
-    i64,
-    Option<String>,
-    Option<String>,
-    Option<String>,
-    Option<String>,
-    Option<String>,
-    Option<String>,
-    Option<i64>,
-    Option<String>,
-);
+/// A struct with a field for each column: there are more than sqlx reads into a tuple. One of a query is read by the
+/// columns' names, one gathered as JSON by their order, which is that of `revision_columns!` (decision 0265).
+macro_rules! row {
+    ($($column:ident: $kept:ty,)*) => {
+        #[derive(serde::Deserialize)]
+        pub(crate) struct Row {
+            $(pub(crate) $column: $kept,)*
+        }
+
+        impl sqlx::FromRow<'_, PgRow> for Row {
+            fn from_row(row: &PgRow) -> sqlx::Result<Self> {
+                Ok(Self { $($column: row.try_get(stringify!($column))?,)* })
+            }
+        }
+    };
+}
+row! {
+    id: String,
+    project: String,
+    branch: String,
+    commit_sha: Option<String>,
+    status: String,
+    failure: Option<String>,
+    warnings: Vec<String>,
+    created_at: i64,
+    environment: Option<String>,
+    running: Option<String>,
+    smoke: Option<String>,
+    github: Option<String>,
+    commit_message: Option<String>,
+    promoted_from: Option<String>,
+    removed_at: Option<i64>,
+    removed_by: Option<String>,
+    stops: i64,
+}
+
+impl Named for Row {
+    fn name(&self) -> String {
+        self.id.clone()
+    }
+}
 
 pub(crate) fn unavailable(error: impl std::fmt::Display) -> DeploymentStoreError {
     DeploymentStoreError::Unavailable(error.to_string())
@@ -86,34 +112,20 @@ fn facts<T>(id: &str, read: Option<Result<T, serde_json::Error>>) -> Option<T> {
         .ok()
 }
 
-pub(crate) fn revision(
-    (
-        id,
-        project,
-        branch,
-        commit,
-        status,
-        failure,
-        warnings,
-        created_at,
-        environment,
-        running,
-        smoke,
-        github,
-        commit_message,
-        promoted_from,
-        removed_at,
-        removed_by,
-    ): Row,
-) -> Result<Revision, DeploymentStoreError> {
+pub(crate) fn revision(row: Row) -> Result<Revision, DeploymentStoreError> {
+    let Row { id, project, branch, commit_sha, status, failure, warnings, created_at, environment, .. } = row;
+    let Row { running, smoke, github, commit_message, promoted_from, removed_at, removed_by, stops, .. } =
+        row;
     let bad = |e: &dyn std::fmt::Display| unavailable(corrupt("revisions", e));
     Ok(Revision {
         id: RevisionId::parse(&id).map_err(|e| bad(&e))?,
         project: ProjectId::parse(&project).map_err(|e| bad(&e))?,
         environment: crate::environment(environment.as_deref(), &branch).map_err(|e| bad(&e))?,
         promoted_from: promoted_from.map(|id| RevisionId::parse(&id)).transpose().map_err(|e| bad(&e))?,
+        // One nobody can read is no project's number, so that such a deploy is never taken for one asked for since a stop.
+        stops: u64::try_from(stops).unwrap_or(u64::MAX),
         branch,
-        commit,
+        commit: commit_sha,
         commit_message,
         status: match status.as_str() {
             "building" => RevisionStatus::Building,

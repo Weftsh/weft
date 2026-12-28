@@ -121,7 +121,7 @@ pub(crate) fn stopped<R: Columns>(row: &R) -> Option<Stop> {
     let text = |name: &str| row.column::<Option<String>>(name).ok().flatten();
     let waits = row.column::<Vec<String>>("stop_waits").unwrap_or_else(|_| vec![UNREAD.to_owned()]);
     Some(Stop {
-        number: row.column::<i64>("stops").ok().and_then(|number| u64::try_from(number).ok()).unwrap_or(0),
+        number: stops(row),
         by: text("stopped_by").unwrap_or_else(|| UNREAD.to_owned()),
         at,
         starts_with: text("stop_starts_with").and_then(|revision| RevisionId::parse(&revision).ok()),
@@ -130,6 +130,12 @@ pub(crate) fn stopped<R: Columns>(row: &R) -> Option<Stop> {
             .filter_map(|server| ServerId::parse(server).or_else(|_| ServerId::parse(UNREAD)).ok())
             .collect(),
     })
+}
+
+/// How many times a project was stopped, from its row, which while it is stopped is that stop's number. Zero where this
+/// release cannot read it.
+pub(crate) fn stops<R: Columns>(row: &R) -> u64 {
+    row.column::<i64>("stops").ok().and_then(|stops| u64::try_from(stops).ok()).unwrap_or(0)
 }
 
 /// What ends a stop. How many there were, `stops`, stays.
