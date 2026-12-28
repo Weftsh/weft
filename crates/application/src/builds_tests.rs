@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use weft_adapter_fakes::{ManualClock, MemoryDeployments, MemoryJobs, MemoryServers, SequentialIds};
-use weft_domain::{AgentReport, JobKind, ProjectId, ProjectSlug, RepoRef, RevisionStatus, TeamId, Timestamp};
+use weft_domain::{AgentReport, JobKind, NoPlacement, ProjectSlug, RepoRef, RevisionId, Timestamp};
 use weft_ports::{DeploymentStore, ServerStore};
 use weft_testkit::block_on;
 

@@ -12,6 +12,7 @@ use std::collections::BTreeSet;
 
 use crate::env::EnvTarget;
 use crate::ids::{ProjectId, ServerId};
+use crate::memory_moves::ShortWhereItRuns;
 use crate::names::{NameError, ProjectSlug};
 use crate::server::{Connection, ServerRecord, Standing};
 use crate::time::Timestamp;
@@ -192,26 +193,9 @@ pub enum NoPlacement {
         older_need_mb: u64,
         older_most_free_mb: u64,
     },
-    /// The app has a server, which has too little for what its next deploy needs: `room_mb` counts what it has there.
-    #[error("{}", stays_short(.app, *.environment, *.need_mb, .server, *.room_mb))]
-    NotEnoughWhereItRuns {
-        app: ProjectSlug,
-        environment: EnvTarget,
-        need_mb: u64,
-        server: ServerId,
-        room_mb: u64,
-    },
-}
-
-fn stays_short(app: &ProjectSlug, of: EnvTarget, need_mb: u64, server: &ServerId, room_mb: u64) -> String {
-    let (needs, runs, their) = match of {
-        EnvTarget::Production => (format!("{app} needs"), "it runs", "its"),
-        EnvTarget::Preview => (format!("{app}'s previews need"), "they run", "their"),
-    };
-    format!(
-        "{needs} {need_mb} MB, and {server}, where {runs}, has room for {room_mb} MB: lower {their} memory, or make \
-         room there"
-    )
+    /// The app has a server, which has too little for what its next deploy needs.
+    #[error("{0}")]
+    NotEnoughWhereItRuns(ShortWhereItRuns),
 }
 
 /// What a server is doing as a new app looks for one, in the order a new app goes to them (decision 0247).

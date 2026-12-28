@@ -221,7 +221,7 @@ fn says_the_first_line_that_is_true() {
         (|w| w.only_build_here = None, Stays::BuildUnknown),
     ];
     for third in halves {
-        let own = Stays::Moving { to: id("srv_3"), cause: MoveCause::Drain };
+        let own = Stays::Moving { to: id("srv_3"), cause: MoveCause::Drain, memory_mb: 512 };
         let lines: [Line; 7] = [
             (|w| w.taken_down = true, Stays::TakenDown),
             (

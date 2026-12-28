@@ -313,6 +313,18 @@ impl<S: Stores> AppState<S> {
 
     /// Where a team's builds are kept, which every move asks before it is booked: `bucket`, whether it has one,
     /// or `None` when that could not be read.
+    /// Whether `team` has a bucket; `None` when that cannot be read now, which is not "none": that would end a drain. What
+    /// hangs on it waits until it can.
+    pub async fn has_bucket(&self, team: &TeamId) -> Option<bool> {
+        match self.storage(team).connection().await {
+            Ok(connected) => Some(connected.is_some()),
+            Err(error) => {
+                tracing::warn!(%team, %error, "whether a team has a bucket cannot be read now");
+                None
+            }
+        }
+    }
+
     pub fn builds_kept(&self, bucket: Option<bool>) -> BuildsKept<'_, S::Deployments> {
         BuildsKept { deployments: &self.deployments, bucket }
     }

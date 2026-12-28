@@ -18,6 +18,9 @@ const POLICY: BuildPolicy = BuildPolicy { lease: Duration::from_secs(30), max_at
 const MOVING: &str = "memory: moving shop's production from srv_1 to srv_2 (its next deploy needs 2048 MB, and srv_1 has \
                       room for 1200 MB)";
 
+#[path = "memory_answers_tests.rs"]
+mod said_and_done;
+
 struct Waits {
     world: World,
     jobs: MemoryJobs,
@@ -55,6 +58,10 @@ impl Waits {
     /// `name`'s production is on srv_1 and live, from the commit `from` or a folder.
     fn runs_live(&self, name: &str, from: Option<&str>) {
         self.world.runs(name, "srv_1");
+        self.goes_live(name, from);
+    }
+
+    fn goes_live(&self, name: &str, from: Option<&str>) {
         let commit = from.map(|digit| digit.repeat(40));
         let Builds { deployments: store, ids, clock, .. } = self.builds();
         let of = Deployments { store, ids, clock };

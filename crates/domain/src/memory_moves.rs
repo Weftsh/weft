@@ -1,6 +1,6 @@
 //! Whether an app whose waiting deploy needs more memory than its server has left moves for it, and to which server, or
 //! why it stays (decision 0257, choice 6): `Target` in `specs/tla/AppMemory.tla`. What books the move and what says why
-//! the deploy waits both ask here, so that they never differ.
+//! the deploy waits (`memory_move_words`) both ask here, so that they never differ.
 
 use std::cmp::Reverse;
 
@@ -11,6 +11,10 @@ use crate::server::{ServerRecord, Standing};
 use crate::spreads::{Spread, with_spreads};
 use crate::time::Timestamp;
 use crate::{CustomDomain, EnvTarget, known_to_differ};
+
+#[path = "memory_move_words.rs"]
+mod words;
+pub use words::ShortWhereItRuns;
 
 /// An app whose newest waiting deploy finds too little memory on its server (`Short` in the model), which whoever asks
 /// has found out, and what it is judged by, all as it is `now`.
@@ -59,6 +63,8 @@ pub enum Stays {
     Moving {
         to: ServerId,
         cause: MoveCause,
+        /// What it holds there.
+        memory_mb: u64,
     },
     /// It would go once the move that `server` takes part in is over: its own, or the one it would go to.
     AwaitsMove {
@@ -113,7 +119,7 @@ impl ShortOfMemory<'_> {
             return Some(Stays::Draining);
         }
         if let Some(own) = self.moves.iter().find(|m| m.phase.in_flight() && m.of(app)) {
-            return Some(Stays::Moving { to: own.to.clone(), cause: own.cause });
+            return Some(Stays::Moving { to: own.to.clone(), cause: own.cause, memory_mb: own.memory_mb });
         }
         busy(&app.server, self.moves).then(|| Stays::AwaitsMove { server: app.server.clone() })
     }
