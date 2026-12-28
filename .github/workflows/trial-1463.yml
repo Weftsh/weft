@@ -1,0 +1,30 @@
+name: Trial 1463
+on:
+  push:
+    branches: [claude/trial-1463-cgroup]
+permissions:
+  contents: read
+jobs:
+  trial:
+    runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ci-rust
+          save-if: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: web/.node-version
+      - run: |
+          (sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends buildah nftables passt postgresql) > /tmp/apt.log 2>&1 &
+          cargo build --locked -p weft-control-plane -p weft-agent -p weft-router -p weft-cli
+          wait $! || { tail -20 /tmp/apt.log; exit 1; }
+      - run: |
+          sudo env "PATH=$PATH" WEFT_E2E_MEMORY_MB=1024 tools/e2e/up.sh 2>&1 | tail -5
+          sudo env "PATH=$PATH" "GITHUB_WORKSPACE=$GITHUB_WORKSPACE" timeout 300 bash trial.sh /tmp/asked.log
+      - if: failure()
+        run: sudo tail -n 40 /tmp/weft-e2e/agent-a.log /tmp/weft-e2e/agent-b.log
