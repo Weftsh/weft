@@ -14,7 +14,7 @@ use weft_ports::{
     JobQueue, KeyedRevisions, KeyedServers, LogStore, MarketplaceStore, MetricStore, MoveStore, NetworkStore,
     ProjectStore, PublishedNameStore, ReferralStore, SealedValues, Sealer, ServerStore, ShareLinkStore,
     SpreadStore, SshInstallStore, StorageStore, StripeEventStore, TellsOfMoves, TellsOfRollout,
-    TellsOfServers, TellsOfTakedowns, TellsOfUptime, UploadStore, WebhookStore,
+    TellsOfServers, TellsOfSpreads, TellsOfTakedowns, TellsOfUptime, UploadStore, WebhookStore,
 };
 
 pub trait Stores:
@@ -47,6 +47,7 @@ pub trait Stores:
         + SshInstallStore
         + TellsOfMoves<Self::Activity>
         + TellsOfServers<Self::Activity>
+        + TellsOfSpreads<Self::Activity>
         + 'static;
     type Env: EnvStore + SealedValues + 'static;
     type Logs: LogStore + 'static;
