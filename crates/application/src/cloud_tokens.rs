@@ -69,8 +69,8 @@ where
             let ours: Vec<_> = ours.into_iter().filter(|asked| asked.giving.looks_on()).collect();
             if !asked.leave_servers {
                 // As read beside the account as it is: connecting makes its time anew, and a leaving cut off before this
-                // would then read as one that was done. Only those the new token is checked against (the model's `Renew`).
-                for asked in ours.iter().filter(|asked| asked.made.is_some()) {
+                // would then read as one that was done (the model's `Renew`).
+                for asked in &ours {
                     self.servers.ask_address(asked).await.map_err(unavailable)?;
                 }
             }
