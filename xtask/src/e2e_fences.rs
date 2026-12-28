@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 pub(crate) const FLOWS: &str = "docs/e2e";
 
 /// Words that introduce a command in shell grammar (`do host …`, `then host …`, `time host …`).
-const COMMAND_INTROS: &[&str] = &["do", "then", "else", "elif", "time"];
+const COMMAND_INTROS: &[&str] = &["do", "then", "else", "elif", "if", "while", "until", "time"];
 
 /// Markdown files under `docs/e2e/`, sorted.
 pub(crate) fn flow_files(root: &Path) -> std::io::Result<Vec<PathBuf>> {
@@ -154,6 +154,9 @@ mod tests {
             ("time host x", 5),
             ("for h in a; do host $h; done", "for h in a; do ".len()),
             ("if true; then host x; fi", "if true; then ".len()),
+            ("if host x; then true; fi", "if ".len()),
+            ("while host x; do true; done", "while ".len()),
+            ("until host x; do true; done", "until ".len()),
         ] {
             assert!(at_command(line, at), "{line} at {at}");
         }
