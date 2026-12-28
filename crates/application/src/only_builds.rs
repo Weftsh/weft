@@ -21,6 +21,7 @@ use weft_ports::{
 };
 
 use crate::cloud_errors::listed;
+use crate::deployments::routed_if_known;
 use crate::moving::{MoveError, Moving};
 use crate::moving_target::Next;
 
@@ -37,6 +38,8 @@ pub enum InBucket {
     NoBucket,
     /// The bucket, or whether there is one, cannot be asked now. Never one of the others: that would end a drain.
     Unknown,
+    /// Which builds the app needs is not known, as what its production serves does not read back. No bucket says this.
+    AppUnread,
 }
 
 /// What a `KeptBuilds` says, in time.
@@ -65,7 +68,8 @@ pub struct BuildsKept<'a, R: ?Sized> {
 
 impl<R: DeploymentStore + ?Sized> BuildsKept<'_, R> {
     /// Whether another server can get what is routed of the app: `Held` where the bucket holds each build it needs, one
-    /// that came from a commit needing none, and otherwise what is said of the first that it does not.
+    /// that came from a commit needing none, and otherwise what is said of the first that it does not. `AppUnread` where
+    /// what is routed cannot be told, which fails nothing for the other apps.
     pub(crate) async fn elsewhere(&self, project: &ProjectId, app: EnvTarget) -> Result<InBucket, MoveError> {
         let said = self.each_elsewhere(&[(project, app)]).await?;
         Ok(said.first().copied().unwrap_or(InBucket::Unknown))
@@ -79,8 +83,8 @@ impl<R: DeploymentStore + ?Sized> BuildsKept<'_, R> {
         let mut needed = Vec::with_capacity(apps.len());
         for (project, app) in apps {
             let revisions = self.deployments.revisions(project).await?;
-            let alias = self.deployments.alias(project).await?;
-            needed.push(from_folders(project, &routed_as(*app, alias.current(), &revisions)));
+            let routed = routed_if_known(self.deployments, project, *app, &revisions).await?;
+            needed.push(routed.map(|routed| from_folders(project, &routed)));
         }
         Ok(each_held(self.bucket, &needed).await)
     }
@@ -94,17 +98,19 @@ fn from_folders(project: &ProjectId, routed: &[&Revision]) -> Vec<KeptObject> {
 
 /// `BuildsKept::elsewhere`, of what is `routed` of an app of `project`.
 pub(crate) async fn all_held(bucket: &dyn KeptBuilds, project: &ProjectId, routed: &[&Revision]) -> InBucket {
-    let said = each_held(bucket, &[from_folders(project, routed)]).await;
+    let said = each_held(bucket, &[Some(from_folders(project, routed))]).await;
     said.first().copied().unwrap_or(InBucket::Unknown)
 }
 
-/// Of the builds each app needs: `Held`, or what `bucket` says of the first of them that it does not hold.
-async fn each_held(bucket: &dyn KeptBuilds, needed: &[Vec<KeptObject>]) -> Vec<InBucket> {
-    let builds = needed.concat();
+/// Of the builds each app needs, where that is known: `Held`, or what `bucket` says of the first of them that it does not
+/// hold.
+async fn each_held(bucket: &dyn KeptBuilds, needed: &[Option<Vec<KeptObject>>]) -> Vec<InBucket> {
+    let builds: Vec<KeptObject> = needed.iter().flatten().flatten().cloned().collect();
     let said = if builds.is_empty() { Vec::new() } else { bucket.hold(&builds).await };
     // One it said nothing of is one it was not asked for.
     let mut said = said.into_iter().chain(std::iter::repeat(InBucket::Unknown));
-    let of_app = |builds: &Vec<KeptObject>| {
+    let of_app = |builds: &Option<Vec<KeptObject>>| {
+        let Some(builds) = builds else { return InBucket::AppUnread };
         let these = said.by_ref().take(builds.len());
         these.fold(InBucket::Held, |app, build| if app == InBucket::Held { build } else { app })
     };
@@ -180,6 +186,9 @@ where
                 InBucket::NoBucket => &mut only_here,
                 InBucket::NotYet => &mut not_yet,
                 InBucket::Unknown => return Err(MoveError::BucketUnread),
+                InBucket::AppUnread => {
+                    return Err(MoveError::ProductionUnread(self.app(project, environment).await?));
+                }
             };
             stay.push(self.app(project, environment).await?);
         }

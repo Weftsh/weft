@@ -98,6 +98,16 @@ fn an_app_whose_move_this_turn_books_is_not_handed_on_and_one_that_waits_for_it_
     assert_eq!(told(&made), alone("blog"));
 }
 
+/// Its move may be cancelled before the next turn: then the list would have it with no cancelled move, and a server would
+/// be added for it (decision 1679).
+#[test]
+fn an_app_is_not_handed_on_while_it_moves() {
+    let waits = short();
+    waits.deploys("shop", "main");
+    assert!(waits.turn());
+    assert_eq!(waits.hands_on("booked by the turn before"), []);
+}
+
 #[test]
 fn an_app_whose_booking_the_store_refuses_is_handed_on() {
     let waits = short();
@@ -105,4 +115,32 @@ fn an_app_whose_booking_the_store_refuses_is_handed_on() {
     let made = waits.room_made(&DrainsMeanwhile(&waits.world));
     assert!(!made.booked);
     assert_eq!(told(&made), alone("shop"));
+}
+
+/// shop's deploy waited longer, and what its production serves does not read back: nothing is booked for it, nor is a
+/// server wanted for it, and blog moves. Once the row reads, shop is looked at as any other.
+#[test]
+fn an_app_whose_production_does_not_read_back_waits_and_the_next_moves() {
+    let waits = short();
+    waits.runs_live("blog", Some("a"));
+    waits.says("blog", "2048");
+    waits.deploys("shop", "main");
+    waits.deploys("blog", "main");
+    let shop = waits.project("shop").id;
+    waits.world.deployments.unread_alias(&shop, true);
+    let made = waits.room_made(&waits.world.ids);
+    assert_eq!((made.booked, told(&made)), (true, Vec::new()));
+    assert_eq!(waits.moves(), [a_move("blog", "srv_2", MovePhase::Booked)]);
+    waits.world.deployments.unread_alias(&shop, false);
+    assert_eq!(waits.hands_on("it reads").first(), alone("shop").first(), "it waits for blog's move now");
+}
+
+#[test]
+fn a_store_that_does_not_answer_fails_the_turn_and_books_nothing() {
+    let waits = short();
+    waits.deploys("shop", "main");
+    waits.world.deployments.fail_reads(true);
+    let failed = waits.tries_to_make_room(&waits.world.ids).unwrap_err().to_string();
+    assert!(failed.contains("the connection was lost"), "{failed}");
+    assert_eq!(waits.moves(), []);
 }

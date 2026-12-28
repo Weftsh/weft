@@ -229,6 +229,7 @@ fn the_autoscaler_makes_its_server_at_a_later_look_in_the_account_that_took_the_
         policy: ScalingPolicy::default(),
         plan: Ok(None),
         stranded: &[],
+        still_short: &[],
     };
     let both = CloudAccounts(vec![&world.cloud, &other]);
     let look = || block_on(autoscaling.tick(|_| Some(&both), &test_release())).unwrap().wrote;

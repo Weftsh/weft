@@ -6,11 +6,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use super::web::{SITE_INPUTS, reached};
-use crate::scan::strip_comments_preserving_newlines;
+use crate::scan::{strip_all_ts_comments, strip_comments_preserving_newlines};
 use crate::web_graph::normal;
 
 const CONFIG: &str = "web/site/playwright.config.ts";
 const CONTROL_PLANE: &str = "bins/control-plane/src/";
+/// Asks a tool for every other script, so its own `fetch` cannot say which, and it declares `answersOf`.
+const ASKS_FOR_ALL: &str = "web/site/src/scripts/tool-answers.ts";
 const LIST: &str = "add it to `SITE_INPUTS` in xtask/src/affected_web.rs";
 
 pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
@@ -66,7 +68,7 @@ pub(super) fn read_by_the_site(
     let mut named = BTreeMap::new();
     for file in files.iter().filter(code) {
         let text = read(file).unwrap_or_default();
-        for path in paths_after(&text, "\"../") {
+        for path in paths_after(&text, "\"../").into_iter().chain(paths_after(&text, "`../")) {
             let Some(path) = from_root(folder(file), &format!("../{path}")) else { continue };
             if !path.starts_with("web/") && there.contains(path.as_str()) {
                 named.entry(path).or_insert_with(|| file.clone());
@@ -101,9 +103,11 @@ pub(super) fn answers_the_site(
         .collect();
     let mut folders = BTreeSet::new();
     for script in files.iter().filter(|file| file.starts_with("web/site/src/")) {
-        let text = read(script).unwrap_or_default();
-        let fetched = paths_after(&text, "fetch(\"/api/").into_iter().map(str::to_owned);
-        for path in fetched.chain(tools_asked(&text).map(|tool| format!("tools/{tool}"))) {
+        let (paths, unread) = asked(&strip_all_ts_comments(&read(script).unwrap_or_default()));
+        if script != ASKS_FOR_ALL {
+            problems.extend(unread.into_iter().map(|call| format!("{script}: {call}")));
+        }
+        for path in paths {
             let path = format!("\"/api/{path}\"");
             match code.iter().find(|(_, text)| names(text, &path)) {
                 Some((route, _)) => {
@@ -128,13 +132,73 @@ pub(super) fn answers_the_site(
     (answers, problems)
 }
 
-/// The tools that `text` asks through `web/site/src/scripts/tool-answers.ts`: `vps-size` of
-/// `answersOf<StackAnswer>("vps-size", …)`, the only way a script of the site may ask one (decision 0211).
-fn tools_asked(text: &str) -> impl Iterator<Item = &str> {
-    text.split("answersOf<").skip(1).filter_map(|call| {
-        let (_, asked) = call.split_once(">(")?;
-        asked.trim_start().strip_prefix('"')?.split('"').next()
+/// What `code`, a script of the site's, asks the control plane: the paths behind `/api/`, and what is wrong with each
+/// call that does not say its own. A script asks a tool through `ASKS_FOR_ALL` alone: `answersOf<Answer>("vps-size", …)`
+/// (decision 0211).
+fn asked(code: &str) -> (Vec<String>, Vec<String>) {
+    let (mut paths, mut unread) = (Vec::new(), Vec::new());
+    for arguments in calls(code, "answersOf") {
+        match one_string(arguments) {
+            Some(tool) => paths.push(format!("tools/{tool}")),
+            None => unread.push(
+                "calls `answersOf`, and does not say which tool in double quotes, so nothing knows which code answers \
+                 it: write the tool's name in the call"
+                    .to_owned(),
+            ),
+        }
+    }
+    for arguments in calls(code, "fetch") {
+        let Some(path) = ["\"/api/", "`/api/"].iter().find_map(|open| arguments.strip_prefix(open)) else {
+            continue;
+        };
+        let path = path.split(|c: char| c.is_whitespace() || "\"'`?".contains(c)).next().unwrap_or_default();
+        if path.contains("${") {
+            unread.push(format!(
+                "fetches `/api/{path}`, and does not say which path that is, so nothing knows which code answers it: \
+                 write the path whole"
+            ));
+        } else {
+            paths.push(path.to_owned());
+        }
+    }
+    (paths, unread)
+}
+
+/// What stands behind the `(` of each call of `name` in `code`, its type arguments passed over. Nothing stands there
+/// where those cannot be read, so the call is not taken for none.
+fn calls<'a>(code: &'a str, name: &'a str) -> impl Iterator<Item = &'a str> {
+    code.match_indices(name).filter_map(move |(at, _)| {
+        let rest = code.get(at + name.len()..)?.trim_start();
+        let opened = |rest: &'a str| rest.trim_start().strip_prefix('(').map(str::trim_start);
+        if rest.starts_with('<') {
+            Some(after_types(rest).and_then(opened).unwrap_or(""))
+        } else {
+            opened(rest)
+        }
     })
+}
+
+/// What stands behind the type arguments `text` starts with. The `>` of a function's type (`() => Size`) closes none.
+fn after_types(text: &str) -> Option<&str> {
+    let (mut open, mut before) = (0_usize, ' ');
+    for (at, c) in text.char_indices() {
+        match c {
+            '<' => open += 1,
+            '>' if before != '=' => open = open.saturating_sub(1),
+            _ => {}
+        }
+        if open == 0 {
+            return text.get(at + 1..);
+        }
+        before = c;
+    }
+    None
+}
+
+/// The string in double quotes that is the whole first one of `arguments`.
+fn one_string(arguments: &str) -> Option<&str> {
+    let (string, rest) = arguments.strip_prefix('"')?.split_once('"')?;
+    rest.trim_start().starts_with([',', ')']).then_some(string)
 }
 
 /// Whether the code of `text` holds the string `path`, quotes and all. Few files do, so few have their comments read out.

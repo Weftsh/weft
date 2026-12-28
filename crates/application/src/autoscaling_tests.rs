@@ -95,6 +95,7 @@ impl World {
             policy: ScalingPolicy::default(),
             plan: self.plan,
             stranded: &[],
+            still_short: &[],
         }
     }
 

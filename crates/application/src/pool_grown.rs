@@ -1,0 +1,92 @@
+//! The apps that run and have grown out of their servers, as the autoscaler counts them: the moves loop finds them
+//! (`Moving::make_room`), and a look asks the rule again of each (`ShortOfMemory::new_server`) by the rows it has read
+//! itself, since that list may be half a minute old.
+
+use weft_domain::memory_moves::{NewServer, ShortOfMemory};
+use weft_domain::{Arch, Connection, EnvTarget, Job, Move, MoveId, Need, Project, ServerRecord, Timestamp};
+
+use crate::moving_for_memory::{StillShort, move_for_memory};
+use crate::placing::{WhereTo, app_of};
+use crate::whereabouts::Whereabouts;
+
+/// The apps a turn of the moves loop left short of memory.
+#[derive(Debug, Clone, Copy)]
+pub struct Grown<'a> {
+    /// The one that waits longest first, as the loop books their moves.
+    pub apps: &'a [StillShort],
+    /// The kind of processor of a server that Weft would add.
+    pub arch: Arch,
+}
+
+/// What the pool counts of them.
+#[derive(Debug, Default)]
+pub(crate) struct Counted {
+    /// The moves the loop has yet to book, as it will book them: each holds its room meanwhile.
+    pub(crate) to_book: Vec<Move>,
+    /// Those that a new server helps, each with its whole new figure, since it moves as a whole.
+    pub(crate) waiting: Vec<(EnvTarget, u64)>,
+}
+
+impl Grown<'_> {
+    /// Those that still wait: the app is where the list has it, on a server that calls in, and one of `jobs` is a deploy of
+    /// it that finds too little memory there.
+    pub(crate) fn counted(
+        &self,
+        (jobs, projects): (&[Job], &[Project]),
+        records: &[ServerRecord],
+        whereabouts: &Whereabouts,
+        now: Timestamp,
+    ) -> Counted {
+        let mut counted = Counted::default();
+        // Only ever compared by its app and servers, never stored.
+        let Ok(id) = MoveId::parse("mov_to_book") else { return counted };
+        if self.apps.is_empty() {
+            return counted;
+        }
+        let Whereabouts { placements, moving, pinned, spreads, .. } = whereabouts;
+        let to = WhereTo::among(projects, records.to_vec(), placements.clone(), moving.clone(), spreads, now);
+        // With those it finds here: a server takes part in one move at a time, for the loop as well.
+        let mut moves = moving.clone();
+        for StillShort { placed: listed, cancelled } in self.apps {
+            let app = (listed.project.clone(), listed.environment);
+            let Some(placed) = to.placed(&app).filter(|placed| placed.server == listed.server) else {
+                continue;
+            };
+            let calls_in =
+                |r: &&ServerRecord| r.id == placed.server && r.connection(now) == Connection::Online;
+            let Some(home) = records.iter().find(calls_in) else { continue };
+            // The oldest first, so the last is the newest, which the loop goes by.
+            let deploy = jobs.iter().rfind(|job| job.kind.is_deploy() && app_of(job) == app);
+            if deploy.and_then(|job| to.no_room(&app, job.created_at, None)).is_none() {
+                continue;
+            }
+            let figures = to.figures.said_by(&app.0);
+            let rule = ShortOfMemory {
+                app: placed,
+                team: &home.team,
+                figures: &figures,
+                // The loop hands on no app of a project that is.
+                taken_down: false,
+                pinned_by: pinned.get(&app.0).map_or(&[], Vec::as_slice),
+                only_build_here: Some(whereabouts.only_here(&app.0, app.1)),
+                servers: records,
+                placements,
+                moves: &moves,
+                spreads,
+                cancelled,
+                now,
+            };
+            let memory_mb = Need::by_figures(app.1, &figures).memory_mb;
+            match rule.new_server(self.arch) {
+                NewServer::HasOne(server) => {
+                    let booked = move_for_memory(id.clone(), &home.team, placed, (server, memory_mb), now);
+                    moves.push(booked.clone());
+                    counted.to_book.push(booked);
+                }
+                NewServer::Helps => counted.waiting.push((app.1, memory_mb)),
+                NewServer::NoHelp => {}
+            }
+        }
+        counted
+    }
+}

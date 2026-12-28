@@ -8,6 +8,9 @@ license-file.workspace = true
 publish = false
 
 [dependencies]
+# Reads the rule pack (`rule_pack_yaml.rs`). This one, as it gives comments and lines, and brings only `smallvec`, which is
+# in `Cargo.lock` already: CI builds xtask anew to plan each run. `extended_details`: the line a `|` stands on.
+granit-parser = { version = "3.1.1", features = ["extended_details"] }
 # The steps of specs/features are written as patterns: `scenario_steps.rs` finds the ones a scenario uses.
 # Not `regex`: CI builds xtask anew to plan each run, and that would be five seconds of it, not one.
 regex-lite.workspace = true

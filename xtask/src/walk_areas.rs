@@ -9,6 +9,7 @@
 //! `tls_dns.rs` and all of `tls/`, and not `tlsa.rs`. A `*` is any one folder, and `{a,b}` is
 //! `a` and `b`.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use crate::Result;
@@ -21,6 +22,8 @@ pub(crate) struct Area {
     pub(crate) covers: Vec<String>,
     /// Why it is walked for what no area covers; `None` for an area that is not.
     pub(crate) core: Option<String>,
+    /// The servers it starts, by the names its text gives them.
+    servers: BTreeSet<String>,
 }
 
 impl Area {
@@ -31,6 +34,7 @@ impl Area {
             name: name.to_owned(),
             covers: covers.flat_map(each).collect(),
             core: head().find_map(|line| line.strip_prefix("Core:")).map(|why| why.trim().to_owned()),
+            servers: servers(text),
         }
     }
 
@@ -56,6 +60,22 @@ pub(crate) fn read_all(root: &Path, files: &[String]) -> Result<Vec<Area>> {
     }
     areas.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(areas)
+}
+
+/// What is given a name in quotes and an address beside it: `{ name: "e", address: "127.0.0.47" }`, or `at:` as
+/// `furnish` has it. One named as it runs is held by the guard in `tools/walk/team.mjs` alone.
+fn servers(text: &str) -> BTreeSet<String> {
+    let mut found = BTreeSet::new();
+    for object in text.split(['{', '}']) {
+        let given = |key: &str| {
+            object.split(',').find_map(|part| part.trim().strip_prefix(key)?.strip_prefix(':')).map(str::trim)
+        };
+        let name = given("name").and_then(|name| name.strip_prefix('"')?.strip_suffix('"'));
+        if let Some(name) = name.filter(|_| given("address").or_else(|| given("at")).is_some()) {
+            found.insert(name.to_owned());
+        }
+    }
+    found
 }
 
 /// The paths that one written with `{a,b}` stands for.
@@ -97,7 +117,17 @@ pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
 
 fn problems(areas: &[Area], files: &[&String]) -> Vec<String> {
     let mut found = Vec::new();
-    for Area { name, covers, core } in areas {
+    let mut named_by = BTreeMap::new();
+    for Area { name, covers, core, servers } in areas {
+        for server in servers {
+            let first = named_by.entry(server).or_insert(name);
+            if *first != name {
+                found.push(format!(
+                    "{AREAS}{first}.mjs and {AREAS}{name}.mjs both call a server `{server}`: a walk's areas \
+                     share one machine, and a server's folder has its name, so give one of them another"
+                ));
+            }
+        }
         if covers.is_empty() {
             found.push(format!(
                 "{AREAS}{name}.mjs names no path it covers: say it at its top, `// Covers: <path>...` \

@@ -1,7 +1,11 @@
 use std::path::Path;
 
-use super::{Case, Rule, WAYS, after, all_ran, before, bound, copy, far, held, listed, tested, told};
+use super::super::{CASES, RULES};
+use super::{
+    Case, Rule, WAYS, after, all_ran, before, bound, copy, far, held, listed, rust_rules, tested, told,
+};
 use crate::Result;
+use crate::temp_folder::TempFolder;
 
 #[test]
 fn turns_the_failure_into_another_after_each_await() {
@@ -93,16 +97,13 @@ invalid:
 
 #[test]
 fn reads_the_cases_to_refuse_and_what_lets_each_off() {
-    let case = |text: &str, ways: &[&str]| Case {
-        text: text.to_owned(),
+    let case = |code: &str, ways: &[&str]| Case {
+        code: code.to_owned(),
         let_off: ways.iter().map(|way| (*way).to_owned()).collect(),
     };
-    let two = "  - |\n    async fn two() {\n        // Read first.\n\n        b.await?;\n    }\n";
-    let cases = [
-        case("  - fn one() { a.await?; }\n", &[]),
-        case(two, &["bound", "after"]),
-        case("  - 'fn three() {}'\n", &[]),
-    ];
+    let two = "async fn two() {\n    // Read first.\n\n    b.await?;\n}\n";
+    let cases =
+        [case("fn one() { a.await?; }", &[]), case(two, &["bound", "after"]), case("fn three() {}", &[])];
     assert_eq!(listed(TEST, "invalid").unwrap(), cases);
 }
 
@@ -117,23 +118,95 @@ fn letting_a_case_off_names_a_way_and_says_why() {
     }
 }
 
-/// Each is YAML that ast-grep reads: the first two are the review's of #1742.
+/// The first four are YAML that ast-grep reads, two of them the review's of #1742: each was passed over, then refused.
 #[test]
-fn cases_laid_out_another_way_are_refused_and_not_passed_over() {
+fn cases_laid_out_another_way_are_read_and_a_list_without_one_is_refused() {
+    let (f, g) = ("fn f() { a.await?; }", "fn g() {}");
+    for (cases, read) in [
+        ("invalid:\n- fn f() { a.await?; }\n", vec![f]),
+        ("invalid:\n    - fn f() { a.await?; }\n", vec![f]),
+        ("invalid:\n  - fn f() { a.await?; }\n   # Fine.\n  -\n    fn g() {}\n", vec![f, g]),
+        ("invalid: ['fn f() { a.await?; }']\n", vec![f]),
+    ] {
+        let listed: Vec<_> = listed(cases, "invalid").unwrap().into_iter().map(|case| case.code).collect();
+        assert_eq!(listed, read, "{cases}");
+    }
     for (cases, line) in [
-        ("invalid:\n- fn f() { a.await?; }\n", "- fn f()"),
-        ("invalid:\n    - fn f() { a.await?; }\n", "    - fn f()"),
-        ("invalid:\n  - fn f() { a.await?; }\n   # Fine.\n  -\n    fn g() {}\n", "`  -`"),
         ("invalid:\n  # Nothing.\n\n", "no case"),
         ("invalid: []\n", "no case"),
-        ("invalid: ['fn f() { a.await?; }']\n", "no case"),
         ("valid:\n  - fn f() {}\n", "no case"),
+        ("invalid:\n  - fn f() {}\n  - a: b\n", "line 3: a case is a text"),
+        ("invalid:\n  - 'fn f() {}\n", "line "),
     ] {
         let refused = copy(&[rule("some-rule", "", cases)], &WAYS[0]).unwrap_err().to_string();
         assert!(refused.contains("some-rule-test.yml") && refused.contains(line), "{line} in {refused}");
     }
     let after_the_list = format!("{TEST}# Of no list.\nother:\n- one\n");
     assert_eq!(listed(&after_the_list, "invalid").unwrap(), listed(TEST, "invalid").unwrap());
+}
+
+/// Every way to write one case that ast-grep reads, and what the copy has of it.
+#[test]
+fn a_case_is_read_in_any_layout() {
+    let after = |code: &str| code.replace(".await", ".await.map_err(said)");
+    let (line, block) = ("fn f() { a.await?; }", "fn f() {\n    a.await?;\n\n    # b\n}");
+    let lines = "fn f() {\n        a.await?;\n\n        # b\n    }";
+    for (cases, code) in [
+        ("invalid:\n- fn f() { a.await?; }\n".to_owned(), line.to_owned()),
+        ("invalid:\n    - fn f() { a.await?; }\n".to_owned(), line.to_owned()),
+        ("invalid:\n  - fn f() { a.await?; }\n".to_owned(), line.to_owned()),
+        ("invalid:\n  -\n    fn f() { a.await?; }\n".to_owned(), line.to_owned()),
+        ("invalid: ['fn f() { a.await?; }']\n".to_owned(), line.to_owned()),
+        ("\"invalid\": # Why.\n  - \"fn f() { a.await?; }\" # Why.\n".to_owned(), line.to_owned()),
+        (format!("invalid:\n  - |\n    {lines}\n"), format!("{block}\n")),
+        (format!("invalid:\n  - |-\n    {lines}\n\n"), block.to_owned()),
+        (format!("invalid:\n  - |+\n    {lines}\n\n"), format!("{block}\n\n")),
+        (format!("invalid:\n  - |2\n    {lines}\n"), format!("{block}\n")),
+        ("invalid:\n  - >\n    fn f()\n    { a.await?; }\n".to_owned(), format!("{line}\n")),
+    ] {
+        let copy = copy(&[rule("some-rule", "", &cases)], &WAYS[0]).unwrap();
+        let written = std::fs::read_to_string(copy.join("tests/some-rule-test.yml")).unwrap();
+        let code = serde_json::to_string(&after(&code)).unwrap();
+        assert_eq!(written, format!("id: some-rule\nvalid: []\ninvalid:\n  - {code}\n"), "{cases}");
+    }
+}
+
+#[test]
+fn a_case_is_let_off_above_it_and_at_the_end_of_the_line_it_begins_on() {
+    for (case, let_off) in [
+        ("  # Let off \"after\": why\n  - a.await?", true),
+        ("  - a.await? # Let off \"after\": why", true),
+        ("  - |  # Let off \"after\": why\n    a.await?", true),
+        ("  - # Let off \"after\": why\n    a.await?", true),
+        ("  - |\n    # Let off \"after\": why\n    a.await?", false),
+        ("  - '# Let off \"after\": why\n\n    a.await?'", false),
+        ("  - a.await?\n  # Let off \"before\": of the next.\n  - b.await?", false),
+        ("  - 'a.await?\n    ' # Let off \"after\": why", false),
+    ] {
+        let copy = copy(&[rule("some-rule", "", &format!("invalid:\n{case}\n"))], &WAYS[0]).unwrap();
+        let written = std::fs::read_to_string(copy.join("tests/some-rule-test.yml")).unwrap();
+        assert_eq!(written.contains("\ninvalid: []\n"), let_off, "{case}\n{written}");
+    }
+}
+
+/// `language: rs` and `"Rust"` were not taken for Rust (#1765), and such a rule was asked nothing.
+#[test]
+fn a_rule_for_rust_is_asked_however_it_names_the_language() {
+    let root = TempFolder::new("spellings-test");
+    let names = ["Rust", "rust", "rs", "\"Rust\"", "'rs'", "rs # Why.", "Python", "\"TypeScript\" # Rust"];
+    for folder in [RULES, CASES] {
+        std::fs::create_dir_all(root.join(folder)).unwrap();
+    }
+    for (at, name) in names.iter().enumerate() {
+        let text = format!("id: rule-{at}\nlanguage: {name}\n");
+        std::fs::write(root.join(format!("{RULES}/rule-{at}.yml")), text).unwrap();
+        let cases = format!("id: rule-{at}\ninvalid:\n  - a.await?\n");
+        std::fs::write(root.join(format!("{CASES}/rule-{at}-test.yml")), cases).unwrap();
+    }
+    let copy = copy(&rust_rules(&root).unwrap(), &WAYS[0]).unwrap();
+    let asked: Vec<_> =
+        (0..names.len()).map(|at| copy.join(format!("tests/rule-{at}-test.yml")).is_file()).collect();
+    assert_eq!(asked, [true, true, true, true, true, true, false, false]);
 }
 
 fn rule(name: &str, text: &str, cases: &str) -> Rule {
@@ -151,9 +224,9 @@ fn a_case_let_off_has_to_pass_and_one_as_it_was_is_left_out() {
     let said = cases_in(after);
     let (valid, invalid) = said.split_once("invalid:").unwrap();
     assert!(valid.contains("fn two()") && valid.contains("b.await.map_err(said)?"), "{said}");
-    assert_eq!(invalid, "\n  - fn one() { a.await.map_err(said)?; }\n");
+    assert_eq!(invalid, "\n  - \"fn one() { a.await.map_err(said)?; }\"\n");
     let said = cases_in(before);
-    assert!(said.starts_with("id: some-rule\nvalid: []\ninvalid:\n  - fn one()"), "{said}");
+    assert!(said.starts_with("id: some-rule\nvalid: []\ninvalid:\n  - \"fn one()"), "{said}");
     assert!(said.contains("b.map_err(said).await?") && !said.contains("three"), "{said}");
     let refused = copy(&[rule("some-rule", "", TEST)], bound).unwrap_err().to_string();
     assert!(

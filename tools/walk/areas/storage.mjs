@@ -218,7 +218,7 @@ await step("a removed preview's build and caches leave the bucket at the control
 });
 let e;
 await step("a server is not drained while the bucket lacks the build of an app from a folder, and says so; once the bucket holds it, the app moves", async () => {
-  e = await server(zoe, { name: "e", address: "127.0.0.47" });
+  e = await server(zoe, { name: "sto", address: "127.0.0.47" });
   const project = (await zoe.weft("--json projects get sleeve", { code: 0 })).json().id;
   // As before its server has sent it, which it does within minutes once a bucket is connected.
   const [build] = await until("the folder's build in the bucket", async () => { const all = await keys(`weft/images/${project}/`); return all.length > 0 && all; }, { timeout: 60_000 });

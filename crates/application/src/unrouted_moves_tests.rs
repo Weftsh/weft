@@ -238,6 +238,85 @@ fn an_app_taken_down_waits_while_the_bucket_cannot_be_asked() {
     assert_eq!(apps.world.where_is("docs"), docs.to.to_string());
 }
 
+/// docs is taken down and leaves srv_1, and nothing was deployed of blog, which leaves srv_3.
+fn two_to_carry() -> (Apps, Move, Move) {
+    let apps = live();
+    let docs = apps.world.drain("srv_1").unwrap().moving.unwrap();
+    apps.take_down("docs");
+    apps.world.connected("srv_4", 2048);
+    apps.world.runs("blog", "srv_3");
+    let (id, project) = (MoveId::parse("mov_z_blog").unwrap(), ProjectId::parse("blog").unwrap());
+    let blog = Move { id, project, from: server("srv_3"), to: server("srv_4"), ..docs.clone() };
+    assert!(block_on(apps.world.servers.book(blog.clone())).unwrap());
+    (apps, docs, blog)
+}
+
+/// As a row a newer release wrote does not read back to this one: docs waits for it, and blog does not.
+#[test]
+fn an_app_whose_production_does_not_read_back_waits_and_the_next_is_carried_on() {
+    let (apps, docs, blog) = two_to_carry();
+    apps.world.deployments.unread_alias(&docs.project, true);
+    assert!(apps.turn(), "the turn goes on to its end");
+    assert_eq!((apps.world.phase(&blog.id), apps.world.where_is("blog")), (MovePhase::Done, "srv_4".into()));
+    let said = apps.world.log();
+    assert!(!apps.turn(), "nothing is guessed of docs");
+    assert_eq!((apps.world.phase(&docs.id), apps.world.where_is("docs")), (docs.phase, "srv_1".into()));
+    assert_eq!((apps.world.standing("srv_1"), apps.world.log()), (Standing::Draining, said));
+    apps.world.deployments.unread_alias(&docs.project, false);
+    assert!(apps.turn());
+    assert_eq!(apps.world.where_is("docs"), docs.to.to_string());
+}
+
+/// The previews go by their branches alone, so what production serves keeps none of them waiting.
+#[test]
+fn the_previews_of_an_app_whose_production_does_not_read_back_are_carried_on() {
+    let (apps, docs, blog) = two_to_carry();
+    let previews = Move {
+        id: MoveId::parse("mov_z_previews").unwrap(),
+        project: docs.project.clone(),
+        environment: EnvTarget::Preview,
+        from: server("srv_5"),
+        to: server("srv_6"),
+        memory_mb: 256,
+        ..blog
+    };
+    for id in ["srv_5", "srv_6"] {
+        apps.world.connected(id, 2048);
+        let previews = weft_domain::ServerLabel::parse_set("preview").unwrap();
+        block_on(apps.world.servers.label(&apps.world.team, &server(id), previews)).unwrap();
+    }
+    let placement = Placement {
+        project: docs.project.clone(),
+        environment: EnvTarget::Preview,
+        server: previews.from.clone(),
+        memory_mb: 256,
+        placed_at: apps.world.clock.now(),
+    };
+    block_on(apps.world.servers.place(placement)).unwrap();
+    assert!(block_on(apps.world.servers.book(previews.clone())).unwrap());
+    apps.world.deployments.unread_alias(&docs.project, true);
+    assert!(apps.turn());
+    assert_eq!([&previews.id, &docs.id].map(|id| apps.world.phase(id)), [MovePhase::Done, docs.phase]);
+}
+
+#[test]
+fn a_store_that_does_not_answer_fails_the_turn_and_carries_nothing() {
+    let (apps, docs, blog) = two_to_carry();
+    // The look at them all is answered, and then docs's own deployments.
+    for reads in [0, 5] {
+        match reads {
+            0 => apps.world.deployments.fail_reads(true),
+            reads => apps.world.deployments.fail_reads_after(reads),
+        }
+        let unrouted =
+            Unrouted { deployments: &apps.world.deployments, abuse: &apps.abuse, bucket: &apps.world.bucket };
+        let failed = block_on(apps.world.moving().carry_unrouted(unrouted)).unwrap_err().to_string();
+        assert!(failed.contains("the connection was lost"), "{reads}: {failed}");
+        assert_eq!([&docs, &blog].map(|m| apps.world.phase(&m.id)), [docs.phase, blog.phase], "{reads}");
+        apps.world.deployments.fail_reads(false);
+    }
+}
+
 #[test]
 fn a_move_whose_target_never_runs_the_app_goes_on_after_a_quarter_of_an_hour() {
     let apps = live();
