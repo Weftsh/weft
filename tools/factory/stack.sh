@@ -16,6 +16,9 @@ WEFT_E2E_SRV_A=0 it starts no agent and no router, for a flow that starts its ow
 plane answers. The agent says it has 65536 MB, so a walk never fills it, and a new project goes to the server with the
 most free memory. To try a full server, or a second one that new projects should land on and that says more (8192, for
 example), WEFT_E2E_MEMORY_MB=2048.
+WEFT_E2E_PROFILE=release, or another profile of Cargo.toml's, builds the programs with that. WEFT_E2E_PROFILE=<folder>, any
+other name, builds none: it starts the weft, weft-control-plane, weft-agent and weft-router that are in target/<folder>, of
+a release or of another commit, as they are. The dashboard is this checkout's all the same.
 Once built, the stack gets 180 seconds to start and answer (WEFT_STACK_WAIT=<seconds> gives it another limit).
 The last line says what happened and what to do next. Exit code 0: it is up, or down. 1: it failed, and the end of the
 log that says why stands above. 2: it could not begin, and changed nothing.
@@ -39,9 +42,13 @@ esac
 [ "$(uname -s)" = Linux ] || refuse "the stack runs on Linux alone, and this is $(uname -s). Next: run it on a Linux machine"
 limit=${WEFT_STACK_WAIT:-180}
 [[ $limit =~ ^[1-9][0-9]*$ ]] || refuse "WEFT_STACK_WAIT is a number of seconds, not \`$limit\`"
+profile=${WEFT_E2E_PROFILE:-debug}
+# What runs from deeper, or from a name of two words, neither `running` below nor down.sh would find to stop.
+[[ $profile != *[/[:space:]]* ]] || refuse "WEFT_E2E_PROFILE is the name of one folder in target/, without a / or a space, not \`$profile\`"
 # srv_a, the server up.sh starts unless told not to.
 srv_a=1; [ "${WEFT_E2E_SRV_A:-1}" != 0 ] || srv_a=0
-me="$([ $srv_a = 1 ] || echo 'WEFT_E2E_SRV_A=0 ')bash $(realpath "$0")"
+builds="$([ $srv_a = 1 ] || echo 'WEFT_E2E_SRV_A=0 ')bash $(realpath "$0")"
+me="$([ "$profile" = debug ] || printf 'WEFT_E2E_PROFILE=%q ' "$profile")$builds"
 root=$(git rev-parse --show-toplevel 2>/dev/null) && cd "$root" && [ -f tools/e2e/up.sh ] && [ -f tools/lib/e2e-stop.sh ] ||
   refuse "this is no checkout of Weft. Next: cd into one, and run it again"
 [ "$(id -u)" = 0 ] || refuse "Postgres and the agent's containers take root. Next: sudo $me $*"
@@ -49,7 +56,15 @@ for tool in cargo node pnpm python3 curl openssl pgrep flock; do
   type -P "$tool" >/dev/null || refuse "$tool is not installed. Next: install it, and run it again"
 done
 E=$(realpath -m "${WEFT_E2E:-/tmp/weft-e2e}"); export WEFT_E2E=$E
-profile=${WEFT_E2E_PROFILE:-debug}
+# A profile of cargo's is built. Any other name is a folder of programs made before, as to every script in tools/e2e/.
+made_before=0
+[ "$profile" = debug ] || [ "$profile" = release ] || grep -qxF "[profile.$profile]" Cargo.toml || made_before=1
+if [ $made_before = 1 ] && [ "$1" = up ]; then
+  for program in weft weft-control-plane weft-agent weft-router; do
+    [ -f "target/$profile/$program" ] && [ -x "target/$profile/$program" ] ||
+      refuse "there is no program $program in $root/target/$profile, and WEFT_E2E_PROFILE=$profile is no profile of Cargo.toml's to build it with. Next: put weft, weft-control-plane, weft-agent and weft-router there, or unset WEFT_E2E_PROFILE and, in a \`git worktree\` of the commit they are of, run \`$builds up --keep-data\`"
+  done
+fi
 # Where up.sh keeps Postgres is up.sh's to say: another place here would have it remove a database that was to be kept.
 PG=$(sed -n 's/^PG=\(\/[^ ]*\)$/\1/p' tools/e2e/up.sh)
 [ -n "$PG" ] || refuse "tools/e2e/up.sh no longer says where Postgres is on a line \`PG=/...\`. Next: put that right in stack.sh"
@@ -124,8 +139,9 @@ if [ -z "$tree" ]; then
 elif [ $keep = 0 ]; then
   [ $srv_a = 1 ] || ! runs agent ||
     refuse "the stack of $tree is up with an agent, and WEFT_E2E_SRV_A=0 asks for none. Next: \`$me up --keep-data\` to start it again without, on its data, or \`$me down\` and then \`$me up\` to start on an empty database"
+  asked_for="what this checkout holds now"; [ $made_before = 0 ] || asked_for="those in $root/target/$profile"
   whole 0 && {
-    echo "Already up, and nothing changed: the programs of $tree, as they were when it started. To run what this checkout holds now: \`$me up --keep-data\`, or \`$me down\` and then \`$me up\`. To use it as it is: dashboard $API. Next: $(environment "$tree" "${bin##*/}")"
+    echo "Already up, and nothing changed: the programs in $bin, as they were when it started. To run ${asked_for}: \`$me up --keep-data\`, or \`$me down\` and then \`$me up\`. To use it as it is: dashboard $API. Next: $(environment "$tree" "${bin##*/}")"
     exit 0
   }
   refuse "the stack of $tree is only partly up. Next: \`$me up --keep-data\` to start it again on its data, or \`$me down\` and then \`$me up\` to start on an empty database"
@@ -158,11 +174,13 @@ trap 'echo "Failed: it was stopped from outside. Next: run it again"; exit 1' IN
 
 missing=()
 for package in "${APT[@]}"; do installed "$package" || missing+=("$package"); done
-echo "Building $(git log -1 --format=%h 2>/dev/null) in $root${missing[*]:+, and installing ${missing[*]}}"
+what=; [ $made_before = 0 ] || what=", its dashboard alone, for the programs in target/$profile as they are"
+echo "Building $(git log -1 --format=%h 2>/dev/null) in $root$what${missing[*]:+, and installing ${missing[*]}}"
 # A source of apt's that does not answer is no reason to stop: the packages may come from another.
 [ ${#missing[@]} = 0 ] ||
   start packages "export DEBIAN_FRONTEND=noninteractive; apt-get update -qq; apt-get -o DPkg::Lock::Timeout=300 install -y -qq ${missing[*]}"
-start programs "CARGO_TERM_COLOR=never CARGO_TARGET_DIR=target cargo build --profile ${profile/#debug/dev} -p weft-control-plane -p weft-agent -p weft-router -p weft-cli"
+[ $made_before = 1 ] ||
+  start programs "CARGO_TERM_COLOR=never CARGO_TARGET_DIR=target cargo build --profile ${profile/#debug/dev} -p weft-control-plane -p weft-agent -p weft-router -p weft-cli"
 start dashboard "CI=true pnpm --dir web install --frozen-lockfile && NO_COLOR=1 pnpm --dir web/dashboard build"
 while [ ${#job[@]} -gt 0 ]; do
   pid=; wait -n -p pid "${!job[@]}"; status=$?
