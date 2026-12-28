@@ -147,6 +147,7 @@ pub(super) async fn start(world: &Weft, kit: Kit) -> Started {
     let agent = Agent::new(config, kit.source, Box::new(super::smoke::Chrome), runtime)
         .with_clock(Arc::clone(&clock));
     let agent = super::equipped::equipped(world, agent, data.path());
+    data.wait_for(agent.threads_beside());
     agent.listen().unwrap();
     // It reports how busy each app is, as the router's own loop does every second (decision 0035), and as that loop
     // does, off the threads that answer requests: written on one of them, a write stalled on a busy disk held one of the

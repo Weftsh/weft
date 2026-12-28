@@ -1,0 +1,33 @@
+id: thread-started-and-let-go
+language: rust
+severity: error
+message: A thread of the agent's is started and nothing can wait for it.
+note: |
+  A build on its way to the team's bucket was noted to send again after its scenario had ended, and the note made the
+  server's folder anew: nothing knew that its thread still ran. Start it with `self.beside.start(..)`
+  (bins/agent/src/beside.rs), or give its handle back to who called.
+files:
+  - bins/agent/src/**/*.rs
+ignores:
+  - "**/*_tests.rs"
+rule:
+  any:
+    - pattern: std::thread::spawn($BODY)
+    - pattern: thread::spawn($BODY)
+    - pattern: spawn($BODY)
+  # Its handle dropped: a statement by itself, `drop(..)`, or bound to `_`.
+  inside:
+    any:
+      - kind: expression_statement
+        regex: ';$'
+      - kind: let_declaration
+        has: { field: pattern, regex: '^_$' }
+      - kind: arguments
+        inside: { kind: call_expression, has: { field: function, regex: '^(std::mem::|mem::)?drop$' } }
+  not:
+    inside:
+      stopBy: end
+      kind: mod_item
+      follows:
+        kind: attribute_item
+        regex: ^#\[cfg\(test\)\]$
