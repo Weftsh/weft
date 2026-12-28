@@ -203,14 +203,10 @@ where
                 changed |= self.start_unreported(moving).await?;
             } else if moving.led_at.is_some() && moving.names_at.is_none() && !names_published {
                 self.servers.names_moved(&moving.id, moving.changed_at).await?; // conditional-write-dropped: already stamped, or the move ended; a later turn reads again
-            } else if moving.window_over(now)
-                && self.servers.advance(&moving.id, MoveEvent::End, now, None).await?
-            {
-                changed = true;
+            } else if moving.window_over(now) {
                 let app = self.app(&moving.project, moving.environment).await?;
-                let what = moved(&app, moving);
-                self.log(moving.cause.as_str(), what, "it runs there, and the names point there".to_owned())
-                    .await?;
+                let why = "it runs there, and the names point there".to_owned();
+                changed |= self.advance_telling(moving, MoveEvent::End, moved(&app, moving), why).await?;
             }
         }
         changed |= self.step_spreads(names_published, &records, now).await?;
@@ -253,18 +249,26 @@ where
     /// was leaving runs it again and takes apps again. Draining it again tries once more. One for memory is part of none:
     /// a drain that began meanwhile goes on, as a person's does when a move of the autoscaler's is cancelled.
     pub(crate) async fn cancel(&self, moving: &Move, why: &str) -> Result<bool, MoveError> {
-        if !self.servers.advance(&moving.id, MoveEvent::Cancel, self.clock.now(), Some(why)).await? {
-            return Ok(false);
-        }
-        // A move off a busy server (decision 0093) left it taking apps: only a drain's stops.
-        let autoscaler = moving.cause == MoveCause::Autoscaler;
-        let stopped = moving.cause != MoveCause::Memory
-            && self.servers.stand(&moving.from, Standing::Draining, Standing::Active, autoscaler).await?;
         let app = self.app(&moving.project, moving.environment).await?;
         let what = format!("stopped moving {app} to {}: it stays on {}", moving.to, moving.from);
-        let why = if stopped { format!("{why}; {} takes apps again", moving.from) } else { why.to_owned() };
-        self.log(moving.cause.as_str(), what, why).await?;
-        Ok(true)
+        let by = moving.cause.as_str();
+        let frees = self.word(by, what.clone(), format!("{why}; {} takes apps again", moving.from));
+        let stays = self.word(by, what, why.to_owned());
+        let (log, now) = (self.activity, self.clock.now());
+        Ok(self.servers.cancel_telling(log, &moving.id, now, Some(why), &frees, &stays).await?)
+    }
+
+    /// Takes `moving` a step on, and says so in the same step (`specs/tla/StepTold.tla`): whether it could.
+    pub(crate) async fn advance_telling(
+        &self,
+        moving: &Move,
+        event: MoveEvent,
+        what: String,
+        why: String,
+    ) -> Result<bool, MoveError> {
+        let word = self.word(moving.cause.as_str(), what, why);
+        let (log, now) = (self.activity, self.clock.now());
+        Ok(self.servers.advance_telling(log, &moving.id, event, now, None, &word).await?)
     }
 
     /// Who drains `server`, as recorded when the drain began. Where an older control plane began it, nothing was: the

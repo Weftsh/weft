@@ -48,6 +48,15 @@ step is not taken, and is due still for the next pass, which reads it. The same 
 `of_two_control_planes_failing_over_at_once_one_alone_tells` in `weft_testkit::tells_of_moves_contract`.
 `ServerFailover` writes its log in the step of the failover already.
 
+A move that ends, and one that has not started in time, go on by `advance_telling`. One that is called off
+(`cancel_telling`) takes the server it was leaving along where its drain stops with it: two things of this model that go by
+one step, told by one entry. The caller brings one entry for each way the step can come out, and the store writes the one
+that holds, so none says that a server takes apps again which does not. Whose drain stops is `WhoDrains`'s. The same two
+versions are held off by `a_cancel_has_its_entry_and_its_drained_server_back_right_after_it`,
+`leaves_the_move_and_its_server_when_a_cancels_word_cannot_be_written`,
+`a_cancel_that_is_not_taken_writes_nothing_and_frees_no_server` and `of_two_callers_at_once_one_alone_cancels_and_tells` in
+`weft_testkit::tells_of_moves_contract`.
+
 A failover drops all the spreads on a server in one step, each of them a thing of this model that goes with one entry. One
 the control plane has no word for stays, due still, for the next pass to read and take. The same two versions are held
 off by `each_spread_dropped_has_its_entry_right_after_it`, `every_spread_stays_when_the_word_of_one_cannot_be_written`,

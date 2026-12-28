@@ -3,7 +3,7 @@
 
 use std::sync::atomic::Ordering;
 
-use weft_domain::{EnvTarget, MoveEvent, MoveId, SpreadPhase, Standing, Timestamp, without_nul};
+use weft_domain::{EnvTarget, MoveCause, MoveEvent, MoveId, SpreadPhase, Standing, Timestamp, without_nul};
 use weft_ports::{FailedApp, ServerStoreError, TellsOfMoves, Word};
 
 use crate::room::{fits, taken};
@@ -48,6 +48,37 @@ impl MemoryServers {
         if event == MoveEvent::Cancel {
             moving.why = why.map(without_nul);
         }
+        Ok(true)
+    }
+
+    /// `TellsOfMoves::cancel_telling`, its word written as `step` writes it.
+    fn called_off(
+        &self,
+        id: &MoveId,
+        now: Timestamp,
+        why: Option<&str>,
+        (activity, frees, stays): (&MemoryActivity, &Word, &Word),
+    ) -> Result<bool, ServerStoreError> {
+        let mut servers = lock(&self.0);
+        let mut moves = lock(&self.3);
+        let mut drained_by = lock(&self.22);
+        let Some(moving) = moves.get_mut(id) else { return Ok(false) };
+        let Some(next) = moving.phase.after(MoveEvent::Cancel) else { return Ok(false) };
+        let stops = match moving.cause {
+            MoveCause::Memory => false,
+            MoveCause::Autoscaler => drained_by.get(&moving.from) != Some(&MoveCause::Drain),
+            MoveCause::Drain => true,
+        };
+        let freed = servers.get_mut(&moving.from).filter(|s| stops && s.standing == Standing::Draining);
+        let word = if freed.is_some() { frees } else { stays };
+        activity.say(word).map_err(ServerStoreError::Unavailable)?;
+        if let Some(server) = freed {
+            server.standing = Standing::Active;
+            drained_by.remove(&moving.from);
+        }
+        moving.phase = next;
+        moving.changed_at = now;
+        moving.why = why.map(without_nul);
         Ok(true)
     }
 
@@ -138,6 +169,18 @@ impl TellsOfMoves<MemoryActivity> for MemoryServers {
         word: &Word,
     ) -> Result<bool, ServerStoreError> {
         self.step(id, event, now, why, Some((activity, word)))
+    }
+
+    async fn cancel_telling(
+        &self,
+        activity: &MemoryActivity,
+        id: &MoveId,
+        now: Timestamp,
+        why: Option<&str>,
+        frees: &Word,
+        stays: &Word,
+    ) -> Result<bool, ServerStoreError> {
+        self.called_off(id, now, why, (activity, frees, stays))
     }
 
     async fn lead_telling(
