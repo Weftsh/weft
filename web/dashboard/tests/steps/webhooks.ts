@@ -22,6 +22,9 @@ When("I add the webhook {string} for {string}", async ({ page }, url: string, ev
     await form.getByRole("checkbox", { name: event.trim() }).check();
   }
   await form.getByRole("button", { name: "Add endpoint" }).click();
+  // As a person, it waits for the page's answer: the form closes once the API has the endpoint. A step after it that
+  // adds another would begin in this form, and lose it as it closes.
+  await expect(form).toHaveCount(0);
 });
 
 Then("I see a signing secret shown once", async ({ page }) => {
@@ -64,7 +67,11 @@ Given("every delivery failed, saying {string}", async ({ page }, reason: string)
 Given("the webhook {string} left an event out {int} hours ago", async ({ page }, url: string, hours: number) => {
   const left_out_at = Date.now() - hours * 3_600_000;
   await page.route(/\/v1\/hooks$/, async (route) => {
-    if (route.request().method() !== "GET") return route.fallback();
+    if (route.request().method() !== "GET") {
+      // An add is answered later than a next step takes to begin: one that did not wait for it would lose its form.
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      return route.fallback();
+    }
     const response = await route.fetch();
     // Asked before anybody has signed in, it is refused.
     if (!response.ok()) return route.fulfill({ response });
