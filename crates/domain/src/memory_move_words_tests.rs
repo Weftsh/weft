@@ -203,13 +203,29 @@ fn an_app_too_large_for_the_servers_weft_makes_says_so_with_their_size() {
                       pick a larger size";
     let previews = "shop's previews need 2048 MB, and the servers Weft makes in this account have 2047 MB: lower their \
                     memory, or pick a larger size";
-    for why in for_want_of_a_server() {
+    for why in for_want_of_a_server().into_iter().filter(|why| !matches!(why, Stays::OlderAgents(_))) {
         for (environment, words) in [(EnvTarget::Production, production), (EnvTarget::Preview, previews)] {
             assert_eq!(short(environment).said(&stays(why.clone()), None, REPORTED), words, "{why:?}");
         }
         let listed = Some(NewServerMemory::Listed(2047));
         let said = short(EnvTarget::Production).said(&stays(why), None, listed);
         assert_eq!(said, production.replace("have 2047", "have about 2047"));
+    }
+}
+
+/// A server the team has holds it once its agent is updated, however small the ones are that Weft makes.
+#[test]
+fn an_app_that_only_an_older_agent_keeps_away_is_told_to_update_it_whatever_a_new_server_has() {
+    let production = "shop needs 2048 MB, and the only server with that much free, srv_3, has an agent from before an \
+                      app could have its own memory: update that agent, lower shop's memory, or connect a server";
+    let previews = "shop's previews need 2048 MB, and the only server with that much free, srv_3, has an agent from \
+                    before an app could have its own memory: update that agent, lower the memory of shop's previews, \
+                    or connect a server";
+    let older = stays(Stays::OlderAgents(ids(&["srv_3"])));
+    for new in [None, REPORTED, Some(NewServerMemory::Listed(2047))] {
+        for (environment, words) in [(EnvTarget::Production, production), (EnvTarget::Preview, previews)] {
+            assert_eq!(short(environment).said(&older, None, new), words, "{new:?}");
+        }
     }
 }
 

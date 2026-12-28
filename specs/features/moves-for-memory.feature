@@ -50,6 +50,18 @@ Feature: An app that needs more memory than its server has moves to one that has
     And Weft takes its moves a step
     Then `weft servers list` says "moving shop from srv_1 to srv_2: srv_2 is getting its build" under srv_1 and srv_2
 
+  Scenario: An app that such a server would hold is told to update its agent, however small the servers Weft makes are
+    Given srv_1 with 1024 MB runs shop's production
+    And I ran `weft clouds connect hetzner --region fsn1 --max-servers 3` with the hetzner token "provider-token"
+    And I ran `weft servers create hetzner`
+    And the server Weft made with 3900 MB calls in, its agent one that takes an app's memory
+    And srv_2 with 16384 MB calls in, its agent from before an app's memory
+    And shop's production is set to 8192 MB
+    When I run `weft deploy shop --dry-run`
+    Then it prints "shop needs 8192 MB, and the only server with that much free, srv_2, has an agent from before an app could have its own memory: update that agent, lower shop's memory, or connect a server"
+    Given I ran `weft deploy shop`
+    Then `weft deployments list shop` says "shop needs 8192 MB, and the only server with that much free, srv_2, has an agent from before an app could have its own memory: update that agent, lower shop's memory, or connect a server"
+
   Scenario: A production whose custom domain is an A record stays, until the domain is gone
     Given srv_1 with 1024 MB runs shop's production
     And srv_2 with 4096 MB is connected
