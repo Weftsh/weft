@@ -10,11 +10,12 @@ use weft_ports::AppKeyStore;
 use weft_ports::{
     ActivityStore, AlertStore, AllowanceStore, AppStateStore, BackgroundJobStore, BillingStore, BucketPasses,
     BypassStore, ChallengeStore, Clock, CloudStore, DeletedBranches, DeploymentStore, DiskWriteStore,
-    DomainStore, EdgeStore, EnvStore, HygieneStore, IdempotencyStore, Ids, InstallKeyStore, InvitationStore,
-    JobQueue, KeyedRevisions, KeyedServers, LogStore, MarketplaceStore, MetricStore, MoveStore, NetworkStore,
+    EdgeStore, EnvStore, HygieneStore, IdempotencyStore, Ids, InstallKeyStore, InvitationStore, JobQueue,
+    KeyedRevisions, KeyedServers, LogStore, MarketplaceStore, MetricStore, MoveStore, NetworkStore,
     ProjectStore, PublishedNameStore, ReferralStore, SealedValues, Sealer, ServerStore, ShareLinkStore,
-    SpreadStore, SshInstallStore, StorageStore, StripeEventStore, TellsOfMoves, TellsOfRollout,
-    TellsOfServers, TellsOfSpreads, TellsOfTakedowns, TellsOfUptime, UploadStore, WebhookStore,
+    SpreadStore, SshInstallStore, StorageStore, StripeEventStore, TellsOfDomains, TellsOfMoves,
+    TellsOfRollout, TellsOfServers, TellsOfSpreads, TellsOfTakedowns, TellsOfUptime, UploadStore,
+    WebhookStore,
 };
 
 pub trait Stores:
@@ -51,7 +52,7 @@ pub trait Stores:
         + 'static;
     type Env: EnvStore + SealedValues + 'static;
     type Logs: LogStore + 'static;
-    type Domains: DomainStore + 'static;
+    type Domains: TellsOfDomains<Self::Activity> + 'static;
     type Bypass: BypassStore + 'static;
     type Accounts: InvitationStore + 'static;
     type Clouds: CloudStore + SealedValues + 'static;

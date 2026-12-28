@@ -35,6 +35,13 @@ off by `each_spread_dropped_has_its_entry_right_after_it`, `every_spread_stays_w
 `a_spread_with_no_word_stays_and_the_word_of_one_that_is_gone_is_not_written` and
 `of_two_control_planes_dropping_at_once_one_alone_tells` in `weft_testkit::tells_of_spreads_contract`.
 
+A custom domain that moves to the team that proved it its own (decision 0182) is one more such step
+(`TellsOfDomains::move_to_telling` in `crates/ports/src/tells_of_domains.rs`), judged against the project that holds it
+as it moves, with one entry for the team it leaves, or none where that project no longer exists. Who gets the domain is
+`DomainProof`'s. The same two versions are held off by `a_domain_that_moves_has_its_entry_right_after_it`,
+`a_domain_stays_where_it_was_when_the_word_cannot_be_written`, `a_domain_that_does_not_move_writes_nothing` and
+`of_two_teams_at_once_one_alone_gets_the_domain_and_one_entry_is_written` in `weft_testkit::tells_of_domains_contract`.
+
 What it does not claim: when a step is due and what its entry says, which are its caller's, and what a move's steps are,
 which is `Moves`'s, or a spread's, which is `Spreads`'s. A thing never comes back to a place it left, as a move does not;
 a server that goes offline again is `ServerOffline`'s. An entry no store can ever write is not modelled: it would hold its

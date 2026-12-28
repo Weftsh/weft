@@ -1,6 +1,6 @@
 use sqlx::{Postgres, Transaction};
 use weft_domain::{CustomDomain, MOST_DOMAINS, ProjectId};
-use weft_ports::{DomainStore, DomainStoreError};
+use weft_ports::{DomainStore, DomainStoreError, TellsOfDomains, Word};
 
 use crate::{PgStores, corrupt, is_unique_violation, readable};
 
@@ -34,6 +34,37 @@ impl PgStores {
             .await
             .map_err(unavailable)?;
         Ok(tx)
+    }
+
+    /// `DomainStore::move_to`, with `word`, if there is one, in the same step.
+    async fn moved(
+        &self,
+        name: &CustomDomain,
+        from: &ProjectId,
+        to: &ProjectId,
+        word: Option<&Word>,
+    ) -> Result<bool, DomainStoreError> {
+        // One statement: the row moves only while `from` holds it, so of two moves from one holder, one moves it.
+        let mut tx = self.taking_a_domain(to).await?;
+        let done = sqlx::query("UPDATE domains SET project = $3 WHERE domain = $1 AND project = $2")
+            .bind(name.as_str())
+            .bind(from.as_str())
+            .bind(to.as_str())
+            .execute(&mut *tx)
+            .await
+            .map_err(unavailable)?;
+        if done.rows_affected() == 0 {
+            tx.rollback().await.map_err(unavailable)?;
+            return Ok(false);
+        }
+        if let Some(word) = word
+            && let Err(error) = crate::tells::say(&mut tx, word).await
+        {
+            // Asked for, not left to the drop: the domain's row is locked until it is done.
+            tx.rollback().await.map_err(unavailable)?;
+            return Err(unavailable(error));
+        }
+        within_the_most(tx, to).await.map(|()| true)
     }
 }
 
@@ -94,20 +125,7 @@ impl DomainStore for PgStores {
         from: &ProjectId,
         to: &ProjectId,
     ) -> Result<bool, DomainStoreError> {
-        // One statement: the row moves only while `from` holds it, so of two moves from one holder, one moves it.
-        let mut tx = self.taking_a_domain(to).await?;
-        let done = sqlx::query("UPDATE domains SET project = $3 WHERE domain = $1 AND project = $2")
-            .bind(name.as_str())
-            .bind(from.as_str())
-            .bind(to.as_str())
-            .execute(&mut *tx)
-            .await
-            .map_err(unavailable)?;
-        if done.rows_affected() == 0 {
-            tx.rollback().await.map_err(unavailable)?;
-            return Ok(false);
-        }
-        within_the_most(tx, to).await.map(|()| true)
+        self.moved(name, from, to, None).await
     }
 
     async fn holder(&self, name: &CustomDomain) -> Result<Option<ProjectId>, DomainStoreError> {
@@ -150,5 +168,20 @@ impl DomainStore for PgStores {
                 .await
                 .map_err(unavailable)?;
         Ok(readable(rows, owned))
+    }
+}
+
+/// In one transaction (`specs/tla/StepTold.tla`): a write that fails, or a control plane that stops, leaves neither the
+/// move nor the word.
+impl TellsOfDomains<PgStores> for PgStores {
+    async fn move_to_telling(
+        &self,
+        _: &PgStores,
+        name: &CustomDomain,
+        from: &ProjectId,
+        to: &ProjectId,
+        word: Option<&Word>,
+    ) -> Result<bool, DomainStoreError> {
+        self.moved(name, from, to, word).await
     }
 }
