@@ -323,6 +323,15 @@ fn runs_the_contracts_tests_when_the_site_marketplace_catalog_changes() {
 }
 
 #[test]
+fn runs_the_commands_tests_when_the_site_s_list_of_servers_changes() {
+    let mut packages = workspace();
+    packages.push(package("weft-cli", "bins/cli", &[]));
+    let plan = plan_for(&files(&["web/site/src/data/servers-list.txt"]), &packages);
+    assert_eq!(plan.rust, crates(&["weft-cli"]), "a test holds the site's list to the command");
+    assert!(plan.site.is_some());
+}
+
+#[test]
 fn runs_the_features_when_the_app_sdks_sources_change() {
     let mut packages = workspace();
     packages.push(package("weft-features", "crates/features", &[]));

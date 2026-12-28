@@ -384,6 +384,9 @@ pub fn run_at(
 mod tests;
 
 #[cfg(test)]
+#[path = "site_captures_tests.rs"]
+mod site_captures_tests;
+#[cfg(test)]
 #[path = "site_tools_tests.rs"]
 mod site_tools_tests;
 #[cfg(test)]

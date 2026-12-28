@@ -30,7 +30,7 @@ const { columns } = HYGIENE;
         </div>
         <p class="price-line">{NO_CARD}</p>
       </div>
-      <Transcript title={HYGIENE.terminalTitle} captured={servers} without="LAST SEEN" marked={/hygiene .+/} />
+      <Transcript title={HYGIENE.terminalTitle} captured={servers} without="LAST SEEN" marked={/hygiene [^;]+/} />
     </div>
   </section>
 
