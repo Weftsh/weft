@@ -2,7 +2,7 @@
 //! own, against the scenario's control plane, which notes how each claim was answered.
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -72,6 +72,7 @@ impl Drop for Running {
     /// to answer the claim the loop is in. A loop slower than that is waited for apart (`late`).
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
+        self.claims.1.store(false, Ordering::SeqCst);
         self.changes.close();
         let Some(thread) = self.thread.take() else { return };
         super::late::wait(thread, &self.folder, self.writes.clone(), Duration::from_secs(15));
@@ -91,9 +92,13 @@ enum Answered {
     Failed(String),
 }
 
-/// The agent's claims for work: how many were asked, and how each was answered, in the order of the answers.
+/// What an agent says of its apps beside its claims.
+const OF_ITS_APPS: [&str; 3] = ["/v1/agent/metrics", "/v1/agent/disk", weft_contracts::APPS_ROUTE.1];
+
+/// The agent's claims for work: how many were asked, and how each was answered, in the order of the answers. And
+/// whether what it says of its apps is left without an answer, and how many such calls were.
 #[derive(Debug, Clone, Default)]
-struct Claims(Arc<Mutex<(usize, Vec<Answered>)>>);
+struct Claims(Arc<Mutex<(usize, Vec<Answered>)>>, Arc<AtomicBool>, Arc<AtomicUsize>);
 
 impl Claims {
     fn noted(&self) -> MutexGuard<'_, (usize, Vec<Answered>)> {
@@ -108,6 +113,12 @@ impl Claims {
 
 /// The layer that notes them, in front of the control plane the agent calls.
 async fn note(State(claims): State<Claims>, request: Request, next: Next) -> Response {
+    if OF_ITS_APPS.contains(&request.uri().path()) && claims.1.load(Ordering::SeqCst) {
+        claims.2.fetch_add(1, Ordering::SeqCst);
+        while claims.1.load(Ordering::SeqCst) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
     if request.uri().path() != "/v1/agent/claim" {
         return next.run(request).await;
     }
@@ -170,6 +181,17 @@ async fn a_server_waiting_for_work(world: &mut Weft) {
         assert!(Instant::now() < deadline, "the server's claim was never held: {:?}", claims.noted());
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
+}
+
+#[given("the control plane answers nothing the server says of its apps")]
+fn answers_nothing_of_its_apps(world: &mut Weft) {
+    world.running.as_ref().expect("no server is running").claims.1.store(true, Ordering::SeqCst);
+}
+
+#[then("what the server says of its apps still waits for an answer")]
+fn what_it_says_waits(world: &mut Weft) {
+    let left = world.running.as_ref().expect("no server is running").claims.2.load(Ordering::SeqCst);
+    assert!(left > 0, "it said nothing of its apps");
 }
 
 #[then("the server is given the deploy in the claim it was waiting in")]

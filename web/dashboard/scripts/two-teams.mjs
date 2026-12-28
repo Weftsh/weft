@@ -7,7 +7,7 @@
 // goes on calling in as them after it says `ready`, so that they stay online, until it is stopped (Ctrl-C). Each call of
 // theirs that is refused or cut off from then on is a line with its time and `agent:`, and every minute one says how long
 // their reports took.
-// Once a minute each says how its apps are. `busy`: they are visited and print something too, and each says so before it claims.
+// Once a minute each says how its apps are. `busy`: they are visited and print something too, and each says so.
 // `apart`: cut off, as when the control plane is started again, each server asks again at a moment of
 // its own. A real one asks again after five seconds, and so all of them at the same moment; the control plane then ends
 // the claim of each at another one (decision 0043).
@@ -137,7 +137,9 @@ async function server(ask, address) {
     await agent(path, { [list]: apps.map((app) => ({ ...app, ...said })) });
     reported.push(Date.now() - asked);
   };
-  // What a real one sends before it claims, one after another.
+  // A real one's lines go before it claims, and what it says of its apps beside that, each kind by itself.
+  const beside = (sent) =>
+    void sent.catch((error) => ready && console.log(`${new Date().toISOString()} agent: ${error.message}`));
   let told = Date.now() - Math.random() * REPORTS_EVERY_MS;
   const reports = async () => {
     if (!apps.length) return;
@@ -145,8 +147,8 @@ async function server(ask, address) {
     if (busy) await report("logs", "lines", { process: "web", at: now, text: "ready" });
     if (now - told < REPORTS_EVERY_MS) return;
     told = now;
-    if (busy) await report("metrics", "minutes", { minute: now - (now % 60_000), totals: TOTALS });
-    await report("apps", "apps", { state: "running" });
+    if (busy) beside(report("metrics", "minutes", { minute: now - (now % 60_000), totals: TOTALS }));
+    beside(report("apps", "apps", { state: "running" }));
   };
   const work = async () => {
     let has = routes;

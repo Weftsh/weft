@@ -15,7 +15,7 @@ node web/dashboard/scripts/flow-timing.mjs http://127.0.0.1:4700 mona
 Then the same with `50 50`, and with `50 50 apart`, which has the servers call in again at moments of their own after the
 second `up.sh`. Without it they all do at once, as after a real control plane starts, and come apart within a turn of 20
 seconds (decision 0043). Each says once a minute how its apps are. With `busy` as well, they are visited and print
-something too, and each server says so before it claims (decision 1416). In place of the two timings, or before them:
+something too, and each server says so (decision 1416). In place of the two timings, or before them:
 
 ```sh
 node web/dashboard/scripts/lists-timing.mjs http://127.0.0.1:4700 mona    # three minutes: both lists, and who of mona's is not online
@@ -47,7 +47,7 @@ SESSION=<cookie> tools/bench/turnaround.py call site "site v<n-1>" -- promote $I
 ```
 
 The first deploys after a start (#1631): `up.sh` again, a minute after `/healthz` first answered, and ten deploys, each as soon
-as the one before was served. Six seconds apart they take a second less, as the agent then holds a claim. What was prepared
+as the one before was served. Six seconds apart they took a second less until #1842, as the agent then holds a claim. What was prepared
 is in Postgres's log with `alter system set log_min_duration_statement = 0`: each `parse`, by an idle connection where it
 stands between two `set_config` of `lock_timeout`.
 
@@ -77,4 +77,5 @@ from :4710 at its next call, and a member removed at :4700 a 404 for the team's 
 - Flow, since #1623 (2026-12-28, its branch, release builds): one real agent, no other server, 70 ms a trip. Ten promotes and ten rollbacks with `SESSION` answered in 434–441 ms by `Server-Timing` (502–657 on the commit before it, the same day) and served after 0.45–1.19 s, 0.61 in the middle (0.52–1.44, 0.68). In a second run one of the twenty took 506 ms, having waited for a connection; of 164 more calls none took 480. A second control plane on :4710 that was sent SIGTERM as it had answered one (three times) left with status 0, and the agent held on :4700 had it served after 0.60–0.68 s
 - Flow, the first deploys after a start (#1631, 2026-12-28, d5f5c36f, release builds): one real agent, no other server, 70 ms a trip, ten deploys in a row from a minute after a start, twice. The first served after 7.2 s both times (9.7 and 11.2 in #1431), the eighth to the tenth after 6.2–6.7 s, over the aim of 6 s in all six: each waits 1.0–1.6 s until the agent has said what the last one did and claims (#1842). Six seconds apart 5.04–5.14 s. Prepared during the first: 90 and 106 statements (129), 36 and 40 of them by idle connections, which a minute after the start had 62% of theirs (#1843). With six statements more in `AT_REST` 8.4 and 7.2 s, and 6.3–6.5 s. `projects.list` 20 times in the first minute after a start, three times each in turn, by `Server-Timing`: 149–151 ms in the middle and 158 at most, on 8f403957, before #1628, 148–151 and 156
 - Flow, what idle connections have prepared a minute after a start (#1843, 2026-12-28, its branch, release builds): one real agent, no other server, 70 ms a trip, read from Postgres's log as above. All 549 statements, 61 on each of nine connections, after 27–28 s in three starts, five connections at once at most (315–329 of them after 60 s on 4afb0396, in four). `projects.list` 20 times in that minute, twice each in turn: 150 and 151 ms in the middle, 225 and 277 at most (150 and 151, 364 and 366)
-- Result: Pass for idle servers, #1411 and #1412; what missed its aim is in #1422, #1532 and #1842, and in the first minute after a start
+- Flow, a deploy right after another (#1842, 2026-12-28, its branch, release builds): one real agent, no other server, 70 ms a trip, ten deploys in a row from a minute after a start. Two runs: the eighth to the tenth served after 4.92–4.96 s, all six within the aim of 6 s, and the first after 4.9 and 5.0. On 3d2f073c between them, the same machine and data: 6.3–7.0 s and 5.5. With a proxy that never answered the agent's metrics, disk and apps calls, three in a row took 4.8–4.9 s with the server online, and one call of each kind was under way; the agent of 3d2f073c served neither of two within 30 s
+- Result: Pass for idle servers, #1411, #1412 and #1842; what missed its aim is in #1422 and #1532, and in the first minute after a start

@@ -2,17 +2,18 @@
 //! routing table moves, that table read every two seconds while none is held (`table`), crons checked every second, the apps reconciled and their log lines sent every second,
 //! background jobs claimed and delivered as they come due, new previews smoke-tested once routed here, their pictures
 //! taken after, the apps that answered before a release looked at for an hour after it (decision 0069), the disk looked at every second against its floor (decision 0185), and the builds of removed previews
-//! deleted (decision 1000), each on a thread of its own, so neither a held claim nor a Chrome that never draws delays the
+//! deleted (decision 1000), what the apps did and are doing sent as it is asked for (`sending`), each on a thread of its own, so neither a held claim nor a Chrome that never draws delays the
 //! rest. A loop that panics stops the others, so the
 //! agent leaves and systemd starts it again, rather than running on with no loop left to call the control plane.
 
 use std::panic::AssertUnwindSafe;
-use std::sync::TryLockError;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, PoisonError, TryLockError};
 use std::time::{Duration, Instant};
 
 use weft_contracts::MAX_HOLD_SECONDS;
 
+use crate::sending::Report;
 use crate::table::LOOKED_AT_EVERY;
 use crate::{Agent, Turn};
 
@@ -50,7 +51,13 @@ impl Agent {
     /// Runs until `stop` is set, or until one of its loops panics, which stops the others and says so. A job under
     /// way is finished first.
     pub fn run_until(&self, stop: &AtomicBool) -> Result<(), LoopDied> {
-        let jobs = || self.run_jobs_until(stop);
+        // Until the job under way is done and reported, however long after `stop`, the senders are there for it.
+        let asker = Mutex::new(Some(self.sending.asker()));
+        let jobs = || {
+            let _asks = asker.lock().unwrap_or_else(PoisonError::into_inner).take();
+            self.run_jobs_until(stop);
+        };
+        let [minutes, disk, states] = Report::ALL.map(|report| move || self.send_as_asked(report));
         let crons = || every_second(stop, || self.beside.hold(self.run_crons()));
         let house = || every_second(stop, || self.keep_house());
         let previews = || {
@@ -83,6 +90,9 @@ impl Agent {
                 &gone,
                 &listener,
                 &table,
+                &minutes,
+                &disk,
+                &states,
             ],
         )?;
         if self.deaf.load(Ordering::SeqCst) { Err(LoopDied) } else { Ok(()) }
@@ -247,8 +257,6 @@ fn pause(length: Duration, stop: &AtomicBool) {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::PoisonError;
-
     use super::*;
 
     #[test]

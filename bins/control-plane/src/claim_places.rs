@@ -8,7 +8,7 @@
 //! What else a server repeats is in the same share (decision 1416), and takes one of the loops' two places where that is
 //! free sooner: they stand idle most of the time, and four connections do not carry the reports of a hundred servers
 //! beside their claims. One new report is in line beside one new claim, so neither waits for all of the other: an agent
-//! claims again once its reports are answered.
+//! has its claim and one report of each kind there at once (#1842).
 
 use std::pin::Pin;
 use std::sync::Arc;

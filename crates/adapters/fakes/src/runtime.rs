@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use weft_domain::AppLimits;
 use weft_ports::{HeldTo, MemoryStops, ProcessSpec, ProcessStatus, Runtime, RuntimeError, Usage};
@@ -48,6 +48,16 @@ pub struct MemoryRuntime {
     deaf: Mutex<Option<BTreeSet<String>>>,
     /// Held by a test while no checkpoint may finish.
     checkpointing: Mutex<()>,
+    /// What a test does each time a process was started.
+    as_started: OnceLock<AsStarted>,
+}
+
+struct AsStarted(Box<dyn Fn(&str) + Send + Sync>);
+
+impl std::fmt::Debug for AsStarted {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AsStarted")
+    }
 }
 
 impl MemoryRuntime {
@@ -72,6 +82,11 @@ impl MemoryRuntime {
     /// Lets no checkpoint finish until what it returns is dropped, as one of a large app takes its time.
     pub fn hold_checkpoints(&self) -> MutexGuard<'_, ()> {
         lock(&self.checkpointing)
+    }
+
+    /// Does `this` with a process's id each time one was started, before whoever started it goes on. The first one stays.
+    pub fn as_started(&self, this: impl Fn(&str) + Send + Sync + 'static) {
+        self.as_started.get_or_init(|| AsStarted(Box::new(this)));
     }
 
     /// Makes a running process print something.
@@ -178,6 +193,10 @@ impl Runtime for MemoryRuntime {
             };
             lock(&self.memory).remove(&spec.id);
             processes.insert(spec.id.clone(), (spec.clone(), status));
+            drop(processes);
+            if let Some(this) = self.as_started.get() {
+                (this.0)(&spec.id);
+            }
         }
         Ok(())
     }

@@ -90,6 +90,24 @@ the control plane to hold the claim open; how should it, with control planes sha
   - Held by `specs/tla/HeldClaim.tla` (`must-fail-waits`), `specs/tla/HeldRevision.tla`, and `following_tests.rs` and
     `not_yet_tests.rs` in `bins/agent/src`.
 
+- **What a server says of its apps goes beside its claims** (Changed 28 December 2026, #1842). The agent sent its apps'
+  minutes, what they wrote to disk and what they are doing one after another and claimed only then, so a deploy right after
+  another waited 1.0 to 1.6 s for the server to say what the last one did, 70 ms from the database. The thread beside a job
+  sent the last of the three itself, and a build and its report waited for that as they ended. Now whoever has something new
+  asks for it to be sent and goes on (`bins/agent/src/sending.rs`).
+  - Each of the three has a thread of its own, so there is one call of a kind at a time and no older word comes after a
+    newer one. Asked for while a call is under way, it goes once more after it, with what there is to say then.
+  - They are asked for where they were sent before: once a turn has taken a table and gone over the apps, and by the thread
+    beside a job after each table it reads. No clock asks, so an agent that cannot take its table sends none and its server
+    reads offline (1416).
+  - What was not taken goes with the next one asked for. An agent told to stop sends what its last job left to say: at
+    most two calls of a kind one after another, the one under way and the one asked for meanwhile. Where the control plane
+    answers neither, that is 100 s, past the 90 s systemd gives it, which then ends it. It says its apps' states anew once
+    it starts again. The agent before took 115 s.
+  - The log lines are sent in the turn itself, before its claim, as ever.
+  - Held by `specs/tla/AgentReports.tla`, `bins/agent/src/sending_tests.rs` and a scenario in
+    `specs/features/deployments.feature`.
+
 ## Why
 
 - `specs/tla/HeldClaim.tla` holds the order: subscribe, then read; announce after the write; tell every control
@@ -248,3 +266,15 @@ one run. What still takes the time is not the statements:
 - **A build and its report wait for the apps' states** where the agent sends those beside them. The 8.4 s was one such: the
   new table was read a second after the report was answered (#1842).
 - **A minute after the start the connections are not all prepared** yet: 62% was there, and all after 88 to 96 s (#1843).
+
+Measured again 28 December 2026 (#1842), once a server claims without waiting until what it says of its apps is taken: the
+same ten deploys, from one minute after a start, on one machine and the same data, release builds, 70 ms a trip:
+
+| | 3d2f073c | With #1842, two runs |
+| --- | --- | --- |
+| the first after a start | 5.5 s | 4.9 and 5.0 s |
+| the second to the seventh | 6.3–7.0 s | 4.9–5.0 s |
+| the eighth to the tenth, aim 6 s | 6.3–7.0 s, none of three within it | **4.92–4.96 s**, all six |
+
+With the three calls never answered at all, three deploys in a row took 4.8 to 4.9 s; the agent before served neither of
+two within 30 s.

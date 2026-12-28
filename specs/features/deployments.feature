@@ -20,6 +20,17 @@ Feature: Deployments
     Then production serves the latest deployment
     And `weft deployments list shop` marks it with "*"
 
+  Scenario: A deploy right after another waits for nothing the server still has to say of the last one
+    Given the repository acme/shop is an app that answers "v1"
+    And a server is connected and waiting for work
+    And the control plane answers nothing the server says of its apps
+    When I run `weft deploy shop`
+    Then the router comes to serve "v1" at "shop.weft.test/"
+    When the repository acme/shop changes to answer "v2"
+    And I run `weft deploy shop`
+    Then the router comes to serve "v2" at "shop.weft.test/"
+    And what the server says of its apps still waits for an answer
+
   Scenario: A failed build leaves production as it was
     Given a deploy of main whose build succeeded
     And I ran `weft deploy shop`
