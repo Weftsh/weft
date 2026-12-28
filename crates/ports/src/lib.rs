@@ -77,6 +77,7 @@ pub mod ssh_installs;
 pub mod storage;
 pub mod stripe_events;
 pub mod tells;
+pub mod tells_of_domains;
 pub mod tells_of_moves;
 pub mod tells_of_spreads;
 pub mod toolchains;
@@ -171,6 +172,7 @@ pub use stripe_events::{StripeEvent, StripeEventStore, TakenEvent};
 pub use tells::{
     EndOf, Mail, Recorded, TellsOfRollout, TellsOfServers, TellsOfTakedowns, TellsOfUptime, Word,
 };
+pub use tells_of_domains::TellsOfDomains;
 pub use tells_of_moves::TellsOfMoves;
 pub use tells_of_spreads::TellsOfSpreads;
 pub use toolchains::{Provided, ToolchainError, ToolchainPart, Toolchains};
