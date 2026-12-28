@@ -9,32 +9,73 @@ files:
   - bins/control-plane/src/**/*.rs
 ignores:
   - "**/*_tests.rs"
+utils:
+  # A statement (or the last expression) after the one that writes.
+  after-the-write:
+    follows:
+      stopBy: end
+      has:
+        stopBy: end
+        pattern: writing($$$WRITE)
+  # A closure and an async block fail by themselves, not the handler.
+  fails-alone:
+    any:
+      - kind: function_item
+      - kind: closure_expression
+      - kind: async_block
+  # Another function, arm or branch is not after it.
+  elsewhere:
+    any:
+      - matches: fails-alone
+      - kind: match_arm
+      - kind: else_clause
 rule:
   any:
-    # Something awaited and passed on with `?`, in a statement after the one that writes.
+    # A `?`, whatever it stands on: a read may have been bound first, or its failure turned into another.
     - kind: try_expression
-      has:
-        kind: await_expression
       inside:
-        stopBy:
-          kind: function_item
-        # Another function, arm or branch is not after it.
-        not:
-          any:
-            - kind: function_item
-            - kind: match_arm
-            - kind: else_clause
-        follows:
-          stopBy: end
-          has:
-            stopBy: end
-            pattern: writing($$$WRITE)
+        stopBy: { matches: fails-alone }
+        not: { matches: elsewhere }
+        matches: after-the-write
     # Something awaited whose answer, a failure too, is the handler's own.
     - kind: await_expression
+      inside: { kind: block }
+      matches: after-the-write
+    # The same with its failure or its value turned into another first.
+    - kind: call_expression
+      any:
+        - pattern: $R.await.map_err($$$A)
+        - pattern: $R.await.map($$$A)
+        - pattern: $R.await.and_then($$$A)
+      inside: { kind: block }
+      matches: after-the-write
+    # The same, or a failure, by `return`.
+    - kind: return_expression
+      any:
+        - has: { stopBy: end, kind: await_expression }
+        - pattern: return Err($$$E)
       inside:
-        kind: block
-      follows:
-        stopBy: end
-        has:
-          stopBy: end
-          pattern: writing($$$WRITE)
+        stopBy: { matches: fails-alone }
+        not:
+          any:
+            - matches: elsewhere
+            # The arms of the `match` that writes: the next one looks at them.
+            - kind: match_block
+            # The write's own failure: `let Ok(..) = writing(..).await else { .. }`, `if let Err(..) = ..`.
+            - { kind: block, inside: { kind: let_declaration, field: alternative } }
+            - kind: block
+              inside:
+                kind: if_expression
+                has: { field: condition, kind: let_condition, has: { field: pattern, regex: '^Err' } }
+        matches: after-the-write
+    # A failure in the arm where the write went well.
+    - pattern: return Err($$$E)
+      inside:
+        stopBy: { matches: fails-alone }
+        kind: match_arm
+        has: { field: pattern, regex: '^Ok' }
+        inside:
+          kind: match_block
+          inside:
+            kind: match_expression
+            has: { field: value, stopBy: end, pattern: writing($$$WRITE) }
