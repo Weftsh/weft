@@ -26,7 +26,7 @@ pub(crate) struct Plane {
     pub(crate) down: AtomicBool,
     /// Holds no claim any longer.
     closing: AtomicBool,
-    /// `read`, `claim`, and `runs <revisions>` for what the apps are said to be doing, in order.
+    /// `read`, `claim`, and `runs <revisions>` for what the apps are said to be doing, in order, beside what a test adds.
     calls: Mutex<Vec<String>>,
     /// Answers every claim held this long with nothing, where it is set.
     hold: Option<Duration>,
@@ -165,12 +165,14 @@ pub(crate) fn serves(agent: &Agent, revision: &str) -> bool {
     })
 }
 
-/// `HeldClaimMC.must-fail-waits.cfg`, with the app started in the claim loop's own turn. What the read brings runs, and
-/// is reported, before the next claim.
+/// `HeldClaimMC.must-fail-waits.cfg`, with the app started in the claim loop's own turn. What the read brings runs
+/// before the next claim, and is reported beside it (`sending`).
 #[test]
 fn a_change_reaches_the_router_and_runs_while_an_app_started_by_the_claim_loop_does_not_listen() {
     let server = Server::new("agent-follows-claims", with_slow("rev_1"), Plane::default());
     server.runtime.all_listen_but(&[SLOW_WEB]);
+    let plane = Arc::clone(&server.plane);
+    server.runtime.as_started(move |id| plane.calls.lock().unwrap().push(format!("starts {id}")));
     server.runs(|| {
         soon("the slow app was never started", || server.waits());
         server.plane.routes(with_slow("rev_2"));
@@ -182,11 +184,12 @@ fn a_change_reaches_the_router_and_runs_while_an_app_started_by_the_claim_loop_d
         server.runtime.all_listen_but(&[]);
         soon("no claim was made once the app listened", || server.plane.count("claim") == 1);
         let calls = server.plane.calls.lock().unwrap().clone();
-        let told = calls.iter().position(|call| call == "runs rev_2 rev_1");
+        let started = calls.iter().position(|call| call == "starts prj_1.rev_2.worker");
         let claimed = calls.iter().position(|call| call.starts_with("claim"));
-        assert!(told.is_some() && told < claimed, "not reported before the claim: {calls:?}");
+        assert!(started.is_some() && started < claimed, "it did not run before the claim: {calls:?}");
         assert!(running(&*server.runtime).contains(&"rev_2".to_owned()));
         assert_eq!(calls[claimed.unwrap()], format!("claim {}", tag(&with_slow("rev_2").to_string())));
+        soon("it was never reported", || server.plane.count("runs rev_2 rev_1") > 0);
     });
 }
 
@@ -338,7 +341,7 @@ fn a_revision_being_built_is_routed_by_no_read_before_its_build_is_done_and_repo
 fn a_table_that_moves_on_and_on_keeps_no_claim_from_being_made() {
     let server = Arc::new(Server::new("agent-follows-moving", routing("rev_1", None), Plane::default()));
     let (reads, next) = (Arc::downgrade(&server), AtomicBool::new(false));
-    let moves_on = move || {
+    let moves_on = move |_: &str| {
         let Some(server) = reads.upgrade() else { return };
         let revision = if next.fetch_xor(true, Ordering::SeqCst) { "rev_3" } else { "rev_2" };
         server.plane.routes(routing(revision, None));

@@ -52,7 +52,7 @@ pub struct MemoryRuntime {
     as_started: OnceLock<AsStarted>,
 }
 
-struct AsStarted(Box<dyn Fn() + Send + Sync>);
+struct AsStarted(Box<dyn Fn(&str) + Send + Sync>);
 
 impl std::fmt::Debug for AsStarted {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -84,8 +84,8 @@ impl MemoryRuntime {
         lock(&self.checkpointing)
     }
 
-    /// Does `this` each time a process was started, before whoever started it goes on. The first one stays.
-    pub fn as_started(&self, this: impl Fn() + Send + Sync + 'static) {
+    /// Does `this` with a process's id each time one was started, before whoever started it goes on. The first one stays.
+    pub fn as_started(&self, this: impl Fn(&str) + Send + Sync + 'static) {
         self.as_started.get_or_init(|| AsStarted(Box::new(this)));
     }
 
@@ -195,7 +195,7 @@ impl Runtime for MemoryRuntime {
             processes.insert(spec.id.clone(), (spec.clone(), status));
             drop(processes);
             if let Some(this) = self.as_started.get() {
-                (this.0)();
+                (this.0)(&spec.id);
             }
         }
         Ok(())
