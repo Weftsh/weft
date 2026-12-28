@@ -42,14 +42,14 @@ rule:
           stopBy: end
           kind: mod_item
           follows:
-            stopBy: { not: { kind: attribute_item } }
+            stopBy: { not: { any: [{ kind: attribute_item }, { kind: line_comment }, { kind: block_comment }] } }
             kind: attribute_item
             regex: ^#\[cfg\(test\)\]$
       - inside:
           stopBy: end
           kind: function_item
           follows:
-            stopBy: { not: { kind: attribute_item } }
+            stopBy: { not: { any: [{ kind: attribute_item }, { kind: line_comment }, { kind: block_comment }] } }
             kind: attribute_item
             regex: ^#\[(cfg\(test\)|(tokio::)?test\b)
 ignores:

@@ -210,7 +210,7 @@ impl Agent {
         let data_dir = self.config.data_dir.clone();
         let (project, revision, job) = (project.clone(), revision.clone(), job.id.clone());
         let (one, notes) = (Arc::clone(&self.keeping.one), self.apps.notes());
-        std::thread::spawn(move || {
+        self.beside.start(move || {
             let _one_at_a_time = one.lock().unwrap_or_else(PoisonError::into_inner);
             let bucket = bucket.as_ref().map_err(String::clone);
             let text = match keeping::keep(bucket, &data_dir, (&project, &revision), &made, Some(&job)) {

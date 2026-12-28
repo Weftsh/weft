@@ -59,6 +59,8 @@ pub struct MemoryServers(
     pub(crate) Mutex<BTreeMap<ServerId, MoveCause>>,
     /// Whose figures do not read back (`MemoryServers::unread_figures`).
     pub(crate) crate::figures::Unread,
+    /// How many moves and spreads that nobody can read hold each server (`MemoryServers::left_unread`).
+    pub(crate) Mutex<BTreeMap<ServerId, u32>>,
 );
 
 /// A placement's key, in the order `placements` lists them: by project, then environment by name.

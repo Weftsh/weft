@@ -22,6 +22,7 @@ pub mod certificate_authority;
 pub mod challenge_store;
 pub mod change_feed;
 pub mod cloud_store;
+mod cloud_store_replaced;
 pub mod compute_provider;
 pub mod config_source;
 pub mod control_plane_log;

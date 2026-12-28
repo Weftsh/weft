@@ -378,3 +378,6 @@ mod told;
 
 #[path = "failover_together_tests.rs"]
 mod together;
+
+#[path = "failover_unread_tests.rs"]
+mod unread;

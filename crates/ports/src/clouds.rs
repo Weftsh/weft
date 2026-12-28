@@ -22,14 +22,18 @@ pub enum LimitSet {
     NoAccount,
     /// The team keeps more servers there than the limit asked for: this many.
     BelowServers(u32),
+    /// The team keeps a server there that the account was not checked against (`connect_checked`).
+    ServerSince,
 }
 
 /// What became of a place asked for a server about to be made.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reserved {
     Kept,
-    /// The account keeps as many servers as its limit, or the team has no such account.
+    /// The account keeps as many servers as its limit.
     AtLimit,
+    /// The account that was read is no longer the team's: another, or the same with another token, took its place, or none.
+    Replaced,
     /// The team holds as many servers as it may without a plan (decision 0087).
     NeedsPlan(NeedsPlan),
 }
@@ -50,15 +54,20 @@ pub enum Disconnected {
 /// - `connect` keeps an account, replacing its team's earlier one for that provider, unless its limit is below
 ///   the servers the team keeps there (`BelowServers`, and nothing changes); `accounts` lists a team's by
 ///   provider; `teams` lists the teams with any account, in order.
+/// - `connect_checked` is `connect` for an account whose token was `checked` against those servers: in the same step it
+///   refuses while the team keeps another one there (`ServerSince`, and nothing changes), which the token may not see
+///   (`specs/tla/ServerLifecycle.tla`, `must-fail-unchecked`).
 /// - `accounts_of` lists what `accounts` answers for each of many teams, by team, then by provider: a team named twice
 ///   once, and no other team's. It answers the sealed tokens of all of them, so it is for a pass over every team alone:
 ///   whoever works for one team asks for that team's `accounts`.
 /// - `disconnect` forgets an account, only while its team keeps no server in it: one step under the lock `reserve`
 ///   takes, so a server reserved at the same moment is refused, or refuses it.
 /// - `reserve` is a compare-and-set against the account's limit as the store holds it (`specs/tla/CloudLimit.tla`):
-///   it keeps a server about to be made only while its team has an account of that kind and keeps fewer servers
-///   there than its limit, and says whether it did, so two that create at once never pass the limit together,
-///   nor one a limit lowered meanwhile. With a `cap` it is kept only while the team holds fewer servers than that as
+///   it keeps a server about to be made only while its team keeps fewer servers in that account than its limit, and says
+///   whether it did, so two that create at once never pass the limit together, nor one a limit lowered meanwhile. It is
+///   given the account as it was `read`, whose token the server is made with, and refuses one connected anew since
+///   (`Replaced`, told by its sealed token; `must-fail-stale`): a limit, a scaling mode or a size set since is no other
+///   account. With a `cap` it is kept only while the team holds fewer servers than that as
 ///   well, wherever they came from, counted in the same step as `ServerStore::connect` counts them. Its `machine` is
 ///   none until `created`.
 /// - `set_limit` changes an account's limit in one step with the same check as `connect`, under the lock `reserve` takes,
@@ -77,6 +86,12 @@ pub trait CloudStore: Send + Sync {
     fn connect(
         &self,
         account: CloudAccount,
+    ) -> impl Future<Output = Result<LimitSet, CloudStoreError>> + Send;
+
+    fn connect_checked(
+        &self,
+        account: CloudAccount,
+        checked: &[ServerId],
     ) -> impl Future<Output = Result<LimitSet, CloudStoreError>> + Send;
 
     fn accounts(
@@ -108,6 +123,7 @@ pub trait CloudStore: Send + Sync {
 
     fn reserve(
         &self,
+        read: &CloudAccount,
         server: CloudServer,
         cap: Option<ServerCap>,
     ) -> impl Future<Output = Result<Reserved, CloudStoreError>> + Send;
