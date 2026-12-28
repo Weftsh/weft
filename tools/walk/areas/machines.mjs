@@ -91,7 +91,7 @@ for (const cloud of CLOUDS) {
     check(id, "no server named to remove");
     const wait = await eli.weft(["servers", "destroy", id]);
     check(wait.code !== 0, "it said the server was destroyed, with its machine still at the provider");
-    includes(wait.all, `${cloud.kind} has not said yet whether it made ${id}, so Weft cannot remove it: try again in 10 min`);
+    includes(wait.all, `${cloud.kind} has not said yet whether it made ${id}: try again in 10 min`);
     equal((await machines(cloud)).length, 1, "machines at the provider");
     await earlier(id, 11);
     await until("Weft to ask the provider what it holds", async () => (await quietly(() => eli.weft("activity"))).all.includes(id) && (await quietly(() => eli.weft(["servers", "destroy", id]))).code === 0, { timeout: 75_000, every: 3000 });
@@ -148,6 +148,23 @@ await step("one that calls in while the provider lists no such server is not for
   write("(its agent stopped, as it does when it is deleted in the console; a minute later the same command removes it)");
   await none(cloud);
 }, { timeout: 240_000 });
+await step("another account is not connected while the provider may still make a server it never answered about, and is once it can not", async () => {
+  const [cloud] = CLOUDS;
+  await next(cloud, { create: "lost" });
+  check((await eli.weft(["servers", "create", cloud.kind])).code !== 0, "it said the server was made");
+  const [[machine], [id]] = [await machines(cloud), await listed(cloud)];
+  check(machine && id, "no machine at the provider, or none that Weft lists");
+  // Neither account lists it, as before the provider gets round to making it.
+  equal((await asked(cloud, `${cloud.list}/${machine.id}`, { method: "DELETE" })).status, 200, "gone from the provider's list");
+  const connect = (name, code) => eli.weft(["clouds", "connect", cloud.kind, "--region", cloud.region, "--max-servers", "3"], { env: { [cloud.env]: name }, code });
+  includes((await connect(`${token(cloud)}-other`, 6)).all, `${cloud.kind} has not said yet whether it made ${id}: try again in 10 min`);
+  equal(await listed(cloud), [id], "the servers Weft lists there");
+  await earlier(id, 11);
+  await connect(`${token(cloud)}-other`, 0);
+  await connect(token(cloud), 0);
+  await until("its place to be free", async () => (await listed(cloud)).length === 0, { timeout: 75_000, every: 3000 });
+  await none(cloud);
+}, { timeout: 200_000 });
 await step("a dry run gives up on no server: the log says which one it would, once; switched on, it does, and a provider that refuses holds nothing up", async () => {
   const [cloud] = CLOUDS;
   const id = await make(cloud);

@@ -109,6 +109,14 @@ impl EdgeAsked {
         }
     }
 
+    /// Whether `account`, the one connected at that provider now, may be another than the one it was asked of. Without the
+    /// provider's id for the address nothing tells: the account was connected since, or a leaving that got no further
+    /// marked the address with a time of its own (`read_beside`). That such an account shows no address named so is no
+    /// proof that none was made.
+    pub fn maybe_elsewhere(&self, account: &CloudAccount) -> bool {
+        self.made.is_none() && (self.giving == Giving::Asked || account.created_at > self.at)
+    }
+
     /// How long until what became of it can be read: a call whose answer was lost may act for a while yet, and an edge
     /// may still be being recorded with an address whose answer came.
     pub fn settles_in(&self, now: Timestamp) -> Duration {
@@ -167,14 +175,31 @@ impl EdgeAsked {
         )
     }
 
+    /// The words for an address that may be in another account than the one Weft looked in (`maybe_elsewhere`), where any
+    /// of `seen` may be it.
+    pub fn elsewhere(&self, seen: &[IpAddr]) -> (String, String) {
+        let cloud = self.cloud.as_str();
+        let found = if seen.is_empty() {
+            "Weft finds no such address in the account it looked in".to_owned()
+        } else {
+            format!("{cloud} names none, and in the account Weft looked in {} may be it", any_of(seen))
+        };
+        (
+            self.still_there(&found, false).0,
+            format!(
+                "{cloud} did not answer when Weft asked for it, and bills it if it was made. {found}, but that may be \
+                 another account than the one Weft asked: look for it in both, and delete it in {cloud}'s console"
+            ),
+        )
+    }
+
     /// The words for `addresses` made in the account since Weft asked for one, any of which may be it.
     pub fn perhaps(&self, addresses: &[IpAddr]) -> (String, String) {
         let cloud = self.cloud.as_str();
-        let named: Vec<String> = addresses.iter().map(ToString::to_string).collect();
         (
             format!(
                 "{cloud} may have made an address for an edge that did not come on: {}",
-                named.join(" or ")
+                any_of(addresses)
             ),
             format!(
                 "{cloud} did not answer when Weft asked for one, and names none, so Weft cannot tell. It bills an \
@@ -182,6 +207,11 @@ impl EdgeAsked {
             ),
         )
     }
+}
+
+fn any_of(addresses: &[IpAddr]) -> String {
+    let named: Vec<String> = addresses.iter().map(ToString::to_string).collect();
+    named.join(" or ")
 }
 
 impl CloudKind {

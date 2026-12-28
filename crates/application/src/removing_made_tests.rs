@@ -79,8 +79,8 @@ fn never_forgets_a_machine_whose_id_it_was_not_told() {
         assert_eq!(
             refused,
             format!(
-                "hetzner has not said yet whether it made {}, so Weft cannot remove it: try again in 10 min, when \
-                 Weft asks hetzner what it holds",
+                "hetzner has not said yet whether it made {}: try again in 10 min, when Weft asks hetzner what it \
+                 holds",
                 row.id
             )
         );

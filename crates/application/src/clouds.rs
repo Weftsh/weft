@@ -292,7 +292,7 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
             .ok_or_else(|| CloudError::NoSuchServer(id.to_owned()))
     }
 
-    /// Why `server`, a reservation, is not removed: the provider may have made it, and may say so yet.
+    /// Why `server`, a reservation, is not removed, nor another account connected in its account's place: the provider may have made it, and may say so yet.
     pub(crate) fn not_said_yet(&self, server: &CloudServer) -> CloudError {
         let minutes = settles_in(server, self.clock.now()).as_secs().div_ceil(60).max(1);
         CloudError::NotSaidYet { kind: server.kind.as_str(), server: server.id.to_string(), minutes }
