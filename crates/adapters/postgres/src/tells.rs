@@ -3,7 +3,7 @@
 //! database, so a write that fails, or a control plane that stops, leaves neither the change nor the word.
 
 use sqlx::{Postgres, Transaction};
-use weft_domain::{Activity, ServerId, Standing, Timestamp};
+use weft_domain::{Activity, ServerId, Standing, TeamId, Timestamp};
 use weft_ports::{EndOf, Mail, ServerStoreError, TellsOfServers, Word};
 
 use crate::{PgStores, millis};
@@ -88,6 +88,27 @@ async fn told(
     Ok(changed > 0)
 }
 
+/// `ServerStore::bury` on `on`: how many records it made, one or none. One insert-if-absent: an agent's first call
+/// (`seen`, an upsert on the same key) and this cannot both make the record; whichever comes second finds it there.
+pub(crate) async fn buried(
+    on: impl sqlx::PgExecutor<'_>,
+    server: &ServerId,
+    team: &TeamId,
+    now: Timestamp,
+) -> Result<u64, ServerStoreError> {
+    let done = sqlx::query(
+        "INSERT INTO servers (id, team, agent_version, first_seen, last_seen, standing) \
+         VALUES ($1, $3, '', $2, 0, 'retired') ON CONFLICT (id) DO NOTHING",
+    )
+    .bind(server.as_str())
+    .bind(millis(now))
+    .bind(team.as_str())
+    .execute(on)
+    .await
+    .map_err(unavailable)?;
+    Ok(done.rows_affected())
+}
+
 /// Each is judged against the server as it is then, and changes it with its word.
 impl TellsOfServers<PgStores> for PgStores {
     async fn went_offline(
@@ -168,5 +189,18 @@ impl TellsOfServers<PgStores> for PgStores {
         let mut tx = crate::pool::locked(self).await?;
         let stands = crate::stand::stood(&mut tx, server, from, to, autoscaler).await?;
         told(tx, u64::from(stands), word).await
+    }
+
+    async fn bury_telling(
+        &self,
+        _: &PgStores,
+        server: &ServerId,
+        team: &TeamId,
+        now: Timestamp,
+        word: &Word,
+    ) -> Result<bool, ServerStoreError> {
+        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        let made = buried(&mut *tx, server, team, now).await?;
+        told(tx, made, word).await
     }
 }

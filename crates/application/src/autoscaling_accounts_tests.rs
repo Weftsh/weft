@@ -230,6 +230,33 @@ fn gives_up_on_a_server_whose_agent_never_calls_in_then_destroys_it() {
     );
 }
 
+/// Marked as given up on first and the entry written after it, a write that failed in between left a team to read that
+/// the server was destroyed, and never why (`specs/tla/StepTold.tla`, `must-fail-split`).
+#[test]
+fn gives_up_on_a_server_only_once_the_log_can_say_so() {
+    let world = World::new(4096, "2", ScalingMode::On);
+    let autoscaling = world.autoscaling();
+    let clouds = autoscaling.cloud();
+    let (made, _) =
+        block_on(clouds.create_server(&world.cloud, CloudKind::Hetzner, &test_release(), None)).unwrap();
+    world.clock.advance(BOOT_DEADLINE);
+    let before = world.entries();
+    world.activity.refuse_for(&world.team);
+    block_on(autoscaling.tick(|_| Some(&world.cloud), &test_release())).unwrap_err();
+    let records = block_on(world.servers.list(&world.team)).unwrap();
+    assert!(records.iter().all(|record| record.id != made.id), "not given up on: {records:?}");
+    world.activity.refuse_for(&TeamId::parse("team_other").unwrap());
+    let given_up = world.tick().expect("the next look gives up on it");
+    assert_eq!(world.standing(&made.id), Standing::Retired);
+    assert_eq!(world.entries()[before.len()..], [format!("gave up on {}", made.id)], "one entry");
+    assert_eq!(
+        given_up.why,
+        "its agent never called in within 15 minutes of its creation; it will be destroyed"
+    );
+    assert_eq!(world.tick().expect("it acts").what, format!("destroyed {} in hetzner", made.id));
+    assert_eq!(world.machines(), 0);
+}
+
 #[test]
 fn keeps_a_server_whose_agent_calls_in_however_late() {
     let world = World::new(4096, "2", ScalingMode::On);
