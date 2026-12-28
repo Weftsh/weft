@@ -126,5 +126,9 @@ impl Agent {
 mod tests;
 
 #[cfg(test)]
+#[path = "stopped_ending_tests.rs"]
+mod ending_tests;
+
+#[cfg(test)]
 #[path = "stopped_crons_tests.rs"]
 mod crons_tests;

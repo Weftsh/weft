@@ -48,7 +48,7 @@ pub(crate) fn build(data: &TempDir, revision: &str) {
     build_running(data, revision, "node jobs.js");
 }
 
-fn build_running(data: &TempDir, revision: &str, command: &str) {
+pub(crate) fn build_running(data: &TempDir, revision: &str, command: &str) {
     let builds = data.path().join("builds/prj_1");
     std::fs::create_dir_all(builds.join(revision)).unwrap();
     let mut spec = weft_domain::DeploySpec::empty(weft_domain::ConfigKind::Procfile);
