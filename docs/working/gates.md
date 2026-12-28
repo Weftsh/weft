@@ -26,6 +26,9 @@
 | App SDK (`web/app-sdk`, decision 0105): its tests (its routes held to the contract's), its types and the declarations it ships checked as an app would import them, and what `npm pack` would publish | | When `web/app-sdk/`, `web/sdk/src/operations.ts`, what the web packages share, or how the web gates run changed |
 | Marketing site (`web/site`) and the docs it renders at /docs: build, the scenarios in `specs/features/site/` (Playwright: every call to action sends its event, copy rules, attribution, every link in the guides leads somewhere, axe at desktop and phone widths, no sideways scroll, plus WEF-84 guardrails via `@weft/guardrails`), Lighthouse as a phone (performance and accessibility ≥ 95, LCP < 1.5 s) on every page a change can move: a guide alone moves only the page it renders at, `README.md` moves `/docs`, the agent skill (served as text), `docs/openapi.json`, `site_tools.txt`, the domain's cron parser and what answers the tools' pages none (`xtask/src/site.rs`) | | When `web/site`, `specs/features/site/`, `skills/`, `docs/guide.md`, `docs/self-hosting.md`, `README.md`, production's Caddyfile, `docs/openapi.json`, `bins/cli/src/site_tools.txt`, `crates/domain/src/cron*` (what the cron page is held to), the control plane's `/api/tools/*` handlers, `crates/adapters/config-vercel`, what the web packages share, or how the web gates run changed |
 
+A check that reads another program's language (shell, Python) is compared with that program in its own test, on lines the
+test puts together; copy `xtask/src/e2e_env_bash_tests.rs`.
+
 "Affected crates" means the crates a change touches and every crate that depends on them, tests included.
 A change to a global input runs everything: `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `rustfmt.toml`,
 `.cargo/`, `.config/`, `.unslop/`, `.github/workflows/ci.yml`, `xtask/`, except the web gates and TLC, which a
