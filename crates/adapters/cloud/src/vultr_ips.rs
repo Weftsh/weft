@@ -59,8 +59,9 @@ pub(crate) fn list(api: &Api, token: &str) -> Result<Vec<FloatingAddress>, Provi
 }
 
 pub(crate) fn get(api: &Api, token: &str, id: &str) -> Result<FloatingAddress, ProviderError> {
-    let path = format!("/v2/reserved-ips/{}", checked(id, "reserved IP")?);
-    address(&api.ok(api.call("GET", token, &path, None)?, id, message)?, api.name)
+    let answer =
+        api.call("GET", token, &format!("/v2/reserved-ips/{}", checked(id, "reserved IP")?), None)?;
+    address(&api.ok(answer, id, message)?, api.name)
 }
 
 /// The instance is looked up first, so one that is not there is `NotFound`; an address attached elsewhere is

@@ -59,8 +59,8 @@ pub(crate) fn list(api: &Api, token: &str) -> Result<Vec<FloatingAddress>, Provi
 }
 
 pub(crate) fn get(api: &Api, token: &str, id: &str) -> Result<FloatingAddress, ProviderError> {
-    let path = format!("/v1/floating_ips/{}", number(id, "floating IP")?);
-    address(&api.ok(api.call("GET", token, &path, None)?, id, message)?, api.name)
+    let answer = api.call("GET", token, &format!("/v1/floating_ips/{}", number(id, "floating IP")?), None)?;
+    address(&api.ok(answer, id, message)?, api.name)
 }
 
 /// The server is looked up first, so one that is not there is `NotFound` whatever the action would say.
