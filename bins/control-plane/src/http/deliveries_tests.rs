@@ -8,7 +8,8 @@ use serde_json::{Value, json};
 use weft_adapter_fakes::ManualClock;
 use weft_application::ServerKeys;
 use weft_domain::background_job::BACKOFF;
-use weft_domain::{ServerId, TeamId, Timestamp};
+use weft_domain::{DELIVERY_LEASE, ProjectId, ServerId, TeamId, Timestamp};
+use weft_ports::ProjectStore;
 
 use super::app_key_tests::{claimed_env_in, key_in};
 use super::held_claim_tests::moment_of;
@@ -256,4 +257,72 @@ async fn a_takedown_holds_a_projects_jobs_until_it_is_restored() {
     assert_eq!(status, StatusCode::OK, "{up}");
     let deliveries = claim(&app, "srv_1", &key).await;
     assert_eq!((&deliveries[0]["path"], &deliveries[0]["attempt"]), (&json!("/api/email"), &json!(1)));
+}
+
+/// `shop` and `blog` live on srv_1, each with a job of one attempt that is due: the API, srv_1's key, and the id of each
+/// with its job's path, in the order of the ids, which is that of the claim's loop.
+async fn two_apps(state: &State) -> (axum::Router, String, [(ProjectId, String); 2]) {
+    let (app, _) = claimed_env_in(state.clone(), "main").await;
+    let key = server_key(state, "srv_1");
+    let blog = json!({"name": "blog", "repo": "acme/blog"});
+    call(&app, Method::POST, "/v1/projects", Some(blog), Some(TOKEN)).await;
+    let deploy = json!({"branch": "main"});
+    call(&app, Method::POST, "/v1/projects/blog/deployments", Some(deploy), Some(TOKEN)).await;
+    let work = json!({"server": "srv_1"});
+    let (_, claimed) = call(&app, Method::POST, "/v1/agent/claim", Some(work), Some(&key)).await;
+    assert_eq!(claimed["job"]["work"]["env"]["WEFT_PROJECT"], "blog", "{claimed}");
+    let mut apps = Vec::new();
+    for project in state.projects.list(&TeamId::first()).await.unwrap() {
+        let path = format!("/{}", project.name);
+        let job = json!({"path": path, "attempts": 1});
+        let queue = format!("/v1/projects/{}/jobs", project.name);
+        let (status, queued) = call(&app, Method::POST, &queue, Some(job), Some(TOKEN)).await;
+        assert_eq!(status, StatusCode::OK, "{queued}");
+        apps.push((project.id, path));
+    }
+    apps.sort();
+    (app, key, apps.try_into().unwrap())
+}
+
+/// What `claim` handed out: each job's path and the number of its attempt.
+fn handed(deliveries: &Value) -> Vec<(&str, u64)> {
+    let all = deliveries.as_array().unwrap().iter();
+    all.map(|job| (job["path"].as_str().unwrap(), job["attempt"].as_u64().unwrap())).collect()
+}
+
+/// A row of `aliases` that a later release wrote may not read back to this one. No job of that app is claimed, as a claim
+/// counts an attempt, and the jobs of the others go out in the same call.
+#[tokio::test]
+async fn an_app_whose_production_does_not_read_back_keeps_its_jobs_and_holds_up_no_other_s() {
+    let mut state = state();
+    let clock = Arc::new(ManualClock::at(1_000));
+    state.clock = clock.clone();
+    let (app, key, [(first, its), (_, other)]) = two_apps(&state).await;
+    state.deployments.unread_alias(&first, true);
+    let deliveries = claim(&app, "srv_1", &key).await;
+    assert_eq!(handed(&deliveries), [(other.as_str(), 1)]);
+    let job = deliveries[0]["job"].as_str().unwrap();
+    report(&app, &key, job, json!({"server": "srv_1", "attempt": 1, "status": 200})).await;
+    // However long that takes: its one attempt is not spent.
+    for _ in 0..3 {
+        clock.advance(DELIVERY_LEASE * 2);
+        assert_eq!(claim(&app, "srv_1", &key).await, json!([]));
+    }
+    state.deployments.unread_alias(&first, false);
+    assert_eq!(handed(&claim(&app, "srv_1", &key).await), [(its.as_str(), 1)]);
+}
+
+#[tokio::test]
+async fn a_database_that_does_not_say_what_production_serves_fails_the_claim_and_spends_no_attempt() {
+    let state = state();
+    let (app, key, [(first, _), _]) = two_apps(&state).await;
+    state.deployments.unread_alias(&first, true);
+    state.deployments.fail_reads(true);
+    let body = json!({"server": "srv_1", "most": 8});
+    let (status, refused) = call(&app, Method::POST, CLAIM, Some(body), Some(&key)).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{refused}");
+    state.deployments.fail_reads(false);
+    state.deployments.unread_alias(&first, false);
+    let attempts: Vec<u64> = handed(&claim(&app, "srv_1", &key).await).iter().map(|(_, n)| *n).collect();
+    assert_eq!(attempts, [1, 1]);
 }
