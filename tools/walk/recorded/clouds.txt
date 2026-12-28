@@ -282,6 +282,28 @@ $   (as cl-uma)
   = 0
 -> ok       destroyed servers go, once, and the account can then be disconnected
 
+== while a server's machine may still be made, another account's token waits, in the CLI and in the form, and nobody is offered to leave it
+$ weft clouds connect hetzner --region fsn1 --max-servers 2
+$   (as cl-wes)
+$   (HCLOUD_TOKEN=walk-hetzner-lost)
+  Connected hetzner in fsn1: Weft may run up to 2 servers there, about €9.02 a month at most: €4.51 each. Create one with `weft servers create hetzner`.
+  = 0
+$ weft clouds scaling hetzner off
+$   (as cl-wes)
+  Autoscaling is off in hetzner: servers are made and removed only by hand.
+  = 0
+$ weft servers create hetzner
+$   (as cl-wes)
+  error: hetzner did not answer in time (Hetzner: io: Peer disconnected), so srv_<id> may have been made: it keeps its place under the limit, and the autoscaler asks hetzner what it holds within 10 minutes. `weft activity` will say
+  = 7
+$ weft clouds connect hetzner --region fsn1 --max-servers 2
+$   (as cl-wes)
+$   (HCLOUD_TOKEN=walk-hetzner-other)
+  error: hetzner has not said yet whether it made srv_<id>: try again in 10 min, when Weft asks hetzner what it holds
+  = 6
+(browser) signed in as cl-wes at /
+-> ok       while a server's machine may still be made, another account's token waits, in the CLI and in the form, and nobody is offered to leave it
+
 == connected again with a token that sees none of the servers Weft made, an account is refused, in the CLI and in the form, until a person says to leave them
 $ weft clouds connect hetzner --region fsn1 --max-servers 1
 $   (as cl-vic)

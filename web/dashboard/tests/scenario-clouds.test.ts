@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { autoscalerDid, clearClouds, type Call, type Entry } from "./scenario-clouds.ts";
+import { autoscalerDid, clearClouds, unsaid, type Call, type Entry } from "./scenario-clouds.ts";
 
 const BEGAN = 1_000;
 const says = (what: string, at = BEGAN + 1): Entry => ({ at, by: "autoscaler", what, done: true });
@@ -47,4 +47,18 @@ test("whatever else the autoscaler did since the scenario began still fails it",
   const held = { ...says("would add a server in hetzner"), done: false };
   log.push(before, ...did, held, { ...says("added octocat"), by: "operator" });
   assert.deepEqual(await autoscalerDid(call, BEGAN), did);
+});
+
+test("a server whose cloud never said whether it made it is left with its account, as Weft removes neither yet", async () => {
+  const asked: string[] = [];
+  const call: Call = (method, path) => {
+    asked.push(`${method} ${path}`);
+    return Promise.resolve([
+      { provider: "hetzner", servers: ["srv_lost"] },
+      { provider: "vultr", servers: ["srv_sound"] },
+    ]);
+  };
+  unsaid("srv_lost");
+  await clearClouds(call);
+  assert.deepEqual(asked, ["GET /v1/clouds", "DELETE /v1/servers/srv_sound", "DELETE /v1/clouds/vultr"]);
 });

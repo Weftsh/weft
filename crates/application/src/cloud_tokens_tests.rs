@@ -195,7 +195,11 @@ fn refuses_another_account_while_a_server_asked_for_may_still_be_made_in_this_on
     };
     let account = || block_on(world.edge().cloud().account(CloudKind::Hetzner)).unwrap();
     let before = account();
-    assert_eq!(world.connect_again(&both, &asked("other-token")), waits(6));
+    let refused = world.connect_again(&both, &asked("other-token"));
+    assert_eq!(refused, waits(6));
+    // By those words the dashboard offers to leave the servers (`mayLeaveServers`), which is no answer to a wait.
+    let said = refused.unwrap_err().to_string();
+    assert!(said.contains("try again in 6 min") && !said.contains("--leave-servers"), "{said}");
     assert_eq!(account(), before, "the account stays as it was");
     // It is there after all, and stands in the account before.
     world.cloud.leave_out_of_lists(&name, 0);
