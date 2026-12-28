@@ -127,6 +127,18 @@ Feature: weft.sh tools: what each works out, for a person on its page and for an
     And every visible button uses Weft's button styles, not the browser default
     And the page fits without scrolling sideways
 
+  Scenario: The VPS sizing page keeps the answer to what its form says, however late an earlier one comes
+    When a visitor opens the VPS sizing tool with 2 productions on a desktop
+    And they change its productions to 5 and then to 20, and the first change is answered last
+    Then the stack card is still the one for 20 productions, under "Updated."
+    And all of that card, and the picture they download, is as before the late answer came
+
+  Scenario: The VPS sizing page shows no answer to what its form no longer says
+    When a visitor opens the VPS sizing tool with 2 productions on a desktop
+    And they change its productions to 5 and then to 20, and the first change is answered before the second is asked
+    Then the stack card is still the one for 2 productions, under "Calculating…"
+    And the stack card becomes the one for 20 productions once the page has asked
+
   Scenario: The domain-check API advises CNAME and CAA without looking up DNS
     When an agent posts JSON to "/api/tools/domain-check" with body:
       """

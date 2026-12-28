@@ -120,3 +120,10 @@ compiles them. What a deploy stops at is `fatal`, in its words, and the grade is
 - **Away from the server's own threads.** Two files are checked at once, for everyone together, each on a thread of its
   own. One that gets no turn within five seconds is answered 503 and asked to try again.
 - **Held to a deploy** by a refused value for every supported key, and by the deploy files' fuzz target for any file.
+
+## Changed 28 December 2026: a page draws only the answer to its newest question
+
+Answers may come in another order than they were asked for, and the VPS sizing page then ended on a size its form no
+longer named. A tool's page draws an answer, or a refusal, only while it is the answer to the newest question, and a
+change to the form makes every answer still on its way an old one. `web/site/src/scripts/tool-answers.ts` asks, and
+tells a page nothing of an answer that came too late; so far the VPS sizing page alone asks through it.
