@@ -80,7 +80,7 @@ fn auto_deploy_defaults_to_on_and_turn_off_skips_every_push() {
     assert!(!off.auto_deploy);
     assert!(!off.deploys_push_of("main"));
     assert!(!off.deploys_push_of("feature"));
-    assert_eq!(off.push_skip_reason("main"), Some("auto-deploy is off"));
+    assert_eq!(off.push_skip_reason("main").as_deref(), Some("auto-deploy is off"));
     let other = TeamId::parse("team_b").unwrap();
     let refused = block_on(world.projects().set_auto_deploy(&other, "shop", true));
     assert!(matches!(refused, Err(ProjectError::NotFound(_))), "another team's project: {refused:?}");

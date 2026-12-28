@@ -20,6 +20,7 @@ use super::Team;
 use super::agent::unavailable;
 use super::failure::Failure;
 use super::project_list;
+use super::stopped_deploys::refuse_stopped;
 use crate::analytics::DryRun;
 use crate::state::{AppState, Stores};
 use crate::writing::writing;
@@ -52,6 +53,10 @@ pub(super) async fn start<S: Stores>(
     if input.dry_run {
         let plan = super::deploy_plan::plan(&state, &project, branch, input.commit).await?;
         return Ok((Extension(DryRun), Json(plan)).into_response());
+    }
+    // A deploy of production's is taken: it is what starts a stopped app as it goes live (decision 1829).
+    if branch != project.production_branch {
+        refuse_stopped(&project)?;
     }
     // A folder uploaded to deploy (decision 0096), or the branch from the repository.
     let builds = state.builds();
@@ -113,6 +118,7 @@ async fn promote_preview<S: Stores>(
 ) -> Result<Json<DeploymentView>, Failure> {
     let project = &page.project;
     page.refuse_taken_down()?;
+    refuse_stopped(project)?;
     state.may_build(&project.team).await?;
     let stood = page.to_move().stood;
     let build = writing(state.builds().promote_preview(project, preview, stood)).await?;

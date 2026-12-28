@@ -90,3 +90,17 @@ fn while_it_is_stopped_only_the_deploy_that_starts_it_goes_live() {
 fn a_deploy_asked_for_since_the_last_stop_goes_live_once_it_runs_again() {
     assert_eq!(told(&shop(false, None), 2), Ok(()));
 }
+
+/// Whatever else would skip it: "auto-deploy is off" would send its team to a setting that brings nothing back.
+#[test]
+fn a_push_of_any_branch_is_skipped_while_its_project_is_stopped_and_that_is_the_first_reason() {
+    let why = "it is stopped: `weft projects start shop` starts it, and so does `weft deploy shop`";
+    for on in [true, false] {
+        let stopped = Project { auto_deploy: on, branch_previews_enabled: on, ..shop(true, None) };
+        for branch in ["main", "cart"] {
+            assert_eq!(stopped.push_skip_reason(branch).as_deref(), Some(why));
+            assert!(!stopped.deploys_push_of(branch));
+        }
+    }
+    assert!(shop(false, None).deploys_push_of("cart"), "started again");
+}
