@@ -91,7 +91,13 @@ pub(super) fn read_by_the_site(
 fn half_said(files: &[String], read: impl Fn(&str) -> Option<String>) -> Vec<String> {
     let mut problems = Vec::new();
     for file in site_code(files) {
-        let text = strip_all_ts_comments(&read(file).unwrap_or_default());
+        let text = read(file).unwrap_or_default();
+        let leaves = |before| paths_after(&text, before).iter().any(|path| !stays_in_web(folder(file), path));
+        // Few files name one out of `web/`, so few have their comments read out.
+        if !leaves("\"../") && !leaves("`../") {
+            continue;
+        }
+        let text = strip_all_ts_comments(&text);
         for quote in ['"', '`'] {
             for rest in text.split(&format!("{quote}../")).skip(1) {
                 let (path, after) = rest.split_at(rest.find(ends_a_path).unwrap_or(rest.len()));
