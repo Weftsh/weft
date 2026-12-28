@@ -152,3 +152,30 @@ memory is set aside only on the server the app is on by then, the queue hands a 
 deployment is read once more when its job is taken. Nothing asks that of a rebuild or a prebuild, so while one waits, or
 as one is made for a server at work, the claim reads after the look what was removed. The plan is read once, by the look,
 and judged again as the deploy goes live (decision 0087). The models stand as they are.
+
+Measured again 27 December 2026 (#1431), after #1423 to #1430 took statements out of these calls: release builds of
+a81c1d3c, one real agent and no other server (docs/e2e/210-*). With the database 70 ms a trip away, as production's is
+(72 to 73 ms through the stack's relay), and "before" on 8415291a, the same day (#1069):
+
+| | Before | Now | Aim (#1422) |
+| --- | --- | --- | --- |
+| A promote's and a rollback's call, with a token as the CLI makes it, by its `Server-Timing` | 1.2–1.3 s | 432–438 ms | under 500 ms |
+| until the router serves it | | 0.45–0.54 s | |
+| The same with a session and an `Idempotency-Key`, as the dashboard makes it | | **504–658 ms** | under 500 ms: missed (#1623) |
+| until the router serves it | | 0.59–0.82 s | |
+| `weft deploy` of a static site until served, the first after a start | | 9.7 and 11.2 s | none |
+| the eighth to the tenth in a row after it, two runs | 11.4 s, one deploy | **5.6–6.9 s**, two of six within the aim | 6 s: missed (#1624) |
+| the eleventh to the sixteenth, two runs | | 5.3–6.5 s | |
+| four in a row after sixty promotes and rollbacks more | | 5.1–5.5 s | |
+
+All of a promote's time is trips one after another: six with a token, seven with a session and a key, and one or two more on
+a connection that has not seen the key's two statements. A deploy on well-used connections is 0.9 s for the call, 2.1 s for
+the claim that is handed it, 0.9 s for the build with its log lines, 1.5 s for the report, and 0.25 s until the router has
+it. On newer ones each statement costs a second trip, to prepare it, and ten connections take turns: 129 were prepared
+during the first deploy after a start, and 22 still during the tenth.
+
+With the database next door it is no slower than 8415291a on the same machine and data, taken in turn: a deploy 0.13 to
+0.19 s, 0.15 in the middle of twenty (0.14 to 0.24, 0.16), a promote and a rollback 0.025 to 0.043 s, 0.032 in the
+middle (0.031 to 0.048, 0.037). The first table's figures, 0.08 to 0.13 s and 0.016 to 0.022 s, were not reached there
+by either commit in these runs. In the first run of the day the new one had a deploy in 0.12 to 0.17 s, and a promote
+and a rollback in 0.019 to 0.027 s.
