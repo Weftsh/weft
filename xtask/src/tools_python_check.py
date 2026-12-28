@@ -102,8 +102,9 @@ def has_future_annotations(tree: ast.AST) -> bool:
 
 def walk(source: str, tree: ast.AST, postponed: bool) -> list[tuple[int, str]]:
     found: list[tuple[int, str]] = []
-    found.extend(newer_in_source(source, tree))
-    for node in ast.walk(tree):
+    nodes = list(ast.walk(tree))
+    found.extend(newer_in_source(source, nodes))
+    for node in nodes:
         if isinstance(node, ast.ImportFrom) and node.module == "itertools":
             for alias in node.names:
                 if alias.name == "pairwise":
@@ -147,11 +148,12 @@ def walk(source: str, tree: ast.AST, postponed: bool) -> list[tuple[int, str]]:
                     "`*args: *Ts` is Python 3.11+, a Mac's Python is 3.9: annotate without the star",
                 )
             )
-    found.extend(evaluated_unions(tree, postponed))
+    if any(isinstance(node, ast.BitOr) for node in nodes):
+        found.extend(evaluated_unions(tree, postponed))
     return found
 
 
-def newer_in_source(source: str, tree: ast.AST) -> list[tuple[int, str]]:
+def newer_in_source(source: str, nodes: list[ast.AST]) -> list[tuple[int, str]]:
     """Newer syntax that a newer parser takes under feature_version=(3, 9), told by how 3.9 reads the source."""
     # Not splitlines(): a form feed ends no line for Python.
     lines = source.split("\n")
@@ -198,7 +200,7 @@ def newer_in_source(source: str, tree: ast.AST) -> list[tuple[int, str]]:
             fstring = fstrings.pop()
             if fstring.is_newer(source, offset(token.end)):
                 found.append((fstring.line, FSTRING_MESSAGE))
-    for node in ast.walk(tree):
+    for node in nodes:
         if isinstance(node, ast.FormattedValue) and any(fields_in(field.format_spec) for field in fields_in(node.format_spec)):
             found.append((node.lineno, FSTRING_MESSAGE))
         if not isinstance(node, ast.Subscript):
@@ -321,17 +323,20 @@ def evaluated_unions(tree: ast.AST, postponed: bool) -> list[tuple[int, str]]:
                 if postponed or (local and isinstance(node, ast.AnnAssign)):
                     continue
                 inner = ANNOTATION_MESSAGE
-            for child in value if isinstance(value, list) else [value]:
-                if isinstance(child, ast.AST):
-                    stack.append((child, local, instance_message(node, child) or inner))
+            if name == "args" and isinstance(node, ast.Call):
+                stack.extend((child, local, instance_message(node, child) or inner) for child in value)
+            elif isinstance(value, list):
+                stack.extend((child, local, inner) for child in value if isinstance(child, ast.AST))
+            elif isinstance(value, ast.AST) and value._fields:
+                stack.append((value, local, inner))
     return sorted(found.items())
 
 
-def instance_message(call: ast.AST, child: ast.AST) -> str | None:
+def instance_message(call: ast.Call, child: ast.AST) -> str | None:
     """What to say of a `|` in `child` when it is the types of `isinstance` or `issubclass`."""
-    if not isinstance(call, ast.Call) or not isinstance(call.func, ast.Name) or call.args[1:2] != [child]:
+    if not isinstance(call.func, ast.Name) or call.func.id not in {"isinstance", "issubclass"}:
         return None
-    if call.func.id not in {"isinstance", "issubclass"}:
+    if call.args[1:2] != [child]:
         return None
     return f"{call.func.id}(..., X | Y) is Python 3.10+, a Mac's Python is 3.9: use a tuple of types, or Union"
 
