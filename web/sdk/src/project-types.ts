@@ -34,6 +34,30 @@ export interface Freeze {
   readonly default_previews_after_minutes?: number;
 }
 
+/** `MemoryView`: how much memory each running instance of production, and of a preview, gets (decision 0257). */
+export interface Memory {
+  readonly previews: AppMemory;
+  readonly production: AppMemory;
+}
+
+/** `AppMemoryView`: one environment's memory, in whole megabytes. */
+export interface AppMemory {
+  /** What the project says: megabytes, or `default` (512 for production, 256 for a preview). */
+  readonly setting: string;
+  readonly next_deploy_mb: number;
+  /** What is set aside for it now; absent while no server has it. */
+  readonly now_mb?: number;
+  /** Its server, where that one's agent holds it to the default whatever `setting` says: update it, then deploy. */
+  readonly older_agent?: string;
+}
+
+/** `Site`: what serves a deployment's web requests, as its build found it (decision 0080). */
+export type Site =
+  | { readonly kind: "files"; readonly directory?: string }
+  | { readonly kind: "server"; readonly command: string; readonly framework?: string }
+  | { readonly kind: "image"; readonly dockerfile: string }
+  | { readonly kind: "output" };
+
 /** `PreviewRemoved`: what removing a branch's preview did (decision 0258). */
 export interface PreviewRemoved {
   readonly branch: string;
