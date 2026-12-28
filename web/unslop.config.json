@@ -1,5 +1,5 @@
 {
-  "exclude": ["dashboard/out/**"],
+  "exclude": ["dashboard/out/**", "site/.astro/**"],
   "overrides": [
     {
       "rule": "base/architecture-declared",
