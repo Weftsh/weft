@@ -10,65 +10,91 @@ use std::time::{Duration, Instant};
 
 use super::server_data::Writes;
 
-/// The agents that outlived their wait: each one's folder, and the thread that removes it once the agent stops.
-static LATE: Mutex<Vec<(PathBuf, JoinHandle<()>)>> = Mutex::new(Vec::new());
+/// The run's own: its scenarios share one process, and are waited for together at its end.
+static OF_THE_RUN: Late = Late::new();
 
-/// Waits up to `within` for `thread`, the loop of the agent whose folder is `folder`, to end once told to stop.
-/// Past that, its folder goes once it has ended, if its server has gone by then (`writes`).
+/// `Late::wait`, for an agent of the run.
 pub(crate) fn wait<T: Send + 'static>(
     thread: JoinHandle<T>,
     folder: &Path,
     writes: Writes,
     within: Duration,
 ) {
-    let told = Instant::now();
-    while !thread.is_finished() && told.elapsed() < within {
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    if thread.is_finished() {
-        let _ = thread.join();
-        return;
-    }
-    eprintln!(
-        "the agent of {} had not stopped {} s after it was told to: its folder goes once it has",
-        folder.display(),
-        within.as_secs()
-    );
-    let named = folder.to_owned();
-    let folder = folder.to_owned();
-    let reaper = std::thread::spawn(move || {
-        let _ = thread.join();
-        // A server cut off in its scenario keeps its folder until the scenario ends; that removal is its own.
-        if writes.gone() {
-            let _ = std::fs::remove_dir_all(&folder);
-        }
-        eprintln!(
-            "the agent of {} stopped {:.1} s after it was told to",
-            folder.display(),
-            told.elapsed().as_secs_f64()
-        );
-    });
-    LATE.lock().unwrap_or_else(PoisonError::into_inner).push((named, reaper));
+    OF_THE_RUN.wait(thread, folder, writes, within);
 }
 
-/// Waits up to `within` for every agent that outlived its wait to end; the folders of those that have not.
+/// `Late::ended`, for the agents of the run.
 pub(crate) fn ended(within: Duration) -> Vec<PathBuf> {
-    let deadline = Instant::now() + within;
-    loop {
-        let waiting: Vec<PathBuf> = {
-            let mut late = LATE.lock().unwrap_or_else(PoisonError::into_inner);
-            let (finished, waiting): (Vec<_>, Vec<_>) =
-                std::mem::take(&mut *late).into_iter().partition(|(_, reaper)| reaper.is_finished());
-            *late = waiting;
-            for (_, reaper) in finished {
-                let _ = reaper.join();
-            }
-            late.iter().map(|(folder, _)| folder.clone()).collect()
-        };
-        if waiting.is_empty() || Instant::now() >= deadline {
-            return waiting;
+    OF_THE_RUN.ended(within)
+}
+
+/// The agents that outlived their wait: each one's folder, and the thread that removes it once the agent stops. Each
+/// test has one of its own, as under `cargo test` they share a process.
+struct Late(Mutex<Vec<(PathBuf, JoinHandle<()>)>>);
+
+impl Late {
+    const fn new() -> Self {
+        Self(Mutex::new(Vec::new()))
+    }
+
+    /// Waits up to `within` for `thread`, the loop of the agent whose folder is `folder`, to end once told to stop.
+    /// Past that, its folder goes once it has ended, if its server has gone by then (`writes`).
+    fn wait<T: Send + 'static>(
+        &self,
+        thread: JoinHandle<T>,
+        folder: &Path,
+        writes: Writes,
+        within: Duration,
+    ) {
+        let told = Instant::now();
+        while !thread.is_finished() && told.elapsed() < within {
+            std::thread::sleep(Duration::from_millis(10));
         }
-        std::thread::sleep(Duration::from_millis(50));
+        if thread.is_finished() {
+            let _ = thread.join();
+            return;
+        }
+        eprintln!(
+            "the agent of {} had not stopped {} s after it was told to: its folder goes once it has",
+            folder.display(),
+            within.as_secs()
+        );
+        let named = folder.to_owned();
+        let folder = folder.to_owned();
+        let reaper = std::thread::spawn(move || {
+            let _ = thread.join();
+            // A server cut off in its scenario keeps its folder until the scenario ends; that removal is its own.
+            if writes.gone() {
+                let _ = std::fs::remove_dir_all(&folder);
+            }
+            eprintln!(
+                "the agent of {} stopped {:.1} s after it was told to",
+                folder.display(),
+                told.elapsed().as_secs_f64()
+            );
+        });
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).push((named, reaper));
+    }
+
+    /// Waits up to `within` for every agent that outlived its wait to end; the folders of those that have not.
+    fn ended(&self, within: Duration) -> Vec<PathBuf> {
+        let deadline = Instant::now() + within;
+        loop {
+            let waiting: Vec<PathBuf> = {
+                let mut late = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+                let (finished, waiting): (Vec<_>, Vec<_>) =
+                    std::mem::take(&mut *late).into_iter().partition(|(_, reaper)| reaper.is_finished());
+                *late = waiting;
+                for (_, reaper) in finished {
+                    let _ = reaper.join();
+                }
+                late.iter().map(|(folder, _)| folder.clone()).collect()
+            };
+            if waiting.is_empty() || Instant::now() >= deadline {
+                return waiting;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
 }
 
