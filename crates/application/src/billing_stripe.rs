@@ -8,8 +8,8 @@ use std::ops::ControlFlow;
 use weft_domain::billing::{is_over, monthly, quantity};
 use weft_domain::{Activity, PlanStanding, TeamBilling, TeamId, discounted, running};
 use weft_ports::{
-    ActivityStore, BillingError, BillingProvider, BillingStore, CheckoutSession, CheckoutState, Clock,
-    CloudStore, DeploymentStore, NewCheckout, ProjectStore, ServerStore, Subscription,
+    ActivityStore, BillingError, BillingProvider, CheckoutSession, CheckoutState, Clock, CloudStore,
+    DeploymentStore, Mail, NewCheckout, ProjectStore, ServerStore, Subscription, TellsOfBilling, Word,
 };
 
 use crate::billing::{Billing, PlanError, PlanMoved, STRIPE, unavailable};
@@ -76,7 +76,7 @@ pub struct Kept {
 
 impl<B, P, S, Cl, Pr, D, A, C> Billing<'_, B, P, S, Cl, Pr, D, A, C>
 where
-    B: BillingStore,
+    B: TellsOfBilling<A>,
     P: BillingProvider,
     S: ServerStore,
     Cl: CloudStore,
@@ -288,8 +288,8 @@ where
         self.keep(lock, billing, read).await
     }
 
-    /// Stores all that Stripe says of `read` as the team's plan, when it is not what is stored, and logs what it moved
-    /// to.
+    /// Stores all that Stripe says of `read` as the team's plan, when it is not what is stored, and says what it moved to
+    /// in the same step (`specs/tla/StepTold.tla`): a move the log cannot tell of waits until this is handled again.
     pub(crate) async fn keep(
         &self,
         lock: &B::BillingLock,
@@ -312,30 +312,27 @@ where
             checkout: before.checkout.clone(),
             discounts: read.discounts.clone(),
         };
-        if billing != before {
-            self.store.save_billing(lock, &billing).await?;
-        }
         let moved = PlanMoved::between(before.standing, standing);
         if let Some(moved) = moved {
-            let what = match moved {
-                PlanMoved::Started => {
-                    let discounts = running(&read.discounts, self.now());
-                    format!("plan on: {}", plan_words_discounted(read.quantity, &discounts))
-                }
-                PlanMoved::Lapsed => "plan lapsed: new deploys and servers wait for a card".to_owned(),
-                PlanMoved::Declined => "the last payment failed: Stripe is trying again".to_owned(),
-            };
-            let why = format!("Stripe says subscription {} is {}", read.id, read.status);
-            let entry = Activity {
-                team: billing.team.clone(),
-                at: self.now(),
-                by: STRIPE.to_owned(),
-                what,
-                why,
-                done: true,
-            };
-            self.activity.record(entry).await.map_err(unavailable)?;
+            let word = Word { entry: self.says_moved(&billing.team, moved, &read), mail: Mail::None };
+            self.store.save_billing_telling(self.activity, lock, &billing, &word).await?;
+        } else if billing != before {
+            self.store.save_billing(lock, &billing).await?;
         }
         Ok(Kept { billing, moved })
+    }
+
+    /// What the activity log says of `team`'s plan that `moved` to what Stripe says of `read`.
+    fn says_moved(&self, team: &TeamId, moved: PlanMoved, read: &Subscription) -> Activity {
+        let what = match moved {
+            PlanMoved::Started => {
+                let discounts = running(&read.discounts, self.now());
+                format!("plan on: {}", plan_words_discounted(read.quantity, &discounts))
+            }
+            PlanMoved::Lapsed => "plan lapsed: new deploys and servers wait for a card".to_owned(),
+            PlanMoved::Declined => "the last payment failed: Stripe is trying again".to_owned(),
+        };
+        let why = format!("Stripe says subscription {} is {}", read.id, read.status);
+        Activity { team: team.clone(), at: self.now(), by: STRIPE.to_owned(), what, why, done: true }
     }
 }

@@ -15,7 +15,7 @@ use weft_domain::{
 use weft_domain::{discounted, running};
 use weft_ports::{
     ActivityStore, BillingError, BillingProvider, BillingStore, BillingStoreError, Clock, CloudStore,
-    DeploymentStore, ProjectStore, ServerStore,
+    DeploymentStore, ProjectStore, ServerStore, TellsOfBilling,
 };
 
 use crate::autoscale_reads::PoolRows;
@@ -215,6 +215,32 @@ where
         Ok(rows)
     }
 
+    /// A link to Stripe's customer portal for the team, where a person changes the card, reads invoices and
+    /// cancels.
+    pub async fn portal(&self, team: &TeamId) -> Result<String, PlanError> {
+        let billing = self.billing(team).await?;
+        let Some(customer) = billing.customer.filter(|_| billing.subscription.is_some()) else {
+            return Err(PlanError::NoPlan);
+        };
+        Ok(self.stripe.portal(&customer, self.return_url).await?)
+    }
+
+    pub(crate) fn now(&self) -> Timestamp {
+        self.clock.now()
+    }
+}
+
+impl<B, P, S, Cl, Pr, D, A, C> Billing<'_, B, P, S, Cl, Pr, D, A, C>
+where
+    B: TellsOfBilling<A>,
+    P: BillingProvider,
+    S: ServerStore,
+    Cl: CloudStore,
+    Pr: ProjectStore,
+    D: DeploymentStore,
+    A: ActivityStore,
+    C: Clock + ?Sized,
+{
     pub async fn show(&self, team: &TeamId) -> Result<PlanShown, PlanError> {
         let Kept { billing, moved } = self.synced(team).await?;
         let servers = self.connected(team).await?;
@@ -258,20 +284,6 @@ where
             return Ok(Kept { billing, moved: None });
         }
         self.reread(lock, billing).await
-    }
-
-    /// A link to Stripe's customer portal for the team, where a person changes the card, reads invoices and
-    /// cancels.
-    pub async fn portal(&self, team: &TeamId) -> Result<String, PlanError> {
-        let billing = self.billing(team).await?;
-        let Some(customer) = billing.customer.filter(|_| billing.subscription.is_some()) else {
-            return Err(PlanError::NoPlan);
-        };
-        Ok(self.stripe.portal(&customer, self.return_url).await?)
-    }
-
-    pub(crate) fn now(&self) -> Timestamp {
-        self.clock.now()
     }
 }
 
