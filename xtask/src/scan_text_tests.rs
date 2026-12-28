@@ -67,6 +67,21 @@ fn a_block_mark_that_opens_no_comment_hides_nothing_after_it() {
 }
 
 #[test]
+fn all_comments_go_but_a_block_mark_that_may_open_none() {
+    for (text, code) in [
+        ("/** it's a() // `b` */\nc();", " \nc();"),
+        ("a(/* b\nc */ d); /**/ e();", "a( \n d);   e();"),
+        ("// see /* a\nb(); /* c */", "\nb();  "),
+        ("<pre>\nDisallow: /*\n</pre>\na();\n{/* b */}\n", "<pre>\nDisallow: /*\n</pre>\na();\n{ }\n"),
+        ("const g = /[/*]/;\na();\n/** b */\n", "const g = /[/*]/;\na();\n \n"),
+        ("<p>api/*</p>\na(\"*/5\");", "<p>api/*</p>\na(\"*/5\");"),
+        ("a(\"/* b */\"); /* c", "a(\"/* b */\"); /* c"),
+    ] {
+        assert_eq!(strip_all_ts_comments(text), code);
+    }
+}
+
+#[test]
 fn a_block_comment_nobody_closes_takes_nothing_with_it() {
     let kept = "SELECT 1; /* a\nDROP TABLE b;";
     assert_eq!(strip_sql_comments(kept), kept);
