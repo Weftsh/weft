@@ -2,7 +2,7 @@
 //! written in the activity log under its lock while the servers are held, so that both are made or neither
 //! (`specs/tla/StepTold.tla`).
 
-use weft_domain::{CloudServer, ServerId, TeamId};
+use weft_domain::{CloudServer, MachineId, ServerId, TeamId};
 use weft_ports::{CloudStoreError, TellsOfClouds, Word};
 
 use crate::{MemoryActivity, MemoryClouds, lock};
@@ -34,14 +34,16 @@ impl TellsOfClouds<MemoryActivity> for MemoryClouds {
     async fn created_telling(
         &self,
         activity: &MemoryActivity,
-        server: CloudServer,
+        team: &TeamId,
+        server: &ServerId,
+        machine: &MachineId,
         word: &Word,
     ) -> Result<bool, CloudStoreError> {
         let mut servers = lock(&self.servers);
-        let reserved = |kept: &&mut CloudServer| kept.team == server.team && kept.machine.is_none();
-        let Some(kept) = servers.get_mut(&server.id).filter(reserved) else { return Ok(false) };
+        let reserved = |kept: &&mut CloudServer| &kept.team == team && kept.machine.is_none();
+        let Some(kept) = servers.get_mut(server).filter(reserved) else { return Ok(false) };
         activity.say(word).map_err(CloudStoreError::Unavailable)?;
-        kept.machine = server.machine;
+        kept.machine = Some(machine.clone());
         Ok(true)
     }
 
