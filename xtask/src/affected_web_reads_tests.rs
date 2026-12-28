@@ -7,6 +7,13 @@ const NEW: (&str, &str) = ("docs/new.md", "# New\n");
 const STARTS: (&str, &str) = (CONFIG, "command: BIN ?? \"../../target/debug/weft-control-plane\",");
 const SCRIPT: (&str, &str) =
     ("web/site/src/scripts/size.ts", "await fetch(\"/api/tools/size?source=web-widget\", {");
+/// The same tool, asked as the site's own scripts do: with the module that sends the request beside it.
+const ASKED: (&str, &str) =
+    ("web/site/src/scripts/size.ts", "const sizes = answersOf<Size>(\n  \"size\",\n  \"No answer.\",\n);");
+const MODULE: (&str, &str) = (
+    "web/site/src/scripts/tool-answers.ts",
+    "await fetch(`/api/tools/${tool}?source=web-widget`, {});\nexport function answersOf<Answer>(tool: string) {}",
+);
 const ROUTE: (&str, &str) =
     ("bins/control-plane/src/http/tools/mod.rs", "const SIZE: &str = \"/api/tools/size\";\n");
 const HANDLER: (&str, &str) = (
@@ -44,13 +51,15 @@ fn passes_over_a_path_inside_web_and_one_that_is_no_file() {
 
 #[test]
 fn refuses_what_answers_a_page_and_the_adapter_it_hands_on_from_until_they_are_listed() {
-    let tree = [STARTS, SCRIPT, ROUTE, HANDLER, ADAPTER];
-    let refused = found(&[], &tree);
-    assert_eq!(refused.len(), 3, "{refused:?}");
-    for (problem, (file, _)) in refused.iter().zip([ROUTE, HANDLER, ADAPTER]) {
-        assert!(problem.starts_with(&format!("{file}: ")) && problem.ends_with(LIST), "{problem}");
+    for script in [SCRIPT, ASKED] {
+        let tree = [STARTS, script, MODULE, ROUTE, HANDLER, ADAPTER];
+        let refused = found(&[], &tree);
+        assert_eq!(refused.len(), 3, "{refused:?}");
+        for (problem, (file, _)) in refused.iter().zip([ROUTE, HANDLER, ADAPTER]) {
+            assert!(problem.starts_with(&format!("{file}: ")) && problem.ends_with(LIST), "{problem}");
+        }
+        assert!(found(&[TOOLS, "crates/adapters/size-table/"], &tree).is_empty());
     }
-    assert!(found(&[TOOLS, "crates/adapters/size-table/"], &tree).is_empty());
 }
 
 #[test]
@@ -59,6 +68,7 @@ fn refuses_a_fetched_path_that_nobody_serves_with_the_script_that_fetches_it() {
         "web/site/src/scripts/size.ts: fetches \"/api/tools/size\", which no file of the control plane names",
     ];
     assert_eq!(found(&[], &[STARTS, SCRIPT]), refused);
+    assert_eq!(found(&[], &[STARTS, ASKED, MODULE]), refused);
     // A test of the control plane's asks for the path, and serves nothing.
     let asks = ("bins/control-plane/src/http/tools/size_tests.rs", ROUTE.1);
     assert_eq!(found(&[], &[STARTS, SCRIPT, asks]), refused);

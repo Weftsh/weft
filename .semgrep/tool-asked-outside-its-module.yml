@@ -1,0 +1,18 @@
+rules:
+  - id: tool-asked-outside-its-module
+    languages: [typescript]
+    severity: ERROR
+    paths:
+      include:
+        - "/web/site/src/scripts/"
+      exclude:
+        - "/web/site/src/scripts/tool-answers.ts"
+    message: >-
+      Answers may come in another order than they were asked for, and a page that calls `fetch` itself then ends on the
+      answer to an earlier question. Ask through `answersOf` in web/site/src/scripts/tool-answers.ts, which tells a
+      page nothing of an answer that came too late (decision 0211).
+    pattern-either:
+      - pattern: fetch(...)
+      - pattern: window.fetch(...)
+      - pattern: globalThis.fetch(...)
+      - pattern: self.fetch(...)

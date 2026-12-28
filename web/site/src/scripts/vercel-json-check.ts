@@ -1,5 +1,7 @@
 // vercel.json compatibility widget: presets, POST /api/tools/vercel-json-check, shareable summary.
 
+import { answersOf } from "./tool-answers.ts";
+
 interface FeatureNote {
   path: string;
   message: string;
@@ -53,6 +55,8 @@ const PRESETS: Record<string, object> = {
 /** The last answer, held here: analytics records the attributes of what is clicked, and those around it. */
 let last: CheckAnswer | undefined;
 
+const checks = answersOf<CheckAnswer>("vercel-json-check", "Could not reach the API.");
+
 function root(): HTMLElement | null {
   return document.querySelector("[data-vercel-json-check]");
 }
@@ -85,7 +89,7 @@ function listNotes(ul: HTMLUListElement, notes: FeatureNote[], empty: string): v
   );
 }
 
-function render(el: HTMLElement, answer: CheckAnswer): void {
+function draw(el: HTMLElement, answer: CheckAnswer): void {
   const grade = el.querySelector("#vj-grade") as HTMLElement;
   const summary = el.querySelector("#vj-summary") as HTMLElement;
   const card = el.querySelector("#vj-card") as HTMLElement;
@@ -105,7 +109,14 @@ function render(el: HTMLElement, answer: CheckAnswer): void {
     fatal.hidden = true;
     fatal.textContent = "";
   }
+  (el.querySelector("#vj-status") as HTMLElement).textContent = "Updated.";
   last = answer;
+}
+
+function refuse(el: HTMLElement, words: string): void {
+  const status = el.querySelector("#vj-status") as HTMLElement;
+  status.dataset.tone = "error";
+  status.textContent = words;
 }
 
 async function check(el: HTMLElement): Promise<void> {
@@ -113,34 +124,22 @@ async function check(el: HTMLElement): Promise<void> {
   const text = editor(el).value;
   status.dataset.tone = "";
   status.textContent = "Checking…";
+  // A press that asks nothing makes the one before it an old one too.
+  checks.changed();
   let documentJson: unknown;
   try {
     documentJson = JSON.parse(text);
   } catch {
-    status.dataset.tone = "error";
-    status.textContent = "Editor must hold valid JSON.";
-    return;
+    return refuse(el, "Editor must hold valid JSON.");
   }
+  const told = await checks.ask({ vercel_json: documentJson });
+  if (told.is === "late") return;
+  if (told.is === "refused") return refuse(el, told.words);
   try {
-    const response = await fetch("/api/tools/vercel-json-check?source=web-widget", {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-weft-tool-source": "web-widget",
-      },
-      body: JSON.stringify({ vercel_json: documentJson }),
-    });
-    const payload = await response.json();
-    if (!response.ok) {
-      status.dataset.tone = "error";
-      status.textContent = payload.error ?? `Request failed (${response.status})`;
-      return;
-    }
-    render(el, payload as CheckAnswer);
-    status.textContent = "Updated.";
+    draw(el, told.answer);
   } catch (error) {
-    status.dataset.tone = "error";
-    status.textContent = error instanceof Error ? error.message : "Could not reach the API.";
+    // An answer without what the page shows, as from a control plane newer than this page.
+    refuse(el, error instanceof Error ? error.message : "The answer could not be read.");
   }
 }
 

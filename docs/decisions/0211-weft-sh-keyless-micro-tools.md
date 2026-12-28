@@ -126,4 +126,5 @@ compiles them. What a deploy stops at is `fatal`, in its words, and the grade is
 Answers may come in another order than they were asked for, and the VPS sizing page then ended on a size its form no
 longer named. A tool's page draws an answer, or a refusal, only while it is the answer to the newest question, and a
 change to the form makes every answer still on its way an old one. `web/site/src/scripts/tool-answers.ts` asks, and
-tells a page nothing of an answer that came too late; so far the VPS sizing page alone asks through it.
+tells a page nothing of an answer that came too late. All five tools that ask the control plane ask through it, and a
+Semgrep rule (`.semgrep/tool-asked-outside-its-module.yml`) refuses a `fetch` beside it in the site's scripts.

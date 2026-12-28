@@ -76,32 +76,6 @@ await step("the tools work in the browser: savings, a vercel.json, a server's si
   await shot(page, "site-refused-vercel-json");
   await page.goto(`${AT}/tools/vps-size?framework=next&productions=2&previews=1&monthly_bandwidth_gb=50&database=none`);
   await see("#stack-total", "$");
-  // Two quick changes, the first answered last: the card stays the second one's.
-  await page.evaluate(() => {
-    const read = Response.prototype.json;
-    window.titlesRead = [];
-    Response.prototype.json = async function () {
-      const body = await read.call(this);
-      window.titlesRead.push(body.stack?.title);
-      return body;
-    };
-  });
-  const held = Promise.withResolvers();
-  await page.route("**/api/tools/vps-size*", async (route) => {
-    if (route.request().postDataJSON().productions === 5) await held.promise;
-    await route.continue();
-  });
-  for (const productions of [5, 20]) {
-    const asked = page.waitForRequest((request) => request.postDataJSON()?.productions === productions);
-    await page.getByLabel("Productions").fill(String(productions));
-    await asked;
-  }
-  await page.locator("#stack-title", { hasText: "×20 " }).waitFor();
-  held.resolve();
-  await page.waitForFunction(() => window.titlesRead.some((title) => title.includes("×5 ")));
-  await see("#stack-title", "×20 ");
-  await see("#vps-status", "Updated.");
-  await shot(page, "site-sized-after-a-late-answer");
   await page.goto(`${AT}/tools/domain-check?domain=www.acme.io`);
   await see("#dc-dns", "CNAME");
   await page.goto(`${AT}/tools/domain-check?domain=www.shop.example`);
@@ -148,6 +122,44 @@ await step("the marketplace page is one list, a line for each service under what
     check(await page.locator("#neon").evaluate((app) => { const { top } = app.getBoundingClientRect(); return top >= 0 && top < innerHeight; }), "a link to one service does not lead to it");
     equal(await sideways(page), 0, `pixels it scrolls sideways at ${width}`);
     await shot(page, `site-${width}-marketplace`);
+    equal(own(page), [], "errors in the browser");
+    await page.context().close();
+  }
+});
+await step("each tool that asks the control plane keeps the answer to its newest question when an earlier one comes last", async () => {
+  const press = (name) => (page) => page.getByRole("button", { name }).click();
+  const domain = (name) => (page) => page.getByLabel("Domain", { exact: true }).fill(name).then(() => press("Check readiness")(page));
+  const node = (major) => (page) => page.getByLabel("Node major").selectOption(major).then(() => press("Generate")(page));
+  // The page, how it is asked twice, what only the first request holds, and what the page shows of the second one's answer.
+  for (const [at, first, second, held, selector, holds] of [
+    ["vps-size", (page) => page.getByLabel("Productions").fill("5"), (page) => page.getByLabel("Productions").fill("20"), '"productions":5', "#stack-title", "×20 "],
+    ["vercel-calculator", (page) => page.getByLabel("Team seats").fill("5"), (page) => page.getByLabel("Team seats").fill("20"), '"team_seats":5', "#vercel-lines", "$400.00"],
+    ["domain-check", domain("www.acme.io"), domain("www.shop.example"), "www.acme.io", "#dc-summary", "www.shop.example"],
+    ["nextjs-dockerfile", node("20"), node("22"), '"node_major":20', "#df-dockerfile", "FROM node:22"],
+    ["vercel-json-check", press("Redirects / crons"), press("Unsupported Edge / KV"), '"crons"', "#vj-unsupported", "kv"],
+  ]) {
+    const page = await person();
+    await page.goto(`${AT}/tools/${at}`);
+    const status = page.locator("main [role=status]");
+    await page.waitForFunction(() => /^(Updated|Enter a domain)\.$/.test(document.querySelector("main [role=status]").textContent.trim()));
+    const gate = Promise.withResolvers();
+    await page.route("**/api/tools/*", async (route) => {
+      if (route.request().postData().includes(held)) await gate.promise;
+      await route.continue();
+    });
+    const asks = (early) => page.waitForRequest((request) => request.url().includes("/api/tools/") && request.postData().includes(held) === early);
+    const late = page.waitForResponse((response) => response.request().postData()?.includes(held));
+    for (const [ask, early] of [[first, true], [second, false]]) await Promise.all([asks(early), ask(page)]);
+    await page.waitForFunction(() => document.querySelector("main [role=status]").textContent === "Updated.");
+    const before = await page.locator("main").innerText();
+    includes(await page.locator(selector).innerText(), holds, `${at}: ${selector}`);
+    gate.resolve();
+    await (await late).finished();
+    // What the page does with an answer it has read, it has done by its next frame but one.
+    await page.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))));
+    equal(await page.locator("main").innerText(), before, `${at}: the page after the late answer`);
+    write(`${at}: ${selector} still holds ${holds}, under "${await status.innerText()}"`);
+    await shot(page, `site-${at}-after-a-late-answer`);
     equal(own(page), [], "errors in the browser");
     await page.context().close();
   }
