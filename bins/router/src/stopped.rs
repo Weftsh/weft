@@ -1,6 +1,7 @@
 //! What a visitor of an app its team stopped is told (#1828): its hosts have no route in the routing table, which lists
-//! them under `stopped` instead. An authority's challenge for one still goes where it went while the app ran, as its
-//! names do (`challenges_go`). The app is back when the team starts it, so there is no time to come back after.
+//! them under `stopped` instead. An authority's challenge for one goes on to wherever its names still lead
+//! (`challenges_go`): a moved app's stay as they were, and a spread's only until the spread has ended and left. The app is
+//! back when the team starts it, so there is no time to come back after.
 
 use std::net::IpAddr;
 

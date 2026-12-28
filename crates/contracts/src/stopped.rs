@@ -34,7 +34,8 @@ pub struct StoppedProject {
 }
 
 /// What some hosts of a stopped project keep of their routes: where an authority's challenge for them goes, as while the
-/// app ran. A project has few of these, whatever its hosts.
+/// app ran, but to a spread's servers only until the spread has ended and left. A project has few of these, whatever its
+/// hosts.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StoppedChallenges {
     /// Which of `StoppedProject::hosts`, by their places there: a name may be long, and there may be hundreds.
