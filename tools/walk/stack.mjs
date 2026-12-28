@@ -4,11 +4,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 
-export const E = process.env.WEFT_E2E ?? "/tmp/weft-e2e";
+export const E = process.env.WEFT_E2E || "/tmp/weft-e2e";
 export const HERE = import.meta.dirname;
 export const TREE = process.env.WALK_TREE ?? path.resolve(HERE, "../..");
 export const OUT = process.env.WALK_OUT;
-export const CP = "http://127.0.0.1:4700";
+/** The control plane, where up.sh starts it. A test that runs beside a stack has its own, and its own GITHUB (team.mjs). */
+export const CP = process.env.WALK_CP ?? "http://127.0.0.1:4700";
 /** Where the names Weft gives its apps are. */
 export const ZONE = "weft.localhost";
 export const W = `${TREE}/target/debug/weft`;
