@@ -10,7 +10,7 @@ use weft_ports::Runtime;
 use weft_testkit::TempDir;
 
 use super::tests::{Plane, numbers, stopped};
-use crate::claimed::beside_a_job::{build, build_running, routing, soon};
+use crate::claimed::beside_a_job::{build, build_running, routing, soon, stays};
 use crate::claimed::tests::{agent_of, agent_on, answering};
 
 /// A process that is being ended takes its time, and the runtime lists it no more.
@@ -20,7 +20,7 @@ fn says_nothing_while_a_process_is_being_ended() {
     build_running(
         &data,
         "rev_1",
-        "trap 'sleep 0.5; touch ended; exit' TERM; touch up; while :; do sleep 0.05; done",
+        "trap 'while [ ! -e go ]; do sleep 0.05; done; exit' TERM; touch up; while :; do sleep 0.05; done",
     );
     let (plane, url) = Plane::with(routing("rev_1", None));
     let runtime = Arc::new(ProcessRuntime::new(data.path().join("run")).unwrap());
@@ -33,9 +33,10 @@ fn says_nothing_while_a_process_is_being_ended() {
     std::thread::scope(|scope| {
         let house = scope.spawn(|| agent.apps.keep_routed(false));
         soon("the worker was not being ended", || runtime.processes().unwrap().is_empty());
-        soon("it never said that nothing is left", || !numbers(&agent).is_empty());
-        assert!(made("ended"), "it was said before the worker had ended");
+        assert!(stays(|| numbers(&agent).is_empty()), "it was said before the worker had ended");
+        std::fs::write(data.path().join("builds/prj_1/rev_1/go"), "").unwrap();
         house.join().unwrap();
+        assert_eq!(numbers(&agent), [1]);
     });
 }
 

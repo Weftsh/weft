@@ -222,8 +222,7 @@ fn says_that_nothing_is_left_within_seconds_and_with_every_word_after_it_while_i
         plane.says(stopped(3, None));
         soon("the worker was not ended", || running(&runtime).is_empty());
         plane.holds.store(true, Ordering::SeqCst);
-        std::thread::sleep(Duration::from_secs(1));
-        assert!(!plane.told_of(3), "a command cron of it runs");
+        assert!(stays(|| numbers(&agent).is_empty() && !plane.told_of(3)), "a command cron of it runs");
         let words = plane.words.lock().unwrap().len();
         drop(place.lock().unwrap().take());
         soon("it was not said while the claim is held", || plane.told_of(3));
