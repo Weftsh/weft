@@ -21,7 +21,7 @@ use weft_domain::{
 pub struct MovesLook<'a> {
     /// The moves in flight.
     pub moves: &'a [Move],
-    /// Those of `moves` whose app nothing routes or is taken down (`unrouted_of`).
+    /// Those of `moves` whose app nothing routes, is taken down or is stopped (`unrouted_of`).
     pub unrouted: &'a [&'a Move],
     /// Every server but the retired.
     pub fleet: &'a [ServerRecord],
@@ -83,10 +83,11 @@ impl MovesLook<'_> {
         self.short.iter().filter(move |app| waits.contains(&(&app.project.id, app.environment)))
     }
 
-    /// Whether `spread` is leaving, or is to end: its project is private, gone or taken down.
+    /// Whether `spread` is leaving, or is to end: its project is private, stopped, gone or taken down.
     fn spread_is_due(&self, spread: &Spread) -> bool {
         let its = |project: &&Project| project.id == spread.project && project.team == spread.team;
-        let open = || self.projects.iter().find(its).is_some_and(|project| !project.access.private);
+        let spreads = |project: &Project| !project.access.private && project.stopped.is_none();
+        let open = || self.projects.iter().find(its).is_some_and(spreads);
         let down = || self.taken_down.iter().any(|takedown| takedown.project == spread.project);
         spread.phase == SpreadPhase::Leaving || (may_end(spread) && (!open() || down()))
     }

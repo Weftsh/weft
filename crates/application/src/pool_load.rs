@@ -29,8 +29,9 @@ pub struct Minutes {
     pub apps: BTreeMap<String, Vec<EnvTarget>>,
     /// Each project's name, for the activity log.
     pub names: BTreeMap<ProjectId, String>,
-    /// The projects only their networks reach (decision 0167), whose production never spreads (decision 0178).
-    pub private: BTreeSet<ProjectId>,
+    /// The projects whose production spreads to no server (decision 0178): those only their networks reach (decision 0167),
+    /// and those their teams stopped, of which nothing runs.
+    pub spread_nowhere: BTreeSet<ProjectId>,
 }
 
 /// What placed apps did, as read once for one team or for many (decision 1240).
@@ -99,9 +100,10 @@ impl Did {
         projects: &[Project],
         policy: &ScalingPolicy,
     ) {
+        let spreads_nowhere = |p: &&Project| p.access.private || p.stopped.is_some();
         let mut minutes = Minutes {
             names: projects.iter().map(|p| (p.id.clone(), p.name.to_string())).collect(),
-            private: projects.iter().filter(|p| p.access.private).map(|p| p.id.clone()).collect(),
+            spread_nowhere: projects.iter().filter(spreads_nowhere).map(|p| p.id.clone()).collect(),
             ..Minutes::default()
         };
         for (project, did) in self.projects {
@@ -298,8 +300,8 @@ fn apps_on(
     placed.chain(spread).collect()
 }
 
-/// Whether `project`'s `environment` may spread (decision 0178): only a production anyone may reach, whose build another
-/// server can get, not moving now.
+/// Whether `project`'s `environment` may spread (decision 0178): only a production that runs and anyone may reach, whose build
+/// another server can get, not moving now.
 fn may_spread(
     project: &ProjectId,
     environment: EnvTarget,
@@ -310,7 +312,7 @@ fn may_spread(
         .moving
         .iter()
         .any(|m| m.phase.in_flight() && &m.project == project && m.environment == environment);
-    let kept = minutes.private.contains(project) || whereabouts.only_here(project, environment);
+    let kept = minutes.spread_nowhere.contains(project) || whereabouts.only_here(project, environment);
     environment == EnvTarget::Production && !kept && !moving
 }
 

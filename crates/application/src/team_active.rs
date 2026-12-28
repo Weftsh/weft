@@ -107,7 +107,7 @@ where
         Ok(taken == Taken::Fresh && still_today)
     }
 
-    /// Those of `projects` with something in production that is not taken down, where one of their own team's `servers`
+    /// Those of `projects` with something in production that is neither stopped nor taken down, where one of their own team's `servers`
     /// that still call has it: the one it is placed on, or any for one placed nowhere.
     async fn live<'p>(
         &self,
@@ -132,7 +132,8 @@ where
             Some(server) => on.contains(&(&project.team, *server)),
             None => anywhere.contains(&project.team),
         };
-        let live = |p: &&Project| serving.contains(&p.id) && !taken_down.contains(&p.id) && runs(p);
+        let ended = |p: &Project| p.stopped.is_some() || taken_down.contains(&p.id);
+        let live = |p: &&Project| serving.contains(&p.id) && !ended(p) && runs(p);
         Ok(projects.iter().filter(live).collect())
     }
 }
