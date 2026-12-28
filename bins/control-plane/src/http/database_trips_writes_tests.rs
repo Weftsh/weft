@@ -9,6 +9,8 @@ mod first;
 mod fresh;
 #[path = "database_trips_writes_placed_tests.rs"]
 mod placed;
+#[path = "database_trips_writes_rested_tests.rs"]
+mod rested;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;

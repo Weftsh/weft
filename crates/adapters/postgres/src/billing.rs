@@ -19,6 +19,9 @@ macro_rules! billing_columns {
     };
 }
 
+/// One team's billing, as the call that asks for its plan runs it.
+pub(crate) const OF_TEAM: &str = concat!("SELECT ", billing_columns!(), " FROM billing WHERE team = $1");
+
 type BillingRow = (
     String,
     Option<String>,
@@ -86,12 +89,11 @@ impl BillingStore for PgStores {
     type BillingLock = PgBillingLock;
 
     async fn billing(&self, team: &TeamId) -> Result<Option<TeamBilling>, BillingStoreError> {
-        let row: Option<BillingRow> =
-            sqlx::query_as(concat!("SELECT ", billing_columns!(), " FROM billing WHERE team = $1"))
-                .bind(team.as_str())
-                .fetch_optional(&self.pool)
-                .await
-                .map_err(unavailable)?;
+        let row: Option<BillingRow> = sqlx::query_as(OF_TEAM)
+            .bind(team.as_str())
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(unavailable)?;
         row.map(billing).transpose()
     }
 

@@ -20,7 +20,7 @@ use weft_domain::{
     Timestamp, failover,
 };
 use weft_ports::{
-    DomainStore, MINUTE_MS, MetricRow, MetricStore as _, ServerStore, SpreadStore as _, StorageStore,
+    DomainStore, Ids, MINUTE_MS, MetricRow, MetricStore as _, ServerStore, SpreadStore as _, StorageStore,
 };
 
 use super::super::server_list_teams_tests::{OVER, moves};
@@ -48,6 +48,11 @@ pub(super) async fn plane(url: &str) -> AppState<Postgres> {
 
 /// The same, its connections shared as `shares` says.
 pub(super) async fn plane_sharing(url: &str, shares: Shares) -> AppState<Postgres> {
+    plane_of(&PgStores::connect_sharing(url, shares).await.unwrap(), SequentialIds::default())
+}
+
+/// The same over `stores`, giving out `ids`.
+pub(super) fn plane_of(stores: &PgStores, ids: impl Ids + 'static) -> AppState<Postgres> {
     let config = Config::from_env(|key| match key {
         "WEFT_TOKEN" => Some(TOKEN.to_owned()),
         "WEFT_AGENT_TOKEN" => Some(AGENT_TOKEN.to_owned()),
@@ -55,17 +60,15 @@ pub(super) async fn plane_sharing(url: &str, shares: Shares) -> AppState<Postgre
         _ => None,
     })
     .unwrap();
-    let stores = PgStores::connect_sharing(url, shares).await.unwrap();
-    let every = Postgres::every_store(&stores);
-    let state =
-        AppState::new(every, SequentialIds::default(), ManualClock::at(NOW), TestSealer::default(), &config)
-            .with_database(&stores)
-            .with_cloud(CloudKind::Hetzner, FakeCloud::for_token("provider-token"))
-            .with_domain_checks(DomainChecking::new(
-                MemoryResolver::default(),
-                MemoryCertificates::default(),
-                false,
-            ));
+    let every = Postgres::every_store(stores);
+    let state = AppState::new(every, ids, ManualClock::at(NOW), TestSealer::default(), &config)
+        .with_database(stores)
+        .with_cloud(CloudKind::Hetzner, FakeCloud::for_token("provider-token"))
+        .with_domain_checks(DomainChecking::new(
+            MemoryResolver::default(),
+            MemoryCertificates::default(),
+            false,
+        ));
     state.names_published.store(true, Ordering::Relaxed);
     state
 }
@@ -73,8 +76,12 @@ pub(super) async fn plane_sharing(url: &str, shares: Shares) -> AppState<Postgre
 /// `plane`, with what else the hosted one is set up with that adds a read to a server's calls: analytics, signing in
 /// with GitHub, and its own log lines sent on. Its connections are shared as `shares` says.
 pub(super) async fn hosted(url: &str, shares: Shares) -> AppState<Postgres> {
-    plane_sharing(url, shares)
-        .await
+    as_hosted(plane_sharing(url, shares).await)
+}
+
+/// `plane`, set up further as `hosted` says.
+pub(super) fn as_hosted(plane: AppState<Postgres>) -> AppState<Postgres> {
+    plane
         .with_analytics(RecordingAnalytics::default())
         .with_github(Arc::new(FakeGitHub::default()))
         .with_server_lines(ServerLines::taken_from(tracing::Level::WARN).0)

@@ -113,3 +113,79 @@ fn a_rebuild_that_fails_on_the_target_cancels_the_move_it_was_for() {
     assert_eq!(cancelled.why.as_deref(), Some("srv_2 could not stage its build: npm ci failed"));
     assert!(!failed("srv_2", "docs", EnvTarget::Production), "cancelled already");
 }
+
+/// Of a turn whose entry cannot be written, `StepToldMC.must-fail-split.cfg`: move `id` and srv_1 stand as before, with
+/// nothing more in the log. The next turn makes the change and writes one entry, which is the answer; a third, none.
+pub(super) fn told_by_the_next_turn(
+    world: &World,
+    id: &MoveId,
+    turn: impl Fn() -> Result<bool, MoveError>,
+) -> String {
+    let stands = || (block_on(world.servers.find_move(id)).unwrap().unwrap(), world.standing("srv_1"));
+    let (as_it_was, before) = (stands(), world.log());
+    world.activity.fail_next_word();
+    assert!(matches!(turn(), Err(MoveError::Unavailable(_))), "it cannot be told of, so it is not done");
+    assert_eq!((stands(), world.log()), (as_it_was, before.clone()));
+    assert!(turn().unwrap(), "the next turn makes the change");
+    let mut log = world.log();
+    assert_eq!(log.len(), before.len() + 1, "{log:?}");
+    assert!(!turn().unwrap());
+    assert_eq!(world.log(), log, "told once");
+    log.pop().unwrap()
+}
+
+#[test]
+fn a_move_is_called_off_only_once_the_log_can_say_so() {
+    let world = pool();
+    let docs = world.drain("srv_1").unwrap().moving.unwrap().id;
+    world.clock.advance(Duration::from_secs(45 * 60));
+    world.connected("srv_2", 4096);
+    let told = told_by_the_next_turn(&world, &docs, || block_on(world.moving().step(true, &world.builds())));
+    assert_eq!((world.phase(&docs), world.standing("srv_1")), (MovePhase::Cancelled, Standing::Active));
+    assert_eq!(
+        told,
+        "drain: stopped moving docs's production to srv_2: it stays on srv_1 (it did not switch within 45 minutes of \
+         its booking; srv_1 takes apps again)"
+    );
+}
+
+/// `WhoDrainsMC.must-fail-cancels-any.cfg`: the drain that goes on is a person's, and the entry does not say it stopped.
+#[test]
+fn a_move_of_the_autoscalers_called_off_on_a_persons_drain_does_not_say_that_it_stopped() {
+    let world = pool();
+    let begun = world.moving();
+    let begun = block_on(begun.drain_for("srv_1", MoveCause::Autoscaler, "autoscaler", "", &world.builds()));
+    let docs = begun.unwrap().moving.unwrap().id;
+    let draining = Standing::Draining;
+    assert!(block_on(world.servers.stand(&server("srv_1"), draining, draining, false)).unwrap());
+    assert!(world.report("srv_2", &docs, MoveStep::Failed("npm ci failed".to_owned())));
+    assert_eq!((world.phase(&docs), world.standing("srv_1")), (MovePhase::Cancelled, draining));
+    assert_eq!(
+        world.log().last().unwrap(),
+        "autoscaler: stopped moving docs's production to srv_2: it stays on srv_1 (srv_2 could not stage its build: \
+         npm ci failed)"
+    );
+}
+
+#[test]
+fn a_move_ends_only_once_the_log_can_say_so() {
+    let world = World::new();
+    world.connected("srv_1", 2048);
+    world.connected("srv_2", 4096);
+    world.runs("docs", "srv_1");
+    let docs = world.drain("srv_1").unwrap().moving.unwrap().id;
+    for (from, step) in
+        [("srv_2", MoveStep::Staged), ("srv_1", MoveStep::Stopped), ("srv_2", MoveStep::Running)]
+    {
+        assert!(world.report(from, &docs, step));
+    }
+    assert!(world.lead(LedBy::Anything));
+    assert!(block_on(world.servers.names_moved(&docs, world.clock.now())).unwrap());
+    world.clock.advance(Duration::from_secs(10 * 60));
+    let told = told_by_the_next_turn(&world, &docs, || block_on(world.moving().step(true, &world.builds())));
+    assert_eq!(world.phase(&docs), MovePhase::Done);
+    assert_eq!(
+        told,
+        "drain: moved docs's production from srv_1 to srv_2 (it runs there, and the names point there)"
+    );
+}

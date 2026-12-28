@@ -27,6 +27,12 @@ pub struct FailedApp<'a> {
 /// same step, both or neither: a step that is not taken tells nobody, so of control planes taking one at once one alone
 /// tells, and a word that cannot be written leaves the move and its app as they were.
 ///
+/// `cancel_telling` calls a move off as `MoveStore::advance` does by `MoveEvent::Cancel`, and stops the drain it was part
+/// of in the same step: the server it was leaving goes from draining back to active, as `ServerStore::stand` has it, for
+/// the autoscaler where the move is the autoscaler's, so a person's drain goes on. A move for memory is part of no drain.
+/// `frees` is written where that server takes apps again by this step, `stays` where it stands as it did. As
+/// `advance_telling`, it is all of it or nothing.
+///
 /// `lead_telling` leads the move's visitors as `MoveStore::lead` does, once and only between the switch and the move's
 /// end, and writes `word` in the same step as `advance_telling` does.
 ///
@@ -43,6 +49,16 @@ pub trait TellsOfMoves<A: ?Sized>: MoveStore {
         now: Timestamp,
         why: Option<&str>,
         word: &Word,
+    ) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
+
+    fn cancel_telling(
+        &self,
+        activity: &A,
+        id: &MoveId,
+        now: Timestamp,
+        why: Option<&str>,
+        frees: &Word,
+        stays: &Word,
     ) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
 
     fn lead_telling(

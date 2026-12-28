@@ -1,0 +1,172 @@
+//! A deploy on a control plane that was just started: once its idle connections have been prepared for one
+//! (`AT_REST` in `crates/adapters/postgres/src/prepared_at_rest.rs`), it makes its number, and none to prepare a statement.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::Router;
+use axum::http::{HeaderName, Method, StatusCode, header};
+use serde_json::json;
+use tokio::time::{sleep, timeout};
+use weft_adapter_fakes::{FakeBuckets, FakeStripe, PLAN_PRICE};
+use weft_adapter_postgres::{PgChangeFeed, PgStores, Shares};
+use weft_adapter_system::RandomIds;
+use weft_domain::{GitHubLogin, TeamId};
+use weft_ports::{ChangeFeed, ChangeFeedError, Heard, Listening};
+
+use super::super::super::billing::tests::SECRET;
+use super::super::relay::{Counted, Relay, Trip, new_database};
+use super::super::{teams, verdict_in};
+use super::{DEPLOY, WRITES, World};
+use crate::changes::Changes;
+use crate::database_settings;
+use crate::http::router;
+use crate::http::session_tests::send;
+use crate::state::{AppState, Postgres};
+
+/// The most trips the step makes on a connection before a caller can have it, the ping it gives it back with among them.
+const MOST_IN_A_ROW: usize = 10;
+
+/// What is prepared last on each connection.
+const LAST: &str = "SELECT pg_notify($1, $2)";
+
+/// The fewest connections, all of them there from the start: none is opened meanwhile that would still have to be
+/// prepared as a deploy is counted.
+fn shares() -> Shares {
+    Shares::of(Shares::FEWEST).unwrap().all_kept()
+}
+
+/// Stores through `relay`, their address with `more` said, once every connection was prepared for a deploy.
+async fn rested(relay: &Relay, more: &str) -> PgStores {
+    let stores = PgStores::connect_sharing(&format!("{}{more}", relay.url), shares()).await.unwrap();
+    let stores = stores.prepares_at_rest();
+    all_prepared(relay, shares().kept()).await;
+    stores
+}
+
+/// Waits until `kept` connections were prepared for a deploy since `relay` was last asked, with nobody asking.
+async fn all_prepared(relay: &Relay, kept: u32) {
+    let prepared = async {
+        let mut have = 0;
+        while have < kept as usize {
+            sleep(Duration::from_millis(5)).await;
+            let last = |trip: &&Trip| matches!(trip, Trip::Prepared(words) if words == LAST);
+            have += relay.take().trips.iter().filter(last).count();
+        }
+    };
+    timeout(Duration::from_secs(30), prepared)
+        .await
+        .expect("a connection waits for a deploy to prepare its statements");
+    relay.all_given_back(kept).await;
+    relay.take();
+}
+
+fn hosted(stores: &PgStores) -> AppState<Postgres> {
+    let buckets = FakeBuckets::default();
+    buckets.make("builds", "key", "secret");
+    teams::as_hosted(teams::plane_of(stores, RandomIds)).with_buckets(Arc::new(buckets)).with_stripe(
+        Arc::new(FakeStripe::default()),
+        SECRET,
+        PLAN_PRICE,
+    )
+}
+
+/// The change feed, but for the connection that listens for as long as the program runs: the relay waits until every one
+/// is given back, so this one goes past it.
+struct Feed {
+    tells: PgChangeFeed,
+    listens: PgChangeFeed,
+}
+
+impl ChangeFeed for Feed {
+    async fn announce(&self, team: Option<&TeamId>) -> Result<(), ChangeFeedError> {
+        self.tells.announce(team).await
+    }
+
+    async fn listen(&self, deliver: Arc<dyn Fn(Heard) + Send + Sync>) -> Result<Listening, ChangeFeedError> {
+        self.listens.listen(deliver).await
+    }
+}
+
+/// What a deploy costs `app`, made with `headers`.
+async fn deploy(app: &Router, relay: &Relay, headers: &[(HeaderName, &str)]) -> Counted {
+    let path = format!("/v1/projects/{}/deployments", teams::PROJECT);
+    let sent = send(app, Method::POST, &path, headers, Some(json!({"branch": "main"}))).await;
+    assert_eq!(sent.status, StatusCode::ACCEPTED, "{}", String::from_utf8_lossy(&sent.body));
+    relay.all_given_back(shares().kept()).await;
+    relay.take()
+}
+
+#[tokio::test]
+async fn the_program_has_its_idle_connections_prepared_with_nobody_asking() {
+    let relay = Relay::to(&new_database("rested").await).await;
+    let _stores = database_settings::connect(&relay.url, |_| None).await.unwrap();
+    all_prepared(&relay, Shares::default().kept()).await;
+}
+
+#[tokio::test]
+async fn the_first_deploy_after_a_start_makes_its_number_and_prepares_nothing() {
+    let world = World::of(1).await;
+    let relay = Relay::to(&world.database).await;
+    let stores = rested(&relay, "").await;
+    assert_eq!(relay.most_out(), 1, "the most connections that were prepared at once");
+    assert!(relay.longest() <= MOST_IN_A_ROW, "{} trips in a row", relay.longest());
+
+    let app = router(hosted(&stores));
+    let headers = [(header::COOKIE, world.keys[0].as_str()), (header::ORIGIN, teams::HERE)];
+    let made = deploy(&app, &relay, &headers).await;
+    let (_, _, number, _) = *WRITES.iter().find(|row| row.0 == DEPLOY).unwrap();
+    let counted = ("trips to the database", made.trips.len(), number);
+    let wrong = verdict_in("WRITES", &format!("{DEPLOY}, the first after a start,"), counted, &made);
+    assert!(wrong.is_none(), "{}", wrong.unwrap_or_default());
+    assert!(!made.prepares(), "{made:?}");
+}
+
+/// As `weft deploy` sends it to the hosted control plane, which tells the others.
+#[tokio::test]
+async fn the_first_deploy_with_a_token_prepares_nothing_either() {
+    let world = World::of(1).await;
+    let (team, person) = (TeamId::parse("team_octocat").unwrap(), GitHubLogin::parse("octocat").unwrap());
+    let person = weft_testkit::github_account(&person);
+    let token = world.state.accounts().issue_token(&team, &person).await.unwrap().token;
+    let token = format!("Bearer {token}");
+    let relay = Relay::to(&world.database).await;
+    let stores = rested(&relay, "").await;
+
+    let feed = Feed { tells: stores.change_feed(), listens: world.state.projects.change_feed() };
+    let app = router(hosted(&stores).with_changes(Changes::shared(feed).await.unwrap()));
+    let headers = [(header::AUTHORIZATION, token.as_str())];
+    let first = deploy(&app, &relay, &headers).await;
+    assert!(!first.prepares(), "{first:?}");
+    assert!(first.trips.contains(&Trip::Ran(LAST.to_owned())), "{first:?}");
+    let mut later = first.clone();
+    for _ in 0..5 {
+        later = deploy(&app, &relay, &headers).await;
+    }
+    assert_eq!(first.trips.len(), later.trips.len(), "{first:?}, and later {later:?}");
+}
+
+/// Each statement then takes one trip more: the connection forgets another for it.
+#[tokio::test]
+async fn a_connection_that_is_full_is_kept_from_callers_no_longer() {
+    let world = World::of(1).await;
+    let relay = Relay::to(&world.database).await;
+    // Room for what is prepared and nothing else.
+    let stores = rested(&relay, "&statement-cache-capacity=17").await;
+    let app = router(hosted(&stores));
+    let headers = [(header::COOKIE, world.keys[0].as_str())];
+    let calls = ["clouds", "edge", "storage", "members", "tokens"].map(str::to_owned);
+    let of_a_project =
+        ["env", "domains", "jobs", "uptime"].map(|call| format!("projects/{}/{call}", teams::PROJECT));
+    let calls = [&calls[..], &of_a_project[..]].concat();
+    // Another is left out each time, or a connection would be handed out for the same few again and again.
+    for left_out in 0..calls.len() {
+        for call in calls.iter().enumerate().filter(|(at, _)| *at != left_out).map(|(_, call)| call) {
+            let sent = send(&app, Method::GET, &format!("/v1/{call}"), &headers, None).await;
+            assert_eq!(sent.status, StatusCode::OK, "{call}: {}", String::from_utf8_lossy(&sent.body));
+        }
+    }
+    // Its turns are over once the last statement, which it forgot, is there again.
+    all_prepared(&relay, 1).await;
+    assert!(relay.longest() <= MOST_IN_A_ROW, "{} trips in a row", relay.longest());
+}

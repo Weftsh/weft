@@ -1,6 +1,6 @@
 # 0244: One number covers every connection to the database, and a 503 says what failed
 
-Date: 2026-12-22. Status: accepted. Amends 0086 and 0087 on where a team's lock is held.
+Date: 2026-12-22. Status: accepted. Amends 0086 and 0087 on where a team's lock is.
 
 ## Question
 
@@ -14,7 +14,7 @@ and calls got 503. How are they shared, and how does the next failure say what i
   how many of its connections locks may hold at once; whoever wants one past that waits in memory, holding none. What no
   lock holds is the stores'.
 - **The shares.** For deploys to go live under: one in seven, one at least and four at most. For the locks held while
-  Stripe or a cloud is asked: half of the rest, two at least and sixteen at most. For what agents repeat: two in five (1412, 1416).
+  Stripe or a cloud is asked: half of the rest, two at least and sixteen at most. For what agents repeat: two in five (1412, 1416, 1532).
 
   | Connections | Teams' locks | Deploys' locks | Always left to the stores | Looks at edges at once | Agents |
   | --- | --- | --- | --- | --- | --- |

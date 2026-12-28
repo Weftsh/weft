@@ -10,11 +10,11 @@ on its own, and any of them may fail or be the last before a stop
 
 ## What was checked
 
-**Yes**, every CI run that touches a spec: every state of `EdgeAskedMC` (352: three things going wrong), with liveness.
-Eight naive versions must break: one that keeps nothing before it asks, one that takes a lost answer for no address, one
+**Yes**, every CI run that touches a spec: every state of `EdgeAskedMC` (308: three things going wrong), with liveness.
+Nine naive versions must break: one that keeps nothing before it asks, one that takes a lost answer for no address, one
 whose pass does not wait for edge mode to be turned on, one whose pass does not read the edge, one that leaves the
 account without reading it, one that does not keep that it gives an address back, one that does not keep that the account
-was left, and one that keeps it only afterwards
+was left, one that keeps it only afterwards, and one that takes what it kept as proof that the account was left
 
 ## What `EdgeAsked` claims
 
@@ -34,6 +34,14 @@ was left, and one that keeps it only afterwards
   the address is not there, so that the account is left is kept, and before it is.
   `EdgeAskedMC.must-fail-another.cfg` does not keep it, and `EdgeAskedMC.must-fail-late.cfg` does only afterwards: a stop
   in between, and the next look asks the wrong account.
+- `ToldOnlyOfOneLeft`: the team is told that the address may still be there, and that Weft holds its account's token no
+  more, only once that account is gone. The mark is written before the account is left, so a leaving that stops in
+  between leaves the mark and the account both: the pass and the last look then go on as if Weft had been about to give
+  the address back. `EdgeAskedMC.must-fail-trusting.cfg` takes the mark at its word.
+
+Which account is connected is known by when it was: one connected before the address was asked for is the one it was
+asked of. An account connected again after that (a new token) is taken for another here, so after a leaving cut off the
+team is told of its address, which is not in the model.
 
 One address is asked for: a second attempt asks for one of its own, by another name. A provider that takes no address
 back for ever, or whose token ran out, is not in the model: the team is told instead. An address that whoever asked for

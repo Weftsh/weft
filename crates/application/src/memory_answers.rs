@@ -79,9 +79,16 @@ pub struct MemoryAnswers<'a, S: ?Sized, R: ?Sized> {
     pub now: Timestamp,
 }
 
+/// What becomes of an app, and the moves of it for memory that were cancelled since its deploy was made, which that went by.
+#[derive(Debug)]
+pub(crate) struct Answer {
+    pub(crate) decided: MemoryMove,
+    pub(crate) cancelled: Vec<Move>,
+}
+
 impl<S: MoveStore + ?Sized, R: DeploymentStore + ?Sized> MemoryAnswers<'_, S, R> {
     /// What becomes of the app while `moves` are those of the team's servers.
-    pub(crate) async fn answer(&self, app: &ShortApp, moves: &[Move]) -> Result<MemoryMove, MoveError> {
+    pub(crate) async fn answer(&self, app: &ShortApp, moves: &[Move]) -> Result<Answer, MoveError> {
         let Self { to, .. } = self;
         let Placement { project, environment, .. } = &app.placed;
         // After the moves, so that one cancelled in between is among either.
@@ -103,12 +110,13 @@ impl<S: MoveStore + ?Sized, R: DeploymentStore + ?Sized> MemoryAnswers<'_, S, R>
             cancelled: &cancelled,
             now: self.now,
         };
-        Ok(rule.decide())
+        let decided = rule.decide();
+        Ok(Answer { decided, cancelled })
     }
 
     /// The same, in the words its deploys show.
     pub async fn said(&self, app: &ShortApp) -> Result<String, MoveError> {
-        let decided = self.answer(app, &self.to.moving).await?;
+        let Answer { decided, .. } = self.answer(app, &self.to.moving).await?;
         Ok(app.short.said(&decided, self.takedown(app)))
     }
 

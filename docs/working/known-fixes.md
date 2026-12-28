@@ -250,7 +250,8 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
 - The gates failed with "No space left on device" (Postgres first) while `df` showed room: the session's disk
   allowance was spent, 18 GB of it in `target/debug/build/<crate>/<hash>/`, one folder per build ever made. Free
   it with `find target/debug/build -mindepth 2 -maxdepth 2 -type d -mmin +240 -exec rm -rf {} +` (cargo rebuilds
-  any it needs) and `rm -rf target/debug/incremental`, then remove `/tmp/weft-postgres-*` no Postgres runs in.
+  any it needs) and `rm -rf target/debug/incremental`, then remove `/tmp/weft-xtask-postgres-*` (before
+  #1674 `/tmp/weft-postgres-*`) no Postgres runs in.
 - A preview's smoke test said "no screenshot: Chrome took longer than 60 s" on every machine: chromedp builds its headless
   shell without `--screenshot`, `--dump-dom` and `--print-to-pdf` (`headless_enable_commands = false`), and such a Chrome
   takes the flag without a word and waits to be asked over DevTools. The agent asks it (`bins/agent/src/screenshot.sh`,

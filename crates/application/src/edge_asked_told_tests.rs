@@ -1,5 +1,5 @@
 //! The team reads of every address Weft gave back, whatever failed as it did, and never of one that is still there
-//! (`specs/tla/EdgeAsked.tla`, `GivenBackIsTold` and `SaidOnlyOfOneGone`).
+//! (`specs/tla/EdgeAsked.tla`, `GivenBackIsTold`, `SaidOnlyOfOneGone` and `ToldOnlyOfOneLeft`).
 
 use super::*;
 
@@ -42,6 +42,25 @@ impl World {
         };
         let both = CloudAccounts(vec![&self.cloud, other]);
         block_on(self.edge().connect(&both, CloudKind::Hetzner, &asked)).map(|_| ())
+    }
+
+    /// An address left over, asked for a second after its account was connected, and a leaving of that account cut off
+    /// once it had marked the address: the caller hung up, or the control plane stopped, as the provider was asked.
+    fn cut_off() -> Self {
+        let world = Self::new(&[8192]);
+        world.clock.advance(Duration::from_secs(1));
+        world.left_with(&timed_out());
+        world.forget_server();
+        let edge = world.edge();
+        let never = std::future::pending::<Result<(), CloudError>>();
+        let mut leaving = Box::pin(edge.leaving(&world.cloud, CloudKind::Hetzner, never));
+        assert!(
+            leaving.as_mut().poll(&mut std::task::Context::from_waker(std::task::Waker::noop())).is_pending()
+        );
+        drop(leaving);
+        assert_eq!(world.asked()[0].giving, Giving::Left);
+        world.cloud.keep_addresses(None);
+        world
     }
 
     fn why(&self) -> String {
@@ -237,4 +256,71 @@ fn an_address_of_an_account_that_was_left_is_not_looked_for_with_the_next_token(
         leave_servers: false,
     };
     block_on(world.edge().connect(&other, CloudKind::Hetzner, &asked)).unwrap();
+}
+
+/// The team was told that Weft held the account's token no more, and to delete the address by hand, while the account was
+/// still connected (`ToldOnlyOfOneLeft`).
+#[test]
+fn a_leaving_cut_off_before_the_account_was_left_leaves_the_address_to_the_next_look() {
+    let world = World::cut_off();
+    assert!(world.settle(&world.cloud).is_empty(), "its edge may be being recorded");
+    assert_eq!(world.asked().len(), 1, "kept until it settles");
+    world.clock.advance(TEN_MINUTES);
+    assert_eq!(world.settle(&world.cloud), [GIVEN]);
+    assert!(world.billed().is_empty() && world.asked().is_empty() && world.alerts().is_empty());
+}
+
+/// The person tries again before any look: this leaving has the last chance to give the address back.
+#[test]
+fn an_account_left_again_after_a_leaving_cut_off_gives_the_address_back() {
+    for replaced in [false, true] {
+        let (world, other) = (World::cut_off(), another_account());
+        world.clock.advance(Duration::from_secs(1));
+        world.leave(replaced, &other).unwrap();
+        assert!(world.billed().is_empty(), "with the token being left, replaced: {replaced}");
+        assert!(world.asked().is_empty() && world.alerts().is_empty());
+        assert!(world.why().contains("was billed until now"), "{}", world.why());
+    }
+}
+
+/// The new token does not see the address, which the account it would replace still holds.
+#[test]
+fn a_token_that_does_not_see_the_address_of_a_leaving_cut_off_is_refused() {
+    let (world, other) = (World::cut_off(), another_account());
+    let asked = AccountAsked {
+        region: "fra1",
+        max_servers: "5",
+        token: "other-token",
+        size: None,
+        leave_servers: false,
+    };
+    let both = CloudAccounts(vec![&world.cloud, &other]);
+    let refused = block_on(world.edge().connect(&both, CloudKind::Hetzner, &asked)).unwrap_err();
+    let unseen = vec!["the edge address 95.217.0.50".to_owned()];
+    assert_eq!(refused, CloudError::AnotherAccount { kind: "hetzner", unseen });
+}
+
+/// The account was left after all, and another is there by the time of the look: its token is asked nothing.
+#[test]
+fn an_address_marked_before_another_account_took_the_place_is_told_and_not_looked_for() {
+    let (world, other) = (World::cut_off(), another_account());
+    world.clock.advance(TEN_MINUTES);
+    let edge = world.edge();
+    block_on(edge.cloud().disconnect(CloudKind::Hetzner)).unwrap();
+    block_on(edge.cloud().connect(&other, CloudKind::Hetzner, "fra1", "5", "other-token")).unwrap();
+    assert_eq!(world.settle(&other), [STILL]);
+    assert!(world.asked().is_empty());
+}
+
+#[test]
+fn nothing_is_told_of_an_address_while_the_store_cannot_say_which_account_is_there() {
+    let world = World::cut_off();
+    world.clock.advance(TEN_MINUTES);
+    let kept = world.asked();
+    world.clouds.fail_accounts(true);
+    let looked = block_on(world.edge().settle(&world.cloud, &kept[0]));
+    assert!(matches!(looked, Err(EdgeError::Clouds(CloudError::Unavailable(_)))), "{looked:?}");
+    assert_eq!((world.asked(), world.alerts()), (kept, Vec::new()));
+    world.clouds.fail_accounts(false);
+    assert_eq!(world.settle(&world.cloud), [GIVEN]);
 }

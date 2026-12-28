@@ -4,15 +4,14 @@
 
 use std::future::Future;
 
-use weft_domain::{CloudServer, ServerId, TeamId};
+use weft_domain::{MachineId, ServerId, TeamId};
 
 use crate::{CloudStore, CloudStoreError, Word};
 
 /// The steps of a server made in a cloud account, each with the word that tells of it, by the store that keeps those
 /// servers. `A` is the activity log, which it keeps too.
 ///
-/// - `created_telling` fills in the machine of `server`, which has one, in the row its team reserved for it, and only while
-///   that has none. Unlike `CloudStore::created` it makes no row: one that is gone was forgotten, and told of as it was.
+/// - `created_telling` fills in `machine` in the row `team` reserved for `server`, and only while that has none. Unlike `CloudStore::created` it makes no row: one that is gone was forgotten, and told of as it was.
 /// - `freed_telling` drops a server of `team` whose row has no machine: a place that is given back.
 /// - `forget_telling` drops a server of `team` as `CloudStore::forget` does, whatever its row holds: one that was
 ///   destroyed.
@@ -40,7 +39,9 @@ pub trait TellsOfClouds<A: ?Sized>: CloudStore {
     fn created_telling(
         &self,
         activity: &A,
-        server: CloudServer,
+        team: &TeamId,
+        server: &ServerId,
+        machine: &MachineId,
         word: &Word,
     ) -> impl Future<Output = Result<bool, CloudStoreError>> + Send;
 }

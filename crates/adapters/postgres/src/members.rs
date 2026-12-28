@@ -134,16 +134,13 @@ pub(crate) fn member((name, id, at): MemberRow) -> Result<Member> {
     Ok(Member { login: login("members", &name)?, github_id, added_at: timestamp(at) })
 }
 
+/// A team's members, as each call made with a person's token runs it.
+pub(crate) const OF_TEAM: &str =
+    concat!("SELECT ", member_columns!(), " FROM members WHERE team = $1 ORDER BY login COLLATE \"C\"");
+
 pub(crate) async fn of(on: impl PgExecutor<'_>, of: &TeamId) -> Result<Vec<Member>> {
-    let rows: Vec<MemberRow> = sqlx::query_as(concat!(
-        "SELECT ",
-        member_columns!(),
-        " FROM members WHERE team = $1 ORDER BY login COLLATE \"C\""
-    ))
-    .bind(of.as_str())
-    .fetch_all(on)
-    .await
-    .map_err(unavailable)?;
+    let rows: Vec<MemberRow> =
+        sqlx::query_as(OF_TEAM).bind(of.as_str()).fetch_all(on).await.map_err(unavailable)?;
     Ok(readable(rows, member))
 }
 

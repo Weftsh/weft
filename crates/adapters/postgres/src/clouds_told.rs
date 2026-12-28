@@ -3,7 +3,7 @@
 //! nor the word. Each step is one conditional write, which its row's own lock judges.
 
 use sqlx::{PgExecutor, Postgres, Transaction};
-use weft_domain::{CloudServer, MachineId, ServerId, TeamId};
+use weft_domain::{MachineId, ServerId, TeamId};
 use weft_ports::{CloudStoreError, TellsOfClouds, Word};
 
 use crate::PgStores;
@@ -51,15 +51,17 @@ impl TellsOfClouds<PgStores> for PgStores {
     async fn created_telling(
         &self,
         _: &PgStores,
-        server: CloudServer,
+        team: &TeamId,
+        server: &ServerId,
+        machine: &MachineId,
         word: &Word,
     ) -> Result<bool, CloudStoreError> {
         let mut tx = self.pool.begin().await.map_err(unavailable)?;
         let filled =
             sqlx::query("UPDATE cloud_servers SET machine = $3 WHERE id = $1 AND team = $2 AND machine = ''")
-                .bind(server.id.as_str())
-                .bind(server.team.as_str())
-                .bind(server.machine.as_ref().map_or("", MachineId::as_str))
+                .bind(server.as_str())
+                .bind(team.as_str())
+                .bind(machine.as_str())
                 .execute(&mut *tx)
                 .await
                 .map_err(unavailable);

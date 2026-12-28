@@ -20,7 +20,10 @@
 (* the account is left before it is: a look that no longer finds the       *)
 (* address then knows whose doing it was, and one whose token is another   *)
 (* account's asks nothing with it. Each entry may fail to be written, and  *)
-(* the control plane may stop, between any two of these steps.             *)
+(* the control plane may stop, between any two of these steps. So the mark *)
+(* of a leaving is no proof that the account was left: who reads it looks  *)
+(* whether that account is still there, and then goes on as if Weft had    *)
+(* been about to give the address back.                                    *)
 (*                                                                         *)
 (* Mode "correct": what is asked for is kept before the provider is asked, *)
 (* and forgotten only once an edge holds the address or the provider no    *)
@@ -33,7 +36,8 @@
 (* the edge. "leaving": connecting another account does. "untold": that    *)
 (* an address is being given back is not kept. "another": that its account *)
 (* was left is not, and the pass looks for it in the next one. "late": it  *)
-(* is kept only once the account was left.                                 *)
+(* is kept only once the account was left. "trusting": the mark is taken   *)
+(* at its word, though the account may never have been left.               *)
 (***************************************************************************)
 EXTENDS Naturals
 
@@ -51,7 +55,7 @@ VARIABLES
     giving,     \* kept with what was asked for: "no", "asked" (the provider is about to be asked to take the address
                 \* back, or was), "left" (its account was, or is about to be) or "given" (the provider answered)
     at,         \* a pass or a leaving under way: "no", "ask" and "tell", or "leave", "mark", "last", "gave" and "still"
-    before,     \* what `giving` was as a leaving began
+    before,     \* what `giving` was read as when a leaving began
     account,    \* the account the address was asked of is the one Weft holds a token for
     gave,       \* the provider took the address back from a look, or from a clean-up nobody had the answer of
     said,       \* an entry says that Weft gave it back
@@ -71,6 +75,10 @@ Keeps == Mode # "unrecorded"
 
 \* What is kept before the provider is asked to take the address back.
 Asked == IF Mode \in {"unrecorded", "untold"} THEN giving ELSE "asked"
+
+\* What a look or a leaving reads of it: an account that is still there was not left, whatever was marked before a
+\* leaving that got no further.
+Read == IF giving = "left" /\ account /\ Mode # "trusting" THEN "asked" ELSE giving
 
 Goes == UNCHANGED faults
 Wrong == faults > 0 /\ faults' = faults - 1
@@ -156,15 +164,16 @@ Forgets == kept' = FALSE /\ UNCHANGED giving
 Pass ==
     /\ kept /\ at = "no"
     /\ pc = "done" \/ Mode = "unlocked"
-    /\ address # "coming" \/ Mode = "hasty" \/ giving \in {"left", "given"} \/ ~account
+    /\ address # "coming" \/ Mode = "hasty" \/ Read \in {"left", "given"} \/ ~account
     /\ CASE edge /\ Mode # "blind" -> Forgets /\ at' = "no"
-         [] giving = "given" -> at' = "tell" /\ UNCHANGED <<kept, giving>>
-         [] giving = "left" -> at' = "still" /\ UNCHANGED <<kept, giving>>
+         [] Read = "given" -> at' = "tell" /\ UNCHANGED <<kept, giving>>
+         [] Read = "left" -> at' = "still" /\ UNCHANGED <<kept, giving>>
          [] OTHER ->
               IF account /\ address = "made"
               THEN at' = "ask" /\ giving' = Asked /\ UNCHANGED kept
               \* The provider has no such address, or it is another account's token that does not see it.
-              ELSE IF giving = "asked"
+              \* One never made is forgotten, though a leaving marked it.
+              ELSE IF Read = "asked" /\ address # "none"
               THEN at' = "tell" /\ UNCHANGED <<kept, giving>>
               ELSE Forgets /\ at' = "no"
     /\ UNCHANGED <<pc, known, address, edge, told, before, account, gave, said, answered, faults>>
@@ -202,7 +211,7 @@ Leaves == IF giving = "given" \/ Mode \in {"another", "untold"} THEN giving ELSE
 Leave ==
     /\ kept /\ pc = "done" /\ account
     /\ Look("no", "leave")
-    /\ before' = giving
+    /\ before' = Read
     /\ giving' = IF Mode = "late" THEN giving ELSE Leaves
     /\ UNCHANGED <<pc, kept, known, address, edge, told, account, gave, said, answered, faults>>
 
@@ -227,7 +236,7 @@ LastLook ==
     /\ at = "last" /\ Goes
     /\ CASE edge /\ Mode # "leaving" -> kept' = FALSE /\ at' = "no" /\ UNCHANGED <<address, gave>>
          [] giving = "given" -> at' = "gave" /\ UNCHANGED <<kept, address, gave>>
-         \* A leaving before this one stopped, and may have been the last with its token.
+         \* A leaving before this one is taken to have been the last with its token: "trusting" alone comes here.
          [] before = "left" -> at' = "still" /\ UNCHANGED <<kept, address, gave>>
          [] address = "made" -> address' = "gone" /\ gave' = TRUE /\ at' = "gave" /\ UNCHANGED kept
          [] address = "coming" -> at' = "still" /\ UNCHANGED <<kept, address, gave>>
@@ -280,6 +289,10 @@ HeldByItsEdge == edge => address = "made"
 
 \* Weft never says that it gave back an address the provider still holds.
 SaidOnlyOfOneGone == said => address = "gone"
+
+\* The team is told that an address may still be there, and that Weft holds its account's token no more, only once that
+\* account is gone.
+ToldOnlyOfOneLeft == told => ~account
 
 \* In the end every address the provider made is an edge's, was given back, or is one the team was told of: nobody pays
 \* for one Weft forgot.

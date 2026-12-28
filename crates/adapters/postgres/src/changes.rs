@@ -14,6 +14,8 @@ use crate::connections::Connections;
 pub(crate) const CHANNEL: &str = "weft_changes";
 const EVERYONE: &str = "*";
 
+pub(crate) const ANNOUNCE: &str = "SELECT pg_notify($1, $2)";
+
 /// How long to wait before asking again when Postgres cannot be reached.
 const RETRY: Duration = Duration::from_secs(1);
 
@@ -46,7 +48,7 @@ fn heard(payload: &str) -> Heard {
 impl ChangeFeed for PgChangeFeed {
     async fn announce(&self, team: Option<&TeamId>) -> Result<(), ChangeFeedError> {
         let payload = team.map_or(EVERYONE, TeamId::as_str);
-        sqlx::query("SELECT pg_notify($1, $2)")
+        sqlx::query(ANNOUNCE)
             .bind(CHANNEL)
             .bind(payload)
             .execute(&self.pool)

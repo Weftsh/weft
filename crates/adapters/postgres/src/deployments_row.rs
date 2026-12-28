@@ -7,6 +7,13 @@ use weft_ports::{DeploymentStoreError, Routed, Standing};
 
 use crate::{corrupt, readable, timestamp};
 
+/// Writes a revision.
+pub(crate) const ADD: &str = concat!(
+    "INSERT INTO revisions (",
+    crate::deployments::revision_columns!(),
+    ") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)"
+);
+
 pub(crate) type Row = (
     String,
     String,

@@ -55,6 +55,6 @@ With nothing waiting and the release gone out, a claim waits 0 in the middle and
 While a claim judges a deploy its team's plan holds back, that lock and its holder may have the connection otherwise left to
 pages. It asks the database alone, a few statements a deploy, and a page waits no longer than for those.
 
-With the share full a claim begins some ten seconds late, half of the time it is held for, and a promote made meanwhile
-reaches its server as late (#1532). An agent waits 50 seconds for an answer, and a server reads offline after 60. Here ten
+With the share full a claim begins some ten seconds late, half of the time it is held for, but for one
+whose team changed meanwhile (1532). An agent waits 50 seconds for an answer, and a server reads offline after 60. Here ten
 connections carry some 110 servers with nothing to do before claims wait: more servers want more connections.

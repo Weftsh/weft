@@ -37,11 +37,17 @@ where
     I: Ids + ?Sized,
     C: Clock + ?Sized,
 {
-    /// What was asked of `kind` for this team and is not settled.
+    /// What was asked of `kind` for this team and is not settled, as it is to be read beside the account connected there
+    /// now (the model's `Read`). Where the store cannot say which that is, nothing is read.
     pub(crate) async fn asked_of(&self, kind: CloudKind) -> Result<Vec<EdgeAsked>, EdgeError> {
         let mut all = self.servers.addresses_asked().await?;
         all.retain(|asked| &asked.team == self.team && asked.cloud == kind);
-        Ok(all)
+        if all.iter().all(|asked| asked.giving != Giving::Left) {
+            return Ok(all);
+        }
+        let accounts = self.cloud().store.accounts(self.team).await.map_err(CloudError::from)?;
+        let account = accounts.iter().find(|account| account.kind == kind);
+        Ok(all.into_iter().map(|asked| asked.read_beside(account)).collect())
     }
 
     /// One look at the address `asked` for, under the team's edge lock (the model's `Pass`): forgotten where an edge
@@ -214,7 +220,7 @@ where
                 Ok(done)
             }
             Err(error) => {
-                // Still the same account: as it was. What cannot be kept so is told by the next look as left.
+                // Still the same account: as it was. What cannot be kept so is read so all the same (`asked_of`).
                 if connected(&self.cloud().account(kind).await) == connected(&account) {
                     for asked in &all {
                         let _ = self.servers.ask_address(asked).await;

@@ -216,7 +216,7 @@ pub use metrics::{DEFAULT_MINUTES, MAX_ROWS_PER_BATCH, Metrics, MetricsError, Mi
 pub use moves_due::{MovesLook, short_of_memory};
 pub use moves_led::{LedBy, MovesLed};
 pub use moving::{Drained, MoveError, MoveStep, Moving};
-pub use moving_for_memory::DeploysWait;
+pub use moving_for_memory::{DeploysWait, RoomMade, StillShort};
 pub use moving_undrain::Undrained;
 pub use names::{Names, NamesError, Pass};
 pub use networks::{Networks, NetworksError};

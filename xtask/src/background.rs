@@ -8,12 +8,14 @@ use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 
 use crate::Result;
+use crate::temp_folder::TempFolder;
 
 pub(crate) struct Background {
     /// What it is, in messages.
     name: &'static str,
     child: Option<Child>,
-    log: PathBuf,
+    /// Where its log is: gone once it was stopped, as a field is dropped after `drop` has run.
+    dir: TempFolder,
     started: Instant,
 }
 
@@ -27,8 +29,8 @@ impl Background {
         env: &[(&str, &str)],
     ) -> Result<Self> {
         let slug: String = name.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
-        let log = std::env::temp_dir().join(format!("weft-xtask-{slug}-{}.log", std::process::id()));
-        let out = File::create(&log)?;
+        let dir = TempFolder::made(&slug)?;
+        let out = File::create(log(&dir))?;
         let child = Command::new(program)
             .args(args)
             .envs(env.iter().copied())
@@ -37,7 +39,7 @@ impl Background {
             .stderr(out)
             .process_group(0)
             .spawn()?;
-        Ok(Self { name, child: Some(child), log, started: Instant::now() })
+        Ok(Self { name, child: Some(child), dir, started: Instant::now() })
     }
 
     /// Waits for it to end and says how long it took since it started. What it printed is shown when it failed,
@@ -48,7 +50,7 @@ impl Background {
         };
         let status = child.wait()?;
         if show || !status.success() {
-            print!("{}", std::fs::read_to_string(&self.log).unwrap_or_default());
+            print!("{}", std::fs::read_to_string(log(&self.dir)).unwrap_or_default());
         }
         if status.success() {
             Ok(self.started.elapsed())
@@ -56,6 +58,11 @@ impl Background {
             Err(format!("{} exited with {status}", self.name).into())
         }
     }
+}
+
+/// The file in `dir` that holds what it prints.
+fn log(dir: &Path) -> PathBuf {
+    dir.join("log")
 }
 
 impl Drop for Background {
@@ -67,6 +74,16 @@ impl Drop for Background {
             drop(Command::new("kill").args(["-KILL", "--", &group]).status());
             drop(child.wait());
         }
-        drop(std::fs::remove_file(&self.log));
     }
+}
+
+#[test]
+fn keeps_its_folder_until_it_is_stopped_and_no_longer() {
+    let root = TempFolder::new("background");
+    let started = Background::start(&root, "a gate's run", "sleep", &["600"], &[]).unwrap();
+    let (dir, id) = (started.dir.to_path_buf(), started.child.as_ref().unwrap().id().to_string());
+    let runs = || Command::new("kill").args(["-0", &id]).output().unwrap().status.success();
+    assert!(log(&dir).is_file() && runs());
+    drop(started);
+    assert!(!dir.exists() && !runs());
 }
