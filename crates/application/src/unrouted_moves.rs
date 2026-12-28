@@ -10,7 +10,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use weft_domain::{
-    EnvTarget, Move, MoveEvent, ProjectId, Revision, RevisionStatus, START_DEADLINE, routed_as,
+    EnvTarget, Move, MoveEvent, Project, ProjectId, Revision, RevisionStatus, START_DEADLINE, routed_as,
 };
 use weft_ports::{
     AbuseStore, AbuseStoreError, ActivityStore, Clock, DeploymentStore, DeploymentStoreError, DomainStore,
@@ -28,8 +28,9 @@ pub struct Unrouted<'a, R: ?Sized, B: ?Sized> {
     pub abuse: &'a B,
     pub bucket: &'a dyn KeptBuilds,
     /// The projects their teams stopped, as of an earlier look: each is asked about again at its move's turn, and one
-    /// stopped since is found by the next look.
-    pub stopped: &'a BTreeSet<ProjectId>,
+    /// stopped since is found by the next look. `None` where that look could not tell, never an empty set: the turn
+    /// then reads which of its own team's are.
+    pub stopped: Option<&'a BTreeSet<ProjectId>>,
 }
 
 /// Those of `moves`, whichever teams they are of, whose app nothing routes, is taken down or is one of `stopped`, as of
@@ -62,6 +63,11 @@ where
     };
     let runs = |m: &Move| !down.contains(&m.project) && !stopped.contains(&m.project) && is_routed(m);
     Ok(moves.iter().filter(|m| !runs(m)).collect())
+}
+
+/// Those of `projects` that their teams stopped.
+pub fn stopped_of(projects: &[Project]) -> BTreeSet<ProjectId> {
+    projects.iter().filter(|project| project.stopped.is_some()).map(|project| project.id.clone()).collect()
 }
 
 impl From<DeploymentStoreError> for MoveError {
@@ -98,7 +104,16 @@ where
     {
         let mut changed = false;
         let moves = self.servers.moving_in(self.team).await?;
-        for moving in unrouted_of(&moves, apps.deployments, apps.abuse, apps.stopped).await? {
+        let read;
+        let stopped = match apps.stopped {
+            Some(looked) => looked,
+            None if moves.is_empty() => return Ok(false),
+            None => {
+                read = stopped_of(&self.projects.list(self.team).await?);
+                &read
+            }
+        };
+        for moving in unrouted_of(&moves, apps.deployments, apps.abuse, stopped).await? {
             // Asked again, of this app alone: it may have been put back, started or deployed since the look.
             let revisions = apps.deployments.revisions(&moving.project).await?;
             let (project, app) = (&moving.project, moving.environment);
@@ -106,7 +121,7 @@ where
                 continue;
             };
             let down = apps.abuse.takedown_of(&moving.project).await?.is_some();
-            let maybe_stopped = apps.stopped.contains(project);
+            let maybe_stopped = stopped.contains(project);
             if !(down || routed.is_empty() || maybe_stopped) || building(&revisions, app) {
                 continue;
             }

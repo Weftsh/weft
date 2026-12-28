@@ -12,7 +12,8 @@ use std::time::Duration;
 
 use weft_application::moves_due::{drains, may_end};
 use weft_application::{
-    DeploysWait, FiguresOwed, LedBy, MovesLook, StillShort, Unrouted, short_of_memory, unrouted_of,
+    DeploysWait, FiguresOwed, LedBy, MovesLook, StillShort, Unrouted, short_of_memory, stopped_of,
+    unrouted_of,
 };
 use weft_domain::{Move, ProjectId, ServerRecord, Spread, TeamId, Timestamp, failover};
 use weft_ports::{AbuseStore, JobQueue, MoveStore, ProjectStore, ServerStore, SpreadStore};
@@ -49,7 +50,7 @@ async fn turns<S: Stores>(state: &AppState<S>, by: LedBy) -> Vec<(TeamId, Result
             done.push((team, Ok(false)));
             continue;
         }
-        let found = (short.get(&team).map_or(&[][..], Vec::as_slice), &stopped);
+        let found = (short.get(&team).map_or(&[][..], Vec::as_slice), stopped.as_ref());
         let outcome = step_team(state, &team, names_published, by, found).await.map(|(changed, left)| {
             still_short.insert(team.clone(), left);
             changed
@@ -92,7 +93,7 @@ async fn step_team<S: Stores>(
     team: &TeamId,
     names_published: bool,
     by: LedBy,
-    (short, stopped): (&[ProjectId], &BTreeSet<ProjectId>),
+    (short, stopped): (&[ProjectId], Option<&BTreeSet<ProjectId>>),
 ) -> Result<(bool, Vec<StillShort>), String> {
     // First, so that a move led now is seen as led by the rest of the turn.
     let led = lead_moves(state, team, None, by).await.map_err(|failure| failure.message().to_owned())?;
@@ -118,13 +119,15 @@ struct Looked {
     due: BTreeSet<TeamId>,
     /// Each team's projects with an app that has less memory than they say: the ones its turn asks what waits for.
     short: BTreeMap<TeamId, Vec<ProjectId>>,
-    /// The projects their teams stopped: the ones whose moves a turn asks about again.
-    stopped: BTreeSet<ProjectId>,
+    /// The projects their teams stopped: the ones whose moves a turn asks about again. `None` where it could not be told:
+    /// no agent sees the move of a stopped app, so each turn then asks for itself.
+    stopped: Option<BTreeSet<ProjectId>>,
 }
 
 /// Looks once for every team. It says only who takes a turn and which projects that turn asks about, and hands on nothing
 /// else it read: the look is old by the last team's turn (`specs/tla/UnroutedMoves.tla`). Where what is due cannot be
-/// told, every team takes its turn, and asks about no project until the next pass.
+/// told, every team takes its turn, reads for itself which of its projects are stopped, and asks what waits for memory only
+/// at the next pass.
 async fn look<S: Stores>(state: &AppState<S>, names_published: bool) -> Result<Looked, String> {
     // ast-grep-ignore: every-teams-rows-for-one -- one look for every team, to tell which of them take a turn.
     let moves = state.servers.moving().await.map_err(|e| e.to_string())?;
@@ -155,7 +158,7 @@ async fn teams_due<S: Stores>(
     let placements = state.servers.placements().await.map_err(|e| e.to_string())?;
     // ast-grep-ignore: every-teams-rows-for-one -- the same look: the memory every project says, and which are stopped.
     let projects = state.projects.all().await.map_err(|e| e.to_string())?;
-    let stopped = projects.iter().filter(|p| p.stopped.is_some()).map(|p| p.id.clone()).collect();
+    let stopped = stopped_of(&projects);
     let unrouted = unrouted_of(moves, &*state.deployments, &*state.reports, &stopped).await;
     let unrouted = unrouted.map_err(|e| e.to_string())?;
     let now = state.clock.now();
@@ -193,7 +196,7 @@ async fn teams_due<S: Stores>(
         waiting: &waiting,
     };
     let due = look.due(now, names_published);
-    Ok(Looked { due, short: of_teams, stopped, ..Looked::default() })
+    Ok(Looked { due, short: of_teams, stopped: Some(stopped), ..Looked::default() })
 }
 
 fn moving_teams(moving: &[Move], fleet: &[ServerRecord], spreads: &[Spread]) -> BTreeSet<TeamId> {

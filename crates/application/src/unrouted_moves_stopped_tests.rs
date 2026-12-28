@@ -4,6 +4,7 @@
 use weft_domain::{Spread, SpreadEvent, SpreadPhase, failover};
 
 use super::*;
+use crate::stopped_of;
 
 impl Apps {
     /// Its team stops `name`, as one that was made stopped: no port writes a stop yet (#1832).
@@ -20,20 +21,19 @@ impl Apps {
 
     /// What a look finds stopped.
     pub(super) fn stopped(&self) -> BTreeSet<ProjectId> {
-        let projects = block_on(self.world.projects.list(&self.world.team)).unwrap();
-        projects.into_iter().filter(|p| p.stopped.is_some()).map(|p| p.id).collect()
+        stopped_of(&block_on(self.world.projects.list(&self.world.team)).unwrap())
     }
 
     /// One turn of the loop, `stopped` being the projects that the look found stopped.
     pub(super) fn turn_after(&self, stopped: &BTreeSet<ProjectId>) -> bool {
-        let carried = block_on(self.carry(&self.world.bucket, stopped)).unwrap();
+        let carried = block_on(self.carry(&self.world.bucket, Some(stopped))).unwrap();
         self.world.step() || carried
     }
 
     pub(super) async fn carry(
         &self,
         bucket: &InBucket,
-        stopped: &BTreeSet<ProjectId>,
+        stopped: Option<&BTreeSet<ProjectId>>,
     ) -> Result<bool, MoveError> {
         let unrouted = Unrouted { deployments: &self.world.deployments, abuse: &self.abuse, bucket, stopped };
         self.world.moving().carry_unrouted(unrouted).await
@@ -74,7 +74,7 @@ fn an_app_stopped_after_the_switch_ends_its_move_and_frees_both_servers() {
     apps.world.report("srv_1", &docs.id, MoveStep::Stopped);
     assert!(apps.busy("srv_1") && apps.busy(&to));
     apps.stop("docs");
-    assert!(block_on(apps.carry(&InBucket::NoBucket, &apps.stopped())).unwrap());
+    assert!(block_on(apps.carry(&InBucket::NoBucket, Some(&apps.stopped()))).unwrap());
     assert_eq!((apps.world.phase(&docs.id), apps.world.where_is("docs")), (MovePhase::Done, to.clone()));
     assert!(!apps.busy("srv_1") && !apps.busy(&to));
 }

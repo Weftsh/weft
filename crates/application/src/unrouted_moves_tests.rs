@@ -190,7 +190,7 @@ fn an_app_taken_down_after_the_switch_ends_its_move_and_frees_both_servers() {
     apps.world.report("srv_1", &docs.id, MoveStep::Stopped);
     assert!(apps.busy("srv_1") && apps.busy(&to));
     apps.take_down("docs");
-    assert!(block_on(apps.carry(&InBucket::NoBucket, &apps.stopped())).unwrap());
+    assert!(block_on(apps.carry(&InBucket::NoBucket, Some(&apps.stopped()))).unwrap());
     assert_eq!((apps.world.phase(&docs.id), apps.world.where_is("docs")), (MovePhase::Done, to.clone()));
     assert!(!apps.busy("srv_1") && !apps.busy(&to));
 }
@@ -310,7 +310,7 @@ fn a_store_that_does_not_answer_fails_the_turn_and_carries_nothing() {
             0 => apps.world.deployments.fail_reads(true),
             reads => apps.world.deployments.fail_reads_after(reads),
         }
-        let failed = block_on(apps.carry(&apps.world.bucket, &apps.stopped())).unwrap_err().to_string();
+        let failed = block_on(apps.carry(&apps.world.bucket, Some(&apps.stopped()))).unwrap_err().to_string();
         assert!(failed.contains("the connection was lost"), "{reads}: {failed}");
         assert_eq!([&docs, &blog].map(|m| apps.world.phase(&m.id)), [docs.phase, blog.phase], "{reads}");
         apps.world.deployments.fail_reads(false);
@@ -376,8 +376,9 @@ fn a_move_taken_through_or_never_started_goes_on_only_once_the_log_can_say_so() 
     );
     assert_eq!(world.phase(&docs.id), MovePhase::Started);
     apps.take_down("docs");
-    let told =
-        told_by_the_next_turn(world, &docs.id, || block_on(apps.carry(&InBucket::NoBucket, &apps.stopped())));
+    let told = told_by_the_next_turn(world, &docs.id, || {
+        block_on(apps.carry(&InBucket::NoBucket, Some(&apps.stopped())))
+    });
     assert_eq!(
         told,
         format!("drain: moved docs's production from srv_1 to {to} (nothing of it runs: it is taken down)")

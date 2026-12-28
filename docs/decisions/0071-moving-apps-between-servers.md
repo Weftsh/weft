@@ -107,9 +107,9 @@ while the app's names still point at the server it is leaving?
   (`crates/application/src/moves_due.rs`). Only a team with something due by that takes its turn, and the turn reads for
   itself, as before: the look is old by the last team, so it hands on nothing but which projects to ask about again
   (`UnroutedMoves.tla`). What becomes due after the look waits for the next pass, half a minute later. Where the look
-  cannot tell what is due, every team takes its turn. A new step of a turn needs its reason in the look, or it is never
-  taken: a property test in `bins/control-plane/src/moving_tests.rs` finds a turn that does something the look passed
-  over.
+  cannot tell what is due, every team takes its turn. Each then reads for itself which of its projects are stopped
+  (issue 1835). A new step of a turn needs its reason in the look, or it is never taken: a property test in
+  `bins/control-plane/src/moving_tests.rs` finds a turn that does something the look passed over.
   Since issue 1458 a look also reads where every app is and every project, once each, and what waits where an app has
   less memory than its project says: a deploy that waits for memory (decision 0257) is a reason too. Since issue 1462
   the turn books that app's move, after the drains' (`crates/application/src/moving_for_memory.rs`). For it the look

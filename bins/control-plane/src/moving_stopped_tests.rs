@@ -30,9 +30,9 @@ async fn an_app_started_between_the_look_and_its_teams_turn_keeps_its_move() {
     let state = plane(&(vec![STANDS; 6], vec![Runs { moves, stopped: true, ..runs() }], true)).await;
     let (ours, project) = (team("team_0"), ProjectId::parse("prj_app-0").unwrap());
     let looked = look(&state, true).await.unwrap();
-    assert_eq!((&looked.due, &looked.stopped), (&[ours.clone()].into(), &[project.clone()].into()));
+    assert_eq!((&looked.due, &looked.stopped), (&[ours.clone()].into(), &Some([project.clone()].into())));
     let turn = async || {
-        let found = (&[][..], &looked.stopped);
+        let found = (&[][..], looked.stopped.as_ref());
         let (changed, _) = step_team(&state, &ours, true, LedBy::Anything, found).await.unwrap();
         let moves = state.servers.moving().await.unwrap();
         (changed, moves.iter().map(|m| m.phase).collect::<Vec<_>>())
@@ -41,6 +41,23 @@ async fn an_app_started_between_the_look_and_its_teams_turn_keeps_its_move() {
     assert_eq!(turn().await, (false, vec![MovePhase::Booked]), "its agents take it from here");
     stop(&state, &state.projects.by_id(&project).await.unwrap().unwrap()).await;
     assert_eq!(turn().await, (true, vec![]), "and the loop does while it is stopped");
+}
+
+/// `UnroutedMovesMC.must-fail-stopped.cfg`, reached by a look that failed: no agent sees the move, so a turn that knows
+/// nothing of what is stopped asks for itself.
+#[tokio::test]
+async fn where_the_look_cannot_tell_what_is_stopped_the_move_of_a_stopped_app_still_ends() {
+    let moves = Some((0, 0, 0, None, None));
+    let state = plane(&(vec![STANDS; 6], vec![Runs { moves, stopped: true, ..runs() }], true)).await;
+    let ours = team("team_0");
+    state.projects.fail(true);
+    let looked = look(&state, true).await.unwrap();
+    assert_eq!((&looked.due, &looked.stopped), (&[ours.clone()].into(), &None));
+    state.projects.fail(false);
+    let found = (&[][..], looked.stopped.as_ref());
+    let (changed, _) = step_team(&state, &ours, true, LedBy::Anything, found).await.unwrap();
+    let left: Vec<MovePhase> = state.servers.moving().await.unwrap().iter().map(|m| m.phase).collect();
+    assert_eq!((changed, left), (true, vec![]));
 }
 
 #[derive(Debug)]
