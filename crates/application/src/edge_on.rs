@@ -5,6 +5,7 @@
 //! settled whatever happens in between (`crate::edge_asked`, `specs/tla/EdgeAsked.tla`).
 
 use weft_domain::edge::turned_on;
+use weft_domain::edge_asked::Giving;
 use weft_domain::edge_chosen::{Weighed, choose};
 use weft_domain::{CloudKind, EdgeAsked, EdgeRecord};
 use weft_ports::{
@@ -68,8 +69,7 @@ where
             provider.addresses(&token).await.map_err(refused)?.into_iter().map(|held| held.id).collect()
         };
         let (team, label) = (self.team.clone(), format!("weft-{}", self.ids.next("edge")));
-        let mut asked =
-            EdgeAsked { team, cloud: kind, label, at: self.clock.now(), before, made: None, told: false };
+        let mut asked = EdgeAsked::before_asking(team, kind, label, self.clock.now(), before);
         self.servers.ask_address(&asked).await?;
         let address = match provider.create_address(&token, region, &asked.label).await {
             Ok(address) => address,
@@ -135,6 +135,9 @@ where
         address: &FloatingAddress,
         why: EdgeError,
     ) -> EdgeError {
+        // For the next look to tell, should the answer be lost. Where it cannot be kept the address goes back all the
+        // same: whoever asked is told of it.
+        let _ = self.servers.ask_address(&EdgeAsked { giving: Giving::Asked, ..asked.clone() }).await;
         match provider.delete_address(token, &address.id).await {
             Ok(()) | Err(ProviderError::NotFound(_)) => {
                 self.settled(asked).await;

@@ -1,11 +1,12 @@
 //! The addresses asked of a provider for a team's edge and held by none (decision 0086, `specs/tla/EdgeAsked.tla`): made
 //! while the answer was lost, or for an edge that did not come on and not taken back. Each is billed until it is given
-//! back, so what was asked is kept from before the provider is asked, and looked at until none is left.
+//! back, so what was asked is kept from before the provider is asked, and looked at until none is left. That Weft gives
+//! one back is kept before the provider is asked to take it, so that the team is told however much fails after it.
 
 // `core::net` holds addresses alone, no sockets.
 use core::net::IpAddr;
 
-use weft_domain::edge_asked::Held;
+use weft_domain::edge_asked::{Giving, Held};
 use weft_domain::{Activity, CloudKind, EdgeAsked};
 use weft_ports::{
     ActivityStore, ActivityStoreError, AlertStore, Clock, CloudStore, ComputeProvider, EdgeStore, Ids,
@@ -13,16 +14,18 @@ use weft_ports::{
 };
 
 use crate::clouds::CloudError;
-use crate::edge::{Edge, EdgeError};
+use crate::edge::{Edge, EdgeError, unread};
 
 /// What a look at the provider found of an address asked for.
 enum Found {
-    /// The provider does not hold it: this one was given back just now, or it had none.
-    Gone(Option<IpAddr>),
+    /// Weft gave it back, just now or before: what was asked, with the address and that the provider has it no more.
+    Given(EdgeAsked),
+    /// The provider does not hold it, and Weft never asked it to take it back.
+    Gone,
     /// Any of these may be it: the provider names none.
     Perhaps(Vec<IpAddr>),
-    /// It holds it, or will not say, and this is what it said.
-    Still(String),
+    /// It holds it, or will not say: what it said, and what is now kept of what was asked.
+    Still(String, EdgeAsked),
 }
 
 impl<S, Cl, A, X, I, C> Edge<'_, S, Cl, A, X, I, C>
@@ -73,6 +76,10 @@ where
             self.servers.address_settled(&asked).await?;
             return Ok(None);
         }
+        if let Some(told) = self.tell_kept(&asked).await? {
+            self.servers.address_settled(&asked).await?;
+            return Ok(Some(told));
+        }
         // The edge's own address may be on no server for now, and is never the one that may be left over.
         let asked = match edge.filter(|edge| edge.cloud == asked.cloud) {
             Some(edge) => EdgeAsked { before: [asked.before, vec![edge.address_id]].concat(), ..asked },
@@ -82,18 +89,15 @@ where
         if !asked.settles_in(now).is_zero() {
             return Ok(None);
         }
-        let said = match self.look_for(provider, self.token_of(asked.cloud).await, &asked).await {
-            Found::Still(_) if asked.told || !asked.overdue(now) => return Ok(None),
-            Found::Still(said) => {
+        let said = match self.look_for(provider, self.token_of(asked.cloud).await, &asked, false).await? {
+            Found::Still(..) if asked.told || !asked.overdue(now) => return Ok(None),
+            Found::Still(said, kept) => {
                 let entry = self.alert(asked.still_there(&said, true)).await?;
-                self.servers.ask_address(&EdgeAsked { told: true, ..asked }).await?;
+                self.servers.ask_address(&EdgeAsked { told: true, ..kept }).await?;
                 return Ok(Some(entry));
             }
-            Found::Gone(None) => None,
-            Found::Gone(Some(address)) => {
-                let (what, why) = asked.given_back(address);
-                Some(self.log(what, why).await?)
-            }
+            Found::Gone => None,
+            Found::Given(given) => self.tell_given(&given).await?,
             Found::Perhaps(addresses) => Some(self.alert(asked.perhaps(&addresses)).await?),
         };
         self.servers.address_settled(&asked).await?;
@@ -104,16 +108,39 @@ where
         self.cloud().account(kind).await.map(|(_, token)| token)
     }
 
-    /// Looks for the address `asked` for with `token`, and gives back each that is it.
+    /// Tells of an address that the provider is not asked about any more, from what was kept of it.
+    async fn tell_kept(&self, asked: &EdgeAsked) -> Result<Option<Activity>, EdgeError> {
+        match (asked.giving, &asked.made) {
+            (Giving::No | Giving::Asked, _) => Ok(None),
+            (Giving::Given, Some((_, address))) => {
+                let (what, why) = asked.given_back(*address);
+                self.log(what, why).await.map(Some)
+            }
+            (Giving::Given | Giving::Left, _) => {
+                self.alert(asked.still_there(&"no answer that Weft kept", false)).await.map(Some)
+            }
+        }
+    }
+
+    /// Tells that the address was `given` back. That the provider answered is kept first, for the next look to tell should
+    /// this one not; where it cannot be, what was kept before the provider was asked still says that it was.
+    async fn tell_given(&self, given: &EdgeAsked) -> Result<Option<Activity>, EdgeError> {
+        let _ = self.servers.ask_address(given).await;
+        self.tell_kept(given).await
+    }
+
+    /// Looks for the address `asked` for with `token`, and gives back each that is it, once it is kept that Weft does.
+    /// Of an account being left (`leaving`) more than that was kept before it was.
     async fn look_for(
         &self,
         provider: &impl ComputeProvider,
         token: Result<String, CloudError>,
         asked: &EdgeAsked,
-    ) -> Found {
+        leaving: bool,
+    ) -> Result<Found, EdgeError> {
         let token = match token {
             Ok(token) => token,
-            Err(error) => return Found::Still(error.to_string()),
+            Err(error) => return Ok(Found::Still(error.to_string(), asked.clone())),
         };
         let mut there: Vec<(String, IpAddr)> = asked.made.iter().cloned().collect();
         let mut perhaps = Vec::new();
@@ -125,7 +152,7 @@ where
             }
             let listed = match provider.addresses(&token).await {
                 Ok(listed) => listed,
-                Err(error) => return Found::Still(error.to_string()),
+                Err(error) => return Ok(Found::Still(error.to_string(), asked.clone())),
             };
             for address in listed {
                 match asked.is(&address.id, address.label.as_deref(), address.routed_to.is_some()) {
@@ -136,53 +163,116 @@ where
             }
         }
         if !perhaps.is_empty() {
-            return Found::Perhaps(perhaps);
+            return Ok(Found::Perhaps(perhaps));
         }
-        let mut given = None;
+        let mut found = Found::Gone;
         for (id, address) in there {
+            let made = Some((id.clone(), address));
+            let asking = EdgeAsked { made, giving: Giving::Asked, ..asked.clone() };
+            if !leaving && asking != *asked {
+                self.servers.ask_address(&asking).await?;
+            }
             match provider.delete_address(&token, &id).await {
-                Ok(()) => given = Some(address),
+                Ok(()) => found = Found::Given(EdgeAsked { giving: Giving::Given, ..asking }),
+                // Asked before, by a call whose answer or whose entry was lost.
+                Err(ProviderError::NotFound(_)) if asked.giving == Giving::Asked => {
+                    found = Found::Given(EdgeAsked { giving: Giving::Given, ..asking });
+                }
                 Err(ProviderError::NotFound(_)) => {}
-                Err(error) => return Found::Still(error.to_string()),
+                Err(error) => return Ok(Found::Still(error.to_string(), asking)),
             }
         }
-        Found::Gone(given)
+        Ok(found)
+    }
+
+    /// Runs `leave`, which takes `kind`'s account from Weft or puts another in its place, and gives back what was asked
+    /// of it with the token it had. That it is left is kept first: a look after it would ask another account, to which
+    /// the address is not there. Under the team's edge lock (the model's `Leave`).
+    pub(crate) async fn leaving<T>(
+        &self,
+        provider: &impl ComputeProvider,
+        kind: CloudKind,
+        leave: impl Future<Output = Result<T, CloudError>>,
+    ) -> Result<T, CloudError> {
+        let all = self.asked_of(kind).await.map_err(|e| unread(&e))?;
+        let token = self.token_of(kind).await;
+        let left = async {
+            for asked in all.iter().filter(|asked| asked.giving.looks_on()) {
+                let left = EdgeAsked { giving: Giving::Left, ..asked.clone() };
+                self.servers.ask_address(&left).await.map_err(|e| unread(&e.into()))?;
+            }
+            leave.await
+        }
+        .await;
+        match left {
+            Ok(done) => {
+                self.let_go(provider, token, all).await.map_err(|e| unread(&e))?;
+                Ok(done)
+            }
+            Err(error) => {
+                // Still the same account: as it was. What cannot be kept so is told by the next look as left.
+                if self.token_of(kind).await == token {
+                    for asked in &all {
+                        let _ = self.servers.ask_address(asked).await;
+                    }
+                }
+                Err(error)
+            }
+        }
     }
 
     /// Gives back what was asked of an account that Weft now holds another token for, or none, with the `token` it held:
     /// its last chance to, so an address it cannot be sure of is said, with where to look for it. One that the team's
     /// edge holds is its own, and only forgotten here, as `settle` does. What could not be written is kept, and said by
-    /// the next look. Under the team's edge lock (the model's `Leave`).
-    pub(crate) async fn let_go(
+    /// the next look, and keeps none of the others from being given back (the model's `LastLook`).
+    async fn let_go(
         &self,
         provider: &impl ComputeProvider,
         token: Result<String, CloudError>,
         all: Vec<EdgeAsked>,
     ) -> Result<(), EdgeError> {
         let edge = self.servers.edge(self.team).await?;
+        let mut outcome = Ok(());
         for asked in all {
-            if asked.held_by(edge.as_ref()) {
-                self.servers.address_settled(&asked).await?;
-                continue;
-            }
+            let told = if asked.held_by(edge.as_ref()) {
+                Ok(())
+            } else {
+                self.tell_last(provider, token.clone(), &asked).await
+            };
+            let settled = match told {
+                Ok(()) => self.servers.address_settled(&asked).await.map_err(EdgeError::from),
+                Err(error) => Err(error),
+            };
+            outcome = outcome.and(settled);
+        }
+        outcome
+    }
+
+    /// The last look at the address `asked` for, with the `token` of the account that was left, and what it found said.
+    async fn tell_last(
+        &self,
+        provider: &impl ComputeProvider,
+        token: Result<String, CloudError>,
+        asked: &EdgeAsked,
+    ) -> Result<(), EdgeError> {
+        // Of an account left before this one, whose token this is not.
+        if self.tell_kept(asked).await?.is_none() {
             let settled = asked.settles_in(self.clock.now()).is_zero();
-            match self.look_for(provider, token.clone(), &asked).await {
-                Found::Gone(Some(address)) => {
-                    let (what, why) = asked.given_back(address);
-                    self.log(what, why).await?;
+            match self.look_for(provider, token, asked, true).await? {
+                Found::Given(given) => {
+                    self.tell_given(&given).await?;
                 }
-                Found::Gone(None) if settled || asked.made.is_some() => {}
-                Found::Gone(None) => {
+                Found::Gone if settled || asked.made.is_some() => {}
+                Found::Gone => {
                     self.alert(asked.still_there(&"no such address yet", false)).await?;
                 }
                 Found::Perhaps(addresses) => {
                     self.alert(asked.perhaps(&addresses)).await?;
                 }
-                Found::Still(said) => {
+                Found::Still(said, _) => {
                     self.alert(asked.still_there(&said, false)).await?;
                 }
             }
-            self.servers.address_settled(&asked).await?;
         }
         Ok(())
     }

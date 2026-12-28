@@ -5,6 +5,7 @@ use std::task::Poll;
 
 use weft_adapter_fakes::CloudAccounts;
 use weft_domain::EdgeAsked;
+use weft_domain::edge_asked::Giving;
 
 use super::*;
 use crate::cloud_tokens::AccountAsked;
@@ -169,6 +170,7 @@ fn an_address_its_edge_holds_is_never_given_back() {
         before: Vec::new(),
         made: Some((edge.address_id.clone(), edge.address)),
         told: false,
+        giving: Giving::No,
     };
     block_on(world.servers.ask_address(&asked)).unwrap();
     world.clock.advance(TEN_MINUTES);
@@ -191,6 +193,7 @@ fn leaving_the_account_gives_back_no_address_the_edge_holds() {
         before: Vec::new(),
         made: Some((edge.address_id.clone(), edge.address)),
         told: false,
+        giving: Giving::No,
     };
     block_on(world.servers.ask_address(&asked)).unwrap();
     world.confirm_an_address();
@@ -220,6 +223,7 @@ fn an_address_is_not_an_edges_own_for_having_the_id_another_provider_gave_the_ed
         before: Vec::new(),
         made: Some((edge.address_id.clone(), "192.0.2.7".parse().unwrap())),
         told: false,
+        giving: Giving::No,
     };
     assert!(!asked.held_by(Some(&edge)), "it is billed by Vultr, and no edge has it");
     assert!(EdgeAsked { cloud: edge.cloud, ..asked }.held_by(Some(&edge)));
@@ -316,3 +320,23 @@ fn a_token_of_another_account_does_not_make_the_address_pass_for_gone() {
     assert!(world.billed().is_empty(), "given back with the token that sees it");
     assert!(world.asked().is_empty());
 }
+
+#[test]
+fn an_address_given_back_is_told_by_the_next_look_when_its_entry_could_not_be_written() {
+    let world = World::new(&[8192, 4096]);
+    world.cloud.lose_next_address();
+    world.enable().unwrap_err();
+    world.clock.advance(TEN_MINUTES);
+    world.activity.refuse_for(&world.team);
+    let asked = world.asked().remove(0);
+    let first = block_on(world.edge().settle(&world.cloud, &asked));
+    assert!(first.is_err(), "{first:?}");
+    assert!(world.billed().is_empty());
+    assert_eq!(world.asked().len(), 1);
+    world.activity.refuse_for(&TeamId::parse("another").unwrap());
+    assert_eq!(world.settle(&world.cloud), ["gave 95.217.0.50 back to hetzner"]);
+    assert!(world.settle(&world.cloud).is_empty() && world.asked().is_empty(), "said once");
+}
+
+#[path = "edge_asked_told_tests.rs"]
+mod told;
