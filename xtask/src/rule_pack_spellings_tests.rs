@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use super::{Case, Rule, WAYS, after, before, bound, copy, held, refused, tested, told};
+use super::{Case, Rule, WAYS, after, all_ran, before, bound, copy, far, held, refused, tested, told};
 use crate::Result;
 
 #[test]
@@ -11,8 +11,18 @@ fn turns_the_failure_into_another_after_each_await() {
         "store.ask().await.map_err(said).is_ok_and(|a| a)"
     );
     assert_eq!(after("f(a.await?, b.await?)"), "f(a.await.map_err(said)?, b.await.map_err(said)?)");
-    for left in ["views().await.map_err(unavailable)?", "views(&state).await }", "let read = views().await;"]
-    {
+    assert_eq!(
+        after("read()\n        .await\n        .unwrap_or(false)"),
+        "read()\n        .await.map_err(said)\n        .unwrap_or(false)"
+    );
+    assert_eq!(after("read()\n    .await\n    ?;"), "read()\n    .await.map_err(said)\n    ?;");
+    for left in [
+        "views().await.map_err(unavailable)?",
+        "views()\n    .await\n    .map_err(unavailable)?",
+        "views(&state).await }",
+        "views(&state).await\n}",
+        "let read = views().await;",
+    ] {
         assert_eq!(after(left), left);
     }
 }
@@ -32,7 +42,8 @@ fn gives_what_is_awaited_a_name_first() {
     assert_eq!(bound("let moving = self.servers.moving().await?;"), written);
     let over_lines =
         "let down: Map<Id, Takedown> = state\n    .taken_down()\n    .await\n    .map_err(E::from)?;";
-    assert_eq!(bound(over_lines), over_lines, "the `.` of the next step is on a line of its own");
+    let written = "let asked = state\n    .taken_down()\n    .await; let down: Map<Id, Takedown> = asked.map_err(E::from)?;";
+    assert_eq!(bound(over_lines), written, "the `.` of the next step is on a line of its own");
     let dropped = "let _ = provider.destroy(&t, &id).await.map_err(|e| e.to_string());";
     let written = "let asked = provider.destroy(&t, &id).await; let _ = asked.map_err(|e| e.to_string());";
     assert_eq!(bound(dropped), written);
@@ -46,8 +57,20 @@ fn gives_what_is_awaited_a_name_first() {
 #[test]
 fn a_case_that_awaits_nothing_stays_as_it_is() {
     for case in ["fn f() { let v = answers.recv()?; v.ok(); }", "let awaited = self.awaited?;"] {
-        assert!(WAYS.iter().all(|way| (way.of)(case) == case), "{case}");
+        assert!([after, before, bound].iter().all(|way| way(case) == case), "{case}");
     }
+}
+
+#[test]
+fn puts_a_long_function_after_the_first_name() {
+    let long = " note(1);".repeat(400);
+    assert_eq!(far("let a = b; let c = a; drop(c);"), format!("let a = b;{long} let c = a; drop(c);"));
+    for left in ["fn f(a: A) { drop(a); }", "if let Some(a) = b { drop(a); }"] {
+        assert_eq!(far(left), left);
+    }
+    let printed = format!("[Missing] none found in: let a = b;{long} drop(a);");
+    let said = told(&WAYS[3], &printed, "");
+    assert!(said.contains("let a = b; .. drop(a);") && !said.contains("note(1)"), "{said}");
 }
 
 const TEST: &str = r#"id: some-rule
@@ -93,13 +116,32 @@ fn letting_a_case_off_names_a_way_and_says_why() {
     }
 }
 
+/// Each is YAML that ast-grep reads: the first two are the review's of #1742.
+#[test]
+fn cases_laid_out_another_way_are_refused_and_not_passed_over() {
+    for (cases, line) in [
+        ("invalid:\n- fn f() { a.await?; }\n", "- fn f()"),
+        ("invalid:\n    - fn f() { a.await?; }\n", "    - fn f()"),
+        ("invalid:\n  - fn f() { a.await?; }\n   # Fine.\n  -\n    fn g() {}\n", "`  -`"),
+        ("invalid:\n  # Nothing.\n\n", "no case"),
+        ("invalid: []\n", "no case"),
+        ("invalid: ['fn f() { a.await?; }']\n", "no case"),
+        ("valid:\n  - fn f() {}\n", "no case"),
+    ] {
+        let refused = copy(&[rule("some-rule", "", cases)], &WAYS[0]).unwrap_err().to_string();
+        assert!(refused.contains("some-rule-test.yml") && refused.contains(line), "{line} in {refused}");
+    }
+    let after_the_list = format!("{TEST}# Of no list.\nother:\n- one\n");
+    assert_eq!(refused(&after_the_list).unwrap(), refused(TEST).unwrap());
+}
+
 fn rule(name: &str, text: &str, cases: &str) -> Rule {
     Rule { name: name.to_owned(), text: text.to_owned(), cases: cases.to_owned() }
 }
 
 #[test]
 fn a_case_let_off_has_to_pass_and_one_as_it_was_is_left_out() {
-    let [after, before, bound] = &WAYS;
+    let [after, before, bound, _] = &WAYS;
     let cases_in = |way| {
         let copy = copy(&[rule("some-rule", "id: some-rule\n", TEST)], way).unwrap();
         assert_eq!(std::fs::read_to_string(copy.join("rules/some-rule.yml")).unwrap(), "id: some-rule\n");
@@ -127,7 +169,7 @@ const PRINTED: &str = "Running 2 tests\nPASS lock-taken-twice  ...\n\n----------
 
 #[test]
 fn says_which_rule_passes_what_and_how_to_mend_it() {
-    let [_, before, bound] = &WAYS;
+    let [_, before, bound, _] = &WAYS;
     let said = told(before, PRINTED, "Error: test failed");
     for part in [
         "\"before\"",
@@ -142,6 +184,25 @@ fn says_which_rule_passes_what_and_how_to_mend_it() {
     let said = told(bound, &PRINTED.replace("[Missing]", "[Noisy]"), "");
     assert!(said.contains("take `# Let off \"bound\"` off") && !said.contains("mend the rule"), "{said}");
     assert!(told(bound, "", "no such rule").contains("no such rule"), "what stopped it is said");
+}
+
+#[test]
+fn tests_that_did_not_run_fail_the_check() {
+    let [after, ..] = &WAYS;
+    all_ran(after, PRINTED, 2).unwrap();
+    for (printed, held) in [(PRINTED, 3), (PRINTED, 1), ("", 2), ("Running some tests\n", 2)] {
+        let said = all_ran(after, printed, held).unwrap_err().to_string();
+        assert!(said.contains("\"after\"") && said.contains(&format!("holds {held}")), "{said}");
+    }
+}
+
+/// `true` ends well and prints nothing, as an ast-grep would that looked at no test and said so nowhere.
+#[test]
+fn a_program_that_ends_well_and_ran_nothing_fails_the_check() {
+    let [after, ..] = &WAYS;
+    let copy = copy(&[rule("some-rule", "id: some-rule\n", TEST)], after).unwrap();
+    let said = tested("true", after, &copy).unwrap_err().to_string();
+    assert!(said.contains("holds 1"), "{said}");
 }
 
 #[test]
@@ -203,6 +264,35 @@ invalid:
 ",
 ];
 
+/// `provider-answer-dropped` as the first commit of #1758 had it (`2f8da9e3`), of one branch and one case.
+const STATEMENT_BY_STATEMENT: [&str; 2] = [
+    r"id: provider-answer-dropped
+language: Rust
+utils:
+  answer-by-name:
+    kind: identifier
+    pattern: $ASKED
+    matches: named-last
+  named-last:
+    any:
+      - follows:
+          any:
+            - kind: let_declaration
+              all:
+                - has: { field: pattern, pattern: $ASKED }
+                - has: { field: value, kind: await_expression }
+            - { not: { matches: names-it }, matches: named-last }
+      - not: { follows: { regex: '' } }
+        inside: { not: { kind: function_item }, matches: named-last }
+  names-it:
+    kind: let_declaration
+    has: { field: pattern, any: [{ pattern: $ASKED }, { has: { stopBy: end, pattern: $ASKED } }] }
+rule: { pattern: drop($ANSWER), has: { field: arguments, has: { matches: answer-by-name } } }
+",
+    "id: provider-answer-dropped\nvalid: []\ninvalid:\n  \
+     - 'async fn f() { let asked = provider.destroy(&t, &id).await; drop(asked); }'\n",
+];
+
 /// With ast-grep itself, so passed over where it is not installed, as the pack is there.
 #[test]
 fn the_past_mistakes_are_found() {
@@ -219,6 +309,11 @@ fn the_past_mistakes_are_found() {
         let found = missed.contains(&format!("\"{way}\"")) && missed.contains(written);
         assert!(found && missed.contains(&format!("rule {name} to report issues")), "{missed}");
     }
+    let [text, cases] = STATEMENT_BY_STATEMENT;
+    let far = &WAYS[3];
+    let far_apart = copy(&[rule("provider-answer-dropped", text, cases)], far).unwrap();
+    let ended = tested("ast-grep", far, &far_apart).unwrap_err().to_string();
+    assert!(ended.contains("\"far\"") && ended.contains("look back with `stopBy: end`"), "{ended}");
     let mended = BY_THE_AWAIT[0].replace(".await", "");
     ask(&[rule("every-teams-rows-for-one", &mended, BY_THE_AWAIT[1])]).unwrap();
     let let_off = BY_THE_AWAIT[1].replace("invalid:\n", "invalid:\n  # Let off \"before\": it was once.\n");

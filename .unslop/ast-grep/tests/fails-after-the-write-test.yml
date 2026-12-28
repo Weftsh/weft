@@ -205,6 +205,32 @@ valid:
         let told = job.map(Json);
         told.map_err(unavailable)
     }
+  # The name of something awaited, given to what cannot fail since (the review of #1742).
+  - |
+    async fn named_again(state: State) -> Result<Json<Views>, Failure> {
+        writing(state.builds().deploy(&project)).await?;
+        let shown = views(&state).await;
+        note(shown);
+        let shown = Ok(plain());
+        shown
+    }
+  - |
+    async fn named_again_mapped(state: State) -> Result<Json<Views>, Failure> {
+        writing(state.builds().deploy(&project)).await?;
+        let shown = views(&state).await;
+        note(shown);
+        let shown = plain();
+        shown.map(View::of)
+    }
+  - |
+    async fn named_again_by_two_names(state: State) -> Result<Json<Views>, Failure> {
+        writing(state.builds().deploy(&project)).await?;
+        let asked = views(&state).await;
+        note(asked);
+        let asked = plain();
+        let read = asked.map(View::of);
+        read
+    }
 invalid:
   # As the rollback was: production had moved, and the reads for its answer could still say 503.
   - |
@@ -426,6 +452,27 @@ invalid:
         }
         Ok(())
     }
+  # Another name bound since, and the same name in a block that is over: the read can still fail the answer.
+  - |
+    async fn by_name_among_others(state: State) -> Result<Json<Views>, Failure> {
+        writing(state.builds().deploy(&project)).await?;
+        let read = views(&state).await;
+        let shown = plain();
+        if quick {
+            let read = plain();
+            note(read, shown);
+        }
+        read.map(Json)
+    }
+  - |
+    async fn by_two_names_among_others(state: State) -> Result<Json<Views>, Failure> {
+        writing(state.builds().deploy(&project)).await?;
+        let asked = views(&state).await;
+        let shown = plain();
+        let read = asked.map_err(unavailable);
+        let told = note(shown);
+        read.map(Json)
+    }
   # By a second name (#1727).
   - |
     async fn by_two_names(state: State) -> Result<Json<Views>, Failure> {
@@ -439,4 +486,20 @@ invalid:
     async fn last_before_a_comment(state: State) -> Result<u64, Failure> {
         writing(state.builds().deploy(&project)).await?;
         match k { 1 => views(s).await, _ => Ok(1) } /* last */
+    }
+  # Handed on under its own name (the review of #1758).
+  - |
+    async fn handed_on_under_one_name(state: State) -> Result<Json<Views>, Failure> {
+        writing(state.builds().deploy(&project)).await?;
+        let asked = views(&state).await;
+        let asked = asked.map_err(unavailable);
+        let read = asked.map(View::of);
+        read
+    }
+  - |
+    async fn read_under_one_name(state: State) -> Result<Json<Views>, Failure> {
+        writing(state.builds().deploy(&project)).await?;
+        let read = views(&state).await;
+        let read = read.map_err(unavailable);
+        read.map(Json)
     }

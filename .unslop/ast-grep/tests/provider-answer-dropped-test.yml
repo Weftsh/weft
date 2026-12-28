@@ -10,6 +10,15 @@ valid:
         let asked = provider.destroy(&token, &machine.id).await;
         asked.map_err(|e| e.into())
     }
+  # Its name given to something else since (the review of #1742), and in a block of its own.
+  - |
+    async fn f() {
+        let asked = provider.destroy(&t, &id).await;
+        if let Err(e) = asked { note(e); }
+        let asked = self.servers.settle().await;
+        let _ = asked;
+    }
+  - 'async fn f() { let asked = provider.destroy(&t, &id).await; note(asked); if x { let asked = settle().await; drop(asked); } }'
 invalid:
   - 'async fn f() { let _ = provider.delete_address(&token, &address.id).await; }'
   - 'async fn f() { let _ = provider.destroy(&token, &machine.id).await.map_err(|e| e.to_string()); }'
@@ -19,3 +28,11 @@ invalid:
   - 'async fn f() { provider.delete_address(&token, &address.id).await.map_err(said).ok(); }'
   - 'async fn f() { let asked = provider.destroy(&token, &machine.id).await; let _ = asked.map_err(said); }'
   - 'async fn f() { let asked = provider.destroy(&token, &machine.id).await; drop(asked); }'
+  # Another name bound since, and the same name in a block that is over: it is still the provider's answer.
+  - 'async fn f() { let asked = provider.destroy(&t, &id).await; let left = 1; if x { let y = 2; drop(asked); } }'
+  - 'async fn f() { let asked = provider.destroy(&t, &id).await; { let asked = settle().await; note(asked); } drop(asked); }'
+  # Handed on under its own name (the review of #1758), and the last of several under one name.
+  - 'async fn f() { let asked = provider.destroy(&t, &id).await; let asked = asked.map_err(said); let _ = asked; }'
+  - 'async fn f() { let asked = provider.destroy(&t, &id).await; let asked = asked.map_err(said); if x { drop(asked); } }'
+  - 'async fn f() { let asked = provider.destroy(&t, &id).await.map_err(said); drop(asked); }'
+  - 'async fn f() { let a = provider.create(&t).await; note(a); let a = b; note(a); let a = provider.destroy(&t).await; drop(a); }'
