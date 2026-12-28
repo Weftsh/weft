@@ -93,6 +93,7 @@ async fn views<S: Stores>(
         let alias = read.aliases.get(project).unwrap_or(&none);
         stands(project).and_then(|s| s.newest.as_ref()).is_some_and(|newest| newest.going_live(alias, true))
     };
+    let to = where_to(read, now);
     let view = |project: &Project| {
         let domain = verified.get(&project.id).map(String::as_str);
         let (stands, down) = (stands(&project.id).cloned(), down(&project.id));
@@ -100,6 +101,7 @@ async fn views<S: Stores>(
         if let Some(newest) = &mut view.newest {
             newest.going_live = going(&project.id);
         }
+        view.memory = Some(super::project_memory::view(&to, project));
         view
     };
     Ok(projects.iter().map(view).collect())
@@ -158,11 +160,15 @@ async fn pinned<S: Stores>(
     Ok(pinned_among(&domains, state.names_published.load(Ordering::Relaxed)))
 }
 
-/// Where the team's apps are and may go, and its jobs, by what was `read` at `now`.
+/// Where the team's apps are and may go, by what was `read` at `now`.
+fn where_to(read: &ProjectList, now: Timestamp) -> WhereTo {
+    let ProjectList { projects, servers, placements, spreads, moving, .. } = read;
+    WhereTo::among(projects, servers.clone(), placements.clone(), moving.clone(), spreads, now)
+}
+
+/// The same, and the team's jobs.
 pub(super) fn apps_and_jobs(read: &ProjectList, now: Timestamp) -> (WhereTo, Queue) {
-    let ProjectList { servers, placements, spreads, moving, stands, .. } = read;
-    let to =
-        WhereTo::among(&read.projects, servers.clone(), placements.clone(), moving.clone(), spreads, now);
+    let (ProjectList { moving, stands, .. }, to) = (read, where_to(read, now));
     let queue = Queue {
         waiting: read.waiting.clone(),
         leased: read.leased.clone(),

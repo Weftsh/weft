@@ -8,6 +8,8 @@
 // Covers: crates/domain/src/{api_functions,api_routes,build_system,bun,cron,deploy_spec,gatsby,preset,project_build}
 // Covers: crates/domain/src/{processes,toolchain,version_range,build_output} bins/router/src/{middleware,prerender}
 // Covers: crates/ports/src/{toolchains,config} web/dashboard/src/{build-settings,build-words}
+// Covers: crates/application/src/{memory_set,memory_shown} crates/contracts/src/app_memory
+// Covers: crates/domain/src/memory bins/control-plane/src/http/project_memory
 // Covers: skills/weft/{platform.schema.json,vercel-json-keys.json}
 import { area, built, check, commit, deliver, deploy, deployments, done, E, equal, git, hostOf, includes, lacks, push, put, quietly, repo, serves, step, until, visit, weft, write } from "../lib.mjs";
 
@@ -189,6 +191,19 @@ await step("a project's own build settings and production branch are used where 
   await weft("projects update plain --production-branch=-x", { code: 3 });
   await weft(["projects", "update", "plain", "--output-directory", "../up"], { code: 3 });
   await weft("projects get plain", { code: 0 });
+});
+await step("a project given less memory says so before and after the deploy that sets it aside, and what is no amount is refused", async () => {
+  const memory = async () => (await quietly(() => weft("projects get plain", { code: 0 }))).out;
+  includes(await memory(), "Memory: production 512 MB, previews", "what it has until it says");
+  const set = await weft("projects update plain --memory-production 128", { code: 0 });
+  includes(set.out, "Memory: production 128 MB from its next deploy (512 MB now)", "what the change says");
+  const refused = await weft("projects update plain --root-directory elsewhere --memory-production 64", { code: 3 });
+  includes(refused.err, "`64` is not an amount of memory Weft gives an app", "what 64 is told");
+  lacks(await memory(), "elsewhere", "the project, whose other change was refused with it");
+  await deploy("plain", ["--branch", "trunk"]);
+  await until("the deploy's memory to be what is set aside", async () => (await memory()).includes("Memory: production 128 MB, previews"));
+  equal((await visit(await hostname("plain"), "/")).status, 200, "what it answers with less");
+  includes((await weft("activity", { code: 0, max: 1e6 })).out, "memory was production 512 MB (default), previews 256 MB (default); now production 128 MB", "the activity log");
 });
 await step("crons of a deploy file: a path called and a command run, each minute, and the worker beside them", async () => {
   const lines = await until("the crons to run", async () => {

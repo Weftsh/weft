@@ -82,6 +82,21 @@ impl MemoryFigures {
     }
 }
 
+/// Both in megabytes, and which of them the project left to the platform: "production 1024 MB, previews 256 MB (default)".
+impl std::fmt::Display for MemoryFigures {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let default = |figure: MemoryFigure| if figure == MemoryFigure::DEFAULT { " (default)" } else { "" };
+        let (production, previews) =
+            (self.megabytes(EnvTarget::Production), self.megabytes(EnvTarget::Preview));
+        write!(
+            f,
+            "production {production} MB{}, previews {previews} MB{}",
+            default(self.production),
+            default(self.previews)
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -156,6 +171,15 @@ mod tests {
         let previews = MemoryFigures { previews: figure("128"), ..none };
         assert_eq!(previews.megabytes(EnvTarget::Production), 512, "production's is its own");
         assert_eq!(previews.megabytes(EnvTarget::Preview), 128);
+    }
+
+    #[test]
+    fn names_both_figures_and_which_were_left_to_weft() {
+        let said = |production, previews| {
+            MemoryFigures { production: figure(production), previews: figure(previews) }.to_string()
+        };
+        assert_eq!(said("default", "default"), "production 512 MB (default), previews 256 MB (default)");
+        assert_eq!(said("512", "128"), "production 512 MB, previews 128 MB");
     }
 
     #[test]

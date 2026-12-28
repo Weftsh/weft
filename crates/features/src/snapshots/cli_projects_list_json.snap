@@ -19,6 +19,16 @@ exit 0
       "previews_after_minutes": 15,
       "default_previews_after_minutes": 15
     },
+    "memory": {
+      "previews": {
+        "setting": "default",
+        "next_deploy_mb": 256
+      },
+      "production": {
+        "setting": "default",
+        "next_deploy_mb": 512
+      }
+    },
     "created_at": 1000
   },
   {
@@ -34,6 +44,16 @@ exit 0
       "production": "default",
       "previews_after_minutes": 15,
       "default_previews_after_minutes": 15
+    },
+    "memory": {
+      "previews": {
+        "setting": "default",
+        "next_deploy_mb": 256
+      },
+      "production": {
+        "setting": "default",
+        "next_deploy_mb": 512
+      }
     },
     "created_at": 1000
   }

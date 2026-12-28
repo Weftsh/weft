@@ -40,8 +40,8 @@
       "supported": ["maxDuration", "supportsCancellation"],
       "mapped": {
         "memory": {
-          "message": "ignored: autoscaling decides memory",
-          "weft": "Autoscaling decides memory per app"
+          "message": "ignored: an app's memory is a project setting (`weft projects update --memory-production`)",
+          "weft": "Set it for the whole app: `weft projects update --memory-production`"
         },
         "maxBodySize": {
           "message": "ignored: Weft reads it in platform.json alone",

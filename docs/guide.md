@@ -549,7 +549,7 @@ crashing; a minute up and it is forgiven. One stopped for going over its memory 
 limit it was held to, and so does something it started that was stopped while it ran on, at most once a minute. Each process runs in a container of its own (runc, decision 0047): it sees the system's
 programs, its language runtime and its own build, read-only but for the build, and nothing else of the server (not
 the agent's token, not another app), as `nobody` or the build's owner, held to its memory (512 MB in production,
-256 MB for a preview), a core (half for a preview) and 1024 processes (256): in a cgroup of its own, under `/weft`
+256 MB for a preview, unless the project says another amount: see [Memory](#memory)), a core (half for a preview) and 1024 processes (256): in a cgroup of its own, under `/weft`
 when the agent is root, and beside the agent in the cgroup systemd hands its unit when it is not (decision 0078;
 systemd 254 or later: Ubuntu 24.04, Debian 13). A preview
 promoted to production is raised to production's limits without a restart. Its disk is the server's, less a floor the
@@ -584,6 +584,34 @@ too, so an app that listens on a port of its own works. It sees none of the serv
 settings, cannot reach the server's own loopback, and runs as the container's root, which is `weft`, or `nobody`
 where the agent is root, never root on the server. The install puts in buildah, passt and uidmap, and gives `weft`
 subordinate ids so a Dockerfile's `RUN chown` works.
+
+### Memory
+
+An app gets 512 MB of memory in production and 256 MB for each preview, until its project says another amount (decision
+0257): `weft projects update shop --memory-production 128 --memory-previews 128`, whole megabytes from 128 to 65536, or
+`default` to go back; `memory_production` and `memory_previews` in the API and in MCP's `update_project`. It holds from
+the next deploy of production, and of a preview. `weft projects get shop` says what each has, and what its next deploy
+gets where that differs: "Memory: production 128 MB from its next deploy (512 MB now), previews 256 MB". A rollback and a
+promoted preview get what production has.
+
+Two things follow from the amount. It is **set aside** on the app's server, which takes no more apps than it has memory
+for, so a tiny app at 128 MB leaves room for others. And each of the app's processes is **held to it**: one that goes over
+is stopped, says so in its log and is started again. An app with workers sets it aside once, however many processes it
+runs, and a busy app gets another replica only where the server has that much left. More is set aside as the deploy starts,
+less only once it is live, so the version that runs never loses memory to a deploy that fails.
+
+A plain Node server or an Express app runs well in 128 MB. **Next.js needs 256 MB or more**: at 128 a small app was stopped
+with 16 visitors at once.
+
+Where the app's server has no room for a larger amount, its next deploy waits, and the version that runs goes on
+answering: the app moves to another of your servers that has room, or a server is added in your cloud account
+([Scaling](#scaling)), and the deploy goes live there. Where neither can be, `weft deployments list` says why and what
+helps. An amount that no server could hold is refused as you set it, and nothing is changed: "8192 MB is more than any of
+your servers has (the largest, srv_2, has 3900 MB)". The size of the servers Weft makes in your cloud account counts too.
+
+A server whose agent is from before this setting holds every app to 512 MB in production and 256 MB for a preview,
+whatever its project says, and `weft projects get` names it: "production 512 MB: srv_1's agent is from before memory
+settings. Update it, then deploy".
 
 ### Moving from Vercel
 

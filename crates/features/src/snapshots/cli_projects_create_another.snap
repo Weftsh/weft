@@ -13,6 +13,7 @@ Created blog
   auto-deploy  on
   worker-only  off
   freeze  previews after 15 idle minutes (default); production stays on (default)
+  Memory: production 512 MB, previews 256 MB
   build   (the repository's or its framework's)
 --- stderr
 (nothing)

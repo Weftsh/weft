@@ -14,6 +14,16 @@ GET /v1/projects/shop
     "production": "default"
   },
   "id": "prj_1",
+  "memory": {
+    "previews": {
+      "next_deploy_mb": 256,
+      "setting": "default"
+    },
+    "production": {
+      "next_deploy_mb": 512,
+      "setting": "default"
+    }
+  },
   "name": "shop",
   "newest": {
     "branch": "feature/login",

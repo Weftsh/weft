@@ -38,13 +38,19 @@ impl NewServerMemory {
         }
     }
 
+    /// That the servers Weft makes "have 3900 MB", or about so much.
+    #[must_use]
+    pub fn have(self) -> String {
+        match self {
+            Self::Reported(mb) => format!("have {mb} MB"),
+            Self::Listed(mb) => format!("have about {mb} MB"),
+        }
+    }
+
     /// What a deploy of `app` says that would have `need_mb` on such a server, where that is more than the server has.
     #[must_use]
     pub fn too_little_for(self, app: &ProjectSlug, environment: EnvTarget, need_mb: u64) -> Option<String> {
-        let have = match self {
-            Self::Reported(mb) => format!("have {mb} MB"),
-            Self::Listed(mb) => format!("have about {mb} MB"),
-        };
+        let have = self.have();
         (need_mb > self.megabytes()).then(|| {
             format!(
                 "{}, and the servers Weft makes in this account {have}: lower {} memory, or pick a larger size",

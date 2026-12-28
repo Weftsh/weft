@@ -1,6 +1,6 @@
 //! A project's settings as `weft projects get`, `create` and `update` print them under its name.
 
-use weft_contracts::ProjectView;
+use weft_contracts::{AppMemoryView, MemoryView, ProjectView};
 use weft_domain::BuildSetting;
 
 pub(crate) fn details(project: &ProjectView) -> String {
@@ -17,6 +17,10 @@ pub(crate) fn details(project: &ProjectView) -> String {
         let previews = idle("previews", freeze.previews_after_minutes, &freeze.previews);
         let production = idle("production", freeze.production_after_minutes, &freeze.production);
         lines.push_str(&format!("\n  freeze  {previews}; {production}"));
+    }
+    // Nor one from before memory settings.
+    if let Some(memory) = &project.memory {
+        lines.push_str(&format!("\n  Memory: {}", memory_words(memory)));
     }
     lines.push_str(&build_lines(&project.build));
     if let Some(down) = &project.taken_down {
@@ -56,9 +60,56 @@ fn idle(what: &str, minutes: Option<u64>, setting: &str) -> String {
     if setting == "default" { format!("{when} (default)") } else { when }
 }
 
+/// "production 128 MB from its next deploy (512 MB now), previews 256 MB".
+fn memory_words(memory: &MemoryView) -> String {
+    // What to do about an agent is a sentence, which a comma would run on into the previews.
+    let between = if memory.production.older_agent.is_some() { "; " } else { ", " };
+    let (production, previews) = (&memory.production, &memory.previews);
+    [app_memory("production", "its", production), app_memory("previews", "their", previews)].join(between)
+}
+
+fn app_memory(what: &str, their: &str, app: &AppMemoryView) -> String {
+    let next = app.next_deploy_mb;
+    let when = match app.now_mb {
+        Some(now) if now != next => format!(" from {their} next deploy ({now} MB now)"),
+        _ => String::new(),
+    };
+    let older = app
+        .older_agent
+        .as_ref()
+        .map(|server| format!(": {server}'s agent is from before memory settings. Update it, then deploy"));
+    format!("{what} {next} MB{when}{}", older.unwrap_or_default())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn app(next_deploy_mb: u64, now_mb: Option<u64>, older_agent: Option<&str>) -> AppMemoryView {
+        let older_agent = older_agent.map(str::to_owned);
+        AppMemoryView { setting: "128".to_owned(), next_deploy_mb, now_mb, older_agent }
+    }
+
+    #[test]
+    fn says_what_each_has_and_what_its_next_deploy_gets_where_that_differs() {
+        for (production, previews, said) in [
+            (app(512, None, None), app(256, None, None), "production 512 MB, previews 256 MB"),
+            (app(512, Some(512), None), app(256, Some(256), None), "production 512 MB, previews 256 MB"),
+            (
+                app(128, Some(512), None),
+                app(128, Some(256), None),
+                "production 128 MB from its next deploy (512 MB now), previews 128 MB from their next deploy (256 MB now)",
+            ),
+            (
+                app(512, Some(512), Some("srv_1")),
+                app(256, None, Some("srv_2")),
+                "production 512 MB: srv_1's agent is from before memory settings. Update it, then deploy; previews 256 \
+                 MB: srv_2's agent is from before memory settings. Update it, then deploy",
+            ),
+        ] {
+            assert_eq!(memory_words(&MemoryView { production, previews }), said);
+        }
+    }
 
     /// `weft projects create ... --dockerfile apps/web/Dockerfile` printed "dockerfileapps/web/Dockerfile".
     #[test]
