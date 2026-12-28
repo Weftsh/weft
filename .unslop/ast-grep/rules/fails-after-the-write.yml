@@ -91,7 +91,20 @@ utils:
     any:
       - kind: await_expression
       - matches: hands-on
-        has: { field: function, has: { stopBy: end, kind: await_expression } }
+        has: { field: function, has: { stopBy: end, any: [{ kind: await_expression }, { matches: asked-by-name }] } }
+  # The name of something awaited, on its way to another name.
+  asked-by-name:
+    kind: identifier
+    pattern: $ASKED
+    inside:
+      stopBy: { matches: fails-alone }
+      follows:
+        stopBy: end
+        kind: let_declaration
+        all:
+          - has: { field: pattern, pattern: $ASKED }
+          - has: { field: value, kind: await_expression }
+        not: { has: { stopBy: end, pattern: writing($$$WRITE) } }
   # The same by the name it was bound to first.
   after-its-let:
     follows:

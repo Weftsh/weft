@@ -198,6 +198,13 @@ valid:
         };
         Ok(Json(Views::of(told.unwrap_or_default())))
     }
+  # The write's own by a second name.
+  - |
+    async fn own_by_two_names(state: State) -> Result<Json<Views>, Failure> {
+        let job = writing(state.builds().deploy(&project)).await;
+        let told = job.map(Json);
+        told.map_err(unavailable)
+    }
 invalid:
   # As the rollback was: production had moved, and the reads for its answer could still say 503.
   - |
@@ -418,4 +425,12 @@ invalid:
             return Err(e.into());
         }
         Ok(())
+    }
+  # By a second name (#1727).
+  - |
+    async fn by_two_names(state: State) -> Result<Json<Views>, Failure> {
+        writing(state.builds().deploy(&project)).await?;
+        let asked = views(&state).await;
+        let read = asked.map_err(unavailable);
+        read.map(Json)
     }
