@@ -1,7 +1,7 @@
 //! What a pass does first, and when the next has nothing to ask the provider for.
 
 use weft_domain::abuse::{Takedown, TakenDownBy};
-use weft_ports::{Allowance, DnsListing, StoredChallenge};
+use weft_ports::{Allowance, DnsListing, EdgeStore, EdgeWritten, StoredChallenge};
 
 use super::edge::edge_on;
 use super::*;
@@ -133,4 +133,41 @@ fn a_pass_is_due_while_a_moves_names_are_not_recorded_as_pointing_at_its_new_ser
     let recorded = block_on(world.names(false).reconcile(NOW)).unwrap();
     assert_eq!(names_at(), Some(NOW));
     assert!(block_on(world.names(false).settled(&recorded, NOW)).unwrap());
+}
+
+/// Every change a team makes asks whether a pass is due, and a pass lists all there is at the provider: a name it refuses
+/// for days would have it listed after each. The pass every half minute tries the name again.
+#[test]
+fn a_pass_that_kept_an_edge_for_a_refused_name_alone_has_settled_everything_until_something_else_changes() {
+    let world = World::default();
+    let shop = world.project("prj_shop", "team_a", "shop", &["main"]);
+    world.server("srv_a", "team_a", Some("95.217.0.1"), 0);
+    world.server("srv_b", "team_a", Some("95.217.0.2"), 0);
+    let edge = edge_on(&world.servers);
+    world.pass(NOW);
+    let settled = |last: &Pass| block_on(world.names(false).settled(last, NOW)).unwrap();
+    let production = prod("prj_shop", "shop");
+    world.dns.refuse(&production);
+    let none = block_on(world.servers.choose_edge(&edge.team, edge.revision, None, None)).unwrap();
+    let EdgeWritten::Done(unheld) = none else { panic!("{none:?}") };
+    let kept = world.pass(NOW);
+    assert_eq!(kept.edges_kept.len(), 1);
+    assert!(settled(&kept), "nothing is left but the refused name");
+    // A name moves.
+    world.place(&shop, EnvTarget::Production, "srv_b");
+    assert!(!settled(&kept));
+    let kept = world.pass(NOW);
+    assert!(settled(&kept));
+    // The edge changes, and no name's place with it.
+    block_on(world.servers.end_edge(&edge.team, unheld.revision, NOW)).unwrap();
+    assert_eq!(block_on(world.names(false).wanted(NOW)).unwrap(), kept.wanted);
+    assert!(!settled(&kept), "it is another edge than the pass kept");
+    let kept = world.pass(NOW);
+    assert!(settled(&kept));
+    // The provider takes the change again, which only the pass every so often finds out.
+    world.dns.accept(&production);
+    assert!(settled(&kept));
+    let done = world.pass(NOW);
+    assert!(done.edges_kept.is_empty() && settled(&done));
+    assert_eq!(block_on(world.servers.edge(&edge.team)).unwrap().unwrap().names_left, Some(NOW));
 }

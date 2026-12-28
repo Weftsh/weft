@@ -172,9 +172,14 @@ apex needs an A record that follows it (decision 0064). How does a team get one 
   provider, and the edge servers stop passing. Changed 21 December 2026: the two minutes before it is given back run
   from the first pass over the team's names that read the edge as off and finished (`names_left`), not from the moment it
   was turned off. With a publisher that could not be reached (an expired Cloudflare token), the names stayed at an
-  address the provider was free to give to another customer. A name the publisher refuses holds nothing up, as for a move
-  (decision 0071). A control plane that publishes no names has none to wait for. `edge.disable` also answers each custom
-  domain reached by address, with the record it needs now, as removing a server does; the CLI and the dashboard say them.
+  address the provider was free to give to another customer. Changed 28 December 2026: they run from the
+  first pass that left none of Weft's names at the address, as the publisher lists them. A name it refuses to take away
+  from there, whosever it is, keeps the address, which another customer would be given with that name on it; every pass
+  tries the name again. There is no limit in time, so the team's cloud bills the address for as long as the publisher
+  refuses. A refused name that is listed elsewhere, or that Weft has nothing published for (its owner's own record is
+  there), holds nothing up. The last server that carried the address waits by the same rule. A control plane that
+  publishes no names has none to wait for. `edge.disable` also answers each custom domain reached by address, with the
+  record it needs now, as removing a server does; the CLI and the dashboard say them.
   Weft waits for no owner to change one: an address held until then could be billed for ever.
 - **The account holding the address stays connected** while edge mode is on there, and until the address is given
   back: only the account's token gives it back, and one never given back is billed for ever and keeps edge mode

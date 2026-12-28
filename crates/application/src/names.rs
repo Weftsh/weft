@@ -20,6 +20,7 @@ use weft_ports::{
 use crate::challenges::{ChallengesPass, kept_challenges, publish_challenges};
 use crate::names_held::{HeldBack, Whose};
 use crate::names_recorded::ToRecord;
+use crate::names_refused::{EdgeKept, kept};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum NamesError {
@@ -64,6 +65,8 @@ pub struct Pass {
     /// Whose rows do not read back, and why: the names that hang on them stay as they were, at the provider and in the
     /// store's record.
     pub held: BTreeMap<HeldBack, String>,
+    /// The teams whose edge's address a refused name still leads to, and how many do: it is not recorded as left.
+    pub edges_kept: BTreeMap<TeamId, EdgeKept>,
     /// The zone it brought what is published to, but for the names it held back.
     pub wanted: Zone,
     /// The teams of the names whose record in the store it changed: their servers' routing tables say so (decision 0210).
@@ -125,14 +128,14 @@ where
     /// A pass that finishes records, for each move that was led before it read where apps run, that the app's names
     /// point at its new server from `now`: the leaving router's forwarding window runs from then (decision 0071). A
     /// move led during the pass waits for the next, as this one may have read it before and published the old server
-    /// (`specs/tla/MovedCertificates.tla`). A name the publisher refuses is one its owner holds, which no pass will
-    /// move, so it holds back no move's end.
+    /// (`specs/tla/MovedCertificates.tla`). A name the publisher refuses holds back no move's end, and no spread's.
     ///
     /// It records the same for each spread that was leaving before it read where apps run (decision 0178): its
     /// server is out of the names from `now`, and the spread may go once a leaving window has run from then. And for each
     /// edge at whose address no name belonged before that, as it was turned off or held by no server, and which has not
     /// changed since: the address is given back, and the last server that carried it destroyed, only once no name leads
-    /// there.
+    /// there. So it is not recorded where the publisher refused to take a name away from that address, whosever name it
+    /// is (`crate::names_refused`): the next pass tries again, for as long as it takes.
     ///
     /// A name that hangs on a row that does not read back stays where it is, and holds back no other (`held_back`). None of
     /// the three is recorded where one of the names it is about was held back: the app's in the environment that moves, the
@@ -173,7 +176,9 @@ where
         for (project, server) in leaving.filter(|(of, _)| !held.any_of_app(of, EnvTarget::Production)) {
             self.servers.names_left(project, server, now).await?; // conditional-write-dropped: already stamped, or the spread moved on; the next pass reads again
         }
-        for edge in unrecorded.edges.iter().filter(|edge| !held.any_of(&edge.team)) {
+        pass.edges_kept = kept(&unrecorded.edges, &pass.refused, &published.names);
+        let left = |edge: &&EdgeRecord| !held.any_of(&edge.team) && !pass.edges_kept.contains_key(&edge.team);
+        for edge in unrecorded.edges.iter().filter(left) {
             self.servers.edge_names_left(edge, now).await?; // conditional-write-dropped: already stamped, or the edge moved on; the next pass reads again
         }
         let refused = pass.refused.iter().map(|(change, _)| change.name.as_str()).collect();
@@ -188,17 +193,21 @@ where
         Ok(pass)
     }
 
-    /// Whether a pass now would find what `last` left, by the stores alone: no name to point elsewhere, no challenge's
-    /// value to bring in or take away, nothing to record. Most of what changes for a team moves no name (a job its
-    /// app reports, a build that starts), and asking the provider for all it holds after each would spend what it
-    /// allows. What someone else changed at the provider is not seen here: that is for the pass every so often. A pass
-    /// that held a name back has left something, whatever the stores say now.
+    /// Whether a pass now would find what `last` left, by the stores alone: no name to point elsewhere, no
+    /// challenge's value to bring in or take away, nothing to record but what `last` kept for a refused name. Most of
+    /// what changes for a team moves no name (a job its app reports, a build that starts), and asking the provider
+    /// for all it holds after each would spend what it allows. What someone else changed at the provider is not seen
+    /// here: that is for the pass every so often. A pass that held a name back has left something, whatever the
+    /// stores say now.
     pub async fn settled(&self, last: &Pass, now: Timestamp) -> Result<bool, NamesError> {
         if !last.held.is_empty() {
             return Ok(false);
         }
         let kept = kept_challenges(self.servers, now).await?;
-        Ok(self.to_record().await? == Unrecorded::default()
+        let mut unrecorded = self.to_record().await?;
+        // Kept for a name that is tried again by the pass every so often, and by no other for this alone.
+        unrecorded.edges.retain(|edge| !last.edges_kept.get(&edge.team).is_some_and(|kept| kept.is(edge)));
+        Ok(unrecorded == Unrecorded::default()
             && kept == last.challenges.published
             && self.wanted(now).await? == last.wanted)
     }

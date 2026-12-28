@@ -37,10 +37,11 @@ pub type EdgeOfEach = BTreeMap<TeamId, Result<Option<EdgeRecord>, ServerStoreErr
 ///   servers, or none.
 /// - `end_edge` marks it turned off at `at`, only at `revision`, moving the revision on; `forget_edge` removes it, only
 ///   at `revision`, and says whether it did.
-/// - `edge_names_left` records, once, that no name Weft publishes is at the address since `at`, only while the team's
-///   edge stands as `edge` was read, at its revision, and no name belongs there (`EdgeRecord::has_names`): one that
-///   took names again meanwhile has them (`specs/tla/EdgeGivenBack.tla`). It leaves the revision, and each write that
-///   moves that on forgets it. `edge_made_in` records, once, the region that `edge`'s address was made in, where the
+/// - `edge_names_left` records, once, that no name Weft publishes is at the address since `at`, as a pass that left none
+///   there says (one the DNS provider refused to take away is there still), only while the team's edge stands as `edge`
+///   was read, at its revision, and no name belongs there (`EdgeRecord::has_names`): one that took names again meanwhile
+///   has them (`specs/tla/EdgeGivenBack.tla`). It leaves the revision, and each write that moves that on forgets it.
+///   `edge_made_in` records, once, the region that `edge`'s address was made in, where the
 ///   record keeps none. `edge_routes` records the servers the provider may route the address to
 ///   (`EdgeRecord::routes`), and with them the one a pass read it at (`EdgeRecord::read_at`), or none, only while the edge
 ///   stands as `edge` was read: its address, its revision and what it said of both, so that a write that comes late never
