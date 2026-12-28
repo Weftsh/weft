@@ -105,7 +105,7 @@ fn strip(text: &str, marks: &Marks) -> String {
     let mut rest = text;
     let mut before = '\n';
     while let Some(c) = rest.chars().next() {
-        let kept = if rest.starts_with(marks.line) && opens_a_comment(before, rest, marks) {
+        let kept = if rest.starts_with(marks.line) && opens_a_comment(&out, rest, marks) {
             rest = rest.find('\n').and_then(|end| rest.get(end..)).unwrap_or_default();
             continue;
         } else if let Some(end) = match marks.blocks {
@@ -137,14 +137,17 @@ fn strip(text: &str, marks: &Marks) -> String {
     out
 }
 
-/// Whether the mark `text` starts with, after `before`, opens a comment: a `#` inside a word does not, nor the `//` of an
-/// address, nor for a check that may hide no code one in the text of a page.
-fn opens_a_comment(before: char, text: &str, marks: &Marks) -> bool {
+/// Whether the mark `text` starts with, after the code `kept` so far, opens a comment: a `#` inside a word does not, nor
+/// the `//` of an address, nor for a check that may hide no code one in the text of a page. A `//` that starts its line
+/// always does.
+fn opens_a_comment(kept: &str, text: &str, marks: &Marks) -> bool {
     if marks.apart {
-        return before.is_whitespace();
+        return kept.chars().next_back().is_none_or(char::is_whitespace);
     }
-    let of_a_page = || matches!(marks.blocks, Blocks::WhereClear) && closes_a_tag_before_it(text);
-    !(marks.line == "//" && (before == ':' || of_a_page()))
+    let starts_its_line = || kept.rsplit('\n').next().is_none_or(|line| line.trim().is_empty());
+    let of_a_page =
+        || matches!(marks.blocks, Blocks::WhereClear) && !starts_its_line() && closes_a_tag_before_it(text);
+    !(marks.line == "//" && (kept.ends_with(':') || of_a_page()))
 }
 
 /// Whether the first line of `text` closes a tag that it did not open, as `// b</p>` in `<p>a // b</p>` does.

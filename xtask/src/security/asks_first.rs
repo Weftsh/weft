@@ -194,6 +194,8 @@ mod tests {
             "/* <Confirm */",
             "{/* data-agent-confirm={going} */}",
             "go(); // <Confirm>a</Confirm>",
+            "// data-agent-confirm={going} />",
+            "//   <Confirm verb=\"x\" /></div>",
         ] {
             assert!(unasked("a.tsx", &format!("{comment}\n{call}"), &taking(ROUTED)).is_some(), "{comment}");
         }

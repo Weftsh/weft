@@ -96,6 +96,20 @@ fn a_line_mark_in_the_text_of_a_page_hides_nothing_after_it() {
     }
 }
 
+/// Nothing of a page stands before a `//` that starts its line, so what stands behind it is not asked.
+#[test]
+fn a_line_mark_that_starts_its_line_opens_a_comment_whatever_stands_behind_it() {
+    for (text, code) in [
+        ("// data-agent-confirm={going} />\na();", "\na();"),
+        ("a();\n  // <Confirm verb=\"x\" /></div>\nb();", "a();\n  \nb();"),
+        ("<p>\r\n\t// b</p>\r\nc();", "<p>\r\n\t\nc();"),
+        ("<p>\n  a // b</p>; go();", "<p>\n  a // b</p>; go();"),
+        ("a(`\n`) // b</p>; go();", "a(`\n`) // b</p>; go();"),
+    ] {
+        assert_eq!(strip_all_ts_comments(text), code);
+    }
+}
+
 /// The `*/` further on is a page's own text too: one that closes a comment has a space, a closing mark or nothing after it.
 #[test]
 fn a_block_mark_closes_no_comment_before_a_word() {
