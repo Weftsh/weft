@@ -1,5 +1,5 @@
 use super::*;
-use crate::scan::{Strings, at_the_edges};
+use crate::scan::{Strings, at_the_edges, in_every_layout};
 
 const PAGE: (&str, &str) =
     ("web/site/src/pages/new.astro", "---\nimport text from \"../../../../docs/new.md?raw\";\n---\n");
@@ -197,6 +197,21 @@ fn is_not_misled_by_a_quote_a_comment_or_a_string() {
     at_the_edges(ROUTE.1.trim_end(), strings, |text| names(text, "\"/api/tools/size\""));
     let strings = Strings::Read("a line of a string that uses an adapter is in no file there is");
     at_the_edges("use weft_adapter_size_table::read;", strings, |text| adapters(text).contains("size_table"));
+}
+
+/// Whether `asked` finds the tool `vps-size` in a script, its comments read out as `answers_the_site` does, or says that
+/// it cannot read a call there.
+fn finds_or_says_unread(text: &str) -> bool {
+    let (paths, unread) = asked(&strip_all_ts_comments(text));
+    paths.iter().any(|path| path == "tools/vps-size") || !unread.is_empty()
+}
+
+#[test]
+fn sees_a_call_in_every_layout() {
+    in_every_layout("answersOf<T>(\"vps-size\", \"m\")", "\"vps-size\"", &[], finds_or_says_unread);
+    let elsewhere = [("by a name", "`fetch(SAID)` goes to many places that are not the API")];
+    let path = "\"/api/tools/vps-size\"";
+    in_every_layout(&format!("fetch({path})"), path, &elsewhere, finds_or_says_unread);
 }
 
 #[test]

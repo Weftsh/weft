@@ -96,6 +96,11 @@ pub(crate) fn forbidden_code(root: &Path, files: &[String], rules: &[(&str, &[St
 mod edges;
 #[cfg(test)]
 pub(crate) use edges::{Strings, at_the_edges, misled};
+#[cfg(test)]
+#[path = "scan_edges_scripts.rs"]
+mod edges_scripts;
+#[cfg(test)]
+pub(crate) use edges_scripts::in_every_layout;
 
 #[cfg(test)]
 mod tests {
