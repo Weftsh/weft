@@ -380,3 +380,5 @@ mod removed;
 mod skip;
 #[path = "builds_spread_tests.rs"]
 mod spreads;
+#[path = "deployments_stopped_tests.rs"]
+mod stopped;

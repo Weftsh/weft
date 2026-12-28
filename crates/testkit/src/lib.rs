@@ -30,6 +30,7 @@ mod deep;
 pub mod deleted_branches;
 pub mod deployment_store;
 pub mod deployment_store_history;
+pub mod deployment_store_live;
 pub mod deployment_store_named;
 pub mod deployment_store_removed;
 mod deployment_store_stops;

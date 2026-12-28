@@ -3,12 +3,12 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use weft_domain::{
-    ProductionAlias, ProjectId, Removed, Revision, RevisionId, RevisionStatus, Running, SmokeTest, Timestamp,
-    WaitingRemoval, without_nul,
+    PassedByStop, ProductionAlias, ProjectId, Removed, Revision, RevisionId, RevisionStatus, Running,
+    SmokeTest, Timestamp, WaitingRemoval, without_nul,
 };
 use weft_ports::{DeploymentStore, DeploymentStoreError, Named, Routed, Standing};
 
-use crate::lock;
+use crate::{MemoryProjects, lock};
 
 #[derive(Debug, Default)]
 pub(crate) struct Data {
@@ -86,6 +86,8 @@ pub struct MemoryDeployments(
     crate::reads::Reads,
     /// What someone else does once so many more reads are answered (`remove_after`, `add_after`).
     Mutex<Option<(u32, Meanwhile)>>,
+    /// The projects whose stops a build that finished is compared with (`beside`).
+    pub(crate) Option<MemoryProjects>,
 );
 
 impl MemoryDeployments {
@@ -183,7 +185,7 @@ impl MemoryDeployments {
         Ok(if unread { None } else { self.alias(project).await?.current().cloned() })
     }
 
-    fn written(&self) -> Result<(), DeploymentStoreError> {
+    pub(crate) fn written(&self) -> Result<(), DeploymentStoreError> {
         let left = self.1.try_update(Ordering::Relaxed, Ordering::Relaxed, |left| left.checked_sub(1));
         if left == Ok(1) {
             return Err(DeploymentStoreError::Unavailable("the connection was lost".to_owned()));
@@ -211,9 +213,7 @@ impl DeploymentStore for MemoryDeployments {
     ) -> Result<(), DeploymentStoreError> {
         self.written()?;
         let mut data = lock(&self.0);
-        let found =
-            data.revisions.get_mut(project).and_then(|all| all.iter_mut().find(|r| &r.id == revision));
-        let found = found.ok_or_else(|| DeploymentStoreError::UnknownRevision(revision.clone()))?;
+        let found = data.found(project, revision)?;
         found.status = status;
         found.failure = failure.map(without_nul);
         found.warnings = warnings.into_iter().map(without_nul).collect();
@@ -228,10 +228,7 @@ impl DeploymentStore for MemoryDeployments {
         revision: &RevisionId,
         running: Running,
     ) -> Result<(), DeploymentStoreError> {
-        let mut data = lock(&self.0);
-        let found =
-            data.revisions.get_mut(project).and_then(|all| all.iter_mut().find(|r| &r.id == revision));
-        found.ok_or_else(|| DeploymentStoreError::UnknownRevision(revision.clone()))?.running = Some(running);
+        lock(&self.0).found(project, revision)?.running = Some(running);
         Ok(())
     }
 
@@ -241,10 +238,7 @@ impl DeploymentStore for MemoryDeployments {
         revision: &RevisionId,
         smoke: SmokeTest,
     ) -> Result<(), DeploymentStoreError> {
-        let mut data = lock(&self.0);
-        let found =
-            data.revisions.get_mut(project).and_then(|all| all.iter_mut().find(|r| &r.id == revision));
-        found.ok_or_else(|| DeploymentStoreError::UnknownRevision(revision.clone()))?.smoke = Some(smoke);
+        lock(&self.0).found(project, revision)?.smoke = Some(smoke);
         Ok(())
     }
 
@@ -337,13 +331,30 @@ impl DeploymentStore for MemoryDeployments {
         read_at: u64,
     ) -> Result<(), DeploymentStoreError> {
         self.written()?;
-        let mut data = lock(&self.0);
-        let stored = data.aliases.get(project).map_or(0, ProductionAlias::version);
-        if stored != read_at {
-            return Err(DeploymentStoreError::Conflict);
-        }
-        data.aliases.insert(project.clone(), alias.clone());
-        Ok(())
+        lock(&self.0).move_alias(project, alias, read_at)
+    }
+
+    async fn make_ready(&self, built: &Revision) -> Result<Result<(), PassedByStop>, DeploymentStoreError> {
+        self.unless_stopped(built, |data| data.make_ready(built))
+    }
+
+    async fn put_live(
+        &self,
+        built: &Revision,
+        alias: &ProductionAlias,
+        read_at: u64,
+    ) -> Result<Result<(), PassedByStop>, DeploymentStoreError> {
+        self.unless_stopped(built, |data| data.move_alias(&built.project, alias, read_at))
+    }
+
+    async fn pass_over(
+        &self,
+        built: &Revision,
+        alias: &ProductionAlias,
+        read_at: u64,
+    ) -> Result<(), DeploymentStoreError> {
+        self.written()?;
+        lock(&self.0).pass_over(built, alias, read_at)
     }
 
     async fn removed(
@@ -368,20 +379,6 @@ impl DeploymentStore for MemoryDeployments {
         removed: Removed,
     ) -> Result<Vec<RevisionId>, DeploymentStoreError> {
         lock(&self.0).remove(project, branch, newest, &removed)
-    }
-}
-
-impl MemoryDeployments {
-    /// Forgets the project's revisions and what production serves, for deleting it (decision 0193).
-    pub fn forget_project(&self, project: &ProjectId) {
-        let mut data = lock(&self.0);
-        if let Some(revisions) = data.revisions.remove(project) {
-            for revision in revisions {
-                data.keys.remove(&revision.id);
-            }
-        }
-        data.aliases.remove(project);
-        data.waiting.retain(|(of, _), _| of != project);
     }
 }
 
