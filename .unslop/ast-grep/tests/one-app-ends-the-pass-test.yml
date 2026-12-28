@@ -1,0 +1,26 @@
+id: one-app-ends-the-pass
+valid:
+  - 'async fn f() { let x = store.alias(&p.id).await?; for r in x.previous() { all.push(r); } }'
+  - 'async fn f() { for r in store.alias(&p.id).await?.previous() { all.push(r); } }'
+  - 'async fn f() { for p in projects { let Ok(x) = store.alias(&p.id).await else { continue }; all.push(x); } }'
+  - 'async fn f() { for p in projects { let Some(x) = alias_beside(store, &p.id, &r.id).await? else { continue }; all.push(x); } }'
+  - 'async fn f() { for p in projects { all.push(async { Ok(store.alias(&p.id).await?.current().cloned()) }); } }'
+  - 'async fn f() { for p in projects { all.push(async || { let x = store.alias(&p.id).await?; Ok(x) }); } }'
+  # Asks only for the failure, on purpose: `nothing_left_out` in `names.rs`.
+  - 'async fn f() { for p in projects { store.alias(&p.id).await?; } }'
+  - 'impl ReadList for InMemory { async fn f() { for p in projects { let x = state.deployments.alias(&p.id).await.map_err(said)?; all.push(x); } } }'
+  # Another read into the name, and a name no read of production went into.
+  - 'async fn f() { for p in projects { let read = store.revisions(&p.id).await; let x = read?; all.push(x); } }'
+invalid:
+  - 'async fn f() { for p in projects { let x = store.alias(&p.id).await?; all.push(x); } }'
+  - 'async fn f() { for p in projects { let x = self.deployments().alias(&p.id).await.map_err(unavailable)?; all.push(x); } }'
+  - 'async fn f() { for p in projects { let x = store.alias(&p.id).map_err(unavailable).await?; all.push(x); } }'
+  - 'async fn f() { for p in projects { if store.alias(&p.id).await?.current().is_some() { n += 1; } } }'
+  - 'async fn f() { for p in projects { let read = store.alias(&p.id).await; let x = read?; all.push(x); } }'
+  - 'async fn f() { for p in projects { let read = store.alias(&p.id).await; let x = read.map_err(unavailable)?; all.push(x); } }'
+  - 'async fn f() { for p in projects { let x = DeploymentStore::alias(store, &p.id).await?; all.push(x); } }'
+  # `try_join!`, as the pack reads what a macro is given (`xtask/src/rule_pack_macros.rs`).
+  - 'async fn f() { for p in projects { let (x, y) = try_join (store.alias(&p.id), store.revisions(&p.id))?; all.push((x, y)); } }'
+  - 'async fn f() { for app in apps { let on = self.server_of(&app, &placements, &moving).await?; all.push(on); } }'
+  # In a loop of its own inside an `async` block, which that loop ends.
+  - 'async fn f() { let all = async { for p in projects { let x = store.alias(&p.id).await?; all.push(x); } Ok(all) }; }'

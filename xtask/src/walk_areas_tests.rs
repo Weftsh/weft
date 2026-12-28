@@ -61,3 +61,45 @@ fn refuses_a_core_with_no_reason_and_a_walk_with_no_core() {
     assert!(said("// Core:\n// Covers: web\n").contains("shop.mjs says `// Core:` and not why"));
     assert!(said("// Covers: web\n").contains("no area in tools/walk/areas/ says `// Core: <why>`"));
 }
+
+/// The lines of #1841, as they stood in the two files.
+const DASHBOARD: &str = r#"  ({ own, machine: e, host: gallery, visitor } = await furnish({ login: "da-own", member: "da-mem", project: "gallery", network: "hall", name: "e", at: "127.0.0.5" }));"#;
+const STORAGE: &str = r#"  e = await server(zoe, { name: "e", address: "127.0.0.47" });"#;
+
+#[test]
+fn refuses_two_areas_that_name_a_server_the_same() {
+    let area = |line: &str| format!("// Core: most apps are one\n// Covers: web\n{line}\n");
+    let (dashboard, storage) = (area(DASHBOARD), area(STORAGE));
+    let problems = found(&[("dashboard", &dashboard), ("storage", &storage)], &["web/a.ts"]);
+    let [problem] = problems.as_slice() else { panic!("{problems:?}") };
+    let said = "tools/walk/areas/dashboard.mjs and tools/walk/areas/storage.mjs both call a server `e`";
+    assert!(problem.starts_with(said), "{problem}");
+    // One area may start a server of its own again, as the guard in `tools/walk/team.mjs` has it.
+    assert_eq!(found(&[("storage", &format!("{storage}{STORAGE}\n"))], &["web/a.ts"]), [""; 0]);
+}
+
+#[test]
+fn a_server_is_what_has_a_name_and_an_address() {
+    let servers = |text| Area::read("shop", text).servers.into_iter().collect::<Vec<_>>();
+    assert_eq!(servers(DASHBOARD), ["e"]);
+    assert_eq!(
+        servers(r#"new Server({ id, key: await handed(cloud, machine), name: "r", address: "127.0.0.18" })"#),
+        ["r"]
+    );
+    assert_eq!(
+        servers(r#"[{ name: "w", address: "127.0.0.23" }, { name: "x", address: "127.0.0.24" }]"#),
+        ["w", "x"]
+    );
+    assert_eq!(
+        servers("{\n  address: HERE,\n  name: \"n\",\n  internet: { dns: \"127.0.0.14\" },\n}"),
+        ["n"]
+    );
+    // Known only once it runs, a project's own name, and what takes one.
+    for none in [
+        "new Server({ id, key, name: `bl${n}`, address: `127.0.0.${27 + n}` })",
+        r#"{ name: "gate", scripts: { start: "node server.js" } }"#,
+        "function furnish({ login, name, at })",
+    ] {
+        assert_eq!(servers(none), [""; 0], "{none}");
+    }
+}

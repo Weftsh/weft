@@ -158,10 +158,13 @@ fn block_end(text: &str) -> Option<usize> {
 }
 
 /// Where the block comment `text` starts with ends, when it is surely one. A `/*` inside a word or a class (`api/*`,
-/// `/[/*]/`) is none, and one with another `/*` before the next `*/` may be a page's own text (`Disallow: /*`).
+/// `/[/*]/`) is none, and one with another `/*` before the next `*/` may be a page's own text (`Disallow: /*`), as may
+/// one whose `*/` stands before a word (`*/5 * * * *`).
 fn clear_block_end(before: char, text: &str) -> Option<usize> {
-    let (inside, _) = text.strip_prefix("/*")?.split_once("*/")?;
-    let clear = (before.is_whitespace() || "({,;".contains(before)) && !inside.contains("/*");
+    let (inside, after) = text.strip_prefix("/*")?.split_once("*/")?;
+    let opens = before.is_whitespace() || "({,;".contains(before);
+    let closes = after.chars().next().is_none_or(|c| c.is_whitespace() || ")}],;".contains(c));
+    let clear = opens && closes && !inside.contains("/*");
     clear.then_some("/*".len() + inside.len() + "*/".len())
 }
 

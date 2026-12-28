@@ -116,6 +116,7 @@ impl<S: ProjectStore, I: Ids + ?Sized, C: Clock + ?Sized> Projects<'_, S, I, C> 
             pause_alerts_during_deploy: None,
             build,
             imported_from: None,
+            stopped: None,
             created_at: self.clock.now(),
         };
         self.store.create(project.clone()).await?;

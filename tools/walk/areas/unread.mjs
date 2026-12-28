@@ -3,6 +3,7 @@
 // Covers: crates/adapters/postgres/src/{rows,trouble,projects,projects_fields,room} bins/control-plane/src/left_behind
 // Covers: crates/application/src/{builds_figures,builds_unbuilt,live_apps,unrouted_moves} crates/adapters/postgres/src/figures
 // Covers: crates/application/src/{names,names_held,names_recorded}
+// Covers: crates/adapters/postgres/src/delivery_look bins/control-plane/src/{delivery_reads,http/deliveries}
 // Covers: crates/domain/src/{stored_text,access,firewall} crates/contracts/src/bounded crates/ports/src/bounded
 import { TREE, address, api, area, built, check, deploy, done, equal, includes, lacks, quietly, repo, run, step, until, visit, weft, write } from "../lib.mjs";
 
@@ -114,6 +115,24 @@ await step("an app nothing was deployed of ends its move while one taken down wh
   await weft(`projects delete ${IDLE}`, { code: 0 });
   await answers(ONE, 200);
 }, { timeout: 120_000 });
+await step("a background job of an app whose production nobody can read waits while the other project's is delivered, and is delivered once it reads", async () => {
+  const id = await sql(`SELECT id FROM projects WHERE name = '${ONE}'`);
+  const was = await sql(`SELECT current FROM aliases WHERE project = '${id}'`);
+  const job = async (name) => (await quietly(() => weft(["--json", "jobs", "list", name], { code: 0 }))).json().jobs[0];
+  // Each has one attempt, and a page takes no POST, so the one that is delivered is over: what its app answered is kept.
+  const delivered = (name) => until(`the job of ${name} to be delivered`, async () => (await job(name)).last?.status, { timeout: 30_000 });
+  await sql(`UPDATE aliases SET current = 'no id' WHERE project = '${id}'`);
+  try {
+    for (const name of [ONE, WELL]) await weft(["jobs", "enqueue", name, "--path", "/un", "--attempts", "1"], { code: 0 });
+    await delivered(WELL);
+    const waits = await job(ONE);
+    equal([waits.state, waits.attempts], ["waiting", 0], "the job of the one nobody can read, and its attempts");
+  } finally {
+    await sql(`UPDATE aliases SET current = '${was}' WHERE project = '${id}'`);
+  }
+  await delivered(ONE);
+  equal((await job(ONE)).attempts, 1, "its attempts once it reads");
+});
 await step("a production nobody can read keeps its name in DNS, and a new project gets one", async () => {
   const resolve = (name) => run("node", [`${TREE}/tools/e2e/resolve.mjs`, hosts[name]]);
   const id = await sql(`SELECT id FROM projects WHERE name = '${ONE}'`);

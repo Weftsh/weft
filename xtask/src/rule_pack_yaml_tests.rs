@@ -2,11 +2,23 @@ use super::super::{CASES, RULES, stems};
 use super::{Held, Node, read};
 
 fn text(line: usize, text: &str) -> Node {
-    Node { line, above: Vec::new(), beside: None, held: Held::Text(text.to_owned()) }
+    Node { line, above: Vec::new(), beside: None, bytes: 0..0, held: Held::Text(text.to_owned()) }
 }
 
 fn list(line: usize, items: Vec<Node>) -> Node {
-    Node { line, above: Vec::new(), beside: None, held: Held::List(items) }
+    Node { held: Held::List(items), ..text(line, "") }
+}
+
+/// `node` without the bytes it stands in, which one test looks at alone.
+fn placeless(node: Node) -> Node {
+    let held = match node.held {
+        Held::Mapping(pairs) => {
+            Held::Mapping(pairs.into_iter().map(|(key, value)| (placeless(key), placeless(value))).collect())
+        }
+        Held::List(items) => Held::List(items.into_iter().map(placeless).collect()),
+        text => text,
+    };
+    Node { bytes: 0..0, held, ..node }
 }
 
 /// The items under `list` in `yaml`, each as its line, its text, the comments above it and the one beside it.
@@ -39,7 +51,20 @@ fn reads_mappings_lists_and_texts_with_their_lines() {
         (text(5, "three"), text(5, "")),
         (text(6, "four"), text(6, "\nf\n # g")),
     ]);
-    assert_eq!(read(yaml).unwrap(), Node { held: whole, ..text(1, "") });
+    assert_eq!(placeless(read(yaml).unwrap()), Node { held: whole, ..text(1, "") });
+}
+
+#[test]
+fn says_where_each_text_is_written() {
+    let yaml = "é: &a 'it''s' # A.\nlist:\n  - &b b c  # B.\n  - \"d\n    e\"\n  - | # F.\n\n    f\n\n  - *a\n  - [g , h]\n  \
+                -\n  - >-\n    i";
+    let read = read(yaml).unwrap();
+    let written = |node: &Node| yaml[node.bytes.clone()].to_owned();
+    assert_eq!(written(read.at("é").unwrap()), "'it''s'");
+    let items = read.at("list").and_then(Node::items).unwrap();
+    let all = items.iter().flat_map(|item| item.items().unwrap_or(std::slice::from_ref(item)));
+    let all: Vec<_> = all.map(written).collect();
+    assert_eq!(all, ["b c", "\"d\n    e\"", "| # F.\n\n    f", "*a", "g", "h", "", ">-\n    i"]);
 }
 
 /// The parser gives the comment above a first item before the list begins, and one behind a `|` after the whole text.
@@ -76,7 +101,7 @@ fn an_alias_is_what_its_anchor_stands_for() {
     assert_eq!(items(yaml), [item(3, "a", &[" Here."], Some(" Too.")), item(5, "-", &[], None)]);
     let read = read(yaml).unwrap();
     let Some(Held::List(items)) = read.at("list").map(|list| &list.held) else { panic!("no list") };
-    assert_eq!(items[1].at("b"), Some(&text(5, "c")));
+    assert_eq!(items[1].at("b").cloned().map(placeless), Some(text(5, "c")));
 }
 
 #[test]

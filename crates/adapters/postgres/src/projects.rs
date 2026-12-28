@@ -2,11 +2,13 @@ use sqlx::postgres::PgRow;
 use weft_domain::FirewallChange;
 use weft_domain::{
     FreezeAfter, FreezePolicy, MemoryFigure, MemoryFigures, Project, ProjectId, ProjectSlug, RepoRef,
-    RootDirectory, TeamId,
+    RevisionId, RootDirectory, ServerId, TeamId,
 };
 use weft_ports::{FirewallChanged, ProjectStore, ProjectStoreError, Settings};
 
-use crate::projects_fields::{access, build, root};
+use crate::projects_fields::{
+    ENDED_ON, START, STARTED_BY, STARTS_WITH, access, build, changed, root, stopped,
+};
 use crate::rows::Columns;
 use crate::{PgStores, corrupt, is_unique_violation, millis, readable, timestamp};
 
@@ -18,7 +20,7 @@ macro_rules! project_columns {
          rate_limit_seconds, production_branch, branch_previews_enabled, auto_deploy, worker_only, \
          uptime_alerts_enabled, uptime_recovery_alerts, downtime_alert_delay_seconds, \
          pause_alerts_during_deploy, build_settings, private, imported_from, \
-         memory_production_mb, memory_previews_mb"
+         memory_production_mb, memory_previews_mb, stops, stopped_at, stopped_by, stop_starts_with, stop_waits"
     };
 }
 pub(crate) use project_columns;
@@ -71,6 +73,7 @@ pub(crate) fn project<R: Columns>(row: &R) -> Result<Project, ProjectStoreError>
             .map_err(|e| bad(&e))?,
         build: build(maybe("build_settings")?.as_deref()),
         imported_from: maybe("imported_from")?,
+        stopped: stopped(row),
         created_at: timestamp(row.column::<i64>("created_at").map_err(|e| bad(&e))?),
     })
 }
@@ -89,15 +92,17 @@ pub(crate) const OF_TEAM: &str =
 impl ProjectStore for PgStores {
     async fn create(&self, project: Project) -> Result<(), ProjectStoreError> {
         let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        let stop = project.stopped.as_ref();
         let inserted = sqlx::query(
             "INSERT INTO projects (id, team, name, repo, created_at, root_directory, access_grantees, \
              protect_production, freeze_previews_minutes, freeze_production_minutes, firewall_rules, \
              rate_limit_requests, rate_limit_seconds, production_branch, branch_previews_enabled, \
              auto_deploy, worker_only, uptime_alerts_enabled, uptime_recovery_alerts, \
              downtime_alert_delay_seconds, pause_alerts_during_deploy, build_settings, private, \
-             imported_from, memory_production_mb, memory_previews_mb) \
+             imported_from, memory_production_mb, memory_previews_mb, stops, stopped_at, stopped_by, \
+             stop_starts_with, stop_waits) \
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, \
-             $19, $20, $21, $22, $23, $24, $25, $26)",
+             $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31)",
         )
         .bind(project.id.as_str())
         .bind(project.team.as_str())
@@ -125,6 +130,11 @@ impl ProjectStore for PgStores {
         .bind(project.imported_from.as_deref())
         .bind(crate::projects_fields::megabytes(project.memory.production))
         .bind(crate::projects_fields::megabytes(project.memory.previews))
+        .bind(stop.map_or(0, |stop| i64::try_from(stop.number).unwrap_or(i64::MAX)))
+        .bind(stop.map(|stop| millis(stop.at)))
+        .bind(stop.map(|stop| stop.by.as_str()))
+        .bind(stop.and_then(|stop| stop.starts_with.as_ref()).map(RevisionId::as_str))
+        .bind(stop.map_or_else(Vec::new, |stop| stop.waits.iter().map(ServerId::as_str).collect()))
         .execute(&mut *tx)
         .await;
         match inserted {
@@ -348,5 +358,36 @@ impl ProjectStore for PgStores {
         change: FirewallChange,
     ) -> Result<FirewallChanged, ProjectStoreError> {
         crate::firewall::change(self, project, change).await
+    }
+
+    async fn start(&self, project: &ProjectId) -> Result<bool, ProjectStoreError> {
+        changed(sqlx::query(START).bind(project.as_str()), self).await
+    }
+
+    async fn starts_with(
+        &self,
+        project: &ProjectId,
+        revision: &RevisionId,
+    ) -> Result<bool, ProjectStoreError> {
+        changed(sqlx::query(STARTS_WITH).bind(project.as_str()).bind(revision.as_str()), self).await
+    }
+
+    async fn started_by(
+        &self,
+        project: &ProjectId,
+        revision: &RevisionId,
+    ) -> Result<bool, ProjectStoreError> {
+        changed(sqlx::query(STARTED_BY).bind(project.as_str()).bind(revision.as_str()), self).await
+    }
+
+    async fn ended_on(
+        &self,
+        project: &ProjectId,
+        server: &ServerId,
+        number: u64,
+    ) -> Result<bool, ProjectStoreError> {
+        // A number no stop can have is of none.
+        let Ok(number) = i64::try_from(number) else { return Ok(false) };
+        changed(sqlx::query(ENDED_ON).bind(project.as_str()).bind(server.as_str()).bind(number), self).await
     }
 }
