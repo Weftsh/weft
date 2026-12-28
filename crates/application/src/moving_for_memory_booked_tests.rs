@@ -12,7 +12,7 @@ use super::*;
 use crate::builds::{BuildPolicy, Builds};
 use crate::deployments::Deployments;
 use crate::free_gate::Unbilled;
-use crate::moving_for_memory::DeploysWait;
+use crate::moving_for_memory::{DeploysWait, RoomMade};
 
 const POLICY: BuildPolicy = BuildPolicy { lease: Duration::from_secs(30), max_attempts: 2, max_renewals: 99 };
 const MOVING: &str = "memory: moving shop's production from srv_1 to srv_2 (its next deploy needs 2048 MB, and srv_1 has \
@@ -20,6 +20,8 @@ const MOVING: &str = "memory: moving shop's production from srv_1 to srv_2 (its 
 
 #[path = "memory_answers_tests.rs"]
 mod said_and_done;
+#[path = "moving_for_memory_still_short_tests.rs"]
+mod still_short;
 
 struct Waits {
     world: World,
@@ -105,6 +107,10 @@ impl Waits {
     }
 
     fn makes_room(&self, ids: &impl Ids) -> bool {
+        self.room_made(ids).booked
+    }
+
+    fn room_made(&self, ids: &impl Ids) -> RoomMade {
         let world = &self.world;
         let asked: Vec<_> =
             block_on(world.projects.list(&world.team)).unwrap().into_iter().map(|p| p.id).collect();

@@ -9,6 +9,8 @@ use crate::server::AgentReport;
 use crate::spreads::SpreadPhase;
 use crate::{Arch, MemoryFigure, Revision, RevisionStatus, ServerLabel, only_build_here, points_by_address};
 
+mod memory_moves_new_server_tests;
+
 const NOW: Timestamp = Timestamp::from_millis(10_000_000);
 
 fn id(server: &str) -> ServerId {
@@ -107,9 +109,9 @@ impl World {
         self.cancelled.push(a_move("shop", ("srv_1", server), MovePhase::Cancelled, at));
     }
 
-    fn decide(&self) -> MemoryMove {
+    fn asked<T>(&self, ask: impl FnOnce(&ShortOfMemory) -> T) -> T {
         let figure = MemoryFigure::parse("2048").unwrap();
-        ShortOfMemory {
+        ask(&ShortOfMemory {
             app: &self.app,
             team: &TeamId::first(),
             figures: &MemoryFigures { production: figure, previews: figure },
@@ -122,16 +124,15 @@ impl World {
             spreads: &self.spreads,
             cancelled: &self.cancelled,
             now: NOW,
-        }
-        .decide()
+        })
     }
 
     fn goes_to(&self, server: &str) {
-        assert_eq!(self.decide(), MemoryMove::To { server: id(server), memory_mb: 2048 });
+        assert_eq!(self.asked(|s| s.decide()), MemoryMove::To { server: id(server), memory_mb: 2048 });
     }
 
     fn stays(&self, why: Stays) {
-        assert_eq!(self.decide(), MemoryMove::Stays { memory_mb: 2048, why });
+        assert_eq!(self.asked(|s| s.decide()), MemoryMove::Stays { memory_mb: 2048, why });
     }
 }
 
@@ -385,7 +386,7 @@ prop_compose! {
 proptest! {
     #[test]
     fn a_server_it_names_has_the_figure_free_and_may_take_it(world in any_world()) {
-        let MemoryMove::To { server, memory_mb } = world.decide() else { return Ok(()) };
+        let MemoryMove::To { server, memory_mb } = world.asked(|s| s.decide()) else { return Ok(()) };
         let there = world.servers.iter().find(|s| s.id == server).unwrap();
         prop_assert!(server != id("srv_1") && there.standing == Standing::Active && there.last_seen == NOW);
         prop_assert!(there.takes_memory && !busy(&server, &world.moves));

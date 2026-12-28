@@ -95,8 +95,8 @@ async fn step_team<S: Stores>(
     let builds = state.builds_kept(bucket);
     let stepped = moving.step(names_published, &builds).await.map_err(|e| e.to_string())?;
     let deploys = DeploysWait { jobs: &*state.jobs, builds: &builds, abuse: &*state.reports };
-    let roomier = moving.make_room(short, deploys).await.map_err(|e| e.to_string())?;
-    Ok(stepped || roomier || led || carried || ended)
+    let room = moving.make_room(short, deploys).await.map_err(|e| e.to_string())?;
+    Ok(stepped || room.booked || led || carried || ended)
 }
 
 /// What one look at every team found.
