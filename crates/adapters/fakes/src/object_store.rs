@@ -1,12 +1,26 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 use std::path::Path;
-use std::sync::Mutex;
+use std::pin::Pin;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 use weft_domain::ObjectKey;
 use weft_ports::{ObjectStore, StoreError, StoreOperation};
 
 use crate::lock;
+
+/// What each read of an object whole waits for before it is answered.
+type Wait = Arc<dyn Fn() -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
+
+#[derive(Default)]
+struct Waits(Mutex<Option<Wait>>);
+
+impl fmt::Debug for Waits {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("Waits").field(&lock(&self.0).is_some()).finish()
+    }
+}
 
 /// An object store in memory. `deny` makes it refuse an operation, as a bucket policy missing a
 /// permission would.
@@ -16,6 +30,7 @@ pub struct MemoryStore {
     denied: Mutex<BTreeSet<Denied>>,
     /// The operations it never answers.
     silent: Mutex<BTreeSet<Denied>>,
+    slow: Waits,
     /// The objects it does not let go of.
     held_on_to: Mutex<BTreeMap<ObjectKey, HeldOnTo>>,
     /// How many deletes it was asked for, whatever it answered.
@@ -68,6 +83,19 @@ impl MemoryStore {
         lock(&self.silent).insert(Denied::Delete);
     }
 
+    /// From now on, never answer a read of an object whole, in the same way.
+    pub fn never_answers_a_get(&self) {
+        lock(&self.silent).insert(Denied::Get);
+    }
+
+    /// From now on, answer each read of an object whole only once what `wait` makes for it is over, as a slow bucket does.
+    pub fn waits_at_each_get<F>(&self, wait: impl Fn() -> F + Send + Sync + 'static)
+    where
+        F: Future<Output = ()> + Send + 'static,
+    {
+        *lock(&self.slow.0) = Some(Arc::new(move || Box::pin(wait())));
+    }
+
     /// From now on, hold on to the object `key` alone, saying so or not.
     pub fn holds_on_to(&self, key: &ObjectKey, how: HeldOnTo) {
         lock(&self.held_on_to).insert(key.clone(), how);
@@ -96,6 +124,13 @@ impl ObjectStore for MemoryStore {
 
     async fn get_at_most(&self, key: &ObjectKey, most: u64) -> Result<Option<Vec<u8>>, StoreError> {
         self.check(StoreOperation::Get)?;
+        if lock(&self.silent).contains(&Denied::Get) {
+            std::future::pending::<()>().await;
+        }
+        let slow = lock(&self.slow.0).clone();
+        if let Some(wait) = slow {
+            wait().await;
+        }
         let found = lock(&self.objects).get(key).cloned();
         match found {
             Some(bytes) if bytes.len() as u64 > most => Err(StoreError::Unavailable {

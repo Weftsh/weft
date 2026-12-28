@@ -93,12 +93,10 @@ impl Plane {
 
     /// srv_1 starts draining: shop's production is booked onto srv_2.
     async fn drain(&self) -> MoveId {
-        let drained = self
-            .state
-            .moving(&TeamId::first())
-            .drain("srv_1", "octocat", &self.state.builds_kept(Some(false)))
-            .await
-            .unwrap();
+        let team = TeamId::first();
+        let kept = self.state.kept_builds(&team);
+        let builds = self.state.builds_kept(&kept);
+        let drained = self.state.moving(&team).drain("srv_1", "octocat", &builds).await.unwrap();
         drained.moving.unwrap().id
     }
 }

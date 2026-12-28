@@ -18,7 +18,7 @@ use weft_ports::{
 };
 
 use crate::moving_target::Next;
-use crate::only_builds::{BuildsKept, only_builds_here};
+use crate::only_builds::{BuildsKept, not_in_the_bucket, only_builds_here};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum MoveError {
@@ -30,8 +30,11 @@ pub enum MoveError {
     FitsNowhere { server: String, app: String, why: String },
     #[error("{}", only_builds_here(server, apps))]
     OnlyBuildsHere { server: String, apps: Vec<String> },
-    /// Never "it has none": nothing is booked, and no drain ends, until it can be read.
-    #[error("whether the team has a bucket cannot be read right now")]
+    /// Not for good, as `OnlyBuildsHere` is: a drain under way waits for the bucket, and asks again.
+    #[error("{}", not_in_the_bucket(server, apps))]
+    BuildsNotInBucket { server: String, apps: Vec<String> },
+    /// Never "it has none": nothing is booked, and no drain ends, until it can be asked.
+    #[error("whether the team's bucket holds the builds that would move cannot be told right now")]
     BucketUnread,
     #[error("{app} is moving onto {server}: drain it once {app} runs there")]
     Arriving { server: String, app: String },
@@ -75,8 +78,8 @@ impl From<ActivityStoreError> for MoveError {
     }
 }
 
-/// What a drain did: the server, how many apps it runs, the move it began, if it runs any, and what the activity log says
-/// of its beginning, if anything: a person's drain of a server with apps is told of by its first move.
+/// What a drain did: the server, how many apps it runs, the move it began, if any could go now, and what the activity log
+/// says of its beginning, if anything: a person's drain of a server with apps is told of by its first move.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Drained {
     pub server: ServerId,

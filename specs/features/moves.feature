@@ -136,6 +136,21 @@ Feature: Moving apps between servers
     And srv_1 is "online", and no app moves
     And shop's production is still served by srv_1
 
+  Scenario: A bucket connected after an app was deployed from a folder does not hold its build yet, and a drain says so
+    Given a folder holding an app whose message.txt says "hello at /"
+    And srv_1 with 1024 MB runs shop's production, deployed from the folder
+    And srv_2 with 1024 MB is connected
+    And a bucket "acme-weft" that the key "AKIAACME" opens with the secret "s3cr3t-acme"
+    And I ran `weft storage connect --endpoint https://s3.eu-central-1.amazonaws.com --region eu-central-1 --bucket acme-weft --access-key-id AKIAACME` with the secret "s3cr3t-acme"
+    When I run `weft servers drain srv_1`
+    Then the command fails with exit code 6
+    And it says "the build of shop's production, which was deployed from a folder, is not in the team's bucket yet, so no other server can get it: srv_1 keeps its apps (try again in a few minutes, or deploy it again)"
+    And srv_1 is "online", and no app moves
+    When 2 minutes pass for Weft and its servers
+    Then the bucket "acme-weft" comes to hold shop's build
+    When I run `weft servers drain srv_1`
+    Then shop's production is served by srv_2
+
   Scenario: The app from a folder is not the first to move, and still nothing moves
     Given srv_1 with 2048 MB runs shop's production
     And a folder holding an app whose message.txt says "hello from docs"

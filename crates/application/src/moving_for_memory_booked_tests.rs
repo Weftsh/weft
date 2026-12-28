@@ -292,11 +292,28 @@ fn an_app_from_a_folder_is_left_alone_while_the_bucket_cannot_be_read() {
     waits.runs_live("blog", None);
     waits.says("blog", "2048");
     waits.deploys("blog", "main");
-    waits.world.bucket = None;
+    waits.world.bucket = InBucket::Unknown;
     waits.stays("whether another server can get its build cannot be told");
     waits.deploys("shop", "main");
     assert!(waits.turn(), "shop's is of a commit, which any server can build");
     assert_eq!(waits.moves(), [a_move("shop", "srv_2", MovePhase::Booked)]);
+}
+
+/// The team connected its bucket after the build was made: nothing is booked, so nothing is called off and srv_2 is not
+/// passed by.
+#[test]
+fn an_app_from_a_folder_moves_once_the_bucket_holds_its_build_and_not_before() {
+    let mut waits = short();
+    waits.runs_live("blog", None);
+    waits.says("blog", "2048");
+    waits.deploys("blog", "main");
+    waits.world.bucket = InBucket::NotYet;
+    for _ in 0..3 {
+        waits.stays("the bucket does not hold its build yet");
+    }
+    waits.world.bucket = InBucket::Held;
+    assert!(waits.turn());
+    assert_eq!(waits.moves(), [a_move("blog", "srv_2", MovePhase::Booked)]);
 }
 
 /// As each move gets its id, which is after all that is read and before the booking, srv_2 begins to drain.

@@ -8,6 +8,7 @@
 // Covers: web/sdk/src/storage-types crates/adapters/s3 bins/agent/src/{bucket_watch,build_cache,shipping}
 // Covers: crates/ports/src/{build_cache,bucket_passes} tools/e2e/s3.mjs
 // Covers: crates/application/src/bucket_clearing bins/control-plane/src/gone_builds crates/adapters/postgres/src/bucket_passes
+// Covers: crates/application/src/only_builds bins/control-plane/src/kept_builds
 import crypto from "node:crypto";
 import fs from "node:fs";
 import { address, area, ask, built, check, deploy, done, E, equal, includes, lacks, put, quietly, repo, run, SCRATCH, sha256, step, until, weft, write } from "../lib.mjs";
@@ -215,6 +216,23 @@ await step("a removed preview's build and caches leave the bucket at the control
     await gone();
   }
 });
+let e;
+await step("a server is not drained while the bucket lacks the build of an app from a folder, and says so; once the bucket holds it, the app moves", async () => {
+  e = await server(zoe, { name: "e", address: "127.0.0.47" });
+  const project = (await zoe.weft("--json projects get sleeve", { code: 0 })).json().id;
+  // As before its server has sent it, which it does within minutes once a bucket is connected.
+  const [build] = await until("the folder's build in the bucket", async () => { const all = await keys(`weft/images/${project}/`); return all.length > 0 && all; }, { timeout: 60_000 });
+  const archive = await ask(signed(`${S3}/${bucket}/${build}`), { short: () => "an archive" });
+  await ask(signed(`${S3}/${bucket}/${build}`, "DELETE"), { method: "DELETE" });
+  equal((await keys(`weft/images/${project}/`)).length, 0, "builds of sleeve in the bucket");
+  const refused = await zoe.weft(["servers", "drain", d.id], { code: 6 });
+  includes(refused.all, "the build of sleeve's production, which was deployed from a folder, is not in the team's bucket yet", "why it is not drained");
+  lacks((await zoe.weft("servers list", { code: 0 })).out, "moving ", "the servers");
+  equal((await ask(signed(`${S3}/${bucket}/${build}`, "PUT"), { method: "PUT", body: archive.bytes, what: "the build, as its server sent it" })).status, 200, "putting it back");
+  await zoe.weft(["servers", "drain", d.id], { code: 0 });
+  await until("sleeve to answer on the other server", async () => (await e.visit(sleeve)).text.includes("album from a folder"), { timeout: 200_000, every: 1000 });
+  lacks((await zoe.weft("activity", { code: 0 })).out, "stopped moving", "the activity log");
+}, { timeout: 300_000 });
 await step("disconnecting leaves what is in the bucket where it is, and the app serving", async () => {
   const before = (await keys()).length;
   await zoe.weft("storage disconnect", { code: 0 });
@@ -223,4 +241,5 @@ await step("disconnecting leaves what is in the bucket where it is, and the app 
   equal((await d.visit(album)).status, 200, "album");
 });
 await d?.die();
+await e?.die();
 done();

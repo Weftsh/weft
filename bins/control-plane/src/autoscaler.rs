@@ -99,8 +99,10 @@ async fn look<S: Stores>(
     let release = release(state, team);
     // The apps the last failover pass left on failed servers wait for a server, as builds placed nowhere do.
     let stranded = state.stranded.of(team);
+    let kept = state.kept_builds(team);
     let mut scaling = state.autoscaling(team);
     scaling.stranded = &stranded;
+    scaling.kept = &kept;
     let again = || team_rows(state, team, cloud);
     let looked = scaling.tick_on(rows, again, |kind| state.provider(kind), &release).await;
     looked.map_err(|e| e.to_string())

@@ -22,7 +22,7 @@ use crate::billing::PlanOfEach;
 use crate::clouds::CloudError;
 use crate::lingering::{Lingering, lingering_off};
 use crate::moving::MoveError;
-use crate::only_builds::{BuildsKept, OnlyBuilds};
+use crate::only_builds::{OnlyBuilds, only_builds};
 use crate::pinned::{Pinned, pinned_productions};
 use crate::pool_load::Did;
 
@@ -261,9 +261,8 @@ impl PoolRows {
         };
         if !matches!(self.buckets, Buckets::Unasked) {
             // An app that has its only build there and one that may have it are the same to a look: it chooses neither.
-            let builds = BuildsKept { deployments, bucket: None };
-            let only_builds = builds.only_builds(of(without), &apps.placements).await?;
-            apps.only_builds = Some(only_builds);
+            let only_here = only_builds(deployments, None, of(without), &apps.placements).await?;
+            apps.only_builds = Some(only_here);
         }
         let looked_at = of(teams.iter().collect());
         let did = Did::read((metrics, deployments), policy, looked_at, &apps.placements, clock.now()).await?;

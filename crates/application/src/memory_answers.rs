@@ -10,7 +10,7 @@ use weft_domain::{Job, Move, NoPlacement, Placement, Revision, TeamId, Timestamp
 use weft_ports::{DeploymentStore, MoveStore};
 
 use crate::moving::MoveError;
-use crate::only_builds::BuildsKept;
+use crate::only_builds::{BuildsKept, InBucket};
 use crate::pinned::Pinned;
 use crate::placing::{App, WhereTo, app_of};
 use crate::waiting::Queue;
@@ -102,7 +102,11 @@ impl<S: MoveStore + ?Sized, R: DeploymentStore + ?Sized> MemoryAnswers<'_, S, R>
             figures: &to.figures.said_by(project),
             taken_down: self.takedown(app).is_some(),
             pinned_by: self.pinned.get(project).map_or(&[], Vec::as_slice),
-            only_build_here: self.builds.only_here(project, *environment).await?,
+            only_build_here: match self.builds.elsewhere(project, *environment).await? {
+                InBucket::Held => Some(false),
+                InBucket::NotYet | InBucket::NoBucket => Some(true),
+                InBucket::Unknown => None,
+            },
             servers: &to.records,
             placements: &to.placements,
             moves,

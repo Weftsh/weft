@@ -23,7 +23,8 @@ pub struct ServerDrained {
     pub id: String,
     /// How many apps run on it now.
     pub apps: u64,
-    /// The move this drain began; none when it runs no apps, or one of them is moving already.
+    /// The move this drain began; none when it runs no apps, one of them is moving already, or the first waits for the
+    /// team's bucket to hold its build.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub moving: Option<MoveView>,
     /// The moving production's custom domains that reach it by a server's address, each with the record it needs

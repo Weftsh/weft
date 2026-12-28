@@ -9,7 +9,7 @@ use weft_ports::{
 use crate::autoscale_reads::AppRows;
 use crate::autoscaling::{AUTOSCALER, AutoscaleError, Autoscaling};
 use crate::moving::MoveError;
-use crate::only_builds::BuildsKept;
+use crate::only_builds::{BuildsKept, only_builds};
 use crate::whereabouts::Whereabouts;
 
 /// What came of acting on a decision, in the activity log's words.
@@ -37,7 +37,7 @@ where
 {
     /// Where the team's builds are kept, which every move asks before it is booked.
     pub(crate) fn builds(&self) -> BuildsKept<'_, Dp> {
-        BuildsKept { deployments: self.deployments, bucket: self.bucket }
+        BuildsKept { deployments: self.deployments, bucket: self.kept }
     }
 
     /// The team's projects and where their apps are, by `apps`, its part of what a pass read; read now where the pass did
@@ -70,7 +70,8 @@ where
         projects: &[Project],
         whereabouts: Whereabouts,
     ) -> Result<Whereabouts, AutoscaleError> {
-        let only_builds = self.builds().only_builds(projects, &whereabouts.placements).await?;
+        let only_builds =
+            only_builds(self.deployments, self.bucket, projects, &whereabouts.placements).await?;
         Ok(Whereabouts { only_builds, ..whereabouts })
     }
 
@@ -106,7 +107,8 @@ where
     /// Drains `id`, moving its apps to the team's other servers one at a time (decision 0071): what it did, or
     /// `None` when another control plane got there first. The moves themselves are in the log as `Moving` books
     /// them; when the first app fits nowhere, or any has its only build there, the server is kept, and the log says why
-    /// once. Where that cannot be told now, nothing is done or said, and the next look asks again.
+    /// once. Where the bucket does not hold such a build yet, or cannot be asked, nothing is done or said, and the next
+    /// look asks again.
     pub(crate) async fn drain_with_apps(
         &self,
         id: &ServerId,
@@ -115,7 +117,7 @@ where
         let (cause, builds) = (MoveCause::Autoscaler, self.builds());
         match self.moving().drain_for(id.as_str(), cause, AUTOSCALER, why, &builds).await {
             Ok(drained) => Ok(drained.told.map(Did::Told)),
-            Err(MoveError::BucketUnread) => Ok(None),
+            Err(MoveError::BucketUnread | MoveError::BuildsNotInBucket { .. }) => Ok(None),
             Err(kept) if kept.stops_a_drain() || matches!(kept, MoveError::Arriving { .. }) => {
                 Ok(Some(Did::ToTell(format!("kept {id}: {kept}"), false)))
             }
@@ -124,7 +126,7 @@ where
     }
 
     /// Moves an app off busy `from` to quiet `to` (decision 0093): what it did, or `None` when the store refused the
-    /// booking because the pool changed since it was read.
+    /// booking because the pool changed since it was read, or `to` could not get the app's build.
     pub(crate) async fn relieve(
         &self,
         from: &ServerId,

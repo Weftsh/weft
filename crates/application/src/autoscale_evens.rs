@@ -2,8 +2,13 @@
 //! The pool says which app would go (`weft_domain::autoscale_even`); what the pool does not hold is asked here, of that app
 //! alone: whether it has rested. If not, the rule is asked again without it, in the same look. Then the move is booked
 //! only while the pool is as it was when it was decided.
+//!
+//! Whether the team's bucket has the builds of the apps a decision hangs on is asked here in the same way, whatever was
+//! decided (decision 0071): an app whose build is not there yet keeps no other from what could be done for it.
 
-use weft_domain::autoscale::decide;
+use std::collections::BTreeSet;
+
+use weft_domain::autoscale::hangs_on;
 use weft_domain::autoscale_even::EvenSeen;
 use weft_domain::autoscale_load::PassedOver;
 use weft_domain::{EnvTarget, Move, MovePhase, Pool, ProjectId, Scaling, ScalingPolicy, Timestamp};
@@ -13,6 +18,10 @@ use weft_ports::{
 };
 
 use crate::autoscaling::{AutoscaleError, Autoscaling};
+use crate::only_builds::InBucket;
+
+/// What says what to do about a pool: `decide`, or `spreading` for a team with no cloud.
+pub(crate) type Rule = fn(&ScalingPolicy, &Pool, Option<Timestamp>, Timestamp) -> Scaling;
 
 impl<Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C> Autoscaling<'_, Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C>
 where
@@ -28,20 +37,44 @@ where
     I: Ids + ?Sized,
     C: Clock + ?Sized,
 {
-    /// What to do about `pool`. Each app that would even servers out is asked whether it may go now, and passed over in
-    /// `pool` if not, until one may or none is left. The cooldown is left out of that: whether an app is left to move
-    /// says in it, too, whether there is a hold at the limit to tell of.
+    /// What `rule` says to do about `read`, and the pool it says so of. Each app that would even servers out is asked
+    /// whether it may go now, and each that the decision hangs on whether another server can get its build, once a look. One
+    /// that may not is passed over in that pool, and the rule asked again, until nothing is left to ask. The cooldown is left
+    /// out of that: whether an app is left to move says in it, too, whether there is a hold at the limit to tell of.
+    ///
+    /// That pool is this decision's alone. What the bucket answered is so for this moment, and not a thing to tell anyone
+    /// of an app (`why`), so `read` stays as it was read.
     pub(crate) async fn decided(
         &self,
-        pool: &mut Pool,
+        rule: Rule,
+        read: &Pool,
         last_action: Option<Timestamp>,
         now: Timestamp,
-    ) -> Result<Scaling, AutoscaleError> {
-        while let Scaling::Even { project, environment, .. } = decide(&self.policy, pool, None, now) {
-            let Some(why) = self.passed_over(&project, environment, now).await? else { break };
-            pass_over(pool, &project, environment, why);
+    ) -> Result<(Scaling, Pool), AutoscaleError> {
+        let mut pool = read.clone();
+        let mut asked = BTreeSet::new();
+        loop {
+            let decision = rule(&self.policy, &pool, None, now);
+            if let Scaling::Even { project, environment, .. } = &decision
+                && let Some(why) = self.passed_over(project, *environment, now).await?
+            {
+                pass_over(&mut pool, project, *environment, why);
+                continue;
+            }
+            // With no bucket, or one nobody could read, the pool has no such app going anywhere already.
+            let hangs_on =
+                if self.bucket == Some(true) { hangs_on(&decision, &self.policy, &pool) } else { Vec::new() };
+            let ask: Vec<_> = hangs_on.into_iter().filter(|app| asked.insert(app.clone())).collect();
+            let apps: Vec<_> = ask.iter().map(|(project, environment)| (project, *environment)).collect();
+            let said = self.builds().each_elsewhere(&apps).await?;
+            let stay: Vec<_> = ask.iter().zip(said).filter(|(_, said)| *said != InBucket::Held).collect();
+            if stay.is_empty() {
+                return Ok((rule(&self.policy, &pool, last_action, now), pool));
+            }
+            for ((project, environment), _) in stay {
+                stays_home(&mut pool, project, *environment);
+            }
         }
-        Ok(decide(&self.policy, pool, last_action, now))
     }
 
     /// Why an app may not move for this now, if it may not.
@@ -78,6 +111,19 @@ pub(crate) fn pass_over(pool: &mut Pool, project: &ProjectId, environment: EnvTa
     let apps = pool.servers.iter_mut().flat_map(|s| &mut s.load.apps);
     for app in apps.filter(|a| &a.project == project && a.environment == environment) {
         app.passed_over = Some(why);
+    }
+}
+
+/// Has `project`'s `environment` go nowhere in `pool`, as `pool_of` and `add_loads` do an app with its only build where it
+/// runs. It is not said to be one (`PassedOver::Folder`): the bucket may have the build a minute from now.
+fn stays_home(pool: &mut Pool, project: &ProjectId, environment: EnvTarget) {
+    for server in &mut pool.servers {
+        for app in &mut server.load.apps {
+            if &app.project == project && app.environment == environment {
+                (app.movable, app.may_spread) = (false, false);
+                server.movable &= app.spread;
+            }
+        }
     }
 }
 

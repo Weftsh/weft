@@ -113,13 +113,14 @@ Feature: Deploy from a folder
       Then shop's production is served by srv_2
       And srv_2 ran no build for shop
 
-    Scenario: Where the bucket lacks the build, the move stops and says why, and the app stays where it was
+    Scenario: Where the bucket lacks the build, a drain is refused and says why, and the app stays where it was
       Given srv_1 with 1024 MB runs shop's production, deployed from the folder
       And srv_2 with 1024 MB is connected
       And the bucket "acme-weft" comes to hold shop's build
       And the bucket "acme-weft" loses shop's build
       When I run `weft servers drain srv_1`
-      Then `weft activity` says the move of shop to srv_2 stopped, and why
-      And `weft activity` says once "its build can only be taken from the team's bucket, and could not be: the bucket does not hold it"
+      Then the command fails with exit code 6
+      And it says "the build of shop's production, which was deployed from a folder, is not in the team's bucket yet, so no other server can get it"
+      And srv_1 is "online", and no app moves
       And shop's production is still served by srv_1
       And srv_2 ran no build for shop

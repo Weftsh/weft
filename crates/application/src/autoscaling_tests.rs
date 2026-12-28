@@ -12,6 +12,7 @@ use weft_ports::{CloudStore, ProjectStore};
 use weft_testkit::block_on;
 
 use super::*;
+use crate::only_builds::InBucket;
 use crate::server_install::test_release;
 
 struct World {
@@ -86,6 +87,7 @@ impl World {
             metrics: &self.metrics,
             deployments: &self.deployments,
             bucket: Some(false),
+            kept: &InBucket::NoBucket,
             published: false,
             sealer: &self.sealer,
             ids: &self.ids,

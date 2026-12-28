@@ -163,10 +163,14 @@ fn refuses_to_move_an_app_with_its_only_build_there_that_came_from_a_folder_sinc
         "no look chooses it"
     );
     assert!(block_on(world.servers.moving()).unwrap().is_empty());
-    let unread = Autoscaling { bucket: None, ..world.autoscaling() };
-    assert_eq!(block_on(unread.drain_with_apps(&made, "")).unwrap(), None, "nothing is said on a guess");
-    assert_eq!(world.standing(&made), Standing::Active);
-    let with_a_bucket = Autoscaling { bucket: Some(true), ..world.autoscaling() };
+    for kept in [InBucket::Unknown, InBucket::NotYet] {
+        let waits = Autoscaling { bucket: Some(true), kept: &kept, ..world.autoscaling() };
+        assert_eq!(block_on(waits.drain_with_apps(&made, "")).unwrap(), None, "{kept:?}");
+        let relieved = block_on(waits.relieve(&made, &to, &project, EnvTarget::Production)).unwrap();
+        assert_eq!((relieved, world.standing(&made)), (None, Standing::Active), "{kept:?}");
+    }
+    assert!(block_on(world.servers.moving()).unwrap().is_empty());
+    let with_a_bucket = Autoscaling { bucket: Some(true), kept: &InBucket::Held, ..world.autoscaling() };
     let drained = block_on(with_a_bucket.drain_with_apps(&made, "")).unwrap();
     assert!(matches!(drained, Some(Did::Told(_))), "the bucket has its build");
 }

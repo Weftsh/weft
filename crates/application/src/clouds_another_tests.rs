@@ -13,6 +13,7 @@ use weft_ports::ServerStore as _;
 
 use super::*;
 use crate::autoscaling::Autoscaling;
+use crate::only_builds::InBucket;
 
 const HETZNER: CloudKind = CloudKind::Hetzner;
 
@@ -220,6 +221,7 @@ fn the_autoscaler_makes_its_server_at_a_later_look_in_the_account_that_took_the_
         metrics: &MemoryMetrics::default(),
         deployments: &MemoryDeployments::default(),
         bucket: Some(false),
+        kept: &InBucket::NoBucket,
         published: false,
         sealer: &world.sealer,
         ids: &ids,

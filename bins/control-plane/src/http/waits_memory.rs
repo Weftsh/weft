@@ -1,9 +1,9 @@
 //! What the deploys that wait for memory say: whether their app moves first, or why it stays. Asked of what the moves
-//! loop asks (`weft_application::MemoryAnswers`), with what it reads.
+//! loop asks (`weft_application::MemoryAnswers`), with what it reads, but for whether the bucket holds a build.
 
 use std::collections::BTreeMap;
 
-use weft_application::{App, MemoryAnswers, Pinned, ShortApp, WhereTo};
+use weft_application::{App, InBucket, MemoryAnswers, Pinned, ShortApp, WhereTo};
 use weft_domain::abuse::Takedown;
 use weft_domain::{TeamId, Timestamp};
 
@@ -23,7 +23,13 @@ pub(super) async fn said<S: Stores>(
     if short.is_empty() {
         return Ok(said);
     }
-    let builds = state.builds_kept(state.has_bucket(team).await);
+    // By whether there is a bucket alone: a list of deploys, read again and again, asks none. The move itself does.
+    let bucket = match state.has_bucket(team).await {
+        Some(true) => InBucket::Held,
+        Some(false) => InBucket::NoBucket,
+        None => InBucket::Unknown,
+    };
+    let builds = state.builds_kept(&bucket);
     let answers = MemoryAnswers { team, to, servers: &*state.servers, builds: &builds, pinned, down, now };
     for app in short {
         said.insert(app.app(), answers.said(app, new).await?);

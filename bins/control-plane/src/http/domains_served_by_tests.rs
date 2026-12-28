@@ -7,6 +7,7 @@ use axum::Router;
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use weft_adapter_fakes::ManualClock;
+use weft_application::InBucket;
 use weft_domain::{
     CloudKind, EdgeRecord, MoveEvent, ProjectId, ServerId, Spread, SpreadEvent, SpreadPhase, TeamId, failover,
 };
@@ -89,7 +90,7 @@ async fn a_server_the_domain_moved_off_still_says_what_it_knows() {
     let moving = plane
         .state
         .moving(&team)
-        .drain("srv_5", "octocat", &plane.state.builds_kept(Some(false)))
+        .drain("srv_5", "octocat", &plane.state.builds_kept(&InBucket::NoBucket))
         .await
         .unwrap()
         .moving

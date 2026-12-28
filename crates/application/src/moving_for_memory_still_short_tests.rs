@@ -72,7 +72,7 @@ fn an_app_that_something_else_than_servers_keeps_is_not_handed_on() {
         ("only its server has its build", |w| w.goes_live("shop", None)),
         ("whether another can get its build cannot be told", |w| {
             w.goes_live("shop", None);
-            w.world.bucket = None;
+            w.world.bucket = InBucket::Unknown;
         }),
     ];
     for (case, keep) in kept {

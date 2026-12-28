@@ -1,7 +1,7 @@
 //! A pass of the autoscaler over two teams with a cloud account each, whose servers it reads once for both (decision
 //! 1240): each look goes by its own team's, and what cannot be read costs whom it must and nobody else.
 
-use weft_adapter_fakes::{CloudAccounts, FakeCloud, ManualClock, MemoryServers};
+use weft_adapter_fakes::{CloudAccounts, FakeBuckets, FakeCloud, ManualClock, MemoryServers};
 use weft_domain::{
     AgentReport, BOOT_DEADLINE, CloudAccount, CloudKind, CloudServer, EnvTarget, MinuteTotals, Placement,
     ProjectId, RESERVATION_SETTLES, Revision, RevisionStatus, ScalingMode, ServerId, ServerPhase,
@@ -9,14 +9,14 @@ use weft_domain::{
 };
 use weft_ports::{
     ActivityStore, Clock as _, ComputeProvider, DeploymentStore, MINUTE_MS, MetricRow, MetricStore,
-    MoveStore, ProjectStore, ProviderError, StorageStore,
+    MoveStore, ProjectStore, ProviderError,
 };
 use weft_testkit::deployment_store::revision;
 use weft_testkit::project_store::project;
-use weft_testkit::storage_store::connection;
 use weft_testkit::{TracedEvent, block_on, heard_on_every_thread, traced_through};
 
 use super::*;
+use crate::fixtures::{bucket_of, keeps};
 use crate::state::InMemory;
 
 #[path = "autoscaler_apps_tests.rs"]
@@ -30,6 +30,7 @@ const HETZNER: CloudKind = CloudKind::Hetzner;
 struct World {
     state: AppState<InMemory>,
     clock: Arc<ManualClock>,
+    buckets: Arc<FakeBuckets>,
     teams: [TeamId; 2],
     accounts: [&'static FakeCloud; 2],
 }
@@ -39,7 +40,9 @@ impl World {
         let accounts = [("token-a", 0), ("token-b", 100)]
             .map(|(token, made)| &*Box::leak(Box::new(FakeCloud::for_token(token).numbered_after(made))));
         let clock = Arc::new(ManualClock::at(1_000_000));
-        let mut state = crate::http::tests::state().with_cloud(HETZNER, CloudAccounts(accounts.to_vec()));
+        let buckets = Arc::new(FakeBuckets::default());
+        let state = crate::http::tests::state().with_buckets(Arc::clone(&buckets));
+        let mut state = state.with_cloud(HETZNER, CloudAccounts(accounts.to_vec()));
         state.clock = clock.clone();
         let teams = ["team_a", "team_b"].map(|id| TeamId::parse(id).unwrap());
         for (team, token) in teams.iter().zip(["token-a", "token-b"]) {
@@ -56,7 +59,7 @@ impl World {
             };
             state.clouds.connect(account).await.unwrap();
         }
-        let world = Self { state, clock, teams, accounts };
+        let world = Self { state, clock, buckets, teams, accounts };
         world.own_servers_call_in().await;
         world
     }
@@ -114,7 +117,8 @@ impl World {
         id
     }
 
-    /// `team` has a bucket and two servers of its own, one of them kept busy by two apps deployed from a folder.
+    /// `team` has a bucket and two servers of its own, one of them kept busy by two apps deployed from a folder, whose
+    /// builds the bucket holds.
     async fn busy(&self, team: &TeamId) {
         let now = self.clock.now();
         let own = format!("srv_own_{team}");
@@ -123,12 +127,13 @@ impl World {
             let server = ServerId::parse(server).unwrap();
             assert!(self.state.servers.seen(&server, team, &report, now).await.unwrap());
         }
-        self.state.storage.connect(connection(team.as_str(), "acme-weft", None)).await.unwrap();
+        let bucket = bucket_of(&self.state, &self.buckets, team).await;
         let last = now.as_millis() - now.as_millis() % MINUTE_MS - MINUTE_MS;
         for (name, percent) in [("shop", 60), ("blog", 30)] {
             let id = self.runs(team, name, 512).await;
             let ready = revision(&format!("rev_{id}"), id.as_str(), RevisionStatus::Ready, 1);
             self.state.deployments.add_revision(Revision { commit: None, ..ready.clone() }).await.unwrap();
+            keeps(&bucket, &id, ready.id.as_str()).await;
             let cpu_ms = Some(percent * 2 * MINUTE_MS / 100);
             let totals = MinuteTotals { requests: 600, p95_us: 20_000, cpu_ms, ..MinuteTotals::default() };
             let minute = |back| MetricRow {

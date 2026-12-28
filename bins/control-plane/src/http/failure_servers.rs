@@ -126,6 +126,7 @@ impl From<weft_application::MoveError> for Failure {
             MoveError::Removed(_)
             | MoveError::FitsNowhere { .. }
             | MoveError::OnlyBuildsHere { .. }
+            | MoveError::BuildsNotInBucket { .. }
             | MoveError::Arriving { .. }
             | MoveError::Pinned { .. } => ErrorCode::Conflict,
             MoveError::BucketUnread | MoveError::Unavailable(_) => ErrorCode::Unavailable,

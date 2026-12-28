@@ -25,6 +25,11 @@ nothing that can go there, what does Weft say, and where?
   first that is not `off`, since turning on another changes nothing. With every account `off`, each at its limit names itself.
 - **The same words** are in `clouds.list`, in the reason of a hold in the activity log, and in its mail
   (`weft_domain::stays`).
+- **An app from a folder is said to have its build on one server alone** only where the team is known to have no bucket. Of
+  one whose build the bucket has not, or has not said that it has, a hold says nothing, as `clouds.list` does, which asks no
+  bucket: the build may be there a minute later, and nobody has to do anything for it (#1654). Where it could not be read
+  whether the team has a bucket, a hold beside such an app says only why it holds, and the list fails. So what a bucket
+  answers decides what a look does, and never becomes a reason that a person reads.
 - **`clouds.list` reads no metrics.** Pages ask for it often. It takes every server as quiet, so only the log says that a
   server's processors are at work. Where apps are is read for an account at its limit alone, in as many statements for fifty
   projects as for one.

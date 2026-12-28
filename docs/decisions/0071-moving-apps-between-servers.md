@@ -40,9 +40,25 @@ while the app's names still point at the server it is leaving?
   never get. Now every booking asks first. A person's drain and the autoscaler's look at every app on the server before
   they move any, and are refused as a whole, naming each such app and what to do; one that becomes such an app after the
   drain began stops it at its turn, as an app that fits nowhere does; and the autoscaler moves none off a busy server or
-  to even two out. While whether the team has a bucket cannot be read, that is not taken for "none": a person's drain is
-  refused with that reason, one under way waits at such an app, and the next turn asks again. A move that is booked
-  already is not cancelled by this: an app with nothing routed yet is built by the server it moves to.
+  to even two out. Changed 28 December 2026 (#1654): that a team has a bucket does not say that the bucket holds the
+  build. A server sends one made before the bucket was connected there on its own, one a minute, and never one that is
+  too large to keep or that its app wrote into. A move was booked by the connection alone, the target could not stage
+  it, and it was called off. Now each booking asks the bucket whether the very build is there (its object can be read;
+  the seal stays the agent's to check), for each routed deployment that came from a folder: previews go once it holds
+  all of theirs. While it does not, nothing is booked and nothing called off. A person's drain is refused as a whole and
+  names each such app; one that stands already, from the moment it does, neither books nor stops, and asks again at the
+  next turn: whoever began it is told that it stands, never that it was refused; the autoscaler moves and spreads none
+  of them, and says nothing. It passes over such an app in the same look and decides again without it, so that a build
+  which never gets to the bucket keeps no other app from moving, spreading or being evened out, and no other server from
+  being removed; and it adds no server for a busy one none of whose builds are there; an app that waits for more memory
+  stays where it is, and goes with the first turn after the bucket has its build; one that is taken down with its move
+  booked has the move cancelled, as with no bucket. A bucket that cannot be read, refuses the read, or has not answered
+  within ten seconds of one team's turn, for all that turn asks of it, is not taken for "none": a person's drain is
+  refused with that reason, one under way waits at such an app, the next turn asks again, and the other teams take their
+  turns. It is asked for all the builds of a decision together, six at a time, and for none again that it was seen to
+  hold in the same turn: one after another, fifty at 200 ms each never fitted in the ten seconds. What a deploy that
+  waits says goes by the connection still, so that a list of deploys asks no bucket. A move that is booked already is
+  not cancelled by this: an app with nothing routed yet is built by the server it moves to.
 - **How a move goes** (`specs/tla/Moves.tla`):
   1. **Booked.** The control plane books the move with a compare-and-set on the app's placement: still on the server
      it leaves, the target still active and with room. The booking counts against the target's memory at once, so
@@ -76,7 +92,7 @@ while the app's names still point at the server it is leaving?
   app runs, so the control plane takes its move to the end itself at its next turn, waiting only for a build that is
   under way. Since 27 December 2026 a turn looks at all of the team's moves in one read and asks again of each app that
   read says nothing routes, before its move is taken on, so one put back in between is left to the agents
-  (`CarriesOnlyTheUnrouted`). One whose only build is on the server it leaves (it came from a folder, and the team has no bucket) stays,
+  (`CarriesOnlyTheUnrouted`). One whose only build is on the server it leaves (it came from a folder, and no bucket holds the build) stays,
   as it does when the target cannot stage it. And a target that has not said the app runs there 15 minutes after the
   switch (`START_DEADLINE`), as when it crashes at every start, is waited for no longer: the app is placed there, the
   activity log says it has not started, and the move goes on to its end.

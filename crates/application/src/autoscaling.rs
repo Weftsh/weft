@@ -9,9 +9,10 @@
 
 use std::future::Future;
 use std::slice::from_ref;
+use weft_domain::autoscale::decide;
 use weft_domain::{
     Activity, CloudAccount, CloudKind, CloudServer, Headroom, HoldReason, NeedsPlan, Placement, Pool,
-    Scaling, ScalingMode, ScalingPolicy, ServerCap, TeamId,
+    Scaling, ScalingMode, ScalingPolicy, ServerCap, TeamId, explain,
 };
 use weft_ports::{
     ActivityStore, ActivityStoreError, AlertStore, Clock, ComputeProvider, DeploymentStore,
@@ -27,6 +28,7 @@ use crate::billing::PlanError;
 use crate::clouds::{CloudError, Clouds};
 use crate::edge_leaving::guarded;
 use crate::moving::{MoveError, Moving, says_moved};
+use crate::only_builds::KeptBuilds;
 use crate::pool::{Waiting, pool_of};
 use crate::server_install::Release;
 use crate::server_upkeep::{LookedAfter, destroyed};
@@ -79,9 +81,10 @@ pub struct Autoscaling<'a, Sv, Cl, Q, A, Pr, D, Me, Dp, X: ?Sized, I: ?Sized, C:
     pub metrics: &'a Me,
     /// Revisions: which of a project's apps each one's minutes are.
     pub deployments: &'a Dp,
-    /// Whether the team has a bucket, which keeps its builds for every server (`crate::only_builds`); `None` when that
-    /// could not be read.
+    /// Whether the team has a bucket, which a look goes by (`crate::only_builds`); `None` when that could not be read.
     pub bucket: Option<bool>,
+    /// That bucket, which every move and spread asks for the app's build before it is booked.
+    pub kept: &'a dyn KeptBuilds,
     /// Whether this control plane publishes Weft's names.
     pub published: bool,
     pub sealer: &'a X,
@@ -220,10 +223,10 @@ where
         }
         did.weigh(&mut pool, &records, &whereabouts, &projects, &self.policy);
         let last_action = recent.iter().find(|e| e.by == AUTOSCALER && e.done).map(|e| e.at);
-        let decision = self.decided(&mut pool, last_action, now).await?;
-        let why = self.why(&decision, account, &pool);
+        let (decision, on) = self.decided(decide, &pool, last_action, now).await?;
+        let why = self.why(&decision, account, &on, pool).await?;
         let did = match account.scaling {
-            ScalingMode::On => self.act(&decision, account, &pool, &made, provider, release).await?,
+            ScalingMode::On => self.act(&decision, account, &on, &made, provider, release).await?,
             _ => Some(Did::ToTell(would(&decision, account.kind.as_str()), false)),
         };
         let quiet = matches!(decision, Scaling::Hold(r) if r != HoldReason::AtMaxServers);
@@ -273,7 +276,7 @@ where
                 Err(error) => Some((format!("could not add a server in {kind}: {error}"), false)),
             },
             Scaling::Drain(_) | Scaling::Undrain(_) => {
-                return self.stand_as(decision, pool, &self.why(decision, account, pool)).await;
+                return self.stand_as(decision, pool, &explain(decision, &self.policy, pool)).await;
             }
             Scaling::Relieve { from, to, project, environment } => {
                 self.relieve(from, to, project, *environment).await?

@@ -11,7 +11,7 @@ use weft_ports::{
 };
 
 use crate::moving::{MoveError, Moving};
-use crate::only_builds::BuildsKept;
+use crate::only_builds::{BuildsKept, InBucket};
 
 impl<S, P, A, D, I, C> Moving<'_, S, P, A, D, I, C>
 where
@@ -53,7 +53,7 @@ where
     }
 
     /// The autoscaler's move of `project`'s `environment` off `from`, to book; `None` if it is placed there no longer, or
-    /// has its only build there, or may have, which `to` could never get.
+    /// has its only build there, or may have, which `to` could not get.
     async fn off<R: DeploymentStore + ?Sized>(
         &self,
         from: &ServerId,
@@ -65,7 +65,7 @@ where
         let placements = self.servers.placements_of(std::slice::from_ref(project)).await?;
         let placed = placements.iter().find(|p| p.environment == environment);
         let Some(placement) = placed.filter(|p| &p.server == from) else { return Ok(None) };
-        if builds.only_here(project, environment).await? != Some(false) {
+        if builds.elsewhere(project, environment).await? != InBucket::Held {
             return Ok(None);
         }
         let need = Need::running_with(environment, placement.memory_mb);

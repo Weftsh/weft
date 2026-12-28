@@ -97,7 +97,7 @@ Feature: An app that needs more memory than its server has moves to one that has
     When Weft takes its moves a step
     Then shop's production is served by srv_2
 
-  Scenario: An app deployed from a folder stays while the team has no bucket, and moves when it has one
+  Scenario: An app deployed from a folder stays until the team has a bucket that holds its build, and then moves
     Given a folder holding an app whose message.txt says "hello at /"
     And srv_1 with 1024 MB runs shop's production, deployed from the folder
     And srv_2 with 4096 MB is connected
@@ -109,6 +109,10 @@ Feature: An app that needs more memory than its server has moves to one that has
     And shop's production is still served by srv_1
     Given a bucket "acme-weft" that the key "AKIAACME" opens with the secret "s3cr3t-acme"
     And I ran `weft storage connect --endpoint https://s3.eu-central-1.amazonaws.com --region eu-central-1 --bucket acme-weft --access-key-id AKIAACME` with the secret "s3cr3t-acme"
+    When Weft takes its moves a step
+    Then srv_1 is "online", and no app moves
+    When I run `weft activity`
+    Then it does not print "moving shop's production"
     When 2 minutes pass for Weft and its servers
     Then the bucket "acme-weft" comes to hold shop's build
     When Weft takes its moves a step

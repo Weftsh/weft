@@ -78,7 +78,8 @@ where
                 None => self.servers.stand(&record.id, is, to, autoscaler).await?,
             };
             if stands {
-                let moving = if apps > 0 { self.next(&record.id, cause, by, builds).await? } else { None };
+                let first = if apps > 0 { self.next(&record.id, cause, by, builds).await } else { Ok(None) };
+                let moving = first.or_else(waits_for_the_bucket)?;
                 return Ok(Drained { server: record.id, apps, moving, told: word.map(|word| word.entry) });
             }
             if autoscaler {
@@ -97,6 +98,16 @@ where
             self.word(by, format!("draining {server} to remove it: {how}"), why.to_owned())
         };
         if apps == 0 { Some(none()) } else { autoscaler.then(moves_off) }
+    }
+}
+
+/// What `unbooked`, the first move of a drain that stands by now, comes to. The bucket is asked for the app again as it is
+/// booked, and may not say what it said before: that refuses the drain no more. It waits, as at every later turn
+/// (`drain_on`), and whoever asked for it is told that it stands.
+fn waits_for_the_bucket(unbooked: MoveError) -> Result<Option<Move>, MoveError> {
+    match unbooked {
+        MoveError::BucketUnread | MoveError::BuildsNotInBucket { .. } => Ok(None),
+        unbooked => Err(unbooked),
     }
 }
 

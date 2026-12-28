@@ -18,8 +18,8 @@ use std::time::Duration;
 
 use crate::autoscale_even::{may_even, or_even};
 use crate::autoscale_load::{ServerLoad, cpu_used};
-pub use crate::autoscale_spread::spreading;
 use crate::autoscale_spread::{busy_ones, ending, made_for_nothing, may_end, may_spread, relief};
+pub use crate::autoscale_spread::{hangs_on, spreading};
 use crate::connect::{Arch, known_to_differ};
 use crate::env::EnvTarget;
 use crate::ids::{ProjectId, ServerId};

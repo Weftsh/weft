@@ -10,7 +10,11 @@
 (*                                                                         *)
 (* One app placed on A, which a person drains until it is empty. It may be *)
 (* building its first build on A, be taken down and put back, and come from*)
-(* a folder whose only build is where it was made (the team has no bucket).*)
+(* a folder whose only build is where it was made: the team has no bucket, *)
+(* or one that does not hold the build. A person may connect a bucket at   *)
+(* any time, and A sends it the builds made before that on its own, later  *)
+(* or never (too large, or its app wrote into it): nothing here counts on  *)
+(* Sent.                                                                   *)
 (* It may also be deployed again, from a commit or a folder, while nothing *)
 (* moves it, as when another app of the drain is on its way. A deploy that *)
 (* ends between the question a booking asks and the booking is one that    *)
@@ -35,14 +39,15 @@
 (*   Heeds     what the loop waits for or refuses first: "all", or nothing *)
 (*             of a build under way ("not-builds"), or of an app's only    *)
 (*             build ("not-only"); or a move is booked without asking      *)
-(*             whether the app has its only build here ("not-asked"); or   *)
+(*             whether the app has its only build here ("not-asked"), or   *)
+(*             as soon as there is a bucket ("not-the-bucket"); or         *)
 (*             its turn acts on what the look remembered ("not-again")     *)
 (***************************************************************************)
 EXTENDS Naturals
 
 CONSTANTS MaxFlips, Carried, Started, Heeds
 
-ASSUME Heeds \in {"all", "not-builds", "not-only", "not-asked", "not-again"}
+ASSUME Heeds \in {"all", "not-builds", "not-only", "not-asked", "not-the-bucket", "not-again"}
 
 VARIABLES
     phase,      \* the newest move's phase, as in Moves.tla
@@ -51,12 +56,14 @@ VARIABLES
     building,   \* a build of it is under way on A
     built,      \* a build of it worked, and is on A
     down,       \* the operator took it down
-    folder,     \* it came from a folder, and no bucket keeps its builds
+    folder,     \* it came from a folder: no other server can build it
+    bucket,     \* the team has a bucket
+    held,       \* the bucket holds its build
     starts,     \* its process starts on B
     looked,     \* the loop's last look found its move to be one no agent sees, with no build under way
     flips       \* how often it was taken down, put back or deployed again
 
-vars == <<phase, place, drains, building, built, down, folder, starts, looked, flips>>
+vars == <<phase, place, drains, building, built, down, folder, bucket, held, starts, looked, flips>>
 
 InFlight == {"booked", "staged", "switched", "started"}
 HoldsRoom == {"booked", "staged"}
@@ -64,28 +71,30 @@ HoldsRoom == {"booked", "staged"}
 \* Whether a routing table names it, so that the agents see its move.
 Routed == built /\ ~down
 \* Its build cannot be had anywhere else.
-OnlyHere == built /\ folder
+OnlyHere == built /\ folder /\ ~held
 
 Init ==
     /\ phase = "none" /\ place = "A" /\ drains = TRUE /\ flips = 0
     /\ building \in BOOLEAN /\ built \in BOOLEAN /\ down \in BOOLEAN
     /\ folder \in BOOLEAN /\ starts \in BOOLEAN /\ looked = FALSE
+    /\ bucket \in BOOLEAN /\ held \in {FALSE, built /\ bucket}
 
-SameApp == UNCHANGED <<building, built, down, folder, starts, flips>>
+SameApp == UNCHANGED <<building, built, down, folder, bucket, held, starts, flips>>
 Same == SameApp /\ UNCHANGED looked
 
 (* ---- the moves loop ---- *)
 
 Book ==
     /\ drains /\ place = "A" /\ phase \notin InFlight
-    /\ Heeds = "not-asked" \/ ~OnlyHere
+    /\ Heeds = "not-asked" \/ (Heeds = "not-the-bucket" /\ bucket) \/ ~OnlyHere
     /\ phase' = "booked"
     /\ UNCHANGED <<place, drains>> /\ Same
 
-\* No other server can get its build: the drain is refused, or stops where it is, and A takes apps again.
+\* No other server can ever get its build: the drain is refused, or stops where it is, and A takes apps again. With a
+\* bucket that does not hold the build yet, neither this nor Book is taken: the drain waits, and asks again.
 Keep ==
     /\ drains /\ place = "A" /\ phase \notin InFlight
-    /\ Heeds # "not-asked" /\ OnlyHere
+    /\ Heeds # "not-asked" /\ OnlyHere /\ ~bucket
     /\ drains' = FALSE
     /\ UNCHANGED <<phase, place>> /\ Same
 
@@ -147,7 +156,7 @@ Runs ==
 BuildEnds ==
     /\ building
     /\ building' = FALSE /\ built' \in {built, TRUE}
-    /\ UNCHANGED <<phase, place, drains, down, folder, starts, looked, flips>>
+    /\ UNCHANGED <<phase, place, drains, down, folder, bucket, held, starts, looked, flips>>
 
 Acts == Book \/ Keep \/ Look \/ Carry \/ Leave \/ Refuse \/ End \/ Stage \/ Stopped \/ Runs \/ BuildEnds
 
@@ -166,22 +175,35 @@ StartOverdue ==
 Flip ==
     /\ flips < MaxFlips
     /\ down' = ~down /\ flips' = flips + 1
-    /\ UNCHANGED <<phase, place, drains, building, built, folder, starts, looked>>
+    /\ UNCHANGED <<phase, place, drains, building, built, folder, bucket, held, starts, looked>>
 
 \* A newer build of it is ready on A, and is the one routed from now on.
 Deployed ==
     /\ flips < MaxFlips /\ place = "A" /\ phase \notin InFlight /\ ~building
-    /\ built' = TRUE /\ folder' \in BOOLEAN /\ flips' = flips + 1
-    /\ UNCHANGED <<phase, place, drains, building, down, starts, looked>>
+    /\ built' = TRUE /\ folder' \in BOOLEAN /\ held' = FALSE /\ flips' = flips + 1
+    /\ UNCHANGED <<phase, place, drains, building, down, bucket, starts, looked>>
 
-Next == Acts \/ Overdue \/ StartOverdue \/ Flip \/ Deployed
+\* A person connects the team's bucket, which holds nothing yet.
+Connect ==
+    /\ ~bucket
+    /\ bucket' = TRUE
+    /\ UNCHANGED <<phase, place, drains, building, built, down, folder, held, starts, looked, flips>>
+
+\* A's agent has sent the bucket its build.
+Sent ==
+    /\ bucket /\ built /\ ~held /\ place = "A"
+    /\ held' = TRUE
+    /\ UNCHANGED <<phase, place, drains, building, built, down, folder, bucket, starts, looked, flips>>
+
+Next == Acts \/ Overdue \/ StartOverdue \/ Flip \/ Deployed \/ Connect \/ Sent
 
 Spec == Init /\ [][Next]_vars /\ WF_vars(Acts) /\ WF_vars(Overdue) /\ WF_vars(StartOverdue)
 
 TypeOK ==
     /\ phase \in InFlight \cup {"none", "done", "cancelled"}
     /\ place \in {"A", "B"} /\ drains \in BOOLEAN /\ flips \in 0..MaxFlips
-    /\ {building, built, down, folder, starts, looked} \subseteq BOOLEAN
+    /\ {building, built, down, folder, bucket, held, starts, looked} \subseteq BOOLEAN
+    /\ held => built /\ bucket
 
 \* An app whose only build is on A stays there.
 KeepsItsOnlyBuild == OnlyHere => place = "A"
@@ -200,6 +222,6 @@ MoveEnds == phase \in InFlight ~> phase \notin InFlight
 \* A drain empties its server, unless what is left there can run nowhere else.
 DrainEmpties == drains ~> (place = "B" \/ OnlyHere)
 
-\* And when it cannot, the server takes apps again.
-DrainEnds == drains ~> (place = "B" \/ ~drains)
+\* And when it cannot, the server takes apps again, or the drain waits for the bucket to hold what is left there.
+DrainEnds == drains ~> (place = "B" \/ ~drains \/ (bucket /\ OnlyHere))
 =============================================================================

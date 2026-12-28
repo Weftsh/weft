@@ -9,6 +9,7 @@ use weft_testkit::block_on;
 
 use super::*;
 use crate::moves_led::LedBy;
+use crate::only_builds::InBucket;
 
 struct World {
     team: TeamId,
@@ -17,7 +18,8 @@ struct World {
     activity: MemoryActivity,
     domains: MemoryDomains,
     deployments: MemoryDeployments,
-    bucket: Option<bool>,
+    /// What the team's bucket says of every build.
+    bucket: InBucket,
     /// What each server last said of its certificates.
     said: MemoryAppStates,
     ids: SequentialIds,
@@ -37,7 +39,7 @@ impl World {
             activity: MemoryActivity::default(),
             domains: MemoryDomains::default(),
             deployments: MemoryDeployments::default(),
-            bucket: Some(false),
+            bucket: InBucket::NoBucket,
             said: MemoryAppStates::default(),
             ids: SequentialIds::default(),
             clock: ManualClock::at(1_000_000),

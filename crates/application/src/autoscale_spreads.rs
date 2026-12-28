@@ -15,6 +15,7 @@ use weft_ports::{
 
 use crate::autoscale_reads::PoolRows;
 use crate::autoscaling::{AUTOSCALER, AutoscaleError, Autoscaling};
+use crate::only_builds::InBucket;
 use crate::pool::{Waiting, pool_of};
 
 impl<Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C> Autoscaling<'_, Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C>
@@ -59,7 +60,7 @@ where
         let mut pool = pool_of(0, &[], &records, &whereabouts, None, Waiting::default(), now);
         did.weigh(&mut pool, &records, &whereabouts, &projects, &self.policy);
         let last_action = recent.iter().find(|e| e.by == AUTOSCALER && e.done).map(|e| e.at);
-        let decision = spreading(&self.policy, &pool, last_action, now);
+        let (decision, pool) = self.decided(spreading, &pool, last_action, now).await?;
         let Some((what, done)) = self.spread_act(&decision, &pool).await? else { return Ok(None) };
         let why = explain(&decision, &self.policy, &pool);
         self.write(&recent, (what, why, done), false).await
@@ -80,7 +81,7 @@ where
     }
 
     /// Spreads `project`'s production from busy `from` to `to`: a spread starting there, with the room the app takes. None
-    /// is made of one that was deployed from a folder since the look began, whose build `to` could never get.
+    /// is made of one deployed from a folder whose build the bucket does not hold: `to` could not get it.
     async fn spread(
         &self,
         pool: &Pool,
@@ -94,7 +95,7 @@ where
         else {
             return Ok(None);
         };
-        if self.builds().only_here(project, EnvTarget::Production).await? != Some(false) {
+        if self.builds().elsewhere(project, EnvTarget::Production).await? != InBucket::Held {
             return Ok(None);
         }
         let now = self.clock.now();

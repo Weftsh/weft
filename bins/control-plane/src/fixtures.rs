@@ -1,7 +1,16 @@
 //! Values the control plane's own tests build from. They live outside `http/`, whose every change starts the
 //! dashboard's gate, so that a field added to a domain type lands in a push of its own (CLAUDE.md, "Known fixes").
 
-use weft_domain::{AccessPolicy, Project, ProjectId, ProjectSlug, RepoRef, TeamId, Timestamp};
+use std::sync::Arc;
+
+use weft_adapter_fakes::{FakeBuckets, MemoryStore};
+use weft_domain::kept::KeptObject;
+use weft_domain::{
+    AccessPolicy, BucketPlace, Project, ProjectId, ProjectSlug, RepoRef, RevisionId, TeamId, Timestamp,
+};
+use weft_ports::ObjectStore;
+
+use crate::state::{AppState, InMemory};
 
 /// `team_a`'s project `name` (`prj_<name>`), built from `acme/<name>`, with everything else as a new project has it.
 pub(crate) fn project(name: &str) -> Project {
@@ -27,4 +36,25 @@ pub(crate) fn project(name: &str) -> Project {
         build: Default::default(),
         created_at: Timestamp::from_millis(0),
     }
+}
+
+/// `team`'s bucket, connected and in memory: `state` opens its buckets from `buckets`.
+pub(crate) async fn bucket_of(
+    state: &AppState<InMemory>,
+    buckets: &FakeBuckets,
+    team: &TeamId,
+) -> Arc<MemoryStore> {
+    // A bucket's name holds no `_`.
+    let name = team.as_str().replace('_', "-");
+    let store = buckets.make(&name, "AKIAACME", "s3cr3t");
+    let place = BucketPlace::parse("https://s3.example", "auto", &name, None).unwrap();
+    state.storage(team).connect(buckets, place, "AKIAACME", "s3cr3t").await.unwrap();
+    store
+}
+
+/// `bucket` holds the build of `project`'s `revision`.
+pub(crate) async fn keeps(bucket: &MemoryStore, project: &ProjectId, revision: &str) {
+    let revision = RevisionId::parse(revision).unwrap();
+    let build = KeptObject::Build { project: project.clone(), revision };
+    bucket.put(&build.key(), b"a build".to_vec()).await.unwrap();
 }

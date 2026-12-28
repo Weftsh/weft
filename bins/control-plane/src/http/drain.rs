@@ -24,8 +24,9 @@ pub(super) async fn drain<S: Stores>(
     Path(id): Path<String>,
 ) -> Result<Json<ServerDrained>, Failure> {
     // Asked by a person: a connection that cannot be read is said, not taken for none.
-    let bucket = state.storage(&team).connection().await?.is_some();
-    let drained = state.moving(&team).drain(&id, &caller.named(), &state.builds_kept(Some(bucket))).await?;
+    state.storage(&team).connection().await?;
+    let kept = state.kept_builds(&team);
+    let drained = state.moving(&team).drain(&id, &caller.named(), &state.builds_kept(&kept)).await?;
     let (apps, moving, repoint) = match &drained.moving {
         Some(booked) => match described(&state, &team, booked).await? {
             Some((moving, repoint)) => (drained.apps, Some(moving), repoint),

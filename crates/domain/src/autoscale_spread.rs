@@ -17,6 +17,11 @@ use crate::placement::Need;
 use crate::spreads::{Spread, SpreadPhase};
 use crate::time::Timestamp;
 
+#[path = "autoscale_hangs.rs"]
+mod hangs;
+
+pub use hangs::hangs_on;
+
 impl PoolServer {
     /// What `app` would set aside here, moved or spread by the autoscaler: `None` where there is no room for it, or
     /// where the agent would give it less than it has.
