@@ -141,7 +141,7 @@ fn refuses_to_move_an_app_with_its_only_build_there_that_came_from_a_folder_sinc
     block_on(world.deployments.add_revision(folder)).unwrap();
     let (to, project) = (id("srv_own"), ProjectId::parse("prj_1").unwrap());
     let relieved =
-        block_on(world.autoscaling().relieve(&made, &to, &project, EnvTarget::Production)).unwrap();
+        block_on(world.autoscaling().relieve(&made, &to, &project, EnvTarget::Production, "")).unwrap();
     assert_eq!(relieved, None);
     assert!(
         block_on(world.activity.recent(&world.team, 5)).unwrap().iter().all(|e| !e.what.contains("shop"))
@@ -166,7 +166,7 @@ fn refuses_to_move_an_app_with_its_only_build_there_that_came_from_a_folder_sinc
     for kept in [InBucket::Unknown, InBucket::NotYet] {
         let waits = Autoscaling { bucket: Some(true), kept: &kept, ..world.autoscaling() };
         assert_eq!(block_on(waits.drain_with_apps(&made, "")).unwrap(), None, "{kept:?}");
-        let relieved = block_on(waits.relieve(&made, &to, &project, EnvTarget::Production)).unwrap();
+        let relieved = block_on(waits.relieve(&made, &to, &project, EnvTarget::Production, "")).unwrap();
         assert_eq!((relieved, world.standing(&made)), (None, Standing::Active), "{kept:?}");
     }
     assert!(block_on(world.servers.moving()).unwrap().is_empty());
@@ -256,6 +256,40 @@ fn keeps_a_server_it_was_removing_only_where_the_log_can_say_so() {
     world.place("prj_9", 4000);
     let what = format!("kept {made}, which was being removed");
     stands_so_only_once_told(&world, &made, Standing::Active, &what);
+}
+
+/// `StepToldMC.must-fail-split.cfg`: no app moves while the log cannot say so, and the next look moves it and says `what`
+/// because of `why`, once.
+pub(super) fn moves_only_once_told(world: &World, what: &str, why: &str) {
+    world.activity.refuse_for(&world.team);
+    let looked = world.look(|_| Some(&world.cloud));
+    assert!(looked.wrote.is_empty() && looked.failed.len() == 1, "{looked:?}");
+    assert_eq!(world.under_way(), None);
+    world.activity.refuse_for(&TeamId::parse("team_other").unwrap());
+    let told = world.tick().expect("the next look moves it");
+    assert_eq!((told.what.as_str(), told.why.as_str()), (what, why));
+    assert_eq!((told.by.as_str(), told.done), (AUTOSCALER, true), "what it rests after");
+    assert!(world.under_way().is_some());
+    assert_eq!(world.tick(), None, "it rests");
+    assert_eq!(block_on(world.activity.recent(&world.team, 20)).unwrap(), [told], "one entry");
+}
+
+#[test]
+fn moves_an_app_off_a_busy_server_only_where_the_log_can_say_so() {
+    let world = World::new(4096, "2", ScalingMode::On);
+    world.clock.advance(Duration::from_secs(45));
+    for (server, name, percent) in [("srv_own", "shop", 60), ("srv_own", "blog", 30), ("srv_two", "docs", 10)]
+    {
+        world.calling(server, 4096);
+        world.serving(name, server, Some("c0ffee"));
+        world.used(&ProjectId::parse(&format!("prj_{name}")).unwrap(), server, percent);
+    }
+    moves_only_once_told(
+        &world,
+        "moving shop's production from srv_own to srv_two",
+        "srv_own's apps used 90%, 90% and 90% of its 2 processors in the last 3 minutes, above 80%; srv_two is quiet \
+         and has room for it",
+    );
 }
 
 /// The server an app moved off forwards to it until the move is over: it is not destroyed before (decision 0071).

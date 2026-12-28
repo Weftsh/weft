@@ -10,11 +10,11 @@ use weft_domain::{
     EnvTarget, Move, MoveCause, MoveEvent, MoveId, MovePhase, Need, Placement, ProjectId, ServerId, Standing,
     TeamId, Timestamp,
 };
-use weft_ports::{FailedApp, MoveStore, ServerStoreError};
+use weft_ports::{FailedApp, MoveStore, OnlyWhile, ServerStoreError, Word};
 
-use crate::lock;
 use crate::room::{fits, taken};
 use crate::servers::MemoryServers;
+use crate::{MemoryActivity, lock};
 
 #[path = "moves_told.rs"]
 mod told;
@@ -27,20 +27,24 @@ fn in_flight(moves: &BTreeMap<MoveId, Move>, ours: impl Fn(&Move) -> bool) -> Ve
 }
 
 impl MemoryServers {
-    /// Books `booking` if it may be; one of a drain (`drained`) only while the server it leaves drains for its cause or for
-    /// nobody recorded, and one that evens servers out only while the pool is as `seen` when it was decided.
-    fn book_if(&self, booking: Move, drained: bool, seen: Option<&EvenSeen>) -> bool {
+    /// Books `booking` if it may be, and `only` while that holds too, with `told` in the same step, as `step` writes it.
+    fn book_if(
+        &self,
+        booking: Move,
+        only: OnlyWhile<'_>,
+        told: Option<(&MemoryActivity, &Word)>,
+    ) -> Result<bool, ServerStoreError> {
         self.about_to_book();
         let deleted = lock(&self.12);
         if deleted.contains(&booking.project) {
-            return false;
+            return Ok(false);
         }
         let servers = lock(&self.0);
         let placements = lock(&self.2);
         let mut moves = lock(&self.3);
         let spreads = lock(&self.7);
         let placed = placements.values().find(|p| booking.of(p) && p.server == booking.from);
-        let Some(set_aside) = placed.map(|p| p.memory_mb) else { return false };
+        let Some(set_aside) = placed.map(|p| p.memory_mb) else { return Ok(false) };
         let spread_there = booking.environment == EnvTarget::Production
             && spreads.contains_key(&(booking.project.clone(), booking.to.clone()));
         let label = Need::for_environment(booking.environment).label;
@@ -64,11 +68,11 @@ impl MemoryServers {
             || busy(&booking.from, &moving)
             || busy(&booking.to, &moving)
             || moves.contains_key(&booking.id)
-            || (drained && !drains_for)
+            || (matches!(only, OnlyWhile::Drained) && !drains_for)
         {
-            return false;
+            return Ok(false);
         }
-        if let Some(seen) = seen {
+        if let OnlyWhile::Seen(seen) = only {
             let in_the_way = moving.iter().filter(|m| m.team == booking.team).any(|m| {
                 let its = m.project == booking.project && m.environment == booking.environment;
                 m.phase.under_way() || (its && m.changed_at > seen.rested_since)
@@ -84,11 +88,14 @@ impl MemoryServers {
                 })
             });
             if in_the_way || !same {
-                return false;
+                return Ok(false);
             }
         }
+        if let Some((activity, word)) = told {
+            activity.say(word).map_err(ServerStoreError::Unavailable)?;
+        }
         moves.insert(booking.id.clone(), Move { phase: MovePhase::Booked, ..booking });
-        true
+        Ok(true)
     }
 }
 
@@ -125,15 +132,15 @@ impl MemoryServers {
 
 impl MoveStore for MemoryServers {
     async fn book(&self, booking: Move) -> Result<bool, ServerStoreError> {
-        Ok(self.book_if(booking, false, None))
+        self.book_if(booking, OnlyWhile::Allowed, None)
     }
 
     async fn book_drain(&self, booking: Move) -> Result<bool, ServerStoreError> {
-        Ok(self.book_if(booking, true, None))
+        self.book_if(booking, OnlyWhile::Drained, None)
     }
 
     async fn book_even(&self, booking: Move, seen: &EvenSeen) -> Result<bool, ServerStoreError> {
-        Ok(self.book_if(booking, false, Some(seen)))
+        self.book_if(booking, OnlyWhile::Seen(seen), None)
     }
 
     async fn last_move(

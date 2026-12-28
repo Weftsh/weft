@@ -12,8 +12,8 @@ use weft_domain::{
     ProjectId, ServerId, ServerRecord, Standing, TeamId,
 };
 use weft_ports::{
-    ActivityStore, ActivityStoreError, Clock, DeploymentStore, DomainStore, DomainStoreError, Ids, Mail,
-    MoveStore, ProjectStore, ProjectStoreError, ServerStore, ServerStoreError, SpreadStore, TellsOfMoves,
+    ActivityStore, Clock, DeploymentStore, DomainStore, DomainStoreError, Ids, Mail, MoveStore, OnlyWhile,
+    ProjectStore, ProjectStoreError, ServerStore, ServerStoreError, SpreadStore, TellsOfMoves,
     TellsOfServers, Word,
 };
 
@@ -82,12 +82,6 @@ impl From<DomainStoreError> for MoveError {
     }
 }
 
-impl From<ActivityStoreError> for MoveError {
-    fn from(error: ActivityStoreError) -> Self {
-        Self::Unavailable(error.to_string())
-    }
-}
-
 /// What a drain did: the server, how many apps it runs, the move it began, if any could go now, and what the activity log
 /// says of its beginning, if anything: a person's drain of a server with apps is told of by its first move.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -139,6 +133,7 @@ where
     /// nowhere, that has its only build there, or that a custom domain pins on the autoscaler's drain, stops the drain:
     /// `from` takes apps again, and the activity log says why. Neither goes by who drained `from` as this turn began: the
     /// store books and stops only while it still drains for `cause` (the autoscaler's stops none that a person took over).
+    /// What is said of a booking is read before it, and written in the step that books (`specs/tla/StepTold.tla`).
     pub async fn next<R: DeploymentStore + ?Sized>(
         &self,
         from: &ServerId,
@@ -178,14 +173,20 @@ where
             led_at: None,
             why: None,
         };
-        if !self.servers.book_drain(booking.clone()).await? {
-            return Ok(None);
-        }
         let app = self.app(&booking.project, booking.environment).await?;
-        let what = format!("moving {app} from {} to {}", booking.from, booking.to);
         let why = self.why_booked(&booking, placement.memory_mb).await?;
-        self.log(by, what, why).await?;
-        Ok(Some(booking))
+        let word = self.word(by, going(&app, &booking), why);
+        Ok(self.book_telling(&booking, OnlyWhile::Drained, &word).await?.then_some(booking))
+    }
+
+    /// Books `booking`, `only` while that holds too, and says so in the same step: whether it could.
+    pub(crate) async fn book_telling(
+        &self,
+        booking: &Move,
+        only: OnlyWhile<'_>,
+        word: &Word,
+    ) -> Result<bool, MoveError> {
+        Ok(self.servers.book_telling(self.activity, booking.clone(), only, word).await?)
     }
 
     /// One turn of the loop over the team's moves: each that never switched in time, or whose target stopped
@@ -317,15 +318,16 @@ where
         Ok(in_words(&self.projects.list(self.team).await?, project, environment))
     }
 
-    pub(crate) async fn log(&self, by: &str, what: String, why: String) -> Result<(), MoveError> {
-        Ok(self.activity.record(self.word(by, what, why).entry).await?)
-    }
-
     /// An entry for a store to write in the step it tells of, mailed to nobody.
     pub(crate) fn word(&self, by: &str, what: String, why: String) -> Word {
         let (team, at, by) = (self.team.clone(), self.clock.now(), by.to_owned());
         Word { entry: Activity { team, at, by, what, why, done: true }, mail: Mail::None }
     }
+}
+
+/// What the log says as `booking`, of `app`, is booked.
+pub(crate) fn going(app: &str, booking: &Move) -> String {
+    format!("moving {app} from {} to {}", booking.from, booking.to)
 }
 
 /// What the log says once `moving`, of `app`, is over.

@@ -114,6 +114,15 @@ fn moves_one_app_after_the_other_until_no_two_servers_are_far_apart_and_then_not
     assert_eq!(world.apps(), apps);
 }
 
+#[test]
+fn evens_servers_out_only_where_the_log_can_say_so() {
+    super::moves::moves_only_once_told(
+        &uneven(ScalingMode::On),
+        "moving a1's production from srv_a to srv_z",
+        "srv_a has 100% of its memory set aside and srv_z 0%: moving an app evens them out",
+    );
+}
+
 impl World {
     /// Books the move the next look decides on: its app.
     fn moves_next(&self) -> Option<String> {
@@ -313,6 +322,7 @@ fn weighs_no_other_teams_servers_and_reads_nothing_more_where_no_two_are_far_apa
         &t1,
         EnvTarget::Production,
         &theirs.builds(),
+        "",
     ));
     assert!(moved.unwrap().is_some());
     world.serving("a3", "srv_z", Some("c0ffee"));

@@ -91,7 +91,7 @@ impl Waits {
         self.runs_live("blog", Some("a"));
         let (blog, builds) = (self.project("blog").id, self.world.builds());
         let (from, to, moving) = (server("srv_1"), server("srv_3"), self.world.moving());
-        block_on(moving.relieve(&from, &to, &blog, EnvTarget::Production, &builds)).unwrap().unwrap();
+        block_on(moving.relieve(&from, &to, &blog, EnvTarget::Production, &builds, "")).unwrap().unwrap();
     }
 }
 

@@ -41,7 +41,8 @@ impl World {
     fn relieve(&self, name: &str) -> Option<Move> {
         let (from, to, project) = (server("srv_1"), server("srv_3"), ProjectId::parse(name).unwrap());
         let production = EnvTarget::Production;
-        block_on(self.moving().relieve(&from, &to, &project, production, &self.builds())).unwrap()
+        let booked = block_on(self.moving().relieve(&from, &to, &project, production, &self.builds(), ""));
+        booked.unwrap().map(|(moving, _)| moving)
     }
 
     /// The move under way goes the whole way, and the loop takes a turn.
@@ -105,7 +106,11 @@ fn a_move_is_booked_only_for_an_app_another_server_can_get_the_build_of() {
             assert_eq!(drained.world.standing("srv_1"), standing, "{case}");
             let relieved = apps();
             assert_eq!(relieved.world.relieve("docs").is_none(), only_here, "{case}");
-            assert!(relieved.world.log().is_empty(), "the autoscaler writes what it did: {case}");
+            assert_eq!(
+                relieved.world.log().is_empty(),
+                only_here,
+                "told of as it is booked, and only then: {case}"
+            );
             refused += u32::from(only_here);
         }
     }
@@ -210,7 +215,7 @@ fn a_store_that_does_not_answer_fails_a_drain_and_a_relief() {
     let (from, to, docs) = (server("srv_1"), server("srv_3"), ProjectId::parse("docs").unwrap());
     let builds = apps.world.builds();
     let relieved = apps.world.moving();
-    lost(block_on(relieved.relieve(&from, &to, &docs, EnvTarget::Production, &builds)).unwrap_err());
+    lost(block_on(relieved.relieve(&from, &to, &docs, EnvTarget::Production, &builds, "")).unwrap_err());
     assert!(block_on(apps.world.servers.moving()).unwrap().is_empty());
 }
 

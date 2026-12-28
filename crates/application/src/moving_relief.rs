@@ -4,18 +4,18 @@
 //! (decision 0246), goes the same way, but is booked only while the pool is as it was when that was decided.
 
 use weft_domain::autoscale_even::EvenSeen;
-use weft_domain::{EnvTarget, Move, MoveCause, MoveId, MovePhase, Need, ProjectId, ServerId};
+use weft_domain::{Activity, EnvTarget, Move, MoveCause, MoveId, MovePhase, Need, ProjectId, ServerId};
 use weft_ports::{
-    ActivityStore, Clock, DeploymentStore, DomainStore, Ids, MoveStore, ProjectStore, ServerStore,
-    SpreadStore,
+    ActivityStore, Clock, DeploymentStore, DomainStore, Ids, MoveStore, OnlyWhile, ProjectStore, ServerStore,
+    SpreadStore, TellsOfMoves, TellsOfServers,
 };
 
-use crate::moving::{MoveError, Moving};
+use crate::moving::{MoveError, Moving, going};
 use crate::only_builds::{BuildsKept, InBucket};
 
 impl<S, P, A, D, I, C> Moving<'_, S, P, A, D, I, C>
 where
-    S: ServerStore + MoveStore + SpreadStore + ?Sized,
+    S: ServerStore + MoveStore + SpreadStore + TellsOfMoves<A> + TellsOfServers<A> + ?Sized,
     P: ProjectStore + ?Sized,
     A: ActivityStore + ?Sized,
     D: DomainStore + ?Sized,
@@ -25,7 +25,7 @@ where
     /// Books the move of `project`'s `environment` from `from` to `to`, unless it is no longer placed on `from`, `to`
     /// no longer stands active, is labelled for it or gives it as much memory as it has, or either server or the app
     /// is moving already: the store checks each under its lock, as the model's re-check when a decision is applied.
-    /// The booked move, if it was; the autoscaler writes why.
+    /// The booked move, if it was, and the entry that says so because of `why`, written in the same step.
     pub async fn relieve<R: DeploymentStore + ?Sized>(
         &self,
         from: &ServerId,
@@ -33,9 +33,10 @@ where
         project: &ProjectId,
         environment: EnvTarget,
         builds: &BuildsKept<'_, R>,
-    ) -> Result<Option<Move>, MoveError> {
+        why: &str,
+    ) -> Result<Option<(Move, Activity)>, MoveError> {
         let Some(booking) = self.off(from, to, project, environment, builds).await? else { return Ok(None) };
-        Ok(self.servers.book(booking.clone()).await?.then_some(booking))
+        self.books(booking, OnlyWhile::Allowed, why).await
     }
 
     /// Books the same move to even the two servers out, unless anything `relieve` asks has changed, or anything else of the
@@ -47,9 +48,22 @@ where
         (project, environment): (&ProjectId, EnvTarget),
         seen: &EvenSeen,
         builds: &BuildsKept<'_, R>,
-    ) -> Result<Option<Move>, MoveError> {
+        why: &str,
+    ) -> Result<Option<(Move, Activity)>, MoveError> {
         let Some(booking) = self.off(from, to, project, environment, builds).await? else { return Ok(None) };
-        Ok(self.servers.book_even(booking.clone(), seen).await?.then_some(booking))
+        self.books(booking, OnlyWhile::Seen(seen), why).await
+    }
+
+    /// Books `booking`, `only` while that holds too: it, and its entry, if the store took it.
+    async fn books(
+        &self,
+        booking: Move,
+        only: OnlyWhile<'_>,
+        why: &str,
+    ) -> Result<Option<(Move, Activity)>, MoveError> {
+        let app = self.app(&booking.project, booking.environment).await?;
+        let word = self.word(booking.cause.as_str(), going(&app, &booking), why.to_owned());
+        Ok(self.book_telling(&booking, only, &word).await?.then_some((booking, word.entry)))
     }
 
     /// The autoscaler's move of `project`'s `environment` off `from`, to book; `None` if it is placed there no longer, or

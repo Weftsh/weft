@@ -8,7 +8,7 @@ use weft_domain::{
     EnvTarget, Move, MoveCause, MoveEvent, MoveId, MovePhase, Placement, ProjectId, ServerId, TeamId,
     Timestamp, without_nul,
 };
-use weft_ports::{FailedApp, MoveStore, ServerStoreError};
+use weft_ports::{FailedApp, MoveStore, OnlyWhile, ServerStoreError};
 
 use crate::figures::land;
 use crate::pool::megabytes;
@@ -60,7 +60,6 @@ pub(crate) use move_columns;
 
 #[path = "moves_booking.rs"]
 mod booking;
-use booking::OnlyWhile;
 #[path = "moves_of_team.rs"]
 pub(crate) mod of_team;
 #[path = "moves_told.rs"]
@@ -208,15 +207,15 @@ async fn end_caught(
 
 impl MoveStore for PgStores {
     async fn book(&self, booking: Move) -> Result<bool, ServerStoreError> {
-        booking::book(self, booking, OnlyWhile::Allowed).await
+        booking::book(self, booking, OnlyWhile::Allowed, None).await
     }
 
     async fn book_drain(&self, booking: Move) -> Result<bool, ServerStoreError> {
-        booking::book(self, booking, OnlyWhile::Drained).await
+        booking::book(self, booking, OnlyWhile::Drained, None).await
     }
 
     async fn book_even(&self, booking: Move, seen: &EvenSeen) -> Result<bool, ServerStoreError> {
-        booking::book(self, booking, OnlyWhile::Seen(seen)).await
+        booking::book(self, booking, OnlyWhile::Seen(seen), None).await
     }
 
     async fn last_move(

@@ -3,8 +3,10 @@
 
 use std::sync::atomic::Ordering;
 
-use weft_domain::{EnvTarget, MoveCause, MoveEvent, MoveId, SpreadPhase, Standing, Timestamp, without_nul};
-use weft_ports::{FailedApp, ServerStoreError, TellsOfMoves, Word};
+use weft_domain::{
+    EnvTarget, Move, MoveCause, MoveEvent, MoveId, SpreadPhase, Standing, Timestamp, without_nul,
+};
+use weft_ports::{FailedApp, OnlyWhile, ServerStoreError, TellsOfMoves, Word};
 
 use crate::room::{fits, taken};
 use crate::{MemoryActivity, MemoryServers, lock};
@@ -159,6 +161,16 @@ impl MemoryServers {
 }
 
 impl TellsOfMoves<MemoryActivity> for MemoryServers {
+    async fn book_telling(
+        &self,
+        activity: &MemoryActivity,
+        booking: Move,
+        only: OnlyWhile<'_>,
+        word: &Word,
+    ) -> Result<bool, ServerStoreError> {
+        self.book_if(booking, only, Some((activity, word)))
+    }
+
     async fn advance_telling(
         &self,
         activity: &MemoryActivity,

@@ -242,7 +242,7 @@ fn books_only_what_the_model_allows_as_it_is_applied_whatever_came_in_between() 
             if !allowed {
                 let moving = world.autoscaling();
                 let unchecked =
-                    block_on(moving.moving().relieve(from, to, project, *environment, &moving.builds()))
+                    block_on(moving.moving().relieve(from, to, project, *environment, &moving.builds(), ""))
                         .unwrap();
                 wrong_unchecked += usize::from(unchecked.is_some());
             }

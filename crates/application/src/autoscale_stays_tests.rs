@@ -171,10 +171,11 @@ fn says_what_each_app_that_was_asked_answered() {
         let moving = autoscaling.moving();
         let production = EnvTarget::Production;
         let booked =
-            block_on(moving.relieve(&id(from), &id(to), &shop, production, &autoscaling.builds())).unwrap();
+            block_on(moving.relieve(&id(from), &id(to), &shop, production, &autoscaling.builds(), ""))
+                .unwrap();
         assert_eq!(world.said(), Vec::<String>::new(), "a move is on its way");
         for event in events {
-            let step = world.servers.advance(&booked.as_ref().unwrap().id, *event, world.clock.now(), None);
+            let step = world.servers.advance(&booked.as_ref().unwrap().0.id, *event, world.clock.now(), None);
             assert!(block_on(step).unwrap(), "{event:?}");
         }
     };

@@ -11,11 +11,12 @@ use weft_domain::{
 };
 use weft_ports::{
     AbuseStore, ActivityStore, Clock, DeploymentStore, DomainStore, FigureStore, Ids, JobQueue,
-    JobQueueError, MoveStore, ProjectStore, ServerStore, SpreadStore, TellsOfMoves, TellsOfServers,
+    JobQueueError, MoveStore, OnlyWhile, ProjectStore, ServerStore, SpreadStore, TellsOfMoves,
+    TellsOfServers,
 };
 
 use crate::memory_answers::{Answer, MemoryAnswers};
-use crate::moving::{MoveError, Moving, in_words};
+use crate::moving::{MoveError, Moving, going, in_words};
 use crate::only_builds::BuildsKept;
 use crate::pinned::pinned_productions;
 use crate::placing::Placing;
@@ -149,19 +150,18 @@ where
                 }
             };
             let booking = self.booking(&app.placed, server, memory_mb)?;
-            // Refused where the servers or the app are no longer as they were read: the next turn looks again.
-            if !self.servers.book(booking.clone()).await? {
-                still_short.push(stays);
-                continue;
-            }
-            let name = in_words(&ours, &booking.project, booking.environment);
-            let what = format!("moving {name} from {} to {}", booking.from, booking.to);
+            let what = going(&in_words(&ours, &booking.project, booking.environment), &booking);
             let why = format!(
                 "its next deploy needs {memory_mb} MB, and {} has room for {} MB",
                 booking.from, app.short.room_mb
             );
-            self.log(MoveCause::Memory.as_str(), what, why).await?;
-            moves.push(booking);
+            let word = self.word(MoveCause::Memory.as_str(), what, why);
+            // Refused where the servers or the app are no longer as they were read: the next turn looks again.
+            if self.book_telling(&booking, OnlyWhile::Allowed, &word).await? {
+                moves.push(booking);
+            } else {
+                still_short.push(stays);
+            }
         }
         Ok(RoomMade { booked: moves.len() > to.moving.len(), still_short })
     }

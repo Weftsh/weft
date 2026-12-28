@@ -66,6 +66,15 @@ versions are held off by
 `of_two_control_planes_failing_over_at_once_one_alone_tells` in `weft_testkit::tells_of_moves_contract`.
 `ServerFailover` writes its log in the step of the failover already.
 
+A move that is booked is such a step too (`TellsOfMoves::book_telling`), with one entry: from no move to a booked one, for
+a drain's next app, one off a busy server, one that evens two servers out and one that a deploy waits for. The caller reads
+all that the entry says before it books: the app's name, why, and the record that the owner of a custom domain has to change.
+Each booking is a thing of its own, by its id, which never goes back to no move. What may be booked is judged with the pool
+as the store holds it then, and is `Moves`'s, `WhoDrains`'s and `Autoscaler`'s. The same two versions are held off by
+`a_booking_has_its_entry_right_after_it`,
+`leaves_no_move_and_holds_no_room_when_a_bookings_word_cannot_be_written`, `a_booking_that_is_refused_writes_nothing` and
+`of_two_bookings_of_one_app_at_once_one_alone_is_made_and_told` in `weft_testkit::tells_of_moves_contract`.
+
 A move that ends, and one that has not started in time, go on by `advance_telling`. One that is called off
 (`cancel_telling`) takes the server it was leaving along where its drain stops with it: two things of this model that go by
 one step, told by one entry. The caller brings one entry for each way the step can come out, and the store writes the one

@@ -70,8 +70,9 @@ fn says_that_apps_rest_as_the_list_does_whatever_the_bucket_said_of_them() {
             let (from, to, production) = (id("srv_own"), id(&made), EnvTarget::Production);
             let moving = autoscaling.moving();
             let booked =
-                block_on(moving.relieve(&from, &to, &prj(app), production, &autoscaling.builds())).unwrap();
-            let booked = booked.unwrap();
+                block_on(moving.relieve(&from, &to, &prj(app), production, &autoscaling.builds(), ""))
+                    .unwrap();
+            let (booked, _) = booked.unwrap();
             let off =
                 world.servers.advance(&booked.id, weft_domain::MoveEvent::Cancel, world.clock.now(), None);
             assert!(block_on(off).unwrap());

@@ -92,8 +92,9 @@ async fn no_statement_of_a_turn_a_drain_or_a_move_off_reads_what_every_team_has(
     assert_eq!(read_by_team(&relay, "in a turn that goes on with a drain"), every);
 
     fails().await;
-    let relieved = moving.relieve(&from, &to, &stays.id, EnvTarget::Production, &builds).await.unwrap();
-    assert_eq!(relieved.map(|m| m.project), Some(stays.id));
+    let relieved =
+        moving.relieve(&from, &to, &stays.id, EnvTarget::Production, &builds, "it is busy").await.unwrap();
+    assert_eq!(relieved.map(|(m, _)| m.project), Some(stays.id));
     assert_eq!(
         read_by_team(&relay, "as an app moves off a busy server"),
         BTreeSet::from(["placements", "spreads"])
