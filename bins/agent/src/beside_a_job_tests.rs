@@ -10,7 +10,9 @@ use serde_json::{Value, json};
 use weft_adapter_fakes::{MemoryRuntime, ScriptedRunner};
 use weft_adapter_process::ProcessRuntime;
 use weft_contracts::{AssignedJob, RouterLoad};
-use weft_ports::{CommandError, CommandOutcome, CommandRunner, CommandSpec, ProcessStatus, Runtime};
+use weft_ports::{
+    CommandError, CommandOutcome, CommandRunner, CommandSpec, ProcessSpec, ProcessStatus, Runtime,
+};
 use weft_testkit::TempDir;
 
 use super::tests::{agent_of, agent_on, answering};
@@ -89,6 +91,18 @@ pub(crate) fn stays(so: impl Fn() -> bool) -> bool {
     so()
 }
 
+/// Keeps house, as the agent does every second, until a pass over the apps has run: one that comes while the thread beside
+/// the job writes the table is left out. It stops what no table routes, which this starts to see it by.
+fn a_pass_runs(agent: &Agent, runtime: &MemoryRuntime) {
+    let runs = runtime.processes().unwrap().remove(0).0;
+    let unrouted = ProcessSpec { id: "prj_1.rev_unrouted.worker".to_owned(), ..runtime.spec(&runs).unwrap() };
+    runtime.start(&unrouted).unwrap();
+    soon("no pass over the apps ran beside the job", || {
+        agent.keep_house();
+        runtime.spec(&unrouted.id).is_none()
+    });
+}
+
 /// The workers that run, by revision.
 pub(crate) fn running(runtime: &impl Runtime) -> Vec<String> {
     let processes =
@@ -130,15 +144,15 @@ fn a_long_build_holds_up_neither_a_rollback_nor_a_crashed_apps_restart_and_its_o
         starts.recv_timeout(SOON).unwrap();
         *table.lock().unwrap() = routing("rev_0", None);
         soon("the rollback never reached the router while a build ran", || routed(&agent, "rev_0"));
-        agent.keep_house();
+        a_pass_runs(&agent, &runtime);
         assert_eq!(running(&runtime), ["rev_0"], "what the table routes runs, and nothing else");
         runtime.exit("prj_1.rev_0.worker", Some(1), "boom");
-        agent.keep_house();
+        a_pass_runs(&agent, &runtime);
         assert_eq!(running(&runtime), ["rev_0"], "a crashed app waited for the build");
 
         end.send(()).unwrap();
         reported.recv_timeout(SOON).unwrap();
-        agent.keep_house();
+        a_pass_runs(&agent, &runtime);
         assert_eq!(running(&runtime), ["rev_0", "rev_2"], "the new app was stopped before it was routed");
         answer.send(()).unwrap();
         assert!(working.join().unwrap().is_ok());
@@ -181,7 +195,7 @@ fn a_rollback_to_a_revision_with_no_build_here_costs_no_visitor_an_answer() {
         // The preview's branch is deleted in the same breath, and nothing keeps it.
         *table.lock().unwrap() = routing("rev_0", None);
         soon("the rollback was never read while a build ran", || asked("rev_0") && routed(&agent, "rev_1"));
-        agent.keep_house();
+        a_pass_runs(&agent, &runtime);
         assert_eq!(running(&runtime), ["rev_1"], "production went down with a rollback, or a preview stayed");
         end.send(()).unwrap();
         assert!(working.join().unwrap().is_ok());
@@ -192,7 +206,7 @@ fn a_rollback_to_a_revision_with_no_build_here_costs_no_visitor_an_answer() {
     std::thread::scope(|scope| {
         let working = scope.spawn(|| agent.run_once());
         starts.recv_timeout(SOON).expect("rev_0 was never asked for");
-        agent.keep_house();
+        a_pass_runs(&agent, &runtime);
         assert!(routed(&agent, "rev_1"));
         assert_eq!(running(&runtime), ["rev_1"], "production went down while rev_0 was built");
         end.send(()).unwrap();
