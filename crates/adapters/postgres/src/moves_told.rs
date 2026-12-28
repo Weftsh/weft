@@ -5,7 +5,8 @@
 use weft_domain::{Move, MoveCause, MoveEvent, MoveId, SpreadPhase, Standing, Timestamp, without_nul};
 use weft_ports::{FailedApp, ServerStoreError, TellsOfMoves, Word};
 
-use super::{MoveRow, Tx, end_caught, end_unread, may_fail_over, read, switch_placement};
+use super::{MoveRow, Tx, end_caught, may_fail_over, read, switch_placement};
+use crate::failover_unread::{end_moves_of, end_spread_of};
 use crate::figures::land;
 use crate::pool::locked;
 use crate::servers::unavailable;
@@ -135,12 +136,13 @@ async fn failed_over(
         .execute(&mut **tx)
         .await
         .map_err(unavailable)?;
+    // First, as either may hold the very room the app is to land on. `told` undoes both where the app stays.
+    end_spread_of(tx, app, to).await?;
+    end_moves_of(tx, app, now, why).await?;
     let spread = crate::spreads::spread_there(tx, &app.project, app.environment, to).await?;
     if spread.is_some_and(|phase| phase != SpreadPhase::Serving) {
         return Ok(false);
     }
-    // First, as such a move may hold the very room the app is to land on. `told` undoes it where the app stays.
-    end_unread(tx, app, now, why).await?;
     if !may_fail_over(tx, app, to, memory_mb, cutoff).await? || !land(tx, app, to, memory_mb, now).await? {
         return Ok(false);
     }
