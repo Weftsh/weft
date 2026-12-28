@@ -9,6 +9,8 @@ use tracing::{Event, Level, Subscriber};
 use tracing_subscriber::layer::{Context, SubscriberExt as _};
 use tracing_subscriber::{Layer, Registry};
 
+/// One for the whole process. Under `cargo test` the tests share it with each other and with every scenario, so a test
+/// that says something names ports no other test names, below those agents give apps (`weft_domain::APP_PORTS`).
 static SAID: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 /// Has every thread heard, as `weft_testkit::heard_on_every_thread` does, and keeps what the agents warn of.
@@ -57,26 +59,26 @@ mod tests {
     }
 
     fn late() {
-        tracing::error!(target: "weft_agent::held", reason = "not on its PORT (23193) within 60s", "not run");
+        tracing::error!(target: "weft_agent::held", reason = "not on its PORT (10001) within 60s", "not run");
     }
 
     fn started() {
-        tracing::info!(target: "weft_agent::starting", port = 23_193, "started");
+        tracing::info!(target: "weft_agent::starting", port = 10_001, "started");
     }
 
     fn the_router_warns() {
-        tracing::warn!(target: "weft_router::callers", port = 23_193, "the router's");
+        tracing::warn!(target: "weft_router::callers", port = 10_001, "the router's");
     }
 
     #[test]
     fn keeps_what_an_agent_warns_of_on_any_thread_by_the_port_it_names() {
         heard();
-        let all: [fn(); 5] = [|| taken(23_193), || taken(23_194), started, the_router_warns, late];
+        let all: [fn(); 5] = [|| taken(10_001), || taken(10_002), started, the_router_warns, late];
         for each in all {
             std::thread::spawn(each).join().unwrap();
         }
         let said =
-            ["message=taken port=23193", "message=not run reason=\"not on its PORT (23193) within 60s\""];
-        assert_eq!(of_port("23193"), said);
+            ["message=taken port=10001", "message=not run reason=\"not on its PORT (10001) within 60s\""];
+        assert_eq!(of_port("10001"), said);
     }
 }
