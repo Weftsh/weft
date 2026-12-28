@@ -1,4 +1,4 @@
-use super::{CASES, RULES, files_of, mended, pinned, stems, untested, without_listed};
+use super::{CASES, RULES, counts_comments, files_of, mended, pinned, stems, untested, without_listed};
 
 fn names(list: &[&str]) -> Vec<String> {
     list.iter().map(|name| (*name).to_owned()).collect()
@@ -77,4 +77,82 @@ fn what_a_rule_leaves_out_for_good_is_not_looked_at() {
     assert!(whole.contains("- pattern: $A.activity.record($$$E)"), "an entry of another list stays: {whole}");
     let no_issue = "ignores:\n  # The audit trail itself.\n  - src/audit.rs\nrule:\n  kind: x\n";
     assert!(mended(no_issue, |_, _| panic!("nothing to look at")).unwrap().is_empty());
+}
+
+/// A rule in `language` with `line` in it, on its fourth line.
+fn rule_with(language: &str, line: &str) -> String {
+    format!("id: x\nlanguage: {language}\nrule:\n  {line}\n")
+}
+
+/// `first-page-of-a-cloud-list` refused a right lookup by id with a comment above its path (#1726), and in five other
+/// rules a comment beside the argument hid the mistake (#1737).
+#[test]
+fn a_place_that_counts_a_comment_is_refused() {
+    let rust = [
+        "nthChild: 1",
+        "has: { nthChild: 1 }",
+        "nthChild: { position: 1, reverse: true }",
+        // As `fails-after-the-write` had it: `/* last */` still hid the mistake.
+        "nthChild: { position: 1, reverse: true, ofRule: { not: { kind: line_comment } } }",
+        "nthChild: { position: 1, ofRule: { any: [{ kind: line_comment }, { kind: block_comment }] } }",
+        // No node is both, and not every comment says "last".
+        "nthChild: { position: 1, ofRule: { not: { all: [{ kind: line_comment }, { kind: block_comment }] } } }",
+        "nthChild: { position: 1, ofRule: { not: { any: [{ kind: line_comment }, { kind: block_comment }], regex: last } } }",
+        // What leaves them out stands beside the place, not in it.
+        "all: [{ nthChild: 1 }, { not: { any: [{ kind: line_comment }, { kind: block_comment }] } }]",
+        "\"nthChild\": 1",
+        // Over several lines: it is to be written on one.
+        "nthChild:\n    position: 1",
+        "nthChild: { position: 1,\n    ofRule: { not: { any: [{ kind: line_comment }, { kind: block_comment }] } } }",
+    ];
+    for line in rust {
+        for language in ["Rust", "rust"] {
+            let refused = counts_comments(&rule_with(language, line));
+            assert_eq!(refused.iter().map(|(at, _)| *at).collect::<Vec<_>>(), [4], "{language}: {line}");
+        }
+    }
+    for language in ["JavaScript", "TypeScript", "Python"] {
+        assert_eq!(counts_comments(&rule_with(language, "nthChild: 2")).len(), 1, "{language}");
+    }
+}
+
+#[test]
+fn a_place_counted_without_the_comments_passes() {
+    let passes = [
+        // `first-page-of-a-cloud-list` as it was mended, `let-go-port-python`, and `test-sleeps-a-fixed-time-javascript`.
+        (
+            "Rust",
+            "nthChild: { position: 1, ofRule: { not: { any: [{ kind: line_comment }, { kind: block_comment }] } } }",
+        ),
+        (
+            "Rust",
+            "has: { nthChild: { position: 1, ofRule: { not: { any: [{ kind: line_comment }, { kind: block_comment }] } } } }",
+        ),
+        ("Python", "nthChild: { position: 1, reverse: true, ofRule: { not: { kind: comment } } }"),
+        ("JavaScript", "nthChild: { position: 2, ofRule: { not: { kind: comment } } }"),
+        (
+            "Python",
+            "nthChild: { position: 1, ofRule: { regex: '[},]', not: { kind: comment } } } # not nthChild: 1",
+        ),
+        // The word in a comment or in what a rule says is no place.
+        ("Rust", "# nthChild: 1 counts a comment."),
+        ("Rust", "kind: arguments # nthChild: 1 counts a comment."),
+        ("Rust", "note: |\n    With nthChild: 1 a comment is a place.\n\n    So is it with nthChild: 2."),
+    ];
+    for (language, line) in passes {
+        assert_eq!(counts_comments(&rule_with(language, line)), [], "{language}: {line}");
+    }
+}
+
+#[test]
+fn a_refused_place_is_told_what_to_write_in_its_language() {
+    let told = |language, line| counts_comments(&rule_with(language, line)).remove(0).1;
+    assert_eq!(
+        told("Rust", "nthChild: 1"),
+        "nthChild: { position: 1, ofRule: { not: { any: [{ kind: line_comment }, { kind: block_comment }] } } }"
+    );
+    assert_eq!(
+        told("Python", "nthChild: 1"),
+        "nthChild: { position: 1, ofRule: { not: { kind: comment } } }"
+    );
 }

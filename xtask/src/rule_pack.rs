@@ -4,7 +4,8 @@
 //! JavaScript and Python file is read, with the rules of its own language: seconds for the whole tree, so it runs with
 //! the static checks, before each commit and in every run. What a macro is given is read as well (`rule_pack_macros.rs`),
 //! so no rule needs a branch of its own for `assert!(..)`. A rule's cases are tested in other everyday spellings too
-//! (`rule_pack_spellings.rs`). A file a rule leaves out under an issue (`# #1390` in its
+//! (`rule_pack_spellings.rs`), and a rule that finds something by its place (`nthChild`) counts that place without the
+//! comments. A file a rule leaves out under an issue (`# #1390` in its
 //! `ignores`) is read as well: once the rule finds nothing in it, it has to come off that list.
 
 use std::path::Path;
@@ -42,6 +43,7 @@ pub(crate) fn check(root: &Path, mode: Mode) -> Result {
         )
         .into());
     }
+    places(root)?;
     let Some(program) = program(root, mode)? else { return Ok(()) };
     quiet(root, &program, &["test", "--config", CONFIG, "--skip-snapshot-tests"]).map_err(|failed| {
         format!("a rule of the pack missed one of its cases, or found a case it should pass: {failed}")
@@ -237,6 +239,118 @@ fn quiet(root: &Path, program: &str, args: &[&str]) -> Result {
 /// The rules, of `rules`, with no `<rule>-test` among `cases`.
 fn untested(rules: &[String], cases: &[String]) -> Vec<String> {
     rules.iter().filter(|rule| !cases.contains(&format!("{rule}-test"))).cloned().collect()
+}
+
+/// Fails when a rule finds something by a place that counts the comments before it. It only reads the rules' text, so it
+/// needs no ast-grep.
+fn places(root: &Path) -> Result {
+    let mut wrong = Vec::new();
+    for rule in stems(&root.join(RULES))? {
+        let file = format!("{RULES}/{rule}.yml");
+        for (line, write) in counts_comments(&std::fs::read_to_string(root.join(&file))?) {
+            wrong.push(format!("  {file}:{line}: write `{write}`, with its own position"));
+        }
+    }
+    if wrong.is_empty() {
+        return Ok(());
+    }
+    Err(format!(
+        "ast-grep counts a comment as a place, so one beside an argument hides a mistake from these rules or turns a \
+         right line red. Leave the comments out, on one line:\n{}",
+        wrong.join("\n")
+    )
+    .into())
+}
+
+/// The lines of `rule`, a rule's whole text, with an `nthChild` that counts comments, or that does not end on its line,
+/// and what to write there in the rule's language.
+fn counts_comments(rule: &str) -> Vec<(usize, String)> {
+    let language = rule.lines().find_map(|line| line.strip_prefix("language:")).unwrap_or_default();
+    let rust = language.trim().eq_ignore_ascii_case("rust");
+    let kinds: &[&str] = if rust { &["line_comment", "block_comment"] } else { &["comment"] };
+    let not =
+        if rust { "{ any: [{ kind: line_comment }, { kind: block_comment }] }" } else { "{ kind: comment }" };
+    let (mut wrong, mut prose) = (Vec::new(), None);
+    for (line, number) in rule.lines().zip(1..) {
+        let indent = line.len() - line.trim_start().len();
+        if prose.is_some_and(|key| indent > key || line.trim().is_empty()) {
+            continue;
+        }
+        let said = without_comment(line);
+        prose =
+            [" |", " >", " |-", " >-"].iter().any(|opens| said.trim_end().ends_with(opens)).then_some(indent);
+        let mut places = said
+            .split("nthChild")
+            .skip(1)
+            .filter_map(|after| after.trim_start_matches(['"', '\'']).trim_start().strip_prefix(':'));
+        if places.any(|place| !leaves_out(place, kinds)) {
+            wrong.push((number, format!("nthChild: {{ position: 1, ofRule: {{ not: {not} }} }}")));
+        }
+    }
+    wrong
+}
+
+/// Whether `place`, what stands after `nthChild:`, has an `ofRule` whose `not` is each of `kinds` and asks no more of it.
+fn leaves_out(place: &str, kinds: &[&str]) -> bool {
+    let entry =
+        |yaml, key| entries(yaml).into_iter().find_map(|(said, value)| (said == key).then_some(value));
+    let Some(not) = entry(place, "ofRule").and_then(|of| entry(of, "not")) else { return false };
+    let left_out = match entries(not).as_slice() {
+        [("any", any)] => items(any).into_iter().map(entries).collect(),
+        only => vec![only.to_vec()],
+    };
+    kinds.iter().all(|kind| left_out.iter().any(|one| one.as_slice() == [("kind", *kind)]))
+}
+
+/// The keys of the YAML mapping `{ .. }` that `yaml` begins with, and their values.
+fn entries(yaml: &str) -> Vec<(&str, &str)> {
+    let pairs = items(yaml).into_iter().filter_map(|item| item.split_once(':'));
+    pairs.map(|(key, value)| (key.trim(), value.trim())).collect()
+}
+
+/// What stands between the commas of the `{ .. }` or `[ .. ]` that `yaml` begins with: nothing where it begins with
+/// neither, or does not end.
+fn items(yaml: &str) -> Vec<&str> {
+    let yaml = yaml.trim_start();
+    let (mut items, mut depth, mut from) = (Vec::new(), 0_usize, 1);
+    for (at, mark) in unquoted(yaml) {
+        match mark {
+            '{' | '[' => depth += 1,
+            '}' | ']' => depth = depth.saturating_sub(1),
+            ',' if depth == 1 => {
+                items.extend(yaml.get(from..at));
+                from = at + 1;
+            }
+            _ => {}
+        }
+        if depth == 0 {
+            items.extend(yaml.get(from..at));
+            return items;
+        }
+    }
+    Vec::new()
+}
+
+/// `line` of a YAML file without the comment at its end.
+fn without_comment(line: &str) -> &str {
+    let starts = |at: usize| line.get(..at).is_some_and(|before| before.is_empty() || before.ends_with(' '));
+    let comment = unquoted(line).into_iter().find(|(at, mark)| *mark == '#' && starts(*at));
+    comment.and_then(|(at, _)| line.get(..at)).unwrap_or(line)
+}
+
+/// The characters of `yaml` outside its quotes, and where each stands. The one in `GitHub's` opens none.
+fn unquoted(yaml: &str) -> Vec<(usize, char)> {
+    let (mut outside, mut quote, mut before) = (Vec::new(), None, ' ');
+    for (at, mark) in yaml.char_indices() {
+        match quote {
+            Some(open) if mark == open && (open == '\'' || before != '\\') => quote = None,
+            Some(_) => {}
+            None if matches!(mark, '"' | '\'') && !before.is_alphanumeric() => quote = Some(mark),
+            None => outside.push((at, mark)),
+        }
+        before = mark;
+    }
+    outside
 }
 
 /// The names of the YAML files in `dir`, without `.yml`, sorted.
