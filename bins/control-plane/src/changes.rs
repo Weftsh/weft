@@ -62,10 +62,15 @@ impl Default for Counters {
 
 impl Counters {
     fn subscribe(&self, team: &TeamId) -> watch::Receiver<u64> {
+        self.with(team, watch::Sender::subscribe)
+    }
+
+    /// `of` the team's counter.
+    fn with<T>(&self, team: &TeamId, of: impl FnOnce(&watch::Sender<u64>) -> T) -> T {
         let mut teams = self.teams.lock().unwrap_or_else(PoisonError::into_inner);
-        // Counters nobody waits on any more go, so the map holds only teams with a claim held.
-        teams.retain(|_, counter| counter.receiver_count() > 0);
-        teams.entry(team.clone()).or_insert_with(|| watch::channel(0).0).subscribe()
+        // Counters nobody waits on any more go, so the map holds only teams with a claim held or in line.
+        teams.retain(|_, counter| counter.receiver_count() > 0 || counter.sender_count() > 1);
+        of(teams.entry(team.clone()).or_insert_with(|| watch::channel(0).0))
     }
 
     fn heard(&self, heard: &Heard) {
@@ -213,6 +218,14 @@ impl Changes {
         Hold { team, place, closing, until: Instant::now() + at_most }
     }
 
+    /// Whether something of `team` changed since now, each time it is asked: what puts a claim that waits for its first
+    /// place before others (`claim_places.rs`). It is none of those that look again (`held`).
+    pub(crate) fn any_since_now(&self, team: &TeamId) -> impl Fn() -> bool + Send + Sync + 'static {
+        let counter = self.counters.with(team, watch::Sender::clone);
+        let then = *counter.borrow();
+        move || *counter.borrow() != then
+    }
+
     /// The counter of every team's changes, to wait on. Subscribe before reading what the wait is about.
     pub fn subscribe_all(&self) -> watch::Receiver<u64> {
         self.counters.everything.subscribe()
@@ -232,6 +245,13 @@ impl Changes {
     pub fn held(&self, team: &TeamId) -> usize {
         let teams = self.counters.teams.lock().unwrap_or_else(PoisonError::into_inner);
         teams.get(team).map_or(0, watch::Sender::receiver_count)
+    }
+
+    /// How many claims of `team`'s servers go before others here, once it changes, as they wait for a first place.
+    #[cfg(test)]
+    pub(crate) fn in_line(&self, team: &TeamId) -> usize {
+        let teams = self.counters.teams.lock().unwrap_or_else(PoisonError::into_inner);
+        teams.get(team).map_or(0, |counter| counter.sender_count() - 1)
     }
 
     /// Something of `team` changed (`None`: of anyone), and the store already has it: claims held here hear at

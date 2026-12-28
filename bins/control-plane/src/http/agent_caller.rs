@@ -13,6 +13,7 @@ use super::call_signature;
 use super::failure::Failure;
 use super::same;
 use super::server_key;
+use crate::claim_places::goes_first_with_news;
 use crate::state::{AppState, Stores};
 use weft_ports::{InstallAdmission, InstallKeyStore, OwnAdmission, ServerStore};
 
@@ -84,6 +85,7 @@ pub(super) async fn require_agent<S: Stores>(
     let Some(token) = bearer(request.headers()).map(str::to_owned) else { return refused() };
     let operators = state.agent_token.as_deref().is_some_and(|ours| same(token.as_bytes(), ours.as_bytes()));
     let (mut request, caller, called) = if operators {
+        goes_first_with_news(&state, request.uri().path(), &TeamId::first());
         (request, AgentCaller { team: TeamId::first(), server: None }, None)
     } else if let Some(called) = server_key::checked(&state, &token) {
         let (request, presented) =
@@ -91,6 +93,8 @@ pub(super) async fn require_agent<S: Stores>(
                 Ok(read) => read,
                 Err(refusal) => return refusal,
             };
+        // Its key alone says whose it is, so before anything is asked.
+        goes_first_with_news(&state, request.uri().path(), &called.key.team);
         let there = SIGNS_OF_ITS_SERVER.contains(&request.uri().path()).then(|| state.clock.now());
         if let Some(refusal) = admitted(&state, &called, presented.as_deref(), there).await {
             return refusal;

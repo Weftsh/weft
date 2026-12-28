@@ -9,6 +9,7 @@ use std::sync::Arc;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use crate::connections::InHand;
+use crate::door::{Door, News};
 
 tokio::task_local! {
     /// What all of `in_places` is asked in, or none in `without_a_place`.
@@ -20,8 +21,8 @@ tokio::task_local! {
 pub struct Places {
     /// Served in the order asked.
     free: Arc<Semaphore>,
-    /// The one turn there is at waiting for a place to begin something new.
-    begins: Arc<Semaphore>,
+    /// Where all that has had no place yet waits for the one turn there is at waiting for one.
+    door: Door,
     /// Other work's places, taken where one of those comes free first.
     beside: Option<Arc<Semaphore>>,
 }
@@ -30,7 +31,7 @@ impl Places {
     /// As many as `free` has.
     #[must_use]
     pub fn of(free: Arc<Semaphore>) -> Self {
-        Self { free, begins: Arc::new(Semaphore::new(1)), beside: None }
+        Self { free, door: Door::default(), beside: None }
     }
 
     /// The same places for work of another kind, one of which is in line for its first beside one of this kind: however
@@ -53,7 +54,7 @@ impl Places {
 
     /// Lets all who wait for one go on without, and whoever would.
     pub fn close(&self) {
-        self.begins.close();
+        self.door.close();
         self.free.close();
     }
 }
@@ -63,6 +64,8 @@ struct Share {
     places: Places,
     /// Whether it has had a place.
     begun: Cell<bool>,
+    /// What says that it has news while it waits for its first (`go_first_once`).
+    news: Cell<Option<News>>,
     /// Its connection between two statements, with the place of that.
     hand: Cell<Option<InHand>>,
     /// The place of its last transaction. Who has a transaction ends it without a word to these stores, so its place goes
@@ -97,7 +100,8 @@ impl Share {
 ///
 /// All that runs in the same `places` has no more connections at once than those, but for one given back after a
 /// transaction, whose last two pings nobody can wait for. Of all that has had no place yet one alone is in line, so what
-/// is begun waits behind one that is not, however many there are, or one of each kind (`Places::for_another_kind`). Once
+/// is begun waits behind one that is not, however many there are, or one of each kind (`Places::for_another_kind`). They
+/// are in line in the order they came, but for `go_first_once`. Once
 /// `places` are closed it asks without one, and so it does while it has a team's lock (`Locks`): whoever waits for that
 /// lock would else wait in line for a place too.
 pub async fn in_places<T>(places: &Places, work: impl Future<Output = T>) -> T {
@@ -106,8 +110,9 @@ pub async fn in_places<T>(places: &Places, work: impl Future<Output = T>) -> T {
         let_go();
         came_to
     };
-    let (places, begun) = (places.clone(), Cell::new(false));
-    let share = Share { places, begun, hand: Cell::new(None), left: Cell::new(None), locks: Arc::default() };
+    let (places, begun, news) = (places.clone(), Cell::new(false), Cell::new(None));
+    let share =
+        Share { places, begun, news, hand: Cell::new(None), left: Cell::new(None), locks: Arc::default() };
     SHARE.scope(Some(share), all).await
 }
 
@@ -116,6 +121,12 @@ pub async fn in_places<T>(places: &Places, work: impl Future<Output = T>) -> T {
 pub async fn without_a_place<T>(wait: impl Future<Output = T>) -> T {
     let_go();
     SHARE.scope(None, wait).await
+}
+
+/// Lets the `in_places` around this go past those that wait for their first place as it does, once `changed` says that
+/// something did. Of two that go one after another, one at most went past others. For before it asks anything.
+pub fn go_first_once(changed: impl Fn() -> bool + Send + Sync + 'static) {
+    of_the_share(|share| share.news.set(Some(Box::new(changed))));
 }
 
 /// `of` the share this is asked in, if it is in one.
@@ -169,13 +180,14 @@ pub(crate) fn leave(place: Option<OwnedSemaphorePermit>) {
 /// that is free.
 pub(crate) async fn next() -> Option<OwnedSemaphorePermit> {
     let of_it = |share: &Share| {
-        (!share.is_past()).then(|| (share.left.take(), share.begun.replace(true), share.places.clone()))
+        (!share.is_past())
+            .then(|| (share.left.take(), share.begun.replace(true), share.news.take(), share.places.clone()))
     };
-    let (left, begun, places) = of_the_share(of_it).flatten()?;
+    let (left, begun, news, places) = of_the_share(of_it).flatten()?;
     if left.is_some() {
         return left;
     }
-    let _next = if begun { None } else { Arc::clone(&places.begins).acquire_owned().await.ok() };
+    let _next = if begun { None } else { places.door.turn(news).await };
     places.next().await
 }
 
