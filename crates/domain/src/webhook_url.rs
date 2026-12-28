@@ -122,12 +122,12 @@ fn unseen(c: char) -> bool {
     c.is_whitespace() || c.is_control()
 }
 
-/// Whether one stands in the scheme, the host or the port. With an `@` anywhere it may be a password's, as in
-/// `port_refused`.
+/// Whether one stands in the scheme, the host or the port. With an `@` anywhere one in the host or port may be a
+/// password's, as in `port_refused`; the scheme is never part of one.
 fn unseen_before_the_path(text: &str) -> bool {
     let (scheme, rest) = text.split_once("://").unwrap_or(("", text));
     let authority = rest.split(['/', '?', '#']).next().unwrap_or(rest);
-    !text.contains('@') && scheme.chars().chain(authority.chars()).any(unseen)
+    scheme.chars().any(unseen) || (!text.contains('@') && authority.chars().any(unseen))
 }
 
 /// The refusal of a port, which speaks of one only where nothing can be a password: one that holds a `/`, `?` or `#` is
@@ -239,6 +239,7 @@ mod tests {
             ("https://hooks example.com/hook", UNSEEN),
             (" https://hooks.example.com/hook", UNSEEN),
             ("\u{a0}https://hooks.example.com/hook", UNSEEN),
+            ("\u{a0}https://hooks.example.com/hook?to=a@b.example", UNSEEN),
             ("https://hooks.example.com\n", UNSEEN),
             ("https://hooks.example.com:443\u{2028}/hook", UNSEEN),
             ("https://hooks\u{85}.example.com?a=b", UNSEEN),
