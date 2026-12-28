@@ -77,8 +77,7 @@ mod tests {
 
     #[test]
     fn this_trees_guide_and_suite_name_every_event_the_webhook_acts_on() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("the workspace");
-        assert_eq!(shape(root), Vec::<String>::new());
+        assert_eq!(shape(crate::own_tree::whole()), Vec::<String>::new());
     }
 
     /// The guide and the suite as they were: `invoice.paid` acted on, and in neither.

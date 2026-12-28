@@ -1,6 +1,7 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use super::*;
+use crate::own_tree::whole;
 use crate::test_programs::program;
 
 const SHOP: &str = r#"@shop
@@ -124,10 +125,6 @@ fn names_the_row_that_changed_and_every_row_when_anything_else_of_the_outline_di
     assert_eq!(after("    Examples:", "    @cheap\n    Examples:"), ["Sold tea for 3", "Sold cake for 5"]);
 }
 
-fn repo_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
-}
-
 /// The line of each scenario and of each row, as the parser finds them that `weft-features` runs these files with.
 /// It has a table's place and not its rows', which a comment or an empty line between them moves: those are counted in
 /// the table's own text.
@@ -194,11 +191,11 @@ fn finds_the_scenarios_the_runner_finds_however_they_are_written() {
 /// Held to the runner's own parser, never to what a file says: a change to one of them does not run this test.
 #[test]
 fn finds_every_scenario_there_is_in_specs_features() {
-    let files = crate::scan::repo_files(&repo_root()).unwrap();
+    let files = crate::scan::repo_files(whole()).unwrap();
     let files: Vec<&String> = files.iter().filter(|file| is_feature(file)).collect();
     assert!(!files.is_empty());
     for file in files {
-        let text = std::fs::read_to_string(repo_root().join(file)).unwrap();
+        let text = std::fs::read_to_string(whole().join(file)).unwrap();
         assert_eq!(lines_read(&text), as_the_runner_reads(&text), "{file}");
     }
 }
@@ -206,7 +203,7 @@ fn finds_every_scenario_there_is_in_specs_features() {
 /// The list as `weft-features` has it now, whose file runs this test when it changes (`READ_BY_TESTS`).
 #[test]
 fn reads_each_tag_a_script_carries_out_or_says_that_it_cannot() {
-    scripts(&repo_root()).unwrap();
+    scripts(whole()).unwrap();
 
     let list = |count: usize, entries: &str| {
         listed_scripts(&format!("/// Each tag.\nconst S: [(&str, &str); {count}] = [\n{entries}\n];\n"))

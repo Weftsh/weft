@@ -145,11 +145,11 @@ mod tests {
     /// What this names is there: the test, and the variable it reads.
     #[test]
     fn the_scenarios_test_has_the_name_and_reads_the_part_given_here() {
-        let features = Path::new(env!("CARGO_MANIFEST_DIR")).join("../crates/features/src");
-        let run = std::fs::read_to_string(features.join("lib.rs")).unwrap();
+        let run = std::fs::read_to_string(crate::own_tree::file("crates/features/src/lib.rs")).unwrap();
         let test = SCENARIOS_TEST.trim_start_matches("run::");
         assert!(run.contains(&format!("fn {test}()")) && run.contains(&format!("var({PART_VAR:?})")));
-        assert!(std::fs::read_to_string(features.join("part.rs")).unwrap().contains(HOW_MANY));
+        let part = std::fs::read_to_string(crate::own_tree::file("crates/features/src/part.rs")).unwrap();
+        assert!(part.contains(HOW_MANY));
     }
 
     #[test]

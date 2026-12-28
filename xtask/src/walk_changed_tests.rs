@@ -1,14 +1,13 @@
 //! The choice, by what the areas of this tree say they cover.
 
 use super::*;
+use crate::own_tree::whole;
 
-fn root() -> &'static Path {
-    Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap()
-}
-
+/// `Walk::of` reads the areas and `walked.sh`, all in `tools/`, whose changes run these tests, and the packages: a crate
+/// that is new, or that needs another one, changes `Cargo.lock`, which runs them too.
 fn choose(files: &[&str]) -> Choice {
     let files: Vec<String> = files.iter().map(|file| (*file).to_owned()).collect();
-    Walk::of(root()).unwrap().choose(&files)
+    Walk::of(whole()).unwrap().choose(&files)
 }
 
 fn areas(files: &[&str]) -> Vec<String> {
@@ -83,7 +82,7 @@ fn a_change_to_several_walks_each_and_says_for_which_files() {
 #[test]
 fn what_may_ship_and_no_area_covers_is_named_and_walks_the_core() {
     let compiled_in = "skills/weft/vercel-json-keys.json";
-    let mut walk = Walk::of(root()).unwrap();
+    let mut walk = Walk::of(whole()).unwrap();
     for area in &mut walk.areas {
         area.covers.retain(|path| path != compiled_in && !path.starts_with("web/"));
     }
@@ -119,7 +118,7 @@ fn an_area_that_was_removed_is_not_walked() {
 
 #[test]
 fn a_clone_with_nothing_to_compare_with_walks_every_area_and_says_why() {
-    let walk = Walk::of(root()).unwrap();
+    let walk = Walk::of(whole()).unwrap();
     let (areas, said) = walk.asked(None, "origin/main");
     assert_eq!(areas.len(), walk.areas.len());
     assert!(

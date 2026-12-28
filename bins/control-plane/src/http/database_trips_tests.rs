@@ -33,6 +33,8 @@ mod projects;
 mod read;
 #[path = "database_trips_relay_tests.rs"]
 mod relay;
+#[path = "database_trips_report_places_tests.rs"]
+mod report_places;
 #[path = "database_trips_routes_tests.rs"]
 mod routes;
 #[path = "database_trips_servers_tests.rs"]

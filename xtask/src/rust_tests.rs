@@ -302,10 +302,10 @@ mod tests {
     }
 
     /// What decides a call's trips is the control plane, the use cases and the Postgres adapter, in the workspace as it is.
+    /// A crate that is new, or that needs another one, changes `Cargo.lock`, and that runs this test.
     #[test]
     fn a_change_to_what_decides_a_calls_trips_runs_the_counts_that_start_a_postgres() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-        let packages = crate::metadata::workspace_packages(root).unwrap();
+        let packages = crate::metadata::workspace_packages(crate::own_tree::whole()).unwrap();
         for changed in ["bins/control-plane/src/state.rs", "crates/application/src/lib.rs"]
             .into_iter()
             .chain(["crates/adapters/postgres/src/lib.rs"])
@@ -318,7 +318,7 @@ mod tests {
     /// The module `TRIP_TESTS` names is one the control plane has: renamed there alone, it would be left out nowhere.
     #[test]
     fn the_control_planes_counts_are_in_the_module_left_out() {
-        let http = Path::new(env!("CARGO_MANIFEST_DIR")).join("../bins/control-plane/src/http/mod.rs");
+        let http = crate::own_tree::file("bins/control-plane/src/http/mod.rs");
         let module = postgres::TRIP_TESTS.trim_end_matches("::");
         assert!(std::fs::read_to_string(http).unwrap().contains(&format!("mod {module};")));
     }

@@ -95,9 +95,8 @@ fn refuses_what_it_does_not_run_and_says_who_does() {
     {
         assert_eq!(refused(args), USAGE);
     }
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
     let first = |file: &str| {
-        let text = std::fs::read_to_string(root.join("specs/features").join(file)).unwrap();
+        let text = std::fs::read_to_string(crate::own_tree::file(&format!("specs/features/{file}"))).unwrap();
         1 + text.lines().position(|line| line.trim().starts_with("Scenario:")).unwrap()
     };
     let here = format!("specs/features/replicas.feature:{}", first("replicas.feature"));
@@ -106,6 +105,7 @@ fn refuses_what_it_does_not_run_and_says_who_does() {
     let place = format!("deployments.feature:{}", first("dashboard/deployments.feature"));
     let said = refused(&["--scenario", &format!("specs/features/dashboard/{place}")]);
     assert!(said.ends_with("Playwright runs it, in a browser, with `--dashboard`"), "{said}");
-    let found = in_scenarios::named(root, &["--scenario", &place], true).unwrap();
+    // It reads the feature file it is told of, which `first` asked for by name.
+    let found = in_scenarios::named(crate::own_tree::whole(), &["--scenario", &place], true).unwrap();
     assert_eq!(found[0].0, format!("specs/features/dashboard/{place}"));
 }

@@ -1,7 +1,7 @@
 // What a variable's row says of it, apart from the page so a test can hold it: where it applies, and whether
 // production runs without it yet; and what setting one did. A deploy keeps the variables it was built with (the
 // agent writes them beside the build), so a variable changed since production's deploy is not what production runs
-// until the deploy a change starts is live (decision 0109).
+// until the deploy a change starts is live (decision 0109). And what an edit asks before it takes a value away.
 
 import type { EnvChanged, EnvVar, Project } from "@weft/sdk";
 
@@ -33,6 +33,23 @@ export function afterSet(changed: EnvChanged): string {
         : "It applies from the next deploy.";
   const removed = gone.length > 0 ? ` and removed it from ${places(gone)}` : "";
   return [`Set ${changed.name} for ${where}${removed}.`, then, ...kept].filter((part) => part !== undefined).join(" ");
+}
+
+/** The environment an edit takes the variable's value from: one it had, no longer ticked. An edit names one at the least,
+ * so there is never a second. */
+export function takenFrom(had: readonly string[], ticked: readonly string[]): string | undefined {
+  return had.find((environment) => !ticked.includes(environment));
+}
+
+/** What a person is asked before an edit takes `key`'s value away from `environment` of `project` (decision 0042). */
+export function takingAway(key: string, environment: string, project: string) {
+  const place = PLACES[environment] ?? environment;
+  const confirmLabel = `Remove ${key} from ${place}`;
+  return {
+    title: `${confirmLabel}?`,
+    consequence: `Saves your changes, removes the value ${key} has in ${place} of ${project}, and deploys again what runs there so it goes without it. This cannot be undone.`,
+    confirmLabel,
+  };
 }
 
 /** Where a variable applies, in one phrase: both is the usual case, and "only" marks the exception. */

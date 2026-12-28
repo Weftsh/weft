@@ -56,8 +56,8 @@ async fn keys_due(state: &AppState<Postgres>) -> FakeServers {
         };
         state.servers.connect(connection, None).await.unwrap().unwrap();
         let own = format!("ed25519:{id}");
-        state.servers.admit(&id, &team, 7, &own).await.unwrap();
-        state.servers.own_key_used(&id, &team, Some(&own)).await.unwrap();
+        state.servers.admit(&id, &team, 7, &own, None).await.unwrap();
+        state.servers.own_key_used(&id, &team, Some(&own), None).await.unwrap();
         let called = AgentReport::new("0.1.0", None);
         state.servers.seen(&id, &team, &called, Timestamp::from_millis(9)).await.unwrap();
     }

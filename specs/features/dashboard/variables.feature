@@ -7,8 +7,9 @@ Feature: The dashboard: a project's variables
   one unticked loses it. Values stay encrypted and are never revealed in the browser. Copy from another project on
   the same team previews names only. Export encrypted .env emails the ciphertext and shows the one-time key once, to
   an address confirmed 12 hours ago or longer (decision 0200). Both are used once in a project's life, so they stand
-  under the variables, seen without opening anything. Removing a variable cannot be undone, so it asks for
-  the variable's name to be typed, and a browser agent leaves it to a person (decision 0042).
+  under the variables, seen without opening anything. Removing a variable cannot be undone, nor can saving an edit
+  that takes its value away from production or from previews, so each asks for the variable's name to be typed, and a
+  browser agent leaves it to a person (decision 0042).
 
   Background:
     Given octocat is a member of the team
@@ -67,9 +68,66 @@ Feature: The dashboard: a project's variables
     Then I see the variable "API_URL" set for production and previews
     And the page does not show "https://api.example.com/v2"
     When I edit the variable "API_URL"
-    And I save the edit of "API_URL" with previews unticked and no new value
+    And I press Save changes on "API_URL" with "Previews" unticked
+    And I type "API_URL" and remove it from previews
     Then I see the variable "API_URL" set for "production" only
     And the API has "API_URL" on "vars-edit" for production only
+
+  Scenario: Unticking an environment in Edit asks before the value there is removed
+    Given the team has a project "vars-untick" with a variable "API_URL"
+    When I open the variables of "vars-untick" signed in as "octocat"
+    And I edit the variable "API_URL"
+    And I type the new value "https://api.example.com/v3" for "API_URL"
+    And I press Save changes on "API_URL" with "Production" unticked
+    Then I am asked whether to remove "API_URL" from production of "vars-untick"
+    And removing "API_URL" from production stays shut until the name is typed
+    And removing is marked for a person to confirm
+    And the page does not show "https://api.example.com/v3"
+    When I cancel
+    Then the edit of "API_URL" is as I left it, with "https://api.example.com/v3" for previews only
+    When I press Save changes on "API_URL" again
+    And I press Escape in the dialog
+    Then the edit of "API_URL" is as I left it, with "https://api.example.com/v3" for previews only
+    And no change of "vars-untick" was sent
+    And the API has "API_URL" on "vars-untick" for production and previews
+    When I press Save changes on "API_URL" again
+    And I type "API_URL" and remove it from production
+    Then the variable "API_URL" says "Previews only"
+    And the focus is on the button that edits "API_URL"
+    And one change of "vars-untick" was sent, for "preview" only, with the value "https://api.example.com/v3"
+    And the API has "API_URL" on "vars-untick" for previews only
+
+  Scenario: An edit that takes no value away is saved without a question
+    Given the team has a project "vars-keep" with a variable "API_URL" for production only
+    When I open the variables of "vars-keep" signed in as "octocat"
+    And I edit the variable "API_URL"
+    And I press Save changes on "API_URL" with "Production" unticked
+    Then I see "Choose where it applies: production, previews or both."
+    And no dialog is open
+    When I press Save changes on "API_URL" with "Production" ticked
+    Then the edit of "API_URL" is saved without a question
+    When I edit the variable "API_URL"
+    And I press Save changes on "API_URL" with "Previews" ticked
+    Then the edit of "API_URL" is saved without a question
+    And I see the variable "API_URL" set for production and previews
+    And the API has "API_URL" on "vars-keep" for production and previews
+
+  Scenario: Moving a value to previews asks too, says why it is refused, and fits the screen with a long name
+    Given the team has a project "vars-move" with a variable "THE_ADDRESS_OF_THE_PAYMENTS_SERVICE_WE_CALL_FOR_EVERY_ORDER_PLACED" for production only
+    When I open the variables of "vars-move" signed in as "octocat"
+    And the changes of "vars-move" are refused once, saying "production's value cannot be taken away now"
+    And I edit the variable "THE_ADDRESS_OF_THE_PAYMENTS_SERVICE_WE_CALL_FOR_EVERY_ORDER_PLACED"
+    And I tick "Previews", untick "Production" and press Save changes on "THE_ADDRESS_OF_THE_PAYMENTS_SERVICE_WE_CALL_FOR_EVERY_ORDER_PLACED"
+    Then the dialog holds its words and its buttons, on a phone and on a desktop
+    When I type "THE_ADDRESS_OF_THE_PAYMENTS_SERVICE_WE_CALL_FOR_EVERY_ORDER_PLACED" to remove it from production and am refused
+    Then the dialog says "production's value cannot be taken away now"
+    And the dialog holds its words and its buttons, on a phone and on a desktop
+    When I cancel
+    Then the edit of "THE_ADDRESS_OF_THE_PAYMENTS_SERVICE_WE_CALL_FOR_EVERY_ORDER_PLACED" is as I left it, with "" for previews only
+    When I press Save changes on "THE_ADDRESS_OF_THE_PAYMENTS_SERVICE_WE_CALL_FOR_EVERY_ORDER_PLACED" again
+    Then the dialog no longer says "production's value cannot be taken away now"
+    When I type "THE_ADDRESS_OF_THE_PAYMENTS_SERVICE_WE_CALL_FOR_EVERY_ORDER_PLACED" and remove it from production
+    Then the API has "THE_ADDRESS_OF_THE_PAYMENTS_SERVICE_WE_CALL_FOR_EVERY_ORDER_PLACED" on "vars-move" for previews only
 
   Scenario: Copy from another project previews overwrite flags and copies without showing values
     Given the team has a project "vars-src" with a variable "SHARED" valued "from-source"

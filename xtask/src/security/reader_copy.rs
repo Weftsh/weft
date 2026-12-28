@@ -62,8 +62,7 @@ mod tests {
 
     #[test]
     fn the_starter_quick_start_deploys_the_visitors_own_copy() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-        let text = fs::read_to_string(root.join(STARTER)).unwrap();
+        let text = fs::read_to_string(crate::own_tree::file(STARTER)).unwrap();
         assert_eq!(problems(STARTER, &text), Vec::<String>::new());
         let making: Vec<&str> = text.lines().filter(|line| line.contains("weft projects create")).collect();
         assert_eq!(making.len(), 3, "a project for each app: {making:?}");

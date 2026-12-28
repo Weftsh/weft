@@ -2,13 +2,10 @@ use std::time::Duration;
 
 use super::super::results::Ended;
 use super::*;
+use crate::own_tree::{file, whole};
 
 const SHUT: &str = "specs/features/shop.feature:21";
 const OPEN: &str = "specs/features/shop.feature:44";
-
-fn root() -> &'static Path {
-    Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap()
-}
 
 /// Runs of the scenarios as nextest 0.9.154 wrote them down, each with what it printed: nothing is a run that passed.
 fn ended(runs: &[&str], stopped: Option<Duration>, log: &str) -> Ended {
@@ -87,15 +84,16 @@ fn a_stop_before_any_run_came_to_its_end_is_no_pass() {
     }
 }
 
+/// `named` reads the feature file it is told of, here the one this asks for by name.
 #[test]
 fn takes_scenarios_by_their_place_and_refuses_one_that_is_not_there_or_that_others_run() {
-    let feature = std::fs::read_to_string(root().join("specs/features/replicas.feature")).unwrap();
+    let feature = std::fs::read_to_string(file("specs/features/replicas.feature")).unwrap();
     let line = 1 + feature.lines().position(|line| line.trim().starts_with("Scenario:")).unwrap();
     let place = format!("replicas.feature:{line}");
-    let whole = format!("specs/features/{place}");
-    let found = named(root(), &["--scenario", &place, "--scenario", &whole], false).unwrap();
-    assert_eq!(found.iter().map(|(place, _)| place.as_str()).collect::<Vec<_>>(), [&whole, &whole]);
-    let refused = |place: &str| named(root(), &["--scenario", place], false).unwrap_err().to_string();
+    let in_full = format!("specs/features/{place}");
+    let found = named(whole(), &["--scenario", &place, "--scenario", &in_full], false).unwrap();
+    assert_eq!(found.iter().map(|(place, _)| place.as_str()).collect::<Vec<_>>(), [&in_full, &in_full]);
+    let refused = |place: &str| named(whole(), &["--scenario", place], false).unwrap_err().to_string();
     assert!(refused("replicas.feature:1").contains("no scenario stands there"));
     assert!(refused("gone.feature:1").starts_with("specs/features/gone.feature: "));
     assert!(refused("replicas").contains("is no `<file>:<line>`"));
@@ -104,6 +102,6 @@ fn takes_scenarios_by_their_place_and_refuses_one_that_is_not_there_or_that_othe
 /// Another beginning there, and every failure would read as one of the run itself.
 #[test]
 fn finds_the_line_as_weft_features_prints_it() {
-    let printed = std::fs::read_to_string(root().join("crates/features/src/failed.rs")).unwrap();
+    let printed = std::fs::read_to_string(file("crates/features/src/failed.rs")).unwrap();
     assert!(printed.contains(&format!("const MARK: &str = {FAILED:?};")));
 }

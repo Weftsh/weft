@@ -1,18 +1,17 @@
 use super::*;
 use crate::changelog::repo::Repo;
+use crate::own_tree::{file, whole};
 use crate::web_tests::Suite;
 
 fn tests<C: FromIterator<Test>>(names: &[(&str, &str)]) -> C {
     names.iter().map(|(package, name)| ((*package).to_owned(), (*name).to_owned())).collect()
 }
 
-pub(super) fn root() -> &'static Path {
-    Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap()
-}
-
+/// What `args` are refused with here. What is read for that runs these tests when it changes (`READ_BY_TESTS`): the feature
+/// file a test names, the scripts' tests and what `web/` runs of them.
 pub(super) fn refused(args: &[&str]) -> String {
     let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
-    run(root(), &args).unwrap_err().to_string()
+    run(whole(), &args).unwrap_err().to_string()
 }
 
 #[test]
@@ -102,7 +101,7 @@ fn planned_after(name: &str, change: &dyn Fn(&Repo)) -> Wanted {
         repo.write(&format!("{dir}/src/lib.rs"), "#[test] fn there() {}");
     }
     let scripted = "crates/features/src/scripted.rs";
-    repo.write(scripted, &std::fs::read_to_string(root().join(scripted)).unwrap());
+    repo.write(scripted, &std::fs::read_to_string(file(scripted)).unwrap());
     repo.write("specs/features/there.feature", "Feature: A\n  Scenario: There\n    Given a shop\n");
     let page = "@browser\nFeature: B\n  Scenario: Page\n    Given a page\n";
     repo.write("specs/features/dashboard/there.feature", page);
@@ -130,7 +129,7 @@ fn planned_after(name: &str, change: &dyn Fn(&Repo)) -> Wanted {
 pub(super) fn with_script_tests(repo: &Repo) {
     for (folder, _) in Suite::ALL.map(Suite::at) {
         let manifest = format!("{folder}/package.json");
-        repo.write(&manifest, &std::fs::read_to_string(root().join(&manifest)).unwrap());
+        repo.write(&manifest, &std::fs::read_to_string(file(&manifest)).unwrap());
     }
     for file in ["tools/lib/there.sh", "tools/lib/there_test.sh", "tools/walk/browser.test.mjs"] {
         repo.write(file, "");
@@ -327,8 +326,8 @@ fn never_passes_for_want_of_results() {
 /// `tools/factory/brief.py` reads there what failed, and its own test reads the same file.
 #[test]
 fn says_what_failed_in_the_lines_the_factorys_brief_reads() {
-    let file = std::fs::read_to_string(root().join("tools/factory/shake_lines_test.txt")).unwrap();
-    let (red, quiet) = file.split_once("# Nothing did:\n").unwrap();
+    let lines = std::fs::read_to_string(file("tools/factory/shake_lines_test.txt")).unwrap();
+    let (red, quiet) = lines.split_once("# Nothing did:\n").unwrap();
     let [red, quiet] =
         [red, quiet].map(|part| part.lines().filter(|line| !line.starts_with('#')).collect::<Vec<_>>());
 
@@ -348,7 +347,7 @@ fn says_what_failed_in_the_lines_the_factorys_brief_reads() {
         in_a_browser::judge(&answer, LIMIT, &tests(&[(&format!("{place}:11"), "It opens")]))
     };
     // No folder can be made under a file.
-    let no_folder = root().join("Cargo.toml/run");
+    let no_folder = file("Cargo.toml").join("run");
     let all = [
         said(Of::Tests, "weft-toy", "tests::bad", (6, 6), true),
         said(Of::Scenarios, "specs/features/toy.feature:49", "It waits, until it is built", (9, 10), false),
@@ -360,7 +359,7 @@ fn says_what_failed_in_the_lines_the_factorys_brief_reads() {
         script("tools/lib/x_test.sh", (6, 6), true),
         script("tools/factory/x_test.py", (1, 10), false),
         script("tools/walk/x.test.mjs", (2, 10), false),
-        in_scripts::all(root(), &["tools/lib/off_test.sh".to_owned()], &no_folder, &|_, _| false),
+        in_scripts::all(whole(), &["tools/lib/off_test.sh".to_owned()], &no_folder, &|_, _| false),
         script("tools/lib/x_test.sh", (0, 10), false),
         script("tools/lib/x_test.sh", (0, 0), true),
     ];
