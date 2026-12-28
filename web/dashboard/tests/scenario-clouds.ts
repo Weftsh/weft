@@ -22,10 +22,20 @@ export function removes(server: string): void {
   removed.add(server);
 }
 
-/** Disconnects every cloud account the team has, and removes the servers in it. */
+// The servers whose cloud never said whether it made them. For ten minutes Weft removes none of those, nor disconnects
+// their account (`NotSaidYet`).
+const unanswered = new Set<string>();
+
+/** Says that the answer to making `server` was lost: it and its account end with the scenario's control plane. */
+export function unsaid(server: string): void {
+  unanswered.add(server);
+}
+
+/** Disconnects every cloud account the team has, and removes the servers in it, but where one is `unsaid`. */
 export async function clearClouds(call: Call): Promise<void> {
   const clouds = (await call("GET", "/v1/clouds")) as { provider: string; servers: string[] }[];
   for (const { provider, servers } of clouds) {
+    if (servers.some((id) => unanswered.has(id))) continue;
     for (const id of servers) {
       removes(id);
       await call("DELETE", `/v1/servers/${id}`);

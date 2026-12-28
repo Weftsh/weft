@@ -5,7 +5,7 @@
 // Covers: bins/control-plane/src/{cloud,autoscaler} bins/cli/src/clouds
 // Covers: web/dashboard/src/{clouds,cloud-words,connect-cloud,size-picker,size-words} web/sdk/src/clouds.ts
 // Covers: crates/adapters/cloud crates/adapters/postgres/src/clouds tools/e2e/cloud.mjs
-import { area, check, CP, done, equal, includes, lacks, notHere, step, until, weft, write } from "../lib.mjs";
+import { area, ask, check, CP, done, equal, includes, lacks, notHere, quietly, step, until, weft, write } from "../lib.mjs";
 import { close, person, settled, shot, sideways, signIn, words } from "../browser.mjs";
 import { reveal } from "../forms.mjs";
 import { newcomer } from "../team.mjs";
@@ -66,6 +66,50 @@ await step("destroyed servers go, once, and the account can then be disconnected
   await uma.weft("clouds disconnect hetzner", { code: 5 });
   await uma.weft("activity", { code: 0 });
 });
+const onServers = async (login) => {
+  const page = await person();
+  await signIn(page, login);
+  await page.goto(`${CP}/servers/`);
+  await settled(page);
+  return page;
+};
+/** Connects Hetzner in fsn1 with `token` in the form, which it answers. */
+const connects = async (page, token) => {
+  await reveal(page, "Add a server");
+  await page.getByText("Servers Weft makes in your cloud", { exact: true }).click();
+  const form = page.getByRole("form", { name: "Connect a cloud account" });
+  await form.getByRole("textbox", { name: "Region" }).fill("fsn1");
+  await form.getByLabel("API token").first().fill(token);
+  await form.getByRole("button", { name: "Connect the account" }).click();
+  return form;
+};
+await step("while a server's machine may still be made, another account's token waits, in the CLI and in the form, and nobody is offered to leave it", async () => {
+  const wes = await newcomer("cl-wes");
+  await wes.weft("clouds connect hetzner --region fsn1 --max-servers 2", { env: { HCLOUD_TOKEN: "walk-hetzner-lost" }, code: 0 });
+  await wes.weft("clouds scaling hetzner off", { code: 0 });
+  const asked = (at, options = {}) => quietly(() => ask(`http://127.0.0.1:4702${at}`, { headers: { authorization: "Bearer walk-hetzner-lost", "content-type": "application/json" }, ...options }));
+  await asked("/stand-in/next", { method: "POST", body: JSON.stringify({ create: "lost" }) });
+  check((await wes.weft("servers create hetzner")).code !== 0, "a create whose answer was lost went well");
+  // Removed there, so that no token's list has it.
+  for (const s of (await asked("/v1/servers")).json().servers) await asked(`/v1/servers/${s.id}`, { method: "DELETE" });
+  const other = { HCLOUD_TOKEN: "walk-hetzner-other" };
+  const said = (await wes.weft("clouds connect hetzner --region fsn1 --max-servers 2", { env: other, code: 6 })).all;
+  includes(said, /has not said yet whether it made srv_\w+: try again in \d+ min/);
+  lacks(said, "--leave-servers", "the refusal");
+  const page = await onServers("cl-wes");
+  const form = await connects(page, other.HCLOUD_TOKEN);
+  await form.getByRole("alert").first().waitFor();
+  await settled(page);
+  includes((await form.getByRole("alert").first().innerText()), "try again in");
+  equal(await page.getByRole("button", { name: /^Connect all the same/ }).count(), 0, "buttons that offer to leave it");
+  for (const width of [1280, 375]) {
+    await page.setViewportSize({ width, height: 900 });
+    await settled(page);
+    equal(await sideways(page), 0, `pixels it scrolls sideways at ${width}`);
+    await shot(page, `clouds-waits-${width}`);
+  }
+  await page.context().close();
+}, { guarded: true });
 await step("connected again with a token that sees none of the servers Weft made, an account is refused, in the CLI and in the form, until a person says to leave them", async () => {
   const vic = await newcomer("cl-vic");
   await vic.weft("clouds connect hetzner --region fsn1 --max-servers 1", { env: { HCLOUD_TOKEN: "walk-hetzner-first" }, code: 0 });
@@ -74,21 +118,13 @@ await step("connected again with a token that sees none of the servers Weft made
   if ((await vic.weft("servers create hetzner")).code !== 0) includes((await vic.weft("servers list", { code: 0 })).out, "srv_");
   const other = { HCLOUD_TOKEN: "walk-hetzner-second" };
   includes((await vic.weft("clouds connect hetzner --region fsn1 --max-servers 1", { env: other, code: 6 })).all, "--leave-servers");
-  const page = await person();
-  await signIn(page, "cl-vic");
-  await page.goto(`${CP}/servers/`);
-  await settled(page);
+  const page = await onServers("cl-vic");
   for (const width of [1280, 375]) {
     await page.setViewportSize({ width, height: 900 });
     await shot(page, `clouds-servers-${width}`);
   }
   await page.setViewportSize({ width: 1280, height: 900 });
-  await reveal(page, "Add a server");
-  await page.getByText("Servers Weft makes in your cloud", { exact: true }).click();
-  const form = page.getByRole("form", { name: "Connect a cloud account" });
-  await form.getByRole("textbox", { name: "Region" }).fill("fsn1");
-  await form.getByLabel("API token").first().fill(other.HCLOUD_TOKEN);
-  await form.getByRole("button", { name: "Connect the account" }).click();
+  const form = await connects(page, other.HCLOUD_TOKEN);
   await page.getByRole("button", { name: /^Connect all the same/ }).waitFor();
   write(`the form says: ${(await form.getByRole("alert").first().innerText()).trim()}`);
   for (const width of [1280, 375]) {

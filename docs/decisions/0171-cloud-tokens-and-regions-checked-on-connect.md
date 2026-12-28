@@ -48,7 +48,8 @@ provider's token be, and how does Weft catch a region the provider does not have
   (#1703): a server asked for less than ten minutes ago whose answer was lost, and which neither token sees, may still be
   made in the old account. It was taken for gone, and then billed there with its place freed. The new token is now refused
   until the provider can be asked, with the minutes that takes, as removing that server is. Which account a token is of
-  cannot be told, so a new token of the same account waits as well. `--leave-servers` does not wait.
+  cannot be told, so a new token of the same account waits as well. `--leave-servers` does not wait. The form offers
+  nothing beside that wait (#1744): only the refusal that names `--leave-servers` has the button.
 - **The scenarios name real regions.** The features' cloud in memory offers each provider's own region names for
   that provider's size (`FakeCloud::offering`), so a scenario reads `hetzner --region fsn1` as a person would type it.
 

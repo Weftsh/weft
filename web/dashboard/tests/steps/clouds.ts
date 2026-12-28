@@ -23,13 +23,14 @@ interface Cloud {
 }
 
 // A token the stand-in takes, fresh each run; one that starts with `bad-` it refuses.
-let token = "";
+export let token = "";
 let newServer = "";
 
 const clouds = async (request: APIRequestContext) => (await asOperator(request, "GET", "/v1/clouds")) as Cloud[];
-const hetzner = async (request: APIRequestContext) => (await clouds(request)).find((c) => c.provider === "hetzner");
+export const hetzner = async (request: APIRequestContext) =>
+  (await clouds(request)).find((c) => c.provider === "hetzner");
 
-async function connectAs(request: APIRequestContext, region: string): Promise<void> {
+export async function connectAs(request: APIRequestContext, region: string): Promise<void> {
   token = randomBytes(16).toString("hex");
   await asOperator(request, "POST", "/v1/clouds", { provider: "hetzner", region, max_servers: "2", token });
   // Its autoscaler off, as the scenarios find it. A pass between the two calls adds no server: `noClouds` sees to that.
@@ -75,7 +76,7 @@ Given("the team has a DigitalOcean account in {string} too", async ({ request },
   await connectDigitalOcean(request, region);
 });
 
-const cloudForm = (page: Page) => page.getByRole("form", { name: "Connect a cloud account" });
+export const cloudForm = (page: Page) => page.getByRole("form", { name: "Connect a cloud account" });
 
 async function choose(page: Page, provider: string) {
   if (!(await cloudForm(page).isVisible())) {

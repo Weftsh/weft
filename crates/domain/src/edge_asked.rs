@@ -160,19 +160,25 @@ impl EdgeAsked {
     /// which Weft goes on looking for (`looks_on`) or not, its account being disconnected.
     pub fn still_there(&self, said: &dyn Display, looks_on: bool) -> (String, String) {
         let cloud = self.cloud.as_str();
-        let what = self.made.as_ref().map_or_else(
-            || format!("{cloud} may hold an address Weft asked for and does not use, named {}", self.label),
-            |(_, address)| format!("{cloud} still holds {address}, made for an edge that did not come on"),
-        );
-        let next = if looks_on {
-            "Weft tries again every half minute; if it cannot, delete the address"
-        } else {
-            "Weft holds that account's token no more: if the address is there, delete it"
+        let next = match (looks_on, self.nameless()) {
+            (true, None) => {
+                format!(
+                    "Weft tries again every half minute; if it cannot, delete the address in {cloud}'s console"
+                )
+            }
+            (true, Some(one)) => {
+                format!(
+                    "Weft tries again every half minute; if it cannot, look in {cloud}'s console for {one}"
+                )
+            }
+            (false, None) => format!(
+                "Weft holds that account's token no more: if the address is there, delete it in {cloud}'s console"
+            ),
+            (false, Some(one)) => {
+                format!("Weft holds that account's token no more: look in {cloud}'s console for {one}")
+            }
         };
-        (
-            what,
-            format!("{cloud} bills it until it is given back, and says: {said}. {next} in {cloud}'s console"),
-        )
+        (self.left_over(), format!("{cloud} bills it until it is given back, and says: {said}. {next}"))
     }
 
     /// The words for an address that may be in another account than the one Weft looked in (`maybe_elsewhere`), where any
@@ -184,13 +190,33 @@ impl EdgeAsked {
         } else {
             format!("{cloud} names none, and in the account Weft looked in {} may be it", any_of(seen))
         };
+        let look = self.nameless().map_or_else(
+            || format!("look for it in both, and delete it in {cloud}'s console"),
+            |one| format!("look in both, in {cloud}'s console, for {one}"),
+        );
         (
-            self.still_there(&found, false).0,
+            self.left_over(),
             format!(
                 "{cloud} did not answer when Weft asked for it, and bills it if it was made. {found}, but that may be \
-                 another account than the one Weft asked: look for it in both, and delete it in {cloud}'s console"
+                 another account than the one Weft asked: {look}"
             ),
         )
+    }
+
+    /// What may be left over, by its address or its name: a name only where the provider keeps one to look for.
+    fn left_over(&self) -> String {
+        let cloud = self.cloud.as_str();
+        if let Some((_, address)) = &self.made {
+            return format!("{cloud} still holds {address}, made for an edge that did not come on");
+        }
+        let may = format!("{cloud} may hold an address Weft asked for and does not use");
+        if self.nameless().is_some() { may } else { format!("{may}, named {}", self.label) }
+    }
+
+    /// What a person is to look for, and do with it, where neither an address nor a name says which it is.
+    fn nameless(&self) -> Option<&'static str> {
+        (self.made.is_none() && !self.cloud.names_addresses())
+            .then_some("a Reserved IP attached to no server, and delete it if it is not yours")
     }
 
     /// The words for `addresses` made in the account since Weft asked for one, any of which may be it.
@@ -266,5 +292,53 @@ mod tests {
         assert!(
             !made.overdue(made.at.plus(RECORDED_WITHIN)) && made.overdue(made.at.plus(RESERVATION_SETTLES))
         );
+    }
+
+    /// A person was sent to look for a name that DigitalOcean keeps on no address.
+    #[test]
+    fn sends_nobody_to_look_for_a_name_that_no_address_has() {
+        let seen: Vec<IpAddr> = vec!["203.0.113.2".parse().unwrap(), "203.0.113.3".parse().unwrap()];
+        for cloud in CloudKind::ALL {
+            let asked = EdgeAsked { cloud, ..asked() };
+            let kind = cloud.as_str();
+            let may = format!("{kind} may hold an address Weft asked for and does not use");
+            let bills = format!("{kind} bills it until it is given back, and says: nothing");
+            let tries = "Weft tries again every half minute; if it cannot";
+            let left = "Weft holds that account's token no more";
+            let lost = format!("{kind} did not answer when Weft asked for it, and bills it if it was made");
+            let none = "Weft finds no such address in the account it looked in";
+            let some = format!(
+                "{kind} names none, and in the account Weft looked in 203.0.113.2 or 203.0.113.3 may be it"
+            );
+            let other = "but that may be another account than the one Weft asked";
+            let (title, [on, off, two]) = if cloud.names_addresses() {
+                (
+                    format!("{may}, named weft-edge-a"),
+                    [
+                        format!("{tries}, delete the address in {kind}'s console"),
+                        format!("{left}: if the address is there, delete it in {kind}'s console"),
+                        format!("look for it in both, and delete it in {kind}'s console"),
+                    ],
+                )
+            } else {
+                let look = "for a Reserved IP attached to no server, and delete it if it is not yours";
+                (
+                    may,
+                    [
+                        format!("{tries}, look in {kind}'s console {look}"),
+                        format!("{left}: look in {kind}'s console {look}"),
+                        format!("look in both, in {kind}'s console, {look}"),
+                    ],
+                )
+            };
+            for (said, text) in [
+                (asked.still_there(&"nothing", true), format!("{bills}. {on}")),
+                (asked.still_there(&"nothing", false), format!("{bills}. {off}")),
+                (asked.elsewhere(&[]), format!("{lost}. {none}, {other}: {two}")),
+                (asked.elsewhere(&seen), format!("{lost}. {some}, {other}: {two}")),
+            ] {
+                assert_eq!(said, (title.clone(), text));
+            }
+        }
     }
 }

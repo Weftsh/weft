@@ -1,7 +1,5 @@
 //! Each line of the rule, in its order. shop runs on srv_1 with 512 MB, and its next deploy needs 2048.
 
-use proptest::prelude::*;
-
 use super::*;
 use crate::ids::{MoveId, ProjectId, RevisionId};
 use crate::moves::MovePhase;
@@ -9,7 +7,9 @@ use crate::server::AgentReport;
 use crate::spreads::SpreadPhase;
 use crate::{Arch, MemoryFigure, Revision, RevisionStatus, ServerLabel, only_build_here, points_by_address};
 
+mod memory_moves_any_world_tests;
 mod memory_moves_new_server_tests;
+mod memory_moves_older_agents_tests;
 
 const NOW: Timestamp = Timestamp::from_millis(10_000_000);
 
@@ -335,6 +335,8 @@ fn says_the_earliest_reason_that_a_server_with_room_is_passed_by_for() {
         let Some((next, _)) = lines.get(at + 1) else { continue };
         two.clone().with(|w| change(w, "srv_3")).with(|w| next(w, "srv_2")).stays(why(vec![id("srv_3")]));
         let one = roomy().with(|w| change(w, "srv_2")).with(|w| next(w, "srv_2"));
+        // An update alone would not help an older one of another processor, so it counts for that.
+        let why = if at == 1 { lines[2].1 } else { *why };
         one.stays(why(vec![id("srv_2")]));
     }
 }
@@ -353,48 +355,4 @@ fn names_the_most_room_on_another_server_that_takes_it_if_there_is_one() {
     roomy()
         .with(|w| w.server("srv_2").labels = ServerLabel::parse_set("preview").unwrap())
         .stays(Stays::NoOtherServer);
-}
-
-prop_compose! {
-    /// srv_1 to srv_5 as anything may have left them, with moves of others, spreads and moves that were cancelled.
-    fn any_world()(
-        servers in prop::collection::vec((1024..6144_u64, 0..8_u8, 0..8_u8, 0..4_u8), 4),
-        others in prop::collection::vec((1..6_u8, 128..1024_u64), 0..4),
-        moves in prop::collection::vec((1..6_u8, 1..6_u8, 0..7_usize), 0..3),
-        spreads in prop::collection::vec((prop::sample::select(vec!["shop", "blog"]), 2..6_u8), 0..3),
-        cancelled in prop::collection::vec(2..6_u8, 0..3),
-    ) -> World {
-        let name = |n: u8| format!("srv_{n}");
-        let mut world = world(&[]);
-        for (n, (memory_mb, standing, seen, agent)) in (2..).zip(servers) {
-            let mut one = server(&name(n), memory_mb);
-            one.standing = if standing == 0 { Standing::Draining } else { Standing::Active };
-            one.last_seen = if seen == 0 { Timestamp::from_millis(0) } else { NOW };
-            one.takes_memory = agent > 0;
-            world.servers.push(one);
-        }
-        world.others = others.iter().map(|(n, mb)| placed("blog", &name(*n), *mb)).collect();
-        for (from, to, phase) in moves {
-            world.moves.push(a_move("docs", (&name(from), &name(to)), MovePhase::ALL[phase], 0));
-        }
-        world.spreads = spreads.iter().map(|(app, n)| spread(app, &name(*n))).collect();
-        cancelled.iter().for_each(|n| world.cancels(&name(*n), 5));
-        world
-    }
-}
-
-proptest! {
-    #[test]
-    fn a_server_it_names_has_the_figure_free_and_may_take_it(world in any_world()) {
-        let MemoryMove::To { server, memory_mb } = world.asked(|s| s.decide()) else { return Ok(()) };
-        let there = world.servers.iter().find(|s| s.id == server).unwrap();
-        prop_assert!(server != id("srv_1") && there.standing == Standing::Active && there.last_seen == NOW);
-        prop_assert!(there.takes_memory && !busy(&server, &world.moves));
-        prop_assert!(!world.cancelled.iter().any(|m| m.to == server));
-        let placed = world.others.iter().filter(|p| p.server == server).map(|p| p.memory_mb);
-        let booked = world.moves.iter().filter(|m| m.to == server && m.phase.holds_room()).map(|m| m.memory_mb);
-        let spread = world.spreads.iter().filter(|s| s.server == server).map(|s| s.memory_mb);
-        let held: u64 = placed.chain(booked).chain(spread).sum();
-        prop_assert!(memory_mb == 2048 && there.memory_mb.unwrap() >= held + memory_mb);
-    }
 }

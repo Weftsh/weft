@@ -75,7 +75,8 @@ pub enum Stays {
         server: ServerId,
         why: Option<String>,
     },
-    /// The agents of these, which have room, do not take figures.
+    /// These, which have room, would do once their agents are updated: that those do not take figures is all that is in
+    /// the way.
     OlderAgents(Vec<ServerId>),
     /// These, which have room, are known to have another kind of processor than its server.
     OtherProcessor(Vec<ServerId>),
@@ -208,7 +209,7 @@ impl ShortOfMemory<'_> {
             ids.sort();
             Some(ids).filter(|ids| !ids.is_empty())
         };
-        if let Some(ids) = those(&|c| !c.takes_memory) {
+        if let Some(ids) = those(&|c| !c.takes_memory && self.may_hold(&c.id)) {
             return Err(Stays::OlderAgents(ids));
         }
         if let Some(ids) = those(&|c| self.differs(&c.id)) {
@@ -239,7 +240,12 @@ impl ShortOfMemory<'_> {
     /// Whether the app may go to this server, which has room, once no other move is under way there.
     fn would_do(&self, server: &ServerCapacity) -> bool {
         let cancelled = self.cancelled.iter().any(|m| m.to == server.id);
-        !cancelled && server.takes_memory && !self.differs(&server.id) && !self.spread_on(&server.id)
+        !cancelled && server.takes_memory && self.may_hold(&server.id)
+    }
+
+    /// Whether nothing about `server` that an update of its agent leaves as it is keeps the app away.
+    fn may_hold(&self, server: &ServerId) -> bool {
+        !self.differs(server) && !self.spread_on(server)
     }
 
     /// Whether what runs now, which starts there first, may not run on `server`.
