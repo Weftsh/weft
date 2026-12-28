@@ -7,7 +7,7 @@ use weft_domain::{
 use weft_ports::{CloudStore, CloudStoreError, Disconnected, LimitSet, Reserved};
 
 use crate::server_cap::one_more;
-use crate::{PgStores, corrupt, millis, readable, timestamp};
+use crate::{PgStores, clouds_told, corrupt, millis, readable, timestamp};
 
 #[path = "clouds_of_teams.rs"]
 mod of_teams;
@@ -383,12 +383,6 @@ impl CloudStore for PgStores {
     }
 
     async fn forget(&self, team_id: &TeamId, server: &ServerId) -> Result<bool, CloudStoreError> {
-        let gone = sqlx::query("DELETE FROM cloud_servers WHERE id = $1 AND team = $2")
-            .bind(server.as_str())
-            .bind(team_id.as_str())
-            .execute(&self.pool)
-            .await
-            .map_err(unavailable)?;
-        Ok(gone.rows_affected() > 0)
+        clouds_told::forgotten(&self.pool, team_id, server, false).await
     }
 }

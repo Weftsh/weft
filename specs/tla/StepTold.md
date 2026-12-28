@@ -74,6 +74,18 @@ address is `EdgeAddress`'s, and what a look goes by `EdgeLooks`'s. The same two 
 `of_two_callers_at_once_one_alone_changes_the_edge_and_tells` and
 `leaves_the_edge_as_it_was_when_the_word_cannot_be_written` in `weft_testkit::tells_of_edges_contract`.
 
+A server in a team's cloud account that is recorded, freed or forgotten is such a step too (`TellsOfClouds` in
+`crates/ports/src/tells_of_clouds.rs`), each with one entry and judged against the row the store holds: `created_telling`
+goes from a row with no machine to its machine, `freed_telling` from a row with no machine to none, and `forget_telling`
+from any row to none. None makes a row, so none comes back. Which entry a server gets and when is `ServerTold`'s, whose
+"changed something" these are. The same two versions are held off by `a_server_made_has_its_entry_right_after_it`,
+`a_server_freed_or_forgotten_has_its_entry_right_after_it`,
+`a_server_stays_as_it_was_when_the_word_cannot_be_written`, `a_place_stays_kept_when_the_word_cannot_be_written`,
+`a_server_with_no_place_or_a_machine_is_not_made_again`, `a_server_that_may_not_be_freed_tells_nobody`,
+`a_server_that_is_not_forgotten_tells_nobody`,
+`of_two_callers_at_once_one_alone_changes_the_server_and_tells` and
+`of_one_that_records_and_one_that_frees_at_once_one_alone_tells` in `weft_testkit::tells_of_clouds_contract`.
+
 What it does not claim: when a step is due and what its entry says, which are its caller's, and what a move's steps are,
 which is `Moves`'s, or a spread's, which is `Spreads`'s. A thing never comes back to a place it left, as a move does not;
 a server that goes offline again is `ServerOffline`'s. An entry no store can ever write is not modelled: it would hold its

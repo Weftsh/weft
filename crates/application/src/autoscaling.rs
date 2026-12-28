@@ -14,10 +14,10 @@ use weft_domain::{
     Scaling, ScalingMode, ScalingPolicy, ServerCap, TeamId,
 };
 use weft_ports::{
-    ActivityStore, ActivityStoreError, AlertStore, Clock, CloudStore, ComputeProvider, DeploymentStore,
+    ActivityStore, ActivityStoreError, AlertStore, Clock, ComputeProvider, DeploymentStore,
     DeploymentStoreError, DomainStore, DomainStoreError, EdgeStore, Ids, JobQueue, JobQueueError, Machine,
     MetricStore, MetricStoreError, ProjectStore, ProjectStoreError, Sealer, ServerStore, ServerStoreError,
-    SpreadStore, TellsOfMoves, TellsOfServers,
+    SpreadStore, TellsOfClouds, TellsOfMoves, TellsOfServers,
 };
 
 use crate::autoscale_moves::Did;
@@ -99,7 +99,7 @@ pub struct Autoscaling<'a, Sv, Cl, Q, A, Pr, D, Me, Dp, X: ?Sized, I: ?Sized, C:
 impl<Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C> Autoscaling<'_, Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C>
 where
     Sv: ServerStore + SpreadStore + EdgeStore + TellsOfMoves<A> + TellsOfServers<A>,
-    Cl: CloudStore,
+    Cl: TellsOfClouds<A>,
     Q: JobQueue,
     A: ActivityStore + AlertStore,
     Pr: ProjectStore,
