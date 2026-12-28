@@ -3,7 +3,7 @@
 //! activity log of one store. It looks in the log right after the step, with no call in between: nothing may be left to
 //! its caller.
 
-use weft_domain::{Move, MoveEvent, MoveId, MovePhase, Placement, ServerId, Timestamp};
+use weft_domain::{Move, MoveCause, MoveEvent, MoveId, MovePhase, Placement, ServerId, Timestamp};
 use weft_ports::{
     ActivityStore, AlertStore, FailedApp, MoveStore, ServerStore, ServerStoreError, TellsOfMoves, Word,
 };
@@ -12,6 +12,10 @@ use super::move_store::booking;
 use super::server_store::{ours, server};
 use super::tells_of_servers::{confirmed, entry, mailed_by, said, unwritable, word};
 use crate::{HOSTILE, HOSTILE_KEPT, all_at_once};
+
+#[path = "tells_of_moves_cancel.rs"]
+mod cancel;
+pub use cancel::*;
 
 fn at(ms: u64) -> Timestamp {
     Timestamp::from_millis(ms)
@@ -23,9 +27,16 @@ fn mov() -> MoveId {
 
 /// shop on srv_1, staged to move to srv_2.
 async fn staged(store: &(impl ServerStore + MoveStore)) {
-    let moving = booking("mov_1", "shop", "srv_1", "srv_2", 5);
+    staged_for(store, MoveCause::Drain).await;
+}
+
+/// The same, of a move for `cause`: one for memory brings more of it, to a server whose agent takes figures.
+async fn staged_for(store: &(impl ServerStore + MoveStore), cause: MoveCause) {
+    let (takes_memory, memory_mb) = if cause == MoveCause::Memory { (true, 1024) } else { (false, 512) };
+    let moving = Move { cause, memory_mb, ..booking("mov_1", "shop", "srv_1", "srv_2", 5) };
     for id in [&moving.from, &moving.to] {
-        let report = weft_domain::AgentReport::new("0.1.0", Some(4096));
+        let report =
+            weft_domain::AgentReport { takes_memory, ..weft_domain::AgentReport::new("0.1.0", Some(4096)) };
         assert!(store.seen(id, &ours(), &report, at(1)).await.unwrap());
     }
     let (project, environment) = (moving.project.clone(), moving.environment);
@@ -377,6 +388,13 @@ macro_rules! __tells_of_moves_cases {
             a_failover_that_ends_no_move_writes_the_apps_entry_alone,
             a_failover_that_is_not_taken_writes_nothing,
             of_two_control_planes_failing_over_at_once_one_alone_tells,
-            an_app_stays_when_a_word_of_its_failover_cannot_be_written);
+            an_app_stays_when_a_word_of_its_failover_cannot_be_written,
+            a_cancel_has_its_entry_and_its_drained_server_back_right_after_it,
+            a_cancel_off_a_server_that_does_not_drain_leaves_it_and_says_so,
+            a_cancel_of_the_autoscalers_stops_no_persons_drain,
+            a_cancel_of_a_move_for_memory_stops_no_drain,
+            a_cancel_that_is_not_taken_writes_nothing_and_frees_no_server,
+            of_two_callers_at_once_one_alone_cancels_and_tells,
+            leaves_the_move_and_its_server_when_a_cancels_word_cannot_be_written);
     };
 }

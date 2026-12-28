@@ -120,31 +120,28 @@ where
     /// Takes `moving` through every step it has left. Each is a compare-and-set, so where one was taken meanwhile, or
     /// the move ended, it goes on from there at the next turn.
     async fn carry(&self, moving: &Move, down: bool) -> Result<bool, MoveError> {
+        let app = self.app(&moving.project, moving.environment).await?;
         let mut phase = moving.phase;
-        for event in [MoveEvent::Stage, MoveEvent::Switch, MoveEvent::Start, MoveEvent::End] {
+        for event in [MoveEvent::Stage, MoveEvent::Switch, MoveEvent::Start] {
             let Some(next) = phase.after(event) else { continue };
             if !self.servers.advance(&moving.id, event, self.clock.now(), None).await? {
                 return Ok(phase != moving.phase);
             }
             phase = next;
         }
-        let app = self.app(&moving.project, moving.environment).await?;
         let why = if down { "it is taken down" } else { "it has no deployment that worked" };
-        self.log(moving.cause.as_str(), moved(&app, moving), format!("nothing of it runs: {why}")).await?;
-        Ok(true)
+        let why = format!("nothing of it runs: {why}");
+        let ended = self.advance_telling(moving, MoveEvent::End, moved(&app, moving), why).await?;
+        Ok(ended || phase != moving.phase)
     }
 
     /// Goes on with a move whose target has had `START_DEADLINE` to run the app and has not said it does.
     pub(crate) async fn start_unreported(&self, moving: &Move) -> Result<bool, MoveError> {
-        if !self.servers.advance(&moving.id, MoveEvent::Start, self.clock.now(), None).await? {
-            return Ok(false);
-        }
         let app = self.app(&moving.project, moving.environment).await?;
         let what = format!("{app} moved to {}, where it has not started", moving.to);
         let minutes = START_DEADLINE.as_secs() / 60;
         let why = format!("{minutes} minutes since it left {}; its logs say why", moving.from);
-        self.log(moving.cause.as_str(), what, why).await?;
-        Ok(true)
+        self.advance_telling(moving, MoveEvent::Start, what, why).await
     }
 }
 

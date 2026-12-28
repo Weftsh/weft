@@ -8,6 +8,7 @@ use weft_domain::moves::busy;
 use weft_domain::{BuildEnd, Revision};
 use weft_ports::AbuseStore;
 
+use super::stops::told_by_the_next_turn;
 use super::*;
 use crate::deployments::Deployments;
 use crate::unrouted_moves::{Unrouted, unrouted_of};
@@ -262,6 +263,49 @@ fn a_move_whose_target_never_runs_the_app_goes_on_after_a_quarter_of_an_hour() {
         "drain: docs's production moved to {to}, where it has not started (15 minutes since it left srv_1; its logs say why)"
     );
     assert!(said.contains(&line), "{said:?}");
+}
+
+/// Each is told by the turn after the one that could not (`told_by_the_next_turn`): the last step of a move that no agent
+/// sees, and that of one whose target never says it runs the app.
+#[test]
+fn a_move_taken_through_or_never_started_goes_on_only_once_the_log_can_say_so() {
+    let apps = live();
+    let world = &apps.world;
+    let docs = world.drain("srv_1").unwrap().moving.unwrap();
+    let to = docs.to.to_string();
+    assert!(
+        world.report(&to, &docs.id, MoveStep::Staged) && world.report("srv_1", &docs.id, MoveStep::Stopped)
+    );
+    assert!(world.lead(LedBy::Anything));
+    world.clock.advance(Duration::from_secs(15 * 60));
+    for id in ["srv_1", "srv_2", "srv_3"] {
+        world.connected(id, 4096);
+    }
+    let not_started = block_on(world.servers.find_move(&docs.id)).unwrap().unwrap();
+    let told = told_by_the_next_turn(world, &docs.id, || {
+        let overdue = block_on(world.servers.find_move(&docs.id)).unwrap().unwrap();
+        if overdue.phase == not_started.phase {
+            block_on(world.moving().start_unreported(&overdue))
+        } else {
+            Ok(false)
+        }
+    });
+    assert!(
+        told.starts_with(&format!("drain: docs's production moved to {to}, where it has not started (")),
+        "{told}"
+    );
+    assert_eq!(world.phase(&docs.id), MovePhase::Started);
+    apps.take_down("docs");
+    let told = told_by_the_next_turn(world, &docs.id, || {
+        let bucket = Some(false);
+        let unrouted = Unrouted { deployments: &world.deployments, abuse: &apps.abuse, bucket };
+        block_on(world.moving().carry_unrouted(unrouted))
+    });
+    assert_eq!(
+        told,
+        format!("drain: moved docs's production from srv_1 to {to} (nothing of it runs: it is taken down)")
+    );
+    assert_eq!(world.phase(&docs.id), MovePhase::Done);
 }
 
 #[path = "only_builds_tests.rs"]

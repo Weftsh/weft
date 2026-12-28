@@ -2,7 +2,7 @@
 //! a write that fails, or a control plane that stops, leaves neither the step nor the word. A step of its phase is taken
 //! under the pool's lock. Leading its visitors is one conditional update, which its row's own lock judges.
 
-use weft_domain::{MoveEvent, MoveId, SpreadPhase, Timestamp, without_nul};
+use weft_domain::{Move, MoveCause, MoveEvent, MoveId, SpreadPhase, Standing, Timestamp, without_nul};
 use weft_ports::{FailedApp, ServerStoreError, TellsOfMoves, Word};
 
 use super::{MoveRow, Tx, end_caught, may_fail_over, read, switch_placement};
@@ -22,7 +22,15 @@ pub(super) async fn step(
 ) -> Result<bool, ServerStoreError> {
     let mut tx = locked(stores).await?;
     let took = taken(&mut tx, id, event, now, why).await;
-    told(tx, took, word).await
+    told(tx, took.map(|moving| moving.is_some()), word).await
+}
+
+/// Whether `moving`, which `tx` has called off, stopped the drain it was part of: its server takes apps again.
+async fn freed(tx: &mut Tx, moving: &Move) -> Result<bool, ServerStoreError> {
+    // A move off a busy server (decision 0093) left it taking apps, and one for memory is part of no drain.
+    let autoscaler = moving.cause == MoveCause::Autoscaler;
+    Ok(moving.cause != MoveCause::Memory
+        && crate::stand::stood(tx, &moving.from, Standing::Draining, Standing::Active, autoscaler).await?)
 }
 
 /// Keeps what `tx` holds with `word`, or neither: nothing where the step was not taken.
@@ -48,28 +56,28 @@ async fn told(
     }
 }
 
-/// Whether the move could take the step, which `tx` then holds.
+/// The move as it was before the step, if it could take it, which `tx` then holds.
 async fn taken(
     tx: &mut Tx,
     id: &MoveId,
     event: MoveEvent,
     now: Timestamp,
     why: Option<&str>,
-) -> Result<bool, ServerStoreError> {
+) -> Result<Option<Move>, ServerStoreError> {
     let row: Option<MoveRow> =
         sqlx::query_as(concat!("SELECT ", move_columns!(), " FROM moves WHERE id = $1"))
             .bind(id.as_str())
             .fetch_optional(&mut **tx)
             .await
             .map_err(unavailable)?;
-    let Some(moving) = row.map(read).transpose()? else { return Ok(false) };
+    let Some(moving) = row.map(read).transpose()? else { return Ok(None) };
     let Some(next) =
         moving.phase.after(event).filter(|_| !matches!(event, MoveEvent::Book | MoveEvent::Fail))
     else {
-        return Ok(false);
+        return Ok(None);
     };
     if event == MoveEvent::Switch && !switch_placement(tx, &moving, now).await? {
-        return Ok(false);
+        return Ok(None);
     }
     let why = if event == MoveEvent::Cancel { why } else { moving.why.as_deref() }.map(without_nul);
     sqlx::query("UPDATE moves SET phase = $2, changed_at = $3, why = $4 WHERE id = $1")
@@ -80,7 +88,7 @@ async fn taken(
         .execute(&mut **tx)
         .await
         .map_err(unavailable)?;
-    Ok(true)
+    Ok(Some(moving))
 }
 
 /// `MoveStore::lead`, by `on`: whether this call is the one that leads the move, judged against its row as it is then.
@@ -158,6 +166,24 @@ impl TellsOfMoves<PgStores> for PgStores {
         word: &Word,
     ) -> Result<bool, ServerStoreError> {
         step(self, id, event, now, why, Some(word)).await
+    }
+
+    async fn cancel_telling(
+        &self,
+        _: &PgStores,
+        id: &MoveId,
+        now: Timestamp,
+        why: Option<&str>,
+        frees: &Word,
+        stays: &Word,
+    ) -> Result<bool, ServerStoreError> {
+        let mut tx = locked(self).await?;
+        let took = match taken(&mut tx, id, MoveEvent::Cancel, now, why).await {
+            Ok(Some(moving)) => freed(&mut tx, &moving).await.map(Some),
+            other => other.map(|_| None),
+        };
+        let word = if matches!(took, Ok(Some(true))) { frees } else { stays };
+        told(tx, took.map(|freed| freed.is_some()), Some(word)).await
     }
 
     async fn lead_telling(

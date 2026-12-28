@@ -170,6 +170,30 @@ await step("a server whose previews no other takes is not drained in part: it sa
   equal(Object.keys(answers), ["200"], "what visitors of production's were answered");
   lacks((await ivy.who.weft("servers list", { code: 0 })).out, "moving ", "the servers");
 });
+await step("a move that never got its app across is called off only once the activity log can say so, and only then does its server take apps again", async () => {
+  await ivy.who.weft(["servers", "label", ivy.to.id, "prod,preview"], { code: 0 });
+  await ivy.to.stop();
+  // It goes on calling in, as far as the control plane can tell, and never builds what is to move onto it.
+  const calls = () => psql(`UPDATE servers SET last_seen = (extract(epoch FROM now()) * 1000)::bigint WHERE id = '${ivy.to.id}'`);
+  const stands = () => psql(`SELECT s.standing, m.phase FROM servers s JOIN moves m ON m.from_server = s.id WHERE s.id = '${ivy.from.id}'`);
+  const told = () => psql("SELECT count(*) FROM activity WHERE what LIKE 'stopped moving dr-cap%'");
+  await psql(`CREATE SEQUENCE walk_unended; CREATE FUNCTION walk_unended() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM nextval('walk_unended'); RAISE 'the walk refuses it'; END $$; CREATE TRIGGER walk_unended BEFORE INSERT ON activity FOR EACH ROW WHEN (NEW.what LIKE 'stopped moving dr-cap%') EXECUTE FUNCTION walk_unended()`);
+  try {
+    await calls();
+    await ivy.who.weft(["servers", "drain", ivy.from.id], { code: 0 });
+    equal(await stands(), "draining|booked", "the server, and the move off it");
+    await psql(`UPDATE moves SET booked_at = booked_at - 2760000 WHERE from_server = '${ivy.from.id}'`);
+    await until("the log to refuse the entry", async () => { await calls(); return (await psql("SELECT is_called FROM walk_unended")) === "t"; }, { timeout: 90_000, every: 1000 });
+    equal([await stands(), await told()], ["draining|booked", "0"], "the server and the move with nothing said of them, and how often it was said");
+  } finally {
+    await psql("DROP TRIGGER walk_unended ON activity; DROP FUNCTION walk_unended(); DROP SEQUENCE walk_unended");
+  }
+  await until("the move to be called off", async () => { await calls(); return (await stands()) !== "draining|booked"; }, { timeout: 90_000, every: 1000 });
+  equal([await stands(), await told()], ["active|cancelled", "1"], "the server and the move once it was said, and how often the log says it");
+  const { out } = await ivy.who.weft("activity", { code: 0 });
+  includes(out, `it did not switch within 45 minutes of its booking; ${ivy.from.id} takes apps again`, "why, in the activity log");
+  equal((await ivy.ask()).text, "two\n", "production, from the server it stayed on");
+}, { timeout: 240_000 });
 await ivy?.from.stop();
 await ivy?.to.stop();
 done();
