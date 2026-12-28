@@ -25,7 +25,7 @@ they agree, and what does frozen mean while apps are plain processes (decision 0
   connection (`weft_contracts::AgentCommand`: hello, freeze, wake). The agent records a freeze in
   `<data>/frozen.json` before it stops anything, and clears it only once a woken app listens, so its reconcile
   loop, and the next agent after a restart, never starts a frozen app. Launching, reconciling, freezing and
-  waking take turns in the agent.
+  waking one app take turns in the agent (changed 28 December 2026, below: until then those of every app did).
 - **One command per app at a time, fenced by the router's boot.** The router sends a wake only once the
   freeze is answered. Each command carries the router's boot (random, per start); a router that starts says
   hello first and serves no app until the agent has answered with what is frozen. The agent carries out a
@@ -55,3 +55,27 @@ they agree, and what does frozen mean while apps are plain processes (decision 0
   target (p95 under 2 s); today a wake takes as long as the app takes to start.
 - A per-project setting (always on, or N minutes) in the API, CLI and dashboard, and showing which apps are
   frozen in `weft deployments list`, which needs the agent to report them.
+
+## Changed 28 December 2026: each app has a turn of its own
+
+One turn was for every app on a server, and whoever had it kept it while an app began to listen, up to
+`WEFT_START_TIMEOUT_SECONDS` (60). So every frozen app's visitors waited for whatever deploy, wake or restart was slow
+beside them, and then for each other's (issue #1600). How slow one app is may only be that app's wait.
+
+- **These take the turn of their app, and no other's:** its launch, its wake, its freeze, its restart after a crash, a
+  replica more or fewer, and the disk floor's stop. Two of them on one app never overlap; on two apps they do.
+- **The house-keeping looks at every app at once**, and no turn begins while it does. It waits for no app in that look, and
+  leaves the apps whose turn was taken as they are until its next one, a second later. What it then stops or starts it
+  stops or starts in that app's turn, one app after another; before a start it looks again whether the app is still to
+  run. One thread keeps house at a time.
+- **A removed preview's build is deleted** only while nobody has a turn and nobody keeps house (decision 1000).
+- **A move is told that an app stopped here** (decision 0071) only while nobody has that app's turn: a wake that began
+  before the move did may be about to start it.
+- **What turns share is held for a moment, never while an app is waited for:** a port is picked and claimed in one step, and
+  stays claimed until the app listens on it or its snapshot's record holds it; and the table the router reads is copied
+  and written in one step, so none is older than the one before it.
+
+`specs/tla/AppTurns.tla` holds this, with the one turn of before among the versions that must fail.
+`bins/agent/src/turns_tests.rs` tries it on the agent.
+
+A crashed app still waits for the crashed app before it to listen or fail, as the house-keeping starts one at a time.

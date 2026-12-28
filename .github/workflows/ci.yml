@@ -4,10 +4,11 @@ name: CI
 # (docs/working/gates.md, "CI budget"; decisions 0208, 0215):
 # - its legs run side by side (`xtask/src/legs.rs`), those a change cannot reach not at all, as `cargo xtask plan`
 #   said; then the required `gates` job, which a ruleset names, passes only when each leg did what the plan said;
-# - markdown-only changes do not start it at all, but for the copy whose words the static checks read
+# - every pull request starts it, whatever it changes; the plan leaves out what that does not reach;
+# - a push to main that changes only markdown does not, but for the copy whose words the static checks read
 #   (`xtask/src/licence_words.rs`: everything under docs/, CLAUDE.md, CONTRIBUTING.md, ROADMAP.md, README.md, and .md
-#   under web/site/src and web/dashboard/src), some of which weft.sh renders at /docs (decision 0104), and CHANGELOG.md
-#   (its shape, and that a release alone writes it, decision 0110);
+#   under web/site/src and web/dashboard/src), some of which weft.sh renders at /docs (decision 0104), CHANGELOG.md
+#   (its shape, and that a release alone writes it, decision 0110), and skills/, which the CLI's tests read;
 # - it runs only what changed since the last commit CI passed on (a pull request's base): clippy and tests on
 #   the changed crates and everything that depends on them, TLC only when a spec changed, cargo-deny only when a manifest changed,
 #   coverage only of the gated crates a change has files of (decision 0113). A change to a global input (toolchain,
@@ -37,20 +38,9 @@ on:
   # By hand, when GitHub started no run for a push to main (see docs/working/known-fixes.md): with no base
   # commit, every gate runs, coverage of every gated crate included. Never scheduled.
   workflow_dispatch:
+  # Every one, with no `paths`: `main` asks each for `gates`, and one that started nothing would wait for it for ever
+  # (#1617; `xtask/src/affected_docs_tests.rs` holds it).
   pull_request:
-    paths:
-      - "**"
-      - "!**/*.md"
-      - "!LICENSE.md"
-      - "CLAUDE.md"
-      - "CONTRIBUTING.md"
-      - "README.md"
-      - "ROADMAP.md"
-      - "CHANGELOG.md"
-      - "skills/**"
-      - "docs/**"
-      - "web/site/src/**/*.md"
-      - "web/dashboard/src/**/*.md"
 
 # On a pull request a new push ends the run of the one before. On main the run that is going ends, or commits CI would
 # have passed never go live while pushes go on: the newest push waits, in the place of an older one that waited, and its

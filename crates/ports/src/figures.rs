@@ -17,7 +17,8 @@ pub type WordOfSpread<'a> = &'a (dyn Fn(&SpreadStep) -> Option<Word> + Send + Sy
 ///   the asking server's room and whether its agent takes figures, as it said last; and of a production, the same of
 ///   each spread that starts or serves and its server. It answers what it did (decision 1028): the figure the deploy is
 ///   handed out with, and which spreads got another or ended, a starting one gone and a serving one leaving; or why it is
-///   not handed out, and then nothing is written. So of apps that ask at once for a server's last room one gets it, and
+///   not handed out, and then nothing is written: also where who has the say or the move does not read back
+///   (`NotHanded::Unread`), which the store logs. So of apps that ask at once for a server's last room one gets it, and
 ///   no placement, booking or spread is judged between the look for room and what is set aside. What `word` says of each
 ///   spread it changed is written in that step too, in the activity log the same store keeps, all or none
 ///   (`specs/tla/SpreadEnded.tla`): no later one finds that spread to end, so none could tell of it.

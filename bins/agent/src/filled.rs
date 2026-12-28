@@ -1,10 +1,9 @@
 //! The apps the disk floor stopped (decision 0185): each written down in `<data>/filled-disk.json` before its processes
-//! stop, under the lock the agent's turns, freezes and wakes take, so none of them, nor the next agent after a restart,
-//! starts it again (`specs/tla/DiskFloor.tla`). A deploy starts its new revision; once the stopped one is no longer
+//! stop, in the app's turn, which its starts, freezes and wakes take too, so none of them, nor the next agent after a
+//! restart, starts it again (`specs/tla/DiskFloor.tla`). A deploy starts its new revision; once the stopped one is no longer
 //! routed here, it is forgotten.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::PoisonError;
 
 use weft_contracts::Upstreams;
 use weft_ports::ProcessStatus;
@@ -15,7 +14,7 @@ impl Apps {
     /// Writes `app` down as stopped, then stops its processes and tells the router, keeping its files. Why goes into
     /// its project's logs: `refusal` says how full the disk is.
     pub(crate) fn stop_for_disk(&self, app: &str, refusal: &str) -> Result<(), String> {
-        let _turn = self.changes.lock().unwrap_or_else(PoisonError::into_inner);
+        let _turn = self.turns.of(app);
         let (project, revision) = app.split_once('/').ok_or_else(|| format!("`{app}` is not an app"))?;
         // Not told what runs, it stops nothing: an app recorded stopped that ran on would go on filling the disk.
         let processes = self.runtime.processes().map_err(|e| e.to_string())?;

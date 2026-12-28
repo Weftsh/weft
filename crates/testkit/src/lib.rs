@@ -94,6 +94,7 @@ mod stopped;
 pub mod storage_store;
 pub mod stripe_event_store;
 pub mod tells_of_domains;
+pub mod tells_of_edges;
 pub mod tells_of_moves;
 pub mod tells_of_rollout;
 pub mod tells_of_servers;

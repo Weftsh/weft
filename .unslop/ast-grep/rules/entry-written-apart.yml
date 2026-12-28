@@ -24,14 +24,8 @@ ignores:
   # #1395, #1396
   - crates/application/src/moving.rs
   #
-  # #1398, #1399
-  - crates/application/src/failover.rs
-  #
   # #1400
   - crates/application/src/autoscaling.rs
-  #
-  # #1403
-  - crates/application/src/edge.rs
   #
   # #1404
   - crates/application/src/billing_stripe.rs

@@ -57,6 +57,8 @@ pub struct MemoryServers(
     pub(crate) crate::figures::LogBeside,
     /// Who drains each draining server (`crate::standing`), taken after the spreads.
     pub(crate) Mutex<BTreeMap<ServerId, MoveCause>>,
+    /// Whose figures do not read back (`MemoryServers::unread_figures`).
+    pub(crate) crate::figures::Unread,
 );
 
 /// A placement's key, in the order `placements` lists them: by project, then environment by name.

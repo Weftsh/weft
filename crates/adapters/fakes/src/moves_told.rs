@@ -3,10 +3,14 @@
 
 use std::sync::atomic::Ordering;
 
-use weft_domain::{MoveEvent, MoveId, Timestamp, without_nul};
-use weft_ports::{ServerStoreError, TellsOfMoves, Word};
+use weft_domain::{EnvTarget, MoveEvent, MoveId, SpreadPhase, Standing, Timestamp, without_nul};
+use weft_ports::{FailedApp, ServerStoreError, TellsOfMoves, Word};
 
+use crate::room::{fits, taken};
 use crate::{MemoryActivity, MemoryServers, lock};
+
+/// The log to tell in, the word of an app that starts elsewhere, and that of the move read as ending with it.
+type FailoverTold<'a> = (&'a MemoryActivity, &'a Word, Option<(&'a MoveId, &'a Word)>);
 
 impl MemoryServers {
     /// `MoveStore::advance`, with `told` in the same step. The word is written once the step is sure to take and before
@@ -65,6 +69,62 @@ impl MemoryServers {
         moving.led_at = Some(at);
         Ok(true)
     }
+
+    /// `MoveStore::fail_over`, with `told` in the same step, as `step` writes it.
+    pub(super) fn failed_over(
+        &self,
+        FailedApp { app, to, memory_mb, cutoff, now, why }: FailedApp<'_>,
+        told: Option<FailoverTold<'_>>,
+    ) -> Result<bool, ServerStoreError> {
+        let servers = lock(&self.0);
+        let mut placements = lock(&self.2);
+        let mut moves = lock(&self.3);
+        let mut spreads = lock(&self.7);
+        let failed =
+            servers.get(&app.server).filter(|s| s.standing != Standing::Retired && s.last_seen <= cutoff);
+        let target = servers.get(to).filter(|s| s.standing == Standing::Active && s.last_seen > cutoff);
+        let (Some(failed), Some(target)) = (failed, target) else { return Ok(false) };
+        let own = (app.environment == EnvTarget::Production).then(|| (app.project.clone(), to.clone()));
+        let spread_there = own.as_ref().and_then(|own| spreads.get(own)).map(|s| s.phase);
+        if spread_there.is_some_and(|phase| phase != SpreadPhase::Serving) {
+            return Ok(false);
+        }
+        // The spread that becomes its home holds the app's memory there already.
+        let its = own.as_ref().and_then(|own| spreads.get(own)).map_or(0, |s| s.memory_mb);
+        let held = taken(to, &placements, &moves, &spreads).saturating_sub(its);
+        let moving = moves.values().any(|m| m.phase.holds_room() && m.of(app));
+        let Some(placement) = placements.values_mut().find(|p| {
+            let same = p.project == app.project && p.environment == app.environment;
+            same && p.server == app.server && p.memory_mb == app.memory_mb
+        }) else {
+            return Ok(false);
+        };
+        if target.team != failed.team || moving || !fits(target, held, memory_mb) {
+            return Ok(false);
+        }
+        let caught = moves.values_mut().filter(|m| m.of(app) && m.to == app.server);
+        let ended: Vec<_> =
+            caught.filter_map(|m| m.phase.after(MoveEvent::Fail).map(|next| (m, next))).collect();
+        if let Some((activity, word, stopped)) = told {
+            let known = |id: &MoveId| stopped.filter(|(known, _)| *known == id).map(|(_, word)| word);
+            let Some(mut words) = ended.iter().map(|(m, _)| known(&m.id)).collect::<Option<Vec<_>>>() else {
+                return Ok(false);
+            };
+            words.push(word);
+            let words: Vec<Word> = words.into_iter().cloned().collect();
+            activity.say_all(&words).map_err(ServerStoreError::Unavailable)?;
+        }
+        self.land(placement, (to, target.takes_memory), memory_mb, now);
+        if let Some(own) = own {
+            spreads.remove(&own);
+        }
+        for (moving, next) in ended {
+            moving.phase = next;
+            moving.changed_at = now;
+            moving.why = Some(without_nul(why));
+        }
+        Ok(true)
+    }
 }
 
 impl TellsOfMoves<MemoryActivity> for MemoryServers {
@@ -88,6 +148,16 @@ impl TellsOfMoves<MemoryActivity> for MemoryServers {
         word: &Word,
     ) -> Result<bool, ServerStoreError> {
         self.led(id, at, Some((activity, word)))
+    }
+
+    async fn fail_over_telling(
+        &self,
+        activity: &MemoryActivity,
+        failed: FailedApp<'_>,
+        word: &Word,
+        stopped: Option<(&MoveId, &Word)>,
+    ) -> Result<bool, ServerStoreError> {
+        self.failed_over(failed, Some((activity, word, stopped)))
     }
 }
 

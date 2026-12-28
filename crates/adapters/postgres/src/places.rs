@@ -22,13 +22,33 @@ pub struct Places {
     free: Arc<Semaphore>,
     /// The one turn there is at waiting for a place to begin something new.
     begins: Arc<Semaphore>,
+    /// Other work's places, taken where one of those comes free first.
+    beside: Option<Arc<Semaphore>>,
 }
 
 impl Places {
     /// As many as `free` has.
     #[must_use]
     pub fn of(free: Arc<Semaphore>) -> Self {
-        Self { free, begins: Arc::new(Semaphore::new(1)) }
+        Self { free, begins: Arc::new(Semaphore::new(1)), beside: None }
+    }
+
+    /// The same places for work of another kind, one of which is in line for its first beside one of this kind: however
+    /// many of either there are, a new one of the other waits behind one of them. It takes a place `beside` these where
+    /// one is free sooner, and whoever those are for then waits behind it and one more that is new (decision 1416).
+    #[must_use]
+    pub fn for_another_kind(&self, beside: Arc<Semaphore>) -> Self {
+        Self { beside: Some(beside), ..Self::of(Arc::clone(&self.free)) }
+    }
+
+    /// The next that is free, of those beside these first, or none once these are closed.
+    async fn next(self) -> Option<OwnedSemaphorePermit> {
+        let Some(beside) = self.beside else { return self.free.acquire_owned().await.ok() };
+        tokio::select! {
+            biased;
+            place = beside.acquire_owned() => place.ok(),
+            place = self.free.acquire_owned() => place.ok(),
+        }
     }
 
     /// Lets all who wait for one go on without, and whoever would.
@@ -77,8 +97,9 @@ impl Share {
 ///
 /// All that runs in the same `places` has no more connections at once than those, but for one given back after a
 /// transaction, whose last two pings nobody can wait for. Of all that has had no place yet one alone is in line, so what
-/// is begun waits behind one that is not, however many there are. Once `places` are closed it asks without one, and so it
-/// does while it has a team's lock (`Locks`): whoever waits for that lock would else wait in line for a place too.
+/// is begun waits behind one that is not, however many there are, or one of each kind (`Places::for_another_kind`). Once
+/// `places` are closed it asks without one, and so it does while it has a team's lock (`Locks`): whoever waits for that
+/// lock would else wait in line for a place too.
 pub async fn in_places<T>(places: &Places, work: impl Future<Output = T>) -> T {
     let all = async {
         let came_to = work.await;
@@ -102,8 +123,9 @@ fn of_the_share<T>(of: impl FnOnce(&Share) -> T) -> Option<T> {
     SHARE.try_with(|share| share.as_ref().map(of)).ok().flatten()
 }
 
-/// Gives back what is in hand, place and all, in a task of its own: nobody waits for its ping.
-fn let_go() {
+/// Gives back what an `in_places` around this has in hand, place and all, in a task of its own: nobody waits for its
+/// ping. For what is polled and cannot be waited for in [`without_a_place`]; what is asked next waits in line again.
+pub fn let_go() {
     drop(of_the_share(|share| share.left.take()));
     if let Some(lent) = of_the_share(|share| share.hand.take()).flatten() {
         // It ends by itself, within its limit.
@@ -153,8 +175,8 @@ pub(crate) async fn next() -> Option<OwnedSemaphorePermit> {
     if left.is_some() {
         return left;
     }
-    let _next = if begun { None } else { places.begins.acquire_owned().await.ok() };
-    places.free.acquire_owned().await.ok()
+    let _next = if begun { None } else { Arc::clone(&places.begins).acquire_owned().await.ok() };
+    places.next().await
 }
 
 #[cfg(test)]

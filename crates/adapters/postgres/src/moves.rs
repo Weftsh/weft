@@ -5,13 +5,13 @@
 
 use weft_domain::autoscale_even::EvenSeen;
 use weft_domain::{
-    EnvTarget, Move, MoveCause, MoveEvent, MoveId, MovePhase, Placement, ProjectId, ServerId, SpreadPhase,
-    TeamId, Timestamp,
+    EnvTarget, Move, MoveCause, MoveEvent, MoveId, MovePhase, Placement, ProjectId, ServerId, TeamId,
+    Timestamp, without_nul,
 };
-use weft_ports::{MoveStore, ServerStoreError};
+use weft_ports::{FailedApp, MoveStore, ServerStoreError};
 
 use crate::figures::land;
-use crate::pool::{locked, megabytes};
+use crate::pool::megabytes;
 use crate::room::taken;
 use crate::servers::unavailable;
 use crate::{PgStores, corrupt, millis, readable, timestamp};
@@ -181,22 +181,27 @@ async fn may_fail_over(
 }
 
 /// Ends, as cancelled with `why`, any move that had switched `app` onto the server it is failing over from, in the
-/// failover's transaction.
-async fn end_caught(tx: &mut Tx, app: &Placement, now: Timestamp, why: &str) -> Result<(), ServerStoreError> {
-    sqlx::query(concat!(
+/// failover's transaction, and says which.
+async fn end_caught(
+    tx: &mut Tx,
+    app: &Placement,
+    now: Timestamp,
+    why: &str,
+) -> Result<Vec<String>, ServerStoreError> {
+    sqlx::query_scalar(concat!(
         "UPDATE moves SET phase = 'cancelled', changed_at = $4, why = $5 \
          WHERE project = $1 AND environment = $2 AND to_server = $3 AND ",
-        ended_by_failure!()
+        ended_by_failure!(),
+        " RETURNING id"
     ))
     .bind(app.project.as_str())
     .bind(app.environment.as_str())
     .bind(app.server.as_str())
     .bind(millis(now))
-    .bind(why)
-    .execute(&mut **tx)
+    .bind(without_nul(why))
+    .fetch_all(&mut **tx)
     .await
-    .map_err(unavailable)?;
-    Ok(())
+    .map_err(unavailable)
 }
 
 impl MoveStore for PgStores {
@@ -319,27 +324,6 @@ impl MoveStore for PgStores {
         now: Timestamp,
         why: &str,
     ) -> Result<bool, ServerStoreError> {
-        let mut tx = locked(self).await?;
-        // An agent's call writes its server's row without the pool's lock: holding that row, a call lands wholly
-        // before this read of who is quiet or after the app has moved (`FailOver` in specs/tla/ServerFailover.tla).
-        sqlx::query("SELECT 1 FROM servers WHERE id = $1 FOR UPDATE")
-            .bind(app.server.as_str())
-            .execute(&mut *tx)
-            .await
-            .map_err(unavailable)?;
-        let spread = crate::spreads::spread_there(&mut tx, &app.project, app.environment, to).await?;
-        if spread.is_some_and(|phase| phase != SpreadPhase::Serving)
-            || !may_fail_over(&mut tx, app, to, memory_mb, cutoff).await?
-            || !land(&mut tx, app, to, memory_mb, now).await?
-        {
-            tx.rollback().await.map_err(unavailable)?;
-            return Ok(false);
-        }
-        if spread.is_some() {
-            crate::spreads::gone(&mut tx, &app.project, to).await?;
-        }
-        end_caught(&mut tx, app, now, why).await?;
-        tx.commit().await.map_err(unavailable)?;
-        Ok(true)
+        told::fail_over(self, FailedApp { app, to, memory_mb, cutoff, now, why }, None).await
     }
 }

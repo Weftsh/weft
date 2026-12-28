@@ -46,8 +46,9 @@ fn a_server_that_cannot_be_seen_through_keeps_no_other_from_its_own() {
     let passed = world.pass();
     assert_eq!(passed.len(), 2);
     assert!(passed[0].unfinished.as_deref().is_some_and(|why| why.contains("told to refuse")), "{passed:?}");
-    assert_eq!(passed[0].moved.len(), 1, "what did move is said, so its team's servers are woken");
+    assert!(passed[0].moved.is_empty(), "no app of team_a's moves while its log cannot say so");
     assert_eq!((passed[1].moved.len(), &passed[1].unfinished), (1, &None));
+    assert_eq!(world.placed(), ["app-srv-1 production on srv_1", "app-srv-3 production on srv_4"]);
 }
 
 /// A router nobody has word from until `seen_to` says another team's failed server has been.

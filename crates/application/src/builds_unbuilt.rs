@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use weft_domain::{Job, RevisionId, ServerId};
+use weft_domain::{Job, ProductionAlias, Revision, RevisionId, ServerId};
 use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, MoveStore, ServerStore, SpreadStore};
 
 use super::{BuildError, Builds};
@@ -27,7 +27,8 @@ impl<
 {
     /// Those of `waiting` that go on: all but the builds of what was removed, which end here. A deploy's deployment is
     /// skipped and one of `ended`; a prebuild goes with it. One built again stays ready, and is built all the same while
-    /// production serves it or can be rolled back to it. A run is a person's command, and none of these.
+    /// production serves it or can be rolled back to it. While that does not read back it neither goes on nor ends. A run
+    /// is a person's command, and none of these.
     pub(crate) async fn without_removed(
         &self,
         server: &ServerId,
@@ -53,10 +54,16 @@ impl<
                 if let Some(closed) = self.close(server, &job, Ok(())).await? {
                     self.carry_on(&closed, ended).await;
                 }
-            } else if job.kind.only_for().is_some() && self.is_kept(&job).await? {
-                on.push(job);
             } else {
-                self.close(server, &job, Err(REMOVED.to_owned())).await?;
+                let kept =
+                    if job.kind.only_for().is_some() { self.is_kept(&job).await? } else { Some(false) };
+                match kept {
+                    Some(true) => on.push(job),
+                    Some(false) => {
+                        self.close(server, &job, Err(REMOVED.to_owned())).await?;
+                    }
+                    None => {}
+                }
             }
         }
         Ok(on)
@@ -70,9 +77,25 @@ impl<
     }
 
     /// Whether production serves the deployment `job` is of, or can be rolled back to it. Read after it was found
-    /// removed: from then on production is never pointed at one that it does not keep.
-    async fn is_kept(&self, job: &Job) -> Result<bool, BuildError> {
-        let alias = self.deployments.alias(job.kind.app().0).await.map_err(DeployError::from)?;
-        Ok(alias.retains(job.kind.revision()))
+    /// removed: from then on production is never pointed at one that it does not keep. None where it does not read back.
+    async fn is_kept(&self, job: &Job) -> Result<Option<bool>, BuildError> {
+        let alias = match self.deployments.alias(job.kind.app().0).await {
+            Ok(alias) => Some(alias),
+            Err(_) => self.named_alone(job).await?.map(|(_, alias)| alias),
+        };
+        Ok(alias.map(|alias| alias.retains(job.kind.revision())))
+    }
+
+    /// The deployment `job` is of and its project's alias, once a read of one of the two failed, which does not say why:
+    /// a store that does not answer fails this too, and the claim with it. None is a row that does not read back, which
+    /// the store logs, and which holds up `job` alone.
+    pub(crate) async fn named_alone(
+        &self,
+        job: &Job,
+    ) -> Result<Option<(Revision, ProductionAlias)>, BuildError> {
+        let its = (job.kind.app().0.clone(), job.kind.revision().clone());
+        let mut named =
+            self.deployments.named(&BTreeSet::from([its.clone()])).await.map_err(DeployError::from)?;
+        Ok(named.remove(&its))
     }
 }

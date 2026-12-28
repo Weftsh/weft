@@ -6,7 +6,8 @@
 //
 // `WEFT_TOOLS_ORIGIN` (default `http://127.0.0.1:4790`) is the control plane Playwright starts.
 //
-// `serve(port, { split: true })` sends each page in two pieces for Lighthouse first-paint checks.
+// `serve(port, { split: true })` sends each page in two pieces for Lighthouse first-paint checks, and `{ root }` serves
+// the site built there.
 
 import { createServer } from "node:http";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
@@ -105,9 +106,9 @@ const HEADERS = headersFromCaddy();
 const REFERRAL = referralFromCaddy();
 const NOT_FOUND = notFoundFromCaddy();
 
-async function resolve(urlPath) {
-  const path = normalize(join(ROOT, decodeURIComponent(urlPath)));
-  if (!path.startsWith(ROOT.replace(/\/$/, ""))) return null;
+async function resolve(root, urlPath) {
+  const path = normalize(join(root, decodeURIComponent(urlPath)));
+  if (!path.startsWith(root.replace(/\/$/, ""))) return null;
   try {
     const info = await stat(path);
     return info.isDirectory() ? join(path, "index.html") : path;
@@ -147,7 +148,7 @@ function referralLocation(matched) {
   return REFERRAL.location.replaceAll("{re.ref.1}", matched[1] ?? "");
 }
 
-export function serve(port, { split = false } = {}) {
+export function serve(port, { split = false, root = ROOT } = {}) {
   const server = createServer(async (request, response) => {
     const url = new URL(request.url ?? "/", "http://site");
     for (const [name, value] of HEADERS) response.setHeader(name, value);
@@ -173,11 +174,11 @@ export function serve(port, { split = false } = {}) {
       return;
     }
 
-    const path = await resolve(url.pathname);
+    const path = await resolve(root, url.pathname);
     try {
       if (!path) throw new Error("not found");
       const body = await readFile(path);
-      const immutable = path.includes(`${join(ROOT, "_astro")}`);
+      const immutable = path.includes(`${join(root, "_astro")}`);
       const type = TYPES[extname(path)] ?? "application/octet-stream";
       const out = bodyOf(request, response, type, body.length);
       response.writeHead(200, {
@@ -191,7 +192,7 @@ export function serve(port, { split = false } = {}) {
       }
       out.end(at > 0 ? body.subarray(at) : body);
     } catch {
-      const body = await readFile(join(ROOT, NOT_FOUND.page));
+      const body = await readFile(join(root, NOT_FOUND.page));
       const out = bodyOf(request, response, TYPES[".html"], body.length);
       response.writeHead(404, { "content-type": TYPES[".html"] });
       out.end(body);

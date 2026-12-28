@@ -41,6 +41,8 @@ impl Here for Apps {
     }
 
     fn stopped(&self, key: &str) -> bool {
+        // Whoever has its turn may be about to start it: a wake that began before the move kept it from waking here.
+        let Some(_turn) = self.turns.of_if_free(key) else { return false };
         // The router beside it has let go of it: it holds what comes for the app, and sends it nothing.
         let let_go = self.read_load().is_some_and(|load| !load.routed.contains(key));
         let_go

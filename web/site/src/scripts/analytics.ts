@@ -13,6 +13,7 @@
 
 import { CTA_EVENT } from "../content";
 import { POSTHOG_HOST, POSTHOG_KEY } from "../config";
+import { keepErrors } from "./early-errors";
 import { campaign, firstTouch, forget, type Source } from "./first-touch";
 import { mayBeJoined } from "./joined-zones";
 import { withReportedAddresses } from "./reported-addresses";
@@ -45,6 +46,8 @@ const POSTHOG_KEY_SHAPE = /^phc_[A-Za-z0-9]{40,}$/;
 const joined = mayBeJoined();
 const events = (window.weftEvents ??= []);
 let analytics: PostHogLike | undefined;
+/** Has PostHog told of the errors that came before it. Without a key none are kept: nobody is ever told. */
+const tellEarlyErrors = usablePosthogKey(POSTHOG_KEY) ? keepErrors() : undefined;
 
 function usablePosthogKey(key: string): boolean {
   return POSTHOG_KEY_SHAPE.test(key);
@@ -151,6 +154,8 @@ async function loadPostHog(): Promise<void> {
   });
   // Every event from the site says where it came from, so its errors are told from other products' in one project.
   posthog.register({ product: "weft", source: "weft-frontend", surface: "site", app: "weft" });
+  // It listens for errors itself since `init`, in this same step.
+  tellEarlyErrors?.();
   analytics = posthog;
   if (joined) carry({ visitor: posthog.get_distinct_id() });
   for (const { event, properties } of events) posthog.capture(event, properties);

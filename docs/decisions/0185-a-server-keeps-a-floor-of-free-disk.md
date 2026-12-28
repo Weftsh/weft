@@ -47,7 +47,7 @@ snapshot and log of the server is, as Kubernetes' kubelet keeps one for a node (
   filled. It takes it again once the disk stays above the floor with it, never sooner: taken back at the floor, it would
   put the disk under again, and the next look would stop another app for a line of its log.
 - **A stopped app stays stopped, with its files.** The agent writes it down in `<data>/filled-disk.json` before its
-  processes stop, under the lock its turns, freezes and wakes take (`specs/tla/DiskFloor.tla`), so neither its turn,
+  processes stop, in the turn its starts, freezes and wakes take (`specs/tla/DiskFloor.tla`), so neither its own turn,
   nor the next agent after a restart, nor its restart after a crash starts it again; a freeze of it does nothing and a
   wake of it fails. Its router answers its visitors 503: "This app was stopped: it was filling its server's disk." The
   agent writes into the project's logs what it stopped and why.

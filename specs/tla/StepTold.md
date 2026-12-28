@@ -8,7 +8,9 @@ each spread on a failed server; both stores): control planes that each read wher
 that is due there by compare-and-set, side by side, while writes fail and control planes stop between any two actions.
 The table is a move's in small. A step brings no entry, one or two: a failover that also ends a move brings two. Leading a
 move's visitors to its new server (`lead_telling`) is such a step too: from not led to led, once, with one entry where that
-server lacks a certificate for a name and with none where it does not
+server lacks a certificate for a name and with none where it does not. The failover is `fail_over_telling`: an app
+started on another server than its failed one, with its entry, and that of the move that had brought it there if the step
+is what ended that move
 
 ## What was checked
 
@@ -38,6 +40,14 @@ its own, judged against the standing the store holds, and told by its own entry.
 `a_server_stands_as_it_did_when_the_word_cannot_be_written`, `a_server_that_may_not_stand_so_tells_nobody` and
 `of_two_callers_at_once_one_alone_has_the_server_drain_and_tells` in `weft_testkit::tells_of_servers_contract`.
 
+An app that starts elsewhere takes a move along where one had switched it onto the failed server: two things of this
+model that go by one step, each with its entry. A control plane that did not read that move has no word for it, so the
+step is not taken, and is due still for the next pass, which reads it. The same two versions are held off by
+`a_failover_that_ends_a_move_has_both_entries_right_after_it`,
+`an_app_stays_when_a_word_of_its_failover_cannot_be_written`, `a_failover_that_is_not_taken_writes_nothing` and
+`of_two_control_planes_failing_over_at_once_one_alone_tells` in `weft_testkit::tells_of_moves_contract`.
+`ServerFailover` writes its log in the step of the failover already.
+
 A failover drops all the spreads on a server in one step, each of them a thing of this model that goes with one entry. One
 the control plane has no word for stays, due still, for the next pass to read and take. The same two versions are held
 off by `each_spread_dropped_has_its_entry_right_after_it`, `every_spread_stays_when_the_word_of_one_cannot_be_written`,
@@ -53,6 +63,16 @@ that holds the domain now. Who gets the domain is `DomainProof`'s. The same two 
 `a_domain_that_moves_has_its_entry_right_after_it`, `a_domain_stays_where_it_was_when_the_word_cannot_be_written`,
 `a_domain_that_does_not_move_writes_nothing` and
 `of_two_teams_at_once_one_alone_gets_the_domain_and_one_entry_is_written` in `weft_testkit::tells_of_domains_contract`.
+
+A choice of who holds a team's edge address and who stands by, and edge mode turned off, are such steps too
+(`TellsOfEdges` in `crates/ports/src/tells_of_edges.rs`), each with one entry and judged against the revision of the
+edge that was read. An address may come back to a server it left, where a thing of this model does not: the revision
+never does while the team keeps the edge, so each time is a step of its own, told by its own entry. Who holds the
+address is `EdgeAddress`'s, and what a look goes by `EdgeLooks`'s. The same two versions are held off by
+`a_choice_has_its_entry_right_after_it`, `an_end_has_its_entry_right_after_it`,
+`a_choice_that_is_refused_writes_nothing`, `an_end_that_is_refused_writes_nothing`,
+`of_two_callers_at_once_one_alone_changes_the_edge_and_tells` and
+`leaves_the_edge_as_it_was_when_the_word_cannot_be_written` in `weft_testkit::tells_of_edges_contract`.
 
 What it does not claim: when a step is due and what its entry says, which are its caller's, and what a move's steps are,
 which is `Moves`'s, or a spread's, which is `Spreads`'s. A thing never comes back to a place it left, as a move does not;

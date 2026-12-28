@@ -29,14 +29,14 @@ fn gives_a_revision_its_calls_once_the_router_listens_for_them() {
         }
         router_listens(&path);
     });
-    let calls = callers.calls("rev_1", &BTreeSet::new()).unwrap();
+    let calls = callers.calls("rev_1", || callers.give("rev_1", &BTreeSet::new())).unwrap();
     router.join().unwrap();
     assert_eq!(listed(data.path()), BTreeMap::from([("rev_1".to_owned(), calls.port)]));
     assert_eq!(calls.hosts, data.path().join(CALLS_HOSTS));
     let (low, high) = weft_domain::APP_PORTS;
     assert!((low..=high).contains(&calls.port), "a port of Weft's own range: {}", calls.port);
     assert_eq!(
-        callers.calls("rev_1", &BTreeSet::new()).unwrap(),
+        callers.calls("rev_1", || callers.give("rev_1", &BTreeSet::new())).unwrap(),
         calls,
         "the same port for every process of it"
     );
@@ -52,7 +52,7 @@ fn never_gives_a_port_the_router_listens_on_for_another_revision() {
     let port = callers.give("rev_1", &BTreeSet::new()).unwrap();
     let held = CallerPorts { ports: vec![CallerPort { port, revision: "rev_old".to_owned() }] };
     std::fs::write(data.path().join(CALLERS_HELD_FILE), serde_json::to_vec(&held).unwrap()).unwrap();
-    let why = callers.calls("rev_1", &BTreeSet::new()).unwrap_err();
+    let why = callers.calls("rev_1", || callers.give("rev_1", &BTreeSet::new())).unwrap_err();
     assert!(why.contains("did not listen for its calls"), "{why}");
     callers.keep_only(|_| false).unwrap();
     assert!(listed(data.path()).is_empty(), "taken back once nothing of it runs");
@@ -93,7 +93,7 @@ fn gives_another_port_when_something_else_takes_the_one_given_before_the_router_
     let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let (path, stopping) = (data.path().to_path_buf(), Arc::clone(&stop));
     let router = std::thread::spawn(move || router_binds(&path, &stopping));
-    let calls = callers.calls("rev_1", &BTreeSet::new());
+    let calls = callers.calls("rev_1", || callers.give("rev_1", &BTreeSet::new()));
     stop.store(true, std::sync::atomic::Ordering::Relaxed);
     router.join().unwrap();
     let calls = calls.unwrap();
@@ -117,7 +117,7 @@ fn keeps_the_port_when_the_router_is_only_not_listening() {
         if !crate::app_ports::free(first) {
             continue;
         }
-        let why = callers.calls("rev_1", &BTreeSet::new()).unwrap_err();
+        let why = callers.calls("rev_1", || callers.give("rev_1", &BTreeSet::new())).unwrap_err();
         if !why.contains(&format!("port {first}")) {
             continue;
         }

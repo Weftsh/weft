@@ -13,6 +13,7 @@ use weft_domain::{
 use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, Mail, MoveStore, ServerStore, SpreadStore, Word};
 
 use crate::builds::{BuildError, Builds};
+use crate::deployments::DeployError;
 use crate::free_gate::PlanGate;
 use crate::moving::in_words;
 use crate::offers::Offer;
@@ -88,7 +89,8 @@ impl<
     }
 
     /// Whether `job` may be claimed as far as memory goes. A deploy is given its figure here, unless `settle` will close
-    /// it with no work: that one takes no memory, and waits for none.
+    /// it with no work: that one takes no memory, and waits for none. One whose own records do not read back waits until
+    /// they do, and the server goes on to other work.
     async fn has_its_figure(
         &self,
         offer: &Offer<'_>,
@@ -100,7 +102,13 @@ impl<
             return Ok(true);
         }
         let (project, environment) = app_of(job);
-        let deploy = self.deployments().find(&project, job.kind.revision()).await?;
+        let deploy = match self.deployments.revision(&project, job.kind.revision()).await {
+            Ok(found) => found.ok_or_else(|| DeployError::UnknownRevision(job.kind.revision().clone()))?,
+            Err(_) => match self.named_alone(job).await? {
+                Some((deploy, _)) => deploy,
+                None => return Ok(false),
+            },
+        };
         if deploy.status != RevisionStatus::Building || deploy.removed.is_some() {
             return Ok(true);
         }

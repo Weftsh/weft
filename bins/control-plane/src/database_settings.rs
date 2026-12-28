@@ -45,7 +45,7 @@ pub(crate) struct Database {
     pub(crate) uptime_places: Places,
     /// How many the loops that work for many teams side by side may have at once, all of them together (decision 1288).
     pub(crate) loop_places: Places,
-    /// How many agents' claims may have at once, all of them together.
+    /// How many agents' claims and reports may have at once, all of them together.
     pub(crate) claim_places: ClaimPlaces,
     /// Which kind of failure a store's error is, by its words; `None` with everything in memory.
     pub(crate) trouble: Option<TroubleOf>,
@@ -59,7 +59,7 @@ impl Database {
     pub(crate) fn of(stores: &PgStores, analytics_key: AnalyticsKey) -> Self {
         let edge_places = EdgePlaces::among(stores.shares().locks());
         let [uptime_places, loop_places] = [(); 2].map(|()| Places::among(stores.shares().all()));
-        let claim_places = ClaimPlaces::among(stores.shares());
+        let claim_places = ClaimPlaces::among(stores.shares(), &loop_places);
         let stores = stores.clone();
         let trouble: Option<TroubleOf> = Some(Arc::new(move |said| stores.trouble(said)));
         Self { edge_places, uptime_places, loop_places, claim_places, trouble, analytics_key }

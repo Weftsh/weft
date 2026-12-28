@@ -222,6 +222,18 @@ test("every area is walked in a wave", () => {
   assert.deepEqual(waves.sort(), areas.sort());
 });
 
+test("a walk starts the programs it looked for, whatever folder WEFT_E2E_PROFILE names", (t) => {
+  const run = fs.readFileSync(path.join(here, "run.sh"), "utf8");
+  const [start] = /^up\(\) \{\n[^]*?\n\}$/m.exec(run);
+  const before = run.slice(0, run.indexOf(start)).match(/^unset .*$/gm).join("\n");
+  const tree = fs.mkdtempSync(path.join(os.tmpdir(), "weft-profile-"));
+  t.after(() => fs.rmSync(tree, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(tree, "tools/e2e"), { recursive: true });
+  fs.writeFileSync(path.join(tree, "tools/e2e/up.sh"), '#!/bin/bash\necho "target/${WEFT_E2E_PROFILE:-debug}"\n', { mode: 0o755 });
+  const ran = spawnSync("bash", ["-c", `${before}\nSHOOTS=()\n${start}\nup`], { encoding: "utf8", env: { ...process.env, TREE: tree, WEFT_E2E_PROFILE: "main-copy" } });
+  assert.equal(ran.stdout, "target/debug\n", ran.stderr);
+});
+
 test("a walk of no step at all is no walk that went well", () => {
   const out = fs.mkdtempSync(path.join(os.tmpdir(), "weft-summary-"));
   const summed = (said) => {

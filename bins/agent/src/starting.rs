@@ -1,6 +1,7 @@
 //! Starting an app's process, or bringing it back from its snapshot, and waiting for a web process to listen
 //! on its `PORT` before the router is told where it is.
 
+use std::collections::BTreeSet;
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::time::{Duration, Instant};
 
@@ -58,10 +59,11 @@ impl Apps {
         if !process.is_web() {
             return self.start_worker(process, progress);
         }
-        // Never a port a frozen app will wake on, or one a revision's calls reach the router on.
-        let mut taken = self.ports_in_use();
+        let mut taken = BTreeSet::new();
         for _ in 0..PORTS_TO_TRY {
-            let port = crate::app_ports::pick(&taken)?;
+            // Held until the app is known to listen on it, or does not.
+            let claim = self.claim_port(&taken)?;
+            let port = claim.port();
             let started = self.spawn(process, Some(port));
             let served = match started {
                 Ok(()) => self.serving(process, port, progress),
@@ -109,9 +111,10 @@ impl Apps {
         if !image {
             return self.spawn(process, None);
         }
-        let mut taken = self.ports_in_use();
+        let mut taken = BTreeSet::new();
         for _ in 0..PORTS_TO_TRY {
-            let port = crate::app_ports::pick(&taken)?;
+            let claim = self.claim_port(&taken)?;
+            let port = claim.port();
             match self.spawn(process, Some(port)) {
                 Ok(()) => {
                     return self

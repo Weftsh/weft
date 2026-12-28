@@ -4,9 +4,10 @@
 //! staged that leave or take it are cancelled, since neither end can finish them, and each app placed on it goes
 //! where placement would put it, by the store's compare-and-set (`MoveStore::fail_over`), judged as the store holds
 //! things then. A move that had switched an app onto it ends in that same compare-and-set, and is told before the
-//! app. An app with nowhere to go stays, waiting for a server. The spreads on it are dropped first, in a step of the
-//! store's own: they answer nothing, so they leave nothing (decision 0178). A production with a serving spread
-//! elsewhere is made at home there, where it already serves, and the spread ends in the same compare-and-set.
+//! app. Each of these steps is saved with its entry, or not at all (`specs/tla/StepTold.tla`): what cannot be told
+//! waits for the next pass. An app with nowhere to go stays, waiting for a server. The spreads on it are dropped first,
+//! in a step of the store's own: they answer nothing, so they leave nothing (decision 0178). A production with a serving
+//! spread elsewhere is made at home there, where it already serves, and the spread ends in the same compare-and-set.
 //! A pass whose own move took tells the team the server went offline, by the store's compare-and-set
 //! (`TellsOfServers::failed`), and mails it as the offline look does: a server back within the minute is otherwise never
 //! told (`specs/tla/ServerOffline.tla`, `FailureTold`). It is told back once its agent calls again.
@@ -24,8 +25,8 @@ use weft_domain::{
     Spread, SpreadPhase, TeamId, Timestamp, points_by_address, went_offline,
 };
 use weft_ports::{
-    ActivityStore, ActivityStoreError, AlertStore, Clock, DomainStore, DomainStoreError, EdgeStore, Mail,
-    MoveStore, ProjectStore, ProjectStoreError, RolloutStore, ServerStore, ServerStoreError, TellsOfMoves,
+    ActivityStore, AlertStore, Clock, DomainStore, DomainStoreError, EdgeStore, FailedApp, Mail, MoveStore,
+    ProjectStore, ProjectStoreError, RolloutStore, ServerStore, ServerStoreError, TellsOfMoves,
     TellsOfServers, TellsOfSpreads, UptimeProbe, Word,
 };
 
@@ -57,12 +58,6 @@ impl From<ProjectStoreError> for FailoverError {
 
 impl From<DomainStoreError> for FailoverError {
     fn from(error: DomainStoreError) -> Self {
-        Self::Unavailable(error.to_string())
-    }
-}
-
-impl From<ActivityStoreError> for FailoverError {
-    fn from(error: ActivityStoreError) -> Self {
         Self::Unavailable(error.to_string())
     }
 }
@@ -199,9 +194,10 @@ where
         let stuck = self.servers.moving_in(&failed.team).await?;
         let cancelled = format!("{} failed: {why}", failed.id);
         for moving in stuck.iter().filter(|m| m.phase.holds_room() && m.touches(&failed.id)) {
-            if self.servers.advance(&moving.id, MoveEvent::Cancel, now, Some(&cancelled)).await? {
-                self.stopped(&failed.team, &projects, moving, &cancelled).await?;
-            }
+            let word = self.stopped(&failed.team, &projects, moving, &cancelled);
+            let (event, why) = (MoveEvent::Cancel, Some(cancelled.as_str()));
+            // conditional-write-dropped: who took a step of it first told of that one, and the moves are read again below.
+            self.servers.advance_telling(self.activity, &moving.id, event, now, why, &word).await?;
         }
         let spreads = self.servers.spreads_in(&failed.team).await?;
         let (placements, moves) =
@@ -214,13 +210,14 @@ where
                     let open = projects.iter().any(|p| p.id == app.project && !p.access.private);
                     let serving = open && spreads.iter().any(|s| serves(s, &app, &to));
                     let cutoff = failover::cutoff(now);
-                    if self.servers.fail_over(&app, &to, memory_mb, cutoff, now, &cancelled).await? {
-                        if let Some(moving) = caught {
-                            self.stopped(&failed.team, &projects, moving, &cancelled).await?;
-                        }
-                        done.moved.push((app.clone(), to.clone()));
-                        let again = Again { app: &app, to: &to, memory_mb, serving };
-                        self.started_again(failed, again, fleet, &projects, &why).await?;
+                    let again = Again { app: &app, to: &to, memory_mb, serving };
+                    let stopped = caught
+                        .map(|moving| (moving, self.stopped(&failed.team, &projects, moving, &cancelled)));
+                    let ended = stopped.as_ref().map(|(moving, word)| (&moving.id, word));
+                    let word = self.started_again(failed, again, fleet, &projects, &why).await?;
+                    let step = FailedApp { app: &app, to: &to, memory_mb, cutoff, now, why: &cancelled };
+                    if self.servers.fail_over_telling(self.activity, step, &word, ended).await? {
+                        done.moved.push((app, to));
                     }
                 }
                 Failover::Stay { app, why } => done.stayed.push((app, why)),
@@ -273,8 +270,7 @@ where
             .map(|spread| {
                 let app = in_words(projects, &spread.project, EnvTarget::Production);
                 let what = format!("stopped serving {app} from {}: it stopped answering", failed.id);
-                let entry = self.entry(&failed.team, what, why.to_owned());
-                (spread.project, Word { entry, mail: Mail::None })
+                (spread.project, self.word(&failed.team, what, why.to_owned()))
             })
             .collect();
         if words.is_empty() {
@@ -284,8 +280,8 @@ where
         Ok(self.servers.drop_on_telling(self.activity, &failed.id, cutoff, &words).await?)
     }
 
-    /// The entry for an app started again elsewhere: why its server failed and, for a production, each custom domain
-    /// that reaches it by an address and the record its owner now points at its new server.
+    /// The word for an app started again elsewhere, made before it is: why its server failed and, for a production, each
+    /// custom domain that reaches it by an address and the record its owner now points at its new server.
     async fn started_again(
         &self,
         failed: &ServerRecord,
@@ -293,7 +289,7 @@ where
         fleet: &[ServerRecord],
         projects: &[Project],
         why: &str,
-    ) -> Result<(), FailoverError> {
+    ) -> Result<Word, FailoverError> {
         let Again { app, to, memory_mb, serving } = again;
         let words = in_words(projects, &app.project, app.environment);
         let what = if serving {
@@ -310,29 +306,19 @@ where
             detail.extend(by_address.map(|domain| repoint(domain, to, address)));
         }
         detail.extend(target.and_then(|s| less_memory(app.memory_mb, memory_mb, s)));
-        self.log(&failed.team, what, detail.join("; ")).await
+        Ok(self.word(&failed.team, what, detail.join("; ")))
     }
 
-    /// The entry for a move the failover stopped, booked or staged, or ended after its switch: why, in `cancelled`.
-    async fn stopped(
-        &self,
-        team: &TeamId,
-        projects: &[Project],
-        moving: &Move,
-        cancelled: &str,
-    ) -> Result<(), FailoverError> {
+    /// The word for a move the failover stops, booked or staged, or ended after its switch: why, in `cancelled`.
+    fn stopped(&self, team: &TeamId, projects: &[Project], moving: &Move, cancelled: &str) -> Word {
         let app = in_words(projects, &moving.project, moving.environment);
         let what = format!("stopped moving {app} from {} to {}", moving.from, moving.to);
-        self.log(team, what, cancelled.to_owned()).await
+        self.word(team, what, cancelled.to_owned())
     }
 
-    async fn log(&self, team: &TeamId, what: String, why: String) -> Result<(), FailoverError> {
-        Ok(self.activity.record(self.entry(team, what, why)).await?)
-    }
-
-    fn entry(&self, team: &TeamId, what: String, why: String) -> Activity {
-        let at = self.clock.now();
-        Activity { team: team.clone(), at, by: WATCHER.to_owned(), what, why, done: true }
+    fn word(&self, team: &TeamId, what: String, why: String) -> Word {
+        let (at, by) = (self.clock.now(), WATCHER.to_owned());
+        Word { entry: Activity { team: team.clone(), at, by, what, why, done: true }, mail: Mail::None }
     }
 }
 

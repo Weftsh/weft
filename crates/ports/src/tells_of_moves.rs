@@ -4,9 +4,21 @@
 
 use std::future::Future;
 
-use weft_domain::{MoveEvent, MoveId, Timestamp};
+use weft_domain::{MoveEvent, MoveId, Placement, ServerId, Timestamp};
 
 use crate::{MoveStore, ServerStoreError, Word};
+
+/// An app to start on another server, its own having failed: what `MoveStore::fail_over` takes.
+#[derive(Debug, Clone, Copy)]
+pub struct FailedApp<'a> {
+    pub app: &'a Placement,
+    pub to: &'a ServerId,
+    pub memory_mb: u64,
+    pub cutoff: Timestamp,
+    pub now: Timestamp,
+    /// Why a move that had switched the app onto the server that failed is stopped.
+    pub why: &'a str,
+}
 
 /// The steps of a move, each with the word that tells of it, by the store that keeps the moves. `A` is the activity log,
 /// which it keeps too.
@@ -17,6 +29,11 @@ use crate::{MoveStore, ServerStoreError, Word};
 ///
 /// `lead_telling` leads the move's visitors as `MoveStore::lead` does, once and only between the switch and the move's
 /// end, and writes `word` in the same step as `advance_telling` does.
+///
+/// `fail_over_telling` starts the app of `failed` elsewhere by the rules of `MoveStore::fail_over`, and writes `word` in
+/// the same step. `stopped` is the move the caller read as having switched the app onto the server that failed, and the
+/// word that tells of its end: written too, before `word`, only if this step is what ended that move. A step that would
+/// end a move `stopped` does not name is not taken, for the next look to read that move and tell of it.
 pub trait TellsOfMoves<A: ?Sized>: MoveStore {
     fn advance_telling(
         &self,
@@ -34,5 +51,13 @@ pub trait TellsOfMoves<A: ?Sized>: MoveStore {
         id: &MoveId,
         at: Timestamp,
         word: &Word,
+    ) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
+
+    fn fail_over_telling(
+        &self,
+        activity: &A,
+        failed: FailedApp<'_>,
+        word: &Word,
+        stopped: Option<(&MoveId, &Word)>,
     ) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
 }

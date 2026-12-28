@@ -15,6 +15,7 @@ use weft_contracts::{RouteEnvironment, RouterLoad, RoutingTable, Upstreams};
 use weft_domain::{AppLimits, Learnt, Timestamp, fewer_would_do, replicas_for};
 
 use super::Apps;
+use super::turns::Look;
 
 /// How long a replica being retired may keep requests in flight before it is stopped all the same.
 const DRAIN_LIMIT: Duration = Duration::from_secs(30);
@@ -123,41 +124,39 @@ impl Apps {
     }
 
     /// Takes a process out of service: a web replica is unpublished now and stopped once drained; anything else
-    /// is stopped at once. The last healthy replica of a routed revision stays until another is loaded, and a
-    /// revision no longer routed stays published while the router may still send to it.
-    pub(crate) fn retire(&self, id: &str, routed: &BTreeSet<String>, load: Option<&RouterLoad>) {
+    /// is to be stopped at once, which it answers. The last healthy replica of a routed revision stays until another
+    /// is loaded, and a revision no longer routed stays published while the router may still send to it.
+    pub(crate) fn retire(&self, id: &str, routed: &BTreeSet<String>, load: Option<&RouterLoad>) -> bool {
         if self.retiring_now().contains_key(id) {
-            return;
+            return false;
         }
-        let Some((key, port)) = self.listening().get(id).cloned() else {
-            self.stop(id);
-            return;
-        };
+        let Some((key, port)) = self.listening().get(id).cloned() else { return true };
         if routed.contains(&key) && !self.another_loaded(id, &key, load) {
-            return;
+            return false;
         }
         if !routed.contains(&key) && load.is_some_and(|load| load.routed.contains(&key)) {
-            return;
+            return false;
         }
         self.listening().remove(id);
         let generation = match self.write_upstreams() {
             Ok(generation) => generation,
             Err(error) => {
                 tracing::error!(%error, "could not take a process from the router, so it is not stopped");
-                return;
+                return false;
             }
         };
         let since = self.clock.now();
         self.retiring_now()
             .insert(id.to_owned(), Retiring { address: format!("127.0.0.1:{port}"), generation, since });
+        false
     }
 
-    /// Stops the replicas being retired that the router has let go of, or that have had long enough.
-    pub(crate) fn finish_retiring(&self, load: Option<&RouterLoad>) {
+    /// The replicas being retired that the router has let go of, or that have had long enough: to be stopped.
+    pub(super) fn drained(&self, load: Option<&RouterLoad>, look: &Look<'_>) -> Vec<String> {
         let now = self.clock.now();
-        let done: Vec<String> = self
-            .retiring_now()
+        self.retiring_now()
             .iter()
+            .filter(|(id, _)| !look.leaves(id))
             .filter(|(_, r)| {
                 let drained = load.is_some_and(|load| {
                     load.generation >= r.generation
@@ -166,11 +165,7 @@ impl Apps {
                 drained || now.since(r.since) >= DRAIN_LIMIT
             })
             .map(|(id, _)| id.clone())
-            .collect();
-        for id in done {
-            self.retiring_now().remove(&id);
-            self.stop(&id);
-        }
+            .collect()
     }
 
     /// Whether another healthy replica of `key` is in what the router has loaded.

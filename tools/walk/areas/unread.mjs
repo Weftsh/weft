@@ -1,6 +1,7 @@
 // What a later release wrote that this one cannot read: each such word is put into the stack's own database, as after
 // going back a release, and costs the one project that has it. And how much of a thing one project may hold.
 // Covers: crates/adapters/postgres/src/{rows,trouble,projects,projects_fields,room} bins/control-plane/src/left_behind
+// Covers: crates/application/src/{builds_figures,builds_unbuilt} crates/adapters/postgres/src/figures
 // Covers: crates/domain/src/{stored_text,access,firewall} crates/contracts/src/bounded crates/ports/src/bounded
 import { address, api, area, built, check, deploy, done, equal, includes, lacks, quietly, repo, run, step, until, visit, weft, write } from "../lib.mjs";
 
@@ -56,6 +57,22 @@ await step("a root directory nobody can read builds nothing until it is set agai
   const out = await weft(["projects", "update", ONE, "--root-directory", ".. /"]);
   check(out.code === 3, `a root directory outside the repository ended ${out.code}, not 3`);
   await deploy(ONE);
+});
+await step("a deploy whose record nobody can read waits while the other project's is built, and is built once it reads", async () => {
+  const id = await sql(`SELECT id FROM projects WHERE name = '${ONE}'`);
+  // Broken as it is written, before a server can take its build.
+  await sql(`CREATE FUNCTION un_later() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.promoted_from := 'bad id'; RETURN NEW; END $$; CREATE TRIGGER un_later BEFORE INSERT ON revisions FOR EACH ROW WHEN (NEW.project = '${id}') EXECUTE FUNCTION un_later()`);
+  let waits;
+  try {
+    waits = (await weft(["--json", "deploy", ONE], { code: 0 })).json();
+  } finally {
+    await sql("DROP TRIGGER un_later ON revisions; DROP FUNCTION un_later()");
+  }
+  waits = (waits.deployment ?? waits).id;
+  await deploy(WELL);
+  equal(await sql(`SELECT state, attempts FROM jobs WHERE revision = '${waits}'`), "queued|0", "the job of the one nobody can read");
+  await sql(`UPDATE revisions SET promoted_from = NULL WHERE id = '${waits}'`);
+  await built(ONE, { id: waits });
 });
 await step("a project whose record says nothing of where its code is, is left out of the list and named to the operator", async () => {
   const was = await sql(`SELECT repo FROM projects WHERE name = '${ONE}'`);
