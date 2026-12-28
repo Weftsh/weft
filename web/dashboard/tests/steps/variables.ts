@@ -99,13 +99,6 @@ When(
   },
 );
 
-When("I save the edit of {string} with previews unticked and no new value", async ({ page }, key: string) => {
-  const form = page.getByRole("form", { name: `Edit ${key}` });
-  await form.getByRole("checkbox", { name: "Previews" }).uncheck();
-  await form.getByRole("button", { name: "Save changes" }).click();
-  await expect(form).toHaveCount(0);
-});
-
 /** What stands on the variables page, as the scenarios name it: a form, the list, or the words of a button or a line. */
 const FORMS: Readonly<Record<string, string>> = {
   "the set form": "Set a variable",
@@ -281,6 +274,16 @@ Then("the page does not show {string}", async ({ page }, text: string) => {
 Then("the API has {string} on {string} for production only", async ({ request }, key: string, name: string) => {
   const found = (await variables(request, name)).find((v) => v.name === key);
   expect(found?.environments).toEqual(["production"]);
+});
+
+Then("the API has {string} on {string} for production and previews", async ({ request }, key: string, name: string) => {
+  const found = (await variables(request, name)).find((v) => v.name === key);
+  expect([...(found?.environments ?? [])].sort()).toEqual(["preview", "production"]);
+});
+
+Then("the API has {string} on {string} for previews only", async ({ request }, key: string, name: string) => {
+  const found = (await variables(request, name)).find((v) => v.name === key);
+  expect(found?.environments).toEqual(["preview"]);
 });
 
 Then("the API has {string} on {string}", async ({ request }, key: string, name: string) => {

@@ -89,7 +89,7 @@ fn is_not_misled_by_a_quote_a_comment_or_a_string() {
 
 #[test]
 fn takes_the_repository_as_it_is() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    let refused = shape(&root, &crate::scan::repo_files(&root).unwrap());
+    let root = crate::own_tree::whole();
+    let refused = shape(root, &crate::scan::repo_files(root).unwrap());
     assert!(refused.is_empty(), "{refused:#?}");
 }

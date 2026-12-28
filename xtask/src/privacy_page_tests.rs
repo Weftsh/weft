@@ -1,5 +1,3 @@
-use std::path::Path;
-
 use super::{ANALYTICS_ID, LOG_LINES, PAGE, REFERRAL, SOURCE, function, problems, value};
 use crate::scan::{Strings, at_the_edges};
 
@@ -90,8 +88,8 @@ fn passes_a_page_that_says_what_the_code_keeps() {
 /// The page as it is, against the code as it is.
 #[test]
 fn passes_the_repository() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    assert_eq!(super::shape(&root), Vec::<String>::new());
+    let root = crate::own_tree::whole();
+    assert_eq!(super::shape(root), Vec::<String>::new());
 }
 
 #[test]

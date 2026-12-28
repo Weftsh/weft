@@ -26,8 +26,8 @@ async fn sql(pool: &Connections, statement: &'static str) {
 /// The agent of the install stamped 5 has called with srv_1's own key.
 async fn called(stores: &PgStores) {
     let (id, team, signed) = (srv_1(), TeamId::first(), "ed25519:aa");
-    stores.admit(&id, &team, 5, signed).await.unwrap();
-    stores.own_key_used(&id, &team, Some(signed)).await.unwrap();
+    stores.admit(&id, &team, 5, signed, None).await.unwrap();
+    stores.own_key_used(&id, &team, Some(signed), None).await.unwrap();
 }
 
 /// A store whose srv_1 has a key that is due.

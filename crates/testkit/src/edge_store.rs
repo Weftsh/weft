@@ -12,12 +12,12 @@ fn at(ms: u64) -> Timestamp {
     Timestamp::from_millis(ms)
 }
 
-async fn called_in(store: &impl ServerStore, id: &str, of: &TeamId) {
+pub(crate) async fn called_in(store: &impl ServerStore, id: &str, of: &TeamId) {
     store.seen(&server(id), of, &AgentReport::new("0.1.0", Some(4096)), at(1)).await.unwrap();
 }
 
 /// `of`'s edge, held by `holder` with `standby` standing by.
-fn edge(of: &TeamId, holder: &str, standby: &str) -> EdgeRecord {
+pub(crate) fn edge(of: &TeamId, holder: &str, standby: &str) -> EdgeRecord {
     EdgeRecord {
         team: of.clone(),
         cloud: CloudKind::Hetzner,
@@ -35,7 +35,7 @@ fn edge(of: &TeamId, holder: &str, standby: &str) -> EdgeRecord {
     }
 }
 
-fn written(outcome: EdgeWritten) -> EdgeRecord {
+pub(crate) fn written(outcome: EdgeWritten) -> EdgeRecord {
     match outcome {
         EdgeWritten::Done(record) => *record,
         other => panic!("not written: {other:?}"),

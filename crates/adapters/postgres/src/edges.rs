@@ -24,6 +24,9 @@ macro_rules! edge_columns {
 }
 pub(crate) use edge_columns;
 
+#[path = "edges_told.rs"]
+mod told;
+
 pub(crate) type EdgeRow = (
     String,
     String,
@@ -214,33 +217,7 @@ impl EdgeStore for PgStores {
         holder: Option<&ServerId>,
         standby: Option<&ServerId>,
     ) -> Result<EdgeWritten, ServerStoreError> {
-        let mut tx = locked(self).await?;
-        let now: Option<(i64, Option<i64>)> =
-            sqlx::query_as("SELECT revision, ending FROM edges WHERE team = $1 FOR UPDATE")
-                .bind(team.as_str())
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(unavailable)?;
-        if now != Some((revision(at), None)) {
-            return refused(tx, EdgeWritten::Stale).await;
-        }
-        if let Some(id) = not_active(&mut tx, team, [holder, standby]).await? {
-            return refused(tx, EdgeWritten::NotActive(id)).await;
-        }
-        let standby = standby.filter(|s| Some(*s) != holder);
-        let row: EdgeRow = sqlx::query_as(concat!(
-            "UPDATE edges SET holder = $2, standby = $3, names_left = NULL, revision = revision + 1 \
-             WHERE team = $1 RETURNING ",
-            edge_columns!()
-        ))
-        .bind(team.as_str())
-        .bind(holder.map(ServerId::as_str))
-        .bind(standby.map(ServerId::as_str))
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(unavailable)?;
-        tx.commit().await.map_err(unavailable)?;
-        Ok(EdgeWritten::Done(edge(row)?.into()))
+        told::choose(self, team, at, [holder, standby], None).await
     }
 
     async fn end_edge(
@@ -249,18 +226,7 @@ impl EdgeStore for PgStores {
         at: u64,
         when: Timestamp,
     ) -> Result<EdgeWritten, ServerStoreError> {
-        let row: Option<EdgeRow> = sqlx::query_as(concat!(
-            "UPDATE edges SET ending = $3, names_left = NULL, revision = revision + 1 \
-             WHERE team = $1 AND revision = $2 RETURNING ",
-            edge_columns!()
-        ))
-        .bind(team.as_str())
-        .bind(revision(at))
-        .bind(millis(when))
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(unavailable)?;
-        row.map_or(Ok(EdgeWritten::Stale), |row| edge(row).map(|edge| EdgeWritten::Done(edge.into())))
+        told::ended(&self.pool, team, at, when).await
     }
 
     async fn edge_names_left(&self, edge: &EdgeRecord, when: Timestamp) -> Result<bool, ServerStoreError> {

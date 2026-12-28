@@ -60,8 +60,7 @@ mod tests {
 
     #[test]
     fn passes_the_status_as_it_is_and_versions_elsewhere() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-        let readme = std::fs::read_to_string(root.join(README)).unwrap();
+        let readme = std::fs::read_to_string(crate::own_tree::file(README)).unwrap();
         assert!(readme.lines().any(|line| line.starts_with(STATUS)), "README.md has no `{STATUS}` line");
         assert_eq!(problems(&readme), Vec::<String>::new());
         for text in [

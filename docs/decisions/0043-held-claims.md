@@ -97,7 +97,7 @@ the control plane to hold the claim open; how should it, with control planes sha
 - A job whose lease ran out is handed to another server on the next claim that checks, as before; with claims
   held, that can be up to twenty seconds after the lease ran out (it was up to five). Leases are thirty seconds.
 - A server counts as offline after sixty seconds without a claim (`OFFLINE_AFTER`); a held claim arrives at
-  least every twenty.
+  least every twenty. Since 1416 its metrics, its disk and its apps' states count as a claim does.
 
 Changed 21 December 2026: a server's agent has one claim for work and one for deliveries that look again at a change of
 its team (`Hold`, `bins/control-plane/src/changes.rs`); a newer one takes the older's place. Each look makes the team's

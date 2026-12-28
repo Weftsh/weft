@@ -5,7 +5,7 @@ use axum::extract::{Request, State};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use weft_contracts::ErrorCode;
-use weft_domain::{ServerId, TeamId};
+use weft_domain::{ServerId, TeamId, Timestamp};
 
 use super::agent::unavailable;
 use super::auth::bearer;
@@ -15,6 +15,13 @@ use super::same;
 use super::server_key;
 use crate::state::{AppState, Stores};
 use weft_ports::{InstallAdmission, InstallKeyStore, OwnAdmission, ServerStore};
+
+/// The reports an agent sends only once it has taken its routing table, one after another and before it claims again:
+/// each says that its server is there, as the claim does (decision 1416). With the share of the reports full, the claim
+/// is a minute behind them, and a server that works would read offline meanwhile. **Not** its log lines, its hygiene, its
+/// deliveries and the table itself: an agent that cannot take its table sends those too, and its server is to read
+/// offline (`agent::only_a_release`).
+const SIGNS_OF_ITS_SERVER: [&str; 3] = ["/v1/agent/metrics", "/v1/agent/disk", weft_contracts::APPS_ROUTE.1];
 
 /// The agent behind a request: its team, and its server when its key names one.
 #[derive(Debug, Clone)]
@@ -84,7 +91,8 @@ pub(super) async fn require_agent<S: Stores>(
                 Ok(read) => read,
                 Err(refusal) => return refusal,
             };
-        if let Some(refusal) = admitted(&state, &called, presented.as_deref()).await {
+        let there = SIGNS_OF_ITS_SERVER.contains(&request.uri().path()).then(|| state.clock.now());
+        if let Some(refusal) = admitted(&state, &called, presented.as_deref(), there).await {
             return refusal;
         }
         if let Some(refusal) = super::api_limits::hold_server(&state, &called.key.server) {
@@ -108,15 +116,17 @@ pub(super) async fn require_agent<S: Stores>(
 /// itself: its server is, when it is removed, destroyed or buried, and is asked after on every call, so a removed
 /// server's key stops at once on every control plane. An install key works for the agent whose key pair its first call
 /// bound; the server's own key, signed with that pair, spends every older install key (decisions 0180, 0181). A server
-/// with no pair bound yet, installed before call keys, calls unsigned until its agent first signs.
+/// with no pair bound yet, installed before call keys, calls unsigned until its agent first signs. An admitted call that
+/// shows its server is there says so at `there`, in the same step: a trip of its own would cost the reports' share one.
 async fn admitted<S: Stores>(
     state: &AppState<S>,
     called: &server_key::Called,
     presented: Option<&str>,
+    there: Option<Timestamp>,
 ) -> Option<Response> {
     let (server, team) = (&called.key.server, &called.key.team);
     let Some(stamp) = called.install else {
-        return match state.servers.own_key_used(server, team, presented).await {
+        return match state.servers.own_key_used(server, team, presented, there).await {
             Ok(OwnAdmission::Admitted) => None,
             Ok(OwnAdmission::Retired) => Some(removed(server)),
             Ok(refused @ (OwnAdmission::Unsigned | OwnAdmission::OtherKey)) => {
@@ -126,7 +136,7 @@ async fn admitted<S: Stores>(
         };
     };
     let Some(key) = presented else { return Some(unsigned_install(server, team)) };
-    match state.servers.admit(server, team, stamp, key).await {
+    match state.servers.admit(server, team, stamp, key, there).await {
         Ok(InstallAdmission::Accepted) => None,
         Ok(InstallAdmission::Retired) => Some(removed(server)),
         Ok(InstallAdmission::Spent) => {

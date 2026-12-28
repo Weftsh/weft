@@ -8,10 +8,10 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::task::{Poll, Waker};
 
 use weft_domain::{EdgeAsked, EdgeRecord, ServerId, ServerRecord, Standing, TeamId, Timestamp};
-use weft_ports::{EdgeOfEach, EdgeStore, EdgeWritten, ServerStoreError};
+use weft_ports::{EdgeOfEach, EdgeStore, EdgeWritten, ServerStoreError, TellsOfEdges, Word};
 
-use crate::lock;
 use crate::servers::MemoryServers;
+use crate::{MemoryActivity, lock};
 
 /// The edges, by team, what was asked of a provider for one, by team and label, and the teams whose edge lock is held,
 /// with whoever waits for one.
@@ -91,6 +91,54 @@ impl MemoryServers {
     pub fn edge_routes_written(&self) -> usize {
         self.4.routes_written.load(Ordering::SeqCst)
     }
+
+    /// `EdgeStore::choose_edge` of a holder and a standby, with `told` in the same step. The word is written once the
+    /// change is sure to be made and before anything of it is: one that cannot be written leaves all as it was.
+    fn chosen(
+        &self,
+        team: &TeamId,
+        revision: u64,
+        [holder, standby]: [Option<&ServerId>; 2],
+        told: Option<(&MemoryActivity, &Word)>,
+    ) -> Result<EdgeWritten, ServerStoreError> {
+        let servers = lock(&self.0);
+        let mut records = lock(&self.4.records);
+        let Some(record) = records.get_mut(team).filter(|r| r.revision == revision && r.on()) else {
+            return Ok(EdgeWritten::Stale);
+        };
+        if let Some(id) = not_active(&servers, team, [holder, standby]) {
+            return Ok(EdgeWritten::NotActive(id));
+        }
+        if let Some((activity, word)) = told {
+            activity.say(word).map_err(ServerStoreError::Unavailable)?;
+        }
+        record.holder = holder.cloned();
+        record.standby = standby.filter(|s| Some(*s) != holder).cloned();
+        record.names_left = None;
+        record.revision += 1;
+        Ok(EdgeWritten::Done(record.clone().into()))
+    }
+
+    /// `EdgeStore::end_edge`, with `told` in the same step, as `chosen` writes it.
+    fn ended(
+        &self,
+        team: &TeamId,
+        revision: u64,
+        at: Timestamp,
+        told: Option<(&MemoryActivity, &Word)>,
+    ) -> Result<EdgeWritten, ServerStoreError> {
+        let mut records = lock(&self.4.records);
+        let Some(record) = records.get_mut(team).filter(|r| r.revision == revision) else {
+            return Ok(EdgeWritten::Stale);
+        };
+        if let Some((activity, word)) = told {
+            activity.say(word).map_err(ServerStoreError::Unavailable)?;
+        }
+        record.ending = Some(at);
+        record.names_left = None;
+        record.revision += 1;
+        Ok(EdgeWritten::Done(record.clone().into()))
+    }
 }
 
 impl EdgeStore for MemoryServers {
@@ -135,19 +183,7 @@ impl EdgeStore for MemoryServers {
         holder: Option<&ServerId>,
         standby: Option<&ServerId>,
     ) -> Result<EdgeWritten, ServerStoreError> {
-        let servers = lock(&self.0);
-        let mut records = lock(&self.4.records);
-        let Some(record) = records.get_mut(team).filter(|r| r.revision == revision && r.on()) else {
-            return Ok(EdgeWritten::Stale);
-        };
-        if let Some(id) = not_active(&servers, team, [holder, standby]) {
-            return Ok(EdgeWritten::NotActive(id));
-        }
-        record.holder = holder.cloned();
-        record.standby = standby.filter(|s| Some(*s) != holder).cloned();
-        record.names_left = None;
-        record.revision += 1;
-        Ok(EdgeWritten::Done(record.clone().into()))
+        self.chosen(team, revision, [holder, standby], None)
     }
 
     async fn end_edge(
@@ -156,14 +192,7 @@ impl EdgeStore for MemoryServers {
         revision: u64,
         at: Timestamp,
     ) -> Result<EdgeWritten, ServerStoreError> {
-        let mut records = lock(&self.4.records);
-        let Some(record) = records.get_mut(team).filter(|r| r.revision == revision) else {
-            return Ok(EdgeWritten::Stale);
-        };
-        record.ending = Some(at);
-        record.names_left = None;
-        record.revision += 1;
-        Ok(EdgeWritten::Done(record.clone().into()))
+        self.ended(team, revision, at, None)
     }
 
     async fn edge_names_left(&self, edge: &EdgeRecord, at: Timestamp) -> Result<bool, ServerStoreError> {
@@ -250,6 +279,31 @@ impl EdgeStore for MemoryServers {
     }
 }
 
+impl TellsOfEdges<MemoryActivity> for MemoryServers {
+    async fn choose_edge_telling(
+        &self,
+        activity: &MemoryActivity,
+        team: &TeamId,
+        revision: u64,
+        holder: Option<&ServerId>,
+        standby: Option<&ServerId>,
+        word: &Word,
+    ) -> Result<EdgeWritten, ServerStoreError> {
+        self.chosen(team, revision, [holder, standby], Some((activity, word)))
+    }
+
+    async fn end_edge_telling(
+        &self,
+        activity: &MemoryActivity,
+        team: &TeamId,
+        revision: u64,
+        at: Timestamp,
+        word: &Word,
+    ) -> Result<EdgeWritten, ServerStoreError> {
+        self.ended(team, revision, at, Some((activity, word)))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -259,6 +313,7 @@ mod tests {
     }
 
     weft_testkit::edge_store_contract!(async make(), weft_testkit::block_on);
+    weft_testkit::tells_of_edges_contract!(((MemoryServers::default(), MemoryActivity::default()), ()));
 
     #[test]
     fn a_second_holder_of_a_teams_lock_waits_until_it_is_given_back() {

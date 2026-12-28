@@ -1,4 +1,5 @@
-//! What a look makes of servers that have not said that they have their part in the edge (the model's `ToldFirst`).
+//! What a look makes of servers that have not said that they have their part in the edge (the model's `ToldFirst`); and a
+//! change of the edge whose entry in the activity log cannot be written (`specs/tla/StepTold.tla`).
 
 use super::*;
 
@@ -87,4 +88,47 @@ fn a_control_plane_that_has_just_started_leaves_a_holder_without_its_part_alone(
     assert_eq!(world.passed(), (Some(0), Some(2)));
     world.later(55, &[2]);
     assert_eq!(world.passed(), (Some(2), None));
+}
+
+/// How often the log says something that `says` finds.
+fn said(world: &World, says: impl Fn(&str) -> bool) -> usize {
+    let entries = block_on(world.activity.recent_by(&world.team, EDGE, 100)).unwrap();
+    entries.iter().filter(|entry| says(&entry.what)).count()
+}
+
+#[test]
+fn an_address_stays_until_the_team_can_be_told_that_it_moved() {
+    let world = World::untold(&[]);
+    world.drain(0);
+    world.call(&[0, 1, 2]);
+    let before = block_on(world.edge().get()).unwrap().unwrap();
+    world.activity.fail_next_word();
+    let look = Look::of(world.rows().unwrap(), world.started);
+    let untold = block_on(world.edge().choose(&look, &Answers::new()));
+    assert!(matches!(untold, Err(EdgeError::Unavailable(_))), "{untold:?}");
+    assert_eq!(block_on(world.edge().get()).unwrap(), Some(before), "it is where it was");
+    let moved = |what: &str| what.contains("took the edge address");
+    assert_eq!(said(&world, moved), 0);
+    let told = world.choose();
+    assert_eq!(world.pair(), (Some(world.id(1)), Some(world.id(2))), "the next look moves it");
+    assert_eq!((told.len(), said(&world, moved)), (1, 1), "{told:?}");
+    assert_eq!(told[0].what, world.last_said());
+    assert!(world.choose().is_empty());
+    assert_eq!(said(&world, moved), 1, "and it is told once");
+}
+
+#[test]
+fn edge_mode_stays_on_until_the_team_can_be_told_that_it_is_off() {
+    let world = World::untold(&[]);
+    let before = block_on(world.edge().get()).unwrap().unwrap();
+    world.activity.fail_next_word();
+    let untold = block_on(world.edge().disable());
+    assert!(matches!(untold, Err(EdgeError::Unavailable(_))), "{untold:?}");
+    assert_eq!(block_on(world.edge().get()).unwrap(), Some(before), "it is on as it was");
+    let off = |what: &str| what.starts_with("edge mode is off");
+    assert_eq!(said(&world, off), 0);
+    assert!(!block_on(world.edge().disable()).unwrap().on(), "asked again");
+    assert_eq!(said(&world, off), 1);
+    block_on(world.edge().disable()).unwrap();
+    assert_eq!(said(&world, off), 1, "off already, it tells nobody again");
 }

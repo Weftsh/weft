@@ -191,6 +191,10 @@ pub enum NotHanded {
         /// What the app could have there, counting what it has.
         room_mb: u64,
     },
+    /// The store's to say, never `hand`'s: a later release wrote it, say. It is not that the store did not answer, and
+    /// costs the app's own deploys alone.
+    #[error("what is kept of the app's memory, or of its move, does not read back")]
+    Unread,
 }
 
 /// Whether a deploy is handed to the server that asks, and with what memory. `app` is `None` while it is placed

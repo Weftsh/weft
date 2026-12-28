@@ -22,17 +22,13 @@ const LEFT_OUT: [(&str, &str); 5] = [
     ("xtask/tests/started_by_path.rs", "another crate, which cannot use `own_tree.rs`, and it reads nothing"),
 ];
 
-/// How many places are not moved to `own_tree.rs` yet (#1190), by how the file's name starts: the first that fits
-/// counts it, and the last fits any. It only gets shorter.
-const NOT_MOVED: [(&str, usize); 1] = [("", 56)];
-
 pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
     let sources: Vec<(&str, String)> = files
         .iter()
         .filter(|file| file.starts_with("xtask/") && file.ends_with(".rs"))
         .filter_map(|file| Some((file.as_str(), std::fs::read_to_string(root.join(file)).ok()?)))
         .collect();
-    problems(&sources, &NOT_MOVED, starts_the_tests)
+    problems(&sources, starts_the_tests)
 }
 
 /// Whether a change to `path` alone runs xtask's tests: a file, or a folder with the `/` it ends in. xtask depends on no
@@ -46,13 +42,8 @@ pub(crate) fn line_to_add(path: &str) -> String {
 }
 
 /// What is wrong with `sources`, each a file and its text, when `starts` says whether a change to a path runs the tests.
-fn problems(
-    sources: &[(&str, String)],
-    not_moved: &[(&str, usize)],
-    starts: impl Fn(&str) -> bool,
-) -> Vec<String> {
+fn problems(sources: &[(&str, String)], starts: impl Fn(&str) -> bool) -> Vec<String> {
     let mut problems = Vec::new();
-    let mut places = vec![Vec::new(); not_moved.len()];
     for (file, text) in sources {
         // Reading comments out of every file is most of what this check would take, and most files have none of these.
         if !["env!", "include", "workspace_root", OWN_NAME].iter().any(|word| text.contains(word)) {
@@ -71,17 +62,10 @@ fn problems(
         if LEFT_OUT.iter().any(|(left_out, _)| left_out == file) {
             continue;
         }
-        let name = file.rsplit('/').next().unwrap_or_default();
-        let listed = not_moved.iter().position(|(start, _)| name.starts_with(start));
         for (at, way) in ways_around(&said) {
-            let place = format!("{file}:{}", line_of(&said, at));
-            match listed.and_then(|listed| places.get_mut(listed)) {
-                Some(places) if way == OWN_FOLDER => places.push(place),
-                _ => problems.push(format!("{place}: `{way}` {INSTEAD}")),
-            }
+            problems.push(format!("{file}:{}: `{way}` {INSTEAD}", line_of(&said, at)));
         }
     }
-    problems.extend(not_moved.iter().zip(&places).filter_map(|(listed, places)| miscounted(*listed, places)));
     problems
 }
 
@@ -124,25 +108,6 @@ fn ways_around(said: &str) -> Vec<(usize, &'static str)> {
 /// Whether what stands at `at` is code, and not inside a string: a sign put there is still there with the strings blank.
 fn is_code(said: &str, at: usize) -> bool {
     blank_literals(&format!("{}\0", said.get(..at).unwrap_or_default())).ends_with('\0')
-}
-
-fn miscounted((start, allowed): (&str, usize), places: &[String]) -> Option<String> {
-    let there = places.len();
-    let whose = if start.is_empty() { "all other files".to_owned() } else { format!("`{start}`") };
-    let list = "`NOT_MOVED` in xtask/src/own_tree_ways.rs";
-    match there.cmp(&allowed) {
-        std::cmp::Ordering::Equal => None,
-        std::cmp::Ordering::Greater => Some(format!(
-            "`{OWN_FOLDER}` {INSTEAD}. {list} has {allowed} for {whose}, and never more, but there are {there}: {}",
-            places.join(", ")
-        )),
-        std::cmp::Ordering::Less if there == 0 => {
-            Some(format!("{list} has {allowed} for {whose}, and there are none left: take the line out"))
-        }
-        std::cmp::Ordering::Less => {
-            Some(format!("{list} has {allowed} for {whose}, and there are fewer: write {there}"))
-        }
-    }
 }
 
 #[cfg(test)]

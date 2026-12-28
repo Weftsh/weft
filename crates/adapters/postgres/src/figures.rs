@@ -57,27 +57,39 @@ pub(crate) fn says(rows: Vec<SayRow>) -> Vec<AppSay> {
     all.into_iter().flatten().collect()
 }
 
-/// An app and the server that asks for a deploy of it, if one does, as they are under the pool's lock: one statement,
-/// since an agent's call takes no such lock.
+/// Where an app is and what is set aside, where a move of it goes and what that booked, the columns of its say, and the
+/// asking server's: whether it takes figures, and what it has free.
+type AppRow = (
+    String,
+    i64,
+    Option<String>,
+    Option<i64>,
+    Option<String>,
+    Option<i64>,
+    Option<i64>,
+    bool,
+    bool,
+    Option<i64>,
+);
+
+/// An app and the server that asks for a deploy of it, if one does, as they are under the pool's lock.
 async fn read(
     tx: &mut Tx,
     project: &ProjectId,
     environment: EnvTarget,
     asks: Option<&ServerId>,
 ) -> Result<Option<AppMemory>, ServerStoreError> {
-    type Row = (
-        String,
-        i64,
-        Option<String>,
-        Option<i64>,
-        Option<String>,
-        Option<i64>,
-        Option<i64>,
-        bool,
-        bool,
-        Option<i64>,
-    );
-    let row: Option<Row> = sqlx::query_as(concat!(
+    row(tx, project, environment, asks).await?.map(app).transpose()
+}
+
+/// One statement, since an agent's call takes no such lock.
+async fn row(
+    tx: &mut Tx,
+    project: &ProjectId,
+    environment: EnvTarget,
+    asks: Option<&ServerId>,
+) -> Result<Option<AppRow>, ServerStoreError> {
+    sqlx::query_as(concat!(
         "SELECT p.server, p.memory_mb, \
          (SELECT to_server FROM moves WHERE project = $1 AND environment = $2 AND ",
         holds_room!(),
@@ -96,11 +108,13 @@ async fn read(
     .bind(MoveCause::Memory.as_str())
     .fetch_optional(&mut **tx)
     .await
-    .map_err(unavailable)?;
-    let Some((on, aside, to, booked, deploy, made_at, figure, own, takes_memory, free)) = row else {
-        return Ok(None);
-    };
-    Ok(Some(AppMemory {
+    .map_err(unavailable)
+}
+
+fn app(
+    (on, aside, to, booked, deploy, made_at, figure, own, takes_memory, free): AppRow,
+) -> Result<AppMemory, ServerStoreError> {
+    Ok(AppMemory {
         placed_on: ServerId::parse(&on).map_err(|e| bad(&e))?,
         aside_mb: u64::try_from(aside).map_err(|e| bad(&e))?,
         moving_to: to
@@ -112,7 +126,7 @@ async fn read(
         takes_memory,
         // Below nothing where an agent that takes no figures was given more than there is room for.
         free_mb: free.map(|mb| u64::try_from(mb).unwrap_or(0)),
-    }))
+    })
 }
 
 /// Writes in `tx` what is set aside for the app where it is placed, and who has the say over it.
@@ -177,7 +191,15 @@ impl FigureStore for PgStores {
         let Some(mut tx) = locked_for(self, project).await? else {
             return Ok(Err(NotHanded::NotThere));
         };
-        let app = read(&mut tx, project, environment, Some(&wants.server)).await?;
+        let row = row(&mut tx, project, environment, Some(&wants.server)).await?;
+        let named = row.map(|row| (format!("{project} {}", environment.as_str()), row));
+        let is_there = named.is_some();
+        // One row nobody can read costs its app's deploys, not every claim of the server.
+        let app = readable(named, |(_, row)| app(row)).pop();
+        if is_there && app.is_none() {
+            tx.rollback().await.map_err(unavailable)?;
+            return Ok(Err(NotHanded::Unread));
+        }
         let handed = hand(wants, app.as_ref(), &counting(&mut tx, project, environment).await?);
         if let Ok(Handed { write: Some((aside_mb, say)), spreads, .. }) = &handed {
             write(&mut tx, project, environment, *aside_mb, Some(say)).await?;
@@ -242,3 +264,7 @@ impl FigureStore for PgStores {
         Ok(says(rows))
     }
 }
+
+#[cfg(test)]
+#[path = "figures_tests.rs"]
+mod tests;

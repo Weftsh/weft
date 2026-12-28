@@ -1,6 +1,5 @@
-use std::path::Path;
-
 use super::*;
+use crate::own_tree::{file, whole};
 
 /// Parses every source file path mapped by `GUIDES` and `SERVED` in `web/site/src/docs-links.mjs`,
 /// resolved relative to the repository root (since `docs-links.mjs` writes paths relative to `docs/`).
@@ -42,8 +41,7 @@ fn docs_links_sources(text: &str) -> Vec<String> {
 
 #[test]
 fn every_source_file_mapped_by_docs_links_triggers_the_site_gate() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    let text = std::fs::read_to_string(root.join("web/site/src/docs-links.mjs"))
+    let text = std::fs::read_to_string(file("web/site/src/docs-links.mjs"))
         .expect("read web/site/src/docs-links.mjs");
     let sources = docs_links_sources(&text);
     assert!(sources.len() >= 5, "expected GUIDES and SERVED entries from docs-links.mjs, got {sources:?}");
@@ -79,19 +77,19 @@ fn checks_the_site_again_when_a_guide_it_renders_changes_and_lighthouse_skips_ot
 /// Every run starts with the static checks, so a decision's words are read whether or not the site is built.
 #[test]
 fn the_static_checks_read_the_words_of_every_doc_and_ci_runs_for_each() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     for doc in [
         "docs/decisions/0213-mcp-weft-sh-keyless-and-directory.md",
         "docs/mcp-directory-submissions.md",
         "docs/e2e.md",
         "docs/e2e/47-a-custom-domains-dns-record.md",
     ] {
-        assert!(root.join(doc).exists(), "{doc}");
+        // `whole()`, as this holds that a change to it runs no crate's tests, this one among them.
+        assert!(whole().join(doc).exists(), "{doc}");
         assert!(crate::licence_words::read(doc), "{doc} is copy the licence check must read");
         let plan = plan_for(&files(&[doc]), &workspace());
         assert_eq!((plan.site, plan.rust), (None, crates(&[])), "{doc} needs neither a browser nor a build");
     }
-    let ci = std::fs::read_to_string(root.join(".github/workflows/ci.yml")).expect("read ci.yml");
+    let ci = std::fs::read_to_string(file(".github/workflows/ci.yml")).expect("read ci.yml");
     assert_eq!(ci.matches("- \"docs/**\"").count(), 1, "a push that touches only docs starts CI");
     assert!(!ci.contains("!docs/"), "no doc is left out of what starts CI");
     assert_eq!(pull_request_filters(&ci), Some(Vec::new()), "and every pull request does");
@@ -255,7 +253,7 @@ fn ci_push_paths(text: &str) -> Vec<String> {
 /// `specs/tla/StepTold.md` never got that check, and waited for ever with nothing red (#1617).
 #[test]
 fn every_pull_request_starts_the_workflow_of_the_check_that_main_asks_for() {
-    let ci = std::fs::read_to_string(crate::own_tree::file(".github/workflows/ci.yml")).expect("read ci.yml");
+    let ci = std::fs::read_to_string(file(".github/workflows/ci.yml")).expect("read ci.yml");
     assert!(ci.contains("\n  gates:\n"), "the check `gates` is a job of ci.yml");
     assert_eq!(
         pull_request_filters(&ci),
@@ -286,8 +284,7 @@ fn every_pull_request_starts_the_workflow_of_the_check_that_main_asks_for() {
 /// request, so no word is changed that neither reads (#99).
 #[test]
 fn every_licence_copy_path_is_read_by_the_static_checks_and_is_in_ci_paths() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    let licence = std::fs::read_to_string(root.join("web/site/tests/steps/licence.ts"))
+    let licence = std::fs::read_to_string(file("web/site/tests/steps/licence.ts"))
         .expect("read web/site/tests/steps/licence.ts");
     let copy_dirs = ts_string_array(&licence, "COPY_DIRS");
     let copy_files = ts_string_array(&licence, "COPY_FILES");
@@ -314,7 +311,7 @@ fn every_licence_copy_path_is_read_by_the_static_checks_and_is_in_ci_paths() {
         assert!(crate::licence_words::read(path), "{path} is copy in licence.ts, unread by licence_words.rs");
     }
 
-    let ci = std::fs::read_to_string(root.join(".github/workflows/ci.yml")).expect("read ci.yml");
+    let ci = std::fs::read_to_string(file(".github/workflows/ci.yml")).expect("read ci.yml");
     assert_eq!(pull_request_filters(&ci), Some(Vec::new()), "a pull request with any of them starts CI");
     let push = ci_push_paths(&ci);
     assert!(!push.is_empty(), "ci.yml's list of paths for a push was empty");

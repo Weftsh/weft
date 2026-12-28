@@ -1,13 +1,10 @@
+use crate::own_tree::{file, whole};
 use crate::test_programs::program;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::{DIRS, LINUX_ONLY, Pace, left_out_on_a_mac, run_tests, shape};
-
-fn repo_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
-}
 
 fn temp_dir(label: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
@@ -22,7 +19,7 @@ fn temp_dir(label: &str) -> PathBuf {
 
 #[test]
 fn passes_the_repos_own_tools_lib() {
-    assert_eq!(shape(&repo_root()), Vec::<String>::new());
+    assert_eq!(shape(whole()), Vec::<String>::new());
 }
 
 /// Without it, a path compared as only Linux allows is found first on a Mac, after the merge (issue 887). `cargo test`,
@@ -33,7 +30,7 @@ fn the_tests_of_what_runs_on_a_mac_get_a_temporary_folder_that_is_a_link() {
     if std::env::var_os("NEXTEST").is_some() {
         assert!(tmp.is_symlink(), "{} is no link: .config/nextest.toml runs linked-tmp.sh", tmp.display());
     }
-    let config = std::fs::read_to_string(repo_root().join(".config/nextest.toml")).unwrap();
+    let config = std::fs::read_to_string(file(".config/nextest.toml")).unwrap();
     let filters: Vec<&str> = config
         .split("\n[")
         .filter(|section| section.contains("\nsetup = \"linked-tmp\""))
@@ -50,7 +47,7 @@ fn the_tests_of_what_runs_on_a_mac_get_a_temporary_folder_that_is_a_link() {
 #[test]
 fn only_a_mac_leaves_out_a_test_and_only_one_that_is_there() {
     for (test, why) in LINUX_ONLY {
-        assert!(DIRS.iter().any(|dir| repo_root().join(dir).join(test).is_file()), "{test} is gone");
+        assert!(DIRS.iter().any(|dir| file(&format!("{dir}/{test}")).is_file()), "{test} is gone");
         assert_eq!(left_out_on_a_mac(test, why), cfg!(target_os = "macos"));
     }
     let root = temp_dir("linux-only");

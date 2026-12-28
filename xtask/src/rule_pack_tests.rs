@@ -1,5 +1,3 @@
-use std::path::Path;
-
 use super::{CASES, RULES, files_of, mended, pinned, stems, untested, without_listed};
 
 fn names(list: &[&str]) -> Vec<String> {
@@ -13,13 +11,15 @@ fn names_a_rule_that_has_no_cases() {
     assert!(untested(&rules, &names(&["lock-taken-twice-test", "secret-in-log-test"])).is_empty());
 }
 
+/// `check` holds every rule to its cases at every change too, so none to a rule has to start this test. One to the pinned
+/// release does.
 #[test]
 fn every_rule_of_weft_s_own_pack_has_its_cases_and_a_release_pinned() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let root = crate::own_tree::whole();
     let rules = stems(&root.join(RULES)).unwrap();
     assert!(rules.contains(&"secret-in-log".to_owned()), "the log-redaction lint is in the pack: {rules:?}");
     assert!(untested(&rules, &stems(&root.join(CASES)).unwrap()).is_empty());
-    let release = pinned(&root).unwrap();
+    let release = pinned(root).unwrap();
     assert!(release.split('.').all(|part| part.parse::<u32>().is_ok()), "an exact release: {release}");
 }
 
@@ -27,8 +27,8 @@ fn every_rule_of_weft_s_own_pack_has_its_cases_and_a_release_pinned() {
 /// takes an ignore line of its own.
 #[test]
 fn the_rule_on_counted_waits_reads_every_file() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    let rule = std::fs::read_to_string(root.join(RULES).join("test-wait-counted-in-looks.yml")).unwrap();
+    let rule = crate::own_tree::file(&format!("{RULES}/test-wait-counted-in-looks.yml"));
+    let rule = std::fs::read_to_string(rule).unwrap();
     let narrowed = rule.lines().find(|line| line.starts_with("ignores:") || line.starts_with("files:"));
     assert_eq!(narrowed, None, "it passes over whole files, and the tests written in them");
 }

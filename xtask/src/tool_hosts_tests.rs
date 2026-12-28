@@ -1,5 +1,4 @@
 use super::{is_unscoped_production, shape, unscoped_hosts_in};
-use std::path::Path;
 
 #[test]
 fn flags_literal_and_shell_unscoped_hosts() {
@@ -38,6 +37,6 @@ fn unscoped_production_detects_project_slugs_only() {
 
 #[test]
 fn repo_tools_pass_the_check() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    assert_eq!(shape(&root), Vec::<String>::new(), "{:?}", shape(&root));
+    let root = crate::own_tree::whole();
+    assert_eq!(shape(root), Vec::<String>::new(), "{:?}", shape(root));
 }

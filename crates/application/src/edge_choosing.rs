@@ -15,7 +15,7 @@ use weft_domain::failover::{Unanswered, in_grace};
 use weft_domain::{Activity, EdgeRecord, ServerId, ServerRecord, TeamId, Timestamp, Unfit};
 use weft_ports::{
     ActivityStore, AlertStore, Clock, CloudStore, CloudStoreError, EdgeStore, EdgeWritten, Ids, Sealer,
-    ServerStore, ServerStoreError, UptimeProbe,
+    ServerStore, ServerStoreError, TellsOfEdges, UptimeProbe,
 };
 
 use crate::edge::{Edge, EdgeError, Rows, Sorted};
@@ -144,7 +144,7 @@ impl Look {
 
 impl<S, Cl, A, X, I, C> Edge<'_, S, Cl, A, X, I, C>
 where
-    S: ServerStore + EdgeStore,
+    S: ServerStore + TellsOfEdges<A>,
     Cl: CloudStore,
     A: ActivityStore + AlertStore,
     X: Sealer + ?Sized,
@@ -152,8 +152,9 @@ where
     C: Clock + ?Sized,
 {
     /// Replaces a holder or standby that `look` found can no longer hold the address, its quiet servers' routers having
-    /// given `answers`. What it wrote in the activity log: nothing where the record changed since it was read. It writes
-    /// to the store alone, so it waits on no provider and on no router.
+    /// given `answers`. What it wrote in the activity log, in the step that wrote the choice: nothing where the record
+    /// changed since it was read, and an entry that cannot be written leaves the choice to the next look. It writes to the
+    /// store alone, so it waits on no provider and on no router.
     pub async fn choose(&self, look: &Look, answers: &Answers) -> Result<Vec<Activity>, EdgeError> {
         let (edge, out) = (&look.edge, &look.sorted.out);
         let answering: Vec<ServerId> =
@@ -161,18 +162,20 @@ where
         let weighed =
             Weighed { fit: &out.fit, answering: &answering, told: &look.told, long_quiet: look.long_quiet };
         let (holder, standby) = choose(edge.holder.as_ref(), edge.standby.as_ref(), weighed);
-        let mut told = Vec::new();
-        if (holder.as_ref(), standby.as_ref()) != (edge.holder.as_ref(), edge.standby.as_ref()) {
-            let written =
-                self.servers.choose_edge(self.team, edge.revision, holder.as_ref(), standby.as_ref()).await?;
-            let unfit = |server: &ServerId| look.unfit(server, answers);
-            if let (EdgeWritten::Done(_), Some((what, why))) =
-                (written, changed(edge, holder.as_ref(), standby.as_ref(), &unfit))
-            {
-                told.push(self.log(what, why).await?);
-            }
+        if (holder.as_ref(), standby.as_ref()) == (edge.holder.as_ref(), edge.standby.as_ref()) {
+            return Ok(Vec::new());
         }
-        Ok(told)
+        let (servers, holder, standby) = (self.servers, holder.as_ref(), standby.as_ref());
+        let Some(words) = changed(edge, holder, standby, &|server| look.unfit(server, answers)) else {
+            // conditional-write-dropped: refused, the next look chooses anew; there is nothing to tell either way
+            servers.choose_edge(self.team, edge.revision, holder, standby).await?;
+            return Ok(Vec::new());
+        };
+        let word = self.word(words);
+        let written = servers
+            .choose_edge_telling(self.activity, self.team, edge.revision, holder, standby, &word)
+            .await?;
+        Ok(if matches!(written, EdgeWritten::Done(_)) { vec![word.entry] } else { Vec::new() })
     }
 }
 
