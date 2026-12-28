@@ -167,7 +167,8 @@ fn by_stop(table: &RoutingTable) -> Challenges {
     said.collect()
 }
 
-/// Its names stay as they are, so an authority asks the same servers as before (`specs/tla/MovedCertificates.md`).
+/// A moved app's names stay as they are, so an authority asks the same servers as before
+/// (`specs/tla/MovedCertificates.md`). A spread's stay only until it has ended and left: here no turn has ended it yet.
 #[tokio::test]
 async fn every_server_passes_a_stopped_apps_challenges_where_it_passed_them_while_the_app_ran() {
     let plane = plane(state());

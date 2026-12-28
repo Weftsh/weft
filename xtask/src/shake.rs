@@ -1,5 +1,6 @@
 //! `cargo xtask shake`: the Rust tests, the scenarios of `weft-features` and the tests of scripts under `tools/` a change
-//! adds or edits, each run ten times while loops want every processor.
+//! adds or edits, each run ten times while loops want every processor. Before that, a program's Rust tests together in one
+//! process (`shake_together.rs`).
 //!
 //! A test that waits for a time and not for what it needs passes on a quiet machine, for its author and in CI, and stops
 //! somebody else's change on a busy one. The causes differ, so no lint sees them; what they share is that this shows them.
@@ -7,14 +8,12 @@
 use std::collections::BTreeSet;
 use std::fs::File;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::time::{Duration, Instant};
 
-use serde_json::Value;
-
 use crate::affected::{changed_files, owner};
-use crate::gates::{command, has_tool};
-use crate::metadata::{cargo, field, workspace_packages};
+use crate::gates::command;
+use crate::metadata::{cargo, workspace_packages};
 use crate::scan::{blank_literals, strip_comments_preserving_newlines};
 use crate::scenarios::{Named, to_run};
 use crate::shake_loops::{self, Loops};
@@ -46,9 +45,11 @@ mod leftovers;
 mod results;
 #[path = "shake_selection.rs"]
 mod selection;
+#[path = "shake_together.rs"]
+mod together;
 
 use results::{Ended, Of};
-use selection::{everywhere, selection};
+use selection::{Program, everywhere, list, selection};
 
 /// A package and a test of it: by its function's name as found in a file, by its whole path as nextest lists it.
 type Test = (String, String);
@@ -60,6 +61,8 @@ struct Batch {
     selected: Vec<String>,
     /// What is told of: the tests nextest listed, or the scenarios that its one test runs.
     listed: BTreeSet<Test>,
+    /// The programs whose tests are run together in one process as well.
+    programs: Vec<Program>,
     env: Vec<(&'static str, String)>,
 }
 
@@ -100,6 +103,11 @@ pub(crate) fn run(root: &Path, args: &[String]) -> Result {
     for batch in &mut batches {
         batch.env.extend(database.as_ref().map(|database| (postgres::URL_VAR, database.url.clone())));
     }
+    let mut all = Vec::new();
+    // Before the loops, so that what fails here is never about a busy machine.
+    for batch in &batches {
+        all.extend(together::all(root, &batch.programs, &batch.env)?);
+    }
     let count = LOOPS_A_PROCESSOR * std::thread::available_parallelism()?.get();
     let kinds = u32::try_from(batches.len())? + u32::from(!scripts.is_empty());
     let limit = LIMIT / kinds;
@@ -112,7 +120,6 @@ pub(crate) fn run(root: &Path, args: &[String]) -> Result {
     };
     let loops = Loops::start(count, &program, &[shake_loops::COMMAND])?;
     let started = Instant::now();
-    let mut all = Vec::new();
     for (batch, left) in batches.iter().zip((1..=kinds).rev()) {
         tell(batch.of.count(batch.listed.len()));
         let ceiling = CEILING.saturating_sub(started.elapsed()) / left;
@@ -132,7 +139,7 @@ pub(crate) fn run(root: &Path, args: &[String]) -> Result {
     if all.iter().all(|(_, passed)| *passed) {
         Ok(())
     } else {
-        Err("the tests do not hold on a busy machine, or did not run: see above".into())
+        Err("the tests do not hold in one process or on a busy machine, or did not run: see above".into())
     }
 }
 
@@ -165,14 +172,17 @@ fn tests(root: &Path, found: BTreeSet<Test>, one: Option<&str>) -> Result<Option
         None if chosen.is_empty() => return Ok(None),
         _ => selection(&chosen),
     };
-    let listed = list(root, &selected)?;
+    let programs = list(root, &selected)?;
+    let listed: BTreeSet<Test> = programs.iter().flat_map(Program::listed).collect();
     for (package, name) in chosen.iter().filter(|found| !listed.iter().any(|test| is(test, found))) {
         println!("not run: {package} {name}: nextest does not list it (a macro's, or another system's)");
     }
     match one {
         Some(name) if listed.is_empty() => Err(format!("nextest lists no test named {name}").into()),
         _ if listed.is_empty() => Ok(None),
-        _ => Ok(Some(Batch { of: Of::Tests, selected, listed, env: Vec::new() })),
+        // One test shares with nobody.
+        Some(_) => Ok(Some(Batch { of: Of::Tests, selected, listed, programs: Vec::new(), env: Vec::new() })),
+        None => Ok(Some(Batch { of: Of::Tests, selected, listed, programs, env: Vec::new() })),
     }
 }
 
@@ -310,33 +320,6 @@ fn by_a_macro(name: &str) -> bool {
 /// Whether the test nextest lists is the one found in a file.
 fn is(listed: &Test, found: &Test) -> bool {
     listed.0 == found.0 && function(&listed.1) == found.1
-}
-
-/// Builds the tests, and says which of them nextest has.
-fn list(root: &Path, selected: &[String]) -> Result<BTreeSet<Test>> {
-    if selected.is_empty() {
-        return Ok(BTreeSet::new());
-    }
-    if !has_tool(&cargo(), &["nextest", "--version"]) {
-        return Err("cargo-nextest is not installed: `cargo install cargo-nextest --locked`".into());
-    }
-    println!("building {}", selected.join(" "));
-    let mut args = vec!["nextest", "list", "--locked", "--message-format", "json"];
-    args.extend(selected.iter().map(String::as_str));
-    let output = command(root, &cargo(), &args, &[])?.stderr(Stdio::inherit()).output()?;
-    if !output.status.success() {
-        return Err(format!("the tests were not built: nextest ended with {}", output.status).into());
-    }
-    let json: Value = serde_json::from_slice(&output.stdout)?;
-    let suites = field(&json, "rust-suites").as_object().ok_or("nextest listed no suites")?;
-    let mut listed = BTreeSet::new();
-    for suite in suites.values() {
-        let package = field(suite, "package-name").as_str().ok_or("nextest listed a suite of no package")?;
-        let tests = field(suite, "testcases").as_object().into_iter().flatten();
-        let ours = tests.filter(|(_, test)| field(field(test, "filter-match"), "status") == "matches");
-        listed.extend(ours.map(|(name, _)| (package.to_owned(), name.clone())));
-    }
-    Ok(listed)
 }
 
 /// Whether a batch is stopped now: at its limit, or later when not `any` of it had come to its end by then.

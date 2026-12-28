@@ -39,7 +39,8 @@ impl RoutingTable {
         self.left_for(route.moving.as_ref()).chain(route.servers.iter().map(|server| server.address))
     }
 
-    /// The same for the hosts of a stopped app, whose names still lead where they did.
+    /// The same for the hosts of a stopped app: a moved one's names still lead where they did, and a spread's only until
+    /// the spread, which the control plane ends, has left.
     pub fn stopped_challenges_passed_by(&self, of: &StoppedChallenges) -> impl Iterator<Item = IpAddr> {
         self.left_for(of.moving.as_ref()).chain(of.servers.iter().copied())
     }

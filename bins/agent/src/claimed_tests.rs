@@ -4,7 +4,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use weft_adapter_fakes::{FixtureSource, MemoryRuntime, ScriptedRunner};
 use weft_contracts::{AssignedJob, Work};
@@ -194,12 +194,18 @@ fn counting_conflict() -> (String, Arc<AtomicU32>) {
     (url, renews)
 }
 
-/// A runner that takes long enough for several renew ticks at `lease_seconds = 0` (100 ms).
-struct SlowRunner;
+/// The renewal that is told the lease was lost, and two after it.
+const RENEWED: u32 = 3;
+
+/// A command that ends once the lease was renewed `RENEWED` times, or after a minute, so that it cannot hang.
+struct SlowRunner(Arc<AtomicU32>);
 
 impl CommandRunner for SlowRunner {
     fn run(&self, _spec: &CommandSpec<'_>) -> Result<CommandOutcome, CommandError> {
-        std::thread::sleep(Duration::from_millis(350));
+        let started = Instant::now();
+        while self.0.load(Ordering::SeqCst) < RENEWED && started.elapsed() < Duration::from_secs(60) {
+            std::thread::sleep(Duration::from_millis(2));
+        }
         Ok(CommandOutcome {
             succeeded: true,
             exit_code: Some(0),
@@ -219,14 +225,17 @@ fn keeps_renewing_after_the_lease_is_lost_so_the_server_stays_seen() {
     std::fs::write(builds.join("rev_1.deploy.json"), serde_json::to_vec(&spec).unwrap()).unwrap();
     std::fs::write(builds.join("rev_1.env.json"), b"{}").unwrap();
     let (url, renews) = counting_conflict();
-    let agent = agent_of(&data, &url, SlowRunner, Arc::default());
+    let agent = agent_of(&data, &url, SlowRunner(Arc::clone(&renews)), Arc::default());
     let work =
         Work::Run { project: "prj_1".to_owned(), revision: "rev_1".to_owned(), command: "true".to_owned() };
-    // lease_seconds 0 → renew every 100 ms; a 350 ms run should renew more than once after the first Conflict.
+    // lease_seconds 0 → renew every 100 ms.
     let job = AssignedJob { id: "job_7".to_owned(), work, lease_seconds: 0 };
     let (_, events) = traced(|| agent.do_claimed(&job));
     let count = renews.load(Ordering::SeqCst);
-    assert!(count >= 2, "kept renewing after Conflict so the server stays seen: {count} renews; {events:?}");
+    assert!(
+        count >= RENEWED,
+        "kept renewing after Conflict so the server stays seen: {count} renews; {events:?}"
+    );
     let said = said(&events);
     assert!(
         said.last().is_some_and(|(_, text)| text.contains("not reported: the lease was lost")),

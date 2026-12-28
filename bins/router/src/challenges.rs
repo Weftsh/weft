@@ -1,7 +1,7 @@
 //! With TLS on, what a request meets before anything else (decision 0018): the authority's HTTP-01 challenges,
 //! answered for any host, or sent on to the server an app moved to when this router has no answer (decision 0071),
 //! or tried on the other servers of a production spread across them (decision 0178), an app its team stopped as one
-//! that runs, since its names still lead where they did;
+//! that runs, since a moved app's names still lead where they did, and a spread's do until it has ended and left;
 //! and plain HTTP sent to HTTPS for every host with a certificate, but for the server's own requests (its crons,
 //! background jobs and smoke tests), which follow no redirect and never leave the server.
 

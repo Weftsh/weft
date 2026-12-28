@@ -559,10 +559,6 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   still-running program fails; and under parallel load this filesystem sometimes returns ETXTBSY on the first
   exec of a freshly written program even on a new path. Stage beside it, `rename` after unlink, and retry
   spawn on `ExecutableFileBusy` (`install_router_tests.rs`).
-- `weft-features` failed with "the agents of these servers had not stopped 120 s" naming a
-  `weft-features-late-*` folder: `an_agent_that_never_stops_is_named` left its reaper in the process-wide
-  `LATE` list, and without nextest every lib test shares one process. Stop the agent and drain `LATE` at
-  the end of that test (`late_tests.rs`).
 - `install::apt_tests` failed with "pasta … does not acknowledge TCP keep-alives" or `dpkg` needing root:
   the step those tests extract once ended at `tmp="$(mktemp -d)"`, and decision 0202 put `pasta_keeps_tcp_alive`
   (and pasta's AppArmor) in that range, so the apt mock hit the real host. Cut the step at `pasta_keeps_tcp_alive`;

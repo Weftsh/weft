@@ -37,7 +37,13 @@ pub(super) fn batch(root: &Path, scenarios: Vec<Named>) -> Result<Batch> {
     }
     let places: Vec<&str> = scenarios.iter().map(|(place, _)| place.as_str()).collect();
     let env = vec![("WEFT_SCENARIO", places.join(","))];
-    Ok(Batch { of: Of::Scenarios, selected, listed: scenarios.into_iter().collect(), env })
+    Ok(Batch {
+        of: Of::Scenarios,
+        selected,
+        listed: scenarios.into_iter().collect(),
+        programs: Vec::new(),
+        env,
+    })
 }
 
 /// What one run says of each of its scenarios: what a failed one said, and nothing of one that passed.

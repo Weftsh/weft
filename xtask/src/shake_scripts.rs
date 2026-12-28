@@ -103,10 +103,12 @@ fn shake(root: &Path, file: &str, dir: &Path, is_over: &dyn Fn(Duration, bool) -
             return Ok((ran, Some(spent)));
         }
         std::fs::create_dir(dir)?;
-        let run = once(root, file, dir, &over);
+        let run = once(command(root, file), file, dir, &over);
         leftovers::end(dir)?;
         std::fs::remove_dir_all(dir)?;
         let One { stopped, failed, said } = run?;
+        // The other kinds say how it went by how they end alone.
+        let failed = failed || (stopped.is_some() && is_nodes(file) && !failed_cases(&said).is_empty());
         if failed || stopped.is_none() {
             ran.runs += 1;
         }
@@ -124,24 +126,30 @@ fn shake(root: &Path, file: &str, dir: &Path, is_over: &dyn Fn(Duration, bool) -
 }
 
 /// One run: after how long it was stopped, if it was, whether it failed, and what it had printed until then.
-struct One {
-    stopped: Option<Duration>,
-    failed: bool,
-    said: String,
+pub(super) struct One {
+    pub(super) stopped: Option<Duration>,
+    pub(super) failed: bool,
+    pub(super) said: String,
 }
 
-fn once(root: &Path, file: &str, dir: &Path, over: &dyn Fn() -> Option<Duration>) -> Result<One> {
+/// Runs `test`, which is `name`'s, with its files in `dir`, until it ends or `over` says after how long it is stopped.
+pub(super) fn once(
+    mut test: Command,
+    name: &str,
+    dir: &Path,
+    over: &dyn Fn() -> Option<Duration>,
+) -> Result<One> {
     // Beside each other, so that the test finds nothing in its own. One letter: a socket's path has 108 bytes at most.
     let (tmp, log) = (dir.join("t"), dir.join("log"));
     std::fs::create_dir(&tmp)?;
     let printed = File::create(&log)?;
-    let mut test = command(root, file)
+    let mut test = test
         .env(leftovers::MARK, &tmp)
         .stdin(Stdio::null())
         .stdout(printed.try_clone()?)
         .stderr(printed)
         .spawn()
-        .map_err(|error| format!("{file} does not start: {error}"))?;
+        .map_err(|error| format!("{name} does not start: {error}"))?;
     let said = || Ok::<_, std::io::Error>(String::from_utf8_lossy(&std::fs::read(&log)?).into_owned());
     loop {
         if let Some(status) = test.try_wait()? {
@@ -153,10 +161,7 @@ fn once(root: &Path, file: &str, dir: &Path, over: &dyn Fn() -> Option<Duration>
             test.kill()?;
             leftovers::end(dir)?;
             test.wait()?;
-            let said = said?;
-            // The other kinds say how it went by how they end alone.
-            let failed = is_nodes(file) && !failed_cases(&said).is_empty();
-            return Ok(One { stopped: Some(spent), failed, said });
+            return Ok(One { stopped: Some(spent), failed: false, said: said? });
         }
         std::thread::sleep(Duration::from_millis(20));
     }
