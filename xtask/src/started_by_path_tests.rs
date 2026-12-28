@@ -1,4 +1,5 @@
 use super::{as_encoded, as_typed, shape};
+use crate::scan::in_every_layout;
 use crate::test_programs::program;
 use std::io::{BufRead, BufReader};
 use std::process::Stdio;
@@ -70,6 +71,20 @@ fn passes_a_file_read_by_its_url_and_the_path_of_an_address() {
     ] {
         assert_eq!(as_encoded(&format!("{line}\n")), Vec::<usize>::new(), "{line}");
     }
+}
+
+#[test]
+fn sees_a_programs_own_path_in_every_layout() {
+    let passed_over = [
+        ("by a name", "a side or a URL put in a constant first is not seen, as the top of the check says"),
+        ("type arguments", "`URL` and `fileURLToPath` take none"),
+    ];
+    let own = "import.meta.url";
+    in_every_layout("new URL(import.meta.url).pathname", own, &passed_over, |text| {
+        !as_encoded(text).is_empty()
+    });
+    let guard = "if (process.argv[1] === fileURLToPath(import.meta.url)) main();";
+    in_every_layout(guard, own, &passed_over, |text| !as_typed(text).is_empty());
 }
 
 #[test]

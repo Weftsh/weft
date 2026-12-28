@@ -21,13 +21,10 @@ const NOT_ASKED: [(&str, &str); 1] =
     [("xtask/src/shake.rs", "#852 was changing its tests when this check came: ask it once that is merged")];
 
 /// The same for the checks that read scripts, and the layouts.
-const NOT_ASKED_OF_SCRIPTS: [(&str, &str); 8] = [
+const NOT_ASKED_OF_SCRIPTS: [(&str, &str); 5] = [
     ("xtask/src/security/asks_first.rs", "#1868 mends it"),
     ("xtask/src/security/host_scripts.rs", "#1868 mends it"),
     ("xtask/src/web_graph.rs", "#1868 mends it"),
-    ("xtask/src/started_by_path.rs", "#1869 asks it"),
-    ("xtask/src/security/browser_tells.rs", "#1869 asks it"),
-    ("xtask/src/walk_areas.rs", "#1869 asks it"),
     (
         "xtask/src/web_rules.rs",
         "it says so when it cannot read a `preload(…)`, and was seen to in every layout; it is at its 400 lines, so its \
