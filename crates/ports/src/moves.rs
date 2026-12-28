@@ -66,6 +66,12 @@ use crate::ServerStoreError;
 ///   the app on `to` that starts or leaves refuses it, as it runs no revision that serves, or its names are going.
 ///   A move of the app in flight that the store cannot read, as a later release may leave behind, refuses nothing: no
 ///   list names it, so nobody can call it off first. It ends in the same step, recording `why`, whichever phase it is in.
+///   So does a spread of the app on `to` that the store cannot read, whichever phase it is in.
+/// - `unread_on` says which of `servers` a row the store cannot read still holds: a booked or staged move that leaves or
+///   takes it, or a spread on it. No list names such a row, so nobody else can find it.
+/// - `end_unread` ends those rows of `server`, which has failed, and says how many: the moves cancelled, recording `why`,
+///   and the spreads gone. Only while its agent last called at `cutoff` or before, judged in the same step, and never a
+///   row that reads, which ends with its own word (`TellsOfMoves`, `TellsOfSpreads`). Nobody has a word for these.
 /// - A server that a move in flight leaves or takes is never retired (`ServerStore::retire`).
 pub trait MoveStore: Send + Sync {
     fn book(&self, booking: Move) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
@@ -172,6 +178,19 @@ pub trait MoveStore: Send + Sync {
             Ok(last)
         }
     }
+
+    fn unread_on(
+        &self,
+        servers: &[ServerId],
+    ) -> impl Future<Output = Result<Vec<ServerId>, ServerStoreError>> + Send;
+
+    fn end_unread(
+        &self,
+        server: &ServerId,
+        cutoff: Timestamp,
+        now: Timestamp,
+        why: &str,
+    ) -> impl Future<Output = Result<u32, ServerStoreError>> + Send;
 
     fn fail_over(
         &self,

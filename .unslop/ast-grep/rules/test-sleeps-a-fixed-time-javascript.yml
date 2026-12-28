@@ -72,11 +72,19 @@ utils:
     kind: call_expression
     all:
       - has: { field: function, regex: ^((globalThis|window)\.)?setTimeout$ }
-      - has: { field: arguments, has: { nthChild: 2, matches: some-time } }
+      - has:
+          field: arguments
+          has:
+            nthChild: { position: 2, ofRule: { not: { kind: comment } } }
+            matches: some-time
   sleep-by-its-import:
     kind: call_expression
     all:
-      - has: { field: arguments, has: { nthChild: 1, matches: some-time } }
+      - has:
+          field: arguments
+          has:
+            nthChild: { position: 1, ofRule: { not: { kind: comment } } }
+            matches: some-time
       - any:
           # import { setTimeout as sleep } from "node:timers/promises"
           - all:

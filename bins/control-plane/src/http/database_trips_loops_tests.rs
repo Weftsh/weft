@@ -75,8 +75,8 @@ const LOOPS: &[Row] = &[
     ("active teams", [7, 7, 7], None),
     // The deliveries that are due.
     ("webhooks", [5, 5, 5], None),
-    // The apps of servers that went quiet.
-    ("failover", [4, 4, 4], None),
+    // The apps of servers that went quiet, and what this release cannot read there, which is in none of the other reads.
+    ("failover", [5, 5, 5], None),
     // Each production, checked from outside.
     ("uptime", [8, 8, 8], None),
     // The productions to ask Google's Web Risk about.

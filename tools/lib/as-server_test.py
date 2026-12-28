@@ -7,7 +7,6 @@ import hashlib
 import os
 import re
 import shutil
-import socket
 import subprocess
 import tempfile
 import threading
@@ -101,13 +100,11 @@ class AsServer(unittest.TestCase):
         self.status = 401
         refused = self.call("GET", "/v1/agent/routes")
         self.assertEqual((refused.returncode, refused.stdout), (0, '401\n{"said":"hello"}\n'))
-        # Bound and not listening: nobody answers there, and nobody else can take the port meanwhile.
-        with socket.socket() as mute:
-            mute.bind(("127.0.0.1", 0))
-            port = mute.getsockname()[1]
-            silent = self.call("GET", "/v1/agent/routes", WEFT_API_URL=f"http://127.0.0.1:{port}")
+        # Port 1 is nobody's, and refuses on Linux and on a Mac.
+        nobody = "http://127.0.0.1:1"
+        silent = self.call("GET", "/v1/agent/routes", WEFT_API_URL=nobody)
         self.assertEqual((silent.returncode, silent.stdout), (1, ""))
-        self.assertIn(f"no answer from http://127.0.0.1:{port}: ", silent.stderr)
+        self.assertRegex(silent.stderr, f"^no answer from {nobody}: .*ECONNREFUSED")
 
     def test_a_proxy_is_not_asked(self):
         proxy = "http://127.0.0.1:1"

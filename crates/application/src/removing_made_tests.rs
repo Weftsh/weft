@@ -105,7 +105,8 @@ fn frees_a_place_whose_machine_was_never_made_when_it_is_removed() {
         size: None,
         price: None,
     };
-    assert_eq!(block_on(world.clouds.reserve(row.clone(), None)), Ok(weft_ports::Reserved::Kept));
+    let account = block_on(world.clouds.accounts(&world.team)).unwrap().remove(0);
+    assert_eq!(block_on(world.clouds.reserve(&account, row.clone(), None)), Ok(weft_ports::Reserved::Kept));
     world.clock.advance(weft_domain::RESERVATION_SETTLES);
     remove(&world, &row).unwrap();
     assert!(kept(&world).is_empty());

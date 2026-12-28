@@ -77,6 +77,22 @@ fn a_waiting_build_no_longer_on_the_server_is_forgotten() {
     assert!(!note(data.path(), "prj_1", "rev_1").exists());
 }
 
+/// The scenarios' run found a server's folder there again after its scenario had removed it, holding only `keeping`: its
+/// build was still being kept, and noting it to send again made the whole folder anew.
+#[test]
+fn keeping_a_build_whose_folder_has_gone_makes_no_folder_again() {
+    let (dir, bucket) = (TempDir::new("keeping-folder-gone"), Sealing::default());
+    let data = dir.path().join("weft");
+    built(&data);
+    std::fs::remove_dir_all(&data).unwrap();
+    let said = keep(Ok(&bucket), &data, &Made::default()).unwrap_err();
+    assert!(!data.exists(), "made again: {said}");
+    assert!(said.contains("no longer on this server"), "{said}");
+    // The folder that goes just after the build was looked for.
+    super::wait(&data, "prj_1", "rev_1", &Made::default()).unwrap_err();
+    assert!(!data.exists(), "made again by the note alone");
+}
+
 #[test]
 fn a_build_made_while_the_control_plane_could_not_name_the_bucket_waits_for_it() {
     let (data, bucket) = (TempDir::new("keeping-unnamed"), Sealing::default());
