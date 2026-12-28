@@ -42,6 +42,11 @@ impl Team {
         })
     }
 
+    /// Whether the plan's page says that a new deploy goes ahead.
+    fn shown(&self) -> Result<Result<(), NeedsPlan>, PlanError> {
+        block_on(self.world.plan().show(&self.world.team)).map(|shown| shown.may_deploy)
+    }
+
     /// Why the report that `taken` is built is refused.
     fn fails_to_report(&self, (server, job): &(&'static str, Job)) -> String {
         let server = ServerId::parse(server).unwrap();
@@ -202,4 +207,51 @@ fn a_store_that_does_not_answer_fails_the_claim_and_ends_nothing() {
     assert!(failed.contains("the connection was lost"), "{failed}");
     team.world.deployments.fail_reads(false);
     assert_eq!(team.stands(&blog, &held), WAITS);
+}
+
+/// That another app is live says it all, and a deploy that was built goes live as it would (mended for the claim of a
+/// build, #1642): `where_another_app_is_live_its_deploy_is_built_and_only_one_of_the_removed_branch_waits`.
+#[test]
+fn where_another_app_is_live_the_plan_says_what_it_would_with_every_row_read() {
+    let team = Team::new();
+    let (shop, blog) = (team.world.project("prj_1", "shop"), team.world.project("prj_2", "blog"));
+    team.deploys(&shop, "main");
+    team.serves_one_removed(&shop);
+    // Accepted before shop was live, and live since its team had a card for a while.
+    let blogs = team.queues(&blog, "main");
+    let unbilled = team.builds_of(Unbilled);
+    let ended = unbilled.deployments();
+    block_on(ended.finish(&blog.id, &blogs, BuildEnd::Ready, Vec::new(), None, None)).unwrap();
+    for unread in [false, true] {
+        team.world.deployments.unread_alias(&shop.id, unread);
+        assert_eq!(team.may_build(), Err(PlanError::NeedsPlan(NeedsPlan::FirstAppLive)), "{unread}");
+        assert_eq!(team.shown().unwrap(), Err(NeedsPlan::FirstAppLive), "{unread}");
+    }
+}
+
+/// It is judged again as its build starts and as it goes live, which the tests above hold.
+#[test]
+fn where_the_plan_hangs_on_the_row_a_new_deploy_is_accepted_and_the_page_shows() {
+    let team = Team::new();
+    let shop = team.world.project("prj_1", "shop");
+    team.deploys(&shop, "main");
+    team.serves_one_removed(&shop);
+    let refused = Err(PlanError::NeedsPlan(NeedsPlan::FirstAppLive));
+    assert_eq!(team.may_build(), refused);
+    team.world.deployments.unread_alias(&shop.id, true);
+    assert_eq!((team.may_build(), team.shown().unwrap()), (Ok(()), Ok(())));
+    team.world.deployments.unread_alias(&shop.id, false);
+    assert_eq!((team.may_build(), team.shown().unwrap()), (refused, Err(NeedsPlan::FirstAppLive)));
+}
+
+#[test]
+fn a_store_that_does_not_answer_fails_a_new_deploy_and_the_plans_page() {
+    let team = Team::new();
+    let shop = team.world.project("prj_1", "shop");
+    team.deploys(&shop, "main");
+    team.serves_one_removed(&shop);
+    team.world.deployments.fail_reads(true);
+    for failed in [team.may_build().unwrap_err(), team.shown().unwrap_err()] {
+        assert!(failed.to_string().contains("the connection was lost"), "{failed}");
+    }
 }

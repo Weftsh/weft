@@ -17,6 +17,7 @@ use weft_ports::{
     Ids, MoveStore, ProjectStore, ServerStore, SpreadStore, TellsOfMoves, TellsOfServers,
 };
 
+use crate::deployments::routed_if_known;
 use crate::moving::{MoveError, Moving, moved};
 use crate::only_builds::{InBucket, KeptBuilds, all_held};
 
@@ -82,7 +83,8 @@ where
     /// Takes each of the team's moves of an app nothing routes to its end, and says whether it moved any. One whose
     /// build is under way waits for it: a deploy that works is routed, and the agents take it from there. One taken
     /// down whose only build is on the server it leaves (it came from a folder, and no bucket holds the build) stays, as
-    /// it would if it were routed: put back, it would have nothing to run. Where that cannot be told now, its move waits.
+    /// it would if it were routed: put back, it would have nothing to run. Where that cannot be told now, its move waits,
+    /// as it does while what its production serves does not read back.
     /// One look finds them (`unrouted_of`), and each is decided on what is read of it at its own turn.
     pub async fn carry_unrouted<R, B>(&self, apps: Unrouted<'_, R, B>) -> Result<bool, MoveError>
     where
@@ -94,8 +96,10 @@ where
         for moving in unrouted_of(&moves, apps.deployments, apps.abuse).await? {
             // Asked again, of this app alone: it may have been put back or deployed since the look.
             let revisions = apps.deployments.revisions(&moving.project).await?;
-            let alias = apps.deployments.alias(&moving.project).await?;
-            let routed = routed_as(moving.environment, alias.current(), &revisions);
+            let (project, app) = (&moving.project, moving.environment);
+            let Some(routed) = routed_if_known(apps.deployments, project, app, &revisions).await? else {
+                continue;
+            };
             let down = apps.abuse.takedown_of(&moving.project).await?.is_some();
             if !(down || routed.is_empty()) || building(&revisions, moving.environment) {
                 continue;
@@ -113,7 +117,7 @@ where
                     self.cancel(moving, &why).await?
                 }
                 InBucket::Held => self.carry(moving, down).await?,
-                InBucket::Unknown => false,
+                InBucket::Unknown | InBucket::AppUnread => false,
             };
         }
         Ok(changed)

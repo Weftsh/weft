@@ -6,7 +6,7 @@ use weft_domain::{
     ProductionAlias, ProjectId, Removed, Revision, RevisionId, RevisionStatus, Running, SmokeTest, Timestamp,
     WaitingRemoval, without_nul,
 };
-use weft_ports::{DeploymentStore, DeploymentStoreError, Named, Routed};
+use weft_ports::{DeploymentStore, DeploymentStoreError, Named, Routed, Standing};
 
 use crate::lock;
 
@@ -174,6 +174,13 @@ impl MemoryDeployments {
         let _ = lock(&self.0).remove(&project, &branch, None, &removed);
     }
 
+    /// What `project`'s production serves, as Postgres reads it for a list: nothing where its alias does not read back.
+    async fn listed_alias(&self, project: &ProjectId) -> Result<Option<RevisionId>, DeploymentStoreError> {
+        self.reads("aliases", |_| false)?;
+        let unread = lock(&self.0).unreadable.1.contains(project);
+        Ok(if unread { None } else { self.alias(project).await?.current().cloned() })
+    }
+
     fn written(&self) -> Result<(), DeploymentStoreError> {
         let left = self.1.try_update(Ordering::Relaxed, Ordering::Relaxed, |left| left.checked_sub(1));
         if left == Ok(1) {
@@ -297,17 +304,25 @@ impl DeploymentStore for MemoryDeployments {
         Ok(alias)
     }
 
-    /// As Postgres reads the list: a production whose alias does not read back seems to serve nothing.
+    async fn standing(&self, projects: &[ProjectId]) -> Result<Vec<Standing>, DeploymentStoreError> {
+        let mut all = Vec::with_capacity(projects.len());
+        for project in projects {
+            let revisions = self.revisions(project).await?;
+            let serves = self.listed_alias(project).await?;
+            let production = revisions.iter().find(|r| Some(&r.id) == serves.as_ref()).cloned();
+            all.push(Standing { project: project.clone(), newest: revisions.into_iter().next(), production });
+        }
+        Ok(all)
+    }
+
     async fn routed(&self, projects: &[ProjectId]) -> Result<Vec<Routed>, DeploymentStoreError> {
         let mut all = Vec::with_capacity(projects.len());
         for project in projects {
-            self.reads("aliases", |_| false)?;
             let mut branches = BTreeSet::new();
             let ready = self.revisions(project).await?.into_iter();
             let ready = ready.filter(|r| r.answers_for_its_branch() && branches.insert(r.branch.clone()));
             let ready = ready.collect();
-            let unread = lock(&self.0).unreadable.1.contains(project);
-            let production = if unread { None } else { self.alias(project).await?.current().cloned() };
+            let production = self.listed_alias(project).await?;
             all.push(Routed { project: project.clone(), production, ready });
         }
         Ok(all)

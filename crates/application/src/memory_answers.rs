@@ -105,7 +105,7 @@ impl<S: MoveStore + ?Sized, R: DeploymentStore + ?Sized> MemoryAnswers<'_, S, R>
             only_build_here: match self.builds.elsewhere(project, *environment).await? {
                 InBucket::Held => Some(false),
                 InBucket::NotYet | InBucket::NoBucket => Some(true),
-                InBucket::Unknown => None,
+                InBucket::Unknown | InBucket::AppUnread => None,
             },
             servers: &to.records,
             placements: &to.placements,

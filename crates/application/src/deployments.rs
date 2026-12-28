@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use weft_domain::{
     AliasError, BuildEnd, EnvTarget, GitHubIds, ProductionAlias, Project, ProjectId, RefError, Revision,
     RevisionId, RevisionStatus, Running, SmokeTest, StatusChangeRefused, check_branch, check_commit,
-    held_message,
+    held_message, routed_as,
 };
 use weft_ports::{Clock, DeploymentStore, DeploymentStoreError, Ids, Standing};
 
@@ -351,7 +351,7 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
 /// back, which the store logs with why. A read that fails does not say whether it is that, so the store is asked once more
 /// (`DeploymentStore::named`): one that does not answer fails this.
 pub(crate) async fn alias_beside(
-    store: &impl DeploymentStore,
+    store: &(impl DeploymentStore + ?Sized),
     project: &ProjectId,
     beside: &RevisionId,
 ) -> Result<Option<ProductionAlias>, DeploymentStoreError> {
@@ -361,6 +361,31 @@ pub(crate) async fn alias_beside(
     let its = (project.clone(), beside.clone());
     let mut named = store.named(&BTreeSet::from([its.clone()])).await?;
     Ok(named.remove(&its).map(|(_, alias)| alias))
+}
+
+/// What is routed of `project`'s `app` by its `revisions` and by what its production serves, which is read here, after them
+/// (`routed_as`). None where that hangs on an alias that does not read back: whoever looks at many apps passes over this one,
+/// and does nothing with it on a guess. What production serves changes nothing of the previews, or where there is no build.
+pub(crate) async fn routed_if_known<'r>(
+    store: &(impl DeploymentStore + ?Sized),
+    project: &ProjectId,
+    app: EnvTarget,
+    revisions: &'r [Revision],
+) -> Result<Option<Vec<&'r Revision>>, DeploymentStoreError> {
+    let alias = match revisions.first() {
+        Some(newest) if app == EnvTarget::Production => alias_beside(store, project, &newest.id).await?,
+        _ => Some(ProductionAlias::default()),
+    };
+    if alias.is_none() {
+        say_unread(project, "what is routed of it");
+    }
+    Ok(alias.map(|alias| routed_as(app, alias.current(), revisions)))
+}
+
+/// Tells the operator whose row does not read back, and `what` hangs on it; the store says once what in the row does not.
+/// Not for a claim, which servers ask for every few seconds.
+pub(crate) fn say_unread(project: &ProjectId, what: &str) {
+    tracing::warn!(%project, "{what} is not known: its row in `aliases` does not read back");
 }
 
 #[cfg(test)]

@@ -93,6 +93,17 @@ impl World {
         tls: Vec<SaidTls>,
         answers_sent_on: bool,
     ) -> Vec<ProjectId> {
+        self.tries(on, at, apps, tls, answers_sent_on).unwrap()
+    }
+
+    fn tries(
+        &self,
+        on: &str,
+        at: Timestamp,
+        apps: &[(&str, &str, Awake)],
+        tls: Vec<SaidTls>,
+        answers_sent_on: bool,
+    ) -> Result<Vec<ProjectId>, ServedError> {
         let apps = apps
             .iter()
             .map(|(project, revision, awake)| ServerApp {
@@ -119,7 +130,7 @@ impl World {
         let projects = ["shop", "blog"].map(|name| project(name, "team_1", name));
         let said = Said { word: &word, answers_sent_on, projects: &projects, words: &words };
         let starting = block_on(spreads.starting(&word)).unwrap();
-        block_on(spreads.said(said, &starting)).unwrap()
+        block_on(spreads.said(said, &starting))
     }
 
     /// shop's production, live at rev_2 on srv_a and starting on srv_b, answers on `DOMAINS`, `OWN` and `BRANCH`.
@@ -320,4 +331,34 @@ proptest! {
             }
         }
     }
+}
+
+/// blog's production, as shop's, is starting on srv_b.
+fn two_starting() -> World {
+    let world = World::default();
+    world.spread("blog", "rev_1");
+    world.spread("shop", "rev_2");
+    world
+}
+
+const BOTH: &[(&str, &str, Awake)] = &[("blog", "rev_1", Awake::Running), ("shop", "rev_2", Awake::Running)];
+
+#[test]
+fn one_whose_production_does_not_read_back_waits_and_the_other_serves() {
+    let world = two_starting();
+    world.deployments.unread_alias(&id("blog"), true);
+    assert_eq!(world.said("srv_b", BOTH), [id("shop")]);
+    assert_eq!(world.said("srv_b", BOTH), [], "no guess is made of blog");
+    world.deployments.unread_alias(&id("blog"), false);
+    assert_eq!(world.said("srv_b", BOTH), [id("blog")]);
+}
+
+#[test]
+fn a_store_that_does_not_answer_fails_the_word_and_makes_none_serve() {
+    let world = two_starting();
+    world.deployments.fail_reads(true);
+    let failed = world.tries("srv_b", NOW, BOTH, vec![], true).unwrap_err().to_string();
+    assert!(failed.contains("the connection was lost"), "{failed}");
+    world.deployments.fail_reads(false);
+    assert_eq!(world.said("srv_b", BOTH).len(), 2);
 }
