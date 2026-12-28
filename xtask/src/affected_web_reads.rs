@@ -214,26 +214,35 @@ fn asked(code: &str) -> (Vec<String>, Vec<String>) {
 }
 
 /// What stands behind the `(` of each call of `name` in `code`, its type arguments passed over. Nothing stands there
-/// where those cannot be read, so the call is not taken for none.
+/// where those cannot be read, so the call is not taken for none. A tag behind the name (`one call</p>`, `call <b>us</b>`)
+/// is the text of a page, and no call.
 pub(crate) fn calls<'a>(code: &'a str, name: &'a str) -> impl Iterator<Item = &'a str> {
     code.match_indices(name).filter_map(move |(at, _)| {
         let rest = code.get(at + name.len()..)?.trim_start();
         let opened = |rest: &'a str| rest.trim_start().strip_prefix('(').map(str::trim_start);
-        if rest.starts_with('<') {
-            Some(after_types(rest).and_then(opened).unwrap_or(""))
+        if rest.strip_prefix("</").is_some_and(|tag| !tag.starts_with(['*', '/'])) {
+            None
+        } else if rest.starts_with('<') {
+            after_types(rest).map_or(Some(""), opened)
         } else {
             opened(rest)
         }
     })
 }
 
-/// What stands behind the type arguments `text` starts with. The `>` of a function's type (`() => Size`) closes none.
+/// What stands behind the type arguments `text` starts with. The `>` of a function's type (`() => Size`) closes none, nor
+/// does one in a string. None where they do not end, or hold a comment, which may hold either.
 fn after_types(text: &str) -> Option<&str> {
     let (mut open, mut before) = (0_usize, ' ');
-    for (at, c) in text.char_indices() {
+    let mut chars = text.char_indices();
+    while let Some((at, c)) = chars.next() {
         match c {
             '<' => open += 1,
             '>' if before != '=' => open = open.saturating_sub(1),
+            '"' | '\'' | '`' => {
+                chars.find(|(_, end)| *end == c)?;
+            }
+            '/' | '*' if before == '/' => return None,
             _ => {}
         }
         if open == 0 {
