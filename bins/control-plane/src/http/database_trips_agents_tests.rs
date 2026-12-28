@@ -332,7 +332,12 @@ pub(super) async fn body(state: &AppState<Postgres>, call: &str, path: &str, eta
             "takes_folders": true, "takes_memory": true, "spreads": true, "wait_seconds": 1, "routes": etag,
         })),
         "/v1/agent/deliveries/claim" => Some(json!({"server": SERVER, "most": 4, "wait_seconds": 1})),
-        "/v1/agent/apps" => of_apps("apps", json!({"state": "running"})),
+        // It names a project that is not stopped, which costs nothing.
+        "/v1/agent/apps" => {
+            let mut said = of_apps("apps", json!({"state": "running"}))?;
+            said["stopped"] = json!([{"project": apps.first()?.0, "number": 1}]);
+            Some(said)
+        }
         "/v1/agent/metrics" => {
             let totals = MinuteTotals { requests: 1, ok: 1, ..MinuteTotals::default() };
             of_apps("minutes", json!({"minute": teams::NOW - teams::NOW % MINUTE_MS, "totals": totals}))

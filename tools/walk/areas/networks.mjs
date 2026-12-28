@@ -61,18 +61,18 @@ await step("a project has two versions on its server, the newer one served", asy
 });
 await step("a project made private answers no visitor within seconds, while an app started again on its server does not listen", async () => {
   const listensAfter = 30_000;
-  await repo("tardy", {
-    "package.json": { name: "tardy", private: true, scripts: { start: "node server.js" } },
-    "server.js": `const app = require("http").createServer((q, r) => { r.end("tardy\\n"); if (q.url === "/crash") setTimeout(() => process.exit(1), 50); });
+  await repo("dawdler", {
+    "package.json": { name: "dawdler", private: true, scripts: { start: "node server.js" } },
+    "server.js": `const app = require("http").createServer((q, r) => { r.end("dawdler\\n"); if (q.url === "/crash") setTimeout(() => process.exit(1), 50); });
 setTimeout(() => app.listen(process.env.PORT), ${listensAfter});
 `,
   });
-  await weft("projects create tardy --repo acme/tardy", { code: 0 });
-  await deploy("tardy");
-  const tardy = await address("tardy");
-  await serves(tardy, "/", (a) => a.status === 200);
+  await weft("projects create dawdler --repo acme/dawdler", { code: 0 });
+  await deploy("dawdler");
+  const dawdler = await address("dawdler");
+  await serves(dawdler, "/", (a) => a.status === 200);
   const crashed = Date.now();
-  await visit(tardy, "/crash");
+  await visit(dawdler, "/crash");
   // Whichever of these the agent hears of while it waits for the app, the next is read beside that wait.
   for (let i = 0; i < 2; i++) {
     await weft("access private shop on", { code: 0 });

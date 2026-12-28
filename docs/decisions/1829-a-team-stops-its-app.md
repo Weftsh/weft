@@ -1,6 +1,6 @@
 # 1829: A team stops its app, and starts it again
 
-Date: 2026-12-28. Status: accepted. Beside 0017 (freeze), 0089 (takedown) and 0185 (disk floor).
+Date: 2026-12-28. Status: accepted. Beside 0017, 0089 and 0185.
 
 ## Question
 
@@ -14,10 +14,11 @@ must end it at once. What is a stop, and when is it said to be done?
 3. **A push never starts it**, and builds nothing. `projects.start` does, and so does a production deploy that a person or an
    agent asks for since, as it goes live. Only that build runs until then: a fix goes out without the broken version first.
 4. **Every other build is refused**, a promoted preview's too (0248): its result could not run. A promote or rollback to a
-   build of production's works, and starts nothing. **So is one asked for before the stop**, also once the app is started
-   again: it never goes live and says to deploy again, so a start brings back what ran. If it waits, no server gets it. If a
-   server has it, that server ends it, at the latest after its check. Of two asked for since, the older is refused.
-5. **It keeps its place and memory on its server**, so that a start never fails for want of room. The price stays the same.
+   build of production's works, and starts nothing. **So is one asked for before the stop**, also after a start: it
+   never goes live and says to deploy again, so a start brings back what ran. If it waits, no server gets it; a server that
+   has it ends it, at the latest after its check. A rebuild of a ready deployment (0036) is no such build: no number is
+   compared, and it changes nothing that production points at. Of two asked for since the stop, the older is refused.
+5. **It keeps its place and memory on its server**, so a start never fails for want of room. The price stays the same.
 6. **Background jobs wait and use up no attempt**: they are still owed. A cron's missed times are not made up for.
 7. **A command cron that runs ends by itself**, and the project says "stopping" until then: killed, it leaves work half done.
 8. **`weft run` works**: a person asks for each, such as a migration during a cutover. "Stopped" says nothing of it.
@@ -47,7 +48,7 @@ So does one whose agent is older than #1836.
 ## Not chosen
 
 - **Waiting until no older build is queued**: one queued late or tried again would make "stopped" untrue.
-- **Letting the server's looks decide what goes live**: the stop may come after both, or it may not have read of it yet.
+- **Letting the server's looks decide what goes live**: the stop may come after both, or be unread yet.
 - **Asking only where the app is placed, or was by a server's last word or a list**: a server it has left names only what its
   table routes, while a cron runs on (`must-fail-named`), and a spread or failover (0177) leaves no row for a list.
-- **"Stopped" after a set time**: a server out of reach runs its apps for as long as it likes.
+- **"Stopped" after a set time**: a server out of reach still runs its apps.

@@ -34,7 +34,7 @@ use crate::only_builds::KeptBuilds;
 use crate::pool::{Waiting, pool_of};
 use crate::pool_grown::Grown;
 use crate::server_install::Release;
-use crate::server_upkeep::{LookedAfter, destroyed, says_unfinished};
+use crate::server_upkeep::{LookedAfter, says_unfinished};
 
 /// Who the autoscaler is in the activity log.
 pub const AUTOSCALER: &str = "autoscaler";
@@ -177,7 +177,8 @@ where
         let mut unread = rows.bucket_unread(self.team);
         if rows.accounts.is_empty() {
             let wrote = self.tick_spreading(rows, &again, &mut unread).await?;
-            return Ok(LookedAfter { wrote: Vec::from_iter(wrote), failed: Vec::from_iter(unread) });
+            let (wrote, failed) = (Vec::from_iter(wrote), Vec::from_iter(unread));
+            return Ok(LookedAfter { wrote, failed, came_second: false });
         }
         // Nothing is done for a team whose plan nobody could read.
         rows.plan(self.team, self.plan).map(drop)?;
@@ -316,24 +317,8 @@ where
             }
             Scaling::Destroy(id) => {
                 let Some(server) = made.iter().find(|m| &m.id == id) else { return Ok(None) };
-                let cloud = self.cloud();
-                let leave = async {
-                    if !self.servers.retire(id).await? {
-                        return Ok(None);
-                    }
-                    // What its provider says against it is said, and mailed, by the upkeep of the next look.
-                    let gone = cloud.destroy_server(provider, server).await.is_ok();
-                    Ok(Some(if gone { destroyed(server) } else { format!("retired {id}, to remove it") }))
-                };
-                match self.leaving(provider, server, leave).await {
-                    Ok(left) => left.map(|what| (what, true)),
-                    // The address came to it since the look began: the next one keeps it.
-                    Err(AutoscaleError::Clouds(CloudError::InEdge { .. })) => None,
-                    Err(AutoscaleError::Clouds(error)) => {
-                        Some((format!("kept {id}, which runs no apps: {error}"), false))
-                    }
-                    Err(error) => return Err(error),
-                }
+                let why = explain(decision, &self.policy, pool);
+                return self.retire_and_destroy(provider, server, &why).await;
             }
         };
         Ok(did.map(|(what, done)| Did::ToTell(what, done)))

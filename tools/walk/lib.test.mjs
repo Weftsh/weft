@@ -153,3 +153,25 @@ test("a step that waits for a deployment has a longer limit than the deployment"
   const found = read("./areas/").flatMap(([file, text]) => endsBeforeItsDeploy(text, shared).map((what) => `${file}: ${what}`));
   assert.deepEqual(found, [], "give each more than its longest wait for a deployment, or no limit of its own");
 });
+
+/** Names in the one database every area shares that more than one of `areas` ([file, text]) makes, each with who does. */
+function madeTwice(areas) {
+  const by = new Map();
+  for (const [file, text] of areas) {
+    for (const [, kind, name] of text.matchAll(/\bCREATE (?:OR REPLACE )?(FUNCTION|SEQUENCE|TABLE|TRIGGER) (\w+)/g)) {
+      const made = `${kind.toLowerCase()} ${name}`;
+      by.set(made, (by.get(made) ?? new Set()).add(file));
+    }
+  }
+  return [...by].filter(([, files]) => files.size > 1).map(([made, files]) => `${made}: ${[...files].join(", ")}`);
+}
+test("no two areas make something of one name in the database: they walk side by side", () => {
+  // As it stood in drains.mjs and servers.mjs: `function "walk_untold" already exists with same argument types`.
+  const drains = "CREATE SEQUENCE walk_untold; CREATE FUNCTION walk_untold() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM nextval('walk_untold'); RAISE 'the walk refuses it'; END $$; CREATE TRIGGER walk_untold BEFORE INSERT ON activity";
+  const servers = "CREATE FUNCTION walk_untold() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE 'the walk refuses it'; END $$; CREATE TRIGGER walk_untold BEFORE INSERT ON activity";
+  assert.deepEqual(madeTwice([["drains.mjs", drains], ["servers.mjs", servers]]), ["function walk_untold: drains.mjs, servers.mjs", "trigger walk_untold: drains.mjs, servers.mjs"]);
+  assert.deepEqual(madeTwice([["drains.mjs", drains + drains], ["servers.mjs", servers.replaceAll("walk_untold", "walk_undrained")]]), []);
+  const folder = new URL("./areas/", import.meta.url);
+  const areas = fs.readdirSync(folder).filter((file) => file.endsWith(".mjs")).map((file) => [file, fs.readFileSync(new URL(file, folder), "utf8")]);
+  assert.deepEqual(madeTwice(areas), [], "name it after what this area alone tries");
+});

@@ -42,7 +42,7 @@ impl Places<'_> {
 
 /// The calls section of a team's table, from its projects (with what each routes, in the same order), the `places`
 /// their apps run, its networks and its servers; absent while the team has no network, so nothing in a team without
-/// one changes.
+/// one changes. A stopped project is named with no app, so a call to it is told that nothing of it is deployed.
 pub(super) fn calls(
     projects: &[Project],
     routed: &[Routed],
@@ -58,7 +58,7 @@ pub(super) fn calls(
     let apps: Vec<InternalApp> = projects
         .iter()
         .zip(routed)
-        .filter(|(project, _)| joined.contains(&project.id))
+        .filter(|(project, _)| joined.contains(&project.id) && project.stopped.is_none())
         .flat_map(|(project, list)| apps_of(project, list, places, ours))
         .collect();
     let running = apps.iter().flat_map(|app| app.server.iter().chain(&app.also_on)).map(String::as_str);

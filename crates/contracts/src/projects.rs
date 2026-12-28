@@ -178,6 +178,10 @@ pub struct ProjectView {
     /// Why the project is taken down, while it is (decision 0089): its names are out of DNS and nothing serves it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub taken_down: Option<crate::TakedownView>,
+    /// That its team stopped it, until it is started again (decision 1829); absent for one that is not stopped
+    /// (`projects.list`, `projects.get`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stopped: Option<crate::StoppedView>,
 }
 
 /// When a project's apps freeze, as it stands: each environment's setting (minutes, `never` or `default`), and
@@ -251,6 +255,7 @@ impl ProjectView {
             production: None,
             newest: None,
             taken_down: None,
+            stopped: None,
         }
     }
 

@@ -105,10 +105,14 @@ servers that are free. When every server that takes the app is at work, it waits
 list` say what its server is at work on, how many builds come before it, and whether a bucket would let another server
 build it now.
 `weft servers list` shows each server's memory, what its apps set aside, which apps it holds, how many of them run,
-are idle, frozen or waking, and how many more productions or projects' previews fit (decision 0097), as each
-server's row in the dashboard does. Agents
-report their server's memory and processors; `WEFT_MEMORY_MB` and `WEFT_CPUS` on an agent offer apps less than the
-whole server (the autoscaler weighs apps' CPU against the processors, decision 0093). A server
+are idle, frozen or waking, how much memory is free, and which apps that is room for (decision 0097), as each
+server's row in the dashboard does: "1,800 MB free: room for 3 more productions (512 MB each) or 7 more projects'
+previews (256 MB each)". It counts apps with Weft's own figures, of the kinds the server takes. With from 128 to 255 MB
+free (to 511 MB on a server that takes only productions) it says "room only for an app set to less memory" (see
+"Memory"), and only under 128 MB "full: new apps wait for another server". A server whose agent is from before memory
+settings is full as soon as neither figure fits. Agents report their server's memory and processors; `WEFT_MEMORY_MB`
+and `WEFT_CPUS` on an agent offer apps less than the whole server (the autoscaler weighs apps' CPU against the
+processors, decision 0093). A server
 whose agent has not called for a minute shows as offline, and its team is told once in the activity log (`weft
 activity`), and once more when it is back. While its router still answers, its apps keep serving as they were and
 deploys to it wait until it is back (decision 0074). Once its agent has been quiet half a minute and its router

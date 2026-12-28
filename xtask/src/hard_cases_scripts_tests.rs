@@ -1,4 +1,4 @@
-use super::{CUTS, ENDINGS, READERS, problems};
+use super::{COUNTED, CUTS, ENDINGS, READERS, problems};
 use crate::scan::{Strings, at_the_edges};
 
 /// The three past mistakes, word for word (#1866).
@@ -82,7 +82,9 @@ fn knows_each_reader_and_each_cut() {
     for reader in READERS {
         assert!(refused_for(&format!("fn read(text: &str) {{ {reader}(text); }}\n"), &format!("`{reader}`")));
     }
-    for cut in CUTS {
+    let counts = ["2, ", "parts, ", "self.parts + 1, ", "\n        2,\n        "];
+    let counted = COUNTED.iter().flat_map(|cut| counts.map(|count| format!(".{cut}({count}")));
+    for cut in CUTS.iter().map(|cut| format!(".{cut}(")).chain(counted) {
         for at in [
             "'('",
             "'{'",
@@ -98,19 +100,29 @@ fn knows_each_reader_and_each_cut() {
                 [at.to_owned(), format!("&{at}"), format!("\n        {at},\n    "), format!("[{at}, \")\"]")]
             {
                 assert!(
-                    refused_for(&cutting(&format!(".{cut}({given})")), &format!("`{at}`")),
+                    refused_for(&cutting(&format!("{cut}{given})")), &format!("`{at}`")),
                     "{cut} {given}"
                 );
             }
         }
         for at in ["')'", "\")\"", "\" (\"", "\"</\"", "\"call\"", "\"call()\"", "\"Vec::<\"", "|c| c == '{'"]
         {
-            assert!(!refused_for(&cutting(&format!(".{cut}({at})")), ""), "{cut} {at}");
+            assert!(!refused_for(&cutting(&format!("{cut}{at})")), ""), "{cut} {at}");
         }
     }
-    // Each by its name, so that one taken off `CUTS` is missed here.
-    for cut in ["rfind", "rsplit", "rsplit_once"] {
-        assert!(refused_for(&cutting(&format!(".{cut}('(')")), "cuts it at `'('`"), "{cut}");
+    // Each by its name, so that one taken off a list is missed here.
+    for cut in [
+        ".rfind('(')",
+        ".rsplit('(')",
+        ".rsplit_once('(')",
+        ".split_inclusive('(')",
+        ".split_terminator('(')",
+        ".rsplit_terminator('(')",
+        ".rmatch_indices('(')",
+        ".splitn(2, '(')",
+        ".rsplitn(2, '(')",
+    ] {
+        assert!(refused_for(&cutting(cut), "cuts it at `'('`"), "{cut}");
     }
     for list in ["['{', '}']", "['}', '{']", "&[',', '{'][..]", "[\n        ')',\n        '(',\n    ]"] {
         assert!(refused_for(&cutting(&format!(".split({list})")), "cuts it at"), "{list}");
@@ -122,8 +134,27 @@ fn knows_each_reader_and_each_cut() {
         ".starts_with(\"call(\")",
         ".starts_with(\"(\")",
         ".my_split('(')",
+        ".my_splitn(2, '(')",
+        ".replacen(',', \"(\", 1)",
+        ".replacen(from, \"(\", 1)",
+        ".splitn(2, ',')",
+        ".rsplitn(2, \")\")",
+        ".splitn(2, of(text, '('))",
     ] {
         assert!(!refused_for(&cutting(other), ""), "{other}");
+    }
+}
+
+/// Word for word what the review of #1903 found refused.
+#[test]
+fn a_counted_cut_that_has_closed_is_given_nothing_more() {
+    for cut in COUNTED {
+        for closed in [
+            format!("of(line.{cut}(2, sep), \"(\")"),
+            format!("let a = line.{cut}(2, sep); let b = [a, \"(\"];"),
+        ] {
+            assert!(!refused_for(&format!("fn read(line: &str) {{ {closed} }}\n"), ""), "{closed}");
+        }
     }
 }
 

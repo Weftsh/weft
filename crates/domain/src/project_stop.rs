@@ -19,3 +19,14 @@ pub struct Stop {
     /// The servers that have not yet said that nothing of the project runs on them.
     pub waits: BTreeSet<ServerId>,
 }
+
+/// What came of stopping a team's project.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Stopping {
+    /// The team has no project of that name.
+    NoProject,
+    /// It was stopped, with no deploy to start it: only the number moved, so that none asked for before this starts it.
+    Again(Stop),
+    /// It is stopped, and every server of the team is asked.
+    Stopped(Stop),
+}

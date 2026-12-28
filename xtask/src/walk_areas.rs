@@ -13,6 +13,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use crate::Result;
+use crate::scan::strip_all_ts_comments;
+
+#[path = "walk_areas_projects.rs"]
+mod projects;
 
 pub(crate) const AREAS: &str = "tools/walk/areas/";
 
@@ -24,17 +28,21 @@ pub(crate) struct Area {
     pub(crate) core: Option<String>,
     /// The servers it starts, by the names its text gives them.
     servers: BTreeSet<String>,
+    /// The projects it makes, the same way.
+    projects: BTreeSet<String>,
 }
 
 impl Area {
     pub(crate) fn read(name: &str, text: &str) -> Self {
+        let code = strip_all_ts_comments(text);
         let head = || text.lines().map_while(|line| line.strip_prefix("//")).map(str::trim);
         let covers = head().filter_map(|line| line.strip_prefix("Covers:")).flat_map(str::split_whitespace);
         Self {
             name: name.to_owned(),
             covers: covers.flat_map(each).collect(),
             core: head().find_map(|line| line.strip_prefix("Core:")).map(|why| why.trim().to_owned()),
-            servers: servers(text),
+            servers: servers(&code),
+            projects: projects::projects(&code),
         }
     }
 
@@ -62,30 +70,35 @@ pub(crate) fn read_all(root: &Path, files: &[String]) -> Result<Vec<Area>> {
     Ok(areas)
 }
 
-/// What is given a name in quotes and an address beside it: `{ name: "e", address: "127.0.0.47" }`, or `at:` as
-/// `furnish` has it. One named as it runs is held by the guard in `tools/walk/team.mjs` alone.
+/// What is given a name in quotes, any of the three a script takes, and an address beside it:
+/// `{ name: "e", address: "127.0.0.47" }`, or `at:` as `furnish` has it. One named as it runs is held by the guard in
+/// `tools/walk/team.mjs` alone.
 fn servers(text: &str) -> BTreeSet<String> {
     let mut found = BTreeSet::new();
     for object in objects(text) {
-        let given = |key: &str| {
-            object.split(',').find_map(|part| part.trim().strip_prefix(key)?.strip_prefix(':')).map(str::trim)
-        };
-        let name = given("name").and_then(|name| name.strip_prefix('"')?.strip_suffix('"'));
-        if let Some(name) = name.filter(|_| given("address").or_else(|| given("at")).is_some()) {
+        let name = field(&object, "name").and_then(projects::literal);
+        let placed = field(&object, "address").or_else(|| field(&object, "at")).is_some();
+        if let Some(name) = name.filter(|name| placed && !name.contains("${")) {
             found.insert(name.to_owned());
         }
     }
     found
 }
 
-/// The text of every `{...}`, and of what is around them, each without that of the ones inside it.
+/// What `object`, one of `objects`, gives `key`.
+fn field<'a>(object: &'a str, key: &str) -> Option<&'a str> {
+    object.split(',').find_map(|part| part.trim().strip_prefix(key)?.strip_prefix(':')).map(str::trim)
+}
+
+/// The text of every `{...}`, and of what is around them, each with only the `{` of the ones inside it.
 fn objects(text: &str) -> Vec<String> {
     let (mut closed, mut open) = (Vec::new(), vec![String::new()]);
-    for c in text.chars() {
-        match c {
-            '{' => open.push(String::new()),
-            '}' => closed.extend(open.pop()),
-            c => open.last_mut().into_iter().for_each(|object| object.push(c)),
+    for part in text.split_inclusive(['{', '}']) {
+        open.last_mut().into_iter().for_each(|object| object.push_str(part.trim_end_matches('}')));
+        if part.ends_with('{') {
+            open.push(String::new());
+        } else if part.ends_with('}') {
+            closed.extend(open.pop());
         }
     }
     closed.extend(open);
@@ -102,10 +115,14 @@ fn each(path: &str) -> Vec<String> {
     }
 }
 
+/// What every file that `path` reaches starts with. Most files are nowhere near most paths, and every one is asked about
+/// each, so this is asked first.
+fn literal(path: &str) -> &str {
+    path.split('*').next().unwrap_or_default().trim_end_matches('/')
+}
+
 fn reaches(path: &str, file: &str) -> bool {
-    // Most files are nowhere near most paths, and every one is asked about each.
-    let literal = path.split('*').next().unwrap_or_default().trim_end_matches('/');
-    if !file.starts_with(literal) {
+    if !file.starts_with(literal(path)) {
         return false;
     }
     let mut parts = file.split('/');
@@ -131,8 +148,8 @@ pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
 
 fn problems(areas: &[Area], files: &[&String]) -> Vec<String> {
     let mut found = Vec::new();
-    let mut named_by = BTreeMap::new();
-    for Area { name, covers, core, servers } in areas {
+    let (mut named_by, mut made_by) = (BTreeMap::new(), BTreeMap::new());
+    for Area { name, covers, core, servers, projects } in areas {
         for server in servers {
             let first = named_by.entry(server).or_insert(name);
             if *first != name {
@@ -142,13 +159,26 @@ fn problems(areas: &[Area], files: &[&String]) -> Vec<String> {
                 ));
             }
         }
+        for project in projects {
+            let first = made_by.entry(project).or_insert(name);
+            if *first != name {
+                found.push(format!(
+                    "{AREAS}{first}.mjs and {AREAS}{name}.mjs both make a project `{project}`: a walk's areas share \
+                     a team, and one folder of repositories, so give one of them another name"
+                ));
+            }
+        }
         if covers.is_empty() {
             found.push(format!(
                 "{AREAS}{name}.mjs names no path it covers: say it at its top, `// Covers: <path>...` \
                  (xtask/src/walk_areas.rs), or `tools/walk.sh changed` never walks it"
             ));
         }
-        for path in covers.iter().filter(|path| !files.iter().any(|file| reaches(path, file))) {
+        let nowhere = |path: &&String| {
+            let near = literal(path);
+            !files.iter().any(|file| file.starts_with(near) && reaches(path, file))
+        };
+        for path in covers.iter().filter(nowhere) {
             found.push(format!(
                 "{AREAS}{name}.mjs covers {path}, which does not exist: name what took its place"
             ));

@@ -1,4 +1,5 @@
 use super::*;
+use crate::scan::in_every_layout;
 
 fn found(areas: &[(&str, &str)], files: &[&str]) -> Vec<String> {
     let areas: Vec<Area> = areas.iter().map(|(name, text)| Area::read(name, text)).collect();
@@ -79,6 +80,19 @@ fn refuses_two_areas_that_name_a_server_the_same() {
 }
 
 #[test]
+fn refuses_two_areas_that_make_a_project_of_one_name() {
+    let area = |lines: &str| format!("// Core: most apps are one\n// Covers: web\n{lines}\n");
+    let (freeze, networks) = (area(projects::tests::FREEZE), area(projects::tests::NETWORKS));
+    let problems = found(&[("freeze", &freeze), ("networks", &networks)], &["web/a.ts"]);
+    let [problem] = problems.as_slice() else { panic!("{problems:?}") };
+    let said = "tools/walk/areas/freeze.mjs and tools/walk/areas/networks.mjs both make a project `tardy`";
+    assert!(problem.starts_with(said), "{problem}");
+    // One area may ask for a name again, to see it refused.
+    let again = format!("{networks}{}\n", projects::tests::NETWORKS);
+    assert_eq!(found(&[("networks", &again)], &["web/a.ts"]), [""; 0]);
+}
+
+#[test]
 fn a_server_is_what_has_a_name_and_an_address() {
     let servers = |text| Area::read("shop", text).servers.into_iter().collect::<Vec<_>>();
     assert_eq!(servers(DASHBOARD), ["e"]);
@@ -97,13 +111,27 @@ fn a_server_is_what_has_a_name_and_an_address() {
     // An object between the two, as the review of #1848 has it.
     assert_eq!(servers(r#"server(zoe, { name: "e", env: { X: "1" }, address: "127.0.0.48" })"#), ["e"]);
     assert_eq!(servers(r#"{ name: "w", internet: { dns: "127.0.0.14" }, address: "127.0.0.23" }"#), ["w"]);
+    // Each of the three quotes a script takes, the single ones as the review of #1890 has them.
+    assert_eq!(servers(r#"server(zoe, { name: 'edge', address: "127.0.0.47" })"#), ["edge"]);
+    assert_eq!(servers(r#"server(zoe, { name: `edge`, address: "127.0.0.47" })"#), ["edge"]);
     // Known only once it runs, a project's own name, what takes one, and an address that is another's.
     for none in [
         "new Server({ id, key, name: `bl${n}`, address: `127.0.0.${27 + n}` })",
+        "{ name: `${kind}`, address: \"127.0.0.27\" }",
         r#"{ name: "gate", scripts: { start: "node server.js" } }"#,
         "function furnish({ login, name, at })",
         r#"{ name: "gate", internet: { address: "127.0.0.14" } }"#,
     ] {
         assert_eq!(servers(none), [""; 0], "{none}");
     }
+}
+
+#[test]
+fn sees_a_server_in_every_layout() {
+    let as_it_runs = "a name made as the walk runs is held by the guard in tools/walk/team.mjs";
+    let passed_over = [("put together", as_it_runs), ("by a name", as_it_runs)];
+    let server = "server(zoe, { name: \"edge\", address: \"127.0.0.47\" })";
+    in_every_layout(server, "\"edge\"", &passed_over, |text| {
+        Area::read("shop", text).servers.contains("edge")
+    });
 }
