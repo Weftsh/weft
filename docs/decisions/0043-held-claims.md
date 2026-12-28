@@ -175,7 +175,7 @@ it. On newer ones each statement costs a second trip, to prepare it, and ten con
 during the first deploy after a start, and 22 still during the tenth.
 
 With the database next door it is no slower than 8415291a on the same machine and data, taken in turn: a deploy 0.13 to
-0.19 s, 0.15 in the middle of twenty (0.14 to 0.24, 0.16), a promote and a rollback 0.025 to 0.043 s, 0.032 in the middle
-(0.031 to 0.048, 0.037). The first table's figures, 0.08 to 0.13 s and
-0.016 to 0.022 s, were not reached there by either commit in these runs. In the first run of the day the new one had a deploy
-in 0.12 to 0.17 s, and a promote and a rollback in 0.019 to 0.027 s.
+0.19 s, 0.15 in the middle of twenty (0.14 to 0.24, 0.16), a promote and a rollback 0.025 to 0.043 s, 0.032 in the
+middle (0.031 to 0.048, 0.037). The first table's figures, 0.08 to 0.13 s and 0.016 to 0.022 s, were not reached there
+by either commit in these runs. In the first run of the day the new one had a deploy in 0.12 to 0.17 s, and a promote
+and a rollback in 0.019 to 0.027 s.
