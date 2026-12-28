@@ -140,8 +140,10 @@ and what makes it safe and easy for an agent in a browser to drive?
   | the same, just after a control plane started: all call in at once | 461 ms, 3.7 s | 501 ms, 3.6 s | 59 of 110 (#1411) |
   | the same on another machine, as it was | 444 ms, 3.4 s | 372 ms, 3.0 s | 52 of 108 |
   | there, with claims that end at moments of their own (#1411, two runs) | 221–287 ms, 4.1–4.4 s | 247–341 ms, 3.9–4.1 s | 65 of 198 |
+  | a third machine: a build waits, a release goes out in stages | 192, 479 ms | 196, 584 ms | 8 of 120 |
+  | there, with a share of the connections for claims (#1412) | 151, 199 ms | 150, 239 ms | 0 of 118 |
 
-  The last two rows are one stack on 27 December, the control plane alone changed. As it was, deliveries claims came in 10
+  The two rows of #1411 are one stack on 27 December, the control plane alone changed, and so are the last two. As it was, deliveries claims came in 10
   of the 20 seconds of a turn, in the third minute too; now claims of both kinds come in all 20 from the second minute on
   (decision 0043), and are as many: 300 a minute of each. After the first minute 37 calls were over 400 ms before, and 22
   and 9 in the two runs since. In the first minute nothing is won, 15 before and 16 and 18 since: every server still asks
@@ -150,7 +152,9 @@ and what makes it safe and easy for an agent in a browser to drive?
   hundred keep five busy, and no page waits. While a build waits that none of the team's servers takes, and a release goes
   out in stages, it is 20 trips, or 22 where the control plane bills: 7.6 were busy, and all nine for half of the time, on
   a stack that did not bill. By that count about seventy servers keep five busy then, or sixty-five where it bills. A
-  Variables tab never seen takes 330–520 ms in the first row and 420–590 in the second (#1412). To measure it again:
+  Variables tab never seen takes 330–520 ms in the first row and 420–590 in the second. Since #1412 claims have four of the
+  ten at most, and an idle server's turn is 10 trips, or 13 in that second case: the tab takes 398 ms in the middle, and
+  what waits is the claims (decision 1412 has how long). To measure it again:
   `docs/e2e/210-*`.
   **A page seen before** was meant to have its data on screen 50 ms after its HTML, and does not always. Profiled on 25
   December 2026 (#1049), on a slower machine than the table's, of four processors, and timed 24 times in turn with the

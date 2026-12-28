@@ -83,7 +83,7 @@ A write told that too many wait before it (`429`, decision 0087) has changed not
 again. Kept under the key, that answer would be the retry's for a day. So a `429` gives the key back as a failure does,
 where nothing was written.
 
-## Changed 27 December 2026: taking a key is one statement, and tidying up never waits
+## Changed 27 December 2026: taking a key is one statement, and one refused for a deadlock is run again
 
 `take` deleted the caller's expired keys and then inserted the new one, so every write with a key waited for the database
 once more than it had to. Now one statement does both: `INSERT … ON CONFLICT DO UPDATE`, which changes the row there only
@@ -94,3 +94,8 @@ The order matters. A statement has its own key first, and then deletes only the 
 (`FOR UPDATE SKIP LOCKED`). With a plain `DELETE` beside the insert, two requests of one caller that each took an expired
 key and tidied up the other's waited for each other, and Postgres refused one of them (`deadlock detected`). What is
 passed over goes with the caller's next key, or with the sweep.
+
+Tidying up can still wait, though rarely: `SKIP LOCKED` does not cover an expired row that was updated since the statement
+began. A `take` that waits for one holds its own key, so it and the sweep can wait for each other, and Postgres refuses
+one of the two (SQLSTATE `40P01`). Nothing stands of a `take` that was refused, so it is run once more; refused again, the
+write is answered as when the database cannot be reached, before it ran. A sweep refused instead waits for its next pass.

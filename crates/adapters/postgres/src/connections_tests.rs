@@ -9,7 +9,7 @@ use crate::tests::{empty, run};
 use crate::{PgStores, Shares};
 
 /// Stores whose every connection is open, and idle.
-async fn all_idle() -> PgStores {
+pub(crate) async fn all_idle() -> PgStores {
     let shares = Shares::of(Shares::FEWEST).unwrap().all_kept();
     let stores = PgStores::connect_sharing(&empty().await, shares).await.unwrap();
     while idle(&stores) < shares.all() as usize {
@@ -18,12 +18,12 @@ async fn all_idle() -> PgStores {
     stores
 }
 
-fn idle(stores: &PgStores) -> usize {
+pub(crate) fn idle(stores: &PgStores) -> usize {
     stores.pool.pool().num_idle()
 }
 
 /// Which of Postgres's processes answers: one a connection.
-async fn who(stores: &PgStores) -> i32 {
+pub(crate) async fn who(stores: &PgStores) -> i32 {
     sqlx::query_scalar("SELECT pg_backend_pid()").fetch_one(&stores.pool).await.unwrap()
 }
 

@@ -5,6 +5,7 @@ signed in with the GitHub stand-in as octocat, at 1280 and 390 wide, change the 
 change, have front call shop through the router (acme/front's `/call/<project>/<path>`, flow 144):
 
 ```sh
+source tools/e2e/env.sh
 curl -s -H "Host: $(host front.weft.localhost)" http://127.0.0.1:8080/call/shop/caller   # "shop answered 200: called by ..." or 403
 ```
 

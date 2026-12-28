@@ -41,7 +41,7 @@ listed there too (`READ_BY`), so a change to `specs/tla` reruns the domain's con
 (not one to a model's `.md` alone, which no test reads).
 
 The heavy suites run in `.github/workflows/heavy.yml`, never on a push: every night on `main`, the mutants on Sunday
-alone (`nightly.yml`, decision 0243), and by hand. What fails on `main` is an issue. They are the domain's mutation
+alone and in a run of their own (`nightly.yml`, decisions 0243 and 1481), and by hand. What fails on `main` is an issue. They are the domain's mutation
 score (cargo-mutants, at least 70%), every fuzz target for 20 minutes (cargo-fuzz, decision 0117; each target's seeds
 and every input a fuzzer found run on every affected run, in `weft-fuzz`'s own test), the upgrade test, which installs the two releases before, upgrades to this
 one and goes back to the one before with every visitor answered (`tools/upgrade-test.sh`, decisions 0116 and 0175; its

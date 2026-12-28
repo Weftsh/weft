@@ -14,14 +14,14 @@ and calls got 503. How are they shared, and how does the next failure say what i
   how many of its connections locks may hold at once; whoever wants one past that waits in memory, holding none. What no
   lock holds is the stores'.
 - **The shares.** For deploys to go live under: one in seven, one at least and four at most. For the locks held while
-  Stripe or a cloud is asked: half of the rest, two at least and sixteen at most.
+  Stripe or a cloud is asked: half of the rest, two at least and sixteen at most. For agents' claims: two in five (1412).
 
-  | Connections | Teams' locks | Deploys' locks | Always left to the stores | Looks at edges at once |
-  | --- | --- | --- | --- | --- |
-  | 5 | 2 | 1 | 2 | 1 |
-  | 10 (the default) | 4 | 1 | 5 | 2 |
-  | 30 | 13 | 4 | 13 | 7 |
-  | 40 | 16 | 4 | 20 | 9 |
+  | Connections | Teams' locks | Deploys' locks | Always left to the stores | Looks at edges at once | Agents' claims |
+  | --- | --- | --- | --- | --- | --- |
+  | 5 | 2 | 1 | 2 | 1 | 1 |
+  | 10 (the default) | 4 | 1 | 5 | 2 | 4 |
+  | 30 | 13 | 4 | 13 | 7 | 12 |
+  | 40 | 16 | 4 | 20 | 9 | 16 |
 
 - **Five is the fewest**: one listens for changes, three are for locks, and one answers. Fewer is refused at start.
 - **Looks at edges take 9/16 of the teams' locks** (`EdgePlaces` in `edge.rs`), and never the last. From about
@@ -56,5 +56,4 @@ and calls got 503. How are they shared, and how does the next failure say what i
 ## Consequences
 
 - While one control plane replaces another, the database must allow twice the number, or the new one waits.
-- Ten carry 100 idle servers at 70 ms a trip, fewer while a build waits (0042).
 - Many teams paying or in edge mode want more: thirty gives locks about what they had.

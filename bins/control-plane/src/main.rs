@@ -324,7 +324,7 @@ async fn serve<S: Stores>(
         }
     }
     let mut name_server = publish_names(&state, config, env, &mut loops).await?;
-    let changes = state.changes.clone();
+    let claims = state.clone();
     let (stopped, how) = tokio::sync::oneshot::channel();
     let stopping = async move {
         let ended = tokio::select! {
@@ -337,7 +337,7 @@ async fn serve<S: Stores>(
         }
         // Requests are still taken meanwhile, so a loop that finishes its work keeps nobody waiting.
         loops.finish().await;
-        changes.close();
+        claims.answer_claims();
         // Names are answered for as long as anything is.
         drop(stopped.send((ended, name_server)));
     };

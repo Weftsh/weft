@@ -96,6 +96,18 @@ class Env(unittest.TestCase):
         self.program("weft", "echo 'cannot reach the control plane' >&2; exit 7")
         self.assert_hosts({f"site{FREE}": f"site{FREE}"})
 
+    def test_a_name_that_is_no_projects_does_not_ask_the_control_plane(self):
+        # Flow 159 sends its requests in loops against an app that answers in 100 ms: asking takes most of that again.
+        # The mark is a file: `host` hides what `$W` says and how it ends.
+        asked = self.at / "asked"
+        self.program("weft", f"echo \"$*\" >>{asked}; cat {self.at}/projects.json")
+        given = ["queue.weft.test", "www.shop.example", "127.0.0.1"]
+        self.assert_hosts({host: host for host in given})
+        self.assertFalse(asked.exists(), "asked for a name it can never change")
+        # The mark is left when it does ask.
+        self.assert_hosts({f"site{FREE}": f"site-k3vq9x2m{FREE}"})
+        self.assertEqual(asked.read_text(), "--json projects list\n")
+
     def test_r_asks_for_the_address(self):
         said = self.run_in_env(f"r site{FREE} /about -i")
         self.assertIn(f"Host: site-k3vq9x2m{FREE}", said)

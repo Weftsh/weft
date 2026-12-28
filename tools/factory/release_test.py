@@ -254,6 +254,24 @@ class ARelease(Due):
         self.assertIn("urgent since then: #5\n", said)
         self.assertIn("Heavy suites on main: walk (Heavy suites: walk, failure, ", said)
 
+    def test_the_mutants_run_of_their_own_hides_no_suite_of_the_night(self):
+        """On Sunday nightly.yml starts them second, and they end hours after the rest (decision 1481)."""
+        self.as_main_is()
+        night = "jobs that failed in the newest Heavy suites on main"
+        mutants = "jobs that failed in the newest Heavy suites on main that tried the mutants"
+        self.hub.ran("heavy", run_of("Heavy suites: all", conclusion="failure"), **{"mutants (7)": "failure", "vms": "failure"})
+        said = self.ran(0)
+        self.assertIn(f"{night}: mutants (7), vms (Heavy suites: all, failure, ", said)
+        self.assertNotIn(mutants, said)
+        self.hub.ran("heavy", run_of("Heavy suites: fuzz chaos zap", conclusion="failure"), chaos="failure", zap="failure")
+        said = self.ran(0)
+        self.assertIn(f"{night}: chaos, zap (Heavy suites: fuzz chaos zap, failure, ", said)
+        self.assertIn(f"{mutants}: mutants (7) (Heavy suites: all, failure, ", said)
+        self.hub.ran("heavy", run_of("Heavy suites: mutants"), **{"mutation-score": "success"})
+        said = self.ran(0)
+        self.assertIn(f"{night}: chaos, zap (Heavy suites: fuzz chaos zap, failure, ", said)
+        self.assertIn(f"{mutants}: none (Heavy suites: mutants, success, ", said)
+
 
 class Against(Due):
     def test_each_thing_is_named(self):

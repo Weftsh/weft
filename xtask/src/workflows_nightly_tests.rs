@@ -80,8 +80,47 @@ fn every_suite_runs_each_night_but_the_mutants_which_run_once_a_week() {
     // By hand there is no schedule, and it is a night like any other.
     assert_eq!(run("hand", &start, &[("SCHEDULE", "")], ""), nightly);
 
+    // On Sunday the same, and the mutants in a run of their own: the other's report waits for no part of them (#1481).
     let weekly = run("week", &start, &[("SCHEDULE", week)], "");
-    assert!(weekly.contains("inputs[suites]=all"), "{weekly}");
+    let mutants = nightly.replace(asked, "mutants");
+    assert_eq!(weekly, format!("{nightly}{mutants}"));
+}
+
+/// The text of one job of the heavy suites, up to the next one.
+fn heavy(job: &str) -> &'static str {
+    let (_, text) = HEAVY.split_once(&format!("\n  {job}:\n")).unwrap();
+    text.split_once("\n\n  ").map_or(text, |(job, _)| job)
+}
+
+/// Ten of the twenty runners were on them for over an hour, in the middle of the day's work (#1481).
+#[test]
+fn the_mutants_never_hold_more_than_three_runners() {
+    let mutants = heavy("mutants");
+    assert!(mutants.contains("\n      max-parallel: 3\n"), "{mutants}");
+    // As many as `cargo xtask mutants --plan` says, however many the domain has by then.
+    assert!(
+        mutants.contains("\n        part: ${{ fromJSON(needs.mutants-plan.outputs.parts) }}\n"),
+        "{mutants}"
+    );
+}
+
+/// Every part the plan made is judged, the eleventh too, and with no plan nothing is.
+#[test]
+fn the_score_is_judged_on_every_part_the_plan_made() {
+    let score = jobs(HEAVY).into_iter().find(|job| job.name == "mutation-score").unwrap();
+    let judge =
+        score.steps.iter().filter_map(|step| step.run.clone()).find(|run| run.contains("--judge")).unwrap();
+    let judged = |of: &str| {
+        let out = program("bash")
+            .args(["-eo", "pipefail", "-c", &format!("cargo() {{ echo \"$*\"; }}\n{judge}")])
+            .envs([("OF", of), ("RUNNER_TEMP", "/t")])
+            .output()
+            .unwrap();
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let twelve: Vec<String> = (0..12).map(|part| format!("/t/parts/mutants-{part}")).collect();
+    assert_eq!(judged("12"), format!("xtask mutants --judge {}\n", twelve.join(" ")));
+    assert_eq!(judged(""), "xtask mutants --judge\n");
 }
 
 #[test]

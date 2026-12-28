@@ -4,6 +4,7 @@ The stack of flow 87 on this tree, shop6 with its certificate from `tools/e2e/ce
 SIGTERM on every restart, and so does `tools/e2e/router.sh` (`pkill`).
 
 ```sh
+source tools/e2e/env.sh
 H=$(host shop6.weft.localhost)       # the address its certificate is for
 for i in 1 2 3 4 5; do curl -sk --connect-to $H:443:127.0.0.1:8443 https://$H/slow & done
 sleep 0.5; kill -TERM $(pgrep -x weft-router)   # then wait for its /proc/<pid>/stat to read Z

@@ -4,6 +4,7 @@ use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Extension, Path, State};
 
+use weft_adapter_postgres::without_a_place;
 use weft_application::{BuildError, Claim, Ended, MoveStep};
 use weft_contracts::{AgentHello, AssignedJob, Claimed, ErrorCode, LinesFrom, MoveReached};
 use weft_domain::{
@@ -94,7 +95,7 @@ async fn next_for<S: Stores>(
             return answer(None, true);
         }
         // Something of the team changed: look again (it may be another server's, which leaves this one waiting).
-        held = hold.again(None).await;
+        held = without_a_place(hold.again(None)).await;
         if held.is_none() {
             return answer(None, false);
         }

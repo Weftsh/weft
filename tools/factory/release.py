@@ -349,16 +349,33 @@ def notes(tag, commit):
 def to_judge(repo, since):
     new = [f"#{issue['number']}" for issue in issues(repo, "bug,urgent") if issue["created_at"] > since]
     yield f"open issues with bug and urgent since then: {', '.join(new) or 'none'}"
-    # Heavy suites are started by hand or by nightly.yml, so none of these is a fork's.
-    done = runs(repo, "heavy.yml", "?event=workflow_dispatch&status=completed")
-    heavy = next((run for run in done if run["head_branch"] == "main"), None)
-    if not heavy:
+    # Heavy suites are started by hand or by nightly.yml, so none of these is a fork's. On Sunday that is two runs, and the
+    # mutants' own ends last (decision 1481): the newest alone would hide what failed in the other.
+    night = mutants = None
+    for run in runs(repo, "heavy.yml", "?event=workflow_dispatch&status=completed"):
+        if run["head_branch"] != "main":
+            continue
+        suites = run["display_title"].partition(": ")[2].split()
+        if suites != ["mutants"]:
+            night = night or run
+        if "mutants" in suites or suites == ["all"]:
+            mutants = mutants or run
+        if night and mutants:
+            break
+    if not night and not mutants:
         yield "Heavy suites never ran on main"
-        return
-    jobs = inside(f"repos/{repo}/actions/runs/{heavy['id']}/jobs", "jobs")
-    failed = [job["name"] for job in jobs if job["conclusion"] in ("failure", "timed_out")]
-    about = f"{heavy['display_title']}, {heavy['conclusion']}, on {heavy['head_sha'][:10]}: {heavy['html_url']}"
-    yield f"jobs that failed in the newest Heavy suites on main: {', '.join(failed) or 'none'} ({about})"
+    if night:
+        yield f"jobs that failed in the newest Heavy suites on main: {failed_in(repo, night)}"
+    if mutants and mutants is not night:
+        tried = failed_in(repo, mutants, ("mutants", "mutation-score"))
+        yield f"jobs that failed in the newest Heavy suites on main that tried the mutants: {tried}"
+
+
+def failed_in(repo, run, of=""):
+    """The jobs that failed in the run, of those whose names begin with `of`, and which run it is."""
+    failed = [job["name"] for job in jobs_of(repo, run) if job["conclusion"] in ("failure", "timed_out")]
+    about = f"{run['display_title']}, {run['conclusion']}, on {run['head_sha'][:10]}: {run['html_url']}"
+    return f"{', '.join(name for name in failed if name.startswith(of)) or 'none'} ({about})"
 
 
 def ago(then):

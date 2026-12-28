@@ -7,6 +7,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
+use weft_adapter_postgres::without_a_place;
 use weft_application::{AppError, GitHubApps};
 use weft_domain::{Installation, InstallationAccount, RepoRef, RepoToken, TeamId};
 use weft_ports::{GitHubApp, GitHubError, InstallationStore, InstallationStoreError, InstalledRepo, Linked};
@@ -88,7 +89,8 @@ impl GitHubApp for DynApp {
         id: u64,
         repo: &RepoRef,
     ) -> impl Future<Output = Result<RepoToken, GitHubError>> + Send {
-        self.0.repo_token(id, repo.clone())
+        // A claim asks for it as it hands out a build, and GitHub may take long.
+        without_a_place(self.0.repo_token(id, repo.clone()))
     }
     fn comment_token(
         &self,

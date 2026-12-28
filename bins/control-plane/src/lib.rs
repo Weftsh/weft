@@ -13,6 +13,7 @@ pub mod autoscaler;
 pub mod billing;
 pub mod buckets;
 pub mod changes;
+mod claim_places;
 mod cloud;
 pub mod config;
 pub mod cookie_reach;

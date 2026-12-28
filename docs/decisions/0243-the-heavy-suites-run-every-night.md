@@ -2,6 +2,7 @@
 
 Date: 2026-12-22. Status: accepted. It amends 0114, which ran them by hand until the maintainer agreed to a schedule.
 The maintainer agreed on 2026-12-22.
+Decision 1481 gives Sunday's mutants a run of their own.
 
 ## Question
 

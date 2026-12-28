@@ -1,7 +1,8 @@
 //! How the connections to the database are shared (decision 0244). One number covers every connection the control plane
 //! opens: a database, or the pooler in front of it, allows so many, and what wants one more waits for it or is refused.
 //! So there is one pool. Teams' locks, held while another service is asked, may take only their share of it, and what
-//! they leave is the stores', which their holders ask meanwhile.
+//! they leave is the stores', which their holders ask meanwhile. Of that, agents' claims have a share too: nobody waits at
+//! a screen for one, and somebody does for nearly all else.
 
 /// What each use may take of the connections. The stores take whatever no lock holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -9,6 +10,7 @@ pub struct Shares {
     all: u32,
     locks: u32,
     deploy_locks: u32,
+    claims: u32,
     kept: u32,
 }
 
@@ -33,8 +35,10 @@ impl Shares {
         }
         let deploy_locks = (all / 7).clamp(1, Self::MOST_DEPLOY_LOCKS);
         let locks = (all.saturating_sub(deploy_locks) / 2).clamp(2, Self::MOST_LOCKS);
+        // Two in five, and of the fewest there may be one alone: one listens, two are the loops', and one is a page's.
+        let claims = (all.saturating_mul(2) / 5).min(all.saturating_sub(4));
         let kept = all.saturating_sub(locks).saturating_sub(deploy_locks).min(Self::MOST_KEPT);
-        Some(Self { all, locks, deploy_locks, kept })
+        Some(Self { all, locks, deploy_locks, claims, kept })
     }
 
     /// Every connection there may be.
@@ -55,6 +59,12 @@ impl Shares {
         self.deploy_locks
     }
 
+    /// How many agents' claims may have at once, all of them together (`in_places`, decision 1412).
+    #[must_use]
+    pub fn claims(self) -> u32 {
+        self.claims
+    }
+
     /// How many stay open while nobody asks: of those no lock may take, so keeping them takes none from the locks.
     #[must_use]
     pub fn kept(self) -> u32 {
@@ -72,7 +82,7 @@ impl Shares {
 /// Ten connections, which is what a control plane opens unless told otherwise.
 impl Default for Shares {
     fn default() -> Self {
-        Self { all: 10, locks: 4, deploy_locks: 1, kept: Self::MOST_KEPT }
+        Self { all: 10, locks: 4, deploy_locks: 1, claims: 4, kept: Self::MOST_KEPT }
     }
 }
 
@@ -90,6 +100,13 @@ mod tests {
             assert!(shares.kept() >= 2, "{shares:?}");
             assert!(shares.locks() + shares.deploy_locks() + shares.kept() <= all, "{shares:?}");
         }
+    }
+
+    /// The numbers of decision 0244.
+    #[test]
+    fn claims_have_two_in_five() {
+        let claims = |all| Shares::of(all).unwrap().claims();
+        assert_eq!([5, 10, 30, 40].map(claims), [1, 4, 12, 16]);
     }
 
     #[test]

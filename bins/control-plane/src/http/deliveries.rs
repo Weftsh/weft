@@ -10,6 +10,7 @@ use std::time::Duration;
 use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Extension, Path, State};
+use weft_adapter_postgres::without_a_place;
 use weft_application::{AppKeys, JobsError};
 use weft_contracts::{
     AssignedDelivery, Deliveries, DeliveryClaim, DeliveryReport, ErrorCode, MOST_DELIVERING,
@@ -72,7 +73,7 @@ async fn claim<S: Stores>(
             tokio::time::Instant::now() + wait
         });
         // A change of the team's, or the next job came due: look again.
-        held = hold.again(due).await;
+        held = without_a_place(hold.again(due)).await;
         if held.is_none() {
             return Ok(Json(Deliveries::default()));
         }

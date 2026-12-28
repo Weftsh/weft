@@ -1,6 +1,6 @@
 # 0114: The heavy suites run on demand
 
-Date: 2026-12-07. Status: accepted.
+Date: 2026-12-07. Status: accepted. Decision 1481 changes how the mutants are split.
 
 ## Question
 

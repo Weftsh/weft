@@ -119,7 +119,8 @@ cargo xtask <command>
                first: what `tools/walk.sh new` prints
   specs        model-check every TLA+ spec in specs/tla (needs Java)
   coverage     each gated crate's own tests measured and held to its layer's floor; name crates to measure only them
-  mutants      the domain's mutation score, held to 70% (hours: `--shard k/n` runs a part, `--judge dir...` judges parts)
+  mutants      the domain's mutation score, held to 70% (hours: `--plan` says into how many
+               parts they go, `--shard k/n` runs one, `--judge dir...` judges them all)
   semgrep      Weft's Semgrep rules against their fixtures, then every file (needs .semgrep/requirements.txt's release)
   shake        the Rust tests and the tests of scripts under tools/ that the change since --base (default origin/main)
                adds or edits, and the scenarios of weft-features that `scenarios` names for it, or the one `--test
