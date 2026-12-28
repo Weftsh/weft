@@ -100,8 +100,10 @@ the control plane to hold the claim open; how should it, with control planes sha
   - They are asked for where they were sent before: once a turn has taken a table and gone over the apps, and by the thread
     beside a job after each table it reads. No clock asks, so an agent that cannot take its table sends none and its server
     reads offline (1416).
-  - What was not taken goes with the next one asked for. An agent told to stop sends what its last job left to say, and
-    waits for that as long as for any call.
+  - What was not taken goes with the next one asked for. An agent told to stop sends what its last job left to say: at
+    most two calls of a kind one after another, the one under way and the one asked for meanwhile. Where the control plane
+    answers neither, that is 100 s, past the 90 s systemd gives it, which then ends it. It says its apps' states anew once
+    it starts again. The agent before took 115 s.
   - The log lines are sent in the turn itself, before its claim, as ever.
   - Held by `specs/tla/AgentReports.tla`, `bins/agent/src/sending_tests.rs` and a scenario in
     `specs/features/deployments.feature`.

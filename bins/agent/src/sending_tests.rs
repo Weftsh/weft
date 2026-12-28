@@ -20,6 +20,9 @@ const METRICS: &str = "/v1/agent/metrics";
 const DISK: &str = "/v1/agent/disk";
 const APPS: &str = "/v1/agent/apps";
 const CLAIM: &str = "/v1/agent/claim";
+const REPORT: &str = "/v1/agent/jobs/job_rev_2/report";
+/// Not a call: the commands of a build, which are held as the calls are.
+const COMMAND: &str = "a command";
 const THREE: [&str; 3] = [METRICS, DISK, APPS];
 
 /// The control plane: its table, the builds it has to give, and what it was asked, in order.
@@ -31,10 +34,8 @@ struct Plane {
     holds: Mutex<BTreeSet<&'static str>>,
     fails: Mutex<BTreeSet<&'static str>>,
     asked: Mutex<Vec<(String, Value)>>,
-    /// How long a report of a job takes.
-    report_takes: Duration,
-    /// Holds the apps' states from when a build is handed out.
-    holds_states_with_a_build: bool,
+    /// What it held no longer, or never did.
+    let_go: Mutex<Vec<String>>,
     closing: AtomicBool,
 }
 
@@ -42,19 +43,13 @@ impl Plane {
     fn answer(&self, first: &str, sent: &str) -> (u16, String) {
         let path = first.split(' ').nth(1).unwrap().split('?').next().unwrap().to_owned();
         let sent: Value = serde_json::from_str(sent).unwrap_or_default();
-        self.asked.lock().unwrap().push((path.clone(), sent));
-        while self.holds.lock().unwrap().contains(path.as_str()) && !self.closing.load(Ordering::SeqCst) {
-            std::thread::sleep(Duration::from_millis(2));
-        }
+        self.takes(&path, sent);
         if self.fails.lock().unwrap().contains(path.as_str()) {
             return (503, json!({"code": "unavailable", "message": "away"}).to_string());
         }
         if path == CLAIM
             && let Some(revision) = self.builds.lock().unwrap().pop_front()
         {
-            if self.holds_states_with_a_build {
-                self.holds.lock().unwrap().insert(APPS);
-            }
             let mut job = assigned(revision);
             job["id"] = json!(format!("job_{revision}"));
             return (200, json!({ "job": job }).to_string());
@@ -62,13 +57,21 @@ impl Plane {
         if let Some(job) =
             path.strip_prefix("/v1/agent/jobs/job_").and_then(|job| job.strip_suffix("/report"))
         {
-            std::thread::sleep(self.report_takes);
             *self.table.lock().unwrap() = routing(job, None);
         }
         (
             200,
             if path == "/v1/agent/routes" { self.table.lock().unwrap().to_string() } else { "{}".to_owned() },
         )
+    }
+
+    /// Notes that `path` was asked, and returns once it is not held.
+    fn takes(&self, path: &str, sent: Value) {
+        self.asked.lock().unwrap().push((path.to_owned(), sent));
+        while self.holds.lock().unwrap().contains(path) && !self.closing.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        self.let_go.lock().unwrap().push(path.to_owned());
     }
 
     /// What it was sent to `path`.
@@ -87,12 +90,12 @@ impl Plane {
     }
 }
 
-/// Every command of a build takes this long.
-struct Slow(Duration);
+/// The commands of a build, each done as soon as `COMMAND` is not held.
+struct Commands(Arc<Plane>);
 
-impl CommandRunner for Slow {
+impl CommandRunner for Commands {
     fn run(&self, _spec: &CommandSpec<'_>) -> Result<CommandOutcome, CommandError> {
-        std::thread::sleep(self.0);
+        self.0.takes(COMMAND, Value::Null);
         let output_tail = String::new();
         Ok(CommandOutcome { succeeded: true, exit_code: Some(0), timed_out: false, output_tail })
     }
@@ -100,10 +103,6 @@ impl CommandRunner for Slow {
 
 /// A server that serves rev_1, whose router counted a visit to it, so there is something to say of each kind.
 fn server(name: &str, plane: Plane) -> (TempDir, Arc<Plane>, Agent) {
-    server_with(name, plane, Slow(Duration::ZERO))
-}
-
-fn server_with(name: &str, plane: Plane, runner: Slow) -> (TempDir, Arc<Plane>, Agent) {
     let data = TempDir::new(name);
     build(&data, "rev_1");
     build(&data, "rev_2");
@@ -111,7 +110,7 @@ fn server_with(name: &str, plane: Plane, runner: Slow) -> (TempDir, Arc<Plane>, 
     let plane = Arc::new(plane);
     let answers = Arc::clone(&plane);
     let url = answering(move |first, sent| answers.answer(first, sent));
-    let agent = agent_of(&data, &url, runner, Arc::new(MemoryRuntime::default()));
+    let agent = agent_of(&data, &url, Commands(Arc::clone(&plane)), Arc::new(MemoryRuntime::default()));
     visited(&data, &agent, 1);
     (data, plane, agent)
 }
@@ -158,26 +157,32 @@ fn a_build_right_after_another_is_claimed_while_nothing_said_of_the_last_one_is_
 }
 
 /// The thread beside a job says what the apps are doing, and is waited for as the job's work ends and as its report does.
+/// The build is handed out once the turn's own word of them was answered, so the one held is the one said beside the job;
+/// and what is slow ends when the test says, so that one is held by then, however busy the machine.
 #[test]
 fn neither_a_build_nor_its_report_waits_until_the_apps_states_are_taken() {
-    // Longer than between two reads of the table beside it.
-    let long = Duration::from_millis(400);
-    for (slow, build_takes, report_takes) in
-        [("build", long, Duration::ZERO), ("report", Duration::ZERO, long)]
-    {
+    for slow in [COMMAND, REPORT] {
         let builds = Mutex::new(VecDeque::from(["rev_2"]));
-        let plane = Plane { builds, report_takes, holds_states_with_a_build: true, ..Plane::default() };
-        let (data, plane, agent) = server_with("agent-sending-beside", plane, Slow(build_takes));
+        let plane = Plane { builds, holds: Mutex::new(BTreeSet::from([CLAIM])), ..Plane::default() };
+        let (data, plane, agent) = server("agent-sending-beside", plane);
         runs(&agent, &plane, |_| {
-            soon("no build was handed out", || plane.holds.lock().unwrap().contains(APPS));
+            let claims_with_all_said = || {
+                !plane.sent(CLAIM).is_empty() && plane.let_go.lock().unwrap().iter().any(|path| path == APPS)
+            };
+            soon("the turn before the claim said nothing", claims_with_all_said);
+            let before = plane.sent(slow).len();
+            *plane.holds.lock().unwrap() = BTreeSet::from([APPS, slow]);
+            soon("the job never came to what is slow", || plane.sent(slow).len() > before);
             // A first visit, so there is something to say beside the job.
             let said = plane.sent(APPS).len();
             let app = json!({"mode": "running", "last_visit": agent.apps.now().as_millis()});
             let load = json!({"generation": 1, "at": agent.apps.now().as_millis() + 60_000, "apps": {"prj_1/rev_1": app}});
             std::fs::write(data.path().join("load.json"), load.to_string()).unwrap();
             soon("nothing was said beside the job", || plane.sent(APPS).len() > said);
-            assert!(routed(&agent, "rev_1"), "the {slow} was over before that");
+            assert!(routed(&agent, "rev_1"), "{slow} was over before that");
+            plane.holds.lock().unwrap().remove(slow);
             soon("the new build waited for the apps' states", || routed(&agent, "rev_2"));
+            assert!(plane.holds.lock().unwrap().contains(APPS), "their states were taken");
         });
     }
 }
@@ -257,12 +262,13 @@ fn a_server_whose_claim_gets_no_answer_still_says_all_three() {
 fn an_agent_told_to_stop_still_says_what_its_last_job_did() {
     let plane = Plane {
         builds: Mutex::new(VecDeque::from(["rev_2"])),
-        report_takes: Duration::from_millis(300),
+        // Until `runs` closes it, which is after the stop.
+        holds: Mutex::new(BTreeSet::from([REPORT])),
         ..Plane::default()
     };
     let (_data, plane, agent) = server("agent-sending-stops", plane);
     runs(&agent, &plane, |stop| {
-        soon("the build was not reported", || !plane.sent("/v1/agent/jobs/job_rev_2/report").is_empty());
+        soon("the build was not reported", || !plane.sent(REPORT).is_empty());
         stop.store(true, Ordering::SeqCst);
     });
     assert_eq!(plane.told_of().last().map(String::as_str), Some("rev_2"));
