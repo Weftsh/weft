@@ -152,6 +152,32 @@ await step("a variable is set, seen in the list without its value, and removed o
   await removing(page, "Remove", "PAINT");
   await until("PAINT to be gone", async () => !(await mine("/v1/projects/gallery/env")).variables.some((v) => v.name === "PAINT"));
 }, { guarded: true });
+await step("an edit that unticks production asks first, and takes the value away there only once its name is typed", async () => {
+  const kept = async () => (await mine("/v1/projects/gallery/env")).variables.find((v) => v.name === "FRAME")?.environments.toSorted();
+  await go("/project/?name=gallery&tab=variables");
+  await reveal(page, "Set a variable");
+  await page.getByLabel("Name").fill("FRAME");
+  await page.getByLabel("Value").fill("walnut-7");
+  await page.getByRole("button", { name: "Save variable" }).click();
+  await page.getByRole("button", { name: "Edit FRAME" }).click();
+  const form = page.getByRole("form", { name: "Edit FRAME" });
+  await form.getByRole("checkbox", { name: "Production" }).click();
+  const save = form.getByRole("button", { name: "Save changes" });
+  await save.click();
+  const dialog = page.getByRole("alertdialog");
+  await dialog.waitFor();
+  await shot(page, "form-variable-untick");
+  includes(await dialog.innerText(), "removes the value FRAME has in production of gallery", "the dialog");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await dialog.waitFor({ state: "detached" });
+  equal(await kept(), ["preview", "production"], "the environments FRAME is in after Cancel");
+  await save.click();
+  await dialog.getByLabel("Type FRAME to confirm").fill("FRAME");
+  await dialog.getByRole("button", { name: "Remove FRAME from production" }).click();
+  await page.getByRole("list", { name: "Variables" }).getByRole("listitem").filter({ hasText: "FRAME" }).getByText("Previews only").waitFor();
+  equal(await kept(), ["preview"], "the environments FRAME is in once confirmed");
+  await removing(page, "Remove", "FRAME");
+}, { guarded: true });
 await step("a tab whose list was refused says why, and Try again reads it there and then", async () => {
   const env = "**/v1/projects/gallery/env";
   await page.route(env, (route) => route.fulfill({ status: 500, json: { code: "internal", message: "the database did not answer" } }));
