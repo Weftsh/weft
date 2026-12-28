@@ -5,6 +5,57 @@ its own section, and no other change writes here: [decision 0110](docs/decisions
 
 ## Unreleased
 
+## 0.1.31 (2026-12-28)
+
+### Servers
+
+- **An old address is let go only once none of your apps' names leads there**, however long the DNS provider takes to
+  accept the change. The server an app moves away from goes on serving its visitors until then, and after
+  `weft edge disable` the edge address is kept until then (#1791, #1809).
+- A server Weft begins to make just as you connect another cloud account is no longer left running, and billed, in the
+  account before it. While a server may still be made in the first account, the dashboard no longer offers to connect
+  another one and leave that server behind (#1753, #1775).
+- When DigitalOcean may still hold an edge address that Weft lost track of, the alert says what to look for there: a
+  Reserved IP attached to no server (#1775).
+- A server judges a connection that an edge server passes on by one and the same list of your servers and their keys,
+  also when that list changes at that very moment (#1794).
+
+### Apps
+
+- **An app deployed from a folder before you connected your bucket moves to another server once the bucket has its
+  build.** Until then it stays where it is, a drain of its server is refused and says why, and autoscaling goes on with
+  your other apps and servers. When your account is at its server limit, the activity log and the mail no longer say
+  that only one server has such a build while Weft could not read whether you have a bucket (#1714).
+- The first builds after Weft was updated or restarted are handed to a server, go live and show their log as quickly as
+  later ones (#1752, #1795).
+
+### Webhooks
+
+- A webhook address that can never receive anything, such as `localhost` or port 0, is refused as you enter it, and the
+  refusal says what to change (#1730). It names the real reason also for a password that holds a `/`, `?` or `#`, and
+  for a space or an unseen character before the `https` (#1782, #1804).
+
+### Running your own control plane
+
+- After you go back to an earlier release, what the later one was still doing with a server that has since failed no
+  longer keeps its apps down, keeps them from moving again, or keeps the server from being removed (#1751, #1780).
+- One app or team whose record cannot be read, as after going back a release, no longer keeps every other team's apps
+  and previews from getting their addresses (#1748).
+
+### weft.sh
+
+- The tools on weft.sh always end on the answer to what the form says now, also when the answer to an earlier question
+  comes late: the VPS sizing page, the Vercel calculator, the domain check, the Dockerfile generator and the vercel.json
+  check (#1781, #1811).
+- The domain tool says when a name can't be served over HTTPS, such as `www.shop.example`, and why, instead of
+  recommending CAA records for it (#1798).
+
+### Made ready, not to be used yet
+
+- For when an app's memory can be set: a deploy that waits for memory says to update a server's agent only where that
+  lets the app go there, also when you have a cloud account connected, and calls a server the only one with that much
+  free only where it is (#1750, #1770, #1784).
+
 ## 0.1.30 (2026-12-28)
 
 ### Servers
