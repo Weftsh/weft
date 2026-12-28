@@ -1,6 +1,9 @@
 use axum::Router;
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
+use weft_domain::failover::cutoff;
+use weft_domain::{ServerId, Spread, SpreadPhase, TeamId};
+use weft_ports::{Clock as _, SpreadStore as _};
 
 use super::super::router;
 use super::super::tests::{AGENT_TOKEN, State, agent, authed, call, state};
@@ -69,6 +72,33 @@ async fn a_field_names_the_server_whose_agent_holds_the_app_to_the_default() {
     let (_, shop) = update(&app, json!({"memory_production": "128"})).await;
     let older = json!({"setting": "128", "next_deploy_mb": 512, "now_mb": 512, "older_agent": "srv_1"});
     assert_eq!(shop["memory"]["production"], older);
+}
+
+#[tokio::test]
+async fn a_field_names_the_server_a_spread_goes_on_with_more_on_and_another_says_how_much() {
+    let (app, state) = shop_is_live(true).await;
+    agent(&app, "/v1/agent/claim", json!({"server": "srv_2", "memory_mb": 2048, "takes_memory": false}))
+        .await;
+    let team = TeamId::first();
+    let now = state.clock.now();
+    let spread = Spread {
+        project: state.projects().get(&team, "shop").await.unwrap().id,
+        team,
+        server: ServerId::parse("srv_2").unwrap(),
+        memory_mb: 512,
+        phase: SpreadPhase::Starting,
+        made_at: now,
+        left_at: None,
+    };
+    assert!(state.servers.spread(spread, cutoff(now)).await.unwrap(), "the store refused the spread");
+    let (_, shop) = update(&app, json!({"memory_production": "128"})).await;
+    let production = |now_mb: u64| {
+        json!({"setting": "128", "next_deploy_mb": 128, "now_mb": now_mb, "older_agent": "srv_2",
+            "older_agent_mb": 512})
+    };
+    assert_eq!(shop["memory"]["production"], production(512));
+    deploy(&app, true).await;
+    assert_eq!(shown(&app).await["memory"]["production"], production(128));
 }
 
 #[tokio::test]

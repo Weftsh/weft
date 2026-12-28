@@ -333,9 +333,18 @@
             ]
           },
           "older_agent": {
-            "description": "The app's server, where its agent is from before memory settings and holds the app to the default whatever\n`setting` says: update that agent, then deploy. Absent where the app gets what the project says.",
+            "description": "The app's server, or one its production is spread to, where its agent is from before memory settings and holds the\napp to the default whatever `setting` says: update that agent, then deploy. Absent where the app gets what the\nproject says.",
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "older_agent_mb": {
+            "description": "What `older_agent` serves production with, where that is a server it is spread to: `next_deploy_mb` and `now_mb`\nare then those of the app's own server.",
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
               "null"
             ]
           },
