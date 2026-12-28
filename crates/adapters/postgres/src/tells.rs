@@ -69,8 +69,8 @@ async fn mail_end(
     }
 }
 
-/// Keeps what `tx` changed with `word`, or neither: `changed` is how many servers it changed, one or none.
-async fn told(
+/// Keeps what `tx` changed with `word`, or neither: `changed` is how many rows it changed, one or none.
+pub(crate) async fn told(
     mut tx: Transaction<'static, Postgres>,
     changed: u64,
     word: &Word,
@@ -81,7 +81,7 @@ async fn told(
     };
     match changed > 0 && said.is_ok() {
         true => tx.commit().await.map_err(unavailable)?,
-        // Asked for, not left to the drop: the server's row is locked until it is done.
+        // Asked for, not left to the drop: the row is locked until it is done.
         false => tx.rollback().await.map_err(unavailable)?,
     }
     said.map_err(unavailable)?;

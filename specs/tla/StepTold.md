@@ -101,6 +101,16 @@ address is `EdgeAddress`'s, and what a look goes by `EdgeLooks`'s. The same two 
 `of_two_callers_at_once_one_alone_changes_the_edge_and_tells` and
 `leaves_the_edge_as_it_was_when_the_word_cannot_be_written` in `weft_testkit::tells_of_edges_contract`.
 
+That a team is told its edge's address is kept, as a name still leads there after edge mode was turned off, is such a step
+too (`TellsOfEdges::edge_kept_telling` there): from not told to told, once, with one entry. The mark is the place, and it is
+judged with the edge as the store holds it then: at the address and the revision that were read, turned off, its names not
+left. An edge turned off changes no more, and its mark goes with it as it is forgotten, so one turned on anew is another
+thing. Until when the address is kept is `EdgeGivenBack`'s. The same two versions are held off by
+`an_address_kept_has_its_entry_right_after_it_and_once`, `an_address_that_is_not_kept_tells_nobody`,
+`of_two_callers_at_once_one_alone_tells_that_an_address_is_kept`,
+`an_address_is_not_marked_when_the_word_cannot_be_written` and `an_edge_turned_on_anew_can_be_told_of_again` in
+`weft_testkit::tells_of_edges_contract`.
+
 A server in a team's cloud account that is recorded, freed or forgotten is such a step too (`TellsOfClouds` in
 `crates/ports/src/tells_of_clouds.rs`), each with one entry and judged against the row the store holds: `created_telling`
 goes from a row with no machine to its machine, `freed_telling` from a row with no machine to none, and `forget_telling`
