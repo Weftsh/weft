@@ -323,3 +323,28 @@ Feature: Edge mode: one address for every app of a team, which survives a server
     And Weft looks at its servers
     Then the cloud holds no edge address of Weft's
     And `weft edge` shows "Edge mode is off"
+
+  Scenario: A team reads once why its edge address is still billed, while the DNS provider refuses one of its names
+    Given a DNS provider publishes Weft's names in place of the control plane
+    And the servers Weft made in hetzner have called in with 4096 and 2048 MB
+    And a server at 95.217.0.10 with 8192 MB is connected
+    And I ran `weft deploy shop`
+    And the server took its next job
+    And I ran `weft edge enable --cloud hetzner`
+    And Weft publishes its names at the DNS provider
+    When the DNS provider refuses every change of shop.weft.test
+    And I run `weft edge disable`
+    And Weft publishes its names at the DNS provider
+    Then `weft activity` says nothing of an address that is not given back
+    When 10 minutes pass
+    And Weft publishes its names at the DNS provider
+    And Weft publishes its names at the DNS provider
+    And Weft looks at its servers
+    Then `weft activity` says once "95.217.0.50 is not given back yet: 1 of Weft's names still leads there"
+    And `weft edge` shows "95.217.0.50 is given back to hetzner two minutes after the last of Weft's names has left it"
+    And the cloud routes 95.217.0.50 to the 4096 MB server
+    When the DNS provider takes changes of shop.weft.test again
+    And Weft publishes its names at the DNS provider
+    And 2 minutes pass
+    And Weft looks at its servers
+    Then the cloud holds no edge address of Weft's

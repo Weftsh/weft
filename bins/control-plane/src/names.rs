@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use weft_application::{ChallengesPass, HeldBack, Names, NamesError, Pass};
+use weft_application::{ChallengesPass, HeldBack, KeptTold, Names, NamesError, Pass, tell_kept};
 use weft_domain::OurDomains;
 use weft_ports::{Allowance, Clock, Dns, DnsError};
 
@@ -43,7 +43,8 @@ fn names<'a, S: Stores, D: Dns>(
 
 /// One pass: what it changed in `dns`, or why it could not finish. The held claims of each team whose names it recorded
 /// anew are answered, here and on every other control plane (decision 0210). That wakes the names loops too, and they
-/// come to rest: the pass each makes then finds the record right, and tells nobody.
+/// come to rest: the pass each makes then finds the record right, and tells nobody. The team of an edge it kept for a
+/// refused name is told so once (`weft_application::tell_kept`).
 pub async fn publish_once<S: Stores, D: Dns>(
     state: &AppState<S>,
     dns: &D,
@@ -53,7 +54,28 @@ pub async fn publish_once<S: Stores, D: Dns>(
     for team in &pass.recorded {
         state.changes.announce(Some(team)).await;
     }
+    tell_of_kept(state, &pass).await;
     Ok(pass)
+}
+
+/// Tells the teams of the edges `pass` kept, and says in the log whom it told and whom it could not. That fails no pass,
+/// whose names are published by now: the next tries again.
+async fn tell_of_kept<S: Stores>(state: &AppState<S>, pass: &Pass) {
+    let came = tell_kept(&*state.servers, &*state.activity, &pass.edges_kept, state.clock.now()).await;
+    match came {
+        Ok(came) => say_told(&came),
+        Err(error) => tracing::error!(%error, "no team is told that its edge's address is kept"),
+    }
+}
+
+/// Says whom a pass told that their edge's address is kept, and whom it could not tell.
+fn say_told(came: &KeptTold) {
+    for team in &came.told {
+        tracing::info!(%team, "a team is told that its edge's address is kept");
+    }
+    for (team, error) in &came.failed {
+        tracing::error!(%team, %error, "a team is not told that its edge's address is kept");
+    }
 }
 
 /// Passes until the process stops: one at once, then one every `EVERY` and one whenever something changes that would

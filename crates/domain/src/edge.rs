@@ -17,7 +17,7 @@ use crate::time::Timestamp;
 
 #[path = "edge_words.rs"]
 mod words;
-pub use words::{changed, not_routed, turned_off, turned_on};
+pub use words::{changed, not_given_back, not_routed, turned_off, turned_on};
 
 /// A team's edge, as the control plane keeps it.
 #[derive(Debug, Clone, PartialEq, Eq)]
