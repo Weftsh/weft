@@ -93,7 +93,7 @@ pub(crate) async fn answer(
         tokio::time::sleep(LOOK_AGAIN).await;
         match state.match_route(host, private) {
             // The move ended while the request waited: an edge server passes the app's visitors on from then on.
-            Err(pass) => return (crate::edge::pass_late(state, pass, host, request).await, false),
+            Err(unrouted) => return (crate::edge::pass_late(state, unrouted, host, request).await, false),
             // The move was cancelled while the request waited: the app runs here again.
             Ok((route, Some(matched), ..)) => {
                 return (crate::replaced::for_route(state, host, route, matched, request).await, true);

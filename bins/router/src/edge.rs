@@ -26,6 +26,7 @@ use crate::peers::{Peer, Sender, lists};
 use crate::prefixed::Prefixed;
 use crate::proxy::plain as text;
 use crate::state::RouterState;
+use crate::stopped::Unrouted;
 use crate::{peers, proxy_v2, signed_pass};
 
 /// The most read of a connection before deciding what it is: a ClientHello is a few kilobytes at most.
@@ -329,13 +330,14 @@ pub(crate) fn late(
     pass.filter(|_| !own && may_pass(state, host, request)).and_then(|pass| turn_of(state, &pass))
 }
 
-/// What `request` gets for `host`, which has no route in a table that has this `pass` for it, or none.
+/// What `request` gets for `host`, which has no route in a table that says `unrouted` of it.
 pub(crate) async fn pass_late(
     state: &RouterState,
-    pass: Option<Passing>,
+    unrouted: Unrouted,
     host: &str,
     request: Request,
 ) -> Response {
+    let Unrouted::Elsewhere(pass) = unrouted else { return crate::stopped::answer(&request) };
     match late(state, pass, host, &request) {
         Some(to) => send_on(state, &to, host, request).await,
         None => crate::moving::not_here(host),
