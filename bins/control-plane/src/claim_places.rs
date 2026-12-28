@@ -92,8 +92,8 @@ pub(crate) async fn in_their_share<S: Stores>(
 }
 
 /// Has the call to `path`, whose key says that it is `team`'s, go before the claims of teams where nothing changed, once
-/// something of its own does while it waits for its first place. Only a claim: no report is waited for by whoever made
-/// the change.
+/// something of its own does while it waits for its first place. Only a claim: reports keep their order, also the routing
+/// table a server reads after a claim answered `changed`, for which a promote can wait a second time (decision 1532).
 pub(crate) fn goes_first_with_news<S: Stores>(state: &AppState<S>, path: &str, team: &TeamId) {
     if CLAIMS.contains(&path) {
         go_first_once(state.changes.any_since_now(team));
