@@ -47,6 +47,8 @@ await step("a server that fails is mailed about, its app starts on the team's ot
   // elsewhere: the first held the app where it was, and the second would keep the failed server from being removed below.
   await psql(`INSERT INTO spreads (team, project, server, memory_mb, phase, made_at) SELECT team, id, '${i.id}', 1, 'warming', 1 FROM projects WHERE name = 'hold'`);
   await psql(`INSERT INTO moves (id, team, project, environment, from_server, to_server, memory_mb, phase, cause, booked_at, changed_at) SELECT 'mov_onto', team, 'prj_elsewhere', 'production', '${i.id}', '${h.id}', 1, 'booked', 'tidying', 1, 1 FROM projects WHERE name = 'hold'`);
+  // And one that had started its app off the server that fails, onto the other: it would keep the failed one too.
+  await psql(`INSERT INTO moves (id, team, project, environment, from_server, to_server, memory_mb, phase, cause, booked_at, changed_at) SELECT 'mov_off', team, 'prj_moved', 'production', '${h.id}', '${i.id}', 1, 'started', 'tidying', 1, 1 FROM projects WHERE name = 'hold'`);
   // At first the log takes no entry of the app's new start, and counts how often it was asked to: a sequence keeps its
   // count when the rest is undone. Until it can be told, the app is not started elsewhere.
   await psql(`CREATE SEQUENCE walk_unsaid; CREATE FUNCTION walk_unsaid() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM nextval('walk_unsaid'); RAISE 'the walk refuses it'; END $$; CREATE TRIGGER walk_unsaid BEFORE INSERT ON activity FOR EACH ROW WHEN (NEW.what LIKE 'started hold%s production again on %') EXECUTE FUNCTION walk_unsaid()`);
@@ -62,6 +64,7 @@ await step("a server that fails is mailed about, its app starts on the team's ot
   write("hold answers on the team's other server");
   equal(await psql("SELECT phase FROM moves WHERE id = 'mov_later'"), "cancelled", "the move nobody could read");
   equal(await psql("SELECT phase FROM moves WHERE id = 'mov_onto'"), "cancelled", "the move onto the failed server nobody could read");
+  equal(await psql("SELECT phase FROM moves WHERE id = 'mov_off'"), "cancelled", "the move that had left the failed server nobody could read");
   equal(await psql("SELECT count(*) FROM spreads WHERE phase = 'warming'"), "0", "the spreads nobody could read");
   const log = await until("the activity log to say so", async () => { const { out } = await rut.weft("activity", { code: 0 }); return /went offline/.test(out) && /started hold's production again/.test(out) && out; }, { timeout: 60_000 });
   write(log.split("\n").filter((l) => /went offline|again on/.test(l)).join("\n"));

@@ -19,7 +19,10 @@
 (* holds room and touches a dead server, then starts each app placed on a  *)
 (* dead server on one that is not, C (room for both apps) or A once it     *)
 (* takes apps again, ending in the same compare-and-set a move of it that  *)
-(* has switched or started: B can no longer finish it.                     *)
+(* has switched or started: B can no longer finish it. It may also cancel  *)
+(* one that has switched or started once A, the server it left, is dead,   *)
+(* the app staying on B: a move whose row this release cannot read, which  *)
+(* no pass takes a step of.                                                *)
 (*                                                                         *)
 (* An app takes one place on any server here. How much it takes may differ *)
 (* from server to server (decision 0257): the store counts the figure it   *)
@@ -37,12 +40,14 @@
 (*   Uncancelled  the failover leaves a move that holds room as it is      *)
 (*   Blocked      the failover refuses an app whose move has switched      *)
 (*   Unended      the failover moves the app but leaves its move as it is  *)
+(*   Hasty        the failover cancels a switched move that B's death      *)
+(*                alone touches, before the app is started elsewhere       *)
 (***************************************************************************)
 EXTENDS FiniteSets, Naturals
 
 CONSTANTS Requests, MaxMoves, Failures,
           Overlap, Unheld, NoForward, EarlyEnd, EarlyDestroy, Unbooked, Unfenced, Anonymous,
-          Uncancelled, Blocked, Unended
+          Uncancelled, Blocked, Unended, Hasty
 
 A == "A"
 B == "B"
@@ -187,6 +192,14 @@ FailoverCancel ==
     /\ phase \in {"booked", "staged"} /\ (A \in dead \/ B \in dead)
     /\ Cancel
 
+\* The failover cancels a move that has switched or started off a dead server, for a row nobody can read: the app
+\* stays on B, and what A's router held and forwarded went with it (Hasty: also where B alone is dead, and A forwards
+\* still). It may, and need not: a move that reads goes on to its end.
+FailoverCancelSwitched ==
+    /\ phase \in {"switched", "started"} /\ (A \in dead \/ (Hasty /\ B \in dead))
+    /\ phase' = "cancelled"
+    /\ UNCHANGED <<place, booked, move, reported, live, holding, stopped, forwarding, names, seen, standing, dead, req>>
+
 \* The failover starts app x, placed on a dead server, on t: by compare-and-set on its placement, t up and active
 \* with room, and no move of it holding room. A move of it that switched or started is cancelled in the same step,
 \* and A, its router no longer holding or forwarding, answers what it held unless it is where x goes now
@@ -302,6 +315,7 @@ GiveUp(r) ==
 
 Next ==
     \/ Book \/ Stage \/ Cancel \/ Switch \/ Running \/ PointNames \/ Forgotten \/ EndWindow \/ FailoverCancel
+    \/ FailoverCancelSwitched
     \/ Hold \/ Stop \/ Report \/ Restart \/ PlaceOther \/ Destroy \/ Undrain
     \/ \E s \in Servers : Start(s) \/ Die(s)
     \/ \E x \in Apps, t \in Servers : FailOver(x, t)

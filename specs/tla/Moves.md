@@ -11,19 +11,21 @@ have forgotten it; moves cancelled while booked or staged and booked again, the 
 requests arriving at whichever server a resolver may send them to, another app placed meanwhile, a person stopping the
 drain at any point (`weft servers undrain`), and the autoscaler destroying the drained server; and either server dying
 at any point, the failover cancelling a move that holds room and touches it and starting what it held on a third server,
-or the first once it takes apps again, ending a move that had switched in the same compare-and-set (decision 0177;
-`crates/application/src/failover.rs`). The phases it moves through equal the domain's table (a conformance test)
+or the first once it takes apps again, ending a move that had switched in the same compare-and-set, and ending one that
+has switched off a server that then died, its app staying on the target, where this release cannot read its row (decision
+0177; `crates/application/src/failover.rs`, `crates/adapters/postgres/src/failover_unread.rs`). The phases it moves
+through equal the domain's table (a conformance test)
 
 ## What was checked
 
 **Yes**, every CI run that touches a spec: every state of `MovesMC` (4,288 of them: two requests, two moves, another app
-being placed, room for one app on each end of the move and two on a third server) and of `MovesFailMC` (22,532: the same
+being placed, room for one app on each end of the move and two on a third server) and of `MovesFailMC` (23,828: the same
 with one request, and A or B dying at any point), with liveness. Eight naive versions must break without failures:
 starting on the target as soon as the build is staged, stopping before the router holds, forgetting the app at the
 switch, ending forwarding early, destroying the drained server while it forwards, a booking that holds no room, a switch
-that is not a compare-and-set on the move, and a report that names no move; and three with them: a failover that leaves
-a move holding room as it is, one that refuses an app whose move has switched, and one that moves the app but leaves its
-move as it was
+that is not a compare-and-set on the move, and a report that names no move; and four with them: a failover that leaves
+a move holding room as it is, one that refuses an app whose move has switched, one that moves the app but leaves its
+move as it was, and one that ends a switched move because its target died, before the app is started elsewhere
 
 ## What `Moves` claims
 
@@ -68,3 +70,5 @@ failover refuses the app while its move is booked, and both ends dead, nothing e
 (decision 0177): the target dies after the leaving server's report is on its way, the switch places the app on it, and
 the app stays on a dead server for good. `MovesFailMC.must-fail-unended.cfg` moves the app but leaves its move switched
 or started: the move says the app is on a target it has left, and would end done, forwarding to a server that is gone.
+`MovesFailMC.must-fail-hasty.cfg` cancels a switched move whose target died while the server it left still forwards: no
+move is left for the app's failover to end, so nobody tells that router to stop, and what it holds is never answered.
