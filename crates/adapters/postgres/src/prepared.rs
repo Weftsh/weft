@@ -11,13 +11,13 @@ use tokio::task::JoinSet;
 
 use crate::connections::answered;
 use crate::prepared_at_rest::has_room;
-use crate::{accounts, activity, deployments, project_deployments, project_list, server_list};
+use crate::{accounts, activity, deployments, idempotency, project_deployments, project_list, server_list};
 
 /// What is prepared, by what a person would look for in the log. Each is the constant its call runs. A call that is to
 /// make no more trips on a new connection than on an old one has all its statements here, and is in `FRESH` in
 /// `bins/control-plane/src/http/database_trips_tests.rs`, or in `FRESH_WRITES` in `database_trips_writes_fresh_tests.rs`
 /// beside it: each finds one that is missing.
-pub(crate) const AHEAD: [(&str, &str); 7] = [
+pub(crate) const AHEAD: [(&str, &str); 9] = [
     ("the sign-in check", accounts::SIGN_IN_CHECK),
     ("servers.list", server_list::LIST),
     ("servers.list, those made in clouds", server_list::MADE),
@@ -25,6 +25,8 @@ pub(crate) const AHEAD: [(&str, &str); 7] = [
     ("deployments.list", project_deployments::PAGE),
     ("a promote and a rollback, whose reads are the two above", deployments::MOVE_ALIAS),
     ("the activity log's entry of a call that writes", activity::LOG),
+    ("a write's idempotency key taken", idempotency::TAKE),
+    ("a write's answer kept under its key", idempotency::ANSWER),
 ];
 
 const LOCK_TIMEOUT: &str = "SELECT set_config('lock_timeout', $1, false)";

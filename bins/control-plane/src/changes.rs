@@ -167,6 +167,8 @@ pub struct Changes {
     places: Arc<Places>,
     /// The other control planes on the store; `None` when this one is alone (data in memory).
     feed: Option<Arc<dyn Announce>>,
+    /// How many changes heard here they are still to be told of.
+    untold: Arc<watch::Sender<usize>>,
     /// What hears them, until the control plane's loops take it (`hearing`).
     listening: Arc<Mutex<Option<Listening>>>,
     /// Set as the control plane stops: held claims are answered, so they do not hold up the shutdown.
@@ -259,11 +261,52 @@ impl Changes {
     /// hold to run out, never a change: it is logged, and the request that made the change still succeeds.
     pub async fn announce(&self, team: Option<&TeamId>) {
         self.counters.heard(&team.map_or(Heard::Everyone, |team| Heard::Team(team.clone())));
-        if let Some(feed) = &self.feed
-            && let Err(error) = feed.announce(team).await
-        {
-            tracing::warn!(%error, "could not tell the other control planes of a change");
+        if let Some(feed) = &self.feed {
+            tell(&**feed, team).await;
         }
+    }
+
+    /// The same for a request that somebody waits for: claims held here have heard as this returns, and those held
+    /// elsewhere hear beside the answer, which would wait for one trip to the database more. A control plane that stops
+    /// waits for `all_told`.
+    pub fn announce_aside(&self, team: &TeamId) {
+        self.counters.heard(&Heard::Team(team.clone()));
+        if let Some(feed) = self.feed.clone() {
+            let (team, untold) = (team.clone(), Untold::one_more(&self.untold));
+            crate::loops::aside(async move {
+                tell(&*feed, Some(&team)).await;
+                drop(untold);
+            });
+        }
+    }
+
+    /// Waits until the other control planes were told of every change `announce_aside` was given (`Leave` in
+    /// `specs/tla/HeldClaim.tla`), or could not be, for which the feed has a limit of its own.
+    pub async fn all_told(&self) {
+        let _ = self.untold.subscribe().wait_for(|untold| *untold == 0).await;
+    }
+}
+
+/// Tells the other control planes that something of `team` changed, or says in the log that it could not.
+async fn tell(feed: &dyn Announce, team: Option<&TeamId>) {
+    if let Err(error) = feed.announce(team).await {
+        tracing::warn!(%error, "could not tell the other control planes of a change");
+    }
+}
+
+/// One change the others are still to be told of, for as long as this is there: a panic ends it too.
+struct Untold(Arc<watch::Sender<usize>>);
+
+impl Untold {
+    fn one_more(untold: &Arc<watch::Sender<usize>>) -> Self {
+        untold.send_modify(|untold| *untold += 1);
+        Self(Arc::clone(untold))
+    }
+}
+
+impl Drop for Untold {
+    fn drop(&mut self) {
+        self.0.send_modify(|untold| *untold -= 1);
     }
 }
 

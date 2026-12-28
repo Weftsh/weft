@@ -60,7 +60,7 @@ pub(super) async fn require_token<S: Stores>(
     let response = next.run(request).await;
     // A change is made known once it is in the store, never before (decision 0043, `specs/tla/HeldClaim.tla`).
     if writes && response.status().is_success() {
-        state.changes.announce(Some(&team)).await;
+        state.changes.announce_aside(&team);
     }
     named(response)
 }

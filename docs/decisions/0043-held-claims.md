@@ -24,7 +24,8 @@ the control plane to hold the claim open; how should it, with control planes sha
   answered at once, as before.
 - **Every change through the API is announced, after it is made.** A request with a team that changed something
   (any method but GET and HEAD answered with success, the agent's log lines, lease renewals and claims aside)
-  announces that team once its handler has returned, so the store has the change before anyone is woken. GitHub's
+  announces that team once its handler has returned, so the store has the change before anyone is woken. Since #1623 its
+  answer does not wait until the other control planes are told (below). GitHub's
   webhook, which has no team, announces for everyone; the autoscaler and the moves loop, which act on their own,
   announce each team whose servers or moves a turn changed, in the turn itself, so a step that stands in for their
   timers in a test announces as they do.
@@ -183,3 +184,22 @@ With the database next door it is no slower than 8415291a on the same machine an
 middle (0.031 to 0.048, 0.037). The first table's figures, 0.08 to 0.13 s and 0.016 to 0.022 s, were not reached there
 by either commit in these runs. In the first run of the day the new one had a deploy in 0.12 to 0.17 s, and a promote
 and a rollback in 0.019 to 0.027 s.
+
+Changed 28 December 2026 (#1623), **the answer of a call through the API does not wait for `NOTIFY`**: claims held on the
+control plane that made the change hear of it before the answer, as ever, and the others are told beside it
+(`Changes::announce_aside`), once the change and the answer under its `Idempotency-Key` are in the store. A control plane
+that stops ends only once all is told (`all_told`; `Tell`, `Leave` and `HeldClaimMC.must-fail-leaves.cfg` in the model). One
+that is killed in between tells nobody, as one killed between the write and the `NOTIFY` did before, and claims held
+elsewhere then hear as their hold runs out. The key's two statements are prepared as a connection opens (decision 0268). So
+a promote and a rollback with a session and a key wait for six trips one after another, on a new connection as on an old
+one (`database_trips_writes_fresh_tests.rs`). Measured as in docs/e2e/210-*, on release builds, 70 ms a trip, one real
+agent and no other server, ten promotes and ten rollbacks in turn with a session and a key, on 27a39c1f and on it with this
+change, the same day and data:
+
+| | Before | Now, two runs |
+| --- | --- | --- |
+| The call, by its `Server-Timing` | 502–657 ms, 580 in the middle | 434–441 ms; 435–441 ms and one of 506 |
+| until the router serves it | 0.52–1.44 s, 0.68 in the middle | 0.45–1.19 s, 0.61; 0.47–1.12 s, 0.67 |
+
+The one of 506 ms waited a trip for a connection: its `db` was as the others'. Each change also wakes the agent's claim and
+the loops, which now and then have all of the ten connections for a moment. Of 164 more calls none took 480 ms.
