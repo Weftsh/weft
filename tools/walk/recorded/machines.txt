@@ -95,7 +95,7 @@ $   (as mc-eli)
   = 7
 $ weft servers destroy srv_<id>
 $   (as mc-eli)
-  error: hetzner has not said yet whether it made srv_<id>, so Weft cannot remove it: try again in 10 min, when Weft asks hetzner what it holds
+  error: hetzner has not said yet whether it made srv_<id>: try again in 10 min, when Weft asks hetzner what it holds
   = 6
 (ten minutes later, by the reservation's own time) Weft finds it at the provider at its next look, and it is removed
 hetzner holds no machine, and Weft lists none there
@@ -163,7 +163,7 @@ $   (as mc-eli)
   = 7
 $ weft servers destroy srv_<id>
 $   (as mc-eli)
-  error: digitalocean has not said yet whether it made srv_<id>, so Weft cannot remove it: try again in 10 min, when Weft asks digitalocean what it holds
+  error: digitalocean has not said yet whether it made srv_<id>: try again in 10 min, when Weft asks digitalocean what it holds
   = 6
 (ten minutes later, by the reservation's own time) Weft finds it at the provider at its next look, and it is removed
 digitalocean holds no machine, and Weft lists none there
@@ -231,7 +231,7 @@ $   (as mc-eli)
   = 7
 $ weft servers destroy srv_<id>
 $   (as mc-eli)
-  error: vultr has not said yet whether it made srv_<id>, so Weft cannot remove it: try again in 10 min, when Weft asks vultr what it holds
+  error: vultr has not said yet whether it made srv_<id>: try again in 10 min, when Weft asks vultr what it holds
   = 6
 (ten minutes later, by the reservation's own time) Weft finds it at the provider at its next look, and it is removed
 vultr holds no machine, and Weft lists none there
