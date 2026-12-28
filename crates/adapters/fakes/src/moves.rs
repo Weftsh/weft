@@ -115,6 +115,12 @@ impl MemoryServers {
     pub fn fail_leads(&self, failing: bool) {
         self.14.store(failing, Ordering::SeqCst);
     }
+
+    /// Has a move or a spread that no release here can read hold `server`, as a later one leaves behind when an operator
+    /// goes back. The fake keeps no such row: only `unread_on` and `end_unread` see it.
+    pub fn left_unread(&self, server: &ServerId) {
+        *lock(&self.24).entry(server.clone()).or_default() += 1;
+    }
 }
 
 impl MoveStore for MemoryServers {
@@ -200,6 +206,23 @@ impl MoveStore for MemoryServers {
         let servers = lock(&self.0);
         let drains = servers.get(server).is_some_and(|s| s.standing == Standing::Draining);
         Ok(lock(&self.22).get(server).copied().filter(|_| drains))
+    }
+
+    async fn unread_on(&self, servers: &[ServerId]) -> Result<Vec<ServerId>, ServerStoreError> {
+        let unread = lock(&self.24);
+        Ok(servers.iter().filter(|server| unread.contains_key(server)).cloned().collect())
+    }
+
+    async fn end_unread(
+        &self,
+        server: &ServerId,
+        cutoff: Timestamp,
+        _: Timestamp,
+        _: &str,
+    ) -> Result<u32, ServerStoreError> {
+        let servers = lock(&self.0);
+        let quiet = servers.get(server).is_some_and(|s| s.last_seen <= cutoff);
+        Ok(if quiet { lock(&self.24).remove(server).unwrap_or(0) } else { 0 })
     }
 
     async fn fail_over(
