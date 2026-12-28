@@ -117,6 +117,23 @@ fn a_folder_or_an_alias_that_does_not_read_back_fails_the_whole_as_it_does_by_it
     });
 }
 
+/// Told of nothing its own row holds, a server would build it again on another Node than its first build's (decision 0090).
+/// Another row of its project's that does not read back is left out all the same.
+#[test]
+fn the_build_s_own_row_that_does_not_read_back_fails_the_whole_as_it_does_by_itself() {
+    run(async {
+        let stores = two_teams().await;
+        let (shop, live, new) = (id("1", "a"), rev("rev_1live"), rev("rev_1new"));
+        let broken = "UPDATE revisions SET promoted_from = 'bad id' WHERE id = 'rev_1live'";
+        sqlx::query(broken).execute(&stores.pool).await.unwrap();
+        let read = async |its| stores.job_details(&team("1"), (&shop, its), &[]).await;
+        let by_itself = stores.revision(&shop, &live).await.unwrap_err().to_string();
+        assert_eq!(read(&live).await.map(|details| details.revisions), Err(by_itself));
+        let others: Vec<_> = read(&new).await.unwrap().revisions.into_iter().map(|r| r.id).collect();
+        assert_eq!(others, [new]);
+    });
+}
+
 /// Every table is read by the team, or by a project of the team's; and no secret is among what is read (decision 0265).
 #[test]
 fn every_table_is_asked_for_the_team_s_rows_alone_and_for_no_secret() {
