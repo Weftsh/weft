@@ -1,0 +1,37 @@
+//! `moves-for-memory.feature`: an app whose next deploy needs more memory than its server has, moving to one that has it
+//! (decision 0257, choice 6), between the real servers of `pool.rs` and ones played through the agent API.
+
+use std::time::Duration;
+
+use cucumber::{given, then, when};
+use weft_contracts::AgentHello;
+
+use super::placement::{claim, hello_of};
+use super::projects::weft;
+use crate::world::{TOKEN, Weft};
+
+/// Played, so that it stays as it is said to be: a real agent here always takes an app's memory, and stages at once.
+#[given(
+    regex = r"^(srv_\d+) with (\d+) MB calls in, its agent (one that takes|from before) an app's memory$"
+)]
+#[when(regex = r"^(srv_\d+) with (\d+) MB calls in, its agent (one that takes|from before) an app's memory$")]
+async fn calls_in(world: &mut Weft, id: String, memory_mb: u64, agent: String) {
+    if !world.other_servers.iter().any(|(server, _)| *server == id) {
+        world.other_servers.push((id.clone(), memory_mb));
+    }
+    let hello = AgentHello { takes_memory: agent == "one that takes", ..hello_of(world, &id) };
+    assert_eq!(claim(world, hello).await.job, None, "it was given a deploy that is not to run there");
+}
+
+#[then(regex = r"^`weft servers list` shows (\d+/\d+ MB) set aside on (srv_\d+)$")]
+async fn shows_set_aside(world: &mut Weft, memory: String, id: String) {
+    let listed = weft(world, "weft servers list", TOKEN).await.stdout;
+    let row = listed.lines().find(|line| line.starts_with(&format!("{id} "))).expect(&listed);
+    assert!(row.contains(&format!("  {memory}")), "{listed}");
+}
+
+/// Long enough for what an agent looks at each minute, as whether the bucket has the builds that run there.
+#[when(regex = r"^(\d+) minutes pass for Weft and its servers$")]
+async fn minutes_pass(world: &mut Weft, minutes: u64) {
+    super::pool::time_passes(world, Duration::from_secs(minutes * 60)).await;
+}
