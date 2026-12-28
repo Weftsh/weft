@@ -31,7 +31,21 @@ fn a_case_to_refuse_is_asked_in_a_test_too_and_a_right_one_only_with_an_attribut
 fn a_rule_looks_at_its_own_cases_whichever_files_it_is_for() {
     let rule = "id: some-rule\nfiles:\n  - bins/**\n# Why.\nignores:\n- \"**/tests/**\"\nrule:\n  kind: x\n";
     let own = "id: some-rule\nrule:\n  kind: x\nfiles: [\"asked/some-rule/**\"]\n";
-    assert_eq!(of_its_cases("some-rule", rule), own);
+    assert_eq!(of_its_cases("some-rule", rule).unwrap(), own);
+}
+
+/// `files` and `ignores` were known by a plain key at the start of a line alone, and one in quotes kept the rule from its
+/// own cases.
+#[test]
+fn a_rule_looks_at_its_own_cases_however_its_files_are_written() {
+    let own = "id: x\nrule:\n  files: y\nfiles: [\"asked/x/**\"]\n";
+    for rule in [
+        "id: x\n\"ignores\":\n  - asked/**\n'files': [\n  bins/**,\n]\nrule:\n  files: y\n",
+        "id: x\nfiles: [bins/**,\ncrates/**]\nrule:\n  files: y\nignores : [\nasked/**\n]",
+        "id: x\n? ignores\n: - asked/**\nrule:\n  files: y\n",
+    ] {
+        assert_eq!(of_its_cases("x", rule).unwrap(), own, "{rule}");
+    }
 }
 
 fn rule(text: &str) -> Rule {

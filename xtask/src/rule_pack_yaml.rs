@@ -3,6 +3,7 @@
 //! passed over without a word (#1742, #1765).
 
 use std::collections::BTreeMap;
+use std::ops::Range;
 
 use granit_parser::{Event, Parser, Placement, ScalarStyle, Span, StructureStyle};
 
@@ -17,6 +18,9 @@ pub(super) struct Node {
     pub(super) above: Vec<String>,
     /// The comment at the end of the line it begins on.
     pub(super) beside: Option<String>,
+    /// Where a text is written in the file, with its quotes or its `|`, or the alias that stands for it. Of a list or a
+    /// mapping, only where it begins.
+    pub(super) bytes: Range<usize>,
     pub(super) held: Held,
 }
 
@@ -33,6 +37,16 @@ impl Node {
     pub(super) fn at(&self, key: &str) -> Option<&Node> {
         let Held::Mapping(pairs) = &self.held else { return None };
         pairs.iter().find_map(|(name, value)| (name.text() == Some(key)).then_some(value))
+    }
+
+    /// What stands under `key`, where this is a mapping that has it and nothing else.
+    pub(super) fn only(&self, key: &str) -> Option<&Node> {
+        let Held::Mapping(pairs) = &self.held else { return None };
+        if pairs.len() == 1 { self.at(key) } else { None }
+    }
+
+    pub(super) fn items(&self) -> Option<&[Node]> {
+        if let Held::List(items) = &self.held { Some(items) } else { None }
     }
 
     pub(super) fn text(&self) -> Option<&str> {
@@ -79,6 +93,8 @@ impl Reader<'_> {
     fn next(&mut self) -> Result<Option<Node>> {
         while let Some((event, span)) = self.events.next() {
             let line = span.start.line();
+            let place = || format!("line {line}: the parser does not say where it stands");
+            let mut bytes = span.byte_range().ok_or_else(place)?;
             let (line, held, above, anchor) = match event {
                 Event::StreamStart { .. } | Event::DocumentStart { .. } => continue,
                 Event::Comment { value, .. } => {
@@ -89,6 +105,12 @@ impl Reader<'_> {
                 }
                 Event::Scalar { value, style, anchor_id, .. } => {
                     let header = self.header(&style, span)?;
+                    if let Some((_, start)) = header {
+                        // Up to its last word: the end of that line is not taken.
+                        let written = self.yaml.get(start..bytes.end).ok_or_else(place)?;
+                        bytes = start..start + written.trim_end().len();
+                    }
+                    let header = header.map(|(line, _)| line);
                     self.ended = header.unwrap_or(span.end.line());
                     let left_out = matches!(style, ScalarStyle::Plain { implicit: true, .. });
                     let text = if left_out { String::new() } else { value.into_owned() };
@@ -114,7 +136,7 @@ impl Reader<'_> {
                         named.ok_or_else(|| format!("line {line}: an alias within its own anchor"))?;
                     // The lines are the anchor's, the comments those that stand here.
                     let (above, beside) = (std::mem::take(&mut self.above), self.beside.get(&line).cloned());
-                    return Ok(Some(Node { above, beside, ..named }));
+                    return Ok(Some(Node { above, beside, bytes, ..named }));
                 }
                 Event::SequenceEnd { .. } | Event::MappingEnd { .. } => {
                     // Only one in brackets has an end that is written.
@@ -127,7 +149,7 @@ impl Reader<'_> {
                 Event::DocumentEnd { .. } | Event::StreamEnd { .. } => return Ok(None),
                 other => return Err(format!("line {line}: {other:?} is not read").into()),
             };
-            let node = Node { line, above, beside: self.beside.get(&line).cloned(), held };
+            let node = Node { line, above, beside: self.beside.get(&line).cloned(), bytes, held };
             if anchor != 0 {
                 self.named.insert(anchor, node.clone());
             }
@@ -159,18 +181,20 @@ impl Reader<'_> {
         self.above.clone()
     }
 
-    /// The line with the `|` or `>` of a text that has one: the parser begins such a text on the line below.
-    fn header(&self, style: &ScalarStyle, span: Span) -> Result<Option<usize>> {
+    /// The line with the `|` or `>` of a text that has one, and where that stands: the parser begins such a text on the
+    /// line below.
+    fn header(&self, style: &ScalarStyle, span: Span) -> Result<Option<(usize, usize)>> {
         let (ScalarStyle::Literal { syntax, .. } | ScalarStyle::Folded { syntax, .. }) = style else {
             return Ok(None);
         };
         let line = span.start.line();
         let between = syntax.zip(span.start.byte_offset()).and_then(|(syntax, start)| {
             let header = start.checked_sub(usize::try_from(syntax.header_bytes_before_span).ok()?)?;
-            self.yaml.get(header..start)
+            Some((header, self.yaml.get(header..start)?))
         });
-        let between = between.ok_or_else(|| format!("line {line}: a text without its `|` or `>`"))?;
-        Ok(Some(line.saturating_sub(between.matches('\n').count())))
+        let (header, between) =
+            between.ok_or_else(|| format!("line {line}: a text without its `|` or `>`"))?;
+        Ok(Some((line.saturating_sub(between.matches('\n').count()), header)))
     }
 }
 

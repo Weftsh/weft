@@ -10,6 +10,7 @@ use std::process::Command;
 
 use super::macros::arguments;
 use super::spellings::{Rule, listed};
+use super::yaml::{self, Held};
 use super::{CASES, RULES, files_of, looked};
 use crate::Result;
 use crate::team_sql::rust::code_only;
@@ -51,7 +52,7 @@ fn written(rules: &[Rule], folder: &Path) -> Result<Vec<Asked>> {
     std::fs::write(folder.join("sgconfig.yml"), "ruleDirs: [rules]\n")?;
     let mut asked = Vec::new();
     for Rule { name, text, cases } in rules {
-        std::fs::write(folder.join(format!("rules/{name}.yml")), of_its_cases(name, text))?;
+        std::fs::write(folder.join(format!("rules/{name}.yml")), of_its_cases(name, text)?)?;
         std::fs::create_dir_all(folder.join("asked").join(name))?;
         for (list, refused) in [("invalid", true), ("valid", false)] {
             for case in listed(cases, list).map_err(|error| format!("{CASES}/{name}-test.yml: {error}"))? {
@@ -108,19 +109,22 @@ fn under_attributes(case: &str, comment: &str) -> String {
     out
 }
 
-/// `rule`, a rule's whole text, with its own cases as the files it is for: those it names are of the repository.
-fn of_its_cases(name: &str, rule: &str) -> String {
-    let (mut own, mut left_out) = (String::new(), false);
-    for line in rule.lines() {
-        if !line.trim().is_empty() && !line.starts_with([' ', '#', '-']) {
-            left_out = line.starts_with("files:") || line.starts_with("ignores:");
-        }
-        if !left_out {
+/// `rule`, a rule's whole text, with its own cases as the files it is for: those it names are of the repository. Each
+/// of its keys has the lines up to the next one.
+fn of_its_cases(name: &str, rule: &str) -> Result<String> {
+    let read = yaml::read(rule).map_err(|error| format!("{RULES}/{name}.yml: {error}"))?;
+    let Held::Mapping(keys) = &read.held else {
+        return Err(format!("{RULES}/{name}.yml: line {}: a rule is a mapping", read.line).into());
+    };
+    let mut own = String::new();
+    for (line, number) in rule.lines().zip(1..) {
+        let of = keys.iter().rev().find(|(key, _)| key.line <= number).and_then(|(key, _)| key.text());
+        if !matches!(of, Some("files" | "ignores")) {
             own.push_str(line);
             own.push('\n');
         }
     }
-    format!("{own}files: [\"asked/{name}/**\"]\n")
+    Ok(format!("{own}files: [\"asked/{name}/**\"]\n"))
 }
 
 /// What to say where a rule's answers differ, by how much it `found` in each file.

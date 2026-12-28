@@ -9,6 +9,7 @@
 //! leaves out under an issue (`# #1390` in its `ignores`) is read as well: once the rule finds nothing in it, it has to
 //! come off that list.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -25,6 +26,7 @@ use macros::Opened;
 mod spellings;
 #[path = "rule_pack_yaml.rs"]
 mod yaml;
+use yaml::{Held, Node};
 
 /// The one package CI installs ast-grep with, at the release the rules are written for.
 const REQUIREMENTS: &str = ".unslop/requirements.txt";
@@ -85,7 +87,8 @@ pub(crate) fn check(root: &Path, mode: Mode) -> Result {
     }
     for rule in stems(&root.join(RULES))? {
         let text = std::fs::read_to_string(root.join(RULES).join(format!("{rule}.yml")))?;
-        let mended = mended(&text, |whole, files| found(root, &program, whole, files))?;
+        let mended = mended(&text, |whole, files| found(root, &program, whole, files))
+            .map_err(|error| format!("{RULES}/{rule}.yml: {error}"))?;
         if !mended.is_empty() {
             return Err(format!(
                 "{RULES}/{rule}.yml leaves out files under an issue, and finds nothing in these any more: take them \
@@ -101,7 +104,7 @@ pub(crate) fn check(root: &Path, mode: Mode) -> Result {
 /// The files `rule` leaves out under an issue in which it finds nothing: they are mended, or gone. `found` says in
 /// which of the files it is given the rule it is given finds something.
 fn mended(rule: &str, found: impl Fn(&str, &[String]) -> Result<Vec<String>>) -> Result<Vec<String>> {
-    let (whole, mut listed) = without_listed(rule);
+    let (whole, mut listed) = without_listed(rule)?;
     if !listed.is_empty() {
         let left = found(&whole, &listed)?;
         listed.retain(|file| !left.contains(file));
@@ -109,29 +112,29 @@ fn mended(rule: &str, found: impl Fn(&str, &[String]) -> Result<Vec<String>>) ->
     Ok(listed)
 }
 
-/// `rule` without the entries of its `ignores` that stand under a comment with an issue (`# #1390`), and those entries.
-/// A comment is of every entry up to the next one.
-fn without_listed(rule: &str) -> (String, Vec<String>) {
-    let (mut whole, mut listed) = (String::new(), Vec::new());
-    let (mut ignores, mut comment, mut issue) = (false, false, false);
-    for line in rule.lines() {
-        let said = line.trim_start();
-        if said.len() == line.len() && !said.is_empty() && !said.starts_with('#') {
-            (ignores, comment, issue) = (said.starts_with("ignores:"), false, false);
-        } else if let Some(words) = said.strip_prefix('#') {
-            issue = (comment && issue) || names_an_issue(words);
-            comment = true;
-        } else if let Some(entry) = said.strip_prefix("- ") {
-            comment = false;
-            if ignores && issue {
-                listed.push(entry.trim().trim_matches(['"', '\'']).to_owned());
-                continue;
-            }
+/// `rule` without the entries of its `ignores` that stand under an issue, and those entries. A comment above one
+/// (`# #1390`) is of every entry up to the next comment above one, and a comment at the end of a line of the entries that
+/// begin on that line. Each is put as `""`, which leaves no file out, so that the rest stays as it is written.
+fn without_listed(rule: &str) -> Result<(String, Vec<String>)> {
+    let read = yaml::read(rule)?;
+    let (mut whole, mut listed, mut from) = (String::new(), Vec::new(), 0);
+    let ignores = read.at("ignores");
+    let mut above = ignores.is_some_and(|list| list.above.iter().any(|words| names_an_issue(words)));
+    for entry in ignores.and_then(Node::items).unwrap_or_default() {
+        if !entry.above.is_empty() {
+            above = entry.above.iter().any(|words| names_an_issue(words));
         }
-        whole.push_str(line);
-        whole.push('\n');
+        let beside = entry.beside.as_deref().is_some_and(names_an_issue);
+        if let Some(file) = entry.text().filter(|_| above || beside) {
+            listed.push(file.to_owned());
+            let before = rule.get(from..entry.bytes.start);
+            whole.push_str(before.ok_or_else(|| format!("line {}: an entry out of its place", entry.line))?);
+            whole.push_str("\"\"");
+            from = entry.bytes.end;
+        }
     }
-    (whole, listed)
+    whole.push_str(rule.get(from..).unwrap_or_default());
+    Ok((whole, listed))
 }
 
 /// Whether `words` hold an issue's number, as `#1390`.
@@ -268,114 +271,61 @@ fn places(root: &Path) -> Result {
     }
     Err(format!(
         "ast-grep counts a comment as a place, so one beside an argument hides a mistake from these rules or turns a \
-         right line red. Leave the comments out, on one line:\n{}",
+         right line red. Leave the comments out:\n{}",
         wrong.join("\n")
     )
     .into())
 }
 
-/// The lines of `rule`, a rule's whole text, with an `nthChild` that counts comments, or that does not end on its line,
-/// and what to write there in the rule's language.
+/// The lines of `rule`, a rule's whole text, with an `nthChild` that counts comments, and what to write there in the
+/// rule's language.
 fn counts_comments(rule: &str) -> Result<Vec<(usize, String)>> {
-    let rust = for_rust(rule)?;
-    let kinds: &[&str] = if rust { &["line_comment", "block_comment"] } else { &["comment"] };
-    let not =
-        if rust { "{ any: [{ kind: line_comment }, { kind: block_comment }] }" } else { "{ kind: comment }" };
-    let (mut wrong, mut prose) = (Vec::new(), None);
-    for (line, number) in rule.lines().zip(1..) {
-        let indent = line.len() - line.trim_start().len();
-        if prose.is_some_and(|key| indent > key || line.trim().is_empty()) {
-            continue;
-        }
-        let said = without_comment(line);
-        prose = opens_text(said);
-        let mut places = said
-            .split("nthChild")
-            .skip(1)
-            .filter_map(|after| after.trim_start_matches(['"', '\'']).trim_start().strip_prefix(':'));
-        if places.any(|place| !leaves_out(place, kinds)) {
-            wrong.push((number, format!("nthChild: {{ position: 1, ofRule: {{ not: {not} }} }}")));
-        }
-    }
-    Ok(wrong)
-}
-
-/// Whether `rule`, a rule's whole text, is for Rust, by any name ast-grep takes for it.
-fn for_rust(rule: &str) -> Result<bool> {
     let rule = yaml::read(rule)?;
-    let language = rule.at("language").and_then(yaml::Node::text).unwrap_or_default();
-    Ok(["rust", "rs"].iter().any(|name| language.eq_ignore_ascii_case(name)))
-}
-
-/// Where the key stands whose text begins below `said`, a line without its comment that ends in `|`, `>`, `|-` or the
-/// like: only what is further in is that text. In `- pattern: |` the key is behind the dash, and so are the keys beside it.
-fn opens_text(said: &str) -> Option<usize> {
-    let mark = said.trim_end().trim_end_matches(|end: char| matches!(end, '+' | '-') || end.is_ascii_digit());
-    let key = mark.strip_suffix(['|', '>'])?.strip_suffix(' ')?;
-    Some(key.len() - key.trim_start_matches([' ', '-']).len())
-}
-
-/// Whether `place`, what stands after `nthChild:`, has an `ofRule` whose `not` is each of `kinds` and asks no more of it.
-fn leaves_out(place: &str, kinds: &[&str]) -> bool {
-    let entry =
-        |yaml, key| entries(yaml).into_iter().find_map(|(said, value)| (said == key).then_some(value));
-    let Some(not) = entry(place, "ofRule").and_then(|of| entry(of, "not")) else { return false };
-    let left_out = match entries(not).as_slice() {
-        [("any", any)] => items(any).into_iter().map(entries).collect(),
-        only => vec![only.to_vec()],
+    let (kinds, not): (&[&str], _) = if is_rust(&rule) {
+        (&["line_comment", "block_comment"], "{ any: [{ kind: line_comment }, { kind: block_comment }] }")
+    } else {
+        (&["comment"], "{ kind: comment }")
     };
-    kinds.iter().all(|kind| left_out.iter().any(|one| one.as_slice() == [("kind", *kind)]))
+    let mut lines = BTreeSet::new();
+    counted(&rule, kinds, &mut lines);
+    let write = format!("nthChild: {{ position: 1, ofRule: {{ not: {not} }} }}");
+    Ok(lines.into_iter().map(|line| (line, write.clone())).collect())
 }
 
-/// The keys of the YAML mapping `{ .. }` that `yaml` begins with, and their values.
-fn entries(yaml: &str) -> Vec<(&str, &str)> {
-    let pairs = items(yaml).into_iter().filter_map(|item| item.split_once(':'));
-    pairs.map(|(key, value)| (key.trim(), value.trim())).collect()
-}
-
-/// What stands between the commas of the `{ .. }` or `[ .. ]` that `yaml` begins with: nothing where it begins with
-/// neither, or does not end.
-fn items(yaml: &str) -> Vec<&str> {
-    let yaml = yaml.trim_start();
-    let (mut items, mut depth, mut from) = (Vec::new(), 0_usize, 1);
-    for (at, mark) in unquoted(yaml) {
-        match mark {
-            '{' | '[' => depth += 1,
-            '}' | ']' => depth = depth.saturating_sub(1),
-            ',' if depth == 1 => {
-                items.extend(yaml.get(from..at));
-                from = at + 1;
+/// Adds the line of each `nthChild` within `node` that does not leave out `kinds`: once, however many aliases name it.
+fn counted(node: &Node, kinds: &[&str], lines: &mut BTreeSet<usize>) {
+    match &node.held {
+        Held::Mapping(pairs) => {
+            for (key, value) in pairs {
+                if key.text() == Some("nthChild") && !leaves_out(value, kinds) {
+                    lines.insert(key.line);
+                }
+                counted(key, kinds, lines);
+                counted(value, kinds, lines);
             }
-            _ => {}
         }
-        if depth == 0 {
-            items.extend(yaml.get(from..at));
-            return items;
-        }
+        Held::List(items) => items.iter().for_each(|item| counted(item, kinds, lines)),
+        Held::Text(_) => {}
     }
-    Vec::new()
 }
 
-/// `line` of a YAML file without the comment at its end.
-fn without_comment(line: &str) -> &str {
-    let starts = |at: usize| line.get(..at).is_some_and(|before| before.is_empty() || before.ends_with(' '));
-    let comment = unquoted(line).into_iter().find(|(at, mark)| *mark == '#' && starts(*at));
-    comment.and_then(|(at, _)| line.get(..at)).unwrap_or(line)
+/// Whether `rule`, a rule's whole text, is for Rust.
+fn for_rust(rule: &str) -> Result<bool> {
+    Ok(is_rust(&yaml::read(rule)?))
 }
 
-/// The characters of `yaml` outside its quotes, and where each stands. The one in `GitHub's` opens none.
-fn unquoted(yaml: &str) -> Vec<(usize, char)> {
-    let (mut outside, mut quote, mut before) = (Vec::new(), None, ' ');
-    for (at, mark) in yaml.char_indices() {
-        match quote {
-            Some(open) if mark == open && (open == '\'' || before != '\\') => quote = None,
-            Some(_) => {}
-            None if matches!(mark, '"' | '\'') && !before.is_alphanumeric() => quote = Some(mark),
-            None => outside.push((at, mark)),
-        }
-        before = mark;
-    }
-    outside
+/// Whether `rule` is for Rust, by any name ast-grep takes for it.
+fn is_rust(rule: &Node) -> bool {
+    let language = rule.at("language").and_then(Node::text).unwrap_or_default();
+    ["rust", "rs"].iter().any(|name| language.eq_ignore_ascii_case(name))
+}
+
+/// Whether `place`, what an `nthChild` holds, has an `ofRule` whose `not` is each of `kinds` and asks no more of it.
+fn leaves_out(place: &Node, kinds: &[&str]) -> bool {
+    let Some(not) = place.at("ofRule").and_then(|of| of.at("not")) else { return false };
+    let any = not.only("any").and_then(Node::items);
+    let left_out = any.unwrap_or(std::slice::from_ref(not));
+    kinds.iter().all(|kind| left_out.iter().any(|one| one.only("kind").and_then(Node::text) == Some(*kind)))
 }
 
 /// The names of the YAML files in `dir`, without `.yml`, sorted.
