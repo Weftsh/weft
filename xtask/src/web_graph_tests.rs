@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::*;
+use crate::scan::in_every_layout;
 
 fn dashboard() -> Declared {
     Declared {
@@ -76,6 +77,49 @@ fn refuses_a_package_its_manifest_does_not_declare() {
     assert_eq!(found.len(), 1);
     assert!(found[0].contains("pg is not in web/dashboard/package.json"), "{found:?}");
     assert!(found[0].starts_with("web/dashboard/src/pages/a.tsx:1:"), "{found:?}");
+}
+
+#[test]
+fn sees_a_package_in_every_layout() {
+    let by_a_name = ("by a name", "`import(path)` does not say which file it is");
+    // The part in quotes is read, and refused where no package has that name.
+    let put_together = ("put together", "following what is added to the part in quotes needs a parser");
+    let no_types = ("type arguments", "`import` and `require` take none");
+    let statement = [by_a_name, put_together];
+    let called = [by_a_name, put_together, no_types];
+    for (piece, passed_over) in [
+        (r#"await import("left-pad")"#, &called[..]),
+        (r#"require("left-pad")"#, &called[..]),
+        (r#"import pad from "left-pad";"#, &statement[..]),
+        (r#"import "left-pad";"#, &statement[..]),
+        ("import {\n  pad,\n} from \"left-pad\";", &statement[..]),
+        (r#"export { pad } from "left-pad";"#, &statement[..]),
+    ] {
+        let line = piece.lines().count();
+        in_every_layout(piece, "\"left-pad\"", passed_over, |text| {
+            let found = refusals(text);
+            let whole = format!("web/dashboard/src/pages/a.tsx:{line}: imports \"left-pad\": ");
+            found.len() == 1 && found[0].starts_with(&whole)
+        });
+    }
+    assert_eq!(refusals(r#"/* why */ import pad from "left-pad";"#).len(), 1);
+}
+
+#[test]
+fn takes_no_import_in_a_comment_for_one() {
+    for comment in [
+        "/*\nimport pad from \"left-pad\";\n*/",
+        "/* import(\"left-pad\") */",
+        "go(); // as import(\"left-pad\") did",
+        "go(); /* require(\"left-pad\") */",
+        "/**\n * import(\"left-pad\")\n */",
+    ] {
+        assert_eq!(refusals(comment), Vec::<String>::new(), "{comment}");
+    }
+    // What is refused beside one keeps its line.
+    let both = "/*\nimport a from \"left-pad\";\n*/\nimport b from \"right-pad\";";
+    let found = refusals(both);
+    assert!(found.len() == 1 && found[0].contains("a.tsx:4: imports \"right-pad\""), "{found:?}");
 }
 
 #[test]

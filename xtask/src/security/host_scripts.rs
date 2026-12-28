@@ -4,6 +4,9 @@
 
 use std::path::Path;
 
+use crate::scan::strip_all_ts_comments;
+use crate::web_graph::past_comments;
+
 /// The folders whose scripts are written beside builds.
 const HOSTS: [&str; 2] = ["bins/agent/src/", "crates/adapters/frameworks/src/"];
 
@@ -30,9 +33,14 @@ pub(super) fn is_code(line: &str) -> bool {
 /// Each line of a host's script that does what none may.
 fn refused(file: &str, text: &str) -> Vec<String> {
     let mut found = Vec::new();
+    let mut resolved = resolve_what_was_asked(text);
+    // Few scripts do, in a comment or not, so few have their comments read out.
+    if !resolved.is_empty() {
+        resolved = resolve_what_was_asked(&strip_all_ts_comments(text));
+    }
     for (at, line) in text.lines().enumerate().filter(|(_, line)| is_code(line)) {
         let mut refuse = |why: &str| found.push(format!("{file}:{}: {why}", at + 1));
-        if resolves_what_was_asked(line) {
+        if resolved.contains(&at) {
             refuse(
                 "a visitor's path resolved against the app's address can name another host: join them, \
                  `new URL(origin + req.url)` (decision 0023)",
@@ -48,17 +56,25 @@ fn refused(file: &str, text: &str) -> Vec<String> {
     found
 }
 
-/// Whether `line` resolves a request's own path against an address: `new URL(req.url, base)`.
-fn resolves_what_was_asked(line: &str) -> bool {
-    line.split("new URL(").skip(1).any(|given| {
+/// The lines of `code`, counted from 0, with a call that resolves a request's own path against an address:
+/// `new URL(req.url, base)`.
+fn resolve_what_was_asked(code: &str) -> Vec<usize> {
+    let resolves = |given: &str| {
+        let given = past_comments(given);
         let first = given.split([',', ')']).next().unwrap_or_default();
         first.contains(".url") && given.get(first.len()..).is_some_and(|rest| rest.starts_with(','))
-    })
+    };
+    code.match_indices("new URL(")
+        .filter_map(|(at, call)| Some((code.get(..at)?, code.get(at + call.len()..)?)))
+        .filter(|(_, given)| resolves(given))
+        .map(|(before, _)| before.matches('\n').count())
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scan::in_every_layout;
 
     #[test]
     fn reads_every_script_written_beside_a_build_whatever_its_kind() {
@@ -81,6 +97,25 @@ mod tests {
             "new URL('./helpers.mjs', import.meta.url)",
         ] {
             assert_eq!(refused("a.mjs", fine), Vec::<String>::new(), "{fine}");
+        }
+    }
+
+    #[test]
+    fn sees_a_visitors_path_in_every_layout_and_names_the_line_of_the_call() {
+        let passed_over = [
+            ("by a name", "the call does not say then that it is a visitor's path"),
+            ("type arguments", "`URL` takes none"),
+        ];
+        in_every_layout("\nnew URL(req.url, base)", "req.url", &passed_over, |text| {
+            let found = refused("a.mjs", text);
+            found.len() == 1 && found[0].starts_with("a.mjs:2: a visitor's path")
+        });
+        for comment in [
+            "/* new URL(req.url, base) */",
+            "/*\n new URL(req.url, base)\n*/",
+            "go(); // new URL(req.url, b)",
+        ] {
+            assert_eq!(refused("a.mjs", comment), Vec::<String>::new(), "{comment}");
         }
     }
 

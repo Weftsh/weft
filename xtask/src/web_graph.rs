@@ -10,6 +10,8 @@ use std::path::{Component, Path, PathBuf};
 
 use serde_json::Value;
 
+use crate::scan::strip_all_ts_comments;
+
 /// A web package as architecture.json declares it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Declared {
@@ -33,6 +35,8 @@ pub(crate) struct Manifest {
 const CODE: [&str; 9] = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".astro"];
 /// What a package manager writes where it installs: `web/` alone is a workspace, with the only lockfile.
 const INSTALLED: [&str; 4] = ["pnpm-lock.yaml", "pnpm-workspace.yaml", "package-lock.json", "yarn.lock"];
+/// What stands before the name of a module.
+const KEYWORDS: [&str; 3] = ["from", "import", "require"];
 const GENERATED: [&str; 4] = ["/node_modules/", "/.next/", "/out/", "/dist/"];
 
 pub(crate) fn violations(root: &Path, files: &[String]) -> Vec<String> {
@@ -237,19 +241,26 @@ pub(crate) fn dependencies(package: &Declared, manifest: &Manifest, declared: &[
 /// Each import in one of the package's files: of a workspace package its entry allows, of a package its package.json
 /// declares, of Node's own, or of a file inside its folder or one it `reads`.
 pub(crate) fn imports(package: &Declared, manifest: &Manifest, file: &str, text: &str) -> Vec<String> {
-    let mut found = Vec::new();
-    for (number, line) in text.lines().enumerate() {
-        let code = line.trim_start();
-        if code.starts_with("//") || code.starts_with('*') || code.starts_with("/*") {
-            continue;
-        }
-        for specifier in specifiers(line) {
-            if let Some(why) = refused(package, manifest, file, &specifier) {
-                found.push(format!("{file}:{}: imports {specifier:?}: {why} (decision 0127)", number + 1));
-            }
-        }
-    }
-    found
+    let refusals = |text: &str| -> Vec<String> {
+        let line_start =
+            |(at, _)| text.get(..at).and_then(|ahead| ahead.rfind('\n')).map_or(0, |end| end + 1);
+        let lines: BTreeSet<usize> =
+            KEYWORDS.iter().flat_map(|keyword| text.match_indices(keyword)).map(line_start).collect();
+        let named = lines
+            .into_iter()
+            .filter_map(|at| text.split_at_checked(at))
+            .flat_map(|(ahead, from)| specifiers(from).into_iter().map(move |specifier| (ahead, specifier)));
+        named
+            .filter_map(|(ahead, specifier)| {
+                let why = refused(package, manifest, file, &specifier)?;
+                let number = ahead.matches('\n').count() + 1;
+                Some(format!("{file}:{number}: imports {specifier:?}: {why} (decision 0127)"))
+            })
+            .collect()
+    };
+    let found = refusals(text);
+    // Few files name one that is refused, in a comment or not, so few have their comments read out.
+    if found.is_empty() { found } else { refusals(&strip_all_ts_comments(text)) }
 }
 
 fn refused(package: &Declared, manifest: &Manifest, file: &str, specifier: &str) -> Option<String> {
@@ -310,27 +321,27 @@ pub(crate) fn normal(path: &Path) -> Option<String> {
     Some(parts.iter().collect::<PathBuf>().to_string_lossy().into_owned())
 }
 
-/// The module specifiers a line names: `from "x"` and `import "x"` on a line that is an import or export statement
-/// (or the `} from "x"` that ends one), and `import("x")` or `require("x")` anywhere. A sentence in a string that
-/// says `from "/"` is no import.
-pub(crate) fn specifiers(line: &str) -> Vec<String> {
-    let code = line.trim_start();
+/// The module specifiers the first line of `text` names: `from "x"` and `import "x"` on a line that is an import or
+/// export statement (or the `} from "x"` that ends one), and `import("x")` or `require("x")` anywhere. The string itself
+/// may stand on a later line. A sentence in a string that says `from "/"` is no import.
+pub(crate) fn specifiers(text: &str) -> Vec<String> {
+    let line = text.lines().next().unwrap_or_default();
+    let code = past_comments(line);
+    if code.starts_with('*') {
+        return Vec::new();
+    }
     let statement = code.starts_with("import") || code.starts_with("export") || code.starts_with('}');
+    let start = line.len() - code.len();
     let mut found = Vec::new();
-    for keyword in ["from", "import", "require"] {
-        let mut rest = line;
-        while let Some((before, after)) = rest.split_once(keyword) {
-            rest = after;
-            if before
-                .chars()
-                .next_back()
-                .is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '.' || c == '$')
-            {
+    for keyword in KEYWORDS {
+        for (at, _) in code.match_indices(keyword) {
+            let of_a_name = |c: char| c.is_alphanumeric() || c == '_' || c == '.' || c == '$';
+            if code.get(..at).is_some_and(|before| before.ends_with(of_a_name)) {
                 continue;
             }
-            let after = after.trim_start();
+            let after = past_comments(text.get(start + at + keyword.len()..).unwrap_or_default());
             let (called, after) =
-                after.strip_prefix('(').map_or((false, after), |inner| (true, inner.trim_start()));
+                after.strip_prefix('(').map_or((false, after), |inner| (true, past_comments(inner)));
             if !(called && keyword != "from" || statement && keyword != "require") {
                 continue;
             }
@@ -344,6 +355,21 @@ pub(crate) fn specifiers(line: &str) -> Vec<String> {
         }
     }
     found
+}
+
+/// `text` from its first character on that is neither space nor in a comment.
+pub(crate) fn past_comments(text: &str) -> &str {
+    let mut rest = text.trim_start();
+    loop {
+        let behind = if rest.starts_with("//") {
+            rest.split_once('\n')
+        } else if let Some(inside) = rest.strip_prefix("/*") {
+            inside.split_once("*/")
+        } else {
+            return rest;
+        };
+        rest = behind.map_or("", |(_, behind)| behind.trim_start());
+    }
 }
 
 fn is_code(file: &str) -> bool {
