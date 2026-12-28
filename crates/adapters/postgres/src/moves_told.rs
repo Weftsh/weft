@@ -5,7 +5,7 @@
 use weft_domain::{Move, MoveCause, MoveEvent, MoveId, SpreadPhase, Standing, Timestamp, without_nul};
 use weft_ports::{FailedApp, ServerStoreError, TellsOfMoves, Word};
 
-use super::{MoveRow, Tx, end_caught, may_fail_over, read, switch_placement};
+use super::{MoveRow, Tx, end_caught, end_unread, may_fail_over, read, switch_placement};
 use crate::figures::land;
 use crate::pool::locked;
 use crate::servers::unavailable;
@@ -136,10 +136,12 @@ async fn failed_over(
         .await
         .map_err(unavailable)?;
     let spread = crate::spreads::spread_there(tx, &app.project, app.environment, to).await?;
-    if spread.is_some_and(|phase| phase != SpreadPhase::Serving)
-        || !may_fail_over(tx, app, to, memory_mb, cutoff).await?
-        || !land(tx, app, to, memory_mb, now).await?
-    {
+    if spread.is_some_and(|phase| phase != SpreadPhase::Serving) {
+        return Ok(false);
+    }
+    // First, as such a move may hold the very room the app is to land on. `told` undoes it where the app stays.
+    end_unread(tx, app, now, why).await?;
+    if !may_fail_over(tx, app, to, memory_mb, cutoff).await? || !land(tx, app, to, memory_mb, now).await? {
         return Ok(false);
     }
     if spread.is_some() {
@@ -148,7 +150,7 @@ async fn failed_over(
     let ended = end_caught(tx, app, now, why).await?;
     let Some((_, stopped)) = words else { return Ok(true) };
     for id in &ended {
-        // Nobody has read this move to tell of it: `told` undoes all of the step, and the next pass takes it.
+        // The caller has not read this move, and the next pass can: `told` undoes all of the step until then.
         let Some((_, word)) = stopped.filter(|(known, _)| known.as_str() == id) else { return Ok(false) };
         crate::tells::say(tx, word).await.map_err(unavailable)?;
     }

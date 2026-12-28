@@ -85,6 +85,7 @@ pub mod invitations;
 pub mod key_ring;
 mod less_memory;
 pub mod lingering;
+mod live_apps;
 mod lockdown;
 pub mod logs;
 pub mod marketplace;
@@ -207,6 +208,7 @@ pub use import_plan::{ImportPlan, PlannedVariable, plan_import};
 pub use install::{InstallSettings, UnsafeSetting, install_script};
 pub use invitations::Added;
 pub use lingering::{Lingering, lingering_by};
+pub use live_apps::Held;
 pub use logs::{Logs, LogsError, redact, redact_cut, secrets};
 pub use marketplace::{
     CatalogItem, ConfigureBackup, Marketplace, MarketplaceError, Rewired, ShownService, TeamMarketplace,

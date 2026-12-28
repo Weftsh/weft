@@ -73,11 +73,12 @@ pub(crate) async fn look_after(pool: Connections, keeps: usize, every: Duration)
 
 /// Goes over the idle connections, one at a time, until none of them is without a statement that can be prepared. Each is
 /// given back after its turn, so a call that finds no other waits for no more than that. A statement that failed is left
-/// for the next round. `said` is what the log has, by the connection.
+/// for the next round, and so is what callers push out meanwhile: a turn prepares one at least or finds that it cannot,
+/// so as many passes as there are statements are enough. `said` is what the log has, by the connection.
 pub(crate) async fn round(pool: &Connections, keeps: usize, said: &mut BTreeSet<(i32, &'static str)>) {
     let mut failed = BTreeSet::new();
-    let mut more = true;
-    while std::mem::take(&mut more) {
+    for _ in 0..AT_REST.len() {
+        let mut more = false;
         // The one idle longest comes first, and goes to the end.
         for _ in 0..pool.idle() {
             let Some(mut lent) = pool.take_idle() else { break };
@@ -91,6 +92,9 @@ pub(crate) async fn round(pool: &Connections, keeps: usize, said: &mut BTreeSet<
                     lent.close();
                 }
             }
+        }
+        if !more {
+            return;
         }
     }
 }

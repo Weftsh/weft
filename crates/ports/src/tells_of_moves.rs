@@ -39,7 +39,8 @@ pub struct FailedApp<'a> {
 /// `fail_over_telling` starts the app of `failed` elsewhere by the rules of `MoveStore::fail_over`, and writes `word` in
 /// the same step. `stopped` is the move the caller read as having switched the app onto the server that failed, and the
 /// word that tells of its end: written too, before `word`, only if this step is what ended that move. A step that would
-/// end a move `stopped` does not name is not taken, for the next look to read that move and tell of it.
+/// end a move `stopped` does not name is not taken, for the next look to read that move and tell of it. One the store
+/// cannot read ends without a word: no look ever reads it.
 pub trait TellsOfMoves<A: ?Sized>: MoveStore {
     fn advance_telling(
         &self,

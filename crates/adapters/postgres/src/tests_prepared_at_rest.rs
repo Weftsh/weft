@@ -3,12 +3,16 @@
 //! `bins/control-plane/src/http/database_trips_writes_rested_tests.rs`.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
+use sqlx::postgres::PgPoolOptions;
 use sqlx::{Connection, PgConnection, Row as _};
 use tokio::time::{Instant, sleep, timeout};
 use weft_testkit::{heard_on_every_thread, traced_through};
 
+use crate::connections::Connections;
 use crate::prepared::{AHEAD, open};
 use crate::prepared_at_rest::{AT_REST, look_after, options, round, turn, waits_as_before, waits_less};
 use crate::shares::Shares;
@@ -218,5 +222,44 @@ fn as_many_statements_are_kept_as_the_address_says_and_none_prepared_that_would_
             others(&mut connection, 120).await;
             assert_eq!(connection.cached_statements_size(), keeps);
         }
+    });
+}
+
+/// On the smallest cache that has room for the statements, other calls push them out as fast as they are prepared. Here
+/// they do between any two passes, as the one connection is given back.
+#[test]
+fn a_round_ends_while_callers_push_out_what_it_prepares_and_the_next_one_goes_on() {
+    run(async {
+        let url = empty().await;
+        let _stores = PgStores::connect(&url).await.unwrap();
+        let fewest = AHEAD.len() + AT_REST.len() + 1;
+        let (to, keeps) = options(&format!("{url}?statement-cache-capacity={fewest}")).unwrap();
+        let passes = Arc::new(AtomicUsize::new(0));
+        let busy = Arc::new(AtomicBool::new(true));
+        let (counted, callers) = (passes.clone(), busy.clone());
+        let pool = PgPoolOptions::new().max_connections(1).after_release(move |connection, _| {
+            // A round without a bound ends too, once the callers do, and is then found to have made too many.
+            let pass = counted.fetch_add(1, Ordering::SeqCst) + 1;
+            let pushes_out = callers.load(Ordering::SeqCst) && pass <= 2 * AT_REST.len();
+            Box::pin(async move {
+                if pushes_out {
+                    others(connection, fewest).await;
+                }
+                Ok(true)
+            })
+        });
+        let pool = Connections::new(pool.connect_with(to).await.unwrap(), Duration::from_secs(10));
+        while pool.idle() == 0 {
+            sleep(Duration::from_millis(5)).await;
+        }
+
+        passes.store(0, Ordering::SeqCst);
+        round(&pool, keeps, &mut BTreeSet::new()).await;
+        assert_eq!(passes.load(Ordering::SeqCst), AT_REST.len(), "passes of one round");
+
+        busy.store(false, Ordering::SeqCst);
+        round(&pool, keeps, &mut BTreeSet::new()).await;
+        let mut connection = pool.pool().try_acquire().unwrap();
+        assert_eq!(missing(&AT_REST, &prepared(&mut connection).await), [""; 0], "once the callers are gone");
     });
 }

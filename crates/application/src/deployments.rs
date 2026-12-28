@@ -3,9 +3,12 @@
 //! Alias changes are read-modify-compare-and-set, retried when another writer got there first, as
 //! `specs/tla/AliasSwap.tla` models.
 
+use std::collections::BTreeSet;
+
 use weft_domain::{
-    AliasError, BuildEnd, EnvTarget, GitHubIds, Project, ProjectId, RefError, Revision, RevisionId,
-    RevisionStatus, Running, SmokeTest, StatusChangeRefused, check_branch, check_commit, held_message,
+    AliasError, BuildEnd, EnvTarget, GitHubIds, ProductionAlias, Project, ProjectId, RefError, Revision,
+    RevisionId, RevisionStatus, Running, SmokeTest, StatusChangeRefused, check_branch, check_commit,
+    held_message,
 };
 use weft_ports::{Clock, DeploymentStore, DeploymentStoreError, Ids, Standing};
 
@@ -342,6 +345,22 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
             .await?
             .ok_or_else(|| DeployError::UnknownRevision(revision.clone()))
     }
+}
+
+/// What `project`'s production serves, `beside` being a deployment of its that was read. None where that does not read
+/// back, which the store logs with why. A read that fails does not say whether it is that, so the store is asked once more
+/// (`DeploymentStore::named`): one that does not answer fails this.
+pub(crate) async fn alias_beside(
+    store: &impl DeploymentStore,
+    project: &ProjectId,
+    beside: &RevisionId,
+) -> Result<Option<ProductionAlias>, DeploymentStoreError> {
+    if let Ok(alias) = store.alias(project).await {
+        return Ok(Some(alias));
+    }
+    let its = (project.clone(), beside.clone());
+    let mut named = store.named(&BTreeSet::from([its.clone()])).await?;
+    Ok(named.remove(&its).map(|(_, alias)| alias))
 }
 
 #[cfg(test)]

@@ -27,8 +27,8 @@ pub(super) enum Here {
 
 /// What there may be for a claim of `team`'s `server`, whose agent takes runs or does not (`runs`). A build of what was
 /// removed ends with the next claim of any of the team's servers (`specs/tla/PreviewRemovalQueue.tla`), and so does a
-/// deploy the plan holds back (decision 0087). It is `Nothing` only when that is sure: a claim that is not made is a
-/// build that waits.
+/// deploy the plan holds back (decision 0087); one of which that is not known now is the claim's to pass over. It is
+/// `Nothing` only when that is sure: a claim that is not made is a build that waits.
 pub(super) async fn anything_here<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,

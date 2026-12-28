@@ -9,7 +9,7 @@ use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, MoveStore, ServerStore, 
 
 use super::{BuildError, Builds};
 use crate::Ended;
-use crate::deployments::DeployError;
+use crate::deployments::{DeployError, alias_beside};
 use crate::free_gate::PlanGate;
 use crate::prebuilds::projects_of;
 
@@ -79,10 +79,8 @@ impl<
     /// Whether production serves the deployment `job` is of, or can be rolled back to it. Read after it was found
     /// removed: from then on production is never pointed at one that it does not keep. None where it does not read back.
     async fn is_kept(&self, job: &Job) -> Result<Option<bool>, BuildError> {
-        let alias = match self.deployments.alias(job.kind.app().0).await {
-            Ok(alias) => Some(alias),
-            Err(_) => self.named_alone(job).await?.map(|(_, alias)| alias),
-        };
+        let alias = alias_beside(self.deployments, job.kind.app().0, job.kind.revision()).await;
+        let alias = alias.map_err(DeployError::from)?;
         Ok(alias.map(|alias| alias.retains(job.kind.revision())))
     }
 

@@ -42,7 +42,12 @@ its own, judged against the standing the store holds, and told by its own entry.
 
 An app that starts elsewhere takes a move along where one had switched it onto the failed server: two things of this
 model that go by one step, each with its entry. A control plane that did not read that move has no word for it, so the
-step is not taken, and is due still for the next pass, which reads it. The same two versions are held off by
+step is not taken, and is due still for the next pass, which reads it. A move that this release cannot read (a cause a
+later one added, left behind when an operator went back) is one no pass ever reads: refused for it, the step would be due
+for good, against `DueIsTold`. So the failover ends such a move of the app in the same step, in whichever phase in flight
+it is, and the step is one with the app's entry alone. That the move ended is in its row, with why, and in no entry
+(`an_app_with_a_switched_move_nobody_can_read_fails_over` and its like for the other phases, in
+`crates/adapters/postgres/src/tests_failover.rs`). The same two versions are held off by
 `a_failover_that_ends_a_move_has_both_entries_right_after_it`,
 `an_app_stays_when_a_word_of_its_failover_cannot_be_written`, `a_failover_that_is_not_taken_writes_nothing` and
 `of_two_control_planes_failing_over_at_once_one_alone_tells` in `weft_testkit::tells_of_moves_contract`.

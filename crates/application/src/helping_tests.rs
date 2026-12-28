@@ -204,6 +204,28 @@ impl World {
         }
     }
 
+    /// A drain's move of `shop` from `srv_1` to `srv_3` is booked.
+    fn moves_shop(&self) {
+        let now = self.clock.now();
+        let moving = Move {
+            id: MoveId::parse("mov_1").unwrap(),
+            team: TeamId::first(),
+            project: project("shop").id,
+            environment: EnvTarget::Production,
+            from: server("srv_1"),
+            to: server("srv_3"),
+            memory_mb: 512,
+            phase: MovePhase::Booked,
+            cause: MoveCause::Drain,
+            booked_at: now,
+            changed_at: now,
+            names_at: None,
+            led_at: None,
+            why: None,
+        };
+        assert!(block_on(self.servers.book(moving)).unwrap());
+    }
+
     fn revision(&self, id: &RevisionId) -> Revision {
         let shop = block_on(self.deployments.revision(&project("shop").id, id)).unwrap();
         shop.unwrap()
@@ -318,24 +340,7 @@ fn an_app_with_no_server_and_one_moving_with_nothing_routed_are_not_built_ahead(
     world.deploy("new");
     assert_eq!(world.asks("srv_2").job, None, "nobody knows yet what will run it");
     let world = World::new();
-    let now = world.clock.now();
-    let moving = Move {
-        id: MoveId::parse("mov_1").unwrap(),
-        team: TeamId::first(),
-        project: project("shop").id,
-        environment: EnvTarget::Production,
-        from: server("srv_1"),
-        to: server("srv_3"),
-        memory_mb: 512,
-        phase: MovePhase::Booked,
-        cause: MoveCause::Drain,
-        booked_at: now,
-        changed_at: now,
-        names_at: None,
-        led_at: None,
-        why: None,
-    };
-    assert!(block_on(world.servers.book(moving)).unwrap());
+    world.moves_shop();
     let shop = world.deploy("shop");
     assert_eq!(world.asks("srv_2").job, None, "it is srv_3's");
     assert_eq!(world.given_its_own("srv_3"), Some((shop, false)));
@@ -384,5 +389,7 @@ fn says_that_a_deploy_waits_which_another_server_may_build_now() {
 
 #[path = "helping_order_tests.rs"]
 mod order;
+#[path = "helping_unread_tests.rs"]
+mod unread;
 #[path = "helping_walk_tests.rs"]
 mod walk;

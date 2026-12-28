@@ -329,9 +329,9 @@ pub async fn keeps_what_a_provider_is_asked_until_it_is_settled(store: &(impl Se
     store.ask_address(&answered).await.unwrap();
     assert_eq!(store.addresses_asked().await.unwrap(), [answered.clone(), second.clone(), theirs.clone()]);
     // Before the provider is asked to take it back, as the account is left, and once it answered; and as it was, where
-    // the account is kept after all.
-    for giving in [Giving::Asked, Giving::Left, Giving::Given, Giving::No] {
-        let kept = EdgeAsked { giving, ..answered.clone() };
+    // the account is kept after all. A leaving is kept with its own time, by which an account is known to be left.
+    for (giving, when) in [(Giving::Asked, 10), (Giving::Left, 20), (Giving::Given, 10), (Giving::No, 10)] {
+        let kept = EdgeAsked { giving, at: at(when), ..answered.clone() };
         store.ask_address(&kept).await.unwrap();
         assert_eq!(store.addresses_asked().await.unwrap(), [kept, second.clone(), theirs.clone()]);
     }

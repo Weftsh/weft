@@ -40,6 +40,9 @@ await step("a server that fails is mailed about, its app starts on the team's ot
   host = await addressOf("hold", { token: rut.token });
   await until("hold to answer on its server", async () => (await h.visit(host)).status === 200);
   i = await server(rut, { name: "i", address: "127.0.0.8" });
+  // A move of the app that only a later release can read, as going back a release leaves behind: it holds the app on no
+  // dead server, and all the room it holds is the app's again (`end_unread`).
+  await psql(`INSERT INTO moves (id, team, project, environment, from_server, to_server, memory_mb, phase, cause, booked_at, changed_at) SELECT 'mov_later', p.team, p.id, l.environment, l.server, '${i.id}', l.memory_mb, 'booked', 'tidying', 1, 1 FROM placements l JOIN projects p ON p.id = l.project WHERE p.name = 'hold' AND l.environment = 'production'`);
   // At first the log takes no entry of the app's new start, and counts how often it was asked to: a sequence keeps its
   // count when the rest is undone. Until it can be told, the app is not started elsewhere.
   await psql(`CREATE SEQUENCE walk_unsaid; CREATE FUNCTION walk_unsaid() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM nextval('walk_unsaid'); RAISE 'the walk refuses it'; END $$; CREATE TRIGGER walk_unsaid BEFORE INSERT ON activity FOR EACH ROW WHEN (NEW.what LIKE 'started hold%s production again on %') EXECUTE FUNCTION walk_unsaid()`);
@@ -53,6 +56,7 @@ await step("a server that fails is mailed about, its app starts on the team's ot
   }
   await until("hold to run on the other server", async () => (await i.visit(host)).status === 200, { timeout: 170_000, every: 1000 });
   write("hold answers on the team's other server");
+  equal(await psql("SELECT phase FROM moves WHERE id = 'mov_later'"), "cancelled", "the move nobody could read");
   const log = await until("the activity log to say so", async () => { const { out } = await rut.weft("activity", { code: 0 }); return /went offline/.test(out) && /started hold's production again/.test(out) && out; }, { timeout: 60_000 });
   write(log.split("\n").filter((l) => /went offline|again on/.test(l)).join("\n"));
   equal(log.match(/started hold's production again/g).length, 1, "how often the log says it");

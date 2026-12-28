@@ -1,7 +1,7 @@
 // What a later release wrote that this one cannot read: each such word is put into the stack's own database, as after
 // going back a release, and costs the one project that has it. And how much of a thing one project may hold.
 // Covers: crates/adapters/postgres/src/{rows,trouble,projects,projects_fields,room} bins/control-plane/src/left_behind
-// Covers: crates/application/src/{builds_figures,builds_unbuilt} crates/adapters/postgres/src/figures
+// Covers: crates/application/src/{builds_figures,builds_unbuilt,live_apps} crates/adapters/postgres/src/figures
 // Covers: crates/domain/src/{stored_text,access,firewall} crates/contracts/src/bounded crates/ports/src/bounded
 import { address, api, area, built, check, deploy, done, equal, includes, lacks, quietly, repo, run, step, until, visit, weft, write } from "../lib.mjs";
 
@@ -72,6 +72,24 @@ await step("a deploy whose record nobody can read waits while the other project'
   await deploy(WELL);
   equal(await sql(`SELECT state, attempts FROM jobs WHERE revision = '${waits}'`), "queued|0", "the job of the one nobody can read");
   await sql(`UPDATE revisions SET promoted_from = NULL WHERE id = '${waits}'`);
+  await built(ONE, { id: waits });
+});
+await step("a deploy of an app on the move whose production nobody can read waits while the other project's is built, and is built once it reads", async () => {
+  const id = await sql(`SELECT id FROM projects WHERE name = '${ONE}'`);
+  const was = await sql(`SELECT current FROM aliases WHERE project = '${id}'`);
+  // Both as its job is queued, before a server can take it. The move is to a server that never was: nothing of it is made.
+  await sql(`CREATE FUNCTION un_moves() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN UPDATE aliases SET current = 'no id' WHERE project = NEW.project; INSERT INTO moves (id, team, project, environment, from_server, to_server, memory_mb, phase, cause, booked_at, changed_at) SELECT 'mov_un', p.team, p.id, 'production', l.server, 'srv_unmade', l.memory_mb, 'booked', 'drain', NEW.created_at, NEW.created_at FROM projects p JOIN placements l ON l.project = p.id AND l.environment = 'production' WHERE p.id = NEW.project; RETURN NEW; END $$; CREATE TRIGGER un_moves BEFORE INSERT ON jobs FOR EACH ROW WHEN (NEW.project = '${id}') EXECUTE FUNCTION un_moves()`);
+  let waits;
+  try {
+    waits = (await weft(["--json", "deploy", ONE], { code: 0 })).json();
+    waits = (waits.deployment ?? waits).id;
+    await sql("DROP TRIGGER un_moves ON jobs; DROP FUNCTION un_moves()");
+    await deploy(WELL);
+    equal(await sql(`SELECT state, attempts FROM jobs WHERE revision = '${waits}'`), "queued|0", "the job of the app whose production nobody can read");
+    equal(await sql("SELECT phase FROM moves WHERE id = 'mov_un'"), "booked", "its move");
+  } finally {
+    await sql(`DROP TRIGGER IF EXISTS un_moves ON jobs; DROP FUNCTION IF EXISTS un_moves(); UPDATE aliases SET current = '${was}' WHERE project = '${id}'; DELETE FROM moves WHERE id = 'mov_un'`);
+  }
   await built(ONE, { id: waits });
 });
 await step("a project whose record says nothing of where its code is, is left out of the list and named to the operator", async () => {

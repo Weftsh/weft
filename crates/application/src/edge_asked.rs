@@ -207,7 +207,8 @@ where
         };
         let left = async {
             for asked in all.iter().filter(|asked| asked.giving.looks_on()) {
-                let left = EdgeAsked { giving: Giving::Left, ..asked.clone() };
+                // From now on: the account may have been connected again since the address was asked for.
+                let left = EdgeAsked { giving: Giving::Left, at: self.clock.now(), ..asked.clone() };
                 self.servers.ask_address(&left).await.map_err(|e| unread(&e.into()))?;
             }
             leave.await
