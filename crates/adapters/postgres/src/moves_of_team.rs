@@ -8,18 +8,18 @@ use super::{MoveRow, read};
 use crate::servers::unavailable;
 use crate::{PgStores, millis, readable};
 
+/// The moves in flight of the team `$1`.
+pub(crate) const MOVING: &str = concat!(
+    "SELECT ",
+    move_columns!(),
+    " FROM moves WHERE team = $1 AND ",
+    in_flight!(),
+    " ORDER BY booked_at, id"
+);
+
 pub(super) async fn moving_in(stores: &PgStores, team: &TeamId) -> Result<Vec<Move>, ServerStoreError> {
-    let rows: Vec<MoveRow> = sqlx::query_as(concat!(
-        "SELECT ",
-        move_columns!(),
-        " FROM moves WHERE team = $1 AND ",
-        in_flight!(),
-        " ORDER BY booked_at, id"
-    ))
-    .bind(team.as_str())
-    .fetch_all(&stores.pool)
-    .await
-    .map_err(unavailable)?;
+    let rows: Vec<MoveRow> =
+        sqlx::query_as(MOVING).bind(team.as_str()).fetch_all(&stores.pool).await.map_err(unavailable)?;
     Ok(readable(rows, read))
 }
 

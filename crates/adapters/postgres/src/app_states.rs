@@ -24,6 +24,17 @@ fn unsigned(value: i64) -> u64 {
     u64::try_from(value).unwrap_or(0)
 }
 
+/// Writes when a server spoke, unless what is there was said later or for another team.
+pub(crate) const KEEP_WORD: &str = "INSERT INTO app_state_words (server, team, at, tls) VALUES ($1, $2, $3, $4) \
+     ON CONFLICT (server) DO UPDATE SET at = EXCLUDED.at, tls = EXCLUDED.tls \
+     WHERE app_state_words.team = EXCLUDED.team AND app_state_words.at <= EXCLUDED.at RETURNING server";
+/// Takes out what it said of its apps before, and writes what it says now.
+pub(crate) const DROP_APPS: &str = "DELETE FROM app_states WHERE server = $1";
+pub(crate) const ADD_APPS: &str = "INSERT INTO app_states (server, project, revision, awake, last_visit, \
+     freeze_after_seconds, stands_in_for, stands_in_failed) \
+     SELECT $1, * FROM UNNEST($2::text[], $3::text[], $4::text[], $5::bigint[], $6::bigint[], $7::text[], $8::text[]) \
+     ON CONFLICT (server, project, revision) DO NOTHING";
+
 /// A server's word and one of its apps, which a server that serves nothing has none of. What it says of its hosts'
 /// certificates is on one of its rows alone.
 pub(crate) type WordRow = (
@@ -127,26 +138,18 @@ impl AppStateStore for PgStores {
     async fn record(&self, team: &TeamId, said: ServerApps) -> Result<(), AppStateStoreError> {
         let mut tx = self.pool.begin().await.map_err(unavailable)?;
         let tls = serde_json::to_string(&said.tls).map_err(unavailable)?;
-        let kept: Option<(String,)> = sqlx::query_as(
-            "INSERT INTO app_state_words (server, team, at, tls) VALUES ($1, $2, $3, $4) \
-             ON CONFLICT (server) DO UPDATE SET at = EXCLUDED.at, tls = EXCLUDED.tls \
-             WHERE app_state_words.team = EXCLUDED.team AND app_state_words.at <= EXCLUDED.at RETURNING server",
-        )
-        .bind(said.server.as_str())
-        .bind(team.as_str())
-        .bind(signed(said.at.as_millis()))
-        .bind(tls)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(unavailable)?;
+        let kept: Option<(String,)> = sqlx::query_as(KEEP_WORD)
+            .bind(said.server.as_str())
+            .bind(team.as_str())
+            .bind(signed(said.at.as_millis()))
+            .bind(tls)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(unavailable)?;
         if kept.is_none() {
             return tx.rollback().await.map_err(unavailable);
         }
-        sqlx::query("DELETE FROM app_states WHERE server = $1")
-            .bind(said.server.as_str())
-            .execute(&mut *tx)
-            .await
-            .map_err(unavailable)?;
+        sqlx::query(DROP_APPS).bind(said.server.as_str()).execute(&mut *tx).await.map_err(unavailable)?;
         let mut columns =
             (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
         for app in &said.apps {
@@ -159,24 +162,18 @@ impl AppStateStore for PgStores {
             columns.5.push(stands_in.map(|other| other.revision.clone()));
             columns.6.push(stands_in.and_then(|other| other.failed.clone().map(String::from)));
         }
-        sqlx::query(
-            "INSERT INTO app_states (server, project, revision, awake, last_visit, freeze_after_seconds, \
-                                     stands_in_for, stands_in_failed) \
-             SELECT $1, * FROM UNNEST($2::text[], $3::text[], $4::text[], $5::bigint[], $6::bigint[], \
-                                      $7::text[], $8::text[]) \
-             ON CONFLICT (server, project, revision) DO NOTHING",
-        )
-        .bind(said.server.as_str())
-        .bind(columns.0)
-        .bind(columns.1)
-        .bind(columns.2)
-        .bind(columns.3)
-        .bind(columns.4)
-        .bind(columns.5)
-        .bind(columns.6)
-        .execute(&mut *tx)
-        .await
-        .map_err(unavailable)?;
+        sqlx::query(ADD_APPS)
+            .bind(said.server.as_str())
+            .bind(columns.0)
+            .bind(columns.1)
+            .bind(columns.2)
+            .bind(columns.3)
+            .bind(columns.4)
+            .bind(columns.5)
+            .bind(columns.6)
+            .execute(&mut *tx)
+            .await
+            .map_err(unavailable)?;
         tx.commit().await.map_err(unavailable)
     }
 
