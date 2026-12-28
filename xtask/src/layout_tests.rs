@@ -77,3 +77,14 @@ fn says_that_a_file_could_not_be_read_and_does_not_pass_it() {
     assert!(said.starts_with("rustfmt could not read every file") && said.contains("src/lib.rs"), "{said}");
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// Handed every file at once, rustfmt read most of the tree three times: 12.9 s of a processor for 4.8.
+#[test]
+fn says_which_modules_it_read_so_that_none_is_handed_to_it_again() {
+    let (dir, _) = folder("read", &[("src/lib.rs", "mod named;\n"), ("src/named.rs", OTHERWISE)]);
+    let mut looked = looked(&dir, &[&"src/lib.rs".to_owned()]).unwrap();
+    looked.read.sort();
+    assert_eq!(looked.read, ["src/lib.rs", "src/named.rs"]);
+    assert_eq!(looked.otherwise, ["src/named.rs"]);
+    std::fs::remove_dir_all(dir).unwrap();
+}
