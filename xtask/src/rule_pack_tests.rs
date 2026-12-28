@@ -107,12 +107,12 @@ fn a_place_that_counts_a_comment_is_refused() {
     ];
     for line in rust {
         for language in ["Rust", "rust"] {
-            let refused = counts_comments(&rule_with(language, line));
+            let refused = counts_comments(&rule_with(language, line)).unwrap();
             assert_eq!(refused.iter().map(|(at, _)| *at).collect::<Vec<_>>(), [4], "{language}: {line}");
         }
     }
     for language in ["JavaScript", "TypeScript", "Python"] {
-        assert_eq!(counts_comments(&rule_with(language, "nthChild: 2")).len(), 1, "{language}");
+        assert_eq!(counts_comments(&rule_with(language, "nthChild: 2")).unwrap().len(), 1, "{language}");
     }
 }
 
@@ -127,7 +127,7 @@ fn a_place_below_text_of_several_lines_is_refused() {
             (6, format!("any:\n    - - pattern: {opens}\n          f($A)\n        nthChild: 1")),
             (5, format!("pattern: {opens}\n    f($A)\n  nthChild: 1")),
         ] {
-            let refused = counts_comments(&rule_with("Rust", &rule));
+            let refused = counts_comments(&rule_with("Rust", &rule)).unwrap();
             let refused = refused.iter().map(|(line, _)| line - 1).collect::<Vec<_>>();
             assert_eq!(refused, [at], "{rule}");
         }
@@ -139,7 +139,7 @@ fn a_place_below_text_of_several_lines_is_refused() {
             format!("any:\n    - {opens}\n      nthChild: 1"),
             format!("note: {opens}\n    nthChild: 1"),
         ] {
-            assert_eq!(counts_comments(&rule_with("Rust", &rule)), [], "{rule}");
+            assert_eq!(counts_comments(&rule_with("Rust", &rule)).unwrap(), [], "{rule}");
         }
     }
 }
@@ -168,13 +168,13 @@ fn a_place_counted_without_the_comments_passes() {
         ("Rust", "note: |\n    With nthChild: 1 a comment is a place.\n\n    So is it with nthChild: 2."),
     ];
     for (language, line) in passes {
-        assert_eq!(counts_comments(&rule_with(language, line)), [], "{language}: {line}");
+        assert_eq!(counts_comments(&rule_with(language, line)).unwrap(), [], "{language}: {line}");
     }
 }
 
 #[test]
 fn a_refused_place_is_told_what_to_write_in_its_language() {
-    let told = |language, line| counts_comments(&rule_with(language, line)).remove(0).1;
+    let told = |language, line| counts_comments(&rule_with(language, line)).unwrap().remove(0).1;
     // Every way ast-grep takes for Rust.
     for rust in ["Rust", "rust", "rs", "\"Rust\"", "'rs'", "Rust # The agent's."] {
         assert_eq!(

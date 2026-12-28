@@ -1,4 +1,4 @@
-use super::{ITSELF, Rule, check, code, of_its_cases, places, told, under_attributes, written};
+use super::{ITSELF, Rule, check, of_its_cases, places, told, under_attributes, written};
 use crate::temp_folder::TempFolder;
 
 #[test]
@@ -25,21 +25,6 @@ fn a_case_to_refuse_is_asked_in_a_test_too_and_a_right_one_only_with_an_attribut
     assert_eq!(test[0], "#[test]\n fn asked() {\nfn f() {}\n}\n");
     assert_eq!(test[1], "#[test]\n// why\n fn asked() {\nfn f() {}\n}\n");
     assert_eq!(module[2], "#[cfg(test)]\n/* why */\n mod asked {\nfn f() {}\n}\n");
-}
-
-#[test]
-fn reads_the_code_of_a_case_or_says_that_it_does_not() {
-    for (case, said) in [
-        ("  - 'let c = ''a'';'\n", "let c = 'a';"),
-        ("  - \"f(\\\"a\\\", 'b');\"\n", "f(\"a\", 'b');"),
-        ("  - fn f() {}\n\n", "fn f() {}"),
-        ("  - |\n    fn f() {\n\n        g();\n    }\n\n", "fn f() {\n\n    g();\n}"),
-    ] {
-        assert_eq!(code(case).unwrap(), said);
-    }
-    for case in ["  - >\n    fn f() {}\n", "  - 'fn f() {\n    }'\n", "  - |2\n      fn f() {}\n"] {
-        assert!(code(case).unwrap_err().to_string().contains("is not read"), "{case}");
-    }
 }
 
 #[test]

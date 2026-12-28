@@ -54,10 +54,9 @@ fn written(rules: &[Rule], folder: &Path) -> Result<Vec<Asked>> {
         std::fs::write(folder.join(format!("rules/{name}.yml")), of_its_cases(name, text))?;
         std::fs::create_dir_all(folder.join("asked").join(name))?;
         for (list, refused) in [("invalid", true), ("valid", false)] {
-            let of_file = |error| format!("{CASES}/{name}-test.yml: {error}");
-            for case in listed(cases, list).map_err(of_file)? {
-                let case = code(&case.text).map_err(of_file)?;
-                for (place, texts) in places(&case, refused) {
+            for case in listed(cases, list).map_err(|error| format!("{CASES}/{name}-test.yml: {error}"))? {
+                let case = case.code.trim_end();
+                for (place, texts) in places(case, refused) {
                     let at = asked.len();
                     // A case with no attribute is the same three times, and read once.
                     let files = [0, 1, 2].map(|under| {
@@ -67,7 +66,7 @@ fn written(rules: &[Rule], folder: &Path) -> Result<Vec<Asked>> {
                     for (file, text) in files.iter().zip(&texts) {
                         std::fs::write(folder.join(file), text)?;
                     }
-                    let (rule, case) = (name.clone(), case.clone());
+                    let (rule, case) = (name.clone(), case.to_owned());
                     asked.push(Asked { rule, place, case, seen: refused && place == ITSELF, files });
                 }
             }
@@ -122,32 +121,6 @@ fn of_its_cases(name: &str, rule: &str) -> String {
         }
     }
     format!("{own}files: [\"asked/{name}/**\"]\n")
-}
-
-/// The code of a case as the pack writes one in YAML: a block under `|`, or one line, in quotes or bare.
-fn code(case: &str) -> Result<String> {
-    let (first, rest) = case.split_once('\n').unwrap_or((case, ""));
-    let first = first.trim_start().trim_start_matches("- ").trim();
-    if matches!(first, "|" | "|-") {
-        let indent = rest.lines().find(|line| !line.trim().is_empty()).map_or(0, indent);
-        let lines = rest.lines().map(|line| line.get(indent..).unwrap_or_default());
-        return Ok(lines.collect::<Vec<_>>().join("\n").trim_end().to_owned());
-    }
-    let quoted = |mark| first.strip_prefix(mark).and_then(|said| said.strip_suffix(mark));
-    if !rest.trim().is_empty() || first.starts_with(['|', '>']) {
-        return Err(
-            format!("`{first}` is not read: write a case on one line, or as a block under `|`").into()
-        );
-    }
-    match (quoted('\''), first.starts_with('"')) {
-        (Some(said), _) => Ok(said.replace("''", "'")),
-        (None, true) => Ok(serde_json::from_str(first)?),
-        (None, false) => Ok(first.to_owned()),
-    }
-}
-
-fn indent(line: &str) -> usize {
-    line.len() - line.trim_start().len()
 }
 
 /// What to say where a rule's answers differ, by how much it `found` in each file.

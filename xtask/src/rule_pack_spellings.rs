@@ -9,13 +9,14 @@ use std::process::Command;
 
 use regex_lite::Regex;
 
-use super::{CASES, RULES, stems};
+use super::yaml::{self, Held, Node};
+use super::{CASES, RULES, for_rust, stems};
 use crate::Result;
 use crate::temp_folder::TempFolder;
 
 /// ast-grep's project in the copy.
 const PROJECT: &str = "ruleDirs: [rules]\ntestConfigs: [{ testDir: tests }]\n";
-/// How a comment above a case begins that lets it off one of the ways: `# Let off "bound": <why>`.
+/// How a comment above or beside a case begins that lets it off one of the ways: `# Let off "bound": <why>`.
 const LET_OFF: &str = "Let off ";
 /// What "far" puts after a case's first `let`, this many times: a rule that called itself for each statement took ast-grep down at
 /// some 330 of them (#1758).
@@ -44,10 +45,10 @@ pub(super) struct Rule {
     pub(super) cases: String,
 }
 
-/// A case of a rule, as it stands in the YAML, and the ways the comments above it let it off.
-#[derive(Debug, Default, PartialEq)]
+/// The code of a case of a rule, and the ways the comments above it and beside it let it off.
+#[derive(Debug, PartialEq)]
 pub(super) struct Case {
-    pub(super) text: String,
+    pub(super) code: String,
     let_off: Vec<String>,
 }
 
@@ -56,7 +57,7 @@ pub(super) fn rust_rules(root: &Path) -> Result<Vec<Rule>> {
     let mut rules = Vec::new();
     for name in stems(&root.join(RULES))? {
         let text = std::fs::read_to_string(root.join(RULES).join(format!("{name}.yml")))?;
-        if text.lines().any(|line| line.to_lowercase().trim_end() == "language: rust") {
+        if for_rust(&text).map_err(|error| format!("{RULES}/{name}.yml: {error}"))? {
             let cases = std::fs::read_to_string(root.join(CASES).join(format!("{name}-test.yml")))?;
             rules.push(Rule { name, text, cases });
         }
@@ -97,11 +98,13 @@ fn copy(rules: &[Rule], way: &Way) -> Result<TempFolder> {
         let (mut valid, mut invalid) = (String::new(), String::new());
         for case in listed(cases, "invalid").map_err(|error| format!("{CASES}/{name}-test.yml: {error}"))? {
             let let_off = case.let_off.iter().any(|name| name == way.name);
-            let written = (way.of)(&case.text);
-            if written != case.text {
+            let written = (way.of)(&case.code);
+            if written != case.code {
+                // As JSON, which is YAML too, whatever the code holds.
+                let written = format!("  - {}\n", serde_json::to_string(&written)?);
                 if let_off { &mut valid } else { &mut invalid }.push_str(&written);
             } else if let_off {
-                let (way, case) = (way.name, case.text);
+                let (way, case) = (way.name, case.code);
                 return Err(format!(
                     "{CASES}/{name}-test.yml lets this case off \"{way}\", which leaves it as it is: take the \
                      comment off\n{case}"
@@ -183,55 +186,29 @@ fn told(way: &Way, printed: &str, error: &str) -> String {
     said
 }
 
-/// The cases under `list`, `valid` or `invalid`, of a rule's test file, read by the text as the pack writes it: a case begins with `- ` two spaces
-/// in, what goes on with it stands further in, and a comment above one less far than that. A list laid out any other way
-/// is an error: its cases would be asked nothing, and nobody would know.
+/// The cases under `list`, `valid` or `invalid`, of a rule's test file. A list without one is an error: the rule would be
+/// asked nothing, and nobody would know.
 pub(super) fn listed(test: &str, list: &str) -> Result<Vec<Case>> {
-    let (mut cases, mut let_off, mut inside) = (Vec::<Case>::new(), Vec::new(), false);
-    for line in test.lines() {
-        let said = line.trim_start();
-        let indent = line.len() - said.len();
-        if indent == 0 && !said.is_empty() && !said.starts_with(['#', '-']) {
-            inside = line.trim_end().strip_suffix(':') == Some(list);
-            continue;
-        }
-        if !inside {
-            continue;
-        }
-        if let Some(comment) = said.strip_prefix('#').filter(|_| indent < 4) {
-            if let Some(words) = comment.trim_start().strip_prefix(LET_OFF) {
-                let_off.push(way_let_off(words).ok_or_else(|| {
-                    let ways = WAYS.map(|way| way.name).join("\", \"");
-                    format!("`{said}` is not `# {LET_OFF}\"<way>\": <why>`, of \"{ways}\"")
-                })?);
-            }
-            continue;
-        }
-        if line.starts_with("  - ") {
-            cases.push(Case { text: String::new(), let_off: std::mem::take(&mut let_off) });
-        }
-        match cases.last_mut() {
-            Some(case) if indent >= 4 || said.is_empty() || line.starts_with("  - ") => {
-                case.text.push_str(line);
-                case.text.push('\n');
-            }
-            None if said.is_empty() => {}
-            _ => {
-                return Err(format!(
-                    "`{line}` is not read: write each case of `{list}` as `- ` two spaces in, and what goes on with \
-                     it four spaces in or more"
-                )
-                .into());
-            }
+    let test = yaml::read(test)?;
+    match test.at(list).map(|list| &list.held) {
+        Some(Held::List(cases)) if !cases.is_empty() => cases.iter().map(case).collect(),
+        _ => Err(format!("it has no case under `{list}:`").into()),
+    }
+}
+
+/// The case that `item` of a list is.
+fn case(item: &Node) -> Result<Case> {
+    let code = item.text().ok_or_else(|| format!("line {}: a case is a text", item.line))?.to_owned();
+    let mut let_off = Vec::new();
+    for said in item.above.iter().chain(&item.beside).map(|comment| comment.trim()) {
+        if let Some(words) = said.strip_prefix(LET_OFF) {
+            let_off.push(way_let_off(words).ok_or_else(|| {
+                let ways = WAYS.map(|way| way.name).join("\", \"");
+                format!("`# {said}` is not `# {LET_OFF}\"<way>\": <why>`, of \"{ways}\"")
+            })?);
         }
     }
-    if cases.is_empty() {
-        return Err(format!(
-            "it has no case under `{list}:`, each as `- ` two spaces in on a line of its own"
-        )
-        .into());
-    }
-    Ok(cases)
+    Ok(Case { code, let_off })
 }
 
 /// The way named in `"bound": <why>`, where it is one and a reason follows.
