@@ -4,8 +4,10 @@
 
 use std::collections::BTreeSet;
 use std::str::FromStr as _;
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
+use futures_util::stream::{self, StreamExt as _};
 use sqlx::postgres::{PgConnectOptions, PgTypeInfo};
 use sqlx::{Connection, Error, Executor, PgConnection, Postgres, Row as _, SqlStr, Type};
 use tokio::time::sleep;
@@ -129,32 +131,53 @@ pub(crate) async fn look_after(pool: Connections, keeps: usize, every: Duration)
     }
 }
 
-/// Goes over the idle connections, one at a time, until none of them is without a statement that can be prepared. Each is
-/// given back after its turn, so a call that finds no other waits for no more than that. A statement that failed is left
-/// for the next round, and so is what callers push out meanwhile: a turn prepares one at least or finds that it cannot,
-/// so as many passes as there are statements are enough. `said` is what the log has, by the connection.
+/// How many of so many idle connections are prepared at once: half of them, so that a caller finds another. By one at a
+/// time they took a minute and a half after a start, with the database 70 ms a trip away (decision 0268).
+pub(crate) fn at_once(idle: usize) -> usize {
+    idle.div_ceil(2).max(1)
+}
+
+/// Goes over the idle connections, `at_once` so many, until none of them is without a statement that can be prepared.
+/// Each is given back after its turn, so a call that finds no other waits for no more than that. A statement that failed
+/// is left for the next round, and so is what callers push out meanwhile: a turn prepares one at least or finds that it
+/// cannot, so as many passes as there are statements are enough. `said` is what the log has, by the connection.
 pub(crate) async fn round(pool: &Connections, keeps: usize, said: &mut BTreeSet<(i32, &'static str)>) {
-    let mut failed = BTreeSet::new();
+    let refused = Mutex::new(Refused { failed: BTreeSet::new(), said: std::mem::take(said) });
     for _ in 0..AT_REST.len() {
-        let mut more = false;
+        let idle = pool.idle();
         // The one idle longest comes first, and goes to the end.
-        for _ in 0..pool.idle() {
-            let Some(mut lent) = pool.take_idle() else { break };
-            match turn(lent.connection(), pool.pings_within(), keeps, &mut failed, said).await {
-                Ok(left) => {
-                    more |= left;
-                    lent.back().await;
-                }
-                Err(error) => {
-                    tracing::warn!(%error, "an idle connection to the database failed, and is closed");
-                    lent.close();
-                }
-            }
-        }
+        let turns = stream::iter(0..idle).map(|_| next_turn(pool, keeps, &refused));
+        let more = turns.buffer_unordered(at_once(idle)).fold(false, async |more, left| more || left).await;
         if !more {
-            return;
+            break;
         }
     }
+    *said = refused.into_inner().unwrap_or_else(PoisonError::into_inner).said;
+}
+
+/// A turn on the connection idle longest, if there is one, and whether something is left for another.
+async fn next_turn(pool: &Connections, keeps: usize, refused: &Mutex<Refused>) -> bool {
+    let Some(mut lent) = pool.take_idle() else { return false };
+    match turn(lent.connection(), pool.pings_within(), keeps, refused).await {
+        Ok(left) => {
+            lent.back().await;
+            left
+        }
+        Err(error) => {
+            tracing::warn!(%error, "an idle connection to the database failed, and is closed");
+            lent.close();
+            false
+        }
+    }
+}
+
+/// What could not be prepared, for all the turns of a round: none of them has it while it waits for the database.
+#[derive(Debug, Default)]
+pub(crate) struct Refused {
+    /// In this round, on any connection: no other turn begins with it.
+    pub(crate) failed: BTreeSet<&'static str>,
+    /// What the log has, by the connection.
+    pub(crate) said: BTreeSet<(i32, &'static str)>,
 }
 
 /// Prepares what `connection` is without, and says whether something is left for another turn: after `TRIPS`, or once it
@@ -163,10 +186,11 @@ pub(crate) async fn turn(
     connection: &mut PgConnection,
     within: Duration,
     keeps: usize,
-    failed: &mut BTreeSet<&'static str>,
-    said: &mut BTreeSet<(i32, &'static str)>,
+    refused: &Mutex<Refused>,
 ) -> Result<bool, Error> {
+    let refused = || refused.lock().unwrap_or_else(PoisonError::into_inner);
     let mut wanted = Vec::new();
+    let failed = refused().failed.clone();
     for (what, sql) in AT_REST.into_iter().filter(|(_, sql)| !failed.contains(sql)) {
         // Once one is missing the others are prepared without a look, which takes no trip either where they are there.
         if !wanted.is_empty() || !answered(within, is_there(connection, sql)).await? {
@@ -186,11 +210,12 @@ pub(crate) async fn turn(
             break;
         }
         let Some(error) = answered(within, prepare(connection, sql, &types_of(sql))).await? else {
-            said.remove(&(process, sql));
+            refused().said.remove(&(process, sql));
             continue;
         };
-        failed.insert(sql);
-        if said.insert((process, sql)) {
+        refused().failed.insert(sql);
+        let unsaid = refused().said.insert((process, sql));
+        if unsaid {
             tracing::warn!(what, %error, "an idle connection is without a statement it could not prepare");
         }
         if error.code().as_deref() == Some(LOCKED) {

@@ -1,10 +1,10 @@
-//! What an idle connection learns (`crate::prepared_at_rest`). That a deploy then prepares nothing, that this has one
-//! connection at a time and for how many trips, and that the program starts it, are held in
+//! What an idle connection learns (`crate::prepared_at_rest`). That a deploy then prepares nothing, that this has half
+//! of the idle connections at once and for how many trips, and that the program starts it, are held in
 //! `bins/control-plane/src/http/database_trips_writes_rested_tests.rs`.
 
 use std::collections::BTreeSet;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use sqlx::postgres::PgPoolOptions;
@@ -15,7 +15,9 @@ use weft_testkit::{heard_on_every_thread, traced_through};
 use crate::connections::Connections;
 use crate::pool::LOCK;
 use crate::prepared::{AHEAD, open};
-use crate::prepared_at_rest::{AT_REST, look_after, options, round, turn, waits_as_before, waits_less};
+use crate::prepared_at_rest::{
+    AT_REST, Refused, at_once, look_after, options, round, turn, waits_as_before, waits_less,
+};
 use crate::shares::Shares;
 use crate::tests::{empty, run};
 use crate::tests_idle_connections::{SOON, open_all, quiet};
@@ -86,6 +88,13 @@ fn connections_opened_after_the_first_round_have_the_statements_with_nobody_aski
         open_all(&stores).await;
         all_rested(&stores, stores.shares.all()).await;
     });
+}
+
+/// Decision 0268: of two or more that are idle one at least is left to a caller, and nine, which a control plane has when
+/// all but the one that listens are idle, have a turn each in the time of two.
+#[test]
+fn half_of_the_idle_connections_are_prepared_at_once() {
+    assert_eq!([0, 1, 2, 3, 4, 5, 9, 40].map(at_once), [1, 1, 1, 2, 2, 3, 5, 20]);
 }
 
 /// A call may be waiting for it, so what is prepared at rest is not prepared here.
@@ -184,12 +193,13 @@ fn a_locked_table_keeps_a_connection_from_callers_for_one_short_wait_a_turn() {
         let mut holds = admin.begin().await.unwrap();
         sqlx::query("LOCK TABLE jobs").execute(&mut *holds).await.unwrap();
 
-        let (mut failed, mut said) = (BTreeSet::new(), BTreeSet::new());
+        let mut refused = Mutex::new(Refused::default());
         let mut more = true;
         while more {
-            let (began, before) = (Instant::now(), failed.len());
-            more = turn(&mut connection, minute, keeps, &mut failed, &mut said).await.unwrap();
+            let (began, before) = (Instant::now(), refused.get_mut().unwrap().failed.len());
+            more = turn(&mut connection, minute, keeps, &refused).await.unwrap();
             assert!(began.elapsed() < minute / 3, "a turn waited as long as a call does");
+            let failed = &refused.get_mut().unwrap().failed;
             assert!(failed.len() <= before + 1, "a turn waited more than once: {failed:?}");
             assert_eq!(waits(&mut connection).await, "1min", "its callers wait for a lock as long as ever");
         }
@@ -210,8 +220,8 @@ fn a_locked_table_keeps_a_connection_from_callers_for_one_short_wait_a_turn() {
         assert_eq!(missing(&AT_REST, &prepared(&mut connection).await), of_jobs);
 
         holds.rollback().await.unwrap();
-        failed.clear();
-        while turn(&mut connection, minute, keeps, &mut failed, &mut said).await.unwrap() {}
+        refused.get_mut().unwrap().failed.clear();
+        while turn(&mut connection, minute, keeps, &refused).await.unwrap() {}
         assert_eq!(missing(&AT_REST, &prepared(&mut connection).await), [""; 0]);
     });
 }

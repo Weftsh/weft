@@ -29,6 +29,9 @@ use crate::state::{AppState, Postgres};
 /// The most trips the step makes on a connection before a caller can have it, the ping it gives it back with among them.
 const MOST_IN_A_ROW: usize = 10;
 
+/// The most connections the step has at once: half of the five of `shares`, rounded up, so that a caller finds another.
+const MOST_AT_ONCE: usize = 3;
+
 /// What tells the other control planes of a change.
 pub(super) const ANNOUNCED: &str = "SELECT pg_notify($1, $2)";
 
@@ -134,7 +137,7 @@ async fn the_first_deploy_after_a_start_makes_its_number_and_prepares_nothing() 
     let world = World::of(1).await;
     let relay = Relay::to(&world.database).await;
     let stores = rested(&relay, "").await;
-    assert_eq!(relay.most_out(), 1, "the most connections that were prepared at once");
+    assert_eq!(relay.most_out(), MOST_AT_ONCE, "the most connections that were prepared at once");
     assert!(relay.longest() <= MOST_IN_A_ROW, "{} trips in a row", relay.longest());
 
     let state = hosted(&stores);
