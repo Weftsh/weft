@@ -6,6 +6,17 @@ valid:
   - |
     #[test]
     fn answers() { std::thread::spawn(move || for stream in listener.incoming() { answer(stream); }); }
+  # A comment under the attribute takes nothing from it (#1761).
+  - |
+    #[cfg(test)]
+    // why
+    mod tests {
+        fn serve() { std::thread::spawn(move || for stream in listener.incoming() { answer(stream); }); }
+    }
+  - |
+    #[test]
+    /* why */
+    fn answers() { std::thread::spawn(move || for stream in listener.incoming() { answer(stream); }); }
 invalid:
   - 'fn listen(&self) { std::thread::spawn(move || { for stream in listener.incoming().flatten() { serve(&stream); } }); }'
   - 'fn follow(&self) { std::thread::spawn(move || loop { std::thread::sleep(EVERY); look(); }); }'

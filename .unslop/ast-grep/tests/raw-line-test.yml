@@ -14,6 +14,19 @@ valid:
             eprintln!("{id} reads as exited: the listing said {:?}", listed.get(&id));
         }
     }
+  # A comment under the attribute takes nothing from it (#1761).
+  - |
+    #[cfg(test)]
+    // why
+    mod tests {
+        fn shows() { eprintln!("{found:?}"); }
+    }
+  - |
+    fn processes() {
+        #[cfg(test)]
+        /* why */
+        if exited { eprintln!("{id} reads as exited"); }
+    }
 invalid:
   - 'fn f() { eprintln!("weft router: {host} not answered by {whom}{at}: {error}"); }'
   - 'fn f() { eprintln!("went back from release {version}: {why}"); }'

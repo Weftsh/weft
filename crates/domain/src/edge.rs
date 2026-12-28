@@ -50,8 +50,9 @@ pub struct EdgeRecord {
     /// When it was turned off: names point at their servers again from the next pass over them, and the address is
     /// given back once resolvers have let it go (`given_back_at`).
     pub ending: Option<Timestamp>,
-    /// When a pass over the team's names first finished that read the edge as it stands (`revision`) and none of them
-    /// belonging at the address (`has_names`): none that Weft publishes is there since. Forgotten as the edge changes.
+    /// When a pass over Weft's names first left none of them at the address, having read the edge as it stands
+    /// (`revision`) with none belonging there (`has_names`): none is there since. One whose change the DNS provider
+    /// refused is there still. Forgotten as the edge changes.
     pub names_left: Option<Timestamp>,
 }
 

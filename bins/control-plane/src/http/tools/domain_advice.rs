@@ -75,19 +75,31 @@ pub(super) fn advise(raw: &str, ours: OurDomains<'_>, published: bool) -> Result
             "The address your production answers at on Weft, which stays when production moves to another server. Add the domain to the project and weft domains list <project> prints this record with that address in it.",
         )
     };
+    let public = can_have_public_certificate(domain.as_str());
+    let (caa, https) = if public {
+        (
+            vec![
+                CaaHint { tag: "issue", value: "letsencrypt.org" },
+                CaaHint { tag: "issuewild", value: "letsencrypt.org" },
+            ],
+            "Weft issues certificates with Let's Encrypt over HTTP-01 once DNS points at the server. This tool never connects to your host.",
+        )
+    } else {
+        (
+            Vec::new(),
+            "No public authority issues certificates for this name: its ending is reserved for tests and local networks. Weft serves it over HTTP only. This tool never connects to your host.",
+        )
+    };
     Ok(DomainAdvice {
         domain: domain.as_str().to_owned(),
         zone: zone.clone(),
         apex,
-        can_have_public_certificate: can_have_public_certificate(domain.as_str()),
+        can_have_public_certificate: public,
         recommended: Recommended {
             dns: DnsHint { kind, name: name_in_zone(&domain).to_owned(), zone, value, note },
-            caa: vec![
-                CaaHint { tag: "issue", value: "letsencrypt.org" },
-                CaaHint { tag: "issuewild", value: "letsencrypt.org" },
-            ],
+            caa,
         },
-        https: "Weft issues certificates with Let's Encrypt over HTTP-01 once DNS points at the server. This tool never connects to your host.",
+        https,
         looked_up: false,
     })
 }

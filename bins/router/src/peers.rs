@@ -11,6 +11,7 @@ use weft_contracts::{CallServer, RoutingTable};
 use weft_domain::canonical;
 
 use crate::firewall::Loaded;
+use crate::signed_pass;
 use crate::state::RouterState;
 
 /// Another of the team's servers as one table has it: where it is, with the key its router proves itself with where that
@@ -53,11 +54,60 @@ pub(crate) fn forwards_here(state: &RouterState, id: &str) -> bool {
     state.table(forwards) || state.fresh_table(forwards)
 }
 
-/// The keys one of which must have signed what a server forwarding here says from `address`: none when only servers
-/// with no key forward from it, which are believed by it alone.
-pub(crate) fn forwarders_keys(state: &RouterState, address: IpAddr) -> Vec<String> {
-    let keys = state.table(|table| keys_at(table, address));
-    if keys.is_empty() { state.fresh_table(|table| keys_at(table, address)) } else { keys }
+/// What one table says of the server a PROXY header came from: whether it is listed, and with which key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Sender {
+    /// No forwarder is at its address: nothing it says is believed, signed or not.
+    Unlisted,
+    /// A forwarder with no key (an agent from before keys), believed by its address.
+    Keyless,
+    /// A forwarder believed only for what one of these keys signed.
+    Keyed(Vec<String>),
+}
+
+impl Sender {
+    /// The server at `address`, as `table` has it.
+    pub(crate) fn of(table: &RoutingTable, address: IpAddr) -> Self {
+        if !lists(table, address) {
+            return Self::Unlisted;
+        }
+        let keys = keys_at(table, address);
+        if keys.is_empty() { Self::Keyless } else { Self::Keyed(keys) }
+    }
+
+    /// The server at `address` as the newest table has it. Only one listed with a key is taken from a table that a
+    /// change another caller is reading may replace: that change may add any other, or its key, so it is waited for,
+    /// and the whole answer is that one table's (`specs/tla/TableLooks.tla`).
+    pub(crate) fn now(state: &RouterState, address: IpAddr) -> Self {
+        match state.table(|table| Self::of(table, address)) {
+            keyed @ Self::Keyed(_) => keyed,
+            Self::Unlisted | Self::Keyless => state.fresh_table(|table| Self::of(table, address)),
+        }
+    }
+}
+
+/// Whether one of `keys` signed the PROXY `header` for this router, at `second` by its clock, or why the last did not.
+pub(crate) fn signed_by_one_of(
+    state: &RouterState,
+    header: &[u8],
+    keys: &[String],
+    second: u64,
+) -> Result<(), String> {
+    let own = state.forwarder.hop().ok_or("signed for a key this router does not hold")?.public_key();
+    let mut checked = Err("no key to check it with".to_owned());
+    for from in keys {
+        let by = signed_pass::check(header, from, &own, second);
+        checked = by.map_err(|why| format!("{why:?}").to_lowercase());
+        if checked.is_ok() {
+            break;
+        }
+    }
+    checked
+}
+
+/// Whether `table` lists the server at `address` as one that forwards visitors here.
+pub(crate) fn lists(table: &RoutingTable, address: IpAddr) -> bool {
+    table.forwarders.contains(&address.to_canonical())
 }
 
 /// The forwarders this router believes about a visitor by their address alone: those its table lists no key for.

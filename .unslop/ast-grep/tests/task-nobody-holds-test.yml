@@ -9,6 +9,13 @@ valid:
     mod tests {
         fn serve(app: Router) { tokio::spawn(async move { axum::serve(listener, app).await }); }
     }
+  # A comment under the attribute takes nothing from it (#1761).
+  - |
+    #[cfg(test)]
+    // why
+    mod tests {
+        fn serve(app: Router) { tokio::spawn(async move { axum::serve(listener, app).await }); }
+    }
 invalid:
   # The two there were, as they were (`crates/adapters/nameserver/src/serve.rs`, `crates/adapters/postgres/src/changes.rs`).
   - |

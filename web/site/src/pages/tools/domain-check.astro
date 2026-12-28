@@ -41,9 +41,12 @@ import { NO_CARD, PAGES } from "../../content";
     <article class="dc-card" id="dc-card" hidden aria-labelledby="dc-card-title">
       <h2 id="dc-card-title">Recommended records</h2>
       <p class="dc-summary" id="dc-summary"></p>
+      <p class="dc-no-https" id="dc-no-https" hidden></p>
       <dl class="dc-dns" id="dc-dns"></dl>
-      <h3>CAA for Let's Encrypt</h3>
-      <ul id="dc-caa"></ul>
+      <div id="dc-caa-part">
+        <h3>CAA for Let's Encrypt</h3>
+        <ul id="dc-caa"></ul>
+      </div>
       <p class="dc-https" id="dc-https"></p>
       <button type="button" class="button-quiet" id="dc-copy">
         Copy shareable summary
@@ -118,6 +121,11 @@ import { NO_CARD, PAGES } from "../../content";
   .dc-summary {
     margin-top: 8px;
     color: var(--muted);
+  }
+  .dc-no-https {
+    margin-top: 8px;
+    color: var(--clay-ink);
+    overflow-wrap: anywhere;
   }
   .dc-dns {
     margin: 16px 0 0;

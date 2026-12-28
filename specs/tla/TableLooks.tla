@@ -18,6 +18,11 @@
 (* means to be turned away (`closed`) differ:                              *)
 (* - "header": a connection that starts with a PROXY header, closed unless *)
 (*   its sender is an edge server (`passes_here` in edge.rs, decision 0086)*)
+(*   and, where the table lists that server's key, signed it. It comes in  *)
+(*   two steps: at its first byte a sender the table does not list is      *)
+(*   closed; the look that decides is made once the whole of it is there,  *)
+(*   and takes from one table both whether the sender is listed and        *)
+(*   whether with a key (`vouched` in edge.rs, decision 0167)              *)
 (* - "crossed": a call another server's router brought, 403 unless that    *)
 (*   server runs the calling app (`answer` in calls.rs, decision 0167)     *)
 (* - "call": an app's call, refused unless a network holds both apps       *)
@@ -49,6 +54,8 @@
 (* look itself waits, whoever asks. "trusts": whoever comes is let in when *)
 (* the first look could not be sure. "gone": as "again", but a second look *)
 (* that finds the project gone lets in whoever comes, as no rule is left.  *)
+(* "apart": as "again", but a whole header is asked only for the key its   *)
+(* sender is listed with: that it is listed was the first byte's table's.  *)
 (***************************************************************************)
 EXTENDS Naturals
 
@@ -64,7 +71,7 @@ Asks == Listed \cup {"request"}
 \* "header" and "person" do, so one of each is tried, and all in Once.
 Tried == Once \cup {"header", "forwarded", "person", "request"}
 
-ASSUME Mode \in {"again", "waits", "trusts", "gone"} /\ Once \subseteq Listed /\ Writes \in Nat
+ASSUME Mode \in {"again", "waits", "trusts", "gone", "apart"} /\ Once \subseteq Listed /\ Writes \in Nat
 
 VARIABLES
     file,       \* the table in place: which one it is, and whether it lists who asks
@@ -72,140 +79,182 @@ VARIABLES
     lock,       \* who reads a change now
     look,       \* where each caller's look is, what it noted and which table it has
     asks,       \* what came here
+    signed,     \* whether the header that came is signed with its sender's key
+    part,       \* how much of a header there is: its "first" byte, that one looked up ("held"), or the "whole" of it
     second,     \* whether its look is the second one
     end,        \* what became of it
     always,     \* whether every table in place since it came lists who asks
-    ever,       \* whether the table kept as it came, one just read to be kept, or one in place since lists who asks
+    ever,       \* whether the table kept as it came, one just read to be kept, or one in place since lists who asks;
+                \* for a header, since the whole of it was there
+    keyless,    \* whether a table in place since it came, or since the whole of a header did, lists who asks with no key
     changed     \* whether the table kept as it came was not the one in place, or one was written since
 
-vars == <<file, kept, lock, look, asks, second, end, always, ever, changed>>
+came == <<asks, signed>>
+seen == <<always, ever, keyless, changed>>
+vars == <<file, kept, lock, look, came, part, second, end, seen>>
 
 Callers == {"it", "other"}
-Tables == [n: 0..Writes, lists: BOOLEAN, gone: BOOLEAN]
+Tables == [n: 0..Writes, lists: BOOLEAN, keyed: BOOLEAN, gone: BOOLEAN]
+\* A look keeps the table it has, and what it noted, only while a later step reads them: `None` and `At` are the rest.
+None == [n |-> 0, lists |-> FALSE, keyed |-> FALSE, gone |-> FALSE]
+At(place) == [at |-> place, noted |-> 0, has |-> None]
 Places == {"away", "note", "compare", "try", "blocked", "under", "read", "keep"}
 
 TypeOK ==
     /\ file \in Tables /\ kept \in Tables
     /\ lock \in Callers \cup {"free"}
     /\ look \in [Callers -> [at: Places, noted: 0..Writes, has: Tables]]
-    /\ asks \in Asks
-    /\ second \in BOOLEAN /\ always \in BOOLEAN /\ ever \in BOOLEAN /\ changed \in BOOLEAN
+    /\ asks \in Asks /\ signed \in BOOLEAN /\ part \in {"first", "held", "whole"}
+    /\ second \in BOOLEAN /\ always \in BOOLEAN /\ ever \in BOOLEAN /\ keyless \in BOOLEAN /\ changed \in BOOLEAN
     /\ end \in {"none", "in", "closed", "answered"}
 
 Init ==
-    /\ file \in [n: {0}, lists: BOOLEAN, gone: {FALSE}] /\ kept = file
+    /\ asks \in Tried /\ signed \in (IF asks = "header" THEN BOOLEAN ELSE {FALSE})
+    /\ file \in [n: {0}, lists: BOOLEAN, keyed: IF asks = "header" THEN BOOLEAN ELSE {FALSE}, gone: {FALSE}]
+    /\ kept = file
     /\ lock = "free"
-    /\ look = [c \in Callers |-> [at |-> "away", noted |-> 0, has |-> file]]
-    /\ asks \in Tried
-    /\ second = FALSE /\ end = "none"
-    /\ always = FALSE /\ ever = FALSE /\ changed = FALSE
+    /\ look = [c \in Callers |-> At("away")]
+    /\ part = "first" /\ second = FALSE /\ end = "none"
+    /\ always = FALSE /\ ever = FALSE /\ keyless = FALSE /\ changed = FALSE
 
 Here == look["it"].at # "away"
+Came == Here \/ part = "held"
 
-\* The agent puts the next table in place, whole.
+\* Whether `table` alone has who asks let in.
+Welcomes(table) == table.lists /\ (table.keyed => signed)
+
+\* The agent puts the next table in place, whole. Nothing here goes on after the end, which nothing after it changes.
 Write ==
-    /\ file.n < Writes
-    /\ \E lists, gone \in BOOLEAN :
+    /\ file.n < Writes /\ end = "none"
+    /\ \E lists, keyed, gone \in BOOLEAN :
+        /\ keyed => asks = "header"
         /\ gone => asks \in Gated /\ ~lists
-        /\ file' = [n |-> file.n + 1, lists |-> lists, gone |-> gone]
-        /\ always' = (always /\ lists)
+        /\ file' = [n |-> file.n + 1, lists |-> lists, keyed |-> keyed, gone |-> gone]
+        /\ always' = (always /\ Welcomes(file'))
         /\ ever' = (ever \/ (Here /\ lists))
-        /\ changed' = (changed \/ Here)
-    /\ UNCHANGED <<kept, lock, look, asks, second, end>>
+        /\ keyless' = (keyless \/ (Here /\ lists /\ ~keyed))
+        /\ changed' = (changed \/ Came)
+    /\ UNCHANGED <<kept, lock, look, came, part, second, end>>
 
-\* A connection, a call or a request comes, and is looked up.
-Comes ==
-    /\ end = "none" /\ ~Here
+\* The tables from before now that a look may still go by.
+Before == {kept} \cup (IF look["other"].at = "keep" THEN {look["other"].has} ELSE {})
+
+\* A look begins, and with it what is remembered of the tables it may see.
+Begins ==
     /\ look' = [look EXCEPT !["it"].at = "note"]
-    /\ always' = file.lists
-    /\ ever' = (file.lists \/ kept.lists \/ (look["other"].at = "keep" /\ look["other"].has.lists))
+    /\ ever' = \E table \in Before \cup {file} : table.lists
+    /\ keyless' = (file.lists /\ ~file.keyed)
+    /\ UNCHANGED <<file, kept, lock, came, second, end>>
+
+\* A connection, a call or a request comes, and is looked up. A header with no signature is not welcome yet where a table
+\* from before now lists its sender with a key: that table is gone by.
+Comes ==
+    /\ end = "none" /\ ~Here /\ part = "first"
+    /\ always' = (Welcomes(file) /\ \A table \in Before : table.lists => Welcomes(table))
     /\ changed' = (file.n # kept.n)
-    /\ UNCHANGED <<file, kept, lock, asks, second, end>>
+    /\ Begins /\ UNCHANGED part
+
+\* The rest of the header is there: a connection that never sends it is closed after ten seconds (`HELLO_WITHIN`).
+Whole ==
+    /\ part = "held" /\ part' = "whole"
+    /\ Begins /\ UNCHANGED <<always, changed>>
 
 \* Any other caller looks, as every request does, again and again.
 OtherLooks ==
-    /\ look["other"].at = "away"
+    /\ look["other"].at = "away" /\ end = "none"
     /\ look' = [look EXCEPT !["other"].at = "note"]
-    /\ UNCHANGED <<file, kept, lock, asks, second, end, always, ever, changed>>
+    /\ UNCHANGED <<file, kept, lock, came, part, second, end, seen>>
 
 Note(c) ==
     /\ look[c].at = "note"
     /\ look' = [look EXCEPT ![c].noted = file.n, ![c].at = "compare"]
-    /\ UNCHANGED <<file, kept, lock, asks, second, end, always, ever, changed>>
+    /\ UNCHANGED <<file, kept, lock, came, part, second, end, seen>>
 
 \* The look of `c` ends with `table`. `sure`: not one kept from before a change that another caller is reading.
 Ends(c, table, sure) ==
-    LET looksAgain == Mode \in {"again", "gone"} /\ asks \in Listed \ (Once \cup {"forwarded"}) /\ ~second /\ ~table.lists IN
+    LET found == IF part = "whole" THEN table.keyed /\ (table.lists \/ Mode = "apart") ELSE table.lists
+        looksAgain == Mode \in {"again", "gone", "apart"} /\ asks \in Listed \ (Once \cup {"forwarded"}) /\ ~second /\ ~found
+        letsIn == CASE part # "whole" -> table.lists
+                    [] Mode = "apart" -> table.keyed => signed
+                    [] OTHER -> table.lists /\ (table.keyed => signed)
+        in == letsIn \/ (Mode = "trusts" /\ ~sure) \/ (Mode = "gone" /\ table.gone)
+    IN
     IF c = "other"
-    THEN look' = [look EXCEPT ![c].at = "away", ![c].has = table] /\ UNCHANGED <<second, end>>
+    THEN look' = [look EXCEPT ![c] = At("away")] /\ UNCHANGED <<part, second, end>>
     ELSE IF looksAgain
-    THEN look' = [look EXCEPT ![c].at = "note", ![c].has = table] /\ second' = TRUE /\ UNCHANGED end
-    ELSE /\ look' = [look EXCEPT ![c].at = "away", ![c].has = table]
+    THEN look' = [look EXCEPT ![c] = At("note")] /\ second' = TRUE /\ UNCHANGED <<part, end>>
+    ELSE IF asks = "header" /\ part = "first" /\ in
+    THEN look' = [look EXCEPT ![c] = At("away")] /\ part' = "held" /\ second' = FALSE /\ UNCHANGED end
+    ELSE /\ look' = [look EXCEPT ![c] = At("away")]
          /\ end' = CASE asks = "request" -> "answered"
-                     [] table.lists \/ (Mode = "trusts" /\ ~sure) \/ (Mode = "gone" /\ table.gone) -> "in"
+                     [] in -> "in"
                      [] OTHER -> "closed"
-         /\ UNCHANGED second
+         /\ UNCHANGED <<part, second>>
 
 Compare(c) ==
     /\ look[c].at = "compare"
     /\ IF look[c].noted = kept.n
        THEN Ends(c, kept, TRUE)
-       ELSE look' = [look EXCEPT ![c].at = "try", ![c].has = kept] /\ UNCHANGED <<second, end>>
-    /\ UNCHANGED <<file, kept, lock, asks, always, ever, changed>>
+       ELSE look' = [look EXCEPT ![c].at = "try", ![c].has = IF c = "it" THEN kept ELSE None] /\ UNCHANGED <<part, second, end>>
+    /\ UNCHANGED <<file, kept, lock, came, seen>>
 
 Waits(c) ==
-    c = "it" /\ (second \/ Mode = "waits" \/ (Mode \in {"again", "gone"} /\ asks = "forwarded" /\ asks \notin Once))
+    c = "it" /\ (second \/ Mode = "waits" \/ (Mode \in {"again", "gone", "apart"} /\ asks = "forwarded" /\ asks \notin Once))
 
 Try(c) ==
     /\ look[c].at = "try"
     /\ IF lock = "free"
-       THEN lock' = c /\ look' = [look EXCEPT ![c].at = "under"] /\ UNCHANGED <<second, end>>
+       THEN lock' = c /\ look' = [look EXCEPT ![c].at = "under", ![c].has = None] /\ UNCHANGED <<part, second, end>>
        ELSE /\ UNCHANGED lock
             /\ IF Waits(c)
-               THEN look' = [look EXCEPT ![c].at = "blocked"] /\ UNCHANGED <<second, end>>
+               THEN look' = [look EXCEPT ![c].at = "blocked", ![c].has = None] /\ UNCHANGED <<part, second, end>>
                ELSE Ends(c, look[c].has, FALSE)
-    /\ UNCHANGED <<file, kept, asks, always, ever, changed>>
+    /\ UNCHANGED <<file, kept, came, seen>>
 
 Unblocked(c) ==
-    /\ look[c].at = "blocked" /\ lock = "free"
-    /\ lock' = c /\ look' = [look EXCEPT ![c].at = "under"]
-    /\ UNCHANGED <<file, kept, asks, second, end, always, ever, changed>>
+    /\ end = "none" /\ look[c].at = "blocked" /\ lock = "free"
+    /\ lock' = c /\ look' = [look EXCEPT ![c].at = "under", ![c].has = None]
+    /\ UNCHANGED <<file, kept, came, part, second, end, seen>>
 
 \* Another caller may have read this change while this one looked.
 Under(c) ==
     /\ look[c].at = "under"
     /\ IF look[c].noted = kept.n
        THEN lock' = "free" /\ Ends(c, kept, TRUE)
-       ELSE look' = [look EXCEPT ![c].at = "read"] /\ UNCHANGED <<lock, second, end>>
-    /\ UNCHANGED <<file, kept, asks, always, ever, changed>>
+       ELSE look' = [look EXCEPT ![c].at = "read"] /\ UNCHANGED <<lock, part, second, end>>
+    /\ UNCHANGED <<file, kept, came, seen>>
 
 Read(c) ==
     /\ look[c].at = "read"
     /\ look' = [look EXCEPT ![c].at = "keep", ![c].has = file]
-    /\ UNCHANGED <<file, kept, lock, asks, second, end, always, ever, changed>>
+    /\ UNCHANGED <<file, kept, lock, came, part, second, end, seen>>
 
 Keep(c) ==
     /\ look[c].at = "keep"
     /\ kept' = [look[c].has EXCEPT !.n = look[c].noted]
     /\ lock' = "free"
     /\ Ends(c, look[c].has, TRUE)
-    /\ UNCHANGED <<file, asks, always, ever, changed>>
+    /\ UNCHANGED <<file, came, seen>>
 
-Step(c) == Note(c) \/ Compare(c) \/ Try(c) \/ Unblocked(c) \/ Under(c) \/ Read(c) \/ Keep(c)
+Step(c) == end = "none" /\ (Note(c) \/ Compare(c) \/ Try(c) \/ Unblocked(c) \/ Under(c) \/ Read(c) \/ Keep(c))
 
-Next == Write \/ Comes \/ OtherLooks \/ \E c \in Callers : Step(c)
+Next == Write \/ Comes \/ Whole \/ OtherLooks \/ \E c \in Callers : Step(c)
 
 \* Whoever waits for the lock gets it in the end, however often others take it before.
 Spec ==
     /\ Init /\ [][Next]_vars
-    /\ WF_vars(Comes)
+    /\ WF_vars(Comes) /\ WF_vars(Whole)
     /\ \A c \in Callers : WF_vars(Step(c)) /\ SF_vars(Unblocked(c))
 
-\* Nobody is turned away whom every table lists from the moment they came.
+\* Nobody is turned away whom every table lists from the moment they came: for a header with no signature, with no key.
 ListedNeverClosed == end = "closed" => ~always
 
 \* Nobody is let in whom neither the table this router had as they came nor any newer one lists.
 StrangersClosed == end = "in" => ever
+
+\* A header with no signature is let in only by a table that lists its sender with no key, and never by one that a change
+\* had replaced before the whole header was there.
+UnsignedOnlyWithoutAKey == end = "in" /\ asks = "header" /\ ~signed => keyless
 
 \* A request for a route the table has is looked up without waiting for a change being read.
 RequestsNeverWait == asks = "request" => look["it"].at # "blocked"

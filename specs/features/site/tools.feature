@@ -175,6 +175,25 @@ Feature: weft.sh tools: what each works out, for a person on its page and for an
     And every visible button uses Weft's button styles, not the browser default
     And the page fits without scrolling sideways
 
+  Scenario: The domain checker says when a name can't be served over HTTPS
+    When a visitor opens the domain checker with "www.shop.example" on a desktop
+    Then the domain card says "www.shop.example can't be served over HTTPS." above its DNS record, and why at its end
+    And the domain card says nothing of CAA records
+    And the domain summary they copy says so too, with no CAA line
+    And the page fits without scrolling sideways
+    When they open the same domain checker URL on a phone
+    Then the domain card says "www.shop.example can't be served over HTTPS." above its DNS record, and why at its end
+    And the domain card says nothing of CAA records
+    And the page fits without scrolling sideways
+
+  Scenario: The domain checker's warning goes with the name it is for
+    When a visitor opens the domain checker with "www.shop.example" on a desktop
+    And they check "www.acme.io" on the same page
+    Then the domain card warns of nothing and lists the CAA records for Let's Encrypt
+    When they check "www.shop.example" on the same page
+    Then the domain card says "www.shop.example can't be served over HTTPS." above its DNS record, and why at its end
+    And the domain card says nothing of CAA records
+
   Scenario: The Next.js Dockerfile API emits a standalone Dockerfile
     When an agent posts JSON to "/api/tools/nextjs-dockerfile" with body:
       """

@@ -5,6 +5,46 @@ its own section, and no other change writes here: [decision 0110](docs/decisions
 
 ## Unreleased
 
+## 0.1.30 (2026-12-28)
+
+### Servers
+
+- **Connecting another cloud account looks first at what may still be made in the one before.** While a server your
+  provider never answered about may still be made there, the change is refused for up to ten minutes. An edge address
+  it never answered about is named to your team, as one that may still be billed there (#1724).
+- `weft activity` always says when Weft gave up on a server that never called in, and why, before that server is
+  destroyed, also when something went wrong as Weft wrote it down (#1717).
+
+### Apps
+
+- A promote and a rollback from the dashboard are answered sooner, in under half a second also where the database is
+  far away (#1713).
+- An app whose record cannot be read, as while Weft is being updated, no longer holds up the other projects' deploys
+  while it moves to another server or while its team has no plan (#1686).
+- Move from Vercel copies every domain of a project, up to the 100 a project may have, and names each one it leaves
+  out. Before, it read only the first page of Vercel's list (#1732).
+
+### Webhooks
+
+- The line on a webhook that left an event out tells you to check that your receiver did not miss it, on the Webhooks
+  tab and in `weft webhooks`, instead of sending you to its deliveries for a reason that may be gone (#1711).
+
+### Billing
+
+- The activity log always says when your team's plan went on or lapsed, or its last payment failed, also when something
+  goes wrong just as it is saved (#1720).
+
+### Made ready, not to be used yet
+
+- For when an app's memory can be set: a deploy that needs more than the servers Weft makes in your cloud account have
+  says so, with their size and what helps (#1722).
+
+### Known
+
+- When the address of an edge server may still be billed at DigitalOcean, the alert gives a name that DigitalOcean's
+  console does not show: look there for a Reserved IP that no server uses:
+  <https://github.com/Weftsh/weft/issues/1744>.
+
 ## 0.1.29 (2026-12-28)
 
 ### Servers
