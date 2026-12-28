@@ -1,6 +1,6 @@
 //! A project's settings as `weft projects get`, `create` and `update` print them under its name.
 
-use weft_contracts::{AppMemoryView, MemoryView, ProjectView};
+use weft_contracts::{AppMemoryView, MemoryView, ProjectView, StopState, StoppedView};
 use weft_domain::BuildSetting;
 
 pub(crate) fn details(project: &ProjectView) -> String {
@@ -26,7 +26,20 @@ pub(crate) fn details(project: &ProjectView) -> String {
     if let Some(down) = &project.taken_down {
         lines.push_str(&format!("\n  {} was {}", project.name, down.said));
     }
+    if let Some(stopped) = &project.stopped {
+        lines.push_str(&format!("\n  {}{}", stopped.said, how_to_start(project, stopped)));
+    }
     lines
+}
+
+/// Said once nothing of it runs, where no deploy is to start it and its team may (decision 1829).
+fn how_to_start(project: &ProjectView, stopped: &StoppedView) -> String {
+    let ended = stopped.state == StopState::Stopped && stopped.starts_with.is_none();
+    if ended && project.taken_down.is_none() {
+        format!(". Start it: weft projects start {}", project.name)
+    } else {
+        String::new()
+    }
 }
 
 /// The project's own build settings (decision 0098): one line for each when it sets any, else one saying the build

@@ -7,12 +7,12 @@ use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Extension, State};
 use weft_application::{LedBy, MovesLed, Said, ServedError, SpreadsServed};
-use weft_contracts::{AppView, AppsReport, ErrorCode, StatesView};
+use weft_contracts::{AppView, AppsReport, EndedProject, ErrorCode, StatesView};
 use weft_domain::{
     Awake, OurDomains, Project, ProjectId, ServerApp, ServerApps, ServerId, ServerRecord, Standing, TeamId,
     Timestamp, failover, most_awake,
 };
-use weft_ports::{AppStateStore, AppStateStoreError, Clock, ServerStore};
+use weft_ports::{AppStateStore, AppStateStoreError, Clock, ProjectStore, ServerStore};
 
 use super::agent_caller::AgentCaller;
 use super::failure::Failure;
@@ -32,7 +32,8 @@ impl From<AppStateStoreError> for Failure {
 /// project that is not its team's (decision 0041), of a revision that is not one of the project's deployments, or in
 /// a state that is not one, is left out; the answer counts those kept. A spread starting on the server serves once
 /// its word says that the production's current revision runs there and that it lacks no certificate the home has, and a
-/// move onto it is led once its word says that it has the last certificate that was lacking.
+/// move onto it is led once its word says that it has the last certificate that was lacking. A stopped project waits for
+/// the server no more once its word names that very stop (decision 1829).
 pub(super) async fn record<S: Stores>(
     State(state): State<AppState<S>>,
     Extension(agent): Extension<AgentCaller>,
@@ -59,6 +60,7 @@ pub(super) async fn record<S: Stores>(
     let kept = apps.len();
     let said = ServerApps { server, at: state.clock.now(), apps, tls: report.tls };
     state.app_states.record(&agent.team, said.clone()).await?;
+    end_stops(&state, &said.server, &ours, &report.stopped).await?;
     // A spread that serves is one that the names and the app's other routers send to: every server of the team reads its
     // table again.
     if serve_spreads(&state, &agent.team, &said, report.answers_sent_on_challenges, &ours).await? {
@@ -68,6 +70,30 @@ pub(super) async fn record<S: Stores>(
         state.changes.announce(Some(&agent.team)).await;
     }
     Ok(Json(serde_json::json!({ "kept": kept })))
+}
+
+/// Takes `server` out of what each stopped one of its team's `projects` waits for, where its word says that nothing of it
+/// has run there since that stop: a number of another stop is of an earlier word (`specs/tla/ProjectStop.tla`, `OwnWord`).
+/// Where it says nothing new, that asks the database nothing.
+async fn end_stops<S: Stores>(
+    state: &AppState<S>,
+    server: &ServerId,
+    projects: &[Project],
+    ended: &[EndedProject],
+) -> Result<(), Failure> {
+    for project in projects {
+        let Some(stop) = project.stopped.as_ref().filter(|stop| stop.waits.contains(server)) else {
+            continue;
+        };
+        if ended.iter().any(|word| *word.project == *project.id.as_str() && word.number == stop.number) {
+            state
+                .projects
+                .ended_on(&project.id, server, stop.number)
+                .await
+                .map_err(super::agent::unavailable)?;
+        }
+    }
+    Ok(())
 }
 
 /// Makes each spread starting on the server that `said` this serve once it may (decision 0178), and says whether any
