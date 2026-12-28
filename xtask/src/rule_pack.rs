@@ -115,6 +115,7 @@ fn mended(rule: &str, found: impl Fn(&str, &[String]) -> Result<Vec<String>>) ->
 /// `rule` without the entries of its `ignores` that stand under an issue, and those entries. A comment above one
 /// (`# #1390`) is of every entry up to the next comment above one, and a comment at the end of a line of the entries that
 /// begin on that line. Each is put as `""`, which leaves no file out, so that the rest stays as it is written.
+/// ast-grep takes `glob: <path>` for an entry too: under an issue that is refused, as no file could be named from it.
 fn without_listed(rule: &str) -> Result<(String, Vec<String>)> {
     let read = yaml::read(rule)?;
     let (mut whole, mut listed, mut from) = (String::new(), Vec::new(), 0);
@@ -125,13 +126,15 @@ fn without_listed(rule: &str) -> Result<(String, Vec<String>)> {
             above = entry.above.iter().any(|words| names_an_issue(words));
         }
         let beside = entry.beside.as_deref().is_some_and(names_an_issue);
-        if let Some(file) = entry.text().filter(|_| above || beside) {
-            listed.push(file.to_owned());
-            let before = rule.get(from..entry.bytes.start);
-            whole.push_str(before.ok_or_else(|| format!("line {}: an entry out of its place", entry.line))?);
-            whole.push_str("\"\"");
-            from = entry.bytes.end;
+        if !(above || beside) {
+            continue;
         }
+        let no_path = || format!("line {}: write an entry under an issue as a path", entry.line);
+        listed.push(entry.text().ok_or_else(no_path)?.to_owned());
+        let before = rule.get(from..entry.bytes.start);
+        whole.push_str(before.ok_or_else(|| format!("line {}: an entry out of its place", entry.line))?);
+        whole.push_str("\"\"");
+        from = entry.bytes.end;
     }
     whole.push_str(rule.get(from..).unwrap_or_default());
     Ok((whole, listed))
