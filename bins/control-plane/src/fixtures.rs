@@ -8,7 +8,7 @@ use weft_domain::kept::KeptObject;
 use weft_domain::{
     AccessPolicy, BucketPlace, Project, ProjectId, ProjectSlug, RepoRef, RevisionId, TeamId, Timestamp,
 };
-use weft_ports::ObjectStore;
+use weft_ports::{ObjectStore, ProjectStore};
 
 use crate::state::{AppState, InMemory};
 
@@ -37,6 +37,13 @@ pub(crate) fn project(name: &str) -> Project {
         build: Default::default(),
         created_at: Timestamp::from_millis(0),
     }
+}
+
+/// `project` stopped by its team, as one that was made stopped: no port writes a stop yet (#1832).
+pub(crate) async fn stop(state: &AppState<InMemory>, project: &Project) {
+    let running = state.projects.forget_project(&project.team, &project.name).unwrap();
+    let stopped = weft_testkit::stopped_project().stopped;
+    state.projects.create(Project { stopped, ..running }).await.unwrap();
 }
 
 /// `team`'s bucket, connected and in memory: `state` opens its buckets from `buckets`.

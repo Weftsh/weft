@@ -201,7 +201,7 @@ fn a_day_taken_just_before_midnight_is_not_said_after_it() {
 }
 
 #[test]
-fn counts_what_is_in_production_private_worker_only_and_frozen_and_not_what_is_taken_down() {
+fn counts_what_is_in_production_private_worker_only_and_frozen_and_not_what_is_stopped_or_taken_down() {
     let world = World::default();
     world.calls("team_a", "srv_1", NOON);
     world.project("team_a", "shop", true, |_| {});
@@ -209,6 +209,10 @@ fn counts_what_is_in_production_private_worker_only_and_frozen_and_not_what_is_t
     world.project("team_a", "worker", true, |p| p.worker_only = true);
     world.project("team_a", "new", false, |_| {});
     world.project("team_b", "theirs", true, |_| {});
+    let stopped = weft_testkit::stopped_project().stopped;
+    world.project("team_a", "halted", true, |p| p.stopped = stopped.clone());
+    world.project("team_c", "alone", true, |p| p.stopped = stopped.clone());
+    world.calls("team_c", "srv_3", NOON);
     let bad = world.project("team_a", "bad", true, |_| {});
     let takedown = Takedown {
         project: bad,
@@ -218,6 +222,7 @@ fn counts_what_is_in_production_private_worker_only_and_frozen_and_not_what_is_t
     };
     block_on(world.reports.take_down(&takedown)).unwrap();
     assert_eq!(world.at(NOON, "team_a"), has(3, 1, false));
+    assert_eq!(world.at(NOON, "team_c"), Ok(None), "all it has is stopped");
 }
 
 /// What a project deployed before only grows, so only what its alias serves is asked for: a build that is ready counts

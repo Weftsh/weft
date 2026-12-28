@@ -1,8 +1,8 @@
 //! The moves no agent takes through (decision 0071, `specs/tla/UnroutedMoves.tla`). An agent sees a move by the routes
-//! its table names, and says each step as it reaches it. An app with no deployment that worked, or one the operator
-//! took down, is in no table: neither server sees its move, so each waited out its deadline, which stopped the drain it
-//! was part of, and the next drain began with the same app. Nothing of such an app runs anywhere, so there is nothing to
-//! stage, stop or start: the moves loop takes its move to the end itself.
+//! its table names, and says each step as it reaches it. An app with no deployment that worked, one the operator took
+//! down, or one its team stopped, is in no table: neither server sees its move, so each waited out its deadline, which
+//! stopped the drain it was part of, and the next drain began with the same app. Nothing of such an app runs anywhere,
+//! so there is nothing to stage, stop or start: the moves loop takes its move to the end itself.
 //!
 //! And a move whose target never says it runs the app, as when the app crashes at every start, goes on once it has
 //! waited `START_DEADLINE`: the app is placed there already, and both servers would otherwise take no other move.
@@ -18,7 +18,7 @@ use weft_ports::{
 };
 
 use crate::deployments::routed_if_known;
-use crate::moving::{MoveError, Moving, moved};
+use crate::moving::{MoveError, Moving, in_words, moved};
 use crate::only_builds::{InBucket, KeptBuilds, all_held};
 
 /// What says whether anything of an app is routed, and whether its builds are kept anywhere but where they were made.
@@ -27,16 +27,20 @@ pub struct Unrouted<'a, R: ?Sized, B: ?Sized> {
     pub deployments: &'a R,
     pub abuse: &'a B,
     pub bucket: &'a dyn KeptBuilds,
+    /// The projects their teams stopped, as of an earlier look: each is asked about again at its move's turn, and one
+    /// stopped since is found by the next look.
+    pub stopped: &'a BTreeSet<ProjectId>,
 }
 
-/// Those of `moves`, whichever teams they are of, whose app nothing routes or is taken down, as of one look at them all:
-/// two questions, however many there are, and none for none. It may name one that is routed after all, as `routed` holds
-/// each branch's newest deployment and production may serve another, and never misses one that is not. So whoever acts on
-/// a move it names asks again of that app first (`CarriesOnlyTheUnrouted`).
+/// Those of `moves`, whichever teams they are of, whose app nothing routes, is taken down or is one of `stopped`, as of
+/// one look at them all: two questions, however many there are, and none for none. It may name one that is routed after
+/// all, as `routed` holds each branch's newest deployment and production may serve another, and never misses one that
+/// is not. So whoever acts on a move it names asks again of that app first (`CarriesOnlyTheUnrouted`).
 pub async fn unrouted_of<'m, R, B>(
     moves: &'m [Move],
     deployments: &R,
     abuse: &B,
+    stopped: &BTreeSet<ProjectId>,
 ) -> Result<Vec<&'m Move>, MoveError>
 where
     R: DeploymentStore + ?Sized,
@@ -56,7 +60,8 @@ where
         let of = routed.get(&m.project);
         of.is_some_and(|of| !routed_as(m.environment, of.production.as_ref(), &of.ready).is_empty())
     };
-    Ok(moves.iter().filter(|m| down.contains(&m.project) || !is_routed(m)).collect())
+    let runs = |m: &Move| !down.contains(&m.project) && !stopped.contains(&m.project) && is_routed(m);
+    Ok(moves.iter().filter(|m| !runs(m)).collect())
 }
 
 impl From<DeploymentStoreError> for MoveError {
@@ -82,9 +87,9 @@ where
 {
     /// Takes each of the team's moves of an app nothing routes to its end, and says whether it moved any. One whose
     /// build is under way waits for it: a deploy that works is routed, and the agents take it from there. One taken
-    /// down whose only build is on the server it leaves (it came from a folder, and no bucket holds the build) stays, as
-    /// it would if it were routed: put back, it would have nothing to run. Where that cannot be told now, its move waits,
-    /// as it does while what its production serves does not read back.
+    /// down or stopped whose only build is on the server it leaves (it came from a folder, and no bucket holds the
+    /// build) stays, as it would if it were routed: put back or started, it would have nothing to run. Where that
+    /// cannot be told now, its move waits, as it does while what its production serves does not read back.
     /// One look finds them (`unrouted_of`), and each is decided on what is read of it at its own turn.
     pub async fn carry_unrouted<R, B>(&self, apps: Unrouted<'_, R, B>) -> Result<bool, MoveError>
     where
@@ -93,17 +98,27 @@ where
     {
         let mut changed = false;
         let moves = self.servers.moving_in(self.team).await?;
-        for moving in unrouted_of(&moves, apps.deployments, apps.abuse).await? {
-            // Asked again, of this app alone: it may have been put back or deployed since the look.
+        for moving in unrouted_of(&moves, apps.deployments, apps.abuse, apps.stopped).await? {
+            // Asked again, of this app alone: it may have been put back, started or deployed since the look.
             let revisions = apps.deployments.revisions(&moving.project).await?;
             let (project, app) = (&moving.project, moving.environment);
             let Some(routed) = routed_if_known(apps.deployments, project, app, &revisions).await? else {
                 continue;
             };
             let down = apps.abuse.takedown_of(&moving.project).await?.is_some();
-            if !(down || routed.is_empty()) || building(&revisions, moving.environment) {
+            let maybe_stopped = apps.stopped.contains(project);
+            if !(down || routed.is_empty() || maybe_stopped) || building(&revisions, app) {
                 continue;
             }
+            // Read now, for the stop as for the words.
+            let projects = self.projects.list(self.team).await?;
+            let stopped = projects.iter().any(|of| &of.id == project && of.stopped.is_some());
+            let why = match (down, stopped) {
+                (true, _) => "it is taken down",
+                (false, true) => "it is stopped",
+                (false, false) if routed.is_empty() => "it has no deployment that worked",
+                (false, false) => continue,
+            };
             let elsewhere = if moving.phase.holds_room() {
                 all_held(apps.bucket, &moving.project, &routed).await
             } else {
@@ -112,11 +127,10 @@ where
             changed |= match elsewhere {
                 InBucket::NoBucket | InBucket::NotYet => {
                     let from = &moving.from;
-                    let why =
-                        format!("it is taken down, and only {from} has the build of the folder it came from");
+                    let why = format!("{why}, and only {from} has the build of the folder it came from");
                     self.cancel(moving, &why).await?
                 }
-                InBucket::Held => self.carry(moving, down).await?,
+                InBucket::Held => self.carry(moving, &in_words(&projects, project, app), why).await?,
                 InBucket::Unknown | InBucket::AppUnread => false,
             };
         }
@@ -125,8 +139,7 @@ where
 
     /// Takes `moving` through every step it has left. Each is a compare-and-set, so where one was taken meanwhile, or
     /// the move ended, it goes on from there at the next turn.
-    async fn carry(&self, moving: &Move, down: bool) -> Result<bool, MoveError> {
-        let app = self.app(&moving.project, moving.environment).await?;
+    async fn carry(&self, moving: &Move, app: &str, why: &str) -> Result<bool, MoveError> {
         let mut phase = moving.phase;
         for event in [MoveEvent::Stage, MoveEvent::Switch, MoveEvent::Start] {
             let Some(next) = phase.after(event) else { continue };
@@ -135,9 +148,8 @@ where
             }
             phase = next;
         }
-        let why = if down { "it is taken down" } else { "it has no deployment that worked" };
         let why = format!("nothing of it runs: {why}");
-        let ended = self.advance_telling(moving, MoveEvent::End, moved(&app, moving), why).await?;
+        let ended = self.advance_telling(moving, MoveEvent::End, moved(app, moving), why).await?;
         Ok(ended || phase != moving.phase)
     }
 

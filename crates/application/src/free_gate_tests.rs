@@ -225,6 +225,20 @@ fn deleting_the_free_app_makes_room_for_another() {
     }
 }
 
+/// A stopped app keeps its place, its memory and its price, so stopping one makes no room for another.
+#[test]
+fn stopping_the_free_app_makes_no_room_for_another() {
+    let team = Team::new();
+    let shop = team.world.project("prj_1", "shop");
+    team.deploys(&shop, "main");
+    team.reports(&team.taken(), BuildEnd::Ready);
+    let runs = team.world.projects.forget_project(&team.world.team, &shop.name).unwrap();
+    let stopped = weft_testkit::stopped_project().stopped;
+    block_on(team.world.projects.create(Project { stopped, ..runs })).unwrap();
+    assert_eq!(team.may_build(), Err(PlanError::NeedsPlan(NeedsPlan::FirstAppLive)));
+    assert_eq!(live_apps(&team), ["main"]);
+}
+
 /// A deploy still waiting when the app that was live is deleted takes its place.
 #[test]
 fn a_deploy_accepted_before_the_free_app_was_deleted_goes_live_after() {

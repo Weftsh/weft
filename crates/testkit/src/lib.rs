@@ -126,6 +126,7 @@ pub use local_ports::{
     ClosedPort, closed_port, free_port, free_ports, kept_listener, listener, listeners, port_of_the_killed,
 };
 pub use project_settings::with_access;
+pub use project_stops::stopped_project;
 pub use run::{all_at_once, block_on};
 pub use stopped::told_when_stopped;
 pub use temp_dir::TempDir;

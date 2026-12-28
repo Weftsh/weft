@@ -338,8 +338,8 @@ fn reads_each_spread_as_an_app_of_its_server_and_spreads_no_private_production()
     };
     let records = [record("srv_a", Some(2)), record("srv_b", Some(2))];
     let names = BTreeMap::from([(shop, "shop".to_owned())]);
-    let private = BTreeSet::from([project("prj_blog")]);
-    let minutes = Minutes { rows, names, private, ..Minutes::default() };
+    let spread_nowhere = BTreeSet::from([project("prj_blog")]);
+    let minutes = Minutes { rows, names, spread_nowhere, ..Minutes::default() };
     let mut pool = pool(&["srv_a", "srv_b"]);
     add_loads(&mut pool, &records, &whereabouts, &minutes, &ScalingPolicy::default(), now());
     let [a, b] = loads(&pool).try_into().unwrap();

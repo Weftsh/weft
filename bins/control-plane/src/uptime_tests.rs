@@ -5,10 +5,11 @@ use std::sync::Mutex;
 use weft_adapter_fakes::ManualClock;
 use weft_application::NewProject;
 use weft_domain::{ProductionAlias, RevisionId, RevisionStatus, TeamId};
-use weft_ports::DeploymentStore;
+use weft_ports::{ActivityStore, DeploymentStore, ProjectStore};
 use weft_testkit::deployment_store::revision;
 
 use super::*;
+use crate::fixtures::stop;
 use crate::http::tests::state;
 use crate::state::InMemory;
 
@@ -102,4 +103,26 @@ async fn more_silent_productions_than_a_minute_has_room_for_are_checked_over_two
     asked.sort();
     asked.dedup();
     assert_eq!(asked.len(), 17, "those left out are first a minute later, and shop with them: {asked:?}");
+}
+
+/// Its visitors get a 503, which would be a production that is down.
+#[tokio::test(start_paused = true)]
+async fn a_stopped_project_is_not_asked_and_never_said_to_be_down_until_it_is_started() {
+    let mut world = World::with(1, ["team_quiet", "team_shop"]).await;
+    let theirs = TeamId::parse("team_quiet").unwrap();
+    let project = world.state.projects().get(&theirs, "quiet00").await.unwrap();
+    stop(&world.state, &project).await;
+    let said = async |world: &World| {
+        let said = world.state.activity.recent(&theirs, 10).await.unwrap();
+        said.iter().filter(|entry| entry.what.contains("production is down")).count()
+    };
+    for _ in 0..4 {
+        assert_eq!(world.pass().await, [("shop".to_owned(), 0)]);
+    }
+    assert_eq!(said(&world).await, 0);
+    assert!(world.state.projects.start(&project.id).await.unwrap());
+    for _ in 0..4 {
+        assert_eq!(world.pass().await.len(), 2, "checked again");
+    }
+    assert_eq!(said(&world).await, 1);
 }

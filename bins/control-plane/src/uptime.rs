@@ -142,7 +142,10 @@ async fn to_check<S: Stores>(state: &AppState<S>) -> Result<Vec<Project>, Uptime
         state.reports.taken_down().await?.into_iter().map(|takedown| takedown.project).collect();
     // A private project (decision 0167) has no public address: outside, its names are not in DNS and the router answers
     // them 404, so a check from there would say nothing true of it, and could tell its team it is down.
-    due.retain(|project| !taken_down.contains(&project.id) && !project.access.private);
+    // Nor of one its team stopped, which answers nobody on purpose, until it is started again.
+    due.retain(|project| {
+        !taken_down.contains(&project.id) && !project.access.private && project.stopped.is_none()
+    });
     Ok(due)
 }
 

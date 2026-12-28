@@ -1,5 +1,6 @@
 //! Moves of apps no agent sees (`specs/tla/UnroutedMoves.tla`), and of one its target never runs.
 
+use std::collections::BTreeSet;
 use std::time::Duration;
 
 use weft_adapter_fakes::{MemoryAbuse, MemoryDeployments};
@@ -66,10 +67,7 @@ impl Apps {
 
     /// One turn of the loop, as the control plane takes it.
     fn turn(&self) -> bool {
-        let unrouted =
-            Unrouted { deployments: &self.world.deployments, abuse: &self.abuse, bucket: &self.world.bucket };
-        let carried = block_on(self.world.moving().carry_unrouted(unrouted)).unwrap();
-        self.world.step() || carried
+        self.turn_after(&self.stopped())
     }
 
     fn busy(&self, id: &str) -> bool {
@@ -107,7 +105,12 @@ fn a_production_rolled_back_to_an_older_deployment_is_left_to_the_agents() {
     let back = block_on(apps.of().rollback(&project)).unwrap();
     assert_eq!(back.id, builds[0].id);
     let docs = apps.world.drain("srv_1").unwrap().moving.unwrap();
-    let named = block_on(unrouted_of(std::slice::from_ref(&docs), &apps.world.deployments, &apps.abuse));
+    let named = block_on(unrouted_of(
+        std::slice::from_ref(&docs),
+        &apps.world.deployments,
+        &apps.abuse,
+        &apps.stopped(),
+    ));
     assert_eq!(named.unwrap(), [&docs], "the look takes it for one nothing routes");
     assert!(!apps.turn());
     assert_eq!((apps.world.phase(&docs.id), apps.world.where_is("docs")), (docs.phase, "srv_1".to_owned()));
@@ -123,7 +126,8 @@ fn the_look_names_the_unrouted_of_any_teams_moves_and_asks_nothing_for_none() {
         Move { project, environment, team: TeamId::parse("another").unwrap(), ..docs.clone() }
     };
     let look = |moves: &[Move]| {
-        let named = block_on(unrouted_of(moves, &apps.world.deployments, &apps.abuse)).unwrap();
+        let named =
+            block_on(unrouted_of(moves, &apps.world.deployments, &apps.abuse, &apps.stopped())).unwrap();
         named.into_iter().map(|m| (m.project.to_string(), m.environment)).collect::<Vec<_>>()
     };
     let before = apps.world.deployments.times_read();
@@ -186,9 +190,7 @@ fn an_app_taken_down_after_the_switch_ends_its_move_and_frees_both_servers() {
     apps.world.report("srv_1", &docs.id, MoveStep::Stopped);
     assert!(apps.busy("srv_1") && apps.busy(&to));
     apps.take_down("docs");
-    let unrouted =
-        Unrouted { deployments: &apps.world.deployments, abuse: &apps.abuse, bucket: &InBucket::NoBucket };
-    assert!(block_on(apps.world.moving().carry_unrouted(unrouted)).unwrap());
+    assert!(block_on(apps.carry(&InBucket::NoBucket, &apps.stopped())).unwrap());
     assert_eq!((apps.world.phase(&docs.id), apps.world.where_is("docs")), (MovePhase::Done, to.clone()));
     assert!(!apps.busy("srv_1") && !apps.busy(&to));
 }
@@ -308,9 +310,7 @@ fn a_store_that_does_not_answer_fails_the_turn_and_carries_nothing() {
             0 => apps.world.deployments.fail_reads(true),
             reads => apps.world.deployments.fail_reads_after(reads),
         }
-        let unrouted =
-            Unrouted { deployments: &apps.world.deployments, abuse: &apps.abuse, bucket: &apps.world.bucket };
-        let failed = block_on(apps.world.moving().carry_unrouted(unrouted)).unwrap_err().to_string();
+        let failed = block_on(apps.carry(&apps.world.bucket, &apps.stopped())).unwrap_err().to_string();
         assert!(failed.contains("the connection was lost"), "{reads}: {failed}");
         assert_eq!([&docs, &blog].map(|m| apps.world.phase(&m.id)), [docs.phase, blog.phase], "{reads}");
         apps.world.deployments.fail_reads(false);
@@ -376,11 +376,8 @@ fn a_move_taken_through_or_never_started_goes_on_only_once_the_log_can_say_so() 
     );
     assert_eq!(world.phase(&docs.id), MovePhase::Started);
     apps.take_down("docs");
-    let told = told_by_the_next_turn(world, &docs.id, || {
-        let bucket = &InBucket::NoBucket;
-        let unrouted = Unrouted { deployments: &world.deployments, abuse: &apps.abuse, bucket };
-        block_on(world.moving().carry_unrouted(unrouted))
-    });
+    let told =
+        told_by_the_next_turn(world, &docs.id, || block_on(apps.carry(&InBucket::NoBucket, &apps.stopped())));
     assert_eq!(
         told,
         format!("drain: moved docs's production from srv_1 to {to} (nothing of it runs: it is taken down)")
@@ -390,3 +387,5 @@ fn a_move_taken_through_or_never_started_goes_on_only_once_the_log_can_say_so() 
 
 #[path = "only_builds_tests.rs"]
 mod only_builds;
+#[path = "unrouted_moves_stopped_tests.rs"]
+mod stopped;

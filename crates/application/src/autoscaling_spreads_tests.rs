@@ -91,6 +91,25 @@ fn leaves_a_private_production_alone_on_its_busy_server() {
     assert!(world.spreads().is_empty());
 }
 
+/// It uses nothing once its servers have ended it, but the minutes of before are read for a while.
+#[test]
+fn leaves_a_stopped_production_alone_on_its_busy_server_until_it_is_started() {
+    let (world, shop) = busy_shop(ScalingMode::On);
+    let name = ProjectSlug::parse("shop").unwrap();
+    let runs = world.projects.forget_project(&world.team, &name).unwrap();
+    let stopped = weft_testkit::stopped_project().stopped;
+    block_on(world.projects.create(Project { stopped, ..runs })).unwrap();
+    assert_eq!(world.tick(), None, "nothing of it runs, and a server added would not help it");
+    assert!(world.spreads().is_empty());
+    assert!(block_on(world.projects.start(&shop)).unwrap());
+    let entry = world.tick().expect("it acts");
+    assert_eq!(
+        (entry.what.as_str(), entry.why.as_str()),
+        ("spreading shop's production from srv_own to srv_two", BUSY)
+    );
+    assert_eq!(world.spreads(), spread_on_two(SpreadPhase::Starting));
+}
+
 #[test]
 fn spreads_nothing_onto_a_server_whose_agent_says_nothing_of_spreads() {
     let (world, _) = busy_shop(ScalingMode::On);

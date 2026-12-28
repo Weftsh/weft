@@ -2,6 +2,8 @@
 
 #[path = "moving_memory_tests.rs"]
 mod memory;
+#[path = "moving_stopped_tests.rs"]
+mod stopped;
 
 use std::cell::Cell;
 
@@ -156,6 +158,7 @@ struct Runs {
     previews: bool,
     private: bool,
     down: bool,
+    stopped: bool,
     routed: bool,
     /// Which of the team's three servers it is placed on, and which it moves or spreads to.
     home: usize,
@@ -174,11 +177,13 @@ fn worlds() -> impl Strategy<Value = (Vec<Stands>, Vec<Runs>, bool)> {
     let moves = prop::option::of((0usize..4, ago(), ago(), maybe(), maybe()));
     let spread = prop::option::of((0usize..3, maybe()));
     let rarely = || prop::bool::weighted(0.2);
-    let app = (rarely(), rarely(), rarely(), prop::bool::weighted(0.8), 0usize..3, 0usize..3, moves, spread);
-    let app = app.prop_map(|(previews, private, down, routed, home, to, moves, spread)| Runs {
+    let ends = (rarely(), rarely(), rarely());
+    let app = (rarely(), ends, prop::bool::weighted(0.8), 0usize..3, 0usize..3, moves, spread);
+    let app = app.prop_map(|(previews, (private, down, stopped), routed, home, to, moves, spread)| Runs {
         previews,
         private,
         down,
+        stopped,
         routed,
         home,
         to,
@@ -244,6 +249,7 @@ async fn runs_app(state: &Plane, i: usize, app: &Runs) {
     let ((team, from), (_, to)) = (of_team(first + app.home), of_team(first + app.to));
     let mut project = Project { team, ..crate::fixtures::project(&format!("app-{i}")) };
     project.access.private = app.private;
+    project.stopped = app.stopped.then(weft_testkit::stopped_project).and_then(|of| of.stopped);
     state.projects.create(project.clone()).await.unwrap();
     if app.routed {
         let deploy = state.deployments().start(&project, branch, Some("a".repeat(40))).await.unwrap();
@@ -337,7 +343,7 @@ fn a_team_the_look_passes_over_has_nothing_a_turn_would_do() {
                 }
                 let before = rows(&state).await;
                 prop_assert_eq!(
-                    step_team(&state, team, world.2, LedBy::Anything, short)
+                    step_team(&state, team, world.2, LedBy::Anything, (short, &looked.stopped))
                         .await
                         .map(|(changed, _)| changed),
                     Ok(false),
@@ -357,25 +363,20 @@ fn a_team_the_look_passes_over_has_nothing_a_turn_would_do() {
 /// An app of `team_0` on its first server, routed.
 fn runs() -> Runs {
     let (moves, spread) = (None, None);
-    Runs { previews: false, private: false, down: false, routed: true, home: 0, to: 1, moves, spread }
+    Runs {
+        previews: false,
+        private: false,
+        down: false,
+        stopped: false,
+        routed: true,
+        home: 0,
+        to: 1,
+        moves,
+        spread,
+    }
 }
 
 const STANDS: Stands = (0, false, false);
-
-/// `UnroutedMovesMC.must-fail-again.cfg`, with a look as old as the pass is long: the look says only who takes a turn.
-#[tokio::test]
-async fn an_app_put_back_between_the_look_and_its_teams_turn_keeps_its_move() {
-    let moves = Some((0, 0, 0, None, None));
-    let state = plane(&(vec![STANDS; 6], vec![Runs { moves, down: true, ..runs() }], true)).await;
-    let project = ProjectId::parse("prj_app-0").unwrap();
-    assert_eq!(look(&state, true).await.unwrap().due, BTreeSet::from([team("team_0")]));
-    state.reports.put_back_once_read(&project);
-    let turns = step_every_team(&state).await;
-    assert_eq!(state.reports.takedown_of(&project).await.unwrap(), None, "the look came first");
-    assert_eq!(turns, [(team("team_0"), Ok(false))]);
-    let moves: Vec<MovePhase> = state.servers.moving().await.unwrap().iter().map(|m| m.phase).collect();
-    assert_eq!(moves, [MovePhase::Booked]);
-}
 
 #[tokio::test]
 async fn where_what_is_due_cannot_be_told_every_team_takes_its_turn_and_the_log_says_so() {

@@ -269,6 +269,8 @@ fn a_spread_of_a_project_that_spreads_no_more() {
     for phase in [SpreadPhase::Starting, SpreadPhase::Serving] {
         let still = |r: &mut Read| r.spread(phase);
         due_alone(|r| (still(r), r.projects[0].access.private = true).0, still);
+        let stop = |r: &mut Read| r.projects[0].stopped = weft_testkit::stopped_project().stopped;
+        due_alone(|r| (still(r), stop(r)).0, still);
         due_alone(|r| (still(r), r.projects.clear()).0, still);
         let down = |project: &str| Takedown {
             project: ProjectId::parse(project).unwrap(),
