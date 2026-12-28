@@ -277,7 +277,7 @@ fn taking_logs() -> (String, Arc<Mutex<String>>) {
     (url, taken)
 }
 
-/// The launch of a new web app waits until the app listens, with the apps' turn held: nothing else starts or stops one
+/// The launch of a new web app waits until the app listens, with that app's turn held: nothing else starts or stops it
 /// meanwhile. What every app on the server prints, and how the deploy goes, is sent all the same.
 #[test]
 fn every_log_line_is_sent_while_a_deploy_waits_for_its_app_to_listen() {

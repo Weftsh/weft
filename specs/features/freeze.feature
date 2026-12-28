@@ -20,6 +20,18 @@ Feature: Idle previews freeze, and wake on the next request
     Then it gets "Hello from the app at /hello"
     And the server runs one process for shop
 
+  Scenario: A frozen preview wakes while another deploy on its server waits for its app to listen
+    When nobody opens anything on the server for 16 minutes
+    Then the server runs no process for shop
+    When the repository acme/shop changes to answer "The slow app", once it is let listen
+    And I run `weft deploy shop`
+    And the server waits for that app to listen
+    And an agent opens "feature-login--shop.preview.test/hello" with the bypass token
+    Then it gets "Hello from the app at /hello"
+    And that app is still waited for, and listens once it is let
+    And the server built it and reported back
+    And the router on that server answers "shop.weft.test/" with "The slow app at /"
+
   Scenario: A preview opened within its fifteen minutes stays on
     When nobody opens anything on the server for 10 minutes
     And an agent opens "feature-login--shop.preview.test/" with the bypass token

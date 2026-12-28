@@ -19,6 +19,7 @@ use weft_contracts::Upstreams;
 use weft_ports::ProcessStatus;
 
 use super::Apps;
+use super::turns::Look;
 
 /// How long an address on this server may take to take a connection before it counts as answering nothing.
 const ANSWERS_WITHIN: Duration = Duration::from_millis(200);
@@ -83,16 +84,17 @@ impl Apps {
     }
 
     /// Leaves out each remembered web process `actual` does not list as running, and sends again each that runs
-    /// again; whether what is sent changed.
-    pub(super) fn follow_running(&self, actual: &[(String, weft_ports::ProcessStatus)]) -> bool {
+    /// again, but for those `look` leaves as they are; whether what is sent changed.
+    pub(super) fn follow_running(&self, actual: &[(String, ProcessStatus)], look: &Look<'_>) -> bool {
         let running: BTreeSet<&str> = actual
             .iter()
             .filter(|(_, status)| matches!(status, ProcessStatus::Running))
             .map(|(id, _)| id.as_str())
             .collect();
-        let gone: BTreeSet<String> =
-            self.listening().keys().filter(|id| !running.contains(id.as_str())).cloned().collect();
         let mut down = self.down();
+        let gone =
+            |id: &&String| if look.leaves(id) { down.contains(*id) } else { !running.contains(id.as_str()) };
+        let gone: BTreeSet<String> = self.listening().keys().filter(gone).cloned().collect();
         let changed = *down != gone;
         *down = gone;
         changed
@@ -101,8 +103,8 @@ impl Apps {
     /// Sends the router only what runs, before anything else this agent does: the agent before it may have
     /// remembered apps that went with it. Fails, leaving what the router was sent, when the runtime cannot tell.
     pub(crate) fn publish_what_runs(&self) -> Result<(), String> {
-        let _turn = self.changes.lock().unwrap_or_else(PoisonError::into_inner);
-        self.follow_running(&self.runtime.processes().map_err(|e| e.to_string())?);
+        let look = self.turns.look();
+        self.follow_running(&self.runtime.processes().map_err(|e| e.to_string())?, &look);
         self.write_upstreams().map(|_| ())
     }
 }
