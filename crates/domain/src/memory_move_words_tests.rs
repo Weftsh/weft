@@ -12,6 +12,16 @@ fn ids(servers: &[&str]) -> Vec<ServerId> {
     servers.iter().map(|server| id(server)).collect()
 }
 
+/// They are all that have room.
+fn only(servers: &[&str]) -> PassedBy {
+    PassedBy { servers: ids(servers), only_these: true }
+}
+
+/// Another server has room too.
+fn some(servers: &[&str]) -> PassedBy {
+    PassedBy { only_these: false, ..only(servers) }
+}
+
 fn short(environment: EnvTarget) -> ShortWhereItRuns {
     let app = ProjectSlug::parse("shop").unwrap();
     ShortWhereItRuns { app, environment, need_mb: 2048, server: id("srv_1"), room_mb: 1200 }
@@ -47,7 +57,7 @@ fn says(cases: &[(MemoryMove, &str)], environment: EnvTarget) {
 fn a_deploy_says_that_its_app_moves_or_why_it_stays() {
     let domain = CustomDomain::parse("shop.example", &[]).unwrap();
     let as_before = format!("{SHORT}: lower its memory, or make room there");
-    let older = |servers: &[&str]| stays(Stays::OlderAgents(ids(servers)));
+    let older = |servers: &[&str]| stays(Stays::OlderAgents(only(servers)));
     says(
         &[
             (to("srv_2"), &format!("{SHORT}: it moves to srv_2 first")),
@@ -85,7 +95,7 @@ fn a_deploy_says_that_its_app_moves_or_why_it_stays() {
             ),
             (stays(Stays::BuildUnknown), &as_before),
             (
-                stays(Stays::OtherProcessor(ids(&["srv_3"]))),
+                stays(Stays::OtherProcessor(only(&["srv_3"]))),
                 "shop needs 2048 MB, and the only server with that much free, srv_3, has another kind of processor than \
                  srv_1, so what runs now may not run there: lower its memory, or connect a server",
             ),
@@ -138,7 +148,7 @@ fn several_servers_and_a_cancelled_move_with_no_reason_read_as_well() {
     says(
         &[
             (
-                stays(Stays::OtherProcessor(ids(&["srv_3", "srv_4"]))),
+                stays(Stays::OtherProcessor(only(&["srv_3", "srv_4"]))),
                 "shop needs 2048 MB, and the servers with that much free, srv_3 and srv_4, have another kind of \
                  processor than srv_1, so what runs now may not run there: lower its memory, or connect a server",
             ),
@@ -170,10 +180,20 @@ fn previews_are_spoken_of_as_many() {
                  there",
             ),
             (
-                stays(Stays::OlderAgents(ids(&["srv_3"]))),
+                stays(Stays::OlderAgents(only(&["srv_3"]))),
                 "shop's previews need 2048 MB, and the only server with that much free, srv_3, has an agent from before \
                  an app could have its own memory: update that agent, lower the memory of shop's previews, or connect \
                  a server",
+            ),
+            (
+                stays(Stays::OlderAgents(some(&["srv_3"]))),
+                "shop's previews need 2048 MB, and srv_3, which has that much free, has an agent from before an app \
+                 could have its own memory: update that agent, lower the memory of shop's previews, or connect a server",
+            ),
+            (
+                stays(Stays::OtherProcessor(some(&["srv_3", "srv_4"]))),
+                "shop's previews need 2048 MB, and srv_3 and srv_4, which have that much free, have another kind of \
+                 processor than srv_1, so what runs now may not run there: lower their memory, or connect a server",
             ),
             (
                 stays(Stays::NoOtherServer),
@@ -191,9 +211,9 @@ fn for_want_of_a_server() -> [Stays; 5] {
     [
         Stays::NoRoom { most_free_mb: 700, server: id("srv_2") },
         Stays::NoOtherServer,
-        Stays::OlderAgents(ids(&["srv_3"])),
+        Stays::OlderAgents(only(&["srv_3"])),
         Stays::RunsSpread(ids(&["srv_2"])),
-        Stays::OtherProcessor(ids(&["srv_3"])),
+        Stays::OtherProcessor(only(&["srv_3"])),
     ]
 }
 
@@ -221,7 +241,7 @@ fn an_app_that_only_an_older_agent_keeps_away_is_told_to_update_it_whatever_a_ne
     let previews = "shop's previews need 2048 MB, and the only server with that much free, srv_3, has an agent from \
                     before an app could have its own memory: update that agent, lower the memory of shop's previews, \
                     or connect a server";
-    let older = stays(Stays::OlderAgents(ids(&["srv_3"])));
+    let older = stays(Stays::OlderAgents(only(&["srv_3"])));
     for new in [None, REPORTED, Some(NewServerMemory::Listed(2047))] {
         for (environment, words) in [(EnvTarget::Production, production), (EnvTarget::Preview, previews)] {
             assert_eq!(short(environment).said(&older, None, new), words, "{new:?}");
