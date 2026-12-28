@@ -2,13 +2,15 @@
 //! names them, while the loop that keeps house goes on, starting what crashed and stopping what no table routes. That
 //! loop leaves this revision as it is, until a table read after the job's report says whether it is routed.
 
+use std::collections::BTreeSet;
 use std::sync::{MutexGuard, PoisonError};
 
-use weft_contracts::Upstreams;
+use weft_contracts::{RoutingTable, Upstreams};
 use weft_ports::ProcessStatus;
 
 use super::turns::Look;
 use super::{Apps, split_id};
+use crate::stopped::Stop;
 
 impl Apps {
     /// A job starts building `key` (`<project>/<revision>`): said before anything of it runs.
@@ -58,6 +60,32 @@ impl Apps {
     pub(crate) fn turn_if_free(&self) -> Option<(MutexGuard<'_, ()>, Look<'_>)> {
         let keeping = self.between_passes_if_free()?;
         Some((keeping, self.turns.look_alone()?))
+    }
+
+    /// Keeps which projects are stopped, as `table` says, for the wakes and the word that nothing of one is left.
+    pub(super) fn follow_stops(&self, table: &RoutingTable) {
+        *self.stops.lock().unwrap_or_else(PoisonError::into_inner) = Stop::all_of(table);
+    }
+
+    /// The stops of projects the last table named.
+    pub(crate) fn stops(&self) -> BTreeSet<Stop> {
+        self.stops.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// Those of them whose project has nothing left here: no process, crashed or being ended, nothing frozen, no turn
+    /// under way, no build, nor a command cron (`cron_runs`). None where the runtime cannot tell what runs. The stops
+    /// are read before the rest (`stopped`).
+    pub(crate) fn nothing_left(&self, cron_runs: impl Fn(&str) -> bool) -> BTreeSet<Stop> {
+        let mut stops = self.stops();
+        // After the look of a pass that is under way, which hands what it ends on to those apps' turns.
+        let look = self.turns.look();
+        let Some(listed) = self.listed() else { return BTreeSet::new() };
+        let listed = listed.iter().filter_map(|(id, _)| super::app_of(id));
+        let mut left: BTreeSet<String> = listed.chain(look.busy().iter().cloned()).collect();
+        left.extend(self.frozen_apps());
+        left.extend(self.being_built());
+        stops.retain(|stop| !left.iter().any(|key| stop.bars(key)) && !cron_runs(&stop.project));
+        stops
     }
 
     /// Its caller holds `keeping`.

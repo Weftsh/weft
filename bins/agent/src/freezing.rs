@@ -97,6 +97,10 @@ impl Apps {
         if self.held_back(app) {
             return Err(format!("{app} is moving between servers: it is not woken here"));
         }
+        // A router with the table before still asks for one its team stopped (decision 1829).
+        if self.stops().iter().any(|stop| stop.bars(app)) {
+            return Err(format!("{app} was stopped by its team: it is not woken here"));
+        }
         if self.is_stopped(project, revision) {
             return Err(format!("{app} was stopped for filling its server's disk: a deploy starts it again"));
         }

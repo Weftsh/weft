@@ -60,6 +60,7 @@ impl Agent {
         let Work::Build { project, revision, env, .. } = &job.work else {
             return self.run_command(job, worked);
         };
+        self.refuse_if_stopped(project, revision)?;
         let done =
             self.apps.build_logs.start(&self.config.data_dir, project, revision, env).and_then(|log| {
                 let done = self.build_and_launch(job, &log, worked);
@@ -120,6 +121,7 @@ impl Agent {
         worked.running = Some(weft_domain::Running::of(&spec));
         self.apps.save_env(project, revision, env)?;
         crate::vercel_vars::keep(&self.config.data_dir, project, revision, &vercel)?;
+        self.refuse_if_stopped(project, revision)?;
         let table = self.asked_routes();
         // An app moving here is built, not run, until it has arrived (decision 0071).
         let key = weft_contracts::Upstreams::key(project, revision);
@@ -131,6 +133,8 @@ impl Agent {
         let environment = if *production { EnvTarget::Production } else { EnvTarget::Preview };
         let limits = AppLimits::with_memory(environment, *memory_mb);
         self.apps.launch((project, revision), &spec, replicas, limits, spread, Some(log))?;
+        // Stopped since it looked: what was started ends with the next pass over the apps, as no table routes it.
+        self.refuse_if_stopped(project, revision)?;
         say(log, "weft:progress step=cutover done");
         // A preview is smoke-tested once it is routed to the server that runs it (decision 0084).
         if crate::smoke::due(*production, worked.fresh, *again) {

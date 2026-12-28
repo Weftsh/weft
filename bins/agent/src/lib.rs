@@ -73,6 +73,7 @@ mod shelf;
 mod smoke;
 mod socket;
 mod split_runtime;
+mod stopped;
 mod systems;
 mod table;
 mod this_server;
@@ -167,6 +168,8 @@ pub struct Agent {
     disk: disk::DiskWatch,
     /// What the control plane last took of the apps this server serves (decision 0097).
     states: app_states::StatesSent,
+    /// The stopped projects of which nothing is left here (decision 1829).
+    ended: stopped::Ended,
     /// What the control plane last took of this server's hygiene (decision 0212).
     hygiene: hygiene::HygieneSent,
     /// What the caches of the apps built here sent to the team's bucket (decision 0106).
@@ -254,6 +257,7 @@ impl Agent {
             images_pruned: Mutex::new(None),
             disk: disk::DiskWatch::default(),
             states: app_states::StatesSent::default(),
+            ended: stopped::Ended::default(),
             hygiene: hygiene::HygieneSent::default(),
             caches: caches::Caches::default(),
             floor,

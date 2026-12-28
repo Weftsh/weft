@@ -2,10 +2,15 @@
 //! production, as `weft run` runs one (`one_off`): in a throwaway copy of production's build, with the variables it
 //! runs with. What it prints goes to the project's logs as the process `cron` as it prints it, and then how it ended,
 //! in the same log so the end comes after its output. A cron whose last run here is still going is not started again.
+//!
+//! A run outlives the agent that started it where apps are plain processes. So each is recorded in `<data>/cron-runs`
+//! before it starts, and its processes carry the record's path: the next agent knows of it until the last of them ends.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsStr;
 use std::io::Write;
-use std::path::Path;
+use std::os::unix::ffi::OsStrExt;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -17,9 +22,18 @@ use crate::one_off::{OneOff, minutes};
 /// The process a cron's lines come from, a path cron's call and a command alike.
 pub(crate) const CRON_PROCESS: &str = "cron";
 
+/// Where the runs under way are recorded, and the variable that names a run's record to its processes.
+const RECORDS: &str = "cron-runs";
+const MARK: &str = "WEFT_CRON_RUN";
+
 /// The command crons running on this server, by project and command.
 #[derive(Debug, Default)]
-pub(crate) struct Running(Mutex<BTreeSet<(String, String)>>);
+pub(crate) struct Running {
+    /// Those this agent started, or is about to.
+    ours: Mutex<BTreeSet<(String, String)>>,
+    /// Those the agent before it left, by their records.
+    left: Mutex<BTreeMap<PathBuf, (String, String)>>,
+}
 
 /// A command cron's place in `Running`, given up when it is dropped: when its run ends, however it ends.
 #[derive(Debug)]
@@ -29,18 +43,65 @@ pub(crate) struct Place {
 }
 
 impl Running {
+    /// With the runs the agent before this one recorded in `data_dir` and did not see end.
+    pub(crate) fn at_start(data_dir: &Path) -> Self {
+        let records = std::fs::read_dir(data_dir.join(RECORDS)).into_iter().flatten().flatten();
+        let left = records.filter_map(|record| {
+            let of = serde_json::from_slice(&std::fs::read(record.path()).ok()?).ok()?;
+            Some((record.path(), of))
+        });
+        Self { ours: Mutex::default(), left: Mutex::new(left.collect()) }
+    }
+
+    /// Whether any runs of `project`, or is about to.
+    pub(crate) fn any_of(&self, project: &str) -> bool {
+        self.ours.lock().unwrap_or_else(PoisonError::into_inner).iter().any(|(of, _)| of == project)
+            || self.left_running().iter().any(|(of, _)| of == project)
+    }
+
+    /// Those the agent before left that still run. The record of one that ended goes.
+    fn left_running(&self) -> Vec<(String, String)> {
+        let mut left = self.left.lock().unwrap_or_else(PoisonError::into_inner);
+        if !left.is_empty() {
+            let runs = marks();
+            left.retain(|record, _| {
+                let still = runs.contains(record);
+                if !still {
+                    let _ = std::fs::remove_file(record);
+                }
+                still
+            });
+        }
+        left.values().cloned().collect()
+    }
+
     /// Its place for `command` of `project`, or `None` while its last run here is still going.
     pub(crate) fn take(self: &Arc<Self>, project: &str, command: &str) -> Option<Place> {
         let key = (project.to_owned(), command.to_owned());
-        let taken = self.0.lock().unwrap_or_else(PoisonError::into_inner).insert(key.clone());
-        taken.then(|| Place { running: Arc::clone(self), key })
+        let taken = self.ours.lock().unwrap_or_else(PoisonError::into_inner).insert(key.clone());
+        // Dropped, a place is given back.
+        let place = taken.then(|| Place { running: Arc::clone(self), key: key.clone() })?;
+        (!self.left_running().contains(&key)).then_some(place)
     }
 }
 
 impl Drop for Place {
     fn drop(&mut self) {
-        self.running.0.lock().unwrap_or_else(PoisonError::into_inner).remove(&self.key);
+        self.running.ours.lock().unwrap_or_else(PoisonError::into_inner).remove(&self.key);
     }
+}
+
+/// The records named by the processes of this server that carry one.
+fn marks() -> BTreeSet<PathBuf> {
+    let processes = std::fs::read_dir("/proc").into_iter().flatten().flatten();
+    let marks = processes.filter_map(|process| {
+        let env = std::fs::read(process.path().join("environ")).ok()?;
+        let named = env
+            .split(|byte| *byte == 0)
+            .find_map(|entry| entry.strip_prefix(MARK.as_bytes())?.strip_prefix(b"="))?;
+        Some(PathBuf::from(OsStr::from_bytes(named)))
+    });
+    marks.collect()
 }
 
 /// What the logs say of a command cron not started because its last run is still going.
@@ -54,11 +115,12 @@ impl OneOff {
         let (project, revision) = (due.project.as_str(), due.revision.as_str());
         let runs = self.data_dir.join("runs");
         let (copy, log) = (runs.join(key), runs.join(format!("{key}.log")));
+        let record = self.data_dir.join(RECORDS).join(key);
         let begun = self.begin(project, revision, |logs, env| {
             logs.start_keyed(&log, key, (project, revision, CRON_PROCESS), env)
         });
         let begun = match begun {
-            Ok(begun) => begun,
+            Ok(begun) => begun.marked(MARK, record.to_string_lossy().into_owned()),
             Err(error) => {
                 tracing::error!(project, revision, command, %error, "cannot run a cron");
                 return;
@@ -68,8 +130,10 @@ impl OneOff {
         // Under the disk floor nothing new starts (decision 0185).
         let ran = match self.floor.refusal() {
             Some(refusal) => Err(refusal),
-            None => self.run_in_copy(project, revision, command, &begun, &copy, &log),
+            None => recorded(&record, project, command)
+                .and_then(|()| self.run_in_copy(project, revision, command, &begun, &copy, &log)),
         };
+        let _ = std::fs::remove_file(&record);
         let _ = weft_folders::remove(&copy);
         let said = ended(command, ran, started.elapsed(), self.timeout);
         if let Err(error) = append(&log, &redact(&said, secrets(begun.env()))) {
@@ -77,6 +141,15 @@ impl OneOff {
         }
         self.apps.build_logs.finish_as(key);
     }
+}
+
+/// Records a run at `record` before it starts.
+fn recorded(record: &Path, project: &str, command: &str) -> Result<(), String> {
+    record
+        .parent()
+        .map_or(Ok(()), std::fs::create_dir_all)
+        .and_then(|()| std::fs::write(record, serde_json::to_vec(&(project, command))?))
+        .map_err(|e| format!("cannot record that it runs: {e}"))
 }
 
 /// How a cron's command ended, in a line for the project's logs.
