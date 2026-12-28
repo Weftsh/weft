@@ -53,6 +53,7 @@ mod missing;
 mod moves;
 mod moving;
 mod nofile_limit;
+mod not_yet;
 mod one_off;
 mod owed;
 mod pinned;
@@ -348,6 +349,7 @@ impl Agent {
 
     /// Runs the apps the routing table points at, `fetched` just now, and sends what there is to report.
     fn keep_to(&self, fetched: Result<RoutingTable, ApiError>) -> Result<(), ApiError> {
+        let fetched = self.table_for_a_turn(fetched);
         for problem in self.apps.keep_routed(fetched.is_ok() && !self.owes_what_no_table_routes()) {
             tracing::error!(reason = %problem, "an app here is not run as its route says");
         }
@@ -377,11 +379,6 @@ impl Agent {
                 tracing::warn!(error = %error.message, "metrics not sent, trying again next turn");
             }
         }
-    }
-
-    /// The routing table last written, if there is one.
-    fn last_routes(&self) -> Option<RoutingTable> {
-        last_routes(&self.config.data_dir)
     }
 }
 

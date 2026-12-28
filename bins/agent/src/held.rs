@@ -168,6 +168,7 @@ impl Agent {
     /// again, which begins its output afresh.
     pub(crate) fn keep_house(&self) {
         self.ship_logs();
+        self.table_for_the_house();
         for problem in self.apps.keep_routed_unless_busy() {
             tracing::error!(reason = %problem, "an app here is not run as its route says");
         }

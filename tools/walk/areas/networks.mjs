@@ -8,7 +8,7 @@
 import { address, area, check, deploy, done, equal, includes, lacks, repo, serves, step, until, visit, weft } from "../lib.mjs";
 
 area("networks", "Private networks between a team's apps");
-let [front, shop] = [];
+let [front, shop, swap] = [];
 const call = (project, path) => visit(front, `/call/${project}/${path}`);
 const answers = (project, path, wanted, timeout = 45_000) =>
   serves(front, `/call/${project}/${path}`, (a) => (wanted instanceof RegExp ? wanted.test(a.text) : a.text.includes(wanted)), { timeout });
@@ -46,6 +46,19 @@ await step("a private project answers its network and nobody else", async () => 
   await weft("access private shop off", { code: 0 });
   await serves(shop, "/", (a) => a.status === 200);
 });
+await step("a project has two versions on its server, the newer one served", async () => {
+  const version = (n) => ({
+    "package.json": { name: "swap", private: true, scripts: { start: "node server.js" } },
+    "server.js": `require("http").createServer((q, r) => r.end("swap v${n}\\n")).listen(process.env.PORT);\n`,
+  });
+  await weft("projects create swap --repo acme/swap", { code: 0 });
+  swap = await address("swap");
+  for (const n of [1, 2]) {
+    await repo("swap", version(n), { message: `v${n}` });
+    await deploy("swap");
+    await serves(swap, "/", (a) => a.text.includes(`swap v${n}`));
+  }
+});
 await step("a project made private answers no visitor within seconds, while an app started again on its server does not listen", async () => {
   const listensAfter = 30_000;
   await repo("tardy", {
@@ -69,6 +82,21 @@ setTimeout(() => app.listen(process.env.PORT), ${listensAfter});
   }
   check(Date.now() - crashed < listensAfter, "the changes waited for the app to listen");
 });
+await step("a rollback while another app on the server does not listen yet takes no visitor from the version that answers", async () => {
+  // The step before leaves the server waiting for the app that crashed there, which listens half a minute after.
+  await weft("rollback swap", { code: 0 });
+  // A visitor whose version nothing starts yet is held first, and refused only after 30 seconds: so how long each waits counts.
+  const [refused, waited] = [[], []];
+  await until("swap to answer with its first version", async () => {
+    const asked = Date.now();
+    const a = await visit(swap, "/");
+    waited.push(Date.now() - asked);
+    if (a.status !== 200) refused.push(a.status);
+    return a.text.includes("swap v1");
+  }, { timeout: 90_000, every: 300 });
+  equal(refused.length, 0, "visitors refused while the rollback waited");
+  check(Math.max(...waited) < 10_000, `a visitor waited ${Math.max(...waited)} ms for an answer while the rollback waited`);
+}, { timeout: 250_000 });
 await step("a project taken out of the network is refused again, and the log says who tried", async () => {
   await weft("networks remove backstage front", { code: 0 });
   includes((await answers("shop", "caller", "answered 403")).text, "403");

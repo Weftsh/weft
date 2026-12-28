@@ -17,13 +17,13 @@ use crate::claimed::tests::{agent_waiting, answering_tagged};
 use crate::held::every;
 use crate::{Agent, Turn};
 
-const SLOW_WEB: &str = "prj_slow.rev_1.web";
+pub(crate) const SLOW_WEB: &str = "prj_slow.rev_1.web";
 
 /// The control plane: the table it has now, and the calls it was asked.
 #[derive(Default)]
-struct Plane {
+pub(crate) struct Plane {
     table: Mutex<Value>,
-    down: AtomicBool,
+    pub(crate) down: AtomicBool,
     /// Holds no claim any longer.
     closing: AtomicBool,
     /// `read`, `claim`, and `runs <revisions>` for what the apps are said to be doing, in order.
@@ -39,7 +39,7 @@ fn tag(table: &str) -> String {
 }
 
 impl Plane {
-    fn routes(&self, table: Value) {
+    pub(crate) fn routes(&self, table: Value) {
         *self.table.lock().unwrap() = table;
     }
 
@@ -80,28 +80,23 @@ impl Plane {
     }
 }
 
-struct Server {
-    data: TempDir,
-    runtime: Arc<MemoryRuntime>,
-    plane: Arc<Plane>,
-    agent: Arc<Agent>,
+pub(crate) struct Server {
+    pub(crate) data: TempDir,
+    pub(crate) runtime: Arc<MemoryRuntime>,
+    pub(crate) plane: Arc<Plane>,
+    pub(crate) agent: Arc<Agent>,
 }
 
 impl Server {
     /// One whose web apps listen at once, for a control plane that says `table`. It waits for one that does not for far
     /// longer than any test takes.
-    fn new(name: &str, table: Value, plane: Plane) -> Self {
+    pub(crate) fn new(name: &str, table: Value, plane: Plane) -> Self {
         let (data, runtime) = (TempDir::new(name), Arc::new(MemoryRuntime::default()));
         runtime.all_listen_but(&[]);
         for revision in ["rev_1", "rev_2", "rev_3", "rev_4"] {
             build(&data, revision);
         }
-        let mut spec = DeploySpec::empty(ConfigKind::Procfile);
-        let (name, command) = ("web".to_owned(), "node server.js".to_owned());
-        spec.services.push(Service { name, command, kind: ServiceKind::Web });
-        let slow = data.path().join("builds/prj_slow");
-        std::fs::create_dir_all(slow.join("rev_1")).unwrap();
-        std::fs::write(slow.join("rev_1.deploy.json"), serde_json::to_vec(&spec).unwrap()).unwrap();
+        build_web(&data, "prj_slow", "rev_1");
         plane.routes(table);
         let plane = Arc::new(plane);
         let answers = Arc::clone(&plane);
@@ -112,7 +107,7 @@ impl Server {
     }
 
     /// The agent's own loops beside `meanwhile`, stopped once that is over, however it ends.
-    fn runs(&self, meanwhile: impl FnOnce()) {
+    pub(crate) fn runs(&self, meanwhile: impl FnOnce()) {
         struct Ends<'a>(&'a Server, &'a AtomicBool);
         impl Drop for Ends<'_> {
             fn drop(&mut self) {
@@ -130,7 +125,7 @@ impl Server {
     }
 
     /// Whether the slow app was started and does not listen yet, so the router is not told of it.
-    fn waits(&self) -> bool {
+    pub(crate) fn waits(&self) -> bool {
         let told = std::fs::read_to_string(self.data.path().join("upstreams.json")).unwrap_or_default();
         self.runtime.processes().unwrap().iter().any(|(id, status)| {
             id == SLOW_WEB && *status == weft_ports::ProcessStatus::Running && !told.contains("prj_slow")
@@ -138,7 +133,7 @@ impl Server {
     }
 
     /// Reads the table as the loop beside all else does.
-    fn read_beside(&self) {
+    pub(crate) fn read_beside(&self) {
         let _taking = self.agent.table.take();
         self.agent.fetch(Reader::Beside).unwrap();
     }
@@ -149,8 +144,19 @@ impl Server {
     }
 }
 
+/// Keeps a build of `project`'s `revision` in `data` that runs one web process.
+pub(crate) fn build_web(data: &TempDir, project: &str, revision: &str) {
+    let mut spec = DeploySpec::empty(ConfigKind::Procfile);
+    let (name, command) = ("web".to_owned(), "node server.js".to_owned());
+    spec.services.push(Service { name, command, kind: ServiceKind::Web });
+    let builds = data.path().join("builds").join(project);
+    std::fs::create_dir_all(builds.join(revision)).unwrap();
+    std::fs::write(builds.join(format!("{revision}.deploy.json")), serde_json::to_vec(&spec).unwrap())
+        .unwrap();
+}
+
 /// Production of prj_1 at `revision`, and the slow app.
-fn with_slow(revision: &str) -> Value {
+pub(crate) fn with_slow(revision: &str) -> Value {
     let mut table = routing(revision, None);
     table["routes"].as_array_mut().unwrap().push(json!({"host": "slow.weft.test", "project": "prj_slow",
         "revision": "rev_1", "environment": "production"}));
@@ -158,7 +164,7 @@ fn with_slow(revision: &str) -> Value {
 }
 
 /// The revision production of prj_1 is served with.
-fn serves(agent: &Agent, revision: &str) -> bool {
+pub(crate) fn serves(agent: &Agent, revision: &str) -> bool {
     agent.last_routes().is_some_and(|table| {
         table.routes.iter().any(|route| route.project == "prj_1" && route.revision == revision)
     })

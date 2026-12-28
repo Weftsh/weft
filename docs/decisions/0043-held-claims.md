@@ -74,15 +74,21 @@ the control plane to hold the claim open; how should it, with control planes sha
   asks for nothing more. It lets the thread beside a job and the claim loop's next try go first. After a read that failed
   the next comes after the agent's poll interval, also where it was the agent's first, and the failure is logged once
   until a read works.
-  - What it reads is for the router at once, and for the apps as soon as the claim loop is done with the one before: if the
-    table was read since, it goes over the apps once more, then claims. Once only, so a table that moves at every read
-    keeps no claim from being made: the claim says the `ETag` of the table the apps were last gone over with, and
-    a newer one is answered `changed`.
-  - A built revision that such a read names before it runs is routed all the same, as beside a job, and its visitors wait
-    for it as at any start. One that a job is building is not, until a table read after the job's report.
-  - An app that is to leave this server is served here as before until the claim loop comes to it: the router would hold
-    its visitors from the read on, and only the claim loop says that it has stopped (decision 0071).
-  - Held by `specs/tla/HeldClaim.tla` (`must-fail-waits`) and `bins/agent/src/following_tests.rs`.
+  - Who may ask is for the router at once, whatever the apps are doing. What runs here is for the apps as soon as the
+    claim loop is done with the ones before: if the table was read since, it goes over them once more, then claims. Once
+    only, so a table that moves at every read keeps no claim from being made: the claim says the `ETag` of the table the
+    apps were last gone over with, and a newer one is answered `changed`.
+  - A revision is routed once something will start it. While the apps are being gone over, with an older table and for as
+    long as the slowest takes, a read that names one that does not answer yet leaves the app on the one that does: a
+    rollback would otherwise take visitors from a revision that answers, hold them for 30 seconds and refuse them.
+    Whoever goes over the apps next first writes the table whole. So a promotion waits as long as the pass under way
+    does, and its app is up meanwhile. A revision that answers is routed at once, and so is one whose app answers with
+    none. This holds for every read, also beside a job, where a rollback waits for the house-keeping's next pass.
+  - One that a job is building is not routed until a table read after the job's report.
+  - An app that is to leave this server is served here as before until whoever goes over the apps comes to it: the router
+    would hold its visitors from the read on, and only that stops it, for the control plane to be told (decision 0071).
+  - Held by `specs/tla/HeldClaim.tla` (`must-fail-waits`), `specs/tla/HeldRevision.tla`, and `following_tests.rs` and
+    `not_yet_tests.rs` in `bins/agent/src`.
 
 ## Why
 

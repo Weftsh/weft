@@ -7,9 +7,10 @@
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use weft_contracts::{ApiError, ErrorCode, HostRoute, RouteMove, RoutingTable};
+use weft_contracts::{ApiError, ErrorCode, RoutingTable};
 
 use crate::claimed::FOLLOWED_EVERY;
+use crate::not_yet::{self, NotYet};
 use crate::{Agent, edge, unread};
 
 /// How often the loop that reads the table beside everything else looks whether to.
@@ -24,6 +25,9 @@ const OTHERS_FIRST: Duration = Duration::from_millis(300);
 pub(crate) struct Known {
     /// Held while a table is fetched and written, so an older one never lands over a newer.
     pub(crate) taking: Mutex<()>,
+    /// Held while a table is written, fetched just now or the last one again, with what is known of it. Whoever holds
+    /// this asks for no turn over the apps: such a turn holds it too.
+    writing: Mutex<()>,
     seen: Mutex<Seen>,
 }
 
@@ -41,6 +45,9 @@ struct Seen {
     failed: bool,
     /// A job runs, or did, and the claim loop has read no table since: what it makes is not to be routed yet.
     working: bool,
+    /// The table on disk was written while a pass over the apps was under way, so not all of it may be served yet
+    /// (`not_yet`): the next pass writes it again before it begins.
+    in_part: bool,
 }
 
 /// Who reads the table.
@@ -69,6 +76,10 @@ impl Known {
 
     fn take(&self) -> MutexGuard<'_, ()> {
         self.taking.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn write(&self) -> MutexGuard<'_, ()> {
+        self.writing.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// A job begins.
@@ -103,7 +114,7 @@ impl Known {
         if let Some(tag) = written {
             seen.tag = tag;
             if reader == Reader::Turn {
-                (seen.gone_over, seen.working) = (seen.tag.clone(), false);
+                seen.working = false;
             }
         }
     }
@@ -118,21 +129,51 @@ impl Known {
 }
 
 impl Agent {
+    /// The routing table last written, if there is one.
+    pub(crate) fn last_routes(&self) -> Option<RoutingTable> {
+        crate::last_routes(&self.config.data_dir)
+    }
+
     /// `sync` with the table this server has: the one its last claim was held with until the hold ran out, which the
     /// control plane compared, or one read since the apps were gone over. The next claim says which one it has
     /// (decision 0043).
     pub(crate) fn sync_as_it_stands(&self) -> Result<(), ApiError> {
-        let written = {
-            let _taking = self.table.take();
-            self.asked_routes().map(|asked| {
-                self.write_routes(&asked, Reader::Turn).map(|()| {
-                    let mut seen = self.table.seen();
-                    seen.gone_over = seen.tag.clone();
-                    asked
-                })
-            })
-        };
-        self.keep_to(written.unwrap_or_else(|| self.refresh_routes(false)))
+        self.keep_to(self.asked_routes().map_or_else(|| self.refresh_routes(false), Ok))
+    }
+
+    /// Writes the table the claim loop is about to go over the apps with, all of it, once no other pass over them is
+    /// under way. Its next claim carries that table's `ETag`. With none `fetched`, it goes over them as the house-keeping
+    /// does.
+    pub(crate) fn table_for_a_turn(&self, fetched: Result<RoutingTable, ApiError>) -> Result<(), ApiError> {
+        if let Err(error) = fetched {
+            self.table_for_the_house();
+            return Err(error);
+        }
+        let between = self.apps.between_passes();
+        let _writing = self.table.write();
+        if let Some(asked) = self.asked_routes() {
+            self.write_routes(&asked, Reader::Turn, Some(&between))?;
+        }
+        let mut seen = self.table.seen();
+        seen.gone_over = seen.tag.clone();
+        Ok(())
+    }
+
+    /// Writes what a read left out while a pass over the apps was under way, before the loop that keeps house begins the
+    /// next, which waits for nobody. An app that is to leave goes on waiting for the claim loop, or for the job's thread
+    /// while one runs.
+    pub(crate) fn table_for_the_house(&self) {
+        if !self.table.seen().in_part {
+            return;
+        }
+        let Some(between) = self.apps.between_passes_if_free() else { return };
+        let _writing = self.table.write();
+        let reader = if self.table.seen().working { Reader::Job } else { Reader::Beside };
+        let written =
+            self.asked_routes().map_or(Ok(()), |asked| self.write_routes(&asked, reader, Some(&between)));
+        if let Err(error) = written {
+            tracing::warn!(error = %error.message, "the routing table was not written whole, trying again");
+        }
     }
 
     /// Goes over the apps once more where the table was read since they were, so what it names runs and is reported
@@ -175,27 +216,37 @@ impl Agent {
 
     /// Its caller holds `taking`.
     fn fetch(&self, reader: Reader) -> Result<RoutingTable, ApiError> {
-        let read = self.client.routes().map_err(unread::said).and_then(|(asked, tag)| {
+        let read = self.client.routes().map_err(unread::said);
+        let _writing = self.table.write();
+        let read = read.and_then(|(asked, tag)| {
             let asked = unread::known(asked, || self.asked_routes());
-            self.write_routes(&asked, reader).map(|()| (asked, tag))
+            // Held until it is written: no pass over the apps begins with the table before.
+            let between = self.apps.between_passes_if_free();
+            self.write_routes(&asked, reader, between.as_ref()).map(|()| (asked, tag))
         });
         self.table.read(reader, read.as_ref().ok().map(|(_, tag)| tag.clone()));
         read.map(|(asked, _)| asked)
     }
 
-    /// Writes `asked` for the router, as `refresh_routes` says. Its caller holds `taking`.
-    fn write_routes(&self, asked: &RoutingTable, reader: Reader) -> Result<(), ApiError> {
+    /// Writes `asked` for the router, as `refresh_routes` says: whole `between` two passes over the apps, and else what
+    /// is served of it until the next (`not_yet`). Its caller holds `writing`.
+    fn write_routes(
+        &self,
+        asked: &RoutingTable,
+        reader: Reader,
+        between: Option<&MutexGuard<'_, ()>>,
+    ) -> Result<(), ApiError> {
         // Asked once the table is there: a job may have begun while it was fetched.
         let working = match reader {
             Reader::Turn => false,
             Reader::Job => true,
             Reader::Beside => self.table.seen().working,
         };
-        let before = (reader == Reader::Beside).then(|| self.last_routes()).flatten();
+        let starts = between.is_none();
+        let before = self.last_routes().unwrap_or_default();
         let mut table = self.take_routes(asked, working);
-        if let Some(before) = before {
-            serve_until_let_go(&mut table, &before);
-        }
+        let not_yet = NotYet { starts, leaves: starts || reader == Reader::Beside };
+        not_yet::hold(&mut table, &before, not_yet, |route| self.answers(route));
         let written = std::fs::create_dir_all(&self.config.data_dir).and_then(|()| {
             let json = serde_json::to_vec_pretty(&table).map_err(std::io::Error::other)?;
             let temp = self.config.data_dir.join(".routes.json.tmp");
@@ -205,24 +256,9 @@ impl Agent {
         // Not Internal: a full disk is no reason to ask for a release, which it could not hold either (`unread`).
         written
             .map_err(|e| ApiError::new(ErrorCode::Unavailable, format!("cannot write routes.json: {e}")))?;
+        self.table.seen().in_part = starts;
         edge::write_addresses(&self.config.data_dir, asked.edge.as_ref());
         Ok(())
-    }
-}
-
-/// Leaves each app of `table` that now is to leave this server served here as in `before`, until the claim loop comes to
-/// it. The router holds a leaving app's visitors until it has stopped and the control plane was told (decision 0071),
-/// which only the claim loop does: held from now on, they would wait for whatever that loop waits for.
-fn serve_until_let_go(table: &mut RoutingTable, before: &RoutingTable) {
-    let leaves = |route: &&mut HostRoute| matches!(route.moving, Some(RouteMove::Leaving { .. }));
-    for route in table.routes.iter_mut().chain(&mut table.private).filter(leaves) {
-        let same = |was: &&HostRoute| {
-            (&was.host, &was.project, &was.revision) == (&route.host, &route.project, &route.revision)
-                && was.moving.as_ref().is_none_or(RouteMove::serves_here)
-        };
-        if let Some(was) = before.every_route().find(same) {
-            route.moving.clone_from(&was.moving);
-        }
     }
 }
 
@@ -233,3 +269,7 @@ mod tests;
 #[cfg(test)]
 #[path = "following_tests.rs"]
 mod following;
+
+#[cfg(test)]
+#[path = "not_yet_tests.rs"]
+mod not_yet_tests;
