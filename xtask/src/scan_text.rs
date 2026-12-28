@@ -150,17 +150,25 @@ fn opens_a_comment(kept: &str, text: &str, marks: &Marks) -> bool {
     !(marks.line == "//" && (kept.ends_with(':') || of_a_page()))
 }
 
-/// Whether the first line of `text` closes a tag that it did not open, as `// b</p>` in `<p>a // b</p>` does.
+/// Whether the first line of `text` closes a tag that it did not open, as `// b</p>` in `<p>a // b</p>` does. What stands
+/// behind that tag is not asked: the `<Gone>` of `call<Gone>()` there would pass for one that opens.
 fn closes_a_tag_before_it(text: &str) -> bool {
-    let line = text.lines().next().unwrap_or_default();
-    let opens = |(at, _)| {
-        let behind = line.get(at + 1..).and_then(|behind| behind.chars().next());
-        behind.is_some_and(|c| c.is_ascii_alphabetic() || c == '>')
-    };
-    let opened = line.match_indices('<').filter(|found| opens(*found)).count();
-    let count = |mark: &str| line.matches(mark).count();
-    // A `</>` holds both marks and closes one.
-    count("</") + count("/>") > opened + count("</>")
+    let (mut rest, mut open) = (text.lines().next().unwrap_or_default(), 0_usize);
+    while let Some(at) = rest.find(['<', '/']) {
+        let here = rest.get(at..).unwrap_or_default();
+        let behind = here.get(1..).unwrap_or_default();
+        let closes = here.starts_with("</") || here.starts_with("/>");
+        if closes && open == 0 {
+            return true;
+        } else if closes {
+            open -= 1;
+        } else if here.starts_with('<') && behind.starts_with(|c: char| c.is_ascii_alphabetic() || c == '>') {
+            open += 1;
+        }
+        // A `</>` holds both marks and closes one.
+        rest = here.strip_prefix("</").unwrap_or(behind);
+    }
+    false
 }
 
 /// Where the block comment `text` starts with ends, those inside it counted. One nobody closes is none, so it takes

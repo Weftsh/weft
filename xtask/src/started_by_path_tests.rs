@@ -78,6 +78,10 @@ fn sees_a_programs_own_path_in_every_layout() {
     let passed_over = [
         ("by a name", "a side or a URL put in a constant first is not seen, as the top of the check says"),
         ("type arguments", "`URL` and `fileURLToPath` take none"),
+        (
+            "behind // in a page",
+            "`strip_ts_comments` leaves a page's text out of account, and a page asks for no path of its own file",
+        ),
     ];
     let own = "import.meta.url";
     in_every_layout("new URL(import.meta.url).pathname", own, &passed_over, |text| {

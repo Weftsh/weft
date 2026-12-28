@@ -96,6 +96,28 @@ fn a_line_mark_in_the_text_of_a_page_hides_nothing_after_it() {
     }
 }
 
+/// What stands behind the tag that closes the text is code: the `<Gone>` of a call there opens no tag of that text.
+#[test]
+fn a_line_mark_in_the_text_of_a_page_hides_no_call_with_type_arguments() {
+    for kept in [
+        "<p>a // b</p>; call<Gone>(\"app.delete\", { name })",
+        "<p>a // b</p>; answersOf<T>(\"vps-size\", \"m\")",
+        "<>a // b</>; call<Gone>(\"app.delete\")",
+        "<p>a // b <br />c</p>; call<Gone>(\"app.delete\")",
+    ] {
+        assert_eq!(strip_all_ts_comments(kept), kept);
+    }
+}
+
+#[test]
+fn a_comment_with_a_tag_right_behind_a_word_is_a_comment() {
+    for comment in
+        ["// see<br />", "// see<b>now</b>", "// see<b>now</b> and<br />", "// as call<Gone>() did"]
+    {
+        assert_eq!(strip_all_ts_comments(&format!("go(); {comment}\na();")), "go(); \na();", "{comment}");
+    }
+}
+
 /// Nothing of a page stands before a `//` that starts its line, so what stands behind it is not asked.
 #[test]
 fn a_line_mark_that_starts_its_line_opens_a_comment_whatever_stands_behind_it() {
