@@ -133,7 +133,7 @@ impl Far {
 fn nothing_done(looks: &[(TeamId, Result<LookedAfter, String>)]) {
     assert_eq!(looks.len(), TEAMS);
     for (team, look) in looks {
-        let LookedAfter { wrote, failed } = look.as_ref().unwrap();
+        let LookedAfter { wrote, failed, .. } = look.as_ref().unwrap();
         assert!(wrote.is_empty() && failed.is_empty(), "{team}: {look:?}");
     }
 }

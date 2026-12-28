@@ -10,9 +10,11 @@ pub(crate) fn table(projects: &[ProjectView]) -> String {
     let name_width = projects.iter().map(|p| p.name.len()).max().unwrap_or(0).max(4);
     let repo_width = projects.iter().map(|p| p.repo.len()).max().unwrap_or(0).max(4);
     let mut lines = vec![format!("{:<name_width$}  {:<repo_width$}  URL", "NAME", "REPO")];
-    lines.extend(
-        projects.iter().map(|p| format!("{:<name_width$}  {:<repo_width$}  {}", p.name, p.repo, p.url)),
-    );
+    lines.extend(projects.iter().map(|p| {
+        // One its team stopped says so (decision 1829).
+        let stopped = p.stopped.as_ref().map_or_else(String::new, |s| format!("  {}", s.state.as_str()));
+        format!("{:<name_width$}  {:<repo_width$}  {}{stopped}", p.name, p.repo, p.url)
+    }));
     lines.join("\n")
 }
 

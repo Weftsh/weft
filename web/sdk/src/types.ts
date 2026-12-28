@@ -16,7 +16,7 @@ import type { Job, JobList } from "./job-types.ts";
 import type { MetricsView, UptimeView } from "./metrics-types.ts";
 import type { MarketplaceAnswers } from "./marketplace-types.ts";
 import type { Network, NetworkDeleted, ProjectDeleted } from "./network-types.ts";
-import type { Freeze, Memory, PreviewRemoved, ProjectBuild, Site, Takedown } from "./project-types.ts";
+import type { Freeze, Memory, PreviewRemoved, ProjectBuild, Site, Stopped, Takedown } from "./project-types.ts";
 import type { RouterLink } from "./router-link.ts";
 import type {
   BucketKeyHeld,
@@ -38,7 +38,7 @@ import type { Timeline } from "./timeline-types.ts";
 import type { OperationId } from "./operations.ts";
 
 export type { Timeline, TimelineStep } from "./timeline-types.ts";
-export type { AppMemory, Freeze, Memory, ProjectBuild, Site, Takedown } from "./project-types.ts";
+export type { AppMemory, Freeze, Memory, ProjectBuild, Site, Stopped, Takedown } from "./project-types.ts";
 export type { BucketUnanswered, StoragePolicy, StorageStatus, StorageView } from "./storage-types.ts";
 
 /** `ProjectView` */
@@ -80,6 +80,8 @@ export interface Project {
   readonly newest?: Deployment;
   /** Why the project is taken down, while it is (decision 0089): its names are out of DNS and nothing serves it. */
   readonly taken_down?: Takedown;
+  /** That its team stopped it (decision 1829); absent for one that is not stopped. */
+  readonly stopped?: Stopped;
 }
 
 /** `DeploymentStatus` */

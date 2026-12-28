@@ -16,6 +16,7 @@ use weft_ports::{
 use crate::autoscale_reads::PoolRows;
 use crate::autoscaling::{AUTOSCALER, AutoscaleError, Autoscaling};
 use crate::clouds::CloudError;
+use crate::clouds_told::of_the_store;
 
 /// What one look at a team's servers came to.
 #[derive(Debug, Default)]
@@ -24,13 +25,25 @@ pub struct LookedAfter {
     pub wrote: Vec<Activity>,
     /// What it could not do, and why, a line each: the rest was done all the same.
     pub failed: Vec<String>,
+    /// Whether another control plane, or a person, did first what it set out to do, and told of it.
+    pub came_second: bool,
 }
 
 impl LookedAfter {
-    /// Whether it changed something, so that what it read of the pool is out of date.
+    /// Whether it changed something, or another did meanwhile, so that what it read of the pool is out of date.
     pub(crate) fn changed(&self) -> bool {
-        self.wrote.iter().any(|entry| entry.done)
+        self.came_second || self.wrote.iter().any(|entry| entry.done)
     }
+}
+
+/// What came of asking again for a retired server to be destroyed.
+enum Finished {
+    /// It is destroyed, or stands, and the log says so now.
+    Told(Activity),
+    /// It stands, and the log said so already.
+    StandsAsSaid,
+    /// Another control plane, or a person, forgot it first.
+    ByAnother,
 }
 
 /// Something about one server that stands until its provider, or a person, acts.
@@ -97,7 +110,14 @@ where
             for server in made.iter().filter(|server| server.kind == account.kind) {
                 let record = records.iter().find(|record| record.id == server.id);
                 let wrote = if phase_of(server, record) == ServerPhase::Retired {
-                    self.finish_retired(provider, server, recent).await?
+                    match self.finish_retired(provider, server, recent).await? {
+                        Finished::Told(entry) => Some(entry),
+                        Finished::StandsAsSaid => None,
+                        Finished::ByAnother => {
+                            looked.came_second = true;
+                            None
+                        }
+                    }
                 } else if lost(server, record, self.clock.now()) {
                     self.give_up_on(account.scaling, server, recent).await?
                 } else {
@@ -109,17 +129,21 @@ where
         Ok(looked)
     }
 
-    /// A server retired earlier that its provider has not destroyed yet is asked for again.
+    /// A server retired earlier that its provider has not destroyed yet is asked for again. Where the store is what
+    /// failed there is nothing to say of the provider, and the next look asks again.
     async fn finish_retired(
         &self,
         provider: &impl ComputeProvider,
         server: &CloudServer,
         recent: &[Activity],
-    ) -> Result<Option<Activity>, AutoscaleError> {
+    ) -> Result<Finished, AutoscaleError> {
         let (id, kind) = (&server.id, server.kind.as_str());
         let retired = format!("{id} was retired: it runs no apps and takes none");
-        let Err(error) = self.destroy_server(provider, server).await else {
-            return Ok(Some(self.enter(destroyed(server), retired, true, false).await?));
+        let leave = self.destroy_telling(provider, server, &retired);
+        let error = match self.leaving(provider, server, leave).await {
+            Ok(told) => return Ok(told.map_or(Finished::ByAnother, Finished::Told)),
+            Err(error) if of_the_store(&error) => return Err(error.into()),
+            Err(error) => error,
         };
         let mail = waits_for_a_person(&error);
         let refuses = format!("{RETIRED}{id}, which {kind} refuses to destroy");
@@ -133,7 +157,7 @@ where
             why: format!("{retired}, and is billed until it is gone: Weft asks again at every look"),
             mail,
         };
-        self.stands(recent, unfinished).await
+        Ok(self.stands(recent, unfinished).await?.map_or(Finished::StandsAsSaid, Finished::Told))
     }
 
     /// A server whose agent never called in by its boot deadline: given up on where the autoscaler may remove servers,
@@ -198,11 +222,6 @@ pub(crate) fn says_unfinished(entry: &Activity) -> bool {
 const RETIRED: &str = "retired ";
 const WOULD_GIVE_UP: &str = "would give up on ";
 const NEVER_CALLED_IN: &str = " never called in, ";
-
-/// A server its provider removed, in the log's words.
-pub(crate) fn destroyed(server: &CloudServer) -> String {
-    format!("destroyed {} in {}", server.id, server.kind.as_str())
-}
 
 /// Whether asking again changes nothing until a person acts: the provider answered, and said no.
 fn waits_for_a_person(error: &CloudError) -> bool {

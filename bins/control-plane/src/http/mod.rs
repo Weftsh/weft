@@ -313,6 +313,8 @@ mod standing_in_tests;
 #[cfg(test)]
 mod standing_tests;
 #[cfg(test)]
+mod stopped_said_tests;
+#[cfg(test)]
 mod timing_tests;
 #[cfg(test)]
 mod uploads_tests;

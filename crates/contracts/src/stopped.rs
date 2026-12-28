@@ -1,8 +1,10 @@
 //! A project its team stopped (#1828), as the control plane and its servers speak of it: the routing table names it with
 //! the number of its stop, and a server answers with both once nothing of the project runs there any more. The number is
-//! what tells a server's word about this stop from one about an earlier stop.
+//! what tells a server's word about this stop from one about an earlier stop. People are told whether it is still
+//! stopping, and which servers it waits for (decision 1829).
 
 use serde::{Deserialize, Serialize};
+use weft_domain::{RevisionId, ServerId, ServerRecord, Standing, Stop, Timestamp};
 
 use crate::bounded::Name;
 
@@ -30,6 +32,129 @@ pub struct EndedProject {
     pub project: Name,
     /// The number of the stop, as the server's routing table gave it.
     pub number: u64,
+}
+
+/// That its team stopped a project: who and when, and whether anything of it may still run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct StoppedView {
+    pub state: StopState,
+    /// Who stopped it, as the activity log names them.
+    pub by: String,
+    /// Milliseconds since the Unix epoch.
+    pub at: u64,
+    /// The servers that have not said yet that nothing of it runs there, the longest silent first. Empty once it is
+    /// `stopped`.
+    #[serde(default)]
+    pub waits_for: Vec<StopWaitsFor>,
+    /// The deployment under way that starts it once it is live, if there is one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub starts_with: Option<String>,
+    /// All of it in words: "shop was stopped by octocat 3 minutes ago, and nothing of it runs".
+    pub said: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum StopState {
+    /// Something of it may still run on a server it waits for.
+    Stopping,
+    /// Every server said that nothing of it runs: the same worker may start elsewhere.
+    Stopped,
+}
+
+impl StopState {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Stopping => "stopping",
+            Self::Stopped => "stopped",
+        }
+    }
+}
+
+/// A server that has not said yet that nothing of a stopped project runs there.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct StopWaitsFor {
+    pub server: String,
+    /// When its agent last called. Absent where that cannot be told.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_seen: Option<u64>,
+}
+
+/// The most servers the words name: a team may have hundreds, and `waits_for` has them all.
+const MOST_NAMED: usize = 3;
+
+impl StoppedView {
+    /// The `stop` of the project `name`, as it stands at `now` with the team's `servers`. A server that was removed is
+    /// waited for no more; one that is silent, or not among them, may still run the project. `starts_with` is the
+    /// deployment under way that is to start it.
+    pub fn of(
+        name: &str,
+        stop: &Stop,
+        servers: &[ServerRecord],
+        starts_with: Option<&RevisionId>,
+        now: Timestamp,
+    ) -> Self {
+        let mut waits_for: Vec<StopWaitsFor> =
+            stop.waits.iter().filter_map(|server| waits_for(server, servers)).collect();
+        waits_for.sort_by_key(|waits| waits.last_seen);
+        let ago = |at: u64| ago(now.as_millis().saturating_sub(at));
+        let mut said = if waits_for.is_empty() {
+            format!("{name} was stopped by {} {}, and nothing of it runs", stop.by, ago(stop.at.as_millis()))
+        } else {
+            format!("{name} is being stopped by {}: {}", stop.by, unsaid(&waits_for, ago))
+        };
+        if let Some(revision) = starts_with {
+            said.push_str(&format!(". It starts once deployment {revision} is live"));
+        }
+        Self {
+            state: if waits_for.is_empty() { StopState::Stopped } else { StopState::Stopping },
+            by: stop.by.clone(),
+            at: stop.at.as_millis(),
+            waits_for,
+            starts_with: starts_with.map(ToString::to_string),
+            said,
+        }
+    }
+}
+
+/// `server` as it is waited for, unless it was removed.
+fn waits_for(server: &ServerId, servers: &[ServerRecord]) -> Option<StopWaitsFor> {
+    let known = servers.iter().find(|record| record.id == *server);
+    if known.is_some_and(|record| record.standing == Standing::Retired) {
+        return None;
+    }
+    let last_seen = known.map(|record| record.last_seen.as_millis());
+    Some(StopWaitsFor { server: server.to_string(), last_seen })
+}
+
+/// "web-1 has not said yet that nothing of it runs (last heard from 12 seconds ago)".
+fn unsaid(waits_for: &[StopWaitsFor], ago: impl Fn(u64) -> String) -> String {
+    let heard = |waits: &StopWaitsFor| {
+        waits.last_seen.map_or_else(String::new, |at| format!(" (last heard from {})", ago(at)))
+    };
+    if let [one] = waits_for {
+        return format!("{} has not said yet that nothing of it runs{}", one.server, heard(one));
+    }
+    let named = waits_for.iter().take(MOST_NAMED).map(|waits| format!("{}{}", waits.server, heard(waits)));
+    let mut names: Vec<String> = named.collect();
+    if waits_for.len() > names.len() {
+        names.push(format!("{} more", waits_for.len() - names.len()));
+    }
+    let last = names.pop().unwrap_or_default();
+    format!("{} and {last} have not said yet that nothing of it runs", names.join(", "))
+}
+
+/// "12 seconds ago", "3 minutes ago", "2 hours ago": whole units, rounded down.
+fn ago(ms: u64) -> String {
+    let seconds = ms / 1_000;
+    let (n, unit) = match seconds {
+        0 => return "just now".to_owned(),
+        1..60 => (seconds, "second"),
+        60..7_200 => (seconds / 60, "minute"),
+        7_200..172_800 => (seconds / 3_600, "hour"),
+        _ => (seconds / 86_400, "day"),
+    };
+    if n == 1 { format!("1 {unit} ago") } else { format!("{n} {unit}s ago") }
 }
 
 #[cfg(test)]

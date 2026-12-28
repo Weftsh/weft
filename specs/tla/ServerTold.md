@@ -59,4 +59,11 @@ person's removal that stops half way is finished by Weft's own look, which then 
 that a server is retired only when it may be, or a reservation kept while its agent has called in (`ServerLifecycle`), and
 a server that is given up on is a step of the store's alone (`StepTold`).
 
-No code is held to this yet: the tests come with the changes that give each step its entry, and are named here then.
+A server destroyed is held to this in `crates/application/src/autoscaling_told_tests.rs`: forgotten with its entry
+(`Autoscaling::destroy_telling` in `clouds_told.rs` there) by the look that retires it and by the upkeep of a later one.
+`split` is held off by `a_server_the_autoscaler_destroyed_is_kept_until_the_log_can_say_so`,
+`a_retired_server_the_upkeep_destroyed_is_kept_until_the_log_can_say_so` and
+`a_server_destroyed_by_a_control_plane_that_stopped_is_told_of_by_the_next_look`, and `blind` by
+`of_two_control_planes_that_finish_a_retired_server_one_tells_and_the_other_weighs_the_pool_later`. No code is held to the
+rest yet, a server that is added, found or freed: the tests come with the changes that give those steps their entry, and
+are named here then.
