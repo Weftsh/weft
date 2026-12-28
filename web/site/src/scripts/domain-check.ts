@@ -23,6 +23,11 @@ function named(): string | null {
   );
 }
 
+/** What is said of a name no public authority issues certificates for; nothing of any other. */
+function noHttps(advice: Advice): string | undefined {
+  return advice.can_have_public_certificate ? undefined : `${advice.domain} can't be served over HTTPS.`;
+}
+
 function root(): HTMLElement | null {
   return document.querySelector("[data-domain-check]");
 }
@@ -56,6 +61,11 @@ async function run(el: HTMLElement): Promise<void> {
     (el.querySelector("#dc-summary") as HTMLElement).textContent = advice.apex
       ? `${advice.domain} is a zone apex: use an A or AAAA record.`
       : `${advice.domain} can CNAME to production's Weft name.`;
+    const warning = noHttps(advice);
+    const warned = el.querySelector("#dc-no-https") as HTMLElement;
+    warned.textContent = warning ?? "";
+    warned.hidden = warning === undefined;
+    (el.querySelector("#dc-caa-part") as HTMLElement).hidden = warning !== undefined;
     const dl = el.querySelector("#dc-dns") as HTMLDListElement;
     dl.replaceChildren();
     for (const [label, value] of [
@@ -108,10 +118,12 @@ function boot(): void {
     if (!last) return;
     const advice = last;
     const dns = advice.recommended.dns;
+    const warning = noHttps(advice);
     const text = [
       `Weft domain readiness for ${advice.domain}`,
+      ...(warning ? [warning] : []),
       `DNS: ${dns.type} ${dns.name} → ${dns.value} (zone ${dns.zone})`,
-      `CAA: ${advice.recommended.caa.map((c) => `${c.tag} ${c.value}`).join(", ")}`,
+      ...(warning ? [] : [`CAA: ${advice.recommended.caa.map((c) => `${c.tag} ${c.value}`).join(", ")}`]),
       advice.https,
     ].join("\n");
     await navigator.clipboard.writeText(text);

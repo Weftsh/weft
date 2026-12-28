@@ -34,12 +34,25 @@ async fn post_json(body: &str, published: bool) -> (StatusCode, serde_json::Valu
 
 #[tokio::test]
 async fn advises_cname_for_subdomain() {
-    let (status, json) = post_json(r#"{"domain":"www.shop.example"}"#, true).await;
+    let (status, json) = post_json(r#"{"domain":"www.acme.io"}"#, true).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(json["source"], "agent-api");
     assert_eq!(json["recommended"]["dns"]["type"], "CNAME");
     assert_eq!(json["looked_up"], false);
     assert!(json["recommended"]["caa"].as_array().unwrap().iter().any(|c| c["value"] == "letsencrypt.org"));
+}
+
+#[tokio::test]
+async fn a_reserved_name_is_served_over_http_only_and_gets_no_caa() {
+    let (status, json) = post_json(r#"{"domain":"www.shop.example"}"#, true).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(json["can_have_public_certificate"], false);
+    assert_eq!(json["recommended"]["dns"]["type"], "CNAME");
+    assert_eq!(json["recommended"]["caa"], serde_json::json!([]));
+    assert_eq!(
+        json["https"],
+        "No public authority issues certificates for this name: its ending is reserved for tests and local networks. Weft serves it over HTTP only. This tool never connects to your host."
+    );
 }
 
 #[tokio::test]

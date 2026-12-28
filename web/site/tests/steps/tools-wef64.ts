@@ -106,6 +106,51 @@ When("they open the same domain checker URL on a phone", async ({ page }) => {
   await expect(page.locator("#dc-card")).toBeVisible({ timeout: 15_000 });
 });
 
+/** Why a reserved name has no HTTPS, in the API's words. */
+const HTTP_ONLY =
+  "No public authority issues certificates for this name: its ending is reserved for tests and local networks. Weft serves it over HTTP only. This tool never connects to your host.";
+
+When("they check {string} on the same page", async ({ page }, domain: string) => {
+  await page.getByLabel("Domain", { exact: true }).fill(domain);
+  await page.locator("#dc-run").click();
+  await expect(page.locator("#dc-summary")).toContainText(domain);
+});
+
+Then("the domain card says {string} above its DNS record, and why at its end", async ({ page }, warning: string) => {
+  const said = page.locator("#dc-card").getByText(warning, { exact: true });
+  await expect(said).toBeVisible();
+  // Directly under the summary line and directly above the record.
+  await expect(page.locator("#dc-summary + p + #dc-dns")).toBeVisible();
+  await expect(page.locator("#dc-summary + p")).toHaveText(warning);
+  // --clay-ink, as the tool's errors are.
+  await expect(said).toHaveCSS("color", "rgb(161, 70, 42)");
+  await expect(page.locator("#dc-dns")).toContainText("CNAME");
+  await expect(page.locator("#dc-https")).toHaveText(HTTP_ONLY);
+});
+
+Then("the domain card says nothing of CAA records", async ({ page }) => {
+  await expect(page.locator("#dc-caa")).toBeHidden();
+  expect(await page.locator("#dc-card").innerText()).not.toMatch(/CAA|Let's Encrypt/);
+});
+
+Then("the domain card warns of nothing and lists the CAA records for Let's Encrypt", async ({ page }) => {
+  const card = page.locator("#dc-card");
+  await expect(card.getByRole("heading", { name: "CAA for Let's Encrypt" })).toBeVisible();
+  await expect(card.locator("#dc-caa li")).toHaveText(['0 issue "letsencrypt.org"', '0 issuewild "letsencrypt.org"']);
+  expect(await card.innerText()).not.toContain("can't be served over HTTPS");
+  await expect(card.locator("#dc-https")).toContainText("Weft issues certificates with Let's Encrypt");
+});
+
+Then("the domain summary they copy says so too, with no CAA line", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.locator("#dc-copy").click();
+  await expect(page.locator("#dc-status")).toHaveText("Summary copied.");
+  const lines = (await page.evaluate(() => navigator.clipboard.readText())).split("\n");
+  expect(lines).toContain("www.shop.example can't be served over HTTPS.");
+  expect(lines).toContain(HTTP_ONLY);
+  expect(lines.filter((line) => line.startsWith("CAA:"))).toEqual([]);
+});
+
 Then(
   "the Dockerfile answer contains {string} and {string} with source {string}",
   async ({}, a: string, b: string, source: string) => {

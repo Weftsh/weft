@@ -114,4 +114,9 @@ fn reserved_tld_cannot_have_public_cert() {
     let advice = advise("www.shop.example", HOSTED, true).unwrap();
     // `.example` is reserved — can_have_public_certificate is false
     assert!(!advice.can_have_public_certificate);
+    assert_eq!(
+        advice.https,
+        "No public authority issues certificates for this name: its ending is reserved for tests and local networks. Weft serves it over HTTP only. This tool never connects to your host."
+    );
+    assert!(advice.recommended.caa.is_empty(), "{:?}", advice.recommended.caa);
 }
