@@ -86,7 +86,7 @@ impl<S: Stores> Clone for Parts<S> {
             preview_wildcard: self.preview_wildcard,
             challenges_published: Arc::clone(&self.challenges_published),
             database: self.database.clone(),
-            stranded: Arc::clone(&self.stranded),
+            without_server: Arc::clone(&self.without_server),
         }
     }
 }

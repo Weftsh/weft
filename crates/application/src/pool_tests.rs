@@ -340,5 +340,7 @@ fn a_figure_for_production_leaves_a_waiting_preview_the_default() {
     assert_eq!(pool.waiting_mb, 256);
 }
 
+#[path = "pool_grown_tests.rs"]
+mod grown;
 #[path = "pool_sizes_tests.rs"]
 mod sizes;

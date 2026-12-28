@@ -145,3 +145,34 @@ fn an_app_no_server_would_hold_is_no_reason_to_say_the_account_is_full() {
     assert!(held.starts_with("held at the limit of 1 server"), "{held}");
     assert_eq!(world.alerts(), [held]);
 }
+
+/// The app runs on the team's own server, which has less than a deploy of it that waits needs, as the last turn of the
+/// moves loop left it.
+#[test]
+fn an_app_that_outgrew_every_server_gets_one_and_at_the_limit_a_hold_that_is_mailed() {
+    for (limit, said) in [("2", "added srv_"), ("1", "held at the limit of 1 server")] {
+        let world = World::roomy(limit, ScalingMode::On);
+        world.confirm_an_address();
+        if limit == "1" {
+            let made = world.made_and_called_in(3900);
+            world.reports(&made.id, 3900);
+            world.place_on(&made.id, "prj_9", 3000);
+        }
+        world.waits_with("prj_1", 2048);
+        world.place_on(&id("srv_own"), "prj_1", 512);
+        let look = |still_short: &[StillShort]| {
+            // With a bucket, another server gets its build.
+            let looks = Autoscaling { bucket: Some(true), still_short, ..world.autoscaling() };
+            block_on(looks.tick(|_| Some(&world.cloud), &test_release())).unwrap().wrote.pop()
+        };
+        assert_eq!(look(&[]), None, "the list has nothing yet");
+        let placements = block_on(world.servers.placements()).unwrap();
+        let placed = placements.into_iter().find(|p| p.server == id("srv_own")).unwrap();
+        let list = [StillShort { placed, cancelled: Vec::new() }];
+        let entry = look(&list).expect("it acts, or says why not");
+        assert!(entry.what.starts_with(said), "{entry:?}");
+        assert!(entry.why.starts_with("apps waiting for a server need 2048 MB"), "{}", entry.why);
+        assert_eq!(world.alerts(), [entry.what]);
+        assert_eq!(look(&list), None, "once");
+    }
+}

@@ -5,8 +5,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use weft_domain::memory_moves::MemoryMove;
-use weft_domain::{Job, Move, MoveCause, MoveId, MovePhase, Placement, ProjectId, RevisionId, ServerId};
+use weft_domain::memory_moves::{MemoryMove, Stays};
+use weft_domain::{
+    Job, Move, MoveCause, MoveId, MovePhase, Placement, ProjectId, RevisionId, ServerId, TeamId, Timestamp,
+};
 use weft_ports::{
     AbuseStore, ActivityStore, Clock, DeploymentStore, DomainStore, FigureStore, Ids, JobQueue,
     JobQueueError, MoveStore, ProjectStore, ServerStore, SpreadStore, TellsOfMoves, TellsOfServers,
@@ -32,7 +34,7 @@ pub struct DeploysWait<'a, Q: ?Sized, R: ?Sized, B: ?Sized> {
 pub struct RoomMade {
     /// Whether it booked a move.
     pub booked: bool,
-    /// The apps it booked none for and that nothing but servers holds up, the one that waits longest first: those a new
+    /// The apps that move nowhere yet and that nothing but servers holds up, the one that waits longest first: those a new
     /// server may help (`ShortOfMemory::new_server`).
     pub still_short: Vec<StillShort>,
 }
@@ -43,6 +45,32 @@ pub struct StillShort {
     pub placed: Placement,
     /// The moves of it for memory that were cancelled since that deploy was made.
     pub cancelled: Vec<Move>,
+}
+
+/// The move for memory of `team`'s `app` to a server, holding there what is given with it, as it is booked at `now`.
+pub(crate) fn move_for_memory(
+    id: MoveId,
+    team: &TeamId,
+    app: &Placement,
+    (to, memory_mb): (ServerId, u64),
+    now: Timestamp,
+) -> Move {
+    Move {
+        id,
+        team: team.clone(),
+        project: app.project.clone(),
+        environment: app.environment,
+        from: app.server.clone(),
+        to,
+        memory_mb,
+        phase: MovePhase::Booked,
+        cause: MoveCause::Memory,
+        booked_at: now,
+        changed_at: now,
+        names_at: None,
+        led_at: None,
+        why: None,
+    }
 }
 
 impl From<JobQueueError> for MoveError {
@@ -113,7 +141,10 @@ where
             let (server, memory_mb) = match decided {
                 MemoryMove::To { server, memory_mb } => (server, memory_mb),
                 MemoryMove::Stays { why, .. } => {
-                    still_short.extend((!why.whatever_the_servers()).then_some(stays));
+                    // One that moves waits for that move alone. Were it cancelled before the next turn, whoever goes by
+                    // this could not tell.
+                    let moves = matches!(why, Stays::Moving { .. });
+                    still_short.extend((!moves && !why.whatever_the_servers()).then_some(stays));
                     continue;
                 }
             };
@@ -139,22 +170,7 @@ where
     fn booking(&self, app: &Placement, to: ServerId, memory_mb: u64) -> Result<Move, MoveError> {
         let now = self.clock.now();
         let id = MoveId::parse(&self.ids.next("mov")).map_err(|e| MoveError::Unavailable(e.to_string()))?;
-        Ok(Move {
-            id,
-            team: self.team.clone(),
-            project: app.project.clone(),
-            environment: app.environment,
-            from: app.server.clone(),
-            to,
-            memory_mb,
-            phase: MovePhase::Booked,
-            cause: MoveCause::Memory,
-            booked_at: now,
-            changed_at: now,
-            names_at: None,
-            led_at: None,
-            why: None,
-        })
+        Ok(move_for_memory(id, self.team, app, (to, memory_mb), now))
     }
 
     /// The deploys of `asked` that no server has, and that have neither ended nor lost their preview, the oldest first.
