@@ -101,39 +101,74 @@ utils:
     kind: identifier
     pattern: $ASKED
     matches: asked-last
-  # The nearest `let` of that name binds it to something awaited: back through what stands before it, then out of its
-  # block. A `stopBy` does not know what $ASKED is, and would stop at a `let` of any name.
+  # The nearest `let` of that name binds it to something awaited. The first look back ends at that `let` and keeps it as $LET, the
+  # second asks what one that reads the same holds. A `stopBy` does not know what $ASKED is, and would stop at a `let` of
+  # any name; a rule that calls itself for each statement overflows ast-grep's stack in a long function.
   asked-last:
-    any:
-      - follows:
-          any:
-            - kind: let_declaration
-              all:
-                - has: { field: pattern, pattern: $ASKED }
-                - has: { field: value, kind: await_expression }
-              not: { has: { stopBy: end, pattern: writing($$$WRITE) } }
-            - { not: { matches: names-asked }, matches: asked-last }
-      - not: { follows: { regex: '' } }
-        inside: { not: { matches: fails-alone }, matches: asked-last }
+    all:
+      - any:
+          - follows: { stopBy: end, all: [{ matches: names-asked }, { pattern: $LET }] }
+          - inside:
+              stopBy: { matches: fails-alone }
+              not: { matches: fails-alone }
+              follows: { stopBy: end, all: [{ matches: names-asked }, { pattern: $LET }] }
+      - any:
+          - follows: { stopBy: end, all: [{ matches: binds-asked }, { pattern: $LET }] }
+          - inside:
+              stopBy: { matches: fails-alone }
+              not: { matches: fails-alone }
+              follows: { stopBy: end, all: [{ matches: binds-asked }, { pattern: $LET }] }
+  # A `let` of that name, but for one that hands on what the name stood for (`let asked = asked.map_err(said);`).
   names-asked:
     kind: let_declaration
     has: { field: pattern, any: [{ pattern: $ASKED }, { has: { stopBy: end, pattern: $ASKED } }] }
+    not: { has: { field: value, matches: asked-handed-on } }
+  binds-asked:
+    kind: let_declaration
+    all:
+      - has: { field: pattern, pattern: $ASKED }
+      - has: { field: value, matches: await-handed-on }
+    not: { has: { stopBy: end, pattern: writing($$$WRITE) } }
+  asked-handed-on:
+    any:
+      - pattern: $ASKED
+      - matches: hands-on
+        has: { field: function, has: { field: value, matches: asked-handed-on } }
+  await-handed-on:
+    any:
+      - kind: await_expression
+      - matches: hands-on
+        has: { field: function, has: { field: value, matches: await-handed-on } }
   # The same by the name it was bound to first, looked up the same way.
   after-its-let:
-    any:
-      - follows:
-          any:
-            - kind: let_declaration
-              all:
-                - has: { field: pattern, pattern: $READ }
-                - has: { field: value, matches: awaited }
-              not: { has: { stopBy: end, pattern: writing($$$WRITE) } }
-            - { not: { matches: names-read }, matches: after-its-let }
-      - not: { follows: { regex: '' } }
-        inside: { not: { kind: function_item }, matches: after-its-let }
+    all:
+      - any:
+          - follows: { stopBy: end, all: [{ matches: names-read }, { pattern: $READ_LET }] }
+          - inside:
+              stopBy: { kind: function_item }
+              not: { kind: function_item }
+              follows: { stopBy: end, all: [{ matches: names-read }, { pattern: $READ_LET }] }
+      - any:
+          - follows: { stopBy: end, all: [{ matches: binds-read }, { pattern: $READ_LET }] }
+          - inside:
+              stopBy: { kind: function_item }
+              not: { kind: function_item }
+              follows: { stopBy: end, all: [{ matches: binds-read }, { pattern: $READ_LET }] }
   names-read:
     kind: let_declaration
     has: { field: pattern, any: [{ pattern: $READ }, { has: { stopBy: end, pattern: $READ } }] }
+    not: { has: { field: value, matches: read-handed-on } }
+  binds-read:
+    kind: let_declaration
+    all:
+      - has: { field: pattern, pattern: $READ }
+      - has: { field: value, matches: awaited }
+    not: { has: { stopBy: end, pattern: writing($$$WRITE) } }
+  read-handed-on:
+    any:
+      - pattern: $READ
+      - matches: hands-on
+        has: { field: function, has: { field: value, matches: read-handed-on } }
   bound:
     all:
       - { kind: identifier, pattern: $READ }

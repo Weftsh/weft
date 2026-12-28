@@ -487,3 +487,19 @@ invalid:
         writing(state.builds().deploy(&project)).await?;
         match k { 1 => views(s).await, _ => Ok(1) } /* last */
     }
+  # Handed on under its own name (the review of #1758).
+  - |
+    async fn handed_on_under_one_name(state: State) -> Result<Json<Views>, Failure> {
+        writing(state.builds().deploy(&project)).await?;
+        let asked = views(&state).await;
+        let asked = asked.map_err(unavailable);
+        let read = asked.map(View::of);
+        read
+    }
+  - |
+    async fn read_under_one_name(state: State) -> Result<Json<Views>, Failure> {
+        writing(state.builds().deploy(&project)).await?;
+        let read = views(&state).await;
+        let read = read.map_err(unavailable);
+        read.map(Json)
+    }

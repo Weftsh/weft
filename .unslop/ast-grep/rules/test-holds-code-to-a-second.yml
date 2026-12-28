@@ -35,22 +35,53 @@ utils:
     kind: identifier
     pattern: $ASKED
     matches: named-last
-  # The nearest `let` of that name binds it to the wait: back through what stands before it, then out of its block. A
-  # `stopBy` does not know what $ASKED is, and would stop at a `let` of any name.
+  # The nearest `let` of that name binds it to the wait. The first look back ends at that `let` and keeps it as $LET, the
+  # second asks what one that reads the same holds. A `stopBy` does not know what $ASKED is, and would stop at a `let` of
+  # any name; a rule that calls itself for each statement overflows ast-grep's stack in a long function.
   named-last:
-    any:
-      - follows:
-          any:
-            - kind: let_declaration
-              all:
-                - has: { field: pattern, pattern: $ASKED }
-                - has: { field: value, matches: wait }
-            - { not: { matches: names-it }, matches: named-last }
-      - not: { follows: { regex: '' } }
-        inside: { not: { kind: function_item }, matches: named-last }
+    all:
+      - any:
+          - follows: { stopBy: end, all: [{ matches: names-it }, { pattern: $LET }] }
+          - inside:
+              stopBy: { kind: function_item }
+              not: { kind: function_item }
+              follows: { stopBy: end, all: [{ matches: names-it }, { pattern: $LET }] }
+      - any:
+          - follows: { stopBy: end, all: [{ matches: binds-it }, { pattern: $LET }] }
+          - inside:
+              stopBy: { kind: function_item }
+              not: { kind: function_item }
+              follows: { stopBy: end, all: [{ matches: binds-it }, { pattern: $LET }] }
+  # A `let` of that name, but for one that hands on what the name stood for (`let asked = asked.map_err(said);`).
   names-it:
     kind: let_declaration
     has: { field: pattern, any: [{ pattern: $ASKED }, { has: { stopBy: end, pattern: $ASKED } }] }
+    not: { has: { field: value, matches: name-handed-on } }
+  binds-it:
+    kind: let_declaration
+    all:
+      - has: { field: pattern, pattern: $ASKED }
+      - has: { field: value, matches: wait-handed-on }
+  name-handed-on:
+    any:
+      - pattern: $ASKED
+      - kind: call_expression
+        has:
+          field: function
+          kind: field_expression
+          all:
+            - has: { field: field, regex: ^(map|map_err|inspect|inspect_err|and_then|or_else|ok)$ }
+            - has: { field: value, matches: name-handed-on }
+  wait-handed-on:
+    any:
+      - matches: wait
+      - kind: call_expression
+        has:
+          field: function
+          kind: field_expression
+          all:
+            - has: { field: field, regex: ^(map|map_err|inspect|inspect_err|and_then|or_else|ok)$ }
+            - has: { field: value, matches: wait-handed-on }
   # What a wait came to, through any number of steps after it.
   waited:
     any:

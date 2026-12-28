@@ -139,3 +139,7 @@ invalid:
         .await
         .expect("the pass never ended");
     }
+  # Handed on under its own name (the review of #1758), and the last of several under one name.
+  - 'async fn f() { let asked = timeout(Duration::from_millis(500), x).await; let asked = asked.map_err(said); asked.unwrap(); }'
+  - 'async fn f() { let asked = timeout(Duration::from_millis(500), x).await.map_err(said); asked.unwrap(); }'
+  - 'async fn f() { let a = timeout(Duration::from_millis(5), x).await; note(a); let a = b; note(a); let a = timeout(Duration::from_millis(5), y).await; a.unwrap(); }'

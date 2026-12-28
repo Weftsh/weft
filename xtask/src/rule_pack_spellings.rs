@@ -1,8 +1,8 @@
 //! The rule pack's cases, written another way. A rule is written from the line that was wrong, and its cases held that
 //! spelling alone: `every-teams-rows-for-one` looked for `placements().await`, passed its own test, and let
 //! `placements().map_err(unavailable).await` through (#1517). So each case of a Rust rule that awaits something is
-//! written in three other everyday ways as well, and the rule has to refuse those too. The rules of the other languages
-//! are not asked: `await` stands in front there.
+//! written in three other everyday ways as well, and one that names something with a long function after it, and the rule
+//! has to refuse those too. The rules of the other languages are not asked: `await` stands in front there.
 
 use std::path::Path;
 use std::process::Command;
@@ -17,6 +17,10 @@ use crate::temp_folder::TempFolder;
 const PROJECT: &str = "ruleDirs: [rules]\ntestConfigs: [{ testDir: tests }]\n";
 /// How a comment above a case begins that lets it off one of the ways: `# Let off "bound": <why>`.
 const LET_OFF: &str = "Let off ";
+/// What "far" puts after a case's first `let`, this many times: a rule that called itself for each statement took ast-grep down at
+/// some 330 of them (#1758).
+const STATEMENT: &str = " note(1);";
+const STATEMENTS: usize = 400;
 
 /// One everyday way to write the same thing.
 struct Way {
@@ -26,10 +30,11 @@ struct Way {
     of: fn(&str) -> String,
 }
 
-const WAYS: [Way; 3] = [
+const WAYS: [Way; 4] = [
     Way { name: "after", does: "`X.await?` as `X.await.map_err(said)?`", of: after },
     Way { name: "before", does: "`X.await?` as `X.map_err(said).await?`", of: before },
     Way { name: "bound", does: "`let P = X.await?;` as `let asked = X.await; let P = asked?;`", of: bound },
+    Way { name: "far", does: "400 statements after the first `let P = X;`", of: far },
 ];
 
 /// A rule of the pack, as its two files have it.
@@ -144,6 +149,7 @@ fn all_ran(way: &Way, printed: &str, held: usize) -> Result {
 /// was let off and that it refuses, each with the rule and the case.
 fn told(way: &Way, printed: &str, error: &str) -> String {
     let Way { name, does, .. } = way;
+    let printed = printed.replace(&STATEMENT.repeat(STATEMENTS), " ..");
     let cases: Vec<_> = printed.lines().filter(|line| !line.starts_with("PASS ")).collect();
     let mut said = format!("the cases of the pack's rules written another way, \"{name}\" ({does}):\n");
     said.push_str(cases.join("\n").trim());
@@ -162,6 +168,12 @@ fn told(way: &Way, printed: &str, error: &str) -> String {
     }
     if !missing && !noisy {
         said.push_str(error);
+    }
+    if error.contains("overflowed its stack") {
+        said.push_str(
+            "\nA rule calls itself for each statement it goes back over, and ast-grep ends without its name: look back \
+             with `stopBy: end` instead; `provider-answer-dropped.yml` shows how",
+        );
     }
     said
 }
@@ -255,6 +267,13 @@ fn bound(case: &str) -> String {
         |_| case.to_owned(),
         |awaited| awaited.replace_all(case, "let asked = $2.await; let $1 = asked$3;").into_owned(),
     )
+}
+
+/// `case` with a long function between its first `let` and what comes after it.
+fn far(case: &str) -> String {
+    let named = Regex::new(r"let [^;{}]*;");
+    let put = format!("${{0}}{}", STATEMENT.repeat(STATEMENTS));
+    named.map_or_else(|_| case.to_owned(), |named| named.replace(case, put.as_str()).into_owned())
 }
 
 #[cfg(test)]
