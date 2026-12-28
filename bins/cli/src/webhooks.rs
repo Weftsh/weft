@@ -127,13 +127,15 @@ pub(crate) fn json(done: &WebhooksDone) -> serde_json::Result<String> {
     }
 }
 
-pub(crate) fn text(done: &WebhooksDone) -> String {
+pub(crate) fn text(done: &WebhooksDone, now_ms: u64) -> String {
     match done {
         WebhooksDone::Listed(list) if list.is_empty() => {
             "No webhooks yet. Name one with `weft webhooks create --url https://… --event deploy.succeeded`."
                 .to_owned()
         }
-        WebhooksDone::Listed(list) => list.iter().map(line).collect::<Vec<_>>().join("\n"),
+        WebhooksDone::Listed(list) => {
+            list.iter().map(|view| line(view, now_ms)).collect::<Vec<_>>().join("\n")
+        }
         WebhooksDone::Created(created) => format!(
             "Created {id} for {url}.\n\
              Events: {events}\n\
@@ -144,7 +146,7 @@ pub(crate) fn text(done: &WebhooksDone) -> String {
             events = created.events.join(", "),
             secret = created.secret,
         ),
-        WebhooksDone::Shown(view) | WebhooksDone::Updated(view) => line(view),
+        WebhooksDone::Shown(view) | WebhooksDone::Updated(view) => line(view, now_ms),
         WebhooksDone::Deleted(WebhookDeleted { id, deleted: true }) => format!("Deleted {id}."),
         WebhooksDone::Deleted(WebhookDeleted { id, deleted: false }) => {
             format!("No webhook {id}: nothing changed.")
@@ -159,22 +161,32 @@ pub(crate) fn text(done: &WebhooksDone) -> String {
             format!("Queued a {event} delivery for {id}.", event = tested.event, id = tested.id)
         }
         WebhooksDone::Deliveries(list) if list.is_empty() => "No deliveries yet.".to_owned(),
-        WebhooksDone::Deliveries(list) => list
-            .iter()
-            .map(|delivery| format!("{}  {}  tries {}", delivery.event, delivery.status, delivery.tries))
-            .collect::<Vec<_>>()
-            .join("\n"),
+        WebhooksDone::Deliveries(list) => list.iter().map(delivery_line).collect::<Vec<_>>().join("\n"),
     }
 }
 
-fn line(view: &WebhookView) -> String {
+/// One webhook, and under it when an event was last left out, where one was.
+fn line(view: &WebhookView, now_ms: u64) -> String {
     let enabled = if view.enabled { "on" } else { "off" };
-    format!("{}  {}  {}  {enabled}", view.id, view.url, view.events.join(", "))
+    let said = format!("{}  {}  {}  {enabled}", view.id, view.url, view.events.join(", "));
+    let Some(at) = view.left_out_at else { return said };
+    format!(
+        "{said}\n  An event was left out {}: 1,000 deliveries waited for this webhook already. \
+         See why with `weft webhooks deliveries {}`",
+        crate::agents::ago(now_ms.saturating_sub(at) / 1000),
+        view.id
+    )
+}
+
+/// One delivery, and under it why its last try failed, where one did.
+fn delivery_line(delivery: &WebhookDeliveryView) -> String {
+    let said = format!("{}  {}  tries {}", delivery.event, delivery.status, delivery.tries);
+    delivery.last_error.as_ref().map_or_else(|| said.clone(), |error| format!("{said}\n  {error}"))
 }
 
 #[cfg(test)]
 mod tests {
-    use weft_domain::WebhookEventType;
+    use weft_domain::{MOST_WEBHOOK_DELIVERIES_WAITING, WebhookEventType};
 
     use super::*;
 
@@ -186,6 +198,7 @@ mod tests {
             enabled: true,
             created_at: 1,
             updated_at: 1,
+            left_out_at: None,
         }
     }
 
@@ -200,10 +213,10 @@ mod tests {
             updated_at: 1,
             secret: "whsec_secret".to_owned(),
         };
-        let said = text(&WebhooksDone::Created(created));
+        let said = text(&WebhooksDone::Created(created), 1);
         assert!(said.contains("Signing secret (shown once): whsec_secret"), "{said}");
         assert!(said.contains("whook_1"), "{said}");
-        let listed = text(&WebhooksDone::Listed(vec![view()]));
+        let listed = text(&WebhooksDone::Listed(vec![view()]), 1);
         assert!(listed.contains("https://hooks.example.com/weft"), "{listed}");
         assert!(!listed.contains("whsec_"), "{listed}");
     }
@@ -223,21 +236,50 @@ mod tests {
     fn a_test_and_its_deliveries_name_the_event() {
         let tested =
             WebhookTested { id: "whook_1".to_owned(), delivery: 1, event: "deploy.succeeded".to_owned() };
-        assert!(text(&WebhooksDone::Tested(tested)).contains("deploy.succeeded"));
-        let delivery = WebhookDeliveryView {
+        assert!(text(&WebhooksDone::Tested(tested), 1).contains("deploy.succeeded"));
+        let said = text(&WebhooksDone::Deliveries(vec![delivery("pending", None)]), 1);
+        assert_eq!(said, "deploy.succeeded  pending  tries 2");
+    }
+
+    fn delivery(status: &str, last_error: Option<&str>) -> WebhookDeliveryView {
+        WebhookDeliveryView {
             id: 1,
             event: "deploy.succeeded".to_owned(),
             msg_id: "msg_2".to_owned(),
-            status: "pending".to_owned(),
-            tries: 0,
+            status: status.to_owned(),
+            tries: 2,
             last_status_code: None,
-            last_error: None,
+            last_error: last_error.map(str::to_owned),
             created_at: 1,
             delivered_at: None,
             due: 1,
-        };
-        let said = text(&WebhooksDone::Deliveries(vec![delivery]));
-        assert!(said.contains("deploy.succeeded"), "{said}");
-        assert!(said.contains("pending"), "{said}");
+        }
+    }
+
+    #[test]
+    fn a_delivery_says_under_it_why_its_last_try_failed() {
+        let why = "the webhook endpoint answered HTTP 503";
+        let rows = vec![delivery("failed", Some(why)), delivery("succeeded", None)];
+        assert_eq!(
+            text(&WebhooksDone::Deliveries(rows), 1),
+            format!("deploy.succeeded  failed  tries 2\n  {why}\ndeploy.succeeded  succeeded  tries 2")
+        );
+    }
+
+    #[test]
+    fn a_webhook_that_left_an_event_out_says_when_and_where_to_see_why() {
+        let hour = 3_600_000;
+        let full = WebhookView { left_out_at: Some(hour), ..view() };
+        let alone = "whook_1  https://hooks.example.com/weft  deploy.succeeded  on";
+        let told = format!(
+            "{alone}\n  An event was left out 3h ago: 1,000 deliveries waited for this webhook already. \
+             See why with `weft webhooks deliveries whook_1`"
+        );
+        for done in [WebhooksDone::Shown(full.clone()), WebhooksDone::Updated(full.clone())] {
+            assert_eq!(text(&done, 4 * hour), told);
+        }
+        let listed = WebhooksDone::Listed(vec![full, view()]);
+        assert_eq!(text(&listed, 4 * hour), format!("{told}\n{alone}"));
+        assert_eq!(MOST_WEBHOOK_DELIVERIES_WAITING, 1_000, "as the line says");
     }
 }

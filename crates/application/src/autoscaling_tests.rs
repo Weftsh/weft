@@ -231,7 +231,7 @@ impl World {
             id: JobId::parse(&format!("job_{project}")).unwrap(),
             kind: JobKind::Build {
                 project: ProjectId::parse(project).unwrap(),
-                revision: RevisionId::parse("rev_1").unwrap(),
+                revision: RevisionId::parse(&format!("rev_{project}")).unwrap(),
                 repo: RepoRef::parse("acme/shop").unwrap(),
                 branch: "main".to_owned(),
                 environment,
@@ -362,5 +362,7 @@ mod plan;
 mod reads;
 #[path = "removing_made_tests.rs"]
 mod removing_made;
+#[path = "autoscaling_sizes_tests.rs"]
+mod sizes;
 #[path = "autoscale_stays_tests.rs"]
 mod stays;

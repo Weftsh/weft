@@ -1,6 +1,7 @@
 //! Outbound webhook subscriptions and their delivery outbox (decision 0209).
 
 use core::fmt;
+use core::time::Duration;
 
 use crate::ids::{InvalidId, TeamId};
 use crate::time::Timestamp;
@@ -33,6 +34,9 @@ fn is_id(value: &str) -> bool {
         && value.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
 }
 
+/// How long a webhook tells of an event that was left out.
+pub const LEFT_OUT_TOLD_FOR: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+
 /// A team's webhook subscription: URL, events, enable flag, and sealed signing secret.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WebhookEndpoint {
@@ -45,11 +49,19 @@ pub struct WebhookEndpoint {
     pub sealed_secret: Vec<u8>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+    /// When the last event was not queued for it because too many deliveries waited already, however long ago:
+    /// `left_out` is what a person is told.
+    pub left_out_at: Option<Timestamp>,
 }
 
 impl WebhookEndpoint {
     pub fn listens_for(&self, event: WebhookEventType) -> bool {
         self.enabled && self.events.contains(&event)
+    }
+
+    /// When an event was last left out, for as long as a team is told of it: `LEFT_OUT_TOLD_FOR`.
+    pub fn left_out(&self, now: Timestamp) -> Option<Timestamp> {
+        self.left_out_at.filter(|at| now.since(*at) <= LEFT_OUT_TOLD_FOR)
     }
 }
 
@@ -150,18 +162,37 @@ mod tests {
         assert!(!body.contains(' '));
     }
 
-    #[test]
-    fn disabled_endpoints_listen_for_nothing() {
-        let endpoint = WebhookEndpoint {
+    fn endpoint(enabled: bool, left_out_at: Option<Timestamp>) -> WebhookEndpoint {
+        WebhookEndpoint {
             id: WebhookEndpointId::parse("whook_1").unwrap(),
             team: TeamId::parse("team_a").unwrap(),
             url: WebhookUrl::parse("https://hooks.example.com/x").unwrap(),
             events: vec![WebhookEventType::DeployFailed],
-            enabled: false,
+            enabled,
             sealed_secret: vec![],
             created_at: Timestamp::from_millis(1),
             updated_at: Timestamp::from_millis(1),
-        };
-        assert!(!endpoint.listens_for(WebhookEventType::DeployFailed));
+            left_out_at,
+        }
+    }
+
+    #[test]
+    fn disabled_endpoints_listen_for_nothing() {
+        assert!(!endpoint(false, None).listens_for(WebhookEventType::DeployFailed));
+    }
+
+    #[test]
+    fn an_event_left_out_is_told_of_for_seven_days() {
+        let at = Timestamp::from_millis(1_670_000_000_000);
+        let hook = endpoint(true, Some(at));
+        let last = at.plus(LEFT_OUT_TOLD_FOR);
+        assert_eq!([at, last].map(|now| hook.left_out(now)), [Some(at); 2]);
+        assert_eq!(hook.left_out(last.plus(Duration::from_millis(1))), None);
+        assert_eq!(
+            hook.left_out(at.minus(Duration::from_secs(1))),
+            Some(at),
+            "told by a clock a little ahead"
+        );
+        assert_eq!(endpoint(true, None).left_out(at), None);
     }
 }

@@ -125,7 +125,7 @@ where
     }
 
     /// Queues `endpoint` the event `msg_id`, and says whether it did: not where it has it already or was removed, nor,
-    /// which is logged, where too many wait for it. `at` is the event's time, read once by the caller: every endpoint
+    /// which is logged and kept on the endpoint for its team, where too many wait for it. `at` is the event's time, read once by the caller: every endpoint
     /// told of it in one call gets the same body.
     async fn queue(
         &self,
@@ -143,6 +143,7 @@ where
             WebhookQueued::Already | WebhookQueued::Gone => {}
             WebhookQueued::Full => {
                 tracing::warn!(webhook = %endpoint.id, %event, "not queued: too many wait for it already");
+                self.store.left_out(&endpoint.team, &endpoint.id, at).await?;
             }
         }
         Ok(false)

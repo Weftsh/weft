@@ -3,7 +3,9 @@
 
 use axum::http::{Method, StatusCode};
 use serde_json::json;
-use weft_domain::{TeamId, WebhookEventType};
+use weft_adapter_fakes::ManualClock;
+use weft_domain::{LEFT_OUT_TOLD_FOR, TeamId, WebhookEventType};
+use weft_ports::{Clock, WebhookStore};
 
 use super::router;
 use super::tests::{authed, state};
@@ -128,4 +130,28 @@ async fn a_test_is_of_an_event_the_webhook_asked_for() {
     assert_eq!(tested["event"], "server.offline", "the one named");
     let (_, rows) = authed(&app, Method::GET, "/v1/hooks/whook_1/deliveries", None).await;
     assert_eq!((&rows[0]["event"], &rows[1]["event"]), (&json!("server.offline"), &json!("deploy.failed")));
+}
+
+/// Only the log said so: whoever repaired the receiver took its events for complete.
+#[tokio::test]
+async fn a_webhook_says_for_seven_days_when_an_event_was_left_out() {
+    let clock = std::sync::Arc::new(ManualClock::at(1_614_265_330_000));
+    let mut state = state();
+    state.clock = clock.clone();
+    let url = "https://hooks.example.com/full";
+    let events = [WebhookEventType::DeploySucceeded];
+    let id = state.hooks().create(&TeamId::first(), url, &events, true).await.unwrap().endpoint.id;
+    let path = format!("/v1/hooks/{id}");
+    let (app, now) = (router(state.clone()), clock.now());
+    let told = async || {
+        let (_, list) = authed(&app, Method::GET, "/v1/hooks", None).await;
+        let (_, shown) = authed(&app, Method::GET, &path, None).await;
+        let (_, updated) = authed(&app, Method::PUT, &path, Some(json!({"enabled": "on"}))).await;
+        [&list[0], &shown, &updated].map(|hook| hook.get("left_out_at").cloned())
+    };
+    assert_eq!(told().await, [None, None, None], "absent, not null");
+    state.webhooks.left_out(&TeamId::first(), &id, now).await.unwrap();
+    assert_eq!(told().await, [(); 3].map(|()| Some(json!(now.as_millis()))));
+    clock.advance(LEFT_OUT_TOLD_FOR + std::time::Duration::from_secs(1));
+    assert_eq!(told().await, [None, None, None], "it was more than seven days ago");
 }

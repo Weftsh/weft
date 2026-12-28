@@ -1,10 +1,10 @@
 //! Outbound Standard Webhooks as the control plane runs them (decision 0209): the poster and signer behind the
 //! use case, the loop that sends due deliveries every half minute, and the places a lifecycle event is queued.
 //!
-//! `deploy.started` is queued when a deploy is handed to a server (`http::agent::claim_one`). `deploy.succeeded`
-//! and `deploy.failed` are queued by `deploy_ended`, wherever a deploy ends: its build reported or past its time
-//! limit (`http::agent`), its variables not opening or its prebuild failed as it is claimed, and its server quiet on
-//! every attempt, as whoever looks next finds (a claim, a run being read, this loop). `server.offline` is queued by
+//! `deploy.started` is queued as the first server is handed a deploy's build, made ahead or not (`http::agent::claim_one`).
+//! `deploy.succeeded` and `deploy.failed` are queued by `deploy_ended`, wherever a deploy ends: its build reported or past
+//! its time limit (`http::agent`), its variables not opening or its prebuild failed as it is claimed, and its server quiet
+//! on every attempt, as whoever looks next finds (a claim, a run being read, this loop). `server.offline` is queued by
 //! `servers_offline`, from what the store holds, after each look at the servers and each failover that told a team, and
 //! `server.hygiene_alert` as a server's report is kept (`http::hygiene`). A rebuild and a run queue nothing. An event is queued once for each endpoint however often it is told (decision 0236).
 
@@ -253,7 +253,7 @@ pub(crate) async fn server_needs_attention<S: Stores>(
     }
 }
 
-/// `deploy.started` for a deploy of `project` just handed to a server.
+/// `deploy.started` for a deploy of `project` whose build was just handed to a server: told once, however many are.
 pub(crate) async fn deploy_started<S: Stores>(
     state: &AppState<S>,
     project: &Project,

@@ -313,7 +313,7 @@ fn productions_waiting_mb(count: usize, figure: &str, free_mb: u64, takes_memory
     let jobs = new_productions(count);
     let projects: Vec<Project> = (1..=count).map(|n| project_with(&format!("new{n}"), figure)).collect();
     let records = [ServerRecord { takes_memory, ..record("srv_a", free_mb, &["prod"], 0) }];
-    let waiting = Waiting { jobs: &jobs, projects: &projects, stranded: &[] };
+    let waiting = Waiting { jobs: &jobs, projects: &projects, ..Waiting::default() };
     pool_of(LIMIT, &[], &records, &Whereabouts::default(), None, waiting, NOW).waiting_mb
 }
 
@@ -335,7 +335,10 @@ fn a_new_app_takes_what_it_needs_on_its_server_and_waits_with_its_own_figure() {
 fn a_figure_for_production_leaves_a_waiting_preview_the_default() {
     let jobs = [deploy("shop", EnvTarget::Preview, "rev_1")];
     let projects = [project_with("shop", "2048")];
-    let waiting = Waiting { jobs: &jobs, projects: &projects, stranded: &[] };
+    let waiting = Waiting { jobs: &jobs, projects: &projects, ..Waiting::default() };
     let pool = pool_of(LIMIT, &[], &[], &Whereabouts::default(), None, waiting, NOW);
     assert_eq!(pool.waiting_mb, 256);
 }
+
+#[path = "pool_sizes_tests.rs"]
+mod sizes;

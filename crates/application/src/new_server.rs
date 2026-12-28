@@ -1,0 +1,65 @@
+//! How much memory a server would have that Weft made in a team's cloud account now, and what an app would take of it
+//! (decision 1678). No server is added for an app that it could not hold.
+
+use weft_domain::{CloudAccount, CloudServer, EnvTarget, Need, ServerRecord};
+use weft_ports::{Clock, CloudStore, ComputeProvider, Ids, OfferedSize, Sealer};
+
+use crate::clouds::Clouds;
+
+/// The part of what a provider lists for a size that a server of it may not report, since its kernel keeps some: one in
+/// this many.
+const KEPT_BACK: u64 = 8;
+
+impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clouds<'_, S, X, I, C> {
+    /// The megabytes a server made in `account` now would have for apps: what the newest of `made` of the account's size
+    /// reported, by `records`, else a little less than the provider lists for that size, which it is asked for only then.
+    /// `None` where neither says. Why a provider said nothing is not told here: it is as it is asked for the server.
+    pub async fn new_server_mb(
+        &self,
+        provider: &impl ComputeProvider,
+        account: &CloudAccount,
+        made: &[CloudServer],
+        records: &[ServerRecord],
+    ) -> Option<u64> {
+        if let Some(reported) = reported_mb(account, made, records) {
+            return Some(reported);
+        }
+        let token = self.token(account).ok()?;
+        let offered = provider.sizes(&token, &account.region).await.ok()?;
+        listed_mb(account, &offered)
+    }
+}
+
+/// What the newest server made in `account`, of its size, that has said how much memory it has said.
+fn reported_mb(account: &CloudAccount, made: &[CloudServer], records: &[ServerRecord]) -> Option<u64> {
+    let reported = |server: &CloudServer| records.iter().find(|r| r.id == server.id)?.memory_mb;
+    made.iter()
+        .filter(|server| server.kind == account.kind && server.size.as_deref() == Some(account.size()))
+        .filter_map(|server| Some((server.created_at, reported(server)?)))
+        .max_by_key(|(made_at, _)| *made_at)
+        .map(|(_, memory_mb)| memory_mb)
+}
+
+/// What a server of `account`'s size reports at the least, by what the provider `offered`.
+fn listed_mb(account: &CloudAccount, offered: &[OfferedSize]) -> Option<u64> {
+    let listed = u64::from(offered.iter().find(|size| size.slug == account.size())?.memory_mb);
+    Some(listed.saturating_sub(listed / KEPT_BACK))
+}
+
+/// What an app that finds no room would take on an empty server of `new_server_mb` whose agent takes figures, `None`
+/// where it does not fit there: its `memory_mb`, or, `stranded` on a failed server, what every app of its environment gets
+/// where that is all that fits, as `weft_domain::failover::lands` gives it. All of its own where the size is not known.
+pub(crate) fn memory_on_new(
+    environment: EnvTarget,
+    memory_mb: u64,
+    stranded: bool,
+    new_server_mb: Option<u64>,
+) -> Option<u64> {
+    let Some(size_mb) = new_server_mb else { return Some(memory_mb) };
+    let least_mb = stranded.then(|| Need::for_environment(environment).memory_mb);
+    [Some(memory_mb), least_mb].into_iter().flatten().find(|mb| *mb <= size_mb)
+}
+
+#[cfg(test)]
+#[path = "new_server_tests.rs"]
+mod tests;

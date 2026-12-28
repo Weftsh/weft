@@ -3,7 +3,7 @@
 //! activity log of one store. It looks in the log right after the step, with no call in between: nothing may be left to
 //! its caller.
 
-use weft_domain::{Move, MoveCause, MoveEvent, MoveId, MovePhase, Placement, ServerId, Timestamp};
+use weft_domain::{AgentReport, Move, MoveCause, MoveEvent, MoveId, MovePhase, Placement, Timestamp};
 use weft_ports::{
     ActivityStore, AlertStore, FailedApp, MoveStore, ServerStore, ServerStoreError, TellsOfMoves, Word,
 };
@@ -35,8 +35,7 @@ async fn staged_for(store: &(impl ServerStore + MoveStore), cause: MoveCause) {
     let (takes_memory, memory_mb) = if cause == MoveCause::Memory { (true, 1024) } else { (false, 512) };
     let moving = Move { cause, memory_mb, ..booking("mov_1", "shop", "srv_1", "srv_2", 5) };
     for id in [&moving.from, &moving.to] {
-        let report =
-            weft_domain::AgentReport { takes_memory, ..weft_domain::AgentReport::new("0.1.0", Some(4096)) };
+        let report = AgentReport { takes_memory, ..AgentReport::new("0.1.0", Some(4096)) };
         assert!(store.seen(id, &ours(), &report, at(1)).await.unwrap());
     }
     let (project, environment) = (moving.project.clone(), moving.environment);
@@ -47,7 +46,7 @@ async fn staged_for(store: &(impl ServerStore + MoveStore), cause: MoveCause) {
 }
 
 /// The move, and where its app is placed.
-async fn stands(store: &(impl ServerStore + MoveStore)) -> (Move, ServerId) {
+async fn stands(store: &(impl ServerStore + MoveStore)) -> (Move, weft_domain::ServerId) {
     let placed = store.placements().await.unwrap().remove(0);
     (store.find_move(&mov()).await.unwrap().unwrap(), placed.server)
 }
@@ -236,7 +235,7 @@ where
 /// shop on srv_2 by a move that has switched, srv_2 then quiet since 1, and srv_3 calling at 100 with 4096 MB.
 async fn caught(store: &(impl ServerStore + MoveStore)) -> Placement {
     switched(store).await;
-    let report = weft_domain::AgentReport::new("0.1.0", Some(4096));
+    let report = AgentReport::new("0.1.0", Some(4096));
     assert!(store.seen(&server("srv_3"), &ours(), &report, at(100)).await.unwrap());
     store.placements().await.unwrap().remove(0)
 }
@@ -310,7 +309,7 @@ where
     refused(&elsewhere, 512, Some("mov_1"), "shop is not on srv_1").await;
     refused(&shop, 512, None, "it would end mov_1, which has no word").await;
     refused(&shop, 512, Some("mov_9"), "the word is another move's").await;
-    let report = weft_domain::AgentReport::new("0.1.0", Some(4096));
+    let report = AgentReport::new("0.1.0", Some(4096));
     assert!(store.seen(&server("srv_2"), &ours(), &report, at(60)).await.unwrap());
     refused(&shop, 512, Some("mov_1"), "srv_2 has called again").await;
 }
@@ -391,6 +390,7 @@ macro_rules! __tells_of_moves_cases {
             an_app_stays_when_a_word_of_its_failover_cannot_be_written,
             a_cancel_has_its_entry_and_its_drained_server_back_right_after_it,
             a_cancel_off_a_server_that_does_not_drain_leaves_it_and_says_so,
+            a_cancel_of_the_autoscalers_stops_its_own_drain,
             a_cancel_of_the_autoscalers_stops_no_persons_drain,
             a_cancel_of_a_move_for_memory_stops_no_drain,
             a_cancel_that_is_not_taken_writes_nothing_and_frees_no_server,

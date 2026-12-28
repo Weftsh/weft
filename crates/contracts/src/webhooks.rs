@@ -18,6 +18,10 @@ pub struct WebhookView {
     pub enabled: bool,
     pub created_at: u64,
     pub updated_at: u64,
+    /// When the last event was left out because 1,000 deliveries waited for this webhook already. Absent when none was in
+    /// the last 7 days. `webhooks.deliveries` says why they wait.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub left_out_at: Option<u64>,
 }
 
 /// A subscription just created. `secret` is the plaintext `whsec_…`, shown only in this answer.
@@ -196,6 +200,7 @@ mod tests {
             enabled: true,
             created_at: 1,
             updated_at: 1,
+            left_out_at: None,
         };
         let json = serde_json::to_string(&view).unwrap_or_default();
         assert!(!json.contains("secret"));

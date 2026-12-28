@@ -12,12 +12,13 @@ use weft_adapter_fakes::FakeBuckets;
 use weft_application::ServerKeys;
 use weft_domain::{
     BucketPlace, BuildSetting, EnvTarget, Move, MoveCause, MoveId, MovePhase, Placement, Project, RepoRef,
-    ServerId, ServerLabel, TeamId,
+    ServerId, ServerLabel, TeamId, WebhookEventType,
 };
 use weft_ports::{MoveStore as _, ProjectStore as _, ServerStore as _};
 use weft_testkit::project_store::project;
 
 use super::super::super::session_tests::send;
+use super::super::MOST_CALLS;
 use super::super::relay::{Relay, Trip, new_database, run};
 use super::super::teams::plane;
 use crate::http::router;
@@ -89,11 +90,17 @@ impl<'a> Team<'a> {
 
     /// Its project `app`, a deploy of which waits.
     async fn waits(&self, app: &str) -> Project {
+        let its = self.makes(app).await;
+        self.deploys(&its).await;
+        its
+    }
+
+    /// Its project `app`.
+    async fn makes(&self, app: &str) -> Project {
         let id = format!("prj_{}_{app}", self.name);
         let its = project(&id, self.id().as_str(), app);
         let its = Project { repo: RepoRef::parse(&format!("{}/{app}", self.name)).unwrap(), ..its };
         self.state.projects.create(its.clone()).await.unwrap();
-        self.deploys(&its).await;
         its
     }
 
@@ -103,7 +110,14 @@ impl<'a> Team<'a> {
 
     /// The same, placed on its first server.
     async fn stays(&self, app: &str) -> Project {
-        let its = self.waits(app).await;
+        let its = self.places(app).await;
+        self.deploys(&its).await;
+        its
+    }
+
+    /// Its project `app`, placed on its first server.
+    async fn places(&self, app: &str) -> Project {
+        let its = self.makes(app).await;
         let on = Placement {
             project: its.id.clone(),
             environment: EnvTarget::Production,
@@ -284,4 +298,41 @@ async fn no_statement_of_a_claim_reads_what_every_team_has_placed_spread_or_movi
         over.phase == MovePhase::Cancelled && over.why.as_ref().unwrap().contains("is 0.1.1"),
         "{over:?}"
     );
+}
+
+/// A build made ahead begins its deploy, which the team's webhook is told as it is handed out (decision 0236).
+#[tokio::test]
+async fn a_claim_that_begins_a_build_ahead_makes_as_many_statements_for_fifty_apps_as_for_one() {
+    let relay = Relay::to(&new_database("claim_ahead_told").await).await;
+    let state = plane(&relay.url).await;
+    let ours = Team::of(&state, "octocat", 65_536).await;
+    ours.labels(1, "prod,preview").await;
+    let started = [WebhookEventType::DeployStarted];
+    let hook = state.hooks().create(&ours.id(), "https://hooks.example.com/weft", &started, true).await;
+    let hook = hook.unwrap().endpoint.id;
+    let app = ours.stays("app").await;
+    let begins = async || {
+        for _ in 0..MOST_CALLS {
+            assert_eq!(ours.claims(1).await, None, "it waits for a build server");
+            relay.take();
+            let ahead = ours.claims(2).await.unwrap();
+            let made = relay.take();
+            assert_eq!(ahead["work"]["ahead"], true, "{ahead}");
+            ours.ends(2, &ahead).await;
+            let own = ours.claims(1).await.unwrap();
+            ours.ends(1, &own).await;
+            ours.deploys(&app).await;
+            if !made.prepares() {
+                return made.trips;
+            }
+        }
+        panic!("still prepares a statement after {MOST_CALLS} times");
+    };
+    let one = begins().await;
+    let told = state.hooks().deliveries(&ours.id(), &hook).await.unwrap().len();
+    assert!(told > 0, "each was told of as it began");
+    for i in 1..50 {
+        ours.places(&format!("other-{i}")).await;
+    }
+    assert_eq!(begins().await, one);
 }

@@ -12,17 +12,21 @@ use weft_domain::{
     Timestamp, capacities, place,
 };
 
+use crate::new_server::memory_on_new;
 use crate::placing::{app_of, memory_there};
 use crate::whereabouts::Whereabouts;
 
 /// What waits for a server: the builds of apps placed nowhere yet, and the apps failed servers hold for want of a
 /// server fit for them (decision 0177). They count together: only those the pool has no room for beside the others.
 /// `jobs` are oldest first, as the queue lists them, and `projects` the team's, whose memory figures their apps go by.
+/// One that a server Weft would make could not hold waits for none (decision 1678): `new_server_mb` is what such a server
+/// has, `None` where that is not known, and every app counts.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Waiting<'a> {
     pub jobs: &'a [Job],
     pub projects: &'a [Project],
     pub stranded: &'a [Placement],
+    pub new_server_mb: Option<u64>,
 }
 
 /// The pool as the autoscaler sees it in a cloud account Weft may make `max_servers` in (none, for a team with no
@@ -115,10 +119,10 @@ pub fn pool_of(
 
 /// The memory of the waiting apps that find no room in `room`, each that fits taking its memory where placement would put
 /// it. The apps of failed servers come first, since visitors wait for them, then new apps, the oldest deploy first. One of
-/// a failed server takes less where that is all there is room for, as the failover gives it (`lands`), and counts with
-/// all it had where there is none. A new one takes what it needs on its server (`Need`), and counts with its own figure
-/// where there is none, since a server Weft makes has an agent that takes figures (decision 0257). An app counts once,
-/// and not at all where it has a server that is not the failed one.
+/// a failed server takes less where that is all there is room for, as the failover gives it (`lands`). A new one takes what
+/// it needs on its server (`Need`). Where there is no room, either counts with what it would take on a server Weft makes,
+/// whose agent takes figures (decision 0257), and not at all where it would not fit there either (`memory_on_new`). An app
+/// counts once, and not at all where it has a server that is not the failed one.
 fn left_over_mb(waiting: Waiting<'_>, placements: &[Placement], mut room: Vec<ServerCapacity>) -> u64 {
     let server_of = |(project, environment): &(ProjectId, EnvTarget)| {
         placements.iter().find(|p| &p.project == project && &p.environment == environment).map(|p| &p.server)
@@ -149,7 +153,10 @@ fn left_over_mb(waiting: Waiting<'_>, placements: &[Placement], mut room: Vec<Se
         };
         match lands.and_then(|(id, mb)| room.iter_mut().find(|c| c.id == id).map(|c| (c, mb))) {
             Some((server, mb)) => server.memory_reserved_mb = server.memory_reserved_mb.saturating_add(mb),
-            None => left_over = left_over.saturating_add(memory_mb),
+            None => {
+                let waits = memory_on_new(app.1, memory_mb, new.is_none(), waiting.new_server_mb);
+                left_over = left_over.saturating_add(waits.unwrap_or(0));
+            }
         }
     }
     left_over

@@ -66,6 +66,16 @@ where
     is_called_off(both, (Standing::Active, None), "stays").await;
 }
 
+/// Else the server stays draining with nobody left to stop it.
+pub async fn a_cancel_of_the_autoscalers_stops_its_own_drain<S, A>(both: &(S, A))
+where
+    S: ServerStore + TellsOfMoves<A>,
+    A: ActivityStore + AlertStore,
+{
+    leaves_drained(&both.0, MoveCause::Autoscaler, MoveCause::Autoscaler).await;
+    is_called_off(both, (Standing::Active, None), "frees").await;
+}
+
 /// `WhoDrainsMC.must-fail-cancels-any.cfg`.
 pub async fn a_cancel_of_the_autoscalers_stops_no_persons_drain<S, A>(both: &(S, A))
 where

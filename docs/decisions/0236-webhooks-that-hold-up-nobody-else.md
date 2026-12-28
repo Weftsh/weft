@@ -14,7 +14,9 @@ arrive though the control plane is told of it twice, or by some way other than a
   (20) is POSTed at once, and each one's end is kept as it comes. While passes are full, up to ten follow each other in
   one look, so up to 200 go out in it, and what is still due waits half a minute for the next.
 - **What waits is bounded.** 1,000 deliveries wait for one endpoint at most. Past that a test is refused, with why, and
-  an event is not queued, which the control plane logs. A team's 20 endpoints are counted in the transaction that adds
+  an event is not queued, which the control plane logs and the webhook tells of: it keeps when the last one was left out,
+  and says so for 7 days wherever it is read (issue 1614). It counts none, since some events are asked for again for an
+  hour or two and may still be queued once there is room. A team's 20 endpoints are counted in the transaction that adds
   one, so adding many at once never passes the limit.
 - **What ended is bounded too.** Each delivery that ends forgets its endpoint's oldest ended ones past 100, and removing
   an endpoint removes them all. So an endpoint keeps 1,100 rows at most, and nothing has to sweep them by age.
@@ -25,6 +27,10 @@ arrive though the control plane is told of it twice, or by some way other than a
   an endpoint is queued a message once, judged as its row is locked. A build's report sent again, or a deploy built
   again after its server went quiet, is no second event. A receiver may still be sent one message twice, as Standard
   Webhooks has it, always under the same `webhook-id`.
+- **A deploy starts as the first server is handed its build**, whichever server that is: the app's own, or a build
+  server or an idle one that makes it ahead (decision 0094). `deploy.started` is queued then, before the build ends. The
+  app's server that takes the deploy after it asks for the same event, which is one by its name. A build refused as it is
+  claimed never started, and a rebuild or a run is no deploy.
 - **Every way a deploy ends is told**: its report, its time limit, its variables not opening, its prebuild failing, and
   its server quiet on every attempt, which the outbox's own loop looks for too, so that a team whose only server is gone
   still hears of it.
@@ -71,8 +77,8 @@ arrive though the control plane is told of it twice, or by some way other than a
 - An outage over before a look could queue its event is not told, as when the store fails for just that long.
 - An endpoint sent more than 100 other deliveries while an event is still asked for again may be sent that event again,
   under the same `webhook-id`: the row that says it was queued has been forgotten. `server.offline` is asked for again
-  for an hour after its server went offline, and `server.hygiene_alert` for two hours after its server came to need
-  attention.
+  for an hour after its server went offline, `server.hygiene_alert` for two hours after its server came to need
+  attention, and `deploy.started` as the app's own server takes a deploy that was built ahead.
 - An event the release before this one queued has a random `webhook-id`, which the same event asked for again does not
   match. So a server that went offline in the hour before a control plane is updated to this, and is offline still, is
   sent as `server.offline` once more, under the outage's own id.
@@ -88,6 +94,8 @@ arrive though the control plane is told of it twice, or by some way other than a
 - On Postgres, many connections at once and rows another release wrote (`tests_webhooks.rs`).
 - The model of an outage's event (`specs/tla/OutageEvents.tla`), and a look at the servers held to one number of
   statements, however many teams and servers (`LOOPS` in `database_trips_loops_tests.rs`).
+- Each way a deploy goes, its build on the app's own server or made ahead, through the agents' own calls: started first
+  and once, then one end (`hooks_events_ahead_tests.rs`).
 - Each way a deploy ends, a server failed over, and an outage told with its event not queued, through the agents' own
   calls and the loops' own passes (`hooks_events_tests.rs`).
 - Every event a webhook may ask for is named in a test beside the place that raises it, and one offered with no such

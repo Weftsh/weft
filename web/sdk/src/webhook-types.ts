@@ -9,10 +9,12 @@ export interface WebhookView {
   readonly enabled: boolean;
   readonly created_at: number;
   readonly updated_at: number;
+  /** When the last event was left out as too many deliveries waited; absent when none was in the last 7 days. */
+  readonly left_out_at?: number;
 }
 
 /** `WebhookCreated`: an endpoint just named. `secret` is the plaintext `whsec_…`, shown only in this answer. */
-export interface WebhookCreated extends WebhookView {
+export interface WebhookCreated extends Omit<WebhookView, "left_out_at"> {
   readonly secret: string;
 }
 

@@ -28,6 +28,17 @@ Feature: The dashboard: outbound webhooks
     Then all of "gateway_for_outbound_requests_of_the_staging_environment_in_frankfurt" can be read at desktop and phone widths
     And nothing scrolls sideways on a phone
 
+  Scenario: A webhook that left an event out says when, on its own row
+    Given the webhook "https://hooks.example.com/full" left an event out 3 hours ago
+    When I open the team's webhooks signed in as "octocat"
+    And I add the webhook "https://hooks.example.com/full" for "deploy.succeeded"
+    And I add the webhook "https://hooks.example.com/with-room" for "deploy.succeeded"
+    Then the webhook "https://hooks.example.com/full" says "An event was left out 3 hours ago: 1,000 deliveries waited for this webhook already. Deliveries says why."
+    And the webhook "https://hooks.example.com/with-room" says nothing was left out
+    And all of "An event was left out" can be read at desktop and phone widths
+    And axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone
+
   Scenario: An endpoint's deliveries that were refused are read again once "Try again" is pressed
     Given the page's timers run as the scenario says
     And the "endpoint's deliveries" are slow to come
