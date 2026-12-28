@@ -134,6 +134,52 @@ fn a_program_that_never_ends_is_stopped_and_red_and_the_next_one_has_its_run() {
     );
 }
 
+/// The one that never ends takes what is left of the time, so the runs alone are stopped at their first look. The tests
+/// wait for each other, or one alone could have ended by then.
+#[test]
+fn a_test_whose_run_alone_was_stopped_is_not_said_to_fail_or_pass_alone() {
+    let dir = TempFolder::new("together-untried");
+    let shared = r#"
+        static BOTH: std::sync::Barrier = std::sync::Barrier::new(2);
+        fn say() { BOTH.wait(); panic!("somebody else said it"); }
+        #[test] fn one() { say(); }
+        #[test] fn other() { say(); }
+    "#;
+    let endless = "#[test] fn quick() {}\n#[test] fn endless() { loop { std::thread::park(); } }";
+    let programs = [
+        program(&dir, "toy", shared, &["one", "other"]),
+        program(&dir, "stuck", endless, &["quick", "endless"]),
+    ];
+    // On a machine with one processor they would not run side by side.
+    let env = [("RUST_TEST_THREADS", "2".to_owned())];
+    let (said, passed) = within(whole(), &programs, &env, NO_TIME, Duration::from_secs(6)).unwrap().unwrap();
+    assert!(!passed, "{said}");
+    let (toy, _) = said.split_once("\n\nweft-stuck::bin/stuck: ").unwrap();
+    has_all(
+        toy,
+        &[
+            "somebody else said it",
+            "\n\nNot known whether these pass alone, as that run was stopped before its end: one other",
+            "\n  cargo test -p weft-toy --bin toy -- --exact one other",
+        ],
+    );
+    for wrong in ["do not pass alone", "These pass alone"] {
+        assert!(!toy.contains(wrong), "{toy}");
+    }
+}
+
+#[test]
+fn a_first_run_may_take_all_but_a_few_seconds_for_each_program_after_it() {
+    let (ceiling, seconds) = (Duration::from_secs(180), Duration::from_secs);
+    // The control plane's whole program took 108 seconds (#1922).
+    assert!(may_take(ceiling, NO_TIME, 4) >= seconds(108));
+    assert_eq!(may_take(ceiling, NO_TIME, 4), ceiling - RESERVE * 4);
+    assert_eq!(may_take(ceiling, seconds(170), 0), seconds(10));
+    // So many that nothing would be left for the first: it has an equal share.
+    assert_eq!(may_take(ceiling, NO_TIME, 99), ceiling / 100);
+    assert_eq!(may_take(ceiling, seconds(200), 1), NO_TIME);
+}
+
 /// It is told apart from one that shares something, or the advice sends its author to look for what is not there.
 #[test]
 fn a_test_that_fails_alone_too_is_said_to() {
