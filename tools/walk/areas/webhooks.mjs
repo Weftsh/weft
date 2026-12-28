@@ -47,7 +47,7 @@ await step("an address inside a server's own network, over plain HTTP or with a 
     check(ran.code !== 0, `${url} was taken`);
   }
   // One that leads nowhere is refused as it is named and as it is changed to, and says what to change.
-  for (const [url, why] of [["https://localhost/hook", "not a private or local address"], ["https://app.localhost:8443/hook", "not a private or local address"], ["https://hooks.walk.example:0/hook", "its port is a number from 1 to 65535"], ["https://hooks.walk.example\u00a0/hook", "a character that cannot be seen"]]) {
+  for (const [url, why] of [["https://localhost/hook", "not a private or local address"], ["https://app.localhost:8443/hook", "not a private or local address"], ["https://hooks.walk.example:0/hook", "its port is a number from 1 to 65535"], ["https://shop:pa/ss@hooks.walk.example/hook", "with no username or password"], ["https://hooks.walk.example\u00a0/hook", "a character that cannot be seen"]]) {
     for (const words of [["create", "--event", "deploy.failed"], ["update", first]]) {
       includes((await ann.weft(["webhooks", ...words, "--url", url], { code: 3 })).all, why, `the refusal of ${url}`);
     }

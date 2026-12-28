@@ -29,6 +29,9 @@ Feature: Outbound webhooks
     When I run `weft webhooks create --url https://hooks.example.com:0/hook --event deploy.succeeded`
     Then the command fails with exit code 3
     And it fails with "its port is a number from 1 to 65535, or left out for 443"
+    When I run `weft webhooks create --url https://shop:pa/ss@hooks.example.com/hook --event deploy.succeeded`
+    Then the command fails with exit code 3
+    And it fails with "use https://host/path with no username or password"
     When I run `weft webhooks`
     Then the command succeeds
     And it does not print "/hook"
