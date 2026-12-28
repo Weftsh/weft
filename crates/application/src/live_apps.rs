@@ -8,7 +8,7 @@ use weft_domain::{BranchApp, NeedsPlan, PlanStanding, Project, RevisionStatus};
 use weft_ports::DeploymentStore;
 
 use crate::billing::{PlanError, unavailable};
-use crate::deployments::alias_beside;
+use crate::deployments::{alias_beside, say_unread};
 
 /// The apps whose deploys do not go on now, as `PlanGate::held_among` says them: why the plan holds them back, or None
 /// where whether it does hangs on what does not read back.
@@ -50,14 +50,12 @@ impl LiveApps {
         Ok(live)
     }
 
-    /// All of them: it fails where that is not known.
-    pub(crate) fn known(self) -> Result<Vec<BranchApp>, PlanError> {
-        match self.unread.first() {
-            Some(app) => {
-                Err(unavailable(format!("the row of {} in `aliases` does not read back", app.project)))
-            }
-            None => Ok(self.sure),
+    /// Those that are live whatever does not read back, which the log says of the others.
+    pub(crate) fn for_sure(self) -> Vec<BranchApp> {
+        for app in &self.unread {
+            say_unread(&app.project, "whether it is live");
         }
+        self.sure
     }
 
     /// Those of `apps` a deploy of which does not go on now (`may_go_on`). Where that would be otherwise with one more app

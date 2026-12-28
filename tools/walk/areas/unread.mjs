@@ -1,14 +1,14 @@
 // What a later release wrote that this one cannot read: each such word is put into the stack's own database, as after
 // going back a release, and costs the one project that has it. And how much of a thing one project may hold.
 // Covers: crates/adapters/postgres/src/{rows,trouble,projects,projects_fields,room} bins/control-plane/src/left_behind
-// Covers: crates/application/src/{builds_figures,builds_unbuilt,live_apps} crates/adapters/postgres/src/figures
+// Covers: crates/application/src/{builds_figures,builds_unbuilt,live_apps,unrouted_moves} crates/adapters/postgres/src/figures
 // Covers: crates/application/src/{names,names_held,names_recorded}
 // Covers: crates/domain/src/{stored_text,access,firewall} crates/contracts/src/bounded crates/ports/src/bounded
 import { TREE, address, api, area, built, check, deploy, done, equal, includes, lacks, quietly, repo, run, step, until, visit, weft, write } from "../lib.mjs";
 
 area("unread", "What this release cannot read, and how much a project may hold");
 const sql = (words) => quietly(() => run("psql", ["-qAt", "postgres://weft@127.0.0.1:13432/postgres", "-c", words], { code: 0 })).then((ran) => ran.out.trim());
-const [ONE, WELL, NEW] = ["unone", "unwell", "unnew"];
+const [ONE, WELL, NEW, IDLE] = ["unone", "unwell", "unnew", "unidle"];
 const hosts = {};
 const answers = (name, status) => until(`${name} to be answered ${status}`, async () => (await visit(hosts[name], "/")).status === status, { timeout: 30_000 });
 const listed = async () => (await weft("projects list", { code: 0, short: (text) => text.split("\n").filter((l) => /^un/.test(l)).join("\n") })).out;
@@ -93,6 +93,27 @@ await step("a deploy of an app on the move whose production nobody can read wait
   }
   await built(ONE, { id: waits });
 });
+await step("an app nothing was deployed of ends its move while one taken down whose production nobody can read keeps its own", async () => {
+  await weft(`projects create ${IDLE} --repo acme/${WELL}`, { code: 0 });
+  const [one, idle] = [await sql(`SELECT id FROM projects WHERE name = '${ONE}'`), await sql(`SELECT id FROM projects WHERE name = '${IDLE}'`)];
+  const was = await sql(`SELECT current FROM aliases WHERE project = '${one}'`);
+  const phase = (id) => sql(`SELECT phase FROM moves WHERE id = '${id}'`);
+  // Taken down, it is routed nowhere, so no server says its move is over. Both are between servers that never were: nothing
+  // of either is made. The one nobody can read is first in the team's turn.
+  await weft(`abuse takedown ${ONE} --reason unread`, { code: 0 });
+  const books = (id, project, at) => `INSERT INTO moves (id, team, project, environment, from_server, to_server, memory_mb, phase, cause, booked_at, changed_at) SELECT '${id}', team, id, 'production', '${id}_from', '${id}_to', 512, 'booked', 'drain', t, t FROM projects, (SELECT (extract(epoch FROM now()) * 1000)::bigint + ${at} AS t) now WHERE id = '${project}'`;
+  await sql(`BEGIN; UPDATE aliases SET current = 'no id' WHERE project = '${one}'; INSERT INTO placements (project, environment, server, memory_mb, placed_at) VALUES ('${idle}', 'production', 'mov_un_idle_from', 512, 0); ${books("mov_un_one", one, 0)}; ${books("mov_un_idle", idle, 1)}; COMMIT`);
+  try {
+    // A team's turn comes every half minute.
+    await until("the move of the app nothing was deployed of to end", async () => (await phase("mov_un_idle")) === "done", { timeout: 75_000 });
+    equal(await phase("mov_un_one"), "booked", "the move of the one nobody can read");
+  } finally {
+    await sql(`UPDATE aliases SET current = '${was}' WHERE project = '${one}'; DELETE FROM moves WHERE id IN ('mov_un_one', 'mov_un_idle')`);
+    await weft(`abuse restore ${ONE}`, { code: 0 });
+  }
+  await weft(`projects delete ${IDLE}`, { code: 0 });
+  await answers(ONE, 200);
+}, { timeout: 120_000 });
 await step("a production nobody can read keeps its name in DNS, and a new project gets one", async () => {
   const resolve = (name) => run("node", [`${TREE}/tools/e2e/resolve.mjs`, hosts[name]]);
   const id = await sql(`SELECT id FROM projects WHERE name = '${ONE}'`);

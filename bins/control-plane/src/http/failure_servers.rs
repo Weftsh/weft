@@ -129,7 +129,9 @@ impl From<weft_application::MoveError> for Failure {
             | MoveError::BuildsNotInBucket { .. }
             | MoveError::Arriving { .. }
             | MoveError::Pinned { .. } => ErrorCode::Conflict,
-            MoveError::BucketUnread | MoveError::Unavailable(_) => ErrorCode::Unavailable,
+            MoveError::BucketUnread | MoveError::ProductionUnread(_) | MoveError::Unavailable(_) => {
+                ErrorCode::Unavailable
+            }
         };
         Self::new(code, error.to_string())
     }

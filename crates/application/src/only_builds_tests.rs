@@ -166,6 +166,54 @@ fn a_drain_waits_at_an_app_from_a_folder_until_the_bucket_says_it_holds_the_buil
     }
 }
 
+/// Whatever the bucket has: which build another server needs is not known.
+#[test]
+fn a_drain_is_refused_while_a_production_does_not_read_back_and_names_the_row() {
+    for bucket in [InBucket::NoBucket, InBucket::Held, InBucket::Unknown] {
+        let mut apps = live();
+        apps.world.bucket = bucket;
+        let shop = ProjectId::parse("shop").unwrap();
+        apps.world.deployments.unread_alias(&shop, true);
+        let refused = apps.world.drain("srv_1").unwrap_err().to_string();
+        assert!(refused.contains("shop's production") && refused.contains("`aliases`"), "{refused}");
+        assert!(!refused.contains("bucket"), "{refused}");
+        assert_eq!((apps.world.standing("srv_1"), apps.world.log().len()), (Standing::Active, 0));
+        assert_eq!(apps.world.relieve("shop"), None, "nor does the autoscaler book it");
+        apps.world.deployments.unread_alias(&shop, false);
+        assert!(apps.world.drain("srv_1").is_ok());
+    }
+}
+
+/// The turn it is part of goes on, and a later one takes the drain up again.
+#[test]
+fn a_drain_under_way_waits_at_an_app_whose_production_does_not_read_back() {
+    let apps = live();
+    let docs = apps.world.drain("srv_1").unwrap().moving.unwrap();
+    let shop = ProjectId::parse("shop").unwrap();
+    apps.world.deployments.unread_alias(&shop, true);
+    apps.world.arrives(&docs);
+    let said = apps.world.log();
+    assert!(!apps.world.step());
+    assert_eq!((apps.world.standing("srv_1"), apps.world.log()), (Standing::Draining, said));
+    assert_eq!(apps.world.where_is("shop"), "srv_1");
+    apps.world.deployments.unread_alias(&shop, false);
+    assert!(apps.world.step(), "shop goes next");
+}
+
+#[test]
+fn a_store_that_does_not_answer_fails_a_drain_and_a_relief() {
+    let apps = live();
+    apps.world.deployments.fail_reads(true);
+    let lost =
+        |failed: MoveError| assert!(failed.to_string().contains("the connection was lost"), "{failed}");
+    lost(apps.world.drain("srv_1").unwrap_err());
+    let (from, to, docs) = (server("srv_1"), server("srv_3"), ProjectId::parse("docs").unwrap());
+    let builds = apps.world.builds();
+    let relieved = apps.world.moving();
+    lost(block_on(relieved.relieve(&from, &to, &docs, EnvTarget::Production, &builds)).unwrap_err());
+    assert!(block_on(apps.world.servers.moving()).unwrap().is_empty());
+}
+
 #[test]
 fn a_drain_is_refused_as_a_whole_while_the_bucket_lacks_a_build_and_names_each_app() {
     let mut apps = live();
