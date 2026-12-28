@@ -206,7 +206,11 @@ pub(crate) struct Texts<'a> {
     next: usize,
 }
 
-impl Texts<'_> {
+impl<'a> Texts<'a> {
+    pub(crate) fn of(row: &'a PgRow) -> Self {
+        Self { row, next: 0 }
+    }
+
     pub(crate) fn next<T>(&mut self) -> Result<T, sqlx::Error>
     where
         T: for<'r> sqlx::Decode<'r, sqlx::Postgres> + sqlx::Type<sqlx::Postgres>,
@@ -229,7 +233,7 @@ impl PgStores {
             .fetch_one(&self.pool)
             .await
             .map_err(said)?;
-        table(team, &mut Texts { row: &row, next: 0 })
+        table(team, &mut Texts::of(&row))
     }
 
     /// The same, with what the queue has for a claim of one of its servers at `now`.
@@ -250,7 +254,7 @@ impl PgStores {
             .fetch_one(&self.pool)
             .await
             .map_err(said)?;
-        let mut texts = Texts { row: &row, next: 0 };
+        let mut texts = Texts::of(&row);
         let read = table(team, &mut texts)?;
         let queue = queue(&read.places, &mut texts, now)?;
         Ok((read, queue))

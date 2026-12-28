@@ -2,12 +2,11 @@
 //! deploy marks the row by one conditional `UPDATE`, so two requests naming one upload, through two control planes,
 //! make one deployment (`specs/tla/FolderUpload.tla`, `OneDeploy`).
 
-use sqlx::Row;
-use sqlx::postgres::PgRow;
 use weft_domain::upload::{MOST_HELD, MOST_HELD_BYTES, SEND_WITHIN};
 use weft_domain::{ProjectId, RevisionId, TeamId, Timestamp, Upload, UploadId, UploadPlace};
 use weft_ports::{UploadStore, UploadStoreError};
 
+use crate::rows::Columns;
 use crate::{PgStores, corrupt, millis, readable, timestamp};
 
 /// The columns an upload is read from, as a macro so every query stays a literal `concat!` builds.
@@ -16,6 +15,7 @@ macro_rules! columns {
         "id, team, project, bytes, sha256, place, arrived, deployed, created_at"
     };
 }
+pub(crate) use columns as upload_columns;
 
 fn unavailable(error: impl std::fmt::Display) -> UploadStoreError {
     UploadStoreError::Unavailable(error.to_string())
@@ -25,11 +25,12 @@ fn bad(what: impl std::fmt::Display) -> UploadStoreError {
     unavailable(corrupt("uploads", what))
 }
 
-fn read(row: &PgRow) -> Result<Upload, UploadStoreError> {
-    let text = |column: &str| row.try_get::<String, _>(column).map_err(unavailable);
-    let bytes: i64 = row.try_get("bytes").map_err(unavailable)?;
+/// An upload, of a row of its table or of one gathered with other tables' (decision 0265).
+pub(crate) fn read<R: Columns>(row: &R) -> Result<Upload, UploadStoreError> {
+    let text = |column: &str| row.column::<String>(column).map_err(unavailable);
+    let bytes: i64 = row.column("bytes").map_err(unavailable)?;
     let place = text("place")?;
-    let deployed: Option<String> = row.try_get("deployed").map_err(unavailable)?;
+    let deployed: Option<String> = row.column("deployed").map_err(unavailable)?;
     Ok(Upload {
         id: UploadId::parse(&text("id")?).map_err(bad)?,
         team: TeamId::parse(&text("team")?).map_err(bad)?,
@@ -37,9 +38,9 @@ fn read(row: &PgRow) -> Result<Upload, UploadStoreError> {
         bytes: u64::try_from(bytes).map_err(bad)?,
         sha256: text("sha256")?,
         place: UploadPlace::parse(&place).ok_or_else(|| bad(format!("place {place}")))?,
-        arrived: row.try_get("arrived").map_err(unavailable)?,
+        arrived: row.column("arrived").map_err(unavailable)?,
         deployed: deployed.map(|r| RevisionId::parse(&r).map_err(bad)).transpose()?,
-        created_at: timestamp(row.try_get("created_at").map_err(unavailable)?),
+        created_at: timestamp(row.column("created_at").map_err(unavailable)?),
     })
 }
 

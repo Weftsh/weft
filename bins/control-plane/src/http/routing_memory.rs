@@ -6,14 +6,11 @@
 use std::collections::BTreeMap;
 use std::num::NonZeroU64;
 
+use weft_adapter_postgres::JobDetails;
 use weft_domain::{
-    AppSay, EnvTarget, JobKind, Move, MovePart, Placement, Project, ProjectId, ServerId, Spread, routed_as,
+    AppSay, EnvTarget, JobKind, Move, MovePart, Placement, ProjectId, ServerId, Spread, routed_as,
 };
-use weft_ports::{DeploymentStore, FigureStore, MoveStore, Routed, ServerStore, SpreadStore};
-
-use super::agent::unavailable;
-use super::failure::Failure;
-use crate::state::{AppState, Stores};
+use weft_ports::Routed;
 
 /// The megabytes one server holds each app to, a project's production or its previews.
 #[derive(Debug, Default)]
@@ -92,53 +89,29 @@ fn is_live(app: &AppSay, routed: &[Routed]) -> bool {
     }
 }
 
-/// The figure of a build job of `project`, of this `kind`, handed to `server`: that of the apps it `runs_as`. None for a
-/// prebuild, since nothing of it runs there. Read once the build is claimed, since the claim may place the app.
-pub(super) async fn for_job<S: Stores>(
-    state: &AppState<S>,
-    project: Option<&Project>,
+/// What `server` holds a build job of this `kind` that `runs_as` these apps to, by the `details` read once it is claimed,
+/// since the claim may place the app: production's figure where that is one of them and has one here, as
+/// `RoutingTable::memory_of` has it of the routes. A deploy that has the say is built with its own figure, though it is
+/// not live yet. None for a prebuild, since nothing of it runs there.
+pub(super) fn for_job(
+    details: &JobDetails,
     server: &ServerId,
     kind: &JobKind,
     runs_as: &[EnvTarget],
-) -> Result<Option<NonZeroU64>, Failure> {
-    match project.filter(|_| !kind.is_ahead()) {
-        Some(project) => told_for(state, project, server, kind, runs_as).await,
-        None => Ok(None),
+) -> Option<NonZeroU64> {
+    if kind.is_ahead() {
+        return None;
     }
-}
-
-/// What `server` holds a job of `project` of this `kind` that `runs_as` these apps to: production's figure where that is
-/// one of them and has one here, as `RoutingTable::memory_of` has it of the routes. A deploy that has the say is built
-/// with its own figure, though it is not live yet. Who has the say is read first, then the spreads before the
-/// placements, as for a table (`specs/tla/SpreadTable.tla`), and the moves after both. What is routed is read only where
-/// a deploy has the say over one of these apps.
-async fn told_for<S: Stores>(
-    state: &AppState<S>,
-    project: &Project,
-    server: &ServerId,
-    kind: &JobKind,
-    runs_as: &[EnvTarget],
-) -> Result<Option<NonZeroU64>, Failure> {
-    let of = std::slice::from_ref(&project.id);
-    let mut says = state.servers.says_of(of).await.map_err(unavailable)?;
-    says.retain(|app| runs_as.contains(&app.environment));
-    let spreads = state.servers.spreads_of(of).await.map_err(unavailable)?;
-    let placements = state.servers.placements_of(of).await.map_err(unavailable)?;
-    let moving = state.servers.moving_in(&project.team).await.map_err(unavailable)?;
-    let mut memory = Memory::on(server, &placements, &spreads, &moving);
-    let deploys = |app: &&AppSay| kind.is_deploy() && &app.say.deploy == kind.revision();
-    for app in says.iter().filter(deploys) {
+    let says = details.says.iter().filter(|app| runs_as.contains(&app.environment));
+    let says: Vec<AppSay> = says.cloned().collect();
+    let mut memory = Memory::on(server, &details.placements, &details.spreads, &details.moving);
+    for app in says.iter().filter(|app| kind.is_deploy() && &app.say.deploy == kind.revision()) {
         memory.hold(app);
     }
-    if !says.iter().all(|app| deploys(&app)) {
-        let routed = state.deployments.routed(of).await.map_err(unavailable)?;
-        memory = memory.told(&says, &routed);
-    }
+    memory = memory.told(&says, &details.routed);
     let production_first = [EnvTarget::Production, EnvTarget::Preview];
-    Ok(production_first
-        .into_iter()
-        .filter(|app| runs_as.contains(app))
-        .find_map(|app| memory.of(&project.id, app)))
+    let mut here = production_first.into_iter().filter(|app| runs_as.contains(app));
+    here.find_map(|app| memory.of(kind.app().0, app))
 }
 
 #[cfg(test)]

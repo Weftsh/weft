@@ -1,5 +1,5 @@
 //! What a server's claim costs, now that a build is handed out with what is set aside for its app (decision 0257):
-//! three reads for a build handed out, and none for a claim with nothing to do, which comes every few seconds. And what
+//! one read of all a job is told of, and none for a claim with nothing to do, which comes every few seconds. And what
 //! asking whether the server sends Weft's own lines costs: one read, where the control plane sends its own, or none. And
 //! what the plan costs where the control plane bills: one read of the team's, however many of its deploys wait. And what
 //! the builds a server lacks cost: as much for fifty as for one, and a transaction only for each not queued yet.
@@ -20,8 +20,9 @@ use weft_ports::{
 use weft_testkit::{deployment_store::revision, project_store::project};
 
 use super::super::billing::tests::SECRET;
+use super::super::job_details_teams_tests as details;
 use super::super::session_tests::send;
-use super::super::tests::{AGENT_TOKEN, TOKEN};
+use super::super::tests::{AGENT_TOKEN, TOKEN, state};
 use super::MOST_CALLS;
 use super::relay::{Counted, Relay, Trip, new_database, run};
 use super::teams::plane;
@@ -54,6 +55,27 @@ fn placing(made: &Counted, after: &str) -> Vec<&'static str> {
     made.trips.iter().skip(from).filter_map(of).collect()
 }
 
+/// How many times `made` read all that a job is told of, in the one statement that ends with its folder.
+fn told(made: &Counted) -> usize {
+    made.trips
+        .iter()
+        .filter(|trip| matches!(trip, Trip::Ran(words) if words.contains(" FROM uploads ")))
+        .count()
+}
+
+/// Its app's memory among it, also where the claim itself placed the app.
+#[tokio::test]
+async fn postgres_hands_out_each_job_as_the_stores_in_memory_do_to_two_teams_with_projects_of_the_same_names()
+{
+    let alike = state();
+    let mut kept = plane(&new_database("claim_jobs").await).await;
+    (kept.domains, kept.public_url) = (alike.domains.clone(), alike.public_url.clone());
+    let (kept, memory) = (details::plane(kept), details::plane(alike));
+    for login in ["octocat", "hubot"] {
+        assert_eq!(details::handed(&kept, login).await, details::handed(&memory, login).await);
+    }
+}
+
 #[tokio::test]
 async fn a_claim_reads_what_is_set_aside_only_as_it_hands_a_build_out() {
     let relay = Relay::to(&new_database("claims").await).await;
@@ -77,15 +99,10 @@ async fn a_claim_reads_what_is_set_aside_only_as_it_hands_a_build_out() {
         if idle.prepares() || giving.prepares() {
             continue;
         }
-        assert_eq!(placing(&idle, ""), [""; 0], "{idle:?}");
-        // Choosing the build reads the placements and the moves too, and comes before the job is put together, whose
-        // last read was of what production serves. Who has the say over the memory is kept with the placements, and is
-        // read before what is set aside.
-        assert_eq!(
-            placing(&giving, "aliases"),
-            ["placements", "spreads", "placements", "moves"],
-            "{giving:?}"
-        );
+        assert_eq!((placing(&idle, ""), told(&idle)), (vec![], 0), "{idle:?}");
+        // Choosing the build reads the placements too, and comes before the job is put together: the claim may place the
+        // app, whose figure the job says. Nothing of where it is is read by itself after that.
+        assert_eq!((placing(&giving, "uploads"), told(&giving)), (vec![], 1), "{giving:?}");
         return;
     }
     panic!("still prepares a statement after {MOST_CALLS} times");
