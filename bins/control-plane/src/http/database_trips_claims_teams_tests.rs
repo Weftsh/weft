@@ -231,8 +231,9 @@ async fn no_statement_of_a_claim_reads_what_every_team_has_placed_spread_or_movi
     assert_eq!(claims(1, "with an empty queue").await, (None, none));
 
     let moving = ours.moves("moving").await;
+    // Its team's moves are in what the look read of the team, in one statement. Where the app is now is asked once more.
     let (job, read) = claims(1, "with an app that moves away").await;
-    assert_eq!((job, read), (None, BTreeSet::from(["placements", "moves"])));
+    assert_eq!((job, read), (None, BTreeSet::from(["placements"])));
     let (job, _) = claims(2, "with an app that moves here").await;
     let arrives = job.unwrap();
     ours.ends(2, &arrives).await;

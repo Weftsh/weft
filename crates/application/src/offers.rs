@@ -8,10 +8,36 @@ use std::collections::BTreeSet;
 use weft_domain::{Job, JobId, JobState, Project, ProjectId, ServerId, ServerRecord, TeamId, Timestamp};
 use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, MoveStore, ServerStore, SpreadStore};
 
+use crate::build_policy::{Claim, ClaimFailed};
 use crate::builds::{BuildError, Builds};
 use crate::free_gate::PlanGate;
-use crate::placing::{App, AtWork, Placed, Placing, app_of, ids_of};
+use crate::placing::{App, AtWork, Placed, Placing, WhereTo, app_of, ids_of};
 use crate::prebuilds::Ahead;
+use crate::waiting::Queue;
+
+/// What a server that asks for work has just read of its team, all of it at one moment, where nothing of it is to be
+/// ended first: no lease that ran out of its last attempt and no end untold, no build of what was removed, and no deploy
+/// the plan holds back. Any of those is `Builds::claim_for`'s, which reads for itself.
+#[derive(Debug)]
+pub struct LookedAt {
+    /// All of the team's.
+    pub projects: Vec<Project>,
+    pub to: WhereTo,
+    pub queue: Queue,
+}
+
+/// What a claim chooses from.
+#[derive(Debug, Default)]
+pub(crate) struct ToHandOut {
+    /// The team's jobs that wait and may go on, the oldest first; with none, nothing else was read.
+    pub(crate) waiting: Vec<Job>,
+    pub(crate) leased: Vec<Job>,
+    /// Where the apps of the deploys among `waiting` are.
+    pub(crate) placed: Placed,
+    pub(crate) records: Vec<ServerRecord>,
+    /// The deployments that ended as this was read.
+    pub(crate) ended: crate::Ended,
+}
 
 /// What `server` may be handed as it asks.
 pub(crate) struct Offer<'a> {
@@ -105,6 +131,95 @@ impl<
     G: PlanGate,
 > Builds<'_, Q, D, S, I, C, G>
 {
+    /// `claim_for` for a server whose look has just `looked`, read after its claim subscribed (`specs/tla/HeldClaim.tla`):
+    /// what was read then chooses the job, and is not read again. The steps that take it judge it again, each under its
+    /// lock.
+    pub async fn claim_by_look(
+        &self,
+        server: &ServerId,
+        team: &TeamId,
+        bucket: bool,
+        runs: bool,
+        looked: &LookedAt,
+    ) -> Result<Claim, ClaimFailed> {
+        let read = self.of_the_look(server, runs, looked).await;
+        self.claim_among(server, (team, &looked.projects), bucket, runs, read).await
+    }
+
+    /// The claim of what was `read`, with the spreads it changed however it ends.
+    pub(crate) async fn claim_among(
+        &self,
+        server: &ServerId,
+        of: (&TeamId, &[Project]),
+        bucket: bool,
+        runs: bool,
+        read: Result<ToHandOut, BuildError>,
+    ) -> Result<Claim, ClaimFailed> {
+        let mut spreads = Vec::new();
+        let claimed = match read {
+            Ok(read) => self.claim_changing(server, of, bucket, runs, read, &mut spreads).await,
+            Err(error) => Err(error),
+        };
+        match claimed {
+            Ok(claim) => Ok(Claim { spreads, ..claim }),
+            Err(error) => Err(ClaimFailed { error, spreads }),
+        }
+    }
+
+    /// What `server`, one of `team`'s, may choose from, all of it read now, and what is over ended first.
+    pub(crate) async fn read_to_hand_out(
+        &self,
+        server: &ServerId,
+        team: &TeamId,
+        ours: &[Project],
+        runs: bool,
+    ) -> Result<ToHandOut, BuildError> {
+        let projects = &ids_of(ours);
+        let mut ended = self.expire().await?;
+        let now = self.clock.now();
+        let mut waiting = self.jobs.waiting(projects, now).await?;
+        waiting.retain(|job| runs || !job.kind.is_run());
+        let waiting = self.without_removed(server, waiting, &mut ended).await?;
+        let waiting = self.let_on(server, team, waiting, &mut ended).await?;
+        if waiting.is_empty() {
+            return Ok(ToHandOut { ended, ..ToHandOut::default() });
+        }
+        // A rebuild is for the one server that asked for it, and a prebuild for any build server: neither places.
+        let deploys: Vec<&Job> = waiting.iter().filter(|job| job.kind.is_deploy()).collect();
+        let (mut placed, mut leased) = (Placed::default(), Vec::new());
+        // Where the apps are is read for a deploy alone: another job may wait long for a server that is away.
+        if !deploys.is_empty() {
+            placed = Placing { servers: self.servers, clock: self.clock }.placed(server, &deploys).await?;
+            let moving = self.servers.moving_in(team).await?;
+            self.hand_to_move_target(server, &moving, &deploys, &mut placed.here).await?;
+            leased = self.jobs.leased(projects, now).await?;
+        }
+        let records = self.servers.list(team).await?;
+        Ok(ToHandOut { waiting, leased, placed, records, ended })
+    }
+
+    /// The same by what `server` has just `looked` at. Of a deploy's build, `settle` asks once more whether it was removed
+    /// as the job is taken. Of any other nothing does, so while one waits that is read here, after the look.
+    pub(crate) async fn of_the_look(
+        &self,
+        server: &ServerId,
+        runs: bool,
+        looked: &LookedAt,
+    ) -> Result<ToHandOut, BuildError> {
+        let LookedAt { to, queue, .. } = looked;
+        let mut ended = crate::Ended::default();
+        let mut waiting: Vec<Job> =
+            queue.waiting.iter().filter(|job| runs || !job.kind.is_run()).cloned().collect();
+        if waiting.iter().any(|job| !job.kind.is_run() && !job.kind.is_deploy()) {
+            waiting = self.without_removed(server, waiting, &mut ended).await?;
+        }
+        let deploys: Vec<&Job> = waiting.iter().filter(|job| job.kind.is_deploy()).collect();
+        let mut placed = Placed::among(server, &to.placements, &deploys);
+        self.hand_to_move_target(server, &to.moving, &deploys, &mut placed.here).await?;
+        let (leased, records) = (queue.leased.clone(), to.records.clone());
+        Ok(ToHandOut { waiting, leased, placed, records, ended })
+    }
+
     /// Places the one new app this claim may place on the server that asks, one of `team`'s, if one goes to it before
     /// the team's other servers, `ours` being the team's projects; its build is then all `offer` allows, or its prebuild
     /// is queued (decision 0094).
