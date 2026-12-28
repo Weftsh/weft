@@ -164,9 +164,13 @@ a81c1d3c, one real agent and no other server (docs/e2e/210-*). With the database
 | The same with a session and an `Idempotency-Key`, as the dashboard makes it | | **504–658 ms** | under 500 ms: missed (#1623) |
 | until the router serves it | | 0.59–0.82 s | |
 | `weft deploy` of a static site until served, the first after a start | | 9.7 and 11.2 s | none |
-| the eighth to the tenth in a row after it, two runs | 11.4 s, one deploy | **5.6–6.9 s**, two of six within the aim | 6 s: missed (#1624) |
+| the eighth to the tenth in a row after it, two runs | 11.4 s, one deploy | **5.6–6.9 s**, two of six within the aim | 6 s: missed (#1624, split into #1628 to #1631) |
 | the eleventh to the sixteenth, two runs | | 5.3–6.5 s | |
 | four in a row after sixty promotes and rollbacks more | | 5.1–5.5 s | |
+
+The "before" figures are #1419's, from another machine and set-up, so the two columns do not say what #1423 to #1430
+gained. Its 11.4 s was one deploy, with the agents of a hundred played servers paused, timed by `turnaround.py deploy`,
+which asks for the status all the while and is slower at this distance; those beside it are timed by `switch`.
 
 All of a promote's time is trips one after another: six with a token, seven with a session and a key, and one or two more on
 a connection that has not seen the key's two statements. A deploy on well-used connections is 0.9 s for the call, 2.1 s for
