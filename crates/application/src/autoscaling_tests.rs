@@ -12,6 +12,7 @@ use weft_ports::{CloudStore, ProjectStore};
 use weft_testkit::block_on;
 
 use super::*;
+use crate::autoscale_turns::AnyTime;
 use crate::only_builds::InBucket;
 use crate::server_install::test_release;
 
@@ -96,6 +97,7 @@ impl World {
             plan: self.plan,
             stranded: &[],
             still_short: &[],
+            turns: &AnyTime,
         }
     }
 
@@ -369,3 +371,5 @@ mod removing_made;
 mod sizes;
 #[path = "autoscale_stays_tests.rs"]
 mod stays;
+#[path = "autoscale_turns_tests.rs"]
+mod turns;

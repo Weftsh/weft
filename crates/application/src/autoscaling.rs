@@ -8,6 +8,7 @@
 //! autoscaler and a person, never pass the limit (`specs/tla/Autoscaler.tla`).
 
 use std::future::Future;
+use std::ops::ControlFlow;
 use std::slice::from_ref;
 use weft_domain::autoscale::decide;
 use weft_domain::{
@@ -22,18 +23,18 @@ use weft_ports::{
 };
 
 use crate::autoscale_moves::Did;
-use crate::autoscale_reads::PoolRows;
+use crate::autoscale_reads::{PoolRows, is_old};
+use crate::autoscale_turns::Turns;
 use crate::autoscaling_words::would;
 use crate::billing::PlanError;
 use crate::clouds::{CloudError, Clouds};
-use crate::edge_leaving::guarded;
 use crate::moving::{MoveError, Moving, says_moved};
 use crate::moving_for_memory::StillShort;
 use crate::only_builds::KeptBuilds;
 use crate::pool::{Waiting, pool_of};
 use crate::pool_grown::Grown;
 use crate::server_install::Release;
-use crate::server_upkeep::{LookedAfter, destroyed};
+use crate::server_upkeep::{LookedAfter, destroyed, says_unfinished};
 
 /// Who the autoscaler is in the activity log.
 pub const AUTOSCALER: &str = "autoscaler";
@@ -103,6 +104,8 @@ pub struct Autoscaling<'a, Sv, Cl, Q, A, Pr, D, Me, Dp, X: ?Sized, I: ?Sized, C:
     /// The apps that found no server with the memory their next deploy needs, as the last pass of the moves loop left them:
     /// waiting for one too, where a new one helps.
     pub still_short: &'a [StillShort],
+    /// When a look may ask the stores, of all that are under way.
+    pub turns: &'a dyn Turns,
 }
 
 impl<Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C> Autoscaling<'_, Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C>
@@ -162,16 +165,23 @@ where
         F: Future<Output = Result<PoolRows, AutoscaleError>>,
     {
         // Cut down here and nowhere else, so that no caller can hand a look another team's apps to add a server for.
-        let again = || async { Ok(again().await?.of(self.team)) };
-        let mut rows = rows.of(self.team).fresh(self.clock, &again).await?;
+        let again = || async {
+            self.turns.comes().await;
+            Ok(again().await?.of(self.team))
+        };
+        let rows = rows.of(self.team);
+        if self.owes_upkeep(&rows) {
+            self.turns.comes().await;
+        }
+        let rows = rows.fresh(self.clock, &again).await?;
         let mut unread = rows.bucket_unread(self.team);
         if rows.accounts.is_empty() {
-            let wrote = self.going_by(&rows).tick_spreading(rows).await?;
+            let wrote = self.tick_spreading(rows, &again, &mut unread).await?;
             return Ok(LookedAfter { wrote: Vec::from_iter(wrote), failed: Vec::from_iter(unread) });
         }
         // Nothing is done for a team whose plan nobody could read.
         rows.plan(self.team, self.plan).map(drop)?;
-        let PoolRows { accounts, made, records, recent, .. } = &mut rows;
+        let PoolRows { accounts, made, records, recent, .. } = &rows;
         let mut looked = self.upkeep(accounts, &provider_for, made, records, recent).await?;
         let scaled = |accounts: &[CloudAccount]| {
             let account = crate::new_server::scaled(accounts)?;
@@ -179,13 +189,21 @@ where
         };
         if !looked.changed() && scaled(&rows.accounts).is_some() {
             let weighed = async {
-                let mut rows = rows.fresh_after_upkeep(self.clock, &again).await?;
-                unread = rows.bucket_unread(self.team);
-                // Another one, or none, where a person changed that in the meantime.
-                let Some((account, provider)) = scaled(&rows.accounts) else { return Ok(None) };
-                rows.made.retain(|server| server.kind == account.kind);
-                let plan = rows.plan(self.team, self.plan)?;
-                Self { plan, ..self.going_by(&rows) }.scale(&account, provider, rows, release).await
+                let mut rows = rows;
+                for has_its_turn in [false, true] {
+                    rows = rows.fresh(self.clock, &again).await?;
+                    unread = rows.bucket_unread(self.team);
+                    // Another one, or none, where a person changed that in the meantime.
+                    let Some((account, provider)) = scaled(&rows.accounts) else { break };
+                    rows.made.retain(|server| server.kind == account.kind);
+                    let plan = rows.plan(self.team, self.plan)?;
+                    let scaling = Self { plan, ..self.going_by(&rows) };
+                    let by = (rows.clone(), has_its_turn);
+                    if let ControlFlow::Break(entry) = scaling.scale(&account, provider, by, release).await? {
+                        return Ok::<_, AutoscaleError>(entry);
+                    }
+                }
+                Ok(None)
             };
             match weighed.await {
                 Ok(entry) => looked.wrote.extend(entry),
@@ -197,19 +215,22 @@ where
     }
 
     /// This, knowing of the team's bucket what `rows` says: with one nobody could read, no app that hangs on it moves.
-    fn going_by(&self, rows: &PoolRows) -> Self {
+    pub(crate) fn going_by(&self, rows: &PoolRows) -> Self {
         Self { bucket: rows.bucket(self.team, self.bucket), ..*self }
     }
 
     /// One look, by `rows`, at the pool of the account it scales: the entry it wrote in the activity log, if it wrote one.
+    /// It goes on, with nothing done, where those are old once its turn to act has come, unless it `has_its_turn` since
+    /// before they were read.
     async fn scale<P: ComputeProvider>(
         &self,
         account: &CloudAccount,
         provider: &P,
-        mut rows: PoolRows,
+        (mut rows, has_its_turn): (PoolRows, bool),
         release: &Release<'_>,
-    ) -> Result<Option<Activity>, AutoscaleError> {
+    ) -> Result<ControlFlow<Option<Activity>>, AutoscaleError> {
         let now = self.clock.now();
+        let read_at = rows.read_at;
         let (projects, whereabouts) = self.located(rows.apps.take()).await?;
         let jobs = rows.waiting(self.jobs, &projects, now).await?;
         let edge = rows.edge(self.servers, self.team).await?;
@@ -230,16 +251,22 @@ where
         did.weigh(&mut pool, &records, &whereabouts, &projects, &self.policy);
         let last_action = recent.iter().find(|e| e.by == AUTOSCALER && e.done).map(|e| e.at);
         let (decision, on) = self.decided(decide, &pool, last_action, now).await?;
+        let quiet = matches!(decision, Scaling::Hold(r) if r != HoldReason::AtMaxServers);
+        if !quiet && !has_its_turn {
+            self.turns.comes().await;
+            if is_old(read_at, self.clock.now()) {
+                return Ok(ControlFlow::Continue(()));
+            }
+        }
         let why = self.why(&decision, account, &on, pool).await?;
         let did = match account.scaling {
             ScalingMode::On => self.act(&decision, account, &on, &made, provider, release).await?,
             _ => Some(Did::ToTell(would(&decision, account.kind.as_str()), false)),
         };
-        let quiet = matches!(decision, Scaling::Hold(r) if r != HoldReason::AtMaxServers);
         let (what, done) = match did.filter(|_| !quiet) {
             Some(Did::ToTell(what, done)) => (what, done),
-            Some(Did::Told(entry)) => return Ok(Some(entry)),
-            None => return Ok(None),
+            Some(Did::Told(entry)) => return Ok(ControlFlow::Break(Some(entry))),
+            None => return Ok(ControlFlow::Break(None)),
         };
         // Mailed as well (decision 0100): a server added near or at the limit, and a hold at it.
         let kept = u32::try_from(made.len()).unwrap_or(u32::MAX).saturating_add(1);
@@ -249,7 +276,7 @@ where
                 Scaling::ScaleOut => done && Headroom::of(kept, account.max_servers) != Headroom::Room,
                 _ => false,
             };
-        self.write(&recent, (what, why, done), alert).await
+        self.write(&recent, (what, why, done), alert).await.map(ControlFlow::Break)
     }
 
     /// Does what `decision` says, through the store's compare-and-sets: what it did, in the activity log's
@@ -322,14 +349,16 @@ where
         self.cloud().create_server(provider, kind, release, self.plan?).await
     }
 
-    /// Writes an entry, unless it is a hold or a dry run that says what the newest entry but a move's end says already.
+    /// Writes an entry, unless it is a hold or a dry run that says what the pool's newest entry says already: a move's end is
+    /// none, nor is what stands of one server.
     pub(crate) async fn write(
         &self,
         recent: &[Activity],
         (what, why, done): (String, String, bool),
         alert: bool,
     ) -> Result<Option<Activity>, AutoscaleError> {
-        let newest = recent.iter().find(|e| e.by == AUTOSCALER && !says_moved(e));
+        let of_the_pool = |e: &&Activity| e.by == AUTOSCALER && !says_moved(e) && !says_unfinished(e);
+        let newest = recent.iter().find(of_the_pool);
         if !done && newest.is_some_and(|e| !e.done && e.what == what) {
             return Ok(None);
         }
@@ -358,31 +387,6 @@ where
             self.activity.record(entry.clone()).await?;
         }
         Ok(entry)
-    }
-
-    /// Destroys `server`, retired already, but not while the team's edge keeps it (`leaving`).
-    pub(crate) async fn destroy_server(
-        &self,
-        provider: &impl ComputeProvider,
-        server: &CloudServer,
-    ) -> Result<(), CloudError> {
-        self.leaving(provider, server, self.cloud().destroy_server(provider, server)).await
-    }
-
-    /// Does `leave`, which retires `server` or destroys it, but not while the team's edge names it or its address leads
-    /// visitors to it (`guarded`).
-    pub(crate) async fn leaving<T, E: From<CloudError>>(
-        &self,
-        provider: &impl ComputeProvider,
-        server: &CloudServer,
-        leave: impl Future<Output = Result<T, E>>,
-    ) -> Result<T, E> {
-        let cloud = self.cloud();
-        let account = async {
-            let (_, token) = cloud.account(server.kind).await?;
-            Ok((token, self.clouds.servers(self.team).await?))
-        };
-        guarded(self.servers, provider, account, server, self.clock.now(), leave).await
     }
 }
 

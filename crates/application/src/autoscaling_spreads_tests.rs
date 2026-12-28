@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use weft_domain::{AccessPolicy, SpreadEvent, SpreadPhase};
 use weft_ports::SpreadStore;
 
+use super::turns::{another_wrote, looked_while};
 use super::*;
 
 impl World {
@@ -133,6 +134,19 @@ fn a_team_with_no_cloud_spreads_across_its_own_servers() {
     );
     assert_eq!(world.spreads(), spread_on_two(SpreadPhase::Starting));
     assert_eq!(world.tick(), None, "it cools down");
+}
+
+/// The look waited ten seconds to act, and went by the entries from before it.
+#[test]
+fn a_team_with_no_cloud_cools_down_from_a_spread_another_control_plane_made_in_the_wait() {
+    for (others, wrote) in [(None, 1), (Some("spreading blog's production from srv_own to srv_two"), 0)] {
+        let (world, _) = busy_shop(ScalingMode::On);
+        let world = world.without_cloud();
+        let looked = looked_while(&world, std::time::Duration::ZERO, || {
+            others.into_iter().for_each(|what| another_wrote(&world, what, true));
+        });
+        assert_eq!((looked.0.len(), world.spreads().len()), (wrote, wrote), "{looked:?}");
+    }
 }
 
 /// shop spread to srv_two by a team with no cloud, `phase` there, and twenty minutes on, both servers quiet.

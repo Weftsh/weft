@@ -174,6 +174,7 @@ impl ComputeProvider for FakeCloud {
 
     async fn list(&self, token: &str, tag: &str) -> Result<Vec<Machine>, ProviderError> {
         self.check(token)?;
+        self.answers().await;
         let left_out = self.left_out();
         Ok(lock(&self.machines)
             .values()
@@ -184,6 +185,7 @@ impl ComputeProvider for FakeCloud {
 
     async fn destroy(&self, token: &str, id: &MachineId) -> Result<(), ProviderError> {
         self.check(token)?;
+        self.answers().await;
         let name = lock(&self.machines).get(id).map(|kept| kept.machine.name.clone());
         self.lets_go_of(&name.ok_or_else(|| ProviderError::NotFound(id.to_string()))?)?;
         lock(&self.machines).remove(id);
