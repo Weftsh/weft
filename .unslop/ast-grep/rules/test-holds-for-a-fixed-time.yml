@@ -1,0 +1,37 @@
+id: test-holds-for-a-fixed-time
+language: Rust
+severity: error
+message: A test holds a lock, a build or an answer for a fixed time, and on a busy machine that is over before the test has looked
+note: |
+  `pg_sleep(4)` held a lock, and a stand-in's `sleep(self.0)` a build, while the test looked at the rest: they ended
+  whatever the test had done by then (the reviews of #1539 and #1902). A longer time is no fix: it fails less often, and
+  costs its time in every run. Hold it until the test lets go:
+  - a command, a build or an answer: the stand-in waits on a channel that the test sends to, as `Held` does in
+    `bins/agent/src/beside_a_job_tests.rs`;
+  - a lock in Postgres: a connection of the test's own sends `BEGIN; LOCK TABLE ..`, and its `COMMIT` once the test has
+    looked, as `a_page_is_answered_while_claims_have_all_of_their_share` does in
+    `bins/control-plane/src/http/database_trips_claim_places_tests.rs`;
+  - where nothing can let go: look again inside a `while`, up to a deadline.
+  The rule finds a `thread::sleep` in a method (`&self`), closures in it too, and a `pg_sleep` of a tenth of a second or
+  more. It passes over a sleep inside a loop, which looks again. It does not see a sleep in a free function, nor in a
+  closure that stands in no method (`answering(move |..| ..)`), nor one of tokio's (`sleep(..).await`): do not hold
+  anything with those either.
+  A line it is wrong for takes `// ast-grep-ignore: test-holds-for-a-fixed-time` on the line before, with why.
+
+  It reads every Rust file and passes over none, as tests stand in files of any name, also beside a program's own code.
+rule:
+  any:
+    - kind: call_expression
+      has: { field: function, regex: '^((std::)?thread::)?sleep$' }
+      not:
+        any:
+          - inside: { kind: await_expression }
+          - inside:
+              stopBy: { kind: function_item }
+              any: [{ kind: while_expression }, { kind: loop_expression }, { kind: for_expression }]
+      inside:
+        stopBy: end
+        kind: function_item
+        has: { field: parameters, has: { kind: self_parameter } }
+    - any: [{ kind: string_literal }, { kind: raw_string_literal }]
+      regex: '(?i)pg_sleep\(\s*(0*[1-9]|0?\.[1-9])'

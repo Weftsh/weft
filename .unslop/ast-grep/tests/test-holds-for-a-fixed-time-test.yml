@@ -1,0 +1,78 @@
+id: test-holds-for-a-fixed-time
+valid:
+  # `takes` in `sending_tests.rs`, which #1902 has in its place: it looks again until the test lets go.
+  - |
+    impl Plane {
+        fn takes(&self, path: &str, sent: Value) {
+            self.asked.lock().unwrap().push((path.to_owned(), sent));
+            while self.holds.lock().unwrap().contains(path) && !self.closing.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            self.let_go.lock().unwrap().push(path.to_owned());
+        }
+    }
+  - 'impl Plane { fn takes(&self) { loop { if self.let_go() { break; } thread::sleep(Duration::from_millis(2)); } } }'
+  # `Held` in `beside_a_job_tests.rs`.
+  - |
+    impl CommandRunner for Held {
+        fn run(&self, _spec: &CommandSpec<'_>) -> Result<CommandOutcome, CommandError> {
+            self.started.send(()).unwrap();
+            self.ends.lock().unwrap().recv_timeout(SOON * 2).unwrap();
+            Ok(done())
+        }
+    }
+  # What `a_page_is_answered_while_claims_have_all_of_their_share` has in its place.
+  - |
+    async fn a_page_is_answered_while_claims_have_all_of_their_share() {
+        holds.send(&[(b'Q', "BEGIN; LOCK TABLE servers IN SHARE MODE\0")]).await;
+        holds.send(&[(b'Q', "COMMIT\0")]).await;
+    }
+  # Tokio's, which it does not see.
+  - 'impl Relay { async fn passes(&self) { tokio::time::sleep(self.takes).await; } }'
+  - 'impl Relay { async fn passes(&self) { sleep(self.takes).await; } }'
+  # No stand-in's method.
+  - 'fn soon() { std::thread::sleep(Duration::from_millis(5)); }'
+  # Postgres looks again, a hundredth of a second apart.
+  - |
+    async fn f() {
+        run(&url, "DO $$ BEGIN LOOP EXIT WHEN (SELECT open FROM gate); PERFORM pg_sleep(0.01); END LOOP; END $$").await;
+    }
+invalid:
+  # The build of `sending_tests.rs` as #1902 first had it.
+  - |
+    impl CommandRunner for Slow {
+        fn run(&self, _spec: &CommandSpec<'_>) -> Result<CommandOutcome, CommandError> {
+            std::thread::sleep(self.0);
+            let output_tail = String::new();
+            Ok(CommandOutcome { succeeded: true, exit_code: Some(0), timed_out: false, output_tail })
+        }
+    }
+  # And its report.
+  - |
+    impl Plane {
+        fn answer(&self, first: &str, sent: &str) -> (u16, String) {
+            if let Some(job) =
+                path.strip_prefix("/v1/agent/jobs/job_").and_then(|job| job.strip_suffix("/report"))
+            {
+                std::thread::sleep(self.report_takes);
+                *self.table.lock().unwrap() = routing(job, None);
+            }
+        }
+    }
+  # The lock of `a_page_is_answered_while_claims_have_all_of_their_share` as #1539 first had it.
+  - |
+    async fn a_page_is_answered_while_claims_have_all_of_their_share() {
+        let holds = tokio::spawn(async move {
+            run(&url, "BEGIN; LOCK TABLE servers IN SHARE MODE; SELECT pg_sleep(4)").await;
+        });
+    }
+  - 'impl CommandRunner for Slow { fn run(&self) { sleep(self.0); } }'
+  - 'impl CommandRunner for Slow { fn run(&self) { thread::sleep(Duration::from_millis(350)); } }'
+  # In a closure inside the method.
+  - 'impl Plane { fn answers(&self) { self.beside.spawn(move || { std::thread::sleep(takes); }); } }'
+  # The loop is around the method, not in it.
+  - 'fn f() { while looks() { impl Held for Slow { fn run(&self) { sleep(self.0); } } } }'
+  - 'async fn f() { run(&url, "SELECT PG_SLEEP(4)").await; }'
+  - 'async fn f() { run(&url, r#"SELECT pg_sleep( 10 )"#).await; }'
+  - 'async fn f() { run(&url, "SELECT pg_sleep(0.5)").await; }'
+  - 'async fn f() { run(&url, "SELECT pg_sleep(.1)").await; }'

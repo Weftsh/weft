@@ -38,6 +38,8 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
 - **Name a test for what the thing does**, in plain words: `refuses_a_preview_for_someone_outside_the_org`.
 - **Time and ids are injected** (a `Clock` port, an id generator). No sleeps; wait on a condition.
   The rule pack refuses a fixed one in a `*.test.ts` or `*.test.mjs` (`test-sleeps-a-fixed-time-typescript`, `-javascript`).
+  In Rust it refuses a stand-in's `thread::sleep` and a `pg_sleep` that hold something while the test looks
+  (`test-holds-for-a-fixed-time`): hold it until the test lets go.
 - **A Rust test or a `weft-features` scenario you add or edit holds on a busy machine**: run `cargo xtask shake` before you
   push it, as CI does; `--scenario <file>:<line>` runs one scenario. One that fails there waits for a time; let it wait
   for what the code itself says, or hold the clock (`ManualClock`). A wider limit is no fix.
