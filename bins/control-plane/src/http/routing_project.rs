@@ -4,8 +4,10 @@
 //! what the team's list of projects is made of, and what is routed of the project, a statement each (decision 0265), and
 //! one more where a domain of the project points by address.
 
+use std::collections::BTreeSet;
+
 use weft_adapter_postgres::{ProjectList, ProjectMetrics};
-use weft_contracts::HostRoute;
+use weft_contracts::{HostRoute, RoutingTable};
 use weft_domain::{Project, ProjectSlug, ServerId, TeamId, Timestamp};
 use weft_ports::Routed;
 
@@ -70,8 +72,20 @@ impl ProjectReading {
     }
 
     /// The project's routes for visitors in `server`'s table, but for what only that server's router needs of them: where
-    /// their names are published, and which revisions run on the app's other servers.
+    /// their names are published, and which revisions run on the app's other servers. None while it is stopped.
     pub(super) fn routes_on(&self, server: &ServerId) -> Vec<HostRoute> {
-        table_of(&self.read, Some(server), self.now).routes
+        self.table(server).routes
+    }
+
+    /// The project's hosts that `server`'s table names: those of its routes there, or, while it is stopped, those that
+    /// `server` would serve for it, whose certificates its router keeps.
+    pub(super) fn hosts_on(&self, server: &ServerId) -> BTreeSet<String> {
+        let RoutingTable { routes, stopped, .. } = self.table(server);
+        let stopped = stopped.into_iter().flat_map(|of| of.hosts);
+        routes.into_iter().map(|route| route.host).chain(stopped).collect()
+    }
+
+    fn table(&self, server: &ServerId) -> RoutingTable {
+        table_of(&self.read, Some(server), self.now)
     }
 }

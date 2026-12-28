@@ -170,7 +170,7 @@ impl<'a, S: Stores> Placed<'a, S> {
     }
 
     /// The table of each of the team's servers, by its name.
-    async fn read(&self) -> BTreeMap<String, RoutingTable> {
+    pub(super) async fn read(&self) -> BTreeMap<String, RoutingTable> {
         let Team { state, id, .. } = &self.team;
         let mut tables = BTreeMap::new();
         for server in state.servers.list(id).await.unwrap() {

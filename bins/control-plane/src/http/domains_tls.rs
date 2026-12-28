@@ -1,8 +1,8 @@
 //! What keeps each of a project's domains without a certificate, as the servers running its production say it (decision
 //! 0210): the router's own wait or the authority's refusal, which says more than the control plane's look at HTTPS
-//! from outside. A server is believed only of the hosts its own routing table names, so one that runs nothing of a
-//! project, or only its previews, says nothing of its domains. A host a certificate in force serves on one of those
-//! servers is in no trouble, whatever another waits for.
+//! from outside. A server is believed only of the hosts its own routing table names, as routed or as a stopped app's, so
+//! one that runs nothing of a project, or only its previews, says nothing of its domains. A host a certificate in force
+//! serves on one of those servers is in no trouble, whatever another waits for.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -50,9 +50,8 @@ pub(super) async fn troubles<S: Stores>(
     let read = ProjectReading::of(state, listed, project, routed).await?;
     let mut believed = Vec::new();
     for (server, hosts) in said {
-        let routes = read.routes_on(&server);
-        let routed: BTreeSet<&str> = routes.iter().map(|route| route.host.as_str()).collect();
-        believed.extend(hosts.into_iter().filter(|host| routed.contains(host.host())));
+        let named = read.hosts_on(&server);
+        believed.extend(hosts.into_iter().filter(|host| named.contains(host.host())));
     }
     Ok(troubles_in(&believed, now))
 }

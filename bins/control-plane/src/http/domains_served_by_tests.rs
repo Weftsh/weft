@@ -11,8 +11,9 @@ use weft_application::InBucket;
 use weft_domain::{
     CloudKind, EdgeRecord, MoveEvent, ProjectId, ServerId, Spread, SpreadEvent, SpreadPhase, TeamId, failover,
 };
-use weft_ports::{Clock, EdgeStore, MoveStore, SpreadStore};
+use weft_ports::{Clock, EdgeStore, MoveStore, ProjectStore, SpreadStore};
 
+use crate::fixtures::stop;
 use crate::http::tests::{State, agent, authed, state};
 
 const HOST: &str = "www.example.com";
@@ -127,6 +128,18 @@ async fn a_server_production_is_spread_to_says_what_it_knows() {
     assert!(servers.spread(spread, failover::cutoff(now)).await.unwrap());
     assert!(servers.advance_spread(&project, &server("srv_1"), SpreadEvent::Serve).await.unwrap());
     assert_eq!(plane.shown().await, "refused on the spread");
+}
+
+/// Its certificates are kept and renewed while it is stopped, so that it answers at once when it is started again.
+#[tokio::test]
+async fn a_stopped_apps_server_still_says_what_it_knows_and_no_other_does() {
+    let plane = plane().await;
+    let projects = &plane.state.projects;
+    stop(&plane.state, &projects.by_id(&plane.shop().await).await.unwrap().unwrap()).await;
+    plane.refused("srv_1", "refused where it never ran").await;
+    assert_eq!(plane.shown().await, NOTHING);
+    plane.refused("srv_5", "refused where it ran").await;
+    assert_eq!(plane.shown().await, "refused where it ran");
 }
 
 /// The edge passes a visitor's connection on whole, its TLS untouched (decision 0086), so its router asks for no

@@ -13,7 +13,7 @@ use crate::stores::{InMemory, Postgres};
 pub trait ReadDeliveries: Sized {
     /// The projects of `team` whose jobs `server` delivers, and when the next of those is to be claimed. The jobs of a
     /// project taken down wait, spending no attempt, until the operator restores it (decision 0089), and so do those of one
-    /// whose production does not read back, until it does.
+    /// its team stopped, until it is started (decision 1829), and of one whose production does not read back, until it does.
     fn delivery_look(
         state: &AppState<Self>,
         team: &TeamId,
@@ -52,7 +52,9 @@ impl ReadDeliveries for InMemory {
         let mut placed = state.servers.placements_of(&all).await.map_err(said)?;
         placed.retain(|at| at.server == *server && at.environment == EnvTarget::Production);
         projects.retain(|project| {
-            placed.iter().any(|at| at.project == project.id) && !down.iter().any(|t| t.project == project.id)
+            project.stopped.is_none()
+                && placed.iter().any(|at| at.project == project.id)
+                && !down.iter().any(|t| t.project == project.id)
         });
         let (mut read, mut serves) = (Vec::new(), BTreeMap::new());
         for project in projects {

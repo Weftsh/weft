@@ -75,9 +75,9 @@ pub(crate) fn servers(list: &[ServerView], now: u64) -> String {
         // A router that has not moved to its agent's release serves on by its own (decision 0115).
         let router = s.router_version.as_ref().filter(|version| **version != s.agent_version);
         let router = router.map(|version| format!("router on {version}"));
-        // How many of its apps run or sleep, and how many more fit (decision 0097).
+        // How many of its apps run or sleep, what is free, and which apps that is room for (decision 0097).
         let states = s.states.as_ref().map(weft_contracts::StatesView::said).filter(|said| !said.is_empty());
-        let room = s.room.as_ref().map(weft_contracts::RoomView::said);
+        let room = s.room.as_ref().map(|room| room.said(&s.labels));
         let hygiene = s.hygiene.as_ref().map(weft_contracts::HygieneView::said);
         let apps = (!s.apps.is_empty()).then(|| s.apps.join(", "));
         let under: Vec<String> =

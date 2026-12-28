@@ -3648,18 +3648,32 @@
         "type": "object"
       },
       "RoomView": {
-        "description": "How many more apps a server's free memory holds, by what placement sets aside for each, of the kinds its labels let\nit take (decision 0097).",
+        "description": "How much of a server's memory is free, and how many more apps at Weft's own figures it holds, of the kinds its labels\nlet it take (decision 0097).",
         "properties": {
+          "free_mb": {
+            "description": "What its apps leave free. Absent only from a control plane from before it said so.",
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "previews": {
-            "description": "A project's previews, all its branches together.",
+            "description": "A project's previews, all its branches together, at 256 MB for each project.",
             "format": "int64",
             "minimum": 0,
             "type": "integer"
           },
           "productions": {
+            "description": "Productions of 512 MB each.",
             "format": "int64",
             "minimum": 0,
             "type": "integer"
+          },
+          "takes_memory": {
+            "description": "Whether its agent holds an app to the memory its project says, so that one set to less than 256 MB fits where no\nother does.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -4393,7 +4407,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/RoomView",
-                "description": "How many more productions or projects' previews its free memory holds, by what placement sets aside (decision\n0097): absent when its memory is not known."
+                "description": "How much of its memory is free, and how many more productions or projects' previews that holds, by what placement\nsets aside (decision 0097): absent when its memory is not known."
               },
               {
                 "type": "null"
