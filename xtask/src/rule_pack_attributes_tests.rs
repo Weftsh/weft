@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use super::{ITSELF, Rule, check, of_its_cases, places, told, under_attributes, written};
 use crate::scan::{Strings, at_the_edges};
 use crate::temp_folder::TempFolder;
@@ -81,6 +83,24 @@ fn a_rule_that_finds_less_with_a_comment_under_an_attribute_is_named() {
     assert!(said.contains("rules/some-rule.yml, 4 such answers"), "{said}");
     assert!(
         said.contains("in a `#[test] fn`, 0 found with `// why` under the attribute and 1 without"),
+        "{said}"
+    );
+}
+
+/// The way it went in #1761: right lines turned red under a comment, and only there.
+#[test]
+fn a_rule_that_finds_more_with_a_comment_under_an_attribute_is_named() {
+    let folder = TempFolder::new("attributes-more-test");
+    let asked = written(&[rule("id: some-rule\n")], &folder).unwrap();
+    let mut with: BTreeMap<String, usize> =
+        asked.iter().flat_map(|asked| asked.files.clone()).map(|file| (file, 1)).collect();
+    for asked in asked.iter().filter(|asked| asked.place != ITSELF) {
+        with.remove(&asked.files[0]);
+    }
+    let said = told(&asked, &with).unwrap_err().to_string();
+    assert!(said.contains("rules/some-rule.yml, 4 such answers"), "{said}");
+    assert!(
+        said.contains("in a `#[test] fn`, 1 found with `// why` under the attribute and 0 without"),
         "{said}"
     );
 }
