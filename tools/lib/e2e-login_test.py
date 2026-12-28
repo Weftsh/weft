@@ -9,7 +9,6 @@ import socket
 import subprocess
 import tempfile
 import threading
-import time
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -176,25 +175,26 @@ class Login(unittest.TestCase):
         self.assertEqual((said.returncode, said.stdout), (2, ""))
         self.assertIn(f"{self.folder}/tree/target/nowhere/weft", said.stderr)
 
-    def test_no_stack_that_answers_ends_within_five_seconds(self):
-        # The first is bound and not listening, so it refuses; the second takes a call and never answers it.
-        with socket.socket() as shut, socket.socket() as mute:
-            for one in (shut, mute):
-                one.bind(("127.0.0.1", 0))
+    def test_a_stack_that_does_not_answer_is_waited_for_three_seconds(self):
+        # What the program says it waited, and no clock here: that would count how long this machine takes to start node.
+        waited = "took longer than 3000 ms"
+        # Port 1 is nobody's, and refuses on Linux and on a Mac.
+        nobody = "http://127.0.0.1:1"
+        with socket.socket() as mute:
+            mute.bind(("127.0.0.1", 0))
             mute.listen()
-            shut_at, mute_at = (f"http://127.0.0.1:{one.getsockname()[1]}" for one in (shut, mute))
-            for silent, env in [
-                (shut_at, {"WALK_CP": shut_at}),
-                (shut_at, {"WALK_GITHUB": shut_at}),
-                (mute_at, {"WALK_CP": mute_at, "WALK_PATIENCE": "9"}),
+            taken = f"http://127.0.0.1:{mute.getsockname()[1]}"
+            for silent, why, env in [
+                (nobody, "ECONNREFUSED", {"WALK_CP": nobody}),
+                (nobody, "ECONNREFUSED", {"WALK_GITHUB": nobody}),
+                (taken, waited, {"WALK_CP": taken}),
+                (taken, waited, {"WALK_CP": taken, "WALK_PATIENCE": "9"}),
             ]:
                 with self.subTest(env=env):
-                    began = time.monotonic()
                     said = self.login("mona", **env)
-                    self.assertLess(time.monotonic() - began, 5)
-                    self.assertEqual((said.returncode, said.stdout), (2, ""))
-                    self.assertIn(silent, said.stderr)
-                    self.assertIn("tools/factory/stack.sh up", said.stderr)
+                    self.assertEqual((said.returncode, said.stdout), (2, ""), said.stderr)
+                    for part in (silent, why, "tools/factory/stack.sh up"):
+                        self.assertIn(part, said.stderr)
 
     def test_a_control_plane_that_is_not_well_is_no_stack(self):
         self.stack.health = 503
