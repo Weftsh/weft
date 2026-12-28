@@ -20,13 +20,17 @@ export function memoryLine({ production, previews }: Memory): string {
   return `P${stands("production", production).slice(1)}, ${stands("previews", previews)}`;
 }
 
+function olderAgent({ older_agent: server, older_agent_mb: there }: AppMemory): string | undefined {
+  if (server === undefined) return undefined;
+  // One that production is spread to, beside its own server: the line above is its own server's.
+  const whose = there === undefined ? `${server}'s agent` : `${server} serves production at ${there} MB, as its agent`;
+  return `${whose} is from before memory settings. Update it, then deploy.`;
+}
+
 /** What to do about each server that holds an app to Weft's default whatever the project says, as the CLI words it. */
 export function olderAgents({ production, previews }: Memory): string | undefined {
-  const servers = new Set([production.older_agent, previews.older_agent].filter((server) => server !== undefined));
-  const said = [...servers].map(
-    (server) => `${server}'s agent is from before memory settings. Update it, then deploy.`,
-  );
-  return said.length === 0 ? undefined : said.join(" ");
+  const said = new Set([olderAgent(production), olderAgent(previews)].filter((words) => words !== undefined));
+  return said.size === 0 ? undefined : [...said].join(" ");
 }
 
 /** What a field holds for a setting: the number, or nothing for Weft's default. */
@@ -43,8 +47,8 @@ export function memoryChange(setting: string, field: string): string | undefined
 /** What the tab says when Save finds both fields as they were. */
 export const NOTHING_CHANGED = "Nothing was changed, so nothing was saved.";
 
-const deploy = ({ older_agent: server }: AppMemory) =>
-  server === undefined ? "next deploy" : `first deploy after ${server}'s agent is updated`;
+const deploy = ({ older_agent: server, older_agent_mb: there }: AppMemory) =>
+  server === undefined || there !== undefined ? "next deploy" : `first deploy after ${server}'s agent is updated`;
 
 /** What the tab says once `changed`, production first where both are, is kept. */
 export function savedMemory(changed: readonly Environment[], memory: Memory): string {

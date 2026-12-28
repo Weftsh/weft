@@ -49,6 +49,8 @@ export interface AppMemory {
   readonly now_mb?: number;
   /** Its server, where that one's agent holds it to the default whatever `setting` says: update it, then deploy. */
   readonly older_agent?: string;
+  /** What `older_agent` serves production with, where that is a server it is spread to and not its own. */
+  readonly older_agent_mb?: number;
 }
 
 /** `Site`: what serves a deployment's web requests, as its build found it (decision 0080). */

@@ -45,6 +45,19 @@ test("names each server whose agent is from before memory settings once, with wh
   );
 });
 
+test("says what an older server that production is spread to serves it with, and promises the next deploy of its own", () => {
+  const spread = { ...weft, production: { ...app("128", 128, 512, "srv_2"), older_agent_mb: 512 } };
+  assert.equal(memoryLine(spread), "Production 128 MB from its next deploy (512 MB now), previews 256 MB");
+  assert.equal(
+    olderAgents(spread),
+    "srv_2 serves production at 512 MB, as its agent is from before memory settings. Update it, then deploy.",
+  );
+  assert.equal(
+    savedMemory(["production"], spread),
+    "Saved: production gets 128 MB from its next deploy. What runs now is not restarted.",
+  );
+});
+
 test("a field is empty for Weft's default, and only what was changed is sent", () => {
   assert.equal(typed("default"), "");
   assert.equal(typed("128"), "128");
