@@ -19,7 +19,7 @@ one database.
 
 One that GitHub holds in a stack cannot be merged by its commit, so --act takes the stack apart first, before it runs
 anything. One whose base is the branch of a pull request that is on main gets main as its base. After a merge, the merger
-of each pull request that stands on that one is started again.
+of each pull request that stands on that one is started again. When a run is ended before it did that, run it again.
 
 It prints a line for each thing that stands in the way. The last line is the answer, the number and what to do next:
   yes      it may merge. Nothing was changed
@@ -65,6 +65,7 @@ from urllib.parse import quote
 
 REPO = "repos/Weftsh/weft"
 BUSY = {"needs-qa", "needs-review", "needs-fix", "needs-lundin", "hold"}
+STATES = {*BUSY, "review-pass"}
 # Whose turn it is when several things stand in the way: the last of them.
 TURNS = ["needs-review", "needs-qa", "repair", "needs-fix", "needs-lundin"]
 VERDICTS = {"TEST VERDICT": "needs-qa", "VERDICT": "needs-review"}
@@ -477,7 +478,12 @@ def on_a_branch(p, seen):
     # What it has of that branch must be on main. The rest was in no diff that QA and the reviewer read.
     left = read(f"{REPO}/compare/{quote(ref, safe='')}...{seen.sha}?per_page=1")["merge_base_commit"]["sha"]
     if read(f"{REPO}/compare/main...{left}?per_page=1")["status"] not in ("identical", "behind"):
-        seen.no(f"holds commits of its base {ref} that came after #{lower[0]} was merged: nobody passed them", "needs-fix")
+        seen.no(
+            f"holds commits of its base {ref} that came after #{lower[0]} was merged, and nobody passed them (`git log"
+            f" origin/main..{left}`): make main its base, then push, and name these commits in the comment, so that QA and the"
+            " reviewer read them. A push alone changes nothing here",
+            "needs-fix",
+        )
     else:
         seen.based = f"its base is {ref}, the branch of #{lower[0]}, which is on main: main has to be its base"
         seen.no(seen.based)
@@ -703,23 +709,46 @@ def hand_on(number, sha, label, reasons):
     return True
 
 
-def start_above(branch):
-    """Starts the merger of each pull request that stands on this branch: the one before let go of it as long as this was
-    not merged. What came of each, in words."""
+def left_off(number, above, account):
+    """Whether #`above` has no label because a run of this script took review-pass off it, once #`number` was merged, and
+    ended before it put that on again. Its own merger takes it off too, and puts another on right after (`hand_on`): so what
+    looks like the first is looked at once more."""
+    for pause in (0, PAUSE):
+        if pause:
+            time.sleep(pause)
+        now = read(f"{REPO}/pulls/{above}")
+        if now["state"] != "open" or now["draft"] or names(now) & STATES:
+            return False
+        turns = [e for e in every(f"{REPO}/issues/{above}/events") if (e.get("label") or {}).get("name") in STATES]
+        if not turns or (turns[-1]["event"], turns[-1]["label"]["name"]) != ("unlabeled", "review-pass"):
+            return False
+        merged, by = read(f"{REPO}/pulls/{number}").get("merged_at"), (turns[-1]["actor"] or {}).get("login") or ""
+        if not merged or when(turns[-1]["created_at"]) < when(merged) or by.lower() != account.lower():
+            return False
+    return True
+
+
+def start_above(number, branch, account):
+    """Starts the merger of each pull request that stands on this branch, the one of #`number`: the merger before let go of
+    it as long as this was not merged. What came of each, in words."""
     said = []
     try:
         above = every(f"{REPO}/pulls?state=open&base={quote(branch, safe='')}")
         for one in above:
-            if one["draft"] or "review-pass" not in names(one) or names(one) & BUSY:
+            if one["draft"] or names(one) & BUSY:
                 continue
             item = f"{REPO}/issues/{one['number']}"
             try:
-                if github("DELETE", f"{item}/labels/review-pass", missing_is_fine=True) is not None:
+                if "review-pass" in names(one):
+                    off = github("DELETE", f"{item}/labels/review-pass", missing_is_fine=True) is not None
+                else:
+                    off = left_off(number, one["number"], account)
+                if off:
                     github("POST", f"{item}/labels", "labels[]=review-pass")
                     said.append(f"#{one['number']} stands on this one: its merger was started again")
             except Failed as why:
-                said.append(f"#{one['number']} stands on this one, and its merger may not start: take review-pass off it, if it"
-                            f" is there, and put it on. {why}")  # fmt: skip
+                said.append(f"#{one['number']} stands on this one, and its merger may not start: run this again with --act."
+                            f" {why}")  # fmt: skip
     except (Failed, LookupError, TypeError) as why:
         said.append(f"what stands on this one could not be read, so no merger was started for it. {why}")
     return said
@@ -803,7 +832,7 @@ def act(number, account, started):
                 return seen, "merged"
             except Failed as why:
                 if isinstance(why, Refused) and why.for_good:
-                    raise Failed(f"commit {asked} was not merged, and asking again changes nothing. {why}") from why
+                    raise Failed(f"commit {asked} was not merged, and the same call would be refused again. {why}") from why
                 # It moved since the look, or the answer got lost: only another look can tell.
                 seen.no(f"the merge was not confirmed. {why}")
         if seen.stopped:
@@ -830,9 +859,9 @@ NEXT = {
 def answer(asked, account, started):
     if asked.act:
         seen, word = act(asked.number, account, started)
-        # Also when an earlier run merged it and was ended before this.
+        # Also when an earlier run merged it and was ended before this, or in the middle of it.
         if seen.branch and (word == "merged" or seen.merged):
-            seen.reasons += start_above(seen.branch)
+            seen.reasons += start_above(asked.number, seen.branch, account)
         return seen, word, seen.next
     seen = look(asked.number, account)
     if asked.to_fixer is None:

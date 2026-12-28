@@ -9,7 +9,7 @@ from unittest import mock
 sys.dont_write_bytecode = True
 import merge
 from merge_joined_test import BEFORE_CI, Joined
-from merge_test import MAIN, PULL, STACKED, A, Asked, B, GitHub
+from merge_test import MAIN, MERGED, PULL, STACKED, A, Asked, B, C, GitHub
 
 UNSTACK, REBASE, MERGE = f"POST {merge.REPO}/stacks/3/unstack", f"PATCH {PULL}", f"PUT {PULL}/merge"
 LOWER = "feat/lower"
@@ -114,7 +114,7 @@ class ARefusal(Answered):
     def test_the_answer_for_1580_is_an_error_at_once_in_githubs_words(self):
         self.hub.before = {"PUT": lambda: stacked(self.hub)}
         last = self.ask("--act")
-        self.assertRegex(last, f"^error 7: commit {A} was not merged, and asking again changes nothing")
+        self.assertRegex(last, f"^error 7: commit {A} was not merged, and the same call would be refused again")
         self.assertIn(f"{STACKED} (HTTP 403)", last)
         self.assertEqual((self.hub.changed(), self.slept), ([MERGE], []))
         # The next run reads the stack.
@@ -182,7 +182,10 @@ class OnAnother(Asked):
         stands_on(self.hub)
         self.hub.left = "ahead"
         self.assertRegex(self.ask("--act"), "^handed 7: the label is needs-fix now")
-        self.assertIn(f"commits of its base {LOWER} that came after #6 was merged", self.hub.comments[-1]["body"])
+        said = self.hub.comments[-1]["body"]
+        self.assertIn(f"commits of its base {LOWER} that came after #6 was merged", said)
+        self.assertIn(f"`git log origin/main..{C}`", said)
+        self.assertIn("make main its base, then push, and name these commits in the comment, so that QA and the reviewer read them", said)
         self.assertNotIn(REBASE, self.hub.asked)
 
     def test_a_change_of_base_that_github_refuses_is_an_error(self):
@@ -256,11 +259,70 @@ class TheOneAbove(Asked):
         self.assertEqual(self.hub.changed(), [MERGE])
 
     def test_a_run_that_was_ended_right_after_the_merge_is_made_up_for(self):
-        self.hub.pull |= {"state": "closed", "merged": True}
+        self.hub.pull |= {"state": "closed", "merged": True, "merged_at": MERGED}
         self.assertRegex(self.ask(), "^no 7: ")
         self.assertEqual(self.hub.changed(), [])
         self.assertRegex(self.ask("--act"), "^gone 7: ")
         self.assertEqual(self.hub.changed(), self.moves(8))
+
+    def test_a_run_that_was_ended_with_the_label_off_is_made_up_for(self):
+        """Between the two calls, or the second one failed: #8 has no label then, and nothing else puts one on."""
+
+        def ended():
+            raise KeyboardInterrupt
+
+        for how in ("ended", "failed"):
+            with self.subTest(how=how):
+                self.hub = GitHub()
+                self.hub.others = [other(8, "claude/y", "claude/x")]
+                if how == "ended":
+                    self.hub.before = {"POST .*/8/labels": ended}
+                    self.assertRaises(KeyboardInterrupt, self.ask, "--act")
+                else:
+                    self.hub.fails = "POST"
+                    self.assertRegex(self.ask("--act"), "^merged 7: ")
+                    self.assertRegex(self.reasons[0], "#8 stands on this one, and its merger may not start: run this again")
+                    self.hub.fails = None
+                self.assertEqual(self.hub.others[0]["labels"], [])
+                self.hub.asked = []
+                self.assertRegex(self.ask("--act"), "^gone 7: ")
+                self.assertEqual(self.reasons[-1], "- #8 stands on this one: its merger was started again")
+                self.assertEqual(self.hub.changed(), self.moves(8)[1:])
+                self.assertEqual(self.hub.others[0]["labels"], [{"name": "review-pass"}])
+
+    def test_a_label_that_is_off_for_another_reason_stays_off(self):
+        off, on, before = "unlabeled", "labeled", "2026-12-24T09:59:59Z"
+        for what, events in {
+            "nobody passed it yet": [],
+            "off since before the merge": [(off, "review-pass", "Duet", before)],
+            "somebody else took it off": [(off, "review-pass", "someone")],
+            "an account that is gone did": [(off, "review-pass", None)],
+            "it moved on, and is between two labels": [(off, "review-pass"), (on, "needs-fix"), (off, "needs-fix")],
+        }.items():
+            with self.subTest(what=what):
+                self.hub = GitHub()
+                self.hub.pull |= {"state": "closed", "merged": True, "merged_at": MERGED}
+                self.hub.others = [other(8, "claude/y", "claude/x", labels=())]
+                for event in events:
+                    self.hub.labeled(8, *event)
+                self.assertRegex(self.ask("--act"), "^gone 7: ")
+                self.assertEqual(self.hub.changed(), [])
+
+    def test_one_that_its_own_merger_is_handing_on_is_left_to_it(self):
+        """That takes review-pass off as well, and puts the next label on right after."""
+        for comes in (
+            lambda: (self.hub.others[0].update(labels=[{"name": "needs-qa"}]), self.hub.labeled(8, "labeled", "needs-qa")),
+            lambda: self.hub.others[0].update(state="closed"),
+            lambda: self.hub.others[0].update(draft=True),
+            lambda: self.hub.others[0].update(labels=[{"name": "hold"}]),
+        ):
+            self.hub, self.slept = GitHub(), []
+            self.hub.pull |= {"state": "closed", "merged": True, "merged_at": MERGED}
+            self.hub.others = [other(8, "claude/y", "claude/x", labels=())]
+            self.hub.labeled(8, "unlabeled", "review-pass")
+            self.hub.at = {merge.PAUSE: comes}
+            self.assertRegex(self.ask("--act"), "^gone 7: ")
+            self.assertEqual((self.hub.changed(), self.slept), ([], [merge.PAUSE]))
 
     def test_one_that_could_not_be_started_is_named_and_the_merge_stays_merged(self):
         for fails, told in (

@@ -33,6 +33,9 @@ def passed(sha, *review):
     return [said("TEST VERDICT: PASS", sha), said("VERDICT: PASS", sha, *review)]
 
 
+MERGED = "2026-12-24T10:00:00Z"
+
+
 class GitHub:
     """One pull request, #7, that may merge, asked as `gh api -i -X <method> <path>` asks."""
 
@@ -53,6 +56,7 @@ class GitHub:
         self.runs_of = {}  # The checks of a commit that has others than `runs`.
         self.others = []  # Other pull requests. #7 stands on the one whose branch is its base.
         self.events = []
+        self.others_events = []  # Of their labels, by whom and when, as GitHub lists them.
         self.left = "behind"  # How main stands to the newest commit that #7 has of that branch.
         self.at = {}  # What somebody else does once that many seconds were waited.
         self.changes("README.md")
@@ -115,6 +119,10 @@ class GitHub:
             head, base = (unquote(asked.get(end, "")).removeprefix("Weftsh:") for end in ("head", "base"))
             of = [o for o in self.others if o["state"] == asked["state"]]
             return 200, cut([o for o in of if head in ("", o["head"]["ref"]) and base in ("", o["base"]["ref"])])
+        if other := re.fullmatch(rf"{merge.REPO}/(?:pulls/(\d+)|issues/(\d+)/events)", path) if method == "GET" else None:
+            if other[2]:
+                return 200, cut([event for number, event in self.others_events if number == int(other[2])])
+            return 200, next(o for o in self.others if o["number"] == int(other[1]))
         if method == "GET" and path.startswith(f"{merge.REPO}/compare/"):
             two = unquote(path.rpartition("/")[2])
             if two == f"{self.pull['base']['ref']}...{self.pull['head']['sha']}":
@@ -133,6 +141,7 @@ class GitHub:
             [one] = [o for o in self.others if o["number"] == int(other[1])]
             assert method == ("DELETE" if other[2] else "POST"), method
             one["labels"] = [] if other[2] else [{"name": fields[0].removeprefix("labels[]=")}]
+            self.labeled(one["number"], "unlabeled" if other[2] else "labeled", "review-pass")
             return 200, one["labels"]
         if (method, path) == ("PUT", f"{PULL}/merge") and self.pull.get("stack"):
             return 403, {"message": STACKED}
@@ -140,7 +149,7 @@ class GitHub:
             if f"sha={self.pull['head']['sha']}" not in fields:
                 return 409, {"message": "Head branch was modified. Review and try the merge again."}
             assert "merge_method=merge" in fields, fields
-            self.pull |= {"state": "closed", "merged": True}
+            self.pull |= {"state": "closed", "merged": True, "merged_at": MERGED}
             return 200, {"merged": True}
         if (method, path) == ("POST", f"{ITEM}/comments"):
             self.comments.append(said(fields[0].removeprefix("body="), A))
@@ -154,6 +163,9 @@ class GitHub:
             self.pull["labels"].append({"name": fields[0].removeprefix("labels[]=")})
             return 200, self.pull["labels"]
         raise AssertionError(f"nobody expected {method} {path}")
+
+    def labeled(self, number, event, label, by="Duet", at="2026-12-24T10:00:01Z"):
+        self.others_events.append((number, {"event": event, "label": {"name": label}, "actor": by and {"login": by}, "created_at": at}))
 
     def changed(self):
         return [asked for asked in self.asked if not asked.startswith("GET ")]

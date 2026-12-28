@@ -9,19 +9,21 @@ commits that pass some time after their push or never; CI that ends either way, 
 wait for it, which asks for nothing else and ends in a new look; the `main` that CI joined the commit with, and the
 check on the two joined as they are now, which passes, fails or does not end; `stop-all` opened and closed; a pull
 request that stands on another one, in a stack with it: the stack read with the newest commit and taken apart, `main`
-made its base once the lower one is merged, its merger that lets go before that and is started again after it, somebody
-who puts it in a stack again or changes the base too, and a run of the script that is ended at any step
+made its base once the lower one is merged, its merger that lets go before that and is started again after it, by its
+label taken off and put on in two calls, somebody who puts it in a stack again or changes the base too, and a run of the
+script, its own or the lower one's, that is ended at any step
 
 ## What was checked
 
 **Yes**, every CI run that touches a spec: every state of `FactoryMergeMC` (60,519 of them: one push, `stop-all` opened
 twice, two merges of others) and of `FactoryMergePushesMC` (42,443: two pushes, `main` staying where it is) and
-of `FactoryMergeStackMC` (119,618: on another one, a push, `stop-all`, a second stack and an ended run, one of each), with
-liveness. Nine naive versions must break: a merge that does not name the commit, a merger that does not look again after
+of `FactoryMergeStackMC` (284,979: on another one, a push, `stop-all`, a second stack and an ended run, one of each), with
+liveness. Ten naive versions must break: a merge that does not name the commit, a merger that does not look again after
 GitHub refused, one that merges after its wait on what the look before it said, one that never asks whether `main`
 moved, one that merges right after the check without a new look,
 one that does not ask whether it is in a stack, one that merges a stack as one, one that takes a CI that saw another
-branch for one that saw `main`, and one that starts nobody once the lower one is merged
+branch for one that saw `main`, one that starts nobody once the lower one is merged, and one that leaves the label off when
+a run was ended with it off
 
 ## What `FactoryMerge` claims
 
@@ -44,13 +46,15 @@ branch for one that saw `main`, and one that starts nobody once the lower one is
 `FactoryMergeStackMC.must-fail-whole.cfg` merges the stack as one, and the lower one goes in though nobody passed it.
 `FactoryMergeStackMC.must-fail-trusting.cfg` believes the CI from before `main` was its base, which never saw `main`.
 `FactoryMergeStackMC.must-fail-silent.cfg` starts nobody after the lower one's merge, and the upper one waits for ever.
+`FactoryMergeStackMC.must-fail-forgetful.cfg` starts only one that has its label: a run ended between the two calls leaves it
+off, and the upper one waits for ever.
 
-`tools/factory/merge_stack_test.py` holds the script to these four, `merge_joined_test.py` to `blind` and `hasty`, and
+`tools/factory/merge_stack_test.py` holds the script to these five, `merge_joined_test.py` to `blind` and `hasty`, and
 `merge_test.py` to the others.
 
 Taken from GitHub: it refuses a merge that names another commit than the newest, and any merge by that call of one in a
-stack; taking a stack apart moves no base (#1584 kept its own on 2026-12-28). Taken as given: the merger above is started
-in the end, by the run that merged the lower one, or by the coordinator when that run was ended first. Not modelled: a
-branch that gets commits after it was merged, which `merge_stack_test.py` tries; a label or a comment that
-arrives after the look, which GitHub does not hold a merge to, and a force-push away and back within one look, which only
-somebody who may write to the branch can make.
+stack; taking a stack apart moves no base (#1584 kept its own on 2026-12-28). Taken as given: once a run of the lower
+one's merger is ended before it started the one above, the script is run for the lower one again. Not modelled: how that run
+tells the label it finds off from one that somebody else took off, and a branch that gets commits after it was merged, which
+`merge_stack_test.py` tries both; a label or a comment that arrives after the look, which GitHub does not hold a merge to,
+and a force-push away and back within one look, which only somebody who may write to the branch can make.
