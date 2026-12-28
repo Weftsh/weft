@@ -1,5 +1,7 @@
 //! A busy production spreads, and its newest spread ends once its servers are quiet (decision 0178).
 
+use std::collections::BTreeSet;
+
 use super::*;
 use crate::autoscale::{decide, still_valid};
 use crate::autoscale_load::tests::{cpu, loaded, steady};
@@ -50,7 +52,7 @@ fn spread_of(app: &str, on: &str, phase: SpreadPhase, made_at: u64) -> Spread {
 }
 
 fn pool(servers: Vec<PoolServer>, spreads: Vec<Spread>) -> Pool {
-    Pool { servers, waiting_mb: 0, max_servers: 3, spreads, under_way: vec![] }
+    Pool { servers, waiting_mb: 0, waited_for: BTreeSet::new(), max_servers: 3, spreads, under_way: vec![] }
 }
 
 fn decide_now(pool: &Pool, last_action: Option<Timestamp>) -> Scaling {

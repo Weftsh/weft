@@ -1,5 +1,7 @@
 //! One app moves from a full server to an emptier one, until no two are far apart (decision 0246).
 
+use std::collections::BTreeSet;
+
 use super::*;
 use crate::autoscale::still_valid;
 use crate::autoscale_load::tests::{cpu, loaded, steady};
@@ -42,7 +44,14 @@ pub(crate) fn holding(name: &str, total: u64, apps: Vec<AppLoad>) -> PoolServer 
 }
 
 pub(crate) fn pool(servers: Vec<PoolServer>) -> Pool {
-    Pool { servers, waiting_mb: 0, max_servers: 3, spreads: vec![], under_way: vec![] }
+    Pool {
+        servers,
+        waiting_mb: 0,
+        waited_for: BTreeSet::new(),
+        max_servers: 3,
+        spreads: vec![],
+        under_way: vec![],
+    }
 }
 
 pub(super) fn asked(pool: &Pool) -> Option<Scaling> {

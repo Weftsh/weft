@@ -121,13 +121,14 @@ pub fn pool_of(
     let kept = room.iter().zip(&online).filter(|(_, record)| may_be_kept(record, made));
     // `capacities` has a draining server offline, which takes nothing. Were it kept, it would take what it has room for.
     let kept = kept.map(|(c, _)| ServerCapacity { online: true, ..c.clone() }).collect();
-    let waiting_mb = left_over_mb(waiting, &grown, placements, room, kept);
+    let (waiting_mb, waited_for) = left_over(waiting, &grown, placements, room, kept);
     let in_pool = |server: &ServerId| servers.iter().any(|s| &s.id == server);
     let spreads = spreads.iter().filter(|s| in_pool(&s.server)).cloned().collect();
     // Only the team's: `moving` has every team's moves.
     let ours = |server: &ServerId| records.iter().any(|r| &r.id == server);
     let under_way = moving.iter().filter(|m| m.phase.under_way() && ours(&m.from)).map(|m| m.cause).collect();
-    Pool { servers, waiting_mb, max_servers: u32::try_from(limit).unwrap_or(u32::MAX), spreads, under_way }
+    let max_servers = u32::try_from(limit).unwrap_or(u32::MAX);
+    Pool { servers, waiting_mb, waited_for, max_servers, spreads, under_way }
 }
 
 /// The memory of the waiting apps that find no room in `room`, each that fits taking its memory where placement would put
@@ -136,14 +137,14 @@ pub fn pool_of(
 /// 0257). Where it would not fit there either (`memory_on_new`), it counts with what it would take on one of `kept`, those
 /// being drained that Weft may keep, beside the others that count for that, and not at all where none has room. An app
 /// counts once, and not at all where it has a server that is not the failed one. Those of `grown` found no room already, and
-/// count in the same way with their whole figure.
-fn left_over_mb(
+/// count in the same way with their whole figure. With it, those of `kept` that an app counts for.
+fn left_over(
     waiting: Waiting<'_>,
     grown: &[Waits],
     placements: &[Placement],
     mut room: Vec<ServerCapacity>,
     mut kept: Vec<ServerCapacity>,
-) -> u64 {
+) -> (u64, BTreeSet<ServerId>) {
     let server_of = |(project, environment): &App| {
         placements.iter().find(|p| &p.project == project && &p.environment == environment).map(|p| &p.server)
     };
@@ -160,11 +161,17 @@ fn left_over_mb(
         (app, need.memory_mb, Some(need))
     });
     let mut left_over = 0_u64;
+    let mut waited_for = BTreeSet::new();
+    let mut on_kept = |(server, memory_mb): (ServerId, u64)| {
+        waited_for.insert(server);
+        memory_mb
+    };
     for app in grown {
         let on_new = memory_on_new(app.environment, app.memory_mb, false, waiting.new_server_mb);
         let waits = on_new.filter(|_| app.by_a_new_one).or_else(|| {
             let server = kept.iter_mut().find(|c| Some(&c.id) == app.by_keeping.as_ref());
-            set_aside(app.memory_mb, server.filter(|c| c.free_mb() >= app.memory_mb)?)
+            let server = server.filter(|c| c.free_mb() >= app.memory_mb)?;
+            Some(on_kept(set_aside(app.memory_mb, server)))
         });
         left_over = left_over.saturating_add(waits.unwrap_or(0));
     }
@@ -174,21 +181,21 @@ fn left_over_mb(
             continue;
         }
         let waits = memory_on_new(app.1, memory_mb, new.is_none(), waiting.new_server_mb)
-            .or_else(|| takes_room(app.1, memory_mb, new.as_ref(), &mut kept));
+            .or_else(|| takes_room(app.1, memory_mb, new.as_ref(), &mut kept).map(&mut on_kept));
         left_over = left_over.saturating_add(waits.unwrap_or(0));
     }
-    left_over
+    (left_over, waited_for)
 }
 
-/// The megabytes an app takes where it goes among `room`, set aside there: a `new` one what it needs on that server
-/// (`Need`), one of a failed server no more than there is room for, as the failover gives it (`lands`). `None` where none
-/// has room.
+/// The server among `room` an app goes to and the megabytes it takes, set aside there: a `new` one what it needs on that
+/// server (`Need`), one of a failed server no more than there is room for, as the failover gives it (`lands`). `None` where
+/// none has room.
 fn takes_room(
     environment: EnvTarget,
     memory_mb: u64,
     new: Option<&Need>,
     room: &mut [ServerCapacity],
-) -> Option<u64> {
+) -> Option<(ServerId, u64)> {
     let (id, mb) = match new {
         None => lands(environment, memory_mb, room).ok()?,
         Some(need) => {
@@ -197,13 +204,13 @@ fn takes_room(
             (id, mb)
         }
     };
-    set_aside(mb, room.iter_mut().find(|c| c.id == id)?)
+    Some(set_aside(mb, room.iter_mut().find(|c| c.id == id)?))
 }
 
-/// `memory_mb`, once they are set aside on `server`.
-fn set_aside(memory_mb: u64, server: &mut ServerCapacity) -> Option<u64> {
+/// `server` and `memory_mb`, once they are set aside on it.
+fn set_aside(memory_mb: u64, server: &mut ServerCapacity) -> (ServerId, u64) {
     server.memory_reserved_mb = server.memory_reserved_mb.saturating_add(memory_mb);
-    Some(memory_mb)
+    (server.id.clone(), memory_mb)
 }
 
 /// The apps placed on `server`, with those moving off it whose move is not over, those it still forwards for, and the

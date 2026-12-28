@@ -86,6 +86,8 @@ pub struct Pool {
     pub servers: Vec<PoolServer>,
     /// Memory wanted by apps the scheduler could not place anywhere.
     pub waiting_mb: u64,
+    /// The draining servers that some of those apps are counted for, since a new one would not hold them.
+    pub waited_for: BTreeSet<ServerId>,
     /// The one admin setting: the most servers Weft may run in the account.
     pub max_servers: u32,
     /// The productions' spreads on these servers, in every phase (decision 0178).
@@ -217,7 +219,7 @@ fn scaling(policy: &ScalingPolicy, pool: &Pool, cooling: bool) -> Scaling {
         return if cooling { Scaling::Hold(HoldReason::CoolingDown) } else { relief };
     }
     if short || !busy.is_empty() {
-        if let Some(draining) = lowest_draining(pool) {
+        if let Some(draining) = draining_to_keep(pool) {
             return Scaling::Undrain(draining.id.clone());
         }
         return if pool_size(pool) >= pool.max_servers {
@@ -357,12 +359,12 @@ const fn may_go(server: &PoolServer) -> bool {
     server.removable && server.apps == 0 && !server.edge
 }
 
-/// The draining server Weft made with the lowest id.
-fn lowest_draining(pool: &Pool) -> Option<&PoolServer> {
+/// The draining server Weft made to put back to work: one that an app waits for before any other, then the lowest id.
+fn draining_to_keep(pool: &Pool) -> Option<&PoolServer> {
     pool.servers
         .iter()
         .filter(|s| s.state == PoolState::Draining && s.removable)
-        .min_by(|a, b| a.id.cmp(&b.id))
+        .min_by_key(|s| (!pool.waited_for.contains(&s.id), &s.id))
 }
 
 /// The active server Weft may remove, whose apps may move and which its team's edge does not name, that has the

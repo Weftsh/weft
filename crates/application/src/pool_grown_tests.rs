@@ -249,6 +249,19 @@ fn a_server_being_drained_is_kept_for_an_app_that_only_it_would_help() {
     assert_eq!((pool.waiting_mb, server(&pool, "srv_big").memory_reserved_mb), (0, 512 + 2048));
 }
 
+/// One with a lower id that is being drained too has too little for it.
+#[test]
+fn of_two_servers_being_drained_the_one_that_would_help_the_app_is_kept() {
+    let mut look = only_a_drained_one_has_room();
+    look.joined_by("srv_a_small", 512 + 100);
+    let small = look.records.len() - 1;
+    look.records[small].standing = Standing::Draining;
+    let blog = Placement { project: ProjectId::parse("blog").unwrap(), ..shop_on("srv_a_small", 512) };
+    look.whereabouts.placements.push(blog);
+    let big = ServerId::parse("srv_big").unwrap();
+    assert_eq!((look.pool().waiting_mb, decided(&look.pool())), (2048, Scaling::Undrain(big)));
+}
+
 /// A server the team has still takes it where another cancelled a move of it (decision 1679), and so does this one.
 #[test]
 fn it_is_kept_after_another_server_cancelled_a_move_of_the_app_and_not_after_it_did_itself() {

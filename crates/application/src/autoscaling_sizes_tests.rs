@@ -200,3 +200,26 @@ fn keeps_a_server_it_drains_for_an_app_too_large_for_a_new_one() {
         assert_eq!((world.standing(&made), world.machines()), (standing, 1), "none is added");
     }
 }
+
+/// Whichever of the two has the lower id, which the provider's order says nothing of.
+#[test]
+fn of_two_servers_it_drains_it_keeps_the_one_with_room_for_the_app() {
+    for sizes in [[2048, 16384], [16384, 2048]] {
+        let world = World::roomy("3", ScalingMode::On);
+        let made = sizes.map(|mb| (mb, world.made_and_called_in(mb).id));
+        for (n, (mb, id)) in made.iter().enumerate() {
+            world.reports(id, *mb);
+            world.place_on(id, &format!("prj_{}", n + 8), 512);
+            assert!(block_on(world.servers.stand(id, Standing::Active, Standing::Draining, true)).unwrap());
+        }
+        let account = block_on(world.clouds.accounts(&world.team)).unwrap().remove(0);
+        assert!(block_on(world.clouds.set_size(&account, Some("small".to_owned()), None)).unwrap());
+        world.waits_with("prj_1", 8192);
+        let entry = world.tick().expect("it keeps one");
+        for (mb, id) in &made {
+            let standing = if *mb == 16384 { Standing::Active } else { Standing::Draining };
+            assert_eq!(world.standing(id), standing, "{mb} MB: {}", entry.what);
+        }
+        assert_eq!(world.machines(), 2, "none is added");
+    }
+}

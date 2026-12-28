@@ -56,6 +56,8 @@ fn of_two_new_apps_only_the_one_a_new_server_would_hold_waits() {
 /// srv_a, the team's own, has 1024 MB free. A server Weft made now would have 3584.
 struct Leaving {
     big: ServerRecord,
+    /// Others that are being drained, each still running an app of 512 MB.
+    others: Vec<ServerRecord>,
     made: Vec<CloudServer>,
     moving: Vec<Move>,
 }
@@ -74,7 +76,16 @@ impl Leaving {
             price: None,
         };
         let big = ServerRecord { standing: Standing::Draining, takes_memory: true, ..big };
-        Self { big, made: vec![made], moving: Vec::new() }
+        Self { big, others: Vec::new(), made: vec![made], moving: Vec::new() }
+    }
+
+    /// Beside another one that Weft made and is draining, which has `free_mb` beside its app.
+    fn beside(mut self, id: &str, free_mb: u64) -> Self {
+        let other = ServerRecord { memory_mb: Some(512 + free_mb), ..self.big.clone() };
+        let other = ServerRecord { id: ServerId::parse(id).unwrap(), ..other };
+        self.made.push(CloudServer { id: other.id.clone(), ..self.made[0].clone() });
+        self.others.push(other);
+        self
     }
 
     /// The pool where `waiting` waits, besides what a new server would have.
@@ -82,9 +93,13 @@ impl Leaving {
         let own = ServerRecord { takes_memory: true, ..record("srv_a", own_mb, &["prod"], 0) };
         let dead = record("srv_dead", 8192, &["prod"], 60_000);
         let blog = Placement { project: ProjectId::parse("blog").unwrap(), ..shop_on("srv_big", 512) };
-        let placements = waiting.stranded.iter().cloned().chain([blog]).collect();
+        let theirs = self.others.iter().enumerate().map(|(n, other)| Placement {
+            project: ProjectId::parse(&format!("other{n}")).unwrap(),
+            ..shop_on(other.id.as_str(), 512)
+        });
+        let placements = waiting.stranded.iter().cloned().chain([blog]).chain(theirs).collect();
         let whereabouts = Whereabouts { placements, moving: self.moving.clone(), ..Whereabouts::default() };
-        let records = [own, dead, self.big.clone()];
+        let records = [&[own, dead, self.big.clone()], self.others.as_slice()].concat();
         pool_of(LIMIT, &self.made, &records, &whereabouts, None, waiting, NOW)
     }
 
@@ -108,6 +123,16 @@ fn a_server_being_drained_is_kept_for_an_app_only_it_has_room_for() {
     let older =
         Leaving { big: ServerRecord { takes_memory: false, ..Leaving::with(512).big }, ..Leaving::with(512) };
     assert_eq!(older.decided(&["8192"]), (512, kept), "an agent from before figures gives it 512");
+}
+
+/// Two that Weft made are being drained. The one with the lower id would come back for nothing, and the other be emptied.
+#[test]
+fn of_two_servers_being_drained_the_one_with_room_for_the_app_is_kept() {
+    let kept = Scaling::Undrain(ServerId::parse("srv_big").unwrap());
+    for small in ["srv_a_small", "srv_small"] {
+        let two = Leaving::with(8192).beside(small, 100);
+        assert_eq!(two.decided(&["8192"]), (8192, kept.clone()), "beside {small}");
+    }
 }
 
 #[test]
@@ -185,5 +210,24 @@ proptest! {
             0
         };
         prop_assert_eq!(leaving.pool(100, waiting).waiting_mb, expected);
+    }
+
+    /// Whatever the sizes and whichever id is the lower: the one that is kept has room for the app that waits for it.
+    #[test]
+    fn of_servers_being_drained_one_that_could_hold_the_app_is_kept(
+        figure in 4096_u64..9000,
+        free_mb in 0_u64..12_000,
+        others_free_mb in 0_u64..12_000,
+        lower in any::<bool>(),
+    ) {
+        let other = if lower { "srv_a_other" } else { "srv_other" };
+        let (waiting_mb, decision) = Leaving::with(free_mb).beside(other, others_free_mb).decided(&[&figure.to_string()]);
+        match decision {
+            Scaling::Undrain(id) => {
+                let free = if id.as_str() == other { others_free_mb } else { free_mb };
+                prop_assert!(free >= figure, "kept {} with {} MB free", id, free);
+            }
+            _ => prop_assert_eq!(waiting_mb, 0),
+        }
     }
 }
