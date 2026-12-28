@@ -58,6 +58,9 @@ valid:
   # By a name: a net of a minute, and a wait that is to run out.
   - 'async fn f() { let asked = timeout(Duration::from_secs(60), pass).await; asked.map_err(said).unwrap(); }'
   - 'async fn f() { let asked = timeout(Duration::from_millis(50), none).await; asked.unwrap_err(); }'
+  # Its name given to something else since (the review of #1742), and in a block of its own.
+  - 'async fn f() { let asked = timeout(Duration::from_millis(50), x).await; assert!(asked.is_err()); let asked = y.await; asked.unwrap(); }'
+  - 'async fn f() { let asked = timeout(Duration::from_millis(50), x).await; note(asked); if z { let asked = y.await; asked.unwrap(); } }'
 invalid:
   # `asks_eight_at_a_time_and_nobody_once_the_time_is_up` as it was.
   - |
@@ -118,6 +121,9 @@ invalid:
     async fn answers_soon() {
         assert!(started.elapsed() < Duration::from_millis(600));
     }
+  # Another name bound since, and the same name in a block that is over: it is still what the wait came to.
+  - 'async fn f() { let asked = timeout(Duration::from_millis(500), x).await; let left = 1; if z { let y = 2; asked.unwrap(); } }'
+  - 'async fn f() { let asked = timeout(Duration::from_millis(500), x).await; { let asked = y.await; note(asked); } asked.unwrap(); }'
   # Its failure turned into another first, or what it came to bound first (#1727).
   - 'async fn f() { tokio::time::timeout(Duration::from_secs(1), pass).await.map_err(said).expect("the pass never ended"); }'
   - 'async fn f() { let asked = timeout(Duration::from_millis(500), answers.recv()).await; let said = asked.unwrap(); }'
@@ -133,3 +139,7 @@ invalid:
         .await
         .expect("the pass never ended");
     }
+  # Handed on under its own name (the review of #1758), and the last of several under one name.
+  - 'async fn f() { let asked = timeout(Duration::from_millis(500), x).await; let asked = asked.map_err(said); asked.unwrap(); }'
+  - 'async fn f() { let asked = timeout(Duration::from_millis(500), x).await.map_err(said); asked.unwrap(); }'
+  - 'async fn f() { let a = timeout(Duration::from_millis(5), x).await; note(a); let a = b; note(a); let a = timeout(Duration::from_millis(5), y).await; a.unwrap(); }'

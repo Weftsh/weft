@@ -47,6 +47,14 @@ pub enum MemoryMove {
     Stays { memory_mb: u64, why: Stays },
 }
 
+/// The servers with room that a reason passes by.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PassedBy {
+    pub servers: Vec<ServerId>,
+    /// Whether no other server that takes the app has room, so that words may call these the only ones.
+    pub only_these: bool,
+}
+
 /// Why it stays, in the order it is asked: the first that is true.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Stays {
@@ -77,10 +85,10 @@ pub enum Stays {
     },
     /// These, which have room, would do once their agents are updated: that those do not take figures is all that is in
     /// the way.
-    OlderAgents(Vec<ServerId>),
+    OlderAgents(PassedBy),
     /// These, which have room, are known to have another kind of processor than its server.
-    OtherProcessor(Vec<ServerId>),
-    /// These, which have room, run a spread of it.
+    OtherProcessor(PassedBy),
+    /// These run a spread of it, and are all that have room: any other would have been counted for a reason before.
     RunsSpread(Vec<ServerId>),
     /// No server that takes it has room: the most there is, and where.
     NoRoom {
@@ -207,16 +215,17 @@ impl ShortOfMemory<'_> {
         let those = |passed_by: &dyn Fn(&ServerCapacity) -> bool| {
             let mut ids: Vec<_> = roomy.iter().filter(|c| passed_by(c)).map(|c| c.id.clone()).collect();
             ids.sort();
-            Some(ids).filter(|ids| !ids.is_empty())
+            let only_these = ids.len() == roomy.len();
+            Some(PassedBy { servers: ids, only_these }).filter(|these| !these.servers.is_empty())
         };
-        if let Some(ids) = those(&|c| !c.takes_memory && self.may_hold(&c.id)) {
-            return Err(Stays::OlderAgents(ids));
+        if let Some(these) = those(&|c| !c.takes_memory && self.may_hold(&c.id)) {
+            return Err(Stays::OlderAgents(these));
         }
-        if let Some(ids) = those(&|c| self.differs(&c.id)) {
-            return Err(Stays::OtherProcessor(ids));
+        if let Some(these) = those(&|c| self.differs(&c.id)) {
+            return Err(Stays::OtherProcessor(these));
         }
-        if let Some(ids) = those(&|c| self.spread_on(&c.id)) {
-            return Err(Stays::RunsSpread(ids));
+        if let Some(these) = those(&|c| self.spread_on(&c.id)) {
+            return Err(Stays::RunsSpread(these.servers));
         }
         let most = others.iter().max_by_key(|c| (c.free_mb(), Reverse(&c.id)));
         Err(most.map_or(Stays::NoOtherServer, |c| Stays::NoRoom {

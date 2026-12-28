@@ -30,12 +30,12 @@ fn helped() -> [Line<'static>; 5] {
             Stays::NoRoom { most_free_mb: 700, server: id("srv_2") },
         ),
         ("no other server", |w| w.servers.truncate(1), Stays::NoOtherServer),
-        ("older agents", |w| w.server("srv_2").takes_memory = false, Stays::OlderAgents(vec![id("srv_2")])),
+        ("older agents", |w| w.server("srv_2").takes_memory = false, Stays::OlderAgents(only(&["srv_2"]))),
         ("a spread of it", |w| w.spreads.push(spread("shop", "srv_2")), Stays::RunsSpread(vec![id("srv_2")])),
         (
             "the only server with room is ARM",
             |w| w.server("srv_2").arch = Some(Arch::Aarch64),
-            Stays::OtherProcessor(vec![id("srv_2")]),
+            Stays::OtherProcessor(only(&["srv_2"])),
         ),
     ]
 }

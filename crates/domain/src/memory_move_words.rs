@@ -6,7 +6,7 @@ use core::fmt;
 use crate::abuse::Takedown;
 use crate::autoscale_words::listed;
 use crate::ids::ServerId;
-use crate::memory_moves::{MemoryMove, Stays};
+use crate::memory_moves::{MemoryMove, PassedBy, Stays};
 use crate::moves::MoveCause;
 use crate::{EnvTarget, ProjectSlug};
 
@@ -131,30 +131,30 @@ impl ShortWhereItRuns {
                     "{no_room}, and {they} could not move to {to}{why}: deploy {them} again to try once more, {connect}"
                 )
             }
-            Stays::OlderAgents(ids) => {
-                let (have, update) = match ids.as_slice() {
+            Stays::OlderAgents(these) => {
+                let (have, update) = match these.servers.as_slice() {
                     [_] => ("has an agent", "that agent"),
                     _ => ("have agents", "one of them"),
                 };
                 format!(
                     "{needs}, and {} {have} from before an app could have its own memory: update {update}, lower \
                      {}, or connect a server",
-                    with_that_much(ids),
+                    these.with_that_much(),
                     match self.environment {
                         EnvTarget::Production => format!("{app}'s memory"),
                         EnvTarget::Preview => format!("the memory of {app}"),
                     }
                 )
             }
-            Stays::OtherProcessor(ids) => format!(
+            Stays::OtherProcessor(these) => format!(
                 "{needs}, and {} {} another kind of processor than {server}, so what runs now may not run there: \
                  {connect}",
-                with_that_much(ids),
-                if ids.len() == 1 { "has" } else { "have" }
+                these.with_that_much(),
+                if these.servers.len() == 1 { "has" } else { "have" }
             ),
             Stays::RunsSpread(ids) => format!(
                 "{needs}, and {} already {} part of {them}: {connect}",
-                with_that_much(ids),
+                only_with_that_much(ids),
                 if ids.len() == 1 { "runs" } else { "run" }
             ),
             Stays::NoRoom { most_free_mb, server: most } => format!(
@@ -208,11 +208,26 @@ fn needs(app: &ProjectSlug, environment: EnvTarget, need_mb: u64) -> String {
     format!("{} need{} {need_mb} MB", named(app, environment), words(environment).s)
 }
 
+impl PassedBy {
+    /// "srv_3, which has that much free,", "srv_3 and srv_4, which have that much free,"; or as the only ones.
+    fn with_that_much(&self) -> String {
+        if self.only_these {
+            return only_with_that_much(&self.servers);
+        }
+        let have = if self.servers.len() == 1 { "has" } else { "have" };
+        format!("{}, which {have} that much free,", named_in_a_row(&self.servers))
+    }
+}
+
 /// "the only server with that much free, srv_3,", "the servers with that much free, srv_3 and srv_4,".
-fn with_that_much(ids: &[ServerId]) -> String {
-    let these: Vec<String> = ids.iter().map(ToString::to_string).collect();
+fn only_with_that_much(ids: &[ServerId]) -> String {
     let servers = if ids.len() == 1 { "only server" } else { "servers" };
-    format!("the {servers} with that much free, {},", listed(&these))
+    format!("the {servers} with that much free, {},", named_in_a_row(ids))
+}
+
+fn named_in_a_row(ids: &[ServerId]) -> String {
+    let ids: Vec<String> = ids.iter().map(ToString::to_string).collect();
+    listed(&ids)
 }
 
 #[cfg(test)]

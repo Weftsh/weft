@@ -1,8 +1,8 @@
 //! The rule pack's cases, written another way. A rule is written from the line that was wrong, and its cases held that
 //! spelling alone: `every-teams-rows-for-one` looked for `placements().await`, passed its own test, and let
 //! `placements().map_err(unavailable).await` through (#1517). So each case of a Rust rule that awaits something is
-//! written in three other everyday ways as well, and the rule has to refuse those too. The rules of the other languages
-//! are not asked: `await` stands in front there.
+//! written in three other everyday ways as well, and one that names something with a long function after it, and the rule
+//! has to refuse those too. The rules of the other languages are not asked: `await` stands in front there.
 
 use std::path::Path;
 use std::process::Command;
@@ -17,6 +17,10 @@ use crate::temp_folder::TempFolder;
 const PROJECT: &str = "ruleDirs: [rules]\ntestConfigs: [{ testDir: tests }]\n";
 /// How a comment above a case begins that lets it off one of the ways: `# Let off "bound": <why>`.
 const LET_OFF: &str = "Let off ";
+/// What "far" puts after a case's first `let`, this many times: a rule that called itself for each statement took ast-grep down at
+/// some 330 of them (#1758).
+const STATEMENT: &str = " note(1);";
+const STATEMENTS: usize = 400;
 
 /// One everyday way to write the same thing.
 struct Way {
@@ -26,10 +30,11 @@ struct Way {
     of: fn(&str) -> String,
 }
 
-const WAYS: [Way; 3] = [
+const WAYS: [Way; 4] = [
     Way { name: "after", does: "`X.await?` as `X.await.map_err(said)?`", of: after },
     Way { name: "before", does: "`X.await?` as `X.map_err(said).await?`", of: before },
     Way { name: "bound", does: "`let P = X.await?;` as `let asked = X.await; let P = asked?;`", of: bound },
+    Way { name: "far", does: "400 statements after the first `let P = X;`", of: far },
 ];
 
 /// A rule of the pack, as its two files have it.
@@ -116,16 +121,35 @@ fn tested(program: &str, way: &Way, folder: &Path) -> Result {
         .args(["test", "--skip-snapshot-tests", "--config"])
         .arg(folder.join("sgconfig.yml"))
         .output()?;
+    let printed = String::from_utf8_lossy(&output.stdout);
     if output.status.success() {
+        return all_ran(way, &printed, std::fs::read_dir(folder.join("tests"))?.count());
+    }
+    Err(told(way, &printed, &String::from_utf8_lossy(&output.stderr)).into())
+}
+
+/// That ast-grep ran the test of each of the `held` rules in the copy, by the `Running 2 tests` it prints: one it did not
+/// look at is no rule that held.
+fn all_ran(way: &Way, printed: &str, held: usize) -> Result {
+    let count = |line: &str| line.strip_prefix("Running ")?.strip_suffix(" tests")?.parse::<usize>().ok();
+    let ran = printed.lines().find_map(count);
+    if ran == Some(held) {
         return Ok(());
     }
-    Err(told(way, &String::from_utf8_lossy(&output.stdout), &String::from_utf8_lossy(&output.stderr)).into())
+    let ran = ran.map_or_else(|| "does not say how many it ran".to_owned(), |ran| format!("ran {ran}"));
+    Err(format!(
+        "the copy of the pack's rules with their cases written another way, \"{}\", holds {held} to test, and \
+         ast-grep {ran}",
+        way.name
+    )
+    .into())
 }
 
 /// What to say of a test that failed: `[Missing]` in what ast-grep printed is a case the rule passes, `[Noisy]` one that
 /// was let off and that it refuses, each with the rule and the case.
 fn told(way: &Way, printed: &str, error: &str) -> String {
     let Way { name, does, .. } = way;
+    let printed = printed.replace(&STATEMENT.repeat(STATEMENTS), " ..");
     let cases: Vec<_> = printed.lines().filter(|line| !line.starts_with("PASS ")).collect();
     let mut said = format!("the cases of the pack's rules written another way, \"{name}\" ({does}):\n");
     said.push_str(cases.join("\n").trim());
@@ -145,36 +169,59 @@ fn told(way: &Way, printed: &str, error: &str) -> String {
     if !missing && !noisy {
         said.push_str(error);
     }
+    if error.contains("overflowed its stack") {
+        said.push_str(
+            "\nA rule calls itself for each statement it goes back over, and ast-grep ends without its name: look back \
+             with `stopBy: end` instead; `provider-answer-dropped.yml` shows how",
+        );
+    }
     said
 }
 
 /// The `invalid` cases of a rule's test file, read by the text as the pack writes it: a case begins with `- ` two spaces
-/// in, and a comment above one stands two spaces in as well.
+/// in, what goes on with it stands further in, and a comment above one less far than that. A list laid out any other way
+/// is an error: its cases would be asked nothing, and nobody would know.
 fn refused(test: &str) -> Result<Vec<Case>> {
     let (mut cases, mut let_off, mut inside) = (Vec::<Case>::new(), Vec::new(), false);
     for line in test.lines() {
-        if line.starts_with(|first: char| !first.is_whitespace() && first != '#') {
+        let said = line.trim_start();
+        let indent = line.len() - said.len();
+        if indent == 0 && !said.is_empty() && !said.starts_with(['#', '-']) {
             inside = line.trim_end() == "invalid:";
+            continue;
         }
         if !inside {
             continue;
         }
-        if let Some(comment) = line.strip_prefix("  #") {
+        if let Some(comment) = said.strip_prefix('#').filter(|_| indent < 4) {
             if let Some(words) = comment.trim_start().strip_prefix(LET_OFF) {
                 let_off.push(way_let_off(words).ok_or_else(|| {
                     let ways = WAYS.map(|way| way.name).join("\", \"");
-                    format!("`{}` is not `# {LET_OFF}\"<way>\": <why>`, of \"{ways}\"", line.trim())
+                    format!("`{said}` is not `# {LET_OFF}\"<way>\": <why>`, of \"{ways}\"")
                 })?);
             }
-        } else {
-            if line.starts_with("  - ") {
-                cases.push(Case { text: String::new(), let_off: std::mem::take(&mut let_off) });
-            }
-            if let Some(case) = cases.last_mut() {
+            continue;
+        }
+        if line.starts_with("  - ") {
+            cases.push(Case { text: String::new(), let_off: std::mem::take(&mut let_off) });
+        }
+        match cases.last_mut() {
+            Some(case) if indent >= 4 || said.is_empty() || line.starts_with("  - ") => {
                 case.text.push_str(line);
                 case.text.push('\n');
             }
+            None if said.is_empty() => {}
+            _ => {
+                return Err(format!(
+                    "`{line}` is not read: write each case of `invalid` as `- ` two spaces in, and what goes on with \
+                     it four spaces in or more"
+                )
+                .into());
+            }
         }
+    }
+    if cases.is_empty() {
+        return Err("it has no case under `invalid:`, each as `- ` two spaces in on a line of its own".into());
     }
     Ok(cases)
 }
@@ -188,6 +235,7 @@ fn way_let_off(words: &str) -> Option<String> {
 /// `case` with a failure turned into another after each `.await` that something is done with.
 fn after(case: &str) -> String {
     at_each_await(case, |next| {
+        let next = next.trim_start();
         let turned = next.starts_with('?') || next.starts_with('.') && !next.starts_with(".map_err");
         if turned { ".await.map_err(said)" } else { ".await" }
     })
@@ -195,7 +243,10 @@ fn after(case: &str) -> String {
 
 /// `case` with the failure turned into another before each `.await?`, on what is awaited.
 fn before(case: &str) -> String {
-    at_each_await(case, |next| if next.starts_with('?') { ".map_err(said).await" } else { ".await" })
+    at_each_await(
+        case,
+        |next| if next.trim_start().starts_with('?') { ".map_err(said).await" } else { ".await" },
+    )
 }
 
 /// `case` with `put`, given what follows, in place of each `.await`.
@@ -211,11 +262,18 @@ fn at_each_await(case: &str, put: impl Fn(&str) -> &'static str) -> String {
 
 /// `case` with what is awaited in a `let` given a name first, and the rest done with that name.
 fn bound(case: &str) -> String {
-    let awaited = Regex::new(r"let ([^=;{}\n]+?) = ([^;{}]*?)\.await([?.][^;{}]*);");
+    let awaited = Regex::new(r"let ([^=;{}\n]+?) = ([^;{}]*?)\.await\s*([?.][^;{}]*);");
     awaited.map_or_else(
         |_| case.to_owned(),
         |awaited| awaited.replace_all(case, "let asked = $2.await; let $1 = asked$3;").into_owned(),
     )
+}
+
+/// `case` with a long function between its first `let` and what comes after it.
+fn far(case: &str) -> String {
+    let named = Regex::new(r"let [^;{}]*;");
+    let put = format!("${{0}}{}", STATEMENT.repeat(STATEMENTS));
+    named.map_or_else(|_| case.to_owned(), |named| named.replace(case, put.as_str()).into_owned())
 }
 
 #[cfg(test)]

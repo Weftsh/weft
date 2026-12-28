@@ -2,13 +2,14 @@
 //! operator went back. Every list leaves such a row out (`crate::readable`), so no pass has a word for it or takes a
 //! step of it, while SQL counts it still: it would hold its app on the failed server, and that server in the pool, for
 //! good. Each ends where a readable one would (`FailoverCancel` in `specs/tla/Moves.tla`, `DropDead` and `FailOver` in
-//! `specs/tla/Spreads.tla`), with no entry (`specs/tla/StepTold.md`).
+//! `specs/tla/Spreads.tla`), with no entry (`specs/tla/StepTold.md`). A move that has switched its app off the failed
+//! server ends there too (`FailoverCancelSwitched`): one that reads goes on to its end, and no pass takes this one there.
 
-use weft_domain::{EnvTarget, Placement, ServerId, Timestamp, without_nul};
+use weft_domain::{EnvTarget, MovePhase, Placement, ServerId, Timestamp, without_nul};
 use weft_ports::ServerStoreError;
 
 use crate::gathered::{gathered, rows};
-use crate::moves::{self, MoveRow, ended_by_failure, holds_room, move_columns};
+use crate::moves::{self, MoveRow, ended_by_failure, holds_room, in_flight, move_columns};
 use crate::pool::locked;
 use crate::servers::unavailable;
 use crate::spreads::{self, SpreadRow, spread_columns};
@@ -21,8 +22,10 @@ fn refused<R: Clone, T, E>(rows: Vec<R>, read: impl Fn(R) -> Result<T, E>) -> Ve
     rows.into_iter().filter(|row| read(row.clone()).is_err()).collect()
 }
 
-/// What nobody can read of the moves that hold room and leave or take one of `servers`, and of the spreads on one: read
-/// in one statement, as every pass that finds a quiet server asks.
+/// What nobody can read of the moves that hold room and leave or take one of `servers`, of those that have switched off
+/// one, and of the spreads on one: read in one statement, as every pass that finds a quiet server asks. One that has
+/// switched onto one is left out: the server it left lives, and forwards still for a control plane that reads the move, as
+/// one beside this one may during an upgrade. It ends with its app's failover (`end_moves_of`).
 async fn unread_by<'c>(
     on: impl sqlx::PgExecutor<'c>,
     servers: &[&str],
@@ -31,7 +34,12 @@ async fn unread_by<'c>(
         "SELECT ",
         gathered!(
             move_columns!(),
-            concat!("moves WHERE ", holds_room!(), " AND (from_server = ANY($1) OR to_server = ANY($1))"),
+            concat!(
+                "moves WHERE from_server = ANY($1) AND ",
+                in_flight!(),
+                " OR to_server = ANY($1) AND ",
+                holds_room!()
+            ),
             "id"
         ),
         ", ",
@@ -46,6 +54,12 @@ async fn unread_by<'c>(
     Ok((refused(moving, moves::read), refused(spread, spreads::read)))
 }
 
+/// The servers `end_on` ends this move for: both its ends, or once it has switched the one it left.
+fn holds((_, _, _, _, from, to, _, phase, ..): MoveRow) -> impl Iterator<Item = String> {
+    let switched = MovePhase::parse(&phase).is_some_and(MovePhase::forwards);
+    [Some(from), (!switched).then_some(to)].into_iter().flatten()
+}
+
 /// `MoveStore::unread_on`.
 pub(crate) async fn unread_on(
     stores: &PgStores,
@@ -55,7 +69,7 @@ pub(crate) async fn unread_on(
     let (moves, spreads) = unread_by(&stores.pool, &ids).await?;
     let held: Vec<String> = moves
         .into_iter()
-        .flat_map(|row| [row.4, row.5])
+        .flat_map(holds)
         .chain(spreads.into_iter().map(|(_, _, server, ..)| server))
         .collect();
     Ok(servers.iter().filter(|server| held.iter().any(|id| id == server.as_str())).cloned().collect())
