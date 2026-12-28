@@ -16,8 +16,9 @@ where, and what is done with a rule that does not fit this repo?
   the web lint does: by hand, and in the gates beside clippy and the tests (decision 0128). It reads `web/` alone, in
   under a second.
 - **Every rule its packs apply to these packages but two, failing on any finding** (`failOn: low`), configured in
-  `web/unslop.config.json`. It leaves out the dashboard's static export (`dashboard/out/`), which `.gitignore` leaves
-  out of git but the checker does not know as a build's folder.
+  `web/unslop.config.json`. It leaves out the dashboard's static export (`dashboard/out/`) and what Astro and the
+  site's tests build in `site/.astro/`, which `.gitignore` leaves out of git but the checker does not know as a
+  build's folder.
 - **Two rules are off, each with its reason in that file**, as the checker requires:
   - `base/architecture-declared`: the web packages' boundaries are declared once, under `packages` in the repo's own
     `architecture.json` (decision 0127), and checked with every import by `cargo xtask check`. A declaration in
