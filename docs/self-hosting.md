@@ -79,12 +79,13 @@ them over plain HTTP on `127.0.0.1`. The control plane keeps its data in memory 
 
 The control plane opens 10 connections to its database at most, in all. Set `WEFT_DATABASE_MAX_CONNECTIONS` to change
 that, for a database shared with others or reached through a connection pooler with a small pool of its own: to no
-more than the database or the pooler allows it. Up to half of them hold teams' locks, some while Stripe or a cloud is
-asked, so with many teams give it more: 30, say. Your servers' agents, asking for work and reporting on their apps, have
-two in five at most, and two more while Weft's own background work leaves them idle, so that a page never waits behind
-them: past a hundred servers, or with the database far away, more connections have them answered sooner. It must be 5 or
-more, because listening for changes other control planes announce holds one for as long as the control plane runs and up
-to three hold locks, and anything else stops it at start with what it takes (decision 0244).
+more than the database or the pooler allows it. About half of them may hold teams' locks, 3 of 5 at the fewest, some
+while Stripe or a cloud is asked, so with many teams give it more: 30, say. Your servers' agents, asking for work and
+reporting on their apps, have two in five at most, and two more while Weft's own background work leaves them idle, so
+that a page never waits behind them: past a hundred servers, or with the database far away, more connections have them
+answered sooner. It must be 5 or more, because listening for changes other control planes announce holds one for as long
+as the control plane runs and up to three hold locks, and anything else stops it at start with what it takes (decision
+0244).
 
 ```sh
 export WEFT_TOKEN=$(openssl rand -hex 32) WEFT_AGENT_TOKEN=$(openssl rand -hex 32)
