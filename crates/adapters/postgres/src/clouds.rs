@@ -7,7 +7,7 @@ use weft_domain::{
 use weft_ports::{CloudStore, CloudStoreError, Disconnected, LimitSet, Reserved};
 
 use crate::server_cap::one_more;
-use crate::{PgStores, corrupt, millis, readable, timestamp};
+use crate::{PgStores, clouds_told, corrupt, millis, readable, timestamp};
 
 #[path = "clouds_of_teams.rs"]
 mod of_teams;
@@ -118,7 +118,7 @@ async fn kept(
     Ok(u32::try_from(count).unwrap_or(u32::MAX))
 }
 
-fn price_columns(price: Option<&MonthlyPrice>) -> (Option<i64>, Option<&str>) {
+pub(crate) fn price_columns(price: Option<&MonthlyPrice>) -> (Option<i64>, Option<&str>) {
     price.map_or((None, None), |p| (i64::try_from(p.cents).ok(), Some(p.currency.as_str())))
 }
 
@@ -319,27 +319,8 @@ impl CloudStore for PgStores {
         Ok(changed.rows_affected() > 0)
     }
 
-    /// Fills in the provider's id only of a server its own team reserved.
     async fn created(&self, server: CloudServer) -> Result<(), CloudStoreError> {
-        let (cents, currency) = price_columns(server.price.as_ref());
-        sqlx::query(
-            "INSERT INTO cloud_servers (id, team, provider, machine, region, created_at, size, price_cents, \
-             price_currency) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) \
-             ON CONFLICT (id) DO UPDATE SET machine = EXCLUDED.machine WHERE cloud_servers.team = EXCLUDED.team",
-        )
-        .bind(server.id.as_str())
-        .bind(server.team.as_str())
-        .bind(server.kind.as_str())
-        .bind(server.machine.as_ref().map_or("", MachineId::as_str))
-        .bind(&server.region)
-        .bind(millis(server.created_at))
-        .bind(server.size.as_deref())
-        .bind(cents)
-        .bind(currency)
-        .execute(&self.pool)
-        .await
-        .map_err(unavailable)?;
-        Ok(())
+        clouds_told::made(&self.pool, &server, false).await.map(|_| ())
     }
 
     async fn set_size(
@@ -383,12 +364,6 @@ impl CloudStore for PgStores {
     }
 
     async fn forget(&self, team_id: &TeamId, server: &ServerId) -> Result<bool, CloudStoreError> {
-        let gone = sqlx::query("DELETE FROM cloud_servers WHERE id = $1 AND team = $2")
-            .bind(server.as_str())
-            .bind(team_id.as_str())
-            .execute(&self.pool)
-            .await
-            .map_err(unavailable)?;
-        Ok(gone.rows_affected() > 0)
+        clouds_told::forgotten(&self.pool, team_id, server).await
     }
 }

@@ -6,11 +6,11 @@ use weft_domain::{
 };
 use weft_ports::{CloudStore, Disconnected, LimitSet, Reserved};
 
-fn ours() -> TeamId {
+pub(super) fn ours() -> TeamId {
     TeamId::parse("team_a").unwrap()
 }
 
-fn theirs() -> TeamId {
+pub(super) fn theirs() -> TeamId {
     TeamId::parse("team_b").unwrap()
 }
 
@@ -29,11 +29,11 @@ fn account(kind: CloudKind, region: &str) -> CloudAccount {
 }
 
 /// `kind`'s account with room for `max` servers.
-fn allowing(kind: CloudKind, max: u32) -> CloudAccount {
+pub(super) fn allowing(kind: CloudKind, max: u32) -> CloudAccount {
     CloudAccount { max_servers: max, ..account(kind, "fra1") }
 }
 
-fn server(id: &str, kind: CloudKind) -> CloudServer {
+pub(super) fn server(id: &str, kind: CloudKind) -> CloudServer {
     CloudServer {
         id: ServerId::parse(id).unwrap(),
         team: ours(),
@@ -46,12 +46,12 @@ fn server(id: &str, kind: CloudKind) -> CloudServer {
     }
 }
 
-fn id(text: &str) -> ServerId {
+pub(super) fn id(text: &str) -> ServerId {
     ServerId::parse(text).unwrap()
 }
 
 /// Whether `server` found a place, for a team held to no number of servers.
-async fn reserved(store: &impl CloudStore, server: CloudServer) -> bool {
+pub(super) async fn reserved(store: &impl CloudStore, server: CloudServer) -> bool {
     store.reserve(server, None).await.unwrap() == Reserved::Kept
 }
 

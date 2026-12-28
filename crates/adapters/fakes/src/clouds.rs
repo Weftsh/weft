@@ -16,7 +16,7 @@ use crate::lock;
 #[derive(Debug, Default)]
 pub struct MemoryClouds {
     pub(crate) accounts: Mutex<BTreeMap<(TeamId, CloudKind), CloudAccount>>,
-    servers: Mutex<BTreeMap<ServerId, CloudServer>>,
+    pub(crate) servers: Mutex<BTreeMap<ServerId, CloudServer>>,
     /// How often one team's servers were read.
     looks: crate::reads::Reads,
     unread: AtomicBool,
@@ -116,11 +116,7 @@ impl CloudStore for MemoryClouds {
     }
 
     async fn created(&self, server: CloudServer) -> Result<(), CloudStoreError> {
-        let mut servers = lock(&self.servers);
-        if servers.get(&server.id).is_none_or(|kept| kept.team == server.team) {
-            servers.insert(server.id.clone(), server);
-        }
-        Ok(())
+        self.made(server, None).map(|_| ())
     }
 
     async fn set_scaling(
@@ -155,12 +151,7 @@ impl CloudStore for MemoryClouds {
     }
 
     async fn forget(&self, team: &TeamId, server: &ServerId) -> Result<bool, CloudStoreError> {
-        let mut servers = lock(&self.servers);
-        if servers.get(server).is_some_and(|s| &s.team == team) {
-            servers.remove(server);
-            return Ok(true);
-        }
-        Ok(false)
+        self.forgotten(team, server, None)
     }
 }
 
