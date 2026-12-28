@@ -1,5 +1,6 @@
-//! A move's step on Postgres, with the word that tells of it or without, in one transaction under the pool's lock
-//! (`specs/tla/StepTold.tla`): a write that fails, or a control plane that stops, leaves neither the step nor the word.
+//! A move's step on Postgres, with the word that tells of it or without, in one transaction (`specs/tla/StepTold.tla`):
+//! a write that fails, or a control plane that stops, leaves neither the step nor the word. A step of its phase is taken
+//! under the pool's lock. Leading its visitors is one conditional update, which its row's own lock judges.
 
 use weft_domain::{MoveEvent, MoveId, Timestamp, without_nul};
 use weft_ports::{ServerStoreError, TellsOfMoves, Word};
@@ -19,7 +20,17 @@ pub(super) async fn step(
     word: Option<&Word>,
 ) -> Result<bool, ServerStoreError> {
     let mut tx = locked(stores).await?;
-    let took = match taken(&mut tx, id, event, now, why).await {
+    let took = taken(&mut tx, id, event, now, why).await;
+    told(tx, took, word).await
+}
+
+/// Keeps what `tx` holds with `word`, or neither: nothing where the step was not taken.
+async fn told(
+    mut tx: Tx,
+    took: Result<bool, ServerStoreError>,
+    word: Option<&Word>,
+) -> Result<bool, ServerStoreError> {
+    let took = match took {
         Ok(true) => match word {
             Some(word) => crate::tells::say(&mut tx, word).await.map_err(unavailable).map(|()| true),
             None => Ok(true),
@@ -28,7 +39,7 @@ pub(super) async fn step(
     };
     match took {
         Ok(true) => tx.commit().await.map(|()| true).map_err(unavailable),
-        // Asked for, not left to the drop: the pool's lock is held until it is done.
+        // Asked for, not left to the drop: the pool's lock, or the move's row, is held until it is done.
         not => {
             let undone = tx.rollback().await;
             not.and(undone.map(|()| false).map_err(unavailable))
@@ -71,6 +82,23 @@ async fn taken(
     Ok(true)
 }
 
+/// `MoveStore::lead`, by `on`: whether this call is the one that leads the move, judged against its row as it is then.
+pub(super) async fn led<'c>(
+    on: impl sqlx::PgExecutor<'c>,
+    id: &MoveId,
+    at: Timestamp,
+) -> Result<bool, ServerStoreError> {
+    let done = sqlx::query(
+        "UPDATE moves SET led_at = $2 WHERE id = $1 AND led_at IS NULL AND phase IN ('switched', 'started')",
+    )
+    .bind(id.as_str())
+    .bind(millis(at))
+    .execute(on)
+    .await
+    .map_err(unavailable)?;
+    Ok(done.rows_affected() == 1)
+}
+
 impl TellsOfMoves<PgStores> for PgStores {
     async fn advance_telling(
         &self,
@@ -82,5 +110,17 @@ impl TellsOfMoves<PgStores> for PgStores {
         word: &Word,
     ) -> Result<bool, ServerStoreError> {
         step(self, id, event, now, why, Some(word)).await
+    }
+
+    async fn lead_telling(
+        &self,
+        _: &PgStores,
+        id: &MoveId,
+        at: Timestamp,
+        word: &Word,
+    ) -> Result<bool, ServerStoreError> {
+        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        let took = led(&mut *tx, id, at).await;
+        told(tx, took, Some(word)).await
     }
 }

@@ -28,11 +28,17 @@ On 120,000 generated f-strings, indexes and statements this gave the answer of C
 3.13 and 3.14, except where a newer python3 cannot take the text apart itself: such a file is refused by name.
 
 What parses on 3.9 and fails when it runs is a list, and stays one: `zip(..., strict=...)`; `int.bit_count`;
-`itertools.pairwise`; `aiter` / `anext`; `isinstance` / `issubclass` with `X | Y`; type-alias `X | Y`;
-`@dataclass(slots=|kw_only=|match_args=...)`; `datetime.UTC`; and `X | Y` in annotations that 3.9 evaluates
-(module/class/`def` signatures, not function locals) without `from __future__ import annotations`. Another newer function
-of the library still passes on Linux, and `mac.yml` is what finds it. Each refusal names the 3.9-compatible fix. The exact
-`zip(..., strict=True)` line that broke the Mac is the first regression test.
+`itertools.pairwise`; `aiter` / `anext`; `@dataclass(slots=|kw_only=|match_args=...)`; `datetime.UTC`; and `X | Y`
+between types. Another newer function of the library still passes on Linux, and `mac.yml` is what finds it. Each refusal
+names the 3.9-compatible fix. The exact `zip(..., strict=True)` line that broke the Mac is the first regression test.
+
+`X | Y` between types is one rule and no list of places (#1591): it is refused wherever 3.9 evaluates it, once a line. 3.9
+evaluates everything but an annotation under `from __future__ import annotations` and an annotation on a function's local.
+In an annotation, and as the types of `isinstance` / `issubclass`, every `|` counts. Anywhere else a `|` may be an
+integer's, a flag's or a set's, so there it counts when a side of it is `None` or a name of `builtins` or `typing` that the
+checker knows (`TYPE_NAMES`): `Alias = Mine | Other` passes, and `mac.yml` finds it. So does an annotation on something
+other than a plain name in a module's or class's own body (`a.b: int | None = 1`), which 3.9 evaluates even under the
+import.
 
 ## Not chosen
 

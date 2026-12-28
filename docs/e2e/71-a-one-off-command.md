@@ -12,7 +12,7 @@ weft run notes 'printenv DATABASE_URL >/dev/null && echo migrated 3 tables; ls; 
 weft run notes 'ls -a /tmp/wn /tmp/wn/runs; ls /tmp/wn/builds; touch /usr/x; echo $HOME'
 weft run notes 'echo nothing to migrate; exit 3'; echo $?
 weft run notes 'rm server.py Procfile' && weft run notes 'ls server.py'
-curl -H 'Host: notes.weft.localhost' http://127.0.0.1:8090/
+curl -H 'Host: notes.weft.localhost' http://127.0.0.1:8090/  # weft-bare-host: own control plane (#1554)
 weft logs notes
 weft --json run notes 'echo seeded'
 weft run notes 'sleep 2; echo later' --detach && weft runs get notes <id>
@@ -43,7 +43,7 @@ Then against `acme/box` (flow 64's app: `node:22-alpine`, `WORKDIR /app`, built 
 ```sh
 weft run box 'pwd; ls; cat built.txt; id; head -1 /etc/os-release; node --version; echo db=$DATABASE_URL port=${PORT:-none} home=$HOME; echo $PATH'
 weft run box 'touch /app/x /x; rm server.js; ls /; ls /tmp/wn; ls /etc/weft'
-weft run box 'ls server.js /x; wget -qO- --header "Host: box.weft.localhost" http://127.0.0.1:8090/; node -e "process.exit(5)"'; echo $?
+weft run box 'ls server.js /x; wget -qO- --header "Host: box.weft.localhost" http://127.0.0.1:8090/; node -e "process.exit(5)"'; echo $?  # weft-bare-host: own control plane (#1554)
 weft --json run box 'echo seeded from the image'
 weft mcp                                     # run_command and get_run on box: exit 4
 ```

@@ -24,6 +24,7 @@ pub trait Stores:
     + Sized
     + 'static
     + crate::delivery_reads::ReadDeliveries
+    + crate::job_details_reads::ReadJobDetails
     + crate::marketplace_reads::ReadMarketplace
     + crate::project_deletion::DeleteProject
     + crate::project_deployments_reads::ReadProjectDeployments

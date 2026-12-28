@@ -16,9 +16,9 @@ $W servers create hetzner                   # twice: A and B, each agent started
 $W projects create site --repo acme/site && $W deploy site
 $W firewall block site 127.0.0.4
 $W edge enable --cloud hetzner && $W edge
-curl --resolve site.weft.localhost:8443:127.0.0.2 --cacert ca.pem https://site.weft.localhost:8443/
-curl --interface 127.0.0.4 --resolve site.weft.localhost:8443:127.0.0.2 --cacert ca.pem https://site.weft.localhost:8443/
-curl -H 'Host: site.weft.localhost' http://127.0.0.2:8091/
+curl --resolve site.weft.localhost:8443:127.0.0.2 --cacert ca.pem https://site.weft.localhost:8443/  # weft-bare-host: own control plane (#1554)
+curl --interface 127.0.0.4 --resolve site.weft.localhost:8443:127.0.0.2 --cacert ca.pem https://site.weft.localhost:8443/  # weft-bare-host: own control plane (#1554)
+curl -H 'Host: site.weft.localhost' http://127.0.0.2:8091/  # weft-bare-host: own control plane (#1554)
 python3 proxied.py 127.0.0.5 8443 ca.pem    # a PROXY header naming 198.51.100.7, then TLS, straight to B
 python3 proxied.py 127.0.0.2 8443 ca.pem
 ```

@@ -1,6 +1,7 @@
 # 2. A Node server
 
 ```sh
+source tools/e2e/env.sh
 $W projects create shop --repo acme/shop && $W env set shop GREETING hello && $W deploy shop && ready shop
 r shop.weft.localhost /cart                # "shop v1 greeting=hello path=/cart"
 sleep 70 && $W logs shop                   # "GET /cart" under web; "GET /api/tick answered 200" under cron

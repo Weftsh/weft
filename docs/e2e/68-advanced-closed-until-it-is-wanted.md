@@ -10,7 +10,7 @@ as its production branch went to its page at once, and its first build was ready
 ```sh
 weft --json projects list     # shopfront: repo acme/shop, production_branch feature
 weft deployments list shopfront   # one ready revision on feature, production, "runs: Next.js's server"
-curl -H 'Host: shopfront.weft.localhost' http://127.0.0.1:8090/   # the app's page
+curl -H 'Host: shopfront.weft.localhost' http://127.0.0.1:8090/  # weft-bare-host: own router, no env.sh host (#1554); the app's page
 ```
 
 Deploy a branch then asked for the Branch alone, with "Advanced: the branch's latest commit" holding Commit. At a

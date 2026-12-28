@@ -7,7 +7,7 @@ and a route handler at `/api/hello`; `package-lock.json` is committed and `node_
 
 ```sh
 weft projects create shop --repo acme/shop; weft deploy shop; weft deployments logs shop <its id>
-r(){ curl -s -H "Host: shop.weft.localhost" "http://127.0.0.1:8090$1" "${@:2}"; }
+r(){ curl -s -H "Host: shop.weft.localhost" "http://127.0.0.1:8090$1" "${@:2}"; }  # weft-bare-host: own control plane (#1554)
 r /; r /api/hello; r /isr; sleep 7; r /isr; sleep 2; r /isr
 r '/_next/image?url=%2Fphoto.png&w=64&q=75' -H 'Accept: image/webp' -D -    # twice
 weft projects update shop --freeze-production 1    # then wait, then r /isr

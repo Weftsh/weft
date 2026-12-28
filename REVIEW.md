@@ -142,3 +142,5 @@ differ. It is a few lines in the review's comment:
   `LIMIT`), earliest-match clause ordering, and optional SQL keywords (`IF NOT EXISTS` / `IF EXISTS`). One that reads
   Rust through a reader of `scan.rs` gets the Rust ones from `at_the_edges`, which `cargo xtask check` asks for
   (`hard_cases`); one that reads Rust in another way (`without_tests`, by line) calls it by itself.
+- Fenced `sh`/`bash` in `docs/e2e/*.md` that asks `host` must load `tools/e2e/env.sh` first, or mark
+  `# weft-env: …` (`xtask` `e2e_env`; #1573 / #1581).

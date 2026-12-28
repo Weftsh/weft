@@ -174,13 +174,7 @@ impl MoveStore for MemoryServers {
     }
 
     async fn lead(&self, id: &MoveId, at: Timestamp) -> Result<bool, ServerStoreError> {
-        if self.14.load(Ordering::SeqCst) {
-            return Err(ServerStoreError::Unavailable("it does not answer".to_owned()));
-        }
-        let mut moves = lock(&self.3);
-        let Some(moving) = moves.get_mut(id).filter(|m| m.waits_to_be_led()) else { return Ok(false) };
-        moving.led_at = Some(at);
-        Ok(true)
+        self.led(id, at, None)
     }
 
     async fn moving(&self) -> Result<Vec<Move>, ServerStoreError> {

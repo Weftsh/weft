@@ -7,7 +7,7 @@ with its data in `/tmp/wo` and calling :4790, and its router on :8090; acme/shop
 ```sh
 weft members add octocat; weft projects create shop --repo acme/shop; weft deploy shop
 kill -STOP <the agent's pid>          # it calls no more; its app and router run on
-weft activity; weft servers list; curl -H 'Host: shop.weft.localhost' http://127.0.0.1:8090/; weft deploy shop
+weft activity; weft servers list; curl -H 'Host: shop.weft.localhost' http://127.0.0.1:8090/; weft deploy shop  # weft-bare-host: own control plane (#1554)
 # in Chromium as octocat: the Servers page at 1280 and 390 wide
 kill -CONT <the agent's pid>; weft activity; weft deployments list shop
 ```

@@ -11,7 +11,7 @@ mod docs;
 const ROOT: &str = "tools";
 
 /// First labels that are not customer-app free hosts (control plane, platform zone, wildcards).
-const ALLOWED_LABELS: &[&str] = &[
+pub(crate) const ALLOWED_LABELS: &[&str] = &[
     "app", // control plane / dashboard host when used under weft.localhost in tests
     "www", // platform-zone record the e2e Route 53 stand-in keeps for the operator
 ];

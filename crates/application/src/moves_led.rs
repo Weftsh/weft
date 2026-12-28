@@ -6,7 +6,8 @@
 //! The old server's word is not taken for "no certificate" while it may be from before the switch: its router names no
 //! host of an app it is handing over.
 //!
-//! `MoveStore::lead` writes it once, so of two control planes one leads the move, and that one says so.
+//! The store writes it once, so of two control planes one leads the move, and what the log is to say of it is written in
+//! that same step (`specs/tla/StepTold.tla`): a move whose entry cannot be written waits for the loop's next turn.
 
 use std::collections::BTreeSet;
 use std::time::Duration;
@@ -16,8 +17,7 @@ use weft_domain::{
     ServerApps, ServerId, ServerTls, TeamId, Timestamp, app_names, moves::LEAD_DEADLINE, moves::led::lacking,
 };
 use weft_ports::{
-    ActivityStore, Clock, DeploymentStore, DomainStore, MoveStore, ProjectStore, ServerStoreError,
-    TellsOfMoves,
+    Clock, DeploymentStore, DomainStore, Mail, MoveStore, ProjectStore, ServerStoreError, TellsOfMoves, Word,
 };
 
 use crate::moving::MoveError;
@@ -55,7 +55,7 @@ where
     P: ProjectStore + ?Sized,
     R: DeploymentStore + ?Sized,
     D: DomainStore + ?Sized,
-    A: ActivityStore + ?Sized,
+    A: ?Sized,
     C: Clock + ?Sized,
 {
     /// The team's moves that have switched and are not led, those onto `onto` alone where it is given. One read.
@@ -75,13 +75,14 @@ where
         for (moving, project, names) in named {
             let now = self.clock.now();
             let Some(without) = leads(moving, &names, words, by, now) else { continue };
-            if !self.servers.lead(&moving.id, now).await? {
-                continue;
-            }
-            led = true;
-            if let Some(project) = project.filter(|_| !without.is_empty()) {
-                self.activity.record(led_without(project, moving, &without, words, now)).await?;
-            }
+            led |= match project.filter(|_| !without.is_empty()) {
+                Some(project) => {
+                    let entry = led_without(project, moving, &without, words, now);
+                    let word = Word { entry, mail: Mail::None };
+                    self.servers.lead_telling(self.activity, &moving.id, now, &word).await?
+                }
+                None => self.servers.lead(&moving.id, now).await?,
+            };
         }
         Ok(led)
     }
