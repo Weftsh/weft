@@ -221,7 +221,7 @@ async fn plane((servers, apps, names_published): &(Vec<Stands>, Vec<Runs>, bool)
 
 async fn calls(state: &Plane, at: usize, when: Timestamp) {
     let (team, server) = of_team(at);
-    let report = AgentReport::new("0.3.0", Some(65_536));
+    let report = AgentReport { takes_memory: true, ..AgentReport::new("0.3.0", Some(65_536)) };
     assert!(state.servers.seen(&server, &team, &report, when).await.unwrap());
 }
 
@@ -318,24 +318,26 @@ async fn rows(state: &Plane) -> String {
 #[test]
 fn a_team_the_look_passes_over_has_nothing_a_turn_would_do() {
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-    // How many teams with a move, a drain and a spread were passed over: with none, this says nothing.
-    let passed_over = [const { Cell::new(0) }; 3];
-    let held = TestRunner::default().run(&worlds(), |world| {
+    // How many teams with a move, a drain, a spread and too little memory were passed over: with none, this says nothing.
+    let passed_over = [const { Cell::new(0) }; 4];
+    let held = TestRunner::default().run(&(worlds(), memory::wanted()), |(world, wanted)| {
         runtime.block_on(async {
             let state = plane(&world).await;
+            memory::want_more(&state, &wanted).await;
             let looked = look(&state, world.2).await.unwrap();
             prop_assert!(looked.due.is_subset(&looked.teams));
-            for team in looked.teams.difference(&looked.due) {
+            for team in ["team_0", "team_1"].map(team).iter().filter(|team| !looked.due.contains(team)) {
+                let short = looked.short.get(team).map_or(&[][..], Vec::as_slice);
                 let stores = &*state.servers;
                 let drains = stores.list(team).await.unwrap().iter().any(drains);
                 let moves = !stores.moving_in(team).await.unwrap().is_empty();
                 let spreads = !stores.spreads_in(team).await.unwrap().is_empty();
-                for (seen, had) in passed_over.iter().zip([moves, drains, spreads]) {
+                for (seen, had) in passed_over.iter().zip([moves, drains, spreads, !short.is_empty()]) {
                     seen.set(seen.get() + usize::from(had));
                 }
                 let before = rows(&state).await;
                 prop_assert_eq!(
-                    step_team(&state, team, world.2, LedBy::Anything).await,
+                    step_team(&state, team, world.2, LedBy::Anything, short).await,
                     Ok(false),
                     "{}",
                     team

@@ -113,6 +113,8 @@ mkdir -p "$WEFT_E2E/walk/pids"; echo "$TREE" > "$WEFT_E2E/walk/tree"; chmod 0711
 for address in $PUBLIC; do ip address add "$address/32" dev lo || { echo "no $address on this machine's loopback: it takes root and iproute2"; exit 2; }; done
 # This sandbox's own settings reach nothing Weft runs: no made-up cloud keys, and both the proxy's and Mozilla's roots.
 unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY GH_TOKEN GITHUB_TOKEN
+# Every script in tools/e2e/ would take its programs from that folder in target/, and not the ones looked for above.
+unset WEFT_E2E_PROFILE
 cat /usr/share/ca-certificates/mozilla/*.crt /root/.ccr/ca-bundle.crt > "$WEFT_E2E/roots.pem" 2>/dev/null
 [ -s "$WEFT_E2E/roots.pem" ] && export SSL_CERT_FILE=$WEFT_E2E/roots.pem
 # A machine shared with other work may have under a tenth of its disk free, below which an agent builds nothing.

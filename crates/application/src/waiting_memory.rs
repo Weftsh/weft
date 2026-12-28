@@ -40,7 +40,8 @@ impl WhereTo {
         short.map(|job| job.kind.revision().clone()).collect()
     }
 
-    fn no_room_of(&self, deploy: &Job) -> Option<NoPlacement> {
+    /// The same of a deploy by its job, which no server has.
+    pub(crate) fn no_room_of(&self, deploy: &Job) -> Option<NoPlacement> {
         let app = app_of(deploy);
         // Its job's time is no earlier than its deployment's, so it is never taken for older than itself.
         let say = self.says.iter().find(|its| its.project == app.0 && its.environment == app.1);

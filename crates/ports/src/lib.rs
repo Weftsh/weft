@@ -175,7 +175,7 @@ pub use tells::{
 };
 pub use tells_of_domains::TellsOfDomains;
 pub use tells_of_edges::TellsOfEdges;
-pub use tells_of_moves::TellsOfMoves;
+pub use tells_of_moves::{FailedApp, TellsOfMoves};
 pub use tells_of_spreads::TellsOfSpreads;
 pub use toolchains::{Provided, ToolchainError, ToolchainPart, Toolchains};
 pub use uploads::{UploadStore, UploadStoreError};

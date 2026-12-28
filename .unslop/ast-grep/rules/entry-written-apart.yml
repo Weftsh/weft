@@ -24,9 +24,6 @@ ignores:
   # #1395, #1396
   - crates/application/src/moving.rs
   #
-  # #1398, #1399
-  - crates/application/src/failover.rs
-  #
   # #1400
   - crates/application/src/autoscaling.rs
   #
