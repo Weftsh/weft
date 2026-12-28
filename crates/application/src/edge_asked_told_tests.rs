@@ -44,23 +44,40 @@ impl World {
         block_on(self.edge().connect(&both, CloudKind::Hetzner, &asked)).map(|_| ())
     }
 
-    /// An address left over, asked for a second after its account was connected, and a leaving of that account cut off
-    /// once it had marked the address: the caller hung up, or the control plane stopped, as the provider was asked.
+    /// Connects the same account again, with another limit and without leaving anything.
+    fn connect_same(&self) -> Result<(), CloudError> {
+        let asked = AccountAsked {
+            region: "fra1",
+            max_servers: "7",
+            token: "provider-token",
+            size: None,
+            leave_servers: false,
+        };
+        block_on(self.edge().connect(&self.cloud, CloudKind::Hetzner, &asked)).map(|_| ())
+    }
+
+    /// An address left over, asked for a second after its account was connected, and a leaving of that account cut off.
     fn cut_off() -> Self {
         let world = Self::new(&[8192]);
         world.clock.advance(Duration::from_secs(1));
         world.left_with(&timed_out());
         world.forget_server();
-        let edge = world.edge();
+        world.cut_a_leaving_off();
+        world.cloud.keep_addresses(None);
+        world
+    }
+
+    /// A leaving cut off once it had marked the address: the caller hung up, or the control plane stopped, as the
+    /// provider was asked.
+    fn cut_a_leaving_off(&self) {
+        let edge = self.edge();
         let never = std::future::pending::<Result<(), CloudError>>();
-        let mut leaving = Box::pin(edge.leaving(&world.cloud, CloudKind::Hetzner, never));
+        let mut leaving = Box::pin(edge.leaving(&self.cloud, CloudKind::Hetzner, never));
         assert!(
             leaving.as_mut().poll(&mut std::task::Context::from_waker(std::task::Waker::noop())).is_pending()
         );
         drop(leaving);
-        assert_eq!(world.asked()[0].giving, Giving::Left);
-        world.cloud.keep_addresses(None);
-        world
+        assert_eq!(self.asked()[0].giving, Giving::Left);
     }
 
     fn why(&self) -> String {
@@ -281,6 +298,59 @@ fn an_account_left_again_after_a_leaving_cut_off_gives_the_address_back() {
         assert!(world.asked().is_empty() && world.alerts().is_empty());
         assert!(world.why().contains("was billed until now"), "{}", world.why());
     }
+}
+
+/// Connecting makes the account's time anew, before or after the leaving that was cut off: the mark is still no proof that
+/// it was left, and Weft holds a token that gives the address back (`ToldOnlyOfOneLeft`).
+#[test]
+fn an_account_connected_again_beside_a_leaving_cut_off_gives_the_address_back() {
+    for connected_first in [false, true] {
+        let world = if connected_first { World::left_over(&timed_out()) } else { World::cut_off() };
+        world.clock.advance(Duration::from_secs(1));
+        world.connect_same().unwrap();
+        if connected_first {
+            world.clock.advance(Duration::from_secs(1));
+            world.cut_a_leaving_off();
+            world.cloud.keep_addresses(None);
+        }
+        world.clock.advance(TEN_MINUTES);
+        assert_eq!(world.settle(&world.cloud), [GIVEN], "connected first: {connected_first}");
+        assert!(world.billed().is_empty() && world.asked().is_empty() && world.alerts().is_empty());
+    }
+}
+
+/// Nothing would say afterwards that the account was not left.
+#[test]
+fn an_account_is_not_connected_again_until_it_is_kept_that_it_was_not_left() {
+    let world = World::cut_off();
+    let accounts = || block_on(world.clouds.accounts(&world.team)).unwrap();
+    let (before, asked) = (accounts(), world.asked());
+    world.clock.advance(Duration::from_secs(1));
+    world.servers.fail_made_addresses(true);
+    let refused = world.connect_same();
+    assert!(matches!(refused, Err(CloudError::Unavailable(_))), "{refused:?}");
+    assert_eq!((accounts(), world.asked()), (before, asked), "its token and its time as they were");
+    world.servers.fail_made_addresses(false);
+    world.connect_same().unwrap();
+    world.clock.advance(TEN_MINUTES);
+    assert_eq!(world.settle(&world.cloud), [GIVEN]);
+}
+
+/// The provider's answer was lost, so nothing shows that the new token is of the account the address was asked of.
+#[test]
+fn an_address_without_an_id_is_told_once_its_account_is_connected_again_after_a_leaving_cut_off() {
+    let world = World::new(&[8192]);
+    world.clock.advance(Duration::from_secs(1));
+    world.cloud.lose_next_address();
+    world.enable().unwrap_err();
+    world.forget_server();
+    world.cut_a_leaving_off();
+    world.clock.advance(Duration::from_secs(1));
+    world.connect_same().unwrap();
+    let name = world.asked()[0].label.clone();
+    let may = format!("hetzner may hold an address Weft asked for and does not use, named {name}");
+    assert_eq!(world.settle(&world.cloud), [may]);
+    assert!(world.asked().is_empty());
 }
 
 /// The new token does not see the address, which the account it would replace still holds.

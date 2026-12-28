@@ -23,6 +23,7 @@ pub struct EdgeAsked {
     pub cloud: CloudKind,
     /// What the provider was told to name it, this time alone.
     pub label: String,
+    /// When it was asked for; of one marked `Giving::Left`, when it was marked.
     pub at: Timestamp,
     /// The addresses the account held before, by the provider's ids for them, where the provider names none.
     pub before: Vec<String>,
@@ -97,8 +98,9 @@ impl EdgeAsked {
     }
 
     /// As it is to be read while `account` is the one connected at that provider. One connected before the address was
-    /// asked for is the one it was asked of, since connecting again makes `created_at` anew: a leaving that marked it
-    /// `Left` got no further, and Weft still holds the token that gives the address back.
+    /// marked `Left` is the one it was asked of, since connecting again makes `created_at` anew: the leaving that marked
+    /// it got no further, and Weft still holds the token that gives the address back. So what is read here is written
+    /// back before the same account is connected again.
     pub fn read_beside(self, account: Option<&CloudAccount>) -> Self {
         let never_left = account.is_some_and(|account| account.created_at < self.at);
         match self.giving {

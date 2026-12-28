@@ -66,8 +66,15 @@ where
             let ours = self.asked_of(kind).await.map_err(|e| unread(&e))?;
             let edge = edge.filter(|edge| edge.cloud == kind).map(|edge| (edge.address_id, edge.address));
             // None that is gone, or that was asked of an account left before this one.
-            let ours = ours.into_iter().filter(|asked| asked.giving.looks_on());
-            let mut addresses: Vec<EdgeAddress> = ours.filter_map(|asked| asked.made).collect();
+            let ours: Vec<_> = ours.into_iter().filter(|asked| asked.giving.looks_on()).collect();
+            if !asked.leave_servers {
+                // As read beside the account as it is: connecting makes its time anew, and a leaving cut off before this
+                // would then read as one that was done. Only those the new token is checked against (the model's `Renew`).
+                for asked in ours.iter().filter(|asked| asked.made.is_some()) {
+                    self.servers.ask_address(asked).await.map_err(unavailable)?;
+                }
+            }
+            let mut addresses: Vec<EdgeAddress> = ours.into_iter().filter_map(|asked| asked.made).collect();
             addresses.extend(edge);
             let cloud = self.cloud();
             let connected = cloud.connect_as(provider, kind, asked, offered, &addresses);
