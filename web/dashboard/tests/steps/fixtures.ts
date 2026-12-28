@@ -231,7 +231,6 @@ export async function buildEverything(request: APIRequestContext): Promise<numbe
   return built;
 }
 
-/** Opens the form a page's action button (`Reveal`) offers, unless it is open already: "New project". */
 /** Whether any field on the page holds `value` as typed: a secret is never kept in one once it is sent. */
 export async function heldByAField(page: Page, value: string): Promise<boolean> {
   return page.evaluate(
@@ -240,8 +239,12 @@ export async function heldByAField(page: Page, value: string): Promise<boolean> 
   );
 }
 
+/** Opens the form a page's action button (`Reveal`) offers, unless it is open already: "New project". */
 export async function reveal(page: Page, action: string): Promise<void> {
   const button = page.getByRole("button", { name: action, exact: true });
+  // A form still being sent closes once it is answered, under whoever began to fill it in again: its answer comes first.
+  const opens = await button.getAttribute("aria-controls");
+  await expect(page.locator(`[id="${opens}"] button[type="submit"][aria-disabled="true"]`)).toHaveCount(0);
   // A form that opens by itself once its list loads empty (`openAtFirst`) can do so between reading the button and
   // clicking it, and the click then closes it: click again until it stays open.
   await expect(async () => {
