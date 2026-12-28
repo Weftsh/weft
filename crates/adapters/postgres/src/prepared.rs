@@ -6,6 +6,7 @@
 use std::time::Duration;
 
 use sqlx::error::DatabaseError;
+use sqlx::postgres::PgTypeInfo;
 use sqlx::{Connection, Error, Executor, PgConnection, PgPool, SqlStr};
 use tokio::task::JoinSet;
 
@@ -49,7 +50,7 @@ pub(crate) async fn open(connection: &mut PgConnection, gives_up: Duration) -> R
         // Set once connected, not as it connects: poolers in front of a database refuse start-up settings.
         sqlx::query(LOCK_TIMEOUT).bind("500").execute(&mut *connection).await?;
         for (what, sql) in AHEAD {
-            if let Some(error) = prepare(connection, sql).await? {
+            if let Some(error) = prepare(connection, sql, &[]).await? {
                 tracing::warn!(what, %error, "a new connection is used without a statement it could not prepare");
             }
         }
@@ -69,17 +70,19 @@ pub(crate) async fn again(connection: &mut PgConnection, keeps: usize) -> Result
         return Ok(());
     }
     for (_, sql) in AHEAD {
-        prepare(connection, sql).await?;
+        prepare(connection, sql, &[]).await?;
     }
     Ok(())
 }
 
-/// Why Postgres would not prepare `sql`, if it would not. An error where the connection is lost.
+/// Why Postgres would not prepare `sql`, whose first values are of `types`, if it would not. An error where the
+/// connection is lost.
 pub(crate) async fn prepare(
     connection: &mut PgConnection,
     sql: &'static str,
+    types: &[PgTypeInfo],
 ) -> Result<Option<Box<dyn DatabaseError>>, Error> {
-    match connection.prepare(SqlStr::from_static(sql)).await {
+    match connection.prepare_with(SqlStr::from_static(sql), types).await {
         Ok(_) => Ok(None),
         Err(Error::Database(error)) => Ok(Some(error)),
         Err(error) => Err(error),

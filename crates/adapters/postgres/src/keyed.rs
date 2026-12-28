@@ -33,9 +33,15 @@ pub(crate) const IN_SERVICE_OFF: &str = concat!(
     ") in_service WHERE app_key IS DISTINCT FROM $1 ORDER BY project, id"
 );
 
+/// Which key the server `$1` called with.
+pub(crate) const KEY_SERVER: &str = "UPDATE servers SET keyed = $2 WHERE id = $1";
+/// Which key the app of the revision `$2` holds.
+pub(crate) const KEY_REVISION: &str = "UPDATE revisions SET app_key = $3 WHERE id = $2 AND project = $1";
+pub(crate) const REVISION_KEY: &str = "SELECT app_key FROM revisions WHERE id = $2 AND project = $1";
+
 impl KeyedServers for PgStores {
     async fn key_server(&self, server: &ServerId, key: &KeyId) -> Result<bool, ServerStoreError> {
-        let done = sqlx::query("UPDATE servers SET keyed = $2 WHERE id = $1")
+        let done = sqlx::query(KEY_SERVER)
             .bind(server.as_str())
             .bind(key.as_str())
             .execute(&self.pool)
@@ -70,7 +76,7 @@ impl KeyedRevisions for PgStores {
         revision: &RevisionId,
         key: &KeyId,
     ) -> Result<(), DeploymentStoreError> {
-        let done = sqlx::query("UPDATE revisions SET app_key = $3 WHERE id = $2 AND project = $1")
+        let done = sqlx::query(KEY_REVISION)
             .bind(project.as_str())
             .bind(revision.as_str())
             .bind(key.as_str())
@@ -88,13 +94,12 @@ impl KeyedRevisions for PgStores {
         project: &ProjectId,
         revision: &RevisionId,
     ) -> Result<Option<KeyId>, DeploymentStoreError> {
-        let row: Option<(Option<String>,)> =
-            sqlx::query_as("SELECT app_key FROM revisions WHERE id = $2 AND project = $1")
-                .bind(project.as_str())
-                .bind(revision.as_str())
-                .fetch_optional(&self.pool)
-                .await
-                .map_err(revisions_away)?;
+        let row: Option<(Option<String>,)> = sqlx::query_as(REVISION_KEY)
+            .bind(project.as_str())
+            .bind(revision.as_str())
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(revisions_away)?;
         let text = row.and_then(|(key,)| key);
         text.map(|text| key_id("revisions", &text).map_err(revisions_away)).transpose()
     }

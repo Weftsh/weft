@@ -89,6 +89,21 @@ async fn read(
     row(tx, project, environment, asks).await?.map(app).transpose()
 }
 
+/// Where an app is, the memory it has there, who has the say over it, and the room of the server `$3` that asks.
+pub(crate) const PLACE: &str = concat!(
+    "SELECT p.server, p.memory_mb, \
+     (SELECT to_server FROM moves WHERE project = $1 AND environment = $2 AND ",
+    holds_room!(),
+    "), (SELECT memory_mb FROM moves WHERE project = $1 AND environment = $2 AND cause = $4 AND ",
+    holds_room!(),
+    "), p.say_deploy, p.say_made_at, p.say_memory_mb::bigint, p.say_own, \
+     COALESCE(t.takes_memory, false), \
+     (t.memory_mb - ",
+    taken!("$3"),
+    ")::bigint FROM placements p LEFT JOIN servers t ON t.id = $3 \
+     WHERE p.project = $1 AND p.environment = $2"
+);
+
 /// One statement, since an agent's call takes no such lock.
 async fn row(
     tx: &mut Tx,
@@ -96,26 +111,14 @@ async fn row(
     environment: EnvTarget,
     asks: Option<&ServerId>,
 ) -> Result<Option<AppRow>, ServerStoreError> {
-    sqlx::query_as(concat!(
-        "SELECT p.server, p.memory_mb, \
-         (SELECT to_server FROM moves WHERE project = $1 AND environment = $2 AND ",
-        holds_room!(),
-        "), (SELECT memory_mb FROM moves WHERE project = $1 AND environment = $2 AND cause = $4 AND ",
-        holds_room!(),
-        "), p.say_deploy, p.say_made_at, p.say_memory_mb::bigint, p.say_own, \
-         COALESCE(t.takes_memory, false), \
-         (t.memory_mb - ",
-        taken!("$3"),
-        ")::bigint FROM placements p LEFT JOIN servers t ON t.id = $3 \
-         WHERE p.project = $1 AND p.environment = $2"
-    ))
-    .bind(project.as_str())
-    .bind(environment.as_str())
-    .bind(asks.map(ServerId::as_str))
-    .bind(MoveCause::Memory.as_str())
-    .fetch_optional(&mut **tx)
-    .await
-    .map_err(unavailable)
+    sqlx::query_as(PLACE)
+        .bind(project.as_str())
+        .bind(environment.as_str())
+        .bind(asks.map(ServerId::as_str))
+        .bind(MoveCause::Memory.as_str())
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(unavailable)
 }
 
 fn app(

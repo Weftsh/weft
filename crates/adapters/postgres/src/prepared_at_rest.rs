@@ -7,21 +7,23 @@ use std::str::FromStr as _;
 use std::time::Duration;
 
 use sqlx::postgres::{PgConnectOptions, PgTypeInfo};
-use sqlx::{Connection, Error, Executor, PgConnection, Row as _, SqlStr};
+use sqlx::{Connection, Error, Executor, PgConnection, Postgres, Row as _, SqlStr, Type};
 use tokio::time::sleep;
 
 use crate::connections::{Connections, answered};
 use crate::prepared::{AHEAD, prepare};
 use crate::{
-    api_tokens, billing, changes, deployments_history, deployments_row, figures, install_keys, job_inserts,
-    jobs, logs, members, projects, routing_look, storage, uploads, webhooks,
+    api_tokens, app_keys, billing, changes, deployments_history, deployments_removed, deployments_row, env,
+    figures, install_keys, installations, job_details, job_inserts, jobs, keyed, logs, members, pool,
+    project_deletion, projects, rollouts, routing_look, server_lines, server_rows, spreads, storage, uploads,
+    webhooks,
 };
 
 /// What is prepared, as in `AHEAD`: by what a person would look for in the log, each the constant its call runs. Those of
 /// a deploy's call come first, then what its server says and asks. A call that is to prepare nothing once a control plane
 /// has been up for a moment has all its statements here or there, and is in
 /// `bins/control-plane/src/http/database_trips_writes_rested_tests.rs`, which finds one that is missing.
-pub(crate) const AT_REST: [(&str, &str); 31] = [
+pub(crate) const AT_REST: [(&str, &str); 55] = [
     ("a call's API token", api_tokens::BY_DIGEST),
     ("the members of a token's team", members::OF_TEAM),
     ("a team's plan", billing::OF_TEAM),
@@ -32,6 +34,30 @@ pub(crate) const AT_REST: [(&str, &str); 31] = [
     ("the build that stands for a deploy", job_inserts::STANDS),
     ("what tells the other control planes of a change", changes::ANNOUNCE),
     ("the check of a server's key", install_keys::OWN_KEY),
+    ("which key a server called with", keyed::KEY_SERVER),
+    ("a server's word", server_rows::CALLED),
+    ("the release going out", rollouts::CURRENT),
+    ("the servers seen since", server_rows::SEEN_SINCE),
+    ("what a claim looks at", routing_look::LOOK),
+    ("which deployments were removed", deployments_removed::REMOVED),
+    ("which deployments are building", deployments_removed::BUILDING),
+    ("the jobs not ended, and those untold", jobs::UNENDED),
+    ("the jobs of some deployments", jobs::BY_KEYS),
+    ("a project held against its deletion", project_deletion::HOLD),
+    ("the pool's lock", pool::LOCK),
+    ("an app's place and its memory", figures::PLACE),
+    ("where an app is spread to", spreads::COUNTING),
+    ("the jobs that can be handed out", job_inserts::WAITING),
+    ("a job that is being handed out", jobs::LOCKED_BY_KEY),
+    ("a project's variables", env::OF_PROJECT),
+    ("an app key's rotation", app_keys::PRODUCTION),
+    ("an app key's generation written", app_keys::GIVE),
+    ("an app key's generation", app_keys::GIVEN),
+    ("which key an app holds", keyed::REVISION_KEY),
+    ("which key an app is given", keyed::KEY_REVISION),
+    ("a team's GitHub App installations", installations::OF_TEAM),
+    ("what a build is handed with", job_details::DETAILS),
+    ("the servers that send their lines", server_lines::ON),
     ("a team's projects", projects::OF_TEAM),
     ("log lines added", logs::ADD),
     ("the oldest log lines taken out", logs::DROP_OLDEST),
@@ -153,7 +179,7 @@ pub(crate) async fn turn(
             left = true;
             break;
         }
-        let Some(error) = answered(within, prepare(connection, sql)).await? else {
+        let Some(error) = answered(within, prepare(connection, sql, &types_of(sql))).await? else {
             said.remove(&(process, sql));
             continue;
         };
@@ -168,6 +194,16 @@ pub(crate) async fn turn(
     }
     answered(within, waits_as_before(connection)).await?;
     Ok(left)
+}
+
+/// The types of the first values of `sql`, where Postgres cannot tell them from its text: it takes the time `$4` of a
+/// server's word for a text, by the `CASE` it stands in. The call itself always says what it binds.
+fn types_of(sql: &str) -> Vec<PgTypeInfo> {
+    if sql != server_rows::CALLED {
+        return Vec::new();
+    }
+    let text = <str as Type<Postgres>>::type_info;
+    vec![text(), text(), text(), <i64 as Type<Postgres>>::type_info()]
 }
 
 /// Whether `sql` is prepared on `connection`. No trip where it is: sqlx finds it before it looks at the types it is given.

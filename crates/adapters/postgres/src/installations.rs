@@ -6,6 +6,10 @@ use weft_ports::{InstallationStore, InstallationStoreError, Linked};
 
 use crate::{PgStores, corrupt, readable};
 
+/// A team's installations.
+pub(crate) const OF_TEAM: &str =
+    "SELECT id, account, kind, team FROM github_installations WHERE team = $1 ORDER BY id";
+
 type Row = (i64, String, String, String);
 
 /// How many times a link is tried when the installation is unlinked between its insert and its read.
@@ -76,13 +80,8 @@ impl InstallationStore for PgStores {
     }
 
     async fn of_team(&self, team: &TeamId) -> Result<Vec<Installation>, InstallationStoreError> {
-        let rows: Vec<Row> = sqlx::query_as(
-            "SELECT id, account, kind, team FROM github_installations WHERE team = $1 ORDER BY id",
-        )
-        .bind(team.as_str())
-        .fetch_all(&self.pool)
-        .await
-        .map_err(unavailable)?;
+        let rows: Vec<Row> =
+            sqlx::query_as(OF_TEAM).bind(team.as_str()).fetch_all(&self.pool).await.map_err(unavailable)?;
         Ok(readable(rows, read))
     }
 

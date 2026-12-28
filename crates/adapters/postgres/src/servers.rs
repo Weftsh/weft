@@ -8,7 +8,7 @@ use weft_ports::{Heartbeat, KeySeen, ServerStore, ServerStoreError};
 
 use crate::pool::megabytes;
 use crate::server_cap::one_more;
-use crate::server_rows::{ServerRow, connection_ids_of, record, server_columns};
+use crate::server_rows::{CALLED, SEEN_SINCE, ServerRow, connection_ids_of, record, server_columns};
 use crate::{PgStores, corrupt, millis, readable, timestamp};
 
 pub(crate) fn unavailable(error: impl std::fmt::Display) -> ServerStoreError {
@@ -64,62 +64,29 @@ impl ServerStore for PgStores {
         report: &AgentReport,
         now: Timestamp,
     ) -> Result<Heartbeat, ServerStoreError> {
-        let first: Option<bool> = sqlx::query_scalar(
-            "INSERT INTO servers (id, team, agent_version, first_seen, last_seen, memory_mb, address, updates_itself, \
-             router_down, edge_ready, cpus, builds_ahead, router_key, plain_processes, takes_spreads, bucket_away_since, \
-             bucket_away_why, address_held, address_since, router_key_held, router_key_since, router_version, arch, \
-             edge_address, takes_memory) \
-             VALUES ($1, $2, $3, $4, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $15, \
-             CASE WHEN $14::text IS NULL THEN NULL ELSE $4 END, $14, \
-             $6, CASE WHEN $6::text IS NULL THEN NULL ELSE $4 END, \
-             $12, CASE WHEN $12::text IS NULL THEN NULL ELSE $4 END, $16, $17, $18, $19) \
-             ON CONFLICT (id) DO UPDATE SET agent_version = EXCLUDED.agent_version, \
-             last_seen = EXCLUDED.last_seen, memory_mb = EXCLUDED.memory_mb, cpus = EXCLUDED.cpus, \
-             address = EXCLUDED.address, \
-             updates_itself = EXCLUDED.updates_itself, router_down = EXCLUDED.router_down, \
-             edge_ready = EXCLUDED.edge_ready, edge_address = EXCLUDED.edge_address, builds_ahead = EXCLUDED.builds_ahead, \
-             router_key = EXCLUDED.router_key, plain_processes = EXCLUDED.plain_processes, \
-             takes_spreads = EXCLUDED.takes_spreads, takes_memory = EXCLUDED.takes_memory, \
-             bucket_away_since = CASE WHEN EXCLUDED.bucket_away_why IS NULL THEN NULL \
-             ELSE COALESCE(servers.bucket_away_since, EXCLUDED.bucket_away_since) END, \
-             bucket_away_why = EXCLUDED.bucket_away_why, router_version = EXCLUDED.router_version, \
-             arch = EXCLUDED.arch, \
-             address_since = CASE \
-             WHEN EXCLUDED.address IS NULL OR EXCLUDED.address = servers.address_held THEN servers.address_since \
-             WHEN servers.address_held IS NULL AND EXCLUDED.address = servers.address THEN servers.last_seen \
-             ELSE EXCLUDED.last_seen END, \
-             address_held = COALESCE(EXCLUDED.address, servers.address_held), \
-             router_key_since = CASE \
-             WHEN EXCLUDED.router_key IS NULL OR EXCLUDED.router_key = servers.router_key_held \
-             THEN servers.router_key_since \
-             WHEN servers.router_key_held IS NULL AND EXCLUDED.router_key = servers.router_key \
-             THEN servers.last_seen \
-             ELSE EXCLUDED.last_seen END, \
-             router_key_held = COALESCE(EXCLUDED.router_key, servers.router_key_held) \
-             WHERE servers.team = EXCLUDED.team RETURNING xmax = 0",
-        )
-        .bind(server.as_str())
-        .bind(team.as_str())
-        .bind(without_nul(report.agent_version.as_str()))
-        .bind(millis(now))
-        .bind(report.memory_mb.map(megabytes))
-        .bind(report.address.map(|a| a.to_string()))
-        .bind(report.updates_itself)
-        .bind(report.router_down)
-        .bind(report.edge_ready)
-        .bind(report.cpus.map(|cpus| i32::try_from(cpus).unwrap_or(i32::MAX)))
-        .bind(report.builds_ahead)
-        .bind(&report.router_key)
-        .bind(report.plain_processes)
-        .bind(report.bucket_away.clone().map(without_nul))
-        .bind(report.takes_spreads)
-        .bind(&report.router_version)
-        .bind(report.arch.map(Arch::as_str))
-        .bind(report.edge_address.map(|a| a.to_string()))
-        .bind(report.takes_memory)
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(unavailable)?;
+        let first: Option<bool> = sqlx::query_scalar(CALLED)
+            .bind(server.as_str())
+            .bind(team.as_str())
+            .bind(without_nul(report.agent_version.as_str()))
+            .bind(millis(now))
+            .bind(report.memory_mb.map(megabytes))
+            .bind(report.address.map(|a| a.to_string()))
+            .bind(report.updates_itself)
+            .bind(report.router_down)
+            .bind(report.edge_ready)
+            .bind(report.cpus.map(|cpus| i32::try_from(cpus).unwrap_or(i32::MAX)))
+            .bind(report.builds_ahead)
+            .bind(&report.router_key)
+            .bind(report.plain_processes)
+            .bind(report.bucket_away.clone().map(without_nul))
+            .bind(report.takes_spreads)
+            .bind(&report.router_version)
+            .bind(report.arch.map(Arch::as_str))
+            .bind(report.edge_address.map(|a| a.to_string()))
+            .bind(report.takes_memory)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(unavailable)?;
         Ok(first
             .map_or(Heartbeat::AnotherTeams, |first| if first { Heartbeat::First } else { Heartbeat::Again }))
     }
@@ -152,16 +119,12 @@ impl ServerStore for PgStores {
     }
 
     async fn fleet(&self, since: Timestamp) -> Result<Vec<ServerRecord>, ServerStoreError> {
-        let rows: Vec<ServerRow> = sqlx::query_as(concat!(
-            "SELECT ",
-            server_columns!(),
-            " FROM servers WHERE last_seen >= $1 AND standing <> $2 ORDER BY id"
-        ))
-        .bind(millis(since))
-        .bind(Standing::Retired.as_str())
-        .fetch_all(&self.pool)
-        .await
-        .map_err(unavailable)?;
+        let rows: Vec<ServerRow> = sqlx::query_as(SEEN_SINCE)
+            .bind(millis(since))
+            .bind(Standing::Retired.as_str())
+            .fetch_all(&self.pool)
+            .await
+            .map_err(unavailable)?;
         Ok(readable(rows, record))
     }
 

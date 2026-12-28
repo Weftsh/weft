@@ -13,7 +13,7 @@ use weft_domain::{
 };
 use weft_ports::{JobQueue, JobQueueError};
 
-use crate::job_inserts::{BY_ID, LOCKED, STANDS, WRITE};
+use crate::job_inserts::{BY_ID, LOCKED, STANDS, WAITING, WRITE};
 use crate::rows::Columns;
 use crate::{PgStores, corrupt, millis, readable, timestamp};
 
@@ -38,7 +38,9 @@ mod told;
 #[path = "jobs_unended.rs"]
 mod unended;
 
+pub(crate) use beside::{BY_KEYS, LOCKED_BY_KEY};
 pub(crate) use told::{TOLD, untold_before};
+pub(crate) use unended::UNENDED;
 
 /// The rebuild a row is, if it is one: the server it is for, the data folder that asked and the round it
 /// asked in (0 for one queued before rounds).
@@ -290,17 +292,12 @@ impl JobQueue for PgStores {
 
     async fn waiting(&self, projects: &[ProjectId], now: Timestamp) -> Result<Vec<Job>, JobQueueError> {
         let projects: Vec<&str> = projects.iter().map(ProjectId::as_str).collect();
-        let rows = sqlx::query(concat!(
-            "SELECT ",
-            columns!(),
-            " FROM jobs WHERE project = ANY($1) AND state IN ('queued', 'leased') \
-             AND (state = 'queued' OR lease_until <= $2) ORDER BY seq"
-        ))
-        .bind(projects)
-        .bind(millis(now))
-        .fetch_all(&self.pool)
-        .await
-        .map_err(unavailable)?;
+        let rows = sqlx::query(WAITING)
+            .bind(projects)
+            .bind(millis(now))
+            .fetch_all(&self.pool)
+            .await
+            .map_err(unavailable)?;
         Ok(readable(&rows, read_job).into_iter().filter(|job| job.lease.claimable(now)).collect())
     }
 

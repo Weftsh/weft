@@ -21,6 +21,17 @@ macro_rules! rotation_columns {
 }
 pub(crate) use rotation_columns;
 
+/// How often a project's production key was rotated, and by whom last.
+pub(crate) const PRODUCTION: &str =
+    concat!("SELECT ", rotation_columns!(), " FROM app_key_rotations WHERE project = $1");
+
+/// Gives a revision its generation, unless it has one.
+pub(crate) const GIVE: &str = "INSERT INTO app_key_given (project, revision, generation) VALUES ($1, $2, $3) \
+     ON CONFLICT (project, revision) DO NOTHING";
+
+/// The generation a revision was given.
+pub(crate) const GIVEN: &str = "SELECT generation FROM app_key_given WHERE project = $1 AND revision = $2";
+
 pub(crate) fn read((kept, by, at): (i64, String, i64)) -> Result<ProductionKey, AppKeyStoreError> {
     let generation = generation("app_key_rotations", kept)?;
     Ok(ProductionKey { generation, rotated: Some(Rotation { by, at: timestamp(at) }) })
@@ -28,15 +39,11 @@ pub(crate) fn read((kept, by, at): (i64, String, i64)) -> Result<ProductionKey, 
 
 impl AppKeyStore for PgStores {
     async fn production(&self, project: &ProjectId) -> Result<ProductionKey, AppKeyStoreError> {
-        let row: Option<(i64, String, i64)> = sqlx::query_as(concat!(
-            "SELECT ",
-            rotation_columns!(),
-            " FROM app_key_rotations WHERE project = $1"
-        ))
-        .bind(project.as_str())
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(unavailable)?;
+        let row: Option<(i64, String, i64)> = sqlx::query_as(PRODUCTION)
+            .bind(project.as_str())
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(unavailable)?;
         row.map_or_else(|| Ok(ProductionKey::default()), read)
     }
 
@@ -71,16 +78,13 @@ impl AppKeyStore for PgStores {
         revision: &RevisionId,
         given: u32,
     ) -> Result<u32, AppKeyStoreError> {
-        sqlx::query(
-            "INSERT INTO app_key_given (project, revision, generation) VALUES ($1, $2, $3) \
-             ON CONFLICT (project, revision) DO NOTHING",
-        )
-        .bind(project.as_str())
-        .bind(revision.as_str())
-        .bind(i64::from(given))
-        .execute(&self.pool)
-        .await
-        .map_err(unavailable)?;
+        sqlx::query(GIVE)
+            .bind(project.as_str())
+            .bind(revision.as_str())
+            .bind(i64::from(given))
+            .execute(&self.pool)
+            .await
+            .map_err(unavailable)?;
         self.given(project, revision)
             .await?
             .ok_or_else(|| unavailable(corrupt("app_key_given", format!("{revision} kept nothing"))))
@@ -91,13 +95,12 @@ impl AppKeyStore for PgStores {
         project: &ProjectId,
         revision: &RevisionId,
     ) -> Result<Option<u32>, AppKeyStoreError> {
-        let kept: Option<(i64,)> =
-            sqlx::query_as("SELECT generation FROM app_key_given WHERE project = $1 AND revision = $2")
-                .bind(project.as_str())
-                .bind(revision.as_str())
-                .fetch_optional(&self.pool)
-                .await
-                .map_err(unavailable)?;
+        let kept: Option<(i64,)> = sqlx::query_as(GIVEN)
+            .bind(project.as_str())
+            .bind(revision.as_str())
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(unavailable)?;
         kept.map(|(kept,)| generation("app_key_given", kept)).transpose()
     }
 }

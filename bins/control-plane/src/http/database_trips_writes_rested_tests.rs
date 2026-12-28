@@ -7,9 +7,9 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::http::{HeaderName, Method, StatusCode, header};
-use serde_json::json;
+use serde_json::{Value, json};
 use tokio::time::{sleep, timeout};
-use weft_adapter_fakes::{FakeBuckets, FakeStripe, PLAN_PRICE};
+use weft_adapter_fakes::{FakeBuckets, FakeGitHubApp, FakeStripe, PLAN_PRICE};
 use weft_adapter_postgres::{PgChangeFeed, PgStores, Shares};
 use weft_adapter_system::RandomIds;
 use weft_domain::{GitHubLogin, TeamId};
@@ -18,11 +18,12 @@ use weft_ports::{ChangeFeed, ChangeFeedError, Heard, Listening};
 use super::super::super::billing::tests::SECRET;
 use super::super::relay::{Counted, Relay, Trip, new_database, run};
 use super::super::{teams, verdict_in};
-use super::{DEPLOY, REPORT, SERVER, WRITES, World, goes_live};
+use super::{CLAIM, DEPLOY, HANDED, RENEW, REPORT, SERVER, WRITES, World, agents, goes_live};
 use crate::changes::Changes;
 use crate::database_settings;
 use crate::http::router;
 use crate::http::session_tests::send;
+use crate::secret_keys::SecretKeys;
 use crate::state::{AppState, Postgres};
 
 /// The most trips the step makes on a connection before a caller can have it, the ping it gives it back with among them.
@@ -65,14 +66,32 @@ async fn all_prepared(relay: &Relay, kept: u32) {
     relay.take();
 }
 
+/// What the hosted control plane runs on a claim beside what `WRITES` counts, which is made by one that has neither a
+/// secret key nor Weft's GitHub App: which key the server called with, the key its app is given, and where a token for
+/// its repository comes from.
+const KEYED_WITH_AN_APP: [&str; 4] = [
+    "UPDATE servers SET keyed = $2 WHERE id = $1",
+    "SELECT app_key FROM revisions WHERE id = $2 AND project = $1",
+    "UPDATE revisions SET app_key = $3 WHERE id = $2 AND project = $1",
+    "SELECT id, account, kind, team FROM github_installations WHERE team = $1 ORDER BY id",
+];
+
+/// As the program is set up that people use: with a secret key and Weft's GitHub App too. Without them it runs fewer
+/// statements, and one that is missing in `AT_REST` is not found.
 fn hosted(stores: &PgStores) -> AppState<Postgres> {
     let buckets = FakeBuckets::default();
     buckets.make("builds", "key", "secret");
-    teams::as_hosted(teams::plane_of(stores, RandomIds)).with_buckets(Arc::new(buckets)).with_stripe(
-        Arc::new(FakeStripe::default()),
-        SECRET,
-        PLAN_PRICE,
-    )
+    let keys = SecretKeys::from_env(Some(&"1".repeat(64)), |_| None).unwrap().unwrap();
+    let plane = teams::as_hosted(teams::plane_of(stores, RandomIds));
+    // What `World` wrote is sealed with it.
+    let sealer = Arc::clone(&plane.sealer);
+    let mut plane = plane
+        .with_buckets(Arc::new(buckets))
+        .with_stripe(Arc::new(FakeStripe::default()), SECRET, PLAN_PRICE)
+        .with_secret_keys(keys)
+        .with_github_app(FakeGitHubApp::default(), stores.clone());
+    plane.sealer = sealer;
+    plane
 }
 
 /// The change feed, but for the connection that listens for as long as the program runs: the relay waits until every one
@@ -188,13 +207,54 @@ async fn the_first_build_after_a_start_is_logged_reported_and_routed_with_nothin
     assert!(wrong.is_none(), "{}", wrong.unwrap_or_default());
 }
 
+/// A build that waits is handed to its server, which then renews its lease.
+#[tokio::test]
+async fn the_first_claim_after_a_start_is_handed_a_build_and_renews_it_with_nothing_prepared() {
+    let mut world = World::of(1).await;
+    // Builds that no server takes wait since `two_teams`.
+    run(&world.database, "DELETE FROM jobs").await;
+    // The server's first claim of all has the release that goes out written down.
+    world.deploys().await;
+    let deployed = world.ask(DEPLOY, "", Some(json!({"branch": "main"}))).await;
+    let hello = agents::body(&world.state, HANDED, CLAIM.1, "").await;
+    let relay = Relay::to(&world.database).await;
+    let stores = rested(&relay, "").await;
+    let state = hosted(&stores);
+    let key = teams::key_of(&state, SERVER);
+    let (app, headers) = (router(state), [(header::AUTHORIZATION, key.as_str())]);
+    let mut job = String::new();
+    for call in [HANDED, RENEW] {
+        let (_, (_, path), number, _) = *WRITES.iter().find(|row| row.0 == call).unwrap();
+        let sent = send(&app, Method::POST, &path.replace("{id}", &job), &headers, hello.clone()).await;
+        assert_eq!(sent.status, StatusCode::OK, "{call}: {}", String::from_utf8_lossy(&sent.body));
+        relay.all_given_back(shares().kept()).await;
+        let mut made = relay.take();
+        let said: Value = serde_json::from_slice(&sent.body).unwrap();
+        if call == HANDED {
+            assert_eq!(said["job"]["work"]["revision"], deployed["id"], "{said}");
+            said["job"]["id"].as_str().unwrap().clone_into(&mut job);
+        } else {
+            assert_eq!(said, json!({"renewed": true}));
+        }
+        assert!(!made.prepares(), "{call}: {made:?}");
+        let beside = KEYED_WITH_AN_APP.map(|sql| Trip::Ran(sql.to_owned()));
+        if call == HANDED {
+            assert!(beside.iter().all(|trip| made.trips.contains(trip)), "{made:?}");
+        }
+        made.trips.retain(|trip| !beside.contains(trip));
+        let counted = ("trips to the database", made.trips.len(), number);
+        let wrong = verdict_in("WRITES", &format!("{call}, the first after a start,"), counted, &made);
+        assert!(wrong.is_none(), "{}", wrong.unwrap_or_default());
+    }
+}
+
 /// Each statement then takes one trip more: the connection forgets another for it.
 #[tokio::test]
 async fn a_connection_that_is_full_is_kept_from_callers_no_longer() {
     let world = World::of(1).await;
     let relay = Relay::to(&world.database).await;
     // Room for what is prepared and nothing else.
-    let stores = rested(&relay, "&statement-cache-capacity=41").await;
+    let stores = rested(&relay, "&statement-cache-capacity=65").await;
     let app = router(hosted(&stores));
     let headers = [(header::COOKIE, world.keys[0].as_str())];
     let calls = ["clouds", "edge", "storage", "members", "tokens"].map(str::to_owned);

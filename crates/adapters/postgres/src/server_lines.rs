@@ -19,6 +19,9 @@ macro_rules! sending_lines {
 }
 pub(crate) use sending_lines;
 
+/// The servers of a team that send their lines.
+pub(crate) const ON: &str = concat!("SELECT id FROM servers WHERE ", sending_lines!("$1", "'retired'"));
+
 pub(crate) async fn switch(
     stores: &PgStores,
     team: &TeamId,
@@ -39,11 +42,7 @@ pub(crate) async fn switch(
 
 pub(crate) async fn on(stores: &PgStores, team: &TeamId) -> Result<BTreeSet<ServerId>, ServerStoreError> {
     let rows: Vec<(String,)> =
-        sqlx::query_as(concat!("SELECT id FROM servers WHERE ", sending_lines!("$1", "'retired'")))
-            .bind(team.as_str())
-            .fetch_all(&stores.pool)
-            .await
-            .map_err(unavailable)?;
+        sqlx::query_as(ON).bind(team.as_str()).fetch_all(&stores.pool).await.map_err(unavailable)?;
     Ok(readable(rows, id).into_iter().collect())
 }
 

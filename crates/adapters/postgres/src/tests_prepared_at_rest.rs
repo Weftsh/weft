@@ -13,6 +13,7 @@ use tokio::time::{Instant, sleep, timeout};
 use weft_testkit::{heard_on_every_thread, traced_through};
 
 use crate::connections::Connections;
+use crate::pool::LOCK;
 use crate::prepared::{AHEAD, open};
 use crate::prepared_at_rest::{AT_REST, look_after, options, round, turn, waits_as_before, waits_less};
 use crate::shares::Shares;
@@ -113,8 +114,12 @@ fn a_connection_that_ran_many_others_has_them_still_or_after_the_next_round() {
         others(&mut connection, 90).await;
         let there = prepared(&mut connection).await;
         assert_eq!((missing(&AT_REST, &there), missing(&AHEAD, &there)), (vec![], vec![]), "after 90 others");
-        others(&mut connection, 150).await;
-        assert_eq!(missing(&AT_REST, &prepared(&mut connection).await).len(), AT_REST.len(), "after 150");
+        others(&mut connection, stores.keeps).await;
+        assert_eq!(
+            missing(&AT_REST, &prepared(&mut connection).await).len(),
+            AT_REST.len(),
+            "after as many as it keeps"
+        );
         connection.return_to_pool().await;
         all_rested(&stores, kept).await;
     });
@@ -192,6 +197,11 @@ fn a_locked_table_keeps_a_connection_from_callers_for_one_short_wait_a_turn() {
             "a deploy's build",
             "how much a project has asked for",
             "the build that stands for a deploy",
+            "what a claim looks at",
+            "the jobs not ended, and those untold",
+            "the jobs of some deployments",
+            "the jobs that can be handed out",
+            "a job that is being handed out",
             "a job",
             "a job that is being changed",
             "a job's lease written",
@@ -211,7 +221,7 @@ fn as_many_statements_are_kept_as_the_address_says_and_none_prepared_that_would_
     run(async {
         let url = empty().await;
         assert_eq!(options(&url).unwrap().1, 100 + AT_REST.len());
-        for (keeps, prepares) in [(0, 0), (AHEAD.len() + AT_REST.len() - 1, 0), (100, AT_REST.len())] {
+        for (keeps, prepares) in [(0, 0), (AHEAD.len() + AT_REST.len() - 1, 0), (100, AT_REST.len() - 1)] {
             let url = format!("{url}?sslmode=disable&statement-cache-capacity={keeps}");
             let shares = shares();
             let stores = PgStores::connect_timed(&url, shares, TIMES).await.unwrap();
@@ -224,7 +234,9 @@ fn as_many_statements_are_kept_as_the_address_says_and_none_prepared_that_would_
             }
             quiet(&stores, shares.kept()).await;
             let mut connection = stores.pool.pool().try_acquire().unwrap();
-            let there = prepared(&mut connection).await;
+            let mut there = prepared(&mut connection).await;
+            // The connection that migrated took a lock in the same words: it has this one either way.
+            there.remove(LOCK);
             assert_eq!(AT_REST.len() - missing(&AT_REST, &there).len(), prepares, "with {keeps}");
             others(&mut connection, 120).await;
             assert_eq!(connection.cached_statements_size(), keeps);

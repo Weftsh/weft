@@ -37,6 +37,14 @@ pub(crate) const BY_ID: &str = concat!("SELECT ", crate::jobs::job_columns!(), "
 pub(crate) const LOCKED: &str =
     concat!("SELECT ", crate::jobs::job_columns!(), " FROM jobs WHERE id = $1 FOR UPDATE");
 
+/// The jobs of the projects `$1` that can be handed out at `$2`: those that wait, and those whose lease ran out.
+pub(crate) const WAITING: &str = concat!(
+    "SELECT ",
+    crate::jobs::job_columns!(),
+    " FROM jobs WHERE project = ANY($1) AND state IN ('queued', 'leased') \
+     AND (state = 'queued' OR lease_until <= $2) ORDER BY seq"
+);
+
 /// Writes a job's lease back.
 pub(crate) const WRITE: &str = "UPDATE jobs SET state = $2, holder = $3, lease_until = $4, reason = $5, attempts = $6, renewals = $7, \
      untold_since = $8 WHERE id = $1";
