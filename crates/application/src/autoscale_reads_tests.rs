@@ -49,10 +49,10 @@ impl World {
         Ok(rows.with_edges(servers, teams).await?)
     }
 
-    /// A build of `team`'s new app `name`, which needs 8192 MB, waits for a server.
+    /// A build of `team`'s new app `name`, which needs 2048 MB, waits for a server.
     fn waits(&self, team: &TeamId, name: &str) {
         let mut app = project(&format!("prj_{name}"), team.as_str(), &format!("app-{name}"));
-        app.memory.production = MemoryFigure::parse("8192").unwrap();
+        app.memory.production = MemoryFigure::parse("2048").unwrap();
         let mut job = build_job(&format!("job_{name}"), &format!("rev_{name}"), 1);
         let JobKind::Build { project, .. } = &mut job.kind else { panic!("{job:?}") };
         project.clone_from(&app.id);
@@ -362,8 +362,8 @@ fn each_team_is_handed_what_waits_in_its_order_and_what_its_own_domains_pin() {
 #[test]
 fn a_look_goes_by_what_waited_until_that_is_five_seconds_old() {
     for (passed, read_again) in [(FRESH, false), (OLD_AFTER, true)] {
-        let world = World::new(4096, "2", ScalingMode::On);
-        let report = AgentReport { takes_memory: true, ..AgentReport::new("0.5.0", Some(4096)) };
+        let world = World::new(1024, "2", ScalingMode::On);
+        let report = AgentReport { takes_memory: true, ..AgentReport::new("0.5.0", Some(1024)) };
         assert!(
             block_on(world.servers.seen(&id("srv_own"), &world.team, &report, world.clock.now())).unwrap()
         );

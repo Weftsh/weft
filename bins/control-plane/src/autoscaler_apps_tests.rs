@@ -90,11 +90,11 @@ async fn a_build_that_waits_gets_a_server_in_its_own_teams_account_however_old_t
         let [_, b] = &world.teams;
         for team in &world.teams {
             let own = ServerId::parse(&format!("srv_own_{team}")).unwrap();
-            let report = AgentReport { takes_memory: true, ..AgentReport::new("0.1.0", Some(4_096)) };
+            let report = AgentReport { takes_memory: true, ..AgentReport::new("0.1.0", Some(1_024)) };
             assert!(world.state.servers.seen(&own, team, &report, world.clock.now()).await.unwrap());
         }
         let mut waits = project("prj_waits", b.as_str(), "waits");
-        waits.memory.production = MemoryFigure::parse("8192").unwrap();
+        waits.memory.production = MemoryFigure::parse("2048").unwrap();
         let mut job = build_job("job_waits", "rev_waits", 1);
         let JobKind::Build { project, .. } = &mut job.kind else { panic!("{job:?}") };
         project.clone_from(&waits.id);
