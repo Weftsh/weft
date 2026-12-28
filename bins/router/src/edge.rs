@@ -22,7 +22,7 @@ use weft_contracts::{HostRoute, RouteMove, RoutingTable};
 
 use crate::firewall::{self, Loaded};
 use crate::https::Secure;
-use crate::peers::Peer;
+use crate::peers::{Peer, Sender, lists};
 use crate::prefixed::Prefixed;
 use crate::proxy::plain as text;
 use crate::state::RouterState;
@@ -105,8 +105,7 @@ async fn decide(
                 Err(proxy_v2::NotAHeader) => return None,
             }
         };
-        if let Err(why) = vouched(state, read.get(..taken)?, peer) {
-            tracing::warn!(%peer, error = why, "closed a connection passed on with a PROXY header not to be believed");
+        if !vouched(state, read.get(..taken)?, peer) {
             return None;
         }
         read.drain(..taken);
@@ -185,18 +184,21 @@ fn said(state: &RouterState, (visitor, local): (SocketAddr, SocketAddr), to: &Pe
     }
 }
 
-/// Whether the PROXY `header` the edge server at `peer` sent is believed: signed by that server's router, for this
-/// one, when the table lists its key; by its address alone when it lists none (an agent from before keys).
-fn vouched(state: &RouterState, header: &[u8], peer: SocketAddr) -> Result<(), String> {
-    let mut checked = Ok(());
-    for from in peers::forwarders_keys(state, peer.ip()) {
-        let own = state.forwarder.hop().ok_or("signed for a key this router does not hold")?.public_key();
-        checked = signed_pass::check(header, &from, &own, second(state));
-        if checked.is_ok() {
-            break;
+/// Whether the whole PROXY `header` from `peer` is believed, by what one table says of that server (decision 0167):
+/// signed by its router, for this one, when listed with a key; by its address when listed with none; else never.
+fn vouched(state: &RouterState, header: &[u8], peer: SocketAddr) -> bool {
+    let checked = match Sender::now(state, peer.ip()) {
+        Sender::Unlisted => {
+            closed_unlisted(state, peer.ip());
+            return false;
         }
+        Sender::Keyless => Ok(()),
+        Sender::Keyed(keys) => peers::signed_by_one_of(state, header, &keys, second(state)),
+    };
+    if let Err(why) = &checked {
+        tracing::warn!(%peer, error = why, "closed a connection passed on with a PROXY header not to be believed");
     }
-    checked.map_err(|why| format!("{why:?}").to_lowercase())
+    checked.is_ok()
 }
 
 /// The second it is now, by this router's clock.
@@ -225,21 +227,23 @@ async fn pass(mut stream: TcpStream, read: Vec<u8>, mut first: Vec<u8>, to: Sock
 /// (`specs/tla/TableLooks.tla`).
 fn passes_here(state: &RouterState, peer: IpAddr) -> bool {
     let passes = from_edge_server(state, peer) || state.fresh_table(|table| lists(table, peer));
-    if !passes && state.connections.strangers.due(state.clock.now()) {
-        tracing::warn!(%peer, "closed a connection passed on with a PROXY header by a server the table does not list");
+    if !passes {
+        closed_unlisted(state, peer);
     }
     passes
+}
+
+/// Says that what `peer`, a server the table does not list, passed on was closed: once a minute, however many come.
+fn closed_unlisted(state: &RouterState, peer: IpAddr) {
+    if state.connections.strangers.due(state.clock.now()) {
+        tracing::warn!(%peer, "closed a connection passed on with a PROXY header by a server the table does not list");
+    }
 }
 
 /// Whether `peer` is one of the team's edge servers, which this router believes about who connected. Asked of every
 /// request, so it waits for nobody: one a change being read adds is not known yet.
 fn from_edge_server(state: &RouterState, peer: IpAddr) -> bool {
     state.table(|table| lists(table, peer))
-}
-
-/// Whether `table` lists `peer` as one of the team's edge servers.
-fn lists(table: &RoutingTable, peer: IpAddr) -> bool {
-    table.forwarders.contains(&peer.to_canonical())
 }
 
 /// The servers a table has an edge server pass a host on to, each as that table has it, and whether it takes a turn too.

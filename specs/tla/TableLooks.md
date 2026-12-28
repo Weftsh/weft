@@ -5,23 +5,25 @@
 What a router's look at its routing table sees while another caller reads a change to it, and whom that turns away
 (`Watched` in `bins/router/src/watched.rs`; decisions 0056, 0086, 0167 and 0176), which the other models of the router
 read in one step: the agent writing one table after another, each listing who asks or not, or without the project they
-ask for; a connection an edge server passes on, a call another server's router brings, an app's call, a connection for a
-host passed on, one of an address over its share, a request with an `X-Forwarded-For`, an authority's challenge, a
-request a project's gate or firewall judges, or one for a route the table has, looked up step by step beside another
-caller who takes the lock, reads and keeps a table
+ask for; a connection an edge server passes on, whose PROXY header, signed or not, comes in two steps, its first byte
+and then the whole of it, and whose sender each table lists with a key, with none or not at all; a call another server's
+router brings, an app's call, a connection for a host passed on, one of an address over its share, a request with an
+`X-Forwarded-For`, an authority's challenge, a request a project's gate or firewall judges, or one for a route the table
+has, looked up step by step beside another caller who takes the lock, reads and keeps a table
 
 ## What was checked
 
-**Yes**, every CI run that touches a spec: every state of `TableLooksMC` (229,581 of them, one look of each kind).
-Fifteen naive versions must break: deciding each of twelve looks by one that waits for nobody, waiting in the look every
-request takes, letting in whoever comes while a change is read, and letting in whoever a change that takes their project
-away has no rule for
+**Yes**, every CI run that touches a spec: every state of `TableLooksMC` (492,043 of them, one look of each kind).
+Sixteen naive versions must break: deciding each of twelve looks by one that waits for nobody, waiting in the look every
+request takes, letting in whoever comes while a change is read, letting in whoever a change that takes their project
+away has no rule for, and taking whether a header's sender is listed from one table and its key from another
 
 ## What `TableLooks` claims
 
-- `ListedNeverClosed`: nobody is turned away whom every table lists from the moment they came. Twelve looks turned such
-  callers away: while another caller read the table that added them, the look made do with the one before. There is a
-  config for each, `TableLooksMC.must-fail-once-<look>.cfg`, which is what the router did:
+- `ListedNeverClosed`: nobody is turned away whom every table lists from the moment they came (for a header with no
+  signature: lists with no key, the table kept as it came too). Twelve looks turned such callers away: while another
+  caller read the table that added them, the look made do with the one before. There is a config for each,
+  `TableLooksMC.must-fail-once-<look>.cfg`, which is what the router did:
   - `header`: a connection an edge server passed on was closed (#1299).
   - `crossed`: a call another server's router brought was refused, as from a server that does not run the calling app.
   - `call`: a call from an app, or to an app, that the change adds was refused.
@@ -41,6 +43,11 @@ away has no rule for
   `TableLooksMC.must-fail-trusts.cfg` lets in whoever comes while a change is read. A change may also take the project
   away, with its policy and its firewall: `TableLooksMC.must-fail-gone.cfg` takes that for a project that keeps nobody
   out. So a project is judged only by a table that has it at the host.
+- `UnsignedOnlyWithoutAKey`: a header with no signature is let in only by a table that lists its sender with no key, one
+  in place once the whole header was there or after. `TableLooksMC.must-fail-apart.cfg` takes whether the sender is
+  listed from the table at the first byte, and asks the one after the whole header only for its key: a table that lists
+  it no more names none. So the look after the whole header answers both (`Sender` in `peers.rs`), waiting for a change
+  being read unless the sender is listed with a key, and `StrangersClosed` holds of a header from then on.
 - `RequestsNeverWait`: a request for a route the table has, with no `X-Forwarded-For`, waits for no change being read.
   `TableLooksMC.must-fail-waits.cfg` has the look itself wait, whoever asks.
 - `WaitsOnlyForAChange`: nothing waits where the table has not changed.
@@ -51,12 +58,15 @@ The router is held to it by tests in `bins/router/src`: in `edge_looks_tests.rs`
 `turns_a_stranger_away_without_a_wait_where_the_table_has_not_changed`,
 `a_visitors_request_for_an_app_here_waits_for_no_change_being_read`,
 `passes_on_a_connection_for_a_host_while_another_caller_reads_the_table_that_passes_it_on` and
-`asks_the_server_a_change_another_caller_is_reading_passes_a_host_on_to_for_a_challenge`; both tests of
-`calls_looks_tests.rs`; those of `serve_looks_tests.rs`, for a project's gate; in `serve_firewall_tests.rs`
+`asks_the_server_a_change_another_caller_is_reading_passes_a_host_on_to_for_a_challenge`; in `edge_signed_tests.rs`
+`judges_a_header_by_the_one_table_there_is_once_the_whole_of_it_came`; both tests of `calls_looks_tests.rs`; those of
+`serve_looks_tests.rs`, for a project's gate; in `serve_firewall_tests.rs`
 `lets_in_an_address_that_a_change_another_caller_is_reading_lets_in` and
-`an_address_neither_table_lets_in_is_refused_and_one_the_table_before_lets_in_waits_for_no_change`; `a_server_a_change_another_caller_is_reading_adds_is_never_closed` in `connections_tests.rs`; and
+`an_address_neither_table_lets_in_is_refused_and_one_the_table_before_lets_in_waits_for_no_change`;
+`a_server_a_change_another_caller_is_reading_adds_is_never_closed` in `connections_tests.rs`; and
 `believes_who_a_forwarder_a_change_another_is_reading_adds_says_its_visitor_is` and
 `checks_under_every_key_a_changing_control_plane_names_and_its_one_key_otherwise` in `state_tests.rs`. Not modelled: a
-table that cannot be read or parsed, which leaves the one before it standing; the signature a listed server's header must
-carry (`signed_pass.rs`); and a host whose route the change takes away as it begins to pass the host on, which is
-answered by the route until the change is read.
+table that cannot be read or parsed, which leaves the one before it standing; how a header's signature is checked
+(`signed_pass.rs`), and a listed key that another takes the place of, or that is taken away: a header is judged by the
+key of the table before until the change is read; and a host whose route the change takes away as it begins to pass the
+host on, which is answered by the route until the change is read.
