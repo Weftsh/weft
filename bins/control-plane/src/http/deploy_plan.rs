@@ -4,11 +4,13 @@ use std::sync::atomic::Ordering;
 
 use weft_application::{ShortApp, WhereTo, pinned_productions};
 use weft_contracts::{DeployPlan, url_of};
-use weft_domain::{EnvTarget, Project};
+use weft_domain::{EnvTarget, NoPlacement, Project};
 use weft_ports::Clock;
 
 use super::agent::unavailable;
 use super::failure::Failure;
+use super::waits_memory::said;
+use super::waits_new_server::{Asked, new_server};
 use crate::state::{AppState, Stores};
 
 /// What a deploy would do: the same checks, and nothing queued or placed.
@@ -30,7 +32,7 @@ pub(super) async fn plan<S: Stores>(
     let waits = match (&plan.server, &plan.short) {
         (Ok(_), _) => None,
         (Err(_), Some(short)) => Some(waits_for_memory(state, project, &plan.to, short).await?),
-        (Err(why), None) => Some(why.to_string()),
+        (Err(why), None) => Some(goes_nowhere(state, project, &plan.to, (plan.environment, why)).await?),
     };
     Ok(DeployPlan {
         url,
@@ -61,6 +63,23 @@ async fn waits_for_memory<S: Stores>(
     let pinned = pinned_productions(&*state.custom_domains, ids, published).await.map_err(unavailable)?;
     let short = std::slice::from_ref(short);
     let now = state.clock.now();
-    let said = super::waits_memory::said(state, &project.team, (to, short), (&pinned, &[]), now).await?;
+    let new = new_server(state, &project.team, to, Asked::TheProviderToo).await?;
+    let said = said(state, &project.team, (to, short, new), (&pinned, &[]), now).await?;
     Ok(said.into_values().collect())
+}
+
+/// What a deploy of `project` made now would say, `why` no server can take its app of this environment. How large one is
+/// that Weft would add is asked only where the app waits for memory.
+async fn goes_nowhere<S: Stores>(
+    state: &AppState<S>,
+    project: &Project,
+    to: &WhereTo,
+    (environment, why): (EnvTarget, &NoPlacement),
+) -> Result<String, Failure> {
+    let new = if why.for_want_of_memory() {
+        new_server(state, &project.team, to, Asked::TheProviderToo).await?
+    } else {
+        None
+    };
+    Ok(to.nowhere_in_words(&(project.id.clone(), environment), why, new))
 }

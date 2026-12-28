@@ -1,10 +1,12 @@
 //! How much memory a server would have that Weft made in a team's cloud account now, and what an app would take of it
 //! (decision 1678). No server is added for an app that it could not hold.
 
-use weft_domain::{CloudAccount, CloudServer, EnvTarget, Need, ServerRecord};
-use weft_ports::{Clock, CloudStore, ComputeProvider, Ids, OfferedSize, Sealer};
+use weft_domain::memory_moves::NewServerMemory;
+use weft_domain::{CloudAccount, CloudKind, CloudServer, EnvTarget, Need, ScalingMode, ServerRecord};
+use weft_ports::{Clock, CloudStore, CloudStoreError, ComputeProvider, Ids, OfferedSize, Sealer};
 
 use crate::clouds::Clouds;
+use crate::placing::WhereTo;
 
 /// The part of what a provider lists for a size that a server of it may not report, since its kernel keeps some: one in
 /// this many.
@@ -21,13 +23,43 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
         made: &[CloudServer],
         records: &[ServerRecord],
     ) -> Option<u64> {
+        self.new_server(Some(provider), account, made, records).await.map(NewServerMemory::megabytes)
+    }
+
+    /// The memory of a server that the autoscaler would add for the team now, whose servers are as `to` was read, for the
+    /// words of a deploy that waits. `None` where it adds none, with no account or none that it scales, and where nobody
+    /// says. A provider is asked only as `provider_for` gives one: what asks for a list gives none.
+    pub async fn next_server<'p, P: ComputeProvider + 'p>(
+        &self,
+        to: &WhereTo,
+        provider_for: impl Fn(CloudKind) -> Option<&'p P>,
+    ) -> Result<Option<NewServerMemory>, CloudStoreError> {
+        let accounts = self.store.accounts(self.team).await?;
+        let Some(account) = scaled(&accounts) else { return Ok(None) };
+        let made = self.store.servers(self.team).await?;
+        Ok(self.new_server(provider_for(account.kind), account, &made, &to.records).await)
+    }
+
+    async fn new_server(
+        &self,
+        provider: Option<&impl ComputeProvider>,
+        account: &CloudAccount,
+        made: &[CloudServer],
+        records: &[ServerRecord],
+    ) -> Option<NewServerMemory> {
         if let Some(reported) = reported_mb(account, made, records) {
-            return Some(reported);
+            return Some(NewServerMemory::Reported(reported));
         }
+        let provider = provider?;
         let token = self.token(account).ok()?;
         let offered = provider.sizes(&token, &account.region).await.ok()?;
-        listed_mb(account, &offered)
+        listed_mb(account, &offered).map(NewServerMemory::Listed)
     }
+}
+
+/// The one of a team's `accounts` that the autoscaler adds servers in, or says it would.
+pub(crate) fn scaled(accounts: &[CloudAccount]) -> Option<&CloudAccount> {
+    accounts.iter().find(|account| account.scaling != ScalingMode::Off)
 }
 
 /// What the newest server made in `account`, of its size, that has said how much memory it has said.
