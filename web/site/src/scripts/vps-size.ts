@@ -1,5 +1,7 @@
 // VPS sizing widget: URL state, POST /api/tools/vps-size with source web-widget, PNG stack card.
 
+import { answersOf } from "./tool-answers.ts";
+
 type StackAnswer = {
   stack: { title: string; lines: string[] };
   total_usd: number;
@@ -11,6 +13,8 @@ type StackAnswer = {
 
 /** The last answer, held here: analytics records the attributes of what is clicked, and those around it. */
 let last: StackAnswer | undefined;
+
+const sizes = answersOf<StackAnswer>("vps-size", "Could not reach the sizing API.");
 
 function root(): HTMLElement | null {
   return document.querySelector("[data-vps-size]");
@@ -81,43 +85,42 @@ function drawCard(canvas: HTMLCanvasElement, answer: StackAnswer): void {
   ctx.fillText("Estimate · weft.sh/tools/vps-size · open code (FSL)", 64, h - 48);
 }
 
-async function refresh(el: HTMLElement): Promise<void> {
-  const form = formOf(el);
+function calculating(el: HTMLElement): void {
   const status = el.querySelector("#vps-status") as HTMLElement;
-  const stack = el.querySelector("#vps-stack") as HTMLElement;
-  const body = readParams(form);
-  writeUrl(body);
   status.dataset.tone = "";
   status.textContent = "Calculating…";
+}
+
+function draw(el: HTMLElement, answer: StackAnswer): void {
+  (el.querySelector("#stack-title") as HTMLElement).textContent = answer.stack.title;
+  (el.querySelector("#stack-total") as HTMLElement).textContent = `${money(answer.total_usd)} / month`;
+  fillLines(el.querySelector("#stack-lines") as HTMLUListElement, answer.stack.lines);
+  (el.querySelector("#stack-fit") as HTMLElement).textContent = answer.fit.rationale;
+  (el.querySelector("#vps-stack") as HTMLElement).hidden = false;
+  (el.querySelector("#vps-status") as HTMLElement).textContent = "Updated.";
+  last = answer;
+  drawCard(document.querySelector("#vps-canvas") as HTMLCanvasElement, answer);
+}
+
+function refuse(el: HTMLElement, words: string): void {
+  const status = el.querySelector("#vps-status") as HTMLElement;
+  status.dataset.tone = "error";
+  status.textContent = words;
+  (el.querySelector("#vps-stack") as HTMLElement).hidden = true;
+}
+
+async function refresh(el: HTMLElement): Promise<void> {
+  const body = readParams(formOf(el));
+  writeUrl(body);
+  calculating(el);
+  const told = await sizes.ask(body);
+  if (told.is === "late") return;
+  if (told.is === "refused") return refuse(el, told.words);
   try {
-    const response = await fetch("/api/tools/vps-size?source=web-widget", {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-weft-tool-source": "web-widget",
-      },
-      body: JSON.stringify(body),
-    });
-    const payload = await response.json();
-    if (!response.ok) {
-      status.dataset.tone = "error";
-      status.textContent = payload.error ?? `Request failed (${response.status})`;
-      stack.hidden = true;
-      return;
-    }
-    const answer = payload as StackAnswer;
-    (el.querySelector("#stack-title") as HTMLElement).textContent = answer.stack.title;
-    (el.querySelector("#stack-total") as HTMLElement).textContent = `${money(answer.total_usd)} / month`;
-    fillLines(el.querySelector("#stack-lines") as HTMLUListElement, answer.stack.lines);
-    (el.querySelector("#stack-fit") as HTMLElement).textContent = answer.fit.rationale;
-    stack.hidden = false;
-    status.textContent = "Updated.";
-    last = answer;
-    drawCard(document.querySelector("#vps-canvas") as HTMLCanvasElement, answer);
+    draw(el, told.answer);
   } catch (error) {
-    status.dataset.tone = "error";
-    status.textContent = error instanceof Error ? error.message : "Could not reach the sizing API.";
-    stack.hidden = true;
+    // An answer without what the card shows, as from a control plane newer than this page.
+    refuse(el, error instanceof Error ? error.message : "The answer could not be read.");
   }
 }
 
@@ -128,6 +131,8 @@ function boot(): void {
   applyUrlToForm(form);
   let timer = 0;
   const schedule = () => {
+    sizes.changed();
+    calculating(el);
     window.clearTimeout(timer);
     timer = window.setTimeout(() => void refresh(el), 180);
   };
