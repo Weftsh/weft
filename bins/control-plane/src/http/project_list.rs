@@ -17,6 +17,7 @@ use weft_ports::Clock;
 use super::Team;
 use super::agent::unavailable;
 use super::failure::Failure;
+use super::waits_new_server::{Asked, new_server};
 use crate::state::{AppState, Stores};
 
 pub(super) async fn list<S: Stores>(
@@ -118,7 +119,8 @@ pub(super) fn reached(read: &ProjectList) -> Reached {
 
 /// Why each of `revisions`, the team's, waits, if it does: by the room and the jobs of every project of the team, told
 /// in the names of those `caller` may see. Who has the say over an app's memory is read only where a deploy would else
-/// be said to wait for more, and what becomes of the app only where one of `revisions` does.
+/// be said to wait for more, and what becomes of the app, and how large a server is that Weft would add, only where one
+/// of `revisions` does.
 pub(super) async fn waits<'r, S: Stores>(
     state: &AppState<S>,
     read: &ProjectList,
@@ -130,13 +132,16 @@ pub(super) async fn waits<'r, S: Stores>(
     let (to, queue) = apps_and_jobs(read, now);
     let to = to.deciding(&queue, &*state.servers).await.map_err(unavailable)?;
     let short = to.short_apps_of(&queue, &revisions);
-    let mut memory = BTreeMap::new();
+    let (mut memory, mut new) = (BTreeMap::new(), None);
     if let Some(project) = read.projects.first() {
+        if !short.is_empty() || super::waits::any_new_app_for_memory(&to, &revisions) {
+            new = new_server(state, &project.team, &to, Asked::ItsServers).await?;
+        }
         let pinned = pinned(state, read, &short).await?;
         let going_by = (&pinned, &read.takedowns[..]);
-        memory = super::waits_memory::said(state, &project.team, (&to, &short), going_by, now).await?;
+        memory = super::waits_memory::said(state, &project.team, (&to, &short, new), going_by, now).await?;
     }
-    Ok(super::waits::among((&to, &queue), &memory, read.bucket, &read.projects, caller, revisions))
+    Ok(super::waits::among((&to, &queue), (&memory, new), read.bucket, &read.projects, caller, revisions))
 }
 
 /// The domains that keep the productions of `short` on their servers.

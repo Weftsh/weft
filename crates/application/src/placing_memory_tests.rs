@@ -4,7 +4,8 @@
 
 use std::slice::from_ref;
 
-use weft_domain::{Job, MemoryFigure, MemoryFigures, Project};
+use weft_domain::memory_moves::NewServerMemory;
+use weft_domain::{Job, MemoryFigure, MemoryFigures, NoPlacement, Project};
 
 use super::*;
 
@@ -83,6 +84,35 @@ fn a_deploy_that_waits_for_room_names_the_apps_own_figure() {
     assert_eq!(claims(&world, &shop, "s1"), None);
     let to = block_on(world.builds().where_to(&TeamId::first(), &[shop])).unwrap();
     assert_eq!(to.nowhere_for(&deploy).unwrap().to_string(), NO_ROOM);
+}
+
+/// Its server's agent takes figures, or is from before them, where the app needs 512 MB; or there is one of each.
+#[test]
+fn a_new_app_too_large_for_a_new_server_says_its_own_figure_whichever_agents_there_are() {
+    const TOO_LARGE: &str = "shop needs 2048 MB, and the servers Weft makes in this account have 2000 MB: lower its \
+                             memory, or pick a larger size";
+    for agents in [&[true][..], &[false], &[true, false]] {
+        let (world, shop) = (World::new(), shop("2048", "default"));
+        for (id, takes_memory) in ["s1", "s2"].into_iter().zip(agents) {
+            calls_in(&world, id, 400, *takes_memory);
+        }
+        let plan = block_on(world.builds().plan(&shop, "main", None, from_ref(&shop))).unwrap();
+        let (app, why) = ((shop.id, EnvTarget::Production), plan.server.unwrap_err());
+        let said = |new| plan.to.nowhere_in_words(&app, &why, new);
+        assert_eq!(said(Some(NewServerMemory::Reported(2000))), TOO_LARGE, "{why:?}");
+        assert_eq!(said(Some(NewServerMemory::Reported(2048))), why.to_string());
+        assert_eq!(said(None), why.to_string());
+    }
+}
+
+#[test]
+fn a_new_app_that_waits_for_something_else_than_memory_keeps_its_words() {
+    let (world, shop) = (World::new(), shop("2048", "default"));
+    let plan = block_on(world.builds().plan(&shop, "main", None, from_ref(&shop))).unwrap();
+    let why = plan.server.unwrap_err();
+    assert_eq!(why, NoPlacement::NoServers);
+    let new = Some(NewServerMemory::Reported(1000));
+    assert_eq!(plan.to.nowhere_in_words(&(shop.id, EnvTarget::Production), &why, new), why.to_string());
 }
 
 /// s1 has the most room and an agent from before figures, s2 and s3 take them.

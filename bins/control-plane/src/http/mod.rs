@@ -111,6 +111,7 @@ mod uploads;
 mod uptime;
 mod waits;
 mod waits_memory;
+mod waits_new_server;
 mod weft_lines;
 
 pub(crate) use self::agent_report::deploy_over;
