@@ -94,6 +94,16 @@ const KNOWN: &[(&str, &str)] = &[
         "command . tools/e2e/env.sh; host a",
         "`command` is read as the command; it refuses, so nothing gets by",
     ),
+    (
+        "source tools/e2e/env.sh; command host a",
+        "`command` runs the program, not env.sh's function; what `command`, `env`, `exec`, `eval` or `bash -c` starts \
+         is not looked at, and no flow asks `host` so",
+    ),
+    (
+        "false && source tools/e2e/env.sh; host a",
+        "the check takes every command to run, also after `false &&`, in `if false` or in a function nobody calls; \
+         whether it does is not asked, and no flow loads env.sh so",
+    ),
 ];
 
 /// Every load meets every call, every load every join, and every join every call. All three ways at once are seven
