@@ -224,7 +224,7 @@ pub use names::{Names, NamesError, Pass};
 pub use networks::{Networks, NetworksError};
 pub use offers::LookedAt;
 pub use offline::{Looked, Offline, OfflineError, Told, WATCHER};
-pub use only_builds::{BuildsKept, InBucket, KeptBuilds};
+pub use only_builds::{BuildsKept, InBucket, KeptBuilds, Says};
 pub use pinned::{Pinned, pinned_among, pinned_productions};
 pub use placing::{App, Placing, WhereTo, app_of};
 pub use pool::pool_of;

@@ -1,14 +1,13 @@
 //! No move is booked for an app that has its only build on the server it would leave (`BooksWhatCanGo` and `DrainEnds`
 //! in `specs/tla/UnroutedMoves.tla`).
 
-use std::pin::Pin;
 use std::sync::Mutex;
 
 use weft_domain::RevisionId;
 use weft_domain::kept::KeptObject;
 
 use super::*;
-use crate::only_builds::{BuildsKept, InBucket, KeptBuilds};
+use crate::only_builds::{BuildsKept, InBucket, KeptBuilds, Says};
 
 const ONE: &str = "no other server can get the build of shop's production, which was deployed from a folder (connect a \
                    bucket with `weft storage connect` and deploy it again, or deploy it from its repository): srv_1 \
@@ -26,10 +25,11 @@ struct Holds {
 }
 
 impl KeptBuilds for Holds {
-    fn holds<'a>(&'a self, build: &'a KeptObject) -> Pin<Box<dyn Future<Output = InBucket> + Send + 'a>> {
-        self.asked.lock().unwrap().push(build.clone());
-        let is_held = matches!(build, KeptObject::Build { revision, .. } if self.held.contains(revision));
-        Box::pin(std::future::ready(if is_held { InBucket::Held } else { InBucket::NotYet }))
+    fn hold<'a>(&'a self, builds: &'a [KeptObject]) -> Says<'a> {
+        self.asked.lock().unwrap().extend_from_slice(builds);
+        let is_held = |build: &KeptObject| matches!(build, KeptObject::Build { revision, .. } if self.held.contains(revision));
+        let says = |build| if is_held(build) { InBucket::Held } else { InBucket::NotYet };
+        Box::pin(std::future::ready(builds.iter().map(says).collect()))
     }
 }
 
@@ -235,4 +235,46 @@ fn the_bucket_is_asked_for_each_routed_build_of_a_folder_and_for_no_other() {
     let drained = block_on(commits.world.moving().drain("srv_1", "octocat", &builds)).unwrap();
     assert!(drained.moving.is_some());
     assert_eq!(*bucket.asked.lock().unwrap(), []);
+}
+
+/// What a bucket says each time it is asked, the last for good.
+#[derive(Debug)]
+struct SaysInTurn(Mutex<Vec<InBucket>>);
+
+impl SaysInTurn {
+    fn new(first: InBucket, then: InBucket) -> Self {
+        Self(Mutex::new(vec![then, first]))
+    }
+}
+
+impl KeptBuilds for SaysInTurn {
+    fn hold<'a>(&'a self, builds: &'a [KeptObject]) -> Says<'a> {
+        let mut turns = self.0.lock().unwrap();
+        let says = if turns.len() > 1 { turns.pop() } else { turns.last().copied() };
+        Box::pin(std::future::ready(vec![says.unwrap(); builds.len()]))
+    }
+}
+
+/// The bucket is asked before the server drains, and again as its first move is booked. By then nothing refuses the drain:
+/// whoever asked is told that it stands, and the first app goes at a later turn.
+#[test]
+fn a_drain_that_stands_is_not_refused_by_what_the_bucket_says_after() {
+    for then in [InBucket::Unknown, InBucket::NotYet] {
+        for cause in [MoveCause::Drain, MoveCause::Autoscaler] {
+            let mut apps = nothing_deployed();
+            apps.deployed("docs", None, Some(BuildEnd::Ready));
+            apps.world.connected("srv_2", 4_096);
+            let bucket = SaysInTurn::new(InBucket::Held, then);
+            let builds = BuildsKept { deployments: &apps.world.deployments, bucket: &bucket };
+            let drained = block_on(apps.world.moving().drain_for("srv_1", cause, "octocat", "", &builds));
+            let drained = drained.unwrap_or_else(|refused| panic!("{then:?}, {cause:?}: {refused}"));
+            assert_eq!((drained.apps > 0, drained.moving), (true, None), "{then:?}, {cause:?}");
+            assert_eq!(drained.told.is_some(), cause == MoveCause::Autoscaler, "what the log says is kept");
+            assert_eq!(apps.world.standing("srv_1"), Standing::Draining);
+            assert!(block_on(apps.world.servers.moving()).unwrap().is_empty());
+            apps.world.bucket = InBucket::Held;
+            apps.world.step();
+            assert_eq!(block_on(apps.world.servers.moving()).unwrap().len(), 1, "{then:?}, {cause:?}");
+        }
+    }
 }

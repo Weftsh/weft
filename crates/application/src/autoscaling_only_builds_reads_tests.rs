@@ -133,5 +133,6 @@ fn a_promoted_previews_minutes_are_productions_and_no_other_deployment_is_read()
     let rows = world.a_pass_reads(true);
     assert_eq!(world.deployments.times_read(), before, "all that a project ever deployed was read");
     assert_eq!(world.looks_by(&rows, true).as_deref(), Some(MOVES_SHOP));
-    assert_eq!(world.deployments.times_read(), before + 1, "shop's alone, as its move is booked");
+    let read = world.deployments.times_read() - before;
+    assert_eq!(read, 2, "shop's alone: to ask for its build, and as its move is booked");
 }

@@ -160,7 +160,7 @@ export function drained(done: ServerDrained): string {
     apps === 0
       ? `${id} is draining, and runs no apps.`
       : !move
-        ? `${id} is draining: its apps move off it one at a time, and one is moving now.`
+        ? `${id} is draining: its apps move off it one at a time.`
         : apps === 1
           ? `Moving ${move.app} from ${move.from} to ${move.to}.`
           : apps === 2

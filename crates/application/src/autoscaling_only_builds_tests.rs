@@ -336,3 +336,6 @@ fn still_valid_is_the_models_re_check_of_drains_and_reliefs() {
 
 #[path = "autoscaling_only_builds_reads_tests.rs"]
 mod reads;
+
+#[path = "autoscaling_builds_on_their_way_tests.rs"]
+mod on_their_way;

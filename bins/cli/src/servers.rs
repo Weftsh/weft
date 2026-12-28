@@ -135,7 +135,7 @@ pub(crate) fn drained(drained: &ServerDrained) -> String {
             moving.to,
             apps - 1
         ),
-        (None, _) => format!("{id} is draining: its apps move off it one at a time, and one is moving now."),
+        (None, _) => format!("{id} is draining: its apps move off it one at a time."),
     }];
     let to = drained.moving.as_ref().map_or("the new server", |moving| moving.to.as_str());
     for domain in &drained.repoint {

@@ -143,7 +143,7 @@ Feature: The dashboard: a team's servers
     And "foldered" runs on the server "srv_foldered", deployed from a folder
     When I open the servers signed in as "octocat"
     And I start draining "srv_foldered"
-    Then the drain dialog says "Weft refuses when an app was deployed from a folder and your team has no bucket, or when its next app fits on no other server."
+    Then the drain dialog says "Weft refuses when an app was deployed from a folder and your team's bucket does not hold its build, or when its next app fits on no other server."
     When I type "srv_foldered" and drain it, which is refused
     Then the drain dialog's refusal says "no other server can get the build of foldered's production, which was deployed from a folder (connect a bucket with weft storage connect and deploy it again, or deploy it from its repository): srv_foldered keeps its apps"
     And the dialog holds its words and its buttons, on a phone and on a desktop

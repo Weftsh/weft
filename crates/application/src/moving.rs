@@ -78,8 +78,8 @@ impl From<ActivityStoreError> for MoveError {
     }
 }
 
-/// What a drain did: the server, how many apps it runs, the move it began, if it runs any, and what the activity log says
-/// of its beginning, if anything: a person's drain of a server with apps is told of by its first move.
+/// What a drain did: the server, how many apps it runs, the move it began, if any could go now, and what the activity log
+/// says of its beginning, if anything: a person's drain of a server with apps is told of by its first move.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Drained {
     pub server: ServerId,

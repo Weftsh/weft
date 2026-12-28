@@ -39,16 +39,20 @@ pub enum InBucket {
     Unknown,
 }
 
-/// A team's bucket, asked for one build at a time, and only where an app hangs on it.
+/// What a `KeptBuilds` says, in time.
+pub type Says<'a> = Pin<Box<dyn Future<Output = Vec<InBucket>> + Send + 'a>>;
+
+/// A team's bucket, asked only where an app hangs on it.
 pub trait KeptBuilds: Debug + Send + Sync {
-    /// Whether it holds the object. Whether that is sealed is the agent's to check, as it takes it.
-    fn holds<'a>(&'a self, build: &'a KeptObject) -> Pin<Box<dyn Future<Output = InBucket> + Send + 'a>>;
+    /// Whether it holds each of `builds`, in their order. All that one decision hangs on is asked for at once, so that a
+    /// bucket may be asked for many side by side. Whether one is sealed is the agent's to check, as it takes it.
+    fn hold<'a>(&'a self, builds: &'a [KeptObject]) -> Says<'a>;
 }
 
 /// The same answer for every build: where none is asked for, or the bucket is not what matters.
 impl KeptBuilds for InBucket {
-    fn holds<'a>(&'a self, _: &'a KeptObject) -> Pin<Box<dyn Future<Output = Self> + Send + 'a>> {
-        Box::pin(std::future::ready(*self))
+    fn hold<'a>(&'a self, builds: &'a [KeptObject]) -> Says<'a> {
+        Box::pin(std::future::ready(vec![*self; builds.len()]))
     }
 }
 
@@ -63,22 +67,48 @@ impl<R: DeploymentStore + ?Sized> BuildsKept<'_, R> {
     /// Whether another server can get what is routed of the app: `Held` where the bucket holds each build it needs, one
     /// that came from a commit needing none, and otherwise what is said of the first that it does not.
     pub(crate) async fn elsewhere(&self, project: &ProjectId, app: EnvTarget) -> Result<InBucket, MoveError> {
-        let revisions = self.deployments.revisions(project).await?;
-        let alias = self.deployments.alias(project).await?;
-        Ok(all_held(self.bucket, project, &routed_as(app, alias.current(), &revisions)).await)
+        let said = self.each_elsewhere(&[(project, app)]).await?;
+        Ok(said.first().copied().unwrap_or(InBucket::Unknown))
     }
+
+    /// `elsewhere` of each of `apps`, in their order, the bucket asked once for them all.
+    pub(crate) async fn each_elsewhere(
+        &self,
+        apps: &[(&ProjectId, EnvTarget)],
+    ) -> Result<Vec<InBucket>, MoveError> {
+        let mut needed = Vec::with_capacity(apps.len());
+        for (project, app) in apps {
+            let revisions = self.deployments.revisions(project).await?;
+            let alias = self.deployments.alias(project).await?;
+            needed.push(from_folders(project, &routed_as(*app, alias.current(), &revisions)));
+        }
+        Ok(each_held(self.bucket, &needed).await)
+    }
+}
+
+/// The builds another server needs from the bucket to run what is `routed` of an app of `project`.
+fn from_folders(project: &ProjectId, routed: &[&Revision]) -> Vec<KeptObject> {
+    let folders = routed.iter().filter(|revision| revision.commit.is_none());
+    folders.map(|r| KeptObject::Build { project: project.clone(), revision: r.id.clone() }).collect()
 }
 
 /// `BuildsKept::elsewhere`, of what is `routed` of an app of `project`.
 pub(crate) async fn all_held(bucket: &dyn KeptBuilds, project: &ProjectId, routed: &[&Revision]) -> InBucket {
-    for folder in routed.iter().filter(|revision| revision.commit.is_none()) {
-        let build = KeptObject::Build { project: project.clone(), revision: folder.id.clone() };
-        let said = bucket.holds(&build).await;
-        if said != InBucket::Held {
-            return said;
-        }
-    }
-    InBucket::Held
+    let said = each_held(bucket, &[from_folders(project, routed)]).await;
+    said.first().copied().unwrap_or(InBucket::Unknown)
+}
+
+/// Of the builds each app needs: `Held`, or what `bucket` says of the first of them that it does not hold.
+async fn each_held(bucket: &dyn KeptBuilds, needed: &[Vec<KeptObject>]) -> Vec<InBucket> {
+    let builds = needed.concat();
+    let said = if builds.is_empty() { Vec::new() } else { bucket.hold(&builds).await };
+    // One it said nothing of is one it was not asked for.
+    let mut said = said.into_iter().chain(std::iter::repeat(InBucket::Unknown));
+    let of_app = |builds: &Vec<KeptObject>| {
+        let these = said.by_ref().take(builds.len());
+        these.fold(InBucket::Held, |app, build| if app == InBucket::Held { build } else { app })
+    };
+    needed.iter().map(of_app).collect()
 }
 
 /// Those of `projects`' apps in `placements` that no other server can get the build of, as far as whether their team has a
@@ -141,15 +171,17 @@ where
         apps: impl Iterator<Item = &'p Placement>,
         builds: &BuildsKept<'_, R>,
     ) -> Result<(), MoveError> {
+        let apps: Vec<_> = apps.map(|app| (&app.project, app.environment)).collect();
+        let said = builds.each_elsewhere(&apps).await?;
         let (mut only_here, mut not_yet) = (Vec::new(), Vec::new());
-        for app in apps {
-            let stay = match builds.elsewhere(&app.project, app.environment).await? {
+        for ((project, environment), said) in apps.into_iter().zip(said) {
+            let stay = match said {
                 InBucket::Held => continue,
                 InBucket::NoBucket => &mut only_here,
                 InBucket::NotYet => &mut not_yet,
                 InBucket::Unknown => return Err(MoveError::BucketUnread),
             };
-            stay.push(self.app(&app.project, app.environment).await?);
+            stay.push(self.app(project, environment).await?);
         }
         let server = from.to_string();
         if !only_here.is_empty() {

@@ -9,6 +9,7 @@
 
 use std::future::Future;
 use std::slice::from_ref;
+use weft_domain::autoscale::decide;
 use weft_domain::{
     Activity, CloudAccount, CloudKind, CloudServer, Headroom, HoldReason, NeedsPlan, Placement, Pool,
     Scaling, ScalingMode, ScalingPolicy, ServerCap, TeamId,
@@ -222,7 +223,7 @@ where
         }
         did.weigh(&mut pool, &records, &whereabouts, &projects, &self.policy);
         let last_action = recent.iter().find(|e| e.by == AUTOSCALER && e.done).map(|e| e.at);
-        let decision = self.decided(&mut pool, last_action, now).await?;
+        let decision = self.decided(decide, &mut pool, last_action, now).await?;
         let why = self.why(&decision, account, &pool);
         let did = match account.scaling {
             ScalingMode::On => self.act(&decision, account, &pool, &made, provider, release).await?,

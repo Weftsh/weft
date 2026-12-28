@@ -57,6 +57,24 @@ async fn a_drain_is_refused_until_the_bucket_holds_the_build_and_while_it_cannot
     assert_eq!((status, &drained["moving"]["to"]), (StatusCode::OK, &json!("srv_2")), "{drained}");
 }
 
+/// It is asked before the server drains and again as the first move is booked, and has ten seconds for both. At six for a
+/// read the drain was answered as refused, and the server drained all the same.
+#[tokio::test(start_paused = true)]
+async fn a_drain_with_a_slow_bucket_is_answered_as_what_it_did() {
+    let (plane, bucket) = foldered_with_a_bucket().await;
+    keeps(&bucket, &shop(&plane).await, "rev_folder").await;
+    for (seconds, expected, stands) in
+        [(11, StatusCode::SERVICE_UNAVAILABLE, "online"), (6, StatusCode::OK, "draining")]
+    {
+        bucket.waits_at_each_get(move || tokio::time::sleep(std::time::Duration::from_secs(seconds)));
+        let (status, said) = authed(&plane.app, Method::POST, "/v1/servers/srv_1/drain", None).await;
+        assert_eq!(status, expected, "{seconds} s a read: {said}");
+        assert_eq!(plane.listed("srv_1").await["status"], stands, "{seconds} s a read: {said}");
+    }
+    let moving = plane.state.servers.moving().await.unwrap();
+    assert_eq!(moving.iter().map(|m| m.to.as_str()).collect::<Vec<_>>(), ["srv_2"]);
+}
+
 #[tokio::test]
 async fn the_api_and_mcp_refuse_with_the_same_words_and_the_server_goes_on_taking_apps() {
     let plane = foldered().await;

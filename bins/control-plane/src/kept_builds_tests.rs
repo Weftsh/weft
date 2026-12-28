@@ -1,4 +1,6 @@
+use std::slice::from_ref;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use tokio::time::Instant;
 use weft_adapter_fakes::{FakeBuckets, MemoryStore};
@@ -70,7 +72,7 @@ fn leaves(name: &str) -> String {
 async fn says_what_the_bucket_holds_and_never_guesses() {
     let (state, [bucket]) = plane(["acme"]).await;
     let (acme, build) = (team("acme"), build("acme"));
-    let says = async || state.kept_builds(&acme).holds(&build).await;
+    let says = async || state.kept_builds(&acme).hold(from_ref(&build)).await[0];
     assert_eq!(says().await, InBucket::NotYet);
     // One of another revision whose id begins the same.
     let another = KeptObject::Build {
@@ -101,7 +103,7 @@ async fn a_bucket_that_never_answers_is_waited_on_for_ten_seconds_in_all() {
     let acme = team("acme");
     let (kept, began) = (state.kept_builds(&acme), Instant::now());
     for name in ["one", "two", "three"] {
-        assert_eq!(kept.holds(&build(name)).await, InBucket::Unknown);
+        assert_eq!(kept.hold(&[build(name)]).await, [InBucket::Unknown]);
     }
     assert_eq!(began.elapsed().as_secs(), 10);
 }
@@ -133,4 +135,55 @@ async fn a_turn_in_which_no_app_from_a_folder_would_move_asks_no_bucket() {
     let began = Instant::now();
     assert_eq!(step_every_team(&state).await, [(team("acme"), Ok(true))]);
     assert_eq!(began.elapsed(), Duration::ZERO);
+}
+
+/// Sixty builds of one project, all in `bucket`, which takes `each` to answer for one: and the most it was asked for at once.
+async fn sixty(bucket: &MemoryStore, each: Duration) -> (Vec<KeptObject>, Arc<AtomicUsize>) {
+    let project = ProjectId::parse("prj_acme").unwrap();
+    let build = |n: usize| KeptObject::Build {
+        project: project.clone(),
+        revision: RevisionId::parse(&format!("rev_{n}")).unwrap(),
+    };
+    let builds: Vec<KeptObject> = (0..60).map(build).collect();
+    for build in &builds {
+        bucket.put(&build.key(), b"a build".to_vec()).await.unwrap();
+    }
+    let (now, most) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+    let seen = Arc::clone(&most);
+    bucket.waits_at_each_get(move || {
+        let (now, most) = (Arc::clone(&now), Arc::clone(&most));
+        async move {
+            most.fetch_max(now.fetch_add(1, Ordering::Relaxed) + 1, Ordering::Relaxed);
+            tokio::time::sleep(each).await;
+            now.fetch_sub(1, Ordering::Relaxed);
+        }
+    });
+    (builds, seen)
+}
+
+/// At 200 ms each they are 12 s one after another, which no number of tries would have made fit in ten.
+#[tokio::test(start_paused = true)]
+async fn a_server_full_of_builds_is_asked_for_side_by_side_within_a_turns_time() {
+    let (state, [bucket]) = plane(["acme"]).await;
+    let (builds, most) = sixty(&bucket, Duration::from_millis(200)).await;
+    let (acme, began) = (team("acme"), Instant::now());
+    let kept = state.kept_builds(&acme);
+    assert_eq!(kept.hold(&builds).await, vec![InBucket::Held; 60]);
+    assert_eq!((began.elapsed(), most.load(Ordering::Relaxed)), (Duration::from_secs(2), AT_ONCE));
+    // As a move is booked it is asked for again, and waits no more.
+    assert_eq!(kept.hold(&builds).await, vec![InBucket::Held; 60]);
+    assert_eq!(began.elapsed(), Duration::from_secs(2));
+}
+
+/// What it said in time stands, and nothing is guessed of the others.
+#[tokio::test(start_paused = true)]
+async fn what_a_slow_bucket_said_in_time_stands_and_the_others_are_not_known() {
+    let (state, [bucket]) = plane(["acme"]).await;
+    let (builds, _) = sixty(&bucket, Duration::from_secs(4)).await;
+    let (acme, began) = (team("acme"), Instant::now());
+    let said = state.kept_builds(&acme).hold(&builds).await;
+    assert_eq!(began.elapsed(), A_TURNS_TIME);
+    let held = said.iter().filter(|says| **says == InBucket::Held).count();
+    let unknown = said.iter().filter(|says| **says == InBucket::Unknown).count();
+    assert_eq!((held, unknown), (2 * AT_ONCE, 60 - 2 * AT_ONCE));
 }
