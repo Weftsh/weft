@@ -481,3 +481,9 @@ invalid:
         let read = asked.map_err(unavailable);
         read.map(Json)
     }
+  # A comment after the last expression leaves it the last (#1737).
+  - |
+    async fn last_before_a_comment(state: State) -> Result<u64, Failure> {
+        writing(state.builds().deploy(&project)).await?;
+        match k { 1 => views(s).await, _ => Ok(1) } /* last */
+    }

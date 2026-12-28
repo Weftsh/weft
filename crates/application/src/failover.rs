@@ -6,8 +6,10 @@
 //! things then. A move that had switched an app onto it ends in that same compare-and-set, and is told before the
 //! app. Each of these steps is saved with its entry, or not at all (`specs/tla/StepTold.tla`): what cannot be told
 //! waits for the next pass. An app with nowhere to go stays, waiting for a server. The spreads on it are dropped first,
-//! in a step of the store's own: they answer nothing, so they leave nothing (decision 0178). A production with a serving
-//! spread elsewhere is made at home there, where it already serves, and the spread ends in the same compare-and-set.
+//! in a step of the store's own: they answer nothing, so they leave nothing (decision 0178). What holds it that the store
+//! cannot read is on no list, so the store ends it in a step of its own too (`MoveStore::end_unread`). A production with
+//! a serving spread elsewhere is made at home there, where it already serves, and the spread ends in the same
+//! compare-and-set.
 //! A pass whose own move took tells the team the server went offline, by the store's compare-and-set
 //! (`TellsOfServers::failed`), and mails it as the offline look does: a server back within the minute is otherwise never
 //! told (`specs/tla/ServerOffline.tla`, `FailureTold`). It is told back once its agent calls again.
@@ -135,10 +137,13 @@ where
         let spreads = self.servers.spreads().await?;
         // ast-grep-ignore: every-teams-rows-for-one -- the same pass, and the moves with them.
         let (placements, moves) = (self.servers.placements().await?, self.servers.moving().await?);
+        let ids: Vec<ServerId> = quiet.iter().map(|server| server.id.clone()).collect();
+        let unread = &self.servers.unread_on(&ids).await?;
         let holds = |server: &ServerRecord| {
             placements.iter().any(|p| p.server == server.id)
                 || moves.iter().any(|m| m.phase.holds_room() && m.touches(&server.id))
                 || spreads.iter().any(|s| s.server == server.id)
+                || unread.contains(&server.id)
         };
         let holding: Vec<&ServerRecord> = quiet.into_iter().filter(|server| holds(server)).collect();
         // Made before any is waited on: a closure over a borrowed server, held across the wait, is not `Send`.
@@ -150,16 +155,21 @@ where
         let passed = together(MOST_ASKED, asks, |(server, answered)| async move {
             match answered {
                 Ok(()) => None,
-                Err(unanswered) => Some(each(self.see_to(server, fleet, now, &unanswered).await).await),
+                Err(unanswered) => {
+                    let unread = unread.contains(&server.id);
+                    Some(each(self.see_to(server, unread, fleet, now, &unanswered).await).await)
+                }
             }
         });
         Ok(passed.await.into_iter().flatten().collect())
     }
 
-    /// Fails `server` over, whatever part of it could be: what became of it, and why the rest is left.
+    /// Fails `server` over, whatever part of it could be, what is `unread` on it first: what became of it, and why the
+    /// rest is left.
     async fn see_to(
         &self,
         server: &ServerRecord,
+        unread: bool,
         fleet: &[ServerRecord],
         now: Timestamp,
         unanswered: &Unanswered,
@@ -173,7 +183,7 @@ where
             told: None,
             unfinished: None,
         };
-        if let Err(error) = self.fail_over(server, fleet, now, unanswered, &mut done).await {
+        if let Err(error) = self.fail_over(server, unread, fleet, now, unanswered, &mut done).await {
             done.unfinished = Some(error.to_string());
         }
         done
@@ -183,6 +193,7 @@ where
     async fn fail_over(
         &self,
         failed: &ServerRecord,
+        unread: bool,
         fleet: &[ServerRecord],
         now: Timestamp,
         unanswered: &Unanswered,
@@ -191,8 +202,11 @@ where
         let projects = self.projects.list(&failed.team).await?;
         let why = why_failed(failed, now, unanswered);
         done.dropped = self.drop_spreads(failed, now, &projects, &why).await?;
-        let stuck = self.servers.moving_in(&failed.team).await?;
         let cancelled = format!("{} failed: {why}", failed.id);
+        if unread {
+            self.servers.end_unread(&failed.id, failover::cutoff(now), now, &cancelled).await?;
+        }
+        let stuck = self.servers.moving_in(&failed.team).await?;
         for moving in stuck.iter().filter(|m| m.phase.holds_room() && m.touches(&failed.id)) {
             let word = self.stopped(&failed.team, &projects, moving, &cancelled);
             let (event, why) = (MoveEvent::Cancel, Some(cancelled.as_str()));

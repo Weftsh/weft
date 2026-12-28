@@ -13,6 +13,7 @@ from unittest import mock
 
 sys.dont_write_bytecode = True
 import brief
+import merge
 
 AT = "repos/Weftsh/weft"
 # What .github/workflows/heavy.yml writes in an issue it opens, up to the names and numbers: issue 478.
@@ -384,6 +385,54 @@ class PullRequest(Asked):
         self.assertIn("Pull request from outside the team, open.", got)
         self.assertIn("\n#8, from outside the team ‹Title 8›\n", got)
 
+    def sound(self, *files, count=None):
+        """What the facts say of the line `Architecture: sound` for these files, of `count` in all."""
+        self.hub[f"{AT}/pulls/7/files"], self.pull["changed_files"] = list(files), count or len(files)
+        return [line for line in self.part("facts").splitlines() if "Architecture: sound" in line]
+
+    def test_it_says_before_the_verdict_that_the_merge_asks_for_the_line_sound(self):
+        needs = "To be merged, its review needs the line `Architecture: sound`:"
+        rules = f"{needs} it changes the rules, the checks or the pipeline"
+        # The files of #1333 and #1746: both verdicts had passed, and both went back for this line.
+        walk = [f"tools/walk/{name}" for name in ("lib.mjs", "send.mjs", "transcript.mjs", "transcript.test.mjs")]
+        self.assertEqual(self.sound(*changed(*walk)), [f"{rules} (‹tools/walk/lib.mjs› and 3 more)"])
+        self.assertEqual(self.sound(*changed("tools/lib/as-server_test.py")), [f"{rules} (‹tools/lib/as-server_test.py›)"])
+        both = self.sound(*changed("src/a.rs", "crates/application/src/cloud_tokens.rs", "xtask/src/x›\nx.rs"))
+        secrets = "sign-in, permissions, secrets or billing (‹crates/application/src/cloud_tokens.rs›)"
+        self.assertEqual(both, [f"{needs} it changes {secrets}", f"{rules} (‹xtask/src/x' x.rs›)"])
+        cut = f"{needs} GitHub lists 1 of its 3001 files, and the others may need it"
+        self.assertEqual(self.sound(*changed("src/a.rs"), count=3001), [cut])
+
+    def test_it_says_nothing_of_that_line_where_the_merge_asks_for_none(self):
+        # The files of #1748.
+        rust = {
+            "bins/control-plane/src": "http/database_trips_names_tests names names_rest_tests names_tests",
+            "crates/adapters/fakes/src": "deployments edges",
+            "crates/application/src": "lib names names_held names_held_tests names_moves_tests names_recorded"
+            " names_spreads_tests names_tests",
+            "crates/features/src/steps": "published_names",
+        }
+        names = [f"{folder}/{name}.rs" for folder, those in rust.items() for name in those.split()]
+        names += [f"specs/tla/EdgeGivenBack{end}" for end in (".md", ".tla", "MC.must-fail-held.cfg")]
+        names += ["specs/features/names.feature", "tools/walk/areas/unread.mjs"]
+        self.assertEqual(len(names), 20)
+        self.assertEqual(self.sound(*changed(*names)), [])
+
+    def test_it_asks_for_that_line_where_merge_py_does(self):
+        for name in ("SENSITIVE", "NOT_CODE", "RULES"):
+            self.assertEqual(getattr(brief, name), getattr(merge, name), f"{name} is not the same in merge.py")
+        root = Path(__file__).resolve().parents[2]
+        there = subprocess.run(["git", "ls-files"], cwd=root, capture_output=True, text=True, check=True).stdout.splitlines()
+        some = ["src/a.rs", "tools/lib/x.sh", "crates/domain/src/session.rs", "crates/domain/src/session_tests.rs", "x/auth.md"]
+        moved = [changed(new, previous_filename=old) for new in some for old in some]
+        every = [*map(changed, there), *map(changed, some), *moved]
+        differ = [files for files in every if brief.asks_for_sound(files) != merge.asked_of(files, 1)["sound"]]
+        self.assertEqual(differ[:3], [], f"merge.py answers otherwise for {len(differ)}")
+        mixed = [files[0] for files in moved]
+        self.assertTrue(brief.asks_for_sound(mixed) == merge.asked_of(mixed, len(mixed))["sound"], "their order or number")
+        for count in (len(mixed), len(mixed) + 1):
+            self.assertEqual(len(brief.needs_sound(mixed, count)), len(merge.asked_of(mixed, count)["sound"]))
+
     def test_the_generated_files_of_the_sdk_are_those_there_are(self):
         root = Path(__file__).resolve().parents[2]
         there = {
@@ -719,13 +768,14 @@ class Answer(Asked):
         self.hub[f"{AT}/issues/7"] |= {"body": "Closes #5, closes #6, closes #8, closes #9", "title": "t" * 256}
         self.comments(verdict("VERDICT: BLOCK\n" + long), verdict("TEST VERDICT: BLOCK\n" + long))
         self.hub[f"{AT}/pulls/7/comments"] = [remark(1, long), remark(2, long, "eve")]
-        self.hub[f"{AT}/pulls/7/files"] = files = changed(*[f"{'d' * 80}/{n}.rs" for n in range(250)])
+        self.hub[f"{AT}/pulls/7/files"] = files = changed(*[f"xtask/{'d' * 250}/{n}.rs" for n in range(250)])
         self.add_pull(10, files=files)
         self.runs["check_runs"] = [run(f"check {n}", "failure") for n in range(90)]
         with mock.patch.object(sys, "argv", ["/tmp/" + "x" * 60 + "/brief.py"]):
             got = self.ask(7)
         self.assertLess(len(got), 6000)
         self.assertGreater(len(got), 4000)
+        self.assertIn("d› and 249 more)\n", got)
         for key in ("done", "review", "qa", "findings", "others", "checks", "overlap", "files"):
             self.assertRegex(got, rf"\[cut: \d+ characters in all\. .*/brief\.py 7 --only {key}`\]")
         self.assertIn("| the end\n", self.part("review"))

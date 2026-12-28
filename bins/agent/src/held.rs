@@ -50,7 +50,7 @@ impl Agent {
     /// way is finished first.
     pub fn run_until(&self, stop: &AtomicBool) -> Result<(), LoopDied> {
         let jobs = || self.run_jobs_until(stop);
-        let crons = || every_second(stop, || drop(self.run_crons()));
+        let crons = || every_second(stop, || self.beside.hold(self.run_crons()));
         let house = || every_second(stop, || self.keep_house());
         let previews = || {
             every_second(stop, || {
@@ -137,7 +137,7 @@ impl Agent {
             let asked = Instant::now();
             match self.deliver_jobs(Some(MAX_HOLD_SECONDS)) {
                 Ok(started) if started.is_empty() && asked.elapsed() < EVERY => pause(EVERY, stop),
-                Ok(_) => {}
+                Ok(started) => self.beside.hold(started),
                 Err(error) => {
                     // Of an answer that holds what the app queued.
                     tracing::warn!(reason = %error.message, "background jobs were not claimed, trying again");

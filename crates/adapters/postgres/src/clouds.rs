@@ -9,6 +9,8 @@ use weft_ports::{CloudStore, CloudStoreError, Disconnected, LimitSet, Reserved};
 use crate::server_cap::one_more;
 use crate::{PgStores, clouds_told, corrupt, millis, readable, timestamp};
 
+#[path = "clouds_connected.rs"]
+mod connected;
 #[path = "clouds_of_teams.rs"]
 mod of_teams;
 
@@ -132,34 +134,15 @@ fn limit(max: u32) -> i32 {
 
 impl CloudStore for PgStores {
     async fn connect(&self, account: CloudAccount) -> Result<LimitSet, CloudStoreError> {
-        let mut tx = locked(self).await?;
-        let running = kept(&mut tx, &account.team, account.kind).await?;
-        if running > account.max_servers {
-            tx.rollback().await.map_err(unavailable)?;
-            return Ok(LimitSet::BelowServers(running));
-        }
-        let (cents, currency) = price_columns(account.price.as_ref());
-        sqlx::query(
-            "INSERT INTO team_cloud_accounts (team, provider, region, max_servers, sealed_token, created_at, \
-             scaling, price_cents, price_currency, size) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT \
-             (team, provider) DO UPDATE SET region = $3, max_servers = $4, sealed_token = $5, created_at = $6, \
-             scaling = $7, price_cents = $8, price_currency = $9, size = $10",
-        )
-        .bind(account.team.as_str())
-        .bind(account.kind.as_str())
-        .bind(&account.region)
-        .bind(limit(account.max_servers))
-        .bind(&account.sealed_token)
-        .bind(millis(account.created_at))
-        .bind(account.scaling.as_str())
-        .bind(cents)
-        .bind(currency)
-        .bind(account.size.as_deref())
-        .execute(&mut *tx)
-        .await
-        .map_err(unavailable)?;
-        tx.commit().await.map_err(unavailable)?;
-        Ok(LimitSet::Set)
+        connected::connect(self, account, None).await
+    }
+
+    async fn connect_checked(
+        &self,
+        account: CloudAccount,
+        checked: &[ServerId],
+    ) -> Result<LimitSet, CloudStoreError> {
+        connected::connect(self, account, Some(checked)).await
     }
 
     async fn accounts(&self, team_id: &TeamId) -> Result<Vec<CloudAccount>, CloudStoreError> {
@@ -216,20 +199,23 @@ impl CloudStore for PgStores {
 
     async fn reserve(
         &self,
+        read: &CloudAccount,
         server: CloudServer,
         cap: Option<ServerCap>,
     ) -> Result<Reserved, CloudStoreError> {
         let mut tx = locked(self).await?;
-        let max: Option<(i32,)> =
-            sqlx::query_as("SELECT max_servers FROM team_cloud_accounts WHERE team = $1 AND provider = $2")
-                .bind(server.team.as_str())
-                .bind(server.kind.as_str())
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(unavailable)?;
+        let max: Option<(i32,)> = sqlx::query_as(
+            "SELECT max_servers FROM team_cloud_accounts WHERE team = $1 AND provider = $2 AND sealed_token = $3",
+        )
+        .bind(server.team.as_str())
+        .bind(server.kind.as_str())
+        .bind(&read.sealed_token)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(unavailable)?;
         let Some((max,)) = max else {
             tx.rollback().await.map_err(unavailable)?;
-            return Ok(Reserved::AtLimit);
+            return Ok(Reserved::Replaced);
         };
         if i64::from(kept(&mut tx, &server.team, server.kind).await?) >= i64::from(max) {
             tx.rollback().await.map_err(unavailable)?;

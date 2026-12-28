@@ -39,15 +39,35 @@ fn kept(servers: &BTreeMap<ServerId, CloudServer>, team: &TeamId, kind: CloudKin
     u32::try_from(count).unwrap_or(u32::MAX)
 }
 
-impl CloudStore for MemoryClouds {
-    async fn connect(&self, account: CloudAccount) -> Result<LimitSet, CloudStoreError> {
+impl MemoryClouds {
+    /// Keeps `account`, where it was `checked` against each server its team keeps there, or against none on purpose.
+    fn connected(&self, account: CloudAccount, checked: Option<&[ServerId]>) -> LimitSet {
         let mut accounts = lock(&self.accounts);
-        let running = kept(&lock(&self.servers), &account.team, account.kind);
+        let servers = lock(&self.servers);
+        let mut there = servers.values().filter(|s| s.team == account.team && s.kind == account.kind);
+        if checked.is_some_and(|checked| there.any(|server| !checked.contains(&server.id))) {
+            return LimitSet::ServerSince;
+        }
+        let running = kept(&servers, &account.team, account.kind);
         if running > account.max_servers {
-            return Ok(LimitSet::BelowServers(running));
+            return LimitSet::BelowServers(running);
         }
         accounts.insert((account.team.clone(), account.kind), account);
-        Ok(LimitSet::Set)
+        LimitSet::Set
+    }
+}
+
+impl CloudStore for MemoryClouds {
+    async fn connect(&self, account: CloudAccount) -> Result<LimitSet, CloudStoreError> {
+        Ok(self.connected(account, None))
+    }
+
+    async fn connect_checked(
+        &self,
+        account: CloudAccount,
+        checked: &[ServerId],
+    ) -> Result<LimitSet, CloudStoreError> {
+        Ok(self.connected(account, Some(checked)))
     }
 
     async fn accounts(&self, team: &TeamId) -> Result<Vec<CloudAccount>, CloudStoreError> {
@@ -75,12 +95,14 @@ impl CloudStore for MemoryClouds {
     /// here, where Postgres counts all of them in one step.
     async fn reserve(
         &self,
+        read: &CloudAccount,
         server: CloudServer,
         cap: Option<ServerCap>,
     ) -> Result<Reserved, CloudStoreError> {
         let accounts = lock(&self.accounts);
-        let Some(account) = accounts.get(&(server.team.clone(), server.kind)) else {
-            return Ok(Reserved::AtLimit);
+        let account = accounts.get(&(server.team.clone(), server.kind));
+        let Some(account) = account.filter(|account| account.sealed_token == read.sealed_token) else {
+            return Ok(Reserved::Replaced);
         };
         let mut servers = lock(&self.servers);
         if kept(&servers, &server.team, server.kind) >= account.max_servers {

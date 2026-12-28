@@ -17,6 +17,10 @@ pub enum WebhookUrlError {
          quote, backtick or angle bracket (write a space as %20)"
     )]
     Unsendable(String),
+    #[error("`{0}` cannot be sent to: its port is a number from 1 to 65535, or left out for 443")]
+    Port(String),
+    #[error("`{0}` holds a space or a character that cannot be seen: take it out")]
+    Unseen(String),
 }
 
 /// The most a path, and a query, may hold: what a receiver's own address has, with room for a token in either.
@@ -40,9 +44,15 @@ pub struct WebhookUrl {
 impl WebhookUrl {
     /// An address as a person names it, held to all that one has to be.
     pub fn parse(text: &str) -> Result<Self, WebhookUrlError> {
+        if unseen_before_the_path(text) {
+            return Err(WebhookUrlError::Unseen(said(text)));
+        }
         let url = Self::kept(text)?;
-        if url.host.parse::<IpAddr>().is_ok_and(|ip| !is_public(ip)) {
+        if is_localhost(&url.host) || url.host.parse::<IpAddr>().is_ok_and(|ip| !is_public(ip)) {
             return Err(WebhookUrlError::Refused(said(text)));
+        }
+        if url.port == Some(0) {
+            return Err(WebhookUrlError::Port(said(text)));
         }
         let sendable = |part: &str, but: char| {
             part.len() <= LONGEST && !part.contains(but) && !part.chars().any(never_in_a_request)
@@ -74,6 +84,7 @@ impl WebhookUrl {
         if !named || (host.parse::<IpAddr>().is_err() && !host_ok(&host)) {
             return Err(refused());
         }
+        let port = port.map(str::parse).transpose().map_err(|_| WebhookUrlError::Port(said(text)))?;
         let (path, query) = match tail.split_once('?') {
             Some((path, query)) => (path, Some(query.to_owned())),
             None => (tail, None),
@@ -103,7 +114,24 @@ impl fmt::Display for WebhookUrl {
 /// Characters no HTTP request's address may hold, beside a backtick in its path and a double quote in its query: an
 /// address with one could be kept, and never sent to.
 fn never_in_a_request(c: char) -> bool {
-    c.is_ascii_control() || matches!(c, ' ' | '<' | '>')
+    unseen(c) || matches!(c, '<' | '>')
+}
+
+/// A space or a control character, those outside ASCII too: U+00A0 comes with text pasted from a page.
+fn unseen(c: char) -> bool {
+    c.is_whitespace() || c.is_control()
+}
+
+/// Whether one stands in the scheme, the host or the port. Before an `@` it is a password's, which is refused as that.
+fn unseen_before_the_path(text: &str) -> bool {
+    let (scheme, rest) = text.split_once("://").unwrap_or(("", text));
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or(rest);
+    !authority.contains('@') && scheme.chars().chain(authority.chars()).any(unseen)
+}
+
+/// The name that is always the machine itself, and every name under it (RFC 6761). `host` is in lower case.
+fn is_localhost(host: &str) -> bool {
+    host == "localhost" || host.ends_with(".localhost")
 }
 
 /// `text` as its refusal says it: without what stands before an `@`, a username and password, and cut short.
@@ -115,19 +143,18 @@ fn said(text: &str) -> String {
     shown.chars().take(MOST_SAID).flat_map(char::escape_debug).collect()
 }
 
-/// Host and optional port from an authority. Bracketed IPv6 (`[addr]` or `[addr]:port`) is explicit.
-fn authority_host_port(authority: &str) -> Option<(&str, Option<u16>)> {
+/// Host and optional port from an authority, the port as it was written. Bracketed IPv6 (`[addr]` or `[addr]:port`) is
+/// explicit.
+fn authority_host_port(authority: &str) -> Option<(&str, Option<&str>)> {
     if let Some(rest) = authority.strip_prefix('[') {
         let end = rest.find(']')?;
         let host = &rest[..end];
         let after = &rest[end + 1..];
-        let port = if after.is_empty() { None } else { Some(after.strip_prefix(':')?.parse().ok()?) };
+        let port = if after.is_empty() { None } else { Some(after.strip_prefix(':')?) };
         return Some((host, port));
     }
     match authority.rsplit_once(':') {
-        Some((host, port)) if !host.is_empty() && !host.contains(']') => {
-            Some((host, Some(port.parse().ok()?)))
-        }
+        Some((host, port)) if !host.is_empty() && !host.contains(']') => Some((host, Some(port))),
         _ => Some((authority, None)),
     }
 }
@@ -182,6 +209,46 @@ mod tests {
         }
     }
 
+    /// Each was taken, and every event then failed for a day: `localhost` is always the machine itself (RFC 6761), and
+    /// nothing listens on port 0.
+    #[test]
+    fn refuses_what_can_never_be_reached_and_says_why() {
+        const LOCAL: &str = "and not a private or local address";
+        const PORT: &str = "its port is a number from 1 to 65535, or left out for 443";
+        const UNSEEN: &str = "holds a space or a character that cannot be seen: take it out";
+        for (text, why) in [
+            ("https://localhost/hook", LOCAL),
+            ("https://LOCALHOST:8443/hook", LOCAL),
+            ("https://app.localhost/hook", LOCAL),
+            ("https://hooks.example.com:0/hook", PORT),
+            ("https://1.1.1.1:0/hook", PORT),
+            ("https://[2606:4700:4700::1111]:0/hook", PORT),
+            ("https://hooks.example.com:99999/hook", PORT),
+            ("https://[2606:4700:4700::1111]:99999/hook", PORT),
+            ("https://hooks example.com/hook", UNSEEN),
+            (" https://hooks.example.com/hook", UNSEEN),
+            ("\u{a0}https://hooks.example.com/hook", UNSEEN),
+            ("https://hooks.example.com\n", UNSEEN),
+            ("https://hooks.example.com:443\u{2028}/hook", UNSEEN),
+            ("https://hooks\u{85}.example.com?a=b", UNSEEN),
+            ("https://hooks.example.com/a\u{85}b", "no space"),
+            ("https://hooks.example.com/a\u{a0}b", "no space"),
+            ("https://hooks.example.com/a?b=\u{2028}", "no space"),
+        ] {
+            let refused = WebhookUrl::parse(text).unwrap_err().to_string();
+            assert!(refused.contains(why), "{text:?}: {refused}");
+        }
+        for taken in [
+            "https://mylocalhost.example.com/hook",
+            "https://localhost.example.com/hook",
+            "https://hooks.example.com:65535/hook",
+            "https://hooks.example.com/caf\u{e9}?a=\u{e5}",
+        ] {
+            assert_eq!(WebhookUrl::parse(taken).unwrap().to_url(), taken);
+        }
+        assert!(WebhookUrl::parse("https://hooks.example.com/hook# a note").is_ok(), "it is left out");
+    }
+
     /// A query had no limit, so one address could be as long as a request's whole body, kept and read again with every
     /// delivery.
     #[test]
@@ -209,8 +276,14 @@ mod tests {
     #[test]
     fn reads_an_address_as_it_was_kept_and_nothing_that_never_was() {
         let long = format!("https://hooks.example.com/x?{}", "a".repeat(LONGEST + 1));
-        for text in [long.as_str(), "https://hooks.example.com/a b?c=\"<d>", "https://192.168.1.1:8443/hook"]
-        {
+        for text in [
+            long.as_str(),
+            "https://hooks.example.com/a b?c=\"<d>",
+            "https://192.168.1.1:8443/hook",
+            "https://localhost/hook",
+            "https://hooks.example.com:0/hook",
+            "https://hooks.example.com/a\u{85}b?c=\u{a0}\u{2028}",
+        ] {
             assert!(WebhookUrl::parse(text).is_err(), "{text}");
             assert_eq!(WebhookUrl::kept(text).unwrap().to_url(), text);
         }
@@ -227,6 +300,15 @@ mod tests {
             WebhookUrl::parse("https://shop:hunter2@hooks.example.com/weft").unwrap_err().to_string();
         assert!(refused.contains("hooks.example.com/weft") && !refused.contains("hunter2"), "{refused}");
         assert!(!refused.contains("shop:"), "{refused}");
+        for rest in
+            ["localhost/x", "hooks.example.com:0/x", "hooks.example.com:99999/x", "hooks example.com/x"]
+        {
+            for secret in ["hunter2", "hun ter2", "hun/ter2", "hun/t\u{a0}er2", "0/hunter2"] {
+                let refused =
+                    WebhookUrl::parse(&format!("https://shop:{secret}@{rest}")).unwrap_err().to_string();
+                assert!(!["shop", "hun", "er2"].iter().any(|part| refused.contains(part)), "{refused}");
+            }
+        }
         let long =
             WebhookUrl::parse(&format!("http://hooks.example.com/{}", "a".repeat(100_000))).unwrap_err();
         assert!(long.to_string().len() < 500);

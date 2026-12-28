@@ -22,6 +22,7 @@ pub mod certificate_authority;
 pub mod challenge_store;
 pub mod change_feed;
 pub mod cloud_store;
+mod cloud_store_replaced;
 pub mod compute_provider;
 pub mod config_source;
 pub mod control_plane_log;
@@ -112,6 +113,7 @@ pub mod uptime_probe;
 pub mod uptime_store;
 pub mod url_reputation;
 pub mod webhook_store;
+pub mod webhook_store_kept;
 pub mod webhook_store_left_out;
 pub mod webhook_store_missing;
 

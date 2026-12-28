@@ -54,7 +54,13 @@ pub(super) fn run(world: &mut Weft) {
 pub(super) fn running(world: &Weft, agent: Arc<weft_agent::Agent>, data: &ServerData) -> Running {
     let stop = Arc::new(AtomicBool::new(false));
     let running = Arc::clone(&stop);
-    let thread = std::thread::spawn(move || agent.run_until(&running));
+    let thread = std::thread::spawn(move || {
+        let (beside, ran) = (agent.threads_beside(), agent.run_until(&running));
+        drop(agent);
+        // What its loops started writes into its folder too: a loop stopped late may have started it since.
+        super::server_data::ended(beside.under_way());
+        ran
+    });
     let changes = world.control_plane.as_ref().expect("the control plane is not running").changes.clone();
     let (folder, writes) = (data.path().to_owned(), data.writes());
     Running { stop, changes, thread: Some(thread), folder, writes, claims: Claims::default() }

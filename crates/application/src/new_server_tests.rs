@@ -107,7 +107,7 @@ fn next_server(
     let clouds = Clouds { team: &team, store: &store, sealer: &sealer, ids: &ids, clock: &clock };
     let kept = MemoryServers::default();
     for (n, (kind, scaling, memory_mb)) in accounts.iter().enumerate() {
-        block_on(clouds.connect(&cloud, *kind, "fra1", "3", TOKEN)).unwrap();
+        let account = block_on(clouds.connect(&cloud, *kind, "fra1", "3", TOKEN)).unwrap();
         block_on(clouds.set_scaling(*kind, *scaling)).unwrap();
         if memory_mb.is_some() {
             let made = CloudServer {
@@ -120,7 +120,7 @@ fn next_server(
                 size: Some(kind.size().to_owned()),
                 price: None,
             };
-            block_on(store.reserve(made, None)).unwrap();
+            block_on(store.reserve(&account, made, None)).unwrap();
             let report = AgentReport::new("0.5.0", *memory_mb);
             block_on(kept.seen(&id(n), &team, &report, Timestamp::from_millis(5))).unwrap();
         }

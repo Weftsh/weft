@@ -169,6 +169,9 @@ fn a_new_one_waits_behind_one_new_one_of_another_kind_however_many_there_are() {
         let asks = async |places: &Places, name: &'static str| {
             let one = async {
                 who(&stores).await;
+                // All six are one task, and the answer may be there at once. The others are polled before this one ends:
+                // only then is the one that has its turn at the door by now in line, before this place is free again.
+                tokio::task::yield_now().await;
                 answered.lock().unwrap().push(name);
             };
             in_places(places, one).await;
