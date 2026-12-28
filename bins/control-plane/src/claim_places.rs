@@ -1,7 +1,8 @@
 //! How many of the database's connections agents' claims may have at once, for work and for deliveries together
 //! (decision 1412, `specs/tla/ClaimPlaces.tla`). A hundred servers ask for work all day, and each claim asks the database
 //! some ten things: with every connection theirs to take, whoever opened a page waited in one line with them. A claim
-//! past the share waits in memory, in the order they asked. **What a claim waits for that is not the database** it waits
+//! past the share waits in memory, in the order they asked, but for one whose team changed meanwhile (decision 1532).
+//! **What a claim waits for that is not the database** it waits
 //! for in `without_a_place`: a change, its team's lock, GitHub, a bucket, and the rest of its own body.
 //!
 //! What else a server repeats is in the same share (decision 1416), and takes one of the loops' two places where that is
@@ -19,7 +20,8 @@ use axum::middleware::Next;
 use axum::response::Response;
 use hyper::body::{Frame, SizeHint};
 use tokio::sync::Semaphore;
-use weft_adapter_postgres::{Places, Shares, in_places, let_go};
+use weft_adapter_postgres::{Places, Shares, go_first_once, in_places, let_go};
+use weft_domain::TeamId;
 
 use crate::loop_places::Places as OfLoops;
 use crate::state::{AppState, Stores};
@@ -87,6 +89,15 @@ pub(crate) async fn in_their_share<S: Stores>(
         _ => return next.run(request).await,
     };
     in_places(places, next.run(request.map(|body| Body::new(Arriving(body))))).await
+}
+
+/// Has the call to `path`, whose key says that it is `team`'s, go before the claims of teams where nothing changed, once
+/// something of its own does while it waits for its first place. Only a claim: no report is waited for by whoever made
+/// the change.
+pub(crate) fn goes_first_with_news<S: Stores>(state: &AppState<S>, path: &str, team: &TeamId) {
+    if CLAIMS.contains(&path) {
+        go_first_once(state.changes.any_since_now(team));
+    }
 }
 
 /// The body of a call in the share. Where its next part is not here yet the call has no place while it waits: a server may
