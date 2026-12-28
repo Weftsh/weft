@@ -111,23 +111,34 @@ pub(crate) fn split_rust_statements(text: &str) -> Vec<(usize, String)> {
 /// Comments first: a quote in one is no string (`strip_comments_preserving_newlines`).
 pub(crate) fn blank_literals(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
+    let mut done = 0;
+    for (at, literal) in literals_of(text) {
+        out.push_str(text.get(done..at).unwrap_or(""));
+        out.extend(literal.chars().filter(|c| *c == '\n'));
+        done = at + literal.len();
+    }
+    out.push_str(text.get(done..).unwrap_or(""));
+    out
+}
+
+/// Each string, char literal and lifetime of `text` as it is written, its quotes too, and where it starts. Comments
+/// first, as for `blank_literals`.
+pub(crate) fn literals_of(text: &str) -> Vec<(usize, &str)> {
+    let mut literals = Vec::new();
     let mut i = 0usize;
     while i < text.len() {
-        let plain = plain(text, i);
-        out.push_str(plain);
-        i += plain.len();
+        i += plain(text, i).len();
         let before = i;
         if skip_char_or_lifetime(text, &mut i)
             || skip_raw_string(text, &mut i)
             || skip_normal_string(text, &mut i)
         {
-            out.extend(text.get(before..i).unwrap_or("").chars().filter(|c| *c == '\n'));
+            literals.push((before, text.get(before..i).unwrap_or("")));
             continue;
         }
         i = next_boundary(text, i);
-        out.push_str(text.get(before..i).unwrap_or(""));
     }
-    out
+    literals
 }
 
 /// What of `text` from `i` on comes before the next character that may open a literal or a comment. Asking at each one
