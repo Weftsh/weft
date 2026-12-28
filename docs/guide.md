@@ -221,7 +221,8 @@ one app moves from the first to the second, as a drain's apps do, to a server la
 minutes after that at the soonest, once it runs there. An app moves for this once a day at most, and one whose move was
 cancelled is left alone as long. A production that a custom domain reaches by its server's address stays, and so does an
 app deployed from a folder while your team's bucket does not hold its build, since no other server can get its build: neither moves off a
-busy server either, and the next app goes in its place. With the account at its limit, one server nearly empty and nothing that can
+busy server either, and the next app goes in its place. An app whose next deploy
+waits for more memory than its server has left stays too: moved, that deploy would go live with less than you set (decision 1846). With the account at its limit, one server nearly empty and nothing that can
 move there, `weft clouds list`, the Servers page and the activity log's line that it holds say why, and what would help
 (decision 0254): a label to add, a server to drain (named only where your other servers can take everything on it),
 autoscaling to turn on. Agents say how many processors they have (`WEFT_CPUS` on the agent says otherwise). `weft activity` says what it did and why, with the
@@ -230,7 +231,8 @@ you). In either, a server whose agent never calls in is not removed for you: `we
 billed, and how to remove it. When the load is low, a server Weft made is drained and then destroyed: its apps move to your other servers
 first, one at a time (decision 0071). A server that runs an app deployed from a folder while your team's bucket does not hold its build, or a
 production that a custom domain reaches by that server's address, which only you can point elsewhere, is kept, and
-another one goes if it can. So is one with an app that fits nowhere else, and `weft activity` says so. `weft servers drain <server>` moves a server's apps off by hand (`weft servers
+another one goes if it can. So is one with an app that fits nowhere else, and `weft activity` says so, and one with an app whose next
+deploy waits for memory. `weft servers drain <server>` moves a server's apps off by hand (`weft servers
 undrain` stops it, letting the move under way finish). It is refused, and moves nothing, while an app on the server was
 deployed from a folder and your team's bucket does not hold its build: connect one with `weft storage connect`, to
 which a build made before goes on its own within minutes, or deploy the app from its repository. And `weft servers destroy` refuses a server that still runs any. With edge mode on, one that visitors still reach by the

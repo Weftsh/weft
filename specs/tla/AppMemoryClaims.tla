@@ -30,6 +30,11 @@ SettingApplies ==
     [][/\ \A d \in Deploys : (state[d] = "waits" /\ state'[d] = "builds" /\ ~Moving /\ d >= by) => given'[d] = wanted
        /\ (~Moving /\ move'.memory) => move'.figure = wanted]_vars
 
+\* No move that the autoscaler books hands a deploy that waited for memory then the figure the app has: once it is handed
+\* out, it has the one the setting says.
+KeepsWaiting ==
+    [][\A d \in Deploys : (state[d] = "waits" /\ state'[d] = "builds" /\ d = move.over) => given'[d] = wanted]_vars
+
 \* A server is passed over only for the deploy whose move for memory it cancelled: any newer one may try it again.
 RefusesOneDeploy ==
     [][IF made' # made

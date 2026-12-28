@@ -89,7 +89,7 @@ impl World {
 
     /// `project`'s minutes on `server` over the last quarter hour: `percent` of 2 processors each minute, and asked
     /// 600 times a minute within 20 ms.
-    fn used(&self, project: &ProjectId, server: &str, percent: u64) {
+    pub(super) fn used(&self, project: &ProjectId, server: &str, percent: u64) {
         let now = self.clock.now().as_millis();
         let last = now - now % MINUTE_MS - MINUTE_MS;
         let rows = (0..15)

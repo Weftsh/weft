@@ -53,6 +53,7 @@ enum Reason {
     NoPreviews,
     NoApps,
     Folder,
+    Memory,
     Moved,
     Processors,
     Size,
@@ -106,6 +107,7 @@ impl Reason {
             KeptBy::Size => Self::Size,
             KeptBy::AtWork => Self::AtWork,
             KeptBy::PassedOver(PassedOver::Folder) => Self::Folder,
+            KeptBy::PassedOver(PassedOver::WaitsForMemory) => Self::Memory,
             KeptBy::PassedOver(PassedOver::Cancelled) => Self::Cancelled,
             KeptBy::PassedOver(PassedOver::Moved) | KeptBy::Moving => Self::Moved,
         })
@@ -140,6 +142,16 @@ impl Reason {
                 "{name} were deployed from a folder, so only {from} has their build. Deploy them from their \
                  repository, and they can move."
             ),
+            Self::Memory if app.environment == EnvTarget::Production => {
+                format!(
+                    "{name} stays on {from}, because its next deploy waits for more memory than {from} has for it."
+                )
+            }
+            Self::Memory => {
+                format!(
+                    "{name} stay on {from}, because their next deploy waits for more memory than {from} has for them."
+                )
+            }
             Self::Moved => {
                 "The apps that could go moved in the last 24 hours. Weft moves an app to even servers \
                             out once a day at most."

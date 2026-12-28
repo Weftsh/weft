@@ -100,6 +100,7 @@ fn pool(ids: &[&str]) -> Pool {
         max_servers: 5,
         spreads: Vec::new(),
         under_way: Vec::new(),
+        wait_for_memory: BTreeSet::new(),
     }
 }
 

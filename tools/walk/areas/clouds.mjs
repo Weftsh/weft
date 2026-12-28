@@ -5,10 +5,11 @@
 // Covers: bins/control-plane/src/{cloud,autoscaler} bins/cli/src/clouds
 // Covers: web/dashboard/src/{clouds,cloud-words,connect-cloud,size-picker,size-words} web/sdk/src/clouds.ts
 // Covers: crates/adapters/cloud crates/adapters/postgres/src/clouds tools/e2e/cloud.mjs
-import { area, ask, check, CP, done, equal, includes, lacks, notHere, quietly, step, until, weft, write } from "../lib.mjs";
+import fs from "node:fs";
+import { area, ask, check, CP, done, equal, includes, lacks, notHere, quietly, run, SCRATCH, sleep, step, TREE, until, weft, write } from "../lib.mjs";
 import { close, person, settled, shot, sideways, signIn, words } from "../browser.mjs";
 import { reveal } from "../forms.mjs";
-import { newcomer } from "../team.mjs";
+import { installKey, newcomer } from "../team.mjs";
 
 area("clouds", "Servers made in the team's own cloud account", { told: true });
 const TOKEN = { HCLOUD_TOKEN: "walk-hetzner-token" };
@@ -147,5 +148,51 @@ await step("connected again with a token that sees none of the servers Weft made
   await vic.weft("servers list", { code: 0 });
   await vic.weft("clouds list", { code: 0 });
 }, { guarded: true });
+await step("an app whose deploy waits for more memory than its server has is not moved to even two servers out, and is once the deploy fits", async () => {
+  // Servers that a script speaks for: what is tried is where the autoscaler has an app go, and none of them has to run it.
+  const zoe = await newcomer("cl-zoe");
+  const as = (id) => `${SCRATCH}/as-${id}`;
+  const says = async (id, at, body) => {
+    fs.writeFileSync(`${as(id)}/body`, JSON.stringify({ server: id, ...body }));
+    const { out, all } = await quietly(() => run("node", [`${TREE}/tools/e2e/as-server.mjs`, as(id), "POST", `/v1/agent/${at}`, `${as(id)}/body`], { env: { WEFT_API_URL: CP } }));
+    check(out.startsWith("200\n"), `${at}, as ${id}: ${all}`);
+    return JSON.parse(out.slice(4) || "null");
+  };
+  const claims = (id) => says(id, "claim", { version: "0.1.0", memory_mb: 1024, cpus: 2, takes_memory: true });
+  const joins = async (address) => {
+    const said = (await zoe.weft(["--json", "servers", "connect", address, "--user", "deploy", "--port", "2222", "--keep-key"], { code: 0 })).json();
+    const id = said.id ?? said.server.id;
+    const { key } = await installKey(zoe, id);
+    fs.mkdirSync(as(id), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(`${as(id)}/key`, key, { mode: 0o600 });
+    await claims(id);
+    return id;
+  };
+  const psql = (sql) => quietly(() => run("psql", ["-qAt", "postgres://weft@127.0.0.1:13432/postgres", "-c", sql], { code: 0 })).then((ran) => ran.out.trim());
+  // No command sets an app's memory yet (#380).
+  const set = (name, mb) => psql(`UPDATE projects SET memory_production_mb = ${mb} WHERE name = '${name}'`);
+  const full = await joins("127.0.0.48");
+  for (const name of ["zo-one", "zo-two"]) {
+    await zoe.weft(["projects", "create", name, "--repo", "acme/shop"], { code: 0 });
+    await zoe.weft(["deploy", name], { code: 0 });
+    const { job } = await claims(full);
+    check(job, `${full} is given no build of ${name}`);
+    await says(full, `jobs/${job.id}/report`, { succeeded: true, commit: "c0ffee".padEnd(40, "0") });
+    // More than any server has, one that Weft would make too.
+    await set(name, 20_000);
+    await zoe.weft(["deploy", name], { code: 0 });
+  }
+  const empty = await joins("127.0.0.49");
+  await zoe.weft("clouds connect hetzner --region fsn1 --max-servers 1", { env: { HCLOUD_TOKEN: "walk-hetzner-zoe" }, code: 0 });
+  const both = async () => { for (const id of [full, empty]) equal((await claims(id)).job?.id ?? null, null, `what ${id} is given to build`); };
+  const log = async () => (await quietly(() => zoe.weft("activity", { code: 0 }))).out;
+  // The autoscaler looks every half minute.
+  for (const ends = Date.now() + 35_000; Date.now() < ends; await sleep(5_000)) await quietly(both);
+  lacks(await log(), "autoscaler: moving", "the activity log, while both deploys wait");
+  includes((await zoe.weft(["deployments", "list", "zo-one"], { code: 0 })).out, "zo-one needs 20000 MB", "what its deploy waits for");
+  await set("zo-one", 512);
+  // Its own server would be given the deploy, so only the empty one calls in: the other did a moment ago.
+  await until("the autoscaler to move it", async () => { await claims(empty); return (await log()).includes(`autoscaler: moving zo-one's production from ${full} to ${empty}`); }, { timeout: 50_000, every: 1000 });
+}, { timeout: 240_000 });
 await close();
 done();

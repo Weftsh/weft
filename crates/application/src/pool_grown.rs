@@ -2,6 +2,8 @@
 //! (`Moving::make_room`), and a look asks the rule again of each (`ShortOfMemory::new_server`) by the rows it has read
 //! itself, since that list may be half a minute old.
 
+use std::collections::BTreeSet;
+
 use weft_domain::memory_moves::{NewServer, ShortOfMemory};
 use weft_domain::{
     Arch, CloudServer, Connection, EnvTarget, Job, Move, MoveId, Need, Project, ServerId, ServerRecord,
@@ -9,7 +11,7 @@ use weft_domain::{
 };
 
 use crate::moving_for_memory::{StillShort, move_for_memory};
-use crate::placing::{WhereTo, app_of};
+use crate::placing::{App, WhereTo, app_of};
 use crate::whereabouts::Whereabouts;
 
 /// The apps a turn of the moves loop left short of memory.
@@ -46,6 +48,35 @@ pub(crate) struct Waits {
 /// `Undrain`.
 pub(crate) fn may_be_kept(record: &ServerRecord, made: &[CloudServer]) -> bool {
     record.standing == Standing::Draining && made.iter().any(|m| m.id == record.id)
+}
+
+/// The apps of `projects` whose next deploy would find too little memory on the server they run on (decision 1846), as the
+/// loop finds them: none on a server whose agent takes no figures.
+pub(crate) fn short_where_they_run(
+    projects: &[Project],
+    records: &[ServerRecord],
+    whereabouts: &Whereabouts,
+    now: Timestamp,
+) -> BTreeSet<App> {
+    let Whereabouts { placements, moving, spreads, .. } = whereabouts;
+    let apps = placements.iter().map(|placed| (placed.project.clone(), placed.environment));
+    let to = WhereTo::among(projects, records.to_vec(), placements.clone(), moving.clone(), spreads, now);
+    apps.filter(|app| to.no_room(app, now, None).is_some()).collect()
+}
+
+/// Those of them with a deploy among `jobs`, which waits for that memory.
+pub(crate) fn wait_for_memory(
+    (jobs, projects): (&[Job], &[Project]),
+    records: &[ServerRecord],
+    whereabouts: &Whereabouts,
+    now: Timestamp,
+) -> BTreeSet<App> {
+    let mut deployed: BTreeSet<App> = jobs.iter().filter(|job| job.kind.is_deploy()).map(app_of).collect();
+    if !deployed.is_empty() {
+        let short = short_where_they_run(projects, records, whereabouts, now);
+        deployed.retain(|app| short.contains(app));
+    }
+    deployed
 }
 
 impl Grown<'_> {

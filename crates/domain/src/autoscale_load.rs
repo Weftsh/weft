@@ -41,12 +41,12 @@ pub struct AppLoad {
     /// What it sets aside on the server.
     pub memory_mb: u64,
     /// Whether it may move: not a production a custom domain reaches by this server's address, nor an app with its only
-    /// build here (decision 0071).
+    /// build here (decision 0071), or with a deploy that waits for memory (decision 1846).
     pub movable: bool,
     /// The custom domain that reaches it by this server's address, where one does: the first by name.
     pub pinned_by: Option<String>,
-    /// It may not move to even servers out now, and why (decision 0246): but for `Folder`, that alone, so a busy server
-    /// may still give it up.
+    /// It may not move to even servers out now, and why (decision 0246): but for `Folder` and `WaitsForMemory`, that
+    /// alone, so a busy server may still give it up.
     pub passed_over: Option<PassedOver>,
     /// Whether it may spread to another server (decision 0178): only ever a production anyone may reach, whose build
     /// another server can get, not moving.
@@ -72,6 +72,9 @@ pub enum PassedOver {
     /// It has its only build where it runs (`only_build_here`): no server ever takes it, for this or anything else. Never
     /// one whose build the team's bucket may yet get: a person is told what to do about this one.
     Folder,
+    /// Its newest deploy waits for more memory than its server has for it (`Pool::wait_for_memory`): nothing but that
+    /// deploy's own move takes it.
+    WaitsForMemory,
 }
 
 impl AppLoad {

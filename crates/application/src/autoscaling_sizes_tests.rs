@@ -223,3 +223,6 @@ fn of_two_servers_it_drains_it_keeps_the_one_with_room_for_the_app() {
         assert_eq!(world.machines(), 2, "none is added");
     }
 }
+
+#[path = "autoscaling_waits_for_memory_tests.rs"]
+mod waits_for_memory;
