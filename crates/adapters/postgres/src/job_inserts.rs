@@ -1,4 +1,5 @@
-//! What puts a job in the queue, inside the transaction that says whether its project has room for it.
+//! What puts a job in the queue, inside the transaction that says whether its project has room for it, and the statements
+//! that read and write one there (`jobs.rs`).
 
 use sqlx::{Postgres, Transaction};
 use weft_domain::{Job, JobKind, ProjectId, RootDirectory};
@@ -28,6 +29,17 @@ pub(crate) const STANDS: &str = concat!(
 /// How much a project has asked for and not ended.
 pub(crate) const ASKED_FOR: &str = "SELECT count(*) FROM jobs WHERE project = $1 AND state IN ('queued', 'leased') \
      AND rebuild_folder IS NULL AND NOT ahead";
+
+/// A job by its id.
+pub(crate) const BY_ID: &str = concat!("SELECT ", crate::jobs::job_columns!(), " FROM jobs WHERE id = $1");
+
+/// The same, its row locked until the transaction that changes it ends.
+pub(crate) const LOCKED: &str =
+    concat!("SELECT ", crate::jobs::job_columns!(), " FROM jobs WHERE id = $1 FOR UPDATE");
+
+/// Writes a job's lease back.
+pub(crate) const WRITE: &str = "UPDATE jobs SET state = $2, holder = $3, lease_until = $4, reason = $5, attempts = $6, renewals = $7, \
+     untold_since = $8 WHERE id = $1";
 
 impl PgStores {
     /// Adds the job unless its work is there already, or a rebuild of the same folder is still queued or

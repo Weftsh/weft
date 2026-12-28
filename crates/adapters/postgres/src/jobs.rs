@@ -13,7 +13,7 @@ use weft_domain::{
 };
 use weft_ports::{JobQueue, JobQueueError};
 
-use crate::job_inserts::STANDS;
+use crate::job_inserts::{BY_ID, LOCKED, STANDS, WRITE};
 use crate::rows::Columns;
 use crate::{PgStores, corrupt, millis, readable, timestamp};
 
@@ -38,7 +38,7 @@ mod told;
 #[path = "jobs_unended.rs"]
 mod unended;
 
-pub(crate) use told::untold_before;
+pub(crate) use told::{TOLD, untold_before};
 
 /// The rebuild a row is, if it is one: the server it is for, the data folder that asked and the round it
 /// asked in (0 for one queued before rounds).
@@ -151,21 +151,18 @@ async fn write(tx: &mut Transaction<'_, Postgres>, job: &Job, now: Timestamp) ->
         JobState::Succeeded => ("succeeded", ended_by, None, None),
         JobState::Failed { reason } => ("failed", ended_by, None, Some(reason.clone())),
     };
-    sqlx::query(
-        "UPDATE jobs SET state = $2, holder = $3, lease_until = $4, reason = $5, attempts = $6, renewals = $7, \
-         untold_since = $8 WHERE id = $1",
-    )
-    .bind(job.id.as_str())
-    .bind(state)
-    .bind(holder.map(ServerId::as_str))
-    .bind(until)
-    .bind(reason)
-    .bind(number(job.lease.attempts))
-    .bind(number(job.lease.renewals))
-    .bind(untold.then(|| millis(now)))
-    .execute(&mut **tx)
-    .await
-    .map_err(unavailable)?;
+    sqlx::query(WRITE)
+        .bind(job.id.as_str())
+        .bind(state)
+        .bind(holder.map(ServerId::as_str))
+        .bind(until)
+        .bind(reason)
+        .bind(number(job.lease.attempts))
+        .bind(number(job.lease.renewals))
+        .bind(untold.then(|| millis(now)))
+        .execute(&mut **tx)
+        .await
+        .map_err(unavailable)?;
     Ok(())
 }
 
@@ -178,7 +175,7 @@ impl PgStores {
         change: impl FnOnce(&mut Job) -> Result<(), JobQueueError>,
     ) -> Result<Job, JobQueueError> {
         let mut tx = self.pool.begin().await.map_err(unavailable)?;
-        let row = sqlx::query(concat!("SELECT ", columns!(), " FROM jobs WHERE id = $1 FOR UPDATE"))
+        let row = sqlx::query(LOCKED)
             .bind(id.as_str())
             .fetch_optional(&mut *tx)
             .await
@@ -370,11 +367,8 @@ impl JobQueue for PgStores {
     }
 
     async fn get(&self, id: &JobId) -> Result<Option<Job>, JobQueueError> {
-        let row = sqlx::query(concat!("SELECT ", columns!(), " FROM jobs WHERE id = $1"))
-            .bind(id.as_str())
-            .fetch_optional(&self.pool)
-            .await
-            .map_err(unavailable)?;
+        let row =
+            sqlx::query(BY_ID).bind(id.as_str()).fetch_optional(&self.pool).await.map_err(unavailable)?;
         row.as_ref().map(read_job).transpose()
     }
 }
