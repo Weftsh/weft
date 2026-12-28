@@ -69,8 +69,8 @@ use crate::ServerStoreError;
 ///   So does a spread of the app on `to` that the store cannot read, whichever phase it is in.
 /// - `unread_on` says which of `servers` a row the store cannot read still holds: a booked or staged move that leaves or
 ///   takes it, a switched or started move that left it, or a spread on it. No list names such a row, so nobody else can
-///   find it. A move that has switched onto a server is not named for that one: the server it left forwards still, and
-///   the move ends with its app's failover (`fail_over`).
+///   find it. A move that has switched onto a server is not named for that one: the server it left lives, and may
+///   forward still for a control plane that reads the move. It ends with its app's failover (`fail_over`).
 /// - `end_unread` ends those rows of `server`, which has failed, and says how many: the moves cancelled, recording `why`,
 ///   their apps staying where they are placed, and the spreads gone. Only while its agent last called at `cutoff` or
 ///   before, judged in the same step, and never a row that reads, which ends with its own word (`TellsOfMoves`,

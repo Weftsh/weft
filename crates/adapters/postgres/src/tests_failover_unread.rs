@@ -234,7 +234,7 @@ fn a_started_move_off_a_failed_server_that_nobody_can_read_ends_and_its_app_stay
     run(ends_and_its_app_stays_on_the_target(SWITCHED[1]));
 }
 
-/// The server it left forwards its app's requests still (`MovesFailMC.must-fail-hasty.cfg`).
+/// The server it left may forward its app's requests still (`MovesFailMC.must-fail-hasty.cfg`).
 #[test]
 fn a_move_that_switched_onto_a_failed_server_and_nobody_can_read_ends_with_its_apps_failover_alone() {
     run(async {

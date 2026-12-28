@@ -24,7 +24,8 @@ fn refused<R: Clone, T, E>(rows: Vec<R>, read: impl Fn(R) -> Result<T, E>) -> Ve
 
 /// What nobody can read of the moves that hold room and leave or take one of `servers`, of those that have switched off
 /// one, and of the spreads on one: read in one statement, as every pass that finds a quiet server asks. One that has
-/// switched onto one is left out: the server it left forwards still, and it ends with its app's failover (`end_moves_of`).
+/// switched onto one is left out: the server it left lives, and forwards still for a control plane that reads the move, as
+/// one beside this one may during an upgrade. It ends with its app's failover (`end_moves_of`).
 async fn unread_by<'c>(
     on: impl sqlx::PgExecutor<'c>,
     servers: &[&str],
