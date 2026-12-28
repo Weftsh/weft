@@ -85,7 +85,11 @@ where it stood (`xtask/src/rule_pack_macros.rs`), and what a rule finds in there
 - **A new rule needs no branch for macros.** Its cases are read as they are written, so a case with the call inside a
   macro does not hold without one, and is not needed: `rule_pack_macros_tests.rs` holds the reading for all of them.
 - **Read**: the macros whose arguments are expressions (`assert!` and its kin, `format!`, `print!`, `write!`, `panic!`,
-  `vec!`, `dbg!`, `join!`, `try_join!`, `anyhow!`, `bail!` and `tracing`'s levels). **Not read**: `select!`, `json!`,
-  `matches!` and Weft's own, which take more than expressions. A rule about one of those still needs its branch.
+  `vec!`, `dbg!`, `join!`, `try_join!`, `anyhow!`, `bail!` and `tracing`'s levels), and what `matches!` looks at, without
+  its pattern. **Not read**: `select!`, `json!` and Weft's own, which take more than expressions. A rule about one of
+  those, or about a pattern or its `if`, still needs its branch.
+- **The rest of the file stays as it is**, for a rule that needs something elsewhere in it: `clock-begun-by-hand` asks
+  for `loop_places` anywhere in the file, and passed a `timeout` in `join!` while the functions without a macro were left
+  out to save time (the review of #1661). It saved none that could be measured.
 - **An `ast-grep-ignore` line does not work inside a macro**: the first reading finds nothing there and calls the line
   unused. What is meant is given a name with `let` before the macro, with the line before that.

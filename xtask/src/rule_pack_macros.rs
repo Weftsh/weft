@@ -5,15 +5,16 @@
 
 use std::collections::HashMap;
 use std::ops::Range;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde_json::Value;
 
 use crate::Result;
 use crate::team_sql::rust::code_only;
+use crate::temp_folder::TempFolder;
 
 /// The macros of the standard library and `futures` whose arguments are all expressions, by the last part of the name.
-/// `matches!`, `select!` and `json!` take what is no expression, so what stands in them is not read.
+/// `select!` and `json!` take what is no expression, so what stands in them is not read.
 const OF_EXPRESSIONS: [&str; 24] = [
     "assert",
     "assert_eq",
@@ -42,19 +43,20 @@ const OF_EXPRESSIONS: [&str; 24] = [
 ];
 /// `tracing`'s: expressions too, once `%` and `?` before a value and `target:` are gone.
 const TRACED: [&str; 5] = ["error", "warn", "info", "debug", "trace"];
+/// Takes an expression, then a pattern, which is no expression and is left out.
+const MATCHES: &str = "matches";
 
-/// A folder with the pack and the Rust files that have such a macro, each opened: gone when dropped.
+/// A folder with the pack and the Rust files that have such a macro, each opened.
 #[derive(Debug)]
 pub(super) struct Opened {
-    folder: PathBuf,
+    folder: TempFolder,
     /// Where in each file its macros' arguments are.
     given: HashMap<String, Vec<Range<usize>>>,
 }
 
 impl Opened {
     pub(super) fn of(root: &Path, files: &[String], pack: &str) -> Result<Self> {
-        let folder = std::env::temp_dir().join(format!("weft-macros-{}", std::process::id()));
-        let mut made = Self { folder, given: HashMap::new() };
+        let mut made = Self { folder: TempFolder::made("macros")?, given: HashMap::new() };
         for file in files {
             let inside = file.starts_with(pack);
             if !inside && !file.ends_with(".rs") {
@@ -78,8 +80,8 @@ impl Opened {
         &self.folder
     }
 
-    /// What `ast-grep scan --json=stream` printed here of what a macro is given, a line for each. The rest of a file was
-    /// read as it is, and here some of it is blank: a map looks as if nothing ever took from it.
+    /// What `ast-grep scan --json=stream` printed here of what a macro is given, a line for each. The rest of a file is
+    /// told by the first reading.
     pub(super) fn found(&self, stream: &str) -> Result<Vec<String>> {
         let mut found = Vec::new();
         for line in stream.lines().filter(|line| !line.trim().is_empty()) {
@@ -108,25 +110,18 @@ impl Opened {
     }
 }
 
-impl Drop for Opened {
-    fn drop(&mut self) {
-        // What is left in the temporary folder harms nothing.
-        let _ = std::fs::remove_dir_all(&self.folder);
-    }
-}
-
 /// `text` with the macros above written as calls, and where their arguments are. Nothing where none is given more than
-/// names and words. No letter moves, and a function without such a macro is blank: reading them all again took twice
-/// the time.
+/// names and words. No letter moves, and all but the macros stays: a rule may look for something in the rest of the file.
 fn opened(text: &str) -> Option<(String, Vec<Range<usize>>)> {
     let code = code_only(text);
     let bytes = code.as_bytes();
     let mut out = text.as_bytes().to_vec();
-    let mut given = Vec::new();
+    let (mut given, mut left_out) = (Vec::new(), 0..0);
     for (bang, _) in code.match_indices('!') {
         let name = name_before(&code, bang);
         let traced = TRACED.contains(&name);
-        if !traced && !OF_EXPRESSIONS.contains(&name) {
+        let known = traced || name == MATCHES || OF_EXPRESSIONS.contains(&name);
+        if !known || left_out.contains(&bang) {
             continue;
         }
         let after = code.get(bang + 1..).unwrap_or_default();
@@ -135,7 +130,14 @@ fn opened(text: &str) -> Option<(String, Vec<Range<usize>>)> {
         if bytes.get(open) == Some(&b'{') {
             continue;
         }
-        let Some((close, top)) = arguments(bytes, open) else { continue };
+        let Some((close, mut top)) = arguments(bytes, open) else { continue };
+        let mut end = close;
+        if name == MATCHES {
+            let Some(comma) = first_comma(bytes, &top) else { continue };
+            left_out = comma..close;
+            top.retain(|at| *at < comma);
+            end = comma;
+        }
         let mut put = |at: usize, letter: u8| {
             if let Some(there) = out.get_mut(at) {
                 *there = letter;
@@ -157,50 +159,19 @@ fn opened(text: &str) -> Option<(String, Vec<Range<usize>>)> {
                 (from..from + "target:".len()).for_each(|at| put(at, b' '));
             }
         }
+        if name == MATCHES {
+            (end..close).filter(|at| bytes.get(*at) != Some(&b'\n')).for_each(|at| put(at, b' '));
+        }
         put(bang, b' ');
         // Every place in no bracket of its own, but for the one that opens it: there is no other bracket.
-        if top.len() + 1 < close - open {
-            given.push(open..close);
+        if top.len() + 1 < end - open {
+            given.push(open..end);
         }
     }
     if given.is_empty() {
         return None;
     }
-    for body in bodies(&code) {
-        if !given.iter().any(|macros| body.contains(&macros.start)) {
-            let blank = out.get_mut(body).unwrap_or_default();
-            blank.iter_mut().filter(|letter| **letter != b'\n').for_each(|letter| *letter = b' ');
-        }
-    }
     Some((String::from_utf8(out).ok()?, given))
-}
-
-/// What stands between the braces of each function of `code` that is in no other.
-fn bodies(code: &str) -> Vec<Range<usize>> {
-    let bytes = code.as_bytes();
-    let (mut bodies, mut past) = (Vec::new(), 0);
-    for (at, _) in code.match_indices("fn ") {
-        if at < past || !name_before(code, at).is_empty() {
-            continue;
-        }
-        let mut depth = 0_usize;
-        for (at, letter) in bytes.iter().enumerate().skip(at) {
-            match letter {
-                b'(' | b'[' => depth += 1,
-                b')' | b']' => depth = depth.saturating_sub(1),
-                b';' if depth == 0 => break,
-                b'{' if depth == 0 => {
-                    if let Some((close, _)) = arguments(bytes, at) {
-                        bodies.push(at + 1..close);
-                        past = close;
-                    }
-                    break;
-                }
-                _ => {}
-            }
-        }
-    }
-    bodies
 }
 
 /// The word that ends where `at` stands.
@@ -228,6 +199,21 @@ fn arguments(code: &[u8], open: usize) -> Option<(usize, Vec<usize>)> {
         }
     }
     None
+}
+
+/// The first comma of `top`, the places in no bracket, that ends an argument: one in `collect::<Map<_, _>>` does not.
+fn first_comma(code: &[u8], top: &[usize]) -> Option<usize> {
+    let mut depth = 0_usize;
+    top.iter().copied().find(|at| {
+        let before = code.get(..*at).unwrap_or_default();
+        match code.get(*at) {
+            Some(b'<') if depth > 0 || before.ends_with(b"::") => depth += 1,
+            Some(b'>') if !before.ends_with(b"-") => depth = depth.saturating_sub(1),
+            Some(b',') => return depth == 0,
+            _ => {}
+        }
+        false
+    })
 }
 
 /// Whether `tracing`'s `%` or `?` stands at `at`, before a value: after `=`, a comma or the bracket, and not after one.

@@ -78,7 +78,6 @@ mod site_prose;
 mod specs;
 mod started_by_path;
 mod team_sql;
-#[cfg(test)]
 mod temp_folder;
 mod temp_folders;
 mod test_files;

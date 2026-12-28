@@ -62,27 +62,40 @@ fn what_takes_no_expressions_or_no_more_than_names_stays_as_it_is() {
 }
 
 #[test]
-fn a_function_with_no_such_macro_is_blank_and_every_line_stays_the_line() {
-    let text = "struct A { b: [u8; 2] }\nfn a(b: [u8; 2]) -> C {\n    d(); // é\n}\ntrait T { fn t(); }\n\
-                fn e() {\n    fn f() { g(); }\n    assert!(h());\n}\n";
+fn the_rest_of_the_file_stays_for_a_rule_that_looks_there() {
+    // The review of #1661: `clock-begun-by-hand` needs `loop_places` somewhere in the file, and passed this `timeout`
+    // while the functions without a macro were left out.
+    let text = "fn uses(&self) {\n    let of = &self.loop_places; // é\n}\n\
+                async fn joined() {\n    tokio::try_join!(tokio::time::timeout(LIMIT, one.read()), one.other());\n}\n";
     let (read, given) = opened(text).unwrap();
-    assert_eq!(read.len(), text.len());
-    let lines: Vec<&str> = read.lines().map(str::trim_end).collect();
+    assert_eq!(read, text.replace("try_join!", "try_join "));
     assert_eq!(
-        lines,
-        [
-            "struct A { b: [u8; 2] }",
-            "fn a(b: [u8; 2]) -> C {",
-            "",
-            "}",
-            "trait T { fn t(); }",
-            "fn e() {",
-            "    fn f() { g(); }",
-            "    assert (h());",
-            "}"
-        ]
+        given.iter().map(|at| &text[at.clone()]).collect::<Vec<_>>(),
+        ["(tokio::time::timeout(LIMIT, one.read()), one.other()"]
     );
-    assert_eq!(given.iter().map(|at| &text[at.clone()]).collect::<Vec<_>>(), ["(h()"]);
+}
+
+#[test]
+fn what_matches_looks_at_is_read_and_its_pattern_is_not() {
+    let same = |macros: &str, plain: &str| {
+        assert_eq!(calls(macros).as_deref(), Some(plain));
+        assert_eq!(macros.len(), plain.len(), "no letter moves");
+    };
+    // The review of #1661: passed here, and found in `assert_eq!`.
+    same(
+        "assert!(matches!(v.as_str().unwrap_or(\"error\"), \"x\"));",
+        "assert (matches (v.as_str().unwrap_or(\"error\")     ));",
+    );
+    same(
+        "matches!(\n    said(a, b),\n    Some(\"é\") if c == vec![d()]\n)",
+        "matches (\n    said(a, b) \n                                \n)",
+    );
+    // A comma between types ends no argument.
+    same(
+        "matches!(a.collect::<Map<_, fn() -> B, C>>().len(), 1)",
+        "matches (a.collect::<Map<_, fn() -> B, C>>().len()   )",
+    );
+    assert_eq!(calls("matches!(it, Some(x) if y(x))"), None, "nothing is called in what it looks at");
 }
 
 #[test]
