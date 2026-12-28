@@ -3307,6 +3307,17 @@
               "null"
             ]
           },
+          "stopped": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StoppedView",
+                "description": "That its team stopped it, until it is started again (decision 1829); absent for one that is not stopped\n(`projects.list`, `projects.get`)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "taken_down": {
             "oneOf": [
               {
@@ -4845,6 +4856,77 @@
             "type": "integer"
           }
         },
+        "type": "object"
+      },
+      "StopState": {
+        "enum": [
+          "stopping",
+          "stopped"
+        ],
+        "type": "string"
+      },
+      "StopWaitsFor": {
+        "description": "A server that has not said yet that nothing of a stopped project runs there.",
+        "properties": {
+          "last_seen": {
+            "description": "When its agent last called. Absent where that cannot be told.",
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "server": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "server"
+        ],
+        "type": "object"
+      },
+      "StoppedView": {
+        "description": "That its team stopped a project: who and when, and whether anything of it may still run.",
+        "properties": {
+          "at": {
+            "description": "Milliseconds since the Unix epoch.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "by": {
+            "description": "Who stopped it, as the activity log names them.",
+            "type": "string"
+          },
+          "said": {
+            "description": "All of it in words: \"shop was stopped by octocat 3 minutes ago, and nothing of it runs\".",
+            "type": "string"
+          },
+          "starts_with": {
+            "description": "The deployment under way that starts it once it is live, if there is one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/StopState"
+          },
+          "waits_for": {
+            "description": "The servers that have not said yet that nothing of it runs there, the longest silent first. Empty once it is\n`stopped`.",
+            "items": {
+              "$ref": "#/components/schemas/StopWaitsFor"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "state",
+          "by",
+          "at",
+          "said"
+        ],
         "type": "object"
       },
       "StorageKept": {

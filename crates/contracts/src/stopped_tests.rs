@@ -3,6 +3,7 @@
 //! release from before the word meets it.
 
 use serde_json::{Value, json};
+use weft_domain::{AgentReport, TeamId};
 
 use super::*;
 use crate::app_states::MOST_SERVED;
@@ -85,4 +86,57 @@ fn as_many_ended_projects_are_read_as_a_server_may_serve_apps() {
     let report: AppsReport = serde_json::from_value(with(REPORT, "stopped", &json!(ended))).unwrap();
     assert_eq!(report.stopped.len(), MOST_SERVED);
     assert_eq!(report.apps.len(), 1, "with all that came beside it");
+}
+
+const NOW: Timestamp = Timestamp::from_millis(1_000_000_000);
+
+/// What is said, at `NOW`, of a stop that waits for `servers`, each as long ago as its agent last called.
+fn said(servers: &[(&str, u64)]) -> StoppedView {
+    let id = |server: &str| ServerId::parse(server).unwrap();
+    let record = |&(server, ago): &(&str, u64)| {
+        let at = Timestamp::from_millis(NOW.as_millis() - ago);
+        ServerRecord::new(id(server), TeamId::first(), &AgentReport::new("0.3.0", None), at)
+    };
+    let records: Vec<ServerRecord> = servers.iter().map(record).collect();
+    let waits = servers.iter().map(|(server, _)| id(server)).collect();
+    let stop = Stop { number: 1, by: "octocat".to_owned(), at: NOW, starts_with: None, waits };
+    StoppedView::of("shop", &stop, &records, None, NOW)
+}
+
+#[test]
+fn names_the_servers_it_waits_for_the_longest_silent_first_and_counts_the_rest() {
+    let four = [("web-1", 0), ("web-2", 61_000), ("web-3", 10_800_000), ("web-4", 7_200_000)];
+    let rest = "have not said yet that nothing of it runs";
+    assert_eq!(
+        said(&four).said,
+        format!(
+            "shop is being stopped by octocat: web-3 (last heard from 3 hours ago), web-4 (last heard from 2 hours ago), web-2 \
+             (last heard from 1 minute ago) and 1 more {rest}"
+        )
+    );
+    assert_eq!(said(&four).waits_for.len(), 4, "which are all there for a program");
+    assert_eq!(
+        said(&four[..3]).said,
+        format!(
+            "shop is being stopped by octocat: web-3 (last heard from 3 hours ago), web-2 (last heard from 1 minute ago) and web-1 \
+             (last heard from just now) {rest}"
+        )
+    );
+}
+
+#[test]
+fn says_how_long_ago_in_whole_units() {
+    let days = 86_400_000;
+    for (ms, words) in [
+        (999, "just now"),
+        (1_000, "1 second ago"),
+        (59_999, "59 seconds ago"),
+        (60_000, "1 minute ago"),
+        (119 * 60_000, "119 minutes ago"),
+        (120 * 60_000, "2 hours ago"),
+        (2 * days - 1, "47 hours ago"),
+        (2 * days, "2 days ago"),
+    ] {
+        assert_eq!(ago(ms), words);
+    }
 }
