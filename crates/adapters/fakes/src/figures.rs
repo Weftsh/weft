@@ -1,7 +1,7 @@
 //! Which deploy has the say over each app's memory (decision 0257), kept beside the placements in `MemoryServers` and
 //! changed under the same locks, as one transaction would.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 use std::sync::atomic::Ordering;
 
@@ -29,6 +29,10 @@ impl std::fmt::Debug for LogBeside {
     }
 }
 
+/// The projects whose apps' say or move does not read back, and whether nothing answers a deploy that is handed out.
+#[derive(Debug, Default)]
+pub(crate) struct Unread(Mutex<(BTreeSet<ProjectId>, bool)>);
+
 /// The move of `app` that holds room.
 fn holding<'a>(moves: &'a BTreeMap<MoveId, Move>, app: &Placement) -> Option<&'a Move> {
     moves.values().find(|m| m.phase.holds_room() && m.of(app))
@@ -38,6 +42,21 @@ impl MemoryServers {
     /// Makes every later `settle_memory` fail (`true`), or work again (`false`).
     pub fn fail_settling(&self, failing: bool) {
         self.19.store(failing, Ordering::SeqCst);
+    }
+
+    /// Who has the say over the apps of `project`, or their move, does not read back from now on (`true`), or does again.
+    pub fn unread_figures(&self, project: &ProjectId, unread: bool) {
+        let rows = &mut lock(&self.23.0).0;
+        if unread {
+            rows.insert(project.clone())
+        } else {
+            rows.remove(project)
+        };
+    }
+
+    /// Makes every later `hand_memory` fail (`true`), or work again (`false`).
+    pub fn fail_handing(&self, failing: bool) {
+        lock(&self.23.0).1 = failing;
     }
 
     /// Servers whose store keeps `activity` too, as Postgres does: what the team is told of their spreads is in it.
@@ -81,6 +100,13 @@ impl FigureStore for MemoryServers {
         wants: &Wants,
         word: WordOfSpread<'_>,
     ) -> Result<Result<Handed, NotHanded>, ServerStoreError> {
+        let (unread, failing) = lock(&self.23.0).clone();
+        if failing {
+            return Err(ServerStoreError::Unavailable("the connection was lost".to_owned()));
+        }
+        if unread.contains(&wants.project) {
+            return Ok(Err(NotHanded::Unread));
+        }
         let servers = lock(&self.0);
         let mut placements = lock(&self.2);
         let (moves, mut spreads, mut says) = (lock(&self.3), lock(&self.7), lock(&self.18));
