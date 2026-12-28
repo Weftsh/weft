@@ -104,6 +104,8 @@ await step("the tools work in the browser: savings, a vercel.json, a server's si
   await shot(page, "site-sized-after-a-late-answer");
   await page.goto(`${AT}/tools/domain-check?domain=www.acme.io`);
   await see("#dc-dns", "CNAME");
+  await page.goto(`${AT}/tools/domain-check?domain=www.shop.example`);
+  await see("#dc-no-https", "www.shop.example can't be served over HTTPS.");
   await page.goto(`${AT}/tools/nextjs-dockerfile`);
   await see("#df-dockerfile", "FROM node:");
   await page.goto(`${AT}/tools/badge`);
