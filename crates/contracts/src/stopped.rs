@@ -3,10 +3,13 @@
 //! what tells a server's word about this stop from one about an earlier stop. People are told whether it is still
 //! stopping, and which servers it waits for (decision 1829).
 
+use core::net::IpAddr;
+
 use serde::{Deserialize, Serialize};
 use weft_domain::{RevisionId, ServerId, ServerRecord, Standing, Stop, Timestamp};
 
 use crate::bounded::Name;
+use crate::{HostRoute, RouteMove};
 
 /// A stopped project in a server's routing table (`RoutingTable::stopped`). It has no route there, so a server from
 /// before this stops what it runs of it all the same, and says nothing.
@@ -19,10 +22,71 @@ pub struct StoppedProject {
     /// serve none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hosts: Vec<String>,
+    /// Where an authority's challenges for some of `hosts` go from one of the team's servers to another: their names stay
+    /// as they are, so one may land on any of them. Empty from a control plane before it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub challenges: Vec<StoppedChallenges>,
     /// The deployment that is to start the project, by its revision: the one build of it that may run meanwhile. Absent
     /// while no such deploy was asked for since the stop.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub starts_with: Option<String>,
+}
+
+/// What some hosts of a stopped project keep of their routes: where an authority's challenge for them goes, as while the
+/// app ran. A project has few of these, whatever its hosts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StoppedChallenges {
+    /// Which of `StoppedProject::hosts`, by their places there: a name may be long, and there may be hundreds.
+    pub hosts: Vec<usize>,
+    /// The server's part in the app's move, where it passes a challenge on to the server the app moved to or is passed
+    /// one by the server it left (decision 0071).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moving: Option<RouteMove>,
+    /// The app's other servers, where its production spreads (decision 0178): each passes a challenge on to the others.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub servers: Vec<IpAddr>,
+}
+
+impl StoppedProject {
+    /// Adds the host of `route`, which this server would serve, with where its challenges go. Every field is named: one
+    /// added to a route stops this from compiling until somebody says whether a stopped app's host keeps it.
+    pub fn keep(&mut self, route: HostRoute) {
+        let HostRoute {
+            host,
+            moving,
+            servers,
+            // What the app is and how it runs, which a stopped one does not.
+            project: _,
+            revision: _,
+            environment: _,
+            freeze_after_seconds: _,
+            spread_from: _,
+            memory_mb: _,
+            // Read only while DNS gives no answer for a name just published, and a stopped app's are older.
+            published: _,
+        } = route;
+        let place = self.hosts.len();
+        self.hosts.push(host);
+        let goes =
+            |part: &RouteMove| matches!(part, RouteMove::Forwarding { .. } | RouteMove::Arrived { .. });
+        let moving = moving.filter(goes);
+        let servers: Vec<IpAddr> = servers.iter().map(|server| server.address).collect();
+        if moving.is_none() && servers.is_empty() {
+            return;
+        }
+        match self.challenges.iter_mut().find(|same| same.moving == moving && same.servers == servers) {
+            Some(same) => same.hosts.push(place),
+            None => self.challenges.push(StoppedChallenges { hosts: vec![place], moving, servers }),
+        }
+    }
+
+    /// Each host whose challenges go from one server to another, with where.
+    pub fn challenged(&self) -> impl Iterator<Item = (&str, &StoppedChallenges)> {
+        self.challenges.iter().flat_map(|of| {
+            let hosts = of.hosts.iter().filter_map(|place| self.hosts.get(*place));
+            hosts.map(move |host| (host.as_str(), of))
+        })
+    }
 }
 
 /// A server's word that nothing of a stopped project runs there any more (`AppsReport::stopped`).

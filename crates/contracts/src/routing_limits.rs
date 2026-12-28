@@ -16,11 +16,14 @@ mod tests {
     use super::*;
     use crate::{
         BypassDigest, HostRoute, IpRuleView, ProjectAccess, ProjectFirewall, RateLimitView, RouteEnvironment,
-        RoutingTable, StoppedProject,
+        RouteMove, RoutingTable, StoppedChallenges, StoppedProject,
     };
 
     /// How many routes one project has here: nothing caps them, and this many is a busy project's.
     const ROUTES: usize = 100;
+
+    /// How many other servers one production spreads over here: nothing caps them either.
+    const SPREAD: usize = 10;
 
     /// What one project puts in the table at every cap, each entry at its longest. No field is left to a default or made
     /// by a function: one added to the table, or to what is in it, stops this from compiling until somebody says what
@@ -69,6 +72,19 @@ mod tests {
             project: project(),
             number: u64::MAX,
             hosts: vec!["h".repeat(253); ROUTES],
+            // One for each way its hosts' challenges go: production's, and its previews' while those move. Each host is in
+            // one of them.
+            challenges: vec![
+                StoppedChallenges {
+                    hosts: vec![ROUTES; ROUTES / 2],
+                    moving: Some(RouteMove::Forwarding {
+                        id: format!("mov_{}", "0".repeat(16)),
+                        to: std::net::Ipv6Addr::from([0x1111; 8]).into(),
+                    }),
+                    servers: vec![std::net::Ipv6Addr::from([0x1111; 8]).into(); SPREAD],
+                };
+                2
+            ],
             starts_with: Some(format!("rev_{}", "0".repeat(16))),
         };
         RoutingTable {

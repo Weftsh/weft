@@ -63,6 +63,14 @@ the model leaves out: with no channel between the two routers, the new server ne
 opened to send a visitor's request on. One for an app that does not come to the holder is passed to the server it came
 from, which runs that app (`bins/router/src/edge_tests.rs`).
 
+An app its team stopped passes its challenges on as a running one does, by the same steps (`PassedTo`): its names stay
+where they lead (decision 1829), so the old server passes one on to the new, which passes none back. Its host has no route,
+and keeps of it what this model reads (`StoppedChallenges`).
+`every_server_passes_a_stopped_apps_challenges_where_it_passed_them_while_the_app_ran`
+(`bins/control-plane/src/http/routing_stopped_tests.rs`) holds the table to it, and
+`a_challenge_gets_the_answer_of_the_server_that_asked_for_the_certificate` (`bins/router/src/serve_stopped_tests.rs`)
+the routers.
+
 Two things do not hold, and are not claimed. A new server that holds the edge address gets a challenge twice while the
 move is not led: from outside, as the holder, and then from the old server. It is answered or ends there. And an old
 server whose agent alone is cut off is led away from while its router still serves, so a visitor may be refused until the

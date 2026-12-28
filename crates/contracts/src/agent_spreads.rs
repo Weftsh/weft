@@ -7,7 +7,7 @@ use core::net::IpAddr;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{HostRoute, RouteMove, RoutingTable};
+use crate::{HostRoute, RouteMove, RoutingTable, StoppedChallenges};
 
 /// Another of the team's servers running a route's production, where its router is, and the revisions its agent last
 /// said run there (decision 0097).
@@ -36,8 +36,17 @@ impl RoutingTable {
     /// and the others running its production (decision 0178). `forwarders` names servers and no hosts, so for any other
     /// route it says only that one of them may.
     pub fn challenges_passed_by(&self, route: &HostRoute) -> impl Iterator<Item = IpAddr> {
-        let arrived = matches!(route.moving, Some(RouteMove::Arrived { .. }));
-        let from = self.forwarders.iter().copied().filter(move |_| arrived);
-        from.chain(route.servers.iter().map(|server| server.address))
+        self.left_for(route.moving.as_ref()).chain(route.servers.iter().map(|server| server.address))
+    }
+
+    /// The same for the hosts of a stopped app, whose names still lead where they did.
+    pub fn stopped_challenges_passed_by(&self, of: &StoppedChallenges) -> impl Iterator<Item = IpAddr> {
+        self.left_for(of.moving.as_ref()).chain(of.servers.iter().copied())
+    }
+
+    /// Those that may be the server an app left for this one, whose part in its move is `moving`.
+    fn left_for(&self, moving: Option<&RouteMove>) -> impl Iterator<Item = IpAddr> {
+        let arrived = matches!(moving, Some(RouteMove::Arrived { .. }));
+        self.forwarders.iter().copied().filter(move |_| arrived)
     }
 }

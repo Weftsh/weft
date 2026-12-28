@@ -2,6 +2,7 @@
 //! `specs/tla/ProjectStop.tla`: it runs nowhere, whatever is live, and every server is told of its stop.
 
 use std::collections::BTreeMap;
+use std::net::IpAddr;
 
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
@@ -50,9 +51,11 @@ fn without(running: &RoutingTable, project: &ProjectId, stopped: &RoutingTable) 
     let its = |id: &str| id == project.as_str();
     let served = |moving: &Option<RouteMove>| !matches!(moving, Some(RouteMove::Arriving { .. }));
     let hosts = table.routes.iter().filter(|route| its(&route.project) && served(&route.moving));
-    let hosts = hosts.map(|route| route.host.clone()).collect();
-    table.stopped =
-        vec![StoppedProject { project: project.to_string(), number: 2, hosts, starts_with: None }];
+    let id = project.to_string();
+    let mut told =
+        StoppedProject { project: id, number: 2, hosts: vec![], challenges: vec![], starts_with: None };
+    hosts.cloned().for_each(|route| told.keep(route));
+    table.stopped = vec![told];
     table.routes.retain(|route| !its(&route.project));
     table.private.retain(|route| !its(&route.project));
     table.names.remove(project.as_str());
@@ -135,6 +138,70 @@ async fn each_server_is_told_the_hosts_it_would_serve_and_one_with_none_of_its_a
     octocat.stops("inner").await;
     let tables = octocat.read().await;
     assert!(hosts(&tables).values().all(Vec::is_empty), "a private one has no visitors");
+}
+
+/// By host, the servers that a router passes an authority's challenge on to, and those it takes one from.
+type Challenges = BTreeMap<String, [Vec<IpAddr>; 2]>;
+
+fn passes_to(moving: Option<&RouteMove>, servers: Vec<IpAddr>) -> Vec<IpAddr> {
+    if let Some(RouteMove::Forwarding { to, .. }) = moving { vec![*to] } else { servers }
+}
+
+/// What `table` says of the challenges for `project`'s hosts by its routes, while it runs.
+fn by_routes(table: &RoutingTable, project: &ProjectId) -> Challenges {
+    let its = table.routes.iter().filter(|route| route.project == project.as_str());
+    let said = its.map(|route| {
+        let servers = route.servers.iter().map(|server| server.address).collect();
+        let from = table.challenges_passed_by(route).collect();
+        (route.host.clone(), [passes_to(route.moving.as_ref(), servers), from])
+    });
+    said.filter(|(_, [to, from])| !to.is_empty() || !from.is_empty()).collect()
+}
+
+/// The same of the one stopped project of `table`.
+fn by_stop(table: &RoutingTable) -> Challenges {
+    let said = table.stopped[0].challenged().map(|(host, of)| {
+        let from = table.stopped_challenges_passed_by(of).collect();
+        (host.to_owned(), [passes_to(of.moving.as_ref(), of.servers.clone()), from])
+    });
+    said.collect()
+}
+
+/// Its names stay as they are, so an authority asks the same servers as before (`specs/tla/MovedCertificates.md`).
+#[tokio::test]
+async fn every_server_passes_a_stopped_apps_challenges_where_it_passed_them_while_the_app_ran() {
+    let plane = plane(state());
+    let octocat = Placed::of(&plane, "octocat").await;
+    octocat.has_calls_a_domain_and_a_preview().await;
+    let running = octocat.read().await;
+    let servers = octocat.team.state.servers.list(&octocat.team.id).await.unwrap();
+    let at = |name: &str| {
+        let id = octocat.team.server(name);
+        servers.iter().find(|server| server.id == id).unwrap().address.unwrap()
+    };
+    // `shop` spreads over two servers, and the others moved: `blog` long ago, but for a domain left at the old address.
+    let passed = [
+        ("shop", vec![("home", "more"), ("more", "home")]),
+        ("blog", vec![("quiet", "home")]),
+        ("switched", vec![("switched-from", "switched-to")]),
+        ("started", vec![("started-from", "started-to")]),
+    ];
+    for (project, passes) in passed {
+        let id = octocat.stops(project).await;
+        let stopped = octocat.read().await;
+        for (server, table) in &stopped {
+            assert_eq!(by_stop(table), by_routes(&running[server], &id), "{project} on {server}");
+        }
+        for (from, to) in passes {
+            let told = by_stop(&stopped[from]);
+            assert!(told.values().any(|[on, _]| on == &[at(to)]), "{project}, {from} to {to}: {told:?}");
+        }
+        octocat.starts(&id).await;
+    }
+
+    octocat.stops("inner").await;
+    let told = octocat.read().await;
+    assert!(told.values().all(|table| by_stop(table).is_empty()), "a private one has no visitors: {told:?}");
 }
 
 #[tokio::test]
