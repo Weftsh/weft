@@ -39,6 +39,17 @@ prop_compose! {
     }
 }
 
+impl World {
+    /// What `server` has beyond what is placed, booked and spread there.
+    fn free_mb(&self, server: &ServerRecord) -> u64 {
+        let placed = self.others.iter().filter(|p| p.server == server.id).map(|p| p.memory_mb);
+        let booked =
+            self.moves.iter().filter(|m| m.to == server.id && m.phase.holds_room()).map(|m| m.memory_mb);
+        let spread = self.spreads.iter().filter(|s| s.server == server.id).map(|s| s.memory_mb);
+        server.memory_mb.unwrap().saturating_sub(placed.chain(booked).chain(spread).sum())
+    }
+}
+
 proptest! {
     #[test]
     fn a_server_it_names_has_the_figure_free_and_may_take_it(world in any_world()) {
@@ -49,20 +60,16 @@ proptest! {
         prop_assert!(!world.cancelled.iter().any(|m| m.to == server));
         prop_assert!(!known_to_differ(world.servers[0].arch, there.arch));
         prop_assert!(!world.spreads.iter().any(|s| s.project == world.app.project && s.server == server));
-        let placed = world.others.iter().filter(|p| p.server == server).map(|p| p.memory_mb);
-        let booked = world.moves.iter().filter(|m| m.to == server && m.phase.holds_room()).map(|m| m.memory_mb);
-        let spread = world.spreads.iter().filter(|s| s.server == server).map(|s| s.memory_mb);
-        let held: u64 = placed.chain(booked).chain(spread).sum();
-        prop_assert!(memory_mb == 2048 && there.memory_mb.unwrap() >= held + memory_mb);
+        prop_assert!(memory_mb == 2048 && world.free_mb(there) >= memory_mb);
     }
 
     /// What it tells the person to do is enough: each server whose agent is to be updated holds the app after that.
     #[test]
     fn each_server_with_an_older_agent_that_it_names_would_do_once_updated(world in any_world()) {
-        let MemoryMove::Stays { why: Stays::OlderAgents(ids), .. } = world.asked(|s| s.decide()) else {
+        let MemoryMove::Stays { why: Stays::OlderAgents(these), .. } = world.asked(|s| s.decide()) else {
             return Ok(());
         };
-        for older in ids {
+        for older in these.servers {
             let updated = world.clone().with(|w| w.server(older.as_str()).takes_memory = true);
             let decided = updated.asked(|s| s.decide());
             let there = match &decided {
@@ -71,5 +78,17 @@ proptest! {
             };
             prop_assert_eq!(there, &older);
         }
+    }
+    /// "the only server with that much free" and "the servers with that much free" speak of all that take the app.
+    #[test]
+    fn it_calls_those_it_names_the_only_ones_just_where_no_other_has_room(world in any_world()) {
+        let said = world.says();
+        let of_all = said.contains("the only server with that much free") || said.contains("the servers with that");
+        let of_some = said.contains(", which has that much free,") || said.contains(", which have that much free,");
+        let takes_it = |s: &&ServerRecord| s.standing == Standing::Active && s.last_seen == NOW;
+        let roomy = world.servers[1..].iter().filter(takes_it).filter(|s| world.free_mb(s) >= 2048);
+        let unnamed: Vec<_> = roomy.map(|s| s.id.as_str()).filter(|id| !said.contains(id)).collect();
+        prop_assert!(!of_all || unnamed.is_empty(), "{unnamed:?} too: {said}");
+        prop_assert!(!of_some || !unnamed.is_empty(), "no other: {said}");
     }
 }
