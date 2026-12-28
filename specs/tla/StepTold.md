@@ -46,9 +46,12 @@ off by `each_spread_dropped_has_its_entry_right_after_it`, `every_spread_stays_w
 
 A custom domain that moves to the team that proved it its own (decision 0182) is one more such step
 (`TellsOfDomains::move_to_telling` in `crates/ports/src/tells_of_domains.rs`), judged against the project that holds it
-as it moves, with one entry for the team it leaves, or none where that project no longer exists. Who gets the domain is
-`DomainProof`'s. The same two versions are held off by `a_domain_that_moves_has_its_entry_right_after_it`,
-`a_domain_stays_where_it_was_when_the_word_cannot_be_written`, `a_domain_that_does_not_move_writes_nothing` and
+as it moves, with one entry for the team it leaves, or none where that project no longer exists. It may come back to a
+project it left, where a thing of this model does not: each move is then a step of its own, told by its own entry, and
+one made on a read from before such a round trip is due still and its entry right, as both depend only on the project
+that holds the domain now. Who gets the domain is `DomainProof`'s. The same two versions are held off by
+`a_domain_that_moves_has_its_entry_right_after_it`, `a_domain_stays_where_it_was_when_the_word_cannot_be_written`,
+`a_domain_that_does_not_move_writes_nothing` and
 `of_two_teams_at_once_one_alone_gets_the_domain_and_one_entry_is_written` in `weft_testkit::tells_of_domains_contract`.
 
 What it does not claim: when a step is due and what its entry says, which are its caller's, and what a move's steps are,
