@@ -14,17 +14,21 @@
 (* until a TTL has passed. The edge's own pass gives the address back once *)
 (* two TTLs have run, and the last server's destroy waits for as many.     *)
 (* Meanwhile that server may go quiet and come back, and another may take  *)
-(* the address over and fail in its turn.                                  *)
+(* the address over and fail in its turn. What one of the team's           *)
+(* productions serves may not read back for a while (a row that a newer    *)
+(* release wrote, say): the pass then leaves that name where it is, and    *)
+(* finishes with the names of everyone else.                               *)
 (*                                                                         *)
 (* Mode "correct": the two TTLs run from the first names pass that read    *)
-(* no name belonging at the address and finished, which records it only of *)
-(* the edge as it read it; every change of the edge forgets the record.    *)
+(* no name belonging at the address and finished with none of the team's   *)
+(* names held back, which records it only of the edge as it read it; every *)
+(* change of the edge forgets the record.                                  *)
 (* Where this control plane publishes no names, they run from the edge's   *)
 (* next pass. "timer": they run from when the edge was turned off.         *)
 (* "waits": as "correct", but where no names are published nothing records *)
 (* it. "atonce": the last server is destroyed as soon as none holds the    *)
 (* address. "unfenced": a names pass records it of whatever edge it finds  *)
-(* as it ends.                                                             *)
+(* as it ends. "held": one that held a name back records it all the same.  *)
 (***************************************************************************)
 EXTENDS Naturals
 
@@ -46,11 +50,14 @@ VARIABLES
     cached,     \* a resolver may still answer with the address
     reachable,  \* the publisher answers
     failures,   \* times it may still go out of reach
-    pass,       \* the names pass: "idle", "read" (it has read the edge), or where it publishes: "at" or "away"
+    pass,       \* the names pass: "idle", "read" (it has read the edge), or where it publishes: "at", "away" or "held"
+    unread,     \* what a production of the team serves does not read back
+    misreads,   \* times that may still begin
     saw         \* the names pass read an edge with no name at its address, which stands as it read it
 
 serverVars == <<holder, routed, last, turns, cut>>
-namesVars == <<named, cached, reachable, failures, pass>>
+rowVars == <<unread, misreads>>
+namesVars == <<named, cached, reachable, failures, pass, rowVars>>
 vars == <<edge, serverVars, left, waited, namesVars, saw>>
 
 Init ==
@@ -60,6 +67,7 @@ Init ==
     /\ named = Publishes /\ cached = Publishes
     /\ reachable = TRUE /\ failures = 1
     /\ pass = "idle" /\ saw = FALSE
+    /\ unread = FALSE /\ misreads = 1
 
 \* Whether the team's names belong at the address.
 At == edge = "on" /\ holder # "none"
@@ -125,39 +133,51 @@ Destroy ==
 PublisherFails ==
     /\ reachable /\ failures > 0
     /\ reachable' = FALSE /\ failures' = failures - 1
-    /\ UNCHANGED <<edge, serverVars, left, waited, named, cached, pass, saw>>
+    /\ UNCHANGED <<edge, serverVars, left, waited, named, cached, pass, rowVars, saw>>
 
 PublisherReturns ==
     /\ ~reachable
     /\ reachable' = TRUE
-    /\ UNCHANGED <<edge, serverVars, left, waited, named, cached, failures, pass, saw>>
+    /\ UNCHANGED <<edge, serverVars, left, waited, named, cached, failures, pass, rowVars, saw>>
 
 NamesRead ==
     /\ Publishes /\ pass = "idle"
     /\ pass' = "read" /\ saw' = ~At
-    /\ UNCHANGED <<edge, serverVars, left, waited, named, cached, reachable, failures>>
+    /\ UNCHANGED <<edge, serverVars, left, waited, named, cached, reachable, failures, rowVars>>
 
 NamesWant ==
     /\ pass = "read"
-    /\ pass' = IF At THEN "at" ELSE "away"
-    /\ UNCHANGED <<edge, serverVars, left, waited, named, cached, reachable, failures, saw>>
+    /\ pass' = IF unread THEN "held" ELSE IF At THEN "at" ELSE "away"
+    /\ UNCHANGED <<edge, serverVars, left, waited, named, cached, reachable, failures, rowVars, saw>>
 
-\* Finished, or ended by the publisher with nothing changed. One that saw no name belong there records it.
+\* Finished, or ended by the publisher with nothing changed. One that saw no name belong there records it, unless it held
+\* one back, which is where it was.
 NamesPublish ==
-    /\ pass \in {"at", "away"}
+    /\ pass \in {"at", "away", "held"}
     /\ pass' = "idle" /\ saw' = FALSE
     /\ IF reachable
-       THEN /\ named' = (pass = "at")
+       THEN /\ named' = IF pass = "held" THEN named ELSE pass = "at"
             /\ cached' = (cached \/ pass = "at")
-            /\ left' = (left \/ (saw /\ ~At /\ edge # "gone"))
+            /\ left' = (left \/ (saw /\ ~At /\ edge # "gone" /\ (pass # "held" \/ Mode = "held")))
        ELSE UNCHANGED <<named, cached, left>>
-    /\ UNCHANGED <<edge, serverVars, waited, reachable, failures>>
+    /\ UNCHANGED <<edge, serverVars, waited, reachable, failures, rowVars>>
+
+RowUnread ==
+    /\ Publishes /\ ~unread /\ misreads > 0
+    /\ unread' = TRUE /\ misreads' = misreads - 1
+    /\ UNCHANGED <<edge, serverVars, left, waited, named, cached, reachable, failures, pass, saw>>
+
+\* Somebody mends it, or the newer release is back.
+RowReads ==
+    /\ unread
+    /\ unread' = FALSE
+    /\ UNCHANGED <<edge, serverVars, left, waited, named, cached, reachable, failures, pass, misreads, saw>>
 
 \* A resolver asks again.
 Expires ==
     /\ ~named /\ cached
     /\ cached' = FALSE
-    /\ UNCHANGED <<edge, serverVars, left, waited, named, reachable, failures, pass, saw>>
+    /\ UNCHANGED <<edge, serverVars, left, waited, named, reachable, failures, pass, rowVars, saw>>
 
 From == left \/ (Mode = "timer" /\ edge = "off")
 
@@ -179,21 +199,21 @@ EdgePass ==
 Next ==
     \/ TurnOff \/ Turn \/ Retire \/ LetsGo \/ Route \/ Destroy
     \/ PublisherFails \/ PublisherReturns \/ NamesRead \/ NamesWant \/ NamesPublish
-    \/ Expires \/ TwoTtls \/ EdgePass
+    \/ RowUnread \/ RowReads \/ Expires \/ TwoTtls \/ EdgePass
 
 Spec ==
     /\ Init /\ [][Next]_vars
     /\ WF_vars(LetsGo) /\ WF_vars(Route) /\ WF_vars(Destroy)
     /\ WF_vars(PublisherReturns) /\ WF_vars(NamesRead) /\ WF_vars(NamesWant) /\ WF_vars(NamesPublish)
-    /\ WF_vars(Expires) /\ WF_vars(TwoTtls) /\ WF_vars(EdgePass)
+    /\ WF_vars(RowReads) /\ WF_vars(Expires) /\ WF_vars(TwoTtls) /\ WF_vars(EdgePass)
 
 -----------------------------------------------------------------------------
 TypeOK ==
     /\ edge \in {"on", "off", "gone"} /\ last \in {"active", "leaving", "gone"}
     /\ holder \in {"last", "other", "none"} /\ routed \in {"last", "other", "none"}
-    /\ pass \in {"idle", "read", "at", "away"}
-    /\ {cut, left, waited, named, cached, reachable, saw} \subseteq BOOLEAN
-    /\ failures \in 0..1 /\ turns \in 0..Turns
+    /\ pass \in {"idle", "read", "at", "away", "held"}
+    /\ {cut, left, waited, named, cached, reachable, unread, saw} \subseteq BOOLEAN
+    /\ failures \in 0..1 /\ misreads \in 0..1 /\ turns \in 0..Turns
 
 \* No name of the team, published or remembered, leads to an address that may be another customer's by now.
 NobodySentToAStranger == edge = "gone" => ~named /\ ~cached

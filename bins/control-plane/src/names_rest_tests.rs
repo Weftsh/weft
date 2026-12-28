@@ -7,7 +7,6 @@ use weft_ports::{PublishedNameStore, ServerStore};
 
 use super::*;
 use crate::changes::Changes;
-use crate::state::InMemory;
 
 /// Weft's own name server, which every control plane has for itself, and may be asked as often as anyone likes.
 #[derive(Clone, Default)]
@@ -34,7 +33,7 @@ impl Dns for Own {
 }
 
 /// srv_1 calls in from `address`, and its team hears of it.
-async fn at(state: &AppState<InMemory>, address: &str) {
+pub(super) async fn at(state: &AppState<InMemory>, address: &str) {
     let report = AgentReport { address: Some(address.parse().unwrap()), ..AgentReport::new("0.1.0", None) };
     let (server, now) = (ServerId::parse("srv_1").unwrap(), Timestamp::from_millis(1_000));
     assert!(state.servers.seen(&server, &TeamId::first(), &report, now).await.unwrap());
@@ -48,14 +47,7 @@ async fn come_to_rest<D: Dns + 'static>(dns: [D; 2], asked: impl Fn() -> u32) {
     one.changes = Changes::shared(feed.clone()).await.unwrap();
     let mut other = one.clone();
     other.changes = Changes::shared(feed).await.unwrap();
-    let app = crate::http::router(one.clone());
-    let shop = json!({"name": "shop", "repo": "acme/shop"});
-    assert_eq!(authed(&app, Method::POST, "/v1/projects", Some(shop)).await.0, StatusCode::CREATED);
-    let (_, made) = authed(&app, Method::POST, "/v1/projects/shop/deployments", None).await;
-    let shop = one.projects().get(&TeamId::first(), "shop").await.unwrap().id;
-    let revision = weft_domain::RevisionId::parse(made["id"].as_str().unwrap()).unwrap();
-    let ready = weft_domain::BuildEnd::Ready;
-    one.deployments().finish(&shop, &revision, ready, Vec::new(), None, None).await.unwrap();
+    shop_goes_live(&one).await;
 
     let settle = Duration::from_millis(100);
     let [here, there] = dns;

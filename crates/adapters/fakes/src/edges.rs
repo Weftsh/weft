@@ -80,6 +80,11 @@ impl MemoryServers {
         lock(&self.4.unread.own).insert(team.clone());
     }
 
+    /// Every edge reads back again.
+    pub fn mend_edges(&self) {
+        lock(&self.4.unread.own).clear();
+    }
+
     fn own_edge(&self, team: &TeamId) -> Result<Option<EdgeRecord>, ServerStoreError> {
         if lock(&self.4.unread.own).contains(team) {
             return Err(ServerStoreError::Unavailable("the edge does not read back".to_owned()));
@@ -148,9 +153,12 @@ impl EdgeStore for MemoryServers {
         self.looked(self.own_edge(team))
     }
 
+    /// Without one that does not read back, as Postgres leaves it out of a list.
     async fn edges(&self) -> Result<Vec<EdgeRecord>, ServerStoreError> {
         readable(&self.4.unread.edges)?;
-        Ok(lock(&self.4.records).values().cloned().collect())
+        let unread = lock(&self.4.unread.own).clone();
+        let records = lock(&self.4.records);
+        Ok(records.values().filter(|edge| !unread.contains(&edge.team)).cloned().collect())
     }
 
     /// One read, as Postgres makes it: gone away, it answers for no team.

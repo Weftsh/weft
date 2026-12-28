@@ -1,7 +1,7 @@
 //! A moving app's names lead to the server it leaves until its move is led (decision 0071), as
 //! `specs/tla/MovedCertificates.tla` models it.
 
-use weft_domain::{Move, MoveCause, MoveEvent, SpreadEvent, failover};
+use weft_domain::{MoveCause, MoveEvent, SpreadEvent, failover};
 use weft_ports::{Allowance, DnsListing};
 
 use super::*;
@@ -18,7 +18,7 @@ fn after(seconds: u64) -> Timestamp {
 }
 
 /// shop with its production and its previews on srv_a, at `OLD`, and srv_b of the same team at `NEW`.
-fn shop_on_a() -> (World, ProjectId) {
+pub(super) fn shop_on_a() -> (World, ProjectId) {
     let world = World::default();
     let shop = world.project("prj_shop", "team_a", "shop", &["main", "login"]);
     world.server("srv_a", "team_a", Some(OLD), 0);
@@ -30,7 +30,7 @@ fn shop_on_a() -> (World, ProjectId) {
 
 impl World {
     /// The move of `project`'s `environment` from srv_a to srv_b, switched, and led nowhere yet.
-    fn switched(&self, project: &ProjectId, environment: EnvTarget) -> MoveId {
+    pub(super) fn switched(&self, project: &ProjectId, environment: EnvTarget) -> MoveId {
         let id = MoveId::parse(&format!("mov_{}", environment.as_str())).unwrap();
         let booking = Move {
             id: id.clone(),
@@ -55,15 +55,15 @@ impl World {
         id
     }
 
-    fn lead(&self, id: &MoveId) {
+    pub(super) fn lead(&self, id: &MoveId) {
         assert!(block_on(self.servers.lead(id, NOW)).unwrap());
     }
 
-    fn names_at(&self, id: &MoveId) -> Option<Timestamp> {
+    pub(super) fn names_at(&self, id: &MoveId) -> Option<Timestamp> {
         block_on(self.servers.find_move(id)).unwrap().unwrap().names_at
     }
 
-    fn pass(&self, now: Timestamp) -> Pass {
+    pub(super) fn pass(&self, now: Timestamp) -> Pass {
         block_on(self.names(false).reconcile(now)).unwrap()
     }
 }
