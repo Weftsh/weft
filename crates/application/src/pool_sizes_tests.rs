@@ -8,7 +8,7 @@ fn waits_mb(jobs: &[Job], projects: &[Project], stranded_mb: Option<u64>, new_se
     let records = [record("srv_dead", 8192, &["prod"], 60_000), record("srv_a", 100, &["prod"], 0)];
     let stranded: Vec<Placement> = stranded_mb.map(|mb| shop_on("srv_dead", mb)).into_iter().collect();
     let whereabouts = Whereabouts { placements: stranded.clone(), ..Whereabouts::default() };
-    let waiting = Waiting { jobs, projects, stranded: &stranded, new_server_mb };
+    let waiting = Waiting { jobs, projects, stranded: &stranded, grown: None, new_server_mb };
     pool_of(LIMIT, &[], &records, &whereabouts, None, waiting, NOW).waiting_mb
 }
 

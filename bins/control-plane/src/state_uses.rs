@@ -310,6 +310,7 @@ impl<S: Stores> AppState<S> {
             policy: weft_domain::ScalingPolicy::default(),
             plan: Ok(None),
             stranded: &[],
+            still_short: &[],
         }
     }
 

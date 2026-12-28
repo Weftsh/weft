@@ -98,6 +98,16 @@ fn an_app_whose_move_this_turn_books_is_not_handed_on_and_one_that_waits_for_it_
     assert_eq!(told(&made), alone("blog"));
 }
 
+/// Its move may be cancelled before the next turn: then the list would have it with no cancelled move, and a server would
+/// be added for it (decision 1679).
+#[test]
+fn an_app_is_not_handed_on_while_it_moves() {
+    let waits = short();
+    waits.deploys("shop", "main");
+    assert!(waits.turn());
+    assert_eq!(waits.hands_on("booked by the turn before"), []);
+}
+
 #[test]
 fn an_app_whose_booking_the_store_refuses_is_handed_on() {
     let waits = short();
