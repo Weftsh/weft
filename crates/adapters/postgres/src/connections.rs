@@ -11,7 +11,9 @@ use futures_util::future::BoxFuture;
 use futures_util::stream::{self, BoxStream, TryStreamExt};
 use sqlx::pool::PoolConnection;
 use sqlx::postgres::{PgListener, PgQueryResult, PgRow, PgStatement, PgTypeInfo};
-use sqlx::{Connection, Either, Error, Execute, Executor, PgPool, Postgres, SqlStr, Transaction};
+use sqlx::{
+    Connection, Either, Error, Execute, Executor, PgConnection, PgPool, Postgres, SqlStr, Transaction,
+};
 use tokio::sync::{OwnedSemaphorePermit, oneshot};
 use tokio::time::{sleep, timeout};
 
@@ -62,6 +64,16 @@ pub(crate) struct InHand {
 impl InHand {
     pub(crate) fn has_a_place(&self) -> bool {
         self.place.is_some()
+    }
+
+    /// What `prepared_at_rest` asks through while nobody else does.
+    pub(crate) fn connection(&mut self) -> &mut PgConnection {
+        &mut self.connection
+    }
+
+    /// Closes it, in a task of its own. The pool opens another where it then has fewer than it keeps.
+    pub(crate) fn close(mut self) {
+        self.connection.close_on_drop();
     }
 
     /// Gives it back to the pool. sqlx pings it once, and here is the limit that ping has not. One that is silent past it
@@ -230,6 +242,22 @@ impl Connections {
     pub(crate) async fn hear(listener: &mut PgListener) -> Result<Option<String>, Error> {
         let news = ASKS_FIRST.scope((), listener.try_recv()).await?;
         Ok(news.map(|news| news.payload().to_owned()))
+    }
+
+    /// How many are idle.
+    pub(crate) fn idle(&self) -> usize {
+        self.pool.num_idle()
+    }
+
+    /// The one idle longest, unasked whether it is still there, if there is one: nobody waits for another here.
+    pub(crate) fn take_idle(&self) -> Option<InHand> {
+        let connection = self.pool.try_acquire()?;
+        Some(InHand { connection, begun: false, sound: true, within: self.pings_within(), place: None })
+    }
+
+    /// How long one of these has to answer a ping.
+    pub(crate) fn pings_within(&self) -> Duration {
+        ping_within(self.gives_up)
     }
 
     /// How many are open.

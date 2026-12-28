@@ -65,9 +65,12 @@ struct Lent {
     most: usize,
     /// The pings of those that no caller had.
     unused: usize,
+    /// The most trips that one caller made on a connection before it was given back, its pings among them.
+    longest: usize,
 }
 
 /// What one connection sent since it last waited, and the statements it has prepared.
+#[derive(Default)]
 struct Connection {
     statements: HashMap<Vec<u8>, String>,
     said: Option<Trip>,
@@ -79,12 +82,14 @@ struct Connection {
     used: bool,
     /// Whether its caller has a transaction.
     begun: bool,
+    /// The trips and pings since a caller has it.
+    made: usize,
     lent: watch::Sender<Lent>,
 }
 
 impl Connection {
     fn new(lent: watch::Sender<Lent>) -> Self {
-        Self { statements: HashMap::new(), said: None, opening: 2, owed: 0, used: false, begun: false, lent }
+        Self { opening: 2, lent, ..Self::default() }
     }
 
     fn trip(&mut self, trip: Trip, counted: &mut Counted) {
@@ -95,6 +100,7 @@ impl Connection {
             return;
         }
         self.used = true;
+        self.made += 1;
         self.begun |= matches!(&trip, Trip::Ran(words) if words == "BEGIN");
         counted.trips.push(trip);
         let owed = if self.begun { GIVEN_BACK_WITH } else { AFTER_A_STATEMENT };
@@ -108,12 +114,15 @@ impl Connection {
 
     fn ping(&mut self, counted: &mut Counted) {
         counted.pings += usize::from(self.used);
+        self.made += 1;
+        self.lent.send_modify(|lent| lent.longest = lent.longest.max(self.made));
         self.lent.send_modify(|lent| match self.owed {
             0 => lent.unused += 1,
             1 => lent.out -= 1,
             _ => {}
         });
         self.owed = self.owed.saturating_sub(1);
+        self.made *= usize::from(self.owed > 0);
         self.begun = false;
     }
 
@@ -215,6 +224,11 @@ impl Relay {
     /// The most connections callers had at any moment since the relay's start, each until its last ping is answered for.
     pub(super) fn most_out(&self) -> usize {
         self.lent.borrow().most
+    }
+
+    /// The most trips one caller made on a connection until it was given back, since the relay's start.
+    pub(super) fn longest(&self) -> usize {
+        self.lent.borrow().longest
     }
 
     /// Waits until every connection that made a trip has been given back, with the pings that are part of it, and so has

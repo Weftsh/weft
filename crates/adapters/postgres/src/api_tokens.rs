@@ -85,16 +85,15 @@ pub(crate) async fn add(pool: &Connections, token: ApiToken) -> Result<bool, Acc
     Ok(kept.rows_affected() > 0)
 }
 
+/// The token of a digest, as each call made with one runs it.
+pub(crate) const BY_DIGEST: &str = concat!("SELECT ", columns!(), " FROM api_tokens WHERE digest = $1");
+
 pub(crate) async fn by_digest(
     pool: &Connections,
     digest: &str,
 ) -> Result<Option<ApiToken>, AccountStoreError> {
     let row: Option<Row> =
-        sqlx::query_as(concat!("SELECT ", columns!(), " FROM api_tokens WHERE digest = $1"))
-            .bind(digest)
-            .fetch_optional(pool)
-            .await
-            .map_err(unavailable)?;
+        sqlx::query_as(BY_DIGEST).bind(digest).fetch_optional(pool).await.map_err(unavailable)?;
     row.map(token).transpose()
 }
 

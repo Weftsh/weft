@@ -67,10 +67,12 @@ impl Database {
 }
 
 /// Connects the stores to the database at `url`, over at most as many connections as `WEFT_DATABASE_MAX_CONNECTIONS`
-/// says, read through `get`; or why it cannot, naming the setting at fault.
+/// says, read through `get`; or why it cannot, naming the setting at fault. From then on, those that nobody uses prepare
+/// what a deploy waits for (decision 0268).
 pub async fn connect(url: &str, get: impl Fn(&str) -> Option<String>) -> anyhow::Result<PgStores> {
     let shares = max_connections(get).map_err(anyhow::Error::msg)?;
-    PgStores::connect_sharing(url, shares).await.map_err(|e| anyhow::anyhow!("WEFT_DATABASE_URL: {e}"))
+    let stores = PgStores::connect_sharing(url, shares).await;
+    stores.map(PgStores::prepares_at_rest).map_err(|e| anyhow::anyhow!("WEFT_DATABASE_URL: {e}"))
 }
 
 #[cfg(test)]

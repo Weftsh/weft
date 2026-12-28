@@ -58,6 +58,7 @@ mod networks;
 mod places;
 mod pool;
 mod prepared;
+mod prepared_at_rest;
 mod project_deletion;
 mod project_deployments;
 mod project_key;
@@ -137,6 +138,11 @@ pub struct PgStores {
     shares: Shares,
     /// What opens the connections that are kept and replaces the old ones, for as long as these stores are there.
     _keeps: Arc<JoinSet<()>>,
+    /// What prepares statements on idle connections, once `prepares_at_rest` started it, for as long.
+    _prepares: Arc<JoinSet<()>>,
+    /// How many statements each connection keeps, and how long it lives.
+    keeps: usize,
+    lives: Duration,
 }
 
 /// How long the pool waits, and keeps a connection.
@@ -173,6 +179,16 @@ impl PgStores {
         Self::connect_timed(url, shares, Times::default()).await
     }
 
+    /// Has connections that nobody uses prepare what a deploy waits for (decision 0268), from now on. Not part of
+    /// connecting, so that whoever counts what stores of their own ask the database counts their own calls alone.
+    #[must_use]
+    pub fn prepares_at_rest(mut self) -> Self {
+        let mut prepares = JoinSet::new();
+        prepares.spawn(prepared_at_rest::look_after(self.pool.clone(), self.keeps, self.lives / 60));
+        self._prepares = Arc::new(prepares);
+        self
+    }
+
     /// How its connections are shared.
     #[must_use]
     pub fn shares(&self) -> Shares {
@@ -183,6 +199,7 @@ impl PgStores {
         // The pool's own passes over its idle connections are off: each would start `idle_for` again without a word from
         // the connection (decision 0244). So `idle_for` runs from when a caller gave it back, or it was opened.
         let within = ping_within(times.gives_up);
+        let (to, keeps_statements) = prepared_at_rest::options(url)?;
         let options = PgPoolOptions::new()
             .max_connections(shares.all())
             .min_connections(shares.kept())
@@ -208,7 +225,7 @@ impl PgStores {
                     if was.age > times.lives {
                         return Ok(false);
                     }
-                    answered(within, prepared::again(connection)).await?;
+                    answered(within, prepared::again(connection, keeps_statements)).await?;
                     Ok(true)
                 })
             });
@@ -226,7 +243,7 @@ impl PgStores {
         });
         // One connection is enough to start with. The others that are kept are opened while it migrates, and ready right
         // after. Never before it is there: where the database allows few, they would have them all and wait for it.
-        let pool = options.connect_lazy(url)?;
+        let pool = options.connect_lazy_with(to);
         let mut first = prepared::MIGRATES.scope((), pool.acquire()).await?;
         let mut keeps = prepared::beside(&pool, shares.kept().saturating_sub(1));
         migrate::migrate(&mut first, times.gives_up).await?;
@@ -237,7 +254,16 @@ impl PgStores {
         keeps.spawn(prepared::look_after(pool.clone(), times.lives));
         let pool = Connections::new(pool, times.gives_up);
         let (locks, deploy_locks) = locks::Locks::sharing(&pool, shares);
-        Ok(Self { pool, locks, deploy_locks, shares, _keeps: Arc::new(keeps) })
+        Ok(Self {
+            pool,
+            locks,
+            deploy_locks,
+            shares,
+            _keeps: Arc::new(keeps),
+            _prepares: Arc::default(),
+            keeps: keeps_statements,
+            lives: times.lives,
+        })
     }
 }
 
@@ -287,6 +313,9 @@ mod tests_jobs_beside;
 #[cfg(test)]
 #[path = "tests_prepared.rs"]
 mod tests_prepared;
+#[cfg(test)]
+#[path = "tests_prepared_at_rest.rs"]
+mod tests_prepared_at_rest;
 #[cfg(test)]
 #[path = "tests_silent_connections.rs"]
 mod tests_silent_connections;

@@ -13,6 +13,7 @@ use weft_domain::{
 };
 use weft_ports::{JobQueue, JobQueueError};
 
+use crate::job_inserts::STANDS;
 use crate::rows::Columns;
 use crate::{PgStores, corrupt, millis, readable, timestamp};
 
@@ -220,17 +221,12 @@ impl JobQueue for PgStores {
                 tx.rollback().await.map_err(unavailable)?;
                 return Err(JobQueueError::Full(MOST_WAITING_JOBS));
             }
-            let row = sqlx::query(concat!(
-                "SELECT ",
-                columns!(),
-                " FROM jobs WHERE work_key = $1 OR (pending_key = $2 AND state IN ('queued', 'leased')) \
-                 ORDER BY work_key = $1 DESC LIMIT 1"
-            ))
-            .bind(&key)
-            .bind(pending.as_deref())
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(unavailable)?;
+            let row = sqlx::query(STANDS)
+                .bind(&key)
+                .bind(pending.as_deref())
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(unavailable)?;
             tx.commit().await.map_err(unavailable)?;
             if let Some(row) = row {
                 return read_job(&row);
