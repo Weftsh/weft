@@ -26,6 +26,13 @@ async fn calls_in(world: &mut Weft, id: String, memory_mb: u64, agent: String) {
     assert_eq!(claim(world, hello).await.job, None, "it was given a deploy that is not to run there");
 }
 
+#[when(regex = r"^(srv_\d+|the server Weft made), whose agent takes an app's memory, asks for work$")]
+async fn asks_with_figures(world: &mut Weft, id: String) {
+    let id = super::moves::named(world, &id);
+    let hello = AgentHello { takes_memory: true, ..hello_of(world, &id) };
+    world.claimed = Some(claim(world, hello).await);
+}
+
 /// The first, played, says so from its next call on. The other is a real one, whose agent says what this machine has.
 #[given(regex = r"^(srv_\d+) has another kind of processor than srv_\d+$")]
 async fn has_another_kind_of_processor(world: &mut Weft, id: String) {

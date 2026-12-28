@@ -93,7 +93,14 @@ fn pool(ids: &[&str]) -> Pool {
             load: ServerLoad::default(),
         })
         .collect();
-    Pool { servers, waiting_mb: 0, max_servers: 5, spreads: Vec::new(), under_way: Vec::new() }
+    Pool {
+        servers,
+        waiting_mb: 0,
+        waited_for: BTreeSet::new(),
+        max_servers: 5,
+        spreads: Vec::new(),
+        under_way: Vec::new(),
+    }
 }
 
 fn loads(pool: &Pool) -> Vec<ServerLoad> {

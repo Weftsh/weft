@@ -22,7 +22,14 @@ fn server(id: &str, state: PoolState, total: u64, reserved: u64, apps: u32) -> P
 }
 
 fn pool(servers: Vec<PoolServer>, waiting_mb: u64, max_servers: u32) -> Pool {
-    Pool { servers, waiting_mb, max_servers, spreads: Vec::new(), under_way: vec![] }
+    Pool {
+        servers,
+        waiting_mb,
+        waited_for: BTreeSet::new(),
+        max_servers,
+        spreads: Vec::new(),
+        under_way: vec![],
+    }
 }
 
 fn id(s: &str) -> ServerId {
@@ -97,6 +104,19 @@ fn cools_down_between_actions() {
 fn puts_a_draining_server_back_to_work_before_creating_one() {
     let p = pool(vec![server("s1", Active, 1000, 950, 9), server("s2", Draining, 1000, 100, 1)], 0, 5);
     assert_eq!(decide_now(&p), Scaling::Undrain(id("s2")));
+}
+
+/// Whatever the ids: the other would come back for nothing, while this one is emptied.
+#[test]
+fn puts_the_draining_server_an_app_waits_for_back_to_work_before_any_other() {
+    let draining = |id| server(id, Draining, 9000, 100, 1);
+    let two = pool(vec![server("s1", Active, 1000, 100, 1), draining("s2"), draining("s3")], 8000, 5);
+    for (waited_for, kept) in
+        [(vec![], "s2"), (vec!["s2"], "s2"), (vec!["s3"], "s3"), (vec!["s2", "s3"], "s2")]
+    {
+        let looked = Pool { waited_for: waited_for.into_iter().map(id).collect(), ..two.clone() };
+        assert_eq!(decide_now(&looked), Scaling::Undrain(id(kept)), "{:?}", looked.waited_for);
+    }
 }
 
 #[test]

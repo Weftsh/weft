@@ -40,7 +40,14 @@ fn empty(id: &str, arch: Option<Arch>) -> PoolServer {
 }
 
 fn pool(servers: Vec<PoolServer>) -> Pool {
-    Pool { servers, waiting_mb: 0, max_servers: 9, spreads: vec![], under_way: vec![] }
+    Pool {
+        servers,
+        waiting_mb: 0,
+        waited_for: BTreeSet::new(),
+        max_servers: 9,
+        spreads: vec![],
+        under_way: vec![],
+    }
 }
 
 fn decide_now(pool: &Pool) -> Scaling {
