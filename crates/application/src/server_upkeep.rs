@@ -72,15 +72,15 @@ where
         })
     }
 
-    /// The upkeep of every account in `accounts`: what it wrote, and what each provider would not do. What still stands
-    /// is taken out of `recent`, so that the last word on the pool is found behind it.
+    /// The upkeep of every account in `accounts`: what it wrote, and what each provider would not do. `recent` says what
+    /// was said already.
     pub(crate) async fn upkeep<'p, P: ComputeProvider + 'p>(
         &self,
         accounts: &[CloudAccount],
         provider_for: impl Fn(CloudKind) -> Option<&'p P>,
         made: &[CloudServer],
         records: &[ServerRecord],
-        recent: &mut Vec<Activity>,
+        recent: &[Activity],
     ) -> Result<LookedAfter, AutoscaleError> {
         let mut looked = LookedAfter::default();
         for account in accounts {
@@ -114,7 +114,7 @@ where
         &self,
         provider: &impl ComputeProvider,
         server: &CloudServer,
-        recent: &mut Vec<Activity>,
+        recent: &[Activity],
     ) -> Result<Option<Activity>, AutoscaleError> {
         let (id, kind) = (&server.id, server.kind.as_str());
         let retired = format!("{id} was retired: it runs no apps and takes none");
@@ -122,8 +122,8 @@ where
             return Ok(Some(self.enter(destroyed(server), retired, true, false).await?));
         };
         let mail = waits_for_a_person(&error);
-        let refuses = format!("retired {id}, which {kind} refuses to destroy");
-        let not_yet = format!("retired {id}, which {kind} has not destroyed yet");
+        let refuses = format!("{RETIRED}{id}, which {kind} refuses to destroy");
+        let not_yet = format!("{RETIRED}{id}, which {kind} has not destroyed yet");
         let (what, other) = if mail { (refuses, not_yet) } else { (not_yet, refuses) };
         let unfinished = Unfinished {
             server: id,
@@ -143,7 +143,7 @@ where
         &self,
         scaling: ScalingMode,
         server: &CloudServer,
-        recent: &mut Vec<Activity>,
+        recent: &[Activity],
     ) -> Result<Option<Activity>, AutoscaleError> {
         let (id, kind) = (&server.id, server.kind.as_str());
         let minutes = weft_domain::BOOT_DEADLINE.as_secs() / 60;
@@ -156,8 +156,8 @@ where
                 let buried = self.servers.bury_telling(activity, id, team, now, &word).await?;
                 return Ok(buried.then_some(word.entry));
             }
-            ScalingMode::DryRun => format!("would give up on {id} and destroy it in {kind}"),
-            ScalingMode::Off => format!("{id} never called in, and stands in {kind} still"),
+            ScalingMode::DryRun => format!("{WOULD_GIVE_UP}{id} and destroy it in {kind}"),
+            ScalingMode::Off => format!("{id}{NEVER_CALLED_IN}and stands in {kind} still"),
         };
         let why =
             format!("{never}, and it is billed until it is gone: remove it with `weft servers destroy {id}`");
@@ -170,7 +170,7 @@ where
     /// written again, once it waits for one.
     async fn stands(
         &self,
-        recent: &mut Vec<Activity>,
+        recent: &[Activity],
         unfinished: Unfinished<'_>,
     ) -> Result<Option<Activity>, AutoscaleError> {
         let Unfinished { server, what, other, detail, why, mail } = unfinished;
@@ -180,13 +180,24 @@ where
             |entry: &Activity| !entry.done && (entry.what.starts_with(&what) || in_other_words(entry));
         let last = recent.iter().find(|entry| names(&entry.what, server));
         let said = last.is_some_and(|entry| says_it(entry) && !(mail && in_other_words(entry)));
-        recent.retain(|entry| !(names(&entry.what, server) && says_it(entry)));
         if said {
             return Ok(None);
         }
         Ok(Some(self.enter(format!("{what}{detail}"), why, false, mail).await?))
     }
 }
+
+/// Whether `entry` says of one server what stands until its provider, or a person, acts (`Unfinished`): it is no word on the
+/// pool, whose last one is found behind it.
+pub(crate) fn says_unfinished(entry: &Activity) -> bool {
+    let what = &entry.what;
+    let of_a_server = what.starts_with(RETIRED) || what.starts_with(WOULD_GIVE_UP);
+    !entry.done && (of_a_server || what.find(' ').is_some_and(|at| what[at..].starts_with(NEVER_CALLED_IN)))
+}
+
+const RETIRED: &str = "retired ";
+const WOULD_GIVE_UP: &str = "would give up on ";
+const NEVER_CALLED_IN: &str = " never called in, ";
 
 /// A server its provider removed, in the log's words.
 pub(crate) fn destroyed(server: &CloudServer) -> String {

@@ -379,18 +379,4 @@ impl PoolRows {
     {
         if is_old(self.read_at, clock.now()) { again().await } else { Ok(self) }
     }
-
-    /// `fresh`, for rows an upkeep has worked on: the last entries stay as it left them. It took out of them what still
-    /// stands, so that the last word on the pool is found behind it, and reading them again would bring that back.
-    pub(crate) async fn fresh_after_upkeep<F>(
-        mut self,
-        clock: &(impl Clock + ?Sized),
-        again: impl Fn() -> F,
-    ) -> Result<Self, AutoscaleError>
-    where
-        F: Future<Output = Result<Self, AutoscaleError>>,
-    {
-        let recent = std::mem::take(&mut self.recent);
-        Ok(Self { recent, ..self.fresh(clock, again).await? })
-    }
 }

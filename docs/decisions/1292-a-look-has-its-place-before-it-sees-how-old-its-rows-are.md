@@ -17,7 +17,9 @@ grows old meanwhile. When does it wait, and what does it go by then?
 - **The wait is over before the age is looked at** (`Turns`, which `application` knows, and `have_a_place` behind it):
   before old rows are read again, so that the time they are from is that of the read; before an upkeep that has something to
   ask; and before the pool's decision is acted on. Rows that grew old in the wait are then read again, with the place in
-  hand, and weighed anew, once.
+  hand, and weighed anew, once. The autoscaler's own last entries are among them: by those from before the wait, a look would
+  not cool down from a step another control plane took in it. A team with no cloud, whose productions are only spread, waits
+  and reads again in the same way.
 - **A look with fresh rows and nothing to do waits for no place.** Else all of them would wait where another loop is at
   work, find their rows old, and read them again for nothing.
 - **What a look asks under its team's edge lock takes a place too** (`Places::under_locks_too`), given back before the cloud

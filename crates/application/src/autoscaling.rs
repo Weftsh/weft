@@ -34,7 +34,7 @@ use crate::only_builds::KeptBuilds;
 use crate::pool::{Waiting, pool_of};
 use crate::pool_grown::Grown;
 use crate::server_install::Release;
-use crate::server_upkeep::{LookedAfter, destroyed};
+use crate::server_upkeep::{LookedAfter, destroyed, says_unfinished};
 
 /// Who the autoscaler is in the activity log.
 pub const AUTOSCALER: &str = "autoscaler";
@@ -173,15 +173,15 @@ where
         if self.owes_upkeep(&rows) {
             self.turns.comes().await;
         }
-        let mut rows = rows.fresh(self.clock, &again).await?;
+        let rows = rows.fresh(self.clock, &again).await?;
         let mut unread = rows.bucket_unread(self.team);
         if rows.accounts.is_empty() {
-            let wrote = self.going_by(&rows).tick_spreading(rows).await?;
+            let wrote = self.tick_spreading(rows, &again, &mut unread).await?;
             return Ok(LookedAfter { wrote: Vec::from_iter(wrote), failed: Vec::from_iter(unread) });
         }
         // Nothing is done for a team whose plan nobody could read.
         rows.plan(self.team, self.plan).map(drop)?;
-        let PoolRows { accounts, made, records, recent, .. } = &mut rows;
+        let PoolRows { accounts, made, records, recent, .. } = &rows;
         let mut looked = self.upkeep(accounts, &provider_for, made, records, recent).await?;
         let scaled = |accounts: &[CloudAccount]| {
             let account = crate::new_server::scaled(accounts)?;
@@ -191,7 +191,7 @@ where
             let weighed = async {
                 let mut rows = rows;
                 for has_its_turn in [false, true] {
-                    rows = rows.fresh_after_upkeep(self.clock, &again).await?;
+                    rows = rows.fresh(self.clock, &again).await?;
                     unread = rows.bucket_unread(self.team);
                     // Another one, or none, where a person changed that in the meantime.
                     let Some((account, provider)) = scaled(&rows.accounts) else { break };
@@ -215,7 +215,7 @@ where
     }
 
     /// This, knowing of the team's bucket what `rows` says: with one nobody could read, no app that hangs on it moves.
-    fn going_by(&self, rows: &PoolRows) -> Self {
+    pub(crate) fn going_by(&self, rows: &PoolRows) -> Self {
         Self { bucket: rows.bucket(self.team, self.bucket), ..*self }
     }
 
@@ -349,14 +349,16 @@ where
         self.cloud().create_server(provider, kind, release, self.plan?).await
     }
 
-    /// Writes an entry, unless it is a hold or a dry run that says what the newest entry but a move's end says already.
+    /// Writes an entry, unless it is a hold or a dry run that says what the pool's newest entry says already: a move's end is
+    /// none, nor is what stands of one server.
     pub(crate) async fn write(
         &self,
         recent: &[Activity],
         (what, why, done): (String, String, bool),
         alert: bool,
     ) -> Result<Option<Activity>, AutoscaleError> {
-        let newest = recent.iter().find(|e| e.by == AUTOSCALER && !says_moved(e));
+        let of_the_pool = |e: &&Activity| e.by == AUTOSCALER && !says_moved(e) && !says_unfinished(e);
+        let newest = recent.iter().find(of_the_pool);
         if !done && newest.is_some_and(|e| !e.done && e.what == what) {
             return Ok(None);
         }
