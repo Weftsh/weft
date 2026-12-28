@@ -1,9 +1,9 @@
 //! A change of a team's edge on Postgres, with the word that tells of it or without, in one transaction
 //! (`specs/tla/StepTold.tla`): a write that fails, or a control plane that stops, leaves neither the change nor the word.
-//! A choice is made under the pool's lock, as the servers it names are judged as they stand. Turning the edge off is one
-//! conditional update, which its row's own lock judges.
+//! A choice is made under the pool's lock, as the servers it names are judged as they stand. Turning the edge off, and
+//! marking that the team was told its address is kept, are one conditional update each, which its row's own lock judges.
 
-use weft_domain::{ServerId, TeamId, Timestamp};
+use weft_domain::{EdgeRecord, ServerId, TeamId, Timestamp};
 use weft_ports::{EdgeWritten, ServerStoreError, TellsOfEdges, Word};
 
 use super::{EdgeRow, Tx, edge, not_active, revision};
@@ -126,5 +126,27 @@ impl TellsOfEdges<PgStores> for PgStores {
         let mut tx = self.pool.begin().await.map_err(unavailable)?;
         let written = ended(&mut *tx, team, at, when).await;
         told(tx, written, Some(word)).await
+    }
+
+    async fn edge_kept_telling(
+        &self,
+        _: &PgStores,
+        edge: &EdgeRecord,
+        at: Timestamp,
+        word: &Word,
+    ) -> Result<bool, ServerStoreError> {
+        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        let marked = sqlx::query(
+            "UPDATE edges SET kept_told = $4 WHERE team = $1 AND address_id = $2 AND revision = $3 AND \
+             ending IS NOT NULL AND names_left IS NULL AND kept_told IS NULL",
+        )
+        .bind(edge.team.as_str())
+        .bind(&edge.address_id)
+        .bind(revision(edge.revision))
+        .bind(millis(at))
+        .execute(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        crate::tells::told(tx, marked.rows_affected(), word).await
     }
 }

@@ -18,6 +18,8 @@ use crate::{MemoryActivity, lock};
 #[derive(Debug, Default)]
 pub(crate) struct Edges {
     records: Mutex<BTreeMap<TeamId, EdgeRecord>>,
+    /// When each team was told that its edge's address is kept, until that edge is forgotten.
+    kept_told: Mutex<BTreeMap<TeamId, Timestamp>>,
     asked: Mutex<BTreeMap<(TeamId, String), EdgeAsked>>,
     held: Mutex<(BTreeSet<TeamId>, Vec<Waker>)>,
     unread: Unread,
@@ -241,6 +243,7 @@ impl EdgeStore for MemoryServers {
         if records.get(team).is_none_or(|r| r.revision != revision) {
             return Ok(false);
         }
+        lock(&self.4.kept_told).remove(team);
         Ok(records.remove(team).is_some())
     }
 
@@ -309,6 +312,28 @@ impl TellsOfEdges<MemoryActivity> for MemoryServers {
         word: &Word,
     ) -> Result<EdgeWritten, ServerStoreError> {
         self.ended(team, revision, at, Some((activity, word)))
+    }
+
+    async fn edge_kept_telling(
+        &self,
+        activity: &MemoryActivity,
+        edge: &EdgeRecord,
+        at: Timestamp,
+        word: &Word,
+    ) -> Result<bool, ServerStoreError> {
+        let records = lock(&self.4.records);
+        let kept = |r: &&EdgeRecord| {
+            (&r.address_id, r.revision) == (&edge.address_id, edge.revision)
+                && !r.on()
+                && r.names_left.is_none()
+        };
+        let mut told = lock(&self.4.kept_told);
+        if records.get(&edge.team).filter(kept).is_none() || told.contains_key(&edge.team) {
+            return Ok(false);
+        }
+        activity.say(word).map_err(ServerStoreError::Unavailable)?;
+        told.insert(edge.team.clone(), at);
+        Ok(true)
     }
 }
 

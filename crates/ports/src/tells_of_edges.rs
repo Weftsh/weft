@@ -4,7 +4,7 @@
 
 use std::future::Future;
 
-use weft_domain::{ServerId, TeamId, Timestamp};
+use weft_domain::{EdgeRecord, ServerId, TeamId, Timestamp};
 
 use crate::{EdgeStore, EdgeWritten, ServerStoreError, Word};
 
@@ -15,6 +15,11 @@ use crate::{EdgeStore, EdgeWritten, ServerStoreError, Word};
 /// the edge off as `EdgeStore::end_edge` does, each by the same rules. Each writes `word`, which is of `team`, in the same
 /// step, both or neither: any answer but `EdgeWritten::Done` tells nobody, so of control planes writing at one revision
 /// one alone tells, and a word that cannot be written leaves the edge and its revision as they were.
+///
+/// `edge_kept_telling` marks, once, that the team was told at `at` that the address of an edge it turned off is kept, and
+/// writes `word`, which is of `edge`'s team, in the same step, both or neither. It does so only while the team's edge
+/// stands as `edge` was read, at its address and its revision, is turned off, has no `names_left` and was not marked
+/// before, and says whether it did. It leaves the revision, and the mark goes with the edge as that is forgotten.
 pub trait TellsOfEdges<A: ?Sized>: EdgeStore {
     fn choose_edge_telling(
         &self,
@@ -34,4 +39,12 @@ pub trait TellsOfEdges<A: ?Sized>: EdgeStore {
         at: Timestamp,
         word: &Word,
     ) -> impl Future<Output = Result<EdgeWritten, ServerStoreError>> + Send;
+
+    fn edge_kept_telling(
+        &self,
+        activity: &A,
+        edge: &EdgeRecord,
+        at: Timestamp,
+        word: &Word,
+    ) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
 }

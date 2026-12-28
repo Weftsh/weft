@@ -154,6 +154,109 @@ where
     assert_eq!(said(log).await, ["moved", "off"]);
 }
 
+/// The edge started and turned off at 50, at revision 2, whose address is kept as long as a name leads there.
+async fn kept(store: &(impl ServerStore + EdgeStore)) -> EdgeRecord {
+    started(store).await;
+    written(store.end_edge(&ours(), 1, at(50)).await.unwrap())
+}
+
+/// The team told at 60 that the address of the edge read as `read` is kept: whether this call did.
+async fn keep<S: TellsOfEdges<A>, A>(
+    (store, log): &(S, A),
+    read: &EdgeRecord,
+    word: &Word,
+) -> Result<bool, ServerStoreError> {
+    store.edge_kept_telling(log, read, at(60), word).await
+}
+
+/// `StepToldMC.must-fail-split.cfg`, of an address that is kept.
+pub async fn an_address_kept_has_its_entry_right_after_it_and_once<S, A>(both: &(S, A))
+where
+    S: ServerStore + TellsOfEdges<A>,
+    A: ActivityStore + AlertStore,
+{
+    let (store, log) = both;
+    let ended = kept(store).await;
+    confirmed(log).await;
+    assert!(keep(both, &ended, &Word::mailed(entry(60, "kept"))).await.unwrap());
+    assert_eq!(said(log).await, ["kept"]);
+    assert_eq!(mailed_by(log, 60).await, ["kept"], "and its mail");
+    assert_eq!(stands(store).await, ended, "at the revision it was");
+    assert!(!keep(both, &ended, &Word::mailed(entry(70, "again"))).await.unwrap(), "once");
+    assert_eq!(said(log).await, ["kept"]);
+    assert!(mailed_by(log, 70).await.is_empty(), "nor is it mailed again");
+}
+
+/// `StepToldMC.must-fail-blind.cfg`, of an address that is kept.
+pub async fn an_address_that_is_not_kept_tells_nobody<S, A>(both: &(S, A))
+where
+    S: ServerStore + TellsOfEdges<A>,
+    A: ActivityStore + AlertStore,
+{
+    let (store, log) = both;
+    let nobody = async |read: &EdgeRecord, why: &str| {
+        assert!(!keep(both, read, &word(60, why)).await.unwrap(), "{why}");
+        assert!(said(log).await.is_empty(), "{why}");
+    };
+    nobody(&edge(&ours(), "srv_1", "srv_2"), "no edge").await;
+    let on = started(store).await;
+    nobody(&on, "on").await;
+    let ended = written(store.end_edge(&ours(), 1, at(50)).await.unwrap());
+    nobody(&on, "read before it was turned off").await;
+    nobody(&EdgeRecord { revision: 3, ..ended.clone() }, "another revision").await;
+    nobody(&EdgeRecord { address_id: "4712".into(), ..ended.clone() }, "another address").await;
+    assert!(store.edge_names_left(&ended, at(55)).await.unwrap());
+    nobody(&ended, "its names left since it was read").await;
+    nobody(&stands(store).await, "its names have left").await;
+}
+
+pub async fn of_two_callers_at_once_one_alone_tells_that_an_address_is_kept<S, A>(both: &(S, A))
+where
+    S: ServerStore + TellsOfEdges<A>,
+    A: ActivityStore + AlertStore,
+{
+    let (store, log) = both;
+    let ended = kept(store).await;
+    let words = [word(60, "first"), word(60, "second")];
+    let calls = words.iter().map(async |word| keep(both, &ended, word).await.unwrap());
+    let told = match all_at_once(calls.collect()).await[..] {
+        [true, false] => "first",
+        [false, true] => "second",
+        ref told => panic!("one alone tells: {told:?}"),
+    };
+    assert_eq!(said(log).await, [told]);
+}
+
+/// So that the next call tells.
+pub async fn an_address_is_not_marked_when_the_word_cannot_be_written<S, A>(both: &(S, A))
+where
+    S: ServerStore + TellsOfEdges<A>,
+    A: ActivityStore + AlertStore,
+{
+    let (store, log) = both;
+    let ended = kept(store).await;
+    confirmed(log).await;
+    keep(both, &ended, &unwritable(60, "lost")).await.unwrap_err();
+    assert!(said(log).await.is_empty(), "no half of the word is kept");
+    assert!(keep(both, &ended, &word(70, "kept")).await.unwrap(), "nothing was marked");
+    assert_eq!(said(log).await, ["kept"]);
+}
+
+pub async fn an_edge_turned_on_anew_can_be_told_of_again<S, A>(both: &(S, A))
+where
+    S: ServerStore + TellsOfEdges<A>,
+    A: ActivityStore + AlertStore,
+{
+    let (store, log) = both;
+    let first = kept(store).await;
+    assert!(keep(both, &first, &word(60, "kept")).await.unwrap());
+    assert!(store.forget_edge(&ours(), 2).await.unwrap());
+    written(store.start_edge(&edge(&ours(), "srv_1", "srv_2")).await.unwrap());
+    let second = written(store.end_edge(&ours(), 1, at(80)).await.unwrap());
+    assert!(keep(both, &second, &word(90, "kept anew")).await.unwrap());
+    assert_eq!(said(log).await, ["kept", "kept anew"]);
+}
+
 #[macro_export]
 macro_rules! tells_of_edges_contract {
     (async $make:expr, $run:path) => {
@@ -182,6 +285,11 @@ macro_rules! __tells_of_edges_cases {
             a_choice_that_is_refused_writes_nothing,
             an_end_that_is_refused_writes_nothing,
             of_two_callers_at_once_one_alone_changes_the_edge_and_tells,
-            leaves_the_edge_as_it_was_when_the_word_cannot_be_written);
+            leaves_the_edge_as_it_was_when_the_word_cannot_be_written,
+            an_address_kept_has_its_entry_right_after_it_and_once,
+            an_address_that_is_not_kept_tells_nobody,
+            of_two_callers_at_once_one_alone_tells_that_an_address_is_kept,
+            an_address_is_not_marked_when_the_word_cannot_be_written,
+            an_edge_turned_on_anew_can_be_told_of_again);
     };
 }
