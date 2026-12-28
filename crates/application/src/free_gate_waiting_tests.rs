@@ -32,7 +32,8 @@ impl Team {
             branch: (*branch).to_owned(),
         };
         let (plan, apps) = (self.world.plan(), apps.iter().map(of).collect::<Vec<_>>());
-        let together = block_on(plan.held_among(&self.world.team, &apps)).unwrap();
+        let together = block_on(plan.held_among(&self.world.team, &apps)).unwrap().into_iter();
+        let together: Vec<_> = together.map(|(app, why)| (app, why.expect("every row reads"))).collect();
         let alone = apps.iter().filter_map(|app| Some((app.clone(), block_on(plan.held(app)).unwrap()?)));
         assert_eq!(together, alone.collect::<Vec<_>>());
         together.into_iter().map(|(app, why)| (format!("{} {}", app.project, app.branch), why)).collect()

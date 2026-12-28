@@ -62,7 +62,7 @@ impl<
             if !matches!(prebuilds.get(deploy.kind.revision()), None | Some(Prebuild::Queued)) {
                 continue;
             }
-            let goes_to = self.server_of(&app, &placements, &moving).await?;
+            let goes_to = self.server_if_known(deploy, &placements, &moving).await?;
             if goes_to.as_ref() != on(deploy).map(|on| &on.id)
                 || turns.of(deploy.kind.revision()) != Turn::First
             {
