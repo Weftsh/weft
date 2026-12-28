@@ -1,5 +1,4 @@
 use super::{problems_in, shape};
-use std::path::Path;
 
 #[test]
 fn clean_quoted_strings_and_template_delimiters_pass() {
@@ -114,6 +113,6 @@ export const still = 'fine';
 
 #[test]
 fn repo_content_files_pass_the_prose_gate() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    assert_eq!(shape(&root), Vec::<String>::new(), "{:?}", shape(&root));
+    let root = crate::own_tree::whole();
+    assert_eq!(shape(root), Vec::<String>::new(), "{:?}", shape(root));
 }

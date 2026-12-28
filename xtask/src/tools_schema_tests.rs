@@ -5,7 +5,7 @@ use serde_json::json;
 
 #[test]
 fn this_tree_keeps_rust_and_ts_schema_hints_aligned() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let root = crate::own_tree::whole();
     assert_eq!(shape(root), Vec::<String>::new(), "{:?}", shape(root));
 }
 

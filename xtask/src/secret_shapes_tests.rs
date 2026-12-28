@@ -1,5 +1,3 @@
-use std::path::Path;
-
 use super::{Body, MINTING, SECRET_SETTINGS, SHAPES, found, lines, minted, unknown};
 use crate::scan::{Strings, at_the_edges};
 
@@ -145,7 +143,7 @@ fn is_asked_the_hard_cases() {
 /// `cargo xtask check` takes this look at every change, so none has to start this test.
 #[test]
 fn every_kind_weft_mints_is_known() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let root = crate::own_tree::whole();
     let problems = minted(root, &crate::scan::repo_files(root).unwrap());
     assert!(problems.is_empty(), "{problems:?}");
 }
@@ -154,9 +152,8 @@ fn every_kind_weft_mints_is_known() {
 /// a name added for one is not left out of the other.
 #[test]
 fn the_rules_that_know_a_secret_by_its_name_know_the_same_names() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
     for rule in [".semgrep/secret-compared-with-eq.yml", ".unslop/ast-grep/rules/secret-in-log.yml"] {
-        let text = std::fs::read_to_string(root.join(rule)).unwrap();
+        let text = std::fs::read_to_string(crate::own_tree::file(rule)).unwrap();
         for name in [
             "token",
             "secret",

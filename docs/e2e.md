@@ -243,3 +243,4 @@ First, for any of them:
 - [213. A removed preview's build leaves the team's bucket](e2e/213-a-removed-previews-build-leaves-the-teams-bucket.md)
 - [214. An app that moves answers over HTTPS all through](e2e/214-an-app-that-moves-answers-over-https-all-through.md)
 - [215. An agent's and a router's own log lines in PostHog](e2e/215-an-agents-own-log-lines-in-posthog.md)
+- [216. An app set to more memory than its server has moves to one with room](e2e/216-an-app-set-to-more-memory-moves-to-a-server-with-room.md)

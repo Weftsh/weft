@@ -2,10 +2,9 @@
 // made-up key, the real `posthog-js` in a real browser, and a stand-in for PostHog that keeps what it is sent.
 
 import { execFile } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -62,7 +61,10 @@ async function make() {
     response.end(script ? "" : "{}");
   });
   await new Promise<void>((up) => posthog.listen(0, "127.0.0.1", up));
-  const root = mkdtempSync(join(tmpdir(), "weft-site-with-key-"));
+  // Inside the site: for a folder outside it Astro keeps what it works with in `.astro/.prerender`, one for every build,
+  // and two workers that build at once (`--repeat-each`) take each other's files away.
+  mkdirSync(join(SITE, ".astro"), { recursive: true });
+  const root = mkdtempSync(join(SITE, ".astro/with-key-"));
   await promisify(execFile)(join(SITE, "node_modules/.bin/astro"), ["build", "--outDir", root], {
     cwd: SITE,
     env: {

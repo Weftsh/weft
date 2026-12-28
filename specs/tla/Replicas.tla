@@ -21,12 +21,21 @@
 (* whatever the router still routes to.                                    *)
 (* Variant "tableonly" asks the router only what its table names, not what *)
 (* requests it has matched and not yet sent.                               *)
+(*                                                                         *)
+(* Where the old revision is not up yet (OldUp FALSE: the app has just     *)
+(* moved here, or its server restarted), a request matched to it waits for *)
+(* its replica. A deploy may go live meanwhile, and the agent then starts  *)
+(* none of the old revision's. A router that looks again (Again) matches   *)
+(* such a request to what production serves by then; one that does not     *)
+(* leaves it waiting for a replica that never comes.                       *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 
 CONSTANTS
     Old,        \* replicas of the revision production serves at first, running and healthy
     New,        \* replicas the deploy may start
+    OldUp,      \* whether they are, or production's revision has yet to start on this server
+    Again,      \* whether the router matches a request again whose revision was replaced before any replica of it came
     MaxFlight,  \* requests matched to one revision, or in flight at one replica, at most
     Variant     \* "safe", "nodrain", "unchecked", "early", "lastone", "unrouted" or "tableonly"
 
@@ -62,18 +71,18 @@ TypeOK ==
     /\ dropped \in BOOLEAN
 
 Init ==
-    /\ state = [r \in Replicas |-> IF r \in Old THEN "healthy" ELSE "none"]
+    /\ state = [r \in Replicas |-> IF r \in Old /\ OldUp THEN "healthy" ELSE "none"]
     /\ current = "old"
     /\ table = "old"
     /\ matched = [v \in Revs |-> 0]
-    /\ published = Old
-    /\ loaded = Old
+    /\ published = IF OldUp THEN Old ELSE {}
+    /\ loaded = published
     /\ flight = [r \in Replicas |-> 0]
     /\ dropped = FALSE
 
-\* The deploy starts a replica of the new revision.
+\* The deploy starts a replica of the new revision, or the agent one of the revision production serves.
 Start(r) ==
-    /\ r \in New /\ state[r] = "none"
+    /\ r \in New \cup Of(current) /\ state[r] = "none"
     /\ state' = [state EXCEPT ![r] = "starting"]
     /\ UNCHANGED <<current, table, matched, published, loaded, flight, dropped>>
 
@@ -125,14 +134,28 @@ Send(r) ==
         /\ dropped' = (dropped \/ state[r] # "healthy")
         /\ UNCHANGED <<state, current, table, published>>
 
-\* The newest upstreams have no replica of the request's revision: it is turned away.
+\* The newest upstreams have no replica of the request's revision, and none will come, for production serves another
+\* (one it does serve is on its way): the request is turned away once it has waited long enough.
 Nowhere(v) ==
+    /\ ~Again
     /\ matched[v] > 0
     /\ published \cap Of(v) = {}
+    /\ OldUp \/ v # current
     /\ matched' = [matched EXCEPT ![v] = @ - 1]
     /\ loaded' = published
     /\ dropped' = TRUE
     /\ UNCHANGED <<state, current, table, published, flight>>
+
+\* The router looks again instead, and matches it to what the newest routing table names.
+MatchAgain(v) ==
+    /\ Again
+    /\ matched[v] > 0
+    /\ published \cap Of(v) = {}
+    /\ v # current
+    /\ matched[current] < MaxFlight
+    /\ table' = current
+    /\ matched' = [matched EXCEPT ![v] = @ - 1, ![current] = @ + 1]
+    /\ UNCHANGED <<state, current, published, loaded, flight, dropped>>
 
 Complete(r) ==
     /\ flight[r] > 0
@@ -164,7 +187,7 @@ Stop(r) ==
 
 Settled ==
     /\ current = "new"
-    /\ \A r \in Old : state[r] = "stopped"
+    /\ \A r \in Old : state[r] \in {"none", "stopped"}
 
 Rest ==
     /\ Settled
@@ -172,10 +195,16 @@ Rest ==
 
 Next ==
     \/ \E r \in Replicas : Start(r) \/ Check(r) \/ Send(r) \/ Complete(r) \/ Stop(r)
-    \/ \E v \in Revs : Nowhere(v)
+    \/ \E v \in Revs : Nowhere(v) \/ MatchAgain(v)
     \/ Switch \/ Publish \/ Match \/ Report \/ Rest
 
 Spec == Init /\ [][Next]_vars
+
+\* The router goes on looking, and replicas on answering.
+FairSpec ==
+    /\ Spec
+    /\ \A v \in Revs : SF_vars(MatchAgain(v))
+    /\ \A r \in Replicas : SF_vars(Send(r)) /\ WF_vars(Complete(r))
 
 (***************************************************************************)
 (* What must hold.                                                         *)
@@ -190,4 +219,7 @@ RoutesOnlyHealthy == loaded \subseteq Healthy
 \* The revision the router routes to always has a healthy replica published: a deploy never leaves production
 \* with nowhere to go.
 AlwaysServing == published \cap Of(table) \cap Healthy # {}
+
+\* No request waits for ever on the revision before the one production serves, whether or not that ever ran here.
+OldEndsWaiting == (current = "new" /\ matched["old"] > 0) ~> matched["old"] = 0
 =============================================================================

@@ -12,10 +12,10 @@ const PIN: &str = "let text = include_str!(\"../../tools/pin-actions.sh\");";
 const RUNNING: &str = "let root = std::env::var(\"CARGO_MANIFEST_DIR\").unwrap();";
 const NOT_A_TEST: &str = "Code that is not a test joins the root it is given";
 
-/// What is said of `text` in `file`, when a change below one of `list` runs the tests, and no place is left to move.
+/// What is said of `text` in `file`, when a change below one of `list` runs the tests.
 fn said(file: &str, text: &str, list: &[&str]) -> Vec<String> {
     let starts = |path: &str| path.starts_with("xtask/") || list.iter().any(|start| path.starts_with(start));
-    problems(&[(file, text.to_owned())], &[], starts)
+    problems(&[(file, text.to_owned())], starts)
 }
 
 #[test]
@@ -73,29 +73,6 @@ fn passes_what_lies_in_xtask_and_what_only_looks_like_a_way_around() {
         }
         assert_eq!(said(file, "include_str!(\"../../README.md\")", &[]).len(), 1, "{file}");
     }
-}
-
-#[test]
-fn the_list_of_places_not_moved_only_gets_shorter() {
-    let twice = format!("{FACTORY}\n{FACTORY}");
-    let sources = [("xtask/src/factory_a.rs", twice), ("xtask/src/security/b.rs", FACTORY.to_owned())];
-    let found = |factory, others| problems(&sources, &[("factory", factory), ("", others)], |_| true);
-    assert_eq!(found(2, 1), Vec::<String>::new());
-
-    let more = found(1, 1);
-    let [problem] = more.as_slice() else { panic!("{more:?}") };
-    assert!(problem.contains("`crate::own_tree::file("), "{problem}");
-    assert!(problem.contains(NOT_A_TEST), "{problem}");
-    assert!(problem.contains("there are 2: xtask/src/factory_a.rs:1, xtask/src/factory_a.rs:2"), "{problem}");
-
-    let fewer = found(3, 1);
-    assert!(
-        matches!(fewer.as_slice(), [one] if one.contains("`factory`") && one.ends_with("write 2")),
-        "{fewer:?}"
-    );
-
-    let none = problems(&[], &[("factory", 1)], |_| true);
-    assert!(matches!(none.as_slice(), [one] if one.ends_with("take the line out")), "{none:?}");
 }
 
 /// A wrong refusal would stop every pull request. `cargo xtask check` takes this look at every change too.

@@ -243,10 +243,7 @@ where
                 let until = edge.given_back_when();
                 return Err(CloudError::HoldsEdge { kind: kind.as_str(), address: edge.address, until });
             }
-            let asked = self.asked_of(kind).await.map_err(|e| unread(&e))?;
-            let token = self.token_of(kind).await;
-            self.cloud().disconnect(kind).await?;
-            self.let_go(provider, token, asked).await.map_err(|e| unread(&e))
+            self.leaving(provider, kind, self.cloud().disconnect(kind)).await
         }
         .await;
         self.servers.unlock_edge(held).await;
@@ -335,7 +332,7 @@ where
     /// Writes an entry by itself. One that tells of a change to the edge's record goes with that change (`word`).
     pub(crate) async fn log(&self, what: String, why: String) -> Result<Activity, EdgeError> {
         let entry = self.entry(what, why);
-        // ast-grep-ignore: entry-written-apart -- edge mode turned on, for a person who reads the error, and an address given back, whose entry can still be lost (#1645).
+        // ast-grep-ignore: entry-written-apart -- edge mode turned on, for a person who reads the error, and an address given back, which is kept until it is told (`crate::edge_asked`).
         self.activity.record(entry.clone()).await?;
         Ok(entry)
     }

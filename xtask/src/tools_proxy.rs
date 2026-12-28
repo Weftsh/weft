@@ -217,20 +217,20 @@ mod tests {
 
     #[test]
     fn llms_paths_are_served_and_proxied_in_this_tree() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let root = crate::own_tree::whole();
         assert_eq!(shape(root), Vec::<String>::new(), "{:?}", shape(root));
     }
 
     #[test]
     fn caddyfile_keeps_weft_sh_nginx_sni_topology() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-        assert_eq!(caddy_matches_weft_sh(root), Vec::<String>::new());
+        assert_eq!(caddy_matches_weft_sh(crate::own_tree::whole()), Vec::<String>::new());
     }
 
+    /// Whether the redirects are gone, and what the site's server says of them, `shape` asks at every change too.
     #[test]
     fn caddyfile_owns_the_referral_short_link_redirect() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-        let text = fs::read_to_string(root.join(CADDY)).expect("Caddyfile");
+        let root = crate::own_tree::whole();
+        let text = fs::read_to_string(crate::own_tree::file(CADDY)).expect("Caddyfile");
         assert_eq!(referral_redirect_ok(&text), Vec::<String>::new());
         assert!(!root.join(FORBIDDEN_REDIRECTS).exists(), "{FORBIDDEN_REDIRECTS} must stay gone");
         assert_eq!(site_serve_mirrors_caddy(root), Vec::<String>::new());
@@ -284,8 +284,7 @@ mod tests {
     fn the_caddyfile_asks_nothing_weft_shs_caddy_cannot_do() {
         let block = "\t\tlistener_wrappers {\n\t\t\tproxy_protocol {\n\t\t\t\tallow 127.0.0.1/32\n\t\t\t\tfallback_policy \
                      skip\n\t\t\t}\n\t\t\ttls\n\t\t}\n";
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-        let ours = fs::read_to_string(root.join(CADDY)).expect("Caddyfile");
+        let ours = fs::read_to_string(crate::own_tree::file(CADDY)).expect("Caddyfile");
         assert_eq!(caddy_rules_missing(&without_comments(&ours)), Vec::<String>::new());
         let found = caddy_rules_missing(&without_comments(&format!("{ours}{block}")));
         assert!(found.len() == 1 && found[0].contains("`proxy_protocol`"), "{found:?}");

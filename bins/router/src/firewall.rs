@@ -88,6 +88,14 @@ impl Loaded {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ThisServer;
 
+/// Whether `request`, once let in, may be for a private project, which no visitor's matches: this server's own, and an
+/// app's call its team's network let in (decision 0167). Whoever looks for its route again asks this, or the request
+/// loses the app it was first matched to.
+pub(crate) fn may_be_private(request: &Request) -> bool {
+    let extensions = request.extensions();
+    extensions.get::<ThisServer>().is_some() || extensions.get::<crate::calls::Internal>().is_some()
+}
+
 /// Takes this server's own key off the request, so no app ever sees it; then, if the project has a firewall,
 /// the answer when it refuses the visitor. The server's own requests (its crons and jobs) carry the key and pass,
 /// marked as `ThisServer`.

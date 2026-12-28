@@ -9,9 +9,7 @@ use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use weft_adapter_postgres::{ProjectDeployments, ProjectList};
 use weft_application::{Moved, ProjectError, ReadToMove};
-use weft_contracts::{
-    DeployPlan, DeploymentView, ErrorCode, MovingOverView, RunsOnView, StartDeploy, url_of,
-};
+use weft_contracts::{DeploymentView, ErrorCode, MovingOverView, RunsOnView, StartDeploy};
 use weft_domain::{
     Awake, Caller, EnvTarget, Placement, Project, ProjectId, ProjectSlug, Revision, RevisionId, ServerApps,
     ServerId, Spread, SpreadPhase, TeamId, Timestamp,
@@ -52,7 +50,7 @@ pub(super) async fn start<S: Stores>(
         return Err(both.into());
     }
     if input.dry_run {
-        let plan = plan(&state, &project, branch, input.commit).await?;
+        let plan = super::deploy_plan::plan(&state, &project, branch, input.commit).await?;
         return Ok((Extension(DryRun), Json(plan)).into_response());
     }
     // A folder uploaded to deploy (decision 0096), or the branch from the repository.
@@ -77,38 +75,6 @@ pub(super) async fn start<S: Stores>(
         }
     }
     Ok((StatusCode::ACCEPTED, Json(view)).into_response())
-}
-
-/// What a deploy would do: the same checks, and nothing queued or placed.
-async fn plan<S: Stores>(
-    state: &AppState<S>,
-    project: &Project,
-    branch: String,
-    commit: Option<String>,
-) -> Result<DeployPlan, Failure> {
-    let ours = state.projects().list(&project.team).await?;
-    let plan = state.builds().plan(project, &branch, commit.as_deref(), &ours).await?;
-    let variables = state.env_vars().list(&project.id).await?;
-    let production = plan.environment == EnvTarget::Production;
-    let custom = super::canonical::verified_domain(state, project).await?.filter(|_| production);
-    let url = custom.map_or_else(
-        || url_of(project, &branch, production, &state.domains),
-        |domain| format!("https://{domain}"),
-    );
-    Ok(DeployPlan {
-        url,
-        branch,
-        commit,
-        environment: plan.environment.to_string(),
-        replaces: plan.replaces.map(|id| id.to_string()),
-        variables: variables
-            .into_iter()
-            .filter(|v| v.targets.contains(&plan.environment))
-            .map(|v| v.name.to_string())
-            .collect(),
-        server: plan.server.as_ref().ok().map(ToString::to_string),
-        waits: plan.server.err().map(|why| why.to_string()),
-    })
 }
 
 pub(super) async fn list<S: Stores>(

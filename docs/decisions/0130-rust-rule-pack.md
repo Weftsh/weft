@@ -73,3 +73,23 @@ fix. The seven add less to a run than one run differs from the next.
   `cli-writes-in-place` (a file is written beside its place and renamed over it, never through a link),
   `cli-reads-an-error-as-nothing` (a file that cannot be read is not one that is not there) and
   `cli-serves-one-at-a-time` (no connection waits on another that says nothing).
+
+## Changed 27 December 2026: what a macro is given is read as code
+
+To ast-grep, and to the parser under it, a macro's arguments are bare tokens: a rule on a call found it in
+`let said = saved(..)` and passed it in `assert_eq!(saved(..), LOGGED)`. Eight rules had learned that one by one, each
+with a branch of its own, and the reviews of #1517, #1607 and #1625 each found one that had not. So the Rust files are
+read a second time with the macros written as the calls they look like, `assert_eq (saved(..), LOGGED)`, each letter
+where it stood (`xtask/src/rule_pack_macros.rs`), and what a rule finds in there fails the gate as well.
+
+- **A new rule needs no branch for macros.** Its cases are read as they are written, so a case with the call inside a
+  macro does not hold without one, and is not needed: `rule_pack_macros_tests.rs` holds the reading for all of them.
+- **Read**: the macros whose arguments are expressions (`assert!` and its kin, `format!`, `print!`, `write!`, `panic!`,
+  `vec!`, `dbg!`, `join!`, `try_join!`, `anyhow!`, `bail!` and `tracing`'s levels), and what `matches!` looks at, without
+  its pattern. **Not read**: `select!`, `json!` and Weft's own, which take more than expressions. A rule about one of
+  those, or about a pattern or its `if`, still needs its branch.
+- **The rest of the file stays as it is**, for a rule that needs something elsewhere in it: `clock-begun-by-hand` asks
+  for `loop_places` anywhere in the file, and passed a `timeout` in `join!` while the functions without a macro were left
+  out to save time (the review of #1661). It saved none that could be measured.
+- **An `ast-grep-ignore` line does not work inside a macro**: the first reading finds nothing there and calls the line
+  unused. What is meant is given a name with `let` before the macro, with the line before that.

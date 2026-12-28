@@ -1,23 +1,22 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 use super::{
-    Taken, by_the_web, command, is_of_the_tools, is_of_the_web, of_the_tools, refusal, shape, unrun,
+    Taken, by_the_web, command, give_reporter, is_of_the_tools, is_of_the_web, of_the_tools, refusal, shape,
+    unrun,
 };
+use crate::own_tree::whole;
 use crate::temp_folder::TempFolder;
 use crate::test_programs::program;
 use crate::tools_lib;
 
-fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
-}
-
+/// What `shape` reads at every change too: the scripts of `web/`'s packages.
 fn web() -> Taken {
-    by_the_web(&root()).unwrap()
+    by_the_web(whole()).unwrap()
 }
 
 fn repo_files() -> Vec<String> {
-    crate::scan::repo_files(&root()).unwrap()
+    crate::scan::repo_files(whole()).unwrap()
 }
 
 /// Node's tests that only run where the walk does, and why a Mac cannot run them.
@@ -50,11 +49,11 @@ fn run(root: &Path, node: &str, tests: &[String]) -> Result<(), String> {
 
 #[test]
 fn the_tools_own_tests_in_node_pass() {
-    let mut tests = of_the_tools(&root(), &repo_files()).unwrap();
+    let mut tests = of_the_tools(whole(), &repo_files()).unwrap();
     tests.retain(|test| {
         !LINUX_ONLY.iter().any(|(name, why)| test == name && tools_lib::left_out_on_a_mac(test, why))
     });
-    if let Err(failed) = run(&root(), "node", &tests) {
+    if let Err(failed) = run(whole(), "node", &tests) {
         panic!("{failed}");
     }
 }
@@ -81,6 +80,7 @@ test("sees", () => {
 });
 "#;
     std::fs::write(root.join("sees.test.mjs"), sees).unwrap();
+    give_reporter(&root);
     let name = "test_files::tests::a_test_of_nodes_gets_what_is_named_and_nothing_else_of_its_caller";
     let mut caller = Command::new(std::env::current_exe().unwrap());
     caller.args(["--exact", name]).env("WEFT_MADE_UP", &*root).env("LANG", "sv_SE.UTF-8");
@@ -95,6 +95,7 @@ test("sees", () => {
 fn says_what_node_said_of_the_test_that_failed_and_of_no_other() {
     let dir = std::env::temp_dir().join(format!("weft-xtask-node-tests-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
+    give_reporter(&dir);
     let test = |name: &str, holds: &str| {
         let text = format!("import test from \"node:test\";\ntest(\"{name}\", () => {{ {holds} }});\n");
         std::fs::write(dir.join(format!("{name}.test.mjs")), text).unwrap();
@@ -121,6 +122,7 @@ fn says_what_node_said_of_the_test_that_failed_and_of_no_other() {
 fn says_what_node_said_of_a_file_that_does_not_load_or_ends_early() {
     let dir = std::env::temp_dir().join(format!("weft-xtask-node-loads-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
+    give_reporter(&dir);
     let good = "import test from \"node:test\";\nconsole.log(\"chatter\");\ntest(\"holds\", () => {});\n";
     std::fs::write(dir.join("good.test.mjs"), good).unwrap();
     for (text, why) in [
@@ -141,8 +143,8 @@ fn says_what_node_said_of_a_file_that_does_not_load_or_ends_early() {
 #[test]
 fn passes_the_repositorys_own_and_finds_the_walks_among_them() {
     let files = repo_files();
-    assert_eq!(shape(&root(), &files), Vec::<String>::new());
-    let of_the_tools = of_the_tools(&root(), &files).unwrap();
+    assert_eq!(shape(whole(), &files), Vec::<String>::new());
+    let of_the_tools = of_the_tools(whole(), &files).unwrap();
     for (test, _) in LINUX_ONLY {
         assert!(of_the_tools.iter().any(|file| file == test), "{test} is gone, or runs elsewhere");
     }
@@ -176,7 +178,7 @@ fn refuses_a_test_where_nothing_looks_and_says_where_to_put_it() {
         ("tools/e2e/pay.test.js", "`.test.mjs`"),
         ("install/a.test.cjs", "anywhere under tools/"),
     ] {
-        let found = shape(&root(), &[file.to_owned()]);
+        let found = shape(whole(), &[file.to_owned()]);
         assert_eq!(found, [refusal(file, &web())], "{file}");
         assert!(found[0].starts_with(&format!("{file}: nothing in CI runs this test")), "{found:?}");
         assert!(found[0].contains(to_do), "{found:?}");
@@ -187,5 +189,5 @@ fn refuses_a_test_where_nothing_looks_and_says_where_to_put_it() {
 fn leaves_what_is_no_test_alone() {
     let files =
         ["web/site/src/tools/a/b/c.ts", "docs/contest.md", "tools/walk/latest_test.md", "a/test_a.sh"];
-    assert_eq!(shape(&root(), &files.map(str::to_owned)), Vec::<String>::new());
+    assert_eq!(shape(whole(), &files.map(str::to_owned)), Vec::<String>::new());
 }

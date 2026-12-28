@@ -75,9 +75,11 @@ async fn who_is_at_work_is_read_in_as_many_trips_however_many_deploys_wait_as_wh
     assert_eq!(trips(of_all), [none_waits; 3], "{of_all:?}");
 }
 
-/// Who has the say over the apps' memory is one trip more, however many deploys wait for it, and none while none does.
+/// Who has the say over the apps' memory is one trip more, and what becomes of the app four, however many of its deploys
+/// wait for it: the team's bucket, the moves of it that were cancelled, and, with no bucket, its deployments and which of
+/// them is live. None is made while no deploy waits for memory.
 #[tokio::test]
-async fn who_has_the_say_over_memory_is_read_in_one_trip_and_only_when_a_deploy_waits_for_it() {
+async fn what_a_deploy_that_waits_for_memory_says_is_read_only_when_one_does() {
     let database = new_database("waits_memory").await;
     let app = router(plane(&database).await);
     let hello = json!({"server": "srv_1", "memory_mb": 1200, "takes_memory": true});
@@ -88,7 +90,7 @@ async fn who_has_the_say_over_memory_is_read_in_one_trip_and_only_when_a_deploy_
     ask(&app, Method::POST, "/v1/projects", Some(project)).await;
     deploy().await;
     let job = claim().await["job"]["id"].as_str().unwrap().to_owned();
-    let ready = json!({"server": "srv_1", "succeeded": true});
+    let ready = json!({"server": "srv_1", "succeeded": true, "commit": "a".repeat(40)});
     ask(&app, Method::POST, &format!("/v1/agent/jobs/{job}/report"), Some(ready)).await;
     deploy().await;
     deploy().await;
@@ -97,8 +99,8 @@ async fn who_has_the_say_over_memory_is_read_in_one_trip_and_only_when_a_deploy_
     let (_, fits) = read(&database, shops).await;
     run(&database, "UPDATE projects SET memory_production_mb = 2048").await;
     let (list, short) = read(&database, shops).await;
-    let words = "shop needs 2048 MB, and srv_1, where it runs, has room for 1200 MB: lower its memory, or make room there";
+    let words = "shop needs 2048 MB, and srv_1, where it runs, has room for 1200 MB, and no other server takes it: lower its memory, or connect a server";
     let waits: Vec<_> = list.as_array().unwrap().iter().map(|deploy| deploy["waits"].as_str()).collect();
     assert_eq!(waits, [Some(words), Some(words), None], "{list}");
-    assert_eq!(short.trips.len(), fits.trips.len() + 1, "{fits:?}\n{short:?}");
+    assert_eq!(short.trips.len(), fits.trips.len() + 1 + 4, "{fits:?}\n{short:?}");
 }

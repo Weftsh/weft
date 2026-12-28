@@ -2,8 +2,8 @@
 
 use weft_domain::{Activity, EnvTarget, MoveCause, Pool, Project, ProjectId, Scaling, ServerId, Standing};
 use weft_ports::{
-    ActivityStore, AlertStore, Clock, CloudStore, DeploymentStore, DomainStore, EdgeStore, Ids, JobQueue,
-    MetricStore, MoveStore, ProjectStore, Sealer, ServerStore, SpreadStore, TellsOfMoves, TellsOfServers,
+    ActivityStore, AlertStore, Clock, DeploymentStore, DomainStore, EdgeStore, Ids, JobQueue, MetricStore,
+    MoveStore, ProjectStore, Sealer, ServerStore, SpreadStore, TellsOfClouds, TellsOfMoves, TellsOfServers,
 };
 
 use crate::autoscale_reads::AppRows;
@@ -24,7 +24,7 @@ pub(crate) enum Did {
 impl<Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C> Autoscaling<'_, Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C>
 where
     Sv: ServerStore + MoveStore + SpreadStore + EdgeStore + TellsOfMoves<A> + TellsOfServers<A>,
-    Cl: CloudStore,
+    Cl: TellsOfClouds<A>,
     Q: JobQueue,
     A: ActivityStore + AlertStore,
     Pr: ProjectStore,

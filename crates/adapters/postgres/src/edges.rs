@@ -7,6 +7,7 @@
 use core::net::IpAddr;
 use std::collections::{BTreeMap, BTreeSet};
 
+use weft_domain::edge_asked::Giving;
 use weft_domain::{CloudKind, EdgeAsked, EdgeRecord, ServerId, TeamId, Timestamp};
 use weft_ports::{EdgeOfEach, EdgeStore, EdgeWritten, ServerStoreError};
 
@@ -85,11 +86,11 @@ pub(crate) fn edge(
 }
 
 /// What was asked of a provider, as its row holds it: team, label, cloud, when, the addresses held before, and the
-/// address's id, itself and whether the team was told.
-type AskedRow = (String, String, String, i64, Vec<String>, Option<String>, Option<String>, bool);
+/// address's id, itself, whether the team was told and what is kept of giving it back.
+type AskedRow = (String, String, String, i64, Vec<String>, Option<String>, Option<String>, bool, String);
 
 fn asked(
-    (team, label, cloud, at, before, id, address, told): AskedRow,
+    (team, label, cloud, at, before, id, address, told, giving): AskedRow,
 ) -> Result<EdgeAsked, ServerStoreError> {
     let bad = |e: &dyn std::fmt::Display| unavailable(corrupt("edge_asked", e));
     let address = address.map(|address| address.parse::<IpAddr>().map_err(|e| bad(&e))).transpose()?;
@@ -101,6 +102,7 @@ fn asked(
         before,
         made: id.zip(address),
         told,
+        giving: Giving::parse(&giving).ok_or_else(|| bad(&"an unknown giving"))?,
     })
 }
 
@@ -293,9 +295,10 @@ impl EdgeStore for PgStores {
     async fn ask_address(&self, asked: &EdgeAsked) -> Result<(), ServerStoreError> {
         let made = asked.made.as_ref();
         sqlx::query(
-            "INSERT INTO edge_asked (team, label, cloud, asked_at, held_before, address_id, address, told) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (team, label) DO UPDATE SET \
-             address_id = EXCLUDED.address_id, address = EXCLUDED.address, told = EXCLUDED.told",
+            "INSERT INTO edge_asked (team, label, cloud, asked_at, held_before, address_id, address, told, giving) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (team, label) DO UPDATE SET \
+             address_id = EXCLUDED.address_id, address = EXCLUDED.address, told = EXCLUDED.told, \
+             giving = EXCLUDED.giving",
         )
         .bind(asked.team.as_str())
         .bind(&asked.label)
@@ -305,6 +308,7 @@ impl EdgeStore for PgStores {
         .bind(made.map(|(id, _)| id))
         .bind(made.map(|(_, address)| address.to_string()))
         .bind(asked.told)
+        .bind(asked.giving.as_str())
         .execute(&self.pool)
         .await
         .map_err(unavailable)?;
@@ -313,7 +317,7 @@ impl EdgeStore for PgStores {
 
     async fn addresses_asked(&self) -> Result<Vec<EdgeAsked>, ServerStoreError> {
         let rows: Vec<AskedRow> = sqlx::query_as(
-            "SELECT team, label, cloud, asked_at, held_before, address_id, address, told FROM edge_asked \
+            "SELECT team, label, cloud, asked_at, held_before, address_id, address, told, giving FROM edge_asked \
              ORDER BY team, label",
         )
         .fetch_all(&self.pool)

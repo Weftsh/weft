@@ -9,13 +9,13 @@ use weft_application::Autoscaling;
 use weft_ports::AppKeyStore;
 use weft_ports::{
     ActivityStore, AlertStore, AllowanceStore, AppStateStore, BackgroundJobStore, BillingStore, BucketPasses,
-    BypassStore, ChallengeStore, Clock, CloudStore, DeletedBranches, DeploymentStore, DiskWriteStore,
-    EdgeStore, EnvStore, HygieneStore, IdempotencyStore, Ids, InstallKeyStore, InvitationStore, JobQueue,
+    BypassStore, ChallengeStore, Clock, DeletedBranches, DeploymentStore, DiskWriteStore, EdgeStore,
+    EnvStore, HygieneStore, IdempotencyStore, Ids, InstallKeyStore, InvitationStore, JobQueue,
     KeyedRevisions, KeyedServers, LogStore, MarketplaceStore, MetricStore, MoveStore, NetworkStore,
     ProjectStore, PublishedNameStore, ReferralStore, SealedValues, Sealer, ServerStore, ShareLinkStore,
-    SpreadStore, SshInstallStore, StorageStore, StripeEventStore, TellsOfDomains, TellsOfEdges, TellsOfMoves,
-    TellsOfRollout, TellsOfServers, TellsOfSpreads, TellsOfTakedowns, TellsOfUptime, UploadStore,
-    WebhookStore,
+    SpreadStore, SshInstallStore, StorageStore, StripeEventStore, TellsOfClouds, TellsOfDomains,
+    TellsOfEdges, TellsOfMoves, TellsOfRollout, TellsOfServers, TellsOfSpreads, TellsOfTakedowns,
+    TellsOfUptime, UploadStore, WebhookStore,
 };
 
 pub trait Stores:
@@ -57,7 +57,7 @@ pub trait Stores:
     type Domains: TellsOfDomains<Self::Activity> + 'static;
     type Bypass: BypassStore + 'static;
     type Accounts: InvitationStore + 'static;
-    type Clouds: CloudStore + SealedValues + 'static;
+    type Clouds: TellsOfClouds<Self::Activity> + SealedValues + 'static;
     type Activity: ActivityStore + AlertStore + 'static;
     type Idempotency: IdempotencyStore + SealedValues + 'static;
     /// Each team's own bucket (decision 0046).

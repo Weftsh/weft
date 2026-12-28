@@ -15,7 +15,7 @@ fn found_in(files: &[(&str, &str)], left: &[(&str, usize)]) -> Vec<String> {
 
 #[test]
 fn passes_this_repository() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let root = crate::own_tree::whole();
     assert_eq!(shape(root, &repo_files(root).unwrap()), Vec::<String>::new());
 }
 

@@ -43,6 +43,14 @@ apex needs an A record that follows it (decision 0064). How does a team get one 
   where it is, but leaves alone one that the team's edge holds: nobody is kept in an account whose token has run out.
   For a lost answer a Vultr key needs `network.reservedip.List` (decision 0171); one without it goes on working, and the
   team is told what Vultr said.
+- **An address Weft gave back is always told.** Changed 28 December 2026: the address was deleted at the provider first and
+  its entry written after it, so an entry that could not be written, or a delete whose answer was lost, was never told. The
+  next look found no address and said nothing. Now it is kept (`edge_asked.giving`) that Weft is about to ask the provider
+  to take it back, and one for which that cannot be kept stays until a later look. An address that is gone without it was a
+  person's to delete, and is forgotten without a word. That an account is about to be left is kept before it is, and put
+  back where it is kept after all: to the next account's token the address is not there, which says nothing. So a later
+  look asks the provider nothing about it. It says "gave … back" only where the provider had answered, and otherwise that
+  the address may still be there and where to delete it.
 - **Every name of the team points at it.** While edge mode is on, Weft's DNS (decision 0050) answers each of the
   team's names, production's and previews', with the edge address alone, and the record a custom domain needs
   (decision 0064) is an A record to it. No move and no failover changes it. Only while no server can hold the address
@@ -168,8 +176,8 @@ apex needs an A record that follows it (decision 0064). How does a team get one 
   at the provider, and then from Weft, while the address is still held.
 
 `specs/tla/EdgeAsked.tla` models an address from the moment it is asked for: every one the provider made is in the end
-an edge's or given back, and the address of an edge that is on never is. `specs/tla/EdgeGivenBack.tla` models letting
-the address go: no name leads to an address that was given back, nor to the last server that carried it once that one is
+an edge's or given back, the address of an edge that is on never is, and one given back is told, whatever fails.
+`specs/tla/EdgeGivenBack.tla` models letting the address go: no name leads to an address that was given back, nor to the last server that carried it once that one is
 destroyed, and both go in the end. `specs/tla/EdgeAddress.tla` models two control planes, the provider and servers that
 are cut off, stop answering, recover, drain and are destroyed, each with the routing table it last fetched: the record
 never names a server that is gone, no server is destroyed with the address while another is to take it, the address

@@ -3,22 +3,22 @@
 
 use std::collections::BTreeMap;
 
-use weft_application::{Queue, WhereTo};
+use weft_application::{App, Queue, WhereTo};
 use weft_domain::placement::Behind;
 use weft_domain::{Caller, Project, ProjectId, Revision, RevisionId, RevisionStatus};
 
 /// Why each of `revisions` that nobody has begun to build waits, by where the deploys of their team, whose `projects`
-/// these are, go and its `queue`; one that is being built, or that ended, is not in the answer. `caller` is told the
-/// names of the projects it may see, and no other.
-pub(super) fn among<'r>(
-    to: &WhereTo,
-    queue: &Queue,
+/// these are, go and its `queue`, and by what a deploy of each app that is short of `memory` says; one that is being
+/// built, or that ended, is not in the answer. `caller` is told the names of the projects it may see, and no other.
+pub(super) fn among(
+    (to, queue): (&WhereTo, &Queue),
+    memory: &BTreeMap<App, String>,
     bucket: bool,
     projects: &[Project],
     caller: &Caller,
-    revisions: impl Iterator<Item = &'r Revision>,
+    revisions: Vec<&Revision>,
 ) -> BTreeMap<RevisionId, String> {
-    let (mut waits, deploys) = refused(to, queue, revisions.filter(|r| is_building(r)));
+    let (mut waits, deploys) = refused((to, queue), memory, revisions.into_iter().filter(|r| is_building(r)));
     waits.extend(said(to.behind(queue, &deploys), bucket, projects, caller));
     waits
 }
@@ -29,15 +29,21 @@ fn is_building(revision: &Revision) -> bool {
 
 /// Why each of `building` that no server can take waits, or that its app's own has no memory for, and the others.
 fn refused<'r>(
-    to: &WhereTo,
-    queue: &Queue,
+    (to, queue): (&WhereTo, &Queue),
+    memory: &BTreeMap<App, String>,
     building: impl IntoIterator<Item = &'r Revision>,
 ) -> (BTreeMap<RevisionId, String>, Vec<&'r Revision>) {
     let (mut waits, mut deploys) = (BTreeMap::new(), Vec::new());
     for revision in building {
-        match to.nowhere_for(revision).or_else(|| to.no_room_for(queue, revision)) {
+        let nowhere = to.nowhere_for(revision).map(|why| why.to_string());
+        let no_room = || {
+            let why = to.no_room_for(queue, revision)?;
+            let said = queue.app_waited_for(revision).and_then(|app| memory.get(&app));
+            Some(said.cloned().unwrap_or_else(|| why.to_string()))
+        };
+        match nowhere.or_else(no_room) {
             Some(why) => {
-                waits.insert(revision.id.clone(), why.to_string());
+                waits.insert(revision.id.clone(), why);
             }
             None => deploys.push(revision),
         }

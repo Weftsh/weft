@@ -3,6 +3,7 @@
 
 use std::collections::BTreeSet;
 
+use weft_domain::edge_asked::Giving;
 use weft_domain::{AgentReport, CloudKind, EdgeAsked, EdgeRecord, ServerId, Standing, TeamId, Timestamp};
 use weft_ports::{EdgeStore, EdgeWritten, ServerStore};
 
@@ -315,6 +316,7 @@ pub async fn keeps_what_a_provider_is_asked_until_it_is_settled(store: &(impl Se
         before: vec!["203.0.113.1".to_owned(), "203.0.113.2".to_owned()],
         made: None,
         told: false,
+        giving: Giving::No,
     };
     let (first, second, theirs) =
         (asked(&ours(), "edge-1"), asked(&ours(), "edge-2"), asked(&team("team_other"), "edge-1"));
@@ -325,7 +327,14 @@ pub async fn keeps_what_a_provider_is_asked_until_it_is_settled(store: &(impl Se
     let made = Some(("203.0.113.3".to_owned(), "203.0.113.3".parse().unwrap()));
     let answered = EdgeAsked { made, told: true, ..first.clone() };
     store.ask_address(&answered).await.unwrap();
-    assert_eq!(store.addresses_asked().await.unwrap(), [answered, second.clone(), theirs.clone()]);
+    assert_eq!(store.addresses_asked().await.unwrap(), [answered.clone(), second.clone(), theirs.clone()]);
+    // Before the provider is asked to take it back, as the account is left, and once it answered; and as it was, where
+    // the account is kept after all.
+    for giving in [Giving::Asked, Giving::Left, Giving::Given, Giving::No] {
+        let kept = EdgeAsked { giving, ..answered.clone() };
+        store.ask_address(&kept).await.unwrap();
+        assert_eq!(store.addresses_asked().await.unwrap(), [kept, second.clone(), theirs.clone()]);
+    }
     store.address_settled(&first).await.unwrap();
     store.address_settled(&first).await.unwrap();
     assert_eq!(store.addresses_asked().await.unwrap(), [second, theirs], "that one alone");

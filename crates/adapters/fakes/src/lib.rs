@@ -29,6 +29,7 @@ mod changes;
 mod clock;
 mod cloud_accounts;
 mod clouds;
+mod clouds_told;
 mod compute;
 mod control_plane_log;
 mod deleted_branches;

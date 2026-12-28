@@ -143,7 +143,7 @@ fn shape_flags_a_bare_button_in_web_site() {
 
 #[test]
 fn this_tree_s_site_buttons_are_clean() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let root = crate::own_tree::whole();
     let files = crate::scan::repo_files(root).expect("ls-files");
     assert_eq!(shape(root, &files), Vec::<String>::new());
 }

@@ -1,16 +1,18 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::super::since;
-use super::super::tests::{refused, root, with_script_tests};
+use super::super::tests::{refused, with_script_tests};
 use super::*;
 use crate::changelog::repo::Repo;
+use crate::own_tree::whole;
 use crate::temp_folder::TempFolder;
 
-/// A test at `file` that holds `text`, in a folder where only that is.
+/// A test at `file` that holds `text`, in a folder where only that is, and what one of node's is run with.
 fn holding(file: &str, text: &str) -> TempFolder {
     let root = TempFolder::new("script");
     std::fs::create_dir_all(root.join(file).parent().unwrap()).unwrap();
     std::fs::write(root.join(file), text).unwrap();
+    test_files::give_reporter(&root);
     root
 }
 
@@ -57,7 +59,8 @@ fn refuses_a_file_that_is_no_such_test_and_says_which_are() {
     for file in
         ["tools/lib/try-release_test.sh", "tools/factory/stack_test.py", "tools/walk/transcript.test.mjs"]
     {
-        refuse_any_other(root(), file).unwrap();
+        // It asks `web/`'s packages which of these they run, and a change to one runs this test (`READ_BY_TESTS`).
+        refuse_any_other(whole(), file).unwrap();
     }
 }
 

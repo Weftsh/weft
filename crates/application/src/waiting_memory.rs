@@ -4,6 +4,7 @@
 
 use std::collections::BTreeSet;
 
+use weft_domain::memory_moves::ShortWhereItRuns;
 use weft_domain::{
     AppMemory, Job, Move, NoPlacement, NotHanded, ProjectId, Revision, RevisionId, Say, Timestamp,
 };
@@ -66,12 +67,12 @@ impl WhereTo {
         };
         let need = self.figures.need(app);
         let Err(NotHanded::NoRoom { room_mb }) = memory.figure_for(&need, made_at) else { return None };
-        Some(NoPlacement::NotEnoughWhereItRuns {
+        Some(NoPlacement::NotEnoughWhereItRuns(ShortWhereItRuns {
             app: self.names.get(&app.0)?.clone(),
             environment: app.1,
             need_mb: need.memory_on(room),
             server: placed.server.clone(),
             room_mb,
-        })
+        }))
     }
 }

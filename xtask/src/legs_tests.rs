@@ -1,19 +1,20 @@
 use std::collections::BTreeSet;
-use std::path::Path;
 
 use super::*;
 use crate::affected::plan_for;
 use crate::metadata::workspace_packages;
+use crate::own_tree::whole;
 
-fn root() -> std::path::PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf()
-}
-
-/// What `cargo xtask plan` prints for a change to `files` in this very workspace.
+/// What `cargo xtask plan` prints for a change to `files` in this very workspace. Here and below, that reads three
+/// things:
+/// - the packages: a crate that is new, or that needs another one, changes `Cargo.lock`, which runs these tests;
+/// - `architecture.json`, whose layers say which crates have a coverage floor. No change to it has to run them, as all
+///   they ask of it is that the domain and the adapters have one, and that no crate's tests are in two legs.
+/// - `specs/tla/`, counted for `specs_parts`: no test here asks how many, so no change to a model has to run them.
 fn planned(files: &[&str]) -> std::collections::BTreeMap<&'static str, String> {
     let files: Vec<String> = files.iter().map(|file| (*file).to_owned()).collect();
-    let plan = plan_for(&files, &workspace_packages(&root()).unwrap());
-    outputs(&root(), &plan, Wanted::default()).unwrap().into_iter().collect()
+    let plan = plan_for(&files, &workspace_packages(whole()).unwrap());
+    outputs(whole(), &plan, Wanted::default()).unwrap().into_iter().collect()
 }
 
 #[test]
@@ -37,7 +38,7 @@ fn every_part_of_a_leg_is_given_to_a_runner() {
 fn a_leg_that_is_not_split_refuses_a_part_rather_than_run_whole_or_not_at_all() {
     let half = Part::parse("1/2").unwrap();
     for leg in [Leg::All, Leg::Lint, Leg::Containers, Leg::Coverage, Leg::Site] {
-        assert!(run(&root(), Mode::Ci, &Plan::EVERYTHING, leg, half).is_err(), "{}", leg.name());
+        assert!(run(whole(), Mode::Ci, &Plan::EVERYTHING, leg, half).is_err(), "{}", leg.name());
     }
 }
 
@@ -53,13 +54,13 @@ fn every_leg_is_named_as_it_is_read() {
 /// Every crate a plan tests is tested by the rust leg, the containers' or coverage, and by one of them alone.
 #[test]
 fn no_crates_tests_fall_between_two_legs() {
-    let packages = workspace_packages(&root()).unwrap();
+    let packages = workspace_packages(whole()).unwrap();
     for files in [&["Cargo.lock"][..], &["crates/domain/src/lib.rs"], &["crates/adapters/runc/src/lib.rs"]] {
         let files: Vec<String> = files.iter().map(|file| (*file).to_owned()).collect();
         let plan = plan_for(&files, &packages);
-        let floors = crate::coverage::names(&root(), &plan.measure).unwrap();
+        let floors = crate::coverage::names(whole(), &plan.measure).unwrap();
         let rust = split_off(&plan.rust, &floors);
-        let said: BTreeSet<_> = outputs(&root(), &plan, Wanted::default()).unwrap().into_iter().collect();
+        let said: BTreeSet<_> = outputs(whole(), &plan, Wanted::default()).unwrap().into_iter().collect();
         let containers = said.contains(&("containers", "true".to_owned()));
         for package in &packages {
             let name = package.name.as_str();
@@ -100,8 +101,8 @@ fn a_change_to_a_few_crates_waits_for_one_build_of_them_and_no_more() {
 fn every_model_has_runners_of_its_own_and_the_models_a_change_reaches_stay_in_lint() {
     let specs = |files: &[&str]| {
         let files: Vec<String> = files.iter().map(|file| (*file).to_owned()).collect();
-        let plan = plan_for(&files, &workspace_packages(&root()).unwrap());
-        let own_leg = outputs(&root(), &plan, Wanted::default()).unwrap().contains(&("specs", "true".into()));
+        let plan = plan_for(&files, &workspace_packages(whole()).unwrap());
+        let own_leg = outputs(whole(), &plan, Wanted::default()).unwrap().contains(&("specs", "true".into()));
         (own_leg, plan.specs.beside_lint().runs())
     };
     assert_eq!(specs(&["tools/check-specs.sh"]), (true, false));
@@ -113,7 +114,7 @@ fn every_model_has_runners_of_its_own_and_the_models_a_change_reaches_stay_in_li
 
 #[test]
 fn prints_every_output_ci_reads_by_its_name() {
-    let said: Vec<&str> = outputs(&root(), &Plan::EVERYTHING, Wanted::default())
+    let said: Vec<&str> = outputs(whole(), &Plan::EVERYTHING, Wanted::default())
         .unwrap()
         .into_iter()
         .map(|(name, _)| name)
@@ -124,7 +125,7 @@ fn prints_every_output_ci_reads_by_its_name() {
 #[test]
 fn says_whether_the_changes_own_tests_are_shaken_whatever_else_runs() {
     for (here, dashboard) in [(true, true), (true, false), (false, true), (false, false)] {
-        let said = outputs(&root(), &Plan::EVERYTHING, Wanted { here, dashboard }).unwrap();
+        let said = outputs(whole(), &Plan::EVERYTHING, Wanted { here, dashboard }).unwrap();
         assert!(said.contains(&("shake", here.to_string())), "{said:?}");
         assert!(said.contains(&("shake_dashboard", dashboard.to_string())), "{said:?}");
     }
@@ -132,7 +133,7 @@ fn says_whether_the_changes_own_tests_are_shaken_whatever_else_runs() {
 
 #[test]
 fn a_plan_with_no_base_runs_every_leg() {
-    let said = outputs(&root(), &Plan::EVERYTHING, Wanted::default()).unwrap();
+    let said = outputs(whole(), &Plan::EVERYTHING, Wanted::default()).unwrap();
     for leg in ["rust", "coverage", "specs", "site", "dashboard", "node", "semgrep", "coverage_containers"] {
         assert!(said.contains(&(leg, "true".to_owned())), "{leg}: {said:?}");
     }

@@ -30,10 +30,10 @@ fn refuses_a_target_that_does_not_exist_and_a_time_that_is_not_a_number() {
     assert!(choose(&args(&["--time"]), &all()).is_err());
 }
 
+/// `targets` lists `fuzz/fuzz_targets/` below the root it is given, and a change there runs this test (`READ_BY_TESTS`).
 #[test]
 fn finds_a_target_for_every_fuzzer_in_the_shell() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    let found = targets(&root).unwrap();
+    let found = targets(crate::own_tree::whole()).unwrap();
     assert!(
         found.contains(&"url_path".to_owned()) && found.contains(&"upload_archive".to_owned()),
         "{found:?}"

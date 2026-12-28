@@ -70,7 +70,7 @@ async fn a_deploy_its_failed_server_reports_late_raises_nothing_where_the_app_st
     // srv_c looks for room for that deploy before it is handed it.
     assert_eq!(srv_c_asks(&shop, 1024).await, Value::Null);
     let newest = newest_deploy(&shop).await.to_string();
-    let why = "shop needs 2048 MB, and srv_c, where it runs, has room for 1024 MB";
+    let why = "shop needs 2048 MB, which srv_c has no room for, and it has a custom domain that reaches it by srv_c";
     assert!(newest.contains(why), "{newest}");
     assert_eq!(aside(&shop).await, kept);
     let job = srv_c_asks(&shop, 4096).await;

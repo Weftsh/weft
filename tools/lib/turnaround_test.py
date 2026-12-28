@@ -28,6 +28,15 @@ class Router(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b"site v1" if found else b"")
 
+    def do_POST(self):
+        """The control plane, in the same place: it says what it was asked, and with what."""
+        self.rfile.read(int(self.headers["Content-Length"]))
+        self.server.asked.append((self.path, self.headers))
+        self.send_response(200 if self.path.startswith("/v1/projects/site/") else 404)
+        self.send_header("Server-Timing", 'total;dur=351.2, db;dur=349.0;desc="5 statements"')
+        self.end_headers()
+        self.wfile.write(b"{}")
+
     def log_message(self, *_):
         pass
 
@@ -40,13 +49,14 @@ class Turnaround(unittest.TestCase):
         self.weft.write_text(WEFT)
         self.weft.chmod(0o755)
         router = HTTPServer(("127.0.0.1", 0), Router)
+        self.asked = router.asked = []
         self.addCleanup(router.server_close)
         threading.Thread(target=router.serve_forever, args=(0.02,), daemon=True).start()
         self.addCleanup(router.shutdown)
         self.router = f"http://127.0.0.1:{router.server_port}"
 
-    def turnaround(self, *args, limit="0.1"):
-        env = {**os.environ, "W": str(self.weft), "ROUTER": self.router, "LIMIT": limit}
+    def turnaround(self, *args, limit="0.1", **more):
+        env = {**os.environ, "W": str(self.weft), "ROUTER": self.router, "LIMIT": limit, **more}
         return subprocess.run(
             ["python3", "-B", SCRIPT, *args], capture_output=True, text=True, env=env, timeout=30
         )
@@ -56,6 +66,29 @@ class Turnaround(unittest.TestCase):
             ran = self.turnaround(*args, limit="20")
             self.assertEqual((ran.returncode, ran.stderr), (0, ""), args)
             self.assertRegex(ran.stdout, r"served at \d+\.\d+ s")
+
+    def test_a_call_says_what_the_control_plane_took_as_the_cli_and_as_the_dashboard(self):
+        said = r"answered in \d+\.\d+ s \(total;dur=351\.2, .*\), served at \d+\.\d+ s"
+        for args, path in (
+            (["deploy"], "deployments"),
+            (["promote", "dpl_1"], "deployments/dpl_1/promote"),
+            (["rollback"], "rollback"),
+        ):
+            for who in ({"WEFT_TOKEN": "made-up", "SESSION": ""}, {"SESSION": "made-up"}):
+                ran = self.turnaround(
+                    "call", "site", "site v1", "--", *args, limit="20", WEFT_API_URL=self.router, **who
+                )
+                self.assertEqual((ran.returncode, ran.stderr), (0, ""), args)
+                self.assertRegex(ran.stdout, said)
+                asked, headers = self.asked.pop()
+                self.assertEqual(asked, f"/v1/projects/site/{path}")
+                sent = {name for name in ("Authorization", "Cookie", "Origin", "Idempotency-Key") if name in headers}
+                by_browser = {"Cookie", "Origin", "Idempotency-Key"}
+                self.assertEqual(sent, by_browser if who["SESSION"] else {"Authorization"})
+
+    def test_a_promote_of_no_deployment_is_not_made(self):
+        ran = self.turnaround("call", "site", "site v1", "--", "promote")
+        self.assertEqual((ran.returncode, self.asked), (2, []))
 
     def test_giving_up_says_what_the_router_answered(self):
         for args, status in (
