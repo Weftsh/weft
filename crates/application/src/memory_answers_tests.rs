@@ -232,7 +232,7 @@ fn a_deploy_says_what_the_loop_does_with_an_app_by_the_room_other_servers_have()
         (
             "no other server",
             |w| ["srv_2", "srv_3"].iter().for_each(|id| w.stands(id, Standing::Draining)),
-            NO_ROOM,
+            "shop needs 2048 MB, and srv_1, where it runs, has room for 1200 MB, and ",
             "no other server takes it: lower its memory, or connect a server",
             None,
         ),

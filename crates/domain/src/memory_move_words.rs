@@ -117,7 +117,7 @@ impl ShortWhereItRuns {
             Stays::NoRoom { most_free_mb, server: most } => format!(
                 "{needs}, and no server has that much free (the most is {most_free_mb} MB on {most}): {connect}"
             ),
-            Stays::NoOtherServer => format!("{no_room}, and no other server takes {them}: {connect}"),
+            Stays::NoOtherServer => format!("{short}, and no other server takes {them}: {connect}"),
         }
     }
 

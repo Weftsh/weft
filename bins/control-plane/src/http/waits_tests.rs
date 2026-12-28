@@ -121,8 +121,8 @@ async fn shop_wants_more_than_its_server_has() -> (Router, crate::http::tests::S
 
 #[tokio::test]
 async fn a_deploy_its_apps_server_has_no_memory_for_says_so_wherever_waits_is_shown() {
-    const SHORT: &str = "shop needs 2048 MB, which srv_1 has no room for, and no other server takes it: lower its \
-                         memory, or connect a server";
+    const SHORT: &str = "shop needs 2048 MB, and srv_1, where it runs, has room for 1200 MB, and no other server takes \
+                         it: lower its memory, or connect a server";
     let (app, _) = shop_wants_more_than_its_server_has().await;
     let deploys = "/v1/projects/shop/deployments";
     let (_, plan) = authed(&app, Method::POST, deploys, Some(json!({"dry_run": true}))).await;

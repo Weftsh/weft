@@ -108,8 +108,7 @@ fn a_deploy_says_that_its_app_moves_or_why_it_stays() {
             ),
             (
                 stays(Stays::NoOtherServer),
-                "shop needs 2048 MB, which srv_1 has no room for, and no other server takes it: lower its memory, or \
-                 connect a server",
+                &format!("{SHORT}, and no other server takes it: lower its memory, or connect a server"),
             ),
         ],
         EnvTarget::Production,
@@ -178,8 +177,7 @@ fn previews_are_spoken_of_as_many() {
             ),
             (
                 stays(Stays::NoOtherServer),
-                "shop's previews need 2048 MB, which srv_1 has no room for, and no other server takes them: lower their \
-                 memory, or connect a server",
+                &format!("{short}, and no other server takes them: lower their memory, or connect a server"),
             ),
         ],
         EnvTarget::Preview,

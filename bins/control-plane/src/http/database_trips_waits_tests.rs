@@ -99,7 +99,7 @@ async fn what_a_deploy_that_waits_for_memory_says_is_read_only_when_one_does() {
     let (_, fits) = read(&database, shops).await;
     run(&database, "UPDATE projects SET memory_production_mb = 2048").await;
     let (list, short) = read(&database, shops).await;
-    let words = "shop needs 2048 MB, which srv_1 has no room for, and no other server takes it: lower its memory, or connect a server";
+    let words = "shop needs 2048 MB, and srv_1, where it runs, has room for 1200 MB, and no other server takes it: lower its memory, or connect a server";
     let waits: Vec<_> = list.as_array().unwrap().iter().map(|deploy| deploy["waits"].as_str()).collect();
     assert_eq!(waits, [Some(words), Some(words), None], "{list}");
     assert_eq!(short.trips.len(), fits.trips.len() + 1 + 4, "{fits:?}\n{short:?}");
