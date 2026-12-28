@@ -37,22 +37,22 @@ use crate::state::{AppState, Postgres};
 const WORK: &str = "/v1/agent/claim";
 const DELIVERIES: &str = "/v1/agent/deliveries/claim";
 /// Longer than anything here takes on a busy machine, and shorter than a lock or a connection is waited for.
-const SOON: Duration = Duration::from_secs(8);
+pub(super) const SOON: Duration = Duration::from_secs(8);
 
 /// One place for claims, and one alone.
-fn fewest() -> Shares {
+pub(super) fn fewest() -> Shares {
     Shares::of(Shares::FEWEST).unwrap()
 }
 
 /// `two_teams`, with nothing for a claim to be handed.
-async fn idle_teams(database: &str, state: &AppState<Postgres>, size: usize) -> String {
+pub(super) async fn idle_teams(database: &str, state: &AppState<Postgres>, size: usize) -> String {
     let jar = two_teams(state, size).await;
     run(database, "DELETE FROM jobs; DELETE FROM background_jobs").await;
     jar
 }
 
 /// Two claims, for work and for deliveries, of each of `octocat`'s `servers`.
-fn claims_of(state: &AppState<Postgres>, servers: Range<usize>) -> JoinSet<(StatusCode, Value)> {
+pub(super) fn claims_of(state: &AppState<Postgres>, servers: Range<usize>) -> JoinSet<(StatusCode, Value)> {
     let mut claims = JoinSet::new();
     for i in servers {
         let server = format!("srv_octocat_{i}");
@@ -70,7 +70,7 @@ fn claims_of(state: &AppState<Postgres>, servers: Range<usize>) -> JoinSet<(Stat
     claims
 }
 
-async fn all_answered(claims: JoinSet<(StatusCode, Value)>) {
+pub(super) async fn all_answered(claims: JoinSet<(StatusCode, Value)>) {
     for (status, answer) in timeout(SOON, claims.join_all()).await.expect("a claim was not answered") {
         assert_eq!(status, StatusCode::OK, "{answer}");
         assert!(answer == json!({}) || answer == json!({"deliveries": []}), "{answer}");
@@ -87,7 +87,7 @@ async fn ask(app: &Router, path: &str, body: Value) -> Value {
 }
 
 /// Until `count`, of the database at `url`, is `number`.
-async fn until(url: &str, count: &str, number: usize) {
+pub(super) async fn until(url: &str, count: &str, number: usize) {
     let counted = async {
         while rows(url, count).await != [[number.to_string()]] {
             sleep(Duration::from_millis(5)).await;
@@ -98,7 +98,7 @@ async fn until(url: &str, count: &str, number: usize) {
 
 /// Counts who waits for a lock that is `of_these`, in the one database: Postgres lists every database's locks in each, and
 /// the tests beside this one wait for locks as well.
-fn waiting_for(of_these: &str) -> String {
+pub(super) fn waiting_for(of_these: &str) -> String {
     format!(
         "SELECT count(*) FROM pg_locks l JOIN pg_database d ON d.oid = l.database \
          WHERE d.datname = current_database() AND NOT l.granted AND {of_these}"

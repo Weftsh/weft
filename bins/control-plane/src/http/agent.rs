@@ -331,7 +331,8 @@ async fn take_moves<S: Stores>(
 const MOST_MOVES: usize = 16;
 
 /// Every claim is a heartbeat, and every renewal of a job's lease: it is how the control plane knows the server is
-/// there, and an agent busy with a long build claims nothing until it ends. A server's first one is the funnel's
+/// there, and an agent busy with a long build claims nothing until it ends. Between two claims its reports say so too
+/// (`agent_caller::SIGNS_OF_ITS_SERVER`, decision 1416). A server's first one is the funnel's
 /// `server_connected` (decision 0028), which the write itself says it was (`specs/tla/FirstCall.tla`).
 async fn heartbeat<S: Stores>(
     state: &AppState<S>,

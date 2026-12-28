@@ -41,8 +41,8 @@ async fn installed(state: &State, servers: &FakeServers, id: &str, host: &str, t
     };
     state.servers.connect(connection, None).await.unwrap().unwrap();
     let (key, now) = (format!("ed25519:{id}"), Timestamp::from_millis(9));
-    state.servers.admit(&id, team, 7, &key).await.unwrap();
-    state.servers.own_key_used(&id, team, Some(&key)).await.unwrap();
+    state.servers.admit(&id, team, 7, &key, None).await.unwrap();
+    state.servers.own_key_used(&id, team, Some(&key), None).await.unwrap();
     state.servers.seen(&id, team, &AgentReport::new("0.1.0", None), now).await.unwrap();
 }
 

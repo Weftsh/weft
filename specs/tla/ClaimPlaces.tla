@@ -19,21 +19,31 @@
 (* and looks again. Its hold may run out at any moment, and nothing relies *)
 (* on that. An agent answered claims again.                                *)
 (*                                                                         *)
+(* What else a server repeats (decision 1416) is in the same share, with a *)
+(* door of its own: of the `Reports` that have asked nothing yet one alone *)
+(* is in line too. So a new claim waits behind one new report, however     *)
+(* many are sent. A report does at most what a claim does. It also takes a *)
+(* place of the control plane's loops where one is free, `Lent` of them,   *)
+(* which claims never do, and nothing relies on that.                      *)
+(*                                                                         *)
 (* A control plane that stops wakes every claim and lets all of them past  *)
 (* the share: each looks once more at most, and is answered.               *)
 (*                                                                         *)
 (* Mode "each": as above. The naive versions: "holds" keeps its place from *)
 (* what it asks first until it is answered, "after" subscribes once it has *)
 (* looked, as one might who waits for a place first, "any" gives a free    *)
-(* place to whichever claim, not to the first in line, and "lines" gets in *)
-(* line for a place with the lock in hand.                                 *)
+(* place to whichever claim, not to the first in line, "lines" gets in     *)
+(* line for a place with the lock in hand, and "past" has reports get in   *)
+(* line past any door.                                                     *)
 (***************************************************************************)
 EXTENDS Naturals, Sequences, FiniteSets
 
 CONSTANTS
     Claims,     \* who claims, each one claim after another
+    Reports,    \* those of them that are what else a server repeats, one after another
     Server,     \* each one's server: two of one server are its agent and a copy of it
     Places,     \* how many of the connections claims may have at once
+    Lent,       \* how many the loops may have, which a report takes too
     MaxNews,    \* how many changes of the team the model makes
     Mode
 
@@ -46,6 +56,7 @@ VARIABLES
     read,       \* the changes its look found
     sub,        \* the counter it recorded
     has,        \* the claims that have a place
+    lent,       \* those of them whose place is the loops'
     door,       \* those that have had none yet, in the order they arrived
     line,       \* those that ask for one, in the order they asked
     fresh,      \* of those, the ones that came in from the door
@@ -53,7 +64,7 @@ VARIABLES
     spot,       \* each server: the claim that looks again as something changes
     stopping
 
-vars == <<news, heard, pc, part, known, read, sub, has, door, line, fresh, lock, spot, stopping>>
+vars == <<news, heard, pc, part, known, read, sub, has, door, line, fresh, lock, spot, stopping, lent>>
 
 Servers == {Server[c] : c \in Claims}
 Newest(c) == spot[Server[c]] = c
@@ -63,7 +74,7 @@ TypeOK ==
     /\ pc \in [Claims -> {"away", "door", "asks", "runs", "wants", "waits"}]
     /\ part \in [Claims -> 0..2]
     /\ known \in [Claims -> 0..MaxNews] /\ read \in [Claims -> 0..MaxNews] /\ sub \in [Claims -> 0..MaxNews]
-    /\ has \subseteq Claims /\ lock \subseteq Claims
+    /\ has \subseteq Claims /\ lent \subseteq has \cap Reports /\ lock \subseteq Claims
     /\ door \in Seq(Claims) /\ line \in Seq(Claims) /\ Len(door) + Len(line) <= Cardinality(Claims)
     /\ fresh \subseteq Claims
     /\ spot \in [Servers -> Claims]
@@ -73,17 +84,17 @@ Init ==
     /\ news = 0 /\ heard = 0
     /\ pc = [c \in Claims |-> "away"] /\ part = [c \in Claims |-> 0]
     /\ known = [c \in Claims |-> 0] /\ read = [c \in Claims |-> 0] /\ sub = [c \in Claims |-> 0]
-    /\ has = {} /\ door = <<>> /\ line = <<>> /\ fresh = {} /\ lock = {}
+    /\ has = {} /\ lent = {} /\ door = <<>> /\ line = <<>> /\ fresh = {} /\ lock = {}
     /\ spot \in {s \in [Servers -> Claims] : \A of \in Servers : Server[s[of]] = of}
     /\ stopping = FALSE
 
 (* Something of the team changes: the store first, then whoever watches the counter. *)
 Write ==
     /\ news < MaxNews /\ news' = news + 1
-    /\ UNCHANGED <<heard, pc, part, known, read, sub, has, door, line, fresh, lock, spot, stopping>>
+    /\ UNCHANGED <<heard, pc, part, known, read, sub, has, door, line, fresh, lock, spot, stopping, lent>>
 Announce ==
     /\ heard < news /\ heard' = heard + 1
-    /\ UNCHANGED <<news, pc, part, known, read, sub, has, door, line, fresh, lock, spot, stopping>>
+    /\ UNCHANGED <<news, pc, part, known, read, sub, has, door, line, fresh, lock, spot, stopping, lent>>
 
 (* An agent claims, with the table it has or one it has just read. *)
 Arrive(c) ==
@@ -91,29 +102,43 @@ Arrive(c) ==
     /\ known' = [known EXCEPT ![c] = news] \/ known' = known
     /\ pc' = [pc EXCEPT ![c] = "door"]
     /\ door' = Append(door, c)
-    /\ UNCHANGED <<news, heard, part, read, sub, has, line, fresh, lock, spot, stopping>>
+    /\ UNCHANGED <<news, heard, part, read, sub, has, line, fresh, lock, spot, stopping, lent>>
 
 Without(c, all) == SelectSeq(all, LAMBDA other : other # c)
 
-(* The first at the door gets in line once the one before it has its place. *)
+(* The claims and the reports have a door each, and those at one in the order they came. *)
+Kind(c) == IF c \in Reports THEN Reports ELSE Claims \ Reports
+AtItsDoor(c) == SelectSeq(door, LAMBDA one : one \in Kind(c))
+
+(* The first at a door gets in line once the one before it has its place. *)
 Enter(c) ==
     /\ pc[c] = "door"
-    /\ stopping \/ (c = Head(door) /\ fresh = {})
+    /\ \/ stopping \/ (Mode = "past" /\ c \in Reports)
+       \/ (fresh \cap Kind(c) = {} /\ c = Head(AtItsDoor(c)))
     /\ pc' = [pc EXCEPT ![c] = "asks"]
     /\ door' = Without(c, door) /\ line' = Append(line, c) /\ fresh' = fresh \cup {c}
-    /\ UNCHANGED <<news, heard, part, known, read, sub, has, lock, spot, stopping>>
+    /\ UNCHANGED <<news, heard, part, known, read, sub, has, lock, spot, stopping, lent>>
 
 (* The first in line has a place as soon as one is free, or without one once the control plane stops. *)
 GetPlace(c) ==
     /\ pc[c] = "asks"
     /\ \/ stopping \/ c \in has
-       \/ Cardinality(has) < Places /\ (Mode = "any" \/ c = Head(line))
+       \/ Cardinality(has \ lent) < Places /\ (Mode = "any" \/ c = Head(line))
     /\ has' = IF stopping THEN has ELSE has \cup {c}
+    /\ line' = Without(c, line) /\ fresh' = fresh \ {c}
+    /\ pc' = [pc EXCEPT ![c] = "runs"]
+    /\ UNCHANGED <<news, heard, part, known, read, sub, door, lock, spot, stopping, lent>>
+
+(* Or one of the loops', if it is a report. When they have one free is theirs to say. *)
+Lend(c) ==
+    /\ pc[c] = "asks" /\ c \in Reports \ has /\ ~stopping /\ Cardinality(lent) < Lent
+    /\ has' = has \cup {c} /\ lent' = lent \cup {c}
     /\ line' = Without(c, line) /\ fresh' = fresh \ {c}
     /\ pc' = [pc EXCEPT ![c] = "runs"]
     /\ UNCHANGED <<news, heard, part, known, read, sub, door, lock, spot, stopping>>
 
-GivesBack(c) == has' = IF Mode = "holds" /\ pc'[c] # "away" THEN has ELSE has \ {c}
+GivesBack(c) ==
+    LET kept == IF Mode = "holds" /\ pc'[c] # "away" THEN {} ELSE {c} IN has' = has \ kept /\ lent' = lent \ kept
 
 (* What a claim that is answered recorded is gone. *)
 Forgets(c) == read' = [read EXCEPT ![c] = 0] /\ sub' = [sub EXCEPT ![c] = 0] /\ part' = [part EXCEPT ![c] = 0]
@@ -124,7 +149,7 @@ Subscribe(c) ==
     /\ sub' = [sub EXCEPT ![c] = heard]
     /\ spot' = [spot EXCEPT ![Server[c]] = c]
     /\ part' = [part EXCEPT ![c] = 1]
-    /\ UNCHANGED <<news, heard, pc, known, read, has, door, line, fresh, lock, stopping>>
+    /\ UNCHANGED <<news, heard, pc, known, read, has, door, line, fresh, lock, stopping, lent>>
 
 (* The first half of its look is answered. It read the store, and the claim wants the lock next. *)
 Read(c) ==
@@ -141,7 +166,7 @@ Lock(c) ==
     /\ IF Mode = "lines"
        THEN pc' = [pc EXCEPT ![c] = "asks"] /\ line' = Append(line, c)
        ELSE pc' = [pc EXCEPT ![c] = "runs"] /\ line' = line
-    /\ UNCHANGED <<news, heard, part, known, read, sub, has, door, fresh, spot, stopping>>
+    /\ UNCHANGED <<news, heard, part, known, read, sub, has, door, fresh, spot, stopping, lent>>
 
 (* The second is, and the look is over: the claim is answered, or waits for a change. *)
 Looked(c) ==
@@ -161,7 +186,7 @@ Wake(c) ==
     /\ sub' = [sub EXCEPT ![c] = heard]
     /\ pc' = [pc EXCEPT ![c] = "asks"] /\ part' = [part EXCEPT ![c] = 1]
     /\ line' = Append(line, c)
-    /\ UNCHANGED <<news, heard, known, read, has, door, fresh, lock, spot, stopping>>
+    /\ UNCHANGED <<news, heard, known, read, has, door, fresh, lock, spot, stopping, lent>>
 
 (* One whose spot was taken is answered as the control plane stops, without another look. *)
 LetGo(c) ==
@@ -176,30 +201,31 @@ RunsOut(c) ==
 
 Stop ==
     /\ ~stopping /\ stopping' = TRUE
-    /\ UNCHANGED <<news, heard, pc, part, known, read, sub, has, door, line, fresh, lock, spot>>
+    /\ UNCHANGED <<news, heard, pc, part, known, read, sub, has, door, line, fresh, lock, spot, lent>>
 
 Rest == stopping /\ news = MaxNews /\ heard = news /\ (\A c \in Claims : pc[c] = "away") /\ UNCHANGED vars
 
 Next ==
     \/ Write \/ Announce \/ Stop \/ Rest
     \/ \E c \in Claims :
-        Arrive(c) \/ Enter(c) \/ GetPlace(c) \/ Subscribe(c) \/ Read(c) \/ Lock(c) \/ Looked(c) \/ Wake(c) \/ LetGo(c) \/ RunsOut(c)
+        Arrive(c) \/ Enter(c) \/ GetPlace(c) \/ Lend(c) \/ Subscribe(c) \/ Read(c) \/ Lock(c) \/ Looked(c) \/ Wake(c) \/ LetGo(c) \/ RunsOut(c)
 
-(* Fair to what the control plane does, and to no agent, no hold and no stop. Who has the lock next is as fair. *)
+(* Fair to what the control plane does, and to no agent, no hold and no stop. Who has the lock next is as fair, and so is
+   each door: that one of the reports gets in line is no turn of a claim's. *)
 Fairness ==
     /\ WF_vars(Announce)
-    /\ WF_vars(\E c \in Claims : Enter(c)) /\ WF_vars(\E c \in Claims : GetPlace(c))
+    /\ WF_vars(\E c \in Claims : GetPlace(c))
     /\ \A c \in Claims :
-        /\ WF_vars(Subscribe(c)) /\ WF_vars(Read(c)) /\ SF_vars(Lock(c)) /\ WF_vars(Looked(c)) /\ WF_vars(Wake(c)) /\ WF_vars(LetGo(c))
+        /\ WF_vars(Enter(c)) /\ WF_vars(Subscribe(c)) /\ WF_vars(Read(c)) /\ SF_vars(Lock(c)) /\ WF_vars(Looked(c)) /\ WF_vars(Wake(c)) /\ WF_vars(LetGo(c))
 
 Spec == Init /\ [][Next]_vars /\ Fairness
 
 (* No more claims have a place than there are, one that has a place is asking the database, and who asks without one has
    the lock: one claim at most is past the share. *)
-ShareKept == Cardinality(has) <= Places
+ShareKept == Cardinality(has \ lent) <= Places /\ Cardinality(lent) <= Lent
 OnlyWhileItRuns == \A c \in has : pc[c] = "runs"
 RunsInAPlace == \A c \in Claims : pc[c] = "runs" => c \in has \/ c \in lock \/ stopping
-OneInLineIsNew == Cardinality(fresh) <= 1 \/ stopping
+OneInLineIsNew == (\A c \in fresh : fresh \cap Kind(c) = {c}) \/ stopping
 OneHasTheLock == Cardinality(lock) <= 1 /\ \A c \in lock : part[c] = 2
 (* Whoever waits for the lock waits for one that asks the database, never for the line. *)
 WhoHasTheLockIsInNoLine == \A c \in lock : pc[c] = "runs"
