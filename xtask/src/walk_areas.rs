@@ -63,8 +63,9 @@ pub(crate) fn read_all(root: &Path, files: &[String]) -> Result<Vec<Area>> {
     Ok(areas)
 }
 
-/// What is given a name in quotes or backticks and an address beside it: `{ name: "e", address: "127.0.0.47" }`, or
-/// `at:` as `furnish` has it. One named as it runs is held by the guard in `tools/walk/team.mjs` alone.
+/// What is given a name in quotes, any of the three a script takes, and an address beside it:
+/// `{ name: "e", address: "127.0.0.47" }`, or `at:` as `furnish` has it. One named as it runs is held by the guard in
+/// `tools/walk/team.mjs` alone.
 fn servers(text: &str) -> BTreeSet<String> {
     let mut found = BTreeSet::new();
     for object in objects(&strip_all_ts_comments(text)) {
@@ -72,7 +73,7 @@ fn servers(text: &str) -> BTreeSet<String> {
             object.split(',').find_map(|part| part.trim().strip_prefix(key)?.strip_prefix(':')).map(str::trim)
         };
         let name = given("name").and_then(|name| {
-            ['"', '`'].into_iter().find_map(|quote| name.strip_prefix(quote)?.strip_suffix(quote))
+            ['"', '\'', '`'].into_iter().find_map(|quote| name.strip_prefix(quote)?.strip_suffix(quote))
         });
         let placed = given("address").or_else(|| given("at")).is_some();
         if let Some(name) = name.filter(|name| placed && !name.contains("${")) {
