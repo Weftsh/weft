@@ -1,6 +1,6 @@
 use super::*;
 use crate::scan::{Strings, at_the_edges};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 fn temp_dir(label: &str) -> PathBuf {
@@ -15,7 +15,7 @@ fn temp_dir(label: &str) -> PathBuf {
 
 #[test]
 fn this_tree_s_hygiene_collector_is_rooted() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let root = crate::own_tree::whole();
     assert_eq!(shape(root), Vec::<String>::new());
 }
 
