@@ -1,16 +1,19 @@
 //! Reading what a server's claim for background jobs looks at (decisions 0057 and 0265): in Postgres in one statement,
 //! in memory store by store.
 
+use std::collections::BTreeMap;
+
 use weft_adapter_postgres::DeliveryLook;
 use weft_domain::{EnvTarget, ProjectId, ServerId, TeamId};
-use weft_ports::{AbuseStore, BackgroundJobStore, ProjectStore, ServerStore};
+use weft_ports::{AbuseStore, BackgroundJobStore, DeploymentStore, ProjectStore, ServerStore};
 
 use crate::state::AppState;
 use crate::stores::{InMemory, Postgres};
 
 pub trait ReadDeliveries: Sized {
     /// The projects of `team` whose jobs `server` delivers, and when the next of those is to be claimed. The jobs of a
-    /// project taken down wait, spending no attempt, until the operator restores it (decision 0089).
+    /// project taken down wait, spending no attempt, until the operator restores it (decision 0089), and so do those of one
+    /// whose production does not read back, until it does.
     fn delivery_look(
         state: &AppState<Self>,
         team: &TeamId,
@@ -51,7 +54,17 @@ impl ReadDeliveries for InMemory {
         projects.retain(|project| {
             placed.iter().any(|at| at.project == project.id) && !down.iter().any(|t| t.project == project.id)
         });
-        let next = state.background_jobs.next_due(&ids(&projects)).await.map_err(said)?;
-        Ok(DeliveryLook { projects, next })
+        let (mut read, mut serves) = (Vec::new(), BTreeMap::new());
+        for project in projects {
+            let Ok(alias) = state.deployments.alias(&project.id).await else {
+                // Its row alone, or nothing answers, which fails this read too: a list leaves out such a row.
+                state.deployments.standing(std::slice::from_ref(&project.id)).await.map_err(said)?;
+                continue;
+            };
+            serves.extend(alias.current().map(|revision| (project.id.clone(), revision.clone())));
+            read.push(project);
+        }
+        let next = state.background_jobs.next_due(&ids(&read)).await.map_err(said)?;
+        Ok(DeliveryLook { projects: read, serves, next })
     }
 }

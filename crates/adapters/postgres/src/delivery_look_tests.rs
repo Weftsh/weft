@@ -1,8 +1,10 @@
 //! What a claim for background jobs looks at read in one go against each table read by itself, for two teams that each
 //! named a server the same, with rows beside the rest that this release cannot read.
 
-use weft_domain::{EnvTarget, Project, ProjectId, ServerId, TeamId, Timestamp};
-use weft_ports::{AbuseStore, BackgroundJobStore, ProjectStore, ServerStore};
+use std::collections::BTreeMap;
+
+use weft_domain::{EnvTarget, Project, ProjectId, RevisionId, ServerId, TeamId, Timestamp};
+use weft_ports::{AbuseStore, BackgroundJobStore, DeploymentStore, ProjectStore, ServerStore};
 use weft_testkit::project_store::project;
 
 use super::{DeliveryLook, LOOK};
@@ -11,14 +13,18 @@ use crate::tests::{fresh, run};
 
 /// `#` is the team's number. On `srv_a` are `a`, whose job waits out a backoff, and `b`, one of whose jobs is being
 /// delivered. Every other project has a job that came due long before, and none of them is delivered there: `c` has a
-/// preview there alone, `d` is on another server, `e` is taken down, and the rows of `f` and `bad` are not to be read.
-const ROWS: [&str; 4] = [
+/// preview there alone, `d` is on another server, `e` is taken down, and the rows of `f` and `bad` are not to be read, nor is
+/// what the production of `g` serves. That of `b` serves a deployment, and that of `a` nothing yet.
+const ROWS: [&str; 5] = [
     "UPDATE projects SET repo = 'not a repository' WHERE id = 'prj_#bad'",
     "INSERT INTO placements VALUES ('prj_#a', 'production', 'srv_a', 512, 1), \
      ('prj_#a', 'preview', 'srv_b', 512, 1), ('prj_#b', 'production', 'srv_a', 512, 1), \
      ('prj_#c', 'preview', 'srv_a', 512, 1), ('prj_#c', 'production', 'srv_b', 512, 1), \
      ('prj_#d', 'production', 'srv_b', 512, 1), ('prj_#e', 'production', 'srv_a', 512, 1), \
-     ('prj_#f', 'production', 'srv_a', -1, 1), ('prj_#bad', 'production', 'srv_a', 512, 1)",
+     ('prj_#f', 'production', 'srv_a', -1, 1), ('prj_#bad', 'production', 'srv_a', 512, 1), \
+     ('prj_#g', 'production', 'srv_a', 512, 1)",
+    "INSERT INTO aliases (project, current, previous, keep, version) VALUES \
+     ('prj_#b', 'rev_#b', '{}', 5, 1), ('prj_#g', 'no id', '{}', 5, 1)",
     "INSERT INTO takedowns (project, down, cleared, taken_by, reason, taken_at) VALUES \
      ('prj_#e', true, false, 'operator', 'a \"why\"', 3), ('prj_#b', false, true, 'operator', 'put back', 4)",
     "INSERT INTO background_jobs (id, team, project, path, payload, created_at, state, due, holder, lease_until, \
@@ -31,10 +37,11 @@ const ROWS: [&str; 4] = [
      ('bjob_#d', 'team_#', 'prj_#d', '/', '', 1, 'waiting', 1, NULL, NULL, NULL, 0, 5), \
      ('bjob_#e', 'team_#', 'prj_#e', '/', '', 1, 'waiting', 1, NULL, NULL, NULL, 0, 5), \
      ('bjob_#f', 'team_#', 'prj_#f', '/', '', 1, 'waiting', 1, NULL, NULL, NULL, 0, 5), \
-     ('bjob_#bad', 'team_#', 'prj_#bad', '/', '', 1, 'waiting', 1, NULL, NULL, NULL, 0, 5)",
+     ('bjob_#bad', 'team_#', 'prj_#bad', '/', '', 1, 'waiting', 1, NULL, NULL, NULL, 0, 5), \
+     ('bjob_#g', 'team_#', 'prj_#g', '/', '', 1, 'waiting', 1, NULL, NULL, NULL, 0, 5)",
 ];
 
-const NAMES: [(&str, &str); 7] = [
+const NAMES: [(&str, &str); 8] = [
     ("a", "shop"),
     ("b", "docs"),
     ("c", "blog"),
@@ -42,6 +49,7 @@ const NAMES: [(&str, &str); 7] = [
     ("e", "phish"),
     ("f", "low"),
     ("bad", "odd"),
+    ("g", "later"),
 ];
 
 fn here() -> ServerId {
@@ -79,7 +87,14 @@ async fn one_by_one(stores: &PgStores, team: &TeamId) -> DeliveryLook {
         };
         placed.iter().any(on) && !down.iter().any(|takedown| takedown.project == project.id)
     });
-    DeliveryLook { next: stores.next_due(&ids(&projects)).await.unwrap(), projects }
+    let mut serves = BTreeMap::new();
+    let mut read = Vec::new();
+    for project in projects {
+        let Ok(alias) = stores.alias(&project.id).await else { continue };
+        serves.extend(alias.current().map(|revision| (project.id.clone(), revision.clone())));
+        read.push(project);
+    }
+    DeliveryLook { next: stores.next_due(&ids(&read)).await.unwrap(), projects: read, serves }
 }
 
 #[test]
@@ -91,6 +106,9 @@ fn reads_what_each_table_s_own_read_does_for_one_team_alone() {
             let look = stores.delivery_look(&team, &here()).await.unwrap();
             let ids: Vec<&str> = look.projects.iter().map(|project| project.id.as_str()).collect();
             assert_eq!(ids, [format!("prj_{number}b"), format!("prj_{number}a")], "by name");
+            let serves = [(format!("prj_{number}b"), format!("rev_{number}b"))];
+            let serves = serves.map(|(p, r)| (ProjectId::parse(&p).unwrap(), RevisionId::parse(&r).unwrap()));
+            assert_eq!(look.serves, BTreeMap::from(serves));
             assert_eq!(look.next, Some(Timestamp::from_millis(next)), "a job that waits out its backoff");
             assert_eq!(look, one_by_one(&stores, &team).await);
         }
@@ -102,7 +120,7 @@ fn reads_what_each_table_s_own_read_does_for_one_team_alone() {
 #[test]
 fn is_due_from_the_moment_the_next_is() {
     let at = Timestamp::from_millis;
-    let look = DeliveryLook { projects: Vec::new(), next: Some(at(50)) };
+    let look = DeliveryLook { next: Some(at(50)), ..DeliveryLook::default() };
     assert_eq!([49, 50, 51].map(|now| look.due(at(now))), [false, true, true]);
     assert!(!DeliveryLook::default().due(at(50)), "no job is open");
 }
@@ -116,7 +134,7 @@ fn every_table_is_asked_for_the_team_s_rows_alone() {
                   AND environment = 'production'))";
     let asked = asked.replace(placed, "the team's: team = $1");
     let tables: Vec<&str> = asked.split(" FROM ").skip(1).filter(|read| !read.starts_with('(')).collect();
-    assert_eq!(tables.len(), 4, "{tables:#?}");
+    assert_eq!(tables.len(), 5, "{tables:#?}");
     for table in tables {
         assert!(table.contains("team = $1"), "{table}");
     }
