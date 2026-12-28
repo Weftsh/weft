@@ -62,7 +62,7 @@ fn a_start_leaves_the_number_of_the_stop_it_ended() {
             ProjectStore::create(&stores, stopped.clone()).await.unwrap();
         }
         assert!(stores.start(&shop.id).await.unwrap());
-        assert!(stores.starts_with(&blog.id, &deploy).await.unwrap());
+        assert!(stores.starts_with(&blog.id, &deploy, 2, None).await.unwrap());
         assert!(stores.started_by(&blog.id, &deploy).await.unwrap());
         let stops: Vec<i64> =
             sqlx::query_scalar("SELECT stops FROM projects").fetch_all(&stores.pool).await.unwrap();

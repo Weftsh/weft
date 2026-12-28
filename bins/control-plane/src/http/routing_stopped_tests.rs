@@ -231,7 +231,7 @@ async fn what_goes_live_meanwhile_is_routed_nowhere_and_the_deploy_that_is_to_st
     let shop = octocat.stops("shop").await;
     let state = octocat.team.state;
     state.deployments().promote(&shop, &older).await.unwrap();
-    assert!(state.projects.starts_with(&shop, &newer).await.unwrap());
+    assert!(state.projects.starts_with(&shop, &newer, 2, None).await.unwrap());
     let tables = octocat.read().await;
     assert!(!routed(&tables, &shop));
     for (server, table) in &tables {

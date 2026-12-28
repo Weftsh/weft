@@ -144,8 +144,9 @@ pub(crate) const START: &str = start!();
 
 pub(crate) const STARTED_BY: &str = concat!(start!(), " AND stop_starts_with = $2");
 
-pub(crate) const STARTS_WITH: &str = "UPDATE projects SET stop_starts_with = $2 \
-     WHERE id = $1 AND stopped_at IS NOT NULL AND stop_starts_with IS DISTINCT FROM $2";
+const STARTS_WITH: &str = "UPDATE projects SET stop_starts_with = $2 \
+     WHERE id = $1 AND stopped_at IS NOT NULL AND stops = $3 AND stop_starts_with IS NOT DISTINCT FROM $4 \
+     AND stop_starts_with IS DISTINCT FROM $2";
 
 pub(crate) const ENDED_ON: &str = "UPDATE projects SET stop_waits = array_remove(stop_waits, $2) \
      WHERE id = $1 AND stopped_at IS NOT NULL AND stops = $3 AND $2 = ANY (stop_waits)";
@@ -157,4 +158,22 @@ pub(crate) async fn changed(
 ) -> Result<bool, ProjectStoreError> {
     let done = write.execute(&stores.pool).await.map_err(crate::projects::unavailable)?;
     Ok(done.rows_affected() > 0)
+}
+
+/// Notes `revision` as the deploy that starts `project`, if the stop `number` stands and `over` is still noted there.
+pub(crate) async fn starts_with(
+    stores: &PgStores,
+    project: &ProjectId,
+    revision: &RevisionId,
+    number: u64,
+    over: Option<&RevisionId>,
+) -> Result<bool, ProjectStoreError> {
+    // A number no stop can have is of none.
+    let Ok(number) = i64::try_from(number) else { return Ok(false) };
+    let write = sqlx::query(STARTS_WITH)
+        .bind(project.as_str())
+        .bind(revision.as_str())
+        .bind(number)
+        .bind(over.map(RevisionId::as_str));
+    changed(write, stores).await
 }
