@@ -8,8 +8,8 @@
 // Covers: bins/router/src/{moving,handover,hop,hopped,spread_on,crossing} bins/control-plane/src/moving
 // Covers: crates/contracts/src/{agent_moves,agent_spreads,moves} tools/e2e/spread.sh web/dashboard/src/drain-server
 import fs from "node:fs";
-import { address, area, built, check, commit, deploy, done, equal, git, heard, includes, lacks, push, put, quietly, repo, run, sleep, step, until, write } from "../lib.mjs";
-import { newcomer, server } from "../team.mjs";
+import { address, area, built, check, commit, CP, deploy, done, equal, git, heard, includes, lacks, push, put, quietly, repo, run, SCRATCH, sleep, step, TREE, until, write } from "../lib.mjs";
+import { installKey, newcomer, server } from "../team.mjs";
 
 area("drains", "A server drained, with production on a promoted preview", { told: true });
 const app = (version) => `require("http").createServer((q, r) => r.end("${version}\\n")).listen(process.env.PORT);\n`;
@@ -121,6 +121,43 @@ await step("a person drains a server the autoscaler drains: the drain is theirs,
 }, { timeout: 240_000 });
 await hal?.from.stop();
 await hal?.to.stop();
+await step("a day after a move began, its visitors go to a server without a certificate only once the activity log can say so", async () => {
+  // Their agents are stopped, and spoken for here: no server here has a certificate for a name nobody owns. A server's key
+  // is taken only on a call signed with its agent's key pair (decision 0181), so each is installed anew, with a pair of its own.
+  const as = (at) => `${SCRATCH}/as-${at.name}`;
+  for (const at of [hal.to, hal.from]) {
+    const { key } = await installKey(hal.who, at.id);
+    fs.mkdirSync(as(at), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(`${as(at)}/key`, key, { mode: 0o600 });
+  }
+  const says = async (at, path, body) => {
+    fs.writeFileSync(`${as(at)}/body`, JSON.stringify({ server: at.id, ...body }));
+    const { out, all } = await quietly(() => run("node", [`${TREE}/tools/e2e/as-server.mjs`, as(at), "POST", `/v1/agent/${path}`, `${as(at)}/body`], { env: { WEFT_API_URL: CP } }));
+    check(out.startsWith("200\n"), `${path}, as ${at.id}: ${all}`);
+  };
+  const host = "dr-bap.example";
+  const speak = () => Promise.all([[hal.to, { state: "active", not_after: Date.now() + 9e9 }], [hal.from, { state: "refused", failures: 3, detail: "too many orders" }]].map(async ([at, tls]) => {
+    await says(at, "apps", { apps: [], tls: [{ host, ...tls }] });
+    await says(at, "claim", { version: "0.1.0" });
+  }));
+  const led = () => psql(`SELECT led_at IS NOT NULL FROM moves WHERE from_server = '${hal.to.id}'`);
+  const told = () => psql(`SELECT count(*) FROM activity WHERE what LIKE '%no certificate for ${host} a day after%'`);
+  // The log takes no such entry, and counts how often it was asked to: a sequence keeps its count when the rest is undone.
+  await psql(`CREATE SEQUENCE walk_untold; CREATE FUNCTION walk_untold() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM nextval('walk_untold'); RAISE 'the walk refuses it'; END $$; CREATE TRIGGER walk_untold BEFORE INSERT ON activity FOR EACH ROW WHEN (NEW.what LIKE '%no certificate for ${host}%') EXECUTE FUNCTION walk_untold()`);
+  try {
+    await speak();
+    equal(await psql(`WITH led AS (UPDATE moves SET booked_at = booked_at - 86400000, led_at = NULL WHERE from_server = '${hal.to.id}' AND phase IN ('switched', 'started') RETURNING 1) SELECT count(*) FROM led`), "1", "the moves booked a day ago");
+    await until("the log to refuse the entry", async () => { await speak(); return (await psql("SELECT is_called FROM walk_untold")) === "t"; }, { timeout: 90_000, every: 1000 });
+    equal([await led(), await told()], ["f", "0"], "whether its visitors were led with nothing said of it, and how often it was said");
+  } finally {
+    await psql("DROP TRIGGER walk_untold ON activity; DROP FUNCTION walk_untold(); DROP SEQUENCE walk_untold");
+  }
+  await until("its visitors to be led", async () => { await speak(); return (await led()) === "t"; }, { timeout: 90_000, every: 1000 });
+  equal(await told(), "1", "how often the log says it");
+  const { out } = await hal.who.weft("activity", { code: 0 });
+  includes(out, `dr-bap's visitors go to ${hal.from.id}, which has no certificate for ${host} a day after its move began`, "the activity log");
+  includes(out, "too many orders", "why");
+}, { timeout: 240_000 });
 let ivy;
 await step("a server whose previews no other takes is not drained in part: it says why, and production answers all along", async () => {
   ivy = await promoted("dr-ivy", "dr-cap", [{ name: "drp", address: "127.0.0.44" }, { name: "drq", address: "127.0.0.45" }]);

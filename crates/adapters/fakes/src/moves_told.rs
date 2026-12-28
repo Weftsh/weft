@@ -1,6 +1,8 @@
 //! A move's step in memory, with the word that tells of it or without: the word written in the activity log under its
 //! lock while the moves are held, so that both are made or neither (`specs/tla/StepTold.tla`).
 
+use std::sync::atomic::Ordering;
+
 use weft_domain::{MoveEvent, MoveId, Timestamp, without_nul};
 use weft_ports::{ServerStoreError, TellsOfMoves, Word};
 
@@ -44,6 +46,25 @@ impl MemoryServers {
         }
         Ok(true)
     }
+
+    /// `MoveStore::lead`, with `told` in the same step, as `step` writes it.
+    pub(super) fn led(
+        &self,
+        id: &MoveId,
+        at: Timestamp,
+        told: Option<(&MemoryActivity, &Word)>,
+    ) -> Result<bool, ServerStoreError> {
+        if self.14.load(Ordering::SeqCst) {
+            return Err(ServerStoreError::Unavailable("it does not answer".to_owned()));
+        }
+        let mut moves = lock(&self.3);
+        let Some(moving) = moves.get_mut(id).filter(|m| m.waits_to_be_led()) else { return Ok(false) };
+        if let Some((activity, word)) = told {
+            activity.say(word).map_err(ServerStoreError::Unavailable)?;
+        }
+        moving.led_at = Some(at);
+        Ok(true)
+    }
 }
 
 impl TellsOfMoves<MemoryActivity> for MemoryServers {
@@ -57,6 +78,16 @@ impl TellsOfMoves<MemoryActivity> for MemoryServers {
         word: &Word,
     ) -> Result<bool, ServerStoreError> {
         self.step(id, event, now, why, Some((activity, word)))
+    }
+
+    async fn lead_telling(
+        &self,
+        activity: &MemoryActivity,
+        id: &MoveId,
+        at: Timestamp,
+        word: &Word,
+    ) -> Result<bool, ServerStoreError> {
+        self.led(id, at, Some((activity, word)))
     }
 }
 

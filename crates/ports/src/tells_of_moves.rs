@@ -14,6 +14,9 @@ use crate::{MoveStore, ServerStoreError, Word};
 /// `advance_telling` takes a step as `MoveStore::advance` does, and writes `word`, which is of the move's team, in the
 /// same step, both or neither: a step that is not taken tells nobody, so of control planes taking one at once one alone
 /// tells, and a word that cannot be written leaves the move and its app as they were.
+///
+/// `lead_telling` leads the move's visitors as `MoveStore::lead` does, once and only between the switch and the move's
+/// end, and writes `word` in the same step as `advance_telling` does.
 pub trait TellsOfMoves<A: ?Sized>: MoveStore {
     fn advance_telling(
         &self,
@@ -22,6 +25,14 @@ pub trait TellsOfMoves<A: ?Sized>: MoveStore {
         event: MoveEvent,
         now: Timestamp,
         why: Option<&str>,
+        word: &Word,
+    ) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
+
+    fn lead_telling(
+        &self,
+        activity: &A,
+        id: &MoveId,
+        at: Timestamp,
         word: &Word,
     ) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
 }

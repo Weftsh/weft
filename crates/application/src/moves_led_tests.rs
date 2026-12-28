@@ -1,9 +1,9 @@
 //! `crate::moves_led` held to `specs/tla/MovedCertificates.tla`, over any order of the two servers' words, their silence
-//! and the time.
+//! and the time; and a lead that the activity log tells of, held to `specs/tla/StepTold.tla`.
 
 use proptest::prelude::*;
-use weft_domain::failover;
 use weft_domain::moves::LEAD_DEADLINE;
+use weft_domain::{TeamId, failover};
 
 use super::led::{active, switched};
 use super::*;
@@ -108,4 +108,27 @@ proptest! {
             }
         }
     }
+}
+
+/// `NeverUntold` and `DueIsTold`: visitors led to a server without a certificate, and a team never told why they see an
+/// error, is what a lead saved before its entry came to when the log failed in between.
+#[test]
+fn a_move_whose_entry_cannot_be_written_is_not_led_until_it_can_be() {
+    let (world, docs) = switched();
+    world.clock.advance(LEAD_DEADLINE);
+    world.says("srv_1", vec![active(NAMES[0])]);
+    world.says("srv_2", vec![]);
+    let told = || world.log().iter().filter(|entry| entry.contains("visitors")).count();
+    let turn = || {
+        let waiting = block_on(world.leading().waiting(None)).unwrap();
+        block_on(world.leading().lead(&waiting, &world.words(), LedBy::Anything))
+    };
+    world.activity.refuse_for(&world.team);
+    assert!(matches!(turn(), Err(MoveError::Unavailable(_))));
+    assert_eq!((world.led_at(&docs), told()), (None, 0), "its visitors stay where there is a certificate");
+    world.activity.refuse_for(&TeamId::parse("team_other").unwrap());
+    assert!(turn().unwrap());
+    assert_eq!((world.led_at(&docs), told()), (Some(world.clock.now()), 1));
+    assert!(!turn().unwrap());
+    assert_eq!(told(), 1, "once");
 }

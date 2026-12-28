@@ -24,9 +24,6 @@ ignores:
   # #1395, #1396
   - crates/application/src/moving.rs
   #
-  # #1397
-  - crates/application/src/moves_led.rs
-  #
   # #1398, #1399
   - crates/application/src/failover.rs
   #

@@ -250,15 +250,7 @@ impl MoveStore for PgStores {
     }
 
     async fn lead(&self, id: &MoveId, at: Timestamp) -> Result<bool, ServerStoreError> {
-        let done = sqlx::query(
-            "UPDATE moves SET led_at = $2 WHERE id = $1 AND led_at IS NULL AND phase IN ('switched', 'started')",
-        )
-        .bind(id.as_str())
-        .bind(millis(at))
-        .execute(&self.pool)
-        .await
-        .map_err(unavailable)?;
-        Ok(done.rows_affected() == 1)
+        told::led(&self.pool, id, at).await
     }
 
     async fn moving(&self) -> Result<Vec<Move>, ServerStoreError> {
