@@ -21,6 +21,8 @@ use tokio::sync::{Notify, watch};
 use tokio::time::{Instant, Sleep};
 use tower::ServiceExt;
 
+use crate::changes::Changes;
+
 /// How long a connection has for its first request's head, from the moment it is taken.
 const FIRST_HEAD: Duration = Duration::from_secs(30);
 /// How long it has for each later head, idle time between requests included. Longer than a proxy in front keeps a
@@ -51,9 +53,22 @@ pub fn raise_open_files() {
     }
 }
 
+/// Serves `app` on `listener` until `stopping` ends, and returns once every caller has its answer and the other control
+/// planes were told of what those changed (`changes`): the process ends after that, and a change still untold would be
+/// lost with it.
+pub async fn serve_until_told(
+    listener: TcpListener,
+    app: Router,
+    stopping: impl Future<Output = ()>,
+    changes: &Changes,
+) {
+    serve(listener, app, stopping).await;
+    changes.all_told().await;
+}
+
 /// Serves `app` on `listener` until `stopping` ends, then lets the listener go, answers what is in flight and returns
 /// once every connection has closed.
-pub async fn serve(listener: TcpListener, app: Router, stopping: impl Future<Output = ()>) {
+async fn serve(listener: TcpListener, app: Router, stopping: impl Future<Output = ()>) {
     let (stop, stopped) = watch::channel(false);
     let mut connections = tokio::task::JoinSet::new();
     let mut stopping = std::pin::pin!(stopping);
