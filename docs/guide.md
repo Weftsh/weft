@@ -614,7 +614,9 @@ your servers has (the largest, srv_2, has 3900 MB)". The size of the servers Wef
 
 A server whose agent is from before this setting holds every app to 512 MB in production and 256 MB for a preview,
 whatever its project says, and `weft projects get` names it: "production 512 MB: srv_1's agent is from before memory
-settings. Update it, then deploy".
+settings. Update it, then deploy". A busy production may be served from such a server beside its own: set below 512 MB, it
+still has 512 there, and the same line says so: "production 128 MB: srv_2 serves it at 512 MB, as its agent is from
+before memory settings. Update it, then deploy".
 
 ### Moving from Vercel
 
