@@ -15,11 +15,11 @@ const THIEF: &str = "ed25519:bb";
 const NEW: &str = "ed25519:cc";
 
 async fn admit(store: &impl InstallKeyStore, id: &str, stamp: u64, key: &str) -> InstallAdmission {
-    store.admit(&server(id), &ours(), stamp, key).await.unwrap()
+    store.admit(&server(id), &ours(), stamp, key, None).await.unwrap()
 }
 
 async fn own_key(store: &impl InstallKeyStore, id: &str, presented: Option<&str>) -> OwnAdmission {
-    store.own_key_used(&server(id), &ours(), presented).await.unwrap()
+    store.own_key_used(&server(id), &ours(), presented, None).await.unwrap()
 }
 
 /// srv_1's install stamped `stamp` is first used by the agent holding `key`, which then calls with the server's own key.
@@ -86,7 +86,7 @@ pub async fn keeps_each_servers_keys_apart(store: &impl InstallKeyStore) {
     assert_eq!(admit(store, "srv_2", 5, THIEF).await, Accepted, "another server");
     assert_eq!(own_key(store, "srv_2", Some(THIEF)).await, Admitted);
     assert_eq!(
-        store.admit(&server("srv_1"), &team("team_b"), 5, NEW).await.unwrap(),
+        store.admit(&server("srv_1"), &team("team_b"), 5, NEW, None).await.unwrap(),
         Accepted,
         "another team"
     );
@@ -115,6 +115,49 @@ pub async fn refuses_every_key_of_a_buried_server(store: &(impl ServerStore + In
     assert_eq!(own_key(store, "srv_8", None).await, OwnAdmission::Retired);
 }
 
+/// When the store says srv_1's agent last called.
+async fn last_seen(store: &impl ServerStore) -> u64 {
+    store.list(&ours()).await.unwrap().first().expect("srv_1 called").last_seen.as_millis()
+}
+
+/// A call either key is admitted on, and which shows its server is there, is the last one it made, never an earlier one.
+pub async fn takes_an_admitted_call_for_a_sign_of_its_server(store: &(impl ServerStore + InstallKeyStore)) {
+    let (id, at) = (server("srv_1"), |millis| Some(Timestamp::from_millis(millis)));
+    let report = AgentReport::new("0.1.0", Some(2048));
+    assert!(store.seen(&id, &ours(), &report, Timestamp::from_millis(10)).await.unwrap());
+    assert_eq!(store.admit(&id, &ours(), 5, AGENT, at(20)).await.unwrap(), Accepted);
+    assert_eq!(last_seen(store).await, 20, "an install's key");
+    assert_eq!(store.own_key_used(&id, &ours(), Some(AGENT), at(30)).await.unwrap(), Admitted);
+    assert_eq!(last_seen(store).await, 30, "its own");
+    assert_eq!(store.own_key_used(&id, &ours(), Some(AGENT), None).await.unwrap(), Admitted);
+    assert_eq!(store.own_key_used(&id, &ours(), Some(AGENT), at(25)).await.unwrap(), Admitted);
+    assert_eq!(store.admit(&id, &ours(), 5, AGENT, at(25)).await.unwrap(), Accepted);
+    assert_eq!(last_seen(store).await, 30, "never an earlier one");
+}
+
+/// Nor is a call that is refused a sign of its server, nor another team's that says its name.
+pub async fn takes_no_other_call_for_a_sign_of_a_server(store: &(impl ServerStore + InstallKeyStore)) {
+    let (id, at) = (server("srv_1"), Some(Timestamp::from_millis(40)));
+    let report = AgentReport::new("0.1.0", Some(2048));
+    assert!(store.seen(&id, &ours(), &report, Timestamp::from_millis(30)).await.unwrap());
+    assert_eq!(admit(store, "srv_1", 5, AGENT).await, Accepted);
+    assert_eq!(store.own_key_used(&id, &ours(), Some(THIEF), at).await.unwrap(), OtherKey);
+    assert_eq!(store.own_key_used(&id, &ours(), None, at).await.unwrap(), Unsigned);
+    assert_eq!(store.admit(&id, &ours(), 5, THIEF, at).await.unwrap(), Taken);
+    assert_eq!(store.admit(&id, &ours(), 4, AGENT, at).await.unwrap(), Spent);
+    assert_eq!(store.admit(&id, &team("team_b"), 5, NEW, at).await.unwrap(), Accepted, "not its team");
+    assert_eq!(store.own_key_used(&id, &team("team_b"), Some(NEW), at).await.unwrap(), Admitted);
+    assert_eq!(last_seen(store).await, 30, "none that is not its own agent's");
+}
+
+/// A server's first call is the one that says what the server is: no other makes a record of it.
+pub async fn makes_no_server_of_a_sign_of_one(store: &(impl ServerStore + InstallKeyStore)) {
+    let at = Some(Timestamp::from_millis(10));
+    assert_eq!(store.admit(&server("srv_1"), &ours(), 5, AGENT, at).await.unwrap(), Accepted);
+    assert_eq!(store.own_key_used(&server("srv_1"), &ours(), Some(AGENT), at).await.unwrap(), Admitted);
+    assert!(store.list(&ours()).await.unwrap().is_empty());
+}
+
 #[macro_export]
 macro_rules! install_key_store_contract {
     (async $make:expr, $run:path) => {
@@ -124,7 +167,9 @@ macro_rules! install_key_store_contract {
             $crate::__contract_cases!(install_keys; async $make, $run;
                 binds_the_key_an_install_key_is_first_signed_with, a_newer_install_binds_afresh_and_the_old_agent_stops,
                 a_server_installed_before_call_keys_binds_at_its_first_signed_call, keeps_each_servers_keys_apart,
-                refuses_every_key_of_a_retired_server, refuses_every_key_of_a_buried_server);
+                refuses_every_key_of_a_retired_server, refuses_every_key_of_a_buried_server,
+                takes_an_admitted_call_for_a_sign_of_its_server, takes_no_other_call_for_a_sign_of_a_server,
+                makes_no_server_of_a_sign_of_one);
         }
     };
     ($make:expr) => {
@@ -134,7 +179,9 @@ macro_rules! install_key_store_contract {
             $crate::__contract_cases!(install_keys; sync $make;
                 binds_the_key_an_install_key_is_first_signed_with, a_newer_install_binds_afresh_and_the_old_agent_stops,
                 a_server_installed_before_call_keys_binds_at_its_first_signed_call, keeps_each_servers_keys_apart,
-                refuses_every_key_of_a_retired_server, refuses_every_key_of_a_buried_server);
+                refuses_every_key_of_a_retired_server, refuses_every_key_of_a_buried_server,
+                takes_an_admitted_call_for_a_sign_of_its_server, takes_no_other_call_for_a_sign_of_a_server,
+                makes_no_server_of_a_sign_of_one);
         }
     };
 }

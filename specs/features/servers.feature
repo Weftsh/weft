@@ -31,6 +31,11 @@ Feature: Servers
     And I run `weft servers list`
     Then it prints "offline"
 
+  Scenario: A server that reports on its apps shows as online while its next claim is late
+    When the server reports its traffic for two minutes without asking for work
+    And I run `weft servers list`
+    Then it prints "online"
+
   Scenario: A server that goes offline is told once in the activity log, and once more when it is back
     When two minutes pass
     And Weft looks at its servers

@@ -1,6 +1,6 @@
 # 1416: What agents report has the claims' connections, and the loops' while those are idle
 
-Date: 2026-12-28. Status: accepted. It amends 0244, 1288 and 1412. Issue #1416.
+Date: 2026-12-28. Status: accepted. It amends 0043, 0244, 1288 and 1412. Issue #1416.
 
 ## Question
 
@@ -24,6 +24,9 @@ apps' states, metrics, disk, log lines, hygiene, gone builds, the bucket and Wef
   and disk 9 and not 12.
 - **Every route of `AGENT_ROUTES` is in the share, or in `NOT_REPEATED` with its reason**: a build's lease and report, a
   delivery, a seal. A person mostly waits for those, and they take any connection.
+- **Metrics, disk and apps' states are a sign of their server, as its claim is** (`SIGNS_OF_ITS_SERVER`), written with the
+  key's check, no trip more. The claim comes after them, and with the share full that was past the minute after which a
+  server reads offline. Log lines are none: an agent that cannot take its table sends those too.
 
 ## Measured
 
@@ -41,9 +44,13 @@ With every app visited and printing (`busy`), more than ten connections carry: `
 284, 460 since; `servers.list` 783, 1,911 and 294, 612; read offline just after the start 2 and 5, and in the claims' share
 alone 44, for longer. With thirty connections 155, 158 ms and none.
 
+`busy`, three minutes, readings of a server as offline after the first: at 70 ms a trip 58 before and 30 since; at 100 ms
+372 before, 118 since, and 1,470 with the claim as the only sign.
+
 ## What is accepted
 
 - A report is answered some seconds late with the share full. An agent waits 50 seconds for it, but 10 for a batch of
   Weft's own lines, which it then drops, as it does whenever it is not answered (0939).
-- An agent claims again after its reports, so more servers than the connections carry read offline before pages slow down.
-  More servers, or busy ones, want more connections.
+- More servers than the connections carry, or busy ones, still read offline at moments, before pages slow down: they want
+  more connections.
+- A server whose claims fail while its reports are taken reads online.
