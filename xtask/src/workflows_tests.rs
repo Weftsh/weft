@@ -53,6 +53,16 @@ fn passes_the_fixed_site_build() {
     assert_eq!(problems(FIXED), Vec::new());
 }
 
+/// The quotes are YAML's, not the shell's: with them the whole script was one word, and passed (#1802).
+#[test]
+fn refuses_a_quoted_script_that_runs_pnpm_outside_web() {
+    for run in [r#""pnpm install""#, "'pnpm install'"] {
+        let found = problems(&format!("jobs:\n  a:\n    steps:\n      - run: {run}\n"));
+        assert_eq!(found.len(), 1, "{run}: {found:?}");
+        assert!(found[0].1.contains("the step `pnpm install`"), "{found:?}");
+    }
+}
+
 #[test]
 fn passes_pnpm_run_from_web_by_the_step_itself() {
     for run in [

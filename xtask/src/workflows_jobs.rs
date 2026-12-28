@@ -304,7 +304,7 @@ fn read_run_script(value: &str, is_item: bool, key_line_indent: usize, body: &mu
 
 /// Drop one matching outer `"` or `'` pair. Does not unescape YAML (`\"`, `''`); the rest of this
 /// parser treats values the same way.
-fn strip_outer_yaml_quotes(value: &str) -> &str {
+pub(super) fn strip_outer_yaml_quotes(value: &str) -> &str {
     let value = value.trim();
     let mut chars = value.chars();
     let Some(first) = chars.next() else {

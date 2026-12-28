@@ -17,6 +17,8 @@ mod again_tests;
 mod gh;
 #[path = "workflows_jobs.rs"]
 mod jobs;
+#[path = "workflows_layout.rs"]
+mod layout;
 #[path = "workflows_pip.rs"]
 mod pip;
 #[path = "workflows_sh.rs"]
@@ -43,6 +45,8 @@ pub(crate) fn holds_steps(file: &str) -> bool {
 pub(crate) use gh::loses_githubs_answer;
 /// What asks GitHub for main's runs and would take a fork's for one.
 pub(crate) use jobs::trusts_a_forks_run;
+/// What is laid out in another way than the readers here read.
+pub(crate) use layout::laid_out_otherwise;
 /// What installs into the system's Python.
 pub(crate) use pip::installs_into_the_system;
 
@@ -226,7 +230,8 @@ fn steps(text: &str) -> Vec<Step> {
                     "run" => {
                         let block = value.starts_with('|') || value.starts_with('>');
                         let key_indent = if is_item { indent(next) + 2 } else { indent(next) };
-                        let mut script = if block { String::new() } else { value.to_owned() };
+                        let one_line = if block { "" } else { jobs::strip_outer_yaml_quotes(value) };
+                        let mut script = one_line.to_owned();
                         if block {
                             while let Some(body) = lines.get(at) {
                                 if !body.trim().is_empty() && indent(body) <= key_indent {
