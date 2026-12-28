@@ -1,0 +1,47 @@
+id: one-app-ends-the-pass
+language: Rust
+severity: error
+message: One app whose production does not read back ends the loop, and every app after it goes without
+note: |
+  A row of `aliases` that a later release wrote may not read back to this one, and `?` on its read leaves the whole loop.
+  Read it with `alias_beside` (`crates/application/src/deployments.rs`) or `DeploymentStore::named`, leave out the app
+  that says `None`, and go on to the next. A database that does not answer still ends the loop.
+files:
+  - crates/application/src/**/*.rs
+  - bins/control-plane/src/**/*.rs
+ignores: ['**/tests*.rs', '**/*_tests.rs']
+utils:
+  one-apps-production:
+    any:
+      - pattern: $STORE.alias($$$OF)
+      - pattern: DeploymentStore::alias($$$OF)
+      # `Builds::server_of`, which reads the alias.
+      - pattern: $BUILDS.server_of($$$OF)
+  # A `?` in a closure or an `async` block ends that alone, and what a loop runs over is read once, before it.
+  in-a-loop:
+    inside:
+      kind: for_expression
+      field: body
+      stopBy: { any: [{ kind: closure_expression }, { kind: async_block }, { kind: function_item }] }
+rule:
+  all:
+    - kind: try_expression
+    - matches: in-a-loop
+    # A read that is a statement by itself asks only for the failure.
+    - not: { inside: { kind: expression_statement } }
+    # The stores in memory have no rows that do not read back.
+    - not: { inside: { stopBy: end, kind: impl_item, has: { field: type, regex: '^InMemory$' } } }
+    - any:
+        - has: { stopBy: end, matches: one-apps-production }
+        # Read into a name first, and left at the name.
+        - all:
+            # The longer one first: the other takes `read.map_err(..)` for the name.
+            - any: [{ pattern: $READ.map_err($$$AS)? }, { pattern: $READ? }]
+            - inside:
+                stopBy: end
+                kind: block
+                has:
+                  kind: let_declaration
+                  all:
+                    - has: { field: pattern, pattern: $READ }
+                    - has: { field: value, has: { stopBy: end, matches: one-apps-production } }

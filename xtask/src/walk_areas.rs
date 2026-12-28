@@ -66,7 +66,7 @@ pub(crate) fn read_all(root: &Path, files: &[String]) -> Result<Vec<Area>> {
 /// `furnish` has it. One named as it runs is held by the guard in `tools/walk/team.mjs` alone.
 fn servers(text: &str) -> BTreeSet<String> {
     let mut found = BTreeSet::new();
-    for object in text.split(['{', '}']) {
+    for object in objects(text) {
         let given = |key: &str| {
             object.split(',').find_map(|part| part.trim().strip_prefix(key)?.strip_prefix(':')).map(str::trim)
         };
@@ -76,6 +76,20 @@ fn servers(text: &str) -> BTreeSet<String> {
         }
     }
     found
+}
+
+/// The text of every `{...}`, and of what is around them, each without that of the ones inside it.
+fn objects(text: &str) -> Vec<String> {
+    let (mut closed, mut open) = (Vec::new(), vec![String::new()]);
+    for c in text.chars() {
+        match c {
+            '{' => open.push(String::new()),
+            '}' => closed.extend(open.pop()),
+            c => open.last_mut().into_iter().for_each(|object| object.push(c)),
+        }
+    }
+    closed.extend(open);
+    closed
 }
 
 /// The paths that one written with `{a,b}` stands for.
