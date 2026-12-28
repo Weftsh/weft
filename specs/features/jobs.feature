@@ -39,6 +39,24 @@ Feature: Background jobs
     And the server delivers its jobs
     Then the app was sent a job at "/api/later" 1 time
 
+  Scenario: A job of an app that is not live yet waits with all its attempts, and is delivered once the app is live
+    Given I ran `weft projects create blog --repo acme/shop`
+    And I ran `weft projects update blog --build-command "exit 1"`
+    And I ran `weft deploy blog`
+    And the server took its next job
+    And I ran `weft jobs enqueue blog --path /api/email --attempts 1`
+    And I ran `weft jobs enqueue shop --path /api/email`
+    When the server delivers its jobs
+    Then `weft jobs list shop` shows "done"
+    And `weft jobs list blog` shows "waiting"
+    And `weft jobs list blog` shows "0 of 1"
+    Given I ran `weft projects update blog --build-command ""`
+    And I ran `weft deploy blog`
+    When the server takes its next job
+    Then the server built it and reported back
+    When the server delivers its jobs
+    Then `weft jobs list blog` shows "done"
+
   Scenario: Jobs reach production whatever its firewall lets in
     Given I ran `weft firewall allow shop 198.51.100.0/24`
     And the server refreshes its routes

@@ -6,13 +6,13 @@ One background job delivered to its app (decision 0057; `crates/domain/src/backg
 it is due, POSTing it to the app and reporting the answer; failures and leases that run out putting it back to wait out
 a backoff; the last attempt's failure making it dead; agents crashing, losing the network and answering long after;
 production moving between servers; a slow app answering a delivery its successor already replaced; the app stopped by its
-team and started again (decision 1829), or taken down and put back (0089), and each server reading the routing table that
-says so some time after, also after it claimed a job: the delivery waits for the table
+team and started again (decision 1829), or taken down and put back (0089), or not live yet as the job is queued, and each
+server reading the routing table that says so some time after, also after it claimed a job: the delivery waits for the table
 (`bins/agent/src/deliveries.rs`), for a while that ends inside its lease
 
 ## What was checked
 
-**Yes**, every CI run that touches a spec: every state of `BackgroundJobsMC` (48,232 of them: two agents, three
+**Yes**, every CI run that touches a spec: every state of `BackgroundJobsMC` (48,236 of them: two agents, three
 attempts, one stop), with every job settling. Three naive control planes must break: one that takes a report from any
 delivery still under way, one that retries for ever, and one that hands a job out before its backoff has passed. So must
 two naive agents: one that sends whatever its table routes, and one that waits for its table without an end
@@ -28,7 +28,7 @@ two naive agents: one that sends whatever its table routes, and one that waits f
 - `DoneMeansAnswered`: done only when the app answered 2xx.
 - `NeverEarly`: a job is handed out only once its backoff has passed (`BackgroundJobsMC.must-fail-early.cfg` hands it
   out at once).
-- `NoneWhileStopped`: a stopped app's job is handed to nobody.
+- `NoneWhileStopped`: the job of an app that is stopped, or not live yet, is handed to nobody.
 - `NeverSentUnrouted`: no delivery is sent while its server's table does not route the app, where the router would answer
   in the app's place and use up the attempt (`BackgroundJobsMC.must-fail-unrouted.cfg` sends at once, as the agent did
   before #1898).

@@ -46,7 +46,7 @@ VARIABLES
     inflight,   \* deliveries under way at agents: <<server, attempt>>
     sent,       \* those of them sent to the router; the others wait for the table
     routed,     \* servers whose routing table, as last read, routes the app
-    running,    \* whether the app is to run: not stopped by its team, nor taken down
+    running,    \* whether the app is to run: live, not stopped by its team, nor taken down
     stops,      \* how often it was stopped
     cut,        \* servers that cannot reach the control plane
     answered,   \* attempts the app answered 2xx
@@ -71,7 +71,7 @@ Init ==
     /\ inflight = {}
     /\ sent = {}
     /\ routed \in SUBSET Servers
-    /\ running = TRUE
+    /\ running \in BOOLEAN  \* a job may be queued before anything of the app is live
     /\ stops = 0
     /\ cut = {}
     /\ answered = {}
@@ -167,7 +167,8 @@ Reconnect(s) ==
     /\ cut' = cut \ {s}
     /\ UNCHANGED <<state, due, left, holder, attempts, inflight, sent, app, answered, decided, decidedBy>>
 
-\* The team stops its app and starts it again, or the operator takes it down and puts it back.
+\* The team stops its app and starts it again, or the operator takes it down and puts it back. The first deployment of
+\* an app to go live is a start too.
 Stop ==
     /\ running
     /\ stops < MaxStops

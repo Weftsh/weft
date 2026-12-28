@@ -1,7 +1,7 @@
 //! What a server's claim for background jobs looks at, in one statement however many projects the team has (decisions
 //! 0057 and 0265, `crate::gathered`): whose jobs it delivers, and when the next of them is to be looked at.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use weft_domain::{Project, ProjectId, RevisionId, ServerId, TeamId, Timestamp};
 use weft_ports::{BackgroundJobError, DeploymentStoreError};
@@ -16,10 +16,11 @@ use crate::{PgStores, abuse, pool, projects, readable, timestamp};
 /// Whose jobs a server delivers, and when it is to claim them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DeliveryLook {
-    /// The team's projects whose production is placed on the server, but for those taken down or stopped and those whose
-    /// row in `aliases` does not read back: a claim counts an attempt, and which key their jobs go with is not known.
+    /// The team's projects whose production is placed on the server and serves a deployment, but for those taken down or
+    /// stopped. No routing table names one that serves none, or whose row in `aliases` does not read back: a delivery
+    /// would wait for its route in vain, in the place of another's, and use up an attempt.
     pub projects: Vec<Project>,
-    /// The deployment that the production of each of them serves, if it serves one.
+    /// The deployment that the production of each of them serves.
     pub serves: BTreeMap<ProjectId, RevisionId>,
     /// When the first of their jobs comes due, or its delivery's lease runs out (`BackgroundJobStore::next_due`).
     pub next: Option<Timestamp>,
@@ -109,24 +110,19 @@ fn looked(
     let placed = readable(rows::<PlacementRow>(placements.as_deref())?, pool::placed);
     let down = readable(rows(takedowns.as_deref())?, abuse::takedown);
     let aliases: Vec<(String, AliasRow)> = rows(aliases.as_deref())?;
-    let mut unread: BTreeSet<String> = aliases.iter().map(|(project, _)| project.clone()).collect();
     let current = |(project, row)| Ok::<_, DeploymentStoreError>((project, alias(row)?.current().cloned()));
     let current: BTreeMap<String, Option<RevisionId>> = readable(aliases, current).into_iter().collect();
-    unread.retain(|project| !current.contains_key(project));
+    let live = |project: &Project| current.get(project.id.as_str()).cloned().flatten();
     projects.retain(|project| {
         project.stopped.is_none()
-            && !unread.contains(project.id.as_str())
+            && live(project).is_some()
             && placed.iter().any(|placement| placement.project == project.id)
             && !down.iter().any(|takedown| takedown.project == project.id)
     });
     let times: Vec<(String, Option<i64>)> = rows(times.as_deref())?;
     let told = |id: &str| projects.iter().any(|project| project.id.as_str() == id);
     let next = times.iter().filter(|(project, _)| told(project)).filter_map(|(_, at)| *at).min();
-    let serves = projects.iter().filter_map(|project| {
-        let revision = current.get(project.id.as_str())?.clone()?;
-        Some((project.id.clone(), revision))
-    });
-    let serves = serves.collect();
+    let serves = projects.iter().filter_map(|project| Some((project.id.clone(), live(project)?))).collect();
     Ok(DeliveryLook { projects, serves, next: next.map(timestamp) })
 }
 

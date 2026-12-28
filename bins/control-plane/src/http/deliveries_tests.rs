@@ -27,14 +27,29 @@ fn server_key(state: &State, server: &str) -> String {
     ServerKeys { auth: state.server_keys.as_ref() }.issue(&TeamId::first(), &ServerId::parse(server).unwrap())
 }
 
-/// `shop` live in production on srv_1, with a job queued for it: the API, srv_1's key, and the app's own key.
+/// srv_1 reports that its build `job` succeeded, which makes that live.
+async fn built(app: &axum::Router, key: &str, job: &str) {
+    let built = json!({"server": "srv_1", "succeeded": true, "commit": "c".repeat(40)});
+    let path = format!("/v1/agent/jobs/{job}/report");
+    let (status, answer) = call(app, Method::POST, &path, Some(built), Some(key)).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+}
+
+/// `shop` live in production on srv_1: the API, srv_1's key, and the variables its build was given.
+async fn live(state: &State) -> (axum::Router, String, Value) {
+    let (app, env) = claimed_env_in(state.clone(), "main").await;
+    let key = server_key(state, "srv_1");
+    built(&app, &key, "job_3").await;
+    (app, key, env)
+}
+
+/// The same with a job queued for it: the API, srv_1's key, and the app's own key.
 async fn queued() -> (State, axum::Router, String, String) {
     let state = state();
-    let (app, env) = claimed_env_in(state.clone(), "main").await;
+    let (app, key, env) = live(&state).await;
     let job = json!({"path": "/api/email", "payload": "{\"to\":\"ada\"}"});
     let (status, queued) = call(&app, Method::POST, JOBS, Some(job), Some(TOKEN)).await;
     assert_eq!(status, StatusCode::OK, "{queued}");
-    let key = server_key(&state, "srv_1");
     (state, app, key, key_in(&env))
 }
 
@@ -190,8 +205,7 @@ async fn a_failed_attempt_waits_out_its_backoff() {
 #[tokio::test]
 async fn a_held_claim_is_answered_when_a_job_is_queued() {
     let state = state();
-    let (app, _) = claimed_env_in(state.clone(), "main").await;
-    let key = server_key(&state, "srv_1");
+    let (app, key, _) = live(&state).await;
     let held = {
         let app = app.clone();
         tokio::spawn(async move {
@@ -217,8 +231,7 @@ async fn a_held_claim_is_answered_as_the_next_job_comes_due_and_not_before() {
     let moment = moment_of("srv_1", HeldFor::Deliveries, Timestamp::from_millis(1_000));
     let clock = Arc::new(ManualClock::at(moment.as_millis()));
     state.clock = clock.clone();
-    let (app, _) = claimed_env_in(state.clone(), "main").await;
-    let key = server_key(&state, "srv_1");
+    let (app, key, _) = live(&state).await;
     call(&app, Method::POST, JOBS, Some(json!({"path": "/api/email"})), Some(TOKEN)).await;
     let job = claim(&app, "srv_1", &key).await[0]["job"].as_str().unwrap().to_owned();
     report(&app, &key, &job, json!({"server": "srv_1", "attempt": 1, "status": 500})).await;
@@ -270,8 +283,7 @@ async fn two_apps(state: &State) -> (axum::Router, String, [(ProjectId, String);
 
 /// The same, each job with so many `attempts`.
 async fn two_apps_trying(state: &State, attempts: u32) -> (axum::Router, String, [(ProjectId, String); 2]) {
-    let (app, _) = claimed_env_in(state.clone(), "main").await;
-    let key = server_key(state, "srv_1");
+    let (app, key, _) = live(state).await;
     let blog = json!({"name": "blog", "repo": "acme/blog"});
     call(&app, Method::POST, "/v1/projects", Some(blog), Some(TOKEN)).await;
     let deploy = json!({"branch": "main"});
@@ -279,6 +291,7 @@ async fn two_apps_trying(state: &State, attempts: u32) -> (axum::Router, String,
     let work = json!({"server": "srv_1"});
     let (_, claimed) = call(&app, Method::POST, "/v1/agent/claim", Some(work), Some(&key)).await;
     assert_eq!(claimed["job"]["work"]["env"]["WEFT_PROJECT"], "blog", "{claimed}");
+    built(&app, &key, claimed["job"]["id"].as_str().unwrap()).await;
     let mut apps = Vec::new();
     for project in state.projects.list(&TeamId::first()).await.unwrap() {
         let path = format!("/{}", project.name);
@@ -358,11 +371,6 @@ pub(super) async fn one_app_s_key_does_not_read_back(
     let clock = Arc::new(ManualClock::at(1_000));
     state.clock = clock.clone();
     let (app, key, [(first, its), (_, other)]) = two_apps_trying(&state, 2).await;
-    for name in ["shop", "blog"] {
-        let path = format!("/v1/projects/{name}/deployments");
-        let (_, listed) = call(&app, Method::GET, &path, None, Some(TOKEN)).await;
-        points_at(&state, name, listed[0]["id"].as_str().unwrap()).await;
-    }
     unread(&state, &first, true);
     let (deliveries, said) = claim_logged(&app, &key).await;
     assert_eq!(handed(&deliveries), [(other.as_str(), 1)]);
