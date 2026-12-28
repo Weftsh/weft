@@ -9,6 +9,7 @@ use axum::http::{Method, StatusCode, header};
 use weft_adapter_fakes::MemoryDns;
 use weft_application::ServerKeys;
 use weft_domain::{ServerId, TeamId};
+use weft_ports::ProjectStore;
 
 use super::super::routing_openers_teams_tests::{Opened, signing_in};
 use super::super::routing_places_teams_tests::{Placed, plane};
@@ -114,7 +115,8 @@ async fn a_table_reads_spreads_placements_and_moves_at_one_moment() {
 #[tokio::test]
 async fn postgres_makes_every_server_the_table_the_stores_in_memory_do_for_each_of_two_teams() {
     let alike = tests::state();
-    let mut state = teams::plane(&new_database("places_two").await).await;
+    let database = new_database("places_two").await;
+    let mut state = teams::plane(&database).await;
     state.domains = alike.domains.clone();
     state.freeze_previews_after = alike.freeze_previews_after;
     state.signer = Arc::clone(&alike.signer);
@@ -127,6 +129,15 @@ async fn postgres_makes_every_server_the_table_the_stores_in_memory_do_for_each_
     let (theirs, others) = (Placed::of(&kept, "hubot").await, Placed::of(&memory, "hubot").await);
     assert_eq!(ours.tables().await, alone, "beside another team");
     assert_eq!(theirs.tables().await, others.tables().await);
+
+    let shop = memory.0.projects.by_id(&expected.id("shop").await).await.unwrap().unwrap();
+    crate::fixtures::stop(&memory.0, &shop).await;
+    let stops =
+        "UPDATE projects SET stops = 2, stopped_at = 5, stopped_by = 'octocat' WHERE name = 'octocat-shop'";
+    run(&database, stops).await;
+    let stopped = expected.tables().await;
+    assert!(stopped.values().all(|table| table.contains(r#""stopped":[{"#)), "{stopped:?}");
+    assert_eq!(ours.tables().await, stopped, "shop stopped");
 }
 
 /// The code against `specs/tla/ShareLinks.tla`: a table made on Postgres names a revoked link until a day after it runs

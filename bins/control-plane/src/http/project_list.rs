@@ -10,8 +10,10 @@ use axum::extract::State;
 use axum::{Extension, Json};
 use weft_adapter_postgres::ProjectList;
 use weft_application::{Pinned, ProjectError, Queue, Reached, ShortApp, WhereTo, pinned_among, unrouted};
-use weft_contracts::ProjectView;
-use weft_domain::{Caller, ProductionAlias, Project, ProjectId, Revision, RevisionId, TeamId, Timestamp};
+use weft_contracts::{ProjectView, StoppedView};
+use weft_domain::{
+    Caller, ProductionAlias, Project, ProjectId, Revision, RevisionId, RevisionStatus, TeamId, Timestamp,
+};
 use weft_ports::Clock;
 
 use super::Team;
@@ -102,9 +104,22 @@ async fn views<S: Stores>(
             newest.going_live = going(&project.id);
         }
         view.memory = Some(super::project_memory::view(&to, project));
+        view.stopped = stopped(read, project, going(&project.id), now);
         view
     };
     Ok(projects.iter().map(view).collect())
+}
+
+/// That `project` is stopped, if it is. The deploy that is to start it is named while it is under way, or `going` live: one
+/// that ended otherwise starts nothing, though the stop still has it.
+fn stopped(read: &ProjectList, project: &Project, going: bool, now: Timestamp) -> Option<StoppedView> {
+    let stop = project.stopped.as_ref()?;
+    let newest =
+        read.stands.iter().find(|stands| stands.project == project.id).and_then(|s| s.newest.as_ref());
+    let ended = newest.filter(|newest| newest.status != RevisionStatus::Building && !going);
+    let starts_with =
+        stop.starts_with.as_ref().filter(|starts| ended.is_none_or(|ended| ended.id != **starts));
+    Some(StoppedView::of(project.name.as_str(), stop, &read.servers, starts_with, now))
 }
 
 /// Where the team's productions are reached.

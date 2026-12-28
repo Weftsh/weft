@@ -65,8 +65,8 @@ pub struct ServerView {
     /// not said in the last three minutes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub states: Option<crate::StatesView>,
-    /// How many more productions or projects' previews its free memory holds, by what placement sets aside (decision
-    /// 0097): absent when its memory is not known.
+    /// How much of its memory is free, and how many more productions or projects' previews that holds, by what placement
+    /// sets aside (decision 0097): absent when its memory is not known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub room: Option<crate::RoomView>,
     /// A live multi-step timeline while the server is being made or installed (decision 0224).

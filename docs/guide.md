@@ -105,10 +105,14 @@ servers that are free. When every server that takes the app is at work, it waits
 list` say what its server is at work on, how many builds come before it, and whether a bucket would let another server
 build it now.
 `weft servers list` shows each server's memory, what its apps set aside, which apps it holds, how many of them run,
-are idle, frozen or waking, and how many more productions or projects' previews fit (decision 0097), as each
-server's row in the dashboard does. Agents
-report their server's memory and processors; `WEFT_MEMORY_MB` and `WEFT_CPUS` on an agent offer apps less than the
-whole server (the autoscaler weighs apps' CPU against the processors, decision 0093). A server
+are idle, frozen or waking, how much memory is free, and which apps that is room for (decision 0097), as each
+server's row in the dashboard does: "1,800 MB free: room for 3 more productions (512 MB each) or 7 more projects'
+previews (256 MB each)". It counts apps with Weft's own figures, of the kinds the server takes. With from 128 to 255 MB
+free (to 511 MB on a server that takes only productions) it says "room only for an app set to less memory" (see
+"Memory"), and only under 128 MB "full: new apps wait for another server". A server whose agent is from before memory
+settings is full as soon as neither figure fits. Agents report their server's memory and processors; `WEFT_MEMORY_MB`
+and `WEFT_CPUS` on an agent offer apps less than the whole server (the autoscaler weighs apps' CPU against the
+processors, decision 0093). A server
 whose agent has not called for a minute shows as offline, and its team is told once in the activity log (`weft
 activity`), and once more when it is back. While its router still answers, its apps keep serving as they were and
 deploys to it wait until it is back (decision 0074). Once its agent has been quiet half a minute and its router
@@ -221,7 +225,8 @@ one app moves from the first to the second, as a drain's apps do, to a server la
 minutes after that at the soonest, once it runs there. An app moves for this once a day at most, and one whose move was
 cancelled is left alone as long. A production that a custom domain reaches by its server's address stays, and so does an
 app deployed from a folder while your team's bucket does not hold its build, since no other server can get its build: neither moves off a
-busy server either, and the next app goes in its place. With the account at its limit, one server nearly empty and nothing that can
+busy server either, and the next app goes in its place. An app whose next deploy
+waits for more memory than its server has left stays too: moved, that deploy would go live with less than you set (decision 1846). With the account at its limit, one server nearly empty and nothing that can
 move there, `weft clouds list`, the Servers page and the activity log's line that it holds say why, and what would help
 (decision 0254): a label to add, a server to drain (named only where your other servers can take everything on it),
 autoscaling to turn on. Agents say how many processors they have (`WEFT_CPUS` on the agent says otherwise). `weft activity` says what it did and why, with the
@@ -230,7 +235,8 @@ you). In either, a server whose agent never calls in is not removed for you: `we
 billed, and how to remove it. When the load is low, a server Weft made is drained and then destroyed: its apps move to your other servers
 first, one at a time (decision 0071). A server that runs an app deployed from a folder while your team's bucket does not hold its build, or a
 production that a custom domain reaches by that server's address, which only you can point elsewhere, is kept, and
-another one goes if it can. So is one with an app that fits nowhere else, and `weft activity` says so. `weft servers drain <server>` moves a server's apps off by hand (`weft servers
+another one goes if it can. So is one with an app that fits nowhere else, and `weft activity` says so, and one with an app whose next
+deploy waits for memory. `weft servers drain <server>` moves a server's apps off by hand (`weft servers
 undrain` stops it, letting the move under way finish). It is refused, and moves nothing, while an app on the server was
 deployed from a folder and your team's bucket does not hold its build: connect one with `weft storage connect`, to
 which a build made before goes on its own within minutes, or deploy the app from its repository. And `weft servers destroy` refuses a server that still runs any. With edge mode on, one that visitors still reach by the
@@ -612,7 +618,9 @@ your servers has (the largest, srv_2, has 3900 MB)". The size of the servers Wef
 
 A server whose agent is from before this setting holds every app to 512 MB in production and 256 MB for a preview,
 whatever its project says, and `weft projects get` names it: "production 512 MB: srv_1's agent is from before memory
-settings. Update it, then deploy".
+settings. Update it, then deploy". A busy production may be served from such a server beside its own: set below 512 MB, it
+still has 512 there, and the same line says so: "production 128 MB: srv_2 serves it at 512 MB, as its agent is from
+before memory settings. Update it, then deploy".
 
 ### Moving from Vercel
 

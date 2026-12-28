@@ -15,9 +15,9 @@ which servers are destroyed: how old may a row be when a look goes by it, and wh
   can come long after the pass read. Rows five seconds old or older are read again, for that team alone, by the same
   function. This is asked as the look begins, and again before the pool is weighed, since the upkeep between the two asks
   clouds. Where reading again fails, that team alone goes without: it has no look, or its pool is not weighed and what the
-  upkeep wrote stays. The second time, the autoscaler's last entries are kept as the upkeep left them (#1244): it takes out
-  of them what still stands on a server, and with that back on top the pool's own last entry would be written, and mailed,
-  again. What else the upkeep changes is kept in the same way.
+  upkeep wrote stays. The second time, the autoscaler's last entries are read again too: a step another
+  control plane took meanwhile is one to cool down from (1292). What they say of a server that still stands is no word on
+  the pool, so the pool's own last entry is not written, and mailed, again (#1244).
 - **A read for all teams that fails skips the pass**, with one line in the log, and the next pass tries again. A database
   that fails one of these seldom answers the next, and a look with a part missing could remove a server that is in use.
   The read of which teams have a bucket is the exception (#1244): where it fails, each look goes on as one that cannot tell

@@ -62,7 +62,7 @@ Feature: The dashboard: a team's servers
     And the server "srv_browser" shows how much of its 65,536 MB its apps set aside
 
   Scenario: A server with no room for another app says new apps wait for another one
-    Given a server "srv_tiny" with 128 MB has called in
+    Given a server "srv_tiny" with 100 MB has called in
     When I open the servers signed in as "octocat"
     Then the server "srv_tiny" says "full: new apps wait for another server"
 

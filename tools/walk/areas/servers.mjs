@@ -52,6 +52,7 @@ await step("the server comes online with its own key, and a key opens nothing fo
   check((await call(b.key, "srv_a")).status !== 200, "its key read srv_a's routes");
   const lines = (await quietly(() => kai.weft("servers list", { code: 0 }))).out;
   lacks(lines, SRV_A, "the team's servers, which name the operator's");
+  includes(lines, "8,192 MB free: room for 16 more productions (512 MB each) or 32 more projects' previews (256 MB each)", "what is free on it, and which apps that is room for");
 }, { guarded: true });
 await step("labels say what a server takes; one that is neither is refused", async () => {
   await kai.weft(["servers", "label", b.id, "production,preview"], { });
@@ -123,12 +124,12 @@ await step("a server that runs no apps starts or stops draining only once the ac
   const drained = async (how, from, to) => {
     const [was, told] = (await stands()).split("|");
     equal(was, from, "how it stands at first");
-    await psql(`CREATE FUNCTION walk_untold() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE 'the walk refuses it'; END $$; CREATE TRIGGER walk_untold BEFORE INSERT ON activity FOR EACH ROW WHEN (NEW.${says}) EXECUTE FUNCTION walk_untold()`);
+    await psql(`CREATE FUNCTION walk_servers_untold() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE 'the walk refuses it'; END $$; CREATE TRIGGER walk_servers_untold BEFORE INSERT ON activity FOR EACH ROW WHEN (NEW.${says}) EXECUTE FUNCTION walk_servers_untold()`);
     try {
       check((await kai.weft(["servers", how, b.id])).code !== 0, `${how} went through with nothing said of it`);
       equal(await stands(), `${from}|${told}`, "how it stands, and what the log says of it, while the log refuses");
     } finally {
-      await psql("DROP TRIGGER walk_untold ON activity; DROP FUNCTION walk_untold()");
+      await psql("DROP TRIGGER walk_servers_untold ON activity; DROP FUNCTION walk_servers_untold()");
     }
     await kai.weft(["servers", how, b.id], { code: 0 });
     equal(await stands(), `${to}|${Number(told) + 1}`, "how it stands once asked again, and what the log says of it");

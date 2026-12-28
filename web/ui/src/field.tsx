@@ -7,7 +7,7 @@
 
 import { Field, FieldDescription, FieldError, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 
 import { cx, dressed } from "./cx.ts";
 
@@ -32,10 +32,14 @@ export interface TextFieldProps {
   /** What the browser says when `pattern` or `required` is not met, in this field's words. */
   hint?: string;
   secret?: boolean;
+  /** What its number counts, shown after it and read out with it: "MB". */
+  unit?: string;
   className?: string;
   /** Id of a listbox this field autocompletes against. */
   "aria-controls"?: string;
   "aria-autocomplete"?: "list" | "none";
+  /** Id of words that say more of this field and stand elsewhere, as one hint under two fields does. */
+  "aria-describedby"?: string;
 }
 
 export const inputClass = cx(
@@ -45,7 +49,20 @@ export const inputClass = cx(
 );
 
 export function TextField(props: TextFieldProps) {
-  const { name, label, description, error, onEdit, onValueChange, secret, hint, className, ...input } = props;
+  const { name, label, description, error, onEdit, onValueChange, secret, hint, unit, className, ...input } = props;
+  const unitId = useId();
+  const control = (
+    <Input
+      {...input}
+      {...(secret ? { "data-agent-secret": "", type: "password", autoComplete: "off" } : {})}
+      {...(unit ? { "aria-describedby": cx(unitId, input["aria-describedby"]) } : {})}
+      className={cx(inputClass, unit && "pr-11")}
+      onValueChange={(value) => {
+        onValueChange?.(value);
+        onEdit?.();
+      }}
+    />
+  );
   return (
     <Field
       name={name}
@@ -53,15 +70,19 @@ export function TextField(props: TextFieldProps) {
       className={dressed("own:grid own:min-w-0 own:content-start own:gap-1.5", className)}
     >
       <FieldLabel className="text-sm font-medium text-foreground">{label}</FieldLabel>
-      <Input
-        {...input}
-        {...(secret ? { "data-agent-secret": "", type: "password", autoComplete: "off" } : {})}
-        className={inputClass}
-        onValueChange={(value) => {
-          onValueChange?.(value);
-          onEdit?.();
-        }}
-      />
+      {unit ? (
+        <div className="relative">
+          {control}
+          <span
+            id={unitId}
+            className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-muted-foreground"
+          >
+            {unit}
+          </span>
+        </div>
+      ) : (
+        control
+      )}
       {description ? (
         <FieldDescription className="text-xs text-muted-foreground">{description}</FieldDescription>
       ) : null}

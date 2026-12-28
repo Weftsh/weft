@@ -10,9 +10,11 @@ pub(crate) fn table(projects: &[ProjectView]) -> String {
     let name_width = projects.iter().map(|p| p.name.len()).max().unwrap_or(0).max(4);
     let repo_width = projects.iter().map(|p| p.repo.len()).max().unwrap_or(0).max(4);
     let mut lines = vec![format!("{:<name_width$}  {:<repo_width$}  URL", "NAME", "REPO")];
-    lines.extend(
-        projects.iter().map(|p| format!("{:<name_width$}  {:<repo_width$}  {}", p.name, p.repo, p.url)),
-    );
+    lines.extend(projects.iter().map(|p| {
+        // One its team stopped says so (decision 1829).
+        let stopped = p.stopped.as_ref().map_or_else(String::new, |s| format!("  {}", s.state.as_str()));
+        format!("{:<name_width$}  {:<repo_width$}  {}{stopped}", p.name, p.repo, p.url)
+    }));
     lines.join("\n")
 }
 
@@ -73,9 +75,9 @@ pub(crate) fn servers(list: &[ServerView], now: u64) -> String {
         // A router that has not moved to its agent's release serves on by its own (decision 0115).
         let router = s.router_version.as_ref().filter(|version| **version != s.agent_version);
         let router = router.map(|version| format!("router on {version}"));
-        // How many of its apps run or sleep, and how many more fit (decision 0097).
+        // How many of its apps run or sleep, what is free, and which apps that is room for (decision 0097).
         let states = s.states.as_ref().map(weft_contracts::StatesView::said).filter(|said| !said.is_empty());
-        let room = s.room.as_ref().map(weft_contracts::RoomView::said);
+        let room = s.room.as_ref().map(|room| room.said(&s.labels));
         let hygiene = s.hygiene.as_ref().map(weft_contracts::HygieneView::said);
         let apps = (!s.apps.is_empty()).then(|| s.apps.join(", "));
         let under: Vec<String> =

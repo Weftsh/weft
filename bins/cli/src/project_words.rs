@@ -1,6 +1,6 @@
 //! A project's settings as `weft projects get`, `create` and `update` print them under its name.
 
-use weft_contracts::{AppMemoryView, MemoryView, ProjectView};
+use weft_contracts::{AppMemoryView, MemoryView, ProjectView, StopState, StoppedView};
 use weft_domain::BuildSetting;
 
 pub(crate) fn details(project: &ProjectView) -> String {
@@ -26,7 +26,20 @@ pub(crate) fn details(project: &ProjectView) -> String {
     if let Some(down) = &project.taken_down {
         lines.push_str(&format!("\n  {} was {}", project.name, down.said));
     }
+    if let Some(stopped) = &project.stopped {
+        lines.push_str(&format!("\n  {}{}", stopped.said, how_to_start(project, stopped)));
+    }
     lines
+}
+
+/// Said once nothing of it runs, where no deploy is to start it and its team may (decision 1829).
+fn how_to_start(project: &ProjectView, stopped: &StoppedView) -> String {
+    let ended = stopped.state == StopState::Stopped && stopped.starts_with.is_none();
+    if ended && project.taken_down.is_none() {
+        format!(". Start it: weft projects start {}", project.name)
+    } else {
+        String::new()
+    }
 }
 
 /// The project's own build settings (decision 0098): one line for each when it sets any, else one saying the build
@@ -74,10 +87,13 @@ fn app_memory(what: &str, their: &str, app: &AppMemoryView) -> String {
         Some(now) if now != next => format!(" from {their} next deploy ({now} MB now)"),
         _ => String::new(),
     };
-    let older = app
-        .older_agent
-        .as_ref()
-        .map(|server| format!(": {server}'s agent is from before memory settings. Update it, then deploy"));
+    let older = app.older_agent.as_ref().map(|server| {
+        let whose = match app.older_agent_mb {
+            Some(there) => format!("{server} serves it at {there} MB, as its agent"),
+            None => format!("{server}'s agent"),
+        };
+        format!(": {whose} is from before memory settings. Update it, then deploy")
+    });
     format!("{what} {next} MB{when}{}", older.unwrap_or_default())
 }
 
@@ -87,7 +103,12 @@ mod tests {
 
     fn app(next_deploy_mb: u64, now_mb: Option<u64>, older_agent: Option<&str>) -> AppMemoryView {
         let older_agent = older_agent.map(str::to_owned);
-        AppMemoryView { setting: "128".to_owned(), next_deploy_mb, now_mb, older_agent }
+        AppMemoryView { setting: "128".to_owned(), next_deploy_mb, now_mb, older_agent, older_agent_mb: None }
+    }
+
+    /// Spread to `srv_2`, whose older agent holds it to 512 MB.
+    fn spread(now_mb: u64) -> AppMemoryView {
+        AppMemoryView { older_agent_mb: Some(512), ..app(128, Some(now_mb), Some("srv_2")) }
     }
 
     #[test]
@@ -105,6 +126,18 @@ mod tests {
                 app(256, None, Some("srv_2")),
                 "production 512 MB: srv_1's agent is from before memory settings. Update it, then deploy; previews 256 \
                  MB: srv_2's agent is from before memory settings. Update it, then deploy",
+            ),
+            (
+                spread(512),
+                app(256, None, None),
+                "production 128 MB from its next deploy (512 MB now): srv_2 serves it at 512 MB, as its agent is from \
+                 before memory settings. Update it, then deploy; previews 256 MB",
+            ),
+            (
+                spread(128),
+                app(256, None, None),
+                "production 128 MB: srv_2 serves it at 512 MB, as its agent is from before memory settings. Update it, \
+                 then deploy; previews 256 MB",
             ),
         ] {
             assert_eq!(memory_words(&MemoryView { production, previews }), said);

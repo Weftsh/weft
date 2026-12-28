@@ -5,6 +5,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
+use weft_adapter_postgres::without_a_place;
 use weft_domain::{CloudKind, MachineId, MonthlyPrice};
 use weft_ports::{ComputeProvider, FloatingAddress, Machine, NewMachine, ProviderError};
 
@@ -102,7 +103,8 @@ impl<T: ComputeProvider> RunCompute for T {
     }
 }
 
-/// One provider, shared by every request.
+/// One provider, shared by every request. Whoever asks it holds none of the database's connections until it has answered
+/// (decision 1288).
 #[derive(Clone)]
 pub struct Cloud(Arc<dyn RunCompute>);
 
@@ -124,7 +126,7 @@ impl ComputeProvider for Cloud {
         token: &str,
         machine: &NewMachine<'_>,
     ) -> impl Future<Output = Result<Machine, ProviderError>> + Send {
-        self.0.create_owned(Owned {
+        without_a_place(self.0.create_owned(Owned {
             token: token.to_owned(),
             name: machine.name.to_owned(),
             region: machine.region.to_owned(),
@@ -132,7 +134,7 @@ impl ComputeProvider for Cloud {
             user_data: machine.user_data.to_owned(),
             tag: machine.tag.to_owned(),
             extra_tags: machine.extra_tags.iter().map(|t| (*t).to_owned()).collect(),
-        })
+        }))
     }
 
     fn list(
@@ -140,11 +142,11 @@ impl ComputeProvider for Cloud {
         token: &str,
         tag: &str,
     ) -> impl Future<Output = Result<Vec<Machine>, ProviderError>> + Send {
-        self.0.list_owned(token.to_owned(), tag.to_owned())
+        without_a_place(self.0.list_owned(token.to_owned(), tag.to_owned()))
     }
 
     fn destroy(&self, token: &str, id: &MachineId) -> impl Future<Output = Result<(), ProviderError>> + Send {
-        self.0.destroy_owned(token.to_owned(), id.clone())
+        without_a_place(self.0.destroy_owned(token.to_owned(), id.clone()))
     }
 
     fn monthly_price(
@@ -153,7 +155,7 @@ impl ComputeProvider for Cloud {
         region: &str,
         size: &str,
     ) -> impl Future<Output = Result<MonthlyPrice, ProviderError>> + Send {
-        self.0.price_owned(token.to_owned(), region.to_owned(), size.to_owned())
+        without_a_place(self.0.price_owned(token.to_owned(), region.to_owned(), size.to_owned()))
     }
 
     fn regions(
@@ -161,7 +163,7 @@ impl ComputeProvider for Cloud {
         token: &str,
         size: &str,
     ) -> impl Future<Output = Result<Vec<String>, ProviderError>> + Send {
-        self.0.regions_owned(token.to_owned(), size.to_owned())
+        without_a_place(self.0.regions_owned(token.to_owned(), size.to_owned()))
     }
 
     fn sizes(
@@ -169,7 +171,7 @@ impl ComputeProvider for Cloud {
         token: &str,
         region: &str,
     ) -> impl Future<Output = Result<Vec<weft_ports::OfferedSize>, ProviderError>> + Send {
-        self.0.sizes_owned(token.to_owned(), region.to_owned())
+        without_a_place(self.0.sizes_owned(token.to_owned(), region.to_owned()))
     }
 
     fn create_address(
@@ -178,14 +180,14 @@ impl ComputeProvider for Cloud {
         region: &str,
         label: &str,
     ) -> impl Future<Output = Result<FloatingAddress, ProviderError>> + Send {
-        self.0.create_address_owned(token.to_owned(), region.to_owned(), label.to_owned())
+        without_a_place(self.0.create_address_owned(token.to_owned(), region.to_owned(), label.to_owned()))
     }
 
     fn addresses(
         &self,
         token: &str,
     ) -> impl Future<Output = Result<Vec<FloatingAddress>, ProviderError>> + Send {
-        self.0.addresses_owned(token.to_owned())
+        without_a_place(self.0.addresses_owned(token.to_owned()))
     }
 
     fn address(
@@ -193,7 +195,7 @@ impl ComputeProvider for Cloud {
         token: &str,
         id: &str,
     ) -> impl Future<Output = Result<FloatingAddress, ProviderError>> + Send {
-        self.0.address_owned(token.to_owned(), id.to_owned())
+        without_a_place(self.0.address_owned(token.to_owned(), id.to_owned()))
     }
 
     fn route_address(
@@ -202,7 +204,7 @@ impl ComputeProvider for Cloud {
         id: &str,
         machine: &str,
     ) -> impl Future<Output = Result<(), ProviderError>> + Send {
-        self.0.route_owned(token.to_owned(), id.to_owned(), machine.to_owned())
+        without_a_place(self.0.route_owned(token.to_owned(), id.to_owned(), machine.to_owned()))
     }
 
     fn delete_address(
@@ -210,7 +212,7 @@ impl ComputeProvider for Cloud {
         token: &str,
         id: &str,
     ) -> impl Future<Output = Result<(), ProviderError>> + Send {
-        self.0.delete_address_owned(token.to_owned(), id.to_owned())
+        without_a_place(self.0.delete_address_owned(token.to_owned(), id.to_owned()))
     }
 }
 

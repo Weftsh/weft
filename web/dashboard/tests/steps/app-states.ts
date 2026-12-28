@@ -150,5 +150,7 @@ Then(
 );
 
 Then("the server {string} says how many more productions and projects' previews fit", async ({ page }, id: string) => {
-  await expect(row(page, id)).toContainText(/ · room for [\d,]+ more productions or [\d,]+ more projects' previews/);
+  await expect(row(page, id)).toContainText(
+    / · [\d,]+ MB free: room for \d+ more productions \(512 MB each\) or \d+ more projects' previews \(256 MB each\)/,
+  );
 });

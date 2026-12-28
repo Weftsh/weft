@@ -10,7 +10,7 @@ use weft_ports::{AbuseStore, JobQueue};
 
 use super::super::project_list_teams_tests::{Deployed, plane};
 use super::super::tests;
-use super::relay::new_database;
+use super::relay::{new_database, run};
 use super::{count, teams, verdict};
 
 #[tokio::test]
@@ -57,6 +57,16 @@ async fn fifty_projects_that_move_and_wait_are_listed_in_as_many_trips_as_one() 
         assert!(state.jobs.claim(&server, &ours, now, lease, &|_| true).await.unwrap().is_some());
         let (_, made) = count(&url, &jar, "projects.list").await;
         wrong.extend(verdict(&format!("projects.list of a team of {size}, all moved"), TRIPS, &made));
+        run(
+            &url,
+            "UPDATE projects SET stops = 1, stopped_at = 1, stopped_by = 'octocat', \
+             stop_waits = ARRAY(SELECT id FROM servers WHERE team = projects.team)",
+        )
+        .await;
+        for call in ["projects.list", "projects.get"] {
+            let (_, made) = count(&url, &jar, call).await;
+            wrong.extend(verdict(&format!("{call} of a team of {size}, all stopped"), TRIPS, &made));
+        }
     }
     assert!(wrong.is_empty(), "{wrong}");
 }

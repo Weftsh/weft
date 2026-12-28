@@ -20,6 +20,7 @@ use crate::autoscaling::{AutoscaleError, Autoscaling};
 use crate::only_builds::only_builds;
 use crate::pinned::pinned_productions;
 use crate::pool::{Waiting, pool_of};
+use crate::pool_grown::short_where_they_run;
 use crate::pool_load::{Minutes, add_loads};
 use crate::whereabouts::Whereabouts;
 
@@ -98,7 +99,7 @@ where
     }
 
     /// The team's servers with where its apps are, read for this team alone, each server as if its apps did nothing; with
-    /// `builds`, also which of them no other server can get the build of.
+    /// `builds`, also which of them no other server can get the build of, and which have a deploy that waits for memory.
     async fn quiet_pool(&self, projects: &[Project], builds: bool) -> Result<Pool, AutoscaleError> {
         let now = self.clock.now();
         let ids: Vec<ProjectId> = projects.iter().map(|project| project.id.clone()).collect();
@@ -116,7 +117,12 @@ where
             // Only whether a server may be removed hangs on what it still forwards.
             lingering: Vec::new(),
         };
-        let mut pool = pool_of(0, &[], &records, &whereabouts, None, Waiting::default(), now);
+        // Asked of those alone that would have too little memory for a deploy, which most teams have none of.
+        let short = short_where_they_run(asked, &records, &whereabouts, now);
+        let short: Vec<ProjectId> = short.into_iter().map(|(project, _)| project).collect();
+        let jobs = if short.is_empty() { Vec::new() } else { self.jobs.waiting(&short, now).await? };
+        let waiting = Waiting { jobs: &jobs, projects, ..Waiting::default() };
+        let mut pool = pool_of(0, &[], &records, &whereabouts, None, waiting, now);
         let names = projects.iter().map(|p| (p.id.clone(), p.name.to_string())).collect();
         let minutes = Minutes { names, ..Minutes::default() };
         add_loads(&mut pool, &records, &whereabouts, &minutes, &self.policy, now);

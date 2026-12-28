@@ -333,9 +333,18 @@
             ]
           },
           "older_agent": {
-            "description": "The app's server, where its agent is from before memory settings and holds the app to the default whatever\n`setting` says: update that agent, then deploy. Absent where the app gets what the project says.",
+            "description": "The app's server, or one its production is spread to, where its agent is from before memory settings and holds the\napp to the default whatever `setting` says: update that agent, then deploy. Absent where the app gets what the\nproject says.",
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "older_agent_mb": {
+            "description": "What `older_agent` serves production with, where that is a server it is spread to: `next_deploy_mb` and `now_mb`\nare then those of the app's own server.",
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
               "null"
             ]
           },
@@ -3298,6 +3307,17 @@
               "null"
             ]
           },
+          "stopped": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StoppedView",
+                "description": "That its team stopped it, until it is started again (decision 1829); absent for one that is not stopped\n(`projects.list`, `projects.get`)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "taken_down": {
             "oneOf": [
               {
@@ -3628,18 +3648,32 @@
         "type": "object"
       },
       "RoomView": {
-        "description": "How many more apps a server's free memory holds, by what placement sets aside for each, of the kinds its labels let\nit take (decision 0097).",
+        "description": "How much of a server's memory is free, and how many more apps at Weft's own figures it holds, of the kinds its labels\nlet it take (decision 0097).",
         "properties": {
+          "free_mb": {
+            "description": "What its apps leave free. Absent only from a control plane from before it said so.",
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "previews": {
-            "description": "A project's previews, all its branches together.",
+            "description": "A project's previews, all its branches together, at 256 MB for each project.",
             "format": "int64",
             "minimum": 0,
             "type": "integer"
           },
           "productions": {
+            "description": "Productions of 512 MB each.",
             "format": "int64",
             "minimum": 0,
             "type": "integer"
+          },
+          "takes_memory": {
+            "description": "Whether its agent holds an app to the memory its project says, so that one set to less than 256 MB fits where no\nother does.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -4373,7 +4407,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/RoomView",
-                "description": "How many more productions or projects' previews its free memory holds, by what placement sets aside (decision\n0097): absent when its memory is not known."
+                "description": "How much of its memory is free, and how many more productions or projects' previews that holds, by what placement\nsets aside (decision 0097): absent when its memory is not known."
               },
               {
                 "type": "null"
@@ -4836,6 +4870,77 @@
             "type": "integer"
           }
         },
+        "type": "object"
+      },
+      "StopState": {
+        "enum": [
+          "stopping",
+          "stopped"
+        ],
+        "type": "string"
+      },
+      "StopWaitsFor": {
+        "description": "A server that has not said yet that nothing of a stopped project runs there.",
+        "properties": {
+          "last_seen": {
+            "description": "When its agent last called. Absent where that cannot be told.",
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "server": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "server"
+        ],
+        "type": "object"
+      },
+      "StoppedView": {
+        "description": "That its team stopped a project: who and when, and whether anything of it may still run.",
+        "properties": {
+          "at": {
+            "description": "Milliseconds since the Unix epoch.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "by": {
+            "description": "Who stopped it, as the activity log names them.",
+            "type": "string"
+          },
+          "said": {
+            "description": "All of it in words: \"shop was stopped by octocat 3 minutes ago, and nothing of it runs\".",
+            "type": "string"
+          },
+          "starts_with": {
+            "description": "The deployment under way that starts it once it is live, if there is one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/StopState"
+          },
+          "waits_for": {
+            "description": "The servers that have not said yet that nothing of it runs there, the longest silent first. Empty once it is\n`stopped`.",
+            "items": {
+              "$ref": "#/components/schemas/StopWaitsFor"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "state",
+          "by",
+          "at",
+          "said"
+        ],
         "type": "object"
       },
       "StorageKept": {

@@ -11,6 +11,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+use weft_adapter_postgres::in_places;
 use weft_application::{AppRows, AutoscaleError, LookedAfter, PoolRows, Release};
 use weft_domain::{ScalingPolicy, ServerRecord, Spread, Standing, TeamId, Timestamp};
 use weft_ports::{CloudStore, ServerStore, ServerStoreError, SpreadStore};
@@ -21,7 +22,7 @@ use crate::state::{AppState, Stores};
 /// How often the pool is looked at. Not a setting: the PRD keeps one, the limit on servers.
 pub const EVERY: Duration = Duration::from_secs(30);
 
-/// One look at `team`'s pool, for which it reads that team's rows alone.
+/// One look at `team`'s pool, for which it reads that team's rows alone, for a caller with no place of the loops'.
 pub async fn autoscale_once<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
@@ -117,35 +118,47 @@ async fn look<S: Stores>(
 /// read of their buckets, whose failure comes last here, once, and which each look does without. After it,
 /// one team's failure never keeps the others from their look, and neither does a cloud slow to answer for it: they are
 /// taken side by side. A look that wrote something (a server drained or added, an app's move booked, a spread made)
-/// moves where apps go: the team's held claims look again at once.
+/// moves where apps go: the team's held claims look again at once. All it asks the database it asks in the places the loops
+/// share, and it holds none while a cloud is asked or a team's lock waited for (decision 1288).
 pub async fn autoscale_every_team<S: Stores>(
     state: &AppState<S>,
 ) -> Vec<(TeamId, Result<LookedAfter, String>)> {
-    let (teams, spreads) = match teams_to_look_at(state).await {
-        Ok(read) => read,
+    let places = state.database.loop_places.in_a_row();
+    let (teams, clouds, rows) = match in_places(&places, Box::pin(what_a_pass_reads(state))).await {
+        Ok((teams, clouds, rows)) => (teams, clouds, Arc::new(rows)),
         Err(error) => return vec![(TeamId::first(), Err(error))],
-    };
-    let clouds: Vec<TeamId> =
-        teams.iter().filter(|(_, cloud)| *cloud).map(|(team, _)| team.clone()).collect();
-    let teams: Vec<TeamId> = teams.into_iter().map(|(team, _)| team).collect();
-    let rows = match pool_rows(state, &teams, &clouds, spreads).await {
-        Ok(rows) => Arc::new(rows),
-        Err(error) => return vec![(TeamId::first(), Err(error.to_string()))],
     };
     let unread = rows.buckets_unread().map(|error| (TeamId::first(), Err(error.to_string())));
     let mut looks = each_team(teams, |team| {
         let (state, cloud, rows) = (state.clone(), clouds.contains(&team), Arc::clone(&rows));
+        let places = places.clone();
         async move {
-            let looked = look(&state, &team, cloud, &rows).await?;
-            if !looked.wrote.is_empty() {
-                state.changes.announce(Some(&team)).await;
-            }
-            Ok(looked)
+            let looks = async {
+                let looked = look(&state, &team, cloud, &rows).await?;
+                if !looked.wrote.is_empty() {
+                    state.changes.announce(Some(&team)).await;
+                }
+                Ok(looked)
+            };
+            // Boxed: all that a look may do is too much for the stack of a thread to be handed on by value.
+            in_places(&places, Box::pin(looks)).await
         }
     })
     .await;
     looks.extend(unread);
     looks
+}
+
+/// The teams a pass looks at, those of them with a cloud account, and what every look goes by.
+async fn what_a_pass_reads<S: Stores>(
+    state: &AppState<S>,
+) -> Result<(Vec<TeamId>, Vec<TeamId>, PoolRows), String> {
+    let (teams, spreads) = teams_to_look_at(state).await?;
+    let clouds: Vec<TeamId> =
+        teams.iter().filter(|(_, cloud)| *cloud).map(|(team, _)| team.clone()).collect();
+    let teams: Vec<TeamId> = teams.into_iter().map(|(team, _)| team).collect();
+    let rows = pool_rows(state, &teams, &clouds, spreads).await.map_err(|e| e.to_string())?;
+    Ok((teams, clouds, rows))
 }
 
 /// The teams `looked_at` says, from the store, and the spreads it went by, which their looks go by as well.
@@ -186,8 +199,8 @@ pub async fn run<S: Stores>(state: AppState<S>) {
 /// One look at every team's pool, saying in the process's log what it did.
 async fn pass<S: Stores>(state: &AppState<S>) {
     for (team, outcome) in autoscale_every_team(state).await {
-        let LookedAfter { wrote, failed } =
-            outcome.unwrap_or_else(|error| LookedAfter { wrote: Vec::new(), failed: vec![error] });
+        let LookedAfter { wrote, failed, .. } =
+            outcome.unwrap_or_else(|error| LookedAfter { failed: vec![error], ..LookedAfter::default() });
         for entry in wrote {
             tracing::info!(%team, what = entry.what, why = entry.why, "the autoscaler looked after a pool");
         }

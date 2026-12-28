@@ -38,6 +38,10 @@ pub(super) struct Faults {
     keeping: Option<ProviderError>,
     /// It keeps no name an address is given, as DigitalOcean does not.
     unnamed: bool,
+    /// Whoever asks for its list, or for a server to be destroyed, waits.
+    silent: bool,
+    /// How many have waited for that.
+    held_up: usize,
 }
 
 impl FakeCloud {
@@ -168,10 +172,35 @@ impl FakeCloud {
         lock(&self.faults).unanswered = Some(id.to_owned());
     }
 
-    /// Whoever waits for an address is answered after all, with where it was when they asked.
+    /// Whoever asks for its list, or for a server to be destroyed, waits from now on, until `answer_after_all`.
+    pub fn answer_nobody(&self) {
+        lock(&self.faults).silent = true;
+    }
+
+    /// How many have waited since `answer_nobody`.
+    pub fn held_up(&self) -> usize {
+        lock(&self.faults).held_up
+    }
+
+    /// Once it answers those who ask for its list, or for a server to be destroyed.
+    pub(super) async fn answers(&self) {
+        let mut counted = false;
+        std::future::poll_fn(|asks| {
+            let mut faults = lock(&self.faults);
+            if !faults.silent {
+                return Poll::Ready(());
+            }
+            faults.held_up += usize::from(!std::mem::replace(&mut counted, true));
+            faults.waiting.push(asks.waker().clone());
+            Poll::Pending
+        })
+        .await;
+    }
+
+    /// Whoever waits is answered after all: for an address, with where it was when they asked.
     pub fn answer_after_all(&self) {
         let mut faults = lock(&self.faults);
-        faults.unanswered = None;
+        (faults.unanswered, faults.silent) = (None, false);
         faults.waiting.drain(..).for_each(Waker::wake);
     }
 

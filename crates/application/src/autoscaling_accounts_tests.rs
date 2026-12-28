@@ -14,7 +14,7 @@ impl World {
     }
 
     /// A server Weft made in the account that is retired: drained, with no app on it.
-    fn made_and_retired(&self) -> CloudServer {
+    pub(super) fn made_and_retired(&self) -> CloudServer {
         let made = self.made_and_called_in(2048);
         self.retire(&made.id);
         made
@@ -27,7 +27,7 @@ impl World {
     }
 
     /// What the team's log says, oldest first.
-    fn entries(&self) -> Vec<String> {
+    pub(super) fn entries(&self) -> Vec<String> {
         let mut entries = block_on(self.activity.recent(&self.team, 50)).unwrap();
         entries.reverse();
         entries.into_iter().map(|entry| entry.what).collect()
@@ -136,6 +136,43 @@ fn says_once_that_a_provider_will_not_destroy_a_server_and_mails_it() {
     world.cloud.destroys_again(&name);
     assert_eq!(world.tick().unwrap().what, format!("destroyed {} in hetzner", kept.id));
     assert_eq!(world.machines(), 0, "billed no more");
+}
+
+/// What stands of a server in another account is no word on the pool: with it on top, the hold was written and mailed again.
+#[test]
+fn a_hold_is_said_once_whatever_is_said_of_a_server_that_never_called_in() {
+    for (mode, says) in [
+        (ScalingMode::DryRun, "would give up on "),
+        (ScalingMode::Off, " never called in, and stands in vultr still"),
+    ] {
+        let world = World::new(1024, "1", ScalingMode::On);
+        world.confirm_an_address();
+        let other = FakeCloud::for_token("provider-token").numbered_after(100);
+        let autoscaling = world.autoscaling();
+        let clouds = autoscaling.cloud();
+        block_on(clouds.connect(&other, CloudKind::Vultr, "fra1", "3", "provider-token")).unwrap();
+        block_on(clouds.set_scaling(CloudKind::Vultr, mode)).unwrap();
+        world.made_and_called_in(512);
+        world.place("prj_1", 1000);
+        world.place("prj_2", 900);
+        block_on(clouds.create_server(&other, CloudKind::Vultr, &test_release(), None)).unwrap();
+        let look = || {
+            let looked =
+                world.look(|kind| Some(if kind == CloudKind::Vultr { &other } else { &world.cloud }));
+            assert!(looked.failed.is_empty(), "{mode:?}: {looked:?}");
+            looked.wrote.into_iter().map(|entry| entry.what).collect::<Vec<_>>()
+        };
+        let held = look();
+        assert!(held.len() == 1 && held[0].starts_with("held at the limit"), "{mode:?}: {held:?}");
+        world.clock.advance(BOOT_DEADLINE);
+        for server in block_on(world.servers.list(&world.team)).unwrap() {
+            let report = AgentReport::new("0.1.0", server.memory_mb);
+            block_on(world.servers.seen(&server.id, &world.team, &report, world.clock.now())).unwrap();
+        }
+        let said = look();
+        assert!(said.len() == 1 && said[0].contains(says), "{mode:?}: {said:?}");
+        assert_eq!(look(), [""; 0], "{mode:?}");
+    }
 }
 
 /// A provider that refuses at one look and does not answer at the next wrote an entry, and mailed one, at every look.

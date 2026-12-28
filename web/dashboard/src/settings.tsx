@@ -7,8 +7,9 @@
 //   vercel.json in that folder, or the framework Weft finds there, and the project's own build settings fill what
 //   vercel.json leaves unset (decision 0098, build-settings.tsx); each deploy lists what it did not apply. Then whether
 //   a Dockerfile runs as a worker only (worker-only.tsx, decision 0206).
-// - Running: when the project's apps freeze once nobody opens them, changed at once (freeze.tsx), and production's own
-//   key, rotated when it leaked (decision 0187, production-key.tsx).
+// - Running: when the project's apps freeze once nobody opens them, changed at once (freeze.tsx), how much memory
+//   they get from their next deploy (decision 0257, memory.tsx), and production's own key, rotated when it leaked
+//   (decision 0187, production-key.tsx).
 // - Alerts: uptime mail's mute, recovery, delay and deploy-pause (decision 0197, uptime-alerts.tsx).
 // Last, in a box of its own, the project is deleted, after typing its name, as `weft projects delete` does (decision
 // 0193, delete-project.tsx).
@@ -24,6 +25,8 @@ import { buildsWith } from "./build-words.ts";
 import { FreezeSettings } from "./freeze.tsx";
 import { freezes } from "./freeze-words.ts";
 import { DeleteProject } from "./delete-project.tsx";
+import { MemorySettings } from "./memory.tsx";
+import { memoryLine, olderAgents } from "./memory-words.ts";
 import { ProductionKey } from "./production-key.tsx";
 import { Setting } from "./setting.tsx";
 import { SettingField } from "./setting-field.tsx";
@@ -173,6 +176,20 @@ export function Settings({ project, onChanged }: { project: Project; onChanged: 
             change={{ words: "Change", name: "Change when apps freeze" }}
           >
             <FreezeSettings project={project} freeze={project.freeze} onSaved={onChanged} />
+          </Setting>
+        ) : null}
+        {project.memory ? (
+          <Setting
+            label="Memory"
+            state={
+              <>
+                <p>{memoryLine(project.memory)}</p>
+                <p>{olderAgents(project.memory)}</p>
+              </>
+            }
+            change={{ words: "Change", name: "Change the memory" }}
+          >
+            <MemorySettings project={project} memory={project.memory} onSaved={onChanged} />
           </Setting>
         ) : null}
         <ProductionKey project={project} onChanged={onChanged} />

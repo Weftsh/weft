@@ -105,3 +105,10 @@ fn blanks_what_is_in_literals_and_keeps_the_code_and_its_lines() {
     let text = "a(\"(b\nc\", r#\"d)\"#, ')', e::<'_>(f))";
     assert_eq!(blank_literals(text), "a(\n, , , e::<>(f))");
 }
+
+#[test]
+fn gives_each_literal_as_it_is_written_and_where_it_starts() {
+    let text = "a(\"(\\\"b\", r#\"d)\"#, ')', e::<'_>(f))";
+    let literals = [(2, "\"(\\\"b\""), (10, "r#\"d)\"#"), (19, "')'"), (28, "'_")];
+    assert_eq!(literals_of(text), literals);
+}

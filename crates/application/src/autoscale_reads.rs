@@ -29,6 +29,12 @@ use crate::pool_load::Did;
 /// The age at which rows are read again before a look goes by them.
 pub const OLD_AFTER: Duration = Duration::from_secs(5);
 
+/// Whether rows read at `read_at` are too old at `now` to go by, or from after it: a clock that was set back says nothing
+/// of their age.
+pub(crate) fn is_old(read_at: Timestamp, now: Timestamp) -> bool {
+    !(read_at..read_at.plus(OLD_AFTER)).contains(&now)
+}
+
 /// How many of its own last entries a look goes by.
 const LAST_ENTRIES: usize = 50;
 
@@ -36,7 +42,7 @@ const LAST_ENTRIES: usize = 50;
 #[derive(Clone)]
 pub struct PoolRows {
     /// Before the first read, so that no row is older than it says.
-    read_at: Timestamp,
+    pub(crate) read_at: Timestamp,
     /// The cloud accounts, their tokens sealed.
     pub(crate) accounts: Vec<CloudAccount>,
     /// The servers made in a cloud.
@@ -362,8 +368,7 @@ impl PoolRows {
         }
     }
 
-    /// These, or what `again` reads if they are old at `clock`'s now, or from after it: a clock that was set back says
-    /// nothing of their age.
+    /// These, or what `again` reads if they are old at `clock`'s now.
     pub(crate) async fn fresh<F>(
         self,
         clock: &(impl Clock + ?Sized),
@@ -372,23 +377,6 @@ impl PoolRows {
     where
         F: Future<Output = Result<Self, AutoscaleError>>,
     {
-        if (self.read_at..self.read_at.plus(OLD_AFTER)).contains(&clock.now()) {
-            return Ok(self);
-        }
-        again().await
-    }
-
-    /// `fresh`, for rows an upkeep has worked on: the last entries stay as it left them. It took out of them what still
-    /// stands, so that the last word on the pool is found behind it, and reading them again would bring that back.
-    pub(crate) async fn fresh_after_upkeep<F>(
-        mut self,
-        clock: &(impl Clock + ?Sized),
-        again: impl Fn() -> F,
-    ) -> Result<Self, AutoscaleError>
-    where
-        F: Future<Output = Result<Self, AutoscaleError>>,
-    {
-        let recent = std::mem::take(&mut self.recent);
-        Ok(Self { recent, ..self.fresh(clock, again).await? })
+        if is_old(self.read_at, clock.now()) { again().await } else { Ok(self) }
     }
 }

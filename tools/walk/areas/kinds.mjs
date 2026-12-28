@@ -11,7 +11,7 @@
 // Covers: crates/application/src/{memory_set,memory_shown} crates/contracts/src/app_memory
 // Covers: crates/domain/src/memory bins/control-plane/src/http/project_memory
 // Covers: skills/weft/{platform.schema.json,vercel-json-keys.json}
-import { area, built, check, commit, deliver, deploy, deployments, done, E, equal, git, hostOf, includes, lacks, push, put, quietly, repo, serves, step, until, visit, weft, write } from "../lib.mjs";
+import { area, built, check, commit, deliver, deploy, deployments, done, E, equal, git, hostOf, includes, lacks, push, put, quietly, repo, run, serves, step, until, visit, weft, write } from "../lib.mjs";
 
 area("kinds", "The kinds of app a repository can hold", { told: true });
 const hostname = async (project) => hostOf((await weft(["--json", "projects", "get", project], { code: 0 })).json().url);
@@ -204,6 +204,20 @@ await step("a project given less memory says so before and after the deploy that
   await until("the deploy's memory to be what is set aside", async () => (await memory()).includes("Memory: production 128 MB, previews"));
   equal((await visit(await hostname("plain"), "/")).status, 200, "what it answers with less");
   includes((await weft("activity", { code: 0, max: 1e6 })).out, "memory was production 512 MB (default), previews 256 MB (default); now production 128 MB", "the activity log");
+});
+await step("a production spread to a server whose agent is from before memory settings: that server is named, with what it has there", async () => {
+  // No agent this old is here to be started: the server is a row, which calls no more, and the spread on it another. Both are
+  // gone again before Weft takes the server for a failed one.
+  const psql = (sql) => quietly(() => run("psql", ["-qAt", "postgres://weft@127.0.0.1:13432/postgres", "-c", sql], { code: 0 }));
+  const older = "srv_walkolder";
+  try {
+    await psql(`INSERT INTO servers (id, team, agent_version, first_seen, last_seen, memory_mb) SELECT '${older}', team, '0.1.0', now, now, 2048 FROM projects, (SELECT (extract(epoch FROM now()) * 1000)::bigint AS now) t WHERE name = 'plain'`);
+    await psql(`INSERT INTO spreads (team, project, server, memory_mb, phase, made_at) SELECT team, id, '${older}', 512, 'starting', (extract(epoch FROM now()) * 1000)::bigint FROM projects WHERE name = 'plain'`);
+    includes((await weft("projects get plain", { code: 0 })).out, `Memory: production 128 MB: ${older} serves it at 512 MB, as its agent is from before memory settings. Update it, then deploy; previews`, "what is said while it is spread there");
+  } finally {
+    await psql(`DELETE FROM spreads WHERE server = '${older}'; DELETE FROM servers WHERE id = '${older}'`);
+  }
+  lacks((await quietly(() => weft("projects get plain", { code: 0 }))).out, older, "the project, spread nowhere");
 });
 await step("crons of a deploy file: a path called and a command run, each minute, and the worker beside them", async () => {
   const lines = await until("the crons to run", async () => {

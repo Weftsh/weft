@@ -14,7 +14,7 @@ use weft_domain::{
 
 use crate::new_server::memory_on_new;
 use crate::placing::{App, app_of, memory_there};
-use crate::pool_grown::{Counted, Grown, Waits, may_be_kept};
+use crate::pool_grown::{Counted, Grown, Waits, may_be_kept, wait_for_memory};
 use crate::whereabouts::Whereabouts;
 
 /// What waits for a server: the builds of apps placed nowhere yet, the apps failed servers hold for want of a
@@ -43,7 +43,7 @@ pub struct Waiting<'a> {
 /// one of its server's apps until it is gone (decision 0178), and a server takes spreads where it takes productions and
 /// its agent says it takes spreads. What each server is labelled for says which apps may move to it. An app that has grown
 /// out of its server and has another to go to holds its room there as if its move were booked, and that server is not
-/// drained before it is.
+/// drained before it is. Nor is one with an app whose newest deploy waits for memory there (decision 1846).
 pub fn pool_of(
     max_servers: u32,
     made: &[CloudServer],
@@ -57,10 +57,12 @@ pub fn pool_of(
     let grown =
         waiting.grown.map(|g| g.counted((waiting.jobs, waiting.projects), (records, made), whereabouts, now));
     let Counted { to_book, waiting: grown } = grown.unwrap_or_default();
+    let wait_for_memory = wait_for_memory((waiting.jobs, waiting.projects), records, whereabouts, now);
     let keeps = |server: &ServerId| {
         let holds = placements.iter().any(|p| {
             let is_pinned = p.environment == EnvTarget::Production && pinned.contains_key(&p.project);
-            &p.server == server && (is_pinned || whereabouts.only_here(&p.project, p.environment))
+            let waits = || wait_for_memory.contains(&(p.project.clone(), p.environment));
+            &p.server == server && (is_pinned || whereabouts.only_here(&p.project, p.environment) || waits())
         });
         holds || to_book.iter().any(|m| &m.to == server)
     };
@@ -128,7 +130,7 @@ pub fn pool_of(
     let ours = |server: &ServerId| records.iter().any(|r| &r.id == server);
     let under_way = moving.iter().filter(|m| m.phase.under_way() && ours(&m.from)).map(|m| m.cause).collect();
     let max_servers = u32::try_from(limit).unwrap_or(u32::MAX);
-    Pool { servers, waiting_mb, waited_for, max_servers, spreads, under_way }
+    Pool { servers, waiting_mb, waited_for, max_servers, spreads, under_way, wait_for_memory }
 }
 
 /// The memory of the waiting apps that find no room in `room`, each that fits taking its memory where placement would put

@@ -225,7 +225,12 @@ pub fn add_loads(
             })
             .collect();
         let seen = Seen { asked: &asked, used: &used, trend };
-        let apps = apps_on(&server.id, whereabouts, minutes, &seen);
+        let mut apps = apps_on(&server.id, whereabouts, minutes, &seen);
+        let waits = |app: &AppLoad| pool.wait_for_memory.contains(&(app.project.clone(), app.environment));
+        for app in apps.iter_mut().filter(|app| !app.spread && waits(app)) {
+            app.movable = false;
+            app.passed_over = app.passed_over.or(Some(PassedOver::WaitsForMemory));
+        }
         server.load = ServerLoad { cpus: record.and_then(|r| r.cpus), cpu_ms, apps };
     }
 }

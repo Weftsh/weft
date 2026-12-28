@@ -13,7 +13,9 @@ mod rust;
 #[path = "scan_text.rs"]
 mod text;
 
-pub(crate) use rust::{blank_literals, split_rust_statements, strip_comments_preserving_newlines};
+pub(crate) use rust::{
+    blank_literals, literals_of, split_rust_statements, strip_comments_preserving_newlines,
+};
 pub(crate) use text::{
     strip_all_ts_comments, strip_hash_comments, strip_sql_comments, strip_toml_comments, strip_ts_comments,
 };

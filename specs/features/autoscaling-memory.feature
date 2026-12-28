@@ -144,3 +144,40 @@ Feature: A server is added for an app that has grown out of every server, and no
     When the server Weft made, whose agent takes an app's memory, asks for work
     Then it is given the build of shop
     And `weft servers list` shows 2 apps on the server Weft made
+
+  Scenario: An app whose deploy waits for memory is not moved to even servers out, and the hold at the limit is said and mailed
+    Given the control plane is running and sends mail
+    And ops@example.com confirmed Weft's alerts
+    And I ran `weft clouds connect hetzner --region fsn1 --max-servers 1` with the hetzner token "provider-token"
+    And I ran `weft servers create hetzner`
+    And the server Weft made with 3900 MB calls in, its agent one that takes an app's memory
+    And I ran `weft projects create shop --repo acme/shop`
+    And shop's production is set to 2048 MB
+    And the server Weft made, whose agent takes an app's memory, runs shop
+    And the server Weft made, whose agent takes an app's memory, runs api
+    And srv_2 with 1024 MB calls in, its agent one that takes an app's memory
+    # No server can give it that. It has 512 MB, which srv_2 has free.
+    And api's production is set to 3000 MB
+    When I run `weft deploy api`
+    And Weft takes its moves a step
+    And the autoscaler looks at the pool
+    And I run `weft activity`
+    Then it prints "autoscaler: held at the limit of 1 server in hetzner"
+    And it prints "apps waiting for a server need 3000 MB"
+    And the reason has the same sentences
+    And it does not print "moving api's production"
+    When I run `weft deployments list api`
+    Then it prints "api needs 3000 MB, and "
+    When I run `weft clouds list`
+    Then under it, indented, it says why apps stay, where <made> is the server Weft made:
+      """
+      srv_2 has 100% of its memory free, and nothing can move there.
+      api's production stays on <made>, because its next deploy waits for more memory than <made> has for it.
+      """
+    When Weft sends its alerts
+    Then ops@example.com was mailed once "Weft: held at the limit of 1 server in hetzner"
+    # Its deploy fits where it is now, and holds the app there no more.
+    Given api's production is set to 512 MB
+    When the autoscaler looks at the pool
+    And I run `weft activity`
+    Then it prints "autoscaler: moving api's production from "

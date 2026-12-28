@@ -16,8 +16,8 @@ use crate::{PgStores, abuse, pool, projects, readable, timestamp};
 /// Whose jobs a server delivers, and when it is to claim them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DeliveryLook {
-    /// The team's projects whose production is placed on the server, but for those taken down and those whose row in
-    /// `aliases` does not read back: a claim counts an attempt, and which key their jobs go with is not known.
+    /// The team's projects whose production is placed on the server, but for those taken down or stopped and those whose
+    /// row in `aliases` does not read back: a claim counts an attempt, and which key their jobs go with is not known.
     pub projects: Vec<Project>,
     /// The deployment that the production of each of them serves, if it serves one.
     pub serves: BTreeMap<ProjectId, RevisionId>,
@@ -114,7 +114,8 @@ fn looked(
     let current: BTreeMap<String, Option<RevisionId>> = readable(aliases, current).into_iter().collect();
     unread.retain(|project| !current.contains_key(project));
     projects.retain(|project| {
-        !unread.contains(project.id.as_str())
+        project.stopped.is_none()
+            && !unread.contains(project.id.as_str())
             && placed.iter().any(|placement| placement.project == project.id)
             && !down.iter().any(|takedown| takedown.project == project.id)
     });

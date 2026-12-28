@@ -20,10 +20,15 @@ pub struct AppMemoryView {
     /// What is set aside for the app now; absent while no server has it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub now_mb: Option<u64>,
-    /// The app's server, where its agent is from before memory settings and holds the app to the default whatever
-    /// `setting` says: update that agent, then deploy. Absent where the app gets what the project says.
+    /// The app's server, or one its production is spread to, where its agent is from before memory settings and holds the
+    /// app to the default whatever `setting` says: update that agent, then deploy. Absent where the app gets what the
+    /// project says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub older_agent: Option<String>,
+    /// What `older_agent` serves production with, where that is a server it is spread to: `next_deploy_mb` and `now_mb`
+    /// are then those of the app's own server.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub older_agent_mb: Option<u64>,
 }
 
 impl MemoryView {
@@ -34,6 +39,7 @@ impl MemoryView {
             next_deploy_mb: figures.megabytes(environment),
             now_mb: None,
             older_agent: None,
+            older_agent_mb: None,
         };
         Self {
             previews: view(figures.previews, EnvTarget::Preview),

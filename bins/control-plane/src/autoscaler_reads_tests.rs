@@ -21,6 +21,8 @@ use crate::state::InMemory;
 
 #[path = "autoscaler_apps_tests.rs"]
 mod apps;
+#[path = "autoscaler_places_tests.rs"]
+mod places;
 #[path = "autoscaler_plans_tests.rs"]
 mod plans;
 

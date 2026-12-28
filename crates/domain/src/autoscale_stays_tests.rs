@@ -235,6 +235,17 @@ fn an_app_that_moved_lately_rests() {
 }
 
 #[test]
+fn an_app_whose_deploy_waits_for_memory_is_named_with_its_server() {
+    let waiting = |app| over(PassedOver::WaitsForMemory, AppLoad { movable: false, memory_mb: 512, ..app });
+    let of = |environment| ["docs", "shop", "site", "wiki"].map(|name| waiting(called(name, environment)));
+    let more = "waits for more memory than srv_1 has for";
+    let production = format!("docs's production stays on srv_1, because its next deploy {more} it.");
+    says(&uneven(of(Production).to_vec()), &[&production]);
+    let previews = format!("docs's previews stay on srv_1, because their next deploy {more} them.");
+    says(&uneven(of(Preview).to_vec()), &[&previews]);
+}
+
+#[test]
 fn a_move_that_was_cancelled_is_not_said_to_have_happened() {
     says(
         &uneven(many(4, |app| over(PassedOver::Cancelled, app))),
