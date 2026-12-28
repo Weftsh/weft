@@ -45,18 +45,20 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
   own first in `PATH`, node's mocked timers and `Date.now`.
 - **So does a dashboard scenario**: `cargo xtask shake --dashboard` when you add or edit one or a step of one, as CI does
   (`--scenario <file>:<line>` for one alone). Let it wait for what the page itself says.
-- **A test that holds code to a time limit, or counts how often it asks again, has a clock of its own**: a busy machine uses
-  up 10 ms, or 2 seconds, while the code is right. In Rust `#[tokio::test(start_paused = true)]` and tokio's `Instant`; over a
-  real socket also a blocking task, as tokio moves that clock on while nothing else runs (`client_tests.rs` of
-  `weft-adapter-nameserver`). The rule pack refuses a limit of a second or less on the real clock
-  (`test-holds-code-to-a-second`), and its note says what to hold instead. It reads two shapes:
+- **A test that holds code to a time limit, or counts how often it asks again, has a clock of its own**: a busy machine
+  uses up 10 ms, or 2 seconds, while the code is right. In Rust `#[tokio::test(start_paused = true)]` and tokio's
+  `Instant`; over a real socket, where the limit must not pass, also a blocking task, as tokio moves that clock on while
+  nothing else runs (`client_tests.rs` of `weft-adapter-nameserver`). With one, a test that waits for the limit to run out
+  waits for ever. The rule pack refuses a limit of a second or less on the real clock (`test-holds-code-to-a-second`), and
+  its note says what to hold instead. It reads two shapes:
   - a wait, `timeout(..)` or `recv_timeout(..)`, with `.expect(..)` or `.unwrap()` on the wait itself (after `.await` too),
     or with `.is_ok()` on it inside an `assert!`. One judged any other way it does not see, such as `assert_eq!` on the
     wait, or its result looked at on a later line;
   - a measured time, only inside `assert!` and under the names `elapsed`, `took` and `waited`.
 
   A limit that has a name, or is given to the code under test, it cannot see.
-  In a script, a `date` and a `sleep` put first in its `PATH` (`tools/lib/try-release_test.sh`).
+  In a script that asks `date` (not `SECONDS`, which nothing in `PATH` moves), a `date` and a `sleep` put first in its `PATH`
+  (`tools/lib/try-release_test.sh`).
 - **A step you change is tried in scenarios that use it**: `cargo xtask scenarios` names them after those the change adds
   or edits, at most 12 of `weft-features` and 4 of the dashboard. A step is its words, its function and the comments
   right above it; those come first. A change elsewhere in its file, such as in a helper, counts for every step there.
