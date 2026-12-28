@@ -74,6 +74,16 @@ Feature: An app that needs more memory than its server has moves to one that has
     Then it prints "shop needs 8192 MB, and the servers Weft makes in this account have 3900 MB: lower its memory, or pick a larger size"
     And it does not print "update that agent"
 
+  Scenario: A server whose agent is to be updated is not called the only one with room where another has it too
+    Given srv_1 with 1024 MB runs shop's production
+    And srv_2 has another kind of processor than srv_1
+    And srv_2 with 16384 MB calls in, its agent from before an app's memory
+    And srv_3 with 16384 MB calls in, its agent from before an app's memory
+    And shop's production is set to 8192 MB
+    When I run `weft deploy shop --dry-run`
+    Then it prints "shop needs 8192 MB, and srv_3, which has that much free, has an agent from before an app could have its own memory: update that agent, lower shop's memory, or connect a server"
+    And it does not print "the only server"
+
   Scenario: A production whose custom domain is an A record stays, until the domain is gone
     Given srv_1 with 1024 MB runs shop's production
     And srv_2 with 4096 MB is connected

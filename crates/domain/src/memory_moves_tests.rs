@@ -5,7 +5,10 @@ use crate::ids::{MoveId, ProjectId, RevisionId};
 use crate::moves::MovePhase;
 use crate::server::AgentReport;
 use crate::spreads::SpreadPhase;
-use crate::{Arch, MemoryFigure, Revision, RevisionStatus, ServerLabel, only_build_here, points_by_address};
+use crate::{
+    Arch, MemoryFigure, ProjectSlug, Revision, RevisionStatus, ServerLabel, only_build_here,
+    points_by_address,
+};
 
 mod memory_moves_any_world_tests;
 mod memory_moves_new_server_tests;
@@ -15,6 +18,16 @@ const NOW: Timestamp = Timestamp::from_millis(10_000_000);
 
 fn id(server: &str) -> ServerId {
     ServerId::parse(server).unwrap()
+}
+
+/// These are all that have room.
+fn only(servers: &[&str]) -> PassedBy {
+    PassedBy { servers: servers.iter().map(|server| id(server)).collect(), only_these: true }
+}
+
+/// Another server has room too.
+fn some(servers: &[&str]) -> PassedBy {
+    PassedBy { only_these: false, ..only(servers) }
 }
 
 /// `project`'s production on `server`.
@@ -133,6 +146,14 @@ impl World {
 
     fn stays(&self, why: Stays) {
         assert_eq!(self.asked(|s| s.decide()), MemoryMove::Stays { memory_mb: 2048, why });
+    }
+
+    /// What its waiting deploy says.
+    fn says(&self) -> String {
+        let (app, server) = (ProjectSlug::parse("shop").unwrap(), id("srv_1"));
+        let environment = self.app.environment;
+        let short = ShortWhereItRuns { app, environment, need_mb: 2048, server, room_mb: 1024 };
+        short.said(&self.asked(|s| s.decide()), None, None)
     }
 }
 
@@ -296,7 +317,7 @@ fn waits_for_a_busy_server_only_if_that_would_do() {
     let over = a_move("shop", ("srv_2", "srv_1"), MovePhase::Done, 0);
     roomy().with(|w| w.moves.push(over)).goes_to("srv_2");
     let older = busy.clone().with(|w| w.server("srv_2").takes_memory = false);
-    older.stays(Stays::OlderAgents(vec![id("srv_2")]));
+    older.stays(Stays::OlderAgents(only(&["srv_2"])));
     // Before line 6: another server cancelled.
     let both = busy.with(|w| {
         w.servers.push(server("srv_3", 4096));
@@ -318,26 +339,26 @@ fn names_the_newest_move_that_a_server_with_room_cancelled() {
 /// Lines 6 to 9, each alone on two servers, and each beside the next: the earliest names only its own.
 #[test]
 fn says_the_earliest_reason_that_a_server_with_room_is_passed_by_for() {
-    type LineAt<'a> = (fn(&mut World, &str), &'a dyn Fn(Vec<ServerId>) -> Stays);
+    type LineAt<'a> = (fn(&mut World, &str), &'a dyn Fn(PassedBy) -> Stays);
     let lines: [LineAt; 4] = [
-        (|w, s| w.cancels(s, 5), &|ids| cancelled(ids[0].as_str())),
+        (|w, s| w.cancels(s, 5), &|these| cancelled(these.servers[0].as_str())),
         (|w, s| w.server(s).takes_memory = false, &Stays::OlderAgents),
         (|w, s| w.server(s).arch = Some(Arch::Aarch64), &Stays::OtherProcessor),
-        (|w, s| w.spreads.push(spread("shop", s)), &Stays::RunsSpread),
+        (|w, s| w.spreads.push(spread("shop", s)), &|these| Stays::RunsSpread(these.servers)),
     ];
     // The servers are handed in out of their order, and named in it.
     let two = world(&[("srv_3", 4096), ("srv_2", 4096)]);
     for (at, (change, why)) in lines.iter().enumerate() {
         let alone = two.clone().with(|w| change(w, "srv_2")).with(|w| change(w, "srv_3"));
         if at > 0 {
-            alone.stays(why(vec![id("srv_2"), id("srv_3")]));
+            alone.stays(why(only(&["srv_2", "srv_3"])));
         }
         let Some((next, _)) = lines.get(at + 1) else { continue };
-        two.clone().with(|w| change(w, "srv_3")).with(|w| next(w, "srv_2")).stays(why(vec![id("srv_3")]));
+        two.clone().with(|w| change(w, "srv_3")).with(|w| next(w, "srv_2")).stays(why(some(&["srv_3"])));
         let one = roomy().with(|w| change(w, "srv_2")).with(|w| next(w, "srv_2"));
         // An update alone would not help an older one of another processor, so it counts for that.
         let why = if at == 1 { lines[2].1 } else { *why };
-        one.stays(why(vec![id("srv_2")]));
+        one.stays(why(only(&["srv_2"])));
     }
 }
 

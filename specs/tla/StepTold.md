@@ -56,9 +56,11 @@ it is, and the step is one with the app's entry alone. That the move ended is in
 (`an_app_with_a_switched_move_nobody_can_read_fails_over` and its like for the other phases, in
 `crates/adapters/postgres/src/tests_failover.rs`). A spread of the app that this release cannot read, on the server the
 app starts on, ends in that step too, with no entry. So do, in a step of their own under the same lock and only while the
-server's agent is quiet (`MoveStore::end_unread`), the booked and staged moves that touch a failed server and the spreads
-on it that this release cannot read: they are `Moves`'s `FailoverCancel` and `Spreads`'s `DropDead` for rows with no word,
-and no step of this model, which is of steps that are told (`tests_failover_unread.rs` there). The same two versions are held off by
+server's agent is quiet (`MoveStore::end_unread`), the booked and staged moves that touch a failed server, the
+switched and started ones that left it, whose app stays on the target, and the spreads on it, those of each that this
+release cannot read: they are `Moves`'s `FailoverCancel` and `FailoverCancelSwitched` and `Spreads`'s `DropDead` for rows
+with no word, and no step of this model, which is of steps that are told (`tests_failover_unread.rs` there). The same two
+versions are held off by
 `a_failover_that_ends_a_move_has_both_entries_right_after_it`,
 `an_app_stays_when_a_word_of_its_failover_cannot_be_written`, `a_failover_that_is_not_taken_writes_nothing` and
 `of_two_control_planes_failing_over_at_once_one_alone_tells` in `weft_testkit::tells_of_moves_contract`.
