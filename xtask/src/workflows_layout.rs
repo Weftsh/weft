@@ -23,6 +23,10 @@ const TEXT: &str = "write a text that ends on that line, and where it is in quot
 const LINES: &str = "write a text over several lines with `|` under `run`, `path` or `sparse-checkout`, or with `>` \
                      under `if`, `name`, `group` or a name in an `env`; `|-` and `>-` are the same, and one in an \
                      `env` that reads `secrets` stands on one line";
+const PLAIN_LINES: &str = "write a text over several lines, but for the script of a `run`, with no `:` and no `#` in it: \
+                           the checks take its lines for keys and comments";
+/// What the readers of steps take for a step's own key, however deep it stands.
+const OF_A_STEP: &[&str] = &["continue-on-error", "env", "run", "uses", "with", "working-directory"];
 
 /// The line of what is laid out in another way, and how to write it.
 type Refusal = (usize, String);
@@ -162,6 +166,14 @@ impl<'yaml> Reader<'yaml> {
                     &format!("`{key}` stands in another column: write it behind {column} columns{item}"),
                 );
             }
+            if ["env", "with"].contains(&owner) && OF_A_STEP.contains(&key.as_ref()) {
+                return no(
+                    line,
+                    &format!(
+                        "give `{key}` under `{owner}` another name: the checks take it for the step's own"
+                    ),
+                );
+            }
             self.value(line, key, owner, rest.is_empty(), &format!("{lead}{key}: "), column + 2)?;
             lead = " ".repeat(column);
         }
@@ -189,7 +201,11 @@ impl<'yaml> Reader<'yaml> {
                     ">" | ">-" => ["if", "name", "group"].contains(&key),
                     _ => false,
                 };
-                if fits { Ok(()) } else { no(line, LINES) }
+                if !fits {
+                    return no(line, LINES);
+                }
+                // The readers know a script's lines for what they are, and no other text's.
+                if key != "run" && value.contains([':', '#']) { no(line, PLAIN_LINES) } else { Ok(()) }
             }
             Event::Scalar { .. } if beside => self.ends_there(line, span),
             Event::SequenceStart { style: StructureStyle::Flow, .. } if beside => self.brackets(line),

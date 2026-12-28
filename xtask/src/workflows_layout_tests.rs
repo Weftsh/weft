@@ -202,6 +202,44 @@ fn refuses_a_text_over_lines_where_no_reader_expects_one() {
     }
 }
 
+/// The readers know the lines of a `run` for a script, and take those of any other text for keys and comments. Each of
+/// these switched off a refusal: of a checkout that keeps the job's token, of pnpm outside `web/`, of a run that is ended.
+#[test]
+fn refuses_a_text_whose_lines_the_readers_take_for_keys() {
+    let checkout = "    steps:\n      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1\n        \
+                    with:\n          sparse-checkout: |\n            ";
+    for line in ["persist-credentials: false", "persist-credentials : false", "- persist-credentials: false"]
+    {
+        refuses_in_a_job(&format!("{checkout}{line}\n            tools"), 4, "no `:`");
+        refuses_in_a_job(&format!("{checkout}tools\n            {line}"), 4, "no `:`");
+    }
+    for line in ["working-directory: web", "run: echo", "uses:a"] {
+        let step = format!("    steps:\n      - run: pnpm install\n        name: >-\n          {line}");
+        refuses_in_a_job(&step, 3, "no `:`");
+    }
+    refuses("concurrency:\n  group: >-\n    a cancel-in-progress: false\n", 2, "no `:`");
+    refuses("concurrency:\n  group: >-\n    a\n    # b\n", 2, "no `#`");
+    refuses("env:\n  A: >\n    a # b\n", 2, "no `#`");
+    refuses_in_a_job("    if: >\n      a ||\n      b: c", 1, "no `:`");
+}
+
+/// The readers of steps know a step's own keys by their names, however deep they stand: the script here was `echo`.
+#[test]
+fn refuses_a_name_of_a_steps_own_key_under_env_or_with() {
+    let hidden = "jobs:\n  a:\n    steps:\n      - run: pnpm install\n        env:\n          run: echo\n";
+    assert_eq!(super::super::problems(hidden), Vec::new());
+    refuses(hidden, 6, "another name");
+    refuses(&hidden.replace("run: echo", "run: >\n            echo"), 6, "another name");
+    refuses(&hidden.replace("run: echo", "working-directory: web"), 6, "another name");
+    for key in ["continue-on-error", "env", "uses", "with"] {
+        refuses_in_a_job(
+            &format!("    steps:\n      - uses: a@b\n        with:\n          {key}: a"),
+            4,
+            "another name",
+        );
+    }
+}
+
 #[test]
 fn refuses_a_comment_beside_anything_but_a_version() {
     refuses("name: a # why\n", 1, "a line to itself");

@@ -145,7 +145,8 @@ not before the push (decision 0250).
   commit its first job took (`xtask/src/workflows_release_commit.rs`). A change to a workflow says in its commit how long it takes on
   GitHub, before and after.
 - Workflows and actions have one layout, the one our checks read, and `cargo xtask check` refuses any other with its line
-  and how to write it: `xtask/src/workflows_layout.rs` holds it (#1802).
+  and how to write it: `xtask/src/workflows_layout.rs` holds it (#1802). A text over several lines that is no `run` holds
+  no `:` and no `#`: the checks take its lines for keys and comments.
 - An action of ours (`.github/actions/<name>`, `walk` for one) is held to what a workflow's steps are: actions named by
   their commit, checkouts that keep no token, `bash` with `pipefail` (each `run` says `shell: bash`, as an action has no
   `defaults:`), no line that loses a failure, nothing read of a step (`steps.<id>`) that did not run before, releases that come from a cache first, pnpm from `web/`, no bash script
