@@ -13,7 +13,7 @@ fn server(id: &str) -> ServerId {
     ServerId::parse(id).unwrap()
 }
 
-fn after(seconds: u64) -> Timestamp {
+pub(super) fn after(seconds: u64) -> Timestamp {
     Timestamp::from_millis(NOW.as_millis() + seconds * 1_000)
 }
 

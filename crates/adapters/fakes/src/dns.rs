@@ -9,7 +9,7 @@ use weft_ports::{Allowance, Dns, DnsError, DnsListing};
 use crate::lock;
 
 /// DNS held in memory: what was published, by name. `fail` makes every call fail, as a provider that is down;
-/// `refuse` makes it refuse one name, as a provider does a name its owner holds.
+/// `refuse` makes it refuse one name, as a provider does a name its owner holds, until `accept`.
 #[derive(Debug, Default)]
 pub struct MemoryDns {
     zone: Mutex<Zone>,
@@ -22,6 +22,11 @@ impl MemoryDns {
     /// Makes every later change to `name` refused.
     pub fn refuse(&self, name: &str) {
         lock(&self.refused).insert(name.to_owned());
+    }
+
+    /// Makes every later change to `name` taken again.
+    pub fn accept(&self, name: &str) {
+        lock(&self.refused).remove(name);
     }
 
     /// Makes every later call fail (`true`), or work again (`false`).
