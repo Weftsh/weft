@@ -26,15 +26,16 @@ impl RouterState {
     /// The route for `host` from the newest routes.json, with its project's firewall if it has one, and, when this
     /// server serves it (decision 0071), the request counted as matched to its app until it is sent on (decision
     /// 0035): read under the table's lock, so a load report sees one or the other. A private project's names are
-    /// matched only for this server's own requests (`ours`: its crons and jobs), never a visitor's (decision 0167).
+    /// matched only for this server's own requests and apps' calls (`private`: `firewall::may_be_private`), never a
+    /// visitor's (decision 0167).
     /// A name the table lacks is looked for again in a change another request is reading, waited for: the contents
     /// before it lack the names it adds, and would tell those who ask just after a first deploy "No app is deployed".
     /// With no route, the pass the same table has for the name: it may have changed since the request was looked at for
     /// one (`edge::to_pass`), as when the app's move ended (`specs/tla/EdgeLooks.tla`).
-    pub(crate) fn match_route(&self, host: &str, ours: bool) -> Result<Match, Option<Passing>> {
+    pub(crate) fn match_route(&self, host: &str, private: bool) -> Result<Match, Option<Passing>> {
         let find = |table: &Loaded| {
-            let private = || table.private.iter().find(|r| ours && r.host.eq_ignore_ascii_case(host));
-            let route = crate::edge::route_or_pass(table, host).or_else(|pass| private().ok_or(pass));
+            let unseen = || table.private.iter().find(|r| private && r.host.eq_ignore_ascii_case(host));
+            let route = crate::edge::route_or_pass(table, host).or_else(|pass| unseen().ok_or(pass));
             let route = route?.clone();
             let guard = table.guard(&route.project);
             let matched = crate::moving::served_here(&route)

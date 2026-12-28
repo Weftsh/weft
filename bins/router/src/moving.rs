@@ -61,8 +61,7 @@ pub(crate) async fn answer(
     request: Request,
 ) -> (Response, bool) {
     let browser = serve::wants_a_page(&request);
-    // This server's own request (a cron or a job) may be for a private project, which it alone matches.
-    let ours = request.extensions().get::<crate::firewall::ThisServer>().is_some();
+    let private = crate::firewall::may_be_private(&request);
     let deadline = held_until(state, &request);
     let mut moving = route.moving;
     loop {
@@ -92,12 +91,12 @@ pub(crate) async fn answer(
             break;
         }
         tokio::time::sleep(LOOK_AGAIN).await;
-        match state.match_route(host, ours) {
+        match state.match_route(host, private) {
             // The move ended while the request waited: an edge server passes the app's visitors on from then on.
             Err(pass) => return (crate::edge::pass_late(state, pass, host, request).await, false),
             // The move was cancelled while the request waited: the app runs here again.
             Ok((route, Some(matched), ..)) => {
-                return (serve::for_route(state, host, route, matched, request).await, true);
+                return (crate::replaced::for_route(state, host, route, matched, request).await, true);
             }
             Ok((route, None, _, named)) => (moving, others) = (route.moving, named),
         }
@@ -108,18 +107,19 @@ pub(crate) async fn answer(
 
 /// The replica of `route`'s app to send a request to, as `RouterState::send_to_replica` chooses it; for an app that has
 /// none yet (one that has just moved here, or one its agent is starting again after the server restarted, which it
-/// sends the router only once it listens), waited for as during a wake. An uptime check is never held: it says how
-/// the app is now.
+/// sends the router only once it listens), waited for as during a wake, unless it is `replaced` first. An uptime check
+/// is never held: it says how the app is now.
 pub(crate) async fn replica(
     state: &RouterState,
     route: &HostRoute,
     matched: &Matched,
     wait: Duration,
+    replaced: impl Fn() -> bool,
 ) -> Option<(String, InFlight)> {
     let deadline = tokio::time::Instant::now() + wait;
     loop {
         let found = state.send_to_replica(route, matched);
-        if found.is_some() || tokio::time::Instant::now() >= deadline {
+        if found.is_some() || tokio::time::Instant::now() >= deadline || replaced() {
             return found;
         }
         tokio::time::sleep(LOOK_AGAIN).await;

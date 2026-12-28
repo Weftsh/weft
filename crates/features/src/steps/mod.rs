@@ -67,6 +67,7 @@ mod mcp_newest;
 mod mcp_web;
 mod metrics;
 mod moves;
+mod moves_for_memory;
 mod moves_https;
 pub(crate) mod names;
 pub(crate) mod networked;

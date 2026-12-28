@@ -23,6 +23,7 @@ use crate::meter::ForApp;
 use crate::moving;
 use crate::preview::{self, let_in::LetIn};
 use crate::proxy::{self, plain as text};
+use crate::replaced::Unsent;
 use crate::routed;
 use crate::state::RouterState;
 use crate::waking;
@@ -86,8 +87,8 @@ pub(crate) async fn handle(State(state): State<Arc<RouterState>>, mut request: R
     response
 }
 
-/// The answer for a request whose host is `route`'s.
-pub(crate) async fn for_route(
+/// The answer for a request whose host is `route`'s, by that route alone (`replaced::for_route`).
+pub(crate) async fn by_route(
     state: &Arc<RouterState>,
     host: &str,
     route: HostRoute,
@@ -280,7 +281,9 @@ impl<'a> Target<'a> {
         };
         // The replica with the fewest requests in flight, held as busy until the answer has been sent.
         let wait = moving::replica_wait(self.state, &request);
-        let found = moving::replica(self.state, self.route, self.matched, wait).await;
+        let unsent = request.extensions().get::<Unsent>().cloned();
+        let replaced = || unsent.as_ref().is_some_and(|unsent| unsent.replaced(self));
+        let found = moving::replica(self.state, self.route, self.matched, wait, replaced).await;
         let Some((upstream, at_replica)) = found else {
             // An app's call is told so in words, whatever it says it takes: nobody is there to see a page.
             let browser = wants_a_page(&request) && request.extensions().get::<Internal>().is_none();

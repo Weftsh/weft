@@ -48,7 +48,7 @@ pub(crate) async fn answer(
             }
         }
     }
-    (crate::serve::for_route(state, host, route, matched, request).await, true)
+    (crate::replaced::for_route(state, host, route, matched, request).await, true)
 }
 
 /// Those of the `others` that `route` names to send `request` on to, in turn: each whose agent says it runs the routed
