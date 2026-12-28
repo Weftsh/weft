@@ -2,19 +2,27 @@
 //! what a lint over one expression cannot see, such as a value named as a secret in a log line, or a lock taken in an
 //! `if let`'s condition and again in its block. Each rule is tested against its cases, then every Rust, TypeScript,
 //! JavaScript and Python file is read, with the rules of its own language: seconds for the whole tree, so it runs with
-//! the static checks, before each commit and in every run. A file a rule leaves out under an issue (`# #1390` in its
+//! the static checks, before each commit and in every run. What a macro is given is read as well (`rule_pack_macros.rs`),
+//! so no rule needs a branch of its own for `assert!(..)`. A file a rule leaves out under an issue (`# #1390` in its
 //! `ignores`) is read as well: once the rule finds nothing in it, it has to come off that list.
 
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Output};
 
 use crate::Result;
 use crate::gates::{self, Mode};
+use crate::scan;
+
+#[path = "rule_pack_macros.rs"]
+mod macros;
+use macros::Opened;
 
 /// The one package CI installs ast-grep with, at the release the rules are written for.
 const REQUIREMENTS: &str = ".unslop/requirements.txt";
 /// Where CI installs it, under its home: the folder its cache saves and restores.
 const VENV: &str = ".cache/weft-ast-grep";
+/// The pack: what the look inside macros has to have beside the files it reads.
+const PACK: &str = ".unslop/";
 /// ast-grep's project: where its rules and their cases are.
 const CONFIG: &str = ".unslop/sgconfig.yml";
 /// Its rules, one file each, and each rule's cases, `<rule>-test.yml`, as `sgconfig.yml` names them.
@@ -35,13 +43,24 @@ pub(crate) fn check(root: &Path, mode: Mode) -> Result {
     quiet(root, &program, &["test", "--config", CONFIG, "--skip-snapshot-tests"]).map_err(|failed| {
         format!("a rule of the pack missed one of its cases, or found a case it should pass: {failed}")
     })?;
-    let scanned = Command::new(&program)
-        .args(["scan", "--config", CONFIG, "--error", "."])
-        .current_dir(root)
-        .status()?;
-    if !scanned.success() {
+    let (tree, macros) = std::thread::scope(|threads| {
+        let macros = threads.spawn(|| in_macros(root, &program).map_err(|error| error.to_string()));
+        let scan = ["scan", "--config", CONFIG, "--error", "."];
+        let tree = Command::new(&program).args(scan).current_dir(root).output();
+        (tree, macros.join().unwrap_or_else(|_| Err("the look inside macros stopped short".to_owned())))
+    });
+    let (tree, macros) = (tree?, macros?);
+    if !tree.status.success() {
+        print!("{}", String::from_utf8_lossy(&tree.stdout));
+        eprint!("{}", String::from_utf8_lossy(&tree.stderr));
+    }
+    if !macros.is_empty() {
+        println!("In what a macro is given:\n{}", macros.join("\n"));
+    }
+    if !tree.status.success() || !macros.is_empty() {
         let how = "change it, or put `// ast-grep-ignore: <rule>` (in Python `# ast-grep-ignore: <rule>`) on the \
-                   line before with why (decision 0130)";
+                   line before with why (decision 0130). What a macro is given takes no such line: where it is meant, \
+                   give it a name with `let` before the macro, and put the line there";
         return Err(format!("a rule of the pack found the code above: {how}").into());
     }
     for rule in stems(&root.join(RULES))? {
@@ -100,6 +119,26 @@ fn names_an_issue(words: &str) -> bool {
     words.split('#').skip(1).any(|after| after.starts_with(|first: char| first.is_ascii_digit()))
 }
 
+/// What the pack's rules find in what the macros of the Rust files are given.
+fn in_macros(root: &Path, program: &str) -> Result<Vec<String>> {
+    let opened = Opened::of(root, &scan::repo_files(root)?, PACK)?;
+    let output = Command::new(program)
+        .args(["scan", "--config", CONFIG, "--json=stream", "."])
+        .current_dir(opened.path())
+        .output()?;
+    looked(program, &output)?;
+    opened.found(&String::from_utf8_lossy(&output.stdout))
+}
+
+/// That a scan could look: 1 says that it found something of severity `error`, and anything above that it could not.
+fn looked(program: &str, scan: &Output) -> Result {
+    if matches!(scan.status.code(), Some(0 | 1)) {
+        return Ok(());
+    }
+    eprint!("{}", String::from_utf8_lossy(&scan.stderr));
+    Err(format!("`{program} scan` exited with {}", scan.status).into())
+}
+
 /// Those of `files` in which `rule`, a rule's whole text, finds something. One that is not there holds nothing.
 fn found(root: &Path, program: &str, rule: &str, files: &[String]) -> Result<Vec<String>> {
     let there: Vec<_> = files.iter().filter(|file| root.join(file).is_file()).collect();
@@ -111,11 +150,7 @@ fn found(root: &Path, program: &str, rule: &str, files: &[String]) -> Result<Vec
         .args(there)
         .current_dir(root)
         .output()?;
-    // 1 says that it found something of severity `error`; anything above, that it could not look.
-    if !matches!(output.status.code(), Some(0 | 1)) {
-        eprint!("{}", String::from_utf8_lossy(&output.stderr));
-        return Err(format!("`{program} scan --inline-rules` exited with {}", output.status).into());
-    }
+    looked(program, &output)?;
     files_of(&String::from_utf8_lossy(&output.stdout))
 }
 

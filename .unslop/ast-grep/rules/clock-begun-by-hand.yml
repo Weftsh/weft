@@ -23,6 +23,8 @@ rule:
     - inside:
         stopBy: end
         kind: source_file
+        # Read first: walking every file for the name below took a tenth of the whole scan.
+        regex: \bloop_places\b
         has:
           stopBy: end
           any: [ { kind: field_identifier }, { kind: shorthand_field_identifier } ]
