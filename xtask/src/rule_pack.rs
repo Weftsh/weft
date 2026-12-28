@@ -3,7 +3,8 @@
 //! `if let`'s condition and again in its block. Each rule is tested against its cases, then every Rust, TypeScript,
 //! JavaScript and Python file is read, with the rules of its own language: seconds for the whole tree, so it runs with
 //! the static checks, before each commit and in every run. What a macro is given is read as well (`rule_pack_macros.rs`),
-//! so no rule needs a branch of its own for `assert!(..)`. A file a rule leaves out under an issue (`# #1390` in its
+//! so no rule needs a branch of its own for `assert!(..)`. A rule's cases are tested in other everyday spellings too
+//! (`rule_pack_spellings.rs`). A file a rule leaves out under an issue (`# #1390` in its
 //! `ignores`) is read as well: once the rule finds nothing in it, it has to come off that list.
 
 use std::path::Path;
@@ -16,6 +17,8 @@ use crate::scan;
 #[path = "rule_pack_macros.rs"]
 mod macros;
 use macros::Opened;
+#[path = "rule_pack_spellings.rs"]
+mod spellings;
 
 /// The one package CI installs ast-grep with, at the release the rules are written for.
 const REQUIREMENTS: &str = ".unslop/requirements.txt";
@@ -43,12 +46,16 @@ pub(crate) fn check(root: &Path, mode: Mode) -> Result {
     quiet(root, &program, &["test", "--config", CONFIG, "--skip-snapshot-tests"]).map_err(|failed| {
         format!("a rule of the pack missed one of its cases, or found a case it should pass: {failed}")
     })?;
-    let (tree, macros) = std::thread::scope(|threads| {
+    let (tree, macros, spellings) = std::thread::scope(|threads| {
         let macros = threads.spawn(|| in_macros(root, &program).map_err(|error| error.to_string()));
+        let spellings = threads.spawn(|| spellings::check(root, &program).map_err(|error| error.to_string()));
         let scan = ["scan", "--config", CONFIG, "--error", "."];
         let tree = Command::new(&program).args(scan).current_dir(root).output();
-        (tree, macros.join().unwrap_or_else(|_| Err("the look inside macros stopped short".to_owned())))
+        let macros = macros.join().unwrap_or_else(|_| Err("the look inside macros stopped short".to_owned()));
+        let stopped = || Err("the look at the rules' cases written another way stopped short".to_owned());
+        (tree, macros, spellings.join().unwrap_or_else(|_| stopped()))
     });
+    spellings?;
     let (tree, macros) = (tree?, macros?);
     if !tree.status.success() {
         print!("{}", String::from_utf8_lossy(&tree.stdout));

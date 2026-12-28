@@ -1,0 +1,223 @@
+//! The rule pack's cases, written another way. A rule is written from the line that was wrong, and its cases held that
+//! spelling alone: `every-teams-rows-for-one` looked for `placements().await`, passed its own test, and let
+//! `placements().map_err(unavailable).await` through (#1517). So each case of a Rust rule that awaits something is
+//! written in three other everyday ways as well, and the rule has to refuse those too. The rules of the other languages
+//! are not asked: `await` stands in front there.
+
+use std::path::Path;
+use std::process::Command;
+
+use regex_lite::Regex;
+
+use super::{CASES, RULES, stems};
+use crate::Result;
+use crate::temp_folder::TempFolder;
+
+/// ast-grep's project in the copy.
+const PROJECT: &str = "ruleDirs: [rules]\ntestConfigs: [{ testDir: tests }]\n";
+/// How a comment above a case begins that lets it off one of the ways: `# Let off "bound": <why>`.
+const LET_OFF: &str = "Let off ";
+
+/// One everyday way to write the same thing.
+struct Way {
+    name: &'static str,
+    /// What it does, for whoever has to mend a rule.
+    does: &'static str,
+    of: fn(&str) -> String,
+}
+
+const WAYS: [Way; 3] = [
+    Way { name: "after", does: "`X.await?` as `X.await.map_err(said)?`", of: after },
+    Way { name: "before", does: "`X.await?` as `X.map_err(said).await?`", of: before },
+    Way { name: "bound", does: "`let P = X.await?;` as `let asked = X.await; let P = asked?;`", of: bound },
+];
+
+/// A rule of the pack, as its two files have it.
+struct Rule {
+    name: String,
+    text: String,
+    cases: String,
+}
+
+/// A case a rule has to refuse, as it stands in the YAML, and the ways the comments above it let it off.
+#[derive(Debug, Default, PartialEq)]
+struct Case {
+    text: String,
+    let_off: Vec<String>,
+}
+
+/// Holds every Rust rule of the pack in `root` to its cases in each of the ways.
+pub(super) fn check(root: &Path, program: &str) -> Result {
+    let mut rules = Vec::new();
+    for name in stems(&root.join(RULES))? {
+        let text = std::fs::read_to_string(root.join(RULES).join(format!("{name}.yml")))?;
+        if text.lines().any(|line| line.to_lowercase().trim_end() == "language: rust") {
+            let cases = std::fs::read_to_string(root.join(CASES).join(format!("{name}-test.yml")))?;
+            rules.push(Rule { name, text, cases });
+        }
+    }
+    held(&rules, |way, copy| tested(program, way, copy))
+}
+
+/// Asks `tested` of each way at once, and says what every one of them found.
+fn held(rules: &[Rule], tested: impl Fn(&Way, &Path) -> Result + Sync) -> Result {
+    let found: Vec<String> = std::thread::scope(|threads| {
+        let asked = WAYS.each_ref().map(|way| {
+            let tested = &tested;
+            threads.spawn(move || {
+                let copy = copy(rules, way).map_err(|error| error.to_string())?;
+                tested(way, &copy).map_err(|error| error.to_string())
+            })
+        });
+        let stopped = || Err("the look at the rules' cases in other spellings stopped short".to_owned());
+        asked.into_iter().filter_map(|way| way.join().unwrap_or_else(|_| stopped()).err()).collect()
+    });
+    if found.is_empty() { Ok(()) } else { Err(found.join("\n").into()) }
+}
+
+/// A folder with the rules that have a case this way changes, each with those cases alone. One that is let off has to
+/// pass: once the rule does see it, the comment has to go.
+fn copy(rules: &[Rule], way: &Way) -> Result<TempFolder> {
+    let folder = TempFolder::made("spellings")?;
+    std::fs::write(folder.join("sgconfig.yml"), PROJECT)?;
+    for part in ["rules", "tests"] {
+        std::fs::create_dir(folder.join(part))?;
+    }
+    for Rule { name, text, cases } in rules {
+        let (mut valid, mut invalid) = (String::new(), String::new());
+        for case in refused(cases).map_err(|error| format!("{CASES}/{name}-test.yml: {error}"))? {
+            let let_off = case.let_off.iter().any(|name| name == way.name);
+            let written = (way.of)(&case.text);
+            if written != case.text {
+                if let_off { &mut valid } else { &mut invalid }.push_str(&written);
+            } else if let_off {
+                let (way, case) = (way.name, case.text);
+                return Err(format!(
+                    "{CASES}/{name}-test.yml lets this case off \"{way}\", which leaves it as it is: take the \
+                     comment off\n{case}"
+                )
+                .into());
+            }
+        }
+        if !valid.is_empty() || !invalid.is_empty() {
+            std::fs::write(folder.join(format!("rules/{name}.yml")), text)?;
+            let list =
+                |cases: String| if cases.is_empty() { " []\n".to_owned() } else { format!("\n{cases}") };
+            let cases = format!("id: {name}\nvalid:{}invalid:{}", list(valid), list(invalid));
+            std::fs::write(folder.join(format!("tests/{name}-test.yml")), cases)?;
+        }
+    }
+    Ok(folder)
+}
+
+/// Has ast-grep test the copy in `folder`.
+fn tested(program: &str, way: &Way, folder: &Path) -> Result {
+    let output = Command::new(program)
+        .args(["test", "--skip-snapshot-tests", "--config"])
+        .arg(folder.join("sgconfig.yml"))
+        .output()?;
+    if output.status.success() {
+        return Ok(());
+    }
+    Err(told(way, &String::from_utf8_lossy(&output.stdout), &String::from_utf8_lossy(&output.stderr)).into())
+}
+
+/// What to say of a test that failed: `[Missing]` in what ast-grep printed is a case the rule passes, `[Noisy]` one that
+/// was let off and that it refuses, each with the rule and the case.
+fn told(way: &Way, printed: &str, error: &str) -> String {
+    let Way { name, does, .. } = way;
+    let cases: Vec<_> = printed.lines().filter(|line| !line.starts_with("PASS ")).collect();
+    let mut said = format!("the cases of the pack's rules written another way, \"{name}\" ({does}):\n");
+    said.push_str(cases.join("\n").trim());
+    let (missing, noisy) = (printed.contains("[Missing]"), printed.contains("[Noisy]"));
+    if missing {
+        said.push_str(&format!(
+            "\n[Missing] is the same mistake, and the rule passes it: mend the rule so that it goes by the call and not \
+             by what stands directly after its `.await`; `mail-failure-ends-the-pass.yml` shows how. Where no rule can \
+             see it, or it is no longer the mistake, say so on the line above the case: `# {LET_OFF}\"{name}\": <why>`"
+        ));
+    }
+    if noisy {
+        said.push_str(&format!(
+            "\n[Noisy] is a case let off that the rule does see: take `# {LET_OFF}\"{name}\"` off the line above it"
+        ));
+    }
+    if !missing && !noisy {
+        said.push_str(error);
+    }
+    said
+}
+
+/// The `invalid` cases of a rule's test file, read by the text as the pack writes it: a case begins with `- ` two spaces
+/// in, and a comment above one stands two spaces in as well.
+fn refused(test: &str) -> Result<Vec<Case>> {
+    let (mut cases, mut let_off, mut inside) = (Vec::<Case>::new(), Vec::new(), false);
+    for line in test.lines() {
+        if line.starts_with(|first: char| !first.is_whitespace() && first != '#') {
+            inside = line.trim_end() == "invalid:";
+        }
+        if !inside {
+            continue;
+        }
+        if let Some(comment) = line.strip_prefix("  #") {
+            if let Some(words) = comment.trim_start().strip_prefix(LET_OFF) {
+                let_off.push(way_let_off(words).ok_or_else(|| {
+                    let ways = WAYS.map(|way| way.name).join("\", \"");
+                    format!("`{}` is not `# {LET_OFF}\"<way>\": <why>`, of \"{ways}\"", line.trim())
+                })?);
+            }
+        } else {
+            if line.starts_with("  - ") {
+                cases.push(Case { text: String::new(), let_off: std::mem::take(&mut let_off) });
+            }
+            if let Some(case) = cases.last_mut() {
+                case.text.push_str(line);
+                case.text.push('\n');
+            }
+        }
+    }
+    Ok(cases)
+}
+
+/// The way named in `"bound": <why>`, where it is one and a reason follows.
+fn way_let_off(words: &str) -> Option<String> {
+    let (name, why) = words.strip_prefix('"')?.split_once("\":")?;
+    (WAYS.iter().any(|way| way.name == name) && !why.trim().is_empty()).then(|| name.to_owned())
+}
+
+/// `case` with a failure turned into another after each `.await` that something is done with.
+fn after(case: &str) -> String {
+    at_each_await(case, |next| {
+        let turned = next.starts_with('?') || next.starts_with('.') && !next.starts_with(".map_err");
+        if turned { ".await.map_err(said)" } else { ".await" }
+    })
+}
+
+/// `case` with the failure turned into another before each `.await?`, on what is awaited.
+fn before(case: &str) -> String {
+    at_each_await(case, |next| if next.starts_with('?') { ".map_err(said).await" } else { ".await" })
+}
+
+/// `case` with `put`, given what follows, in place of each `.await`.
+fn at_each_await(case: &str, put: impl Fn(&str) -> &'static str) -> String {
+    let mut parts = case.split(".await");
+    let mut written = parts.next().unwrap_or_default().to_owned();
+    for next in parts {
+        written.push_str(put(next));
+        written.push_str(next);
+    }
+    written
+}
+
+/// `case` with what is awaited in a `let` given a name first, and the rest done with that name.
+fn bound(case: &str) -> String {
+    let awaited = Regex::new(r"let ([^=;{}\n]+?) = ([^;{}]*?)\.await([?.][^;{}]*);");
+    awaited.map_or_else(
+        |_| case.to_owned(),
+        |awaited| awaited.replace_all(case, "let asked = $2.await; let $1 = asked$3;").into_owned(),
+    )
+}
+
+#[cfg(test)]
+#[path = "rule_pack_spellings_tests.rs"]
+mod tests;
