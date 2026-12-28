@@ -4,6 +4,7 @@
 
 use std::time::Duration;
 
+use axum::extract::Request;
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use weft_contracts::FROZEN_HEADER;
@@ -27,10 +28,21 @@ fn escape(text: &str) -> String {
         .collect()
 }
 
-fn retry_after(mut response: Response, seconds: &'static str) -> Response {
-    response.headers_mut().insert(header::RETRY_AFTER, HeaderValue::from_static(seconds));
+/// Whether whoever sent `request` shows a page, whatever it asks for: a browser, also one that sends a form.
+pub(crate) fn shows_a_page(request: &Request) -> bool {
+    let accept = request.headers().get(header::ACCEPT).and_then(|accept| accept.to_str().ok());
+    accept.is_some_and(|accept| accept.contains("text/html"))
+}
+
+/// `response`, which says how an app is right now, kept by nobody.
+pub(crate) fn no_store(mut response: Response) -> Response {
     response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     response
+}
+
+fn retry_after(mut response: Response, seconds: &'static str) -> Response {
+    response.headers_mut().insert(header::RETRY_AFTER, HeaderValue::from_static(seconds));
+    no_store(response)
 }
 
 /// The page a browser sees while the app starts: it reloads itself every two seconds.
@@ -64,7 +76,7 @@ pub(crate) fn still_moving() -> Response {
     retry_after(plain(StatusCode::SERVICE_UNAVAILABLE, message), "2")
 }
 
-/// The waking page's style: the one thing inline its policy lets it apply.
+/// The style of each page here: the one thing inline its policy lets it apply.
 const STYLE: &str = ":root{color-scheme:light dark;--bg:#f6f7f9;--fg:#14161c;--muted:#5b6170;--accent:#4f5bd5}\
      @media (prefers-color-scheme:dark){:root{--bg:#0d0f14;--fg:#e8eaf0;--muted:#a3a9b8;--accent:#8c97ff}}\
      body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--fg);\
@@ -74,15 +86,25 @@ const STYLE: &str = ":root{color-scheme:light dark;--bg:#f6f7f9;--fg:#14161c;--m
      animation:pulse 1s ease-in-out infinite}@keyframes pulse{50%{opacity:.3}}\
      @media (prefers-reduced-motion:reduce){.dot{animation:none}}";
 
-/// A page titled `title`, saying `said`, that reloads itself every two seconds. It is Weft's, not the app's, so it
-/// runs nothing, applies only its own style and is never framed (decision 0120).
+/// A page titled `title`, saying `said`, that reloads itself every two seconds.
 fn reloading(title: &str, said: &str) -> Response {
+    let refresh = "<meta http-equiv=\"refresh\" content=\"2\">";
+    retry_after(page_of(title, said, (refresh, "<span class=\"dot\" aria-hidden=\"true\"></span>")), "2")
+}
+
+/// A page titled `title`, saying `said`, that stays as it is.
+pub(crate) fn staying(title: &str, said: &str) -> Response {
+    no_store(page_of(title, said, ("", "")))
+}
+
+/// A page with `refresh` in its head and `dot` over its title. It is Weft's, not the app's, so it runs nothing, applies
+/// only its own style and is never framed (decision 0120).
+fn page_of(title: &str, said: &str, (refresh, dot): (&str, &str)) -> Response {
     let (title, said) = (escape(title), escape(said));
     let html = format!(
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
-         <meta http-equiv=\"refresh\" content=\"2\"><title>{title}</title><style>{STYLE}</style></head><body><main>\
-         <span class=\"dot\" aria-hidden=\"true\"></span><h1>{title}</h1>\
+         {refresh}<title>{title}</title><style>{STYLE}</style></head><body><main>{dot}<h1>{title}</h1>\
          <p>{said}</p><p><small>Weft</small></p></main></body></html>"
     );
     let policy = format!(
@@ -96,7 +118,7 @@ fn reloading(title: &str, said: &str) -> Response {
         response.headers_mut().insert(header::CONTENT_SECURITY_POLICY, policy);
     }
     response.headers_mut().insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
-    retry_after(response, "2")
+    response
 }
 
 /// For a program that waited the whole hard limit.
@@ -119,15 +141,12 @@ pub(crate) fn could_not_start() -> Response {
 /// so there is no time to come back after, and the project's logs say why.
 pub(crate) fn filled_disk() -> Response {
     let message = "This app was stopped: it was filling its server's disk.";
-    let mut response = plain(StatusCode::SERVICE_UNAVAILABLE, message);
-    response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    response
+    no_store(plain(StatusCode::SERVICE_UNAVAILABLE, message))
 }
 
 /// An uptime check of an app that is asleep (decision 0055): answered here, as up, so the check never wakes it.
 pub(crate) fn asleep() -> Response {
     let mut response = plain(StatusCode::OK, "This app is asleep; a visitor's request wakes it.");
     response.headers_mut().insert(FROZEN_HEADER, HeaderValue::from_static("1"));
-    response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    response
+    no_store(response)
 }

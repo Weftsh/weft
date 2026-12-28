@@ -93,6 +93,7 @@ mod signed_pass;
 mod smoke;
 mod spread_on;
 mod state;
+mod stopped;
 pub mod stopping;
 pub mod tls;
 #[cfg(test)]

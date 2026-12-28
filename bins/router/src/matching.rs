@@ -5,10 +5,10 @@ use std::sync::{Arc, PoisonError};
 use weft_contracts::{HostRoute, RouteMove, RoutingTable, Upstreams};
 
 use super::RouterState;
-use crate::edge::Passing;
 use crate::firewall::{Guard, Loaded};
 use crate::load::{InFlight, Matched};
 use crate::peers::Peer;
+use crate::stopped::Unrouted;
 
 /// A request's route, the request counted as matched to its app where this server serves it, its project's firewall, and
 /// the servers its route names.
@@ -30,12 +30,14 @@ impl RouterState {
     /// visitor's (decision 0167).
     /// A name the table lacks is looked for again in a change another request is reading, waited for: the contents
     /// before it lack the names it adds, and would tell those who ask just after a first deploy "No app is deployed".
-    /// With no route, the pass the same table has for the name: it may have changed since the request was looked at for
-    /// one (`edge::to_pass`), as when the app's move ended (`specs/tla/EdgeLooks.tla`).
-    pub(crate) fn match_route(&self, host: &str, private: bool) -> Result<Match, Option<Passing>> {
+    /// With no route, what the same table says of the name instead: that its app is stopped, or the pass it has for it,
+    /// which may have changed since the request was looked at for one (`edge::to_pass`), as when the app's move ended
+    /// (`specs/tla/EdgeLooks.tla`).
+    pub(crate) fn match_route(&self, host: &str, private: bool) -> Result<Match, Unrouted> {
         let find = |table: &Loaded| {
             let unseen = || table.private.iter().find(|r| private && r.host.eq_ignore_ascii_case(host));
-            let route = crate::edge::route_or_pass(table, host).or_else(|pass| unseen().ok_or(pass));
+            let route = crate::edge::route_or_pass(table, host)
+                .or_else(|pass| unseen().ok_or_else(|| Unrouted::of(table, host, pass)));
             let route = route?.clone();
             let guard = table.guard(&route.project);
             let matched = crate::moving::served_here(&route)

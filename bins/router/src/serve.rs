@@ -50,7 +50,7 @@ pub(crate) async fn handle(State(state): State<Arc<RouterState>>, mut request: R
     let ours = firewall::from_ourselves(&state, &host, &request);
     let (route, matched, guard, others) = match state.match_route(&host, ours) {
         Ok(matched) => matched,
-        Err(pass) => return crate::edge::pass_late(&state, pass, &host, request).await,
+        Err(unrouted) => return crate::edge::pass_late(&state, unrouted, &host, request).await,
     };
     let app = Upstreams::key(&route.project, &route.revision);
     // The project's firewall first (decision 0056): before sign-in, the build's routes or a wake, or a move's hold.
@@ -304,12 +304,7 @@ pub(crate) fn is_uptime_check(request: &Request) -> bool {
 
 /// A browser asking for a page, which can be shown one while it waits.
 pub(crate) fn wants_a_page(request: &Request) -> bool {
-    matches!(*request.method(), Method::GET | Method::HEAD)
-        && request
-            .headers()
-            .get(header::ACCEPT)
-            .and_then(|accept| accept.to_str().ok())
-            .is_some_and(|accept| accept.contains("text/html"))
+    matches!(*request.method(), Method::GET | Method::HEAD) && waking::shows_a_page(request)
 }
 
 /// The build's own `404.html` (with status 404), or a plain 404.

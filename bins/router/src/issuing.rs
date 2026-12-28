@@ -1,5 +1,5 @@
-//! The certificates the router asks its authority for (decisions 0018, 0101 and 0210): each host it serves, and the
-//! previews wildcard where the routing table offers it.
+//! The certificates the router asks its authority for (decisions 0018, 0101 and 0210): each host it serves, those of
+//! stopped apps among them (`stopped`), and the previews wildcard where the routing table offers it.
 
 use std::collections::{BTreeSet, HashMap};
 use std::net::IpAddr;
@@ -22,7 +22,7 @@ impl RouterState {
         // hosts it adds, which would wait for the next pass. Where ACME's challenges reach this router comes with it
         // (decision 0210): at its own addresses, at the servers that pass them on, and through Cloudflare. So does where
         // Weft has published its own names.
-        let (routes, wildcard) = self.fresh_table(|table| {
+        let (hosts, wildcard) = self.fresh_table(|table| {
             certificates.set_cloudflare(table.firewalls.iter().flat_map(|firewall| &firewall.cloudflare));
             certificates.set_passing(passing(table), table.forwarders.iter().copied());
             certificates.set_published(published(table));
@@ -31,11 +31,8 @@ impl RouterState {
             // them, not to the address its agent calls from.
             let own = self.trusted_proxies.is_empty().then_some(&table.addresses);
             certificates.set_reachable(own.into_iter().flatten().copied());
-            (table.routes.clone(), table.wildcard.clone())
+            (tls_hosts_of(table, table.routes.iter()), table.wildcard.clone())
         });
-        // The hosts it serves, and those it forwards on, which may reach it by this server's address for as long as it
-        // is the team's (decision 0071), whatever build they run now. An app arriving is not reached here yet.
-        let hosts = tls_hosts_of(routes.iter());
         // The previews wildcard, where the routing table offers it, proved through the agent (decision 0101).
         let agent = self.lifecycle.as_ref().map(|lifecycle| crate::dns01::ThroughAgent(lifecycle.agent()));
         let dns01 = agent.as_ref().map(|agent| agent as &dyn weft_ports::Dns01);
@@ -47,7 +44,7 @@ impl RouterState {
 
     /// Hosts from a routing table already in hand (avoids re-reading under the choosing lock).
     pub(crate) fn tls_hosts_from(table: &RoutingTable) -> Vec<String> {
-        tls_hosts_of(table.every_route())
+        tls_hosts_of(table, table.every_route())
     }
 }
 
@@ -69,13 +66,18 @@ fn published(table: &RoutingTable) -> HashMap<String, BTreeSet<IpAddr>> {
     published
 }
 
-fn tls_hosts_of<'a>(routes: impl Iterator<Item = &'a HostRoute>) -> Vec<String> {
+/// The hosts of `table` this router has certificates for: of `routes`, those it serves, and those it forwards on, which
+/// may reach it by this server's address for as long as it is the team's (decision 0071), whatever build they run now.
+/// An app arriving is not reached here yet. A stopped app's keep theirs, so that it answers at once when it is started.
+fn tls_hosts_of<'a>(table: &RoutingTable, routes: impl Iterator<Item = &'a HostRoute>) -> Vec<String> {
     let mut hosts: Vec<String> = routes
         .filter(|route| match route.moving {
             Some(RouteMove::Forwarding { .. }) => true,
             _ => crate::moving::served_here(route),
         })
-        .map(|route| route.host.to_ascii_lowercase())
+        .map(|route| &route.host)
+        .chain(crate::stopped::hosts(table))
+        .map(|host| host.to_ascii_lowercase())
         .collect();
     hosts.sort();
     hosts.dedup();
