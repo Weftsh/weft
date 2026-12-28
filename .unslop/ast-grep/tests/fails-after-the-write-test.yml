@@ -43,6 +43,168 @@ valid:
         }
         Ok(())
     }
+  # The write's own failure, however it is handed on.
+  - |
+    async fn turned(state: State) -> Result<Json<JobView>, Failure> {
+        let job = writing(jobs(&state).enqueue(&project, asked)).await.map_err(unavailable)?;
+        Ok(Json(JobView::of(&job)))
+    }
+  - |
+    async fn turned_last(state: State) -> Result<(), Failure> {
+        let project = state.projects().get(&team, &name).await?;
+        writing(state.builds().deploy(&project)).await.map_err(unavailable)
+    }
+  - |
+    async fn matched(state: State) -> Result<Json<JobView>, Failure> {
+        let job = match writing(jobs(&state).enqueue(&project, asked)).await {
+            Ok(r) => r,
+            Err(e) => return Err(e.into()),
+        };
+        Ok(Json(JobView::of(&job)))
+    }
+  - |
+    async fn let_else(state: State) -> Result<(), Failure> {
+        let Ok(job) = writing(jobs(&state).enqueue(&project, asked)).await else { return Err(Failure::Gone) };
+        Ok(())
+    }
+  - |
+    async fn if_let(state: State) -> Result<(), Failure> {
+        if let Err(e) = writing(state.builds().deploy(&project)).await {
+            return Err(e.into());
+        }
+        Ok(())
+    }
+  # A failure before the write, and in another arm than the one that writes.
+  - |
+    async fn refused_first(state: State) -> Result<(), Failure> {
+        if project.is_frozen() {
+            return Err(Failure::Gone);
+        }
+        writing(state.builds().deploy(&project)).await?;
+        Ok(())
+    }
+  - |
+    async fn other_arm(state: State) -> Result<(), Failure> {
+        match &input.upload {
+            Some(upload) => writing(super::uploads::deploy(&state, upload)).await?,
+            None => return Err(Failure::Gone),
+        };
+        Ok(())
+    }
+  # A read whose failure is let go.
+  - |
+    async fn let_go(state: State) -> Result<Json<Views>, Failure> {
+        writing(state.builds().deploy(&project)).await?;
+        let v = views(&state).await.map_err(log).unwrap_or_default();
+        Ok(Json(v))
+    }
+  # An answer that cannot fail.
+  - |
+    async fn answered(state: State) -> Response {
+        writing(state.builds().deploy(&project)).await;
+        live(&state).await.into_response()
+    }
+  # A closure and an async block end by themselves.
+  - |
+    async fn closure(state: State) -> Result<(), Failure> {
+        writing(state.builds().deploy(&project)).await?;
+        let port = names.iter().find_map(|name| ports.get(name)?.first());
+        Ok(())
+    }
+  - |
+    async fn block(state: State) -> Result<(), Failure> {
+        writing(state.builds().deploy(&project)).await?;
+        tokio::spawn(async move { tell(&state).await.map_err(unavailable)?; Ok::<(), Failure>(()) });
+        Ok(())
+    }
+  - |
+    async fn block_in_arm(state: State) -> Result<(), Failure> {
+        match writing(state.builds().deploy(&project)).await {
+            Ok(r) => tokio::spawn(async move { if r.bad { return Err(Failure::Gone); } Ok(()) }),
+            Err(e) => return Err(e.into()),
+        };
+        Ok(())
+    }
+  # The same by `return`, or in a branch: what is let go cannot fail the answer.
+  - |
+    async fn let_go_returned(state: State) -> Result<Json<Views>, Failure> {
+        writing(state.builds().deploy(&project)).await?;
+        if quick {
+            return Ok(Json(live(&state).await));
+        }
+        return Ok(Json(views(&state).await.map_err(log).unwrap_or_default()));
+    }
+  - |
+    async fn let_go_by_name(state: State) -> Result<Json<Views>, Failure> {
+        writing(state.builds().deploy(&project)).await?;
+        let read = views(&state).await;
+        Ok(Json(read.unwrap_or_default()))
+    }
+  - |
+    async fn let_go_beside(state: State) -> Result<Json<Views>, Failure> {
+        let job = writing(state.builds().deploy(&project)).await.map(Json);
+        let read = views(&state).await;
+        tell(read.ok());
+        job
+    }
+  # The write's own failure as the last expression, in each arm and branch and by name.
+  - |
+    async fn own_mapped_last(state: State) -> Result<Json<Views>, Failure> {
+        writing(state.builds().deploy(&project)).await.map(Json).map_err(unavailable)
+    }
+  - |
+    async fn own_by_name(state: State) -> Result<Json<Views>, Failure> {
+        let job = writing(state.builds().deploy(&project)).await;
+        job.map(Json).map_err(unavailable)
+    }
+  - |
+    async fn own_last_arm(state: State) -> Result<Json<Views>, Failure> {
+        match writing(state.builds().deploy(&project)).await {
+            Ok(v) => Ok(Json(v)),
+            Err(e) => Err(e.into()),
+        }
+    }
+  - |
+    async fn own_last_branch(state: State) -> Result<Json<Views>, Failure> {
+        if let Err(e) = writing(state.builds().deploy(&project)).await {
+            Err(e.into())
+        } else {
+            Ok(Json(Views::default()))
+        }
+    }
+  # A failure in the last arm or branch that does not write.
+  - |
+    async fn other_last_arm(state: State) -> Result<Json<Views>, Failure> {
+        match &input.upload {
+            Some(upload) => writing(super::uploads::deploy(&state, upload)).await,
+            None => Err(Failure::Gone),
+        }
+    }
+  - |
+    async fn other_last_branch(state: State) -> Result<Json<Views>, Failure> {
+        if input.start {
+            writing(state.builds().deploy(&project)).await
+        } else {
+            plan(&state).await.map(Json).map_err(unavailable)
+        }
+    }
+  # A failure that is not the answer.
+  - |
+    async fn not_the_answer(state: State) -> Result<Json<Views>, Failure> {
+        writing(state.builds().deploy(&project)).await?;
+        let told = match views(&state).await {
+            Ok(v) => Ok(v),
+            Err(e) => Err(e.to_string()),
+        };
+        Ok(Json(Views::of(told.unwrap_or_default())))
+    }
+  # The write's own by a second name.
+  - |
+    async fn own_by_two_names(state: State) -> Result<Json<Views>, Failure> {
+        let job = writing(state.builds().deploy(&project)).await;
+        let told = job.map(Json);
+        told.map_err(unavailable)
+    }
 invalid:
   # As the rollback was: production had moved, and the reads for its answer could still say 503.
   - |
@@ -61,4 +223,214 @@ invalid:
             view.url = domain;
         }
         Ok(view)
+    }
+  # The same mistake in each of its other spellings: turned first, or bound first,
+  - |
+    async fn turned(state: State) -> Result<Json<Views>, Failure> {
+        writing(state.builds().deploy(&project)).await?;
+        let v = views(&state).await.map_err(unavailable)?;
+        Ok(Json(v))
+    }
+  - |
+    async fn emptied(state: State) -> Result<Json<Views>, Failure> {
+        writing(state.builds().deploy(&project)).await?;
+        let v = views(&state).await.ok().flatten().ok_or(Failure::Gone)?;
+        Ok(Json(v))
+    }
+  - |
+    async fn bound(state: State) -> Result<Json<Views>, Failure> {
+        writing(state.builds().deploy(&project)).await?;
+        let read = views(&state).await;
+        let v = read?;
+        Ok(Json(v))
+    }
+  # by `return`,
+  - |
+    async fn matched(state: State) -> Result<Json<Views>, Failure> {
+        writing(state.builds().deploy(&project)).await?;
+        let v = match views(&state).await {
+            Ok(v) => v,
+            Err(e) => return Err(e.into()),
+        };
+        Ok(Json(v))
+    }
+  - |
+    async fn let_else(state: State) -> Result<Json<Views>, Failure> {
+        writing(state.builds().deploy(&project)).await?;
+        let Ok(v) = views(&state).await else { return Err(Failure::Gone) };
+        Ok(Json(v))
+    }
+  - |
+    async fn returned(state: State) -> Result<Views, Failure> {
+        writing(state.builds().deploy(&project)).await?;
+        return views(&state).await;
+    }
+  # or as the last expression.
+  - |
+    async fn turned_last(state: State) -> Result<Views, Failure> {
+        writing(state.builds().deploy(&project)).await?;
+        views(&state).await.map_err(unavailable)
+    }
+  - |
+    async fn mapped_last(state: State) -> Result<Json<Views>, Failure> {
+        writing(state.builds().deploy(&project)).await?;
+        views(&state).await.map(Json)
+    }
+  - |
+    async fn wrapped_last(state: State) -> Result<Views, Failure> {
+        writing(state.builds().deploy(&project)).await?;
+        Ok(views(&state).await?)
+    }
+  # In the arm where the write went well.
+  - |
+    async fn went_well(state: State) -> Result<Deployed, Failure> {
+        match writing(state.builds().deploy(&project)).await {
+            Ok(r) => {
+                if r.bad {
+                    return Err(Failure::Gone);
+                }
+                Ok(r)
+            }
+            Err(e) => Err(e),
+        }
+    }
+  - |
+    async fn if_it_went_well(state: State) -> Result<(), Failure> {
+        if let Ok(r) = writing(state.builds().deploy(&project)).await {
+            return Err(Failure::Gone);
+        }
+        Ok(())
+    }
+  # Two spellings put together: more than one step, by name,
+  - |
+    async fn mapped_then_turned(state: State) -> Result<Json<Views>, Failure> {
+        writing(state.builds().deploy(&project)).await?;
+        views(&state).await.map(Json).map_err(unavailable)
+    }
+  - |
+    async fn turned_then_mapped(state: State) -> Result<Json<Views>, Failure> {
+        writing(state.builds().deploy(&project)).await?;
+        views(&state).await.map_err(unavailable).map(Json)
+    }
+  - |
+    async fn shaped_then_turned(state: State) -> Result<Json<Views>, Failure> {
+        writing(state.builds().deploy(&project)).await?;
+        views(&state).await.and_then(shape).map_err(unavailable)
+    }
+  - |
+    async fn emptied_last(state: State) -> Result<Json<Views>, Failure> {
+        writing(state.builds().deploy(&project)).await?;
+        views(&state).await.ok().ok_or(Failure::Gone)
+    }
+  - |
+    async fn logged_last(state: State) -> Result<Json<Views>, Failure> {
+        writing(state.builds().deploy(&project)).await?;
+        views(&state).await.inspect_err(log)
+    }
+  - |
+    async fn steps_returned(state: State) -> Result<Json<Views>, Failure> {
+        writing(state.builds().deploy(&project)).await?;
+        return views(&state).await.map(Json).map_err(unavailable);
+    }
+  - |
+    async fn by_name(state: State) -> Result<Json<Views>, Failure> {
+        writing(state.builds().deploy(&project)).await?;
+        let read = views(&state).await;
+        read
+    }
+  - |
+    async fn by_name_mapped(state: State) -> Result<Json<Views>, Failure> {
+        writing(state.builds().deploy(&project)).await?;
+        let read = views(&state).await.map_err(unavailable);
+        read.map(Json)
+    }
+  - |
+    async fn by_name_returned(state: State) -> Result<Json<Views>, Failure> {
+        writing(state.builds().deploy(&project)).await?;
+        let read = views(&state).await;
+        return read.map_err(unavailable);
+    }
+  # in an arm or a branch of the last expression,
+  - |
+    async fn last_arm(state: State) -> Result<Json<Views>, Failure> {
+        writing(state.builds().deploy(&project)).await?;
+        match views(&state).await {
+            Ok(v) => Ok(Json(v)),
+            Err(e) => Err(e.into()),
+        }
+    }
+  - |
+    async fn last_branch(state: State) -> Result<Json<Views>, Failure> {
+        writing(state.builds().deploy(&project)).await?;
+        if gone { Err(Failure::Gone) } else { Ok(Json(Views::default())) } // Not a statement.
+    }
+  - |
+    async fn last_else(state: State) -> Result<Json<Views>, Failure> {
+        writing(state.builds().deploy(&project)).await?;
+        if quick {
+            Ok(Json(Views::default()))
+        } else if flag {
+            Ok(Json(live(&state).await))
+        } else {
+            views(&state).await
+        }
+    }
+  - |
+    async fn nested(state: State) -> Result<Json<Views>, Failure> {
+        writing(state.builds().deploy(&project)).await?;
+        match kind {
+            Kind::Page => {
+                if flag {
+                    views(&state).await.map(Json)
+                } else {
+                    Ok(Json(Views::default()))
+                }
+            }
+            Kind::Job => Ok(Json(Views::default())),
+        }
+    }
+  # in the arm where the write went well,
+  - |
+    async fn went_well_last(state: State) -> Result<Json<Views>, Failure> {
+        match writing(state.builds().deploy(&project)).await {
+            Ok(_) => views(&state).await,
+            Err(e) => Err(e),
+        }
+    }
+  - |
+    async fn went_well_returned(state: State) -> Result<Json<Views>, Failure> {
+        match writing(state.builds().deploy(&project)).await {
+            Ok(_) => return views(&state).await,
+            Err(e) => return Err(e),
+        }
+    }
+  - |
+    async fn went_well_failed(state: State) -> Result<Json<Views>, Failure> {
+        match writing(state.builds().deploy(&project)).await {
+            Ok(r) if r.bad => Err(Failure::Gone),
+            Ok(r) => Ok(Json(r)),
+            Err(e) => Err(e),
+        }
+    }
+  # and in the one expression that writes.
+  - |
+    async fn beside_it(state: State) -> Result<Json<Views>, Failure> {
+        Ok(Json(view(writing(state.builds().deploy(&project)).await?, views(&state).await?)))
+    }
+  # A failure of something else, read after it by `if let Err`.
+  - |
+    async fn if_let_after(state: State) -> Result<(), Failure> {
+        writing(state.builds().deploy(&project)).await?;
+        if let Err(e) = views(&state).await {
+            return Err(e.into());
+        }
+        Ok(())
+    }
+  # By a second name (#1727).
+  - |
+    async fn by_two_names(state: State) -> Result<Json<Views>, Failure> {
+        writing(state.builds().deploy(&project)).await?;
+        let asked = views(&state).await;
+        let read = asked.map_err(unavailable);
+        read.map(Json)
     }

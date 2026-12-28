@@ -3,7 +3,7 @@
 //! is handed only builds of apps placed on it (`placing`, `specs/tla/Placement.tla`), since an app runs where
 //! it is built.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use weft_domain::{
     BuildEnd, EnvTarget, GitHubIds, Job, JobId, JobState, LeaseError, Move, Placement, Project, ProjectId,
@@ -213,20 +213,15 @@ impl<
         if holding.is_empty() {
             return Ok(());
         }
-        let mut apps: Vec<(ProjectId, EnvTarget)> = Vec::new();
-        for app in deploys.iter().map(|job| app_of(job)) {
-            if !apps.contains(&app) {
-                apps.push(app);
-            }
-        }
-        for app in apps {
+        let apps: BTreeMap<_, _> = deploys.iter().map(|job| (app_of(job), *job)).collect();
+        for (app, deploy) in apps {
             let relevant = |m: &&&Move| m.project == app.0 && m.environment == app.1;
             if !holding.iter().find(relevant).is_some_and(|m| &m.from == server || &m.to == server) {
                 continue;
             }
             // Read again for each app: one switched meanwhile is where its placement says, and no move's to hand over.
             let placements = self.servers.placements_of(std::slice::from_ref(&app.0)).await?;
-            match self.server_of(&app, &placements, moving).await? {
+            match self.server_if_known(deploy, &placements, moving).await? {
                 Some(on) if on == *server => mine.insert(app),
                 _ => mine.remove(&app),
             };
@@ -249,6 +244,20 @@ impl<
             Some(leaving) if self.nothing_routed(&app.0, app.1).await? => leaving.to.clone(),
             _ => placed.server.clone(),
         }))
+    }
+
+    /// `server_of` the app that `job` builds, for a claim: None too while that hangs on what its production serves and that
+    /// does not read back (`named_alone`). It is then no server's to build, and the claim goes on to other work.
+    pub(crate) async fn server_if_known(
+        &self,
+        job: &Job,
+        placements: &[Placement],
+        moving: &[Move],
+    ) -> Result<Option<ServerId>, BuildError> {
+        match self.server_of(&app_of(job), placements, moving).await {
+            Err(_) if self.named_alone(job).await?.is_none() => Ok(None),
+            known => known,
+        }
     }
 
     /// Whether nothing of `project`'s `environment` is routed: no server's routing table names it, and a move of it is

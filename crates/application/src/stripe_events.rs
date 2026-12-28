@@ -8,8 +8,8 @@
 
 use weft_domain::billing::{STRIPE_EVENT_LEASE, StripeObject, stripe_retry_after};
 use weft_ports::{
-    ActivityStore, BillingError, BillingProvider, BillingStore, Clock, CloudStore, DeploymentStore,
-    ProjectStore, ReferralStore, ServerStore, StripeEvent, StripeEventStore, TakenEvent,
+    ActivityStore, BillingError, BillingProvider, Clock, CloudStore, DeploymentStore, ProjectStore,
+    ReferralStore, ServerStore, StripeEvent, StripeEventStore, TakenEvent, TellsOfBilling,
 };
 
 use crate::billing::{Billing, PlanError};
@@ -68,7 +68,7 @@ impl From<ReferralError> for NotHandled {
 
 impl<B, P, S, Cl, Pr, D, A, C> Billing<'_, B, P, S, Cl, Pr, D, A, C>
 where
-    B: BillingStore + StripeEventStore,
+    B: TellsOfBilling<A> + StripeEventStore,
     P: BillingProvider,
     S: ServerStore,
     Cl: CloudStore,

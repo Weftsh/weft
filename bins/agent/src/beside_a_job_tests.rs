@@ -254,8 +254,12 @@ fn a_move_goes_on_while_a_job_runs() {
         });
         let now = RouterLoad { at: agent.apps.now().as_millis(), ..RouterLoad::default() };
         std::fs::write(data.path().join("load.json"), serde_json::to_vec(&now).unwrap()).unwrap();
-        agent.keep_house();
-        assert!(running(&runtime).is_empty());
+        // Every second, as the agent does: a look that comes while the thread beside the job asks how far the move has
+        // got, which takes the app's turn (`Apps::stopped`), leaves the app for the next one.
+        soon("the app that leaves was not stopped while a build ran", || {
+            agent.keep_house();
+            running(&runtime).is_empty()
+        });
         soon("the control plane was not told while a build ran", || {
             renewals.lock().unwrap().contains(&json!([{"id": "mov_1", "reached": "stopped"}]))
         });

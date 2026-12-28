@@ -1,17 +1,69 @@
 id: first-page-of-a-cloud-list
 language: Rust
 severity: error
-message: A cloud's list read apart from `Api::list` stops at its first page
+message: A cloud's list goes through `Api::list`, and one thing by its id has its path written in the call
 note: |
-  Each provider answers a list a page at a time, however many are asked for. A server on a page Weft did not read passed
-  for one never made: its place under the account's limit was freed, and its owner billed for a machine nobody would
-  remove (decision 0038, changed 21 December 2026). `Api::list` (crates/adapters/cloud/src/pages.rs) reads every page, or
-  answers an error: give it the path without a page size.
+  Each provider answers a list a page at a time, however many are asked for, and fewer when no number is. A server on a
+  page Weft did not read passed for one never made: its place under the account's limit was freed, and its owner billed
+  for a machine nobody would remove (decision 0038, changed 21 December 2026). `Api::list`
+  (crates/adapters/cloud/src/pages.rs) reads every page, or answers an error: give it the path without a page size.
+  One thing by its id is `api.call("GET", token, &format!("/v1/servers/{server}"), None)`, with the method and the path
+  written there: a path made on a line before may be a list's, and this rule cannot see it. An answer that is on no
+  page, as `/v1/pricing`, is added to this rule by its path.
 files:
   - crates/adapters/cloud/src/**/*.rs
 ignores:
   - crates/adapters/cloud/src/pages.rs
   - crates/adapters/cloud/src/tests*.rs
+# A comment is a node among the arguments too, so every place below is counted without them.
+utils:
+  # Any method but these two is sent as a GET.
+  makes-or-removes:
+    kind: string_literal
+    nthChild: { position: 1, ofRule: { not: { any: [{ kind: line_comment }, { kind: block_comment }] } } }
+    regex: ^"(POST|DELETE)"$
+  asks:
+    kind: string_literal
+    nthChild: { position: 1, ofRule: { not: { any: [{ kind: line_comment }, { kind: block_comment }] } } }
+    regex: ^"GET"$
+  # An answer on no page, or a path with no query that ends in what is asked for and one placeholder, its id.
+  one-thing:
+    nthChild: { position: 3, ofRule: { not: { any: [{ kind: line_comment }, { kind: block_comment }] } } }
+    any:
+      - kind: string_literal
+        regex: ^"/v1/pricing"$
+      - kind: reference_expression
+        has:
+          field: value
+          any:
+            - kind: macro_invocation
+              all:
+                - has: { field: macro, regex: ^format$ }
+                - has: { kind: token_tree, has: { matches: by-its-id } }
+            # The same as xtask's look inside macros writes it (`rule_pack_macros.rs`).
+            - kind: call_expression
+              all:
+                - has: { field: function, regex: ^format$ }
+                - has: { field: arguments, has: { matches: by-its-id } }
+  by-its-id:
+    kind: string_literal
+    nthChild: { position: 1, ofRule: { not: { any: [{ kind: line_comment }, { kind: block_comment }] } } }
+    regex: '^"/v\d+/([^?]*/)?[\w-]+/\{\w*\}"$'
 rule:
-  kind: string_content
-  regex: per_page=
+  any:
+    - kind: string_content
+      regex: per_page=
+    # `Api::call(api, …)`, or `call` handed on by its name.
+    - kind: scoped_identifier
+      has: { field: name, regex: ^call$ }
+    # `ureq`'s own `call` is given nothing.
+    - kind: call_expression
+      all:
+        - has: { field: function, kind: field_expression, has: { field: field, regex: ^call$ } }
+        - has:
+            field: arguments
+            has: { nthChild: { position: 1, ofRule: { not: { any: [{ kind: line_comment }, { kind: block_comment }] } } } }
+            not:
+              any:
+                - has: { matches: makes-or-removes }
+                - all: [{ has: { matches: asks } }, { has: { matches: one-thing } }]

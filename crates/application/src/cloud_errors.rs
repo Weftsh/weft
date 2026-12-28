@@ -65,8 +65,8 @@ pub enum CloudError {
     )]
     Unanswered { kind: &'static str, server: String, detail: String },
     #[error(
-        "{kind} has not said yet whether it made {server}, so Weft cannot remove it: try again in {minutes} min, when \
-         Weft asks {kind} what it holds"
+        "{kind} has not said yet whether it made {server}: try again in {minutes} min, when Weft asks {kind} what it \
+         holds"
     )]
     NotSaidYet { kind: &'static str, server: String, minutes: u64 },
     #[error(

@@ -9,17 +9,18 @@ use std::slice::from_ref;
 
 use weft_domain::billing::{ServerCap, may_build, monthly, server_cap};
 use weft_domain::{
-    BranchApp, CloudServer, MonthlyPrice, NeedsPlan, PlanStanding, Project, Revision, RevisionStatus,
-    ServerId, ServerRecord, Standing, TeamBilling, TeamId, Timestamp,
+    BranchApp, CloudServer, MonthlyPrice, NeedsPlan, PlanStanding, ServerId, ServerRecord, Standing,
+    TeamBilling, TeamId, Timestamp,
 };
 use weft_domain::{discounted, running};
 use weft_ports::{
     ActivityStore, BillingError, BillingProvider, BillingStore, BillingStoreError, Clock, CloudStore,
-    DeploymentStore, ProjectStore, ServerStore,
+    DeploymentStore, ProjectStore, ServerStore, TellsOfBilling,
 };
 
 use crate::autoscale_reads::PoolRows;
 use crate::billing_stripe::Kept;
+use crate::live_apps::LiveApps;
 
 /// Who a plan's entries in the activity log are from: Stripe said so.
 pub const STRIPE: &str = "stripe";
@@ -147,32 +148,10 @@ where
         Ok(servers.iter().filter(|s| s.standing != Standing::Retired).count() as u64)
     }
 
-    /// The team's apps that are live: each branch, production's or a preview, with a deployment that was built and so is
-    /// served. A project that is deleted has none, and a deployment that was removed is served only as production.
+    /// The team's apps that are live.
     pub(crate) async fn live_apps(&self, team: &TeamId) -> Result<Vec<BranchApp>, PlanError> {
-        self.live_apps_of(&self.projects.list(team).await.map_err(unavailable)?).await
-    }
-
-    /// Those of `projects` that are live, as `live_apps` counts them.
-    pub(crate) async fn live_apps_of(&self, projects: &[Project]) -> Result<Vec<BranchApp>, PlanError> {
-        let mut live = Vec::new();
-        for project in projects {
-            let revisions = self.deployments.revisions(&project.id).await.map_err(unavailable)?;
-            let mut serves = None;
-            if revisions.iter().any(|r| r.removed.is_some()) {
-                let alias = self.deployments.alias(&project.id).await.map_err(unavailable)?;
-                serves = alias.current().cloned();
-            }
-            let live_one = |r: &Revision| r.removed.is_none() || serves.as_ref() == Some(&r.id);
-            let ready = revisions.into_iter().filter(|r| r.status == RevisionStatus::Ready);
-            for built in ready.filter(live_one) {
-                let app = BranchApp { project: built.project, branch: built.branch };
-                if !live.contains(&app) {
-                    live.push(app);
-                }
-            }
-        }
-        Ok(live)
+        let projects = self.projects.list(team).await.map_err(unavailable)?;
+        LiveApps::of(self.deployments, &projects).await?.known()
     }
 
     /// Whether one of the team's apps is live.
@@ -236,6 +215,32 @@ where
         Ok(rows)
     }
 
+    /// A link to Stripe's customer portal for the team, where a person changes the card, reads invoices and
+    /// cancels.
+    pub async fn portal(&self, team: &TeamId) -> Result<String, PlanError> {
+        let billing = self.billing(team).await?;
+        let Some(customer) = billing.customer.filter(|_| billing.subscription.is_some()) else {
+            return Err(PlanError::NoPlan);
+        };
+        Ok(self.stripe.portal(&customer, self.return_url).await?)
+    }
+
+    pub(crate) fn now(&self) -> Timestamp {
+        self.clock.now()
+    }
+}
+
+impl<B, P, S, Cl, Pr, D, A, C> Billing<'_, B, P, S, Cl, Pr, D, A, C>
+where
+    B: TellsOfBilling<A>,
+    P: BillingProvider,
+    S: ServerStore,
+    Cl: CloudStore,
+    Pr: ProjectStore,
+    D: DeploymentStore,
+    A: ActivityStore,
+    C: Clock + ?Sized,
+{
     pub async fn show(&self, team: &TeamId) -> Result<PlanShown, PlanError> {
         let Kept { billing, moved } = self.synced(team).await?;
         let servers = self.connected(team).await?;
@@ -279,20 +284,6 @@ where
             return Ok(Kept { billing, moved: None });
         }
         self.reread(lock, billing).await
-    }
-
-    /// A link to Stripe's customer portal for the team, where a person changes the card, reads invoices and
-    /// cancels.
-    pub async fn portal(&self, team: &TeamId) -> Result<String, PlanError> {
-        let billing = self.billing(team).await?;
-        let Some(customer) = billing.customer.filter(|_| billing.subscription.is_some()) else {
-            return Err(PlanError::NoPlan);
-        };
-        Ok(self.stripe.portal(&customer, self.return_url).await?)
-    }
-
-    pub(crate) fn now(&self) -> Timestamp {
-        self.clock.now()
     }
 }
 

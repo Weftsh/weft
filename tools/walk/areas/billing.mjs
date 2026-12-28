@@ -186,4 +186,27 @@ await step("a friend pays and Stripe's word of the invoice never comes: started 
     await kept.gone();
   }
 }, { timeout: 150_000 });
+await step("a plan that ended is saved as lapsed only once the activity log can say so, and is told once", async () => {
+  const kept = await database("weft_walk_untold");
+  try {
+    stop = await start("billing-untold", { ...BILLS, WEFT_DATABASE_URL: kept.url });
+    const payer = await friendPays("bl-untold");
+    const standing = () => kept.psql("SELECT standing FROM billing WHERE subscription IS NOT NULL");
+    // Asked of the database: the page would read the plan from Stripe itself, and save it.
+    await until("the plan to be on", async () => (await standing()) === "active", { timeout: 20_000 });
+    const lapsed = async () => (await quietly(() => call(payer, "GET", "/v1/activity"))).json().filter(({ what }) => what.startsWith("plan lapsed")).length;
+    await kept.psql("CREATE SEQUENCE walk_unlapsed; CREATE FUNCTION walk_unlapsed() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM nextval('walk_unlapsed'); RAISE 'the walk refuses it'; END $$; CREATE TRIGGER walk_unlapsed BEFORE INSERT ON activity FOR EACH ROW WHEN (NEW.what LIKE 'plan lapsed%') EXECUTE FUNCTION walk_unlapsed()");
+    const { id } = (await quietly(() => ask(`${STRIPE}/_stand-in/subscriptions`))).json().at(-1);
+    await quietly(() => ask(`${STRIPE}/_stand-in/subscriptions/${id}`, { method: "POST", body: "status=canceled", headers: { "content-type": "application/x-www-form-urlencoded" } }));
+    await until("the log to refuse the entry", async () => (await kept.psql("SELECT is_called FROM walk_unlapsed")) === "t", { timeout: 20_000 });
+    equal([await standing(), await lapsed()], ["active", 0], "the plan with nothing said of it, and how often it was said");
+    await kept.psql("DROP TRIGGER walk_unlapsed ON activity");
+    await until("the plan to lapse", async () => (await standing()) === "lapsed", { timeout: 60_000 });
+    equal(await lapsed(), 1, "how often the log says it");
+    write("the entry was refused and the plan stayed on; with the log back, Stripe's event was handled again: lapsed, and told once");
+  } finally {
+    await stop();
+    await kept.gone();
+  }
+}, { timeout: 120_000 });
 done();

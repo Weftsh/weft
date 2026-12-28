@@ -12,9 +12,11 @@ connection just opened as fast as any other?
 ## As it opens
 
 - **What the dashboard's most asked calls run is prepared** (`AHEAD` in `crates/adapters/postgres/src/prepared.rs`), and
-  a promote's and a rollback's two writes (#1425). What is prepared and what is run is one constant. `FRESH` and
-  `FRESH_WRITES`, which count trips, find one that is missing.
-- A call may wait for it: opening takes nine trips more. So only what a visitor waits for goes into `AHEAD`.
+  a promote's and a rollback's two writes (#1425), with the two of the `Idempotency-Key` they come with (#1623). What is
+  prepared and what is run is one constant. `FRESH` and `FRESH_WRITES`, which count trips, find one that is missing.
+- A call may wait for it: opening takes eleven trips more. So only what a visitor waits for goes into `AHEAD`. The
+  key's two are worth theirs: every write from the dashboard has a key, and each cost it a trip more on a new connection,
+  while a call waits for a connection to open only where none is idle.
 - **At start** the connection that migrates is readied after it did. The others wait for that schema, and are opened only
   once that one is there: where the database allows few, they would have them all.
 - **A statement that cannot be prepared** is logged and left to its own call. A locked table is waited for half a second.

@@ -18,6 +18,14 @@ ignores:
   - crates/application/src/names.rs
   # A stand-in for the store in the tests of placing, compiled for them alone.
   - crates/application/src/placing_stale_reads.rs
+utils:
+  # Awaited, or first given a step that only a read not yet awaited has.
+  read-here:
+    any:
+      - inside: { kind: await_expression }
+      - inside:
+          kind: field_expression
+          has: { field: field, regex: ^(map|map_err|map_ok|and_then|or_else|inspect|inspect_err|boxed)$ }
 rule:
   any:
     # The call, and not its `.await`: a read is as often handed on, bound first or mapped, and awaited there.
@@ -31,9 +39,7 @@ rule:
         any:
           # A use case made, which reads nothing by that.
           - pattern: self.moving()
-            not:
-              inside:
-                kind: await_expression
+            not: { matches: read-here }
           # The sum of the database's connections, which is no store's.
           - pattern: $STORES.shares().all()
           - pattern: Shares::default().all()

@@ -9,8 +9,8 @@ use std::time::Duration;
 use weft_domain::billing::quantity;
 use weft_domain::{Standing, TeamBilling, TeamId, Timestamp};
 use weft_ports::{
-    ActivityStore, BillingError, BillingProvider, BillingStore, Clock, CloudStore, DeploymentStore,
-    ProjectStore, ServerStore,
+    ActivityStore, BillingError, BillingProvider, Clock, CloudStore, DeploymentStore, ProjectStore,
+    ServerStore, TellsOfBilling,
 };
 
 use crate::billing::{Billing, PlanError, PlanMoved, unavailable};
@@ -48,7 +48,7 @@ impl Rereads {
 
 impl<B, P, S, Cl, Pr, D, A, C> Billing<'_, B, P, S, Cl, Pr, D, A, C>
 where
-    B: BillingStore,
+    B: TellsOfBilling<A>,
     P: BillingProvider,
     S: ServerStore,
     Cl: CloudStore,

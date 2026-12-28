@@ -6,8 +6,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
+use sqlx::PgExecutor;
 use weft_domain::{Discount, PlanStanding, TeamBilling, TeamId};
-use weft_ports::{BillingOfEach, BillingStore, BillingStoreError, MOST_WAIT_FOR_BILLING};
+use weft_ports::{
+    BillingOfEach, BillingStore, BillingStoreError, MOST_WAIT_FOR_BILLING, TellsOfBilling, Word,
+};
 
 use crate::locks::{Locks, NotHad, PgLock};
 use crate::{PgStores, corrupt, millis, readable, timestamp};
@@ -85,6 +88,38 @@ async fn take(locks: &Locks, team: &TeamId) -> Result<PgBillingLock, BillingStor
     })
 }
 
+/// `BillingStore::save_billing`, by `on`.
+async fn saved(
+    on: impl PgExecutor<'_>,
+    held: &PgBillingLock,
+    b: &TeamBilling,
+) -> Result<(), BillingStoreError> {
+    if held.0 != b.team {
+        return Err(unavailable("another team's billing lock is held"));
+    }
+    sqlx::query(concat!(
+        "INSERT INTO billing (",
+        billing_columns!(),
+        ") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT (team) DO UPDATE SET \
+             customer = $2, subscription = $3, item = $4, standing = $5, quantity = $6, period_end = $7, \
+             ends_at_period_end = $8, checkout = $9, discounts = $10"
+    ))
+    .bind(b.team.as_str())
+    .bind(&b.customer)
+    .bind(&b.subscription)
+    .bind(&b.item)
+    .bind(b.standing.as_str())
+    .bind(i64::try_from(b.quantity).unwrap_or(i64::MAX))
+    .bind(b.period_end.map(millis))
+    .bind(b.ends_at_period_end)
+    .bind(&b.checkout)
+    .bind(serde_json::to_string(&b.discounts).map_err(unavailable)?)
+    .execute(on)
+    .await
+    .map_err(unavailable)?;
+    Ok(())
+}
+
 impl BillingStore for PgStores {
     type BillingLock = PgBillingLock;
 
@@ -138,30 +173,7 @@ impl BillingStore for PgStores {
     }
 
     async fn save_billing(&self, held: &PgBillingLock, b: &TeamBilling) -> Result<(), BillingStoreError> {
-        if held.0 != b.team {
-            return Err(unavailable("another team's billing lock is held"));
-        }
-        sqlx::query(concat!(
-            "INSERT INTO billing (",
-            billing_columns!(),
-            ") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT (team) DO UPDATE SET \
-             customer = $2, subscription = $3, item = $4, standing = $5, quantity = $6, period_end = $7, \
-             ends_at_period_end = $8, checkout = $9, discounts = $10"
-        ))
-        .bind(b.team.as_str())
-        .bind(&b.customer)
-        .bind(&b.subscription)
-        .bind(&b.item)
-        .bind(b.standing.as_str())
-        .bind(i64::try_from(b.quantity).unwrap_or(i64::MAX))
-        .bind(b.period_end.map(millis))
-        .bind(b.ends_at_period_end)
-        .bind(&b.checkout)
-        .bind(serde_json::to_string(&b.discounts).map_err(unavailable)?)
-        .execute(&self.pool)
-        .await
-        .map_err(unavailable)?;
-        Ok(())
+        saved(&self.pool, held, b).await
     }
 
     async fn lock_billing(&self, team: &TeamId) -> Result<PgBillingLock, BillingStoreError> {
@@ -174,5 +186,28 @@ impl BillingStore for PgStores {
 
     async fn unlock_billing(&self, held: PgBillingLock) {
         held.1.give_back().await;
+    }
+}
+
+/// In one transaction (`specs/tla/StepTold.tla`): a write that fails, or a control plane that stops, leaves neither the
+/// billing nor the word.
+impl TellsOfBilling<PgStores> for PgStores {
+    async fn save_billing_telling(
+        &self,
+        _: &PgStores,
+        held: &PgBillingLock,
+        b: &TeamBilling,
+        word: &Word,
+    ) -> Result<(), BillingStoreError> {
+        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        let told = match saved(&mut *tx, held, b).await {
+            Ok(()) => crate::tells::say(&mut tx, word).await.map_err(unavailable),
+            refused => refused,
+        };
+        match told {
+            Ok(()) => tx.commit().await.map_err(unavailable),
+            // Asked for, not left to the drop: the team's row is locked until it is done.
+            Err(why) => tx.rollback().await.map_err(unavailable).and(Err(why)),
+        }
     }
 }

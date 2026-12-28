@@ -8,12 +8,12 @@ use weft_adapter_postgres::PgStores;
 use weft_application::Autoscaling;
 use weft_ports::AppKeyStore;
 use weft_ports::{
-    ActivityStore, AlertStore, AllowanceStore, AppStateStore, BackgroundJobStore, BillingStore, BucketPasses,
-    BypassStore, ChallengeStore, Clock, DeletedBranches, DeploymentStore, DiskWriteStore, EdgeStore,
-    EnvStore, HygieneStore, IdempotencyStore, Ids, InstallKeyStore, InvitationStore, JobQueue,
-    KeyedRevisions, KeyedServers, LogStore, MarketplaceStore, MetricStore, MoveStore, NetworkStore,
-    ProjectStore, PublishedNameStore, ReferralStore, SealedValues, Sealer, ServerStore, ShareLinkStore,
-    SpreadStore, SshInstallStore, StorageStore, StripeEventStore, TellsOfClouds, TellsOfDomains,
+    ActivityStore, AlertStore, AllowanceStore, AppStateStore, BackgroundJobStore, BucketPasses, BypassStore,
+    ChallengeStore, Clock, DeletedBranches, DeploymentStore, DiskWriteStore, EdgeStore, EnvStore,
+    HygieneStore, IdempotencyStore, Ids, InstallKeyStore, InvitationStore, JobQueue, KeyedRevisions,
+    KeyedServers, LogStore, MarketplaceStore, MetricStore, MoveStore, NetworkStore, ProjectStore,
+    PublishedNameStore, ReferralStore, SealedValues, Sealer, ServerStore, ShareLinkStore, SpreadStore,
+    SshInstallStore, StorageStore, StripeEventStore, TellsOfBilling, TellsOfClouds, TellsOfDomains,
     TellsOfEdges, TellsOfMoves, TellsOfRollout, TellsOfServers, TellsOfSpreads, TellsOfTakedowns,
     TellsOfUptime, UploadStore, WebhookStore,
 };
@@ -73,7 +73,7 @@ pub trait Stores:
     /// What each server's apps wrote to its disk (decision 0082).
     type DiskWrites: DiskWriteStore + 'static;
     /// Each team's hosted plan with its billing lock, and Stripe's events until they are handled (decision 0087).
-    type Billing: BillingStore + StripeEventStore + 'static;
+    type Billing: TellsOfBilling<Self::Activity> + StripeEventStore + 'static;
     /// Each team's daily allowance of projects and servers (decision 0088).
     type Allowances: AllowanceStore + 'static;
     /// Reports of abuse and the projects taken down (decision 0089).

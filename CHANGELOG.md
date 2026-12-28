@@ -5,6 +5,62 @@ its own section, and no other change writes here: [decision 0110](docs/decisions
 
 ## Unreleased
 
+## 0.1.29 (2026-12-28)
+
+### Servers
+
+- **A frozen app wakes in the time its own start takes**, whatever another app's deploy or wake on the same server is
+  waiting for (#1622).
+- `weft activity` always says what Weft did with your servers, and why, also when something went wrong as Weft wrote it
+  down: an app started elsewhere because its server failed, with the DNS records to change (#1621, #1702), a move that
+  ended or was called off (#1673), visitors led to a server that still lacks a certificate (#1576), a drain that
+  started or stopped (#1582), and an edge address that moved, was given back, or went with edge mode (#1636, #1669).
+- An edge address left over in your cloud account is given back also when `--leave-servers` stopped halfway, whether you
+  then connect another account or the same one again. Before, Weft told you to delete it by hand (#1687, #1704).
+- A server's reports on its apps count as a sign of it, so a busy server shows as offline less often while it still
+  works (#1590).
+
+### Apps
+
+- A request that comes while your app starts on a server is answered by a deploy that goes live meanwhile. Before, it
+  could wait 30 seconds and get a 503 (#1657).
+- A deploy begins to build sooner where the control plane's database is far away, and as soon for a team of many
+  projects as for one of few. The first deploys after Weft was updated are taken on as quickly as later ones
+  (#1585, #1602, #1675).
+- A promote or a rollback reaches its server in about a second again, also right after another one while many servers
+  ask Weft for work (#1685).
+- One deploy whose record cannot be read, as while Weft is being updated, no longer holds up the other projects' deploys
+  on its server (#1643).
+- `weft activity` always tells a team that one of its domains moved to another team that proved it its own (#1592).
+
+### Dashboard
+
+- **Editing a variable asks first when it would remove its value from production or from previews**, so a value is no
+  longer lost by unticking a box (#1653).
+- The dashboard stays quick while many servers report on their apps: a page no longer waits behind them for the database
+  (#1590).
+
+### Webhooks
+
+- A webhook says when an event was left out because 1,000 deliveries waited for it already, on the Webhooks tab and in
+  `weft webhooks`, and `weft webhooks deliveries` says why each one failed (#1691).
+- A webhook is sent `deploy.started` as soon as a build server begins a deploy, also when the build then fails there
+  (#1690).
+
+### weft.sh
+
+- When one of weft.sh's tools does not start in your browser, we now hear of the error, so we can fix it (#1638).
+
+### Weft's own checks
+
+- Weft's own scripts are held to what the Python of a Mac reads, on every change. Nothing you use is different (#1571).
+
+### Made ready, not to be used yet
+
+- For when an app's memory can be set: an app that needs more than its server has left moves to one of your servers with
+  room and answers all along, a deploy that waits says whether its app moves or why it stays, and Weft adds no server
+  for an app that none it could add would hold (#1657, #1659, #1689).
+
 ## 0.1.28 (2026-12-28)
 
 ### Servers

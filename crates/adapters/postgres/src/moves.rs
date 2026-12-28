@@ -147,7 +147,8 @@ async fn switch_placement(tx: &mut Tx, moving: &Move, now: Timestamp) -> Result<
 /// Whether `app` may fail over to `to` by `cutoff`, read under the pool's lock: still placed, with the memory it names,
 /// on a server that is not retired and whose agent is quiet, `to` active on that server's team, calling, and with room
 /// for `memory_mb` beside its placements and the moves booked onto it, and no move of the app holding
-/// room: one that has switched it onto the failed server ends with the failover (`end_caught`).
+/// room: one that has switched it onto the failed server ends with the failover (`end_caught`), as does one that
+/// nobody can read (`end_unread`, before this).
 async fn may_fail_over(
     tx: &mut Tx,
     app: &Placement,
@@ -178,6 +179,45 @@ async fn may_fail_over(
         .bind(megabytes(memory_mb)),
     )
     .await
+}
+
+/// Ends, as cancelled with `why`, what `end_caught` would and any move of `app` holding room, of those that `read`
+/// refuses, in the failover's transaction. Nobody can call such a move off first or bring a word for it, since every
+/// list leaves it out (`readable`): counted as the others are, it would hold its app on the failed server for good.
+async fn end_unread(tx: &mut Tx, app: &Placement, now: Timestamp, why: &str) -> Result<(), ServerStoreError> {
+    let rows: Vec<MoveRow> = sqlx::query_as(concat!(
+        "SELECT ",
+        move_columns!(),
+        " FROM moves WHERE project = $1 AND environment = $2 AND (",
+        holds_room!(),
+        " OR to_server = $3 AND ",
+        ended_by_failure!(),
+        ")"
+    ))
+    .bind(app.project.as_str())
+    .bind(app.environment.as_str())
+    .bind(app.server.as_str())
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(unavailable)?;
+    let unread: Vec<String> = rows
+        .into_iter()
+        .map(|row| (row.0.clone(), read(row)))
+        .filter(|(_, r)| r.is_err())
+        .map(|(id, _)| id)
+        .collect();
+    if unread.is_empty() {
+        return Ok(());
+    }
+    // The pool's lock is held, so each stands in the phase it was just read in.
+    sqlx::query("UPDATE moves SET phase = 'cancelled', changed_at = $2, why = $3 WHERE id = ANY($1)")
+        .bind(&unread)
+        .bind(millis(now))
+        .bind(without_nul(why))
+        .execute(&mut **tx)
+        .await
+        .map_err(unavailable)?;
+    Ok(())
 }
 
 /// Ends, as cancelled with `why`, any move that had switched `app` onto the server it is failing over from, in the

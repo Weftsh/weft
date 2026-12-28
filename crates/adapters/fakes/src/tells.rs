@@ -3,7 +3,7 @@
 
 use std::sync::atomic::Ordering;
 
-use weft_domain::{Activity, ServerId, Standing, Timestamp};
+use weft_domain::{Activity, Held, ServerId, ServerLabel, ServerRecord, Standing, TeamId, Timestamp};
 use weft_ports::{EndOf, Mail, ServerStoreError, TellsOfServers, Word};
 
 use crate::activity::{Log, Outboxed};
@@ -78,6 +78,54 @@ impl MemoryActivity {
     }
 }
 
+impl MemoryServers {
+    /// `ServerStore::bury`, with the word that tells of it, if any: both or neither.
+    pub(crate) fn buries(
+        &self,
+        server: &ServerId,
+        team: &TeamId,
+        now: Timestamp,
+        told: Option<(&MemoryActivity, &Word)>,
+    ) -> Result<bool, ServerStoreError> {
+        let mut servers = lock(&self.0);
+        if servers.contains_key(server) {
+            return Ok(false);
+        }
+        // Its agent never called: it was last seen at the epoch, so it reads as offline.
+        let tombstone = ServerRecord {
+            id: server.clone(),
+            team: team.clone(),
+            agent_version: String::new(),
+            first_seen: now,
+            last_seen: Timestamp::from_millis(0),
+            memory_mb: None,
+            cpus: None,
+            arch: None,
+            address: None,
+            standing: Standing::Retired,
+            labels: ServerLabel::every(),
+            updates_itself: false,
+            router_down: false,
+            edge_ready: false,
+            edge_address: None,
+            builds_ahead: false,
+            plain_processes: false,
+            takes_spreads: false,
+            takes_memory: false,
+            router_key: None,
+            held: Held::default(),
+            offline_since: None,
+            bucket_away: None,
+            router_version: None,
+        };
+        if let Some((activity, word)) = told {
+            activity.say(word).map_err(ServerStoreError::Unavailable)?;
+        }
+        servers.insert(server.clone(), tombstone);
+        Ok(true)
+    }
+}
+
 impl TellsOfServers<MemoryActivity> for MemoryServers {
     async fn went_offline(
         &self,
@@ -142,6 +190,17 @@ impl TellsOfServers<MemoryActivity> for MemoryServers {
         word: &Word,
     ) -> Result<bool, ServerStoreError> {
         self.stands(server, from, to, autoscaler, Some((activity, word)))
+    }
+
+    async fn bury_telling(
+        &self,
+        activity: &MemoryActivity,
+        server: &ServerId,
+        team: &TeamId,
+        now: Timestamp,
+        word: &Word,
+    ) -> Result<bool, ServerStoreError> {
+        self.buries(server, team, now, Some((activity, word)))
     }
 }
 

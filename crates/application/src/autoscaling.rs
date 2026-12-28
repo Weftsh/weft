@@ -168,7 +168,7 @@ where
         let PoolRows { accounts, made, records, recent, .. } = &mut rows;
         let mut looked = self.upkeep(accounts, &provider_for, made, records, recent).await?;
         let scaled = |accounts: &[CloudAccount]| {
-            let account = accounts.iter().find(|a| a.scaling != ScalingMode::Off)?;
+            let account = crate::new_server::scaled(accounts)?;
             Some((account.clone(), provider_for(account.kind)?))
         };
         if !looked.changed() && scaled(&rows.accounts).is_some() {

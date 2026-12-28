@@ -2,9 +2,9 @@
 //! (`specs/tla/ServerLifecycle.tla`, decision 0038), whichever account the autoscaler scales and however each is scaled:
 //! a reservation whose provider's answer was lost is found or freed, by listing the provider; a server retired earlier
 //! that still stands is destroyed; and a server whose agent never called in by its boot deadline is given up on where
-//! scaling is on (a tombstone, `ServerStore::bury`, so that the next look destroys it), and is said to be billed where
-//! only a person removes servers. What one account's provider refuses keeps nothing else waiting: it is said once, and
-//! mailed where only a person can put it right, as the machine is billed until then.
+//! scaling is on (a tombstone and its entry in one step, `TellsOfServers::bury_telling`, so that the next look destroys
+//! it), and is said to be billed where only a person removes servers. What one account's provider refuses keeps nothing
+//! else waiting: it is said once, and mailed where only a person can put it right, as the machine is billed until then.
 
 use weft_domain::{Activity, CloudAccount, CloudKind, CloudServer, ScalingMode, ServerId, ServerPhase};
 use weft_domain::{ServerRecord, lost, phase_of};
@@ -13,7 +13,7 @@ use weft_ports::{
     ServerStore, TellsOfClouds, TellsOfMoves, TellsOfServers,
 };
 
-use crate::autoscaling::{AutoscaleError, Autoscaling};
+use crate::autoscaling::{AUTOSCALER, AutoscaleError, Autoscaling};
 use crate::clouds::CloudError;
 
 /// What one look at a team's servers came to.
@@ -138,13 +138,11 @@ where
         let never = format!("its agent never called in within {minutes} minutes of its creation");
         let what = match scaling {
             ScalingMode::On => {
-                if !self.servers.bury(id, self.team, self.clock.now()).await? {
-                    return Ok(None);
-                }
-                let what = format!("gave up on {id}");
-                return Ok(Some(
-                    self.enter(what, format!("{never}; it will be destroyed"), true, false).await?,
-                ));
+                let why = format!("{never}; it will be destroyed");
+                let word = self.moving().word(AUTOSCALER, format!("gave up on {id}"), why);
+                let (activity, team, now) = (self.activity, self.team, word.entry.at);
+                let buried = self.servers.bury_telling(activity, id, team, now, &word).await?;
+                return Ok(buried.then_some(word.entry));
             }
             ScalingMode::DryRun => format!("would give up on {id} and destroy it in {kind}"),
             ScalingMode::Off => format!("{id} never called in, and stands in {kind} still"),

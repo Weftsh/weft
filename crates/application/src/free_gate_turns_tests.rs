@@ -203,6 +203,19 @@ fn a_deploy_held_back_waits_while_the_teams_plan_is_being_written() {
     assert_eq!(team.status(&blog, &second), wants_a_card());
 }
 
+/// Nor is what a build server is to build ahead of it given up meanwhile.
+#[test]
+fn a_deploy_held_back_keeps_its_prebuild_while_the_teams_plan_is_being_written() {
+    let team = Team::new();
+    let (shop, blog) = (team.world.project("prj_1", "shop"), team.world.project("prj_2", "blog"));
+    team.deploys(&shop, "main");
+    let deploy = block_on(team.builds().deploy(&blog, "main", None)).unwrap().1;
+    team.reports(&team.taken(), BuildEnd::Ready);
+    let ahead = block_on(team.builds().queue_ahead(&deploy)).unwrap().0;
+    assert_eq!(team.crowded(|| team.asks("srv_a")), Claim::default());
+    assert_eq!(team.state(&ahead), JobState::Queued);
+}
+
 /// More of a team's deploys end at once than may wait: the server is told to report again, and the job is still its to
 /// report, so a build that was made is not lost.
 #[test]

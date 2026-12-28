@@ -324,7 +324,7 @@ async fn serve<S: Stores>(
         }
     }
     let mut name_server = publish_names(&state, config, env, &mut loops).await?;
-    let claims = state.clone();
+    let (claims, changes) = (state.clone(), state.changes.clone());
     let (stopped, how) = tokio::sync::oneshot::channel();
     let stopping = async move {
         let ended = tokio::select! {
@@ -342,6 +342,8 @@ async fn serve<S: Stores>(
         drop(stopped.send((ended, name_server)));
     };
     weft_control_plane::serving::serve(listener, router(state), stopping).await;
+    // Beside the last answers, the other control planes are told of what they changed: this process ends only after that.
+    changes.all_told().await;
     if let Ok((Some(ended), _)) = how.await {
         // What runs the control plane starts it again once it ends: one that served on without the loop never was.
         anyhow::bail!("{ended}, so the control plane stops, to be started again");

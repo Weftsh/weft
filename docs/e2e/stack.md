@@ -55,7 +55,16 @@ tools/e2e/server.sh stop b                     # its agent, router and apps, and
 
 The last lines of `up.sh` say how to sign in to the dashboard (`$W members add octocat`, and reload the page), how to ask the database
 (`psql postgres://weft@127.0.0.1:13432/postgres`), and how to get a second team: start it with `WEFT_OPEN_SIGN_UP=1`
-(before `tools/e2e/up.sh`, or `tools/factory/stack.sh up --keep-data`), then `unset WEFT_TOKEN; $W login` as another login.
+(before `tools/e2e/up.sh`, or `tools/factory/stack.sh up --keep-data`), then sign another login in.
+
+`tools/e2e/login.mjs` signs anyone in with the stack's own `weft login` and no browser. It prints the folder their token is
+in, and ends with 1 and the CLI's words when they may not sign in:
+
+```sh
+$W members add mona                          # or a login nobody added, with WEFT_OPEN_SIGN_UP=1: on a team of their own
+mona=$(node tools/e2e/login.mjs mona)
+env -u WEFT_TOKEN WEFT_CONFIG_DIR=$mona $W whoami    # the operator's token, set by env.sh, would win over the folder
+```
 
 A call to the agent API as a server makes it is signed, which curl cannot do (decision 0181). `tools/e2e/as-server.mjs` can,
 as a server whose agent has not called yet; one folder is one server, as its key pair is kept there:

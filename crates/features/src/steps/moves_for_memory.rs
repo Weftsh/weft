@@ -12,10 +12,13 @@ use crate::world::{TOKEN, Weft};
 
 /// Played, so that it stays as it is said to be: a real agent here always takes an app's memory, and stages at once.
 #[given(
-    regex = r"^(srv_\d+) with (\d+) MB calls in, its agent (one that takes|from before) an app's memory$"
+    regex = r"^(srv_\d+|the server Weft made) with (\d+) MB calls in, its agent (one that takes|from before) an app's memory$"
 )]
-#[when(regex = r"^(srv_\d+) with (\d+) MB calls in, its agent (one that takes|from before) an app's memory$")]
+#[when(
+    regex = r"^(srv_\d+|the server Weft made) with (\d+) MB calls in, its agent (one that takes|from before) an app's memory$"
+)]
 async fn calls_in(world: &mut Weft, id: String, memory_mb: u64, agent: String) {
+    let id = super::moves::named(world, &id);
     if !world.other_servers.iter().any(|(server, _)| *server == id) {
         world.other_servers.push((id.clone(), memory_mb));
     }

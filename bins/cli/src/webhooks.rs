@@ -172,9 +172,8 @@ fn line(view: &WebhookView, now_ms: u64) -> String {
     let Some(at) = view.left_out_at else { return said };
     format!(
         "{said}\n  An event was left out {}: 1,000 deliveries waited for this webhook already. \
-         See why with `weft webhooks deliveries {}`",
-        crate::agents::ago(now_ms.saturating_sub(at) / 1000),
-        view.id
+         Check that your receiver did not miss it.",
+        crate::agents::ago(now_ms.saturating_sub(at) / 1000)
     )
 }
 
@@ -267,13 +266,13 @@ mod tests {
     }
 
     #[test]
-    fn a_webhook_that_left_an_event_out_says_when_and_where_to_see_why() {
+    fn a_webhook_that_left_an_event_out_says_when_and_what_to_check() {
         let hour = 3_600_000;
         let full = WebhookView { left_out_at: Some(hour), ..view() };
         let alone = "whook_1  https://hooks.example.com/weft  deploy.succeeded  on";
         let told = format!(
             "{alone}\n  An event was left out 3h ago: 1,000 deliveries waited for this webhook already. \
-             See why with `weft webhooks deliveries whook_1`"
+             Check that your receiver did not miss it."
         );
         for done in [WebhooksDone::Shown(full.clone()), WebhooksDone::Updated(full.clone())] {
             assert_eq!(text(&done, 4 * hour), told);

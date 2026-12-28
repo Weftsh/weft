@@ -64,6 +64,8 @@ use crate::ServerStoreError;
 ///   `Fail` as it refuses `Book`. Spreads (decision 0178): `to`'s room counts what is spread on it as well; a serving
 ///   spread of the app on `to` becomes its home, ended in the same step, its memory counted as free; and a spread of
 ///   the app on `to` that starts or leaves refuses it, as it runs no revision that serves, or its names are going.
+///   A move of the app in flight that the store cannot read, as a later release may leave behind, refuses nothing: no
+///   list names it, so nobody can call it off first. It ends in the same step, recording `why`, whichever phase it is in.
 /// - A server that a move in flight leaves or takes is never retired (`ServerStore::retire`).
 pub trait MoveStore: Send + Sync {
     fn book(&self, booking: Move) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;

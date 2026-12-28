@@ -9,6 +9,9 @@ use weft_ports::{ActivityStore, AlertStore, EndOf, Mail, ServerStore, TellsOfSer
 
 use super::server_store::{ours, server};
 
+#[path = "tells_of_servers_buried.rs"]
+mod buried;
+pub use buried::*;
 #[path = "tells_of_servers_stand.rs"]
 mod stand;
 pub use stand::*;
@@ -290,6 +293,10 @@ macro_rules! __tells_of_servers_cases {
             a_server_that_starts_or_stops_draining_has_its_entry_right_after_it,
             a_server_that_may_not_stand_so_tells_nobody,
             of_two_callers_at_once_one_alone_has_the_server_drain_and_tells,
-            a_server_stands_as_it_did_when_the_word_cannot_be_written);
+            a_server_stands_as_it_did_when_the_word_cannot_be_written,
+            a_server_given_up_on_has_its_entry_right_after_it,
+            a_server_that_has_a_record_is_not_given_up_on_and_tells_nobody,
+            of_two_callers_at_once_one_alone_gives_up_on_the_server_and_tells,
+            a_server_has_no_record_when_the_word_cannot_be_written);
     };
 }

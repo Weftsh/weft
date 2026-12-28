@@ -208,7 +208,7 @@ function Row({
           {hook.left_out_at === undefined ? null : (
             <p className="mt-1 max-w-lg text-xs">
               An event was left out <span title={at(hook.left_out_at)}>{ago(hook.left_out_at)}</span>: 1,000 deliveries
-              waited for this webhook already. Deliveries says why.
+              waited for this webhook already. Check that your receiver did not miss it.
             </p>
           )}
         </div>

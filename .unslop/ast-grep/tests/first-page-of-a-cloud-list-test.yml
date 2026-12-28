@@ -3,9 +3,66 @@ valid:
   # Every page of it.
   - |
     fn sizes(api: &Api, token: &str) -> Result<Vec<Size>, ProviderError> { api.list(token, "/v2/sizes", "sizes") }
-  # One thing by its id, on no page.
+  # One answer, on no page: the rule names its path.
   - |
     fn get(api: &Api, token: &str) -> Result<Answer, ProviderError> { api.call("GET", token, "/v1/pricing", None) }
+  # One thing by its id.
+  - |
+    fn get(api: &Api, token: &str, server: u64) -> Result<Answer, ProviderError> { api.call("GET", token, &format!("/v1/servers/{server}"), None) }
+  - |
+    fn get(api: &Api, token: &str, id: &str) -> Result<Answer, ProviderError> { api.call("GET", token, &format!("/v1/servers/{}", number(id, "server")?), None) }
+  # The same as xtask's look inside macros writes it.
+  - |
+    fn get(api: &Api, token: &str, id: &str) -> Result<Answer, ProviderError> { api.call("GET", token, &format ("/v1/servers/{}", number(id, "server")?), None) }
+  # What is made or removed is no list.
+  - |
+    fn make(api: &Api, token: &str, body: &Value) -> Result<Answer, ProviderError> { api.call("POST", token, "/v1/servers", Some(body)) }
+  - |
+    fn assign(api: &Api, token: &str, path: &str, body: &Value) -> Result<Answer, ProviderError> { api.call("POST", token, &path, Some(body)) }
+  - |
+    fn delete(api: &Api, token: &str, path: &str) -> Result<Answer, ProviderError> { api.call("DELETE", token, &path, None) }
+  # A comment is no argument, wherever it stands.
+  - |
+    fn get(api: &Api, token: &str, server: u64) -> Result<Answer, ProviderError> {
+        api.call(
+            "GET",
+            token,
+            // by its id
+            &format!("/v1/servers/{server}"),
+            None,
+        )
+    }
+  - |
+    fn get(api: &Api, token: &str, server: u64) -> Result<Answer, ProviderError> {
+        api.call(
+            "GET", // one thing
+            token,
+            &format!("/v1/servers/{server}"),
+            None,
+        )
+    }
+  - |
+    fn get(api: &Api, token: &str, server: u64) -> Result<Answer, ProviderError> {
+        api.call("GET", token, &format!(
+            // by its id
+            "/v1/servers/{server}"
+        ), None)
+    }
+  - |
+    fn get(api: &Api, token: &str) -> Result<Answer, ProviderError> { api.call("GET", token, /* on no page */ "/v1/pricing", None) }
+  - |
+    fn delete(api: &Api, token: &str, path: &str) -> Result<Answer, ProviderError> {
+        api.call(
+            // gone for good
+            "DELETE",
+            token,
+            &path,
+            None,
+        )
+    }
+  # `ureq`'s own `call`.
+  - |
+    fn send(&self, url: &str) -> Result<Response<Body>, ureq::Error> { self.http.get(&url).call() }
 invalid:
   # Hetzner's servers, as they were read: the first fifty.
   - |
@@ -13,3 +70,38 @@ invalid:
   # DigitalOcean's sizes.
   - |
     fn sizes(api: &Api, token: &str) -> Result<Answer, ProviderError> { api.call("GET", token, "/v2/sizes?per_page=200", None) }
+  # With no page size: the provider's own page is smaller still.
+  - |
+    fn sizes(api: &Api, token: &str) -> Result<Answer, ProviderError> { api.call("GET", token, "/v2/sizes", None) }
+  - |
+    fn servers(api: &Api, token: &str, tag: &str) -> Result<Answer, ProviderError> { api.call("GET", token, &format!("/v1/servers?label_selector={tag}"), None) }
+  # A comment before it hides no list.
+  - |
+    fn sizes(api: &Api, token: &str) -> Result<Answer, ProviderError> {
+        api.call(
+            "GET",
+            token,
+            // every size
+            "/v2/sizes",
+            None,
+        )
+    }
+  # A list under one thing.
+  - |
+    fn actions(api: &Api, token: &str, server: u64) -> Result<Answer, ProviderError> { api.call("GET", token, &format!("/v1/servers/{server}/actions"), None) }
+  - |
+    fn actions(api: &Api, token: &str, id: &str) -> Result<Answer, ProviderError> { api.call("GET", token, &format ("/v1/servers/{}/actions", number(id, "server")?), None) }
+  # A list by its name, which is no id.
+  - |
+    fn all(api: &Api, token: &str, kind: &str) -> Result<Answer, ProviderError> { api.call("GET", token, &format!("/v2/{kind}"), None) }
+  # What the rule cannot see: the path, then the method.
+  - |
+    fn servers(api: &Api, token: &str) -> Result<Answer, ProviderError> {
+        let path = format!("/v1/servers");
+        api.call("GET", token, &path, None)
+    }
+  - |
+    fn sizes(&self, method: &str, token: &str) -> Result<Answer, ProviderError> { self.call(method, token, "/v2/sizes", None) }
+  # The same call written the other way.
+  - |
+    fn sizes(api: &Api, token: &str) -> Result<Answer, ProviderError> { Api::call(api, "GET", token, "/v2/sizes", None) }
