@@ -67,7 +67,7 @@ impl Apps {
     /// One turn of the loop, as the control plane takes it.
     fn turn(&self) -> bool {
         let unrouted =
-            Unrouted { deployments: &self.world.deployments, abuse: &self.abuse, bucket: self.world.bucket };
+            Unrouted { deployments: &self.world.deployments, abuse: &self.abuse, bucket: &self.world.bucket };
         let carried = block_on(self.world.moving().carry_unrouted(unrouted)).unwrap();
         self.world.step() || carried
     }
@@ -186,7 +186,8 @@ fn an_app_taken_down_after_the_switch_ends_its_move_and_frees_both_servers() {
     apps.world.report("srv_1", &docs.id, MoveStep::Stopped);
     assert!(apps.busy("srv_1") && apps.busy(&to));
     apps.take_down("docs");
-    let unrouted = Unrouted { deployments: &apps.world.deployments, abuse: &apps.abuse, bucket: Some(false) };
+    let unrouted =
+        Unrouted { deployments: &apps.world.deployments, abuse: &apps.abuse, bucket: &InBucket::NoBucket };
     assert!(block_on(apps.world.moving().carry_unrouted(unrouted)).unwrap());
     assert_eq!((apps.world.phase(&docs.id), apps.world.where_is("docs")), (MovePhase::Done, to.clone()));
     assert!(!apps.busy("srv_1") && !apps.busy(&to));
@@ -194,15 +195,15 @@ fn an_app_taken_down_after_the_switch_ends_its_move_and_frees_both_servers() {
 
 /// Put back, a folder's deployment has nothing to be built from but what srv_1 has.
 #[test]
-fn an_app_taken_down_whose_only_build_is_on_its_server_stays_there_unless_a_bucket_keeps_it() {
-    for bucket in [false, true] {
+fn an_app_taken_down_whose_only_build_is_on_its_server_stays_there_unless_a_bucket_holds_it() {
+    for bucket in [InBucket::NoBucket, InBucket::NotYet, InBucket::Held] {
         let mut apps = live();
-        apps.world.bucket = Some(bucket);
+        apps.world.bucket = bucket;
         let docs = apps.world.drain("srv_1").unwrap().moving.unwrap();
         apps.deployed("docs", None, Some(BuildEnd::Ready));
         apps.take_down("docs");
         assert!(apps.turn());
-        if bucket {
+        if bucket == InBucket::Held {
             assert_eq!(apps.world.where_is("docs"), docs.to.to_string());
             continue;
         }
@@ -222,17 +223,17 @@ fn an_app_taken_down_whose_only_build_is_on_its_server_stays_there_unless_a_buck
 
 /// Cancelled, its move would stop the drain, and say that srv_1 alone has a build the bucket may keep.
 #[test]
-fn an_app_taken_down_waits_while_the_bucket_connection_cannot_be_read() {
+fn an_app_taken_down_waits_while_the_bucket_cannot_be_asked() {
     let mut apps = live();
     let docs = apps.world.drain("srv_1").unwrap().moving.unwrap();
     apps.deployed("docs", None, Some(BuildEnd::Ready));
     apps.take_down("docs");
     let said = apps.world.log();
-    apps.world.bucket = None;
+    apps.world.bucket = InBucket::Unknown;
     assert!(!apps.turn());
     assert_eq!((apps.world.phase(&docs.id), apps.world.standing("srv_1")), (docs.phase, Standing::Draining));
     assert_eq!(apps.world.log(), said);
-    apps.world.bucket = Some(true);
+    apps.world.bucket = InBucket::Held;
     assert!(apps.turn());
     assert_eq!(apps.world.where_is("docs"), docs.to.to_string());
 }
@@ -297,7 +298,7 @@ fn a_move_taken_through_or_never_started_goes_on_only_once_the_log_can_say_so() 
     assert_eq!(world.phase(&docs.id), MovePhase::Started);
     apps.take_down("docs");
     let told = told_by_the_next_turn(world, &docs.id, || {
-        let bucket = Some(false);
+        let bucket = &InBucket::NoBucket;
         let unrouted = Unrouted { deployments: &world.deployments, abuse: &apps.abuse, bucket };
         block_on(world.moving().carry_unrouted(unrouted))
     });

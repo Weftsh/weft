@@ -10,8 +10,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use weft_domain::{
-    EnvTarget, Move, MoveEvent, ProjectId, Revision, RevisionStatus, START_DEADLINE, only_build_here,
-    routed_as,
+    EnvTarget, Move, MoveEvent, ProjectId, Revision, RevisionStatus, START_DEADLINE, routed_as,
 };
 use weft_ports::{
     AbuseStore, AbuseStoreError, ActivityStore, Clock, DeploymentStore, DeploymentStoreError, DomainStore,
@@ -19,14 +18,14 @@ use weft_ports::{
 };
 
 use crate::moving::{MoveError, Moving, moved};
+use crate::only_builds::{InBucket, KeptBuilds, all_held};
 
 /// What says whether anything of an app is routed, and whether its builds are kept anywhere but where they were made.
 #[derive(Debug)]
 pub struct Unrouted<'a, R: ?Sized, B: ?Sized> {
     pub deployments: &'a R,
     pub abuse: &'a B,
-    /// Whether the team has a bucket, which keeps its builds; `None` when that could not be read.
-    pub bucket: Option<bool>,
+    pub bucket: &'a dyn KeptBuilds,
 }
 
 /// Those of `moves`, whichever teams they are of, whose app nothing routes or is taken down, as of one look at them all:
@@ -82,7 +81,7 @@ where
 {
     /// Takes each of the team's moves of an app nothing routes to its end, and says whether it moved any. One whose
     /// build is under way waits for it: a deploy that works is routed, and the agents take it from there. One taken
-    /// down whose only build is on the server it leaves (it came from a folder, and the team has no bucket) stays, as
+    /// down whose only build is on the server it leaves (it came from a folder, and no bucket holds the build) stays, as
     /// it would if it were routed: put back, it would have nothing to run. Where that cannot be told now, its move waits.
     /// One look finds them (`unrouted_of`), and each is decided on what is read of it at its own turn.
     pub async fn carry_unrouted<R, B>(&self, apps: Unrouted<'_, R, B>) -> Result<bool, MoveError>
@@ -101,17 +100,20 @@ where
             if !(down || routed.is_empty()) || building(&revisions, moving.environment) {
                 continue;
             }
-            let only_here =
-                if moving.phase.holds_room() { only_build_here(apps.bucket, &routed) } else { Some(false) };
-            changed |= match only_here {
-                Some(true) => {
+            let elsewhere = if moving.phase.holds_room() {
+                all_held(apps.bucket, &moving.project, &routed).await
+            } else {
+                InBucket::Held
+            };
+            changed |= match elsewhere {
+                InBucket::NoBucket | InBucket::NotYet => {
                     let from = &moving.from;
                     let why =
                         format!("it is taken down, and only {from} has the build of the folder it came from");
                     self.cancel(moving, &why).await?
                 }
-                Some(false) => self.carry(moving, down).await?,
-                None => false,
+                InBucket::Held => self.carry(moving, down).await?,
+                InBucket::Unknown => false,
             };
         }
         Ok(changed)

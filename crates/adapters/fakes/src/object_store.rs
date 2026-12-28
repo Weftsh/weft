@@ -68,6 +68,11 @@ impl MemoryStore {
         lock(&self.silent).insert(Denied::Delete);
     }
 
+    /// From now on, never answer a read of an object whole, in the same way.
+    pub fn never_answers_a_get(&self) {
+        lock(&self.silent).insert(Denied::Get);
+    }
+
     /// From now on, hold on to the object `key` alone, saying so or not.
     pub fn holds_on_to(&self, key: &ObjectKey, how: HeldOnTo) {
         lock(&self.held_on_to).insert(key.clone(), how);
@@ -96,6 +101,9 @@ impl ObjectStore for MemoryStore {
 
     async fn get_at_most(&self, key: &ObjectKey, most: u64) -> Result<Option<Vec<u8>>, StoreError> {
         self.check(StoreOperation::Get)?;
+        if lock(&self.silent).contains(&Denied::Get) {
+            std::future::pending::<()>().await;
+        }
         let found = lock(&self.objects).get(key).cloned();
         match found {
             Some(bytes) if bytes.len() as u64 > most => Err(StoreError::Unavailable {

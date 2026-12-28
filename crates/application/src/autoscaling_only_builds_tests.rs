@@ -16,10 +16,20 @@ const UNREAD: Option<bool> = None;
 
 const COMMIT: Option<&str> = Some("c0ffee");
 
+/// What `bucket` answers of every build, where it holds each it was sent.
+fn held_where(bucket: Option<bool>) -> InBucket {
+    match bucket {
+        Some(true) => InBucket::Held,
+        Some(false) => InBucket::NoBucket,
+        None => InBucket::Unknown,
+    }
+}
+
 impl World {
     /// One look, `bucket` saying whether the team has one: what it wrote.
     fn looks(&self, bucket: Option<bool>) -> Option<String> {
-        let autoscaling = Autoscaling { bucket, ..self.autoscaling() };
+        let kept = held_where(bucket);
+        let autoscaling = Autoscaling { bucket, kept: &kept, ..self.autoscaling() };
         let mut looked = block_on(autoscaling.tick(|_| Some(&self.cloud), &test_release())).unwrap();
         assert!(looked.wrote.len() <= 1 && looked.failed.is_empty(), "{looked:?}");
         looked.wrote.pop().map(|entry| entry.what)
@@ -165,7 +175,8 @@ fn makes_no_spread_of_an_app_deployed_from_a_folder_since_it_was_decided() {
     };
     for (bucket, made) in [(NO_BUCKET, false), (UNREAD, false), (BUCKET, true)] {
         let world = filling(true);
-        let autoscaling = Autoscaling { bucket, ..world.autoscaling() };
+        let kept = held_where(bucket);
+        let autoscaling = Autoscaling { bucket, kept: &kept, ..world.autoscaling() };
         let done = block_on(autoscaling.spread_act(&spread(), &shown(&world))).unwrap();
         assert_eq!(done.is_some(), made, "{bucket:?}");
         let spreads = block_on(world.servers.spreads()).unwrap();

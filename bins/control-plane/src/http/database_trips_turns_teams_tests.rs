@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use weft_adapter_fakes::ManualClock;
-use weft_application::MoveStep;
+use weft_application::{InBucket, MoveStep};
 use weft_domain::{EnvTarget, Move, Placement, ServerRecord, Spread, Standing};
 use weft_ports::{MoveStore as _, ServerStore as _, SpreadStore as _};
 
@@ -59,7 +59,7 @@ async fn no_statement_of_a_turn_a_drain_or_a_move_off_reads_what_every_team_has(
     assert_eq!((before.0.len(), before.1.len(), before.2.len(), before.3.len()), (2, 2, 1, 1));
 
     let id = ours.id();
-    let (moving, builds) = (state.moving(&id), state.builds_kept(Some(true)));
+    let (moving, builds) = (state.moving(&id), state.builds_kept(&InBucket::Held));
     let (from, to) = (ours.server(1), ours.server(2));
     let every = BTreeSet::from(["spreads", "moves"]);
     // The target of the move under way says that it cannot run the app, which ends the move and any drain.

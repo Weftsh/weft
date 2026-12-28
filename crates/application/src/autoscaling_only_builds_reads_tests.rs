@@ -45,8 +45,9 @@ impl World {
     /// One look, by `rows` or by what it reads again: what it wrote.
     fn looks_by(&self, rows: &PoolRows, bucket: bool) -> Option<String> {
         let again = || self.read_all(from_ref(&self.team), bucket);
-        let looked =
-            block_on(self.autoscaling().tick_on(rows, again, |_| Some(&self.cloud), &test_release()));
+        let kept = held_where(Some(bucket));
+        let autoscaling = Autoscaling { kept: &kept, ..self.autoscaling() };
+        let looked = block_on(autoscaling.tick_on(rows, again, |_| Some(&self.cloud), &test_release()));
         let mut looked = looked.unwrap();
         assert!(looked.wrote.len() <= 1 && looked.failed.is_empty(), "{looked:?}");
         looked.wrote.pop().map(|entry| entry.what)
@@ -117,7 +118,7 @@ fn a_minute_that_ends_after_the_pass_read_is_not_taken_for_an_idle_one() {
 }
 
 /// shop's production serves a preview that was promoted, and its previews are placed as well. Each of its deployments was
-/// read to know that, however many there were.
+/// read to know that, however many there were. Only the booking reads those of the one app it moves.
 #[test]
 fn a_promoted_previews_minutes_are_productions_and_no_other_deployment_is_read() {
     let world = World::new(4096, "2", ScalingMode::On);
@@ -130,6 +131,7 @@ fn a_promoted_previews_minutes_are_productions_and_no_other_deployment_is_read()
     world.used(&blog, "srv_own", 30);
     let before = world.deployments.times_read();
     let rows = world.a_pass_reads(true);
-    assert_eq!(world.looks_by(&rows, true).as_deref(), Some(MOVES_SHOP));
     assert_eq!(world.deployments.times_read(), before, "all that a project ever deployed was read");
+    assert_eq!(world.looks_by(&rows, true).as_deref(), Some(MOVES_SHOP));
+    assert_eq!(world.deployments.times_read(), before + 1, "shop's alone, as its move is booked");
 }

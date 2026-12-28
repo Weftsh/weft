@@ -16,6 +16,7 @@ use weft_ports::{
 
 use crate::autoscale_evens::{pass_over, rests};
 use crate::autoscaling::{AutoscaleError, Autoscaling};
+use crate::only_builds::only_builds;
 use crate::pinned::pinned_productions;
 use crate::pool::{Waiting, pool_of};
 use crate::pool_load::{Minutes, add_loads};
@@ -91,7 +92,7 @@ where
         let placements = self.servers.placements_of(&ids).await?;
         let asked = if builds { projects } else { &[] };
         let whereabouts = Whereabouts {
-            only_builds: self.builds().only_builds(asked, &placements).await?,
+            only_builds: only_builds(self.deployments, self.bucket, asked, &placements).await?,
             placements,
             moving: self.servers.moving_in(self.team).await?,
             pinned: pinned_productions(self.domains, &ids, self.published).await?,

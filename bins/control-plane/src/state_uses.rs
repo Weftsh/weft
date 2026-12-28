@@ -4,8 +4,9 @@ use std::sync::atomic::Ordering;
 
 use weft_application::{
     Accounts, AgentUpdates, Allowances, Audited, Autoscaling, Builds, BuildsKept, Bypass, Clouds, Connect,
-    Deployments, DomainRecords, Domains as CustomDomains, EnvVars, Idempotency, Install, KeysGivenUp, Logs,
-    ProductionKeys, Projects, ReferralRewards, Referrals, Removal, Servers, ShareLinks, SshKey,
+    Deployments, DomainRecords, Domains as CustomDomains, EnvVars, Idempotency, InBucket, Install,
+    KeptBuilds, KeysGivenUp, Logs, ProductionKeys, Projects, ReferralRewards, Referrals, Removal, Servers,
+    ShareLinks, SshKey,
 };
 use weft_domain::{CloudKind, OurDomains, TeamId};
 use weft_ports::{Clock, Ids, MessageAuth, Sealer, SshKeys, Tokens};
@@ -301,6 +302,7 @@ impl<S: Stores> AppState<S> {
             metrics: &self.metrics,
             deployments: &self.deployments,
             bucket: None,
+            kept: &InBucket::Unknown,
             published: self.names_published.load(Ordering::Relaxed),
             sealer: &*self.sealer,
             ids: &*self.ids,
@@ -311,10 +313,8 @@ impl<S: Stores> AppState<S> {
         }
     }
 
-    /// Where a team's builds are kept, which every move asks before it is booked: `bucket`, whether it has one,
-    /// or `None` when that could not be read.
-    /// Whether `team` has a bucket; `None` when that cannot be read now, which is not "none": that would end a drain. What
-    /// hangs on it waits until it can.
+    /// Whether `team` has a bucket; `None` when that cannot be read now, which is not "none". No move is booked by it: that
+    /// asks the bucket (`kept_builds`).
     pub async fn has_bucket(&self, team: &TeamId) -> Option<bool> {
         match self.storage(team).connection().await {
             Ok(connected) => Some(connected.is_some()),
@@ -325,7 +325,8 @@ impl<S: Stores> AppState<S> {
         }
     }
 
-    pub fn builds_kept(&self, bucket: Option<bool>) -> BuildsKept<'_, S::Deployments> {
+    /// Where a team's builds are kept, which every move asks before it is booked: in `bucket`, its `kept_builds`.
+    pub fn builds_kept<'a>(&'a self, bucket: &'a dyn KeptBuilds) -> BuildsKept<'a, S::Deployments> {
         BuildsKept { deployments: &self.deployments, bucket }
     }
 

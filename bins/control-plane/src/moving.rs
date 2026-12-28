@@ -87,12 +87,12 @@ async fn step_team<S: Stores>(
 ) -> Result<bool, String> {
     // First, so that a move led now is seen as led by the rest of the turn.
     let led = lead_moves(state, team, None, by).await.map_err(|failure| failure.message().to_owned())?;
-    let bucket = state.has_bucket(team).await;
-    let unrouted = Unrouted { deployments: &*state.deployments, abuse: &*state.reports, bucket };
+    let kept = state.kept_builds(team);
+    let unrouted = Unrouted { deployments: &*state.deployments, abuse: &*state.reports, bucket: &kept };
     let moving = state.moving(team);
     let ended = moving.end_unrouted_spreads(&*state.reports).await.map_err(|e| e.to_string())?;
     let carried = moving.carry_unrouted(unrouted).await.map_err(|e| e.to_string())?;
-    let builds = state.builds_kept(bucket);
+    let builds = state.builds_kept(&kept);
     let stepped = moving.step(names_published, &builds).await.map_err(|e| e.to_string())?;
     let deploys = DeploysWait { jobs: &*state.jobs, builds: &builds, abuse: &*state.reports };
     let room = moving.make_room(short, deploys).await.map_err(|e| e.to_string())?;

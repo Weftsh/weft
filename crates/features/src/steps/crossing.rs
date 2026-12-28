@@ -15,6 +15,7 @@ use rustls::{DigitallySignedStruct, SignatureScheme};
 use serde_json::Value;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use weft_adapter_crypto::RouterKey;
+use weft_application::InBucket;
 use weft_contracts::ROUTER_KEY_FILE;
 use weft_domain::{EnvTarget, ServerId, SpreadEvent, SpreadPhase, TeamId};
 use weft_ports::{Clock as _, MoveStore as _, SpreadStore as _};
@@ -76,7 +77,7 @@ async fn api_runs_on_the_second(world: &mut Weft) {
     let team = TeamId::first();
     let api = state.projects().get(&team, "api").await.unwrap().id;
     let (from, to) = (ServerId::parse(FIRST).unwrap(), ServerId::parse(SECOND).unwrap());
-    let (moving, builds) = (state.moving(&team), state.builds_kept(Some(false)));
+    let (moving, builds) = (state.moving(&team), state.builds_kept(&InBucket::NoBucket));
     let booked = moving.relieve(&from, &to, &api, EnvTarget::Production, &builds).await.unwrap();
     assert!(booked.is_some(), "the move of api's production to {SECOND} was not booked");
     state.changes.announce(Some(&team)).await;

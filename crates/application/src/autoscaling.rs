@@ -27,6 +27,7 @@ use crate::billing::PlanError;
 use crate::clouds::{CloudError, Clouds};
 use crate::edge_leaving::guarded;
 use crate::moving::{MoveError, Moving, says_moved};
+use crate::only_builds::KeptBuilds;
 use crate::pool::{Waiting, pool_of};
 use crate::server_install::Release;
 use crate::server_upkeep::{LookedAfter, destroyed};
@@ -79,9 +80,10 @@ pub struct Autoscaling<'a, Sv, Cl, Q, A, Pr, D, Me, Dp, X: ?Sized, I: ?Sized, C:
     pub metrics: &'a Me,
     /// Revisions: which of a project's apps each one's minutes are.
     pub deployments: &'a Dp,
-    /// Whether the team has a bucket, which keeps its builds for every server (`crate::only_builds`); `None` when that
-    /// could not be read.
+    /// Whether the team has a bucket, which a look goes by (`crate::only_builds`); `None` when that could not be read.
     pub bucket: Option<bool>,
+    /// That bucket, which every move and spread asks for the app's build before it is booked.
+    pub kept: &'a dyn KeptBuilds,
     /// Whether this control plane publishes Weft's names.
     pub published: bool,
     pub sealer: &'a X,

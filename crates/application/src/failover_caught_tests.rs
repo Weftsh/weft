@@ -6,7 +6,7 @@ use weft_domain::MoveId;
 
 use super::*;
 use crate::moving::Moving;
-use crate::only_builds::BuildsKept;
+use crate::only_builds::{BuildsKept, InBucket};
 
 impl World {
     /// A person drains srv_a, none of whose apps came from a folder: the move it books.
@@ -22,7 +22,7 @@ impl World {
             ids: &ids,
             clock: &self.clock,
         };
-        let builds = BuildsKept { deployments: &MemoryDeployments::default(), bucket: Some(false) };
+        let builds = BuildsKept { deployments: &MemoryDeployments::default(), bucket: &InBucket::NoBucket };
         block_on(moving.drain("srv_a", "octocat", &builds)).unwrap().moving.unwrap().id
     }
 }

@@ -1,13 +1,19 @@
 //! No move is booked for an app that has its only build on the server it would leave (decision 0071,
-//! `BooksWhatCanGo` in `specs/tla/UnroutedMoves.tla`): it was deployed from a folder, and the team has no bucket, so
-//! no other server can ever get the build. A drain asks it of every app on the server before it moves any, and of
-//! each as its turn comes; the autoscaler's moves ask it of theirs. The autoscaler asks it of the apps of every team
-//! without a bucket at once as well, as each pass begins, and chooses none of them (`specs/tla/Autoscaler.tla`).
+//! `BooksWhatCanGo` in `specs/tla/UnroutedMoves.tla`): it was deployed from a folder, and the team's bucket does not hold
+//! the build. With no bucket no other server can ever get it. With one, an agent sends a build made before it was connected
+//! there on its own, a minute or more later, or never (one too large to keep), so each booking asks the bucket for the very
+//! build. A drain asks it of every app on the server before it moves any, and of each as its turn comes; the autoscaler's
+//! moves ask it of theirs. The autoscaler also looks at the apps of every team without a bucket at once, as each pass
+//! begins, and chooses none of them (`specs/tla/Autoscaler.tla`); that look asks no bucket.
 
 use std::collections::BTreeSet;
+use std::fmt::Debug;
+use std::pin::Pin;
+
+use weft_domain::kept::KeptObject;
 
 use weft_domain::{
-    EnvTarget, MoveCause, Placement, Project, ProjectId, ServerId, only_build_here, routed_as,
+    EnvTarget, MoveCause, Placement, Project, ProjectId, Revision, ServerId, only_build_here, routed_as,
 };
 use weft_ports::{
     ActivityStore, Clock, DeploymentStore, DeploymentStoreError, DomainStore, Ids, MoveStore, ProjectStore,
@@ -21,59 +27,90 @@ use crate::moving_target::Next;
 /// Apps with their only build on the server they run on.
 pub(crate) type OnlyBuilds = BTreeSet<(ProjectId, EnvTarget)>;
 
+/// What a team's bucket says of a build, or of every build of an app that needs it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InBucket {
+    /// Any of the team's servers can take it from there.
+    Held,
+    /// The team has a bucket, and the build is not in it: its server may send it yet, or never does.
+    NotYet,
+    NoBucket,
+    /// The bucket, or whether there is one, cannot be asked now. Never one of the others: that would end a drain.
+    Unknown,
+}
+
+/// A team's bucket, asked for one build at a time, and only where an app hangs on it.
+pub trait KeptBuilds: Debug + Send + Sync {
+    /// Whether it holds the object. Whether that is sealed is the agent's to check, as it takes it.
+    fn holds<'a>(&'a self, build: &'a KeptObject) -> Pin<Box<dyn Future<Output = InBucket> + Send + 'a>>;
+}
+
+/// The same answer for every build: where none is asked for, or the bucket is not what matters.
+impl KeptBuilds for InBucket {
+    fn holds<'a>(&'a self, _: &'a KeptObject) -> Pin<Box<dyn Future<Output = Self> + Send + 'a>> {
+        Box::pin(std::future::ready(*self))
+    }
+}
+
 /// Where a team's builds are kept, which every booking of a move asks.
 #[derive(Debug)]
 pub struct BuildsKept<'a, R: ?Sized> {
     pub deployments: &'a R,
-    /// Whether the team has a bucket, which keeps its builds for every server; `None` when that could not be read.
-    pub bucket: Option<bool>,
+    pub bucket: &'a dyn KeptBuilds,
 }
 
 impl<R: DeploymentStore + ?Sized> BuildsKept<'_, R> {
-    /// Whether the app has its only build on the server it runs on; `None` when that cannot be told now. With a bucket
-    /// no deployment is read.
-    pub(crate) async fn only_here(
-        &self,
-        project: &ProjectId,
-        app: EnvTarget,
-    ) -> Result<Option<bool>, MoveError> {
-        if self.bucket == Some(true) {
-            return Ok(Some(false));
-        }
+    /// Whether another server can get what is routed of the app: `Held` where the bucket holds each build it needs, one
+    /// that came from a commit needing none, and otherwise what is said of the first that it does not.
+    pub(crate) async fn elsewhere(&self, project: &ProjectId, app: EnvTarget) -> Result<InBucket, MoveError> {
         let revisions = self.deployments.revisions(project).await?;
         let alias = self.deployments.alias(project).await?;
-        Ok(only_build_here(self.bucket, &routed_as(app, alias.current(), &revisions)))
+        Ok(all_held(self.bucket, project, &routed_as(app, alias.current(), &revisions)).await)
     }
+}
 
-    /// Those of `projects`' apps in `placements` that have their only build on the server they run on, or may have where
-    /// that cannot be told now. Their deployments are read once for them all, no other team's are, and with a bucket none.
-    pub(crate) async fn only_builds<'p>(
-        &self,
-        projects: impl IntoIterator<Item = &'p Project>,
-        placements: &[Placement],
-    ) -> Result<OnlyBuilds, DeploymentStoreError> {
-        let placed: BTreeSet<&ProjectId> = placements.iter().map(|p| &p.project).collect();
-        let ids = projects.into_iter().map(|p| &p.id).filter(|id| placed.contains(id));
-        let ids: Vec<ProjectId> = ids.cloned().collect();
-        if self.bucket == Some(true) || ids.is_empty() {
-            return Ok(BTreeSet::new());
+/// `BuildsKept::elsewhere`, of what is `routed` of an app of `project`.
+pub(crate) async fn all_held(bucket: &dyn KeptBuilds, project: &ProjectId, routed: &[&Revision]) -> InBucket {
+    for folder in routed.iter().filter(|revision| revision.commit.is_none()) {
+        let build = KeptObject::Build { project: project.clone(), revision: folder.id.clone() };
+        let said = bucket.holds(&build).await;
+        if said != InBucket::Held {
+            return said;
         }
-        let routed = self.deployments.routed(&ids).await?;
-        let standing = self.deployments.standing(&ids).await?;
-        let mut only_here = BTreeSet::new();
-        for (stands, newest) in standing.into_iter().zip(routed) {
-            let production = stands.production.as_ref().map(|r| r.id.clone());
-            // What production serves may be older than its branch's newest, which is all `routed` has.
-            let revisions: Vec<_> = newest.ready.into_iter().chain(stands.production).collect();
-            for app in [EnvTarget::Production, EnvTarget::Preview] {
-                let routed = routed_as(app, production.as_ref(), &revisions);
-                if only_build_here(self.bucket, &routed) != Some(false) {
-                    only_here.insert((stands.project.clone(), app));
-                }
+    }
+    InBucket::Held
+}
+
+/// Those of `projects`' apps in `placements` that no other server can get the build of, as far as whether their team has a
+/// `bucket` tells, or may be so where that could not be read (`None`): what a look chooses none of. Their deployments are
+/// read once for them all, no other team's are, and with a bucket none. No move is booked on this alone.
+pub(crate) async fn only_builds<'p, R: DeploymentStore + ?Sized>(
+    deployments: &R,
+    bucket: Option<bool>,
+    projects: impl IntoIterator<Item = &'p Project>,
+    placements: &[Placement],
+) -> Result<OnlyBuilds, DeploymentStoreError> {
+    let placed: BTreeSet<&ProjectId> = placements.iter().map(|p| &p.project).collect();
+    let ids = projects.into_iter().map(|p| &p.id).filter(|id| placed.contains(id));
+    let ids: Vec<ProjectId> = ids.cloned().collect();
+    if bucket == Some(true) || ids.is_empty() {
+        return Ok(BTreeSet::new());
+    }
+    let routed = deployments.routed(&ids).await?;
+    let standing = deployments.standing(&ids).await?;
+    let mut only_here = BTreeSet::new();
+    for (stands, newest) in standing.into_iter().zip(routed) {
+        let production = stands.production.as_ref().map(|r| r.id.clone());
+        // What production serves may be older than its branch's newest, which is all `routed` has.
+        let revisions: Vec<_> = newest.ready.into_iter().chain(stands.production).collect();
+        for app in [EnvTarget::Production, EnvTarget::Preview] {
+            let routed = routed_as(app, production.as_ref(), &revisions);
+            if only_build_here(bucket, &routed) != Some(false) {
+                only_here.insert((stands.project.clone(), app));
             }
         }
-        Ok(only_here)
     }
+    Ok(only_here)
 }
 
 impl<S, P, A, D, I, C> Moving<'_, S, P, A, D, I, C>
@@ -85,7 +122,7 @@ where
     I: Ids + ?Sized,
     C: Clock + ?Sized,
 {
-    /// `target_for_next`, refused when that app has its only build on `from`.
+    /// `target_for_next`, refused while that app has its only build on `from`.
     pub(crate) async fn next_that_can_go<R: DeploymentStore + ?Sized>(
         &self,
         from: &ServerId,
@@ -104,18 +141,24 @@ where
         apps: impl Iterator<Item = &'p Placement>,
         builds: &BuildsKept<'_, R>,
     ) -> Result<(), MoveError> {
-        let mut only_here = Vec::new();
+        let (mut only_here, mut not_yet) = (Vec::new(), Vec::new());
         for app in apps {
-            match builds.only_here(&app.project, app.environment).await? {
-                Some(true) => only_here.push(self.app(&app.project, app.environment).await?),
-                Some(false) => {}
-                None => return Err(MoveError::BucketUnread),
-            }
+            let stay = match builds.elsewhere(&app.project, app.environment).await? {
+                InBucket::Held => continue,
+                InBucket::NoBucket => &mut only_here,
+                InBucket::NotYet => &mut not_yet,
+                InBucket::Unknown => return Err(MoveError::BucketUnread),
+            };
+            stay.push(self.app(&app.project, app.environment).await?);
         }
-        if only_here.is_empty() {
-            return Ok(());
+        let server = from.to_string();
+        if !only_here.is_empty() {
+            return Err(MoveError::OnlyBuildsHere { server, apps: only_here });
         }
-        Err(MoveError::OnlyBuildsHere { server: from.to_string(), apps: only_here })
+        if !not_yet.is_empty() {
+            return Err(MoveError::BuildsNotInBucket { server, apps: not_yet });
+        }
+        Ok(())
     }
 }
 
@@ -128,6 +171,19 @@ pub(crate) fn only_builds_here(server: &str, apps: &[String]) -> String {
     format!(
         "no other server can get the {builds} of {}, which {was} deployed from a folder (connect a bucket with `weft \
          storage connect` and deploy {it} again, or deploy {its_repository}): {server} keeps its apps",
+        listed(apps)
+    )
+}
+
+/// The same of `apps` whose builds the team's bucket does not hold yet.
+pub(crate) fn not_in_the_bucket(server: &str, apps: &[String]) -> String {
+    let (build, was, is, it) = match apps {
+        [_] => ("build", "was", "is", "it"),
+        _ => ("builds", "were", "are", "them"),
+    };
+    format!(
+        "the {build} of {}, which {was} deployed from a folder, {is} not in the team's bucket yet, so no other server can \
+         get {it}: {server} keeps its apps (try again in a few minutes, or deploy {it} again)",
         listed(apps)
     )
 }

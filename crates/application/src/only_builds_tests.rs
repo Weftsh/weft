@@ -1,16 +1,41 @@
 //! No move is booked for an app that has its only build on the server it would leave (`BooksWhatCanGo` and `DrainEnds`
 //! in `specs/tla/UnroutedMoves.tla`).
 
+use std::pin::Pin;
+use std::sync::Mutex;
+
+use weft_domain::RevisionId;
+use weft_domain::kept::KeptObject;
+
 use super::*;
-use crate::only_builds::BuildsKept;
+use crate::only_builds::{BuildsKept, InBucket, KeptBuilds};
 
 const ONE: &str = "no other server can get the build of shop's production, which was deployed from a folder (connect a \
                    bucket with `weft storage connect` and deploy it again, or deploy it from its repository): srv_1 \
                    keeps its apps";
 
+const NOT_YET: &str = "the build of shop's production, which was deployed from a folder, is not in the team's bucket yet, \
+                       so no other server can get it: srv_1 keeps its apps (try again in a few minutes, or deploy it \
+                       again)";
+
+/// A bucket that holds these builds, and what it was asked for.
+#[derive(Debug, Default)]
+struct Holds {
+    held: Vec<RevisionId>,
+    asked: Mutex<Vec<KeptObject>>,
+}
+
+impl KeptBuilds for Holds {
+    fn holds<'a>(&'a self, build: &'a KeptObject) -> Pin<Box<dyn Future<Output = InBucket> + Send + 'a>> {
+        self.asked.lock().unwrap().push(build.clone());
+        let is_held = matches!(build, KeptObject::Build { revision, .. } if self.held.contains(revision));
+        Box::pin(std::future::ready(if is_held { InBucket::Held } else { InBucket::NotYet }))
+    }
+}
+
 impl World {
     pub(in crate::moving::tests) fn builds(&self) -> BuildsKept<'_, MemoryDeployments> {
-        BuildsKept { deployments: &self.deployments, bucket: self.bucket }
+        BuildsKept { deployments: &self.deployments, bucket: &self.bucket }
     }
 
     fn relieve(&self, name: &str) -> Option<Move> {
@@ -36,9 +61,9 @@ fn failed() -> BuildEnd {
     BuildEnd::Failed("npm ci exited with 1".to_owned())
 }
 
-/// Every two deployments of an app, each from a commit or a folder and ready, failed or still building, with a bucket,
-/// without one or with that not read, the app taken down or not: a drain and the autoscaler book its move unless what
-/// is routed of it came from a folder and no bucket is known to keep it.
+/// Every two deployments of an app, each from a commit or a folder and ready, failed or still building, with a bucket that
+/// holds their builds or does not yet, without one or with that not told, the app taken down or not: a drain and the
+/// autoscaler book its move unless what is routed of it came from a folder and no bucket is known to hold it.
 #[test]
 fn a_move_is_booked_only_for_an_app_another_server_can_get_the_build_of() {
     let ends = [Some(BuildEnd::Ready), Some(failed()), None];
@@ -48,7 +73,7 @@ fn a_move_is_booked_only_for_an_app_another_server_can_get_the_build_of() {
     }
     let mut refused = 0;
     for (older, newer) in every.iter().flat_map(|older| every.iter().map(move |newer| (older, newer))) {
-        let known = [Some(false), Some(true), None];
+        let known = [InBucket::NoBucket, InBucket::NotYet, InBucket::Held, InBucket::Unknown];
         for (bucket, down) in known.into_iter().flat_map(|bucket| [(bucket, false), (bucket, true)]) {
             let apps = || {
                 let mut apps = nothing_deployed();
@@ -62,13 +87,18 @@ fn a_move_is_booked_only_for_an_app_another_server_can_get_the_build_of() {
                 apps
             };
             let live = [newer, older].into_iter().find(|(_, end)| *end == Some(BuildEnd::Ready));
-            let only_here = bucket != Some(true) && live.is_some_and(|(commit, _)| commit.is_none());
+            let only_here = bucket != InBucket::Held && live.is_some_and(|(commit, _)| commit.is_none());
             let case = format!("{older:?}, then {newer:?}, bucket: {bucket:?}, down: {down}");
             let drained = apps();
             let answer = drained.world.drain("srv_1");
-            assert_eq!(answer.is_err(), only_here, "{case}");
-            let unread = answer == Err(MoveError::BucketUnread);
-            assert_eq!(unread, only_here && bucket.is_none(), "no guess is said: {case}");
+            let said = match answer {
+                Ok(_) => InBucket::Held,
+                Err(MoveError::OnlyBuildsHere { .. }) => InBucket::NoBucket,
+                Err(MoveError::BuildsNotInBucket { .. }) => InBucket::NotYet,
+                Err(MoveError::BucketUnread) => InBucket::Unknown,
+                Err(other) => panic!("{case}: {other}"),
+            };
+            assert_eq!(said, if only_here { bucket } else { InBucket::Held }, "no guess is said: {case}");
             let moving = block_on(drained.world.servers.moving()).unwrap();
             assert_eq!(moving.is_empty(), only_here, "{case}");
             let standing = if only_here { Standing::Active } else { Standing::Draining };
@@ -114,23 +144,43 @@ fn a_drain_stops_at_an_app_deployed_from_a_folder_after_it_began() {
     assert!(!apps.world.step(), "and nothing goes on");
 }
 
-/// One read that fails is no answer: the drain neither ends nor books, and the next turn asks again.
+/// Neither a bucket that has not got the build yet nor one that cannot be asked is an answer for good: the drain neither
+/// ends nor books, and the next turn asks again.
 #[test]
-fn a_drain_waits_at_an_app_from_a_folder_while_the_bucket_connection_cannot_be_read() {
+fn a_drain_waits_at_an_app_from_a_folder_until_the_bucket_says_it_holds_the_build() {
+    for until in [InBucket::NotYet, InBucket::Unknown] {
+        let mut apps = live();
+        apps.world.bucket = InBucket::Held;
+        let docs = apps.world.drain("srv_1").unwrap().moving.unwrap();
+        apps.deployed("shop", None, Some(BuildEnd::Ready));
+        apps.world.bucket = until;
+        apps.world.arrives(&docs);
+        let said = apps.world.log();
+        assert!(!apps.world.step(), "{until:?}");
+        assert_eq!((apps.world.standing("srv_1"), apps.world.log()), (Standing::Draining, said), "{until:?}");
+        assert_eq!(apps.world.where_is("shop"), "srv_1");
+        apps.world.bucket = InBucket::Held;
+        assert!(apps.world.step(), "shop goes next");
+        let moving = block_on(apps.world.servers.moving()).unwrap();
+        assert!(moving.iter().any(|m| m.project.as_str() == "shop" && m.phase == MovePhase::Booked));
+    }
+}
+
+#[test]
+fn a_drain_is_refused_as_a_whole_while_the_bucket_lacks_a_build_and_names_each_app() {
     let mut apps = live();
-    apps.world.bucket = Some(true);
-    let docs = apps.world.drain("srv_1").unwrap().moving.unwrap();
+    apps.world.bucket = InBucket::NotYet;
     apps.deployed("shop", None, Some(BuildEnd::Ready));
-    apps.world.bucket = None;
-    apps.world.arrives(&docs);
-    let said = apps.world.log();
-    assert!(!apps.world.step());
-    assert_eq!((apps.world.standing("srv_1"), apps.world.log()), (Standing::Draining, said));
-    assert_eq!(apps.world.where_is("shop"), "srv_1");
-    apps.world.bucket = Some(true);
-    assert!(apps.world.step(), "shop goes next");
-    let moving = block_on(apps.world.servers.moving()).unwrap();
-    assert!(moving.iter().any(|m| m.project.as_str() == "shop" && m.phase == MovePhase::Booked));
+    assert_eq!(apps.world.drain("srv_1").unwrap_err().to_string(), NOT_YET);
+    apps.deployed("docs", None, Some(BuildEnd::Ready));
+    assert_eq!(
+        apps.world.drain("srv_1").unwrap_err().to_string(),
+        "the builds of docs's production and shop's production, which were deployed from a folder, are not in the \
+         team's bucket yet, so no other server can get them: srv_1 keeps its apps (try again in a few minutes, or \
+         deploy them again)"
+    );
+    assert!(block_on(apps.world.servers.moving()).unwrap().is_empty());
+    assert_eq!((apps.world.standing("srv_1"), apps.world.log().len()), (Standing::Active, 0));
 }
 
 /// It is off already, or its move ends as it does today: the rest of the server can still be drained.
@@ -153,14 +203,36 @@ fn what_refused_a_drain_before_is_said_first() {
     assert!(matches!(refused, MoveError::FitsNowhere { .. }), "{refused}");
 }
 
+/// Production serves one build and each branch's preview its own: all of them go where the app goes. What came from a commit
+/// can be built anywhere.
 #[test]
-fn with_a_bucket_no_deployment_is_read_to_drain() {
-    for (bucket, reads) in [(true, 0), (false, 3)] {
-        let mut apps = live();
-        apps.world.bucket = Some(bucket);
-        let before = apps.world.deployments.times_read();
-        apps.world.drain("srv_1").unwrap();
-        let read = apps.world.deployments.times_read() - before;
-        assert_eq!(read, reads, "both apps as it begins, and docs as it is booked");
-    }
+fn the_bucket_is_asked_for_each_routed_build_of_a_folder_and_for_no_other() {
+    let apps = nothing_deployed();
+    let project = ProjectId::parse("docs").unwrap();
+    let ready = || Some(BuildEnd::Ready);
+    apps.deployed_on("main", "docs", None, ready());
+    let old = apps.deployed_on("one", "docs", None, ready());
+    let one = apps.deployed_on("one", "docs", None, ready());
+    let two = apps.deployed_on("two", "docs", None, ready());
+    apps.deployed_on("three", "docs", Some("a"), ready());
+    apps.deployed_on("four", "docs", None, Some(failed()));
+    let asks = |held: &[&Revision]| {
+        let bucket = Holds {
+            held: held.iter().map(|revision| revision.id.clone()).collect(),
+            asked: Mutex::default(),
+        };
+        let builds = BuildsKept { deployments: &apps.world.deployments, bucket: &bucket };
+        let said = block_on(builds.elsewhere(&project, EnvTarget::Preview)).unwrap();
+        (said, bucket.asked.into_inner().unwrap().len())
+    };
+    assert_eq!(asks(&[&one, &two]), (InBucket::Held, 2));
+    assert_eq!(asks(&[&two]).0, InBucket::NotYet, "one of them would have nothing to run");
+    assert_eq!(asks(&[&old, &two]).0, InBucket::NotYet, "nobody is served the older one");
+
+    let commits = live();
+    let bucket = Holds::default();
+    let builds = BuildsKept { deployments: &commits.world.deployments, bucket: &bucket };
+    let drained = block_on(commits.world.moving().drain("srv_1", "octocat", &builds)).unwrap();
+    assert!(drained.moving.is_some());
+    assert_eq!(*bucket.asked.lock().unwrap(), []);
 }

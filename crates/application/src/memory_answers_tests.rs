@@ -156,7 +156,7 @@ fn a_deploy_says_what_the_loop_does_with_an_app_that_stays_whatever_room_there_i
             "a folder, and the bucket cannot be read",
             |w| {
                 w.goes_live("shop", None);
-                w.world.bucket = None;
+                w.world.bucket = InBucket::Unknown;
             },
             SHORT,
             "lower its memory, or make room there",
