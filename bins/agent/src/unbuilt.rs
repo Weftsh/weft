@@ -120,7 +120,7 @@ fn servable(
 }
 
 /// Whether both route one app: a project's production, whatever its names, or a preview by its name.
-fn same_app(was: &HostRoute, now: &HostRoute) -> bool {
+pub(crate) fn same_app(was: &HostRoute, now: &HostRoute) -> bool {
     was.project == now.project
         && was.environment == now.environment
         && (was.host == now.host || now.environment == RouteEnvironment::Production)

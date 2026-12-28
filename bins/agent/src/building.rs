@@ -24,12 +24,22 @@ impl Apps {
         self.being_built().is_some_and(|building| building == key)
     }
 
+    /// Held while no pass over the apps is under way: the next begins once it is let go of, and reads the table then.
+    pub(crate) fn between_passes(&self) -> MutexGuard<'_, ()> {
+        self.keeping.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The same, if none is under way now.
+    pub(crate) fn between_passes_if_free(&self) -> Option<MutexGuard<'_, ()>> {
+        crate::builds_here::if_free(&self.keeping)
+    }
+
     /// Runs what the last routing table points at and nothing else, beside the revision being built. `settled` says
     /// that no job runs and the table was read since the last one, so nothing is being built any more. Both are said
     /// and read while nobody else keeps house, the table after what is being built: read before it, a table from before the job's
     /// report could be met with nothing to spare, and stop the revision visitors are about to be sent to.
     pub(crate) fn keep_routed(&self, settled: bool) -> Vec<String> {
-        let _keeping = self.keeping.lock().unwrap_or_else(PoisonError::into_inner);
+        let _keeping = self.between_passes();
         if settled {
             *self.building.lock().unwrap_or_else(PoisonError::into_inner) = None;
         }
@@ -40,13 +50,13 @@ impl Apps {
     /// keeps house, which takes as long as a crashed app takes to listen again. The apps are looked at again a second
     /// later.
     pub(crate) fn keep_routed_unless_busy(&self) -> Vec<String> {
-        let Some(_keeping) = crate::builds_here::if_free(&self.keeping) else { return Vec::new() };
+        let Some(_keeping) = self.between_passes_if_free() else { return Vec::new() };
         self.run_the_routed()
     }
 
     /// Every app's turn, if nobody has one now and nobody keeps house: held, no process is started or stopped.
     pub(crate) fn turn_if_free(&self) -> Option<(MutexGuard<'_, ()>, Look<'_>)> {
-        let keeping = crate::builds_here::if_free(&self.keeping)?;
+        let keeping = self.between_passes_if_free()?;
         Some((keeping, self.turns.look_alone()?))
     }
 

@@ -10,7 +10,9 @@ use cucumber::{given, then, when};
 use serde_json::Value;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use weft_adapter_crypto::Ed25519Check;
-use weft_contracts::{CALLERS_FILE, CALLERS_HELD_FILE, CallerClaims, CallerPorts, IDENTITY_SECONDS};
+use weft_contracts::{
+    CALLERS_FILE, CALLERS_HELD_FILE, CallerClaims, CallerPorts, IDENTITY_SECONDS, Upstreams,
+};
 use weft_domain::network::Side;
 use weft_domain::{ProjectSlug, TeamId, base64url};
 use weft_ports::SignatureCheck as _;
@@ -18,7 +20,7 @@ use weft_ports::SignatureCheck as _;
 use super::builds::through_the_router_with;
 use super::comes_to::comes_to;
 use super::https::ANSWERED_WITHIN;
-use super::networked::{KEY, Repositories, TOLD, calling_app};
+use super::networked::{DEAF, KEY, Repositories, TOLD, calling_app};
 use super::projects::weft;
 use crate::world::{TOKEN, Weft};
 
@@ -164,6 +166,24 @@ async fn gets_status(
     assert!(body.contains(&told), "{body:?} does not say {told:?}");
 }
 
+#[then(
+    regex = r#"^(\S+)'s (production|preview of \S+) comes to get status (\d+) from "http://([^/"]+)(/[^"]*)", told "([^"]+)"$"#
+)]
+async fn comes_to_get_status(
+    world: &mut Weft,
+    project: String,
+    side: String,
+    status: u16,
+    host: String,
+    path: String,
+    told: String,
+) {
+    let world = &*world;
+    let calls = async || call(world, &project, &side, &host, &path).await;
+    let place = format!("what {project} is answered");
+    comes_to(ANSWERED_WITHIN, &place, calls, |(got, body)| *got == status && body.contains(&told)).await;
+}
+
 #[when(regex = r#"^(\S+)'s (production|preview of \S+) calls "http://([^/"]+)(/[^"]*)"$"#)]
 async fn calls(world: &mut Weft, project: String, side: String, host: String, path: String) {
     world.answer = Some(call(world, &project, &side, &host, &path).await);
@@ -281,4 +301,44 @@ async fn the_call_is_held(world: &mut Weft, project: String) {
     assert_eq!(status, 200, "the call was not held while {project} woke: {body}");
     assert!(body.starts_with(&format!("{project}'s production")), "{body}");
     comes_to_run(world, &project, 1).await;
+}
+
+/// The file that keeps `project`'s production from listening as it starts, and its app as the agent names it.
+async fn deaf(world: &Weft, project: &str) -> (std::path::PathBuf, String) {
+    let (id, revision) = revision(world, project, "production").await;
+    let data = world.agent_data.as_ref().expect("no server is connected").path();
+    (data.join("builds").join(id.as_str()).join(&revision).join(DEAF), Upstreams::key(id.as_str(), &revision))
+}
+
+/// Whether the router is told where `app` listens.
+fn listens(world: &Weft, app: &str) -> bool {
+    let data = world.agent_data.as_ref().expect("no server is connected").path();
+    let told: Upstreams =
+        serde_json::from_slice(&std::fs::read(data.join("upstreams.json")).unwrap()).unwrap();
+    told.upstreams.get(app).is_some_and(|at| !at.is_empty())
+}
+
+/// Down as the server's own loop begins, so that the turn before its first claim is the one that waits.
+#[given(regex = r"^(\S+)'s production crashed, and the server waits for it to listen again$")]
+async fn waits_for_it_to_listen(world: &mut Weft, project: String) {
+    let (deaf, app) = deaf(world, &project).await;
+    let id = weft_domain::ProjectId::parse(app.split('/').next().unwrap()).unwrap();
+    std::fs::write(&deaf, "").unwrap();
+    let data = world.agent_data.as_ref().expect("no server is connected").path().to_owned();
+    let died = super::uptime::kill_all_of(&id, &data);
+    world.died.extend(died);
+    super::held::run(world);
+    let started = async || std::fs::read_to_string(&deaf).unwrap();
+    comes_to(ANSWERED_WITHIN, "the list of who started", started, |pids| pids.ends_with('\n')).await;
+}
+
+#[then(regex = r"^(\S+)'s production is still waited for, and listens once it is let$")]
+async fn still_waited_for(world: &mut Weft, project: String) {
+    let (deaf, app) = deaf(world, &project).await;
+    // The one that was started then: an agent that gave up on it stopped it, and may have started another.
+    let started = std::fs::read_to_string(&deaf).unwrap();
+    let runs = std::process::Command::new("kill").args(["-0", started.trim()]).status().unwrap().success();
+    assert!(runs && !listens(world, &app), "{project} was not waited for any more: {started:?}");
+    std::fs::remove_file(deaf).unwrap();
+    comes_to(ANSWERED_WITHIN, &app, async || listens(world, &app), |listens| *listens).await;
 }

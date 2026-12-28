@@ -97,7 +97,7 @@ impl Agent {
     /// Looks again whether a build is in use, and if not has it read as missing from then on. Meanwhile no table is
     /// fetched and not written down, and no app is started, frozen or woken, so what this server uses stays the same.
     fn begins(&self, project: &str, revision: &str) -> Begins {
-        let Some(_no_table) = if_free(&self.etag) else { return Begins::NotNow };
+        let Some(_no_table) = if_free(&self.table.taking) else { return Begins::NotNow };
         let Some(_no_change) = self.apps.turn_if_free() else { return Begins::NotNow };
         let Some(used) = self.used_builds() else { return Begins::NotNow };
         if used.contains(&Upstreams::key(project, revision)) {

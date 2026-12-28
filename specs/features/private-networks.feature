@@ -93,6 +93,14 @@ Feature: Private networks between a team's apps
     And the server refreshes its routes
     Then web's production gets status 403 from "http://api.internal/", told "web shares no network with api."
 
+  Scenario: Taking a project out of a network cuts it off while another app on its server does not listen
+    Given I ran `weft networks create shop` and `weft networks add shop web api`
+    And the server refreshes its routes
+    And admin's production crashed, and the server waits for it to listen again
+    When I run `weft networks remove shop web`
+    Then web's production comes to get status 403 from "http://api.internal/", told "web shares no network with api."
+    And admin's production is still waited for, and listens once it is let
+
   Scenario: Networks are listed, shown and deleted
     Given I ran `weft networks create shop` and `weft networks add shop web api`
     When I run `weft networks list`

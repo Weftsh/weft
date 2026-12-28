@@ -1,5 +1,5 @@
 //! The agent as it runs on a server (decision 0043): claims held by the control plane until there is work or the
-//! routing table moves, crons checked every second, the apps reconciled and their log lines sent every second,
+//! routing table moves, that table read every two seconds while none is held (`table`), crons checked every second, the apps reconciled and their log lines sent every second,
 //! background jobs claimed and delivered as they come due, new previews smoke-tested once routed here, their pictures
 //! taken after, the apps that answered before a release looked at for an hour after it (decision 0069), the disk looked at every second against its floor (decision 0185), and the builds of removed previews
 //! deleted (decision 1000), each on a thread of its own, so neither a held claim nor a Chrome that never draws delays the
@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use weft_contracts::MAX_HOLD_SECONDS;
 
+use crate::table::LOOKED_AT_EVERY;
 use crate::{Agent, Turn};
 
 /// How often crons are checked, the apps reconciled and log lines sent.
@@ -67,9 +68,22 @@ impl Agent {
         let floor = || every_second(stop, || self.look_at_disk());
         let gone = || every_second(stop, || self.delete_gone_builds());
         let listener = || every_second(stop, || self.leave_if_deaf(stop));
+        let table = || every(LOOKED_AT_EVERY, stop, || self.read_if_due());
         together(
             stop,
-            &[&jobs, &crons, &house, &previews, &pictures, &answers, &deliveries, &floor, &gone, &listener],
+            &[
+                &jobs,
+                &crons,
+                &house,
+                &previews,
+                &pictures,
+                &answers,
+                &deliveries,
+                &floor,
+                &gone,
+                &listener,
+                &table,
+            ],
         )?;
         if self.deaf.load(Ordering::SeqCst) { Err(LoopDied) } else { Ok(()) }
     }
@@ -154,6 +168,7 @@ impl Agent {
     /// again, which begins its output afresh.
     pub(crate) fn keep_house(&self) {
         self.ship_logs();
+        self.table_for_the_house();
         for problem in self.apps.keep_routed_unless_busy() {
             tracing::error!(reason = %problem, "an app here is not run as its route says");
         }
@@ -211,9 +226,14 @@ impl Drop for StopsOnPanic<'_> {
 
 /// `work`, then a second's pause, until `stop` is set.
 fn every_second(stop: &AtomicBool, work: impl Fn()) {
+    every(EVERY, stop, work);
+}
+
+/// `work`, then a pause of `length`, until `stop` is set.
+pub(crate) fn every(length: Duration, stop: &AtomicBool, work: impl Fn()) {
     while !stop.load(Ordering::SeqCst) {
         work();
-        pause(EVERY, stop);
+        pause(length, stop);
     }
 }
 

@@ -237,11 +237,14 @@ pub(super) const TOLD: &str = "told.txt";
 /// The file an app writes the key it was given to check that header with (`WEFT_IDENTITY_KEY`), as it starts.
 pub(super) const KEY: &str = "key.json";
 
+/// While this file is in its build, an app that starts does not listen, and writes its process id there, one a line.
+pub(super) const DEAF: &str = "deaf";
+
 /// An app on `$PORT` that answers every GET with which of `name`'s deployments it is and who called it, read from the
 /// `x-weft-caller` the router signed (decision 0167): `api's production, called by web's production`.
 pub(super) fn calling_app(name: &str) -> Vec<(String, String)> {
     let server = format!(
-        r#"import base64, http.server, json, os
+        r#"import base64, http.server, json, os, time
 
 NAME = "{name}"
 
@@ -275,6 +278,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+if os.path.exists("{DEAF}"):
+    with open("{DEAF}", "a") as deaf:
+        deaf.write(str(os.getpid()) + "\n")
+while os.path.exists("{DEAF}"):
+    time.sleep(0.02)
 http.server.ThreadingHTTPServer(("127.0.0.1", int(os.environ["PORT"])), Handler).serve_forever()
 "#
     );

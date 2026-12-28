@@ -28,12 +28,14 @@ impl Agent {
     }
 
     /// The builds this server uses, by `<project>/<revision>`: those the routing table it serves names, one it serves in
-    /// place of another among them (`unbuilt`), those a process runs from, and the one a job makes. `None` without a
+    /// place of another among them (`unbuilt`), those the control plane's own names, which may not be served yet
+    /// (`not_yet`), those a process runs from, and the one a job makes. `None` without a
     /// table, or where the runtime cannot tell what runs: no build may go then.
     pub(crate) fn used_builds(&self) -> Option<BTreeSet<String>> {
-        let table = self.last_routes()?;
+        let (table, asked) = (self.last_routes()?, self.asked_routes()?);
         let mut used = self.apps.running_apps()?;
-        used.extend(table.every_route().map(|route| Upstreams::key(&route.project, &route.revision)));
+        let routed = table.every_route().chain(asked.every_route());
+        used.extend(routed.map(|route| Upstreams::key(&route.project, &route.revision)));
         used.extend(self.apps.being_built());
         Some(used)
     }

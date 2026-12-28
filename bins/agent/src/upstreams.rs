@@ -49,6 +49,14 @@ impl Apps {
         Ok(generation)
     }
 
+    /// Whether what comes for `project`'s `revision` is answered with nothing started here but as the router asks: it has
+    /// no web process, a replica of it listens, or it is frozen, and woken.
+    pub(crate) fn answers(&self, project: &str, revision: &str) -> bool {
+        self.spec(project, revision).is_some_and(|spec| {
+            spec.web().is_none() || self.listens(project, revision) || self.is_frozen(project, revision)
+        })
+    }
+
     /// Takes back what another app's table may have told the router of `app`, which could not start whole.
     pub(super) fn unpublish(&self, app: &str) {
         if let Err(error) = self.write_upstreams() {

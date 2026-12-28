@@ -13,9 +13,9 @@ use weft_contracts::{ApiError, AssignedJob, ErrorCode, Work};
 use crate::owed::Owed;
 use crate::{Agent, Done, Turn, moves, work};
 
-/// How often the routing table is read while a job runs, or as often as the agent polls where that is sooner, but
-/// never without a pause.
-const FOLLOWED_EVERY: Duration = Duration::from_secs(2);
+/// How often the routing table is read while no claim is held (`table`): while a job runs, or as often as the agent
+/// polls where that is sooner, but never without a pause.
+pub(crate) const FOLLOWED_EVERY: Duration = Duration::from_secs(2);
 const FOLLOWED_AT_MOST_EVERY: Duration = Duration::from_millis(100);
 
 /// Sets its flag as it goes, so a job that panics ends the threads beside it too: a scope waits for its threads, and
@@ -47,6 +47,7 @@ impl Agent {
 
     fn work_and_report(&self, job: &AssignedJob) -> Result<Done, ApiError> {
         let _working = self.working.lock().unwrap_or_else(PoisonError::into_inner);
+        self.table.job_begins();
         if let Work::Build { project, revision, .. } = &job.work {
             // The rest of a build that was deleted goes before anything of it is made again.
             let _nothing_deleted = self.deletion_turn();

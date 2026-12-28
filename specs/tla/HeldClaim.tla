@@ -29,12 +29,19 @@
 (* with nothing say anything of the table: that control plane is stopping, *)
 (* or holds no claims, and has compared nothing.                           *)
 (*                                                                         *)
+(* Between an answer and its next claim the agent goes over its apps: it   *)
+(* starts what the table names and does not run, one after another, and    *)
+(* waits until each listens, or for the loop that keeps house to have done *)
+(* so. How long that takes is the apps' to say, and it may never end; the  *)
+(* agent reads the table meanwhile, as beside a job.                       *)
+(*                                                                         *)
 (* Mode "held": subscribe, then read; announce after the write; read the   *)
 (* table while a job runs. The naive versions: "unordered" reads before it *)
 (* subscribes, "local" never tells the other control planes, "early"       *)
 (* announces before it writes, "busy" reads nothing while a job runs (as   *)
-(* it was), "trusts-any" claims again without reading after any answer,    *)
-(* "leaves" stops with changes the others were not told of.                *)
+(* it was), "waits" reads nothing while it goes over its apps,             *)
+(* "trusts-any" claims again without reading after any answer, "leaves"    *)
+(* stops with changes the others were not told of.                         *)
 (***************************************************************************)
 EXTENDS Naturals
 
@@ -51,7 +58,8 @@ VARIABLES
     early,      \* each control plane, mode "early": writes it has announced and not yet made
     version,    \* each control plane: its counter of announcements heard
     notify,     \* each control plane: notifications on their way to it
-    pc,         \* the agent: "idle", "subscribed", "checked" (mode "unordered"), "waiting", "answered", "working"
+    pc,         \* the agent: "idle", "subscribed", "checked" (mode "unordered"), "waiting", "answered", "working",
+                \* "going over" (its apps, before it claims again)
     said,       \* the last answer: "changed", "job", "ran out" (held, then nothing) or "at once" (nothing, not held)
     at,         \* the control plane holding the agent's claim
     sub,        \* the counter the claim recorded
@@ -66,7 +74,7 @@ TypeOK ==
     /\ early \in [Instances -> 0..MaxNews]
     /\ version \in [Instances -> Nat]
     /\ notify \in [Instances -> Nat]
-    /\ pc \in {"idle", "subscribed", "checked", "waiting", "answered", "working"}
+    /\ pc \in {"idle", "subscribed", "checked", "waiting", "answered", "working", "going over"}
     /\ said \in {"changed", "job", "ran out", "at once"}
     /\ at \in Instances
     /\ sub \in Nat
@@ -192,14 +200,14 @@ Timeout ==
 Sync ==
     /\ pc = "answered" /\ said # "job"
     /\ seen' = news
-    /\ pc' = "idle"
+    /\ pc' = "going over"
     /\ UNCHANGED <<news, owed, untold, early, version, notify, said, at, sub, read>>
 
 (* After a hold that ran out it may as well claim again with the table it has: the next claim's look compares it. *)
 ClaimAgain ==
     /\ pc = "answered"
     /\ said = "ran out" \/ (Mode = "trusts-any" /\ said # "job")
-    /\ pc' = "idle"
+    /\ pc' = "going over"
     /\ UNCHANGED <<news, seen, owed, untold, early, version, notify, said, at, sub, read>>
 
 (* The answer holds a job, and the agent works on it... *)
@@ -219,22 +227,38 @@ SyncWhileWorking ==
 Finish ==
     /\ pc = "working"
     /\ seen' = IF Mode = "trusts-any" THEN seen ELSE news
-    /\ pc' = "idle"
+    /\ pc' = "going over"
     /\ UNCHANGED <<news, owed, untold, early, version, notify, said, at, sub, read>>
+
+(* The agent goes over its apps, reading the routing table every few seconds meanwhile... *)
+SyncWhileGoingOver ==
+    /\ pc = "going over"
+    /\ Mode # "waits"
+    /\ seen' = news
+    /\ UNCHANGED <<news, owed, untold, early, version, notify, pc, said, at, sub, read>>
+
+(* ... until it is done with the last of them, however long that takes, and claims again. *)
+GoneOver ==
+    /\ pc = "going over"
+    /\ pc' = "idle"
+    /\ UNCHANGED <<news, seen, owed, untold, early, version, notify, said, at, sub, read>>
 
 Next ==
     \/ \E i \in Instances :
         \/ Write(i) \/ Announce(i) \/ Tell(i) \/ Leave(i) \/ AnnounceEarly(i) \/ WriteLate(i)
         \/ Deliver(i) \/ Subscribe(i) \/ Check(i)
     \/ GiveJob \/ AtOnce \/ Wake \/ Timeout \/ Sync \/ ClaimAgain \/ Work \/ SyncWhileWorking \/ Finish
+    \/ SyncWhileGoingOver \/ GoneOver
 
-(* Fair to everything but the timeout and a job's end: news must reach the agent without either. *)
+(* Fair to everything but the timeout, a job's end and the end of going over the apps: news must reach the agent
+   without any of them. *)
 Fairness ==
     /\ \A i \in Instances :
         /\ WF_vars(Write(i)) /\ WF_vars(Announce(i)) /\ WF_vars(AnnounceEarly(i))
         /\ WF_vars(WriteLate(i)) /\ WF_vars(Tell(i)) /\ WF_vars(Deliver(i))
     /\ WF_vars(\E i \in Instances : Subscribe(i) \/ Check(i))
     /\ WF_vars(Wake) /\ WF_vars(Sync) /\ WF_vars(Work) /\ WF_vars(SyncWhileWorking)
+    /\ WF_vars(SyncWhileGoingOver)
 
 Spec == Init /\ [][Next]_vars /\ Fairness
 
@@ -247,6 +271,6 @@ WillWake ==
 
 NeverSleepsOnNews == (pc = "waiting" /\ Writes > read) => WillWake
 
-(* Every write reaches the agent, without waiting for a hold to run out or a job to end. *)
+(* Every write reaches the agent, without waiting for a hold to run out, a job to end or an app to listen. *)
 EveryChangeSeen == \A n \in 1..MaxNews : (news >= n) ~> (seen >= n)
 =============================================================================

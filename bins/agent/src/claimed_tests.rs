@@ -89,6 +89,17 @@ pub(crate) fn agent_on(
     runner: impl CommandRunner + Send + Sync + 'static,
     runtime: impl Runtime + Send + Sync + 'static,
 ) -> Agent {
+    agent_waiting(data, control_plane, runner, runtime, Duration::from_secs(5))
+}
+
+/// The same, which waits `start_timeout` for an app to listen.
+pub(crate) fn agent_waiting(
+    data: &TempDir,
+    control_plane: &str,
+    runner: impl CommandRunner + Send + Sync + 'static,
+    runtime: impl Runtime + Send + Sync + 'static,
+    start_timeout: Duration,
+) -> Agent {
     let config = Config {
         control_plane: control_plane.to_owned(),
         token: "t".to_owned(),
@@ -96,7 +107,7 @@ pub(crate) fn agent_on(
         data_dir: data.path().to_path_buf(),
         poll: Duration::from_millis(10),
         build_timeout: Duration::from_secs(5),
-        start_timeout: Duration::from_secs(5),
+        start_timeout,
         git_base: "unused".to_owned(),
         router: "http://127.0.0.1:1".to_owned(),
         memory_mb: None,
