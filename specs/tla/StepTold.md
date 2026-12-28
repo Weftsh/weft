@@ -8,7 +8,9 @@ each spread on a failed server; both stores): control planes that each read wher
 that is due there by compare-and-set, side by side, while writes fail and control planes stop between any two actions.
 The table is a move's in small. A step brings no entry, one or two: a failover that also ends a move brings two. Leading a
 move's visitors to its new server (`lead_telling`) is such a step too: from not led to led, once, with one entry where that
-server lacks a certificate for a name and with none where it does not
+server lacks a certificate for a name and with none where it does not. The failover is `fail_over_telling`: an app
+started on another server than its failed one, with its entry, and that of the move that had brought it there if the step
+is what ended that move
 
 ## What was checked
 
@@ -37,6 +39,14 @@ its own, judged against the standing the store holds, and told by its own entry.
 `WhoDrains`'s. The same two versions are held off by `a_server_that_starts_or_stops_draining_has_its_entry_right_after_it`,
 `a_server_stands_as_it_did_when_the_word_cannot_be_written`, `a_server_that_may_not_stand_so_tells_nobody` and
 `of_two_callers_at_once_one_alone_has_the_server_drain_and_tells` in `weft_testkit::tells_of_servers_contract`.
+
+An app that starts elsewhere takes a move along where one had switched it onto the failed server: two things of this
+model that go by one step, each with its entry. A control plane that did not read that move has no word for it, so the
+step is not taken, and is due still for the next pass, which reads it. The same two versions are held off by
+`a_failover_that_ends_a_move_has_both_entries_right_after_it`,
+`an_app_stays_when_a_word_of_its_failover_cannot_be_written`, `a_failover_that_is_not_taken_writes_nothing` and
+`of_two_control_planes_failing_over_at_once_one_alone_tells` in `weft_testkit::tells_of_moves_contract`.
+`ServerFailover` writes its log in the step of the failover already.
 
 A failover drops all the spreads on a server in one step, each of them a thing of this model that goes with one entry. One
 the control plane has no word for stays, due still, for the next pass to read and take. The same two versions are held

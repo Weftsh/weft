@@ -103,3 +103,78 @@ fn leaves_a_move_that_switched_off_a_failed_server_to_run_its_course() {
     assert_eq!(world.phase(&id), MovePhase::Switched);
     assert_eq!(world.placed(), ["shop production on srv_b"]);
 }
+
+/// `StepToldMC.must-fail-split.cfg`: the app and the move that had brought it there, told together or not at all.
+#[test]
+fn an_app_and_its_move_stay_as_they_were_until_the_team_can_be_told_of_both() {
+    let (mut world, id) = moved_onto_srv_b(&[MoveEvent::Stage, MoveEvent::Switch]);
+    let calling = [("srv_a", Some("203.0.113.1")), ("srv_c", Some("192.0.2.3"))];
+    world.later(31, &calling);
+    world.activity.refuse_for(&world.team);
+    let passed = world.pass();
+    assert!(passed[0].unfinished.as_deref().is_some_and(|why| why.contains("told to refuse")), "{passed:?}");
+    assert!(passed[0].moved.is_empty());
+    assert_eq!(world.placed(), ["shop production on srv_b"]);
+    assert_eq!(world.phase(&id), MovePhase::Switched);
+
+    world.activity = MemoryActivity::default();
+    world.later(10, &calling);
+    let passed = world.pass();
+    assert_eq!((passed[0].moved.len(), &passed[0].unfinished), (1, &None));
+    assert_eq!(world.placed(), ["shop production on srv_c"]);
+    assert_eq!(world.phase(&id), MovePhase::Cancelled);
+    let why = WHY.replace("31 s", "41 s");
+    let told = [
+        format!("weft: stopped moving shop's production from srv_a to srv_b (srv_b failed: {why})"),
+        format!("weft: started shop's production again on srv_c: srv_b stopped answering ({why})"),
+        offline_entry("srv_b", 41, "connection timed out"),
+    ];
+    assert_eq!(world.told(), told);
+    assert!(world.pass().is_empty(), "srv_b holds nothing more");
+    assert_eq!(world.told(), told, "each said once");
+}
+
+#[test]
+fn a_booked_move_is_not_cancelled_until_the_team_can_be_told_of_it() {
+    let (mut world, id) = moved_onto_srv_b(&[]);
+    let calling = [("srv_a", Some("203.0.113.1")), ("srv_c", Some("192.0.2.3"))];
+    world.later(31, &calling);
+    world.activity.refuse_for(&world.team);
+    let passed = world.pass();
+    assert!(passed[0].unfinished.as_deref().is_some_and(|why| why.contains("told to refuse")), "{passed:?}");
+    assert_eq!(world.phase(&id), MovePhase::Booked);
+
+    world.activity = MemoryActivity::default();
+    world.later(10, &calling);
+    assert_eq!(world.pass()[0].unfinished, None);
+    assert_eq!(world.phase(&id), MovePhase::Cancelled);
+    let why = WHY.replace("31 s", "41 s");
+    let told = [format!("weft: stopped moving shop's production from srv_a to srv_b (srv_b failed: {why})")];
+    assert_eq!(world.told(), told);
+    assert!(world.pass().is_empty(), "srv_b holds nothing more");
+    assert_eq!(world.told(), told, "said once");
+}
+
+/// What its entry says is read before it moves: read after, a read that failed left its domain at the dead server and
+/// nobody told.
+#[test]
+fn a_production_stays_until_its_custom_domains_can_be_read() {
+    let (world, id) = moved_onto_srv_b(&[MoveEvent::Stage, MoveEvent::Switch]);
+    let shop = ProjectId::parse("shop").unwrap();
+    block_on(world.domains.add(&shop, &CustomDomain::parse("shop.example", &[]).unwrap())).unwrap();
+    let calling = [("srv_a", Some("203.0.113.1")), ("srv_c", Some("192.0.2.3"))];
+    world.later(31, &calling);
+    let before = world.told();
+    world.domains.fail(true);
+    let passed = world.pass();
+    assert!(passed[0].unfinished.as_deref().is_some_and(|why| why.contains("told to fail")), "{passed:?}");
+    assert_eq!(world.placed(), ["shop production on srv_b"]);
+    assert_eq!((world.phase(&id), world.told()), (MovePhase::Switched, before.clone()));
+
+    world.domains.fail(false);
+    world.later(10, &calling);
+    assert_eq!(world.pass()[0].moved.len(), 1);
+    let told = world.told().split_off(before.len());
+    assert_eq!(told.len(), 3, "the move, the app and srv_b offline: {told:?}");
+    assert!(told[1].contains("point shop.example's A record at srv_c's address, 192.0.2.3"), "{told:?}");
+}

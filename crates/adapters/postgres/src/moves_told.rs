@@ -2,10 +2,11 @@
 //! a write that fails, or a control plane that stops, leaves neither the step nor the word. A step of its phase is taken
 //! under the pool's lock. Leading its visitors is one conditional update, which its row's own lock judges.
 
-use weft_domain::{MoveEvent, MoveId, Timestamp, without_nul};
-use weft_ports::{ServerStoreError, TellsOfMoves, Word};
+use weft_domain::{MoveEvent, MoveId, SpreadPhase, Timestamp, without_nul};
+use weft_ports::{FailedApp, ServerStoreError, TellsOfMoves, Word};
 
-use super::{MoveRow, Tx, read, switch_placement};
+use super::{MoveRow, Tx, end_caught, may_fail_over, read, switch_placement};
+use crate::figures::land;
 use crate::pool::locked;
 use crate::servers::unavailable;
 use crate::{PgStores, millis};
@@ -99,6 +100,53 @@ pub(super) async fn led<'c>(
     Ok(done.rows_affected() == 1)
 }
 
+/// The word of an app that starts elsewhere, and that of the move its caller read as ending with it.
+type FailoverWords<'a> = (&'a Word, Option<(&'a MoveId, &'a Word)>);
+
+/// `MoveStore::fail_over`, with `words` in the same step.
+pub(super) async fn fail_over(
+    stores: &PgStores,
+    failed: FailedApp<'_>,
+    words: Option<FailoverWords<'_>>,
+) -> Result<bool, ServerStoreError> {
+    let mut tx = locked(stores).await?;
+    let took = failed_over(&mut tx, failed, words).await;
+    told(tx, took, words.map(|(word, _)| word)).await
+}
+
+/// Whether the app could start elsewhere, which `tx` then holds, with the word of the move that ended with it.
+async fn failed_over(
+    tx: &mut Tx,
+    FailedApp { app, to, memory_mb, cutoff, now, why }: FailedApp<'_>,
+    words: Option<FailoverWords<'_>>,
+) -> Result<bool, ServerStoreError> {
+    // An agent's call writes its server's row without the pool's lock: holding that row, a call lands wholly
+    // before this read of who is quiet or after the app has moved (`FailOver` in specs/tla/ServerFailover.tla).
+    sqlx::query("SELECT 1 FROM servers WHERE id = $1 FOR UPDATE")
+        .bind(app.server.as_str())
+        .execute(&mut **tx)
+        .await
+        .map_err(unavailable)?;
+    let spread = crate::spreads::spread_there(tx, &app.project, app.environment, to).await?;
+    if spread.is_some_and(|phase| phase != SpreadPhase::Serving)
+        || !may_fail_over(tx, app, to, memory_mb, cutoff).await?
+        || !land(tx, app, to, memory_mb, now).await?
+    {
+        return Ok(false);
+    }
+    if spread.is_some() {
+        crate::spreads::gone(tx, &app.project, to).await?;
+    }
+    let ended = end_caught(tx, app, now, why).await?;
+    let Some((_, stopped)) = words else { return Ok(true) };
+    for id in &ended {
+        // Nobody has read this move to tell of it: `told` undoes all of the step, and the next pass takes it.
+        let Some((_, word)) = stopped.filter(|(known, _)| known.as_str() == id) else { return Ok(false) };
+        crate::tells::say(tx, word).await.map_err(unavailable)?;
+    }
+    Ok(true)
+}
+
 impl TellsOfMoves<PgStores> for PgStores {
     async fn advance_telling(
         &self,
@@ -122,5 +170,15 @@ impl TellsOfMoves<PgStores> for PgStores {
         let mut tx = self.pool.begin().await.map_err(unavailable)?;
         let took = led(&mut *tx, id, at).await;
         told(tx, took, Some(word)).await
+    }
+
+    async fn fail_over_telling(
+        &self,
+        _: &PgStores,
+        failed: FailedApp<'_>,
+        word: &Word,
+        stopped: Option<(&MoveId, &Word)>,
+    ) -> Result<bool, ServerStoreError> {
+        fail_over(self, failed, Some((word, stopped))).await
     }
 }
