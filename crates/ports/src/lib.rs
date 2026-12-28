@@ -77,6 +77,7 @@ pub mod ssh_installs;
 pub mod storage;
 pub mod stripe_events;
 pub mod tells;
+pub mod tells_of_billing;
 pub mod tells_of_clouds;
 pub mod tells_of_domains;
 pub mod tells_of_edges;
@@ -174,6 +175,7 @@ pub use stripe_events::{StripeEvent, StripeEventStore, TakenEvent};
 pub use tells::{
     EndOf, Mail, Recorded, TellsOfRollout, TellsOfServers, TellsOfTakedowns, TellsOfUptime, Word,
 };
+pub use tells_of_billing::TellsOfBilling;
 pub use tells_of_clouds::TellsOfClouds;
 pub use tells_of_domains::TellsOfDomains;
 pub use tells_of_edges::TellsOfEdges;

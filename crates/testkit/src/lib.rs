@@ -93,6 +93,7 @@ pub mod ssh_keys;
 mod stopped;
 pub mod storage_store;
 pub mod stripe_event_store;
+pub mod tells_of_billing;
 pub mod tells_of_clouds;
 pub mod tells_of_domains;
 pub mod tells_of_edges;

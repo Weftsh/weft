@@ -14,7 +14,7 @@ fn team(id: &str) -> TeamId {
 }
 
 /// `of` on a plan at Stripe, with `servers` counted.
-fn on_a_plan(of: &str, servers: u64) -> TeamBilling {
+pub(super) fn on_a_plan(of: &str, servers: u64) -> TeamBilling {
     TeamBilling {
         team: team(of),
         customer: Some(format!("cus_{of}")),
