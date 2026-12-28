@@ -7,7 +7,7 @@
 use std::future::Future;
 
 use weft_domain::abuse::Takedown;
-use weft_domain::{Activity, Check, ProjectId, Rollout, ServerId, Standing, Timestamp, UptimeChange};
+use weft_domain::{Activity, Check, ProjectId, Rollout, ServerId, Standing, TeamId, Timestamp, UptimeChange};
 
 use crate::{
     AbuseStore, AbuseStoreError, RolloutStore, RolloutStoreError, ServerStoreError, UptimeStore,
@@ -72,7 +72,8 @@ pub struct EndOf {
 ///
 /// And what each server's standing becomes, with the word that says so (`specs/tla/StepTold.tla`): `stand_telling` takes
 /// what `ServerStore::stand` takes, changes what it changes by the same rules, spreads included, and writes the word in
-/// that step. A server that was not to stand so tells nobody.
+/// that step. A server that was not to stand so tells nobody. `bury_telling` does the same for `ServerStore::bury`: a
+/// server that has a record already, as its agent called in or it was given up on before, tells nobody.
 pub trait TellsOfServers<A: ?Sized>: Send + Sync {
     fn went_offline(
         &self,
@@ -106,6 +107,15 @@ pub trait TellsOfServers<A: ?Sized>: Send + Sync {
         from: Standing,
         to: Standing,
         autoscaler: bool,
+        word: &Word,
+    ) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
+
+    fn bury_telling(
+        &self,
+        activity: &A,
+        server: &ServerId,
+        team: &TeamId,
+        now: Timestamp,
         word: &Word,
     ) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
 }
