@@ -84,8 +84,8 @@ fn relief_books_what_the_app_needs_there_and_never_less_than_it_has() {
     let relieve = |to: &str| {
         let (shop, from, to) = (ProjectId::parse("shop").unwrap(), server("srv_1"), server(to));
         let builds = world.builds();
-        block_on(world.moving().relieve(&from, &to, &shop, EnvTarget::Production, &builds)).unwrap()
+        block_on(world.moving().relieve(&from, &to, &shop, EnvTarget::Production, &builds, "")).unwrap()
     };
     assert_eq!(relieve("srv_2"), None, "its agent would hold shop to 512");
-    assert_eq!(relieve("srv_3").map(|moving| moving.memory_mb), Some(2048));
+    assert_eq!(relieve("srv_3").map(|(moving, _)| moving.memory_mb), Some(2048));
 }

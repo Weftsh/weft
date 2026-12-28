@@ -206,7 +206,7 @@ fn while_another_app_moves_off_its_server_the_deploy_waits() {
     waits.runs_live("blog", Some("a"));
     let (blog, builds) = (waits.project("blog").id, waits.world.builds());
     let (from, to, moving) = (server("srv_1"), server("srv_3"), waits.world.moving());
-    let relieved = block_on(moving.relieve(&from, &to, &blog, EnvTarget::Production, &builds));
+    let relieved = block_on(moving.relieve(&from, &to, &blog, EnvTarget::Production, &builds, ""));
     assert!(relieved.unwrap().is_some());
     waits.deploys("shop", "main");
     assert!(!waits.turn());
@@ -339,6 +339,18 @@ fn a_booking_the_store_refuses_is_told_nobody_and_the_next_turn_looks_again() {
     assert_eq!((waits.moves(), waits.world.log()), (vec![], vec![]));
     assert!(waits.turn());
     assert_eq!(waits.moves(), [a_move("shop", "srv_3", MovePhase::Booked)]);
+}
+
+#[test]
+fn a_move_for_memory_is_booked_only_once_the_log_can_say_so() {
+    let waits = short();
+    waits.deploys("shop", "main");
+    waits.world.activity.refuse_for(&waits.world.team);
+    waits.tries_to_make_room(&waits.world.ids).unwrap_err();
+    assert_eq!(waits.moves(), []);
+    waits.world.activity.refuse_for(&TeamId::parse("team_other").unwrap());
+    assert!(waits.turn());
+    assert_eq!(waits.world.log(), [MOVING]);
 }
 
 #[test]

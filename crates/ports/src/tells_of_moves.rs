@@ -4,7 +4,8 @@
 
 use std::future::Future;
 
-use weft_domain::{MoveEvent, MoveId, Placement, ServerId, Timestamp};
+use weft_domain::autoscale_even::EvenSeen;
+use weft_domain::{Move, MoveEvent, MoveId, Placement, ServerId, Timestamp};
 
 use crate::{MoveStore, ServerStoreError, Word};
 
@@ -20,8 +21,22 @@ pub struct FailedApp<'a> {
     pub why: &'a str,
 }
 
+/// What a booking holds to beside what every one does (`MoveStore::book`), judged in the same step.
+#[derive(Debug, Clone, Copy)]
+pub enum OnlyWhile<'a> {
+    Allowed,
+    /// The server it leaves drains for its cause, as `MoveStore::book_drain` has it.
+    Drained,
+    /// The pool is as it was seen when the move was decided, as `MoveStore::book_even` has it.
+    Seen(&'a EvenSeen),
+}
+
 /// The steps of a move, each with the word that tells of it, by the store that keeps the moves. `A` is the activity log,
 /// which it keeps too.
+///
+/// `book_telling` books a move as `MoveStore::book` does, `only` while that holds too, and writes `word`, which is of the
+/// move's team, in the same step, both or neither: a booking that is refused tells nobody, and a word that cannot be
+/// written leaves no move and holds no room.
 ///
 /// `advance_telling` takes a step as `MoveStore::advance` does, and writes `word`, which is of the move's team, in the
 /// same step, both or neither: a step that is not taken tells nobody, so of control planes taking one at once one alone
@@ -42,6 +57,14 @@ pub struct FailedApp<'a> {
 /// end a move `stopped` does not name is not taken, for the next look to read that move and tell of it. One the store
 /// cannot read ends without a word: no look ever reads it.
 pub trait TellsOfMoves<A: ?Sized>: MoveStore {
+    fn book_telling(
+        &self,
+        activity: &A,
+        booking: Move,
+        only: OnlyWhile<'_>,
+        word: &Word,
+    ) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
+
     fn advance_telling(
         &self,
         activity: &A,

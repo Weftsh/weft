@@ -125,20 +125,18 @@ where
         }
     }
 
-    /// Moves an app off busy `from` to quiet `to` (decision 0093): what it did, or `None` when the store refused the
-    /// booking because the pool changed since it was read, or `to` could not get the app's build.
+    /// Moves an app off busy `from` to quiet `to` (decision 0093) because of `why`: what it did, told in the step that
+    /// books it, or `None` when the store refused the booking because the pool changed since it was read, or `to` could
+    /// not get the app's build.
     pub(crate) async fn relieve(
         &self,
         from: &ServerId,
         to: &ServerId,
         project: &ProjectId,
         environment: EnvTarget,
-    ) -> Result<Option<(String, bool)>, AutoscaleError> {
-        let moving = self.moving();
-        if moving.relieve(from, to, project, environment, &self.builds()).await?.is_none() {
-            return Ok(None);
-        }
-        let app = moving.app(project, environment).await?;
-        Ok(Some((format!("moving {app} from {from} to {to}"), true)))
+        why: &str,
+    ) -> Result<Option<Did>, AutoscaleError> {
+        let booked = self.moving().relieve(from, to, project, environment, &self.builds(), why).await?;
+        Ok(booked.map(|(_, entry)| Did::Told(entry)))
     }
 }

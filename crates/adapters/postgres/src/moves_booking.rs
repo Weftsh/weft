@@ -1,10 +1,12 @@
-//! Booking a move (`MoveStore::book`, `book_drain` and `book_even`), judged under the pool's lock in the transaction that
-//! records it, and the newest move of an app, which says whether it has rested (decision 0246).
+//! Booking a move (`MoveStore::book`, `book_drain` and `book_even`, and `TellsOfMoves::book_telling`), judged under the
+//! pool's lock in the transaction that records it, and the newest move of an app, which says whether it has rested
+//! (decision 0246).
 
 use weft_domain::autoscale_even::EvenSeen;
 use weft_domain::{EnvTarget, Move, Need, ProjectId};
-use weft_ports::ServerStoreError;
+use weft_ports::{OnlyWhile, ServerStoreError, Word};
 
+use super::told::told;
 use super::{MoveRow, Tx, exists, read};
 use crate::pool::{locked_for, megabytes};
 use crate::room::{has_room, taken};
@@ -117,30 +119,28 @@ async fn drained_for(tx: &mut Tx, booking: &Move) -> Result<bool, ServerStoreErr
     .await
 }
 
-/// What a booking holds to beside what every one does.
-pub(super) enum OnlyWhile<'a> {
-    Allowed,
-    /// The server it leaves drains for its cause.
-    Drained,
-    /// The pool is as it was when the move was decided.
-    Seen(&'a EvenSeen),
-}
-
-/// Books `booking` if it may be, `only` while that holds too, and its project was not deleted.
+/// Books `booking` if it may be, `only` while that holds too, and its project was not deleted, with `word` in the same
+/// step.
 pub(super) async fn book(
     stores: &PgStores,
     booking: Move,
     only: OnlyWhile<'_>,
+    word: Option<&Word>,
 ) -> Result<bool, ServerStoreError> {
     let Some(mut tx) = locked_for(stores, &booking.project).await? else { return Ok(false) };
-    let allowed = may_book(&mut tx, &booking).await?
+    let took = booked(&mut tx, &booking, only).await;
+    told(tx, took, word).await
+}
+
+/// Whether the move could be booked, which `tx` then holds.
+async fn booked(tx: &mut Tx, booking: &Move, only: OnlyWhile<'_>) -> Result<bool, ServerStoreError> {
+    let allowed = may_book(tx, booking).await?
         && match only {
             OnlyWhile::Allowed => true,
-            OnlyWhile::Drained => drained_for(&mut tx, &booking).await?,
-            OnlyWhile::Seen(seen) => as_seen(&mut tx, &booking, seen).await?,
+            OnlyWhile::Drained => drained_for(tx, booking).await?,
+            OnlyWhile::Seen(seen) => as_seen(tx, booking, seen).await?,
         };
     if !allowed {
-        tx.rollback().await.map_err(unavailable)?;
         return Ok(false);
     }
     let done = sqlx::query(concat!(
@@ -161,10 +161,9 @@ pub(super) async fn book(
     .bind(booking.names_at.map(millis))
     .bind(booking.led_at.map(millis))
     .bind(&booking.why)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await
     .map_err(unavailable)?;
-    tx.commit().await.map_err(unavailable)?;
     Ok(done.rows_affected() == 1)
 }
 

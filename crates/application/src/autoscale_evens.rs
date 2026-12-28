@@ -12,12 +12,13 @@ use std::collections::BTreeSet;
 use weft_domain::autoscale::hangs_on;
 use weft_domain::autoscale_even::EvenSeen;
 use weft_domain::autoscale_load::PassedOver;
-use weft_domain::{EnvTarget, Move, MovePhase, Pool, ProjectId, Scaling, ScalingPolicy, Timestamp};
+use weft_domain::{EnvTarget, Move, MovePhase, Pool, ProjectId, Scaling, ScalingPolicy, Timestamp, explain};
 use weft_ports::{
     ActivityStore, AlertStore, Clock, DeploymentStore, DomainStore, EdgeStore, Ids, JobQueue, MetricStore,
     MoveStore, ProjectStore, Sealer, ServerStore, SpreadStore, TellsOfClouds, TellsOfMoves, TellsOfServers,
 };
 
+use crate::autoscale_moves::Did;
 use crate::autoscaling::{AutoscaleError, Autoscaling};
 use crate::only_builds::InBucket;
 
@@ -89,21 +90,14 @@ where
         Ok(last.and_then(|last| rests(&last, &self.policy, now)))
     }
 
-    /// Books the move `decision` says, decided on `pool`: what it did, or `None` when the store refused it because the
-    /// pool changed since it was read. The next look decides again.
-    pub(crate) async fn even(
-        &self,
-        decision: &Scaling,
-        pool: &Pool,
-    ) -> Result<Option<(String, bool)>, AutoscaleError> {
+    /// Books the move `decision` says, decided on `pool`: what it did, told in the step that books it, or `None` when the
+    /// store refused it because the pool changed since it was read. The next look decides again.
+    pub(crate) async fn even(&self, decision: &Scaling, pool: &Pool) -> Result<Option<Did>, AutoscaleError> {
         let Scaling::Even { from, to, project, environment } = decision else { return Ok(None) };
-        let moving = self.moving();
         let seen = EvenSeen::of(&self.policy, pool, self.clock.now());
-        if moving.even(from, to, (project, *environment), &seen, &self.builds()).await?.is_none() {
-            return Ok(None);
-        }
-        let app = moving.app(project, *environment).await?;
-        Ok(Some((format!("moving {app} from {from} to {to}"), true)))
+        let (app, why) = ((project, *environment), explain(decision, &self.policy, pool));
+        let booked = self.moving().even(from, to, app, &seen, &self.builds(), &why).await?;
+        Ok(booked.map(|(_, entry)| Did::Told(entry)))
     }
 }
 

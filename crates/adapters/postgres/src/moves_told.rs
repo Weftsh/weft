@@ -3,7 +3,7 @@
 //! under the pool's lock. Leading its visitors is one conditional update, which its row's own lock judges.
 
 use weft_domain::{Move, MoveCause, MoveEvent, MoveId, SpreadPhase, Standing, Timestamp, without_nul};
-use weft_ports::{FailedApp, ServerStoreError, TellsOfMoves, Word};
+use weft_ports::{FailedApp, OnlyWhile, ServerStoreError, TellsOfMoves, Word};
 
 use super::{MoveRow, Tx, end_caught, may_fail_over, read, switch_placement};
 use crate::failover_unread::{end_moves_of, end_spread_of};
@@ -35,7 +35,7 @@ async fn freed(tx: &mut Tx, moving: &Move) -> Result<bool, ServerStoreError> {
 }
 
 /// Keeps what `tx` holds with `word`, or neither: nothing where the step was not taken.
-async fn told(
+pub(super) async fn told(
     mut tx: Tx,
     took: Result<bool, ServerStoreError>,
     word: Option<&Word>,
@@ -160,6 +160,16 @@ async fn failed_over(
 }
 
 impl TellsOfMoves<PgStores> for PgStores {
+    async fn book_telling(
+        &self,
+        _: &PgStores,
+        booking: Move,
+        only: OnlyWhile<'_>,
+        word: &Word,
+    ) -> Result<bool, ServerStoreError> {
+        super::booking::book(self, booking, only, Some(word)).await
+    }
+
     async fn advance_telling(
         &self,
         _: &PgStores,

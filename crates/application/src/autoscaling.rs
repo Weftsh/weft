@@ -295,7 +295,7 @@ where
         let did = match decision {
             Scaling::Hold(HoldReason::AtMaxServers) => Some((account.held(), false)),
             Scaling::Hold(_) => None,
-            Scaling::Even { .. } => self.even(decision, pool).await?,
+            Scaling::Even { .. } => return self.even(decision, pool).await,
             Scaling::Spread { .. } | Scaling::EndSpread { .. } => self.spread_act(decision, pool).await?,
             Scaling::ScaleOut => match self.scale_out(account.kind, provider, release).await {
                 Ok((server, _)) => {
@@ -313,7 +313,8 @@ where
                 return self.stand_as(decision, pool, &explain(decision, &self.policy, pool)).await;
             }
             Scaling::Relieve { from, to, project, environment } => {
-                self.relieve(from, to, project, *environment).await?
+                let why = explain(decision, &self.policy, pool);
+                return self.relieve(from, to, project, *environment, &why).await;
             }
             Scaling::Destroy(id) => {
                 let Some(server) = made.iter().find(|m| &m.id == id) else { return Ok(None) };

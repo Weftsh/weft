@@ -194,6 +194,26 @@ await step("a move that never got its app across is called off only once the act
   includes(out, `it did not switch within 45 minutes of its booking; ${ivy.from.id} takes apps again`, "why, in the activity log");
   equal((await ivy.ask()).text, "two\n", "production, from the server it stayed on");
 }, { timeout: 240_000 });
+await step("an app leaves a drained server only once the activity log can say so", async () => {
+  // As in the step before: it calls in, and never builds what is to move onto it.
+  const drains = async (code) => {
+    await psql(`UPDATE servers SET last_seen = (extract(epoch FROM now()) * 1000)::bigint WHERE id = '${ivy.to.id}'`);
+    return ivy.who.weft(["servers", "drain", ivy.from.id], { code });
+  };
+  const booked = () => psql(`SELECT count(*) FROM moves WHERE from_server = '${ivy.from.id}' AND phase = 'booked'`);
+  const told = async () => Number(await psql("SELECT count(*) FROM activity WHERE what LIKE 'moving dr-cap%'"));
+  const before = await told();
+  await psql(`CREATE FUNCTION walk_unbooked() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE 'the walk refuses it'; END $$; CREATE TRIGGER walk_unbooked BEFORE INSERT ON activity FOR EACH ROW WHEN (NEW.what LIKE 'moving dr-cap%') EXECUTE FUNCTION walk_unbooked()`);
+  try {
+    await drains(7);
+    equal([await booked(), await told()], ["0", before], "the moves booked with nothing said of them, and how often one was said");
+  } finally {
+    await psql("DROP TRIGGER walk_unbooked ON activity; DROP FUNCTION walk_unbooked()");
+  }
+  await drains(0);
+  equal([await booked(), await told()], ["1", before + 1], "the moves booked once it can be said, and how often one was said");
+  includes((await ivy.who.weft("activity", { code: 0 })).out, `from ${ivy.from.id} to ${ivy.to.id}`, "the activity log");
+});
 await ivy?.from.stop();
 await ivy?.to.stop();
 done();

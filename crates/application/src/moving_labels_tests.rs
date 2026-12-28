@@ -66,7 +66,9 @@ fn a_relief_books_nothing_onto_a_server_labelled_otherwise_meanwhile() {
     let (ids, docs) = (LabelledMeanwhile(&world), ProjectId::parse("docs").unwrap());
     let (from, to) = (server("srv_1"), server("srv_2"));
     let moving = labelled_meanwhile(&world, &ids);
-    let booked = block_on(moving.relieve(&from, &to, &docs, EnvTarget::Production, &world.builds())).unwrap();
+    let booked =
+        block_on(moving.relieve(&from, &to, &docs, EnvTarget::Production, &world.builds(), "")).unwrap();
     assert_eq!(booked, None);
+    assert_eq!(world.log(), [""; 0]);
     assert!(block_on(world.servers.moving()).unwrap().is_empty());
 }

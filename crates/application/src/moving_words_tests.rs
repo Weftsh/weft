@@ -75,3 +75,34 @@ fn a_drain_says_a_record_is_to_change_before_the_server_it_books_onto_has_said_i
          srv_2's address, which its agent has not said yet)"
     );
 }
+
+/// `StepToldMC.must-fail-split.cfg`: a move booked first and told of after it would send docs on its way with nobody told
+/// which record to change.
+#[test]
+fn a_drain_books_its_next_move_only_once_the_log_can_say_so() {
+    let world = pool();
+    world.at("srv_2", 4096, "198.51.100.2");
+    world.reaches("docs", "docs.example");
+    let (is, to) = (Standing::Active, Standing::Draining);
+    assert!(block_on(world.servers.stand(&server("srv_1"), is, to, false)).unwrap());
+    world.activity.refuse_for(&world.team);
+    for _ in 0..2 {
+        let turn = block_on(world.moving().step(true, &world.builds()));
+        assert!(matches!(turn, Err(MoveError::Unavailable(_))), "{turn:?}");
+        assert_eq!(block_on(world.servers.moving()).unwrap(), []);
+        assert_eq!((world.standing("srv_1"), world.log()), (Standing::Draining, vec![]));
+    }
+    world.activity.refuse_for(&TeamId::parse("team_other").unwrap());
+    assert!(world.step(), "the next turn books it");
+    let moving = block_on(world.servers.moving()).unwrap();
+    assert_eq!(moving.iter().map(|m| m.project.as_str()).collect::<Vec<_>>(), ["docs"]);
+    assert!(!world.step());
+    assert_eq!(
+        world.log(),
+        [
+            "drain: moving docs's production from srv_1 to srv_2 (srv_1 is draining; point docs.example's A record at \
+          srv_2's address, 198.51.100.2)"
+        ],
+        "told once"
+    );
+}

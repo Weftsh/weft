@@ -179,7 +179,7 @@ pub use tells_of_billing::TellsOfBilling;
 pub use tells_of_clouds::TellsOfClouds;
 pub use tells_of_domains::TellsOfDomains;
 pub use tells_of_edges::TellsOfEdges;
-pub use tells_of_moves::{FailedApp, TellsOfMoves};
+pub use tells_of_moves::{FailedApp, OnlyWhile, TellsOfMoves};
 pub use tells_of_spreads::TellsOfSpreads;
 pub use toolchains::{Provided, ToolchainError, ToolchainPart, Toolchains};
 pub use uploads::{UploadStore, UploadStoreError};
