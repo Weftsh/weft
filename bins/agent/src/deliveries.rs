@@ -3,18 +3,22 @@
 //! the app's own key in `authorization` and the server's own key past the project's firewall (decision 0056).
 //! Each delivery is reported, whatever came of it, and written to the project's logs. At most
 //! `MOST_DELIVERING` are under way at once; a claim asks only for what there is room for.
+//!
+//! The control plane may hand out a job before this server has read the table that routes its app, as when the app was
+//! just started again (decision 1829), put back after a takedown or moved here. The router would answer in the app's
+//! place, so the delivery waits for the table first (`specs/tla/BackgroundJobs.tla`).
 
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread::JoinHandle;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use weft_contracts::{
-    AgentLogLine, ApiError, AssignedDelivery, LOCAL_KEY_FILE, LOCAL_KEY_HEADER, MOST_DELIVERING,
+    AgentLogLine, ApiError, AssignedDelivery, HostRoute, LOCAL_KEY_FILE, LOCAL_KEY_HEADER, MOST_DELIVERING,
     RouteEnvironment,
 };
-use weft_domain::DELIVERY_LIMIT;
+use weft_domain::{DELIVERY_LEASE, DELIVERY_LIMIT};
 
 use crate::Agent;
 use crate::crons::own_key;
@@ -22,11 +26,20 @@ use crate::crons::own_key;
 /// What a delivery is sent as.
 pub(crate) const USER_AGENT: &str = "weft-jobs/1.0";
 
+/// How long a delivery waits for the routing table to route its app. What the app may take then still fits in the lease.
+const ROUTED_WITHIN: Duration = Duration::from_secs(20);
+const _: () = assert!(ROUTED_WITHIN.as_secs() + DELIVERY_LIMIT.as_secs() < DELIVERY_LEASE.as_secs());
+
+/// How often a delivery that waits looks at the table.
+const LOOKED_AT_EVERY: Duration = Duration::from_millis(100);
+
 pub(crate) struct Deliverer {
     data_dir: PathBuf,
     /// The router beside this agent: `http://127.0.0.1:8080`.
     router: String,
     http: ureq::Agent,
+    /// `ROUTED_WITHIN`, but for a test.
+    routed_within: Duration,
     /// How many deliveries are under way.
     under_way: AtomicUsize,
 }
@@ -43,6 +56,7 @@ impl Deliverer {
             data_dir,
             router: router.trim_end_matches('/').to_owned(),
             http,
+            routed_within: ROUTED_WITHIN,
             under_way: AtomicUsize::new(0),
         }
     }
@@ -50,6 +64,26 @@ impl Deliverer {
     /// How many more deliveries there is room for.
     fn room(&self) -> usize {
         MOST_DELIVERING.saturating_sub(self.under_way.load(Ordering::SeqCst))
+    }
+
+    /// The production route of `host` in the newest routing table, waited for while there is none, or why there is none.
+    /// One that is moving counts: the router holds its requests, or sends them on.
+    fn routed(&self, host: &str) -> Result<HostRoute, String> {
+        let asked = Instant::now();
+        loop {
+            let table = crate::last_routes(&self.data_dir).unwrap_or_default();
+            let route = table
+                .every_route()
+                .find(|route| route.host == host && route.environment == RouteEnvironment::Production);
+            if let Some(route) = route {
+                return Ok(route.clone());
+            }
+            if asked.elapsed() >= self.routed_within {
+                let within = self.routed_within.as_secs();
+                return Err(format!("this server's routing table did not route {host} within {within} s"));
+            }
+            std::thread::sleep(LOOKED_AT_EVERY);
+        }
     }
 
     /// POSTs one delivery through the router: the app's status, or why none came.
@@ -112,16 +146,10 @@ impl Agent {
             return Ok(Vec::new());
         }
         let claimed = self.client.claim_deliveries(room, hold)?;
-        let table = self.last_routes().unwrap_or_default();
         Ok(claimed
             .deliveries
             .into_iter()
             .map(|delivery| {
-                // The production build it reaches, for its logs.
-                let route = table.every_route().find(|route| {
-                    route.host == delivery.host && route.environment == RouteEnvironment::Production
-                });
-                let logged = route.map(|route| (route.project.clone(), route.revision.clone()));
                 let (place, client, notes, now) = (
                     UnderWay::take(&self.deliverer),
                     self.client.clone(),
@@ -129,8 +157,10 @@ impl Agent {
                     self.apps.now(),
                 );
                 std::thread::spawn(move || {
+                    let route = place.0.routed(&delivery.host);
                     let started = Instant::now();
-                    let answer = place.0.deliver(&delivery);
+                    let answer =
+                        route.as_ref().map_err(String::clone).and_then(|_| place.0.deliver(&delivery));
                     let text = said(&delivery, &answer, started);
                     if let Err(error) = client.report_delivery(&delivery.job, delivery.attempt, answer) {
                         tracing::error!(
@@ -140,10 +170,11 @@ impl Agent {
                             "could not report a background job's attempt"
                         );
                     }
-                    if let Some((project, revision)) = logged {
+                    // In the logs of the production build it reached.
+                    if let Ok(route) = route {
                         let line = AgentLogLine {
-                            project,
-                            revision,
+                            project: route.project,
+                            revision: route.revision,
                             process: "job".to_owned(),
                             at: now.as_millis(),
                             text,
@@ -165,3 +196,7 @@ fn said(delivery: &AssignedDelivery, answer: &Result<u16, String>, started: Inst
     };
     format!("POST {} {what} (job {}, attempt {})", delivery.path, delivery.job, delivery.attempt)
 }
+
+#[cfg(test)]
+#[path = "deliveries_tests.rs"]
+mod tests;

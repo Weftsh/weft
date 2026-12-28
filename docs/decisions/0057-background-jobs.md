@@ -35,7 +35,8 @@ lose the network or answer late?
   `POST /v1/agent/deliveries/claim` for as many as it has room for and reports each attempt to
   `POST /v1/agent/deliveries/{id}/report`, whatever came of it; the control plane hands it the app's key with each
   job, so the agent reads no app's variables to make one. A claim hands over only the jobs of the team's projects
-  whose production is placed on the server asking, and a report is taken only from the server holding the
+  whose production is placed on the server asking and serves a deployment: until one is live, its jobs wait with all
+  their attempts and take none of the server's 8 places (#1898). A report is taken only from the server holding the
   delivery. Each delivery is a line in the project's logs, as process `job`: `POST /api/email answered 200 in 12 ms
   (job bgj_…, attempt 1)`, or why no answer came. Deliveries under way when the agent stops are cut off, and tried
   again once their lease runs out.

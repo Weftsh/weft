@@ -10,13 +10,14 @@ use serde_json::{Value, json};
 use weft_adapter_fakes::ManualClock;
 use weft_adapter_postgres::DeliveryLook;
 use weft_application::ServerKeys;
+use weft_contracts::MOST_DELIVERING;
 use weft_domain::abuse::{Takedown, TakenDownBy};
 use weft_domain::background_job::BACKOFF;
 use weft_domain::{
-    BackgroundJob, BackgroundJobId, DELIVERY_LEASE, EnvTarget, JobRequest, Outcome, Placement, Project,
-    ProjectId, ServerId, Stop, TeamId, Timestamp,
+    BackgroundJob, BackgroundJobId, DELIVERY_LEASE, EnvTarget, JobRequest, Outcome, Placement,
+    ProductionAlias, Project, ProjectId, RevisionId, ServerId, Stop, TeamId, Timestamp,
 };
-use weft_ports::{AbuseStore, BackgroundJobStore, ProjectStore, ServerStore};
+use weft_ports::{AbuseStore, BackgroundJobStore, DeploymentStore, ProjectStore, ServerStore};
 use weft_testkit::project_store::project;
 use weft_testkit::stopped_project;
 
@@ -50,13 +51,26 @@ impl<'a, S: Stores> Plane<'a, S> {
         TeamId::parse(&format!("team_{}", self.login)).unwrap()
     }
 
-    /// The team's project `name`, with its `environment` placed on the server `on`.
+    /// The team's project `name`, with its `environment` placed on the server `on` and something live in production.
     async fn has(&self, name: &str, environment: EnvTarget, on: &str) -> ProjectId {
         self.has_one(name, environment, on, None).await
     }
 
     /// The same, stopped by the team if there is a `stopped`.
     async fn has_one(
+        &self,
+        name: &str,
+        environment: EnvTarget,
+        on: &str,
+        stopped: Option<Stop>,
+    ) -> ProjectId {
+        let id = self.has_not_live(name, environment, on, stopped).await;
+        self.goes_live(&id).await;
+        id
+    }
+
+    /// The same with nothing live yet, as when its only deployment failed: it was placed as that was handed out.
+    async fn has_not_live(
         &self,
         name: &str,
         environment: EnvTarget,
@@ -71,6 +85,12 @@ impl<'a, S: Stores> Plane<'a, S> {
             Placement { project: id.clone(), environment, server: server(on), memory_mb: 1, placed_at: NOW };
         assert!(self.state.servers.place(placed).await.unwrap().is_some());
         id
+    }
+
+    async fn goes_live(&self, project: &ProjectId) {
+        let serves = RevisionId::parse(&project.as_str().replace("prj_", "rev_")).unwrap();
+        let alias = ProductionAlias::from_parts(Some(serves), Vec::new(), 1, 1, false);
+        self.state.deployments.save_alias(project, &alias, 0).await.unwrap();
     }
 
     /// Queues a job of `project`'s at `at`, with three attempts.
@@ -257,6 +277,33 @@ async fn from_stopped_to_started<S: Stores>(mut state: AppState<S>) {
 async fn the_jobs_of_a_stopped_app_wait_with_every_attempt_they_had_and_are_delivered_once_it_starts() {
     from_stopped_to_started(tests::state()).await;
     from_stopped_to_started(teams::plane(&new_database("deliveries_stopped").await).await).await;
+}
+
+/// The routing tables name no app that has nothing live, so a server handed its jobs could only wait in vain, in the
+/// places of the jobs of the team's other apps.
+async fn from_not_live_to_live<S: Stores>(mut state: AppState<S>) {
+    state.clock = Arc::new(ManualClock::at(teams::NOW));
+    let plane = Plane::of(&state, "octocat");
+    let failed = plane.has_not_live("failed", EnvTarget::Production, "srv_1", None).await;
+    let shop = plane.has("shop", EnvTarget::Production, "srv_1").await;
+    let mut owed = Vec::new();
+    for at in 1..=u64::try_from(MOST_DELIVERING).unwrap() {
+        owed.push((plane.queues(&failed, Timestamp::from_millis(at)).await.to_string(), 1));
+    }
+    assert_eq!((plane.look().await.next, plane.claims("srv_1", None).await), (None, Vec::new()));
+    let of_shop = plane.queues(&shop, NOW).await;
+    assert_eq!(plane.claims("srv_1", None).await, [(of_shop.to_string(), 1)], "past every older one");
+
+    plane.goes_live(&failed).await;
+    let mut handed = plane.claims("srv_1", None).await;
+    handed.sort();
+    assert_eq!(handed, owed, "each with its first attempt");
+}
+
+#[tokio::test]
+async fn the_jobs_of_an_app_that_is_not_live_yet_hold_up_no_other_and_are_delivered_once_it_is() {
+    from_not_live_to_live(tests::state()).await;
+    from_not_live_to_live(teams::plane(&new_database("deliveries_not_live").await).await).await;
 }
 
 /// From here on every look at the database has begun, and sees what was there then, and waits until `OPEN`.

@@ -237,6 +237,9 @@ $ weft abuse restore lure
   = 6
 -> ok       restored, it answers again as it did
 
+== a background job that came due while it was taken down has kept its one attempt for the app
+-> ok       a background job that came due while it was taken down has kept its one attempt for the app
+
 == an app the reputation check finds listed is taken down with no person asking
 $ weft projects create listed --repo acme/listed
   Created listed

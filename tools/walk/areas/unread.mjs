@@ -133,6 +133,21 @@ await step("a background job of an app whose production nobody can read waits wh
   await delivered(ONE);
   equal((await job(ONE)).attempts, 1, "its attempts once it reads");
 });
+await step("nine background jobs of a project whose only deploy failed wait with their attempts, and hold up no other project's", async () => {
+  const name = "un-failed";
+  await repo(name, { "index.html": `<h1>${name}</h1>\n` });
+  await weft(`projects create ${name} --repo acme/${name}`, { code: 0 });
+  await weft(["projects", "update", name, "--build-command", "exit 1"], { code: 0 });
+  await weft(`deploy ${name}`, { code: 0 });
+  await built(name, { status: "failed" });
+  const jobs = async (of) => (await quietly(() => weft(["--json", "jobs", "list", of], { code: 0 }))).json().jobs;
+  // One more than a server delivers at once.
+  for (let n = 0; n < 9; n += 1) await quietly(() => weft(["jobs", "enqueue", name, "--path", "/un-failed", "--attempts", "1"], { code: 0 }));
+  await weft(["jobs", "enqueue", WELL, "--path", "/un-well", "--attempts", "1"], { code: 0 });
+  await until(`the job of ${WELL} to be delivered`, async () => (await jobs(WELL)).find((job) => job.path === "/un-well").last?.status, { timeout: 10_000 });
+  equal((await jobs(name)).map((job) => `${job.state} ${job.attempts}`), Array(9).fill("waiting 0"), "the jobs of the one with nothing live");
+  await weft(`projects delete ${name}`, { code: 0 });
+});
 await step("a background job of an app whose key nobody can read is not delivered while the other project's is", async () => {
   const id = await sql(`SELECT id FROM projects WHERE name = '${ONE}'`);
   const job = async (name) => (await quietly(() => weft(["--json", "jobs", "list", name], { code: 0 }))).json().jobs[0];
