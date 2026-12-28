@@ -1,0 +1,42 @@
+id: test-passed-over-in-ci
+language: Rust
+severity: error
+message: A test prints that it is left out and returns, which counts as passed in CI too
+note: |
+  nextest knows passed and failed, and shows nothing of what a passing test printed. Three tests that need ast-grep had
+  never run in CI, on any pull request, and were green there each time (#1865).
+  Where CI can always run it, say so first, in the same block, with the reason:
+  `assert!(std::env::var_os("CI").is_none(), "CI's runners have sudo without a password");`
+  Where CI has not got what the test needs, give it that, or let a gate that has it try the same thing, as
+  `xtask/src/rule_pack_past.rs` does. Where no runner of GitHub's can, put `// ast-grep-ignore: test-passed-over-in-ci` on
+  the line before the `return`, with why, and with where else it is tried, or that it is tried nowhere.
+utils:
+  says-it-is-not-ci:
+    kind: expression_statement
+    has:
+      kind: macro_invocation
+      regex: '^assert!\s*\(\s*((::)?std::)?(env::)?(var_os\(\s*"CI"\s*\)\s*\.is_none|var\(\s*"CI"\s*\)\s*\.is_err)\(\)\s*[,)]'
+  prints:
+    kind: expression_statement
+    has: { kind: macro_invocation, has: { field: macro, regex: '(^|::)e?println$' } }
+  # The `return` of a whole block, after a print in it and after no such assertion.
+  leaves-after-a-print:
+    all:
+      - follows: { stopBy: end, matches: prints }
+      - not: { follows: { stopBy: end, matches: says-it-is-not-ci } }
+rule:
+  kind: return_expression
+  regex: '^return(\s+(\(\)|Ok(::<.*>)?\(\(\)\)))?$'
+  all:
+    # With its `;`, or as the last of its block without one.
+    - any:
+        - matches: leaves-after-a-print
+        - inside: { kind: expression_statement, matches: leaves-after-a-print }
+    # Of the test itself: one of a closure or of a function in the test ends that alone.
+    - inside:
+        stopBy: { any: [{ kind: function_item }, { kind: closure_expression }] }
+        kind: function_item
+        follows:
+          stopBy: { not: { any: [{ kind: attribute_item }, { kind: line_comment }, { kind: block_comment }] } }
+          kind: attribute_item
+          regex: '^#\[\s*(\w+::)*test\s*[\](]'
