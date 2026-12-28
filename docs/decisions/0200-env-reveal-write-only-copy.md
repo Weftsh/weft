@@ -13,7 +13,8 @@ variables on the same team, and take a local `.env` without putting plaintext on
 - **Listings stay value-free.** `env.list` answers metadata only: name, environments, `updated_at`. It
   never carries plaintext. The dashboard never reveals or copies a value in the browser.
 - **Inline edit.** The Variables tab's Edit pre-fills the name and environment scopes; with an empty value each
-  environment ticked keeps its own, and one unticked loses it (changed below). Values stay write-only on the page.
+  environment ticked keeps its own, and one unticked loses it, once confirmed (changed below). Values stay write-only
+  on the page.
 - **Copy within a team, server-side.** `env.copy_from` (`POST …/env/copy-from`) takes a source project on
   the **same team**, an environment, optional keys, overwrite and dry-run. Preview and result name keys
   and overwrite flags only — never values. The control plane opens sealed bytes and reseals under the
@@ -151,3 +152,14 @@ The log does not always say what it was done with:
 
 One test asks a session for everything it may ask for: `callers_session_tests.rs`, described in decision 0042. Another there
 holds what the log says of these.
+
+## Changed 27 December 2026: Edit asks before it takes a value away
+
+"Save changes" took the value away from an environment that was unticked at once, and the value cannot be read back.
+Decision 0042 asks before something is removed, whatever the button is called.
+
+- **An edit that unticks an environment the variable had opens the dialog that "Remove" opens.** It names the environment
+  that loses its value, opens its button once the variable's name is typed, and is left to a person by a browser agent.
+  Nothing is sent before that. It asks too when a value is typed in the same edit, or the value moves to the other one.
+- **Every other edit is saved at once**, as before, and so is a new variable.
+- **`env.set` is unchanged**: `only` on the command line, in the API and in MCP is written out by whoever wants it.
