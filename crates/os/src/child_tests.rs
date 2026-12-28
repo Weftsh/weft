@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use weft_testkit::TempDir;
+use weft_testkit::{TempDir, told_when_stopped};
 
 use super::*;
 
@@ -79,11 +79,17 @@ fn stops_a_program_at_its_limit_with_everything_it_started() {
 /// `weft deployments list` shows of one.
 #[test]
 fn says_how_what_a_program_said_ended_when_it_is_stopped_at_its_limit() {
-    let limit = Duration::from_millis(500);
-    let error = output_within(&mut sh("echo out; echo one >&2; echo two >&2; sleep 60"), limit).unwrap_err();
-    assert_eq!(error.kind(), ErrorKind::TimedOut);
-    let stopped = "sh had not ended after 500 ms, and was stopped";
-    assert_eq!(error.to_string(), format!("{stopped}\nsh said:\none\ntwo\n{stopped}"));
+    told_when_stopped(
+        |limit| {
+            let script = "echo out; echo one >&2; echo two >&2; sleep 60";
+            let error = output_within(&mut sh(script), limit).unwrap_err();
+            (error.kind(), error.to_string())
+        },
+        |limit| {
+            let stopped = format!("sh had not ended after {limit}, and was stopped");
+            (ErrorKind::TimedOut, format!("{stopped}\nsh said:\none\ntwo\n{stopped}"))
+        },
+    );
 }
 
 /// The end is what says where it stood, and it is there however much came before it: more than the most is let go of
@@ -91,11 +97,19 @@ fn says_how_what_a_program_said_ended_when_it_is_stopped_at_its_limit() {
 #[test]
 fn says_the_end_of_an_output_longer_than_its_most() {
     let script = "yes early | head -c 300000 >&2; echo the end >&2; sleep 60";
-    let error = output_at_most(&mut sh(script), Duration::from_secs(2), 10_000).unwrap_err();
-    assert_eq!(error.kind(), ErrorKind::TimedOut);
-    let why = error.to_string();
-    assert!(why.ends_with("early\nthe end\nsh had not ended after 2 s, and was stopped"), "{why}");
-    assert!(why.len() < 5000, "{} bytes", why.len());
+    told_when_stopped(
+        |limit| {
+            let error = output_at_most(&mut sh(script), limit, 10_000).unwrap_err();
+            let why = error.to_string();
+            assert!(why.len() < 5000, "{} bytes", why.len());
+            let end: Vec<&str> = why.lines().rev().take(3).collect();
+            (error.kind(), end.join(" < "))
+        },
+        |limit| {
+            let stopped = format!("sh had not ended after {limit}, and was stopped");
+            (ErrorKind::TimedOut, format!("{stopped} < the end < early"))
+        },
+    );
     let said = output_at_most(&mut sh("yes | head -c 300000; echo end"), LONG, 10_000).unwrap();
     assert_eq!(said.stdout.len(), 10_001);
     assert!(said.stdout.ends_with(b"y\nend\n"));
@@ -120,13 +134,16 @@ fn does_not_wait_for_a_daemon_that_prints_without_end() {
 
 #[test]
 fn hands_over_what_a_program_prints_as_it_comes_and_what_came_before_its_limit() {
-    let mut printed: Vec<u8> = Vec::new();
-    let limit = Duration::from_millis(500);
-    let ended = printing_within(&mut sh("echo one; echo two; sleep 60"), limit, &mut |bytes| {
-        printed.extend_from_slice(bytes);
-    });
-    assert_eq!(ended.unwrap(), None);
-    assert_eq!(printed, b"one\ntwo\n");
+    told_when_stopped(
+        |limit| {
+            let mut printed: Vec<u8> = Vec::new();
+            let ended = printing_within(&mut sh("echo one; echo two; sleep 60"), limit, &mut |bytes| {
+                printed.extend_from_slice(bytes);
+            });
+            (ended.unwrap(), printed)
+        },
+        |_| (None, b"one\ntwo\n".to_vec()),
+    );
     let ended = printing_within(&mut sh("exit 3"), LONG, &mut |_| ()).unwrap();
     assert_eq!(ended.and_then(|status| status.code()), Some(3));
 }
