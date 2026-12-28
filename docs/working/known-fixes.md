@@ -588,6 +588,10 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   cucumber polls every scenario on one thread, and the step's own TLS client ran on it, so another scenario's step that
   kept that thread busy held up its handshake past the ten seconds the router gives one. A client a features step runs
   is spawned (`tokio::spawn`), away from that thread (`ask` in `crates/features/src/steps/https.rs`).
+- `moves.feature` over HTTPS then failed with those words too (run 52290564759, #1793), its visitors spawned: the runner was
+  slow for all of it (170 s, where 100 s is usual), and a handshake took over the router's ten seconds. A process stopped for
+  11 s (`kill -STOP`) gives the same words. A scenario's router now waits two minutes for each step of a connection
+  (`with_waits` in `router_beside`): a limit by the machine's own clock that no scenario is about is made longer there.
 - A scenario's second server could not start: "srv_2's router cannot listen at 127.0.0.2: Address already in use" (`main`,
   run 51100211406). The pool's port was free at the first address and taken at the second. A pool holds its port at every
   address from its first server on (`Places` in `crates/features/src/steps/places.rs`). Its HTTPS port was still picked

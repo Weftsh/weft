@@ -72,7 +72,7 @@ pub(crate) async fn send(
         );
         return Sent::Answered(text(StatusCode::SERVICE_UNAVAILABLE, &why));
     };
-    let sender = match state.forwarder.connect_hop(server.address, key).await {
+    let sender = match state.forwarder.connect_hop(server.address, key, &state.waits).await {
         Ok(sender) => sender,
         Err(error) => {
             tracing::error!(

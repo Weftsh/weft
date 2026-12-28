@@ -28,14 +28,8 @@ use crate::proxy::plain as text;
 use crate::state::RouterState;
 use crate::{peers, proxy_v2, signed_pass};
 
-/// How long a connection has to send its ClientHello, and a passing server its header, before it is closed.
-const HELLO_WITHIN: Duration = Duration::from_secs(10);
-
 /// The most read of a connection before deciding what it is: a ClientHello is a few kilobytes at most.
 const MOST_READ: usize = 16 * 1024;
-
-/// How long the server an app runs on may take to take a connection passed to it.
-const CONNECT_WITHIN: Duration = Duration::from_secs(5);
 
 /// Marks a request on a connection an edge server passed here: it is never passed on again.
 #[derive(Debug, Clone, Copy)]
@@ -59,9 +53,9 @@ enum Decision {
 
 /// The connection `stream` from `peer`, read as far as deciding what it is: one for this router's own TLS, or
 /// nothing once it was passed on and has ended, or was closed.
-/// A client that says nothing, or too little to decide, is closed once [`HELLO_WITHIN`] has passed.
+/// A client that says nothing, or too little to decide, is closed once `Waits::hello` has passed.
 pub(crate) async fn open(state: &RouterState, stream: TcpStream, peer: SocketAddr) -> Option<Here> {
-    open_within(state, stream, peer, HELLO_WITHIN).await
+    open_within(state, stream, peer, state.waits.hello).await
 }
 
 /// `open`, the connection given `within` to say what it is.
@@ -81,7 +75,7 @@ async fn open_within(
             let local = stream.local_addr().ok()?;
             let port = state.forwarder.tls_port().unwrap_or(local.port());
             let first = said(state, (visitor, local), &to);
-            pass(stream, read, first, SocketAddr::new(to.address, port)).await;
+            pass(stream, read, first, SocketAddr::new(to.address, port), state.waits.connect).await;
             None
         }
     }
@@ -207,10 +201,10 @@ fn second(state: &RouterState) -> u64 {
 }
 
 /// The visitor's connection passed to `to` whole: `first`, the PROXY header naming the visitor, what was read of it,
-/// then everything both ways until either side closes.
-async fn pass(mut stream: TcpStream, read: Vec<u8>, mut first: Vec<u8>, to: SocketAddr) {
-    let connected = tokio::time::timeout(CONNECT_WITHIN, crate::serving::connect(to)).await;
-    let connected = connected.map_err(|_| "no answer within 5 seconds".to_owned());
+/// then everything both ways until either side closes. That server has `within` to take the connection.
+async fn pass(mut stream: TcpStream, read: Vec<u8>, mut first: Vec<u8>, to: SocketAddr, within: Duration) {
+    let connected = tokio::time::timeout(within, crate::serving::connect(to)).await;
+    let connected = connected.map_err(|_| format!("no answer within {} seconds", within.as_secs()));
     let mut onward = match connected.and_then(|connected| connected.map_err(|error| error.to_string())) {
         Ok(onward) => onward,
         Err(error) => return tracing::error!(%to, error, "cannot pass a connection on"),

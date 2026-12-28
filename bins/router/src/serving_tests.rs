@@ -1,6 +1,10 @@
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use super::*;
+use crate::waits::Waits;
+
+/// How long a visitor has for a request's head, where a test is not about it.
+const HEAD: Duration = Waits::REAL.head;
 
 async fn answering(_request: hyper::Request<Incoming>) -> Result<axum::response::Response, Infallible> {
     Ok(axum::response::Response::new(Body::from("answered")))
@@ -12,7 +16,7 @@ async fn answers_a_visitor_whose_request_arrives_after_the_router_is_asked_to_st
     let (mut visitor, server) = tokio::io::duplex(4096);
     let (stopper, stop) = Stop::new();
     stopper.stop();
-    let serving = tokio::spawn(connection(server, hyper::service::service_fn(answering), stop));
+    let serving = tokio::spawn(connection(server, hyper::service::service_fn(answering), stop, HEAD));
     tokio::task::yield_now().await;
     visitor.write_all(b"GET / HTTP/1.1\r\nHost: shop.weft.test\r\n\r\n").await.unwrap();
     let mut answer = String::new();
@@ -27,7 +31,7 @@ async fn answers_a_visitor_whose_request_arrives_after_the_router_is_asked_to_st
 async fn closes_at_once_a_connection_whose_requests_are_answered_when_the_router_stops() {
     let (mut visitor, server) = tokio::io::duplex(4096);
     let (stopper, stop) = Stop::new();
-    let serving = tokio::spawn(connection(server, hyper::service::service_fn(answering), stop));
+    let serving = tokio::spawn(connection(server, hyper::service::service_fn(answering), stop, HEAD));
     visitor.write_all(b"GET / HTTP/1.1\r\nHost: shop.weft.test\r\n\r\n").await.unwrap();
     let mut answer = [0_u8; 256];
     let read = visitor.read(&mut answer).await.unwrap();
@@ -45,7 +49,7 @@ async fn closes_a_connection_that_never_asks_once_its_moment_has_passed() {
     let (stopper, stop) = Stop::new();
     let started = std::time::Instant::now();
     stopper.stop();
-    connection(server, hyper::service::service_fn(answering), stop).await;
+    connection(server, hyper::service::service_fn(answering), stop, HEAD).await;
     assert!(started.elapsed() >= FIRST_REQUEST_WITHIN, "{:?}", started.elapsed());
     assert!(started.elapsed() < DRAIN, "{:?}", started.elapsed());
     let mut rest = Vec::new();
@@ -89,8 +93,7 @@ async fn closes_a_connection_whose_request_head_never_ends() {
     let (mut visitor, server) = tokio::io::duplex(4096);
     let (_stopper, stop) = Stop::new();
     let started = std::time::Instant::now();
-    let serving =
-        tokio::spawn(connection_within(server, hyper::service::service_fn(answering), stop, within));
+    let serving = tokio::spawn(connection(server, hyper::service::service_fn(answering), stop, within));
     // A head that never ends: header after header, a byte every 50 ms, for far longer than its limit.
     let mut head = b"GET / HTTP/1.1\r\nHost: shop.weft.test\r\n".to_vec();
     head.extend(b"X-Slow: 1\r\n".repeat(20));
@@ -118,7 +121,7 @@ async fn closes_a_connection_idle_between_requests_once_as_long_has_passed() {
         at.get_or_init(std::time::Instant::now);
         answering(request)
     });
-    let serving = tokio::spawn(connection_within(server, service, stop, within));
+    let serving = tokio::spawn(connection(server, service, stop, within));
     // Asked a while after it connected, so that a limit counted from then would close it too soon.
     tokio::time::sleep(Duration::from_millis(100)).await;
     visitor.write_all(b"GET / HTTP/1.1\r\nHost: shop.weft.test\r\n\r\n").await.unwrap();
@@ -136,8 +139,7 @@ async fn answers_a_slow_visitor_whose_head_ends_in_time() {
     let within = Duration::from_secs(1);
     let (mut visitor, server) = tokio::io::duplex(4096);
     let (_stopper, stop) = Stop::new();
-    let _serving =
-        tokio::spawn(connection_within(server, hyper::service::service_fn(answering), stop, within));
+    let _serving = tokio::spawn(connection(server, hyper::service::service_fn(answering), stop, within));
     // About 200 ms for the whole head, well inside its limit.
     drip(&mut visitor, b"GET / HTTP/1.1\r\nHost: shop.weft.test\r\n\r\n", Duration::from_millis(5)).await;
     let mut answer = [0_u8; 256];

@@ -104,6 +104,20 @@ pub(super) async fn answer_at(
     })
 }
 
+/// A TLS client that trusts the authority with the certificate `root`, in PEM, alone.
+fn trusting(root: &str) -> rustls::ClientConfig {
+    let mut roots = rustls::RootCertStore::empty();
+    for cert in rustls::pki_types::pem::PemObject::pem_slice_iter(root.as_bytes()) {
+        roots.add(cert.unwrap()).unwrap();
+    }
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_root_certificates(roots)
+        .with_no_client_auth()
+}
+
 /// The request `answer_at` makes, saying in `stage` how far it got and keeping in `got` what it has read.
 async fn get(
     address: SocketAddr,
@@ -112,16 +126,7 @@ async fn get(
     got: &mut Vec<u8>,
     stage: &mut &'static str,
 ) -> std::io::Result<()> {
-    let mut roots = rustls::RootCertStore::empty();
-    for cert in rustls::pki_types::pem::PemObject::pem_slice_iter(root.as_bytes()) {
-        roots.add(cert.unwrap()).unwrap();
-    }
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
-    let config = rustls::ClientConfig::builder_with_provider(provider)
-        .with_safe_default_protocol_versions()
-        .unwrap()
-        .with_root_certificates(roots)
-        .with_no_client_auth();
+    let config = trusting(root);
     let stream = tokio::net::TcpStream::connect(address).await?;
     *stage = NO_HANDSHAKE;
     let name = rustls::pki_types::ServerName::try_from(host.to_owned()).unwrap();
