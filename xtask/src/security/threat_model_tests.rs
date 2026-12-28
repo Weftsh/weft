@@ -7,7 +7,13 @@ fn found(line: &str) -> Vec<String> {
         functions("#[test]\nfn refuses_a_grant_another_key_signed() {}\nasync fn helper() {}").collect();
     let feature = "  Scenario: A sign-in link that leaks opens nothing in another browser\n";
     let scenarios = [(files[1].clone(), feature.to_owned())];
-    problems(line, &files, &tests, &scenarios)
+    let read = |file: &String| match file.as_str() {
+        "bins/router/src/serve_session_tests.rs" => {
+            "const HEAD_WITHIN_ALL: u8 = 1;\nimpl Waits { const REAL: u8 = 2; }"
+        }
+        _ => "",
+    };
+    problems(line, &files, &tests, &scenarios, |file| read(file).to_owned())
 }
 
 #[test]
@@ -33,6 +39,21 @@ fn refuses_a_scenario_and_a_file_that_are_no_longer_there() {
     let said = found(row);
     assert_eq!(said.len(), 2, "{said:?}");
     assert!(said[0].contains("gone.rs") && said[1].contains("One nobody wrote"), "{said:?}");
+}
+
+/// The row on slow clients as it stood once #1806 had moved the router's limits to a file of their own.
+#[test]
+fn refuses_a_constant_the_file_it_is_placed_in_does_not_have() {
+    let row = "| Slow clients | closed after as long (`HEAD_WITHIN` in `serve_session_tests.rs`), on every listener | |";
+    let said = found(row);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].contains("`HEAD_WITHIN`") && said[0].contains("serve_session_tests.rs"), "{said:?}");
+}
+
+#[test]
+fn passes_a_constant_the_file_it_is_placed_in_has() {
+    let row = "| Slow clients | (`Waits::REAL` in `bins/router/src/serve_session_tests.rs`) | |";
+    assert_eq!(found(row), Vec::<String>::new());
 }
 
 /// A file that only ends in the same letters is another file.
