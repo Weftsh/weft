@@ -33,3 +33,8 @@ Taken as given: a pass's two reads, of the account and of the servers, are less 
 scenario holds the steps to `OnlyItsOwn`: it fails if the activity log says the autoscaler did anything since it began but
 finish such a server (`web/dashboard/tests/scenario-clouds.test.ts` holds it to both). Since each scenario has a control
 plane of its own (`web/dashboard/tests/anew.mjs`), nothing here reaches the next one: the model allows more than happens.
+
+Not modelled: `End` has every account go, but the clean-up leaves one that holds a server whose cloud has not said
+whether it made it (`unsaid` in `web/dashboard/tests/scenario-clouds.ts`), as Weft removes neither for ten minutes. No
+claim depends on it going: its autoscaler is off (`connectAs`), so no pass adds a server to it, no pass settles that
+server before those ten minutes are over, and `anew` ends the control plane before the next scenario.
