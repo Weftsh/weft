@@ -31,6 +31,9 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
   generates a `#[test]` per case. If the contract must change, it changes for every
   adapter in the same commit.
 - **A bug fix starts with a test that fails for the bug's reason.**
+- **A test you write, rewrite or give more time is seen to fail with what it guards broken on purpose**: take out the line,
+  the cut to one team or the command it is there for, or put the limit past its bound, and run it. Then put the code back with
+  git. One that stays green guards nothing, and every gate is green with it.
 - **Name a test for what the thing does**, in plain words: `refuses_a_preview_for_someone_outside_the_org`.
 - **Time and ids are injected** (a `Clock` port, an id generator). No sleeps; wait on a condition.
   The rule pack refuses a fixed one in a `*.test.ts` or `*.test.mjs` (`test-sleeps-a-fixed-time-typescript`, `-javascript`).
