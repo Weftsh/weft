@@ -22,8 +22,9 @@ pub struct StoppedProject {
     /// serve none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hosts: Vec<String>,
-    /// Where an authority's challenges for some of `hosts` go from one of the team's servers to another: their names stay
-    /// as they are, so one may land on any of them. Empty from a control plane before it.
+    /// Where an authority's challenges for some of `hosts` go from one of the team's servers to another, as one may land
+    /// on any that their names lead to. A moved app's names stay as they are. A spread's do not last through the stop:
+    /// the control plane ends it, and they stay only until it has ended and left. Empty from a control plane before it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub challenges: Vec<StoppedChallenges>,
     /// The deployment that is to start the project, by its revision: the one build of it that may run meanwhile. Absent

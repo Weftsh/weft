@@ -278,7 +278,8 @@ async fn challenge(state: &Arc<RouterState>, token: &str, marked: bool) -> (Stat
     (head.status, String::from_utf8_lossy(&body).trim_end().to_owned())
 }
 
-/// Its names stay as they are, so an authority may ask any server of a spread, or the one a moved app left.
+/// A moved app's names stay as they are, so an authority may ask the server it left. A spread's stay until the spread
+/// has ended and left, and until then it may ask any server of it.
 #[tokio::test]
 async fn a_challenge_gets_the_answer_of_the_server_that_asked_for_the_certificate() {
     let none = (StatusCode::NOT_FOUND, "No such challenge.".to_owned());
