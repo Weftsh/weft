@@ -98,6 +98,9 @@ fn a_server_is_what_has_a_name_and_an_address() {
     // An object between the two, as the review of #1848 has it.
     assert_eq!(servers(r#"server(zoe, { name: "e", env: { X: "1" }, address: "127.0.0.48" })"#), ["e"]);
     assert_eq!(servers(r#"{ name: "w", internet: { dns: "127.0.0.14" }, address: "127.0.0.23" }"#), ["w"]);
+    // Each of the three quotes a script takes, the single ones as the review of #1890 has them.
+    assert_eq!(servers(r#"server(zoe, { name: 'edge', address: "127.0.0.47" })"#), ["edge"]);
+    assert_eq!(servers(r#"server(zoe, { name: `edge`, address: "127.0.0.47" })"#), ["edge"]);
     // Known only once it runs, a project's own name, what takes one, and an address that is another's.
     for none in [
         "new Server({ id, key, name: `bl${n}`, address: `127.0.0.${27 + n}` })",
