@@ -86,8 +86,9 @@ pub(crate) const DETAILS: &str = concat!(
 
 impl PgStores {
     /// What `team`'s stores hold of the build of `its` deployment, and what each of `projects`, the team's, routes.
-    /// Production's alias and the folder fail it where they do not read back, as each does by itself: without its folder a
-    /// deploy would be built from its repository.
+    /// The build's own row, production's alias and the folder fail it where they do not read back, as each does by itself:
+    /// without its row a rebuild would lose the Node of its first build, without its folder a deploy would be built from
+    /// its repository. A build with no row is told of none.
     pub async fn job_details(
         &self,
         team: &TeamId,
@@ -102,7 +103,16 @@ impl PgStores {
             .await
             .map_err(said)?;
         let mut texts = Texts::of(&row);
-        let revisions = readable(next::<Row>(&mut texts)?, revision);
+        let mut own = Ok(());
+        let revisions = readable(next::<Row>(&mut texts)?, |row| {
+            let is_own = row.0 == its.1.as_str();
+            revision(row).inspect_err(|error| {
+                if is_own {
+                    own = Err(said(error));
+                }
+            })
+        });
+        own?;
         let production = next::<AliasRow>(&mut texts)?.into_iter().next();
         Ok(JobDetails {
             revisions,
