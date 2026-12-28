@@ -75,7 +75,7 @@ utils:
       - inside:
           kind: expression_statement
           not: { regex: ';$' }
-          nthChild: { position: 1, reverse: true, ofRule: { not: { kind: line_comment } } }
+          nthChild: { position: 1, reverse: true, ofRule: { not: { any: [{ kind: line_comment }, { kind: block_comment }] } } }
           inside: { kind: block, matches: answer }
       - inside:
           kind: match_arm

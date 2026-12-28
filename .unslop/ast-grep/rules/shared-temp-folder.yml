@@ -32,7 +32,7 @@ rule:
           inside:
             kind: call_expression
             has: { field: function, regex: ^Path::new$ }
-            nthChild: 1
+            nthChild: { position: 1, ofRule: { not: { any: [{ kind: line_comment }, { kind: block_comment }] } } }
             inside:
               kind: arguments
               inside: { kind: call_expression, has: { field: function, regex: '(^|::)PrivateDir::in_folder$' } }

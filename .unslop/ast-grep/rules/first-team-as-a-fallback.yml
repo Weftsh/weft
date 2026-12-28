@@ -22,5 +22,5 @@ rule:
       has:
         field: arguments
         has:
-          nthChild: 1
+          nthChild: { position: 1, ofRule: { not: { any: [{ kind: line_comment }, { kind: block_comment }] } } }
           regex: ^(\|\w*\| )?TeamId::first(\(\))?$

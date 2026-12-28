@@ -10,3 +10,13 @@ invalid:
   - 'fn f(team: Option<TeamId>) { let team = team.unwrap_or_else(|| TeamId::first()); }'
   - 'fn f(team: Option<TeamId>) { let team = team.unwrap_or(TeamId::first()); }'
   - 'fn f(team: Option<&Team>) { let team = team.map_or(TeamId::first(), |Team(team)| team.clone()); }'
+  # A comment is no argument, wherever it stands (#1737).
+  - 'fn f(found: Option<TeamId>) { let team = found.unwrap_or(/* none */ TeamId::first()); }'
+  - |
+    fn f(team: Option<&Team>) {
+        let team = team.map_or(
+            // on no team
+            TeamId::first(),
+            |Team(team)| team.clone(),
+        );
+    }
