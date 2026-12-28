@@ -10,7 +10,7 @@ use crate::placement::{MemoryFigures, Need, Placement, ServerCapacity, capacitie
 use crate::server::{ServerRecord, Standing};
 use crate::spreads::{Spread, with_spreads};
 use crate::time::Timestamp;
-use crate::{CustomDomain, EnvTarget, known_to_differ};
+use crate::{Arch, CustomDomain, EnvTarget, known_to_differ};
 
 #[path = "memory_move_words.rs"]
 mod words;
@@ -90,6 +90,25 @@ pub enum Stays {
     NoOtherServer,
 }
 
+impl Stays {
+    /// Whether something else than servers keeps it where it is, so that none, whichever is added, gets it.
+    #[must_use]
+    pub const fn whatever_the_servers(&self) -> bool {
+        matches!(self, Self::TakenDown | Self::Pinned(_) | Self::OnlyBuildHere | Self::BuildUnknown)
+    }
+}
+
+/// What a server that Weft would add does for the app.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NewServer {
+    /// Nothing is needed: the app goes to this one, now or once the move under way there is over.
+    HasOne(ServerId),
+    /// The app could go to the new one, if that has the room.
+    Helps,
+    /// The app would stay where it is all the same.
+    NoHelp,
+}
+
 impl ShortOfMemory<'_> {
     #[must_use]
     pub fn decide(&self) -> MemoryMove {
@@ -99,6 +118,45 @@ impl ShortOfMemory<'_> {
             Ok(server) => MemoryMove::To { server, memory_mb },
             Err(why) => MemoryMove::Stays { memory_mb, why },
         }
+    }
+
+    /// What a new server whose processor is of `kind` does for it, by what `decide` answers.
+    #[must_use]
+    pub fn new_server(&self, kind: Arch) -> NewServer {
+        let why = match self.decide() {
+            MemoryMove::To { server, .. } => return NewServer::HasOne(server),
+            MemoryMove::Stays { why, .. } => why,
+        };
+        match why {
+            Stays::AwaitsMove { server } if server != self.app.server => NewServer::HasOne(server),
+            Stays::NoRoom { .. }
+            | Stays::NoOtherServer
+            | Stays::OlderAgents(_)
+            | Stays::RunsSpread(_)
+            | Stays::OtherProcessor(_) => {
+                if self.would_do_on_a_new(kind) {
+                    NewServer::Helps
+                } else {
+                    NewServer::NoHelp
+                }
+            }
+            Stays::TakenDown
+            | Stays::Pinned(_)
+            | Stays::OnlyBuildHere
+            | Stays::BuildUnknown
+            | Stays::Draining
+            | Stays::Moving { .. }
+            | Stays::Cancelled { .. }
+            | Stays::AwaitsMove { .. } => NewServer::NoHelp,
+        }
+    }
+
+    /// Whether what runs now may run on a new server of `kind`, and no move was cancelled for this deploy, on whichever
+    /// server: where each one fails, every new server would be made, fail and be destroyed, and the next look would add
+    /// another.
+    fn would_do_on_a_new(&self, kind: Arch) -> bool {
+        let its = self.record(&self.app.server).and_then(|its| its.arch);
+        self.cancelled.is_empty() && !known_to_differ(its, Some(kind))
     }
 
     /// Why it stays whatever room the other servers have.

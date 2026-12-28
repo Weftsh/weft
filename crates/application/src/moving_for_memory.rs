@@ -12,7 +12,7 @@ use weft_ports::{
     JobQueueError, MoveStore, ProjectStore, ServerStore, SpreadStore, TellsOfMoves, TellsOfServers,
 };
 
-use crate::memory_answers::MemoryAnswers;
+use crate::memory_answers::{Answer, MemoryAnswers};
 use crate::moving::{MoveError, Moving, in_words};
 use crate::only_builds::BuildsKept;
 use crate::pinned::pinned_productions;
@@ -25,6 +25,24 @@ pub struct DeploysWait<'a, Q: ?Sized, R: ?Sized, B: ?Sized> {
     pub jobs: &'a Q,
     pub builds: &'a BuildsKept<'a, R>,
     pub abuse: &'a B,
+}
+
+/// What a turn did for the apps whose deploys wait for memory.
+#[derive(Debug, Default)]
+pub struct RoomMade {
+    /// Whether it booked a move.
+    pub booked: bool,
+    /// The apps it booked none for and that nothing but servers holds up, the one that waits longest first: those a new
+    /// server may help (`ShortOfMemory::new_server`).
+    pub still_short: Vec<StillShort>,
+}
+
+/// An app that stays short of memory for its newest deploy.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StillShort {
+    pub placed: Placement,
+    /// The moves of it for memory that were cancelled since that deploy was made.
+    pub cancelled: Vec<Move>,
 }
 
 impl From<JobQueueError> for MoveError {
@@ -43,13 +61,13 @@ where
     C: Clock + ?Sized,
 {
     /// Books the move of each app of `asked`, projects of the team, whose newest deploy waits for memory and which the rule
-    /// sends to another server, the oldest such deploy's first. Whether it booked any. Where none of `asked` has a deploy
-    /// that waits, nothing else is read; for none, nothing is.
+    /// sends to another server, the oldest such deploy's first, and hands on those that stay for want of a server. Where none
+    /// of `asked` has a deploy that waits, nothing else is read; for none, nothing is.
     pub async fn make_room<Q, R, B>(
         &self,
         asked: &[ProjectId],
         deploys: DeploysWait<'_, Q, R, B>,
-    ) -> Result<bool, MoveError>
+    ) -> Result<RoomMade, MoveError>
     where
         Q: JobQueue + ?Sized,
         R: DeploymentStore + ?Sized,
@@ -57,7 +75,7 @@ where
     {
         let waiting = self.deploys_that_wait(asked, &deploys).await?;
         if waiting.is_empty() {
-            return Ok(false);
+            return Ok(RoomMade::default());
         }
         let ours = self.projects.list(self.team).await?;
         // After the deploys: one handed out in between has what it needs set aside by now, and is no longer short.
@@ -73,7 +91,7 @@ where
         let to = to.deciding(&queue, self.servers).await?;
         let short = to.short_apps(&queue);
         if short.is_empty() {
-            return Ok(false);
+            return Ok(RoomMade::default());
         }
         let ids: BTreeSet<ProjectId> = short.iter().map(|short| short.placed.project.clone()).collect();
         let ids = Vec::from_iter(ids);
@@ -88,11 +106,21 @@ where
         };
         // With what this turn books: a server takes part in one move at a time.
         let mut moves = to.moving.clone();
+        let mut still_short = Vec::new();
         for app in &short {
-            let MemoryMove::To { server, memory_mb } = answers.answer(app, &moves).await? else { continue };
+            let Answer { decided, cancelled } = answers.answer(app, &moves).await?;
+            let stays = StillShort { placed: app.placed.clone(), cancelled };
+            let (server, memory_mb) = match decided {
+                MemoryMove::To { server, memory_mb } => (server, memory_mb),
+                MemoryMove::Stays { why, .. } => {
+                    still_short.extend((!why.whatever_the_servers()).then_some(stays));
+                    continue;
+                }
+            };
             let booking = self.booking(&app.placed, server, memory_mb)?;
             // Refused where the servers or the app are no longer as they were read: the next turn looks again.
             if !self.servers.book(booking.clone()).await? {
+                still_short.push(stays);
                 continue;
             }
             let name = in_words(&ours, &booking.project, booking.environment);
@@ -104,7 +132,7 @@ where
             self.log(MoveCause::Memory.as_str(), what, why).await?;
             moves.push(booking);
         }
-        Ok(moves.len() > to.moving.len())
+        Ok(RoomMade { booked: moves.len() > to.moving.len(), still_short })
     }
 
     /// The move of `app` to `to`, to book.
