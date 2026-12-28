@@ -113,6 +113,7 @@ where
             sealed_secret: self.seal.seal(&secret, &secret_context(team, &id)),
             created_at: now,
             updated_at: now,
+            left_out_at: None,
         };
         if !self.store.create(&endpoint).await? {
             return Err(WebhooksError::TooMany);

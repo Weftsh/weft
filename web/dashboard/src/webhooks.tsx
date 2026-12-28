@@ -205,6 +205,12 @@ function Row({
             <Badge tone={hook.enabled ? "good" : "neutral"}>{hook.enabled ? "on" : "off"}</Badge>
           </p>
           <p className="font-mono text-xs text-muted-foreground">{hook.events.join(", ")}</p>
+          {hook.left_out_at === undefined ? null : (
+            <p className="mt-1 max-w-lg text-xs">
+              An event was left out <span title={at(hook.left_out_at)}>{ago(hook.left_out_at)}</span>: 1,000 deliveries
+              waited for this webhook already. Deliveries says why.
+            </p>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button

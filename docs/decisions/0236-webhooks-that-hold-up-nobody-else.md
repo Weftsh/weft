@@ -14,7 +14,9 @@ arrive though the control plane is told of it twice, or by some way other than a
   (20) is POSTed at once, and each one's end is kept as it comes. While passes are full, up to ten follow each other in
   one look, so up to 200 go out in it, and what is still due waits half a minute for the next.
 - **What waits is bounded.** 1,000 deliveries wait for one endpoint at most. Past that a test is refused, with why, and
-  an event is not queued, which the control plane logs. A team's 20 endpoints are counted in the transaction that adds
+  an event is not queued, which the control plane logs and the webhook tells of: it keeps when the last one was left out,
+  and says so for 7 days wherever it is read (issue 1614). It counts none, since some events are asked for again for an
+  hour or two and may still be queued once there is room. A team's 20 endpoints are counted in the transaction that adds
   one, so adding many at once never passes the limit.
 - **What ended is bounded too.** Each delivery that ends forgets its endpoint's oldest ended ones past 100, and removing
   an endpoint removes them all. So an endpoint keeps 1,100 rows at most, and nothing has to sweep them by age.

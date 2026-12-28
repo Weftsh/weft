@@ -23,6 +23,8 @@ struct State {
     unreadable: BTreeSet<WebhookEndpointId>,
     /// Whether a test has the store fail as a message is queued or looked for.
     refusing: bool,
+    /// Whether a test has the store fail as an event left out is told.
+    refusing_left_out: bool,
     deliveries: Vec<WebhookDelivery>,
     next_id: i64,
 }
@@ -44,6 +46,11 @@ impl MemoryWebhooks {
     /// `false`, taken and read again.
     pub fn refuse_messages(&self, refuse: bool) {
         lock(&self.state).refusing = refuse;
+    }
+
+    /// Has the time of every event left out from now on not kept, as by a store lost just then.
+    pub fn refuse_left_out(&self) {
+        lock(&self.state).refusing_left_out = true;
     }
 }
 
@@ -203,6 +210,22 @@ impl WebhookStore for MemoryWebhooks {
             delivered_at: None,
         });
         Ok(WebhookQueued::Queued(id))
+    }
+
+    async fn left_out(
+        &self,
+        team: &TeamId,
+        id: &WebhookEndpointId,
+        at: Timestamp,
+    ) -> Result<(), WebhookStoreError> {
+        let mut state = lock(&self.state);
+        if state.refusing_left_out {
+            return Err(WebhookStoreError::Unavailable("connection reset".into()));
+        }
+        if let Some(kept) = state.endpoints.get_mut(&(team.clone(), id.clone())) {
+            kept.left_out_at = kept.left_out_at.max(Some(at));
+        }
+        Ok(())
     }
 
     async fn claim(
