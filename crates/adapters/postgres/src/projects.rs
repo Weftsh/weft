@@ -6,9 +6,7 @@ use weft_domain::{
 };
 use weft_ports::{FirewallChanged, ProjectStore, ProjectStoreError, Settings};
 
-use crate::projects_fields::{
-    ENDED_ON, START, STARTED_BY, STARTS_WITH, access, build, changed, root, stopped,
-};
+use crate::projects_fields::{ENDED_ON, START, STARTED_BY, access, build, changed, root, stopped};
 use crate::rows::Columns;
 use crate::{PgStores, corrupt, is_unique_violation, millis, readable, timestamp};
 
@@ -368,8 +366,10 @@ impl ProjectStore for PgStores {
         &self,
         project: &ProjectId,
         revision: &RevisionId,
+        number: u64,
+        over: Option<&RevisionId>,
     ) -> Result<bool, ProjectStoreError> {
-        changed(sqlx::query(STARTS_WITH).bind(project.as_str()).bind(revision.as_str()), self).await
+        crate::projects_fields::starts_with(self, project, revision, number, over).await
     }
 
     async fn started_by(

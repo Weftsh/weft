@@ -198,10 +198,13 @@ impl ProjectStore for MemoryProjects {
         &self,
         project: &ProjectId,
         revision: &RevisionId,
+        number: u64,
+        over: Option<&RevisionId>,
     ) -> Result<bool, ProjectStoreError> {
         Ok(self.change_stop(project, |stopped| {
             stopped
                 .as_mut()
+                .filter(|stop| stop.number == number && stop.starts_with.as_ref() == over)
                 .is_some_and(|stop| stop.starts_with.replace(revision.clone()).as_ref() != Some(revision))
         }))
     }

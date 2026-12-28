@@ -61,27 +61,46 @@ pub async fn changes_no_stop_of_a_project_that_runs(store: &impl ProjectStore) {
     let blog = project("prj_1", "team_a", "blog");
     store.create(blog.clone()).await.unwrap();
     let (deploy, server) = (revision("rev_1"), ServerId::parse("srv_a").unwrap());
-    assert_eq!(store.starts_with(&blog.id, &deploy).await, Ok(false));
+    assert_eq!(store.starts_with(&blog.id, &deploy, 0, None).await, Ok(false));
     assert_eq!(store.started_by(&blog.id, &deploy).await, Ok(false));
     assert_eq!(store.ended_on(&blog.id, &server, 0).await, Ok(false));
     assert_eq!(kept(store, &blog).await, None);
+}
+
+/// `deploy` is not noted by a request that read another stop than the one that stands, or another deploy as noted.
+async fn notes_nothing(
+    store: &impl ProjectStore,
+    project: &Project,
+    deploy: &RevisionId,
+    read: &[(u64, Option<&RevisionId>)],
+) {
+    let before = kept(store, project).await;
+    for (number, over) in read {
+        let noted = store.starts_with(&project.id, deploy, *number, *over).await;
+        assert_eq!(noted, Ok(false), "asked for at stop {number}, over {over:?}");
+        assert_eq!(kept(store, project).await, before, "asked for at stop {number}, over {over:?}");
+    }
 }
 
 pub async fn is_started_only_by_the_deploy_noted_last(store: &impl ProjectStore) {
     let shop = stopped_project();
     store.create(shop.clone()).await.unwrap();
     let (first, second) = (revision("rev_1"), revision("rev_2"));
+    notes_nothing(store, &shop, &first, &[(1, None), (3, None), (u64::MAX, None), (2, Some(&second))]).await;
     let said = [
         store.started_by(&shop.id, &first).await,
-        store.starts_with(&shop.id, &first).await,
-        store.starts_with(&shop.id, &first).await,
-        store.starts_with(&shop.id, &second).await,
+        store.starts_with(&shop.id, &first, 2, None).await,
+        store.starts_with(&shop.id, &first, 2, Some(&first)).await,
+        store.starts_with(&shop.id, &second, 2, Some(&first)).await,
         store.started_by(&shop.id, &first).await,
     ];
     let expected = [Ok(false), Ok(true), Ok(false), Ok(true), Ok(false)];
     assert_eq!(said, expected, "none was noted, noted, noted already, another noted, no longer the one");
     let noted = Stop { starts_with: Some(second.clone()), ..shop.stopped.clone().unwrap() };
     assert_eq!(kept(store, &shop).await, Some(noted), "and the rest of the stop is as it was");
+    let (third, over) = (revision("rev_3"), Some(&second));
+    let late = [(1, over), (3, over), (u64::MAX, over), (2, None), (2, Some(&first)), (2, Some(&third))];
+    notes_nothing(store, &shop, &third, &late).await;
     assert!(store.started_by(&shop.id, &second).await.unwrap());
     assert_eq!(kept(store, &shop).await, None);
     assert!(!store.started_by(&shop.id, &second).await.unwrap());

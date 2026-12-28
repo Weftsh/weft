@@ -193,11 +193,15 @@ pub trait ProjectStore: Send + Sync {
     /// The project is not stopped any more.
     fn start(&self, project: &ProjectId) -> impl Future<Output = Result<bool, ProjectStoreError>> + Send;
 
-    /// `revision` is the deploy that starts the project, in place of any earlier one; false also where it was already.
+    /// `revision` is the deploy that starts the project, asked for as the stop `number` stood with `over` noted. False,
+    /// and nothing changes, where the project runs, another stop stands, another deploy than `over` is noted by now, or
+    /// `revision` is noted already. Which of two deploys is the newer is for the caller to say, who read `over`.
     fn starts_with(
         &self,
         project: &ProjectId,
         revision: &RevisionId,
+        number: u64,
+        over: Option<&RevisionId>,
     ) -> impl Future<Output = Result<bool, ProjectStoreError>> + Send;
 
     /// The project is not stopped any more, if `revision` is the deploy that starts it.
