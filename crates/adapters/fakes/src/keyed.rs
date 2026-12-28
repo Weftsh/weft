@@ -29,6 +29,18 @@ impl KeyedServers for MemoryServers {
     }
 }
 
+impl MemoryDeployments {
+    /// The key a revision of `project` was given does not read back from now on (`true`), or does again (`false`).
+    pub fn unread_key(&self, project: &ProjectId, unread: bool) {
+        let rows = &mut lock(&self.0).unread_keys;
+        if unread {
+            rows.insert(project.clone())
+        } else {
+            rows.remove(project)
+        };
+    }
+}
+
 impl KeyedRevisions for MemoryDeployments {
     async fn key_revision(
         &self,
@@ -51,6 +63,10 @@ impl KeyedRevisions for MemoryDeployments {
         revision: &RevisionId,
     ) -> Result<Option<KeyId>, DeploymentStoreError> {
         let data = lock(&self.0);
+        if data.unread_keys.contains(project) {
+            let why = "a row in `revisions` does not read back";
+            return Err(DeploymentStoreError::Unavailable(why.to_owned()));
+        }
         let known = data.revisions.get(project).is_some_and(|all| all.iter().any(|r| &r.id == revision));
         Ok(known.then(|| data.keys.get(revision).cloned()).flatten())
     }

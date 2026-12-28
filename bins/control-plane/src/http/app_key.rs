@@ -52,33 +52,46 @@ pub(super) struct DeliveredWith {
 
 /// What each of `projects`, named as `here` names them, has its jobs delivered with: the key of the revision that its
 /// production `serves`, as the claim's look read it. That is not read here: by now the jobs are claimed, each at the cost
-/// of an attempt, and the look left out an app whose row does not read back.
+/// of an attempt, and the look left out an app whose row does not read back. One whose key does not read back is left out
+/// here, and the log says so: its jobs spend this attempt, as none is signed with a key that is guessed, and those of the
+/// others go out.
 pub(super) async fn delivered_with<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
     (here, serves): (&BTreeMap<ProjectId, ProjectSlug>, &BTreeMap<ProjectId, RevisionId>),
     projects: BTreeSet<&ProjectId>,
-) -> Result<BTreeMap<ProjectId, DeliveredWith>, Failure> {
-    let changing = state.secret_keys.as_ref().filter(|keys| keys.phase() != KeyPhase::Settled);
+) -> BTreeMap<ProjectId, DeliveredWith> {
     let mut with = BTreeMap::new();
     for project in projects {
         let Some(name) = here.get(project) else { continue };
-        let serves = serves.get(project);
-        let keyed = KeyedProject { team, id: project, name };
-        let key = state.production_keys().for_delivery(keyed, serves).await.map_err(unavailable)?;
-        // Read only while the secret key changes: a settled control plane signs every app's key under its one key.
-        let under = match (changing, serves) {
-            (Some(keys), Some(revision)) => {
-                let recorded =
-                    state.deployments.revision_key(project, revision).await.map_err(unavailable)?;
-                Some(Arc::clone(&keys.app_keys.given(recorded.as_ref()).key))
+        match one_delivered_with(state, KeyedProject { team, id: project, name }, serves.get(project)).await {
+            Ok(its) => _ = with.insert(project.clone(), its),
+            Err(error) => {
+                tracing::warn!(%project, error, "an app's jobs are not delivered: its key cannot be read");
             }
-            (Some(keys), None) => Some(Arc::clone(&keys.app_keys.given(None).key)),
-            (None, _) => None,
-        };
-        with.insert(project.clone(), DeliveredWith { key, under });
+        }
     }
-    Ok(with)
+    with
+}
+
+/// The same of one project, whose production serves `serves`; or why that cannot be read.
+async fn one_delivered_with<S: Stores>(
+    state: &AppState<S>,
+    keyed: KeyedProject<'_>,
+    serves: Option<&RevisionId>,
+) -> Result<DeliveredWith, String> {
+    let key = state.production_keys().for_delivery(keyed, serves).await.map_err(|e| e.to_string())?;
+    // Read only while the secret key changes: a settled control plane signs every app's key under its one key.
+    let Some(keys) = state.secret_keys.as_ref().filter(|keys| keys.phase() != KeyPhase::Settled) else {
+        return Ok(DeliveredWith { key, under: None });
+    };
+    let recorded = match serves {
+        Some(revision) => {
+            state.deployments.revision_key(keyed.id, revision).await.map_err(|e| e.to_string())?
+        }
+        None => None,
+    };
+    Ok(DeliveredWith { key, under: Some(Arc::clone(&keys.app_keys.given(recorded.as_ref()).key)) })
 }
 
 /// Whether `key`, which the control plane signed, is still taken: a production key only while its generation is

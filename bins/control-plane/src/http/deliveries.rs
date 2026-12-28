@@ -65,7 +65,7 @@ async fn claim<S: Stores>(
         let Some(hold) = held.take().filter(|_| on) else {
             let projects = claimed.iter().map(|job| &job.project).collect();
             let with =
-                super::app_key::delivered_with(&state, &agent.team, (&here, &look.serves), projects).await?;
+                super::app_key::delivered_with(&state, &agent.team, (&here, &look.serves), projects).await;
             let deliveries = claimed.iter().filter_map(|job| assigned(&state, &here, &with, job)).collect();
             return Ok(Json(Deliveries { deliveries }));
         };

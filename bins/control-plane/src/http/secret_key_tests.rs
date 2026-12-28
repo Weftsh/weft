@@ -12,6 +12,7 @@ use weft_contracts::SERVER_KEY_HEADER;
 use weft_domain::{ServerId, TeamId};
 use weft_ports::{KeyedServers, SealedKind};
 
+use super::deliveries_tests::one_app_s_key_does_not_read_back;
 use super::marketplace_tests::keep_service;
 use super::router;
 use super::tests::{AGENT_TOKEN, State, TOKEN, authed, call, state};
@@ -278,6 +279,16 @@ async fn an_app_keeps_its_key_and_its_jobs_until_it_is_deployed_again_under_the_
         "a build since the switch, under the new key"
     );
     assert_eq!(delivered(&switched, &server).await, second, "and production's jobs go with it");
+}
+
+/// While the key changes, which key a revision's app holds is read too, of each app with a job (`revisions.app_key`).
+#[tokio::test]
+async fn while_the_key_changes_an_app_whose_own_does_not_read_back_holds_up_no_other_s_jobs() {
+    let switched = state().with_secret_keys(keys(NEW, &[(BEFORE, OLD)]));
+    one_app_s_key_does_not_read_back(switched, "deployments are unavailable", |state, project, unread| {
+        state.deployments.unread_key(project, unread);
+    })
+    .await;
 }
 
 /// The keys the routing table an agent is sent names: the one it signs with, and every one beside it.

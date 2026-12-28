@@ -3,7 +3,7 @@
 // Covers: crates/adapters/postgres/src/{rows,trouble,projects,projects_fields,room} bins/control-plane/src/left_behind
 // Covers: crates/application/src/{builds_figures,builds_unbuilt,live_apps,unrouted_moves} crates/adapters/postgres/src/figures
 // Covers: crates/application/src/{names,names_held,names_recorded}
-// Covers: crates/adapters/postgres/src/delivery_look bins/control-plane/src/{delivery_reads,http/deliveries}
+// Covers: crates/adapters/postgres/src/delivery_look bins/control-plane/src/{delivery_reads,http/deliveries,http/app_key}
 // Covers: crates/domain/src/{stored_text,access,firewall} crates/contracts/src/bounded crates/ports/src/bounded
 import { TREE, address, api, area, built, check, deploy, done, equal, includes, lacks, quietly, repo, run, step, until, visit, weft, write } from "../lib.mjs";
 
@@ -132,6 +132,23 @@ await step("a background job of an app whose production nobody can read waits wh
   }
   await delivered(ONE);
   equal((await job(ONE)).attempts, 1, "its attempts once it reads");
+});
+await step("a background job of an app whose key nobody can read is not delivered while the other project's is", async () => {
+  const id = await sql(`SELECT id FROM projects WHERE name = '${ONE}'`);
+  const job = async (name) => (await quietly(() => weft(["--json", "jobs", "list", name], { code: 0 }))).json().jobs[0];
+  const turned = () => sql(`UPDATE app_key_given SET generation = -1 - generation WHERE project = '${id}'`);
+  await turned();
+  try {
+    // Due at one moment, so that one claim takes both: alone, the one nobody can read costs nobody anything.
+    for (const name of [ONE, WELL]) await weft(["jobs", "enqueue", name, "--path", "/un-key", "--attempts", "1", "--delay", "4"], { code: 0 });
+    await sql("UPDATE background_jobs SET due = (SELECT max(due) FROM background_jobs WHERE path = '/un-key') WHERE path = '/un-key'");
+    await until(`the job of ${WELL} to be delivered`, async () => { const its = await job(WELL); return its.path === "/un-key" && its.last?.status; }, { timeout: 30_000 });
+    // Claimed, as its key is read after that, and never handed out: no answer of its app is kept.
+    await until(`the job of ${ONE} to be claimed`, async () => (await job(ONE)).attempts === 1, { timeout: 30_000 });
+    equal((await job(ONE)).last ?? null, null, "what the app nobody can read the key of answered");
+  } finally {
+    await turned();
+  }
 });
 await step("a production nobody can read keeps its name in DNS, and a new project gets one", async () => {
   const resolve = (name) => run("node", [`${TREE}/tools/e2e/resolve.mjs`, hosts[name]]);
