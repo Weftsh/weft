@@ -57,7 +57,11 @@ fn a_start_leaves_the_number_of_the_stop_it_ended() {
     run(async {
         let (stores, ()) = fresh().await;
         let (shop, deploy) = (stopped_project(), RevisionId::parse("rev_1").unwrap());
-        let blog = Project { stopped: shop.stopped.clone(), ..project("prj_2", "team_a", "blog") };
+        let blog = Project {
+            stopped: shop.stopped.clone(),
+            stops: shop.stops,
+            ..project("prj_2", "team_a", "blog")
+        };
         for stopped in [&shop, &blog] {
             ProjectStore::create(&stores, stopped.clone()).await.unwrap();
         }
@@ -67,5 +71,23 @@ fn a_start_leaves_the_number_of_the_stop_it_ended() {
         let stops: Vec<i64> =
             sqlx::query_scalar("SELECT stops FROM projects").fetch_all(&stores.pool).await.unwrap();
         assert_eq!(stops, [2, 2]);
+    });
+}
+
+/// How a control plane of the release before writes a deployment, naming no column it does not know.
+const OF_THE_RELEASE_BEFORE: &str = "INSERT INTO revisions (id, project, branch, status, created_at, environment) \
+     VALUES ('rev_1', 'prj_1', 'main', 'ready', 1, 'production')";
+
+/// Read as no stop's number: as zero, one nobody can read would go live in a project that was never stopped.
+#[test]
+fn a_deploy_whose_stops_nobody_can_read_goes_live_in_no_project() {
+    run(async {
+        let (stores, ()) = fresh().await;
+        sql(&stores, OF_THE_RELEASE_BEFORE).await;
+        let (shop, deploy) = (id("prj_1"), RevisionId::parse("rev_1").unwrap());
+        let read = async || stores.revision(&shop, &deploy).await.unwrap().unwrap().stops;
+        assert_eq!(read().await, 0, "as many as there were before any stop");
+        sql(&stores, "UPDATE revisions SET stops = -1").await;
+        assert_eq!(read().await, u64::MAX);
     });
 }

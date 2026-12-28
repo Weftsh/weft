@@ -16,7 +16,7 @@ use crate::{PgStores, corrupt, millis, readable};
 macro_rules! columns {
     () => {
         "id, project, branch, commit_sha, status, failure, warnings, created_at, environment, running, smoke, github, \
-         commit_message, promoted_from, removed_at, removed_by"
+         commit_message, promoted_from, removed_at, removed_by, stops"
     };
 }
 pub(crate) use columns as revision_columns;
@@ -25,7 +25,7 @@ pub(crate) use columns as revision_columns;
 macro_rules! joined_columns {
     () => {
         "r.id, r.project, r.branch, r.commit_sha, r.status, r.failure, r.warnings, r.created_at, r.environment, r.running, \
-         r.smoke, r.github, r.commit_message, r.promoted_from, r.removed_at, r.removed_by"
+         r.smoke, r.github, r.commit_message, r.promoted_from, r.removed_at, r.removed_by, r.stops"
     };
 }
 pub(crate) use joined_columns as joined_revision_columns;
@@ -126,6 +126,7 @@ pub(crate) async fn add(to: impl sqlx::PgExecutor<'_>, r: Revision) -> Result<()
         .bind(r.promoted_from.as_ref().map(RevisionId::as_str))
         .bind(r.removed.as_ref().map(|removed| millis(removed.at)))
         .bind(r.removed.map(|removed| removed.by))
+        .bind(i64::try_from(r.stops).unwrap_or(i64::MAX))
         .execute(to)
         .await
         .map_err(unavailable)?;

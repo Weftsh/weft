@@ -117,6 +117,7 @@ impl<S: ProjectStore, I: Ids + ?Sized, C: Clock + ?Sized> Projects<'_, S, I, C> 
             build,
             imported_from: None,
             stopped: None,
+            stops: 0,
             created_at: self.clock.now(),
         };
         self.store.create(project.clone()).await?;

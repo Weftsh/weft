@@ -37,6 +37,7 @@ fn shop() -> Project {
         pause_alerts_during_deploy: None,
         imported_from: None,
         stopped: None,
+        stops: 0,
         build: Default::default(),
         created_at: Timestamp::from_millis(0),
     }
@@ -73,6 +74,7 @@ impl World {
             smoke: None,
             github: None,
             promoted_from: None,
+            stops: 0,
             removed: None,
             created_at: Timestamp::from_millis(0),
         }))

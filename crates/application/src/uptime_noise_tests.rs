@@ -92,6 +92,7 @@ fn team_and_project_delay_and_deploy_pause() {
         smoke: None,
         github: None,
         promoted_from: None,
+        stops: 0,
         removed: None,
         created_at: world.clock.now(),
     }))

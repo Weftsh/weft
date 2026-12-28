@@ -28,9 +28,11 @@ fn first(by: &str, ms: u64, waits: &[&str]) -> Stop {
     Stop { number: 1, by: by.to_owned(), at: at(ms), starts_with: None, waits }
 }
 
-/// The stop kept of the project `id`.
+/// The stop kept of the project `id`, whose number is how many there were.
 async fn kept(projects: &impl ProjectStore, id: &str) -> Option<Stop> {
-    projects.by_id(&ProjectId::parse(id).unwrap()).await.unwrap().unwrap().stopped
+    let found = projects.by_id(&ProjectId::parse(id).unwrap()).await.unwrap().unwrap();
+    assert!(found.stopped.as_ref().is_none_or(|stop| stop.number == found.stops), "{found:?}");
+    found.stopped
 }
 
 /// `team_a`'s shop, which never deployed, and its servers srv_a and srv_b: its first stop, by octocat at 10.
@@ -109,6 +111,7 @@ pub async fn gives_a_stop_after_a_start_the_next_number(
 ) {
     let (shop, _) = shop_stopped(projects, servers, &stop).await;
     assert!(projects.start(&shop.id).await.unwrap());
+    assert_eq!(projects.by_id(&shop.id).await.unwrap().unwrap().stops, 1, "also while it runs");
     calls_in(servers, "srv_new", "team_a").await;
     let second = Stop { number: 2, ..first("hubot", 30, &["srv_a", "srv_b", "srv_new"]) };
     assert_eq!(stop(&shop.team, &shop.name, "hubot", at(30)).await, Stopping::Stopped(second.clone()));

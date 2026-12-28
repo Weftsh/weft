@@ -15,6 +15,7 @@ fn made(name: &str, branch: &str) -> Revision {
         branch: branch.to_owned(),
         environment: EnvTarget::Preview,
         promoted_from: None,
+        stops: 0,
         commit: None,
         commit_message: None,
         status: RevisionStatus::Ready,

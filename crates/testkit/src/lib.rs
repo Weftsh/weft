@@ -32,6 +32,7 @@ pub mod deployment_store;
 pub mod deployment_store_history;
 pub mod deployment_store_named;
 pub mod deployment_store_removed;
+mod deployment_store_stops;
 pub mod disk_write_store;
 pub mod dns;
 pub mod domain_check;

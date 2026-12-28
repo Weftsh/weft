@@ -46,6 +46,7 @@ fn project(id: &str) -> Project {
         pause_alerts_during_deploy: None,
         imported_from: None,
         stopped: None,
+        stops: 0,
         build: Default::default(),
         created_at: Timestamp::from_millis(0),
     }
@@ -321,4 +322,13 @@ fn keeps_no_more_of_a_teams_folders_in_the_control_plane_than_its_share() {
     world.upload(true);
     world.wait(15);
     world.upload(false);
+}
+
+#[test]
+fn a_deploy_from_a_folder_has_the_stops_its_project_had() {
+    let world = World::new();
+    let (upload, _) = world.upload(false);
+    world.receive(&upload, b"abcd", DIGEST).unwrap();
+    let (made, _) = world.deploy(&Project { stops: 2, ..shop() }, &upload).unwrap();
+    assert_eq!(made.stops, 2);
 }

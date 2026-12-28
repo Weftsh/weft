@@ -263,8 +263,7 @@ mod tests {
     #[test]
     fn two_projects_of_the_same_name_get_different_scopes() {
         let a = project_scope(&id("prj_1"));
-        let b = project_scope(&id("prj_2"));
-        assert_ne!(a, b);
+        assert_ne!(a, project_scope(&id("prj_2")));
         assert_eq!(a, project_scope(&id("prj_1")));
     }
 
@@ -283,6 +282,7 @@ mod tests {
             smoke: None,
             github: None,
             promoted_from: None,
+            stops: 0,
             removed: None,
             created_at: crate::time::Timestamp::from_millis(0),
         }

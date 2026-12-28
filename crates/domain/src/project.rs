@@ -8,7 +8,7 @@ use crate::time::Timestamp;
 
 #[path = "project_stop.rs"]
 mod project_stop;
-pub use project_stop::{Stop, Stopping};
+pub use project_stop::{PassedByStop, Stop, Stopping};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum RepoError {
@@ -172,6 +172,8 @@ pub struct Project {
     pub imported_from: Option<String>,
     /// That its team stopped it, and what is known of that since; none for a project that is not stopped.
     pub stopped: Option<Stop>,
+    /// How many times it was stopped, also while it runs again; while it is stopped, the number of that stop.
+    pub stops: u64,
     pub created_at: Timestamp,
 }
 
@@ -235,6 +237,7 @@ mod tests {
             build: Default::default(),
             imported_from: None,
             stopped: None,
+            stops: 0,
             created_at: Timestamp::from_millis(0),
         }
     }

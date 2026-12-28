@@ -85,6 +85,7 @@ mod tests {
             build: Default::default(),
             imported_from: None,
             stopped: None,
+            stops: 0,
             created_at: Timestamp::from_millis(0),
         }
     }

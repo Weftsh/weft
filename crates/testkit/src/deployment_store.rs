@@ -6,6 +6,8 @@ use weft_domain::{
 };
 use weft_ports::{DeploymentStore, DeploymentStoreError};
 
+pub use crate::deployment_store_stops::*;
+
 pub(crate) fn project(id: &str) -> ProjectId {
     ProjectId::parse(id).unwrap()
 }
@@ -29,6 +31,7 @@ pub fn revision(id: &str, project_id: &str, status: RevisionStatus, at: u64) -> 
         smoke: None,
         github: None,
         promoted_from: None,
+        stops: 0,
         removed: None,
         created_at: Timestamp::from_millis(at),
     }
@@ -78,10 +81,8 @@ pub async fn records_how_a_build_finished(store: &impl DeploymentStore) {
         .await
         .unwrap();
     let found = store.revision(&project("prj_a"), &rev("rev_1")).await.unwrap().unwrap();
-    assert_eq!(
-        (found.status, found.failure, found.warnings),
-        (RevisionStatus::Ready, None, warnings.clone())
-    );
+    let said = (found.status, found.failure, found.warnings);
+    assert_eq!(said, (RevisionStatus::Ready, None, warnings.clone()));
     assert_eq!(found.commit, built, "the commit the build reports is kept");
     let other = Some("b".repeat(40));
     store
@@ -310,9 +311,7 @@ pub async fn keeps_what_github_said_of_a_revision(store: &impl DeploymentStore) 
 /// What a build's configuration and its last lines say, and the message of its commit.
 pub async fn takes_text_whatever_a_program_put_in_it(store: &impl DeploymentStore) {
     let (shop, id, said) = (project("prj_a"), rev("rev_1"), || Some(crate::HOSTILE.to_owned()));
-    let commit_message = None;
-    let made = Revision { commit_message, ..revision("rev_1", "prj_a", RevisionStatus::Building, 1) };
-    store.add_revision(made).await.unwrap();
+    store.add_revision(revision("rev_1", "prj_a", RevisionStatus::Building, 1)).await.unwrap();
     let warnings = vec![crate::HOSTILE.to_owned()];
     store.set_status(&shop, &id, RevisionStatus::Failed, said(), warnings, None, said()).await.unwrap();
     let found = store.revision(&shop, &id).await.unwrap().unwrap();
@@ -364,7 +363,7 @@ macro_rules! deployment_store_contract {
                 takes_text_whatever_a_program_put_in_it,
                 says_which_of_the_revisions_named_are_a_projects,
                 says_which_of_the_revisions_named_are_building,
-                keeps_what_a_revision_runs,
+                keeps_what_a_revision_runs, keeps_how_many_stops_its_project_had,
                 keeps_how_a_previews_smoke_test_went,
                 keeps_what_github_said_of_a_revision,
                 starts_every_project_with_an_empty_alias,
@@ -385,7 +384,7 @@ macro_rules! deployment_store_contract {
                 takes_text_whatever_a_program_put_in_it,
                 says_which_of_the_revisions_named_are_a_projects,
                 says_which_of_the_revisions_named_are_building,
-                keeps_what_a_revision_runs,
+                keeps_what_a_revision_runs, keeps_how_many_stops_its_project_had,
                 keeps_how_a_previews_smoke_test_went,
                 keeps_what_github_said_of_a_revision,
                 starts_every_project_with_an_empty_alias,

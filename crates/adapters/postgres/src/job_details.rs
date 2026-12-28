@@ -105,7 +105,7 @@ impl PgStores {
         let mut texts = Texts::of(&row);
         let mut own = Ok(());
         let revisions = readable(next::<Row>(&mut texts)?, |row| {
-            let is_own = row.0 == its.1.as_str();
+            let is_own = row.id == its.1.as_str();
             revision(row).inspect_err(|error| {
                 if is_own {
                     own = Err(said(error));
