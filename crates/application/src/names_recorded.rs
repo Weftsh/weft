@@ -9,6 +9,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use weft_domain::{TeamId, Zone};
 use weft_ports::PublishedName;
 
+use crate::names_held::Whose;
+
 /// What brings the record to where the names are.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct ToRecord {
@@ -19,19 +21,22 @@ pub(crate) struct ToRecord {
 }
 
 impl ToRecord {
-    /// From `recorded` to the names of `zone`, each its team's by `teams`, but for those `refused`: of one its owner
-    /// holds at the provider, Weft does not know where it leads.
+    /// From `recorded` to the names of `zone`, each its team's by `names`, but for those `refused`: of one its owner
+    /// holds at the provider, Weft does not know where it leads. What is recorded of one `held` back stays as it is.
     pub(crate) fn between(
         recorded: Vec<PublishedName>,
         zone: &Zone,
-        teams: &BTreeMap<String, TeamId>,
+        names: &BTreeMap<String, Whose>,
         refused: &BTreeSet<&str>,
+        held: &BTreeSet<&str>,
     ) -> Self {
         let mut recorded: BTreeMap<(TeamId, String), BTreeSet<IpAddr>> =
             recorded.into_iter().map(|kept| ((kept.team, kept.name), kept.addresses)).collect();
+        recorded.retain(|(_, name), _| !held.contains(name.as_str()));
         let mut to = Self::default();
-        for (name, addresses) in zone.iter().filter(|(name, _)| !refused.contains(name.as_str())) {
-            let Some(team) = teams.get(name) else { continue };
+        let known = |name: &str| !refused.contains(name) && !held.contains(name);
+        for (name, addresses) in zone.iter().filter(|(name, _)| known(name)) {
+            let Some(Whose { team, .. }) = names.get(name) else { continue };
             let (name, team, addresses) = (name.clone(), team.clone(), addresses.clone());
             if recorded.remove(&(team.clone(), name.clone())).as_ref() != Some(&addresses) {
                 to.kept.push(PublishedName { name, team, addresses });

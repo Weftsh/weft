@@ -4,16 +4,17 @@
 
 When a team's edge address is let go (decision 0086), given back as edge mode is turned off or left with the last server
 that carried it: the names pass reading whether the names belong at the address and publishing where they point, the
-publisher out of reach at any moment, resolvers that go on answering what they last read, the last server going quiet,
-coming back and retired while another takes the address over and fails, and the edge's own pass giving the address back
+publisher out of reach at any moment, an app's production that does not read back for a while, resolvers that go on
+answering what they last read, the last server going quiet, coming back and retired while another takes the address over
+and fails, and the edge's own pass giving the address back
 
 ## What was checked
 
-**Yes**, every CI run that touches a spec: every state of `EdgeGivenBackMC` (3,234) and of `EdgeGivenBackUnpublishedMC`
-(438: a control plane that publishes no names), with liveness. Four naive versions must break: one that gives the
+**Yes**, every CI run that touches a spec: every state of `EdgeGivenBackMC` (11,820) and of `EdgeGivenBackUnpublishedMC`
+(438: a control plane that publishes no names), with liveness. Five naive versions must break: one that gives the
 address back two minutes after it was turned off whatever became of the names, one that waits for a names pass where
-none runs, one that destroys the last server as soon as none holds the address, and a names pass that records of the
-edge as it finds it what it saw of the edge as it read it
+none runs, one that destroys the last server as soon as none holds the address, a names pass that records of the edge as
+it finds it what it saw of the edge as it read it, and one that records it though it held a name back
 
 ## What `EdgeGivenBack` claims
 
@@ -31,3 +32,10 @@ turned off, or held by no server. It records that only of the edge as it read it
 it: `EdgeGivenBackMC.must-fail-unfenced.cfg` records it of the edge it finds as it ends, which a server took meanwhile
 and which was then turned off, with the names at its address. One pass runs at a time here: that another control plane's
 older pass is put right by the next is `Names.tla`'s, within the first of the two TTLs.
+
+A pass that finds a row that does not read back, one that a newer release wrote, say, leaves the names that hang on it
+where they are and brings every other up to date (#1728). It then does not record that no name is at the address, as the
+one it left may be: `EdgeGivenBackMC.must-fail-held.cfg` records it all the same. The same rule holds for the two other
+records that a names pass leaves and that let something go: `names_moved`, after which a move's old server stops passing
+the app's visitors on (`MovedCertificates.tla`), and `names_left`, after which a spread's server stops the app (decision
+0178). Neither is written where a name of that app was held back.

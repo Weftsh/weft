@@ -1,7 +1,7 @@
 use weft_adapter_fakes::{MemoryAbuse, MemoryDeployments, MemoryDns, MemoryProjects, MemoryServers};
 use weft_domain::{
-    AccessPolicy, AgentReport, BranchLabel, MovePhase, ProductionAlias, Project, ProjectSlug, RepoRef,
-    Revision, RevisionId, RevisionStatus, preview_host, production_host, project_scope,
+    AccessPolicy, AgentReport, BranchLabel, MoveId, MovePhase, ProductionAlias, Project, ProjectSlug,
+    RepoRef, Revision, RevisionId, RevisionStatus, preview_host, production_host, project_scope,
 };
 use weft_testkit::block_on;
 
@@ -325,3 +325,6 @@ mod passes;
 
 #[path = "names_recorded_tests.rs"]
 mod recorded;
+
+#[path = "names_held_tests.rs"]
+mod held;

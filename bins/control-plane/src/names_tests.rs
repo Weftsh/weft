@@ -7,12 +7,13 @@ use axum::http::{Method, StatusCode};
 use serde_json::json;
 use tokio::sync::watch;
 use weft_adapter_fakes::MemoryDns;
-use weft_domain::{ServerId, TeamId};
+use weft_domain::{ProjectId, ServerId, TeamId};
 use weft_ports::DnsListing;
 use weft_testkit::{heard_on_every_thread, traced_through};
 
 use super::*;
 use crate::http::tests::{authed, state};
+use crate::state::InMemory;
 
 const CHALLENGED: &str = "_acme-challenge.preview.test";
 
@@ -67,6 +68,19 @@ async fn challenge(state: &AppState<impl Stores>) {
     state.changes.announce(None).await;
 }
 
+/// shop, with a build that production serves.
+async fn shop_goes_live(state: &AppState<InMemory>) -> ProjectId {
+    let app = crate::http::router(state.clone());
+    let shop = json!({"name": "shop", "repo": "acme/shop"});
+    assert_eq!(authed(&app, Method::POST, "/v1/projects", Some(shop)).await.0, StatusCode::CREATED);
+    let (_, made) = authed(&app, Method::POST, "/v1/projects/shop/deployments", None).await;
+    let shop = state.projects().get(&TeamId::first(), "shop").await.unwrap().id;
+    let revision = weft_domain::RevisionId::parse(made["id"].as_str().unwrap()).unwrap();
+    let ready = weft_domain::BuildEnd::Ready;
+    state.deployments().finish(&shop, &revision, ready, Vec::new(), None, None).await.unwrap();
+    shop
+}
+
 const LONG: Duration = Duration::from_secs(10);
 const SHORT: Duration = Duration::from_millis(50);
 
@@ -111,6 +125,33 @@ async fn a_line_names_what_was_published_in_a_field_and_a_failed_pass_is_louder(
     let [limited] = &lines[..] else { panic!("one line: {lines:?}") };
     assert_eq!((limited.level.as_str(), limited.fields["seconds"].as_str()), ("WARN", "10"));
     assert!(limited.fields["error"].contains("too many"), "{limited:?}");
+}
+
+/// Whoever runs the control plane has the row to mend, and reads of it once, not every half minute until it is.
+#[tokio::test(start_paused = true)]
+async fn a_name_held_back_is_said_once_with_whose_it_is_and_why_and_again_once_it_read_in_between() {
+    heard_on_every_thread();
+    let (state, provider) = (state(), Shared::default());
+    let shop = shop_goes_live(&state).await;
+    rest::at(&state, "95.217.0.1").await;
+    publish_once(&state, &provider, false).await.unwrap();
+    let loops = run(state.clone(), provider.clone(), false, Duration::ZERO);
+    let minutes = async {
+        for unread in [true, false, true] {
+            state.deployments.unread_alias(&shop, unread);
+            tokio::time::sleep(EVERY * 4).await;
+        }
+    };
+    let both = async {
+        tokio::select! { () = loops => {}, () = minutes => {} }
+    };
+    let ((), lines) = traced_through(both).await;
+    assert!(*provider.0.listings.borrow() > 10, "a pass every half minute");
+    let held: Vec<_> = lines.iter().filter(|line| line.level == "ERROR").collect();
+    let [first, _] = &held[..] else { panic!("one line each time it begins: {lines:?}") };
+    assert_eq!(first.message(), "a project's production name is left as it is in DNS");
+    assert_eq!(first.fields["project"], shop.to_string());
+    assert!(first.fields["error"].contains("a row in `aliases` does not read back"), "{first:?}");
 }
 
 #[tokio::test]
