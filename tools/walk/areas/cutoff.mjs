@@ -213,6 +213,8 @@ await step("an app moves off a server though its next server, and then its own, 
     // Which of the two goes first is as their projects' ids fell, made up for the run.
     await cannotRead(other, OTHER, () => op(["servers", "drain", box.id], { code: 0, short: (out) => out.replace(/^Moving \S+ from/, "Moving one of its apps from") }));
     equal(await holds(other), 0, "apps on the server that cannot read its table");
+    // Its table back now, and not once the next one has called in: that takes up to 5 s more, and it would be quiet for 30.
+    later();
     await cannotRead(box, WIRE);
     later();
     await until("both apps to be on the other server", async () => (await holds(other)) === 2, { timeout: 150_000, every: 1000 });
