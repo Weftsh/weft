@@ -1,6 +1,7 @@
 """What left_open.py opens for the pull requests of a made-up GitHub, in place of the `gh` program. No network.
 
-The findings are those of real reviews, shortened: #755 and #827 were merged with some open, #754 and #789 with none."""
+The findings are those of real reviews, shortened: #755 and #827 were merged with some open, #754 and #789 with none, and
+#1892 and #1258 with one that only the verdict says."""
 
 import contextlib
 import io
@@ -39,12 +40,26 @@ REVIEWS = {
         (5045961997, 5045784801, "tools/factory/release_test.py", 339, "Real, and fixed in `07c1e588`."),
     ],
 }
+# What #1892 had on a line. #1258 had nothing there.
+GUIDE = [(5077945976, None, "docs/guide.md", 110, '[Should fix] "With from 128 to 255 MB free" is not true of all.')]
+VERDICTS = {
+    1892: "VERDICT: PASS\nCommit `2d6b95fc` — Round 1\n\n- Blockers: 0\n"
+    "- Should fix: 2 (from my review so far, both still open)\n  - `docs/guide.md`: the range is wrong (inline).\n"
+    "  - `web/site/src/data/servers-list.txt` still says words the product no longer prints.\n- Overlap: none\n",
+    1258: "VERDICT: PASS\nCommit `20f250b0` — Round 1\n\n- Blockers: 0\n- Should fix: 1\n- Overlap: none\n\n"
+    "[Should fix] `xtask/src/agent_reading_tests.rs:3` (not in this diff, so no inline comment): two tests share it.\n",
+}
+SAYS = "what it says under Should fix and has no comment on a line: fixed, or answered under the pull request with why not"
+
+
+def passed(count):
+    return f"VERDICT: PASS\nCommit `2d6b95fc`\n\n- Blockers: 0\n- Should fix: {count}\n- Overlap: none\n"
 
 
 class Hub(GitHub):
     def __init__(self):
         super().__init__()
-        self.remarks, self.opened = [], []
+        self.remarks, self.said, self.opened = [], [], []
         self.me, self.may = SCRIPT, {"duet": "write", "lundin": "admin", "reader": "read"}
 
     def merged(self, number, minutes=20, began=120, base="main", review=None):
@@ -58,8 +73,18 @@ class Hub(GitHub):
     def remark(self, pull, number, answers, path, line, body, by="duet", minutes=30):
         url = f"https://github.com/{REPO}/pull/{pull}#discussion_r{number}"
         about = {"id": number, "html_url": url, "pull_request_url": f"https://api.github.com/repos/{REPO}/pulls/{pull}"}
-        about |= {"path": path, "line": None, "original_line": line, "body": body, "updated_at": ago(minutes)}
+        about |= {"path": path, "line": None, "original_line": line, "body": body}
+        about |= {"created_at": ago(minutes), "updated_at": ago(minutes)}
         self.remarks.append(about | ({"in_reply_to_id": answers} if answers else {}) | {"user": by and {"login": by}})
+
+    def verdict(self, pull, body, by="duet", minutes=25):
+        """A comment under a pull request, as the reviewer's last word is."""
+        number = 8000 + len(self.said)
+        url = f"https://github.com/{REPO}/pull/{pull}#issuecomment-{number}"
+        about = {"id": number, "html_url": url, "issue_url": f"https://api.github.com/repos/{REPO}/issues/{pull}"}
+        about |= {"body": body, "created_at": ago(minutes), "updated_at": ago(minutes)}
+        self.said.append(about | {"user": by and {"login": by}})
+        return url
 
     def answer(self, method, path, fields):
         bare, _, query = path.partition("?")
@@ -81,6 +106,10 @@ class Hub(GitHub):
             return listed(self.items.values())
         if (method, rest) == ("GET", "pulls/comments"):
             return listed(self.remarks)
+        if (method, rest) == ("GET", "issues/comments"):
+            return listed(self.said)
+        if of := re.fullmatch(r"issues/(\d+)/comments", rest):
+            return listed([c for c in self.said if c["issue_url"].endswith(f"/{of[1]}")])
         if of := re.fullmatch(r"pulls/(\d+)/comments", rest):
             return listed([r for r in self.remarks if r["pull_request_url"].endswith(f"/{of[1]}")])
         if of := re.fullmatch(r"pulls/(\d+)", rest):
@@ -215,6 +244,105 @@ class LeftOpen(unittest.TestCase):
         self.ran()
         self.assertEqual(list(self.found()), ["Left open by the review of #827"])
 
+    def test_what_a_verdict_says_beside_the_lines_goes_into_the_same_issue(self):
+        self.hub.merged(1892, review=GUIDE)
+        url = self.hub.verdict(1892, VERDICTS[1892])
+        self.ran()
+        self.assertEqual(self.ran(), "")
+        self.assertEqual(self.found(), {"Left open by the review of #1892": ["5077945976"]})
+        line = f"https://github.com/{REPO}/pull/1892#discussion_r5077945976"
+        for said in (
+            f"- [ ] {line}: fixed, or answered in its thread with why not\n- [ ] {url}: {SAYS}\n",
+            f"{url}\n‹duet›, comment 8000:\n| VERDICT: PASS\n",
+            "| - `web/site/src/data/servers-list.txt` still says words the product no longer prints.\n",
+            "## Where\n\n- `docs/guide.md`\n- the files the verdict names\n",
+        ):
+            self.assertIn(said, self.issues()[0]["body"])
+
+    def test_what_a_verdict_alone_says_has_an_issue_too(self):
+        self.hub.merged(1258, review=[])
+        url = self.hub.verdict(1258, VERDICTS[1258])
+        self.assertRegex(self.ran(act=False), "^would 1258 Left open by the review of #1258\n")
+        self.ran()
+        self.assertEqual(self.ran(), "")
+        [issue] = self.issues()
+        self.assertEqual(issue["title"], "Left open by the review of #1258")
+        self.assertIn(f"## Done when\n\n- [ ] {url}: {SAYS}\n\n", issue["body"])
+        self.assertIn("| [Should fix] `xtask/src/agent_reading_tests.rs:3` (not in this diff", issue["body"])
+
+    def test_a_verdict_with_each_one_on_a_line_or_none_opens_nothing(self):
+        # Began 120 minutes ago with its finding a minute later, had its verdict 25 minutes ago, and was merged 20 ago.
+        one = [(1, None, "a.rs", 1, "[Should fix] This is wrong.")]
+        for count, review, answered in ((0, [], None), (0, one, 60), (1, one, 22)):
+            with self.subTest(count=count, answered=answered):
+                self.hub = Hub()
+                self.hub.merged(7, review=review)
+                if answered:
+                    self.hub.remark(7, 2, 1, "a.rs", 1, "Fixed.", minutes=answered)
+                self.hub.verdict(7, passed(count))
+                self.assertEqual(self.ran(), "")
+
+    def test_a_finding_answered_or_written_apart_from_the_verdict_is_not_one_it_counts(self):
+        # The one it counts is not the one that was answered before it, nor the one that came after it.
+        for finding, answer in ((60, 40), (22, 21)):
+            with self.subTest(finding=finding):
+                self.hub = Hub()
+                self.hub.merged(7, review=[])
+                self.hub.remark(7, 1, None, "a.rs", 1, "[Should fix] This is wrong.", minutes=finding)
+                self.hub.remark(7, 2, 1, "a.rs", 1, "Fixed.", minutes=answer)
+                url = self.hub.verdict(7, passed(1))
+                self.ran()
+                self.assertIn(f"- [ ] {url}: ", self.issues()[0]["body"])
+
+    def test_only_the_last_pass_of_one_of_us_before_the_merge_counts(self):
+        block = passed(1).replace("PASS", "BLOCK")
+        for name, said in {
+            "a stranger's": [(passed(1), "stranger", 25)],
+            "a reader's": [(passed(1), "reader", 25)],
+            "an app's": [(passed(1), "some-app[bot]", 25)],
+            "of an account that is gone": [(passed(1), None, 25)],
+            "a block": [(block, "duet", 25)],
+            "QA's": [("TEST " + passed(1), "duet", 25)],
+            "named in a sentence": [("My VERDICT: PASS\n- Should fix: 1", "duet", 25)],
+            "a later one says 0": [(passed(1), "duet", 50), (passed(0), "duet", 25)],
+            "after the merge": [(passed(0), "duet", 25), (passed(1), "duet", 5)],
+            "a stranger's after ours": [(passed(0), "duet", 25), (passed(1), "stranger", 22)],
+        }.items():
+            with self.subTest(name):
+                self.hub = Hub()
+                self.hub.merged(7, review=[])
+                for body, by, minutes in said:
+                    self.hub.verdict(7, body, by=by, minutes=minutes)
+                self.assertEqual(self.ran(), "")
+
+    def test_a_verdict_that_does_not_say_how_many_is_said_and_holds_up_nothing(self):
+        for body in (passed("two"), passed(""), passed("1st"), "VERDICT: PASS\nCommit `2d6b95fc`"):
+            with self.subTest(body=body):
+                self.hub = Hub()
+                self.hub.merged(7, review=[])
+                url = self.hub.verdict(7, body)
+                self.hub.merged(755)
+                self.hub.verdict(755, body)
+                self.hub.merged(1258, review=[])
+                self.hub.verdict(1258, VERDICTS[1258])
+                said = self.ran(code=1)
+                self.assertRegex(said, f"(?m)^error 7 .*{re.escape(url)}")
+                self.assertRegex(said, "(?m)^error 755 ")
+                # What it left on a line is opened as ever.
+                self.assertEqual(
+                    self.found(),
+                    {"Left open by the review of #755": ["5046121971"], "Left open by the review of #1258": []},
+                )
+
+    def test_a_verdict_older_than_the_list_is_asked_for_by_itself(self):
+        # Merged five hours and fifty minutes ago. The older one was touched since, so the list has it, and it alone.
+        self.hub.merged(7, minutes=350, began=600, review=[])
+        self.hub.verdict(7, passed(0), minutes=500)
+        self.hub.said[0]["updated_at"] = ago(10)
+        url = self.hub.verdict(7, passed(1), minutes=400)
+        self.ran()
+        self.assertIn(f"- [ ] {url}: ", self.issues()[0]["body"])
+
     def test_a_question_or_a_finding_named_in_a_sentence_is_none(self):
         self.hub.merged(7, review=[(1, None, "a.rs", 1, "[Question] Why?"), (2, None, "a.rs", 1, "Not a [Blocker].")])
         self.assertEqual(self.ran(), "")
@@ -239,15 +367,25 @@ class LeftOpen(unittest.TestCase):
         for numbers in ([1], range(2, 60)):
             for number in numbers:
                 self.hub.merged(number, review=[(number, None, "a.rs", 1, "Fine.")])
+                # One begun within the list and without a verdict in it has none, so nobody asks for it by itself.
+                if number % 2 == 0:
+                    self.hub.verdict(number, passed(0))
             self.hub.asked = []
             self.ran()
             calls.append(len(self.hub.asked))
-        self.assertEqual(calls, [4, 4])
+        self.assertEqual(calls, [5, 5])
 
     def test_a_long_review_still_fits_in_an_issue(self):
         self.hub.merged(7, review=[(n, None, "a.rs", n, "[Should fix] " + "word " * 12_000) for n in range(1, 9)])
         self.ran()
         self.assertEqual(self.found(), {"Left open by the review of #7": [str(n) for n in range(1, 9)]})
+        self.assertLess(len(self.issues()[0]["body"]), 65_536)
+
+    def test_a_long_verdict_still_fits_beside_them(self):
+        self.hub.merged(7, review=[(n, None, "a.rs", n, "[Should fix] " + "word " * 12_000) for n in range(1, 9)])
+        url = self.hub.verdict(7, passed(9) + "word " * 12_000)
+        self.ran()
+        self.assertIn(f"The whole part: {url}]", self.issues()[0]["body"])
         self.assertLess(len(self.issues()[0]["body"]), 65_536)
 
     def test_without_act_it_only_prints_what_it_would_open(self):
@@ -258,7 +396,8 @@ class LeftOpen(unittest.TestCase):
         self.assertEqual(self.hub.changed(), [])
 
     def test_when_github_does_not_answer_it_says_so_and_the_next_run_finds_the_same(self):
-        reads = ("GET .*labels=stop-all", "GET .*state=all", "GET .*/pulls/comments", "GET .*/permission")
+        lists = ("GET .*labels=stop-all", "GET .*state=all", "GET .*/pulls/comments", "GET .*/issues/comments")
+        reads = (*lists, "GET .*/permission")
         for call in (*reads, "GET .*/pulls/755", "POST .*/issues"):
             with self.subTest(call=call):
                 self.hub = Hub()
