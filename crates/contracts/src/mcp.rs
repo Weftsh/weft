@@ -181,7 +181,9 @@ pub(crate) fn tool_result(value: &Value, strangers: bool) -> Value {
 
 pub(crate) fn said(error: &ApiError) -> String {
     let code = serde_json::to_value(error.code).unwrap_or_default();
-    format!("{} ({})", error.message, code.as_str().unwrap_or("error"))
+    // ast-grep-ignore: json-as-unwrap-or — Weft's own code, which is always written as a word
+    let code = code.as_str().unwrap_or("error");
+    format!("{} ({code})", error.message)
 }
 
 /// The version `initialize` answers with: the client's own when this server speaks it, as MCP's handshake asks,
