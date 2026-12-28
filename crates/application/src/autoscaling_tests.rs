@@ -371,5 +371,7 @@ mod removing_made;
 mod sizes;
 #[path = "autoscale_stays_tests.rs"]
 mod stays;
+#[path = "autoscaling_told_tests.rs"]
+mod told;
 #[path = "autoscale_turns_tests.rs"]
 mod turns;
