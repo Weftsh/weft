@@ -54,6 +54,9 @@ macro_rules! endpoints {
     };
 }
 
+/// A team's endpoints that listen for an event.
+pub(crate) const LISTENING: &str = endpoints!("WHERE team = $1 AND enabled AND $2 = ANY(events) ORDER BY id");
+
 impl WebhookStore for PgStores {
     async fn create(&self, endpoint: &WebhookEndpoint) -> Result<bool, WebhookStoreError> {
         let mut tx = self.pool.begin().await.map_err(unavailable)?;
@@ -228,13 +231,12 @@ impl WebhookStore for PgStores {
         team: &TeamId,
         event: WebhookEventType,
     ) -> Result<Vec<WebhookEndpoint>, WebhookStoreError> {
-        let rows: Vec<EndpointRow> =
-            sqlx::query_as(endpoints!("WHERE team = $1 AND enabled AND $2 = ANY(events) ORDER BY id"))
-                .bind(team.as_str())
-                .bind(event.as_str())
-                .fetch_all(&self.pool)
-                .await
-                .map_err(unavailable)?;
+        let rows: Vec<EndpointRow> = sqlx::query_as(LISTENING)
+            .bind(team.as_str())
+            .bind(event.as_str())
+            .fetch_all(&self.pool)
+            .await
+            .map_err(unavailable)?;
         Ok(readable(rows, endpoint))
     }
 

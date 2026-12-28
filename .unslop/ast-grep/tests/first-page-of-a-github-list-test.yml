@@ -36,6 +36,8 @@ valid:
         ))
     }
   - |
+    fn comment(&self, id: u64) -> Result<Comment, PullRequestError> { self.get(&format!(/* by its id */ "/repos/x/comments/{id}")) }
+  - |
     fn user(&self) -> Result<User, GitHubError> { self.get("/user" /* on no page */) }
   - |
     fn list<T: DeserializeOwned>(&self, path: &str) -> Result<Vec<T>, PullRequestError> { crate::pages::every_page(path, |page| self.get(page /* as asked */), PullRequestError::Unavailable) }
@@ -78,3 +80,12 @@ invalid:
   # A comment lets no list through (#1737).
   - |
     fn orgs(&self) -> Result<Vec<Org>, GitHubError> { self.get("/user/orgs" /* on no page */) }
+  - |
+    fn comments(&self, number: u64) -> Result<Vec<Comment>, PullRequestError> {
+        self.get(&format!(
+            // by its number
+            "/repos/x/issues/{number}/comments"
+        ))
+    }
+  - |
+    fn orgs(&self, token: &str) -> Result<Vec<Org>, GitHubError> { self.get(token, /* on no page */ "/user/orgs") }

@@ -293,20 +293,24 @@ impl World {
         self.first_app().await;
     }
 
-    /// A deploy, until it is live: which it is.
-    async fn deploys(&mut self) -> String {
+    /// A deploy whose build its server has: which it is, and the build's job.
+    async fn builds(&mut self) -> (String, String) {
         let deployed = self.ask(DEPLOY, "", Some(json!({"branch": "main"}))).await;
         let new = deployed["id"].as_str().unwrap();
         let hello = agents::body(&self.state, HANDED, CLAIM.1, "").await;
-        let given = self.ask(HANDED, "", hello.clone()).await;
+        let given = self.ask(HANDED, "", hello).await;
         assert_eq!(given["job"]["work"]["revision"], new, "{given}");
-        let job = given["job"]["id"].as_str().unwrap();
-        assert_eq!(self.ask(RENEW, job, hello).await, json!({"renewed": true}));
-        let report = json!({"server": SERVER, "succeeded": true, "commit": "a".repeat(40),
-            "commit_message": "Sell shoes", "running": {"site": {"kind": "server", "command": "npm start"}}});
-        self.ask(REPORT, job, Some(report)).await;
-        self.serves(new, REPORT).await;
-        new.to_owned()
+        (new.to_owned(), given["job"]["id"].as_str().unwrap().to_owned())
+    }
+
+    /// A deploy, until it is live: which it is.
+    async fn deploys(&mut self) -> String {
+        let (new, job) = self.builds().await;
+        let hello = agents::body(&self.state, HANDED, CLAIM.1, "").await;
+        assert_eq!(self.ask(RENEW, &job, hello).await, json!({"renewed": true}));
+        self.ask(REPORT, &job, Some(goes_live())).await;
+        self.serves(&new, REPORT).await;
+        new
     }
 
     /// Production, which serves `new`, moved to `before` and back, and there again with a key.
@@ -366,6 +370,12 @@ impl World {
         self.made.insert(call, made);
         serde_json::from_slice(&sent.body).unwrap()
     }
+}
+
+/// What a server says of a build that goes live.
+fn goes_live() -> Value {
+    json!({"server": SERVER, "succeeded": true, "commit": "a".repeat(40), "commit_message": "Sell shoes",
+        "running": {"site": {"kind": "server", "command": "npm start"}}})
 }
 
 /// What `more` made beside all that `call` did.

@@ -62,6 +62,18 @@ Feature: An app that needs more memory than its server has moves to one that has
     Given I ran `weft deploy shop`
     Then `weft deployments list shop` says "shop needs 8192 MB, and the only server with that much free, srv_2, has an agent from before an app could have its own memory: update that agent, lower shop's memory, or connect a server"
 
+  Scenario: An app is not told to update the agent of a server that has another kind of processor too
+    Given srv_1 with 1024 MB runs shop's production
+    And I ran `weft clouds connect hetzner --region fsn1 --max-servers 3` with the hetzner token "provider-token"
+    And I ran `weft servers create hetzner`
+    And the server Weft made with 3900 MB calls in, its agent one that takes an app's memory
+    And srv_2 has another kind of processor than srv_1
+    And srv_2 with 16384 MB calls in, its agent from before an app's memory
+    And shop's production is set to 8192 MB
+    When I run `weft deploy shop --dry-run`
+    Then it prints "shop needs 8192 MB, and the servers Weft makes in this account have 3900 MB: lower its memory, or pick a larger size"
+    And it does not print "update that agent"
+
   Scenario: A production whose custom domain is an A record stays, until the domain is gone
     Given srv_1 with 1024 MB runs shop's production
     And srv_2 with 4096 MB is connected

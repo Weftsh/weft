@@ -7,7 +7,8 @@ use weft_domain::{
 use weft_ports::{DeploymentStore, DeploymentStoreError, Named, Routed, Standing};
 
 use crate::deployments_row::{
-    ADD, Row, github_json, json, revision, routed, smoke_json, status_text, unavailable,
+    ADD, ONE, Row, SET_RUNNING, SET_STATUS, github_json, json, revision, routed, smoke_json, status_text,
+    unavailable,
 };
 use crate::{PgStores, corrupt, millis, readable};
 
@@ -147,21 +148,17 @@ impl DeploymentStore for PgStores {
         commit: Option<String>,
         commit_message: Option<String>,
     ) -> Result<(), DeploymentStoreError> {
-        let done = sqlx::query(
-            "UPDATE revisions SET status = $3, failure = $4, warnings = $5, \
-             commit_sha = COALESCE(commit_sha, $6), commit_message = COALESCE(commit_message, $7) \
-             WHERE project = $1 AND id = $2",
-        )
-        .bind(project.as_str())
-        .bind(revision.as_str())
-        .bind(status_text(status))
-        .bind(failure.map(without_nul))
-        .bind(warnings.into_iter().map(without_nul).collect::<Vec<_>>())
-        .bind(commit)
-        .bind(commit_message.map(without_nul))
-        .execute(&self.pool)
-        .await
-        .map_err(unavailable)?;
+        let done = sqlx::query(SET_STATUS)
+            .bind(project.as_str())
+            .bind(revision.as_str())
+            .bind(status_text(status))
+            .bind(failure.map(without_nul))
+            .bind(warnings.into_iter().map(without_nul).collect::<Vec<_>>())
+            .bind(commit)
+            .bind(commit_message.map(without_nul))
+            .execute(&self.pool)
+            .await
+            .map_err(unavailable)?;
         if done.rows_affected() == 0 {
             return Err(DeploymentStoreError::UnknownRevision(revision.clone()));
         }
@@ -174,7 +171,7 @@ impl DeploymentStore for PgStores {
         revision: &RevisionId,
         running: Running,
     ) -> Result<(), DeploymentStoreError> {
-        let done = sqlx::query("UPDATE revisions SET running = $3 WHERE project = $1 AND id = $2")
+        let done = sqlx::query(SET_RUNNING)
             .bind(project.as_str())
             .bind(revision.as_str())
             .bind(json(&running)?)
@@ -211,13 +208,12 @@ impl DeploymentStore for PgStores {
         project: &ProjectId,
         id: &RevisionId,
     ) -> Result<Option<Revision>, DeploymentStoreError> {
-        let row: Option<Row> =
-            sqlx::query_as(concat!("SELECT ", columns!(), " FROM revisions WHERE project = $1 AND id = $2"))
-                .bind(project.as_str())
-                .bind(id.as_str())
-                .fetch_optional(&self.pool)
-                .await
-                .map_err(unavailable)?;
+        let row: Option<Row> = sqlx::query_as(ONE)
+            .bind(project.as_str())
+            .bind(id.as_str())
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(unavailable)?;
         row.map(revision).transpose()
     }
 

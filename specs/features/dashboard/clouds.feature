@@ -37,6 +37,14 @@ Feature: The dashboard: a team's cloud accounts
     Then I see "Connected hetzner in fsn1"
     And the API lists hetzner in "fsn1" with up to 1 servers
 
+  Scenario: While a server's machine may still be made, a token of another account waits, and nobody is offered to leave it
+    Given the team has a Hetzner account in "nbg1" that has not said whether it made a server
+    When I open the servers signed in as "octocat"
+    And I connect Hetzner in "fsn1" with up to 2 servers
+    Then the cloud form says to try again once Hetzner has said whether it made the server
+    And it does not offer to connect all the same
+    And the API lists hetzner in "nbg1" with up to 2 servers
+
   Scenario: The form says what token to make for the provider chosen, as narrow as it allows (decision 0171)
     When I open the servers signed in as "octocat"
     And I choose "Hetzner" to connect

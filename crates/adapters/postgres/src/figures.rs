@@ -45,6 +45,13 @@ macro_rules! say_columns {
 }
 pub(crate) use say_columns;
 
+/// The memory that the deploys of some projects say.
+pub(crate) const SAYS_OF: &str = concat!(
+    "SELECT ",
+    say_columns!(),
+    " FROM placements WHERE project = ANY($1) AND say_deploy IS NOT NULL ORDER BY project, environment"
+);
+
 pub(crate) type SayRow = (String, String, Option<String>, Option<i64>, Option<i64>, bool);
 
 pub(crate) fn says(rows: Vec<SayRow>) -> Vec<AppSay> {
@@ -252,15 +259,8 @@ impl FigureStore for PgStores {
 
     async fn says_of(&self, projects: &[ProjectId]) -> Result<Vec<AppSay>, ServerStoreError> {
         let ids: Vec<&str> = projects.iter().map(ProjectId::as_str).collect();
-        let rows: Vec<SayRow> = sqlx::query_as(concat!(
-            "SELECT ",
-            say_columns!(),
-            " FROM placements WHERE project = ANY($1) AND say_deploy IS NOT NULL ORDER BY project, environment"
-        ))
-        .bind(&ids)
-        .fetch_all(&self.pool)
-        .await
-        .map_err(unavailable)?;
+        let rows: Vec<SayRow> =
+            sqlx::query_as(SAYS_OF).bind(&ids).fetch_all(&self.pool).await.map_err(unavailable)?;
         Ok(says(rows))
     }
 }

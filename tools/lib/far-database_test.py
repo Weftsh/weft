@@ -17,6 +17,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 RELAY = ROOT / "tools/e2e/far-database.mjs"
 DELAY = 150
+# The trip where a test asks for less than two of them: the second is how late the machine may be, both ways together. A
+# busy Mac was later than 150 ms (issue 1766).
+FAR = 500
 ROWS = 10
 BAD = ["abc", "-1", "1.5", "70ms", "10000", " 70"]
 
@@ -69,14 +72,19 @@ SHARES_NOT = """let free = 0;
     }
   });"""
 
+# What makes the relay's timers as late as those of a busy machine, on every run and every machine.
+TIMER = "setTimeout(arrive, ms)"
+TIMER_LATE = "setTimeout(arrive, ms + 200)"
+
 
 class FarDatabase(unittest.TestCase):
-    def connect(self, script=RELAY, pause=0.005):
+    def connect(self, script=RELAY, pause=0.005, delay=DELAY):
+        self.delay = delay
         server = socket.create_server(("127.0.0.1", 0))
         self.addCleanup(server.close)
         threading.Thread(target=database, args=(server, pause), daemon=True).start()
         relay = subprocess.Popen(
-            ["node", script, "0", str(server.getsockname()[1]), str(DELAY)], stdout=subprocess.PIPE, text=True
+            ["node", script, "0", str(server.getsockname()[1]), str(delay)], stdout=subprocess.PIPE, text=True
         )
         self.addCleanup(lambda: (relay.kill(), relay.wait(), relay.stdout.close()))
         said = relay.stdout.readline()
@@ -87,6 +95,14 @@ class FarDatabase(unittest.TestCase):
         self.answer = self.sock.makefile("rb")
         self.addCleanup(self.answer.close)
         self.ask()  # The connection's own trip is over once this is answered.
+
+    def changed(self, old, new):
+        """A copy of the relay that says `new` where it says `old`."""
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        self.assertEqual(RELAY.read_text().count(old), 1)
+        (tmp / RELAY.name).write_text(RELAY.read_text().replace(old, new))
+        return tmp / RELAY.name
 
     def ask(self, times=1):
         """The milliseconds of a trip: the longest a question was on its way there, and the longest a row was on its way
@@ -107,27 +123,33 @@ class FarDatabase(unittest.TestCase):
         """The least of three, or the first under two trips."""
         took = self.ask(times)
         for _ in range(2):
-            if took >= 2 * DELAY:
+            if took >= 2 * self.delay:
                 took = min(took, self.ask(times))
         return took
 
+    def takes_one_trip(self, times=1):
+        took = self.least(times)
+        self.assertGreaterEqual(took, self.delay)
+        self.assertLess(took, 2 * self.delay)
+
     def test_an_answer_of_ten_packets_waits_for_one_trip(self):
-        self.connect()
-        took = self.least()
-        self.assertGreaterEqual(took, DELAY)
-        self.assertLess(took, 2 * DELAY)
+        self.connect(delay=FAR)
+        self.takes_one_trip()
 
     def test_what_is_sent_without_waiting_shares_a_trip_and_what_waits_does_not(self):
-        self.connect()
-        self.assertLess(self.least(times=3), 2 * DELAY)
-        self.assertGreaterEqual(self.ask() + self.ask() + self.ask(), 3 * DELAY)
+        self.connect(delay=FAR)
+        self.takes_one_trip(times=3)
+        self.assertGreaterEqual(self.ask() + self.ask() + self.ask(), 3 * FAR)
+
+    def test_both_take_one_trip_on_a_machine_whose_timers_are_late(self):
+        # Twice as far: 400 ms of the room is taken on purpose, and the machine may still be as late as elsewhere.
+        self.connect(self.changed(TIMER, TIMER_LATE), delay=2 * FAR)
+        for times in [1, 3]:
+            with self.subTest(times=times):
+                self.takes_one_trip(times)
 
     def test_a_relay_that_makes_each_question_wait_is_seen_however_slow_the_database_is(self):
-        tmp = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
-        self.assertEqual(RELAY.read_text().count(SHARES), 1)
-        (tmp / RELAY.name).write_text(RELAY.read_text().replace(SHARES, SHARES_NOT))
-        self.connect(tmp / RELAY.name, pause=0.01)
+        self.connect(self.changed(SHARES, SHARES_NOT), pause=0.01)
         self.assertGreaterEqual(self.ask(times=3), 2 * DELAY)
 
     def test_every_byte_comes_through_in_order_and_so_does_the_end(self):

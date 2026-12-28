@@ -60,11 +60,11 @@ export function connected(cloud: Cloud): string {
 }
 
 /**
- * Whether a refusal to connect may be taken on, as `weft clouds connect --leave-servers` does: a conflict over the
- * servers the token does not see. The other conflict, a limit below the servers `held` there, stays refused.
+ * Whether a refusal to connect may be taken on: only the one that names `--leave-servers`, over servers the token does
+ * not see. The other conflicts, a server whose machine may still be made and a limit below the servers there, stay refused.
  */
-export function mayLeaveServers(code: string, maxServers: string, held: Cloud | undefined): boolean {
-  return code === "conflict" && Number(maxServers) >= (held?.servers.length ?? 0);
+export function mayLeaveServers(refused: { code: string; message: string }): boolean {
+  return refused.code === "conflict" && refused.message.includes("--leave-servers");
 }
 
 export function limited(cloud: Cloud): string {

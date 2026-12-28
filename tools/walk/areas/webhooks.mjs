@@ -46,9 +46,15 @@ await step("an address inside a server's own network, over plain HTTP or with a 
     const ran = await ann.weft(["webhooks", "create", "--url", url, "--event", "deploy.failed"]);
     check(ran.code !== 0, `${url} was taken`);
   }
+  // One that leads nowhere is refused as it is named and as it is changed to, and says what to change.
+  for (const [url, why] of [["https://localhost/hook", "not a private or local address"], ["https://app.localhost:8443/hook", "not a private or local address"], ["https://hooks.walk.example:0/hook", "its port is a number from 1 to 65535"], ["https://hooks.walk.example\u00a0/hook", "a character that cannot be seen"]]) {
+    for (const words of [["create", "--event", "deploy.failed"], ["update", first]]) {
+      includes((await ann.weft(["webhooks", ...words, "--url", url], { code: 3 })).all, why, `the refusal of ${url}`);
+    }
+  }
   await ann.weft(["webhooks", "create", "--url", "https://hooks.walk.example/weft", "--event", "deploy.sneezed"], { code: 3 });
   await ann.weft(["webhooks", "create", "--url", "https://hooks.walk.example/weft"], { code: 2 });
-  equal((await ann.weft("--json webhooks", { code: 0 })).json().length, 1, "webhooks");
+  equal((await ann.weft("--json webhooks", { code: 0 })).json().map((h) => h.url), [INSIDE], "webhooks");
 });
 await step("an address IANA keeps for something else than the public internet is refused, written as IPv4 or inside IPv6", async () => {
   const kept = ["100.64.0.1", "192.0.0.8", "192.0.2.10", "198.18.0.1", "198.51.100.4", "203.0.113.9", "240.0.0.1", "0.0.0.0", "[64:ff9b::7f00:1]", "[64:ff9b:1::1]", "[2002:7f00:1::]", "[100::1]", "[2001:db8::1]", "[fc00::1]", "[fe80::1]", "[::]", "[5f00::1]", "[3fff::1]"];
@@ -96,6 +102,8 @@ await step("one added before an address was held to today's rules stays: it is l
     "a query of 3,000 characters": `https://hooks.walk.example/hook?${"a".repeat(3000)}`,
     "a space in its path": "https://hooks.walk.example/a b",
     "a backtick in its path": "https://hooks.walk.example/`a`",
+    "the name localhost": "https://localhost/hook",
+    "port 0": "https://hooks.walk.example:0/hook",
   };
   // Each is one that an earlier release took (its `WebhookUrl::parse`); a form none took is no webhook's.
   const failed = [];

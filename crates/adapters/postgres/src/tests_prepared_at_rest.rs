@@ -188,8 +188,15 @@ fn a_locked_table_keeps_a_connection_from_callers_for_one_short_wait_a_turn() {
             assert!(failed.len() <= before + 1, "a turn waited more than once: {failed:?}");
             assert_eq!(waits(&mut connection).await, "1min", "its callers wait for a lock as long as ever");
         }
-        let of_jobs =
-            ["a deploy's build", "how much a project has asked for", "the build that stands for a deploy"];
+        let of_jobs = [
+            "a deploy's build",
+            "how much a project has asked for",
+            "the build that stands for a deploy",
+            "a job",
+            "a job that is being changed",
+            "a job's lease written",
+            "that a job's end was told",
+        ];
         assert_eq!(missing(&AT_REST, &prepared(&mut connection).await), of_jobs);
 
         holds.rollback().await.unwrap();

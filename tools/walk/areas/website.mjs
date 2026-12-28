@@ -76,6 +76,32 @@ await step("the tools work in the browser: savings, a vercel.json, a server's si
   await shot(page, "site-refused-vercel-json");
   await page.goto(`${AT}/tools/vps-size?framework=next&productions=2&previews=1&monthly_bandwidth_gb=50&database=none`);
   await see("#stack-total", "$");
+  // Two quick changes, the first answered last: the card stays the second one's.
+  await page.evaluate(() => {
+    const read = Response.prototype.json;
+    window.titlesRead = [];
+    Response.prototype.json = async function () {
+      const body = await read.call(this);
+      window.titlesRead.push(body.stack?.title);
+      return body;
+    };
+  });
+  const held = Promise.withResolvers();
+  await page.route("**/api/tools/vps-size*", async (route) => {
+    if (route.request().postDataJSON().productions === 5) await held.promise;
+    await route.continue();
+  });
+  for (const productions of [5, 20]) {
+    const asked = page.waitForRequest((request) => request.postDataJSON()?.productions === productions);
+    await page.getByLabel("Productions").fill(String(productions));
+    await asked;
+  }
+  await page.locator("#stack-title", { hasText: "×20 " }).waitFor();
+  held.resolve();
+  await page.waitForFunction(() => window.titlesRead.some((title) => title.includes("×5 ")));
+  await see("#stack-title", "×20 ");
+  await see("#vps-status", "Updated.");
+  await shot(page, "site-sized-after-a-late-answer");
   await page.goto(`${AT}/tools/domain-check?domain=www.acme.io`);
   await see("#dc-dns", "CNAME");
   await page.goto(`${AT}/tools/nextjs-dockerfile`);

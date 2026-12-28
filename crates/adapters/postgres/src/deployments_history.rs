@@ -9,7 +9,7 @@ use crate::gathered::{gathered, rows};
 use crate::{PgStores, readable};
 
 /// Of the project `$1`. One statement sees one moment, so no removal or promote comes between the two, whichever is named first.
-const HISTORY: &str = concat!(
+pub(crate) const HISTORY: &str = concat!(
     "SELECT ",
     gathered!(revision_columns!(), "revisions WHERE project = $1", "seq DESC"),
     ", ",

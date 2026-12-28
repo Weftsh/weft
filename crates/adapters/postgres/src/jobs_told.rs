@@ -7,6 +7,9 @@ use weft_ports::{JobQueueError, UNTOLD_AFTER};
 use super::{read_job, unavailable};
 use crate::{PgStores, millis, readable};
 
+/// A job's end is told.
+pub(crate) const TOLD: &str = "UPDATE jobs SET untold_since = NULL WHERE id = $1";
+
 /// A build untold since then or longer may be handed out at `now`.
 pub(crate) fn untold_before(now: Timestamp) -> i64 {
     millis(now).saturating_sub(i64::try_from(UNTOLD_AFTER.as_millis()).unwrap_or(i64::MAX))
@@ -40,11 +43,7 @@ impl PgStores {
     }
 
     pub(super) async fn job_told(&self, id: &JobId) -> Result<(), JobQueueError> {
-        sqlx::query("UPDATE jobs SET untold_since = NULL WHERE id = $1")
-            .bind(id.as_str())
-            .execute(&self.pool)
-            .await
-            .map_err(unavailable)?;
+        sqlx::query(TOLD).bind(id.as_str()).execute(&self.pool).await.map_err(unavailable)?;
         Ok(())
     }
 }

@@ -30,6 +30,10 @@ fn read(
     })
 }
 
+/// A team's bucket.
+pub(crate) const OF_TEAM: &str = "SELECT team, endpoint, region, bucket, prefix, access_key, sealed_secret, connected_at \
+     FROM storage_connections WHERE team = $1";
+
 impl StorageStore for PgStores {
     async fn connect(&self, connection: StorageConnection) -> Result<(), StorageStoreError> {
         let at = i64::try_from(connection.connected_at.as_millis())
@@ -57,14 +61,11 @@ impl StorageStore for PgStores {
     }
 
     async fn connection(&self, team: &TeamId) -> Result<Option<StorageConnection>, StorageStoreError> {
-        let row: Option<Row> = sqlx::query_as(
-            "SELECT team, endpoint, region, bucket, prefix, access_key, sealed_secret, connected_at \
-             FROM storage_connections WHERE team = $1",
-        )
-        .bind(team.as_str())
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(unavailable)?;
+        let row: Option<Row> = sqlx::query_as(OF_TEAM)
+            .bind(team.as_str())
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(unavailable)?;
         row.map(read).transpose()
     }
 

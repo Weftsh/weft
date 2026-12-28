@@ -14,6 +14,21 @@ pub(crate) const ADD: &str = concat!(
     ") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)"
 );
 
+/// One deployment of a project.
+pub(crate) const ONE: &str = concat!(
+    "SELECT ",
+    crate::deployments::revision_columns!(),
+    " FROM revisions WHERE project = $1 AND id = $2"
+);
+
+/// Writes a deployment's status, and what its build said.
+pub(crate) const SET_STATUS: &str = "UPDATE revisions SET status = $3, failure = $4, warnings = $5, \
+     commit_sha = COALESCE(commit_sha, $6), commit_message = COALESCE(commit_message, $7) \
+     WHERE project = $1 AND id = $2";
+
+/// Writes what a deployment runs.
+pub(crate) const SET_RUNNING: &str = "UPDATE revisions SET running = $3 WHERE project = $1 AND id = $2";
+
 pub(crate) type Row = (
     String,
     String,

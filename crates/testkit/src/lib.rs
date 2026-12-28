@@ -113,6 +113,7 @@ pub mod uptime_probe;
 pub mod uptime_store;
 pub mod url_reputation;
 pub mod webhook_store;
+pub mod webhook_store_kept;
 pub mod webhook_store_left_out;
 pub mod webhook_store_missing;
 

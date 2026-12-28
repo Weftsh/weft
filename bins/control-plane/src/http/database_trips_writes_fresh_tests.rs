@@ -15,7 +15,7 @@ use weft_ports::{ChangeFeed, ChangeFeedError, Heard, Listening};
 
 use super::super::relay::{Relay, Trip};
 use super::super::{teams, verdict_in};
-use super::rested::{Feed, LAST};
+use super::rested::{ANNOUNCED, Feed};
 use super::{KEYED, PROMOTE, ROLLBACK, WRITES, World};
 use crate::changes::{Changes, HeldFor};
 use crate::http::router;
@@ -106,7 +106,7 @@ async fn with_a_key_they_make_their_number_there_too_and_wait_for_no_other_contr
         assert!(timeout(Duration::from_millis(50), changes.all_told()).await.is_err(), "told already");
         lets.add_permits(1);
         changes.all_told().await;
-        assert!(relay.take().trips.contains(&Trip::Ran(LAST.to_owned())), "{call}: nobody was told");
+        assert!(relay.take().trips.contains(&Trip::Ran(ANNOUNCED.to_owned())), "{call}: nobody was told");
         assert!(hold.again(None).await.is_some(), "{call}: not heard on another control plane");
     }
     hearing.abort();

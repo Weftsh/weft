@@ -36,6 +36,7 @@ tools/e2e/server.sh start b                    # srv_b at 127.0.0.2:8080; c is s
 WEFT_CPUS=1 tools/e2e/server.sh start b        # again, with one processor; its apps run on meanwhile
 HCLOUD_TOKEN=e2e-hetzner $W clouds connect hetzner --region fsn1 --max-servers 2 && $W servers create hetzner
 tools/e2e/server.sh start 1                    # the server with number 1 in the Hetzner stand-in, at 127.0.1.1:8080
+WEFT_TOKEN=<its token> HCLOUD_TOKEN=<its account's> tools/e2e/server.sh start 2    # another team's: refused without both
 tools/e2e/server.sh stop b                     # its agent, router and apps, and no other server's
 ```
 
