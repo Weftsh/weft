@@ -31,7 +31,14 @@ registerHooks({
   },
 });
 
-afterEach(() => mock.restoreAll());
+afterEach(() => {
+  mock.restoreAll();
+  moment = LOADED;
+});
+
+/** How far the page is, and what runs once the browser is idle: at once, unless a test holds it back. */
+const LOADED = { readyState: "complete", idle: (then: () => void) => then() };
+let moment = LOADED;
 
 /** Opens a page in the time zone `timeZone`: its one link to sign-in, what PostHog was started with, its headline, which
  *  a flag that is on would re-word, and the flags that were read. */
@@ -53,12 +60,12 @@ async function opened(timeZone: string, key: string, load: (posthog: object) => 
   const link = { href: SIGN_IN };
   const page = new URL("https://weft.sh/?utm_source=x");
   Object.assign(globalThis, {
-    window: { requestIdleCallback: (then: () => void) => then(), __WEFT_FLAGS__: flags },
+    window: Object.assign(new EventTarget(), { requestIdleCallback: moment.idle, __WEFT_FLAGS__: flags }),
     location: page,
     localStorage: undefined,
     sessionStorage: undefined,
     document: {
-      ...{ cookie: "", referrer: "https://news.example/", readyState: "complete" },
+      ...{ cookie: "", referrer: "https://news.example/", readyState: moment.readyState },
       querySelectorAll: (selector: string) =>
         ({ "a[data-signup]": [link], "[data-experiment]": [headline] })[selector] ?? [],
       addEventListener: () => undefined,
@@ -138,4 +145,25 @@ test("re-words the page by the flags it is given itself, whoever the visitor is"
     const { headline } = await opened(timeZone, "", () => undefined, { headline: { text: "Given" } });
     assert.equal(headline.textContent, "Given", timeZone);
   }
+});
+
+test("asks for PostHog only once the page has loaded and the browser is idle, and listens for errors until then", async () => {
+  const idle = mock.fn((_: () => void) => undefined);
+  moment = { readyState: "interactive", idle };
+  const listening = mock.method(EventTarget.prototype, "addEventListener");
+  const { started } = await opened("America/New_York", KEY, (posthog) => posthog);
+  const kinds = listening.mock.calls.map((call) => call.arguments[0]);
+  assert.deepEqual(kinds, ["error", "unhandledrejection", "load"]);
+  assert.equal(idle.mock.callCount(), 0, "the page has not loaded");
+  window.dispatchEvent(new Event("load"));
+  assert.deepEqual([idle.mock.callCount(), asked.includes(run)], [1, false], "the browser is not idle");
+  idle.mock.calls[0]?.arguments[0]();
+  await settled();
+  assert.deepEqual([asked.includes(run), started.length], [true, 1]);
+});
+
+test("listens for no error where there is no key", async () => {
+  const listening = mock.method(EventTarget.prototype, "addEventListener");
+  await opened("America/New_York", "", () => undefined);
+  assert.equal(listening.mock.callCount(), 0);
 });
