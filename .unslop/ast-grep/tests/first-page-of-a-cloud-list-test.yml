@@ -21,6 +21,45 @@ valid:
     fn assign(api: &Api, token: &str, path: &str, body: &Value) -> Result<Answer, ProviderError> { api.call("POST", token, &path, Some(body)) }
   - |
     fn delete(api: &Api, token: &str, path: &str) -> Result<Answer, ProviderError> { api.call("DELETE", token, &path, None) }
+  # A comment is no argument, wherever it stands.
+  - |
+    fn get(api: &Api, token: &str, server: u64) -> Result<Answer, ProviderError> {
+        api.call(
+            "GET",
+            token,
+            // by its id
+            &format!("/v1/servers/{server}"),
+            None,
+        )
+    }
+  - |
+    fn get(api: &Api, token: &str, server: u64) -> Result<Answer, ProviderError> {
+        api.call(
+            "GET", // one thing
+            token,
+            &format!("/v1/servers/{server}"),
+            None,
+        )
+    }
+  - |
+    fn get(api: &Api, token: &str, server: u64) -> Result<Answer, ProviderError> {
+        api.call("GET", token, &format!(
+            // by its id
+            "/v1/servers/{server}"
+        ), None)
+    }
+  - |
+    fn get(api: &Api, token: &str) -> Result<Answer, ProviderError> { api.call("GET", token, /* on no page */ "/v1/pricing", None) }
+  - |
+    fn delete(api: &Api, token: &str, path: &str) -> Result<Answer, ProviderError> {
+        api.call(
+            // gone for good
+            "DELETE",
+            token,
+            &path,
+            None,
+        )
+    }
   # `ureq`'s own `call`.
   - |
     fn send(&self, url: &str) -> Result<Response<Body>, ureq::Error> { self.http.get(&url).call() }
@@ -36,6 +75,17 @@ invalid:
     fn sizes(api: &Api, token: &str) -> Result<Answer, ProviderError> { api.call("GET", token, "/v2/sizes", None) }
   - |
     fn servers(api: &Api, token: &str, tag: &str) -> Result<Answer, ProviderError> { api.call("GET", token, &format!("/v1/servers?label_selector={tag}"), None) }
+  # A comment before it hides no list.
+  - |
+    fn sizes(api: &Api, token: &str) -> Result<Answer, ProviderError> {
+        api.call(
+            "GET",
+            token,
+            // every size
+            "/v2/sizes",
+            None,
+        )
+    }
   # A list under one thing.
   - |
     fn actions(api: &Api, token: &str, server: u64) -> Result<Answer, ProviderError> { api.call("GET", token, &format!("/v1/servers/{server}/actions"), None) }
