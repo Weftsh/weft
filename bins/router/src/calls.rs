@@ -132,7 +132,7 @@ pub(crate) async fn answer(state: &Arc<RouterState>, caller: &Caller, mut reques
     // From where it came, as the access log and the app's `X-Forwarded-For` say.
     request.extensions_mut().insert(Visitor(came_from));
     let app = Upstreams::key(&route.project, &route.revision);
-    let mut response = crate::serve::for_route(state, &decided.host, route, matched, request).await;
+    let mut response = crate::replaced::for_route(state, &decided.host, route, matched, request).await;
     response.extensions_mut().insert(ForApp(app));
     // The app, or its build's headers: only a router says that an app moved.
     response.headers_mut().remove(HOP_MOVED);

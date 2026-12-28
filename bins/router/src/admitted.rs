@@ -17,6 +17,7 @@ use weft_domain::cloudflare::is_cloudflare;
 
 use crate::firewall::{ThisServer, Visitor};
 use crate::names::{self, Whose};
+use crate::replaced::Unsent;
 use crate::state::RouterState;
 
 /// Who a request is from and how it came, as the router knows it.
@@ -116,6 +117,7 @@ impl Admitted {
             told,
             visitor: self.extensions().get().copied(),
             check: self.extensions().get().copied(),
+            unsent: self.extensions().get().cloned(),
         }
     }
 
@@ -138,6 +140,7 @@ pub(crate) struct Head {
     told: Told,
     visitor: Option<Visitor>,
     check: Option<Check>,
+    unsent: Option<Unsent>,
 }
 
 impl Head {
@@ -168,6 +171,9 @@ impl Head {
         }
         if let Some(check) = self.check {
             request.extensions_mut().insert(check);
+        }
+        if let Some(unsent) = &self.unsent {
+            request.extensions_mut().insert(unsent.clone());
         }
         Admitted { request, told: self.told.clone() }
     }
