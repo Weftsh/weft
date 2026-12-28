@@ -95,7 +95,7 @@ async fn table_for(world: &Weft, server: &str) -> RoutingTable {
 
 #[when(regex = r"^the (\d+) MB server asks for its routing table$")]
 async fn asks_for_its_table(world: &mut Weft, memory_mb: u64) {
-    world.routing_table = Some(table_of(world, memory_mb).await);
+    world.routing_table = Some(Box::new(table_of(world, memory_mb).await));
 }
 
 #[then(regex = r"^it carries the edge address (\S+)$")]
