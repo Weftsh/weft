@@ -116,6 +116,34 @@ fn a_place_that_counts_a_comment_is_refused() {
     }
 }
 
+/// A place below text of several lines was taken for more of that text where the text's key stands behind a `- `.
+#[test]
+fn a_place_below_text_of_several_lines_is_refused() {
+    for opens in ["|", ">", "|-", ">-", "|+", ">2", "| # The call."] {
+        for (at, rule) in [
+            (6, format!("any:\n    - pattern: {opens}\n        f($A)\n      nthChild: 1")),
+            (6, format!("any:\n    - pattern: {opens}\n        f($A)\n    - nthChild: 1")),
+            (6, format!("any:\n    - pattern: {opens}\n        f($A)\n    -   nthChild: 1")),
+            (6, format!("any:\n    - - pattern: {opens}\n          f($A)\n        nthChild: 1")),
+            (5, format!("pattern: {opens}\n    f($A)\n  nthChild: 1")),
+        ] {
+            let refused = counts_comments(&rule_with("Rust", &rule));
+            let refused = refused.iter().map(|(line, _)| line - 1).collect::<Vec<_>>();
+            assert_eq!(refused, [at], "{rule}");
+        }
+        // What the text itself says is no place, behind a `- ` neither.
+        for rule in [
+            format!(
+                "any:\n    - pattern: {opens}\n        nthChild: 1\n\n        - nthChild: 1\n      kind: x"
+            ),
+            format!("any:\n    - {opens}\n      nthChild: 1"),
+            format!("note: {opens}\n    nthChild: 1"),
+        ] {
+            assert_eq!(counts_comments(&rule_with("Rust", &rule)), [], "{rule}");
+        }
+    }
+}
+
 #[test]
 fn a_place_counted_without_the_comments_passes() {
     let passes = [
@@ -147,10 +175,14 @@ fn a_place_counted_without_the_comments_passes() {
 #[test]
 fn a_refused_place_is_told_what_to_write_in_its_language() {
     let told = |language, line| counts_comments(&rule_with(language, line)).remove(0).1;
-    assert_eq!(
-        told("Rust", "nthChild: 1"),
-        "nthChild: { position: 1, ofRule: { not: { any: [{ kind: line_comment }, { kind: block_comment }] } } }"
-    );
+    // Every way ast-grep takes for Rust.
+    for rust in ["Rust", "rust", "rs", "\"Rust\"", "'rs'", "Rust # The agent's."] {
+        assert_eq!(
+            told(rust, "nthChild: 1"),
+            "nthChild: { position: 1, ofRule: { not: { any: [{ kind: line_comment }, { kind: block_comment }] } } }",
+            "{rust}"
+        );
+    }
     assert_eq!(
         told("Python", "nthChild: 1"),
         "nthChild: { position: 1, ofRule: { not: { kind: comment } } }"

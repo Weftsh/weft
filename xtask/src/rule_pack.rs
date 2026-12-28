@@ -265,8 +265,9 @@ fn places(root: &Path) -> Result {
 /// The lines of `rule`, a rule's whole text, with an `nthChild` that counts comments, or that does not end on its line,
 /// and what to write there in the rule's language.
 fn counts_comments(rule: &str) -> Vec<(usize, String)> {
-    let language = rule.lines().find_map(|line| line.strip_prefix("language:")).unwrap_or_default();
-    let rust = language.trim().eq_ignore_ascii_case("rust");
+    let language = rule.lines().find_map(|line| without_comment(line).strip_prefix("language:"));
+    let language = language.unwrap_or_default().trim().trim_matches(['"', '\'']);
+    let rust = ["rust", "rs"].iter().any(|name| language.eq_ignore_ascii_case(name));
     let kinds: &[&str] = if rust { &["line_comment", "block_comment"] } else { &["comment"] };
     let not =
         if rust { "{ any: [{ kind: line_comment }, { kind: block_comment }] }" } else { "{ kind: comment }" };
@@ -277,8 +278,7 @@ fn counts_comments(rule: &str) -> Vec<(usize, String)> {
             continue;
         }
         let said = without_comment(line);
-        prose =
-            [" |", " >", " |-", " >-"].iter().any(|opens| said.trim_end().ends_with(opens)).then_some(indent);
+        prose = opens_text(said);
         let mut places = said
             .split("nthChild")
             .skip(1)
@@ -288,6 +288,14 @@ fn counts_comments(rule: &str) -> Vec<(usize, String)> {
         }
     }
     wrong
+}
+
+/// Where the key stands whose text begins below `said`, a line without its comment that ends in `|`, `>`, `|-` or the
+/// like: only what is further in is that text. In `- pattern: |` the key is behind the dash, and so are the keys beside it.
+fn opens_text(said: &str) -> Option<usize> {
+    let mark = said.trim_end().trim_end_matches(|end: char| matches!(end, '+' | '-') || end.is_ascii_digit());
+    let key = mark.strip_suffix(['|', '>'])?.strip_suffix(' ')?;
+    Some(key.len() - key.trim_start_matches([' ', '-']).len())
 }
 
 /// Whether `place`, what stands after `nthChild:`, has an `ofRule` whose `not` is each of `kinds` and asks no more of it.
