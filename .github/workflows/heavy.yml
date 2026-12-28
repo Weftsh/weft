@@ -259,7 +259,7 @@ jobs:
       - name: The domain's mutation score, every part together
         env:
           OF: ${{ needs.mutants-plan.outputs.of }}
-        run: cargo xtask mutants --judge $(for part in $(seq 0 $((OF - 1))); do echo "$RUNNER_TEMP/parts/mutants-$part"; done)
+        run: cargo xtask mutants --judge $(for ((part = 0; part < OF; part++)); do echo "$RUNNER_TEMP/parts/mutants-$part"; done)
 
   fuzz:
     if: inputs.suites == 'all' || contains(inputs.suites, 'fuzz')

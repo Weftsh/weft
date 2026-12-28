@@ -122,8 +122,8 @@ statement), which of the builds that wait are of a removed deployment, and, wher
 (`bins/control-plane/src/http/anything_here.rs`); with no plan on, the team's live apps are read too. All are read after
 the claim has subscribed, so what changes after them wakes it. Where nothing was removed, the plan holds nothing back and
 `WhereTo::nothing_for` says "nothing", the look is over: nothing is written, and the table it read is the one compared.
-Otherwise the claim goes on, as it does at once where a lease ran out or an ended build is untold. So a build that can be
-handed out costs those statements once more, as it is. `nothing_for` may only ever say "nothing" when it is sure, whatever
+Otherwise the claim goes on, as it does at once where a lease ran out or an ended build is untold. A build that could be
+handed out cost those statements once more, until #1427 (below). `nothing_for` may only ever say "nothing" when it is sure, whatever
 it costs to go through the claim in vain: a claim wrongly left out is a build that waits for good, since no change comes
 to wake it. A read that fails is a 503.
 
@@ -142,3 +142,13 @@ for all of the 20 seconds, since control planes' clocks differ by about as much.
 nothing new. A claim of a random length was the other way: servers would come apart over some turns, and each turn after
 that would be shorter for good. A change of the team still wakes every claim at once, and to the model this too is a hold
 that ran out, so `HeldClaim.tla` stands as it is.
+
+Changed 27 December 2026 (#1427): **a build is handed out by what the look has just read** (`Builds::claim_by_look`,
+`crates/application/src/offers.rs`), not by reading it all again, which is 12 statements fewer for each build. Where a
+lease ran out or an end is untold, where one of the builds that wait was removed, or where the plan holds a deploy back,
+the claim reads all of it for itself as before (`Builds::claim_for`), and a deploy held back ends in its team's turn. What
+the look read only chooses the job, so what changed since is found by the steps that take it, which are as they were: the
+memory is set aside only on the server the app is on by then, the queue hands a job to one server, and a deploy's
+deployment is read once more when its job is taken. Nothing asks that of a rebuild or a prebuild, so while one waits, or
+as one is made for a server at work, the claim reads after the look what was removed. The plan is read once, by the look,
+and judged again as the deploy goes live (decision 0087). The models stand as they are.

@@ -63,7 +63,7 @@ pub(super) const WRITES: &[Write] = &[
     // Production moves back to what it served before.
     (ROLLBACK, (Method::Post, "/v1/projects/{name}/rollback"), 5, 5),
     // The build waits already as the server asks: a claim that finds none is in `AGENT_CALLS`.
-    (HANDED, CLAIM, 52, 55),
+    (HANDED, CLAIM, 40, 43),
     // Each third of a lease, for as long as the job runs.
     (RENEW, (Method::Post, "/v1/agent/jobs/{id}/renew"), 6, 6),
     // Once a build, as it ends: production serves it from here on.

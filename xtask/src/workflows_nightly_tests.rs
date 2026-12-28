@@ -104,6 +104,9 @@ fn the_mutants_never_hold_more_than_three_runners() {
     );
 }
 
+/// A Mac's `seq`, on Linux too: from 0 to -1 it counts down, where Linux's prints nothing (issue 1589).
+const MACS_SEQ: &str = r#"seq() { local n=$1; echo "$n"; while ((n != $2)); do ((n < $2)) && n=$((n + 1)) || n=$((n - 1)); echo "$n"; done; }"#;
+
 /// Every part the plan made is judged, the eleventh too, and with no plan nothing is.
 #[test]
 fn the_score_is_judged_on_every_part_the_plan_made() {
@@ -112,7 +115,7 @@ fn the_score_is_judged_on_every_part_the_plan_made() {
         score.steps.iter().filter_map(|step| step.run.clone()).find(|run| run.contains("--judge")).unwrap();
     let judged = |of: &str| {
         let out = program("bash")
-            .args(["-eo", "pipefail", "-c", &format!("cargo() {{ echo \"$*\"; }}\n{judge}")])
+            .args(["-eo", "pipefail", "-c", &format!("{MACS_SEQ}\ncargo() {{ echo \"$*\"; }}\n{judge}")])
             .envs([("OF", of), ("RUNNER_TEMP", "/t")])
             .output()
             .unwrap();

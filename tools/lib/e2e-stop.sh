@@ -21,6 +21,8 @@ weft_e2e_here() {
 # Weft's programs of this tree, whatever profile they were built with and whichever server they are of. Fails when none was
 # running.
 weft_e2e_stop_programs() { weft_e2e_here pkill -f "^$ROOT/target/[^/ ]+/weft-" 2>/dev/null; }
+# Whether one of them still runs: the control plane, asked to stop, first finishes what its loops hold.
+weft_e2e_programs_run() { weft_e2e_here pgrep -f "^$ROOT/target/[^/ ]+/weft-" >/dev/null 2>&1; }
 
 # weft_e2e_programs_of <data folder> <agent|router>...: the process ids of this tree's programs that one server alone runs,
 # the one whose data is in that folder.
