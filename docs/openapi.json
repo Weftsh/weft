@@ -5597,7 +5597,7 @@
             "type": "string"
           },
           "left_out_at": {
-            "description": "When the last event was left out because 1,000 deliveries waited for this webhook already. Absent when none was in\nthe last 7 days. `webhooks.deliveries` says why they wait.",
+            "description": "When the last event was left out because 1,000 deliveries waited for this webhook already. Absent when none was in\nthe last 7 days.",
             "format": "int64",
             "minimum": 0,
             "type": [

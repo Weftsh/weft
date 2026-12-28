@@ -194,13 +194,13 @@ await step("a webhook 1,000 deliveries wait for says, in the CLI and on the tab,
     await until("the webhook to say so", async () => (await quietly(() => ann.weft(["--json", "webhooks", "show", id], { code: 0 }))).json().left_out_at, { timeout: 20_000 });
     const list = (await ann.weft("webhooks", { code: 0 })).out;
     equal(list.split("\n").filter((line) => line.includes("An event was left out")).length, 1, "webhooks that say so");
-    check(new RegExp(`An event was left out \\d+[sm] ago: 1,000 deliveries waited for this webhook already\\. See why with \`weft webhooks deliveries ${id}\``).test(list), `the list says ${list}`);
+    check(new RegExp(`An event was left out \\d+[sm] ago: 1,000 deliveries waited for this webhook already\\. Check that your receiver did not miss it\\.$`, "m").test(list), `the list says ${list}`);
     includes((await ann.weft(["webhooks", "deliveries", id], { code: 0, short: (text) => text.split("\n").slice(0, 2).join("\n") })).out, "\n  the webhook endpoint answered HTTP 503", "why they wait");
     const page = await person();
     await signIn(page, "wh-ann");
     await page.goto(`${new URL(page.url()).origin}/team/?tab=webhooks`);
     const row = page.getByRole("list", { name: "Webhooks" }).getByRole("listitem").filter({ hasText: url });
-    await row.getByText(/^An event was left out .+: 1,000 deliveries waited for this webhook already\. Deliveries says why\.$/).waitFor();
+    await row.getByText(/^An event was left out .+: 1,000 deliveries waited for this webhook already\. Check that your receiver did not miss it\.$/).waitFor();
     equal(await page.getByText("An event was left out").count(), 1, "rows that say so");
     await settled(page);
     await shot(page, "webhooks-left-out-1280");
