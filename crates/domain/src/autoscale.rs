@@ -47,7 +47,7 @@ pub struct PoolServer {
     pub removable: bool,
     /// Whether its apps may move to another server (decision 0071): not while one is a production whose custom
     /// domain reaches it by this server's address, which only the domain's owner can point elsewhere, nor while one has
-    /// its only build here.
+    /// its only build here, or a deploy that waits for memory (decision 1846).
     pub movable: bool,
     /// Kept for its team's edge (`EdgeRecord::keeps`, decision 0086). Removing one it names, as the holder of the edge
     /// address or the one standing by, would leave the address with one server, or none, until a look at the edge finds
@@ -94,6 +94,9 @@ pub struct Pool {
     pub spreads: Vec<Spread>,
     /// Who asked for each move of the team's that has not reached its new server yet: nothing is evened out meanwhile.
     pub under_way: Vec<MoveCause>,
+    /// The apps whose newest deploy waits for more memory than the server they run on has for them (decision 1846). The
+    /// autoscaler moves none of them, for that deploy would be handed what the app has.
+    pub wait_for_memory: BTreeSet<(ProjectId, EnvTarget)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

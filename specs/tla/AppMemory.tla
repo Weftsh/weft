@@ -30,6 +30,13 @@
 (* 7 and 9). The default then stays until the next deploy is handed out    *)
 (* (Lands).                                                                *)
 (*                                                                         *)
+(* The autoscaler moves apps for reasons of its own as well: to even two   *)
+(* servers out, off a busy one, or off one it empties to remove it. It     *)
+(* leaves an app alone whose newest deploy waits for memory (decision      *)
+(* 1846), since that deploy would be handed the figure the app has.        *)
+(* One that comes to wait after the autoscaler looked is as one that comes *)
+(* right after the move is booked: it goes on with that figure.            *)
+(*                                                                         *)
 (* A deploy that ends ready goes live, unless a newer one is, and its      *)
 (* figure is set aside in a later step (Settle), for the control plane may *)
 (* stop between the two: by the server's report, repeated or late, or by   *)
@@ -67,6 +74,8 @@
 (*                back the room the app moved for                          *)
 (*   restored     sets the live deploy's figure aside again after the app  *)
 (*                got another server with the default                       *)
+(*   evened       the autoscaler moves an app whose deploy waits for       *)
+(*                memory, which is then handed the old figure              *)
 (*   ignored      hands a deploy out with the figure the app has, not the  *)
 (*                one the setting says                                     *)
 (*                                                                         *)
@@ -103,7 +112,7 @@ Default == 2                    \* the 512 MB of an app that sets nothing, as th
 Nowhere == "nowhere"
 Gone == "gone"
 None == 0
-NoMove == [to |-> Nowhere, figure |-> 0, memory |-> FALSE, another |-> FALSE]
+NoMove == [to |-> Nowhere, figure |-> 0, memory |-> FALSE, another |-> FALSE, over |-> None]
 
 VARIABLES
     wanted,     \* what the project's setting says
@@ -118,7 +127,8 @@ VARIABLES
     aside,      \* what is set aside for it there
     floor,      \* what the live version may count on: what it went live with, or was given by a change of server since
     move,       \* the move that holds room: its target, the figure booked there, whether it is for memory,
-                \* and whether that is another figure than the app had, which one for memory always is
+                \* whether that is another figure than the app had, which one for memory always is, and the deploy
+                \* that waited for memory as the autoscaler booked it, or None
     refused,    \* the servers that cancelled a move for memory since the newest deploy was made
     waited,     \* a move for memory has switched, and its deploy is still to be handed out
     leaves, lapses,
@@ -142,7 +152,8 @@ TypeOK ==
     /\ live \in Deploys \cup {None} /\ by \in Deploys
     /\ back \in BOOLEAN /\ waited \in BOOLEAN /\ looked \in BOOLEAN
     /\ place \in Servers /\ aside \in Figures /\ floor \in Figures
-    /\ move \in {NoMove} \cup [to : Servers, figure : Figures, memory : BOOLEAN, another : BOOLEAN]
+    /\ move \in {NoMove} \cup [to : Servers, figure : Figures, memory : BOOLEAN, another : BOOLEAN,
+                               over : Deploys \cup {None}]
     /\ refused \subseteq Servers
     /\ leaves \in 0..MaxLeaves /\ lapses \in 0..MaxLapses
     /\ other \in [on : Servers \cup {Nowhere, Gone}, figure : 0..MaxFigure]
@@ -271,18 +282,28 @@ Target(s) == s # place /\ HasRoom(s, wanted) /\ (s \notin refused \/ Mode = "aga
 
 BookForMemory ==
     /\ ~Moving /\ Short
-    /\ \E s \in Servers : Target(s) /\ move' = [to |-> s, figure |-> wanted, memory |-> TRUE, another |-> TRUE]
+    /\ \E s \in Servers : Target(s) /\ move' = [to |-> s, figure |-> wanted, memory |-> TRUE, another |-> TRUE,
+                                             over |-> None]
     /\ UNCHANGED <<wanted, deploys, by, place, aside, floor, refused, waited, budgets, other, process, looked>>
 
 \* What another server will hold the app to, when it gets one for another cause than memory: what it has, or the
 \* default, which may be more or less than that, where the agent takes no figures or there is no room for more.
 There == {aside, Default}
 
-BookForDrain(s, f) ==
+BookForAnother(s, f, over) ==
     /\ ~Moving /\ leaves < MaxLeaves /\ leaves' = leaves + 1
     /\ s # place /\ f \in There /\ HasRoom(s, f)
-    /\ move' = [to |-> s, figure |-> f, memory |-> FALSE, another |-> f # aside]
+    /\ move' = [to |-> s, figure |-> f, memory |-> FALSE, another |-> f # aside, over |-> over]
     /\ UNCHANGED <<wanted, deploys, by, place, aside, floor, refused, waited, lapses, other, process, looked>>
+
+\* A person drains the server, whatever waits.
+BookForDrain(s, f) == BookForAnother(s, f, None)
+
+\* The autoscaler never gives the app less than it has.
+BookForAutoscaler(s, f) ==
+    /\ f >= aside
+    /\ ~Short \/ Mode = "evened"
+    /\ BookForAnother(s, f, IF Short THEN made ELSE None)
 
 Cancel ==
     /\ Moving
@@ -358,7 +379,8 @@ Next ==
     \/ \E d \in Deploys : Rollback(d) \/ Hand(d) \/ Lapse(d) \/ Ready(d) \/ Fail(d) \/ Settle(d)
     \/ BookForMemory \/ Cancel \/ Switch
     \/ Raise \/ Lower \/ StartAgain
-    \/ \E s \in Servers, f \in Figures : BookForDrain(s, f) \/ Failover(s, f) \/ OtherTakes(s, f)
+    \/ \E s \in Servers, f \in Figures : BookForDrain(s, f) \/ BookForAutoscaler(s, f) \/ Failover(s, f)
+    \/ \E s \in Servers, f \in Figures : OtherTakes(s, f)
     \/ OtherGoes
 
 \* What a person does, a lease that lapses, a drain, a failed server, a cancelled move, what a process uses and the other
