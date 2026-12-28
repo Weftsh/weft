@@ -175,6 +175,36 @@ fn a_removed_deployment_production_does_not_keep_is_not_built_again_and_stays_re
     );
 }
 
+/// Whether production keeps it is not known then, so it is neither built nor given up.
+#[test]
+fn a_removed_deployments_rebuild_waits_while_what_production_serves_does_not_read_back() {
+    let world = World::new();
+    let live = live_on_s1(&world, PUSHED);
+    let rebuild = rebuilds(&world, &live);
+    let preview = pushes(&world, NEXT).unwrap();
+    removes(&world, "main");
+    world.deployments.unread_alias(&project().id, true);
+    assert_eq!(asks(&world, "s2").job.map(|job| job.kind.revision().clone()), Some(preview.id));
+    assert_eq!(asks(&world, "s1"), Claim::default());
+    let waits = block_on(world.jobs.get(&rebuild.id)).unwrap().unwrap().lease;
+    assert_eq!((waits.state, waits.attempts), (JobState::Queued, 0));
+    world.deployments.unread_alias(&project().id, false);
+    assert_eq!(asks(&world, "s1").job.map(|job| job.id), Some(rebuild.id));
+}
+
+#[test]
+fn a_store_that_does_not_answer_for_production_fails_the_claim_and_closes_no_rebuild() {
+    let world = World::new();
+    let live = live_on_s1(&world, PUSHED);
+    let rebuild = rebuilds(&world, &live);
+    removes(&world, "main");
+    world.deployments.fail_reads(true);
+    let claimed = block_on(world.builds().claim(&server("s1"), &TeamId::first(), &shop()));
+    assert!(claimed.unwrap_err().to_string().contains("the connection was lost"));
+    world.deployments.fail_reads(false);
+    assert_eq!(asks(&world, "s1").job.map(|job| job.id), Some(rebuild.id));
+}
+
 /// `ReadsOn`: "alias-first" read that production does not keep it, and then that it was removed.
 #[test]
 fn one_production_was_pointed_at_just_before_it_was_removed_is_built_again() {

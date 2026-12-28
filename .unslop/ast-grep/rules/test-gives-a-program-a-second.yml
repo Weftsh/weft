@@ -49,3 +49,20 @@ rule:
       all:
         - has: { field: pattern, regex: ^within$ }
         - has: { field: value, matches: less-than-a-minute }
+    - kind: assignment_expression
+      all:
+        - has: { field: left, regex: '(^|\.)within$' }
+        - has: { field: right, matches: less-than-a-minute }
+    # In a macro's arguments: the brackets of the call that is all of what stands after `within:`.
+    - kind: token_tree
+      all:
+        - precedes: { regex: '^[,}]$' }
+        - follows:
+            regex: ^:$
+            stopBy: { not: { any: [{ kind: identifier }, { regex: ^::$ }] } }
+            follows: { kind: identifier, regex: ^within$ }
+        - any:
+            - { regex: '^\([1-5]?\d(_?\d{3}|\d{0,2})\)$', follows: { kind: identifier, regex: ^from_millis$ } }
+            - { regex: '^\([1-5]?\d\)$', follows: { kind: identifier, regex: ^from_secs$ } }
+            - { regex: '^\(([1-5]?\d)?\.\d*\)$', follows: { kind: identifier, regex: '^from_secs_f(32|64)$' } }
+            - follows: { kind: identifier, regex: '^from_(micros|nanos)$' }

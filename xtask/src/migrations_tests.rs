@@ -1,5 +1,3 @@
-use std::path::Path;
-
 use super::{edit, numbering, problems, shape};
 
 const WHY: &str = "-- What this is for.\n";
@@ -10,8 +8,8 @@ fn refused(sql: &str) -> Vec<String> {
 
 #[test]
 fn passes_the_repos_own_migrations() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    assert_eq!(shape(&root), Vec::<String>::new());
+    let root = crate::own_tree::whole();
+    assert_eq!(shape(root), Vec::<String>::new());
 }
 
 #[test]

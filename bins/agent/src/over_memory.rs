@@ -15,6 +15,7 @@ use weft_contracts::Upstreams;
 use weft_domain::Timestamp;
 use weft_ports::{MemoryStops, ProcessStatus};
 
+use super::turns::Look;
 use super::{Apps, split_id};
 
 /// How often at most a process says that something it started was stopped.
@@ -86,9 +87,14 @@ impl Apps {
     }
 
     /// Looks at each process of `actual` and tells of what was stopped; those of `wanted` that ended are started again.
-    pub(super) fn tell_of_memory(&self, actual: &[(String, ProcessStatus)], wanted: &[WantedProcess]) {
+    pub(super) fn tell_of_memory(
+        &self,
+        actual: &[(String, ProcessStatus)],
+        wanted: &[WantedProcess],
+        look: &Look<'_>,
+    ) {
         let here: BTreeSet<&str> = actual.iter().map(|(id, _)| id.as_str()).collect();
-        self.memory.all().retain(|id, _| here.contains(id.as_str()));
+        self.memory.all().retain(|id, _| here.contains(id.as_str()) || look.leaves(id));
         for (id, status) in actual {
             let ended = matches!(status, ProcessStatus::Exited { .. });
             if !ended {

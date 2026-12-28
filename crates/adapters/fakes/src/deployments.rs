@@ -6,7 +6,7 @@ use weft_domain::{
     ProductionAlias, ProjectId, Removed, Revision, RevisionId, RevisionStatus, Running, SmokeTest, Timestamp,
     WaitingRemoval, without_nul,
 };
-use weft_ports::{DeploymentStore, DeploymentStoreError};
+use weft_ports::{DeploymentStore, DeploymentStoreError, Named};
 
 use crate::lock;
 
@@ -23,6 +23,10 @@ pub(crate) struct Data {
     pub(crate) waiting: BTreeMap<(ProjectId, String), WaitingRemoval>,
     /// The first pass over the bucket for each deployment that is gone, and whether the last was (`crate::bucket_passes`).
     pub(crate) passes: BTreeMap<RevisionId, (Timestamp, bool)>,
+    /// The deployments whose own row does not read back, and the projects whose alias does not.
+    unreadable: (BTreeSet<RevisionId>, BTreeSet<ProjectId>),
+    /// Whether no deployment and no alias is answered for (`fail_reads`).
+    silent: bool,
 }
 
 impl Data {
@@ -81,6 +85,42 @@ pub struct MemoryDeployments(
 );
 
 impl MemoryDeployments {
+    /// The row of `revision` does not read back from now on (`true`), or does again (`false`).
+    pub fn unread(&self, revision: &RevisionId, unread: bool) {
+        let rows = &mut lock(&self.0).unreadable.0;
+        if unread {
+            rows.insert(revision.clone())
+        } else {
+            rows.remove(revision)
+        };
+    }
+
+    /// The same of what `project`'s production serves.
+    pub fn unread_alias(&self, project: &ProjectId, unread: bool) {
+        let rows = &mut lock(&self.0).unreadable.1;
+        if unread {
+            rows.insert(project.clone())
+        } else {
+            rows.remove(project)
+        };
+    }
+
+    /// Nothing answers a read of a deployment or an alias from now on (`true`), or it does again (`false`).
+    pub fn fail_reads(&self, failing: bool) {
+        lock(&self.0).silent = failing;
+    }
+
+    /// Fails as a read does of the row of `table` that is `unread`, or of any while nothing answers.
+    fn reads(&self, table: &str, unread: impl Fn(&Data) -> bool) -> Result<(), DeploymentStoreError> {
+        let data = lock(&self.0);
+        let why = match (data.silent, unread(&data)) {
+            (true, _) => "the connection was lost".to_owned(),
+            (_, true) => format!("a row in `{table}` does not read back"),
+            _ => return Ok(()),
+        };
+        Err(DeploymentStoreError::Unavailable(why))
+    }
+
     /// `happens` as this is next asked which revisions were removed, before it answers: what others do between two reads.
     pub fn as_removed_is_read(&self, happens: fn(&Self)) {
         lock(&self.0).happens = Some(happens);
@@ -196,6 +236,7 @@ impl DeploymentStore for MemoryDeployments {
         project: &ProjectId,
         revision: &RevisionId,
     ) -> Result<Option<Revision>, DeploymentStoreError> {
+        self.reads("revisions", |data| data.unreadable.0.contains(revision))?;
         let found = lock(&self.0)
             .revisions
             .get(project)
@@ -226,7 +267,23 @@ impl DeploymentStore for MemoryDeployments {
         Ok(building.map(|r| r.id.clone()).collect())
     }
 
+    async fn named(&self, named: &BTreeSet<(ProjectId, RevisionId)>) -> Result<Named, DeploymentStoreError> {
+        let mut all = Named::new();
+        for (project, id) in named {
+            let unreadable = lock(&self.0).unreadable.clone();
+            if unreadable.0.contains(id) || unreadable.1.contains(project) {
+                self.reads("revisions", |_| false)?;
+                continue;
+            }
+            if let Some(revision) = self.revision(project, id).await? {
+                all.insert((project.clone(), id.clone()), (revision, self.alias(project).await?));
+            }
+        }
+        Ok(all)
+    }
+
     async fn alias(&self, project: &ProjectId) -> Result<ProductionAlias, DeploymentStoreError> {
+        self.reads("aliases", |data| data.unreadable.1.contains(project))?;
         let alias = lock(&self.0).aliases.get(project).cloned().unwrap_or_default();
         self.answered();
         Ok(alias)

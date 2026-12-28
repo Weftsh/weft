@@ -171,7 +171,9 @@ not before the push (decision 0250).
 - A CI run on `main` that fails at its first attempt has its failed jobs run again, once, unless a newer run answers for it
   (`main-again.yml`, decision 0267). Its run's summary names what failed and links the first attempt's log. That failure
   still gets its issue and its fix. Nothing runs a test again inside a job, and a red pull request stays red.
-- Changes that touch only markdown outside `docs/` (`**/*.md`) do not start CI, except `CLAUDE.md`, whose map is
+- Every pull request starts CI, whatever it changes: `main` asks each for the check `gates`, and one that started nothing
+  would wait for it for ever (#1617). One that changes only a model's words runs the static checks and nothing else.
+- A push to `main` that touches only markdown outside `docs/` (`**/*.md`) does not start CI, except `CLAUDE.md`, whose map is
   checked, `CHANGELOG.md`, whose shape is checked, `skills/`, whose agent skill the CLI's tests hold to the contract,
   the other copy whose words the static checks read (`CONTRIBUTING.md`, `ROADMAP.md`, `README.md`, `.md` under
   `web/site/src/` and `web/dashboard/src/`; `xtask/src/licence_words.rs`), and everything under `docs/` (its words read

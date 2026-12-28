@@ -78,11 +78,12 @@ impl Snapshots {
 
     /// The ports frozen apps will wake on.
     pub(crate) fn ports(&self) -> BTreeSet<u16> {
-        self.records()
-            .into_iter()
-            .filter_map(|id| std::fs::read(self.record(&id)).ok())
-            .filter_map(|bytes| serde_json::from_slice::<Record>(&bytes).ok()?.port)
-            .collect()
+        self.records().into_iter().filter_map(|id| self.port(&id)).collect()
+    }
+
+    /// The port in a process's record.
+    pub(crate) fn port(&self, id: &str) -> Option<u16> {
+        serde_json::from_slice::<Record>(&std::fs::read(self.record(id)).ok()?).ok()?.port
     }
 
     /// The processes with a record.
@@ -102,22 +103,26 @@ impl Snapshots {
     }
 
     /// Removes what nothing will restore: images with no record (a checkpoint cut short), and the snapshots of
-    /// processes whose app is no longer frozen, each also `forget`ten where the runtime keeps one of its own. What
-    /// could not be removed, for the log.
+    /// processes whose app is no longer frozen, each also `forget`ten where the runtime keeps one of its own; none of a
+    /// process `busy` with a checkpoint or a restore of its own. What could not be removed, for the log.
     pub(crate) fn clean_up(
         &self,
         frozen: impl Fn(&str) -> bool,
+        busy: impl Fn(&str) -> bool,
         forget: impl Fn(&str) -> Result<(), String>,
     ) -> Vec<String> {
         let mut problems = Vec::new();
         let recorded: BTreeSet<String> = self.records().into_iter().collect();
-        for id in recorded.iter().filter(|id| !frozen(id)) {
+        for id in recorded.iter().filter(|id| !frozen(id) && !busy(id)) {
             problems.extend(self.discard(id).err());
             problems.extend(forget(id).err());
         }
         let entries = std::fs::read_dir(&self.dir).into_iter().flatten().flatten();
         for entry in entries {
             let name = entry.file_name().to_string_lossy().into_owned();
+            if busy(&name) {
+                continue;
+            }
             let image = entry.path().is_dir();
             let leftover = if image { !recorded.contains(&name) } else { name.ends_with(".tmp") };
             if leftover && let Err(e) = weft_folders::remove(&entry.path()) {
@@ -179,13 +184,16 @@ mod tests {
         // An app woken or no longer routed: not frozen.
         image_in(&snapshots, "prj_2.rev_1.web");
         snapshots.keep("prj_2.rev_1.web", Some(12_346)).unwrap();
+        // A checkpoint or a restore under way.
+        image_in(&snapshots, "prj_4.rev_1.web");
         std::fs::write(data.path().join("snapshots/prj_3.rev_1.web.json.tmp"), "{").unwrap();
         let forgotten = std::sync::Mutex::new(Vec::new());
         let forget = |id: &str| {
             forgotten.lock().unwrap().push(id.to_owned());
             Ok(())
         };
-        let problems = snapshots.clean_up(|id| id.starts_with("prj_1."), forget);
+        let problems =
+            snapshots.clean_up(|id| id.starts_with("prj_1."), |id| id.starts_with("prj_4."), forget);
         assert!(problems.is_empty(), "{problems:?}");
         let mut forgotten = forgotten.into_inner().unwrap();
         forgotten.sort();
@@ -199,7 +207,7 @@ mod tests {
             .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
             .collect();
         left.sort();
-        assert_eq!(left, ["prj_1.rev_1.web", "prj_1.rev_1.web.json"]);
+        assert_eq!(left, ["prj_1.rev_1.web", "prj_1.rev_1.web.json", "prj_4.rev_1.web"]);
         assert_eq!(snapshots.ports(), BTreeSet::from([12_345]));
     }
 }

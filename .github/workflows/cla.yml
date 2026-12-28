@@ -1,6 +1,6 @@
 # Every pull request's author has signed CLA.md, or is one of the repository's own (decision 0110). A job of its
-# own, with no paths filter, because CI's main job does not start for a pull request that changes only docs, and a
-# docs contribution needs a signature too. It reads one file and runs one script: a few seconds a run.
+# own, with no paths filter, because every contribution needs a signature, one to the docs too. It reads one file and runs
+# one script: a few seconds a run.
 name: CLA
 
 on:

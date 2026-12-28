@@ -2,15 +2,16 @@
 
 // Setting a variable: `env.set`, as `weft env set` calls it, which deploys again what each environment it touches runs
 // (decision 0109). Values stay encrypted and are never revealed in the browser (decision 0200). An edit is of the whole
-// variable: with the value left empty each environment ticked keeps its own, and one unticked loses it.
+// variable: with the value left empty each environment ticked keeps its own, and one unticked loses it, which the row
+// asks about before anything is sent (`variable-row.tsx`).
 
 import { call } from "@weft/sdk";
 import { Button, CheckboxField, Notice, TextField } from "@weft/ui";
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type Ref } from "react";
 
 import { asApiError } from "./api-error.ts";
 import { startsFrom } from "./current.tsx";
-import { afterSet } from "./variable-words.ts";
+import { afterSet, takenFrom } from "./variable-words.ts";
 
 interface Setting {
   readonly name: string;
@@ -21,9 +22,12 @@ interface Edit extends Setting {
   /** The variable as it is: an empty value keeps the one each environment has. */
   readonly draft: { readonly key: string; readonly environments: readonly string[] };
   readonly onCancel: () => void;
+  /** Asked in place of saving, where that would take the value away from the environment `from`: `save` sends it. */
+  readonly onTaking: (from: string, save: () => Promise<unknown>) => void;
+  readonly saveButton: Ref<HTMLButtonElement>;
 }
 
-function VariableForm({ name, onSet, draft, onCancel }: Setting & Partial<Edit>) {
+function VariableForm({ name, onSet, draft, onCancel, onTaking, saveButton }: Setting & Partial<Edit>) {
   const [error, setError] = useState<string>();
   const [done, setDone] = useState<string>();
   const [pending, setPending] = useState(false);
@@ -46,15 +50,22 @@ function VariableForm({ name, onSet, draft, onCancel }: Setting & Partial<Edit>)
       setError("Give it a value.");
       return;
     }
-    setPending(true);
-    try {
-      const changed = await call("env.set", {
+    const save = () =>
+      call("env.set", {
         name,
         key: nextKey,
         value,
         environments: environments.join(","),
         ...(editing ? { only: true } : {}),
       });
+    const from = editing ? takenFrom(draft.environments, environments) : undefined;
+    if (from !== undefined) {
+      onTaking?.(from, save);
+      return;
+    }
+    setPending(true);
+    try {
+      const changed = await save();
       if (!editing) form.reset();
       setDone(afterSet(changed));
       onSet();
@@ -122,7 +133,7 @@ function VariableForm({ name, onSet, draft, onCancel }: Setting & Partial<Edit>)
         {error ? <Notice tone="error">{error}</Notice> : null}
         {done ? <Notice>{done}</Notice> : null}
         <div className="flex flex-wrap gap-2">
-          <Button type="submit" variant="primary" disabled={pending} focusableWhenDisabled>
+          <Button ref={saveButton} type="submit" variant="primary" disabled={pending} focusableWhenDisabled>
             {pending ? "Saving…" : editing ? "Save changes" : "Save variable"}
           </Button>
           {onCancel ? (

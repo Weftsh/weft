@@ -58,17 +58,20 @@ impl Callers {
         self.given().values().copied().collect()
     }
 
-    /// How `revision`'s processes call the team's other apps: its port, given now if it has none (never one of
-    /// `taken`, another revision's, or one the router or anything else listens on), once the router listens on it for
-    /// `revision`; and the hosts file. Why not, when the router does not listen in time.
+    /// How `revision`'s processes call the team's other apps: its port, which `give` gives it if it has none (as
+    /// `Callers::give` does), once the router listens on it for `revision`; and the hosts file. Why not, when the router does not listen in time.
     ///
     /// Something else may take the port between its giving and the router's listening (another program on the
     /// server), and then the router never can: a port the router does not hold in time and nothing leaves free is
     /// given up, once, for another. A free port the router has not taken means the router is not listening, which
     /// another port would not change.
-    pub(crate) fn calls(&self, revision: &str, taken: &BTreeSet<u16>) -> Result<ProcessCalls, String> {
+    pub(crate) fn calls(
+        &self,
+        revision: &str,
+        give: impl Fn() -> Result<u16, String>,
+    ) -> Result<ProcessCalls, String> {
         let hosts = self.hosts()?;
-        let mut port = self.give(revision, taken)?;
+        let mut port = give()?;
         let mut again = true;
         while !self.router_listens(revision, port) {
             if !std::mem::take(&mut again) || crate::app_ports::free(port) {
@@ -78,7 +81,7 @@ impl Callers {
                 ));
             }
             self.forget(revision, port)?;
-            port = self.give(revision, taken)?;
+            port = give()?;
         }
         Ok(ProcessCalls { port, hosts })
     }
@@ -105,7 +108,8 @@ impl Callers {
         self.list(&given)
     }
 
-    /// `revision`'s port, given now if it has none, and listed for the router.
+    /// `revision`'s port, given now if it has none, and listed for the router: never one of `taken`, another revision's,
+    /// or one the router or anything else listens on.
     pub(crate) fn give(&self, revision: &str, taken: &BTreeSet<u16>) -> Result<u16, String> {
         let mut given = self.given();
         if let Some(port) = given.get(revision) {

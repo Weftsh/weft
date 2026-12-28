@@ -40,6 +40,66 @@ $ weft projects get nap
     freeze  previews after 1 idle minute; production after 1 idle minute
     build   (the repository's or its framework's)
   = 0
+$ weft projects create drowsy --repo acme/drowsy
+  Created drowsy
+    repo    acme/drowsy
+    root    (the repository's root)
+    branch  main
+    url     https://drowsy-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft projects create tardy --repo acme/tardy
+  Created tardy
+    repo    acme/tardy
+    root    (the repository's root)
+    branch  main
+    url     https://tardy-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft projects update drowsy --freeze-production 1
+  Updated drowsy: from now
+    repo    acme/drowsy
+    root    (the repository's root)
+    branch  main
+    url     https://drowsy-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production after 1 idle minute
+    build   (the repository's or its framework's)
+  = 0
+$ weft projects create dozer --repo acme/dozer
+  Created dozer
+    repo    acme/dozer
+    root    (the repository's root)
+    branch  main
+    url     https://dozer-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production stays on (default)
+    build   (the repository's or its framework's)
+  = 0
+$ weft projects update dozer --freeze-production 1
+  Updated dozer: from now
+    repo    acme/dozer
+    root    (the repository's root)
+    branch  main
+    url     https://dozer-<scope>.weft.localhost
+    previews  on
+    auto-deploy  on
+    worker-only  off
+    freeze  previews after 15 idle minutes (default); production after 1 idle minute
+    build   (the repository's or its framework's)
+  = 0
 -> ok       a project says when its production and previews freeze, and refuses a time that is none
 
 == an app nobody visits for its minute is frozen
@@ -83,6 +143,91 @@ $ weft --json deploy nap
    }
   }
   = 0
+$ weft --json deploy dozer
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--dozer-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+$ weft --json deploy drowsy
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--drowsy-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+> GET http://dozer-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 200
+<   x-vercel-cache: HIT
+  rendered
 > GET http://nap-<scope>.weft.localhost/
 >   (to 127.0.0.1:8080)
 < 200
@@ -97,6 +242,54 @@ $ weft deployments list nap
   * production
   = 0
 -> ok       an app nobody visits for its minute is frozen
+
+== a frozen app wakes while another app's deploy waits for that app to listen
+$ weft --json deploy tardy
+  {
+   "id": "rev_<id>",
+   "branch": "main",
+   "status": "building",
+   "production": false,
+   "url": "https://main--tardy-<scope>.preview.weft.localhost",
+   "created_at": <ms>,
+   "timeline": {
+    "kind": "deploy",
+    "title": "Deploy main",
+    "steps": [
+     {
+      "id": "clone",
+      "name": "Clone",
+      "state": "active",
+      "sub_status": "Starting"
+     },
+     {
+      "id": "build",
+      "name": "Build",
+      "state": "pending"
+     },
+     {
+      "id": "health",
+      "name": "Health check",
+      "state": "pending"
+     },
+     {
+      "id": "cutover",
+      "name": "Cutover",
+      "state": "pending"
+     }
+    ],
+    "started_at": <ms>,
+    "elapsed": "<n> s",
+    "current_index": 0
+   }
+  }
+  = 0
+> GET http://drowsy-<scope>.weft.localhost/beside
+>   (to 127.0.0.1:8080)
+< 200
+<   content-type: text/plain
+  nap v1 /beside pid
+-> ok       a frozen app wakes while another app's deploy waits for that app to listen
 
 == a visitor who leaves while it wakes does not keep it up: it is frozen again after its minute
 woken for a visitor who had gone, it froze again
@@ -204,6 +397,28 @@ woken for a visitor who had gone, it froze again
 <   content-type: text/plain
   nap v1 /wake/19 pid
 -> ok       its next visitor wakes it and is answered, not turned away; so are twenty who come at once
+
+== an uptime check of a frozen app whose front page is prerendered is answered with the page, and wakes nothing
+> GET http://dozer-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+>   user-agent: Weft-Uptime/1
+< 200
+<   x-vercel-cache: STALE
+  rendered
+$ weft deployments list dozer
+    ID                    BRANCH  STATUS    URL
+  * rev_<id>  main    frozen    https://dozer-<scope>.weft.localhost
+      frozen: the next visit wakes it
+      runs: a build output's routes, files and functions
+      runs: the function page
+  * production
+  = 0
+> GET http://dozer-<scope>.weft.localhost/
+>   (to 127.0.0.1:8080)
+< 200
+<   x-vercel-cache: STALE
+  rendered
+-> ok       an uptime check of a frozen app whose front page is prerendered is answered with the page, and wakes nothing
 
 == an app told never to freeze stays up
 $ weft projects update nap --freeze-production never

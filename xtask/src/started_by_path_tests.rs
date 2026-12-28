@@ -1,7 +1,6 @@
 use super::{as_encoded, as_typed, shape};
 use crate::test_programs::program;
 use std::io::{BufRead, BufReader};
-use std::path::Path;
 use std::process::Stdio;
 
 /// As `tools/walk/compare.mjs` and `tools/walk/calls.mjs` had it.
@@ -91,7 +90,7 @@ fn names_the_file_and_the_line_and_passes_this_tree() {
         "{found:?}"
     );
 
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let root = crate::own_tree::whole();
     assert_eq!(shape(root, &crate::scan::repo_files(root).unwrap()), Vec::<String>::new());
 }
 
@@ -99,11 +98,12 @@ fn names_the_file_and_the_line_and_passes_this_tree() {
 #[cfg(unix)]
 #[test]
 fn the_sites_server_serves_through_a_link_and_not_when_imported() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let serve = "web/site/tests/serve.mjs";
+    let own = crate::own_tree::file(serve);
     let link = std::env::temp_dir().join(format!("xtask-started-through-{}", std::process::id()));
     let _ = std::fs::remove_file(&link);
-    std::os::unix::fs::symlink(root, &link).unwrap();
-    let serve = "web/site/tests/serve.mjs";
+    // The link is to all of the repository, and of that only the server is run.
+    std::os::unix::fs::symlink(crate::own_tree::whole(), &link).unwrap();
 
     let mut started =
         program("node").arg(link.join(serve)).env("PORT", "0").stdout(Stdio::piped()).spawn().unwrap();
@@ -115,7 +115,7 @@ fn the_sites_server_serves_through_a_link_and_not_when_imported() {
     std::fs::remove_file(&link).unwrap();
     assert!(said.starts_with("serving dist on "), "{said:?}");
 
-    let import = format!("import({:?}).then((it) => console.log(typeof it.serve))", root.join(serve));
+    let import = format!("import({:?}).then((it) => console.log(typeof it.serve))", own);
     for args in [&[][..], &["/nonexist"]] {
         let ran = program("node").args(["-e", &import]).args(args).output().unwrap();
         assert_eq!(String::from_utf8_lossy(&ran.stdout), "function\n", "{args:?}: {ran:?}");

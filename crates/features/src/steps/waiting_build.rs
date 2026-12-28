@@ -1,4 +1,5 @@
-//! A build that waits for its scenario, so that a step can look at everything else while the server is building. The
+//! A build that waits for its scenario, so that a step can look at everything else while the server is building; and an
+//! app that waits for it before it listens, for as long as its deploy is not done. The
 //! build waits for the step, never the step for the build: one that ended by itself was over in a fifth of a second, and
 //! a step that looked for it from a busy thread never saw it.
 
@@ -6,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use cucumber::{given, when};
+use cucumber::{given, then, when};
 use tokio::task::JoinHandle;
 use weft_agent::Done;
 
@@ -19,17 +20,20 @@ fn marks(world: &Weft) -> (PathBuf, PathBuf) {
     (data.join("build-began"), data.join("build-may-end"))
 }
 
-/// Gives the repository an app that answers `greeting`, whose build waits until `ends` and then does `last`. It ends by
-/// itself once the scenario's folder is gone, so that one whose step failed leaves nothing behind.
-pub(super) fn commit(world: &Weft, greeting: &str, last: &str) {
+/// A command that waits until `ends` and then does `last`. It ends by itself once the scenario's folder is gone, so that
+/// one whose step failed leaves nothing behind.
+fn waits(world: &Weft, last: &str) -> String {
     let (began, may_end) = marks(world);
     for old in [&began, &may_end] {
         let _ = std::fs::remove_file(old);
     }
     let (began, may_end) = (began.display(), may_end.display());
-    let build = format!(
-        "touch '{began}'; while [ -e '{began}' ] && [ ! -e '{may_end}' ]; do sleep 0.02; done; {last}"
-    );
+    format!("touch '{began}'; while [ -e '{began}' ] && [ ! -e '{may_end}' ]; do sleep 0.02; done; {last}")
+}
+
+/// Gives the repository an app that answers `greeting`, whose build waits until `ends` and then does `last`.
+pub(super) fn commit(world: &Weft, greeting: &str, last: &str) {
+    let build = waits(world, last);
     let platform =
         serde_json::json!({ "buildCommand": build, "processes": { "web": "python3 server.py" } }).to_string();
     let server = super::apps::app_answering(greeting);
@@ -68,11 +72,22 @@ fn changes_to_a_build_that_waits_and_fails(world: &mut Weft, said: String) {
     commit(world, "never live", &format!("echo '{said}' >&2; exit 1"));
 }
 
+#[given(regex = r#"^the repository \S+ changes to answer "([^"]+)", once it is let listen$"#)]
+#[when(regex = r#"^the repository \S+ changes to answer "([^"]+)", once it is let listen$"#)]
+fn changes_to_an_app_that_waits(world: &mut Weft, greeting: String) {
+    let procfile = format!("web: {}\n", waits(world, "exec python3 server.py"));
+    let server = super::apps::app_answering(&greeting);
+    let files = [("Procfile", procfile.as_str()), ("server.py", server.as_str())];
+    world.source.as_ref().expect("no server is connected").commit(&files);
+}
+
+#[when("the server waits for that app to listen")]
 #[when("the server begins to build")]
 async fn the_server_begins_to_build(world: &mut Weft) {
     world.building = Some(begins(world).await);
 }
 
+#[then("that app is still waited for, and listens once it is let")]
 #[when("that build ends")]
 async fn that_build_ends(world: &mut Weft) {
     let building = world.building.take().expect("no build waits");

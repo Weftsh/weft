@@ -103,7 +103,7 @@ mod tests {
     #[test]
     fn asks_every_check_that_is_there_once() {
         let written = include_str!(concat!(env!("OUT_DIR"), "/checks.rs"));
-        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/src/security");
+        let folder = crate::own_tree::file("xtask/src/security");
         let mut checks = 0;
         for entry in std::fs::read_dir(folder).unwrap() {
             let path = entry.unwrap().path();

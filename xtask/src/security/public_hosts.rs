@@ -107,7 +107,7 @@ mod tests {
     use super::*;
 
     fn caddyfile() -> String {
-        fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().join(CADDY)).unwrap()
+        fs::read_to_string(crate::own_tree::file(CADDY)).unwrap()
     }
 
     #[test]

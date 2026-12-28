@@ -54,15 +54,21 @@ if [ "${WEFT_E2E_SRV_A:-1}" != 0 ]; then
 fi
 # What was just stopped may finish what it holds first.
 until=$((SECONDS + 5)) limit=$((SECONDS + 30))
-while held=$(weft_e2e_held $PORTS) || { echo "Not started: node could not say whether the stack's ports are free" >&2; exit 1; }
-  [ -n "$held" ]; do
+while :; do
+  # The clock and the programs before the ports, as a look may take seconds: what had ended by now holds none of them then
+  # (specs/tla/StackPorts.tla).
+  at=$SECONDS runs=
+  ! weft_e2e_programs_run || runs=1
+  held=$(weft_e2e_held $PORTS) || { echo "Not started: node could not say whether the stack's ports are free" >&2; exit 1; }
+  [ -n "$held" ] || break
   # The five seconds begin when the last of this tree's programs has ended, which may take a busy control plane ten.
-  [ $SECONDS -ge $limit ] || ! weft_e2e_programs_run || until=$((SECONDS + 5))
-  [ $SECONDS -lt $until ] || {
+  if [ -n "$runs" ] && [ $at -lt $limit ]; then
+    until=$((SECONDS + 5))
+  elif [ $at -ge $until ]; then
     { echo "Not started: these ports of the stack are held by something else, which was left as it is."
       weft_e2e_say_held $held; } >&2
     exit 1
-  }
+  fi
   sleep 0.5
 done
 # Before the umask: a build reads them as another user.

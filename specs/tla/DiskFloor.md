@@ -24,7 +24,7 @@ alone (the agent restarts and its turn starts it again)
 - `DeployRuns`: once a deploy routes a new revision, it runs (or is frozen, or the floor stopped it in its turn).
 
 The floor writes the app down as stopped, in memory and in `filled-disk.json`, and stops its processes in one step,
-under the lock the turn, a freeze and a wake take. The turn starts nothing written down and forgets what it wrote of a
+in the app's own turn (`AppTurns.tla`), which its start, a freeze and a wake take. The turn starts nothing written down and forgets what it wrote of a
 revision no longer routed; a freeze of a stopped app does nothing and a wake of one fails.
 `DiskFloorMC.must-fail-late.cfg` stops the processes, then writes the app down: a turn between the two starts it
 again. `DiskFloorMC.must-fail-unlocked.cfg` has the turn read what is written down, then start a step later what it

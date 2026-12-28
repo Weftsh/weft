@@ -24,9 +24,9 @@ fn admits_binds_and_seals_at_once_never_lose_the_newest_install() {
                 let (stores, team) = (stores.clone(), team.clone());
                 tokio::spawn(async move {
                     if stamp % 3 == 0 {
-                        stores.own_key_used(&server, &team, Some(&key(stamp - 1))).await.map(|_| ())
+                        stores.own_key_used(&server, &team, Some(&key(stamp - 1)), None).await.map(|_| ())
                     } else {
-                        stores.admit(&server, &team, stamp, &key(stamp)).await.map(|_| ())
+                        stores.admit(&server, &team, stamp, &key(stamp), None).await.map(|_| ())
                     }
                 })
             })
@@ -36,11 +36,20 @@ fn admits_binds_and_seals_at_once_never_lose_the_newest_install() {
         }
         for server in &servers {
             // Nothing binds past 47 until 47 is accepted, and nothing older binds once it is: its key is the one bound.
-            let own = stores.own_key_used(server, &team, Some(&key(47))).await.unwrap();
+            let own = stores.own_key_used(server, &team, Some(&key(47)), None).await.unwrap();
             assert_eq!(own, OwnAdmission::Admitted, "{server}: the newest install's key is bound");
-            assert_eq!(stores.admit(server, &team, 47, &key(47)).await.unwrap(), InstallAdmission::Accepted);
-            assert_eq!(stores.admit(server, &team, 46, &key(46)).await.unwrap(), InstallAdmission::Spent);
-            assert_eq!(stores.admit(server, &team, 49, &key(49)).await.unwrap(), InstallAdmission::Accepted);
+            assert_eq!(
+                stores.admit(server, &team, 47, &key(47), None).await.unwrap(),
+                InstallAdmission::Accepted
+            );
+            assert_eq!(
+                stores.admit(server, &team, 46, &key(46), None).await.unwrap(),
+                InstallAdmission::Spent
+            );
+            assert_eq!(
+                stores.admit(server, &team, 49, &key(49), None).await.unwrap(),
+                InstallAdmission::Accepted
+            );
         }
     });
 }
@@ -61,10 +70,11 @@ fn binds_one_key_of_many_presented_at_once() {
                 tokio::spawn(async move {
                     // Even servers bind by their own key, odd ones by an install key stamped 5.
                     let admitted = if server.as_str().ends_with(['0', '2', '4', '6']) {
-                        stores.own_key_used(&server, &team, Some(&key(n))).await.unwrap()
+                        stores.own_key_used(&server, &team, Some(&key(n)), None).await.unwrap()
                             == OwnAdmission::Admitted
                     } else {
-                        stores.admit(&server, &team, 5, &key(n)).await.unwrap() == InstallAdmission::Accepted
+                        stores.admit(&server, &team, 5, &key(n), None).await.unwrap()
+                            == InstallAdmission::Accepted
                     };
                     (server, n, admitted)
                 })
@@ -81,7 +91,7 @@ fn binds_one_key_of_many_presented_at_once() {
             let winners: Vec<_> = admitted.iter().filter(|(s, _)| s == server).map(|(_, n)| *n).collect();
             assert_eq!(winners.len(), 1, "{server}: keys {winners:?} were all admitted");
             for n in 1..=6u64 {
-                let again = stores.own_key_used(server, &team, Some(&key(n))).await.unwrap();
+                let again = stores.own_key_used(server, &team, Some(&key(n)), None).await.unwrap();
                 let expected =
                     if winners.contains(&n) { OwnAdmission::Admitted } else { OwnAdmission::OtherKey };
                 assert_eq!(again, expected, "{server}: key {n}");
@@ -105,13 +115,19 @@ fn a_row_from_before_call_keys_binds_as_the_domain_says() {
         .execute(&stores.pool)
         .await
         .unwrap();
-        assert_eq!(stores.admit(&accepted, &team, 5, &key(1)).await.unwrap(), InstallAdmission::Accepted);
-        assert_eq!(stores.own_key_used(&accepted, &team, None).await.unwrap(), OwnAdmission::Unsigned);
-        assert_eq!(stores.admit(&sealed, &team, 3, &key(2)).await.unwrap(), InstallAdmission::Spent);
-        assert_eq!(stores.own_key_used(&sealed, &team, None).await.unwrap(), OwnAdmission::Admitted);
-        assert_eq!(stores.own_key_used(&sealed, &team, Some(&key(2))).await.unwrap(), OwnAdmission::Admitted);
-        assert_eq!(stores.admit(&sealed, &team, 3, &key(3)).await.unwrap(), InstallAdmission::Taken);
-        assert_eq!(stores.admit(&sealed, &team, 3, &key(2)).await.unwrap(), InstallAdmission::Accepted);
-        assert_eq!(stores.admit(&sealed, &team, 2, &key(2)).await.unwrap(), InstallAdmission::Spent);
+        assert_eq!(
+            stores.admit(&accepted, &team, 5, &key(1), None).await.unwrap(),
+            InstallAdmission::Accepted
+        );
+        assert_eq!(stores.own_key_used(&accepted, &team, None, None).await.unwrap(), OwnAdmission::Unsigned);
+        assert_eq!(stores.admit(&sealed, &team, 3, &key(2), None).await.unwrap(), InstallAdmission::Spent);
+        assert_eq!(stores.own_key_used(&sealed, &team, None, None).await.unwrap(), OwnAdmission::Admitted);
+        assert_eq!(
+            stores.own_key_used(&sealed, &team, Some(&key(2)), None).await.unwrap(),
+            OwnAdmission::Admitted
+        );
+        assert_eq!(stores.admit(&sealed, &team, 3, &key(3), None).await.unwrap(), InstallAdmission::Taken);
+        assert_eq!(stores.admit(&sealed, &team, 3, &key(2), None).await.unwrap(), InstallAdmission::Accepted);
+        assert_eq!(stores.admit(&sealed, &team, 2, &key(2), None).await.unwrap(), InstallAdmission::Spent);
     });
 }

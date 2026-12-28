@@ -2,36 +2,64 @@
 //! (decision 1412, `specs/tla/ClaimPlaces.tla`). A hundred servers ask for work all day, and each claim asks the database
 //! some ten things: with every connection theirs to take, whoever opened a page waited in one line with them. A claim
 //! past the share waits in memory, in the order they asked. **What a claim waits for that is not the database** it waits
-//! for in `without_a_place`: a change, its team's lock, GitHub, a bucket.
+//! for in `without_a_place`: a change, its team's lock, GitHub, a bucket, and the rest of its own body.
+//!
+//! What else a server repeats is in the same share (decision 1416), and takes one of the loops' two places where that is
+//! free sooner: they stand idle most of the time, and four connections do not carry the reports of a hundred servers
+//! beside their claims. One new report is in line beside one new claim, so neither waits for all of the other: an agent
+//! claims again once its reports are answered.
 
+use std::pin::Pin;
 use std::sync::Arc;
+use std::task::{Context, Poll};
 
+use axum::body::{Body, Bytes, HttpBody};
 use axum::extract::{Request, State};
 use axum::middleware::Next;
 use axum::response::Response;
+use hyper::body::{Frame, SizeHint};
 use tokio::sync::Semaphore;
-use weft_adapter_postgres::{Places, Shares, in_places};
+use weft_adapter_postgres::{Places, Shares, in_places, let_go};
 
+use crate::loop_places::Places as OfLoops;
 use crate::state::{AppState, Stores};
 
 /// The calls that are claims.
 const CLAIMS: [&str; 2] = ["/v1/agent/claim", "/v1/agent/deliveries/claim"];
 
-/// The places of agents' claims at the database, each one connection. Clones share them.
+/// What else a server calls by its own clock, whoever is looking.
+const REPORTS: [&str; 9] = [
+    "/v1/agent/routes",
+    weft_contracts::APPS_ROUTE.1,
+    "/v1/agent/metrics",
+    "/v1/agent/disk",
+    "/v1/agent/logs",
+    weft_contracts::HYGIENE_ROUTE.1,
+    weft_contracts::gone_builds::GONE_BUILDS_ROUTE.1,
+    "/v1/agent/storage",
+    weft_contracts::weft_lines::WEFT_LINES_ROUTE.1,
+];
+
+/// The places of agents' claims and reports at the database, each one connection. Clones share them.
 #[derive(Debug, Clone)]
 pub(crate) struct ClaimPlaces {
     pub(crate) places: Places,
+    /// The same ones and the loops', for what else a server repeats.
+    reports: Places,
     /// Their count, for a test to look at or to take some.
     #[cfg(test)]
     pub(crate) free: Arc<Semaphore>,
 }
 
 impl ClaimPlaces {
-    pub(crate) fn among(shares: Shares) -> Self {
+    /// The share of claims, and for reports the places of `loops` too.
+    pub(crate) fn among(shares: Shares, loops: &OfLoops) -> Self {
         let most = usize::try_from(shares.claims()).unwrap_or(Semaphore::MAX_PERMITS);
         let free = Arc::new(Semaphore::new(most));
+        let places = Places::of(Arc::clone(&free));
         Self {
-            places: Places::of(Arc::clone(&free)),
+            reports: places.for_another_kind(loops.themselves()),
+            places,
             #[cfg(test)]
             free,
         }
@@ -41,20 +69,52 @@ impl ClaimPlaces {
 impl Default for ClaimPlaces {
     /// What a control plane has that is told nothing of its database.
     fn default() -> Self {
-        Self::among(Shares::default())
+        Self::among(Shares::default(), &OfLoops::default())
     }
 }
 
-/// Has a claim ask everything in the claims' places, its key's check too, and leaves every other call as it is.
+/// Has a claim, and what else a server repeats, ask everything in the claims' places, its key's check too, and leaves
+/// every other call as it is.
 pub(crate) async fn in_their_share<S: Stores>(
     State(state): State<AppState<S>>,
     request: Request,
     next: Next,
 ) -> Response {
-    if !CLAIMS.contains(&request.uri().path()) {
-        return next.run(request).await;
+    let share = &state.database.claim_places;
+    let places = match request.uri().path() {
+        path if CLAIMS.contains(&path) => &share.places,
+        path if REPORTS.contains(&path) => &share.reports,
+        _ => return next.run(request).await,
+    };
+    in_places(places, next.run(request.map(|body| Body::new(Arriving(body))))).await
+}
+
+/// The body of a call in the share. Where its next part is not here yet the call has no place while it waits: a server may
+/// be slow to send it, or never send it all, after its key was checked.
+struct Arriving(Body);
+
+impl HttpBody for Arriving {
+    type Data = Bytes;
+    type Error = axum::Error;
+
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Bytes>, axum::Error>>> {
+        let next = Pin::new(&mut self.0).poll_frame(cx);
+        if next.is_pending() {
+            let_go();
+        }
+        next
     }
-    in_places(&state.database.claim_places.places, next.run(request)).await
+
+    fn is_end_stream(&self) -> bool {
+        self.0.is_end_stream()
+    }
+
+    fn size_hint(&self) -> SizeHint {
+        self.0.size_hint()
+    }
 }
 
 impl<S: Stores> AppState<S> {
@@ -63,15 +123,20 @@ impl<S: Stores> AppState<S> {
     pub fn answer_claims(&self) {
         self.changes.close();
         self.database.claim_places.places.close();
+        self.database.claim_places.reports.close();
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use weft_contracts::AGENT_ROUTES;
 
     use super::*;
-    use crate::loop_places::Places as OfLoops;
+
+    /// Whether what is called at `path` is in the share.
+    pub(crate) fn has_a_share(path: &str) -> bool {
+        CLAIMS.contains(&path) || REPORTS.contains(&path)
+    }
 
     #[test]
     fn each_claim_an_agent_makes_is_in_the_share() {

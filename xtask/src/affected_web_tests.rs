@@ -2,10 +2,9 @@
 //! beside those files fell behind them: the Stripe and DNS stand-ins were on none, so a pull request that broke one was
 //! green (#726).
 
-use std::path::Path;
-
 use super::web_reads::{answers_the_site, folder, from_root, paths_after, read_by_the_site};
 use super::*;
+use crate::own_tree::{file, whole};
 
 /// The scripts a Playwright config in `dir` starts from `tools/`, and what each imports from its own folder, by way of
 /// one another too.
@@ -32,9 +31,7 @@ fn with_imports(mut unread: Vec<String>, read: impl Fn(&str) -> String) -> BTree
 
 #[test]
 fn every_stand_in_the_dashboards_tests_start_runs_the_dashboards_gate() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    let read =
-        |file: &str| std::fs::read_to_string(root.join(file)).unwrap_or_else(|e| panic!("{file}: {e}"));
+    let read = |path: &str| std::fs::read_to_string(file(path)).unwrap_or_else(|e| panic!("{path}: {e}"));
     let started = stand_ins("web/dashboard", &read("web/dashboard/playwright.config.ts"), read);
     assert!(
         !started.is_empty(),
@@ -50,17 +47,17 @@ fn every_stand_in_the_dashboards_tests_start_runs_the_dashboards_gate() {
     );
 }
 
-/// Playwright is there once the web lint has installed it, so that is where they run.
+/// Playwright is there once the web lint has installed it, so that is where they run. `patterns` reads the script that
+/// starts them in `web/package.json`, whose change runs this test (`READ_BY_TESTS`).
 #[test]
 fn every_file_the_walks_browser_tests_import_runs_them() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let tests: Vec<String> = crate::web_tests::Suite::Walk
-        .patterns(&root)
+        .patterns(whole())
         .unwrap()
         .into_iter()
         .map(|pattern| pattern.text)
         .collect();
-    let read = with_imports(tests, |file| std::fs::read_to_string(root.join(file)).unwrap());
+    let read = with_imports(tests, |path| std::fs::read_to_string(file(path)).unwrap());
     assert!(read.contains("tools/walk/browser.mjs") && read.contains("tools/walk/stack.mjs"), "{read:?}");
     for file in read {
         assert!(
@@ -93,9 +90,8 @@ fn a_stand_in_is_found_by_the_config_that_starts_it_and_by_every_import_on_the_w
 
 /// The repository's files, and how to read one of them.
 fn repository() -> (Vec<String>, impl Fn(&str) -> Option<String>) {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    let tracked = crate::scan::repo_files(&root).expect("ls-files");
-    (tracked, move |file: &str| std::fs::read_to_string(root.join(file)).ok())
+    let tracked = crate::scan::repo_files(whole()).expect("ls-files");
+    (tracked, |path: &str| std::fs::read_to_string(whole().join(path)).ok())
 }
 
 #[test]
@@ -139,7 +135,7 @@ fn what_answers_the_sites_pages_runs_the_sites_gate_and_moves_no_page() {
          it to `SITE_INPUTS` in xtask/src/affected_web.rs"
     );
     // Lighthouse serves the built pages with no control plane, and measures none that asks one.
-    let measured = text("web/site/tests/lighthouse.mjs").expect("lighthouse.mjs");
+    let measured = std::fs::read_to_string(file("web/site/tests/lighthouse.mjs")).expect("lighthouse.mjs");
     assert!(!measured.contains("\"/tools"), "Lighthouse measures a tool's page now: say so in `ONE_PAGE`");
     for file in &answers {
         assert_eq!(

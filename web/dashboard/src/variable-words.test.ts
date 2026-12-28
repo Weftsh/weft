@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import type { Deployment, EnvVar } from "@weft/sdk";
 
-import { afterSet, appliesIn, awaitsDeploy } from "./variable-words.ts";
+import { afterSet, appliesIn, awaitsDeploy, takenFrom, takingAway } from "./variable-words.ts";
 
 const production: Deployment = {
   id: "rev_1",
@@ -70,4 +70,29 @@ test("an edit says where it removed the value, or that nothing changed", () => {
     afterSet({ name: "KEY", environments: ["production", "preview"], unchanged: ["production", "preview"] }),
     "KEY is as it was: it keeps its value for production and previews.",
   );
+});
+
+test("an edit takes the value from the one environment that had it and is no longer ticked", () => {
+  assert.equal(takenFrom(["production", "preview"], ["preview"]), "production");
+  assert.equal(takenFrom(["production", "preview"], ["production"]), "preview");
+  assert.equal(takenFrom(["production"], ["preview"]), "production");
+});
+
+test("an edit that keeps or adds environments takes the value from none", () => {
+  assert.equal(takenFrom(["production"], ["production"]), undefined);
+  assert.equal(takenFrom(["preview"], ["production", "preview"]), undefined);
+  assert.equal(takenFrom(["production", "preview"], ["production", "preview"]), undefined);
+});
+
+test("taking a value away names the variable, the project and the environment that loses it", () => {
+  assert.deepEqual(takingAway("API_URL", "production", "shop"), {
+    title: "Remove API_URL from production?",
+    consequence:
+      "Saves your changes, removes the value API_URL has in production of shop, and deploys again what runs there so it goes without it. This cannot be undone.",
+    confirmLabel: "Remove API_URL from production",
+  });
+  const previews = takingAway("API_URL", "preview", "shop");
+  assert.equal(previews.title, "Remove API_URL from previews?");
+  assert.match(previews.consequence, /the value API_URL has in previews of shop,/);
+  assert.equal(previews.confirmLabel, "Remove API_URL from previews");
 });

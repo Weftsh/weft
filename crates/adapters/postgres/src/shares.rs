@@ -1,8 +1,8 @@
 //! How the connections to the database are shared (decision 0244). One number covers every connection the control plane
 //! opens: a database, or the pooler in front of it, allows so many, and what wants one more waits for it or is refused.
 //! So there is one pool. Teams' locks, held while another service is asked, may take only their share of it, and what
-//! they leave is the stores', which their holders ask meanwhile. Of that, agents' claims have a share too: nobody waits at
-//! a screen for one, and somebody does for nearly all else.
+//! they leave is the stores', which their holders ask meanwhile. Of that, what agents repeat, their claims and reports, has
+//! a share too: nobody waits at a screen for one, and somebody does for nearly all else.
 
 /// What each use may take of the connections. The stores take whatever no lock holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,7 +59,8 @@ impl Shares {
         self.deploy_locks
     }
 
-    /// How many agents' claims may have at once, all of them together (`in_places`, decision 1412).
+    /// How many agents' claims may have at once, and what else a server repeats with them, all of them together
+    /// (`in_places`, decisions 1412 and 1416).
     #[must_use]
     pub fn claims(self) -> u32 {
         self.claims

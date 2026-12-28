@@ -4,7 +4,8 @@
 //! about to take, for no other, and goes on to other work where it is refused.
 
 use weft_domain::{
-    JobId, JobKind, Lease, Move, MoveCause, MoveId, MovePhase, ProjectId, ProjectSlug, RunCommand, Say, Wants,
+    JobId, JobKind, JobState, Lease, Move, MoveCause, MoveId, MovePhase, ProjectId, ProjectSlug, RunCommand,
+    Say, Wants,
 };
 use weft_ports::{Clock, FigureStore, JobQueue, MoveStore};
 
@@ -331,6 +332,59 @@ fn a_prebuild_changes_no_figure_and_a_deploy_whose_prebuild_failed_ends_without_
         assert_eq!(claims("s1").job, None);
         assert_eq!(world.status(&revision), RevisionStatus::Failed, "{figure}");
         assert_eq!((production(&world), says(&world)), (on("s1", 512), None), "{figure}");
+    }
+}
+
+/// Has what is kept of shop's deploy not read back, or read again.
+type Unread = fn(&World, &RevisionId, bool);
+
+/// As a later release's rows are to this one during a rollout.
+#[test]
+fn a_deploy_whose_own_records_do_not_read_back_waits_and_the_next_in_line_is_handed_out() {
+    let records: [(&str, Unread); 2] = [
+        ("its row", |world, id, unread| world.deployments.unread(id, unread)),
+        ("its app's say or move", |world, _, unread| world.servers.unread_figures(&project().id, unread)),
+    ];
+    for (case, unread) in records {
+        let (world, _) = live(4096, &[project(), blog()]);
+        let (revision, first) = deployed(&world, &project(), "main");
+        let (_, second) = deployed(&world, &blog(), "main");
+        unread(&world, &revision, true);
+        assert_eq!((given(&world, "2048"), given(&world, "2048")), (Some(second), None), "{case}");
+        let waits = block_on(world.jobs.get(&first)).unwrap().unwrap().lease;
+        assert_eq!((waits.state, waits.attempts), (JobState::Queued, 0), "{case}");
+        assert_eq!((production(&world), says(&world)), (on("s1", 512), None), "{case}: nothing is written");
+        unread(&world, &revision, false);
+        assert_eq!(given(&world, "2048"), Some(first), "{case}");
+    }
+}
+
+/// What production serves is another row: a deploy goes on without it, as one that reads by itself does.
+#[test]
+fn a_deploy_is_handed_out_though_what_its_production_serves_does_not_read_back() {
+    let (world, _) = live(4096, &[project()]);
+    let (_, job) = deployed(&world, &project(), "main");
+    world.deployments.unread_alias(&project().id, true);
+    assert_eq!(given(&world, "2048"), Some(job));
+}
+
+#[test]
+fn a_store_that_does_not_answer_for_a_deploy_fails_the_claim_and_the_deploy_waits() {
+    type Fails = fn(&World, bool);
+    let stores: [(&str, Fails); 2] = [
+        ("deployments", |world, failing| world.deployments.fail_reads(failing)),
+        ("figures", |world, failing| world.servers.fail_handing(failing)),
+    ];
+    for (case, fails) in stores {
+        let (world, _) = live(4096, &[project(), blog()]);
+        let (_, first) = deployed(&world, &project(), "main");
+        deployed(&world, &blog(), "main");
+        fails(&world, true);
+        let ours = [shop("2048", "default"), blog()];
+        let claimed = block_on(world.builds().claim(&server("s1"), &TeamId::first(), &ours));
+        assert!(claimed.unwrap_err().to_string().contains("the connection was lost"), "{case}");
+        fails(&world, false);
+        assert_eq!(given(&world, "2048"), Some(first), "{case}");
     }
 }
 

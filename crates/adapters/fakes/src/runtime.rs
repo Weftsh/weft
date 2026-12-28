@@ -1,9 +1,9 @@
 //! A runtime that runs nothing: it remembers what it was asked to start, and tests make processes exit. It
 //! keeps snapshots in memory, so they go with it, as a server's would with its disk.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 
 use weft_domain::AppLimits;
 use weft_ports::{HeldTo, MemoryStops, ProcessSpec, ProcessStatus, Runtime, RuntimeError, Usage};
@@ -44,6 +44,10 @@ pub struct MemoryRuntime {
     calls: Mutex<bool>,
     /// Exit code and output for a process that must die as soon as `start` records it (decision 0206).
     die_on_start: Mutex<Option<(i32, String)>>,
+    /// The processes that do not listen, where a test says that every other one does; until then it cannot tell.
+    deaf: Mutex<Option<BTreeSet<String>>>,
+    /// Held by a test while no checkpoint may finish.
+    checkpointing: Mutex<()>,
 }
 
 impl MemoryRuntime {
@@ -58,6 +62,16 @@ impl MemoryRuntime {
     /// The next `start` leaves the process exited, as a worker that crashes during startup.
     pub fn die_on_start(&self, code: i32, output_tail: &str) {
         *lock(&self.die_on_start) = Some((code, output_tail.to_owned()));
+    }
+
+    /// Makes it a runtime that says whether a process listens (`Runtime::listening`): each does but those in `ids`.
+    pub fn all_listen_but(&self, ids: &[&str]) {
+        *lock(&self.deaf) = Some(ids.iter().map(|id| (*id).to_owned()).collect());
+    }
+
+    /// Lets no checkpoint finish until what it returns is dropped, as one of a large app takes its time.
+    pub fn hold_checkpoints(&self) -> MutexGuard<'_, ()> {
+        lock(&self.checkpointing)
     }
 
     /// Makes a running process print something.
@@ -239,6 +253,10 @@ impl Runtime for MemoryRuntime {
         lock(&self.pids).get(id).cloned()
     }
 
+    fn listening(&self, id: &str) -> Option<bool> {
+        lock(&self.deaf).as_ref().map(|deaf| !deaf.contains(id))
+    }
+
     fn takes_calls(&self) -> bool {
         *lock(&self.calls)
     }
@@ -250,6 +268,7 @@ impl Runtime for MemoryRuntime {
     fn checkpoint(&self, id: &str, image: &Path) -> Result<(), RuntimeError> {
         let refused = |reason: String| RuntimeError::Snapshot { id: id.to_owned(), reason };
         self.snapshots().map_err(refused)?;
+        drop(self.hold_checkpoints());
         if let Some(why) = lock(&self.failing).clone() {
             return Err(refused(why));
         }

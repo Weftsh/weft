@@ -12,6 +12,9 @@ use crate::web_tests::{Pattern, Suite};
 const ENDS: [&str; 7] =
     [".test.mjs", ".test.cjs", ".test.js", ".test.ts", ".test.tsx", "_test.sh", "_test.py"];
 
+/// The reporter that says what a file printed that ended outside its tests.
+const REPORTER: &str = "xtask/src/node_files_that_ended.mjs";
+
 /// The files that a script under `web/` takes, by the script.
 type Taken = Vec<(Suite, Vec<Pattern>)>;
 
@@ -85,9 +88,17 @@ pub(crate) fn command(root: &Path, node: &str, tests: &[String]) -> (Command, St
     let by_hand = tools_lib::only_what_is_named(&mut command);
     command.current_dir(root);
     command.args(["--test", "--test-reporter=spec", "--test-reporter-destination=stdout"]);
-    command.arg(concat!("--test-reporter=", env!("CARGO_MANIFEST_DIR"), "/src/node_files_that_ended.mjs"));
+    command.arg(format!("--test-reporter={}", root.join(REPORTER).display()));
     command.arg("--test-reporter-destination=stderr").args(tests);
     (command, format!("{by_hand} {node} --test"))
+}
+
+/// Puts the reporter that [`command`] looks for in `root`, a test's own folder.
+#[cfg(test)]
+pub(crate) fn give_reporter(root: &Path) {
+    let there = root.join(REPORTER);
+    std::fs::create_dir_all(there.parent().unwrap()).unwrap();
+    std::fs::copy(crate::own_tree::file(REPORTER), there).unwrap();
 }
 
 #[cfg(test)]

@@ -1,16 +1,15 @@
 use super::*;
 use crate::scan::{Strings, at_the_edges};
-use std::path::Path;
 
 #[test]
 fn this_tree_s_mcp_hop_hands_on_the_visitor() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let root = crate::own_tree::whole();
     assert_eq!(oneshot_hands_on_the_visitor(root), Vec::<String>::new());
 }
 
 #[test]
 fn this_tree_s_http_tests_avoid_disjunctive_error_contains() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let root = crate::own_tree::whole();
     let files = crate::scan::repo_files(root).expect("ls-files");
     let found = shape(root, &files);
     assert!(
