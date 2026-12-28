@@ -8,11 +8,11 @@ use super::*;
 
 impl World {
     /// The team's log takes no entries, until `log_writes`.
-    fn log_refuses(&self) {
+    pub(super) fn log_refuses(&self) {
         self.activity.refuse_for(&self.team);
     }
 
-    fn log_writes(&self) {
+    pub(super) fn log_writes(&self) {
         self.activity.refuse_for(&TeamId::parse("team_other").unwrap());
     }
 

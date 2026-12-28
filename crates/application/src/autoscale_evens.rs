@@ -15,7 +15,8 @@ use weft_domain::autoscale_load::PassedOver;
 use weft_domain::{EnvTarget, Move, MovePhase, Pool, ProjectId, Scaling, ScalingPolicy, Timestamp, explain};
 use weft_ports::{
     ActivityStore, AlertStore, Clock, DeploymentStore, DomainStore, EdgeStore, Ids, JobQueue, MetricStore,
-    MoveStore, ProjectStore, Sealer, ServerStore, SpreadStore, TellsOfClouds, TellsOfMoves, TellsOfServers,
+    MoveStore, ProjectStore, Sealer, ServerStore, TellsOfClouds, TellsOfMoves, TellsOfServers,
+    TellsOfSpreads,
 };
 
 use crate::autoscale_moves::Did;
@@ -27,7 +28,7 @@ pub(crate) type Rule = fn(&ScalingPolicy, &Pool, Option<Timestamp>, Timestamp) -
 
 impl<Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C> Autoscaling<'_, Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C>
 where
-    Sv: ServerStore + MoveStore + SpreadStore + EdgeStore + TellsOfMoves<A> + TellsOfServers<A>,
+    Sv: ServerStore + MoveStore + EdgeStore + TellsOfMoves<A> + TellsOfServers<A> + TellsOfSpreads<A>,
     Cl: TellsOfClouds<A>,
     Q: JobQueue,
     A: ActivityStore + AlertStore,

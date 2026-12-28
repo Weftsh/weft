@@ -21,7 +21,7 @@ ignores:
   - bins/control-plane/src/audit.rs
   - crates/application/src/ssh_sessions.rs
   #
-  # #1400
+  # #1651, #1652
   - crates/application/src/autoscaling.rs
   #
 rule:
