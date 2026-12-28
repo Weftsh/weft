@@ -145,6 +145,19 @@ fn knows_each_reader_and_each_cut() {
     }
 }
 
+/// Word for word what the review of #1903 found refused.
+#[test]
+fn a_counted_cut_that_has_closed_is_given_nothing_more() {
+    for cut in COUNTED {
+        for closed in [
+            format!("of(line.{cut}(2, sep), \"(\")"),
+            format!("let a = line.{cut}(2, sep); let b = [a, \"(\"];"),
+        ] {
+            assert!(!refused_for(&format!("fn read(line: &str) {{ {closed} }}\n"), ""), "{closed}");
+        }
+    }
+}
+
 #[test]
 fn only_the_checks_own_tests_ask() {
     let check = format!("{SCRIPT}{CALL}");
