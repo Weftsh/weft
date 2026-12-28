@@ -9,6 +9,8 @@ valid:
   # Asks only for the failure, on purpose: `nothing_left_out` in `names.rs`.
   - 'async fn f() { for p in projects { store.alias(&p.id).await?; } }'
   - 'impl ReadList for InMemory { async fn f() { for p in projects { let x = state.deployments.alias(&p.id).await.map_err(said)?; all.push(x); } } }'
+  - 'async fn f() { for p in projects { match one_delivered_with(state, p, serves.get(p)).await { Ok(its) => all.push(its), Err(error) => warn(error) } } }'
+  - 'async fn one() { let key = state.production_keys().for_delivery(keyed, serves).await.map_err(said)?; Ok(key) }'
   # Another read into the name, and a name no read of production went into.
   - 'async fn f() { for p in projects { let read = store.revisions(&p.id).await; let x = read?; all.push(x); } }'
 invalid:
@@ -22,5 +24,8 @@ invalid:
   # `try_join!`, as the pack reads what a macro is given (`xtask/src/rule_pack_macros.rs`).
   - 'async fn f() { for p in projects { let (x, y) = try_join (store.alias(&p.id), store.revisions(&p.id))?; all.push((x, y)); } }'
   - 'async fn f() { for app in apps { let on = self.server_of(&app, &placements, &moving).await?; all.push(on); } }'
+  # Both as they stood in `delivered_with`.
+  - 'async fn f() { for project in projects { let key = state.production_keys().for_delivery(keyed, serves).await.map_err(unavailable)?; all.push(key); } }'
+  - 'async fn f() { for project in projects { let under = match (changing, serves) { (Some(keys), Some(revision)) => { let recorded = state.deployments.revision_key(project, revision).await.map_err(unavailable)?; Some(recorded) } _ => None }; all.push(under); } }'
   # In a loop of its own inside an `async` block, which that loop ends.
   - 'async fn f() { let all = async { for p in projects { let x = store.alias(&p.id).await?; all.push(x); } Ok(all) }; }'

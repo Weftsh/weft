@@ -1,22 +1,28 @@
 id: one-app-ends-the-pass
 language: Rust
 severity: error
-message: One app whose production does not read back ends the loop, and every app after it goes without
+message: One app whose production or key does not read back ends the loop, and every app after it goes without
 note: |
   A row of `aliases` that a later release wrote may not read back to this one, and `?` on its read leaves the whole loop.
   Read it with `alias_beside` (`crates/application/src/deployments.rs`) or `DeploymentStore::named`, leave out the app
   that says `None`, and go on to the next. A database that does not answer still ends the loop.
+  So may the row that says which key an app holds. Read what one app's key is made from in a function of its own, log and
+  leave out the app that has an error, never guessing its key, and go on to the next (`delivered_with` in
+  `bins/control-plane/src/http/app_key.rs`).
 files:
   - crates/application/src/**/*.rs
   - bins/control-plane/src/**/*.rs
 ignores: ['**/tests*.rs', '**/*_tests.rs']
 utils:
-  one-apps-production:
+  one-apps-row:
     any:
       - pattern: $STORE.alias($$$OF)
       - pattern: DeploymentStore::alias($$$OF)
       # `Builds::server_of`, which reads the alias.
       - pattern: $BUILDS.server_of($$$OF)
+      # The key its production was given, and the one that was signed under.
+      - pattern: $KEYS.for_delivery($$$OF)
+      - pattern: $STORE.revision_key($$$OF)
   # A `?` in a closure or an `async` block ends that alone, and what a loop runs over is read once, before it.
   in-a-loop:
     inside:
@@ -32,7 +38,7 @@ rule:
     # The stores in memory have no rows that do not read back.
     - not: { inside: { stopBy: end, kind: impl_item, has: { field: type, regex: '^InMemory$' } } }
     - any:
-        - has: { stopBy: end, matches: one-apps-production }
+        - has: { stopBy: end, matches: one-apps-row }
         # Read into a name first, and left at the name.
         - all:
             # The longer one first: the other takes `read.map_err(..)` for the name.
@@ -44,4 +50,4 @@ rule:
                   kind: let_declaration
                   all:
                     - has: { field: pattern, pattern: $READ }
-                    - has: { field: value, has: { stopBy: end, matches: one-apps-production } }
+                    - has: { field: value, has: { stopBy: end, matches: one-apps-row } }
