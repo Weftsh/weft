@@ -14,7 +14,7 @@ use axum::response::Response;
 use hyper::body::{Frame, SizeHint};
 use weft_contracts::HostRoute;
 
-use crate::firewall::ThisServer;
+use crate::firewall::may_be_private;
 use crate::load::Matched;
 use crate::serve::{Target, by_route};
 use crate::state::RouterState;
@@ -23,8 +23,8 @@ use crate::state::RouterState;
 /// begins to read it, and whether its app was replaced before it was sent there.
 #[derive(Clone)]
 pub(crate) struct Unsent {
-    /// Whether it is this server's own request (a cron or a job), which alone matches a private project.
-    ours: bool,
+    /// Whether it may be for a private project ([`may_be_private`]).
+    private: bool,
     kept: Arc<Mutex<Kept>>,
 }
 
@@ -41,7 +41,7 @@ impl Unsent {
     /// Whether the newest table serves another revision here than `target`'s, which the request waits for: that one is
     /// not started any more.
     pub(crate) fn replaced(&self, target: &Target<'_>) -> bool {
-        let replaced = newest(target.state, target.host, target.route, self.ours).is_some();
+        let replaced = newest(target.state, target.host, target.route, self.private).is_some();
         self.kept().replaced |= replaced;
         replaced
     }
@@ -54,8 +54,8 @@ impl Unsent {
 }
 
 /// The route that took the place of `route` at `host`, of the same project and served here.
-fn newest(state: &RouterState, host: &str, route: &HostRoute, ours: bool) -> Option<(HostRoute, Matched)> {
-    let (newest, matched, ..) = state.match_route(host, ours).ok()?;
+fn newest(state: &RouterState, host: &str, route: &HostRoute, private: bool) -> Option<(HostRoute, Matched)> {
+    let (newest, matched, ..) = state.match_route(host, private).ok()?;
     let replaced = newest.project == route.project && newest.revision != route.revision;
     matched.filter(|_| replaced).map(|matched| (newest, matched))
 }
@@ -68,18 +68,19 @@ pub(crate) async fn for_route(
     mut matched: Matched,
     mut request: Request,
 ) -> Response {
-    let ours = request.extensions().get::<ThisServer>().is_some();
+    let private = may_be_private(&request);
     while waits_for_its_app(state, &route) {
         let (parts, body) = request.into_parts();
         let (hint, empty) = (body.size_hint(), body.is_end_stream());
-        let unsent = Unsent { ours, kept: Arc::new(Mutex::new(Kept { body: Some(body), replaced: false })) };
+        let unsent =
+            Unsent { private, kept: Arc::new(Mutex::new(Kept { body: Some(body), replaced: false })) };
         let lent = Lent { hint, body: None, from: unsent.clone() };
         let lent = if empty { Body::empty() } else { Body::new(lent) };
         let mut first = Request::from_parts(parts.clone(), lent);
         first.extensions_mut().insert(unsent.clone());
         let answer = by_route(state, host, route.clone(), matched, first).await;
         let Some(body) = unsent.back() else { return answer };
-        let Some(next) = newest(state, host, &route, ours) else { return answer };
+        let Some(next) = newest(state, host, &route, private) else { return answer };
         (route, matched) = next;
         request = Request::from_parts(parts, body);
     }

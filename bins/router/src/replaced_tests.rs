@@ -15,9 +15,19 @@ use tower::ServiceExt;
 use weft_domain::{BuildOutput, ConfigKind, DeploySpec, OutputRoute, RouteEntry, Service, ServiceKind};
 use weft_testkit::TempDir;
 
+use crate::calls::Caller;
 use crate::{RouterState, router};
 
 const HOST: &str = "shop.example.com";
+
+/// Who waits: a visitor of a public project, or an app calling a private one in its network, which no visitor matches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Waits {
+    Visitor,
+    AppsCall,
+}
+
+const EACH: [Waits; 2] = [Waits::Visitor, Waits::AppsCall];
 
 /// The app of `rev_2`: it says what it was asked, and lets everything past as its middleware.
 async fn app() -> String {
@@ -62,19 +72,35 @@ fn built(dir: &TempDir, revision: &str, output: Option<BuildOutput>) {
         .unwrap();
 }
 
-fn serves(dir: &TempDir, revision: &str, moving: &Value) {
+fn serves(dir: &TempDir, who: Waits, revision: &str, moving: &Value) {
     let route = json!({"host": HOST, "project": "prj_1", "revision": revision, "environment": "production",
                        "moving": moving});
-    let table = json!({"routes": [route], "forwarders": []}).to_string();
+    let (public, private) = if who == Waits::Visitor { (vec![route], vec![]) } else { (vec![], vec![route]) };
+    let app = |project: &str, name: &str, revision: &str, host: &str| {
+        json!({"project": project, "name": name, "revision": revision, "environment": "production",
+               "server": "srv_a", "host": host})
+    };
+    let calls = json!({
+        "team": "team_acme",
+        "projects": [{"id": "prj_1", "name": "shop"}, {"id": "prj_web", "name": "web"}],
+        "networks": [{"name": "shop", "projects": ["prj_1", "prj_web"], "previews_reach_production": false}],
+        "apps": [app("prj_1", "shop", revision, HOST), app("prj_web", "web", "rev_web", "web.example.com")]
+    });
+    let table = json!({"routes": public, "private": private, "forwarders": [], "calls": calls}).to_string();
     crate::whole::write(&dir.path().join("routes.json"), table.as_bytes()).unwrap();
 }
 
-/// What a request gets that waits here for `rev_1`, just moved here, when `rev_2` goes live before that has started.
-async fn answered(output: Option<BuildOutput>, request: Request) -> (StatusCode, String) {
+/// What a request of `who` gets that waits here for `rev_1`, just moved here, when `rev_2` goes live before that has
+/// started.
+async fn answered(who: Waits, output: Option<BuildOutput>, mut request: Request) -> (StatusCode, String) {
+    if who == Waits::AppsCall {
+        request.headers_mut().insert("host", "shop.internal".parse().unwrap());
+        request.extensions_mut().insert(Caller { revision: "rev_web".to_owned(), from: None });
+    }
     let dir = TempDir::new("router-replaced");
     built(&dir, "rev_1", output.clone());
     built(&dir, "rev_2", output);
-    serves(&dir, "rev_1", &json!({"part": "arrived", "id": "mov_1"}));
+    serves(&dir, who, "rev_1", &json!({"part": "arrived", "id": "mov_1"}));
     let wait = Duration::from_secs(3);
     let state = Arc::new(RouterState::new(dir.path()).with_wake_waits(wait, wait));
     let waits = tokio::spawn(router(Arc::clone(&state)).oneshot(request));
@@ -88,7 +114,7 @@ async fn answered(output: Option<BuildOutput>, request: Request) -> (StatusCode,
     }
     let upstreams = json!({"upstreams": {"prj_1/rev_2": app().await}, "generation": 1}).to_string();
     crate::whole::write(&dir.path().join("upstreams.json"), upstreams.as_bytes()).unwrap();
-    serves(&dir, "rev_2", &Value::Null);
+    serves(&dir, who, "rev_2", &Value::Null);
     let answer = waits.await.unwrap().unwrap();
     let status = answer.status();
     let body = answer.into_body().collect().await.unwrap().to_bytes();
@@ -102,20 +128,26 @@ fn asks(method: &str, body: &'static str) -> Request {
 
 #[tokio::test]
 async fn a_request_that_waits_for_a_revision_a_deploy_replaces_is_answered_by_the_next() {
-    let got = answered(None, asks("GET", "")).await;
-    assert_eq!(got, (StatusCode::OK, "rev_2 | /cart?a=1 | true | ".to_owned()));
+    for who in EACH {
+        let got = answered(who, None, asks("GET", "")).await;
+        assert_eq!(got, (StatusCode::OK, "rev_2 | /cart?a=1 | true | ".to_owned()), "{who:?}");
+    }
 }
 
 #[tokio::test]
 async fn its_body_goes_with_it_whole() {
-    let got = answered(None, asks("POST", "two shirts")).await;
-    assert_eq!(got, (StatusCode::OK, "rev_2 | /cart?a=1 | true | two shirts".to_owned()));
+    for who in EACH {
+        let got = answered(who, None, asks("POST", "two shirts")).await;
+        assert_eq!(got, (StatusCode::OK, "rev_2 | /cart?a=1 | true | two shirts".to_owned()), "{who:?}");
+    }
 }
 
 /// The middleware is asked first, in a request of the router's own with no body: the visitor's still goes whole.
 #[tokio::test]
 async fn so_is_one_whose_middleware_waits() {
-    let got = answered(Some(middleware()), asks("POST", "two shirts")).await;
-    assert_eq!(got.0, StatusCode::OK, "{got:?}");
-    assert!(got.1.ends_with("| two shirts"), "{got:?}");
+    for who in EACH {
+        let got = answered(who, Some(middleware()), asks("POST", "two shirts")).await;
+        assert_eq!(got.0, StatusCode::OK, "{who:?}: {got:?}");
+        assert!(got.1.ends_with("| two shirts"), "{who:?}: {got:?}");
+    }
 }
