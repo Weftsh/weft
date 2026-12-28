@@ -142,6 +142,6 @@ rule:
       stopBy: end
       kind: function_item
       follows:
-        stopBy: { not: { any: [{ kind: attribute_item }, { kind: line_comment }] } }
+        stopBy: { not: { any: [{ kind: attribute_item }, { kind: line_comment }, { kind: block_comment }] } }
         kind: attribute_item
         regex: \bstart_paused\s*=\s*true\b

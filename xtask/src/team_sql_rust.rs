@@ -75,11 +75,13 @@ pub(crate) fn code_only(text: &str) -> String {
     let mut i = 0usize;
     while let Some(&byte) = bytes.get(i) {
         let from = i;
-        let blank = skip_line_comment(bytes, &mut i)
-            || skip_block_comment(bytes, &mut i)
-            || skip_char_lit(bytes, &mut i)
-            || take_raw_string(bytes, &mut i).is_some()
-            || take_normal_string(bytes, &mut i).is_some();
+        // Only these begin one: asked of every letter in the repository, the rest took a second of each check.
+        let blank = matches!(byte, b'/' | b'\'' | b'"' | b'b' | b'r')
+            && (skip_line_comment(bytes, &mut i)
+                || skip_block_comment(bytes, &mut i)
+                || skip_char_lit(bytes, &mut i)
+                || take_raw_string(bytes, &mut i).is_some()
+                || take_normal_string(bytes, &mut i).is_some());
         if !blank {
             // Outside a string, code is ASCII.
             code.push(if byte.is_ascii() { char::from(byte) } else { ' ' });

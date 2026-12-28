@@ -7,6 +7,13 @@ valid:
   - '#[cfg(test)] mod tests { fn read(mut file: File) { file.read_to_end(&mut bytes).unwrap(); } }'
   - 'fn f(&self) { std::fs::read(self.data_dir.join("load.json")).ok() }'
   - 'fn f() { std::fs::read_to_string("/proc/meminfo").ok() }'
+  # A comment under the attribute takes nothing from it (#1761).
+  - |
+    #[cfg(test)]
+    // why
+    mod tests {
+        fn read(mut file: File) { file.read_to_end(&mut bytes).unwrap(); }
+    }
 invalid:
   - 'fn read(&self, path: &str) -> Option<Vec<u8>> { let mut bytes = Vec::new(); file.read_to_end(&mut bytes).ok()?; Some(bytes) }'
   - 'fn f() { file.seek(SeekFrom::Start(from)).and_then(|_| file.read_to_end(&mut bytes)) }'

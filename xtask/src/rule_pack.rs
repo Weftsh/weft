@@ -2,11 +2,12 @@
 //! what a lint over one expression cannot see, such as a value named as a secret in a log line, or a lock taken in an
 //! `if let`'s condition and again in its block. Each rule is tested against its cases, then every Rust, TypeScript,
 //! JavaScript and Python file is read, with the rules of its own language: seconds for the whole tree, so it runs with
-//! the static checks, before each commit and in every run. What a macro is given is read as well (`rule_pack_macros.rs`),
-//! so no rule needs a branch of its own for `assert!(..)`. A rule's cases are tested in other everyday spellings too
-//! (`rule_pack_spellings.rs`), and a rule that finds something by its place (`nthChild`) counts that place without the
-//! comments. A file a rule leaves out under an issue (`# #1390` in its
-//! `ignores`) is read as well: once the rule finds nothing in it, it has to come off that list.
+//! the static checks, before each commit and in every run. What a macro is given is read as well
+//! (`rule_pack_macros.rs`), so no rule needs a branch of its own for `assert!(..)`. A rule's cases are tested in other
+//! everyday spellings too (`rule_pack_spellings.rs`) and with a comment under an attribute (`rule_pack_attributes.rs`),
+//! and a rule that finds something by its place (`nthChild`) counts that place without the comments. A file a rule
+//! leaves out under an issue (`# #1390` in its `ignores`) is read as well: once the rule finds nothing in it, it has to
+//! come off that list.
 
 use std::path::Path;
 use std::process::{Command, Output};
@@ -15,6 +16,8 @@ use crate::Result;
 use crate::gates::{self, Mode};
 use crate::scan;
 
+#[path = "rule_pack_attributes.rs"]
+mod attributes;
 #[path = "rule_pack_macros.rs"]
 mod macros;
 use macros::Opened;
@@ -48,16 +51,22 @@ pub(crate) fn check(root: &Path, mode: Mode) -> Result {
     quiet(root, &program, &["test", "--config", CONFIG, "--skip-snapshot-tests"]).map_err(|failed| {
         format!("a rule of the pack missed one of its cases, or found a case it should pass: {failed}")
     })?;
-    let (tree, macros, spellings) = std::thread::scope(|threads| {
+    let rust = spellings::rust_rules(root)?;
+    let (tree, macros, spellings, attributes) = std::thread::scope(|threads| {
         let macros = threads.spawn(|| in_macros(root, &program).map_err(|error| error.to_string()));
-        let spellings = threads.spawn(|| spellings::check(root, &program).map_err(|error| error.to_string()));
+        let spellings =
+            threads.spawn(|| spellings::check(&rust, &program).map_err(|error| error.to_string()));
+        let attributes =
+            threads.spawn(|| attributes::check(&rust, &program).map_err(|error| error.to_string()));
         let scan = ["scan", "--config", CONFIG, "--error", "."];
         let tree = Command::new(&program).args(scan).current_dir(root).output();
         let macros = macros.join().unwrap_or_else(|_| Err("the look inside macros stopped short".to_owned()));
         let stopped = || Err("the look at the rules' cases written another way stopped short".to_owned());
-        (tree, macros, spellings.join().unwrap_or_else(|_| stopped()))
+        let spellings = spellings.join().unwrap_or_else(|_| stopped());
+        (tree, macros, spellings, attributes.join().unwrap_or_else(|_| stopped()))
     });
     spellings?;
+    attributes?;
     let (tree, macros) = (tree?, macros?);
     if !tree.status.success() {
         print!("{}", String::from_utf8_lossy(&tree.stdout));

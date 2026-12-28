@@ -11,6 +11,13 @@ valid:
     mod tests {
         fn forge(headers: &mut HeaderMap) { headers.insert("x-forwarded-for", "1.2.3.4".parse().unwrap()); }
     }
+  # A comment under the attribute takes nothing from it (#1761).
+  - |
+    #[cfg(test)]
+    // why
+    mod tests {
+        fn forge(headers: &mut HeaderMap) { headers.insert("x-forwarded-for", "1.2.3.4".parse().unwrap()); }
+    }
 invalid:
   - |
     pub(crate) const FUNCTION_HEADER: &str = "x-weft-function";

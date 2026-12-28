@@ -13,6 +13,13 @@ valid:
   - |
     #[cfg(test)]
     mod tests { fn answers() { std::thread::spawn(move || answer(stream)); } }
+  # A comment under the attribute takes nothing from it (#1761).
+  - |
+    #[cfg(test)]
+    // why
+    mod tests {
+        fn answers() { std::thread::spawn(move || answer(stream)); }
+    }
 invalid:
   - 'fn keep(&self) { std::thread::spawn(move || { keeping::keep(bucket, &data_dir, (&project, &revision), &made, Some(&job)); }); }'
   - 'fn watch_bucket(&self) { std::thread::spawn(move || bucket.probe(&server)); }'

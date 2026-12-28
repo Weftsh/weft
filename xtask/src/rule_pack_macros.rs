@@ -182,7 +182,7 @@ fn name_before(code: &str, at: usize) -> &str {
 }
 
 /// Where the bracket that opens at `open` closes, and every place between that is in no bracket of its own.
-fn arguments(code: &[u8], open: usize) -> Option<(usize, Vec<usize>)> {
+pub(super) fn arguments(code: &[u8], open: usize) -> Option<(usize, Vec<usize>)> {
     if !matches!(code.get(open), Some(b'(' | b'[' | b'{')) {
         return None;
     }
