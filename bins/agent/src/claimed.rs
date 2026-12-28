@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use weft_contracts::{ApiError, AssignedJob, ErrorCode, Work};
 
 use crate::owed::Owed;
+use crate::sending::Report;
 use crate::{Agent, Done, Turn, moves, work};
 
 /// How often the routing table is read while no claim is held (`table`): while a job runs, or as often as the agent
@@ -125,12 +126,13 @@ impl Agent {
 
     /// Reads the routing table for the router every few seconds until the work is done, and says how far this server
     /// has got with each move the table shows it: the router holds a leaving app's visitors until then. What the apps
-    /// are doing goes on being said too, and with it what is served until the work is done.
+    /// are doing goes on being said too, and with it what is served until the work is done; beside this thread (`sending`),
+    /// which the work and its report wait for as they end.
     fn follow_routes(&self, first: FirstRead, job: &AssignedJob, finished: &AtomicBool) {
         let mut failing = false;
         let mut follow = || {
             let followed = self.refresh_routes(true).and_then(|table| {
-                self.ship_states();
+                self.sending.ask(Report::States);
                 let reached = moves::reports(&table, &*self.apps);
                 if reached.is_empty() { Ok(()) } else { self.client.renew(&job.id, reached) }
             });

@@ -176,8 +176,8 @@ impl Agent {
         }
     }
 
-    /// Goes over the apps once more where the table was read since they were, so what it names runs and is reported
-    /// before a claim is held. Once: a table that moves on and on keeps no claim from being made, and the claim says
+    /// Goes over the apps once more where the table was read since they were, so what it names runs, and is asked to be
+    /// reported, before a claim is held. Once: a table that moves on and on keeps no claim from being made, and the claim says
     /// which table the apps were gone over with, so a newer one is its answer.
     pub(crate) fn go_over_what_moved(&self) -> Result<(), ApiError> {
         let moved = {

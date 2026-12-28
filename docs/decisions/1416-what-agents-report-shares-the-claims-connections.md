@@ -25,9 +25,9 @@ apps' states, metrics, disk, log lines, hygiene, gone builds, the bucket and Wef
 - **Every route of `AGENT_ROUTES` is in the share, or in `NOT_REPEATED` with its reason**: a build's lease and report, a
   delivery, a seal. A person mostly waits for those, and they take any connection.
 - **Metrics, disk and apps' states with a server's own key are a sign of it, as its claim is**
-  (`SIGNS_OF_ITS_SERVER`), written with the key's check, no trip more. The claim comes after them, and with the share full
-  that was past the minute after which a server reads offline. Log lines are none: an agent that cannot take its table sends
-  those too.
+  (`SIGNS_OF_ITS_SERVER`), written with the key's check, no trip more. A claim may wait past the minute after which a
+  server reads offline. They go beside it, once its table is taken (0043). Log lines are none: an agent that has no
+  table sends those too.
 
 ## Measured
 

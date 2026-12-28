@@ -17,9 +17,9 @@ use crate::claim_places::goes_first_with_news;
 use crate::state::{AppState, Stores};
 use weft_ports::{InstallAdmission, InstallKeyStore, OwnAdmission, ServerStore};
 
-/// The reports an agent sends only once it has taken its routing table, one after another and before it claims again:
-/// each says that its server is there, as the claim does (decision 1416). With the share of the reports full, the claim
-/// is a minute behind them, and a server that works would read offline meanwhile. **Not** its log lines, its hygiene, its
+/// The reports an agent sends only once it has taken its routing table, beside its next claim, one of each kind at a
+/// time: each says that its server is there, as the claim does (decision 1416). With the share full a claim may wait
+/// longer than a minute, and a server that works would read offline meanwhile. **Not** its log lines, its hygiene, its
 /// deliveries and the table itself: an agent that cannot take its table sends those too, and its server is to read
 /// offline (`agent::only_a_release`).
 const SIGNS_OF_ITS_SERVER: [&str; 3] = ["/v1/agent/metrics", "/v1/agent/disk", weft_contracts::APPS_ROUTE.1];

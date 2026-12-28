@@ -2,7 +2,7 @@
 //! (`specs/tla/HeldClaim.tla`, `SyncWhileGoingOver`), against a control plane that holds claims as the real one does.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -30,8 +30,6 @@ pub(crate) struct Plane {
     calls: Mutex<Vec<String>>,
     /// Answers every claim held this long with nothing, where it is set.
     hold: Option<Duration>,
-    /// Done as the apps' states are taken.
-    as_told: OnceLock<Box<dyn Fn() + Send + Sync>>,
 }
 
 fn tag(table: &str) -> String {
@@ -55,9 +53,6 @@ impl Plane {
             let apps = sent["apps"].as_array().into_iter().flatten();
             let revisions: Vec<&str> = apps.filter_map(|app| app["revision"].as_str()).collect();
             call(format!("runs {}", revisions.join(" ")));
-            if let Some(as_told) = self.as_told.get() {
-                as_told();
-            }
         }
         if first.contains("/agent/claim ") {
             call(format!("claim {}", sent["routes"].as_str().unwrap_or("untagged")));
@@ -349,12 +344,13 @@ fn a_table_that_moves_on_and_on_keeps_no_claim_from_being_made() {
         server.plane.routes(routing(revision, None));
         server.read_beside();
     };
-    assert!(server.plane.as_told.set(Box::new(moves_on)).is_ok());
+    server.runtime.as_started(moves_on);
     let turn = server.agent.turn(Some(20), &mut || {}).unwrap();
     assert!(matches!(turn, Turn::Changed), "what moved since is the claim's answer");
     let calls = server.plane.calls.lock().unwrap().clone();
     let claim = format!("claim {}", tag(&routing("rev_2", None).to_string()));
-    assert_eq!(calls, ["read", "runs rev_1", "read", "runs rev_2", "read", &claim]);
+    assert_eq!(calls, ["read", "read", "read", &claim], "gone over twice, and claimed with the second one");
+    assert_eq!(running(&*server.runtime), ["rev_2"]);
 }
 
 /// The router holds a leaving app's visitors until it has stopped here, which waits for the claim loop.

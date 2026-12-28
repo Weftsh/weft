@@ -67,6 +67,7 @@ mod runtime_update;
 mod runtimes;
 mod screenshot;
 mod sealed;
+mod sending;
 mod server_key;
 mod shelf;
 mod smoke;
@@ -98,6 +99,7 @@ pub use crate::held::LoopDied;
 pub use crate::lines_leaving::LinesLeaving;
 pub use crate::releases::{Moved, Releases};
 pub use crate::runtime_service::serve_runtime;
+use crate::sending::Report;
 
 /// The agent's own readers of what reaches it from outside, which the fuzz targets reach (decision 0117): a folder
 /// someone uploaded to deploy, unpacked, and the sums a release is checked against.
@@ -153,6 +155,8 @@ pub struct Agent {
     beside: Beside,
     /// The releases this agent takes and goes back between (decision 0069).
     releases: Releases,
+    /// What is to be said of the apps beside the claims, and was not begun (`sending`).
+    sending: sending::Sending,
     /// Which apps answered before the release it runs, and which stopped since (decision 0069).
     answers: after_release::Answers,
     /// What builds an app from its Dockerfile (decision 0077): none where nothing here can.
@@ -244,6 +248,7 @@ impl Agent {
             keeping,
             beside: Beside::default(),
             releases,
+            sending: sending::Sending::default(),
             answers,
             images: None,
             images_pruned: Mutex::new(None),
@@ -275,9 +280,10 @@ impl Agent {
     }
 
     /// Refreshes the routes and the apps, then claims one job and runs it. `None` when there was nothing
-    /// to do. The claim is answered at once: `run_until` is what holds it.
+    /// to do. The claim is answered at once: `run_until` is what holds it. What was to be said of the apps
+    /// is sent by the time it ends.
     pub fn run_once(&self) -> Result<Option<Done>, ApiError> {
-        Ok(match self.turn(None, &mut || {})? {
+        Ok(match self.with_senders(|| self.turn(None, &mut || {}))? {
             Turn::Worked(done) => Some(done),
             // An update is acted on by `run_until`, which can stop the agent for systemd to start the release.
             Turn::Changed | Turn::Nothing | Turn::RanOut | Turn::Update(_) => None,
@@ -347,7 +353,8 @@ impl Agent {
         self.keep_to(self.refresh_routes(false))
     }
 
-    /// Runs the apps the routing table points at, `fetched` just now, and sends what there is to report.
+    /// Runs the apps the routing table points at, `fetched` just now, and sends what there is to report, or asks
+    /// for it to be sent.
     fn keep_to(&self, fetched: Result<RoutingTable, ApiError>) -> Result<(), ApiError> {
         let fetched = self.table_for_a_turn(fetched);
         for problem in self.apps.keep_routed(fetched.is_ok() && !self.owes_what_no_table_routes()) {
@@ -355,30 +362,14 @@ impl Agent {
         }
         fetched?;
         self.ship_logs();
-        self.ship_metrics();
-        self.ship_disk();
-        self.ship_states();
+        // Sent beside what follows: the next claim waits for none of them (`sending`).
+        Report::ALL.into_iter().for_each(|report| self.sending.ask(report));
         // Hygiene is not shipped here: probes can take seconds (apt / sshd), and sync runs on the claim path
         // and again the moment a build goes live. keep_house ships it off that path (decision 0212).
         self.ship_caches();
         self.keep_waiting();
         self.watch_bucket();
         Ok(())
-    }
-
-    /// Sends each app's minutes that changed since the last turn (decision 0054). What the control plane does
-    /// not take is sent again next turn, while the router still reports it.
-    fn ship_metrics(&self) {
-        let minutes = self.apps.minutes_to_send(self.apps.read_load().as_ref());
-        if minutes.is_empty() {
-            return;
-        }
-        match self.client.metrics(&minutes) {
-            Ok(()) => self.apps.minutes_sent(&minutes),
-            Err(error) => {
-                tracing::warn!(error = %error.message, "metrics not sent, trying again next turn");
-            }
-        }
     }
 }
 

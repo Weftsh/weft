@@ -1,18 +1,18 @@
 // What goes on on a server while it builds something that takes minutes, and what its agent waits for no longer than it
 // should: a repository that says nothing, a build it lacks, an app that prints, an agent that stops half way.
-// Covers: bins/agent/src/{building,build_logs,missing,minutes,last_words,restarts,crons,app_states,lines,sealed}
+// Covers: bins/agent/src/{building,build_logs,missing,minutes,last_words,restarts,crons,app_states,lines,sealed,sending}
 // Covers: bins/agent/src/{gone_builds,builds_here}
 // Covers: crates/domain/src/{log_line,app_states} crates/contracts/src/app_states crates/ports/src/app_states
 // Covers: crates/application/src/{rebuilds,builds} bins/control-plane/src/http/app_states
 // Covers: crates/adapters/postgres/src/app_states crates/adapters/{git,process}
 import fs from "node:fs";
 import http from "node:http";
-import { address, area, built, check, commit, deploy, deployments, done, equal, git, heard, hostOf, includes, lacks, PATIENCE, push, put, quietly, repo, run, sleep, step, until, write } from "../lib.mjs";
+import { address, area, built, check, commit, CP, deploy, deployments, done, equal, git, heard, hostOf, includes, lacks, PATIENCE, push, put, quietly, repo, run, sleep, step, until, write } from "../lib.mjs";
 import { GITHUB, newcomer, server } from "../team.mjs";
 
 area("meanwhile", "What goes on while a server builds, and what is not waited for", { told: true });
 // Its server clones through here: what one repository is asked for is never answered.
-const [CLONES, MUTE] = [4788, "mw-mute"];
+const [CLONES, QUIET, MUTE] = [4788, 4796, "mw-mute"];
 const between = http.createServer((q, r) => {
   if (q.url.includes(MUTE)) return;
   q.pipe(http.request(`${GITHUB}${q.url}`, { method: q.method, headers: q.headers }, (back) => back.pipe(r.writeHead(back.statusCode, back.headers))).on("error", () => r.destroy()));
@@ -258,6 +258,28 @@ await step("a repository that answers nothing fails its deploy in a few minutes,
   write(`why it failed: ${one.error}`);
   await answers(two, "two at last", { timeout: 90_000 });
 }, { timeout: 350_000 });
+await step("a deploy right after another is served while nothing the server says of its apps is answered", async () => {
+  let kept = 0;
+  const quiet = http.createServer((q, r) => {
+    if (/^\/v1\/agent\/(metrics|disk|apps)$/.test(q.url)) return void kept++;
+    q.pipe(http.request(`${CP}${q.url}`, { method: q.method, headers: q.headers }, (back) => back.pipe(r.writeHead(back.statusCode, back.headers))).on("error", () => r.destroy()));
+  });
+  await new Promise((yes) => quiet.listen(QUIET, "127.0.0.1", yes));
+  await box.stop(["running"]);
+  box.env = { ...box.env, WEFT_CONTROL_PLANE: `http://127.0.0.1:${QUIET}` };
+  await box.starts();
+  try {
+    // Each call is given up on after fifty seconds: a server that waited for one would not be there for the second deploy.
+    for (const version of ["two in a row", "two right after"]) {
+      await next(two, files(version));
+      await answers(two, version, { timeout: 40_000 });
+    }
+    check(kept > 0, "it said nothing of its apps");
+  } finally {
+    quiet.close();
+    quiet.closeAllConnections();
+  }
+}, { timeout: 200_000 });
 await box?.stop();
 between.close();
 between.closeAllConnections();

@@ -74,7 +74,7 @@ async fn a_renew_after_the_time_limit_still_heartbeats_and_fails_the_build_clear
     assert_eq!(error, Some(RAN_TOO_LONG), "{deployments}");
 }
 
-/// What an agent sends once it has taken its routing table, and before it claims again.
+/// What an agent sends once it has taken its routing table, beside its next claim.
 const AFTER_ITS_TABLE: [(&str, &str); 3] =
     [("/v1/agent/metrics", "minutes"), ("/v1/agent/disk", "apps"), ("/v1/agent/apps", "apps")];
 
