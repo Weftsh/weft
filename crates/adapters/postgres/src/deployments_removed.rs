@@ -28,7 +28,7 @@ const GONE: &str = "SELECT r.project, r.id FROM unnest($1::text[], $2::text[]) A
      WHERE r.removed_at IS NOT NULL AND a.current IS DISTINCT FROM r.id AND r.id <> ALL (COALESCE(a.previous, '{}'))";
 
 /// Those of the pairs `$1` and `$2` name that are a project and a deployment of it.
-const KNOWN: &str = "SELECT r.project, r.id FROM unnest($1::text[], $2::text[]) AS named (project, id) \
+pub(crate) const KNOWN: &str = "SELECT r.project, r.id FROM unnest($1::text[], $2::text[]) AS named (project, id) \
      JOIN revisions r ON r.project = named.project AND r.id = named.id";
 
 /// Those of the deployments `$1` of the projects `$2` that are still building.

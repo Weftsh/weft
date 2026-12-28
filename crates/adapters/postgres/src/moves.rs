@@ -62,7 +62,7 @@ pub(crate) use move_columns;
 mod booking;
 use booking::OnlyWhile;
 #[path = "moves_of_team.rs"]
-mod of_team;
+pub(crate) mod of_team;
 #[path = "moves_told.rs"]
 mod told;
 
