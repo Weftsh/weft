@@ -162,27 +162,27 @@ fn backtick_host_at(code: &str, i: usize) -> Option<(usize, &'static str, usize)
     if is_host_word(code, host_at) { Some((host_at, "`host …`", host_at + "host".len())) } else { None }
 }
 
-/// If `code[i..]` is `source`/`.` of a path ending in env.sh, the index just past that path.
+/// If `code[i..]` is `source`/`.` of a path ending in env.sh, the index just past that path
+/// (and any glued `;` / `&&` / `||` that followed it).
 fn source_env_end(code: &str, i: usize) -> Option<usize> {
     let bytes = code.as_bytes();
     if matches_source_dot(code, i) {
-        let after = code[i + 1..].trim_start();
-        let path = path_token(after)?;
-        if path.ends_with(ENV_SH) {
-            return Some(code.len() - after.len() + path.len());
-        }
-        return None;
+        return path_after_source(code, i + 1);
     }
     if code.get(i..).is_some_and(|rest| rest.starts_with("source"))
         && bytes.get(i + "source".len()).is_some_and(|c| c.is_ascii_whitespace())
     {
-        let after = code[i + "source".len()..].trim_start();
-        let path = path_token(after)?;
-        if path.ends_with(ENV_SH) {
-            return Some(code.len() - after.len() + path.len());
-        }
+        return path_after_source(code, i + "source".len());
     }
     None
+}
+
+fn path_after_source(code: &str, after_cmd: usize) -> Option<usize> {
+    let rest = code.get(after_cmd..)?;
+    let trimmed = rest.trim_start();
+    let pad = rest.len() - trimmed.len();
+    let (path, span) = path_token(trimmed)?;
+    if path.ends_with(ENV_SH) { Some(after_cmd + pad + span) } else { None }
 }
 
 fn matches_source_dot(code: &str, i: usize) -> bool {
@@ -193,12 +193,28 @@ fn matches_source_dot(code: &str, i: usize) -> bool {
     bytes.get(i + 1).is_some_and(|c| c.is_ascii_whitespace())
 }
 
-/// First path token of `after`, without surrounding quotes or a trailing `;|&)`.
-fn path_token(after: &str) -> Option<&str> {
-    let raw = after.split_whitespace().next()?;
-    let path = raw.trim_matches(|c| c == '"' || c == '\'');
-    let path = path.trim_end_matches([';', '&', '|', ')']);
-    if path.is_empty() { None } else { Some(path) }
+/// First path of `after` (already left-trimmed): the path string and how many bytes of `after`
+/// it and any glued trailing `;|&)` consumed. Handles `"…"`, `'…'`, and `env.sh;H=…` / `env.sh&&…`.
+fn path_token(after: &str) -> Option<(&str, usize)> {
+    let bytes = after.as_bytes();
+    let first = bytes.first().copied()?;
+    if first == b'"' || first == b'\'' {
+        let close = after.get(1..)?.find(first as char)? + 1;
+        let path = after.get(1..close)?;
+        let mut end = close + 1;
+        end += trailing_separators(&after[end..]);
+        return (!path.is_empty()).then_some((path, end));
+    }
+    let end =
+        after.find(|c: char| c.is_whitespace() || matches!(c, ';' | '&' | '|' | ')')).unwrap_or(after.len());
+    let path = after.get(..end)?;
+    let mut span = end;
+    span += trailing_separators(&after[span..]);
+    (!path.is_empty()).then_some((path, span))
+}
+
+fn trailing_separators(rest: &str) -> usize {
+    rest.bytes().take_while(|c| matches!(c, b';' | b'&' | b'|' | b')')).count()
 }
 
 /// Whether `code[at..]` begins with the word `host` (not `--host`, not `hostname`).

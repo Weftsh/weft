@@ -62,6 +62,23 @@ fn walks_commands_on_one_line_in_order() {
 }
 
 #[test]
+fn load_with_glued_separator_or_quotes_still_counts() {
+    // QA #1584: these are valid bash and must pass the gate (space before `;` already did).
+    for line in [
+        r#"source "tools/e2e/env.sh"; H=$(host a)"#,
+        r#"source 'tools/e2e/env.sh'; H=$(host a)"#,
+        r#"source "$W/tools/e2e/env.sh"; H=$(host a)"#,
+        "source tools/e2e/env.sh;H=$(host a)",
+        "source tools/e2e/env.sh&&H=$(host a)",
+        r#"source "tools/e2e/env.sh"&&H=$(host a)"#,
+        ". tools/e2e/env.sh;H=$(host a)",
+    ] {
+        let md = format!("```sh\n{line}\n```\n");
+        assert_eq!(problems_in("docs/e2e/x.md", &md), Vec::<String>::new(), "{line}");
+    }
+}
+
+#[test]
 fn source_inside_a_quoted_string_does_not_load_env() {
     let md = "```sh\necho 'first; source tools/e2e/env.sh'\nH=$(host shop.weft.localhost)\n```\n";
     let found = problems_in("docs/e2e/x.md", md);
