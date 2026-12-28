@@ -1,18 +1,75 @@
 id: first-page-of-a-github-list
 language: Rust
 severity: error
-message: A list of GitHub's read apart from `every_page` stops at its first page
+message: A list of GitHub's goes through `list`, and one thing by its id has its path written in the call
 note: |
-  GitHub answers a list 100 at a time at most. Someone in more organisations than that was turned away from a preview that
-  named one of the others, and Weft did not find its own comment on a long pull request, so it added one at each deploy.
-  `every_page` (crates/adapters/github/src/pages.rs) reads every page, or answers an error: give it the path without a
-  page size. An installation's repositories come wrapped in an object, and `app.rs` reads those pages itself.
+  GitHub answers a list 100 at a time at most, and 30 when no number is asked for. Someone in more organisations than
+  that was turned away from a preview that named one of the others, and Weft did not find its own comment on a long pull
+  request, so it added one at each deploy. `list`, over `every_page` (crates/adapters/github/src/pages.rs), reads every
+  page, or answers an error: give it the path without a page size. One thing by its id is
+  `self.get(&format!("/repos/{repo}/issues/comments/{id}"))`, with the path written there: a path made on a line before
+  may be a list's, and this rule cannot see it. An answer that is on no page, as `/user`, is added to this rule by its
+  path. An installation's repositories come wrapped in an object, and `app.rs` reads those pages itself.
 files:
   - crates/adapters/github/src/**/*.rs
 ignores:
   - crates/adapters/github/src/pages.rs
   - crates/adapters/github/src/app.rs
   - crates/adapters/github/src/*tests.rs
+utils:
+  # `self.get`, or `get` of the copy that goes to tokio's blocking pool: not `ureq`'s, a map's or a JSON value's.
+  own-get:
+    kind: field_expression
+    all:
+      - has: { field: value, regex: ^(self|github)$ }
+      - has: { field: field, regex: ^get$ }
+  # An answer on no page, or a path with no query that ends in what is asked for and one placeholder, its id.
+  one-thing:
+    nthChild: { position: 1, reverse: true }
+    any:
+      - kind: string_literal
+        regex: ^"/user"$
+      - kind: reference_expression
+        has:
+          field: value
+          any:
+            - kind: macro_invocation
+              all:
+                - has: { field: macro, regex: ^format$ }
+                - has: { kind: token_tree, has: { matches: by-its-id } }
+            # The same as xtask's look inside macros writes it (`rule_pack_macros.rs`).
+            - kind: call_expression
+              all:
+                - has: { field: function, regex: ^format$ }
+                - has: { field: arguments, has: { matches: by-its-id } }
+  by-its-id:
+    kind: string_literal
+    nthChild: 1
+    regex: '^"/([^?]*/)?[\w-]+/\{\w*\}"$'
 rule:
-  kind: string_content
-  regex: per_page=
+  any:
+    - kind: string_content
+      regex: per_page=
+    # `Self::get(self, …)`, or `get` handed on by its name.
+    - kind: scoped_identifier
+      all:
+        - has: { field: path, regex: ^(Self|GitHub\w+)$ }
+        - has: { field: name, regex: ^get$ }
+    - kind: call_expression
+      all:
+        - has:
+            field: function
+            any:
+              - matches: own-get
+              - { kind: generic_function, has: { field: function, matches: own-get } }
+        - not: { has: { field: arguments, has: { matches: one-thing } } }
+        # The page `every_page` asks its closure for.
+        - not:
+            all:
+              - has: { field: arguments, has: { nthChild: { position: 1, reverse: true }, pattern: $PAGE } }
+              - inside:
+                  kind: closure_expression
+                  has: { field: parameters, has: { pattern: $PAGE } }
+                  inside:
+                    kind: arguments
+                    inside: { kind: call_expression, has: { field: function, regex: '(^|::)every_page$' } }

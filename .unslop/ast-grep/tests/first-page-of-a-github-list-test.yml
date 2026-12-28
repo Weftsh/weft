@@ -3,9 +3,30 @@ valid:
   # Every page of it.
   - |
     fn orgs(&self, token: &str) -> Result<Vec<Org>, GitHubError> { self.list(token, "/user/orgs") }
-  # One thing, on no page.
   - |
-    fn user(&self, token: &str) -> Result<User, GitHubError> { self.get(token, "/user") }
+    fn comments(&self, repo: &RepoRef, number: u64) -> Result<Vec<Comment>, PullRequestError> { self.list(&format!("/repos/{repo}/issues/{number}/comments")) }
+  # One answer, on no page: the rule names its path.
+  - |
+    fn user(&self, token: &str) -> Result<User, GitHubError> { self.get(&token, "/user") }
+  # One thing by its id.
+  - |
+    fn comment(&self, repo: &RepoRef, id: u64) -> Result<Comment, PullRequestError> { self.get(&format!("/repos/{repo}/issues/comments/{id}")) }
+  # The same as xtask's look inside macros writes it.
+  - |
+    fn comment(&self, repo: &RepoRef, id: u64) -> Result<Comment, PullRequestError> { self.get(&format ("/repos/{repo}/issues/comments/{}", id)) }
+  # The page `every_page` asks for.
+  - |
+    fn list<T: DeserializeOwned>(&self, token: &str, path: &str) -> Result<Vec<T>, GitHubError> { pages::every_page(path, |page| self.get(token, page), GitHubError::Unavailable) }
+  - |
+    fn list<T: DeserializeOwned>(&self, path: &str) -> Result<Vec<T>, PullRequestError> { crate::pages::every_page(path, |page| self.get(page), PullRequestError::Unavailable) }
+  # Another's `get`.
+  - |
+    fn send(&self, path: &str) -> Result<Response<Body>, ureq::Error> { self.http.get(format!("{}{path}", self.api)).call() }
+  - |
+    fn why(body: &Value) -> Option<&Value> { body.get("message") }
+  # What is written is no list.
+  - |
+    fn edit(&self, path: &str, body: &str) -> Result<u16, PullRequestError> { self.send("PATCH", &path, body) }
 invalid:
   # A person's organisations, as they were read: the first hundred.
   - |
@@ -13,3 +34,32 @@ invalid:
   # A pull request's comments.
   - |
     fn comments(repo: &RepoRef, number: u64) -> String { format!("/repos/{repo}/issues/{number}/comments?per_page=100") }
+  # With no page size: GitHub's own page is smaller still.
+  - |
+    fn orgs(&self, token: &str) -> Result<Vec<Org>, GitHubError> { self.get(token, "/user/orgs") }
+  - |
+    fn orgs(&self, token: &str) -> Result<Vec<Org>, GitHubError> { self.get::<Vec<Org>>(token, "/user/orgs") }
+  - |
+    fn memberships(&self, token: &str) -> Result<Vec<Membership>, GitHubError> { self.get(&token, "/user/memberships/orgs?state=active") }
+  # A list under one thing.
+  - |
+    fn comments(&self, repo: &RepoRef, number: u64) -> Result<Vec<Comment>, PullRequestError> { self.get(&format!("/repos/{repo}/issues/{number}/comments")) }
+  - |
+    fn comments(&self, repo: &RepoRef, number: u64) -> Result<Vec<Comment>, PullRequestError> { self.get(&format ("/repos/{repo}/issues/{}/comments", number)) }
+  # A list by its name, which is no id.
+  - |
+    fn all(&self, repo: &RepoRef, kind: &str) -> Result<Vec<Comment>, PullRequestError> { self.get(&format!("/repos/{repo}/{kind}")) }
+  # What the rule cannot see.
+  - |
+    fn orgs(&self, token: &str) -> Result<Vec<Org>, GitHubError> {
+        let path = format!("/user/orgs");
+        self.get(token, &path)
+    }
+  # In the closure, and not the page it is asked for.
+  - |
+    fn list(&self, token: &str, path: &str) -> Result<Vec<Org>, GitHubError> { pages::every_page(path, |page| self.get(token, path), GitHubError::Unavailable) }
+  # The same call written the other way, and by the name a copy has on tokio's blocking pool.
+  - |
+    fn orgs(&self, token: &str) -> Result<Vec<Org>, GitHubError> { Self::get(self, token, "/user/orgs") }
+  - |
+    fn orgs(github: &GitHubOAuth, token: &str) -> Result<Vec<Org>, GitHubError> { github.get(token, "/user/orgs") }
