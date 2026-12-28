@@ -386,3 +386,5 @@ fn referrals_nobody_can_read_hold_up_no_other_that_waits() {
 
 #[path = "tests_unreadable_plans.rs"]
 mod plans;
+#[path = "tests_unreadable_stops.rs"]
+mod stops;

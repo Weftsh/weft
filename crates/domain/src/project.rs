@@ -6,6 +6,10 @@ use crate::ids::{ProjectId, TeamId};
 use crate::names::ProjectSlug;
 use crate::time::Timestamp;
 
+#[path = "project_stop.rs"]
+mod project_stop;
+pub use project_stop::Stop;
+
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum RepoError {
     #[error("a repository is written owner/name, such as acme/shop")]
@@ -166,6 +170,8 @@ pub struct Project {
     /// The id of the Vercel project it was imported from (`prj_…`), by which a `vercel.json` written for Vercel names
     /// it among its related projects (decision 0167); none for a project made on Weft.
     pub imported_from: Option<String>,
+    /// That its team stopped it, and what is known of that since; none for a project that is not stopped.
+    pub stopped: Option<Stop>,
     pub created_at: Timestamp,
 }
 
@@ -228,6 +234,7 @@ mod tests {
             pause_alerts_during_deploy: None,
             build: Default::default(),
             imported_from: None,
+            stopped: None,
             created_at: Timestamp::from_millis(0),
         }
     }

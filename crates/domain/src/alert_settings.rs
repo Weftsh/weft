@@ -84,6 +84,7 @@ mod tests {
             pause_alerts_during_deploy: None,
             build: Default::default(),
             imported_from: None,
+            stopped: None,
             created_at: Timestamp::from_millis(0),
         }
     }
