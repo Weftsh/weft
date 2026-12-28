@@ -121,3 +121,15 @@ invalid:
   # Its failure turned into another first, or what it came to bound first (#1727).
   - 'async fn f() { tokio::time::timeout(Duration::from_secs(1), pass).await.map_err(said).expect("the pass never ended"); }'
   - 'async fn f() { let asked = timeout(Duration::from_millis(500), answers.recv()).await; let said = asked.unwrap(); }'
+  # A comment is no argument, wherever it stands (#1737).
+  - 'async fn f() { timeout(/* soon */ Duration::from_secs(1), pass).await.expect("end"); }'
+  - |
+    async fn f() {
+        tokio::time::timeout(
+            // soon
+            Duration::from_secs(1),
+            pass,
+        )
+        .await
+        .expect("the pass never ended");
+    }

@@ -21,7 +21,11 @@ utils:
     kind: call_expression
     all:
       - has: { field: function, regex: '(^|::|\.)(recv_)?timeout$' }
-      - has: { field: arguments, has: { nthChild: 1, matches: a-second-or-less } }
+      - has:
+          field: arguments
+          has:
+            nthChild: { position: 1, ofRule: { not: { any: [{ kind: line_comment }, { kind: block_comment }] } } }
+            matches: a-second-or-less
   wait:
     any:
       - matches: waits-a-second-or-less
