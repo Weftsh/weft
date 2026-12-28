@@ -15,6 +15,8 @@ its own section, and no other change writes here: [decision 0110](docs/decisions
 - A server Weft begins to make just as you connect another cloud account is no longer left running, and billed, in the
   account before it. While a server may still be made in the first account, the dashboard no longer offers to connect
   another one and leave that server behind (#1753, #1775).
+- When an edge address stays billed after `weft edge disable`, because the DNS provider has not taken a change yet, your
+  team reads why, once, in its activity log and by mail (#1812).
 - When DigitalOcean may still hold an edge address that Weft lost track of, the alert says what to look for there: a
   Reserved IP attached to no server (#1775).
 - A server judges a connection that an edge server passes on by one and the same list of your servers and their keys,
@@ -26,6 +28,8 @@ its own section, and no other change writes here: [decision 0110](docs/decisions
   build.** Until then it stays where it is, a drain of its server is refused and says why, and autoscaling goes on with
   your other apps and servers. When your account is at its server limit, the activity log and the mail no longer say
   that only one server has such a build while Weft could not read whether you have a bucket (#1714).
+- An app whose record cannot be read, as while Weft is being updated, no longer holds up your team's other apps: they
+  move between servers, spread to more of them and take new deploys as before (#1817).
 - The first builds after Weft was updated or restarted are handed to a server, go live and show their log as quickly as
   later ones (#1752, #1795).
 
@@ -55,6 +59,8 @@ its own section, and no other change writes here: [decision 0110](docs/decisions
 - For when an app's memory can be set: a deploy that waits for memory says to update a server's agent only where that
   lets the app go there, also when you have a cloud account connected, and calls a server the only one with that much
   free only where it is (#1750, #1770, #1784).
+- For when an app's memory can be set: with autoscaling on, a deploy that needs more memory than any of your servers has
+  left gets a new server. The app moves there and the deploy goes live (#1822).
 
 ## 0.1.30 (2026-12-28)
 
