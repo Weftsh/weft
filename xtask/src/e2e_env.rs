@@ -82,3 +82,7 @@ fn host_before_load(commands: &[Command], form: &'static str, loaded: &mut bool)
 #[cfg(test)]
 #[path = "e2e_env_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "e2e_env_bash_tests.rs"]
+mod bash_tests;
