@@ -97,6 +97,8 @@ fn flags_host_after_do_then_else_brace_bang_and_time() {
         "{ host shop.weft.localhost; }",
         "! host shop.weft.localhost",
         "time host shop.weft.localhost",
+        "A=1 host shop.weft.localhost",
+        "echo \"$(true; host shop.weft.localhost)\"",
     ] {
         let md = format!("```sh\n{line}\n```\n");
         let found = problems_in("docs/e2e/x.md", &md);
@@ -233,6 +235,38 @@ H=$(host shop6.weft.localhost)
 ```
 ";
     assert_eq!(problems_in("docs/e2e/88-the-router-restarted-under-traffic.md", md), Vec::<String>::new());
+}
+
+/// Each of these loads the file in bash.
+#[test]
+fn a_load_is_seen_however_its_path_is_quoted_and_whatever_follows_it() {
+    for line in [
+        "source tools/e2e/env.sh||exit 1; host a",
+        ". tools/e2e/env.sh>/dev/null; host a",
+        r#"source "$(git rev-parse --show-toplevel)/tools/e2e/env.sh"; host a"#,
+        "source \"$PWD\"/tools/e2e/env.sh; host a",
+        "(source tools/e2e/env.sh; host a)",
+        "if true; then source tools/e2e/env.sh; fi; host a",
+    ] {
+        let md = format!("```sh\n{line}\n```\n");
+        assert_eq!(problems_in("docs/e2e/x.md", &md), Vec::<String>::new(), "{line}");
+    }
+}
+
+/// A subshell's functions end with it, and a path that only holds the name is another file.
+#[test]
+fn a_load_that_does_not_reach_the_call_does_not_count() {
+    for line in [
+        "(source tools/e2e/env.sh); host a",
+        "X=$(source tools/e2e/env.sh; echo $E); host a",
+        "source tools/e2e/env.sh.bak; host a",
+        "echo source tools/e2e/env.sh; host a",
+        r#"source "$(host a)/tools/e2e/env.sh""#,
+    ] {
+        let md = format!("```sh\n{line}\n```\n");
+        let found = problems_in("docs/e2e/x.md", &md);
+        assert_eq!(found.len(), 1, "{line} → {found:?}");
+    }
 }
 
 #[test]

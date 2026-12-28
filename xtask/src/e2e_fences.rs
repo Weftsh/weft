@@ -5,9 +5,6 @@ use std::path::{Path, PathBuf};
 
 pub(crate) const FLOWS: &str = "docs/e2e";
 
-/// Words that introduce a command in shell grammar (`do host …`, `then host …`, `time host …`).
-const COMMAND_INTROS: &[&str] = &["do", "then", "else", "elif", "if", "while", "until", "time"];
-
 /// Markdown files under `docs/e2e/`, sorted.
 pub(crate) fn flow_files(root: &Path) -> std::io::Result<Vec<PathBuf>> {
     let dir = root.join(FLOWS);
@@ -80,53 +77,9 @@ pub(crate) fn comment_starts_here(bytes: &[u8], i: usize) -> bool {
     i == 0 || matches!(bytes.get(i.wrapping_sub(1)).copied(), Some(b' ' | b'\t' | b';' | b'&' | b'|' | b'('))
 }
 
-/// Whether index `i` can start a shell command: line start, after `;|&(\n{`, after `!`, or after
-/// `do` / `then` / `else` / `elif` / `time`.
-pub(crate) fn at_command(code: &str, i: usize) -> bool {
-    let bytes = code.as_bytes();
-    if i >= bytes.len() || !code.is_char_boundary(i) {
-        return false;
-    }
-    if i == 0 {
-        return true;
-    }
-    let mut j = i;
-    while j > 0 && matches!(bytes.get(j - 1).copied(), Some(b' ' | b'\t')) {
-        j -= 1;
-    }
-    if j == 0 {
-        return true;
-    }
-    let Some(prev) = bytes.get(j - 1).copied() else {
-        return true;
-    };
-    if matches!(prev, b';' | b'|' | b'&' | b'(' | b'\n' | b'{') {
-        return true;
-    }
-    if prev == b'!' {
-        return j == 1
-            || matches!(
-                bytes.get(j - 2).copied(),
-                Some(b' ' | b'\t' | b';' | b'|' | b'&' | b'(' | b'\n' | b'{') | None
-            );
-    }
-    let before = &code[..j];
-    for word in COMMAND_INTROS {
-        if let Some(rest) = before.strip_suffix(word)
-            && (rest.is_empty()
-                || rest.as_bytes().last().is_some_and(|c| {
-                    c.is_ascii_whitespace() || matches!(c, b';' | b'|' | b'&' | b'(' | b'\n' | b'{')
-                }))
-        {
-            return true;
-        }
-    }
-    false
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{at_command, split_comment};
+    use super::split_comment;
 
     #[test]
     fn split_comment_keeps_hash_inside_quotes_and_dollar_hash() {
@@ -141,24 +94,5 @@ mod tests {
         let (code, comment) = split_comment(r"printf '\'   # only here");
         assert!(code.contains(r"\'"), "{code}");
         assert_eq!(comment.trim_start(), "only here");
-    }
-
-    #[test]
-    fn at_command_after_do_then_else_brace_bang_and_time() {
-        for (line, at) in [
-            ("do host x", 3usize),
-            ("then host x", 5),
-            ("else host x", 5),
-            ("{ host x; }", 2),
-            ("! host x", 2),
-            ("time host x", 5),
-            ("for h in a; do host $h; done", "for h in a; do ".len()),
-            ("if true; then host x; fi", "if true; then ".len()),
-            ("if host x; then true; fi", "if ".len()),
-            ("while host x; do true; done", "while ".len()),
-            ("until host x; do true; done", "until ".len()),
-        ] {
-            assert!(at_command(line, at), "{line} at {at}");
-        }
     }
 }

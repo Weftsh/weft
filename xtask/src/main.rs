@@ -69,6 +69,7 @@ mod security;
 mod semgrep;
 mod shake;
 mod shake_loops;
+mod shell_commands;
 mod site;
 mod site_buttons;
 mod site_cli;
