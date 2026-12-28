@@ -1,0 +1,90 @@
+id: test-passed-over-in-ci
+valid:
+  # The two that did it right (#1865): `capped_tests.rs` of buildah's adapter at its second `return`, and `containers.rs`.
+  - |
+    #[test]
+    fn systemd_starts_a_scope_with_a_builds_own_settings_and_holds_it_to_them() {
+        if !may {
+            assert!(std::env::var_os("CI").is_none(), "CI's runners have sudo without a password");
+            eprintln!(
+                "buildah capped_tests: neither root nor sudo without a password; left out starting a scope"
+            );
+            return;
+        }
+        let caps = sample();
+    }
+  - |
+    #[test]
+    fn hands_the_tests_it_runs_as_root_where_to_write_their_counts() {
+        if !has_tool("sudo", &["-n", "true"]) {
+            assert!(std::env::var_os("CI").is_none(), "CI's runners have sudo without a password");
+            eprintln!("  LEFT OUT: sudo asks for a password here");
+            return;
+        }
+        let file = "/tmp/weft-%p-%4m.profraw";
+    }
+  - |
+    #[test]
+    fn long() {
+        if !has_tool() {
+            assert!(
+                env::var("CI").is_err(),
+                "CI has it",
+            );
+            println!("left out");
+            return Ok(());
+        }
+    }
+  # Outside a test: a program's own `main`, a gate that is left out, a helper in a tests' module.
+  - 'fn main() { if help { println!("{USAGE}"); return; } run(); }'
+  - 'fn coverage() -> Result { if let Err(why) = can() { eprintln!("  SKIPPED coverage: {why}. CI measures it."); return Ok(()); } run() }'
+  - '#[cfg(test)] mod tests { fn left_out(why: &str) { if why.is_empty() { eprintln!("none"); return; } } }'
+  - '#[must_use] fn ready() { println!("ready"); return; }'
+  # A test that starts itself again as another process, and returns there.
+  - '#[test] fn again() { if std::env::var_os("WEFT_CHILD").is_some() { hold(); return; } start(); }'
+  # A print in another block.
+  - '#[test] fn t() { println!("begins"); if child() { hold(); return; } start(); }'
+  # What ends is the closure, or the function in the test.
+  - '#[test] fn t() { each(|one| { if one.is_none() { println!("none"); return; } go(one); }); }'
+  - '#[test] fn t() { fn say(a: bool) { if a { println!("none"); return; } go(); } say(true); }'
+  # It gives something back.
+  - '#[test] fn t() -> Result { if bad() { eprintln!("bad"); return Err("bad".into()); } Ok(()) }'
+invalid:
+  # The three (#1865), of `rule_pack_spellings_tests.rs`, `rule_pack_attributes_tests.rs` and `rule_pack_tests.rs`.
+  - |
+    #[test]
+    fn the_past_mistakes_are_found() {
+        if super::super::version("ast-grep").is_none() {
+            eprintln!("SKIPPED: ast-grep is not installed here");
+            return;
+        }
+        let ask = |rules: &[Rule]| held(rules, |way, copy| tested("ast-grep", way, copy));
+    }
+  - |
+    #[test]
+    fn a_rule_that_stops_at_a_comment_under_an_attribute_is_named() {
+        if super::super::version("ast-grep").is_none() {
+            eprintln!("SKIPPED: ast-grep is not installed here");
+            return;
+        }
+        let ask = |stop: &str| check(&[rule(&STOPS_AT_A_COMMENT.replace("STOP", stop))], "ast-grep");
+    }
+  - |
+    #[test]
+    fn a_file_under_an_issue_is_read_in_either_layout() {
+        if version("ast-grep").is_none() {
+            eprintln!("SKIPPED: ast-grep is not installed here");
+            return;
+        }
+        let folder = TempFolder::new("listed-test");
+    }
+  # As the next one may be written.
+  - '#[test] fn t() -> Result { if !has_tool() { eprintln!("SKIPPED"); return Ok(()); } run() }'
+  - '#[test] fn t() -> Result { if !has_tool() { println!("SKIPPED"); return Ok::<(), Error>(()); } run() }'
+  - '#[test] fn t() { let Some(tool) = tool() else { println!("SKIPPED"); return }; run(tool); }'
+  - '#[tokio::test(flavor = "multi_thread")] async fn t() { if !has_tool() { std::eprintln!("SKIPPED"); clean(); return; } run(); }'
+  - '#[test] #[cfg(unix)] fn t() { match tool() { None => { eprintln!("SKIPPED"); /* why */ return; } Some(tool) => run(tool) } }'
+  # An assertion of something else, one that always holds, and one that comes too late.
+  - '#[test] fn t() { if !has_tool() { assert!(user != "CI", "why"); eprintln!("SKIPPED"); return; } run(); }'
+  - '#[test] fn t() { if !has_tool() { assert!(std::env::var_os("CI").is_none() || true); eprintln!("SKIPPED"); return; } run(); }'
+  - '#[test] fn t() { if !has_tool() { eprintln!("SKIPPED"); return; assert!(std::env::var_os("CI").is_none(), "why"); } run(); }'

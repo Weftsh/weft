@@ -24,14 +24,14 @@ const STATEMENT: &str = " note(1);";
 const STATEMENTS: usize = 400;
 
 /// One everyday way to write the same thing.
-struct Way {
+pub(super) struct Way {
     name: &'static str,
     /// What it does, for whoever has to mend a rule.
     does: &'static str,
     of: fn(&str) -> String,
 }
 
-const WAYS: [Way; 4] = [
+pub(super) const WAYS: [Way; 4] = [
     Way { name: "after", does: "`X.await?` as `X.await.map_err(said)?`", of: after },
     Way { name: "before", does: "`X.await?` as `X.map_err(said).await?`", of: before },
     Way { name: "bound", does: "`let P = X.await?;` as `let asked = X.await; let P = asked?;`", of: bound },
@@ -71,7 +71,7 @@ pub(super) fn check(rules: &[Rule], program: &str) -> Result {
 }
 
 /// Asks `tested` of each way at once, and says what every one of them found.
-fn held(rules: &[Rule], tested: impl Fn(&Way, &Path) -> Result + Sync) -> Result {
+pub(super) fn held(rules: &[Rule], tested: impl Fn(&Way, &Path) -> Result + Sync) -> Result {
     let found: Vec<String> = std::thread::scope(|threads| {
         let asked = WAYS.each_ref().map(|way| {
             let tested = &tested;
@@ -88,7 +88,7 @@ fn held(rules: &[Rule], tested: impl Fn(&Way, &Path) -> Result + Sync) -> Result
 
 /// A folder with the rules that have a case this way changes, each with those cases alone. One that is let off has to
 /// pass: once the rule does see it, the comment has to go.
-fn copy(rules: &[Rule], way: &Way) -> Result<TempFolder> {
+pub(super) fn copy(rules: &[Rule], way: &Way) -> Result<TempFolder> {
     let folder = TempFolder::made("spellings")?;
     std::fs::write(folder.join("sgconfig.yml"), PROJECT)?;
     for part in ["rules", "tests"] {
@@ -124,7 +124,7 @@ fn copy(rules: &[Rule], way: &Way) -> Result<TempFolder> {
 }
 
 /// Has ast-grep test the copy in `folder`.
-fn tested(program: &str, way: &Way, folder: &Path) -> Result {
+pub(super) fn tested(program: &str, way: &Way, folder: &Path) -> Result {
     let output = Command::new(program)
         .args(["test", "--skip-snapshot-tests", "--config"])
         .arg(folder.join("sgconfig.yml"))

@@ -70,6 +70,10 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
   refuses one whose change would not start the test, and says the line to add (`xtask/src/own_tree.rs`).
 - **Never skip, delete, `#[ignore]` or loosen a test to get green.** `@pending` marks a scenario whose surface
   does not exist yet, and nothing else.
+- **A Rust test that needs a tool this machine has not got may say so and return, but never in CI**, where returning counts
+  as passed and nobody sees what it printed. Before the print, `assert!(std::env::var_os("CI").is_none(), "<why CI can always
+  run it>")`. What CI's test job has no tool for, a gate that has it tries, as `xtask/src/rule_pack_past.rs` does with
+  ast-grep. The rule pack refuses the rest (`test-passed-over-in-ci`), and its note says what else to do.
 - **A security claim needs a test that tries the attack**: the forged header, the other tenant's token, the
   revoked session.
 - **Doc examples are not run** (`doctest = false` keeps CI fast); put examples in tests.

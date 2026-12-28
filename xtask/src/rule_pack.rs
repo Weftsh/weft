@@ -7,7 +7,7 @@
 //! everyday spellings too (`rule_pack_spellings.rs`) and with a comment under an attribute (`rule_pack_attributes.rs`),
 //! and a rule that finds something by its place (`nthChild`) counts that place without the comments. A file a rule
 //! leaves out under an issue (`# #1390` in its `ignores`) is read as well: once the rule finds nothing in it, it has to
-//! come off that list.
+//! come off that list. That these looks still find what they were written for is tried too (`rule_pack_past.rs`).
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -22,6 +22,8 @@ mod attributes;
 #[path = "rule_pack_macros.rs"]
 mod macros;
 use macros::Opened;
+#[path = "rule_pack_past.rs"]
+mod past;
 #[path = "rule_pack_spellings.rs"]
 mod spellings;
 #[path = "rule_pack_yaml.rs"]
@@ -56,19 +58,24 @@ pub(crate) fn check(root: &Path, mode: Mode) -> Result {
         format!("a rule of the pack missed one of its cases, or found a case it should pass: {failed}")
     })?;
     let rust = spellings::rust_rules(root)?;
-    let (tree, macros, spellings, attributes) = std::thread::scope(|threads| {
+    let (tree, macros, spellings, attributes, past) = std::thread::scope(|threads| {
         let macros = threads.spawn(|| in_macros(root, &program).map_err(|error| error.to_string()));
         let spellings =
             threads.spawn(|| spellings::check(&rust, &program).map_err(|error| error.to_string()));
         let attributes =
             threads.spawn(|| attributes::check(&rust, &program).map_err(|error| error.to_string()));
+        let past = threads.spawn(|| past::check(&program).map_err(|error| error.to_string()));
         let scan = ["scan", "--config", CONFIG, "--error", "."];
         let tree = Command::new(&program).args(scan).current_dir(root).output();
         let macros = macros.join().unwrap_or_else(|_| Err("the look inside macros stopped short".to_owned()));
         let stopped = || Err("the look at the rules' cases written another way stopped short".to_owned());
         let spellings = spellings.join().unwrap_or_else(|_| stopped());
-        (tree, macros, spellings, attributes.join().unwrap_or_else(|_| stopped()))
+        let attributes = attributes.join().unwrap_or_else(|_| stopped());
+        let past =
+            past.join().unwrap_or_else(|_| Err("the look at the past mistakes stopped short".to_owned()));
+        (tree, macros, spellings, attributes, past)
     });
+    past?;
     spellings?;
     attributes?;
     let (tree, macros) = (tree?, macros?);
