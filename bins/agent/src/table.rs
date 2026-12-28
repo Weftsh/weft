@@ -35,7 +35,7 @@ struct Seen {
     gone_over: Option<String>,
     /// That of the one a claim is held with now.
     claimed: Option<String>,
-    /// When a read last ended, or a claim held with the table on disk. None until the claim loop has read one.
+    /// When a read last ended, or a claim held with the table on disk. None until the claim loop has tried.
     at: Option<Instant>,
     /// The last read failed.
     failed: bool,
@@ -94,13 +94,12 @@ impl Known {
         claimed
     }
 
-    /// `reader`'s read ended, with the table of this `ETag` written, or failed.
+    /// `reader`'s read ended, with the table of this `ETag` written, or failed: the first too, or none would be due for as
+    /// long as the claim loop then waits for an app.
     fn read(&self, reader: Reader, written: Option<Option<String>>) {
         let mut seen = self.seen();
         seen.failed = written.is_none();
-        if written.is_some() || seen.at.is_some() {
-            seen.at = Some(Instant::now());
-        }
+        seen.at = Some(Instant::now());
         if let Some(tag) = written {
             seen.tag = tag;
             if reader == Reader::Turn {

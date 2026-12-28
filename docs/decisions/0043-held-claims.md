@@ -72,7 +72,8 @@ the control plane to hold the claim open; how should it, with control planes sha
   and reads once two seconds have passed since anybody's last read, or since the end of a claim that was held with the
   table on disk. So with reads answered, 2.5 seconds is the longest without one, and an idle server, whose claims are held,
   asks for nothing more. It lets the thread beside a job and the claim loop's next try go first. After a read that failed
-  the next comes after the agent's poll interval, and the failure is logged once until a read works.
+  the next comes after the agent's poll interval, also where it was the agent's first, and the failure is logged once
+  until a read works.
   - What it reads is for the router at once, and for the apps as soon as the claim loop is done with the one before: if the
     table was read since, it goes over the apps once more, then claims. Once only, so a table that moves at every read
     keeps no claim from being made: the claim says the `ETag` of the table the apps were last gone over with, and

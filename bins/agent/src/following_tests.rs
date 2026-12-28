@@ -208,6 +208,25 @@ fn a_change_reaches_the_router_while_an_app_started_by_the_house_keeping_does_no
     });
 }
 
+/// The same where the agent's first read fails, as when it starts before the control plane can be reached: the claim loop
+/// then starts the apps of the last table, and reads again only once they listen.
+#[test]
+fn a_change_reaches_the_router_after_a_first_read_that_failed_while_an_app_does_not_listen() {
+    let server = Server::new("agent-follows-first", with_slow("rev_1"), Plane::default());
+    let last = with_slow("rev_1").to_string();
+    std::fs::write(server.data.path().join("routes.json"), last).unwrap();
+    server.runtime.all_listen_but(&[SLOW_WEB]);
+    server.plane.down.store(true, Ordering::SeqCst);
+    server.runs(|| {
+        soon("the slow app was never started", || server.waits());
+        soon("the first read did not fail", || server.agent.table.seen().failed);
+        server.plane.routes(with_slow("rev_2"));
+        server.plane.down.store(false, Ordering::SeqCst);
+        soon("the change waited for the app to listen", || serves(&server.agent, "rev_2"));
+        assert!(server.waits(), "the app was not waited for any more");
+    });
+}
+
 #[test]
 fn an_idle_server_reads_nothing_while_its_claims_are_held() {
     let plane = Plane { hold: Some(FOLLOWED_EVERY + Duration::from_millis(400)), ..Plane::default() };
@@ -235,7 +254,9 @@ fn two_seconds_with_no_claim_held_are_the_longest_without_a_read() {
     assert!(FOLLOWED_EVERY + OTHERS_FIRST + LOOKED_AT_EVERY <= Duration::from_millis(2500));
     let (table, poll) = (Known::default(), Duration::from_secs(5));
     let ago = |ago: Duration| table.seen().at = Instant::now().checked_sub(ago);
-    assert!(!table.due(poll), "the claim loop has read none yet");
+    assert!(!table.due(poll), "the claim loop has not tried yet");
+    table.read(Reader::Turn, None);
+    assert!(table.seen().at.is_some(), "after a first read that fails none would be due");
     table.read(Reader::Turn, Some(Some("one".to_owned())));
     assert!(!table.due(poll));
     ago(FOLLOWED_EVERY);
