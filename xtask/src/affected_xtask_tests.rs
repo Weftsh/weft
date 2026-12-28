@@ -189,6 +189,13 @@ fn tests_xtask_for_every_file_that_a_test_of_its_own_names() {
         ("web/dashboard/playwright.config.ts", "workflows_again_tests.rs"),
         ("web/site/playwright.config.ts", "affected_web_reads.rs"),
         ("web/site/src/content-starter.ts", "security/reader_copy.rs"),
+        ("web/package.json", "affected_web_tests.rs"),
+        ("web/app-sdk/package.json", "shake_tests.rs"),
+        ("web/dashboard/package.json", "shake_tests.rs"),
+        ("web/guardrails/package.json", "shake_tests.rs"),
+        ("web/sdk/package.json", "shake_tests.rs"),
+        ("web/site/package.json", "shake_tests.rs"),
+        ("web/ui/package.json", "shake_tests.rs"),
         ("README.md", "readme_status.rs"),
         (".gitignore", "public_leaks_tests.rs"),
         (".semgrep/secret-compared-with-eq.yml", "secret_shapes_tests.rs"),
@@ -218,8 +225,8 @@ fn tests_xtask_for_every_file_that_a_test_of_its_own_names() {
 
 #[test]
 fn every_rule_left_out_of_a_full_run_is_a_file_there_is() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    let tracked = crate::scan::repo_files(&root).unwrap();
+    let root = crate::own_tree::whole();
+    let tracked = crate::scan::repo_files(root).unwrap();
     for rule in RULES_ALONE.iter().chain(READ_BY_TESTS.iter().map(|(read, _)| read)) {
         assert!(tracked.iter().any(|file| file.starts_with(rule)), "nothing is named {rule}");
     }

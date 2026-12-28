@@ -70,7 +70,7 @@ const WAITING: [usize; 2] = [1, 20];
 /// kept; and the line above each row keeps two changes to neighbours apart for git.
 const AGENT_CALLS: &[Call] = &[
     // Read only when a claim says that it changed (decision 0043): a claim that is held costs none of it.
-    ("the routing table", (Method::Get, "/v1/agent/routes"), None, (2, 2), (2, 2)),
+    ("the routing table", (Method::Get, "/v1/agent/routes"), None, (2, 1), (2, 1)),
     // Its look, its key's check, the switch for log lines, the heartbeat and the agent's release: what is asked before it
     // is held on one connection, and the rest on another.
     (HELD, CLAIM, None, (5, 2), (5, 2)),
@@ -83,23 +83,23 @@ const AGENT_CALLS: &[Call] = &[
     // Asked for background jobs beside the claim for work.
     (DELIVERIES_HELD, DELIVERIES, None, (2, 1), (2, 1)),
     // What became of each app's production.
-    ("the apps' states", weft_contracts::APPS_ROUTE, None, (10, 7), (10, 7)),
+    ("the apps' states", weft_contracts::APPS_ROUTE, None, (10, 3), (10, 3)),
     // A minute of each app's requests.
-    ("metrics", (Method::Post, "/v1/agent/metrics"), None, (7, 5), (7, 5)),
+    ("metrics", (Method::Post, "/v1/agent/metrics"), None, (7, 2), (7, 2)),
     // What each app wrote to its server's disk.
-    ("disk", (Method::Post, "/v1/agent/disk"), None, (7, 5), (7, 5)),
+    ("disk", (Method::Post, "/v1/agent/disk"), None, (7, 2), (7, 2)),
     // What each app said.
-    ("log lines", (Method::Post, "/v1/agent/logs"), None, (6, 4), (6, 4)),
+    ("log lines", (Method::Post, "/v1/agent/logs"), None, (6, 2), (6, 2)),
     // What each app's build said too, which is kept with its deployment as well.
-    (LINES_OF_BUILDS, (Method::Post, "/v1/agent/logs"), None, (9, 4), (9, 4)),
+    (LINES_OF_BUILDS, (Method::Post, "/v1/agent/logs"), None, (9, 2), (9, 2)),
     // Whether the server is due a restart, and updates itself.
-    ("hygiene", weft_contracts::HYGIENE_ROUTE, None, (6, 3), (6, 3)),
+    ("hygiene", weft_contracts::HYGIENE_ROUTE, None, (6, 2), (6, 2)),
     // Asked of the builds a server has on its disk.
-    ("which builds are gone", weft_contracts::gone_builds::GONE_BUILDS_ROUTE, None, (3, 3), (3, 3)),
+    ("which builds are gone", weft_contracts::gone_builds::GONE_BUILDS_ROUTE, None, (3, 1), (3, 1)),
     // Where the team's builds are kept.
-    ("the team's bucket", (Method::Get, "/v1/agent/storage"), None, (2, 2), (2, 2)),
+    ("the team's bucket", (Method::Get, "/v1/agent/storage"), None, (2, 1), (2, 1)),
     // Sent only while the server is switched on.
-    ("Weft's own lines", WEFT_LINES_ROUTE, None, (2, 2), (2, 2)),
+    ("Weft's own lines", WEFT_LINES_ROUTE, None, (2, 1), (2, 1)),
 ];
 
 /// An idle server's turn, which each count prints the cost of: two claims, held until they run out. A hundred servers make
@@ -107,8 +107,14 @@ const AGENT_CALLS: &[Call] = &[
 /// plane's ten connections busy.
 const TURN: [&str; 2] = [HELD, DELIVERIES_HELD];
 
-/// The routes that need no number, and why.
-const NOT_REPEATED: [(Route, &str); 6] = [
+/// The routes that no server calls by its own clock, and why: they need no number, and take no place in agents' share of
+/// the connections (`claim_places.rs`), as a person mostly waits for them.
+pub(super) const NOT_REPEATED: [(Route, &str); 8] = [
+    (
+        (Method::Post, "/v1/agent/jobs/{id}/renew"),
+        "made only while a build is under way, whose lease it keeps",
+    ),
+    ((Method::Post, "/v1/agent/jobs/{id}/report"), "made once a build, which goes live by it"),
     ((Method::Post, "/v1/agent/deliveries/{id}/report"), "made once each time a background job is delivered"),
     ((Method::Post, "/v1/agent/smoke-tests"), "made once a preview, as it goes live"),
     (weft_contracts::seals::SEAL_ROUTE, "made once an object kept in the team's bucket"),

@@ -10,6 +10,10 @@ valid:
   - 'fn gives_up() { let source = GitSource { within: Duration::from_secs(60), silence: Duration::from_secs(1), ..GitSource::new(base) }; }'
   - 'fn stopped() { told_when_stopped(|within| fetched(GitSource { within, ..GitSource::new(&base) }), |_| told.clone()); }'
   - 'fn ends() { assert_eq!(saved(&after(Duration::from_millis(20)), dir.path(), cli::QUICK), LOGGED); }'
+  # In a macro's arguments, only what stands right after `within:` is git's limit.
+  - 'fn a() { assert!(fetched(GitSource { within: Duration::from_secs(60), silence: Duration::from_secs(1), ..GitSource::new(base) })); }'
+  - 'fn a() { assert!(fetched(GitSource { within, silence: Duration::from_secs(1), ..GitSource::new(base) })); }'
+  - 'fn a() { assert!(fetched(GitSource { within: Duration::from_secs(1) * 60, ..GitSource::new(base) })); }'
 invalid:
   # As #1603 found them.
   - 'fn stopped() { saved_within(&mut checkpoint, dir.path(), Duration::from_millis(500)).unwrap_err() }'
@@ -27,3 +31,7 @@ invalid:
   - 'fn stopped() { let source = GitSource { within: std::time::Duration::from_secs(3), ..GitSource::new(base) }; }'
   - 'fn stopped() { let source = GitSource { within: std::time::Duration::from_millis(300), ..GitSource::new(base) }; }'
   - 'fn stopped() { let within = Duration::from_millis(200); }'
+  # And as the next one may be written.
+  - 'fn a() { assert!(fetched(GitSource { within: Duration::from_secs(3), ..GitSource::new(base) })); }'
+  - 'fn a() { assert!(fetched(GitSource { within: std::time::Duration::from_millis(300), ..GitSource::new(base) })); }'
+  - 'fn a() { source.within = Duration::from_secs(3); }'

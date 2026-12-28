@@ -51,10 +51,6 @@ mod tests {
     use std::path::PathBuf;
     use std::time::{SystemTime, UNIX_EPOCH};
 
-    fn repo_root() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("workspace").to_path_buf()
-    }
-
     fn scratch(label: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
             "weft-upgrade-wiring-{label}-{}-{}",
@@ -67,7 +63,7 @@ mod tests {
 
     #[test]
     fn upgrade_wiring_holds_on_this_tree() {
-        assert_eq!(shape(&repo_root()), Vec::<String>::new());
+        assert_eq!(shape(crate::own_tree::whole()), Vec::<String>::new());
     }
 
     #[test]

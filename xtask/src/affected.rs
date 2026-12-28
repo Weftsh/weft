@@ -72,7 +72,7 @@ const READ_BY: [(&str, &str); 13] = [
 ];
 
 /// Files only a crate's own tests read: that crate is tested, and nothing that depends on it.
-const READ_BY_TESTS: [(&str, &str); 38] = [
+const READ_BY_TESTS: [(&str, &str); 45] = [
     // Its lines on what a browser's session is given and refused are held to the contract's lists.
     ("docs/decisions/0042-the-dashboard.md", "weft-contracts"),
     // The domain's cron parser, written again for weft.sh: the site's test holds it to `cron_answers.json`, and the
@@ -108,6 +108,14 @@ const READ_BY_TESTS: [(&str, &str); 38] = [
     ("web/site/tests/serve.mjs", "xtask"),
     ("web/site/playwright.config.ts", "xtask"),
     ("web/dashboard/playwright.config.ts", "xtask"),
+    // Their scripts say which tests under `tools/` the web gates run, and xtask's run the rest.
+    ("web/package.json", "xtask"),
+    ("web/app-sdk/package.json", "xtask"),
+    ("web/dashboard/package.json", "xtask"),
+    ("web/guardrails/package.json", "xtask"),
+    ("web/sdk/package.json", "xtask"),
+    ("web/site/package.json", "xtask"),
+    ("web/ui/package.json", "xtask"),
     ("README.md", "xtask"),
     (".gitignore", "xtask"),
     (".semgrep/secret-compared-with-eq.yml", "xtask"),

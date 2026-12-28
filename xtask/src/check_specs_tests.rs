@@ -7,10 +7,11 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Output;
 
+use crate::own_tree::file;
 use crate::temp_folder::TempFolder;
 use crate::test_programs::program;
 
-const SCRIPT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../tools/check-specs.sh");
+const SCRIPT: &str = "tools/check-specs.sh";
 
 /// A `java` that answers as TLC does for a model that holds and for a config that must break, once `$FIRST` is done.
 /// Of its arguments it reads the one after `-config`.
@@ -42,7 +43,7 @@ fn checked_part(part: &str, first: &str, ps: Option<&str>) -> (String, bool) {
 /// What the script says to `args`, and whether it is content, with `WEFT_SPECS` as `specs` where there is one.
 fn run(args: &[&str], first: &str, ps: Option<&str>, specs: Option<&Path>) -> (String, bool) {
     let specs: Vec<_> = specs.map(|specs| ("WEFT_SPECS", specs.as_os_str())).into_iter().collect();
-    run_as(Path::new(SCRIPT), args, first, ps, &specs)
+    run_as(&file(SCRIPT), args, first, ps, &specs)
 }
 
 /// What `script` says to `args`, and whether it is content, with `variables` set.
@@ -73,7 +74,7 @@ fn run_as(
         .args(args)
         .env("PATH", path)
         .env("JAVA", bin.join("java"))
-        .env("SCRIPT", SCRIPT)
+        .env("SCRIPT", file(SCRIPT))
         .env("FIRST", first)
         .env("STATE", &*dir)
         .env("XDG_CACHE_HOME", &*dir)
@@ -194,7 +195,7 @@ fn rows(kept: Option<&str>, printed: &str, write: bool) -> (String, bool, Option
     let (script, specs) = (root.join("tools/check-specs.sh"), root.join("specs/tla"));
     std::fs::create_dir_all(&specs).unwrap();
     std::fs::create_dir(root.join("tools")).unwrap();
-    std::fs::copy(SCRIPT, &script).unwrap();
+    std::fs::copy(file(SCRIPT), &script).unwrap();
     for file in ["SayMC.tla", "SayMC.cfg"] {
         std::fs::write(specs.join(file), "").unwrap();
     }

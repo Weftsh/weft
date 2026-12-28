@@ -51,6 +51,11 @@ impl Places {
         on_one_connection(work).await
     }
 
+    /// The places themselves, for what may take one while no loop does (`claim_places.rs`).
+    pub(crate) fn themselves(&self) -> Arc<Semaphore> {
+        Arc::clone(&self.free)
+    }
+
     /// How many nobody has.
     #[cfg(test)]
     pub(crate) fn free(&self) -> usize {

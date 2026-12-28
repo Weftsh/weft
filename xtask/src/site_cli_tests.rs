@@ -1,6 +1,5 @@
 use super::{commands_from_args, problems_in, shape, to_kebab};
 use std::collections::BTreeSet;
-use std::path::Path;
 
 #[test]
 fn kebab_matches_clap_subcommand_names() {
@@ -106,8 +105,7 @@ fn ignores_prose_flags_placeholders_and_bare_product_copy() {
 
 #[test]
 fn repo_args_rs_lists_deploy_not_up() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    let source = std::fs::read_to_string(root.join("bins/cli/src/args.rs")).unwrap();
+    let source = std::fs::read_to_string(crate::own_tree::file("bins/cli/src/args.rs")).unwrap();
     let names = commands_from_args(&source).unwrap();
     assert!(names.contains("deploy"), "{names:?}");
     assert!(names.contains("projects"), "{names:?}");
@@ -117,6 +115,6 @@ fn repo_args_rs_lists_deploy_not_up() {
 
 #[test]
 fn repo_site_src_passes_the_cli_subcommand_gate() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    assert_eq!(shape(&root), Vec::<String>::new(), "{:?}", shape(&root));
+    let root = crate::own_tree::whole();
+    assert_eq!(shape(root), Vec::<String>::new(), "{:?}", shape(root));
 }

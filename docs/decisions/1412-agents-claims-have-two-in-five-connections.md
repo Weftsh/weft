@@ -1,6 +1,7 @@
 # 1412: Agents' claims have two in five of the database's connections
 
-Date: 2026-12-27. Status: accepted. It amends 0244 on who may have how many. Issue #1412.
+Date: 2026-12-27. Status: accepted. It amends 0244 on who may have how many. Issue #1412. Since 1416
+what else a server repeats is in the same share.
 
 ## Question
 
@@ -19,7 +20,7 @@ claims. How many may claims have, and what becomes of one past that?
 - **What a claim asks in a row it asks on one connection** (`in_places`): one ping, not one a statement. An idle server's
   turn went from 14 trips to 10, and from 20 to 13 while a build waits and a release goes out.
 - **No place is held while anything but the database is waited for**: a change, a team's lock, GitHub, a bucket. Each is
-  waited for in `without_a_place`. A new one has to be too, or it keeps every team's servers waiting.
+  waited for in `without_a_place`, and the rest of a call's body as 1416 says. A new one has to be too, or it keeps every team's servers waiting.
 - **A claim that has a team's lock asks without a place until it gives the lock up** (`PgLock`), then is in line again. In
   line with the lock it would keep whoever waits for that lock waiting as long: its team's checkout, and with ten
   connections, where one deploy at a time goes live under a lock, every team's deploys. A claim takes the deploys' locks

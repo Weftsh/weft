@@ -181,6 +181,42 @@ require("net").createServer().listen(Number(process.argv[1]), "127.0.0.1", () =>
         self.up()
         self.assertEqual(holder.wait(timeout=5), 0)
 
+    def late_look(self, number):
+        """The look at the ports of that number makes the file `end`, and answers what it saw longer after than the whole
+        wait is, which is a second here."""
+        self.text = self.text.replace("SECONDS + 5", "SECONDS + 1")
+        node = shutil.which("node")
+        self.program(self.tmp / "bin/node", f"""cd "{self.tmp}" && echo >>looks
+[ $(wc -l <looks) = {number} ] || exec {node} "$@"
+{node} "$@" >saw || exit 1
+touch end
+sleep 2.5
+cat saw
+""")
+
+    def test_a_program_of_this_tree_that_ends_during_a_late_look_is_not_taken_for_anothers(self):
+        """A loaded Mac took seconds for one look (issue 1640, specs/tla/StackPorts.tla)."""
+        self.late_look(2)
+        ends = f'setInterval(() => require("fs").existsSync("{self.tmp}/end") && process.exit(0), 20)'
+        holder = self.of_this_tree(ends)
+        self.up()
+        self.assertEqual(holder.wait(timeout=5), 0)
+        self.assertEqual((self.tmp / "saw").read_text(), f"{self.ports['4700']}/tcp\n")
+
+    def test_a_port_let_go_of_during_a_late_look_is_looked_at_again(self):
+        """A stand-in's too, which up.sh does not ask about."""
+        self.late_look(1)
+        code = """import os, socket, sys, time
+s = socket.create_server(("127.0.0.1", int(sys.argv[1])))
+print(flush=True)
+while not os.path.exists(sys.argv[2]): time.sleep(0.02)"""
+        program = [sys.executable, "-c", code, self.ports["4701"], self.tmp / "end"]
+        with subprocess.Popen(program, stdout=subprocess.PIPE) as holder:
+            self.addCleanup(holder.kill)
+            holder.stdout.readline()
+            self.up()
+        self.assertEqual((self.tmp / "saw").read_text(), f"{self.ports['4701']}/tcp\n")
+
     def test_a_program_of_this_tree_that_does_not_end_is_named_and_left_running(self):
         self.assertEqual(self.text.count("SECONDS + 30"), 1)
         self.text = self.text.replace("SECONDS + 30", "SECONDS + 2")

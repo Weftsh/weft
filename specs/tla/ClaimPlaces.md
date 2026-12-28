@@ -12,23 +12,31 @@ nothing yet one alone is in line, and the others wait at the door. A look that f
 looks again, but for one whose spot a newer claim took. A hold may run out at any moment, agents claim again, and the
 control plane may stop, which lets every claim past the share
 
+What else a server repeats (decision 1416) is in the same share, as `Reports`: they do what a claim does at most, and have
+a door of their own (`Places::for_another_kind`), so one new report is in line beside one new claim. A report also takes
+one of the loops' places (1288) where one is free, `Lent` of them. When that is so is the loops' to say, so nothing is fair
+to it: a report has a place in the end without
+
 ## What was checked
 
 **Yes**, every CI run that touches a spec: every state of `ClaimPlacesMC` (22,222 of them: the agents of two servers)
 and of `ClaimPlacesCopyMC` (31,086: an agent and a copy of it with the same server's key), each with one place and two
-changes, with liveness, and no fairness for a hold running out, an agent claiming or the control plane stopping. Four
-naive designs must break: keeping the place while something else is waited for, subscribing after the look, giving a
-free place to whichever claim, and getting in line for a place with the lock in hand
+changes, with liveness, and no fairness for a hold running out, an agent claiming or the control plane stopping. And of
+`ClaimPlacesReportMC` (2,537: a claim beside two servers' reports, with one place of the loops' and no change to hear of). Five naive designs must
+break: keeping the place while something else is waited for, subscribing after the look, giving a
+free place to whichever claim, getting in line for a place with the lock in hand, and letting reports past the doors
 
 ## What `ClaimPlaces` claims
 
 - `ShareKept`, `RunsInAPlace`, `OneHasTheLock`: until the control plane stops, no more claims ask the database than
-  there are places and one that has the lock.
+  there are places and one that has the lock, nor more reports beside them than the loops have places.
 - `WhoHasTheLockIsInNoLine`: whoever waits for the lock waits for one that asks the database, and not for everybody in
   line for a place as well. `ClaimPlacesMC.must-fail-lines.cfg` gets in line with the lock in hand, as the code first
   did.
 - `OnlyWhileItRuns`: no place is held while a claim waits for a lock, for GitHub or for a change.
-- `OneInLineIsNew`: what is begun waits behind one claim that is not, however many there are.
+- `OneInLineIsNew`: what is begun waits behind one claim that is not and one report, however many there are, and a new
+  claim behind one new report. `ClaimPlacesReportMC.must-fail-past.cfg` has reports get in line past any door: all that
+  servers send is then before the next claim, and before the one after it again.
 - `EachHasItsPlace`: each claim that asks for a place has one in the end. `ClaimPlacesMC.must-fail-holds.cfg` keeps the
   place from the first statement to the answer: the other claim then waits for as long as the first is held.
   `ClaimPlacesMC.must-fail-any.cfg` serves nobody in line: one that asks again and again keeps the other out for good.
