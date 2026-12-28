@@ -332,13 +332,42 @@ async fn waits_for_it_to_listen(world: &mut Weft, project: String) {
     comes_to(ANSWERED_WITHIN, "the list of who started", started, |pids| pids.ends_with('\n')).await;
 }
 
+/// Whether the app whose starts are `started` (`DEAF`) was started once and runs: an agent that gave up on it stopped
+/// it, and may have started another. Why not, with what the agent said of its ports: that another program listens there,
+/// or that the time to listen ran out.
+fn started_once_and_runs(started: &str) -> Result<(), String> {
+    let starts: Vec<(&str, &str)> = started.lines().filter_map(|line| line.split_once(' ')).collect();
+    let what = match starts.as_slice() {
+        [(pid, _)] => {
+            let asked = std::process::Command::new("kill").args(["-0", pid]).output().unwrap();
+            if asked.status.success() {
+                return Ok(());
+            }
+            "it was started once and ended".to_owned()
+        }
+        several => format!("it was started {} times", several.len()),
+    };
+    let on: Vec<String> = starts
+        .iter()
+        .map(|(pid, port)| {
+            format!("process {pid} on port {port}, of which the agent said {:?}", crate::said::of_port(port))
+        })
+        .collect();
+    Err(format!("{what}: {}", on.join("; ")))
+}
+
 #[then(regex = r"^(\S+)'s production is still waited for, and listens once it is let$")]
 async fn still_waited_for(world: &mut Weft, project: String) {
     let (deaf, app) = deaf(world, &project).await;
-    // The one that was started then: an agent that gave up on it stopped it, and may have started another.
     let started = std::fs::read_to_string(&deaf).unwrap();
-    let runs = std::process::Command::new("kill").args(["-0", started.trim()]).status().unwrap().success();
-    assert!(runs && !listens(world, &app), "{project} was not waited for any more: {started:?}");
+    if let Err(why) = started_once_and_runs(&started) {
+        panic!("{project} was not waited for any more: {why}");
+    }
+    assert!(!listens(world, &app), "the router is told of {project}, which does not listen: {started:?}");
     std::fs::remove_file(deaf).unwrap();
     comes_to(ANSWERED_WITHIN, &app, async || listens(world, &app), |listens| *listens).await;
 }
+
+#[cfg(test)]
+#[path = "networks_tests.rs"]
+mod tests;

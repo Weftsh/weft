@@ -34,6 +34,8 @@ mod only;
 #[cfg(test)]
 mod part;
 #[cfg(test)]
+mod said;
+#[cfg(test)]
 mod scripted;
 #[cfg(test)]
 mod snapshots;
@@ -76,8 +78,8 @@ mod run {
         let asked = share.clone();
         let failed = Failed::default();
         let folders = crate::left::AgentFolders::cleared(&std::env::temp_dir());
-        // Scenarios run side by side, and one of them reads what the control plane logs.
-        weft_testkit::heard_on_every_thread();
+        // Scenarios run side by side: one of them reads what the control plane logs, and one what its agent warned of.
+        crate::said::heard();
         let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
         let summary = runtime.block_on(
             Weft::cucumber()
