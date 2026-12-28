@@ -52,7 +52,7 @@ impl WebhookUrl {
             return Err(WebhookUrlError::Refused(said(text)));
         }
         if url.port == Some(0) {
-            return Err(WebhookUrlError::Port(said(text)));
+            return Err(port_refused(text));
         }
         let sendable = |part: &str, but: char| {
             part.len() <= LONGEST && !part.contains(but) && !part.chars().any(never_in_a_request)
@@ -84,7 +84,7 @@ impl WebhookUrl {
         if !named || (host.parse::<IpAddr>().is_err() && !host_ok(&host)) {
             return Err(refused());
         }
-        let port = port.map(str::parse).transpose().map_err(|_| WebhookUrlError::Port(said(text)))?;
+        let port = port.map(str::parse).transpose().map_err(|_| port_refused(text))?;
         let (path, query) = match tail.split_once('?') {
             Some((path, query)) => (path, Some(query.to_owned())),
             None => (tail, None),
@@ -122,11 +122,19 @@ fn unseen(c: char) -> bool {
     c.is_whitespace() || c.is_control()
 }
 
-/// Whether one stands in the scheme, the host or the port. Before an `@` it is a password's, which is refused as that.
+/// Whether one stands in the scheme, the host or the port. With an `@` anywhere it may be a password's, as in
+/// `port_refused`.
 fn unseen_before_the_path(text: &str) -> bool {
     let (scheme, rest) = text.split_once("://").unwrap_or(("", text));
     let authority = rest.split(['/', '?', '#']).next().unwrap_or(rest);
-    !authority.contains('@') && scheme.chars().chain(authority.chars()).any(unseen)
+    !text.contains('@') && scheme.chars().chain(authority.chars()).any(unseen)
+}
+
+/// The refusal of a port, which speaks of one only where nothing can be a password: one that holds a `/`, `?` or `#` is
+/// split there, and its first part stands where a port does.
+fn port_refused(text: &str) -> WebhookUrlError {
+    let why = if text.contains('@') { WebhookUrlError::Refused } else { WebhookUrlError::Port };
+    why(said(text))
 }
 
 /// The name that is always the machine itself, and every name under it (RFC 6761). `host` is in lower case.
@@ -216,6 +224,7 @@ mod tests {
         const LOCAL: &str = "and not a private or local address";
         const PORT: &str = "its port is a number from 1 to 65535, or left out for 443";
         const UNSEEN: &str = "holds a space or a character that cannot be seen: take it out";
+        const PASSWORD: &str = "use https://host/path with no username or password";
         for (text, why) in [
             ("https://localhost/hook", LOCAL),
             ("https://LOCALHOST:8443/hook", LOCAL),
@@ -225,6 +234,8 @@ mod tests {
             ("https://[2606:4700:4700::1111]:0/hook", PORT),
             ("https://hooks.example.com:99999/hook", PORT),
             ("https://[2606:4700:4700::1111]:99999/hook", PORT),
+            ("https://shop:pa/ss@hooks.example.com/x", PASSWORD),
+            ("https://shop:0/x@hooks.example.com/x", PASSWORD),
             ("https://hooks example.com/hook", UNSEEN),
             (" https://hooks.example.com/hook", UNSEEN),
             ("\u{a0}https://hooks.example.com/hook", UNSEEN),
@@ -303,10 +314,21 @@ mod tests {
         for rest in
             ["localhost/x", "hooks.example.com:0/x", "hooks.example.com:99999/x", "hooks example.com/x"]
         {
-            for secret in ["hunter2", "hun ter2", "hun/ter2", "hun/t\u{a0}er2", "0/hunter2"] {
+            for secret in [
+                "hunter2",
+                "hun ter2",
+                "hun/ter2",
+                "hun?ter2",
+                "hun#ter2",
+                "hun/t\u{a0}er2",
+                "hun t/er2",
+                "0/hunter2",
+            ] {
                 let refused =
                     WebhookUrl::parse(&format!("https://shop:{secret}@{rest}")).unwrap_err().to_string();
                 assert!(!["shop", "hun", "er2"].iter().any(|part| refused.contains(part)), "{refused}");
+                assert!(refused.contains(&format!("`...@{rest}`")), "{refused}");
+                assert!(refused.contains("with no username or password"), "{secret:?} at {rest}: {refused}");
             }
         }
         let long =
