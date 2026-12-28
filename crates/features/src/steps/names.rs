@@ -3,7 +3,8 @@
 use std::net::IpAddr;
 use std::time::Duration;
 
-use cucumber::{given, then};
+use cucumber::{given, then, when};
+use weft_adapter_fakes::MemoryDns;
 use weft_adapter_nameserver::{Answered, Authority, NameServer, ask};
 use weft_control_plane::loops::Loops;
 
@@ -89,4 +90,44 @@ async fn does_not_exist(world: &mut Weft, name: String) {
 #[then(expr = "a question about {string} is refused")]
 async fn is_refused(world: &mut Weft, name: String) {
     comes_to_say(world, &name, &Answered::Refused).await;
+}
+
+/// In place of the control plane's own name server, whose loop never has a name refused. That the control plane publishes
+/// names at all it goes on knowing from that loop.
+#[given("a DNS provider publishes Weft's names in place of the control plane")]
+fn a_provider_publishes(world: &mut Weft) {
+    assert!(world.dns.take().is_some(), "no names loop ran");
+    world.dns_provider = Some(Box::default());
+}
+
+fn provider(world: &Weft) -> &MemoryDns {
+    world.dns_provider.as_deref().expect("no DNS provider publishes Weft's names")
+}
+
+/// One pass of Weft's names, as its loop makes one every half minute.
+#[given("Weft publishes its names at the DNS provider")]
+#[when("Weft publishes its names at the DNS provider")]
+async fn publishes_at_the_provider(world: &mut Weft) {
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    weft_control_plane::names::publish_once(state, provider(world), false).await.unwrap();
+}
+
+#[when(expr = "the DNS provider refuses every change of {word}")]
+async fn the_provider_refuses(world: &mut Weft, name: String) {
+    let name = super::hosts::scoped_host(world, &name).await;
+    assert!(!provider(world).addresses(&name).is_empty(), "{name} is not published");
+    provider(world).refuse(&name);
+}
+
+#[when(expr = "the DNS provider takes changes of {word} again")]
+async fn the_provider_accepts(world: &mut Weft, name: String) {
+    let name = super::hosts::scoped_host(world, &name).await;
+    provider(world).accept(&name);
+}
+
+#[then("`weft activity` says nothing of an address that is not given back")]
+async fn activity_says_nothing_of_it(world: &mut Weft) {
+    let outcome = super::projects::weft(world, "weft activity", crate::world::TOKEN).await;
+    assert_eq!(outcome.code, 0, "{outcome:?}");
+    assert!(!outcome.stdout.contains("not given back"), "{}", outcome.stdout);
 }

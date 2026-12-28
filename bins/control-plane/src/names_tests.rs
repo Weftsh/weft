@@ -7,8 +7,8 @@ use axum::http::{Method, StatusCode};
 use serde_json::json;
 use tokio::sync::watch;
 use weft_adapter_fakes::MemoryDns;
-use weft_domain::{ProjectId, ServerId, TeamId};
-use weft_ports::DnsListing;
+use weft_domain::{Activity, ProjectId, ServerId, TeamId};
+use weft_ports::{ActivityStore, AlertStore, DnsListing, EdgeStore, EdgeWritten};
 use weft_testkit::{heard_on_every_thread, traced_through};
 
 use super::*;
@@ -23,6 +23,8 @@ struct Provider {
     listings: watch::Sender<u32>,
     /// What every listing is refused with, for the rate.
     limited: Mutex<Option<Duration>>,
+    /// What every change of a name is refused with.
+    refusal: Mutex<Option<&'static str>>,
 }
 
 #[derive(Clone, Default)]
@@ -40,6 +42,9 @@ impl Dns for Shared {
     }
 
     async fn publish(&self, name: &str, at: &BTreeSet<std::net::IpAddr>) -> Result<(), DnsError> {
+        if let Some(said) = *self.0.refusal.lock().unwrap() {
+            return Err(DnsError::Refused(said.to_owned()));
+        }
         self.0.dns.publish(name, at).await
     }
 
@@ -167,6 +172,110 @@ async fn asks_nothing_of_a_provider_that_said_to_wait_until_the_wait_is_over() {
     challenge(&state).await;
     assert!(provider.listed_within(2, LONG).await, "what changed meanwhile is published once it is");
     assert!(started.elapsed() >= wait, "{:?}", started.elapsed());
+}
+
+/// What the made-up provider answers, about the operator's own token there.
+const ANSWER: &str = "token op-4711 may not edit the zone weft.test";
+
+/// shop's two names at its team's edge address, whose edge mode was then turned off, at a provider that takes no change
+/// any more; its alerts are mailed. The clock is set to `minutes` after that.
+async fn an_address_kept(minutes: u64) -> (AppState<InMemory>, Shared, ProjectId) {
+    let (mut state, provider) = (state(), Shared::default());
+    let off = state.clock.now();
+    state.clock = Arc::new(weft_adapter_fakes::ManualClock::at(off.as_millis() + minutes * 60_000));
+    let shop = shop_goes_live(&state).await;
+    rest::at(&state, "95.217.0.1").await;
+    let to = weft_domain::EmailAddress::parse("ops@example.com").unwrap();
+    state.activity.add_address(&TeamId::first(), &to, "digest", off, off).await.unwrap();
+    assert!(state.activity.confirm("digest", off).await.unwrap().is_some());
+    let edge = weft_domain::EdgeRecord {
+        team: TeamId::first(),
+        cloud: weft_domain::CloudKind::Hetzner,
+        address_id: "ip-1".into(),
+        address: "95.217.0.50".parse().unwrap(),
+        region: None,
+        holder: Some(ServerId::parse("srv_1").unwrap()),
+        standby: None,
+        routes: Default::default(),
+        revision: 0,
+        since: off,
+        ending: None,
+        names_left: None,
+        read_at: None,
+    };
+    let EdgeWritten::Done(edge) = state.servers.start_edge(&edge).await.unwrap() else { panic!("no edge") };
+    publish_once(&state, &provider, false).await.unwrap();
+    let ended = state.servers.end_edge(&edge.team, edge.revision, off).await.unwrap();
+    assert!(matches!(ended, EdgeWritten::Done(_)), "{ended:?}");
+    *provider.0.refusal.lock().unwrap() = Some(ANSWER);
+    (state, provider, shop)
+}
+
+/// What `state`'s team was told of its edge: in its activity log, and by mail.
+async fn told(state: &AppState<InMemory>) -> [Vec<Activity>; 2] {
+    let log = state.activity.recent_by(&TeamId::first(), weft_application::EDGE, 100).await.unwrap();
+    let mails = state.activity.claim_alerts(state.clock.now(), Duration::ZERO, 100).await.unwrap();
+    [log, mails.into_iter().map(|alert| alert.entry).collect()]
+}
+
+/// The mark is the store's (`specs/tla/StepTold.tla`), so it is the same whichever of them looks first.
+#[tokio::test]
+async fn of_two_control_planes_that_keep_an_address_one_tells_its_team_once_and_nothing_the_provider_said() {
+    for first in [0, 1] {
+        let (state, provider, _) = an_address_kept(10).await;
+        let planes = [state.clone(), state.clone()];
+        for plane in [first, 1 - first, first] {
+            let pass = publish_once(&planes[plane], &provider, false).await.unwrap();
+            assert_eq!(pass.refused.len(), 2, "{pass:?}");
+        }
+        let [log, mails] = told(&state).await;
+        let [entry] = &log[..] else { panic!("one entry: {log:?}") };
+        assert_eq!(mails, log);
+        assert_eq!(entry.what, "95.217.0.50 is not given back yet: 2 of Weft's names still lead there");
+        let text = format!("{} {}", entry.what, entry.why);
+        for kept_back in ["op-4711", "token", "weft.test", "preview.test", "shop"] {
+            assert!(!text.contains(kept_back), "{kept_back:?} in {text:?}");
+        }
+    }
+    let (state, provider, _) = an_address_kept(9).await;
+    publish_once(&state, &provider, false).await.unwrap();
+    assert_eq!(told(&state).await, [vec![], vec![]], "not yet");
+}
+
+/// Whoever runs the control plane mends such a row, and has its line in the log.
+#[tokio::test]
+async fn an_address_kept_for_a_row_that_does_not_read_back_tells_its_team_nothing() {
+    let (state, provider, shop) = an_address_kept(10).await;
+    state.deployments.unread_alias(&shop, true);
+    *provider.0.refusal.lock().unwrap() = None;
+    let pass = publish_once(&state, &provider, false).await.unwrap();
+    assert!(!pass.held.is_empty(), "{pass:?}");
+    let edge = state.servers.edge(&TeamId::first()).await.unwrap().unwrap();
+    assert_eq!(edge.names_left, None, "the address is kept");
+    assert_eq!(told(&state).await, [vec![], vec![]]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_telling_that_fails_is_logged_and_the_names_loop_goes_on_and_tells_later() {
+    heard_on_every_thread();
+    let (state, provider, _) = an_address_kept(10).await;
+    state.activity.refuse_for(&TeamId::first());
+    let loops = run(state.clone(), provider.clone(), false, Duration::ZERO);
+    let mended = async {
+        tokio::time::sleep(EVERY * 2).await;
+        assert_eq!(told(&state).await, [vec![], vec![]]);
+        state.activity.refuse_for(&TeamId::parse("team_other").unwrap());
+        tokio::time::sleep(EVERY * 2).await;
+    };
+    let both = async {
+        tokio::select! { () = loops => panic!("the loop ended"), () = mended => {} }
+    };
+    let ((), lines) = traced_through(both).await;
+    let failed = lines.iter().find(|line| line.level == "ERROR").expect("the failure is logged");
+    assert_eq!(failed.message(), "a team is not told that its edge's address is kept");
+    assert_eq!(failed.fields["team"], TeamId::first().to_string());
+    let [log, mails] = told(&state).await;
+    assert_eq!((log.len(), mails.len()), (1, 1));
 }
 
 fn limited(wait: Option<u64>) -> Result<Pass, NamesError> {

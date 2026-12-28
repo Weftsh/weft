@@ -277,7 +277,9 @@ a PROXY header naming the visitor, so that app's firewall and access log see who
 servers (above) is passed to each server serving it in turn, connection by connection, and an edge server that runs it
 answers its own turns. `weft edge` says who
 holds it; `weft edge disable` points every name back at its own server and gives the address back two minutes
-after the last of Weft's names has left it. Until then your cloud bills it, and the account cannot be disconnected. The provider then gives that address to another customer, so
+after the last of Weft's names has left it. Until then your cloud bills it, and the account cannot be disconnected. If a name still leads there ten minutes after
+you turned edge mode off, as the DNS provider has not taken Weft's change of it, the team reads why once, in its activity log
+and by mail. The provider then gives that address to another customer, so
 `weft edge disable` lists each custom domain whose A record may be it, with the record to make instead. The Servers page in the dashboard does the same.
 
 ## Deploying
