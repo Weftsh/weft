@@ -237,7 +237,9 @@ pub(super) const TOLD: &str = "told.txt";
 /// The file an app writes the key it was given to check that header with (`WEFT_IDENTITY_KEY`), as it starts.
 pub(super) const KEY: &str = "key.json";
 
-/// While this file is in its build, an app that starts does not listen, and writes its process id there, one a line.
+/// While this file is in its build, an app that starts holds its port and does not listen, and writes its process id and
+/// that port there (`4711 23193`), one start a line. Were the port free, another scenario's app could listen on it, and
+/// the agent would start this one again on another (`specs/tla/AppPorts.tla`).
 pub(super) const DEAF: &str = "deaf";
 
 /// An app on `$PORT` that answers every GET with which of `name`'s deployments it is and who called it, read from the
@@ -278,13 +280,24 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-if os.path.exists("{DEAF}"):
-    with open("{DEAF}", "a") as deaf:
-        deaf.write(str(os.getpid()) + "\n")
+deaf = os.path.exists("{DEAF}")
+at = ("127.0.0.1", int(os.environ["PORT"]))
+server = http.server.ThreadingHTTPServer(at, Handler, bind_and_activate=False)
+# Kept from listening it holds its port all the same: without SO_REUSEADDR nobody is let in beside it.
+server.allow_reuse_address = not deaf
+server.server_bind()
+if deaf:
+    with open("{DEAF}", "a") as starts:
+        starts.write(str(os.getpid()) + " " + os.environ["PORT"] + "\n")
 while os.path.exists("{DEAF}"):
     time.sleep(0.02)
-http.server.ThreadingHTTPServer(("127.0.0.1", int(os.environ["PORT"])), Handler).serve_forever()
+server.server_activate()
+server.serve_forever()
 "#
     );
     vec![("Procfile".to_owned(), "web: python3 server.py\n".to_owned()), ("server.py".to_owned(), server)]
 }
+
+#[cfg(test)]
+#[path = "networked_tests.rs"]
+mod tests;
