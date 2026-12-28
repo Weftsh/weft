@@ -25,7 +25,7 @@ utils:
       - has: { field: field, regex: ^get$ }
   # An answer on no page, or a path with no query that ends in what is asked for and one placeholder, its id.
   one-thing:
-    nthChild: { position: 1, reverse: true }
+    nthChild: { position: 1, reverse: true, ofRule: { not: { any: [{ kind: line_comment }, { kind: block_comment }] } } }
     any:
       - kind: string_literal
         regex: ^"/user"$
@@ -44,7 +44,7 @@ utils:
                 - has: { field: arguments, has: { matches: by-its-id } }
   by-its-id:
     kind: string_literal
-    nthChild: 1
+    nthChild: { position: 1, ofRule: { not: { any: [{ kind: line_comment }, { kind: block_comment }] } } }
     regex: '^"/([^?]*/)?[\w-]+/\{\w*\}"$'
 rule:
   any:
@@ -66,7 +66,11 @@ rule:
         # The page `every_page` asks its closure for.
         - not:
             all:
-              - has: { field: arguments, has: { nthChild: { position: 1, reverse: true }, pattern: $PAGE } }
+              - has:
+                  field: arguments
+                  has:
+                    nthChild: { position: 1, reverse: true, ofRule: { not: { any: [{ kind: line_comment }, { kind: block_comment }] } } }
+                    pattern: $PAGE
               - inside:
                   kind: closure_expression
                   has: { field: parameters, has: { pattern: $PAGE } }

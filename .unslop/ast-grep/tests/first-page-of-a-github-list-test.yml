@@ -27,6 +27,18 @@ valid:
   # What is written is no list.
   - |
     fn edit(&self, path: &str, body: &str) -> Result<u16, PullRequestError> { self.send("PATCH", &path, body) }
+  # A comment is no argument, wherever it stands (#1737).
+  - |
+    fn comment(&self, id: u64) -> Result<Comment, PullRequestError> {
+        self.get(&format!(
+            // by its id
+            "/repos/x/comments/{id}"
+        ))
+    }
+  - |
+    fn user(&self) -> Result<User, GitHubError> { self.get("/user" /* on no page */) }
+  - |
+    fn list<T: DeserializeOwned>(&self, path: &str) -> Result<Vec<T>, PullRequestError> { crate::pages::every_page(path, |page| self.get(page /* as asked */), PullRequestError::Unavailable) }
 invalid:
   # A person's organisations, as they were read: the first hundred.
   - |
@@ -63,3 +75,6 @@ invalid:
     fn orgs(&self, token: &str) -> Result<Vec<Org>, GitHubError> { Self::get(self, token, "/user/orgs") }
   - |
     fn orgs(github: &GitHubOAuth, token: &str) -> Result<Vec<Org>, GitHubError> { github.get(token, "/user/orgs") }
+  # A comment lets no list through (#1737).
+  - |
+    fn orgs(&self) -> Result<Vec<Org>, GitHubError> { self.get("/user/orgs" /* on no page */) }

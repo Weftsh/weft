@@ -122,3 +122,17 @@ invalid:
         await new Promise((done) => setTimeout(done, 20));
       });
     }
+  # A comment is no argument, wherever it stands (#1737).
+  - |
+    await new Promise((r) => setTimeout(r, /* settle */ 50));
+  - |
+    await new Promise((r) =>
+      setTimeout(
+        r,
+        // settle
+        50,
+      ),
+    );
+  - |
+    import { setTimeout as sleep } from "node:timers/promises";
+    await sleep(/* settle */ 50);

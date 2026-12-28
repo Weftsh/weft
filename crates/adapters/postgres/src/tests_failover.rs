@@ -287,3 +287,6 @@ fn a_move_that_reads_and_has_no_word_still_refuses_the_failover() {
         }
     });
 }
+
+#[path = "tests_failover_unread.rs"]
+mod unread;

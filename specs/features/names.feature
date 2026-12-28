@@ -18,6 +18,16 @@ Feature: Every app's name resolves to the server that runs it
     Then "shop.weft.test" resolves to 95.217.0.10
     And "main--shop.preview.test" resolves to 95.217.0.10
 
+  Scenario: An app whose production cannot be read keeps its name, and holds up no other team's
+    Given another team's app blog is live on its server at 95.217.0.20
+    And "blog.weft.test" resolves to 95.217.0.20
+    And what its production serves can no longer be read
+    When I run `weft deploy shop`
+    And the server takes its next job
+    Then "shop.weft.test" resolves to 95.217.0.10
+    And "main--shop.preview.test" resolves to 95.217.0.10
+    And "blog.weft.test" resolves to 95.217.0.20
+
   Scenario: A name nothing runs at does not exist
     Then "shop.weft.test" does not exist
     And "nothing.weft.test" does not exist

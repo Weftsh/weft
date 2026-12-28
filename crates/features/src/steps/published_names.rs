@@ -1,5 +1,5 @@
 //! `https.feature`: a name Weft has published itself, on a server whose own resolver does not know it yet (decision
-//! 0210).
+//! 0210). `names.feature`: one whose app's production cannot be read.
 
 use std::future::Future;
 use std::net::IpAddr;
@@ -7,6 +7,9 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use cucumber::{given, when};
+use weft_domain::{AgentReport, ProductionAlias, ProjectId, RevisionStatus, ServerId};
+use weft_ports::{Clock, DeploymentStore, ProjectStore, ServerStore};
+use weft_testkit::deployment_store::revision;
 
 use super::comes_to::comes_to;
 use super::https::ANSWERED_WITHIN;
@@ -35,6 +38,30 @@ async fn a_server_whose_resolver_finds_nothing(world: &mut Weft, address: String
     world.finds_no_name = true;
     world.authority = Some(Arc::clone(&authority));
     super::builds::connect_a_server(world, Some(authority)).await;
+}
+
+/// An app of a team that nobody of the scenario is in, live on a server of its own at `address`.
+#[given(expr = "another team's app {word} is live on its server at {word}")]
+async fn another_teams_app_is_live(world: &mut Weft, name: String, address: String) {
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    let app = weft_testkit::project_store::project("prj_theirs", "team_theirs", &name);
+    let build = revision("rev_theirs", app.id.as_str(), RevisionStatus::Ready, 1);
+    let mut alias = ProductionAlias::default();
+    alias.promote(&build.id, RevisionStatus::Ready, 0).unwrap();
+    let report = AgentReport { address: Some(address.parse().unwrap()), ..AgentReport::new("0.1.0", None) };
+    let server = ServerId::parse("srv_theirs").unwrap();
+    assert!(state.servers.seen(&server, &app.team, &report, state.clock.now()).await.unwrap());
+    state.projects.create(app.clone()).await.unwrap();
+    state.deployments.add_revision(build).await.unwrap();
+    state.deployments.save_alias(&app.id, &alias, 0).await.unwrap();
+    state.changes.announce(Some(&app.team)).await;
+}
+
+/// As a row that a newer release wrote is to this one.
+#[given("what its production serves can no longer be read")]
+fn its_production_is_unread(world: &mut Weft) {
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    state.deployments.unread_alias(&ProjectId::parse("prj_theirs").unwrap(), true);
 }
 
 /// The names loop publishes on its own and tells the servers, so the server calls in until its table says so.

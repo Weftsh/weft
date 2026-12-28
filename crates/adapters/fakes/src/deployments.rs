@@ -6,7 +6,7 @@ use weft_domain::{
     ProductionAlias, ProjectId, Removed, Revision, RevisionId, RevisionStatus, Running, SmokeTest, Timestamp,
     WaitingRemoval, without_nul,
 };
-use weft_ports::{DeploymentStore, DeploymentStoreError, Named};
+use weft_ports::{DeploymentStore, DeploymentStoreError, Named, Routed};
 
 use crate::lock;
 
@@ -70,6 +70,8 @@ impl Data {
 enum Meanwhile {
     Removed(ProjectId, String),
     Deployed(Box<Revision>),
+    /// The database goes away (`fail_reads`).
+    Gone,
 }
 
 /// Revisions and aliases in memory. The alias compare-and-set happens under one lock, as a transaction would.
@@ -147,6 +149,11 @@ impl MemoryDeployments {
         *lock(&self.3) = Some((nth, Meanwhile::Deployed(Box::new(revision))));
     }
 
+    /// Nothing answers any more right after the `nth` such read from now.
+    pub fn fail_reads_after(&self, nth: u32) {
+        *lock(&self.3) = Some((nth, Meanwhile::Gone));
+    }
+
     fn answered(&self) {
         let mut waits = lock(&self.3);
         let Some((left, meanwhile)) = waits.take() else { return };
@@ -160,6 +167,7 @@ impl MemoryDeployments {
                 lock(&self.0).revisions.entry(new.project.clone()).or_default().push(*new);
                 return;
             }
+            Meanwhile::Gone => return self.fail_reads(true),
         };
         let removed = Removed { at: Timestamp::from_millis(0), by: "ana".to_owned() };
         // All there are, so there is no newest one that could be unknown.
@@ -287,6 +295,22 @@ impl DeploymentStore for MemoryDeployments {
         let alias = lock(&self.0).aliases.get(project).cloned().unwrap_or_default();
         self.answered();
         Ok(alias)
+    }
+
+    /// As Postgres reads the list: a production whose alias does not read back seems to serve nothing.
+    async fn routed(&self, projects: &[ProjectId]) -> Result<Vec<Routed>, DeploymentStoreError> {
+        let mut all = Vec::with_capacity(projects.len());
+        for project in projects {
+            self.reads("aliases", |_| false)?;
+            let mut branches = BTreeSet::new();
+            let ready = self.revisions(project).await?.into_iter();
+            let ready = ready.filter(|r| r.answers_for_its_branch() && branches.insert(r.branch.clone()));
+            let ready = ready.collect();
+            let unread = lock(&self.0).unreadable.1.contains(project);
+            let production = if unread { None } else { self.alias(project).await?.current().cloned() };
+            all.push(Routed { project: project.clone(), production, ready });
+        }
+        Ok(all)
     }
 
     async fn save_alias(

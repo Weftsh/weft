@@ -33,6 +33,7 @@ mod domains;
 mod door;
 mod edges;
 mod env;
+mod failover_unread;
 mod figures;
 mod firewall;
 mod gathered;

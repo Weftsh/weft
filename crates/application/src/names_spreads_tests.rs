@@ -7,7 +7,7 @@ use weft_ports::SpreadStore;
 use super::*;
 
 /// shop's production spread to `server`, then taken on by each of `events`.
-fn spread(world: &World, shop: &ProjectId, server: &str, events: &[SpreadEvent]) {
+pub(super) fn spread(world: &World, shop: &ProjectId, server: &str, events: &[SpreadEvent]) {
     let server = ServerId::parse(server).unwrap();
     let made = Spread {
         team: TeamId::parse("team_a").unwrap(),

@@ -13,8 +13,22 @@ files:
   - crates/application/src/**/*.rs
 ignores:
   - "**/*_tests.rs"
+utils:
+  # What was asked, its failure with it: awaited, or turned into another after that, through any number of steps. Not by
+  # a name it was bound to first: `settled` in `bins/control-plane/src/names.rs` takes a failure for "no" to ask again.
+  asked:
+    any:
+      - kind: await_expression
+      - kind: call_expression
+        has:
+          field: function
+          kind: field_expression
+          all:
+            - has: { field: field, regex: '^(map_err|inspect|inspect_err|and_then|or_else)$' }
+            - has: { field: value, matches: asked }
 rule:
   any:
-    - pattern: $READ.await.is_ok_and($$$)
-    - pattern: $READ.await.map_or(false, $$$)
-    - pattern: $READ.await.unwrap_or(false)
+    - pattern: $READ.is_ok_and($$$)
+    - pattern: $READ.map_or(false, $$$)
+    - pattern: $READ.unwrap_or(false)
+  has: { field: function, has: { field: value, matches: asked } }

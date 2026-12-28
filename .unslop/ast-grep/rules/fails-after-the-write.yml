@@ -6,6 +6,10 @@ note: |
   The write is done, so a 5xx here says that it was not, and whoever sent it does it again. Read what the answer needs
   before the write, or answer without what cannot be read (decision 0031, bins/control-plane/src/writing.rs).
 
+  The write's own failure is told where the write is made: `match writing(..).await { .. }`, `let Ok(..) = .. else`,
+  `if let Err(..) = ..`. Bound with `let` first and matched after, or asked with `.is_err()`, it is refused as if it came
+  after the write.
+
   It goes by how the code is written, so it does not see a `?` inside a macro's `(..)`, a `match` or an `if` that was
   bound with `let` first and is then the answer, nor a failure given to a function that hands it on.
 files:
@@ -71,7 +75,7 @@ utils:
       - inside:
           kind: expression_statement
           not: { regex: ';$' }
-          nthChild: { position: 1, reverse: true, ofRule: { not: { kind: line_comment } } }
+          nthChild: { position: 1, reverse: true, ofRule: { not: { any: [{ kind: line_comment }, { kind: block_comment }] } } }
           inside: { kind: block, matches: answer }
       - inside:
           kind: match_arm
@@ -91,7 +95,20 @@ utils:
     any:
       - kind: await_expression
       - matches: hands-on
-        has: { field: function, has: { stopBy: end, kind: await_expression } }
+        has: { field: function, has: { stopBy: end, any: [{ kind: await_expression }, { matches: asked-by-name }] } }
+  # The name of something awaited, on its way to another name.
+  asked-by-name:
+    kind: identifier
+    pattern: $ASKED
+    inside:
+      stopBy: { matches: fails-alone }
+      follows:
+        stopBy: end
+        kind: let_declaration
+        all:
+          - has: { field: pattern, pattern: $ASKED }
+          - has: { field: value, kind: await_expression }
+        not: { has: { stopBy: end, pattern: writing($$$WRITE) } }
   # The same by the name it was bound to first.
   after-its-let:
     follows:

@@ -52,11 +52,12 @@ fn servers_added_at_once_never_pass_what_a_team_holds_without_a_plan() {
             price: None,
             size: None,
         };
-        CloudStore::connect(&stores, account).await.unwrap();
+        CloudStore::connect(&stores, account.clone()).await.unwrap();
         let cap = Some(ServerCap { most: 2, why: NeedsPlan::ThirdServer });
         let tasks: Vec<_> = (0..24)
             .map(|n| {
                 let (stores, team, at) = (stores.clone(), team.clone(), Timestamp::from_millis(6));
+                let account = account.clone();
                 let id = ServerId::parse(&format!("srv_{n}")).unwrap();
                 tokio::spawn(async move {
                     if n % 2 == 0 {
@@ -65,7 +66,7 @@ fn servers_added_at_once_never_pass_what_a_team_holds_without_a_plan() {
                         let (size, price) = (None, None);
                         let server =
                             CloudServer { id, team, kind, machine, region, created_at: at, size, price };
-                        return stores.reserve(server, cap).await.unwrap() == Reserved::Kept;
+                        return stores.reserve(&account, server, cap).await.unwrap() == Reserved::Kept;
                     }
                     let target = SshTarget::parse("203.0.113.9", None, None).unwrap();
                     let (key, host_key, keep_key, key_mark) = (None, None, true, 0);

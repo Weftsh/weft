@@ -75,7 +75,8 @@ struct Words {
 
 impl ShortWhereItRuns {
     /// What a deploy of it says now that `decided` is what becomes of the app, whose project is `down` where it is taken
-    /// down, and a server that Weft would add for it has what `new` says, where that is known.
+    /// down, and a server that Weft would add for it has what `new` says, where that is known. How large that one is says
+    /// nothing where a server they have holds the app once its agent is updated.
     pub fn said(
         &self,
         decided: &MemoryMove,
@@ -86,7 +87,7 @@ impl ShortWhereItRuns {
         match decided {
             MemoryMove::To { server, .. } => format!("{}: {they} move{s} to {server} first", self.short()),
             MemoryMove::Stays { why, memory_mb } => new
-                .filter(|_| why.for_want_of_a_server())
+                .filter(|_| why.for_want_of_a_server() && !matches!(why, Stays::OlderAgents(_)))
                 .and_then(|new| new.too_little_for(&self.app, self.environment, *memory_mb))
                 .unwrap_or_else(|| self.stays(why, down)),
         }

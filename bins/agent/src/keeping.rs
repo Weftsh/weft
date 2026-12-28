@@ -53,11 +53,18 @@ fn note(data_dir: &Path, project: &str, revision: &str) -> PathBuf {
 }
 
 /// Notes the build of `project`'s `revision` as waiting to be kept.
-/// The note holds what its pack says it was built from.
+/// The note holds what its pack says it was built from. It is made in `data_dir` as it is there: a folder taken away is
+/// not made again to hold it.
 fn wait(data_dir: &Path, project: &str, revision: &str, made: &Made) -> std::io::Result<()> {
     let note = note(data_dir, project, revision);
     let waiting = serde_json::to_vec(made).map_err(std::io::Error::other)?;
-    note.parent().map_or(Ok(()), std::fs::create_dir_all)?;
+    let keeping = data_dir.join("keeping");
+    for dir in [&keeping, &keeping.join(project)] {
+        match std::fs::create_dir(dir) {
+            Err(error) if error.kind() != std::io::ErrorKind::AlreadyExists => return Err(error),
+            _ => {}
+        }
+    }
     std::fs::write(&note, waiting)
 }
 
@@ -97,7 +104,7 @@ pub(crate) fn seal_anew(bucket: &TeamBucket, data_dir: &Path, project: &str, rev
 
 /// Packs the build of `project`'s `revision` made here, by `job` where it is named, and sends it to `bucket`, or to no
 /// bucket where the control plane could not say which: `Err` holds why. A build not sent is noted as waiting, for
-/// `again`; one sent is not, nor one the control plane says is not this server's to keep.
+/// `again`; one sent is not, nor one the control plane says is not this server's to keep, nor one deleted meanwhile.
 pub(crate) fn keep(
     bucket: Result<&TeamBucket, String>,
     data_dir: &Path,
@@ -125,6 +132,9 @@ pub(crate) fn keep(
         Err(Unkept::Refused(reason) | Unkept::Unfit(reason)) => {
             let _ = std::fs::remove_file(note(data_dir, project, revision));
             Err(reason)
+        }
+        Err(Unkept::Away(reason)) if !builds.join(revision).is_dir() => {
+            Err(format!("{reason}; it is no longer on this server, so it is not sent again"))
         }
         Err(Unkept::Away(reason)) => match wait(data_dir, project, revision, made) {
             Ok(()) => Err(format!("{reason}; it is sent again each minute until the bucket takes it")),
@@ -196,7 +206,7 @@ impl Agent {
             Err(_) => return,
         };
         let (one, notes) = (Arc::clone(&self.keeping.one), self.apps.notes());
-        std::thread::spawn(move || {
+        self.beside.start(move || {
             let _one_at_a_time = match one.try_lock() {
                 Ok(held) => held,
                 Err(TryLockError::Poisoned(held)) => held.into_inner(),
