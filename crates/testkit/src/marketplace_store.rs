@@ -23,6 +23,8 @@ pub fn service(team_id: &str, service_name: &str, id: &str) -> MarketplaceServic
         template: TemplateId::parse("neon").unwrap(),
         status: ServiceStatus::Provisioning,
         server: None,
+        image: None,
+        memory_mb: None,
         port: None,
         work: None,
         sealed_password: vec![9, 9, 9],

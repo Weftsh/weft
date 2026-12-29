@@ -113,16 +113,21 @@ async fn sign_in(world: &mut Weft, login: String, browser: Browser) {
     answers(world, login, browser, REDIRECT).await;
 }
 
-/// The same for Claude, registered at `redirect`, which then exchanges its code.
-pub(super) async fn sign_in_at(world: &mut Weft, login: String, browser: Browser, redirect: &'static str) {
-    registers(world, "Claude", redirect).await;
+/// The same for a product on the web calling itself `name`, registered at `redirect`, which then exchanges its code.
+pub(super) async fn sign_in_at(
+    world: &mut Weft,
+    login: String,
+    browser: Browser,
+    (name, redirect): (&str, &'static str),
+) {
+    registers(world, name, redirect).await;
     answers(world, login, browser, redirect).await;
     exchange_at(world, VERIFIER, redirect).await;
     let (status, body) = client(world).exchanged.clone().expect("the client exchanged nothing");
     assert_eq!(status, 200, "{body}");
 }
 
-async fn registers(world: &mut Weft, name: &str, redirect: &str) {
+pub(super) async fn registers(world: &mut Weft, name: &str, redirect: &str) {
     let registered = register(world, name, redirect).await;
     assert_eq!(registered.0, 201, "{registered:?}");
     client(world).client_id = registered.2["client_id"].as_str().map(str::to_owned);
@@ -131,22 +136,25 @@ async fn registers(world: &mut Weft, name: &str, redirect: &str) {
 async fn answers(world: &mut Weft, login: String, browser: Browser, redirect: &'static str) {
     let (page, browser) = opens(world, login, browser, redirect).await;
     assert!(page.url.starts_with(redirect), "the browser was not sent to the client: {page:?}");
-    hears(client(world), &page, &browser);
+    hears(world, &page, &browser);
 }
 
-/// The client's listener, at the address `page` was sent to.
-fn hears(client: &mut McpClient, page: &Page, browser: &Browser) {
+/// The client's listener, at the address `page` was sent to: it takes only an answer from who it asked (RFC 9207).
+fn hears(world: &mut Weft, page: &Page, browser: &Browser) {
+    let issuer = query_value(&api(world));
+    let client = client(world);
     let field = |name: &str| {
         let query = page.url.split_once('?').map(|(_, q)| q).unwrap_or_default();
         query.split('&').find_map(|pair| pair.strip_prefix(&format!("{name}="))).map(str::to_owned)
     };
     assert_eq!(field("state").as_deref(), Some("scenario-state"), "{}", page.url);
+    assert_eq!(field("iss"), Some(issuer), "{}", page.url);
     (client.code, client.error) = (field("code"), field("error"));
     client.asked_on.clone_from(&browser.asked_on);
 }
 
 /// Where the client's sign-in leads `browser`, with `login` at GitHub: to the client, or to a page it stays on.
-async fn opens(
+pub(super) async fn opens(
     world: &mut Weft,
     login: String,
     mut browser: Browser,
@@ -170,7 +178,7 @@ async fn let_do_everything_from_that_browser(world: &mut Weft, login: String) {
     let browser = world.browser.take().expect("nobody is signed in to a browser").letting(Lets::Everything);
     let (page, browser) = opens(world, login, browser, REDIRECT).await;
     if page.url.starts_with(REDIRECT) {
-        hears(client(world), &page, &browser);
+        hears(world, &page, &browser);
     }
     (world.page, world.browser) = (Some(page), Some(browser));
 }

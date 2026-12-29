@@ -20,6 +20,10 @@ impl<S> Prefixed<S> {
     pub(crate) const fn new(read: Vec<u8>, inner: S) -> Self {
         Self { read, at: 0, inner }
     }
+
+    pub(crate) const fn inner(&self) -> &S {
+        &self.inner
+    }
 }
 
 impl<S: AsyncRead + Unpin> AsyncRead for Prefixed<S> {

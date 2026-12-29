@@ -270,7 +270,7 @@ fn older(id: Value, method: &str, request: &mut Value, surface: Surface) -> Step
 }
 
 /// Whether `op` is there and not for whoever `surface` serves, who is told so rather than that it does not exist: a client
-/// let in to read alone, asked by its person to deploy, says to sign it in again.
+/// let in to read alone, asked by its person to deploy, sends them to the dashboard or `weft`.
 pub(crate) fn refused_on(surface: Surface, op: &Operation) -> bool {
     surface == Surface::Reader && !read_only::reads(op)
 }

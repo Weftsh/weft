@@ -87,8 +87,12 @@ security product (EDR, intrusion detection, or 0-day protection)?
 - **Whether SSH guessing is blocked** (changed 29 December 2026). The report has `ssh_guard`: whether the guard is on and
   how many addresses it blocks, never which. It is read from the file the runtime service leaves for it,
   `/run/weft-runtime/ssh-guard.json`, and left out where that is missing, unreadable or older than five minutes.
-  - It says one thing more of passwords that are on: `SSH passwords on, guessing not blocked`. Passwords on need
-    attention with the guard on too, since guesses from many addresses still get through.
+  - It says one thing more of passwords that are on: `SSH passwords on, guessing not blocked by Weft`. Passwords on
+    need attention with the guard on too, since guesses from many addresses still get through.
+  - The texts say no more than Weft knows. They first said `guessing not blocked` and `3 addresses now`. But the guard is
+    off by default on a connected server (decision 2042), whose owner may run fail2ban or sshguard, so `diagnose` says
+    `Weft is not blocking SSH guessing.` And the count is as old as the report, which goes out every 30 minutes, while a
+    block lasts ten, so it says `3 addresses when it last reported.`
   - With passwords off, or not known, it changes neither the standing nor the summary. Not reported, it is no check left
     unanswered.
 

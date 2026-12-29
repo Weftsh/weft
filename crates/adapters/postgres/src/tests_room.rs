@@ -1,12 +1,13 @@
 //! Real concurrency for the last room on a server (`RoomOn` in `specs/tla/Moves.tla`): control planes placing new apps
-//! on it, handing deploys more of it and booking moves onto it at once never give it more than it has, as
-//! `MovesMC.must-fail-unbooked.cfg` does.
+//! on it, handing deploys more of it, booking moves onto it and giving it marketplace services at once never give it more
+//! than it has, as `MovesMC.must-fail-unbooked.cfg` and `PlacementMC.must-fail-uncounted.cfg` do.
 
+use weft_domain::marketplace::MarketplaceService;
 use weft_domain::{
     AgentReport, EnvTarget, MemoryFigure, MemoryFigures, Move, MoveCause, MoveId, MovePhase, NotHanded,
     Placement, ProjectId, RevisionId, ServerId, TeamId, Timestamp, Wants,
 };
-use weft_ports::{FigureStore, MoveStore, ServerStore};
+use weft_ports::{FigureStore, MarketplaceStore, MarketplaceStoreError, MoveStore, ServerStore};
 
 use super::failover::waiting_on_a_lock;
 use super::{PgStores, fresh, run};
@@ -87,6 +88,52 @@ fn of_a_placement_and_a_move_that_want_the_last_room_at_once_one_gets_it() {
             }
             first.commit().await.unwrap();
             assert!(!second.await.unwrap(), "88 MB are left (the placement first: {places_first})");
+        });
+    }
+}
+
+/// `RoomKept` in `specs/tla/Placement.tla`: a service and an app that both want the last 512 MB. The second waits for the
+/// first to commit, and then counts what it took, whichever of them it is.
+#[test]
+fn of_a_service_and_an_app_that_want_the_last_room_at_once_one_gets_it() {
+    for service_first in [true, false] {
+        run(async {
+            let (stores, ()) = fresh().await;
+            let report = AgentReport { runs_services: true, ..AgentReport::new("0.1.0", Some(600)) };
+            let called = Timestamp::from_millis(1);
+            assert!(stores.seen(&server("srv_room"), &TeamId::first(), &report, called).await.unwrap());
+            // The first, as `create` or `place` does it: it holds the pool's lock with its row written, not committed.
+            let mut first = crate::pool::locked(&stores).await.unwrap();
+            let write = if service_first {
+                "INSERT INTO marketplace_services (id, team, name, template, status, server, sealed_password, \
+                 created_at, memory_mb) SELECT 'svc_1', team, 'db', 'neon', 'provisioning', id, '', 3, 512 \
+                 FROM servers WHERE id = 'srv_room'"
+            } else {
+                "INSERT INTO placements (project, environment, server, memory_mb, placed_at) \
+                 VALUES ('new', 'production', 'srv_room', 512, 3)"
+            };
+            assert_eq!(sqlx::query(write).execute(&mut *first).await.unwrap().rows_affected(), 1);
+            let second = tokio::spawn({
+                let stores = stores.clone();
+                async move {
+                    if service_first {
+                        assert_eq!(stores.place(app("new", "srv_room")).await.unwrap(), None);
+                    } else {
+                        let db = MarketplaceService {
+                            team: TeamId::first(),
+                            server: Some(server("srv_room")),
+                            memory_mb: Some(512),
+                            ..weft_testkit::marketplace_store::service("team_a", "db", "svc_1")
+                        };
+                        assert_eq!(stores.create(db).await, Err(MarketplaceStoreError::NoRoom));
+                    }
+                }
+            });
+            while !second.is_finished() && !waiting_on_a_lock(&stores).await {
+                tokio::task::yield_now().await;
+            }
+            first.commit().await.unwrap();
+            second.await.unwrap();
         });
     }
 }

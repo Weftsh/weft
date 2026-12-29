@@ -155,6 +155,25 @@ pub(crate) async fn connect(address: SocketAddr) -> std::io::Result<TcpStream> {
     Ok(stream)
 }
 
+/// How long a connection between two servers is silent before the system asks whether the other is still there, and
+/// how often and how many times it asks before the connection ends: two minutes after a server went, all told.
+const SILENT_FOR: Duration = Duration::from_secs(60);
+const ASKED_EVERY: Duration = Duration::from_secs(10);
+const ASKED_TIMES: u32 = 6;
+
+/// Has `stream`, a connection to another server, end when that server is gone: one that lost its power or its network
+/// says nothing, and an idle connection would be kept open for it for ever.
+pub(crate) fn ends_with_its_server(stream: &TcpStream) {
+    use rustix::net::sockopt;
+    let set = sockopt::set_socket_keepalive(stream, true)
+        .and_then(|()| sockopt::set_tcp_keepidle(stream, SILENT_FOR))
+        .and_then(|()| sockopt::set_tcp_keepintvl(stream, ASKED_EVERY))
+        .and_then(|()| sockopt::set_tcp_keepcnt(stream, ASKED_TIMES));
+    if let Err(error) = set {
+        tracing::warn!(%error, "cannot have a connection to another server end with it");
+    }
+}
+
 #[cfg(test)]
 #[path = "serving_tests.rs"]
 mod tests;

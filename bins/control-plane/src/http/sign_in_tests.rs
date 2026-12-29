@@ -7,8 +7,8 @@ use axum::http::{Request, StatusCode, header};
 use http_body_util::BodyExt;
 use tower::ServiceExt;
 use weft_adapter_fakes::{
-    FakeGitHub, ManualClock, MemoryAccounts, MemoryBypass, MemoryDeployments, MemoryDomains, MemoryEnv,
-    MemoryJobs, MemoryLogs, MemoryProjects, MemoryServers, SequentialIds, TestSealer,
+    FakeGitHub, ManualClock, MemoryAccounts, MemoryActivity, MemoryBypass, MemoryDeployments, MemoryDomains,
+    MemoryEnv, MemoryJobs, MemoryLogs, MemoryProjects, MemoryServers, SequentialIds, TestSealer,
 };
 
 use super::reused_login_tests::{form, signing_in, signs_in_from};
@@ -47,14 +47,14 @@ pub(super) fn state() -> AppState<InMemory> {
         abuse: Default::default(),
         github_urls: crate::config::GitHubUrls::github_com(),
     };
-    let (projects, env) = (MemoryProjects::default(), MemoryEnv::default());
-    let activity = weft_adapter_fakes::MemoryActivity::default();
-    let marketplace = weft_adapter_fakes::MemoryMarketplace::beside(&projects, &env, &activity);
+    let (projects, env, activity): (MemoryProjects, MemoryEnv, MemoryActivity) = Default::default();
+    let servers = MemoryServers::beside(&activity);
+    let marketplace = weft_adapter_fakes::MemoryMarketplace::beside(&projects, &env, &activity, &servers);
     let stores = (
         projects,
         MemoryDeployments::default(),
         MemoryJobs::default(),
-        MemoryServers::beside(&activity),
+        servers,
         env,
         MemoryLogs::default(),
         MemoryDomains::default(),

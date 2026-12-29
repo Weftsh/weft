@@ -2,7 +2,8 @@
 //! for, then its requests go through the same router as plain HTTP's, marked as having come over TLS. An edge server
 //! first passes on the connections for apps on its team's other servers (decision 0086, `edge`). A connection that
 //! asks for `hop.weft.internal` is another of the team's routers, bringing calls between their apps (decision 0167,
-//! `crossing`) and the visitors it forwards here (`hopped`): it is taken only with a key this router's table lists.
+//! `crossing`), its apps' connections to services here (`services_across`) and the visitors it forwards here
+//! (`hopped`): it is taken only with a key this router's table lists.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -148,8 +149,8 @@ where
 }
 
 /// Takes what another of the team's routers brings over `stream`, from the server whose key it proved itself with:
-/// each call marked as made by the app it names, and each visitor's request it forwards here (a move's old server, an
-/// edge server) as that visitor's, never passed on again.
+/// each connection it asks for to a service here, each call marked as made by the app it names, and each visitor's
+/// request it forwards here (a move's old server, an edge server) as that visitor's, never passed on again.
 async fn crossed(
     stream: TlsStream<Prefixed<TcpStream>>,
     state: Arc<RouterState>,
@@ -160,24 +161,31 @@ async fn crossed(
     let Some(from) = crate::crossing::from(&state, stream.get_ref().1.peer_certificates(), peer.ip()) else {
         return;
     };
+    crate::serving::ends_with_its_server(stream.get_ref().0.inner());
     let head = state.waits.head;
     let service = hyper::service::service_fn(move |mut request: hyper::Request<Incoming>| {
-        match crate::hopped::taken(&state, &mut request, &from) {
-            Some(forwarded) => {
-                request.extensions_mut().insert(ConnectInfo::<SocketAddr>(forwarded.visitor));
-                if forwarded.secure {
-                    request.extensions_mut().insert(Secure);
+        let (state, from, app) = (Arc::clone(&state), from.clone(), app.clone());
+        async move {
+            if let Some(asked) = crate::services_across::asked(&mut request) {
+                return Ok(crate::services_across::answer(state, asked, from.server).await);
+            }
+            match crate::hopped::taken(&state, &mut request, &from) {
+                Some(forwarded) => {
+                    request.extensions_mut().insert(ConnectInfo::<SocketAddr>(forwarded.visitor));
+                    if forwarded.secure {
+                        request.extensions_mut().insert(Secure);
+                    }
+                    request.extensions_mut().insert(Passed);
                 }
-                request.extensions_mut().insert(Passed);
+                None => {
+                    let caller = crate::crossing::caller(&mut request, &from);
+                    request.extensions_mut().insert(ConnectInfo::<SocketAddr>(peer));
+                    request.extensions_mut().insert(Secure);
+                    request.extensions_mut().insert(caller);
+                }
             }
-            None => {
-                let caller = crate::crossing::caller(&mut request, &from);
-                request.extensions_mut().insert(ConnectInfo::<SocketAddr>(peer));
-                request.extensions_mut().insert(Secure);
-                request.extensions_mut().insert(caller);
-            }
+            app.oneshot(request.map(Body::new)).await
         }
-        app.clone().oneshot(request.map(Body::new))
     });
     crate::serving::connection(stream, service, stop, head).await;
 }
