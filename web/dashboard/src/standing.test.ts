@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { Deployment, Project } from "@weft/sdk";
+import type { Deployment, Project, Stopped } from "@weft/sdk";
 
 import { standingOf } from "./standing.ts";
+import { stopMovesOn } from "./stop-moves-on.ts";
 
 const NOW = Date.UTC(2026, 11, 3, 12, 0, 0);
 const HOUR = 3_600_000;
@@ -91,4 +92,53 @@ test("a project taken down says so and why, whatever production was, and nothing
     state: "Taken down",
     detail: "Google's Web Risk lists https://shop.weft.sh/ for phishing",
   });
+  // Nor of its team's stop.
+  const both = standingOf({ ...project, production, stopped: stop("stopping"), taken_down }, NOW);
+  assert.deepEqual(both, { tone: "bad", state: "Taken down", detail: taken_down.reason });
+});
+
+/** A stop of octocat's, two hours ago. */
+const stop = (state: Stopped["state"], starts_with?: string): Stopped => ({
+  state,
+  by: "octocat",
+  at: NOW - 2 * HOUR,
+  waits_for: state === "stopping" ? [{ server: "srv_1" }] : [],
+  ...(starts_with && { starts_with }),
+  said: "shop is stopped",
+});
+
+test("a stopped project says so, by whom and since when, whatever it was before", () => {
+  const production = { ...deployment("main", "ready"), production: true };
+  const before: Partial<Project>[] = [
+    { production },
+    {},
+    { newest: deployment("main", "ready") },
+    { newest: deployment("main", "skipped") },
+  ];
+  for (const was of before) {
+    const stopping = standingOf({ ...project, ...was, stopped: stop("stopping") }, NOW);
+    const detail = "by octocat · 2 hours ago";
+    assert.deepEqual(stopping, { tone: "busy", state: "Stopping", detail, since: undefined });
+    const stopped = standingOf({ ...project, ...was, stopped: stop("stopped") }, NOW);
+    assert.deepEqual(stopped, { tone: "neutral", state: "Stopped", detail, since: undefined });
+  }
+  for (const [status, tone, text] of [
+    ["building", "busy", "Building main"],
+    ["failed", "bad", "main failed"],
+  ] as const) {
+    const newest = deployment("main", status);
+    const said = standingOf({ ...project, newest, stopped: stop("stopped", newest.id) }, NOW);
+    assert.deepEqual(
+      [said.state, said.since],
+      ["Stopped", { tone, text }],
+      "what is under way or broken stands beside it",
+    );
+  }
+});
+
+test("a stop is looked at again until every server has ended it, and while a deploy is to start it", () => {
+  assert.equal(stopMovesOn(project), false);
+  assert.equal(stopMovesOn({ ...project, stopped: stop("stopping") }), true);
+  assert.equal(stopMovesOn({ ...project, stopped: stop("stopped") }), false);
+  assert.equal(stopMovesOn({ ...project, stopped: stop("stopped", "rev_1") }), true);
 });

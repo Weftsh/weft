@@ -8,18 +8,20 @@
 import type { Project } from "@weft/sdk";
 import { Badge, Notice, TabLinks } from "@weft/ui";
 
+import { mends } from "./api-error.ts";
 import { Deployments } from "./deployments.tsx";
 import { projectHref, TABS, type Tab } from "./links.ts";
 import { LiveUrl } from "./live-url.tsx";
 import type { Period } from "./metrics-periods.ts";
-import { NotRead } from "./old-answer.tsx";
+import { NotRead, Old, useUnanswered } from "./old-answer.tsx";
 import { PrivateAddress } from "./private-address.tsx";
 import { Shell } from "./session.tsx";
-import { Access, Domains, Jobs, Logs, Metrics, Settings, Uptime, Variables } from "./tab-code.ts";
+import { stopMovesOn } from "./stop-moves-on.ts";
+import { Access, Domains, Jobs, Logs, Metrics, Settings, StoppedNotice, Uptime, Variables } from "./tab-code.ts";
 import { useAsked } from "./use-asked.ts";
 import { useOperation } from "./use-operation.ts";
 
-/** Which code it is, and where production serves it: an address only once one does. */
+/** Which code it is, and where production serves it: an address only once one does, and while it is not stopped. */
 function Facts({ project }: { project: Project }) {
   return (
     <>
@@ -32,7 +34,7 @@ function Facts({ project }: { project: Project }) {
           <Badge tone="neutral">Auto-deploy off</Badge>
         </span>
       ) : null}
-      {project.taken_down ? null : project.production && project.private ? (
+      {project.taken_down || project.stopped ? null : project.production && project.private ? (
         // Nothing checks a private project from outside, where it has no address (decision 0167).
         <PrivateAddress url={project.url} />
       ) : project.production ? (
@@ -89,12 +91,21 @@ function Tabbed({ project, tab, period, reload }: { project: Project; tab: Tab; 
  * draws it in sight for the next to push far down. */
 const TAB_ROOM = "min-h-[calc(100dvh-16rem)] sm:min-h-96";
 
+/** How long until the project is read again: soon while it is stopping or a deploy is to start it, and once a minute
+ * while it is stopped, as the notice says how long ago that was. */
+const untilNext = (project: Project | undefined) =>
+  project?.stopped ? (stopMovesOn(project) ? 3000 : 60_000) : undefined;
+
 function Opened({ name, tab, period }: { name: string; tab: Tab; period: Period }) {
-  const read = useOperation("projects.get", { name });
-  const { data: project, reload } = read;
+  const read = useOperation("projects.get", { name }, untilNext);
+  const { reload } = read;
+  const going = useUnanswered(read);
+  // One that is read again by itself stays on the page when one of those reads fails: the next may not.
+  const goesOn = read.error && mends(read.error) && untilNext(read.last?.data) !== undefined;
+  const project = goesOn ? read.last?.data : read.data;
   // The Jobs tab only once there is a job to show; the tab reads the same answer, so this costs no second read.
   const hasJobs = (useOperation("jobs.list", { name }, undefined, { drawn: false }).data?.jobs.length ?? 0) > 0;
-  if (read.error) return <NotRead read={read} what={name} />;
+  if (read.error && !goesOn) return <NotRead read={read} what={name} />;
   const tabs = TABS.filter((t) => t.id !== "jobs" || tab === "jobs" || hasJobs).map((t) => ({
     id: t.id,
     label: t.label,
@@ -109,6 +120,8 @@ function Opened({ name, tab, period }: { name: string; tab: Tab; period: Period 
           {name} was {project.taken_down.said}. It serves nothing; ask the operator if this is wrong.
         </Notice>
       ) : null}
+      {project ? <StoppedNotice project={project} onStarted={reload} /> : null}
+      {goesOn ? <Old of={going} what="This page is" reads={name} /> : null}
       <TabLinks label={`${name}'s pages`} tabs={tabs} current={tab} />
       {/* The line and the tab are two elements: one that held both would, as it moves down, count all that came in it
           as having jumped. */}

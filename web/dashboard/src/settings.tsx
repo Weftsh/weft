@@ -11,8 +11,8 @@
 //   they get from their next deploy (decision 0257, memory.tsx), and production's own key, rotated when it leaked
 //   (decision 0187, production-key.tsx).
 // - Alerts: uptime mail's mute, recovery, delay and deploy-pause (decision 0197, uptime-alerts.tsx).
-// Last, in a box of its own, the project is deleted, after typing its name, as `weft projects delete` does (decision
-// 0193, delete-project.tsx).
+// Then, each in a box of its own, the project is stopped, or started again (decision 1829, stop-project.tsx), and, last,
+// deleted, after typing its name, as `weft projects delete` does (decision 0193, delete-project.tsx).
 
 import { call, type Project } from "@weft/sdk";
 import { Words } from "@weft/ui";
@@ -30,6 +30,7 @@ import { memoryLine, olderAgents } from "./memory-words.ts";
 import { ProductionKey } from "./production-key.tsx";
 import { Setting } from "./setting.tsx";
 import { SettingField } from "./setting-field.tsx";
+import { StopProject } from "./stop-project.tsx";
 import { UptimeAlertSettings } from "./uptime-alerts.tsx";
 import { WorkerOnly } from "./worker-only.tsx";
 
@@ -197,6 +198,9 @@ export function Settings({ project, onChanged }: { project: Project; onChanged: 
       <Group heading="Alerts">
         <UptimeAlertSettings project={project} onChanged={onChanged} />
       </Group>
+      <ul className={BOX}>
+        <StopProject project={project} onChanged={onChanged} />
+      </ul>
       <ul className={BOX}>
         <DeleteProject project={project} />
       </ul>

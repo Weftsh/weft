@@ -5,7 +5,7 @@
 // for). A brand-new team sees a guided first-run checklist before a cold empty form. The list waits neither for the
 // servers nor for who is signed in, and what is on screen is not moved by what comes after it: the title is first, and a
 // card comes in one step with the list, or under all else where the list was there first. The list is read again every
-// few seconds while a build is under way, so a row moves on by itself; one that cannot be read again stays, and says that
+// few seconds while a build is under way or a project stops, so a row moves on by itself; one that cannot be read again stays, and says that
 // it is old.
 
 import type { Project, WhoAmI } from "@weft/sdk";
@@ -24,6 +24,7 @@ import { PrivateAddress } from "./private-address.tsx";
 import { Coming, Old, useUnanswered } from "./old-answer.tsx";
 import { NewProject } from "./tab-code.ts";
 import { type Standing, standingOf } from "./standing.ts";
+import { stopMovesOn } from "./stop-moves-on.ts";
 import { ToServers } from "./to-servers.tsx";
 import { useOperation, type Read } from "./use-operation.ts";
 
@@ -74,7 +75,7 @@ function ProjectRow({ project }: { project: Project }) {
             {standing.since ? <Badge tone={standing.since.tone}>{standing.since.text}</Badge> : null}
           </p>
         </div>
-        {project.production && !project.taken_down ? (
+        {project.production && !project.taken_down && !project.stopped ? (
           project.private ? (
             <PrivateAddress url={project.url} />
           ) : (
@@ -136,9 +137,11 @@ function Listed({ projects }: { projects: readonly Project[] }) {
 }
 
 /** How long until the list is read again: while a build is under way, one that waits for a server too, as it starts
- * once a server has room, or is still to go live once built; and while no list has come. */
+ * once a server has room, or is still to go live once built; while a project is stopping; and while no list has come. */
 const untilNext = (projects: readonly Project[] | undefined) =>
-  !projects || projects.some(({ newest }) => newest?.status === "building" || newest?.going_live) ? 3000 : undefined;
+  !projects || projects.some((p) => p.newest?.status === "building" || p.newest?.going_live || stopMovesOn(p))
+    ? 3000
+    : undefined;
 
 /** Making a project: from a GitHub repository, or brought over from Vercel. */
 function NewOrImported({ onMade, appsDomain }: { onMade: () => void; appsDomain: string | undefined }) {
