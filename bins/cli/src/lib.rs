@@ -371,6 +371,9 @@ pub fn run_at(
 mod tests;
 
 #[cfg(test)]
+#[path = "guide_commands_tests.rs"]
+mod guide_commands_tests;
+#[cfg(test)]
 #[path = "site_captures_tests.rs"]
 mod site_captures_tests;
 #[cfg(test)]
