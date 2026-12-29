@@ -22,15 +22,32 @@ pub(crate) fn line(project: &str, d: &DeploymentView, now: u64) -> Option<String
     }
     // The setting that holds it, which is not always where production points: a rollback leaves a newer build that is
     // production's still (`runs_as_production`).
-    let (setting, branch) = if d.runs_as_production {
-        ("--memory-production", String::new())
-    } else {
-        ("--memory-previews", format!(" --branch {}", sh_quoted(&d.branch)))
-    };
+    let setting = if d.runs_as_production { "--memory-production" } else { "--memory-previews" };
+    let (deploy, promote) = deploy_again(project, d);
     line.push_str(&format!(
-        ". To give it more: `weft projects update {project} {setting} <MB>`, then `weft deploy {project}{branch}`"
+        ". To give it more: `weft projects update {project} {setting} <MB>`, then `{deploy}`{promote}"
     ));
     Some(line)
+}
+
+/// The command that deploys what `d` runs again, and what is left to do after it. A bare `weft deploy` would put the
+/// production branch in the place of a promoted preview, and the repository in the place of a folder.
+fn deploy_again(project: &str, d: &DeploymentView) -> (String, String) {
+    let mut deploy = format!("weft deploy {project}");
+    let promoted = d.promoted_from.is_some();
+    if promoted || !d.runs_as_production {
+        deploy.push_str(&format!(" --branch {}", sh_quoted(&d.branch)));
+    }
+    match &d.commit {
+        // By its commit: the branch may have moved on since, or be gone.
+        Some(commit) if promoted => {
+            deploy.push_str(&format!(" --commit {commit}"));
+            (deploy, format!(" and, once that is ready, `weft promote {project} <its id>`"))
+        }
+        Some(_) => (deploy, String::new()),
+        // Only a folder's deploy has none.
+        None => (format!("{deploy} --folder <folder>"), String::new()),
+    }
 }
 
 /// "just now" under a minute, then whole minutes under an hour, then whole hours, each rounded down.
@@ -57,7 +74,7 @@ mod tests {
     fn listed(more: serde_json::Value) -> Done {
         let mut d = json!({
             "id": "rev_1", "branch": "feature/login", "status": "ready", "production": false, "created_at": 0,
-            "url": "https://login.test", "app": app(128, 4 * MINUTE, 3)
+            "commit": "1a2b", "url": "https://login.test", "app": app(128, 4 * MINUTE, 3)
         });
         let more: serde_json::Map<String, serde_json::Value> = serde_json::from_value(more).unwrap();
         d.as_object_mut().unwrap().extend(more);
@@ -97,6 +114,34 @@ mod tests {
                   To give it more: `weft projects update shop --memory-production <MB>`, then `weft deploy shop`"
                 ]
             );
+        }
+    }
+
+    /// `weft deploy shop` would put the production branch in its place: its own commit is deployed and promoted again.
+    #[test]
+    fn a_promoted_build_is_told_to_deploy_its_commit_and_promote_that() {
+        let promoted = json!({"production": true, "runs_as_production": true, "promoted_from": "rev_0"});
+        let lines = under(promoted);
+        assert!(
+            lines[1].ends_with(
+                "To give it more: `weft projects update shop --memory-production <MB>`, then `weft deploy shop \
+                 --branch feature/login --commit 1a2b` and, once that is ready, `weft promote shop <its id>`"
+            ),
+            "{lines:?}"
+        );
+    }
+
+    /// A folder's deploy has no commit: the repository would be put in its place.
+    #[test]
+    fn a_folders_deploy_is_told_to_deploy_the_folder_again() {
+        for (production, setting, deploy) in [
+            (true, "--memory-production", "weft deploy shop --folder <folder>"),
+            (false, "--memory-previews", "weft deploy shop --branch feature/login --folder <folder>"),
+        ] {
+            let lines = under(json!({"commit": null, "runs_as_production": production}));
+            let told =
+                format!("To give it more: `weft projects update shop {setting} <MB>`, then `{deploy}`");
+            assert!(lines[0].ends_with(&told), "{lines:?}");
         }
     }
 

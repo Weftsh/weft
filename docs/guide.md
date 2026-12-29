@@ -640,6 +640,9 @@ For 24 hours after an app went over, `weft deployments list shop` says so under 
 the command that gives it more: "went over its 128 MB of memory 4 minutes ago and was started again (3 times in the last
 24 hours)". For production that is `weft projects update shop --memory-production <MB>`, then `weft deploy shop`; for a
 preview `--memory-previews <MB>`, then `weft deploy shop --branch feature/login`. The new amount holds from that deploy.
+`weft deploy shop` alone would put the production branch in the place of a promoted preview or a folder. So for a promoted
+preview the line names its own commit, to deploy with `--branch` and `--commit` and then promote, and for a folder
+`--folder <folder>`.
 
 A plain Node server or an Express app runs well in 128 MB. **Next.js needs 256 MB or more**: at 128 a small app was stopped
 with 16 visitors at once.
