@@ -2,6 +2,8 @@
 
 Date: 2026-12-21. Status: accepted.
 
+Decision 2051 adds who runs a service, how an app reaches it, that it stays on its server, and what becomes of its data.
+
 ## Question
 
 How does Weft offer curated self-hosted services (databases, auth, caches, …) on a team's own servers, with
