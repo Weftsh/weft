@@ -233,7 +233,7 @@ Allow Deny
 <   cache-control: no-store
 <   location: http://127.0.0.1:<port>/callback?error=access_denied&error_description=the%20person%20did%20not%20let%20it%20in&state=<value>
 <   x-content-type-options: nosniff
-cl-octavia's browser is sent back to http://127.0.0.1:<port>/callback with error, error_description, state
+cl-octavia's browser is sent back to http://127.0.0.1:<port>/callback with error, error_description, iss, state
 $ weft tokens list
 $   (as cl-octavia)
   (in short) ID                    NAME                        REACHES                       WHOSE       STOPS
@@ -1258,7 +1258,7 @@ whoami: yes no yes no
 <   cache-control: no-store
 <   location: https://claude.ai/api/mcp/auth_callback?code=<value>&state=<value>
 <   x-content-type-options: nosniff
-cl-octavia's browser is sent back to https://claude.ai/api/mcp/auth_callback with code, state
+cl-octavia's browser is sent back to https://claude.ai/api/mcp/auth_callback with code, iss, state
 > POST http://127.0.0.1:4700/oauth/token
 >   (as an MCP client)
 >   content-type: application/x-www-form-urlencoded
@@ -1386,7 +1386,7 @@ cl-octavia's browser is sent back to https://claude.ai/api/mcp/auth_callback wit
 <   cache-control: no-store
 <   location: https://claude.ai/api/mcp/auth_callback?code=<value>&state=<value>
 <   x-content-type-options: nosniff
-cl-octavia's browser is sent back to https://claude.ai/api/mcp/auth_callback with code, state
+cl-octavia's browser is sent back to https://claude.ai/api/mcp/auth_callback with code, iss, state
 > POST http://127.0.0.1:4700/oauth/token
 >   (as an MCP client)
 >   content-type: application/x-www-form-urlencoded
@@ -1527,7 +1527,7 @@ cl-octavia's browser is sent back to https://claude.ai/api/mcp/auth_callback wit
    "result": {
     "content": [
      {
-      "text": "this client was let in to read projects, deployments, logs and metrics, and nothing else: whoever let it in can sign it in again and allow it more",
+      "text": "this client was let in to read projects, deployments, logs and metrics, and nothing else: its person does the rest themselves, on the dashboard or with `weft`",
       "type": "text"
      }
     ],
@@ -1551,7 +1551,7 @@ cl-octavia's browser is sent back to https://claude.ai/api/mcp/auth_callback wit
    "result": {
     "content": [
      {
-      "text": "this client was let in to read projects, deployments, logs and metrics, and nothing else: whoever let it in can sign it in again and allow it more",
+      "text": "this client was let in to read projects, deployments, logs and metrics, and nothing else: its person does the rest themselves, on the dashboard or with `weft`",
       "type": "text"
      }
     ],
@@ -1575,7 +1575,7 @@ cl-octavia's browser is sent back to https://claude.ai/api/mcp/auth_callback wit
    "result": {
     "content": [
      {
-      "text": "this client was let in to read projects, deployments, logs and metrics, and nothing else: whoever let it in can sign it in again and allow it more",
+      "text": "this client was let in to read projects, deployments, logs and metrics, and nothing else: its person does the rest themselves, on the dashboard or with `weft`",
       "type": "text"
      }
     ],
@@ -1599,7 +1599,7 @@ cl-octavia's browser is sent back to https://claude.ai/api/mcp/auth_callback wit
    "result": {
     "content": [
      {
-      "text": "this client was let in to read projects, deployments, logs and metrics, and nothing else: whoever let it in can sign it in again and allow it more",
+      "text": "this client was let in to read projects, deployments, logs and metrics, and nothing else: its person does the rest themselves, on the dashboard or with `weft`",
       "type": "text"
      }
     ],
@@ -1623,7 +1623,7 @@ cl-octavia's browser is sent back to https://claude.ai/api/mcp/auth_callback wit
    "result": {
     "content": [
      {
-      "text": "this client was let in to read projects, deployments, logs and metrics, and nothing else: whoever let it in can sign it in again and allow it more",
+      "text": "this client was let in to read projects, deployments, logs and metrics, and nothing else: its person does the rest themselves, on the dashboard or with `weft`",
       "type": "text"
      }
     ],
@@ -1647,7 +1647,7 @@ cl-octavia's browser is sent back to https://claude.ai/api/mcp/auth_callback wit
    "result": {
     "content": [
      {
-      "text": "this client was let in to read projects, deployments, logs and metrics, and nothing else: whoever let it in can sign it in again and allow it more",
+      "text": "this client was let in to read projects, deployments, logs and metrics, and nothing else: its person does the rest themselves, on the dashboard or with `weft`",
       "type": "text"
      }
     ],
@@ -1671,7 +1671,7 @@ cl-octavia's browser is sent back to https://claude.ai/api/mcp/auth_callback wit
    "result": {
     "content": [
      {
-      "text": "this client was let in to read projects, deployments, logs and metrics, and nothing else: whoever let it in can sign it in again and allow it more",
+      "text": "this client was let in to read projects, deployments, logs and metrics, and nothing else: its person does the rest themselves, on the dashboard or with `weft`",
       "type": "text"
      }
     ],
@@ -1695,7 +1695,7 @@ cl-octavia's browser is sent back to https://claude.ai/api/mcp/auth_callback wit
    "result": {
     "content": [
      {
-      "text": "this client was let in to read projects, deployments, logs and metrics, and nothing else: whoever let it in can sign it in again and allow it more",
+      "text": "this client was let in to read projects, deployments, logs and metrics, and nothing else: its person does the rest themselves, on the dashboard or with `weft`",
       "type": "text"
      }
     ],
@@ -1712,7 +1712,7 @@ cl-octavia's browser is sent back to https://claude.ai/api/mcp/auth_callback wit
 <   x-content-type-options: nosniff
   {
    "code": "forbidden",
-   "message": "this client was let in to read projects, deployments, logs and metrics, and nothing else: whoever let it in can sign it in again and allow it more"
+   "message": "this client was let in to read projects, deployments, logs and metrics, and nothing else: its person does the rest themselves, on the dashboard or with `weft`"
   }
 > POST http://127.0.0.1:4700/v1/mcp
 >   (as Claude, let in by cl-octavia)
@@ -1731,7 +1731,7 @@ cl-octavia's browser is sent back to https://claude.ai/api/mcp/auth_callback wit
    "result": {
     "content": [
      {
-      "text": "this client was let in to read projects, deployments, logs and metrics, and nothing else: whoever let it in can sign it in again and allow it more",
+      "text": "this client was let in to read projects, deployments, logs and metrics, and nothing else: its person does the rest themselves, on the dashboard or with `weft`",
       "type": "text"
      }
     ],
@@ -1755,7 +1755,7 @@ cl-octavia's browser is sent back to https://claude.ai/api/mcp/auth_callback wit
    "result": {
     "content": [
      {
-      "text": "this client was let in to read projects, deployments, logs and metrics, and nothing else: whoever let it in can sign it in again and allow it more",
+      "text": "this client was let in to read projects, deployments, logs and metrics, and nothing else: its person does the rest themselves, on the dashboard or with `weft`",
       "type": "text"
      }
     ],
@@ -1779,7 +1779,7 @@ cl-octavia's browser is sent back to https://claude.ai/api/mcp/auth_callback wit
    "result": {
     "content": [
      {
-      "text": "this client was let in to read projects, deployments, logs and metrics, and nothing else: whoever let it in can sign it in again and allow it more",
+      "text": "this client was let in to read projects, deployments, logs and metrics, and nothing else: its person does the rest themselves, on the dashboard or with `weft`",
       "type": "text"
      }
     ],
@@ -1803,7 +1803,7 @@ cl-octavia's browser is sent back to https://claude.ai/api/mcp/auth_callback wit
    "result": {
     "content": [
      {
-      "text": "this client was let in to read projects, deployments, logs and metrics, and nothing else: whoever let it in can sign it in again and allow it more",
+      "text": "this client was let in to read projects, deployments, logs and metrics, and nothing else: its person does the rest themselves, on the dashboard or with `weft`",
       "type": "text"
      }
     ],
@@ -1827,7 +1827,7 @@ cl-octavia's browser is sent back to https://claude.ai/api/mcp/auth_callback wit
    "result": {
     "content": [
      {
-      "text": "this client was let in to read projects, deployments, logs and metrics, and nothing else: whoever let it in can sign it in again and allow it more",
+      "text": "this client was let in to read projects, deployments, logs and metrics, and nothing else: its person does the rest themselves, on the dashboard or with `weft`",
       "type": "text"
      }
     ],
@@ -1851,7 +1851,7 @@ cl-octavia's browser is sent back to https://claude.ai/api/mcp/auth_callback wit
    "result": {
     "content": [
      {
-      "text": "this client was let in to read projects, deployments, logs and metrics, and nothing else: whoever let it in can sign it in again and allow it more",
+      "text": "this client was let in to read projects, deployments, logs and metrics, and nothing else: its person does the rest themselves, on the dashboard or with `weft`",
       "type": "text"
      }
     ],
@@ -1875,7 +1875,7 @@ cl-octavia's browser is sent back to https://claude.ai/api/mcp/auth_callback wit
    "result": {
     "content": [
      {
-      "text": "this client was let in to read projects, deployments, logs and metrics, and nothing else: whoever let it in can sign it in again and allow it more",
+      "text": "this client was let in to read projects, deployments, logs and metrics, and nothing else: its person does the rest themselves, on the dashboard or with `weft`",
       "type": "text"
      }
     ],
@@ -1899,7 +1899,7 @@ cl-octavia's browser is sent back to https://claude.ai/api/mcp/auth_callback wit
    "result": {
     "content": [
      {
-      "text": "this client was let in to read projects, deployments, logs and metrics, and nothing else: whoever let it in can sign it in again and allow it more",
+      "text": "this client was let in to read projects, deployments, logs and metrics, and nothing else: its person does the rest themselves, on the dashboard or with `weft`",
       "type": "text"
      }
     ],
@@ -1916,7 +1916,7 @@ cl-octavia's browser is sent back to https://claude.ai/api/mcp/auth_callback wit
 <   x-content-type-options: nosniff
   {
    "code": "forbidden",
-   "message": "this client was let in to read projects, deployments, logs and metrics, and nothing else: whoever let it in can sign it in again and allow it more"
+   "message": "this client was let in to read projects, deployments, logs and metrics, and nothing else: its person does the rest themselves, on the dashboard or with `weft`"
   }
 > POST http://127.0.0.1:4700/oauth/authorize
 >   (as cl-octavia)
@@ -2715,7 +2715,7 @@ $   (as cl-octavia)
 <   set-cookie: weft_asked_asked_<id>=<value>; Path=/; Max-Age=<n>; HttpOnly; SameSite=Lax
 <   x-content-type-options: nosniff
   <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Confirm at GitHub · Weft</title><style>body{font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 4rem auto; padding: 0 1rem; color: #111214; overflow-wrap: anywhere} a{display: inline-block} button{font: inherit; padding: .6rem 1rem; border-radius: 8px; border: 1px solid #111214; background: #111214; color: #fff} button.quiet{background: #fff; color: #111214} .wrong{color: #a3260f} fieldset{border: 0; margin: 1.5rem 0; padding: 0} legend{padding: 0; margin-bottom: .25rem; font-weight: 600} fieldset label{display: flex; gap: .75rem; padding: .75rem 0; cursor: pointer} fieldset strong{display: block} fieldset input{flex: none; width: 1.15rem; height: 1.15rem; margin: .2rem 0 0; accent-color: #111214} fieldset > *{border-top: 1px solid #dcdcd8} fieldset > legend{border: 0} .some ul{list-style: none; margin: 0 0 .75rem; padding: 0 0 0 1.9rem; max-height: 16rem; overflow: auto} .some li label{padding: .4rem 0} @supports selector(:has(a)){.some:not(:has(input[type=radio]:checked)) ul{display: none}}</style></head><body><main><h1>Confirm at GitHub</h1><p>Taking you on. <a href="/v1/auth/github/confirm?request=asked_<id>">Go there now</a></p></main></body></html>
-cl-octavia's browser is sent back to http://127.0.0.1:<port>/callback with code, state
+cl-octavia's browser is sent back to http://127.0.0.1:<port>/callback with code, iss, state
 > POST http://127.0.0.1:4700/oauth/token
 >   (as an MCP client)
 >   content-type: application/x-www-form-urlencoded
@@ -2872,7 +2872,7 @@ $   (as cl-octavia)
 <   set-cookie: weft_asked_asked_<id>=<value>; Path=/; Max-Age=<n>; HttpOnly; SameSite=Lax
 <   x-content-type-options: nosniff
   <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Confirm at GitHub · Weft</title><style>body{font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 4rem auto; padding: 0 1rem; color: #111214; overflow-wrap: anywhere} a{display: inline-block} button{font: inherit; padding: .6rem 1rem; border-radius: 8px; border: 1px solid #111214; background: #111214; color: #fff} button.quiet{background: #fff; color: #111214} .wrong{color: #a3260f} fieldset{border: 0; margin: 1.5rem 0; padding: 0} legend{padding: 0; margin-bottom: .25rem; font-weight: 600} fieldset label{display: flex; gap: .75rem; padding: .75rem 0; cursor: pointer} fieldset strong{display: block} fieldset input{flex: none; width: 1.15rem; height: 1.15rem; margin: .2rem 0 0; accent-color: #111214} fieldset > *{border-top: 1px solid #dcdcd8} fieldset > legend{border: 0} .some ul{list-style: none; margin: 0 0 .75rem; padding: 0 0 0 1.9rem; max-height: 16rem; overflow: auto} .some li label{padding: .4rem 0} @supports selector(:has(a)){.some:not(:has(input[type=radio]:checked)) ul{display: none}}</style></head><body><main><h1>Confirm at GitHub</h1><p>Taking you on. <a href="/v1/auth/github/confirm?request=asked_<id>">Go there now</a></p></main></body></html>
-cl-octavia's browser is sent back to http://127.0.0.1:<port>/callback with code, state
+cl-octavia's browser is sent back to http://127.0.0.1:<port>/callback with code, iss, state
 > POST http://127.0.0.1:4700/oauth/token
 >   (as an MCP client)
 >   content-type: application/x-www-form-urlencoded
@@ -2984,7 +2984,7 @@ $   (as cl-octavia)
 <   set-cookie: weft_asked_asked_<id>=<value>; Path=/; Max-Age=<n>; HttpOnly; SameSite=Lax
 <   x-content-type-options: nosniff
   <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Confirm at GitHub · Weft</title><style>body{font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 4rem auto; padding: 0 1rem; color: #111214; overflow-wrap: anywhere} a{display: inline-block} button{font: inherit; padding: .6rem 1rem; border-radius: 8px; border: 1px solid #111214; background: #111214; color: #fff} button.quiet{background: #fff; color: #111214} .wrong{color: #a3260f} fieldset{border: 0; margin: 1.5rem 0; padding: 0} legend{padding: 0; margin-bottom: .25rem; font-weight: 600} fieldset label{display: flex; gap: .75rem; padding: .75rem 0; cursor: pointer} fieldset strong{display: block} fieldset input{flex: none; width: 1.15rem; height: 1.15rem; margin: .2rem 0 0; accent-color: #111214} fieldset > *{border-top: 1px solid #dcdcd8} fieldset > legend{border: 0} .some ul{list-style: none; margin: 0 0 .75rem; padding: 0 0 0 1.9rem; max-height: 16rem; overflow: auto} .some li label{padding: .4rem 0} @supports selector(:has(a)){.some:not(:has(input[type=radio]:checked)) ul{display: none}}</style></head><body><main><h1>Confirm at GitHub</h1><p>Taking you on. <a href="/v1/auth/github/confirm?request=asked_<id>">Go there now</a></p></main></body></html>
-cl-guest's browser is sent back to http://127.0.0.1:<port>/callback with code, state
+cl-guest's browser is sent back to http://127.0.0.1:<port>/callback with code, iss, state
 > POST http://127.0.0.1:4700/oauth/token
 >   (as an MCP client)
 >   content-type: application/x-www-form-urlencoded
@@ -3060,7 +3060,7 @@ cl-guest's browser is sent back to http://127.0.0.1:<port>/callback with code, s
 <   set-cookie: weft_asked_asked_<id>=<value>; Path=/; Max-Age=<n>; HttpOnly; SameSite=Lax
 <   x-content-type-options: nosniff
   <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Confirm at GitHub · Weft</title><style>body{font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 4rem auto; padding: 0 1rem; color: #111214; overflow-wrap: anywhere} a{display: inline-block} button{font: inherit; padding: .6rem 1rem; border-radius: 8px; border: 1px solid #111214; background: #111214; color: #fff} button.quiet{background: #fff; color: #111214} .wrong{color: #a3260f} fieldset{border: 0; margin: 1.5rem 0; padding: 0} legend{padding: 0; margin-bottom: .25rem; font-weight: 600} fieldset label{display: flex; gap: .75rem; padding: .75rem 0; cursor: pointer} fieldset strong{display: block} fieldset input{flex: none; width: 1.15rem; height: 1.15rem; margin: .2rem 0 0; accent-color: #111214} fieldset > *{border-top: 1px solid #dcdcd8} fieldset > legend{border: 0} .some ul{list-style: none; margin: 0 0 .75rem; padding: 0 0 0 1.9rem; max-height: 16rem; overflow: auto} .some li label{padding: .4rem 0} @supports selector(:has(a)){.some:not(:has(input[type=radio]:checked)) ul{display: none}}</style></head><body><main><h1>Confirm at GitHub</h1><p>Taking you on. <a href="/v1/auth/github/confirm?request=asked_<id>">Go there now</a></p></main></body></html>
-cl-hand's browser is sent back to http://127.0.0.1:<port>/callback with code, state
+cl-hand's browser is sent back to http://127.0.0.1:<port>/callback with code, iss, state
 > POST http://127.0.0.1:4700/oauth/token
 >   (as an MCP client)
 >   content-type: application/x-www-form-urlencoded
@@ -3669,7 +3669,7 @@ mcp.weft.sh passes on /v1/mcp, /v1/mcp/keyless, /.well-known/*, /healthz, and an
 <   set-cookie: weft_asked_asked_<id>=<value>; Path=/; Max-Age=<n>; HttpOnly; SameSite=Lax
 <   x-content-type-options: nosniff
   <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Confirm at GitHub · Weft</title><style>body{font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 4rem auto; padding: 0 1rem; color: #111214; overflow-wrap: anywhere} a{display: inline-block} button{font: inherit; padding: .6rem 1rem; border-radius: 8px; border: 1px solid #111214; background: #111214; color: #fff} button.quiet{background: #fff; color: #111214} .wrong{color: #a3260f} fieldset{border: 0; margin: 1.5rem 0; padding: 0} legend{padding: 0; margin-bottom: .25rem; font-weight: 600} fieldset label{display: flex; gap: .75rem; padding: .75rem 0; cursor: pointer} fieldset strong{display: block} fieldset input{flex: none; width: 1.15rem; height: 1.15rem; margin: .2rem 0 0; accent-color: #111214} fieldset > *{border-top: 1px solid #dcdcd8} fieldset > legend{border: 0} .some ul{list-style: none; margin: 0 0 .75rem; padding: 0 0 0 1.9rem; max-height: 16rem; overflow: auto} .some li label{padding: .4rem 0} @supports selector(:has(a)){.some:not(:has(input[type=radio]:checked)) ul{display: none}}</style></head><body><main><h1>Confirm at GitHub</h1><p>Taking you on. <a href="/v1/auth/github/confirm?request=asked_<id>">Go there now</a></p></main></body></html>
-cl-mona's browser is sent back to http://127.0.0.1:<port>/callback with code, state
+cl-mona's browser is sent back to http://127.0.0.1:<port>/callback with code, iss, state
 > POST http://127.0.0.1:<port>/oauth/token
 >   (as an MCP client)
 >   content-type: application/x-www-form-urlencoded

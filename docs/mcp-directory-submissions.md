@@ -129,6 +129,28 @@ from what each operation says of itself (`Operation::title`, `Operation::effect`
 
 ---
 
+## OpenAI (ChatGPT)
+
+Submit as OpenAI's [submission page](https://developers.openai.com/plugins/deploy/submission) says; read its
+[guidelines](https://developers.openai.com/plugins/plugin-guidelines) first.
+
+| Field | Paste |
+| --- | --- |
+| MCP server URL | `https://mcp.weft.sh/v1/mcp` |
+| Auth | OAuth 2.1: authorization code with PKCE (S256), a public client that registers itself. The person signs in to Weft with GitHub, in their browser. |
+| Redirect | `https://chatgpt.com/connector_platform_oauth_redirect`, and no other: ChatGPT uses it for a server whose answers carry `iss` (RFC 9207), as Weft's do. `/connector/oauth/{callback_id}` is refused. |
+| Scope of its token | `read`, for 90 days or until it is revoked |
+| One-liner | Read your Weft projects, deployments, build logs, logs, metrics and uptime from ChatGPT. |
+
+- **What it can do**: `whoami`, `list_projects`, `get_project`, `list_deployments`, `get_build_log`, `get_logs`, `get_metrics` and
+  `get_uptime`, of every project of the person's team or of those they tick.
+- **What it cannot, whoever lets it in**: deploy or change anything, start a checkout or open billing, read or set a variable,
+  make a token. Those tools are not in its `tools/list`, and a call is refused. Do not paste the long description above,
+  which tells of them.
+- It is let in to nothing but that, so a reviewer needs only a team with a project that has been deployed.
+
+---
+
 ## Official MCP registry
 
 Weft is there as `sh.weft/weft`, a name that belongs to whoever holds the key in `weft.sh`'s TXT record (`v=MCPv1`). Its

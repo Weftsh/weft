@@ -158,6 +158,8 @@ async fn authorization_server<S: Stores>(State(state): State<AppState<S>>) -> Re
         "code_challenge_methods_supported": ["S256"],
         "token_endpoint_auth_methods_supported": ["none"],
         "scopes_supported": SCOPES,
+        // Every answer sent back to a client says `iss` (RFC 9207): `Redirect::answered`.
+        "authorization_response_iss_parameter_supported": true,
     }))
     .into_response()
 }

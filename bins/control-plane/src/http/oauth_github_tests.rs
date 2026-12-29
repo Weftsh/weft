@@ -52,10 +52,13 @@ async fn back(world: &World, away: &Away) -> Answer {
     away.back(&world.app, &away.named(&world.github, person("octocat"))).await
 }
 
-/// The client was handed a code, beside its own state.
+/// What every answer to the client ends with: who answered (RFC 9207), and its own state.
+const SAID: &str = "&iss=http%3A%2F%2Fcp.weft.test&state=its-own-state";
+
+/// The client was handed a code, beside who gave it and its own state.
 fn handed(answer: &Answer) -> bool {
     let to = answer.location();
-    to.starts_with(&format!("{REDIRECT}?code=")) && to.ends_with("&state=its-own-state")
+    to.starts_with(&format!("{REDIRECT}?code=")) && to.ends_with(SAID)
 }
 
 /// "session": asks GitHub nothing.
@@ -260,7 +263,7 @@ async fn the_client_is_told_access_denied_when_the_person_left_at_any_moment_of_
             if leaves {
                 let to = answer.location();
                 assert!(to.starts_with(&format!("{REDIRECT}?error=access_denied&")), "{to} {}", answer.body);
-                assert!(to.ends_with("&state=its-own-state") && !to.contains("code="), "{to}");
+                assert!(to.ends_with(SAID) && !to.contains("code="), "{to}");
             } else {
                 assert_refused(&answer, StatusCode::GONE, "longer than ten minutes");
             }

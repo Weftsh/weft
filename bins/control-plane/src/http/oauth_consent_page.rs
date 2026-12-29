@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use weft_domain::oauth::Authorization;
+use weft_domain::oauth::{Authorization, Redirect};
 use weft_domain::{ClientAccess, MOST_CHOSEN, PERSONAL_TOKEN_DAYS, Project, ProjectId, Readable};
 
 use super::oauth::AUTHORIZE_PATH;
@@ -22,6 +22,8 @@ const FULL: &str = "full";
 pub(super) enum Unsaid {
     #[error("Choose what it may do.")]
     Access,
+    #[error("It can only be let in to read: choose what.")]
+    OnlyReads,
     #[error("Tick at least one project, or let it read every one.")]
     NoProject,
     #[error("Tick at most {MOST_CHOSEN} projects, or let it read every one.")]
@@ -30,10 +32,11 @@ pub(super) enum Unsaid {
     Gone,
 }
 
-/// What the person chose in `form`, of their team's `projects`.
-pub(super) fn chosen(form: &str, projects: &[Project]) -> Result<ClientAccess, Unsaid> {
+/// What the person chose in `form`, of their team's `projects`, for a client whose code goes `to`.
+pub(super) fn chosen(form: &str, projects: &[Project], to: &Redirect) -> Result<ClientAccess, Unsaid> {
     match form_field(form, ACCESS).as_deref() {
-        Some(FULL) => Ok(ClientAccess::Full),
+        Some(FULL) if to.takes(&ClientAccess::Full) => Ok(ClientAccess::Full),
+        Some(FULL) => Err(Unsaid::OnlyReads),
         Some(EVERY) => Ok(ClientAccess::Read(Readable::Every)),
         Some(SOME) => {
             let ticked: BTreeSet<ProjectId> = form_fields(form, PROJECT)
@@ -101,7 +104,8 @@ impl Asked<'_> {
         }
     }
 
-    /// What it may do: reading alone is chosen already for a client that keeps its token elsewhere or asked for no more.
+    /// What it may do: reading alone is chosen already for a client that keeps its token elsewhere or asked for no more, and
+    /// everything is no choice for one that can only be let in to read.
     fn access(&self) -> String {
         let reads = self.authorization.reads_unless_said();
         let choice = |value: &str, chosen: bool, name: &str, what: &str| {
@@ -124,12 +128,13 @@ impl Asked<'_> {
             let some = choice(SOME, false, "Read only the projects you choose", "The same, for those alone.");
             format!("<div class=\"some\">{some}<ul>{boxes}</ul></div>")
         };
-        let all = choice(
-            FULL,
-            !reads,
-            "Do everything you can",
-            "Deploy, change and delete, and read variables, on everything your team has here. GitHub asks you to confirm.",
-        );
+        let all = if self.authorization.redirect.takes(&ClientAccess::Full) {
+            let what = "Deploy, change and delete, and read variables, on everything your team has here. GitHub asks you to \
+                        confirm.";
+            choice(FULL, !reads, "Do everything you can", what)
+        } else {
+            String::new()
+        };
         format!("<fieldset><legend>What may it do?</legend>{every}{some}{all}</fieldset>")
     }
 }

@@ -42,3 +42,11 @@ client let in for less?
 - Claude on the web connects to `https://mcp.weft.sh/v1/mcp`, or a self-hosted control plane's own over HTTPS.
 - A script that posts a client's sign-in form must now say what the client may do.
 - Other products' pages wait for somebody to ask, and for the look above.
+
+## 2026-12-29: ChatGPT, which only reads (#2125)
+
+- **A third page**, whole: `https://chatgpt.com/connector_platform_oauth_redirect`. `/connector/oauth/{id}` needs a pattern: no.
+- **It can only be let read**: OpenAI's plugin rules (from search results: their pages did not open here) bar selling a
+  subscription and collecting secrets. `WEB_REDIRECTS` says it by where the code goes, never by the client's name; the page,
+  the return from GitHub and the exchange hold it.
+- **Every answer says who gave it** (`iss`, RFC 9207), as ChatGPT asks before it uses that one address.
