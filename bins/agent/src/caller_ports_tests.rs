@@ -22,9 +22,8 @@ fn listed(data: &Path) -> BTreeMap<String, u16> {
 fn gives_a_revision_its_calls_once_the_router_listens_for_them() {
     let data = TempDir::new("agent-callers");
     let mut callers = Callers::load(data.path());
-    callers.wait_for_the_router(Duration::MAX);
     let (path, looks) = (data.path().to_path_buf(), AtomicUsize::new(0));
-    callers.with_router(move || {
+    callers.with_router(Duration::MAX, move || {
         // Not by the agent's first look: it waits for the router.
         if looks.fetch_add(1, Ordering::Relaxed) == 2 {
             router_listens(&path);
@@ -48,7 +47,7 @@ fn gives_a_revision_its_calls_once_the_router_listens_for_them() {
 fn never_gives_a_port_the_router_listens_on_for_another_revision() {
     let data = TempDir::new("agent-callers-other");
     let mut callers = Callers::load(data.path());
-    callers.wait_for_the_router(Duration::from_millis(200));
+    callers.with_router(Duration::from_millis(200), || {});
     let port = callers.give("rev_1", &BTreeSet::new()).unwrap();
     let held = CallerPorts {
         ports: vec![CallerPort { port, revision: "rev_old".to_owned() }],
@@ -85,11 +84,10 @@ fn router_binds(data: &Path, held: &mut BTreeMap<(String, u16), TcpListener>) {
 fn gives_another_port_when_something_else_takes_the_one_given_before_the_router_listens() {
     let data = TempDir::new("agent-callers-taken-meanwhile");
     let mut callers = Callers::load(data.path());
-    callers.wait_for_the_router(Duration::ZERO);
     let first = callers.give("rev_1", &BTreeSet::new()).unwrap();
     let other = TcpListener::bind((Ipv4Addr::LOCALHOST, first)).unwrap();
     let (path, held) = (data.path().to_path_buf(), Mutex::default());
-    callers.with_router(move || router_binds(&path, &mut held.lock().unwrap()));
+    callers.with_router(Duration::ZERO, move || router_binds(&path, &mut held.lock().unwrap()));
     let calls = callers.calls("rev_1", || callers.give("rev_1", &BTreeSet::new()), || false).unwrap();
     assert_ne!(calls.port, first, "not the port something else holds");
     assert_eq!(listed(data.path()), BTreeMap::from([("rev_1".to_owned(), calls.port)]));
@@ -102,7 +100,7 @@ fn gives_another_port_when_something_else_takes_the_one_given_before_the_router_
 fn keeps_a_port_something_else_has_while_a_process_calls_through_it() {
     let data = TempDir::new("agent-callers-taken-running");
     let mut callers = Callers::load(data.path());
-    callers.wait_for_the_router(Duration::from_millis(100));
+    callers.with_router(Duration::from_millis(100), || {});
     let first = callers.give("rev_1", &BTreeSet::new()).unwrap();
     let _other = TcpListener::bind((Ipv4Addr::LOCALHOST, first));
     let why = callers.calls("rev_1", || callers.give("rev_1", &BTreeSet::new()), || true).unwrap_err();
@@ -120,7 +118,7 @@ fn keeps_the_port_when_the_router_is_only_not_listening() {
     for attempt in 0..20 {
         let data = TempDir::new(&format!("agent-callers-no-router-{attempt}"));
         let mut callers = Callers::load(data.path());
-        callers.wait_for_the_router(Duration::from_millis(100));
+        callers.with_router(Duration::from_millis(100), || {});
         let first = callers.give("rev_1", &BTreeSet::new()).unwrap();
         if !crate::app_ports::free(first) {
             continue;
