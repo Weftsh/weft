@@ -101,6 +101,7 @@ fn refuse<'a>(
     if why.is_empty() { Ok(()) } else { Err(why.join("\n").into()) }
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
+#[cfg(target_os = "linux")]
 #[path = "shake_containers_tests.rs"]
 mod tests;
