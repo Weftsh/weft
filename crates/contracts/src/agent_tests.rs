@@ -1,7 +1,7 @@
 use serde_json::json;
 
 use super::*;
-use crate::AgentLogLine;
+use crate::{AgentLogLine, Report};
 
 #[test]
 fn what_an_agent_says_of_itself_is_cut_as_it_is_read() {

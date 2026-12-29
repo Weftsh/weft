@@ -8,7 +8,7 @@ export const HYGIENE = {
   lead: "While it is idle, weft-agent reads a few files on your server and says what it found. It changes nothing, it starts no program there, and no deploy waits for it.",
   terminalTitle: "Two servers, as Weft lists them",
   boundaryLink: "What Weft does not claim →",
-  checksTitle: "Seven checks, and the file behind each",
+  checksTitle: "Eight checks, and the file behind each",
   checksLead:
     "Where the files behind updates, SSH passwords or the firewall cannot be read, Weft says so by name. It never takes silence for good news.",
   columns: { check: "Check", reads: "What it reads", says: "What Weft says" },
@@ -42,6 +42,12 @@ export const HYGIENE = {
       file: "/etc/ufw/ufw.conf",
       more: "Or Weft's own table, in /etc/weft/firewall.nft. The files, not the rules the kernel has loaded.",
       says: "no firewall configured",
+    },
+    {
+      check: "Disk space",
+      file: "",
+      more: "The disk Weft's data is on: how much of its space and its inodes is used, against the share weft-agent keeps free.",
+      says: "disk 84% full",
     },
     {
       check: "HTTPS certificates",

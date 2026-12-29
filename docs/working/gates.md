@@ -129,7 +129,8 @@ not before the push (decision 0250).
   A step that hangs fails by its own limit, as the job's would end it as `cancelled`, like one no Mac took. On `main`,
   `deploy-build.yml` builds what weft.sh runs beside CI, and `deploy.yml` ships it once CI is green (decision 0215).
 - `walk` (`walk.yml`, decisions 0270 and 0526) uses the app as people do, for a pull request out of draft: the areas of the walk that
-  its own change reaches (`tools/walk.sh changed`), again after each push. `walk-build` chooses them, places them on at
+  its own change reaches (`tools/walk.sh changed`), again after each push. Of a draft it walks only the areas whose own files
+  (`tools/walk/areas/<area>.mjs`) the draft changes; in any other draft `walk-build` looks, and ends in seconds. `walk-build` chooses them, places them on at
   most four runners (`tools/walk/spread.mjs`: the longest first, by the newest night's times) and builds once for all, each
   `walk-runner (<n>)` walks its share, and `walk` adds up and names every area no runner answered for. Until they are over
   there is no check `walk`; the factory's scripts leave out all three names. Measured on five merged changes, queue included: 9 to 17
