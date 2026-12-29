@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use weft_domain::AppLimits;
-use weft_ports::{HeldTo, MemoryStops, ProcessCalls, ProcessSpec, ProcessStatus, Usage};
+use weft_ports::{CommandOutcome, HeldTo, MemoryStops, ProcessCalls, ProcessSpec, ProcessStatus, Usage};
 
 /// The most a request or an answer may be: an app's variables, with room to spare.
 pub(crate) const MOST_BYTES: u64 = 4 * 1024 * 1024;
@@ -41,6 +41,12 @@ pub(crate) enum Request {
     Checkpoint(String),
     Restore(Spec),
     ForgetSnapshot(String),
+    /// Runs a program and its arguments in a running service of a team's, answered once it has ended.
+    RunIn {
+        id: String,
+        words: Vec<String>,
+        limit_ms: u64,
+    },
 }
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -61,6 +67,12 @@ pub(crate) enum Answer {
     HeldTo(Option<Held>),
     Pids(Option<Vec<u32>>),
     Listening(Option<bool>),
+    /// How a command in a service ended: with no code where it was stopped at its limit.
+    Ran {
+        code: Option<i32>,
+        timed_out: bool,
+        output_tail: String,
+    },
 }
 
 /// A process to run, as `ProcessSpec` has it, with no image and no service.
@@ -189,6 +201,11 @@ pub(crate) fn memory_stops(stops: Option<MemoryStops>) -> Answer {
 
 pub(crate) fn held_to(held: Option<HeldTo>) -> Answer {
     Answer::HeldTo(held.map(|h| Held { limits: Limits::of(h.limits), used_mb: h.used_mb }))
+}
+
+pub(crate) fn ran(ended: CommandOutcome) -> Answer {
+    let CommandOutcome { exit_code: code, timed_out, output_tail, .. } = ended;
+    Answer::Ran { code, timed_out, output_tail }
 }
 
 /// Writes `message` as one line.

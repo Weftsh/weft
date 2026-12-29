@@ -2,13 +2,14 @@
 //! what a network made now refuses.
 
 use crate::runtime::RuncRuntime;
-use crate::{held_to, network};
+use crate::{held_to, network, service_commands, services};
 
 /// Whether container `id` runs on, brought up to what one made now is held to. Not where its pasta still maps a replaced
 /// binary: it is stopped, for the agent to start it again with the new one (decision 0207).
 pub(crate) fn runs_on(runtime: &RuncRuntime, id: &str) -> bool {
     let current = !network::pasta_binary_replaced(&runtime.bundle(id));
     if current {
+        stop_left_command(runtime, id);
         bring_up_to_date(runtime, id);
     } else {
         let (project, revision, process) = named(id);
@@ -20,6 +21,15 @@ pub(crate) fn runs_on(runtime: &RuncRuntime, id: &str) -> bool {
         );
     }
     current
+}
+
+/// Stops what is left of a command an earlier runtime ran in `id`, where that is a service.
+fn stop_left_command(runtime: &RuncRuntime, id: &str) {
+    if services::is_one(&runtime.bundle(id))
+        && let Err(error) = service_commands::end(runtime, id, service_commands::STOPPED)
+    {
+        tracing::error!(service = id, error, "a service runs on, and a command left in it does too");
+    }
 }
 
 /// Holds container `id` to its limits again, and has its network refuse what one made now refuses.

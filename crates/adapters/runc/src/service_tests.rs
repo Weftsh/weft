@@ -367,3 +367,6 @@ mod answers;
 
 #[path = "service_calls_tests.rs"]
 mod calls;
+
+#[path = "service_run_in_tests.rs"]
+mod run_in;

@@ -148,4 +148,4 @@ pub(crate) fn started_as(service: &ServiceProcess) -> String {
 
 #[cfg(test)]
 #[path = "services_tests.rs"]
-mod tests;
+pub(crate) mod tests;
