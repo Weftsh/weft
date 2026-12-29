@@ -17,7 +17,7 @@ use tower::ServiceExt;
 use weft_contracts::{RouteEnvironment, SERVICE_PORTS_FILE, ServiceCallerPort};
 use weft_testkit::TempDir;
 
-use super::{Door, MOST, NOT_LINKED, accept};
+use super::{Door, LeadsTo, MOST, NOT_LINKED, accept};
 use crate::RouterState;
 use crate::calls::Caller;
 use crate::comes_to::DONE_WITHIN;
@@ -37,7 +37,7 @@ fn table() -> Value {
     })
 }
 
-fn write(dir: &TempDir, file: &str, value: &Value) {
+pub(crate) fn write(dir: &TempDir, file: &str, value: &Value) {
     crate::whole::write(&dir.path().join(file), value.to_string().as_bytes()).unwrap();
 }
 
@@ -83,7 +83,7 @@ fn state(dir: &TempDir) -> Arc<RouterState> {
 }
 
 /// Where the router takes connections as `of` says.
-async fn door(state: &Arc<RouterState>, of: ServiceCallerPort) -> SocketAddr {
+pub(crate) async fn door(state: &Arc<RouterState>, of: ServiceCallerPort) -> SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let at = listener.local_addr().unwrap();
     tokio::spawn(accept(listener, Arc::clone(state), of));
@@ -91,7 +91,7 @@ async fn door(state: &Arc<RouterState>, of: ServiceCallerPort) -> SocketAddr {
 }
 
 /// A connection to `at` that has been told `db `, so is joined.
-async fn joined(at: SocketAddr) -> TcpStream {
+pub(crate) async fn joined(at: SocketAddr) -> TcpStream {
     let mut stream = TcpStream::connect(at).await.unwrap();
     let mut said = [0; 3];
     timeout(DONE_WITHIN, stream.read_exact(&mut said)).await.unwrap().unwrap();
@@ -100,7 +100,7 @@ async fn joined(at: SocketAddr) -> TcpStream {
 }
 
 /// Waits for `stream` to be closed, having been sent nothing: how long that took.
-async fn closed(stream: &mut TcpStream) -> Duration {
+pub(crate) async fn closed(stream: &mut TcpStream) -> Duration {
     let started = Instant::now();
     let read = timeout(DONE_WITHIN, stream.read(&mut [0; 1])).await.expect("held open");
     assert!(matches!(read, Ok(0) | Err(_)), "{read:?}");
@@ -108,7 +108,7 @@ async fn closed(stream: &mut TcpStream) -> Duration {
 }
 
 /// Keeps what this thread, which runs all of a test, writes to the log.
-fn log(dir: &TempDir) -> (impl Fn() -> String, tracing::subscriber::DefaultGuard) {
+pub(crate) fn log(dir: &TempDir) -> (impl Fn() -> String, tracing::subscriber::DefaultGuard) {
     let path = dir.path().join("log");
     let file = Arc::new(std::fs::File::create(&path).unwrap());
     let log = tracing_subscriber::fmt().with_ansi(false).with_writer(file).finish();
@@ -249,10 +249,10 @@ fn a_link_that_a_change_another_caller_is_reading_adds_is_waited_for_and_one_it_
     without["services"]["services"][0]["links"] = json!([]);
     write(&dir, "routes.json", &without);
     let state = state(&dir);
-    let door = Door::new(Arc::clone(&state), listed(1, "svc_db", "prj_web"));
+    let door = Door::new(Arc::clone(&state), listed(1, "svc_db", "prj_web"), None);
     assert_eq!(door.leads_to(), Err(NOT_LINKED));
     write(&dir, "routes.json", &linked);
-    assert_eq!(once_another_has_read(&state, || door.leads_to()), Ok(5432));
+    assert_eq!(once_another_has_read(&state, || door.leads_to()), Ok(LeadsTo::Here(5432)));
     write(&dir, "routes.json", &without);
     assert_eq!(once_another_has_read(&state, || door.leads_to()), Err(NOT_LINKED));
 }
@@ -261,7 +261,7 @@ fn a_link_that_a_change_another_caller_is_reading_adds_is_waited_for_and_one_it_
 fn an_app_that_neither_the_table_nor_the_change_being_read_links_is_closed() {
     let dir = server(&[("svc_db", "127.0.0.1:5432".parse().unwrap())]);
     let state = state(&dir);
-    let stranger = Door::new(Arc::clone(&state), listed(1, "svc_db", "prj_admin"));
+    let stranger = Door::new(Arc::clone(&state), listed(1, "svc_db", "prj_admin"), None);
     assert_eq!(stranger.leads_to(), Err(NOT_LINKED));
     let mut changed = table();
     changed["forwarders"] = json!(["10.0.0.9"]);

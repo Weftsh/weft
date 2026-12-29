@@ -1,6 +1,6 @@
 use std::net::{IpAddr, SocketAddr};
 
-use weft_contracts::{CallServer, Calls, ForwardingServer, RoutingTable};
+use weft_contracts::{CallServer, Calls, ForwardingServer, RoutedServices, RoutingTable};
 use weft_testkit::TempDir;
 
 use super::*;
@@ -42,6 +42,19 @@ fn believes_by_address_only_the_forwarders_it_knows_no_key_for() {
         [IpAddr::from([198, 51, 100, 2])],
         "the one from before keys alone"
     );
+}
+
+/// Also for a team with no private network, whose table lists its servers nowhere else.
+#[test]
+fn takes_the_channel_from_the_servers_services_run_on_or_are_called_from() {
+    let services = RoutedServices {
+        servers: vec![server("srv_db", [198, 51, 100, 4], "dd")],
+        ..RoutedServices::default()
+    };
+    let table = RoutingTable { services: Some(services), ..RoutingTable::default() };
+    assert_eq!(proven(&table).collect::<Vec<_>>(), [("srv_db", "ed25519:dd")]);
+    let (state, _dir) = router_with(&table);
+    assert!(!forwards_here(&state, "srv_db"), "it names no visitor here");
 }
 
 #[test]

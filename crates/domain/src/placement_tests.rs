@@ -155,6 +155,7 @@ fn record(id: &str, last_seen_ms: u64, memory_mb: Option<u64>) -> ServerRecord {
         plain_processes: false,
         takes_spreads: false,
         takes_memory: false,
+        runs_services: false,
         router_key: None,
         held: Default::default(),
         offline_since: None,

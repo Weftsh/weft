@@ -374,6 +374,11 @@ mod tests;
 #[path = "guide_commands_tests.rs"]
 mod guide_commands_tests;
 #[cfg(test)]
+mod shown_commands;
+#[cfg(test)]
+#[path = "shown_commands_bash_tests.rs"]
+mod shown_commands_bash_tests;
+#[cfg(test)]
 #[path = "site_captures_tests.rs"]
 mod site_captures_tests;
 #[cfg(test)]

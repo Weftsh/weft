@@ -63,6 +63,9 @@ pub struct ServerRecord {
     /// Whether its agent said, when it last called, that it holds each app to the memory figure it is told (decision
     /// 0257). One that does not holds it to 512 MB for production and 256 for a preview.
     pub takes_memory: bool,
+    /// Whether its agent said, when it last called, that it runs marketplace services (decision 0214): only such a server is
+    /// given one.
+    pub runs_services: bool,
     /// The public half of its router's own key (`ed25519:<hex>`), as its agent last said (decision 0167): the team's
     /// other routers pin it in the channel that carries calls between their apps. `None` from an agent that does not
     /// say, whose server no call reaches from another.
@@ -110,6 +113,8 @@ pub struct AgentReport {
     pub takes_spreads: bool,
     /// Whether the agent takes memory figures (decision 0257). An agent that does not say takes none.
     pub takes_memory: bool,
+    /// Whether the agent runs marketplace services (decision 0214). An agent that does not say runs none.
+    pub runs_services: bool,
     /// The public half of its router's key (decision 0167); `None` from an agent that does not say.
     pub router_key: Option<String>,
     /// The release its router runs; `None` from an agent or a router that does not say.
@@ -137,6 +142,7 @@ impl AgentReport {
             plain_processes: false,
             takes_spreads: false,
             takes_memory: false,
+            runs_services: false,
             router_key: None,
             router_version: None,
             bucket_away: None,
@@ -201,6 +207,7 @@ impl ServerRecord {
             plain_processes: report.plain_processes,
             takes_spreads: report.takes_spreads,
             takes_memory: report.takes_memory,
+            runs_services: report.runs_services,
             router_key: report.router_key.clone(),
             router_version: report.router_version.clone(),
             held: Held::first(report, at),

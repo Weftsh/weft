@@ -26,7 +26,7 @@ pub fn reads(op: &Operation) -> bool {
 
 /// What it is told of any other.
 pub const ONLY_READS: &str = "this client was let in to read projects, deployments, logs and metrics, and nothing else: \
-     whoever let it in can sign it in again and allow it more";
+     its person does the rest themselves, on the dashboard or with `weft`";
 
 /// And of a project it was not let read, whether or not there is one of that name.
 pub const NOT_CHOSEN: &str = "this client was let in to read some projects of the team's, and there is none of that name \

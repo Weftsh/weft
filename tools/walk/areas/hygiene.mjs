@@ -129,8 +129,8 @@ await step("the Servers page shows each standing and says whose the server's sec
 });
 await step("with SSH passwords on, a server says whether guessing is blocked, and weft servers diagnose by how many addresses", async () => {
   for (const [guard, summary, line] of [
-    [{ on: false, blocked: 0 }, "SSH passwords on, guessing not blocked", "SSH guessing is not blocked."],
-    [{ on: true, blocked: 3 }, "SSH passwords on", "SSH guessing is blocked: 3 addresses now."],
+    [{ on: false, blocked: 0 }, "SSH passwords on, guessing not blocked by Weft", "Weft is not blocking SSH guessing."],
+    [{ on: true, blocked: 3 }, "SSH passwords on", "SSH guessing is blocked: 3 addresses when it last reported."],
   ]) {
     await behind.stop(["running"]);
     behind.host = host("o", { "etc/ssh/sshd_config.d/00-walk.conf": "PasswordAuthentication yes\n", "run/weft-runtime/ssh-guard.json": JSON.stringify({ ...guard, written_at: Date.now() }) });

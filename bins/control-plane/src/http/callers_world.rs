@@ -373,6 +373,8 @@ impl World {
             template: TemplateId::parse("neon").unwrap(),
             status: ServiceStatus::Running,
             server: None,
+            image: None,
+            memory_mb: None,
             port: Some(5432),
             sealed_password,
             links: Default::default(),

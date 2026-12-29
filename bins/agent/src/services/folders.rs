@@ -1,11 +1,15 @@
 //! What a service has on this server's disk, all of it in `<data>/services/<id>`: its image's filesystem and how that
-//! runs (`image`), its data, and the dumps it writes and reads.
+//! runs (`image`), its data, whether it has listened, and the dumps it writes and reads.
 
 use std::io::ErrorKind;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 
 use weft_domain::{InvalidId, ServiceId};
+use weft_folders::Folder;
+
+/// There once the service has listened: its data is then somebody's, and no agent gives it up.
+const LISTENED: &str = "listened";
 
 /// One service's folder, there or not. Only a service's id names one, so nothing else on the disk is ever made or
 /// removed through it.
@@ -48,8 +52,19 @@ impl ServiceFolder {
         Ok(())
     }
 
+    /// Writes down, for every agent after this one, that the service has listened: on the disk before it answers.
+    pub(crate) fn note_listened(&self) -> Result<(), String> {
+        if self.0.join(LISTENED).exists() {
+            return Ok(());
+        }
+        Folder::open(&self.0)
+            .and_then(|own| own.write(LISTENED, &[], None))
+            .map_err(|e| format!("cannot write down that the service has listened: {e}"))
+    }
+
     /// Removes the service's whole folder, its data with it: only for a service that was deleted (decision 2051), once
     /// its container is gone. It answers once nothing of it is left, also after a power cut; nothing there is no error.
+    #[cfg_attr(not(test), expect(dead_code, reason = "nothing removes a service yet (#2067)"))]
     pub(crate) fn remove(&self) -> Result<(), String> {
         let gone =
             weft_folders::remove(&self.0).and_then(|()| match self.0.parent().map(std::fs::File::open) {

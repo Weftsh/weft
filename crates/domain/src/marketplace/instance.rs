@@ -52,6 +52,10 @@ pub struct MarketplaceService {
     pub status: ServiceStatus,
     /// Server the agent runs it on, once placed.
     pub server: Option<ServerId>,
+    /// The image it was made with, which it keeps; `None` where none was written down.
+    pub image: Option<String>,
+    /// The megabytes it holds on its server, taken there as an app's are; `None` where it holds none.
+    pub memory_mb: Option<u64>,
     /// Host port forwarded to the container.
     pub port: Option<u16>,
     /// The backup or restore its server is running, if any.
@@ -72,6 +76,8 @@ impl fmt::Debug for MarketplaceService {
             .field("template", &self.template)
             .field("status", &self.status)
             .field("server", &self.server)
+            .field("image", &self.image)
+            .field("memory_mb", &self.memory_mb)
             .field("port", &self.port)
             .field("work", &self.work)
             .field("links", &self.links)
@@ -102,13 +108,20 @@ impl From<MarketplaceService> for ListedService {
 }
 
 impl MarketplaceService {
-    /// Takes the change, or says where the service stands, which does not let it.
+    /// Takes the change, or says where the service stands, which does not let it. One that holds memory runs on the server it
+    /// holds it on, and starts on no other: nobody looked for room there.
     pub fn apply(&mut self, change: ServiceChange) -> Result<(), ServiceStatus> {
         let event = match change {
             ServiceChange::Started { .. } => ServiceEvent::Started,
             ServiceChange::Failed(_) => ServiceEvent::Failed,
             ServiceChange::Stopped => ServiceEvent::Stopped,
         };
+        if let ServiceChange::Started { server, .. } = &change
+            && self.memory_mb.is_some()
+            && self.server.as_ref() != Some(server)
+        {
+            return Err(self.status);
+        }
         self.status = self.status.after(event).ok_or(self.status)?;
         self.detail = None;
         match change {

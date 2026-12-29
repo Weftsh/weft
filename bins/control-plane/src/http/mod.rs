@@ -270,6 +270,8 @@ mod metrics_tests;
 #[cfg(test)]
 mod moves_tests;
 #[cfg(test)]
+mod oauth_chatgpt_tests;
+#[cfg(test)]
 mod oauth_github_tests;
 #[cfg(test)]
 mod oauth_web_tests;
