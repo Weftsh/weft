@@ -18,6 +18,17 @@ impl Apps {
         *self.building.lock().unwrap_or_else(PoisonError::into_inner) = Some(key);
     }
 
+    /// Whether the build of `key` is production's: said before its processes start, which no table names yet.
+    pub(crate) fn built_as(&self, key: String, production: bool) {
+        *self.built_as.lock().unwrap_or_else(PoisonError::into_inner) = Some((key, production));
+    }
+
+    /// Whether the last build here was `key`'s, as production's or as a preview's.
+    pub(super) fn builds_as_production(&self, key: &str) -> Option<bool> {
+        let built = self.built_as.lock().unwrap_or_else(PoisonError::into_inner);
+        built.as_ref().filter(|(built, _)| built == key).map(|(_, production)| *production)
+    }
+
     pub(crate) fn being_built(&self) -> Option<String> {
         self.building.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }

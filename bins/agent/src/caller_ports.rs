@@ -3,11 +3,13 @@
 //! `http://<project>.internal` to. The port is how the router knows which app called, since nothing an app sends can
 //! say so; so a revision's processes are given it only once the router says, in `callers-held.json`, that it listens on
 //! it for that revision. A port is taken back only once no process of its revision runs (a frozen app keeps its own),
-//! and given again only once the router no longer listens on it (`specs/tla/CallerPorts.tla`).
+//! and given again only once the router no longer listens on it (`specs/tla/CallerPorts.tla`). The ports a revision
+//! reaches its services on are given beside it, by the same rules (`service_ports`).
 //!
 //! The names an app calls by are in `<data>/calls-hosts`, which the runtime shows each such app as its `/etc/hosts`:
-//! the server's own, then `127.0.0.1 <project>.internal` for each of the team's projects. It is written in place,
-//! never replaced, since a container is shown the file it was started with, and goes on seeing it change.
+//! the server's own, then `127.0.0.1 <project>.internal` for each of the team's projects and
+//! `127.0.0.1 <service>.services.internal` for each of its services. It is written in place, never replaced, since a
+//! container is shown the file it was started with, and goes on seeing it change.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
@@ -16,31 +18,55 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use weft_adapter_runc::CALLS_HOSTS;
-use weft_contracts::{CALLERS_FILE, CALLERS_HELD_FILE, CallerPort, CallerPorts};
+use weft_contracts::{CALLERS_FILE, CALLERS_HELD_FILE, CallerPort, CallerPorts, ServiceCallerPort};
 use weft_ports::ProcessCalls;
+
+#[path = "service_ports.rs"]
+pub(super) mod service_ports;
 
 /// How long a revision's first process waits for the router to listen on its caller port before it starts without
 /// one: the router looks four times a second.
 const ROUTER_WAIT: Duration = Duration::from_secs(3);
 
-/// The ports given, each revision's, kept in `callers.json`, and what the hosts file last said.
+/// The ports given.
+#[derive(Clone, Default)]
+struct Given {
+    /// Each revision's own, for its calls.
+    calls: BTreeMap<String, u16>,
+    /// One for each revision and service.
+    services: Vec<ServiceCallerPort>,
+}
+
+impl Given {
+    fn ports(&self) -> impl Iterator<Item = u16> {
+        self.calls.values().copied().chain(self.services.iter().map(|given| given.port))
+    }
+}
+
+/// The ports given, kept in `callers.json`, and what the hosts file last said.
 pub(crate) struct Callers {
     data_dir: PathBuf,
-    given: Mutex<BTreeMap<String, u16>>,
+    given: Mutex<Given>,
     named: Mutex<Option<String>>,
     router_wait: Duration,
+    /// The router of a test, which has its turn before each look at what the router says.
+    #[cfg(test)]
+    router: Option<Box<dyn Fn() + Send + Sync>>,
 }
 
 impl Callers {
     /// The ports the agent before this one gave, which the router still listens on for the apps it left running.
     pub(crate) fn load(data_dir: &Path) -> Self {
         let listed: CallerPorts = read(&data_dir.join(CALLERS_FILE)).unwrap_or_default();
-        let given = listed.ports.into_iter().map(|given| (given.revision, given.port)).collect();
+        let calls = listed.ports.into_iter().map(|given| (given.revision, given.port)).collect();
+        let given = Given { calls, services: listed.services };
         Self {
             data_dir: data_dir.to_path_buf(),
             given: Mutex::new(given),
             named: Mutex::default(),
             router_wait: ROUTER_WAIT,
+            #[cfg(test)]
+            router: None,
         }
     }
 
@@ -49,32 +75,40 @@ impl Callers {
         self.router_wait = within;
     }
 
-    fn given(&self) -> MutexGuard<'_, BTreeMap<String, u16>> {
+    /// Has `router` answer from inside the wait, so that no test depends on how soon a thread of its own gets to.
+    #[cfg(test)]
+    pub(crate) fn with_router(&mut self, router: impl Fn() + Send + Sync + 'static) {
+        self.router = Some(Box::new(router));
+    }
+
+    fn given(&self) -> MutexGuard<'_, Given> {
         self.given.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Every port given, which no app may be given to listen on.
     pub(crate) fn ports(&self) -> BTreeSet<u16> {
-        self.given().values().copied().collect()
+        self.given().ports().collect()
     }
 
     /// How `revision`'s processes call the team's other apps: its port, which `give` gives it if it has none (as
-    /// `Callers::give` does), once the router listens on it for `revision`; and the hosts file. Why not, when the router does not listen in time.
+    /// `Callers::give` does), once the router listens on it for `revision`; and the hosts file. Why not, when the router
+    /// does not listen in time.
     ///
     /// Something else may take the port between its giving and the router's listening (another program on the
     /// server), and then the router never can: a port the router does not hold in time and nothing leaves free is
-    /// given up, once, for another. A free port the router has not taken means the router is not listening, which
-    /// another port would not change.
+    /// given up, once, for another, unless a process of `revision` `runs`: it goes on calling through the one it has. A
+    /// free port the router has not taken means the router is not listening, which another port would not change.
     pub(crate) fn calls(
         &self,
         revision: &str,
         give: impl Fn() -> Result<u16, String>,
+        runs: impl Fn() -> bool,
     ) -> Result<ProcessCalls, String> {
         let hosts = self.hosts()?;
         let mut port = give()?;
         let mut again = true;
         while !self.router_listens(revision, port) {
-            if !std::mem::take(&mut again) || crate::app_ports::free(port) {
+            if !std::mem::take(&mut again) || crate::app_ports::free(port) || runs() {
                 return Err(format!(
                     "the router did not listen for its calls on port {port} within {}s",
                     self.router_wait.as_secs()
@@ -88,23 +122,34 @@ impl Callers {
 
     /// Whether the router comes to say it listens on `port` for `revision` within the wait.
     fn router_listens(&self, revision: &str, port: u16) -> bool {
+        self.router_says(|holds| {
+            holds.ports.iter().any(|held| held.port == port && held.revision == revision)
+        })
+    }
+
+    /// Whether what the router says it listens on comes to be as `wanted` within the wait.
+    fn router_says(&self, wanted: impl Fn(&CallerPorts) -> bool) -> bool {
         let started = Instant::now();
-        while !self.router_holds().ports.iter().any(|held| held.port == port && held.revision == revision) {
+        loop {
+            #[cfg(test)]
+            self.router.iter().for_each(|router| router());
+            if wanted(&self.router_holds()) {
+                return true;
+            }
             if started.elapsed() >= self.router_wait {
                 return false;
             }
             std::thread::sleep(Duration::from_millis(25));
         }
-        true
     }
 
     /// Takes back `revision`'s port while it is still `port`, so the next `give` chooses afresh.
     fn forget(&self, revision: &str, port: u16) -> Result<(), String> {
         let mut given = self.given();
-        if given.get(revision) != Some(&port) {
+        if given.calls.get(revision) != Some(&port) {
             return Ok(());
         }
-        given.remove(revision);
+        given.calls.remove(revision);
         self.list(&given)
     }
 
@@ -112,32 +157,43 @@ impl Callers {
     /// or one the router or anything else listens on.
     pub(crate) fn give(&self, revision: &str, taken: &BTreeSet<u16>) -> Result<u16, String> {
         let mut given = self.given();
-        if let Some(port) = given.get(revision) {
+        if let Some(port) = given.calls.get(revision) {
             return Ok(*port);
         }
-        let mut avoid = taken.clone();
-        avoid.extend(given.values());
-        avoid.extend(self.router_holds().ports.iter().map(|held| held.port));
-        let port = crate::app_ports::pick(&avoid)?;
-        given.insert(revision.to_owned(), port);
+        let port = self.pick(&given, taken)?;
+        given.calls.insert(revision.to_owned(), port);
         if let Err(why) = self.list(&given) {
-            given.remove(revision);
+            given.calls.remove(revision);
             return Err(why);
         }
         Ok(port)
     }
 
+    /// A port for a revision's calls or for one service of it: none of `taken` or `given`, nor one the router listens on.
+    fn pick(&self, given: &Given, taken: &BTreeSet<u16>) -> Result<u16, String> {
+        let held = self.router_holds();
+        let mut avoid = taken.clone();
+        avoid.extend(given.ports());
+        avoid.extend(held.ports.iter().map(|held| held.port));
+        avoid.extend(held.services.iter().map(|held| held.port));
+        crate::app_ports::pick(&avoid)
+    }
+
     /// Takes back the port of every revision `keep` says no to: one with no process left, which nothing forwards to.
     pub(crate) fn keep_only(&self, keep: impl Fn(&str) -> bool) -> Result<(), String> {
         let mut given = self.given();
-        let before = given.len();
-        given.retain(|revision, _| keep(revision));
-        if given.len() == before { Ok(()) } else { self.list(&given) }
+        let before = given.calls.len();
+        given.calls.retain(|revision, _| keep(revision));
+        if given.calls.len() == before { Ok(()) } else { self.list(&given) }
     }
 
-    /// Names `projects` in the hosts file, rewriting it in place when that changes what it says.
-    pub(crate) fn name<'a>(&self, projects: impl IntoIterator<Item = &'a str>) -> Result<PathBuf, String> {
-        let said = hosts_saying(projects);
+    /// Names `projects` and `services` in the hosts file, rewriting it in place when that changes what it says.
+    pub(crate) fn name<'a>(
+        &self,
+        projects: impl IntoIterator<Item = &'a str>,
+        services: impl IntoIterator<Item = &'a str>,
+    ) -> Result<PathBuf, String> {
+        let said = hosts_saying(projects, services);
         let mut named = self.named.lock().unwrap_or_else(PoisonError::into_inner);
         let path = self.data_dir.join(CALLS_HOSTS);
         if named.as_deref() != Some(said.as_str()) || !path.is_file() {
@@ -147,14 +203,14 @@ impl Callers {
         Ok(path)
     }
 
-    /// The hosts file, as last named, or naming none of the team's projects yet.
+    /// The hosts file, as last named, or naming nothing of the team's yet.
     fn hosts(&self) -> Result<PathBuf, String> {
         let last = self.named.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let path = self.data_dir.join(CALLS_HOSTS);
         match last {
             Some(_) if path.is_file() => Ok(path),
             Some(said) => write_in_place(&path, &said).map(|()| path),
-            None => self.name([]),
+            None => self.name([], []),
         }
     }
 
@@ -164,10 +220,10 @@ impl Callers {
     }
 
     /// Lists `given` for the router, whole, so it never reads half of it.
-    fn list(&self, given: &BTreeMap<String, u16>) -> Result<(), String> {
+    fn list(&self, given: &Given) -> Result<(), String> {
         let ports =
-            given.iter().map(|(revision, port)| CallerPort { port: *port, revision: revision.clone() });
-        let listed = CallerPorts { ports: ports.collect(), services: Vec::new() };
+            given.calls.iter().map(|(revision, port)| CallerPort { port: *port, revision: revision.clone() });
+        let listed = CallerPorts { ports: ports.collect(), services: given.services.clone() };
         let temp = self.data_dir.join(format!(".{CALLERS_FILE}.tmp"));
         let written = serde_json::to_vec(&listed)
             .map_err(std::io::Error::other)
@@ -181,8 +237,12 @@ fn read(path: &Path) -> Option<CallerPorts> {
     serde_json::from_slice(&std::fs::read(path).ok()?).ok()
 }
 
-/// The server's own `/etc/hosts`, then a line for each of `projects` whose name is a DNS label, as a project's is.
-fn hosts_saying<'a>(projects: impl IntoIterator<Item = &'a str>) -> String {
+/// The server's own `/etc/hosts`, then a line for each of `projects` and `services` whose name is a DNS label, as theirs
+/// are.
+fn hosts_saying<'a>(
+    projects: impl IntoIterator<Item = &'a str>,
+    services: impl IntoIterator<Item = &'a str>,
+) -> String {
     let mut said =
         std::fs::read_to_string("/etc/hosts").unwrap_or_else(|_| "127.0.0.1 localhost\n".to_owned());
     if !said.is_empty() && !said.ends_with('\n') {
@@ -192,6 +252,15 @@ fn hosts_saying<'a>(projects: impl IntoIterator<Item = &'a str>) -> String {
     let names: BTreeSet<&str> = projects.into_iter().filter(|name| label(name)).collect();
     for name in names {
         said.push_str(&format!("127.0.0.1 {name}.internal\n"));
+    }
+    let names: BTreeSet<&str> = services.into_iter().filter(|name| label(name)).collect();
+    if !names.is_empty() {
+        said.push_str(
+            "# The team's services, which only an app that is linked to one reaches (Weft, decision 2051)\n",
+        );
+    }
+    for name in names {
+        said.push_str(&format!("127.0.0.1 {name}.services.internal\n"));
     }
     said
 }

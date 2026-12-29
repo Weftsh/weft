@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use weft_adapter_fakes::{ManualClock, MemoryRuntime};
-use weft_contracts::{RoutingTable, SERVICE_PORTS_FILE, ServicePorts};
+use weft_contracts::{RouteEnvironment, RoutingTable, SERVICE_PORTS_FILE, ServicePorts};
 use weft_ports::Runtime;
 use weft_testkit::TempDir;
 use weft_testkit::runtime::long_running;
@@ -49,6 +49,26 @@ fn no_app_has_a_services_port_and_no_service_an_apps() {
 fn no_caller_port_is_a_services_and_no_services_a_caller_port() {
     shares_none_with("agent-services-callers", |apps| {
         (0..MANY).map(|n| apps.give_caller_port(&format!("rev_{n}")).unwrap()).collect()
+    });
+}
+
+/// The ports apps reach services on: one for each revision and service.
+#[test]
+fn no_port_an_app_reaches_a_service_on_is_a_services_own() {
+    shares_none_with("agent-services-reached", |apps| {
+        let link = |n| RoutedService {
+            id: format!("svc_c{n}"),
+            name: format!("db-{n}"),
+            port: 5432,
+            server: "srv_1".to_owned(),
+            links: Vec::new(),
+        };
+        let linked: Vec<RoutedService> = (0..MANY).map(link).collect();
+        let app = App { project: "prj_1", revision: "rev_1", environment: RouteEnvironment::Production };
+        apps.give_service_ports(app, &linked.iter().collect::<Vec<_>>()).unwrap();
+        let given: Vec<u16> = apps.callers.ports().into_iter().collect();
+        assert_eq!(given.len(), MANY);
+        given
     });
 }
 
