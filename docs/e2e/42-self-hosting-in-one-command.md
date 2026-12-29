@@ -58,14 +58,21 @@ GitHub App reads it if it is private (`weft github repos`)" in `weft deployments
 App is not set up; and the list said `building` until the address answered.
 
 Before sign-in was set up, `/v1/auth/github` said "Sign-in is off". After `systemctl restart weft-control-plane` and
-`weft members add octocat`, octocat signed in at :4700 and saw the projects. The script run again with
-`WEFT_DOMAIN=apps.example.com` took 30 s, and `hello` was then listed at `https://hello-7h7awf7q.apps.example.com`.
+`weft members add octocat`, octocat signed in at :4700 and saw the projects. Step 1's block, run whole in a new login
+shell, failed twice before the page had its two additions: `no API token` without the `export` line, and `Connection
+refused` without the wait, as the control plane answers 0.2 s after systemd has started it. With both it added octocat.
 
-Not run: a certificate (no authority reaches this sandbox, so `https://` had none), the domain's DNS records, HTTPS in front
-of the control plane, GitHub itself, and registering a GitHub App.
+The domain, with bind (`named`) on 127.0.0.1:53 serving `example.com` with the page's two A records and nothing else of
+Weft's, asked through a `resolv.conf` of its own (`unshare -m` and a bind mount): `getent hosts` printed the server's
+address for both names. The page's block with `WEFT_DOMAIN=apps.example.com` took 25 s and listed `hello` under
+`apps.example.com`. By those records `http://hello-<scope>.apps.example.com` answered 200, the preview's address under
+`preview.apps.example.com` 401, and the sslip.io address that had answered 200 before the run 404.
+
+Not run: a certificate (no authority reaches this sandbox, so `https://` had none), records at a real DNS provider, HTTPS
+in front of the control plane, GitHub itself, and registering a GitHub App.
 
 ## Last run
 
 - Date: 2026-12-29
-- Flow: The quick start's own commands on a server of your own, with release 0.1.35 as published: the script, a first deploy on that server with the operator's token, each of the four failures' commands, GitHub sign-in through the stand-in with `weft members add`, and the script again with `WEFT_DOMAIN`
+- Flow: The quick start's own commands on a server of your own, with release 0.1.35 as published: the script, a first deploy on that server with the operator's token, each of the four failures' commands, GitHub sign-in through the stand-in with `weft members add`, and the script again with `WEFT_DOMAIN`, the app then opened by the two DNS records the page names
 - Result: Pass, with what the sandbox changes and what was not run named above. The first part (a port that is taken, settings kept, a changed archive refused) was not run again

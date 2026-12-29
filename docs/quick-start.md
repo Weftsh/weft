@@ -42,7 +42,7 @@ The same with the `weft` command, on your own machine:
 curl -fsSL https://github.com/Weftsh/weft/releases/latest/download/install.sh | sh
 export WEFT_API_URL=https://app.weft.sh
 weft login                                    # prints a link: sign in there with GitHub
-weft servers connect <host>                   # prints the server's id, and a command that adds Weft's key: run it
+weft servers connect <host>                   # prints its id, and a command that adds Weft's key: run it
 weft servers install <id>                     # checks the server, then installs Weft on it over SSH
 weft servers list                             # until it says online
 weft projects create hello --repo <owner>/<repo>
@@ -87,22 +87,39 @@ Your app is live. Then, in this order:
    ([how](self-hosting.md#github-sign-in-the-github-app-and-webhooks)):
 
    ```sh
-   sudo systemctl restart weft-control-plane
+   sudo systemctl restart weft-control-plane && sleep 5    # it takes a moment to answer again
+   export WEFT_TOKEN=$(sudo cat /etc/weft/token)           # each new SSH session needs it again
    weft members add <your GitHub login>
    ```
 
-2. **A domain with HTTPS.** `WEFT_DOMAIN` changes the domain your apps' addresses end in. Run the script again with it,
-   and it keeps everything else: `... | sudo WEFT_DOMAIN=example.com bash`. [Its DNS records](self-hosting.md#dns). Put
-   the control plane behind HTTPS too, and name that address in `WEFT_PUBLIC_URL` ([how](self-hosting.md#one-command)).
-   Until then the dashboard answers over plain HTTP. The OAuth app's callback has to follow the new address.
+2. **A domain with HTTPS.** Your apps' addresses can end in a domain of your own, such as `apps.example.com`. Make its
+   DNS records first, because the move takes every app off its sslip.io address at once. Where your domain's DNS is
+   kept, add two A records with this server's public address: `*.apps.example.com` for the apps, and
+   `*.preview.apps.example.com` for the previews ([more](self-hosting.md#dns)). Go on when this prints that address for
+   both names:
+
+   ```sh
+   getent hosts hello.apps.example.com main.preview.apps.example.com
+   ```
+
+   Run the script again with the domain. It keeps everything else:
+
+   ```sh
+   curl -fsSL https://github.com/Weftsh/weft/releases/latest/download/self-host.sh | sudo WEFT_DOMAIN=apps.example.com bash
+   weft deployments list hello    # the line with * is your app's new address
+   ```
+
+   Put the control plane behind HTTPS too, and name that address in `WEFT_PUBLIC_URL`
+   ([how](self-hosting.md#one-command)). Until then the dashboard answers over plain HTTP. The OAuth app's callback has
+   to follow the new address.
 3. **The GitHub App.** Before it, Weft reads no private repository, and a push deploys only where you add a webhook
    yourself. Register one ([how](self-hosting.md#github-sign-in-the-github-app-and-webhooks)), then install it on your
    repositories.
 
 ## When it does not work
 
-Run these where you ran `weft` above. The dashboard shows the first two as well: "Diagnose" in the server's row, and the
-build's output on the project's page.
+Run these where you ran `weft` above. A new terminal needs the `export` lines from there again. The dashboard shows the
+first two as well: "Diagnose" in the server's row, and the build's output on the project's page.
 
 | What you see | What says why |
 | --- | --- |
