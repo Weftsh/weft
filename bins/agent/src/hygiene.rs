@@ -42,6 +42,7 @@ fn empty_payload() -> HygienePayload {
         reboot_required: false,
         unattended_upgrades: weft_domain::UnattendedStanding::Unknown.as_str().to_owned(),
         ssh_password_auth: None,
+        ssh_guard: None,
         firewall_active: None,
         tls_cert_expires_in_days: None,
         disk: None,

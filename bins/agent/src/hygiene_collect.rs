@@ -7,10 +7,11 @@
 use std::path::Path;
 
 use weft_contracts::{CveSummaryView, HygienePayload, VERSION};
+use weft_domain::ssh::guard::{GuardReport, REPORT_FILE};
 use weft_domain::{
-    DiskUse, HostFile, LOCKDOWN_TABLE, SaidVersion, TLS_ATTENTION_DAYS, Timestamp, UnattendedStanding,
-    apt_reads, apt_upgrades_itself, cert_days_left, nft_has_table, reboot_required, sshd_takes_passwords,
-    ufw_active, updates_available,
+    DiskUse, HostFile, LOCKDOWN_TABLE, SaidVersion, SshGuard, TLS_ATTENTION_DAYS, Timestamp,
+    UnattendedStanding, apt_reads, apt_upgrades_itself, cert_days_left, nft_has_table, reboot_required,
+    sshd_takes_passwords, ufw_active, updates_available,
 };
 
 use crate::host_files;
@@ -45,6 +46,7 @@ pub(crate) fn collect_from(
     let reboot = reboot_required(host_files::is_there(&root.join("var/run/reboot-required")) == Some(true));
     let unattended = unattended_upgrades(root);
     let ssh_password_auth = ssh_passwords(root);
+    let ssh_guard = ssh_guard(root, now).map(Into::into);
     let firewall_active = firewall(root);
     let tls_cert_expires_in_days = tls_days(data_dir, served, now);
     let runtime_version = runtime_version(data_dir);
@@ -54,6 +56,7 @@ pub(crate) fn collect_from(
         reboot_required: reboot,
         unattended_upgrades: unattended.as_str().to_owned(),
         ssh_password_auth,
+        ssh_guard,
         firewall_active,
         tls_cert_expires_in_days,
         disk: disk.map(Into::into),
@@ -127,6 +130,15 @@ fn ssh_passwords(root: &Path) -> Option<bool> {
             if pattern.starts_with('/') { pattern.to_owned() } else { format!("etc/ssh/{pattern}") };
         host_files::matching(root, &pattern)
     })
+}
+
+/// Whether SSH guessing is blocked, as the runtime service last wrote; nothing where it wrote nothing that still holds.
+fn ssh_guard(root: &Path, now: Timestamp) -> Option<SshGuard> {
+    let HostFile::Said(text) = host_files::file(&root.join(REPORT_FILE.trim_start_matches('/'))) else {
+        return None;
+    };
+    let GuardReport { on, blocked, .. } = GuardReport::known(serde_json::from_str(&text), now)?;
+    Some(SshGuard { on, blocked })
 }
 
 fn firewall(root: &Path) -> Option<bool> {

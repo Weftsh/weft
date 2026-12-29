@@ -2044,6 +2044,17 @@
               "null"
             ]
           },
+          "ssh_guard": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SshGuardView",
+                "description": "Whether SSH guessing is blocked; left out by a server that has not said so in the five minutes before."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "ssh_password_auth": {
             "type": [
               "boolean",
@@ -4927,6 +4938,25 @@
         },
         "required": [
           "millis"
+        ],
+        "type": "object"
+      },
+      "SshGuardView": {
+        "description": "Whether SSH guessing is blocked on a server: an address that keeps failing to sign in is shut out of SSH for a while.",
+        "properties": {
+          "blocked": {
+            "description": "How many addresses were blocked when the server reported, an IPv6 /64 counted as one. Which ones is never sent.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "on": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "on",
+          "blocked"
         ],
         "type": "object"
       },

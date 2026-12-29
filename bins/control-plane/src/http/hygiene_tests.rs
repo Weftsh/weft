@@ -235,6 +235,7 @@ async fn another_teams_hygiene_stays_off_this_teams_servers_list() {
                 reboot_required: true,
                 unattended_upgrades: UnattendedStanding::Inactive,
                 ssh_password_auth: Some(true),
+                ssh_guard: None,
                 firewall_active: Some(false),
                 tls_cert_expires_in_days: Some(1),
                 disk: None,
@@ -278,15 +279,19 @@ async fn a_removed_server_shows_nothing_it_said() {
     assert!(after.get("tls").and_then(|tls| tls.as_array()).is_none_or(Vec::is_empty), "{after}");
 }
 
-/// A server on which every other check is well says `disk` of its disk; what `servers.list` and `servers.diagnose` then
-/// show of its hygiene, which is the same.
 async fn shown_with_disk(disk: serde_json::Value) -> serde_json::Value {
+    shown_with("disk", disk).await
+}
+
+/// A server on which every other check is well says `value` in `field`, or nothing of it where that is null; what
+/// `servers.list` and `servers.diagnose` then show of its hygiene, which is the same.
+async fn shown_with(field: &str, value: serde_json::Value) -> serde_json::Value {
     let app = crate::router(state());
     agent(&app, "/v1/agent/claim", json!({"server": "srv_1", "version": "0.1.0"})).await;
     let mut said = json!({"reboot_required": false, "unattended_upgrades": "active", "security_updates_pending": 0,
                           "ssh_password_auth": false, "firewall_active": true});
-    if !disk.is_null() {
-        said["disk"] = disk;
+    if !value.is_null() {
+        said[field] = value;
     }
     let (status, body) = agent(&app, "/v1/agent/hygiene", json!({"server": "srv_1", "hygiene": said})).await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -327,4 +332,15 @@ async fn never_shows_a_percent_above_a_hundred() {
     assert_eq!(shown["summary"], "0 security updates, disk 100% full, 100% of the disk's inodes used");
     let cut = json!({"space_used_percent": 100, "files_used_percent": 100, "keeps_free_percent": 10});
     assert_eq!(shown["disk"], cut);
+}
+
+#[tokio::test]
+async fn shows_whether_ssh_guessing_is_blocked_only_where_the_server_said_so() {
+    for guard in [json!({"on": true, "blocked": 3}), json!({"on": false, "blocked": 0})] {
+        let shown = shown_with("ssh_guard", guard.clone()).await;
+        assert_eq!((&shown["ssh_guard"], &shown["standing"]), (&guard, &json!("ok")), "{shown}");
+    }
+    let silent = shown_with("ssh_guard", serde_json::Value::Null).await;
+    assert_eq!(silent["standing"], "ok");
+    assert!(silent.get("ssh_guard").is_none() && silent.get("unknown").is_none(), "{silent}");
 }

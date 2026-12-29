@@ -196,7 +196,9 @@ pub use full_metrics::{
     metrics_step,
 };
 pub use github::{GitHubRepositories, GitHubRepository};
-pub use hygiene::{CveSummaryView, DiskUseView, HYGIENE_ROUTE, HygienePayload, HygieneReport, HygieneView};
+pub use hygiene::{
+    CveSummaryView, DiskUseView, HYGIENE_ROUTE, HygienePayload, HygieneReport, HygieneView, SshGuardView,
+};
 pub use idempotency::{IDEMPOTENCY_KEY_ARGUMENT, IDEMPOTENCY_KEY_HEADER, REPLAYED_HEADER};
 pub use identity::{
     IDENTITY_HEADER, IDENTITY_ISSUER, IDENTITY_KEY_FILE, IDENTITY_KEY_VARIABLE, IDENTITY_SECONDS,
