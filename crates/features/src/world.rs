@@ -115,6 +115,8 @@ pub(crate) struct Weft {
     pub(crate) cloud: Option<Arc<weft_adapter_fakes::FakeCloud>>,
     /// The servers Weft reaches over SSH, in memory.
     pub(crate) ssh: Option<weft_adapter_fakes::FakeServers>,
+    /// The connected server root runs `weft-ssh-keys-only` on.
+    pub(crate) ssh_server: Option<weft_testkit::ssh_server::SshServer>,
     /// The memory the scenario's real agent reports, when the scenario gives one.
     pub(crate) server_memory_mb: Option<u64>,
     /// The scenario's real agent has nothing to build a Dockerfile with, as a server without buildah.

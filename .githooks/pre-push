@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Enable once per clone: git config core.hooksPath .githooks
 #
-# Before a push to main, refuses while main's last finished CI run failed, so nothing else lands on a red main
-# (docs/working/rules.md, "Standing instructions"). The push that fixes it, or reverts the change that broke it, says so:
+# Before a push to main, refuses while the newest commit on main that has a finished CI run failed it, so nothing else
+# lands on a red main (docs/working/rules.md, "Standing instructions"). The push that fixes it, or reverts the change
+# that broke it, says so:
 #
 #   WEFT_FIXES_MAIN=1 git push origin HEAD:main
 #
@@ -18,16 +19,22 @@ if ! command -v gh >/dev/null || ! command -v jq >/dev/null; then
   echo "pre-push: no gh or no jq here, so main's CI was not checked" >&2
   exit 0
 fi
-# This repository's own runs on main alone: a fork's branch called main is listed there too (`main-runs.sh`).
-if ! last=$("$(git rev-parse --show-toplevel)/tools/lib/main-runs.sh" list "&status=completed" 2>/dev/null |
-  jq -r 'map(select(.conclusion != "cancelled")) | first | select(.) |
-    "\(.conclusion) \(.head_sha[0:7]) \(.html_url)"'); then
+unanswered() {
   echo "pre-push: GitHub did not answer, so main's CI was not checked" >&2
   exit 0
-fi
-read -r conclusion head url <<<"$last"
+}
+# This repository's own runs on main alone: a fork's branch called main is listed there too (`main-runs.sh`).
+runs=$("$(git rev-parse --show-toplevel)/tools/lib/main-runs.sh" list "&status=completed" 2>/dev/null) || unanswered
+runs=$(jq -c 'map(select(.conclusion != "cancelled"))' <<<"$runs") || unanswered
+# GitHub does not promise runs in the order of their pushes (issue 2179). So from the last run's commit on to those that
+# main has after it, as GitHub knows them, until none of these has a finished run.
+while [ "$runs" != '[]' ]; do
+  read -r conclusion head url < <(jq -r 'first | "\(.conclusion) \(.head_sha) \(.html_url)"' <<<"$runs")
+  after=$(gh api "repos/${WEFT_CI_REPO:-${GITHUB_REPOSITORY:-Weftsh/weft}}/compare/$head...main" --jq '[.commits[].sha]' 2>/dev/null) || unanswered
+  runs=$(jq -c --argjson after "$after" 'map(select([.head_sha] | inside($after)))' <<<"$runs") || unanswered
+done
 if [ "${conclusion:-success}" = success ] || [ "${WEFT_FIXES_MAIN:-}" = 1 ]; then exit 0; fi
-echo "main is red: CI's last finished run, on $head, ended in $conclusion: $url" >&2
-echo "Fix it or revert it before anything else lands (\`tools/ci-wait.sh $head\` says what failed)," >&2
+echo "main is red: CI's last finished run, on ${head:0:7}, ended in $conclusion: $url" >&2
+echo "Fix it or revert it before anything else lands (\`tools/ci-wait.sh ${head:0:7}\` says what failed)," >&2
 echo "and push that with WEFT_FIXES_MAIN=1." >&2
 exit 1

@@ -177,7 +177,18 @@ fn ran_as_root(world: &mut Weft, host: String, times: String) {
 #[then("the install left the server's SSH and firewall as its owner keeps them")]
 fn left_as_kept(world: &mut Weft) {
     for (_, script) in scripts(world, "203.0.113.10") {
-        assert!(!script.contains("<<WEFT_LOCKDOWN") && !script.contains("sshd_config.d"));
+        assert!(!script.contains("<<WEFT_LOCKDOWN"));
+        // The uninstall it leaves there runs later, and says where root's own choice about passwords stays (decision
+        // 2034): these two lines and no other, neither of which writes or removes anything.
+        let named: Vec<_> = script.lines().filter(|line| line.contains("sshd_config.d")).collect();
+        assert_eq!(
+            named,
+            [
+                r#"if [ -e "$root/etc/ssh/sshd_config.d/00-weft-keys-only.conf" ]; then"#,
+                "  echo \"SSH passwords stay off, as root here chose. To take them again: sudo rm \
+                 /etc/ssh/sshd_config.d/00-weft-keys-only.conf && sudo systemctl reload ssh\"",
+            ]
+        );
     }
 }
 
