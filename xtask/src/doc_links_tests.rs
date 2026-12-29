@@ -240,6 +240,31 @@ fn reads_all_that_a_footnote_holds() {
     }
 }
 
+/// A fence that begins an item on a line of its own, which the reader written by hand took for one that is open.
+#[test]
+fn reads_on_after_a_fence_under_an_empty_item() {
+    is_refused("-\n\n    ```\n\n  [a](gone.md)\n", 5, "git has no docs/working/gone.md");
+}
+
+/// GitHub shows each of these as it is written, so nobody can follow it.
+#[test]
+fn refuses_what_only_looks_like_a_link() {
+    for (text, line) in [
+        ("<div>\n[a](gone.md)\n</div>\n", 2),
+        ("<div>\n[a](../guide.md)\n</div>\n", 2),
+        ("<!-- [a](gone.md) -->\n", 1),
+        ("Words <b title=\"[a](gone.md)\">b</b>\n", 1),
+        ("[a [b](../guide.md)\nc](gone.md)\n", 2),
+        ("[a](../guide.md \"[b](gone.md)\")\n", 1),
+        ("\\\\[a](\n\ngone.md)\n", 1),
+    ] {
+        is_refused(text, line, "GitHub reads no link at this `](`");
+    }
+    for text in ["<div>\n\n[a](../guide.md)\n\n</div>\n", "[a \\](b `](` c](../guide.md)\n"] {
+        assert_eq!(refused(text), Vec::<String>::new(), "{text}");
+    }
+}
+
 /// A release's lines stay as they are (`changelog_gate.rs`), so the way out is where the link leads.
 #[test]
 fn says_what_to_do_where_the_changelog_leads_nowhere() {
@@ -263,10 +288,15 @@ fn refuses_a_link_whose_target_stands_below() {
         ("See [guide].\n\n  [guide]: <../guide.md> \"titled\"\n", 3),
         ("> [the guide]:\n> ../guide.md\n", 2),
         ("- [guide]: https://weft.sh\n", 1),
+        // Under a paragraph GitHub shows it as it is written, and what names it is no link.
+        ("See [the guide][guide].\n[guide]: ../guide.md\n", 2),
+        ("> 1. So\n> [guide]: ../guide.md\n", 2),
     ] {
         is_refused(text, line, "write `[words](target)`");
     }
-    for text in ["Seen[^1].\n\n[^1]: there\n", "- [ ]: one\n", "[Note]: this is no target\n"] {
+    for text in
+        ["Seen[^1].\n\n[^1]: there\n", "- [ ]: one\n", "[Note]: this is no target\n", "```\n[b]: c\n```\n"]
+    {
         assert_eq!(refused(text), Vec::<String>::new(), "{text}");
     }
 }
