@@ -36,7 +36,10 @@ pub(crate) const UNDER_GVISOR: &str = "an app from a Dockerfile does not run und
 pub(crate) fn config(launch: &Launch<'_>, image: &ImageProcess) -> Value {
     let common = Common { user: (0, 0), ..launch.common() };
     let args = json!(image.config.args());
-    let env = env(&image.config, &launch.spec.env, &launch.spec.id);
+    // The port it listens on inside, as `PORT` says to every app.
+    let port = image.config.port().to_string();
+    let last = [("PORT", port.as_str()), (MARK, &launch.spec.id)];
+    let env = env(&[("PATH", PATH), ("HOME", "/root")], &image.config, &launch.spec.env, &last);
     let cwd = Path::new(image.config.working_dir());
     // Not the server's system folders, `/etc` files or runtimes: the image has its own.
     let mut mounts = config::own_mounts(&common, None);
@@ -50,9 +53,7 @@ pub(crate) fn config(launch: &Launch<'_>, image: &ImageProcess) -> Value {
     }
     let mut document =
         config::document(&common, config::process(&common, args, env, cwd), &image.rootfs, mounts, None);
-    if let Some(root) = document.get_mut("root") {
-        set(root, "readonly", json!(false));
-    }
+    may_change_its_root(&mut document);
     if let Some(process) = document.get_mut("process").and_then(Value::as_object_mut) {
         // runc would set it from outside once the process is in a user namespace, which takes every capability for
         // one root does not own: it inherits runc's (`open_files`).
@@ -64,6 +65,13 @@ pub(crate) fn config(launch: &Launch<'_>, image: &ImageProcess) -> Value {
         set(linux, "sysctl", json!({"net.ipv4.ip_unprivileged_port_start": "0"}));
     }
     document
+}
+
+/// Lets the container of `document` write to its root: an image's filesystem, a copy of its own.
+pub(crate) fn may_change_its_root(document: &mut Value) {
+    if let Some(root) = document.get_mut("root") {
+        set(root, "readonly", json!(false));
+    }
 }
 
 /// `key` set in a JSON object; nothing for anything else.
@@ -96,22 +104,23 @@ pub(crate) fn on_server(host: &Host, user: (u32, u32)) -> (u32, u32) {
     if host.root { user } else { (host.uid, host.gid) }
 }
 
-/// The image's variables, then the project's (which win), then the port it listens on inside, as `PORT` says to
-/// every app. None of the agent's own settings: as with Docker, the image is the app's whole world, and a proxy
-/// on the server's loopback is out of its reach.
-fn env(image: &ImageConfig, given: &[(String, String)], id: &str) -> Vec<String> {
+/// `own`, then the image's variables, then the project's (`given`), then `last`, each over those before it. None of the
+/// agent's own settings: as with Docker, the image is the app's whole world, and a proxy on the server's loopback is
+/// out of its reach.
+pub(crate) fn env(
+    own: &[(&str, &str)],
+    image: &ImageConfig,
+    given: &[(String, String)],
+    last: &[(&str, &str)],
+) -> Vec<String> {
     let mut all: Vec<(String, String)> = Vec::new();
     let mut set = |key: &str, value: &str| {
         all.retain(|(k, _)| k != key);
         all.push((key.to_owned(), value.to_owned()));
     };
-    set("PATH", PATH);
-    set("HOME", "/root");
-    for (key, value) in image.env.iter().chain(given) {
-        set(key, value);
-    }
-    set("PORT", &image.port().to_string());
-    set(MARK, id);
+    own.iter().for_each(|(key, value)| set(key, value));
+    image.env.iter().chain(given).for_each(|(key, value)| set(key, value));
+    last.iter().for_each(|(key, value)| set(key, value));
     all.into_iter().map(|(k, v)| format!("{k}={v}")).collect()
 }
 
@@ -120,6 +129,13 @@ fn env(image: &ImageConfig, given: &[(String, String)], id: &str) -> Vec<String>
 pub(crate) fn prepare(rootfs: &Path, user: (u32, u32), root: bool) -> std::io::Result<()> {
     if root {
         reachable(rootfs, user)?;
+    }
+    given_its_files(rootfs, user, root).map(drop)
+}
+
+/// The same, for a container whose engine reaches the filesystem as root (a service's, `services`): its `/etc`.
+pub(crate) fn given_its_files(rootfs: &Path, user: (u32, u32), root: bool) -> std::io::Result<Folder> {
+    if root {
         // Handed over before (a restart of the same revision), its top is the app's user's, and nothing is done.
         Folder::open(rootfs)?.give(user)?;
     }
@@ -137,7 +153,7 @@ pub(crate) fn prepare(rootfs: &Path, user: (u32, u32), root: bool) -> std::io::R
         // run) is replaced, not followed, and replicas starting at once never see it missing.
         etc.write_for(name, text.as_bytes(), root.then_some(user))?;
     }
-    Ok(())
+    Ok(etc)
 }
 
 /// Whether `user` may pass through every folder above `rootfs`, as it must to start from it: in the namespace made

@@ -22,6 +22,7 @@ use crate::RuncRuntime;
 use crate::cli;
 use crate::config::fingerprint;
 use crate::launch::{cut_short, made_within};
+use crate::services;
 
 /// Why an image app is never snapshotted (decision 0077): it runs in pasta's user namespace.
 const NOT_AN_IMAGE: &str = "an app built from a Dockerfile is not snapshotted: runc snapshots no process in a user namespace it did not make";
@@ -95,6 +96,9 @@ impl RuncRuntime {
         if self.bundle(id).join(crate::image::IMAGE).exists() {
             return Err(NOT_AN_IMAGE.to_owned());
         }
+        if services::is_one(&self.bundle(id)) {
+            return Err(services::NOT_SNAPSHOTTED.to_owned());
+        }
         self.snapshots.clone()?;
         if !self.known().contains(id) || self.status(id).as_deref() != Some("running") {
             return Err("it is not running".to_owned());
@@ -122,6 +126,9 @@ impl RuncRuntime {
     pub(crate) fn bring_back(&self, spec: &ProcessSpec, image: &Path) -> Result<(), String> {
         if spec.image.is_some() {
             return Err(NOT_AN_IMAGE.to_owned());
+        }
+        if spec.service.is_some() {
+            return Err(services::NOT_SNAPSHOTTED.to_owned());
         }
         self.snapshots.clone()?;
         let id = &spec.id;

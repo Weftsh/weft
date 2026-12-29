@@ -45,7 +45,11 @@ impl RuncRuntime {
             .and_then(|()| std::fs::set_permissions(&rootfs, std::fs::Permissions::from_mode(0o755)))
             .and_then(|()| self.host.link(&rootfs))
             .and_then(|()| File::create(self.log(&spec.id)).map(drop))
-            .and_then(|()| crate::builds::hand_to_its_app(spec, &self.build_of(spec), self.host.root))
+            // A service has no build.
+            .and_then(|()| match &spec.service {
+                Some(_) => crate::services::ready(self, spec),
+                None => crate::builds::hand_to_its_app(spec, &self.build_of(spec), self.host.root),
+            })
             .and_then(|()| crate::image::ready(self, spec))
             .map_err(|e| format!("cannot prepare its container: {e}"))
     }
@@ -101,11 +105,15 @@ impl RuncRuntime {
         command
     }
 
-    /// Who the container's process runs as inside: for a rootful container the build's owner (never root), for a
-    /// rootless one the root of pasta's user namespace, which is the agent's own user, and so owns its build: under
+    /// Who the container's process runs as inside: for a rootful container the owner of its build, or of a service's data
+    /// folder (never root), for a rootless one the root of pasta's user namespace, which is the agent's own user, and so owns its build: under
     /// runc and gVisor alike, whose kernel sees the build's files as that root's, as runsc started there does.
     pub(crate) fn user_for(&self, spec: &ProcessSpec) -> (u32, u32) {
-        if self.host.root { owner(&self.build_of(spec)) } else { (0, 0) }
+        match &spec.service {
+            _ if !self.host.root => (0, 0),
+            Some(service) => owner(&service.data.on_server),
+            None => owner(&self.build_of(spec)),
+        }
     }
 
     /// Writes the container's `config.json` into its bundle, as `spec` says it runs now, joining the network made for
@@ -125,9 +133,10 @@ impl RuncRuntime {
             gvisor: self.oci.engine.gvisor(),
             network: joined,
         };
-        let config = match &spec.image {
-            Some(image) => crate::image::config(&launch, image),
-            None => self.pinned(spec, config::config(&launch, &bundle.join("rootfs"))),
+        let config = match (&spec.service, &spec.image) {
+            (Some(service), _) => crate::services::config(&launch, service),
+            (None, Some(image)) => crate::image::config(&launch, image),
+            (None, None) => self.pinned(spec, config::config(&launch, &bundle.join("rootfs"))),
         };
         let json = serde_json::to_vec_pretty(&config)?;
         std::fs::write(bundle.join("config.json"), json)
@@ -160,9 +169,9 @@ pub(crate) fn cut_short(program: &str, error: &Error, said: impl FnOnce() -> Str
     format!("cannot run {program}: {first}\n{said}\n{stopped}")
 }
 
-/// Who owns a build: its app runs as them, and never as root.
-fn owner(build: &Path) -> (u32, u32) {
-    match std::fs::metadata(build) {
+/// Who owns a build, or a service's data folder: what runs in it runs as them, and never as root.
+fn owner(folder: &Path) -> (u32, u32) {
+    match std::fs::metadata(folder) {
         Ok(meta) if meta.uid() != 0 => (meta.uid(), meta.gid()),
         _ => NOBODY,
     }

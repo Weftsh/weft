@@ -4,6 +4,9 @@
 //! makes them in a user namespace, isolated as well, and holds them to their limits in the cgroup systemd hands
 //! its unit (`delegation`), or to nothing where it was handed none.
 //!
+//! Where the runtime is root it runs a service of a team's too, such as its database, from the image it is published
+//! as, as an ordinary user (`services`).
+//!
 //! runc is the OCI runtime containerd itself drives; the PRD's containerd adds images, which apps here do not
 //! use, and nothing a container needs.
 
@@ -29,6 +32,7 @@ mod service;
 mod service_client;
 mod service_pins;
 mod service_wire;
+mod services;
 mod snapshot;
 mod sources;
 mod taken_over;

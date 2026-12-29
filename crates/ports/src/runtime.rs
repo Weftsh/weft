@@ -257,7 +257,9 @@ pub trait Runtime {
     /// is no running service: nobody runs a command in an app this way.
     fn run_in(&self, id: &str, words: &[String], limit: Duration) -> Result<CommandOutcome, RuntimeError> {
         let _ = (words, limit);
-        Err(RuntimeError::RunIn { id: id.to_owned(), reason: self.runs_services().err().unwrap_or_default() })
+        let reason = self.runs_services().err();
+        let reason = reason.unwrap_or_else(|| "this runtime runs no commands in a service".to_owned());
+        Err(RuntimeError::RunIn { id: id.to_owned(), reason })
     }
 }
 
