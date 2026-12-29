@@ -28,6 +28,7 @@ fn refused(name: &str, block: &str, why: &[(&str, &str)]) {
 }
 
 const CANCELS: &str = "MainDeploysMC.must-fail-cancels.cfg";
+const ORDER: &str = "BuildTime.tla";
 const BUILDS: &str = "MainDeploysMC.must-fail-builds.cfg";
 const QUEUE: &str = "MainDeploysMC.must-fail-queue.cfg";
 const SUPERSEDE: &str = "MainDeploysMC.must-fail-supersede.cfg";
@@ -42,13 +43,16 @@ fn holds_the_workflows_to_the_queues_of_the_model() {
     assert_eq!(problems("mac.yml", "concurrency:\n  group: x\n  cancel-in-progress: true\n"), Vec::new());
 }
 
-/// Word for word, the three blocks that lost commits CI had passed.
+/// Word for word, the three blocks that lost commits CI had passed. The first had one group for a pull request too (#2184).
 #[test]
 fn refuses_the_queues_as_they_were() {
     refused(
         "ci.yml",
         "concurrency:\n  group: ci-${{ github.ref }}\n  cancel-in-progress: true\n",
-        &[(CANCELS, "write `cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}`")],
+        &[
+            (ORDER, "github.event.pull_request.head.sha) || '' }}`"),
+            (CANCELS, "write `cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}`"),
+        ],
     );
     refused(
         "deploy-build.yml",

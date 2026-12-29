@@ -9,7 +9,7 @@ use weft_domain::{
 use weft_ports::{Heartbeat, KeySeen, ServerStore, ServerStoreError};
 
 use crate::lock;
-use crate::room::{fits, taken};
+use crate::room::{fits, taken, with_services};
 
 /// Servers, their connections, the placements of apps on them, the moves between them (`crate::moves`), each
 /// team's edge (`crate::edges`), the DNS-01 challenges servers asked for (`crate::challenges`), productions'
@@ -114,16 +114,11 @@ impl ServerStore for MemoryServers {
 
     async fn list(&self, team: &TeamId) -> Result<Vec<ServerRecord>, ServerStoreError> {
         self.read_of(Some(team))?;
-        let theirs = lock(&self.0).values().filter(|s| &s.team == team).cloned().collect();
-        Ok(self.looked(theirs))
+        Ok(self.looked(self.records(|s| &s.team == team)))
     }
 
     async fn fleet(&self, since: Timestamp) -> Result<Vec<ServerRecord>, ServerStoreError> {
-        Ok(lock(&self.0)
-            .values()
-            .filter(|s| s.last_seen >= since && s.standing != Standing::Retired)
-            .cloned()
-            .collect())
+        Ok(self.records(|s| s.last_seen >= since && s.standing != Standing::Retired))
     }
 
     async fn retired(&self, server: &ServerId) -> Result<bool, ServerStoreError> {
@@ -288,6 +283,12 @@ impl ServerStore for MemoryServers {
 }
 
 impl MemoryServers {
+    /// The servers that are `wanted`, by id, each with what the marketplace services on it hold.
+    fn records(&self, wanted: impl Fn(&ServerRecord) -> bool) -> Vec<ServerRecord> {
+        let (servers, services) = (lock(&self.0), lock(&self.25));
+        servers.values().filter(|s| wanted(s)).map(|s| with_services(s, &services)).collect()
+    }
+
     /// Records `placement` where the app has none, its project was not deleted, its server stands active and, unless
     /// `regardless`, has the room.
     fn place_if(&self, placement: Placement, regardless: bool) -> Option<Placement> {

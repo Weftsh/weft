@@ -34,10 +34,11 @@ on:
         description: "Leave it out: which run in a row of main this is that waits for a Mac. mac-again counts"
         default: "1"
 
-# On a pull request a new push ends the run of the one before. On main it waits, in the place of an older one that waited,
-# as in ci.yml: else none would come to its end while pushes go on. So main never has more than one Mac.
+# On a pull request older-runs.yml ends the run of an older push. On main it waits, in the place of an older one that waited,
+# both as in ci.yml: else none would come to its end while pushes go on. So main never has more than one Mac.
 concurrency:
-  group: mac-${{ github.ref }}
+  group: >-
+    mac-${{ github.ref }}${{ github.event.pull_request && format('-{0}', github.event.pull_request.head.sha) || '' }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:

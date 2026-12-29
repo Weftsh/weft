@@ -17,6 +17,8 @@ case "$2" in
   *event=push*status=success* | *status=success*event=push*) file=old.json ;;
   *event=push*) file=old.json ;;
   */runs\?*) file=none.json ;;
+  # Which commit holds which, as "<one>...<other> <GitHub's word>" a line. For a pair it has not, GitHub does not answer.
+  */compare/*) grep -F "${2##*/compare/} " "$FAKE/compare" | cut -d' ' -f2; exit ;;
   */jobs/1/logs) cat "$FAKE/log"; exit ;;
   */jobs) file=jobs.json ;;
   *) echo "gh: asked for $2" >&2; exit 1 ;;
@@ -33,7 +35,9 @@ commit() { git add . && git -c user.name=x -c user.email=x@example.com -c commit
 cp "$root/.github/workflows/ci.yml" .github/workflows/
 old=$(commit "one that CI passed on")
 run() { printf '{"id":%s,"status":"completed","conclusion":"%s","head_sha":"%s","html_url":"https://x/%s"}' "$1" "$2" "$3" "$1"; }
-echo '{"workflow_runs":[]}' >"$tmp/none.json"
+runs() { local IFS=,; echo "{\"workflow_runs\":[$*]}"; }
+runs >"$tmp/none.json"
+touch "$tmp/compare"
 echo "{\"workflow_runs\":[$(run 1 success "$old")]}" >"$tmp/old.json"
 
 # `waits <exit code> <words of its answer>` for the newest commit.
@@ -101,5 +105,33 @@ if grep -E ' (PASS|LEAK) \[' <<<"$said" | grep -vF 'FAIL + LEAK ['; then fail "i
 newer=0123456789012345678901234567890123456789
 echo "{\"workflow_runs\":[$(run 5 cancelled "$new")]}" >"$tmp/new.json"
 echo "{\"workflow_runs\":[$(run 6 success "$newer"),$(run 5 cancelled "$new"),$(run 4 success "$old")]}" >"$tmp/old.json"
+echo "$new...$newer ahead" >"$tmp/compare"
 waits 0 "CI passed on ${newer:0:7}, which checked ${new:0:7}'s changes too: https://x/6"
+
+# GitHub does not promise runs in the order of their pushes (issue 2179): the newer commit's may have the lower id, beside
+# one of a commit newer still that was cancelled too.
+runs "$(run 7 cancelled "${newer//0/a}")" "$(run 5 cancelled "$new")" "$(run 4 success "$newer")" "$(run 3 success "$old")" >"$tmp/old.json"
+waits 0 "CI passed on ${newer:0:7}, which checked ${new:0:7}'s changes too: https://x/4"
+
+# An older commit's run says nothing of this one, passed or failed, in the clone or not.
+elsewhere=${newer//0/b}
+echo "$new...$elsewhere behind" >>"$tmp/compare"
+for older in "$old" "$elsewhere"; do
+  for ended in success failure; do
+    runs "$(run 6 "$ended" "$older")" "$(run 5 cancelled "$new")" >"$tmp/old.json"
+    waits 2 "CI did not check ${new:0:7}: "
+    waits 2 "gh api -X POST repos/Weftsh/weft/actions/workflows/ci.yml/dispatches -f ref=main"
+  done
+done
+
+# GitHub does not say whether the one holds the other, or which runs there are: that is no "not checked".
+runs "$(run 6 success "${newer//0/c}")" "$(run 5 cancelled "$new")" >"$tmp/old.json"
+waits 3 "Could not ask GitHub"
+rm "$tmp/old.json"
+waits 3 "Could not ask GitHub"
+
+# A commit with no run of its own is answered by a newer one's, past an older one's that was created later.
+cp "$tmp/none.json" "$tmp/new.json"
+runs "$(run 6 success "$elsewhere")" "$(run 4 success "$newer")" >"$tmp/old.json"
+waits 0 "CI passed on ${newer:0:7}, which checked ${new:0:7}'s changes too: https://x/4"
 echo "ci-wait_test: ok"

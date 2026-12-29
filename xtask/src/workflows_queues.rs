@@ -21,8 +21,11 @@ struct Queue {
 fn queue_of(name: &str, text: &str) -> Option<Queue> {
     Some(match name {
         "ci.yml" => Queue {
-            group: "ci-${{ github.ref }}".to_owned(),
-            group_why: "one run at a time on `main`, and one that waits (specs/tla/MainDeploys.tla)",
+            group: "ci-${{ github.ref }}${{ github.event.pull_request && format('-{0}', \
+                    github.event.pull_request.head.sha) || '' }}"
+                .to_owned(),
+            group_why: "one run at a time on `main`, and one that waits (specs/tla/MainDeploys.tla), and on a pull \
+                        request one for each commit (specs/tla/BuildTime.tla)",
             cancels: "${{ github.ref != 'refs/heads/main' }}",
             cancels_why: "a push to `main` must not end the CI run that is going, or nothing goes live until the pushes \
                           stop (specs/tla/MainDeploysMC.must-fail-cancels.cfg)",

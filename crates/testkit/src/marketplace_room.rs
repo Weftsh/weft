@@ -29,7 +29,7 @@ pub(crate) async fn calls(
 }
 
 /// `ours`'s service `named`, which holds `memory_mb` on `on`.
-pub(crate) fn holding(named: &str, on: &str, memory_mb: u64) -> MarketplaceService {
+pub fn holding(named: &str, on: &str, memory_mb: u64) -> MarketplaceService {
     MarketplaceService {
         team: ours(),
         server: Some(server(on)),
@@ -180,6 +180,33 @@ pub async fn a_services_memory_goes_to_no_placement_move_spread_or_failover_unti
     assert_eq!(goes_to(servers, &shop).await, [true; 4]);
 }
 
+/// Every read of a server's record says what its services hold, for whoever looks for room; its agent's next call leaves
+/// that as it is.
+pub async fn a_server_is_read_with_what_its_services_hold(
+    (services, servers): &(impl MarketplaceStore, impl ServerStore),
+) {
+    calls(servers, "srv_1", &ours(), Some(2048), true).await;
+    calls(servers, "srv_2", &ours(), Some(2048), true).await;
+    let held = async || {
+        let team = ours();
+        let listed = servers.list(&team).await.unwrap();
+        assert_eq!(servers.list_of(std::slice::from_ref(&team)).await.unwrap(), listed);
+        assert_eq!(servers.fleet(at(0)).await.unwrap(), listed);
+        listed.iter().map(|s| s.services_mb).collect::<Vec<_>>()
+    };
+    assert_eq!(held().await, [0, 0]);
+    services.create(holding("db", "srv_1", 512)).await.unwrap();
+    services.create(holding("cache", "srv_1", 256)).await.unwrap();
+    let before = MarketplaceService { memory_mb: None, ..holding("before", "srv_2", 0) };
+    services.create(before).await.unwrap();
+    assert!(takes(servers, "shop", "srv_1", 128).await);
+    assert_eq!(held().await, [768, 0], "of its services alone, and none of one with no memory written down");
+    calls(servers, "srv_1", &ours(), Some(2048), true).await;
+    assert_eq!(held().await, [768, 0]);
+    services.delete(&ours(), &name("db")).await.unwrap();
+    assert_eq!(held().await, [256, 0]);
+}
+
 #[macro_export]
 macro_rules! marketplace_room_contract {
     (async $make:expr, $run:path) => {
@@ -192,7 +219,8 @@ macro_rules! marketplace_room_contract {
                 a_service_holds_its_memory_beside_apps_and_other_services,
                 a_service_without_a_server_or_a_memory_holds_nothing,
                 a_service_of_any_size_goes_where_the_server_has_not_said_its_memory,
-                a_services_memory_goes_to_no_placement_move_spread_or_failover_until_it_is_deleted);
+                a_services_memory_goes_to_no_placement_move_spread_or_failover_until_it_is_deleted,
+                a_server_is_read_with_what_its_services_hold);
         }
     };
     ($make:expr) => {
@@ -205,7 +233,8 @@ macro_rules! marketplace_room_contract {
                 a_service_holds_its_memory_beside_apps_and_other_services,
                 a_service_without_a_server_or_a_memory_holds_nothing,
                 a_service_of_any_size_goes_where_the_server_has_not_said_its_memory,
-                a_services_memory_goes_to_no_placement_move_spread_or_failover_until_it_is_deleted);
+                a_services_memory_goes_to_no_placement_move_spread_or_failover_until_it_is_deleted,
+                a_server_is_read_with_what_its_services_hold);
         }
     };
 }

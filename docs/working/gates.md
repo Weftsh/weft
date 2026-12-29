@@ -119,8 +119,9 @@ not before the push (decision 0250).
 - Beside CI on a pull request also `cla.yml`, a two-minute job that reads no code: whether the author signed `CLA.md`
   (decision 0110), and, for a change to what the build compiles with (a manifest, `Cargo.lock`, the toolchain,
   `.cargo/`), `build-time.yml`: two clean builds, about eight minutes (decision 0163), again for each push and for its
-  sign-off's label, and for no other: a workflow that starts on labels and ends the run that is going keeps them apart
-  in its `concurrency` group (`xtask/src/workflows_triggers.rs`). For a change to the scripts or
+  sign-off's label, and for no other: a workflow that starts on labels keeps them apart in its `concurrency`
+  group, if it has one, and one on pull requests their commits (`xtask/src/workflows_triggers.rs`), also with
+  `cancel-in-progress: false`: GitHub still ends the run that waits. For a change to the scripts or
   `xtask/` also `mac.yml`: the static checks and `xtask`'s tests with a Mac's own bash, Python and tools. It is no job of
   `gates`, and a merge does not wait for a Mac that never comes: red counts only from one that ran. So a push to `main` that changes the
   same folders runs it again, one run at a time, and no merge or deploy waits for that either: a run there that a Mac took
@@ -178,7 +179,8 @@ not before the push (decision 0250).
   pushing, run `cargo xtask check` and the tests of what you changed (decision 0250). CI runs every gate the change reaches, in minutes
   and on a warm cache, and nothing merges before it is green. `cargo xtask affected` is the same set here, for when CI's
   answer has to be repeated by hand.
-- `concurrency`: on a pull request a new push cancels the run of the one before. On `main` the run that is going ends;
+- `concurrency`: on a pull request each commit has a group of its own, since GitHub starts the runs of two pushes in any
+  order, and `older-runs.yml` ends the older push's (decision 2184, `specs/tla/BuildTime.tla`). On `main` the run that is going ends;
   the newest push waits, in the place of an older one that waited, and its run checks that one's changes too (decision
   0264, `specs/tla/MainDeploys.tla`).
 - A CI run on `main` that fails at its first attempt has its failed jobs run again, once, unless a newer run answers for it

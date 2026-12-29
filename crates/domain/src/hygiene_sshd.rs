@@ -9,10 +9,10 @@ use crate::hygiene_parse::HostFile;
 /// How deep sshd follows an `Include` inside an `Include` before it gives up.
 const DEEPEST: u8 = 16;
 
-const PASSWORDS: &str = "passwordauthentication";
+pub(crate) const PASSWORDS: &str = "passwordauthentication";
 /// Asks through PAM, which asks for the password: turned on with PAM, it is a password by another name, and it is on
 /// unless something turns it off.
-const KEYBOARD: &str = "kbdinteractiveauthentication";
+pub(crate) const KEYBOARD: &str = "kbdinteractiveauthentication";
 const PAM: &str = "usepam";
 /// What a sign-in takes when one key or password is not enough.
 const METHODS: &str = "authenticationmethods";
@@ -103,7 +103,7 @@ impl Config<'_> {
 }
 
 /// The setting a keyword names, its old names too.
-fn known(keyword: &str) -> Option<&'static str> {
+pub(crate) fn known(keyword: &str) -> Option<&'static str> {
     match keyword {
         "passwordauthentication" => Some(PASSWORDS),
         "kbdinteractiveauthentication" | "challengeresponseauthentication" | "skeyauthentication" => {
@@ -116,7 +116,7 @@ fn known(keyword: &str) -> Option<&'static str> {
 }
 
 /// A line's keyword, in lower case, and what follows it: a space or one `=` parts them.
-fn setting(line: &str) -> Option<(String, &str)> {
+pub(crate) fn setting(line: &str) -> Option<(String, &str)> {
     let line = line.trim();
     if line.starts_with('#') {
         return None;
@@ -127,7 +127,7 @@ fn setting(line: &str) -> Option<(String, &str)> {
 }
 
 /// A yes or no, or `None` for a word sshd would not take.
-fn is_yes(value: &str) -> Option<bool> {
+pub(crate) fn is_yes(value: &str) -> Option<bool> {
     match unquoted(value.split_whitespace().next()?).to_ascii_lowercase().as_str() {
         "yes" | "true" | "1" => Some(true),
         "no" | "false" | "0" => Some(false),

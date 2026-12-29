@@ -82,7 +82,7 @@ impl Programs {
     /// The ports sshd listens on, by its own reading of its settings.
     fn ports(&self) -> Result<BTreeSet<u16>, String> {
         ensure_folder(&self.sshd_folder)?;
-        listened_on(&self.run(&self.sshd, &["-T"])?)
+        listened_on(&run(&self.sshd, &["-T"], self.limit)?)
     }
 
     /// The table's rules as nft lists them, which no address in its sets changes; an error where there is no table.
@@ -91,29 +91,32 @@ impl Programs {
     }
 
     fn nft(&self, words: &[&str]) -> Result<String, String> {
-        self.run(&self.nft, words)
-    }
-
-    /// What `program` prints, or why it did not end well.
-    fn run(&self, program: &Path, words: &[&str]) -> Result<String, String> {
-        let name = program.file_name().unwrap_or_default().display();
-        let ran =
-            weft_os::output_within(Command::new(program).args(words), self.limit).map_err(
-                |error| match error.kind() {
-                    ErrorKind::NotFound => format!("{name} is not installed"),
-                    ErrorKind::TimedOut => error.to_string(),
-                    _ => format!("{name} did not run: {error}"),
-                },
-            )?;
-        if ran.status.success() {
-            return Ok(String::from_utf8_lossy(&ran.stdout).into_owned());
-        }
-        Err(format!("{name} failed ({}): {}", ran.status, weft_os::output::ending(&ran.stderr)))
+        run(&self.nft, words, self.limit)
     }
 }
 
+/// The most of a program's output that is kept, its end: a journal can hold seven days of guesses.
+const KEPT: u64 = 64 * 1024 * 1024;
+
+/// What `program` prints, or why it did not end well within `limit`.
+pub(crate) fn run(program: &Path, words: &[&str], limit: Duration) -> Result<String, String> {
+    let name = program.file_name().unwrap_or_default().display();
+    let ran =
+        weft_os::output_at_most(Command::new(program).args(words), limit, KEPT).map_err(
+            |error| match error.kind() {
+                ErrorKind::NotFound => format!("{name} is not installed"),
+                ErrorKind::TimedOut => error.to_string(),
+                _ => format!("{name} did not run: {error}"),
+            },
+        )?;
+    if ran.status.success() {
+        return Ok(String::from_utf8_lossy(&ran.stdout).into_owned());
+    }
+    Err(format!("{name} failed ({}): {}", ran.status, weft_os::output::ending(&ran.stderr)))
+}
+
 /// Makes sshd's folder as the install does (`mkdir -p -m 0755`). One that is there is left as it is.
-fn ensure_folder(folder: &Path) -> Result<(), String> {
+pub(crate) fn ensure_folder(folder: &Path) -> Result<(), String> {
     if folder.is_dir() {
         return Ok(());
     }

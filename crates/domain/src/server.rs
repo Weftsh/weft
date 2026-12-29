@@ -66,6 +66,9 @@ pub struct ServerRecord {
     /// Whether its agent said, when it last called, that it runs marketplace services (decision 0214): only such a server is
     /// given one.
     pub runs_services: bool,
+    /// The megabytes the marketplace services on it hold, as the store counts them (decision 0214): no app is given those.
+    /// Its agent's calls never change this.
+    pub services_mb: u64,
     /// The public half of its router's own key (`ed25519:<hex>`), as its agent last said (decision 0167): the team's
     /// other routers pin it in the channel that carries calls between their apps. `None` from an agent that does not
     /// say, whose server no call reaches from another.
@@ -208,6 +211,7 @@ impl ServerRecord {
             takes_spreads: report.takes_spreads,
             takes_memory: report.takes_memory,
             runs_services: report.runs_services,
+            services_mb: 0,
             router_key: report.router_key.clone(),
             router_version: report.router_version.clone(),
             held: Held::first(report, at),

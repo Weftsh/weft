@@ -3,4 +3,5 @@
 pub mod guard;
 pub mod guard_rules;
 pub mod guesses;
+pub mod keys_only;
 pub mod lines;

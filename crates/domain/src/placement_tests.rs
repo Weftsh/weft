@@ -156,6 +156,7 @@ fn record(id: &str, last_seen_ms: u64, memory_mb: Option<u64>) -> ServerRecord {
         takes_spreads: false,
         takes_memory: false,
         runs_services: false,
+        services_mb: 0,
         router_key: None,
         held: Default::default(),
         offline_since: None,
@@ -242,4 +243,24 @@ fn reads_a_teams_labels_and_places_by_them() {
     assert_eq!(production, Ok(ServerId::parse("s2").unwrap()), "the big one takes previews only");
     let preview = place(&Need::for_environment(EnvTarget::Preview), &room);
     assert_eq!(preview, Ok(ServerId::parse("s1").unwrap()));
+}
+
+#[test]
+fn a_new_app_goes_to_the_server_without_a_service_and_a_refusal_counts_what_services_hold() {
+    let served = ServerRecord { services_mb: 512, ..record("s1", 0, Some(2048)) };
+    let two = [served.clone(), record("s2", 0, Some(2048))];
+    let need = |memory_mb| need("prod", memory_mb);
+    let room = |servers: &[ServerRecord]| capacities(servers, &[], None, Timestamp::from_millis(0));
+    assert_eq!(place_new(&need(512), &room(&two), |_| Work::Nothing), Ok(two[1].id.clone()));
+
+    let beside = [placed("s1", EnvTarget::Production, 512)];
+    let known = capacities(&[served], &beside, None, Timestamp::from_millis(0));
+    assert_eq!((known[0].memory_reserved_mb, known[0].free_mb()), (1024, 1024), "the app and the service");
+    let older = Need::for_environment(EnvTarget::Production);
+    assert_eq!(place_new(&older, &known, |_| Work::Nothing), Ok(two[0].id.clone()), "512 fit beside them");
+    let full = ServerRecord { services_mb: 1600, takes_memory: true, ..record("s1", 0, Some(2048)) };
+    assert_eq!(
+        place_new(&need(512), &room(&[full]), |_| Work::Nothing),
+        Err(NoPlacement::NotEnoughMemory { label: "prod".to_owned(), need_mb: 512, most_free_mb: 448 })
+    );
 }

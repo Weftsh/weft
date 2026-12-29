@@ -1,4 +1,4 @@
-//! The pool as the autoscaler sees it (`weft_domain::autoscale`): each server with what its apps set aside, whether
+//! The pool as the autoscaler sees it (`weft_domain::autoscale`): each server with what is set aside on it, whether
 //! Weft may remove it and whether its apps may move, built from what agents report and where apps are.
 
 use std::collections::BTreeSet;
@@ -33,7 +33,7 @@ pub struct Waiting<'a> {
 }
 
 /// The pool as the autoscaler sees it in a cloud account Weft may make `max_servers` in (none, for a team with no
-/// cloud): online servers with what their apps set aside (and the room a booked move holds), and the servers Weft
+/// cloud): online servers with what their apps and services set aside (and the room a booked move holds), and the servers Weft
 /// made there that have not called in yet. Only those Weft made may be removed, and only they count against the
 /// account's limit. An app moving off a server counts as one of its apps
 /// until its move is over, and a pinned production that moved off it for as long as it forwards its domains, so

@@ -7,14 +7,18 @@ use crate::connections::Connections;
 use crate::servers::unavailable;
 use crate::{corrupt, readable, timestamp};
 
-/// The columns a server is read from, in `ServerRow`'s order.
+/// The columns a server is read from, in `ServerRow`'s order, of `servers` by that name.
 macro_rules! server_columns {
     () => {
-        "id, team, ARRAY[agent_version, router_version, arch, edge_address], first_seen, last_seen, memory_mb, standing, \
-         labels, address, \
-         ARRAY[updates_itself, router_down, edge_ready, builds_ahead, plain_processes, takes_spreads, \
-         takes_memory, runs_services], offline_since, cpus, router_key, bucket_away_since, bucket_away_why, \
-         ARRAY[address_held, address_since::text, router_key_held, router_key_since::text]"
+        concat!(
+            "id, team, ARRAY[agent_version, router_version, arch, edge_address], first_seen, last_seen, memory_mb, \
+             standing, labels, address, \
+             ARRAY[updates_itself, router_down, edge_ready, builds_ahead, plain_processes, takes_spreads, \
+             takes_memory, runs_services], offline_since, cpus, router_key, bucket_away_since, bucket_away_why, \
+             ARRAY[address_held, address_since::text, router_key_held, router_key_since::text, ",
+            crate::room::services_hold!("servers.id"),
+            "::text]"
+        )
     };
 }
 pub(crate) use server_columns;
@@ -65,8 +69,8 @@ pub(crate) const SEEN_SINCE: &str = concat!(
 /// its router passes for (one array), first and last call, memory,
 /// standing, labels, address, what its agent said yes or no to (`Said`'s order, one array: a row of sqlx's holds at most
 /// sixteen columns), when its team was told it went offline, its processors, its router's key (decision 0167), when its
-/// bucket stopped answering it and why (decision 0169), and the address and key it holds, each with since when, as text
-/// (one array, for the same reason).
+/// bucket stopped answering it and why (decision 0169), and the address and key it holds, each with since when, and the
+/// megabytes its services hold, as text (one array, for the same reason).
 pub(crate) type ServerRow = (
     String,
     String,
@@ -125,6 +129,12 @@ impl Said {
             _ => Err(unavailable(corrupt("servers", format!("{} of its agent's flags", flags.len())))),
         }
     }
+}
+
+/// The megabytes a server's services hold, from `server_columns!`'s last array.
+fn services_mb_of(columns: &[Option<String>]) -> Result<u64, ServerStoreError> {
+    let said = columns.get(4).and_then(Option::as_deref).unwrap_or_default();
+    said.parse().map_err(|e| unavailable(corrupt("servers", format!("services hold `{said}`: {e}"))))
 }
 
 /// What a server holds, from `server_columns!`'s last array: nothing it holds no time for.
@@ -187,6 +197,7 @@ pub(crate) fn record(
         takes_spreads: said.takes_spreads,
         takes_memory: said.takes_memory,
         runs_services: said.runs_services,
+        services_mb: services_mb_of(&held)?,
         router_key,
         held: held_of(&held),
         offline_since: offline.map(timestamp),

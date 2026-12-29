@@ -48,6 +48,9 @@ const WRITES: &[(&str, &str, &str)] = &[
     // Runs the failed jobs of a red CI run on main again, once, and starts the deploy after it. It runs one script of main,
     // and nothing of the run that started it (decision 0267).
     ("main-again.yml", "again", "actions"),
+    // Ends the runs that an older push of a pull request left. It runs one script of main, and nothing of the run that
+    // started it (decision 2184).
+    ("older-runs.yml", "end", "actions"),
     // Puts main's compiled dependencies up in a release of their own, attested. It runs one script of main, which names
     // no other release, and nothing of a dependency (decision 0253).
     ("warm.yml", "publish", "contents"),

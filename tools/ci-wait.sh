@@ -6,10 +6,11 @@
 #   tools/ci-wait.sh <commit>   the run for that commit
 #
 # A run checks everything since the last commit whose run passed (docs/working/gates.md, "CI budget"), so a commit with no run
-# of its own (its push cancelled, or pushed with a later one) is answered by the run that took its changes. On a
-# failure it prints the failed steps and the lines of the job's log that say what failed. Exits 0 when CI passed
-# on the commit's changes, or the push changed only files that start no run; 1 when it failed; 2 when no run came
-# (GitHub has been 25 minutes late: docs/working/known-fixes.md) or the last one was cancelled with nothing after it;
+# of its own (its push cancelled, or pushed with a later one) is answered by the run of a commit that has it in its
+# history, and never by an older commit's. On a failure it prints the failed steps and the lines of the job's log that say
+# what failed. Exits 0 when CI passed on the commit's changes, or the push changed only files that start no run; 1 when it
+# failed; 2 when the commit was not checked: no run came (GitHub has been 25 minutes late: docs/working/known-fixes.md), it
+# did not finish in time, or it was cancelled and no other run on main is of a commit that holds this one;
 # 3 when GitHub could not be asked, five times over two minutes: that says nothing of the run, so ask again.
 #
 # Needs `gh`, signed in, and `jq`. WEFT_CI_REPO names another repository; WEFT_CI_APPEAR the minutes to wait for a run to
@@ -44,14 +45,37 @@ api() { ask gh api "$@"; }
 # A run as "id status conclusion head_sha url". The runs on main are this repository's own alone (`main-runs.sh` says
 # why), newest first.
 fields='"\(.id) \(.status) \(.conclusion) \(.head_sha) \(.html_url)"'
-run_of() { local listed; listed=$(ask env WEFT_CI_REPO="$repo" "$main_runs" list "$1"); jq -r "$2 | select(.) | $fields" <<<"$listed"; }
+run_of() { local listed; listed=$(ask env WEFT_CI_REPO="$repo" "$main_runs" list "$1") || return; jq -r "$2 | select(.) | $fields" <<<"$listed"; }
 run_for() { run_of "&head_sha=$1" first; }
 run_by_id() { api "repos/$repo/actions/runs/$1" --jq "$fields"; }
-newest() { run_of "${1:-}" first; }
-# The run that came next after run $1: the push that cancelled it.
-next_after() { run_of "" "map(select(.id > $1)) | last"; }
-# Whether run $1 ("id status conclusion head_sha url") was for a commit that holds $sha.
-holds() { [ -n "$1" ] && git merge-base --is-ancestor "$sha" "$(cut -d' ' -f4 <<<"$1")" 2>/dev/null; }
+
+# Sets `run` to one of the runs on main that query $1 lists, not cancelled, whose commit is $sha or has it in its history;
+# to nothing when there is none. GitHub does not promise runs in the order of their pushes (issue 2179), so every run is
+# looked at: those created after run $2 first, the next one first, then those before it, the last one first. Which commit
+# holds which is asked of GitHub, as a newer one is seldom in the clone. Call it as a command of its own: in `if`, `&&` or
+# `$(...)` the 3 of `ask` would read as "none".
+apart=" " # The commits GitHub said do not hold $sha, which stays so: each is asked about once.
+follow() {
+  local listed candidate commit holds
+  run=
+  listed=$(run_of "$1" "(map(select(.id > $2)) | reverse) + map(select(.id < $2)) | .[] | select(.conclusion != \"cancelled\")")
+  while IFS= read -r candidate; do
+    [ -n "$candidate" ] || continue
+    commit=$(cut -d' ' -f4 <<<"$candidate")
+    if [ "$commit" != "$sha" ]; then
+      case "$apart" in *" $commit "*) continue ;; esac
+      # An older commit that the clone knows needs no question.
+      if git merge-base --is-ancestor "$commit" "$sha" 2>/dev/null; then continue; fi
+      holds=$(api "repos/$repo/compare/$sha...$commit" --jq .status)
+      if [ "$holds" != ahead ]; then
+        apart+="$commit "
+        continue
+      fi
+    fi
+    run=$candidate
+    return 0
+  done <<<"$listed"
+}
 
 # The `paths` of ci.yml's `push`, in order, read from the workflow as $sha has it, which is the one GitHub ran: a
 # copy of them here once missed CHANGELOG.md and the guides, and said a push that started a run had started none.
@@ -130,10 +154,8 @@ say_what_failed() {
 
 run=$(run_for "$sha")
 if [ -z "$run" ]; then
-  passed=$(newest "&status=success")
-  if holds "$passed"; then
-    run=$passed
-  elif ! expects_run; then
+  follow "&status=success" infinite
+  if [ -z "$run" ] && ! expects_run; then
     echo "No CI run for $short: the push changed only files that start none (docs and Markdown)."
     exit 0
   fi
@@ -148,10 +170,7 @@ until [ -n "$run" ]; do
   sleep 15
   run=$(run_for "$sha")
   # A later push's run takes this commit's changes too.
-  if [ -z "$run" ]; then
-    latest=$(newest)
-    if holds "$latest"; then run=$latest; fi
-  fi
+  if [ -z "$run" ]; then follow "" infinite; fi
 done
 
 deadline=$(($(now) + ${WEFT_CI_FINISH:-60} * 60))
@@ -176,13 +195,14 @@ while :; do
       exit 0
       ;;
     cancelled)
-      run=$(next_after "$id")
+      follow "" "$id"
       if [ -z "$run" ]; then
-        echo "CI on ${head:0:7} was cancelled and no run came after it: $url" >&2
+        echo "CI did not check $short: the run on ${head:0:7} was cancelled, and no other on main is of a commit that holds" >&2
+        echo "$short: $url. Start every gate by hand on main:" >&2
         echo "  gh api -X POST repos/$repo/actions/workflows/ci.yml/dispatches -f ref=main" >&2
         exit 2
       fi
-      echo "CI on ${head:0:7} was cancelled by the next push; following its run, on $(cut -d' ' -f4 <<<"$run" | cut -c1-7)."
+      echo "CI on ${head:0:7} was cancelled; following the run on $(cut -d' ' -f4 <<<"$run" | cut -c1-7)."
       ;;
     *)
       echo "CI FAILED ($conclusion) on ${head:0:7}: $url"

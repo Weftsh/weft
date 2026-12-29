@@ -40,6 +40,9 @@ mod taken_over;
 mod usage;
 
 #[cfg(test)]
+#[path = "authorized_keys_tests.rs"]
+mod authorized_keys_tests;
+#[cfg(test)]
 #[path = "calls_tests.rs"]
 pub(crate) mod calls_tests;
 #[cfg(test)]

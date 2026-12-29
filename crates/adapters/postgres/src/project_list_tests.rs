@@ -198,12 +198,14 @@ fn every_table_is_asked_for_the_team_s_rows_alone() {
         newest_routed!("SELECT project FROM moves WHERE team = $1 AND phase IN ('booked', 'staged')"),
         "projects p CROSS JOIN LATERAL (SELECT * FROM revisions WHERE project = p.id ORDER BY seq DESC LIMIT 1) r \
          WHERE p.team = $1",
+        // Of each of the team's servers, what the services on it hold.
+        "server = servers.id",
     ] {
         assert!(asked.contains(own), "{own}: {asked}");
         asked = asked.replace(own, "team = $1");
     }
     let tables: Vec<&str> = asked.split(" FROM ").skip(1).filter(|read| !read.starts_with('(')).collect();
-    assert_eq!(tables.len(), 18, "{tables:#?}");
+    assert_eq!(tables.len(), 19, "{tables:#?}");
     for table in tables {
         assert!(table.contains("team = $1"), "{table}");
     }

@@ -132,7 +132,7 @@ fn a_push_to_main_runs_on_a_mac_for_the_folders_a_pull_request_does() {
     assert_eq!(push.split_first(), Some((&"branches: [main]", &pull_request[..])));
 }
 
-/// A push ends the run before it on a pull request, and on `main` waits for it: as in ci.yml, whose lines a model holds.
+/// On `main` a push waits for the run before it, and on a pull request ends none: as in ci.yml, whose lines a model holds.
 #[test]
 fn a_push_to_main_ends_no_run_that_is_going() {
     let queue = |text: &str| {
@@ -141,7 +141,8 @@ fn a_push_to_main_ends_no_run_that_is_going() {
     };
     assert_eq!(
         queue(MAC),
-        "  group: mac-${{ github.ref }}\n  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}"
+        "  group: >-\n    mac-${{ github.ref }}${{ github.event.pull_request && format('-{0}', \
+         github.event.pull_request.head.sha) || '' }}\n  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}"
     );
     assert_eq!(queue(MAC).replace("mac-", "ci-"), queue(CI));
 }

@@ -2,6 +2,7 @@
 // writes, by self-host.sh and by install.sh; what a release that is not Weft's leaves behind; and an agent that moves
 // itself to the next release.
 // Covers: install crates/application/src/{install,install_releases,agent_updates,agent_trial,uninstall,ssh_sessions}
+// Covers: bins/agent/src/ssh_keys_only crates/domain/src/ssh/keys_only
 // Covers: crates/application/src/server_install
 // Covers: bins/agent/src/{releases,release_check,runtime_update,runtime_service,split_runtime,nofile_limit}
 // Covers: bins/control-plane/src/http/{agent_updates,join} bins/control-plane/src/{install_stamp,release_key,shell}
@@ -224,6 +225,96 @@ await step("a control plane built without Weft's release key says so as it start
   const script = await quietly(() => op(["servers", "install-script", id], { code: 0 }));
   includes(script.out, "this script was made without Weft's release key", "the script");
 }, { guarded: true });
+// Beside the next step, which is guarded and tells its name alone: what goes wrong with this sshd is told.
+let enters;
+await step("a real sshd there takes walker's password and Weft's key, and starts again when it is told to", async () => {
+  released();
+  // A real sshd. There is no systemd there: what the command asks of the journal and of systemctl is answered from
+  // sshd's own log and with its signal, by stand-ins that go as the next step ends. Each line of the log begins with when
+  // it was said, which sshd itself does not write there: the command asks whether anything changed since.
+  // On GitHub's runners sshd called the owner or mode of walker's authorized_keys bad under a umask of 022 too, and why is
+  // not known. So the mode is set by itself, which holds over a folder's default ACL as well, and a refusal shows both.
+  const made = await there.sh(`set -e
+command -v sshd > /dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openssh-server > /tmp/sshd-apt.log 2>&1 || { tail -n 4 /tmp/sshd-apt.log; exit 1; }
+umask 022; mkdir -p /run/sshd /tmp/keys && ssh-keygen -A > /dev/null
+printf 'Include /etc/ssh/sshd_config.d/*.conf\\nPasswordAuthentication yes\\nUsePAM yes\\nPidFile /run/walk-sshd.pid\\n' > /etc/ssh/sshd_config
+rm -f /etc/ssh/sshd_config.d/*
+useradd -m -s /bin/bash -G sudo walker && echo walker:walked-in-here | chpasswd
+for k in owner weft; do ssh-keygen -q -t ed25519 -N '' -C $k -f /tmp/keys/$k; done
+install -d -m 700 -o walker /home/walker/.ssh
+{ cat /tmp/keys/owner.pub; sed 's/ weft$/ weft@srv_1/' /tmp/keys/weft.pub; } > /home/walker/.ssh/authorized_keys
+chown walker /home/walker/.ssh/authorized_keys
+chmod 600 /home/walker/.ssh/authorized_keys && chmod go-w /home/walker
+cat > /usr/local/sbin/journalctl <<'END'
+#!/bin/sh
+sed 's/["\\\\]//g; s/\\r$//' /var/log/walk-sshd.log | while read -r at line; do
+  printf '{"_COMM":"sshd","_UID":"0","__REALTIME_TIMESTAMP":"%s","MESSAGE":"%s"}\\n' "$at" "$line"
+done
+END
+printf '#!/bin/sh\\n[ "$1" = try-reload-or-restart ] && kill -HUP "$(cat /run/walk-sshd.pid)" && sleep 1\\n' > /usr/local/sbin/systemctl
+printf '#!/bin/sh\\necho walked-in-here\\n' > /tmp/keys/say
+chmod 755 /usr/local/sbin/journalctl /usr/local/sbin/systemctl /tmp/keys/say
+rm -f /run/walk-sshd.pid
+setsid sh -c '"$0" -D -e -p 2222 2>&1 | while read -r line; do echo "$(date +%s%6N) $line"; done >> /var/log/walk-sshd.log' "$(command -v sshd)" < /dev/null > /dev/null 2>&1 &
+for i in $(seq 100); do [ -s /run/walk-sshd.pid ] && exit 0; sleep 0.1; done
+tail -n 4 /var/log/walk-sshd.log; exit 1`, { shown: "an sshd that takes passwords, and walker, who may use sudo, with two keys: the owner's and Weft's", timeout: 100_000 });
+  equal(made.code, 0, `the sshd (${made.all.trim().slice(-300)})`);
+  const how = "-p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=10";
+  const by = {
+    password: "-o PubkeyAuthentication=no -o NumberOfPasswordPrompts=1",
+    "Weft's key": "-i /tmp/keys/weft -o IdentitiesOnly=yes -o PreferredAuthentications=publickey",
+    "the owner's key": "-i /tmp/keys/owner -o IdentitiesOnly=yes -o PreferredAuthentications=publickey",
+  };
+  const signIn = (way) => there.sh(`ssh ${how} ${by[way]} walker@127.0.0.1 echo in`, { env: { SSH_ASKPASS: "/tmp/keys/say", SSH_ASKPASS_REQUIRE: "force" }, shown: `ssh walker@127.0.0.1, by ${way}` });
+  const has = async (way, when) => {
+    const [from, ran] = [Date.now(), await signIn(way)];
+    const log = ran.out.trim() === "in" ? "" : (await there.sh("id -u walker; stat -c '%a %u:%g %n' /home /home/walker /home/walker/.ssh /home/walker/.ssh/authorized_keys; grep -i refused /var/log/walk-sshd.log | tail -n 1; tail -n 3 /var/log/walk-sshd.log")).out;
+    equal(ran.out.trim(), "in", `${way} ${when}, after ${Date.now() - from} ms (${ran.all.trim().slice(-200)}; sshd: ${log.trim().slice(0, 700)})`);
+  };
+  await has("password", "signs in");
+  await has("Weft's key", "signs in");
+  includes((await there.sh("/usr/local/sbin/journalctl")).out, "Accepted publickey for walker", "what the journal has");
+  const told = await there.sh("/usr/local/sbin/systemctl try-reload-or-restart ssh.service");
+  equal(told.code, 0, `the code of the reload (${told.all.trim().slice(-300)})`);
+  await has("password", "signs in after a reload");
+  enters = async (way) => (await signIn(way)).out.trim() === "in";
+});
+await step("root turns SSH passwords off there once a key of the owner's has signed in, Weft's key alone not being enough, and on again", async () => {
+  released();
+  check(enters, "no sshd stands there");
+  const password = () => enters("password");
+  const owner = () => enters("the owner's key");
+  const command = (word) => there.sh(`weft-ssh-keys-only ${word}`);
+  const refused = await command("on");
+  equal(refused.code, 1, "its code with Weft's key alone");
+  includes(refused.all, "Weft's own key", "why it refuses");
+  check(await password(), "a password signs in after the refusal");
+  check(await owner(), "the owner's key signs in");
+  const line = (edit) => there.sh(`sed -i '${edit}' /home/walker/.ssh/authorized_keys`, { shown: `sed '${edit}' on walker's authorized_keys` });
+  await line("s/.* owner$/# &/");
+  equal((await command("on")).code, 1, "its code while the owner's key is commented out");
+  check(await password(), "a password signs in after that refusal");
+  await line("s/^# //");
+  const changed = await command("on");
+  equal(changed.code, 1, "its code before the owner's key signed in again");
+  includes(changed.all, "authorized_keys was changed after that", "why it refuses");
+  check(await owner(), "the owner's key signs in again");
+  const folder = (mode) => there.sh(`chmod ${mode} /home/walker/.ssh`);
+  await folder(600);
+  equal((await command("on")).code, 1, "its code while walker cannot enter their .ssh");
+  check(!(await owner()), "sshd finds no key there");
+  check(await password(), "a password signs in all the same");
+  await folder(700);
+  const on = await command("on");
+  equal(on.code, 0, `its code once the owner's key signed in (${on.all.trim().slice(0, 300)})`);
+  includes(on.out, "Keep this connection open, and try a second one now", "what it says");
+  check(!(await password()), "no password signs in now");
+  check(await owner(), "the owner's key still signs in");
+  includes((await command("status")).out, "SSH passwords are off", "its status");
+  equal((await command("off")).code, 0, "the code of off");
+  check(await password(), "a password signs in again");
+  await there.sh("kill $(cat /run/walk-sshd.pid); rm -f /usr/local/sbin/journalctl /usr/local/sbin/systemctl; rm -rf /tmp/keys; userdel -r walker 2> /dev/null", { shown: "that sshd, walker and the stand-ins go" });
+}, { guarded: true, timeout: 170_000 });
 await step("uninstalled, nothing of Weft's is left there but what is said", async () => {
   released();
   await there.sh("weft-uninstall < /dev/null", { timeout: 100_000 });

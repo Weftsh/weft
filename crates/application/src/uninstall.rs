@@ -7,8 +7,8 @@
 //! (`weft_domain::ssh::guard`) and its firewall table, the runtime service's containers and the builds it
 //! mounted for them (decision 0132), the team's edge address it held (decision 0086), the AppArmor profile it gave
 //! pasta while it is still Weft's own (decision 0166), CRIU's PPA where it added it (decision 0168), where buildah looks
-//! for images, the open-file limits the runtime service added to the units (decision 0204), the binaries, the user and
-//! itself. Nothing else: one-command self-host keeps the control plane's own settings in `/etc/weft`
+//! for images, the open-file limits the runtime service added to the units (decision 0204), the binaries, the command
+//! that turns SSH passwords off (decision 2034; its setting stays, and is named), the user and itself. Nothing else: one-command self-host keeps the control plane's own settings in `/etc/weft`
 //! (decision 0060), so that folder goes only when nothing else is left in it.
 //!
 //! When a control plane is co-located (`/etc/weft/control-plane.env` or `weft-control-plane.service`), the `weft`
@@ -74,7 +74,8 @@ rm -rf "$root/var/lib/weft" "$root/var/lib/weft-runtime" "$root/etc/weft/agent.e
   "$root/etc/systemd/system/weft-router.service" \
   "$root/etc/systemd/system/weft-firewall.service" "$root/etc/systemd/system/weft-edge.service" \
   "$root/etc/systemd/system/weft-edge.path" \
-  "$root/usr/local/bin/weft-agent" "$root/usr/local/bin/weft-router" "$root/usr/local/lib/weft"
+  "$root/usr/local/bin/weft-agent" "$root/usr/local/bin/weft-router" "$root/usr/local/lib/weft" \
+  "$root/usr/local/bin/weft-ssh-keys-only"
 if command -v systemctl >/dev/null 2>&1; then systemctl daemon-reload >/dev/null 2>&1 || true; fi
 # Co-located control plane (decision 0205): keep the weft user/group and the way into /etc/weft (root:weft 0750), so
 # WEFT_GITHUB_APP_KEY and the rest stay reachable after the agent and router are gone. The files are left as they are:
@@ -92,5 +93,9 @@ else
   rmdir "$root/etc/weft" 2>/dev/null || chgrp root "$root/etc/weft" 2>/dev/null || true
   rm -f "$root/usr/local/bin/weft-uninstall"
   echo "Weft is off this server: its agent, router and apps are stopped, and what they kept is gone"
+fi
+# SSH stays as root set it (decision 2034): taking that off would let passwords in again without anybody asking.
+if [ -e "$root/etc/ssh/sshd_config.d/00-weft-keys-only.conf" ]; then
+  echo "SSH passwords stay off, as root here chose. To take them again: sudo rm /etc/ssh/sshd_config.d/00-weft-keys-only.conf && sudo systemctl reload ssh"
 fi
 "#;

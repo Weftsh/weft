@@ -65,7 +65,7 @@ fn keeps_room_for_one_more_production_app() {
     let why = explain(&Scaling::ScaleOut, &ScalingPolicy::default(), &tight);
     assert_eq!(
         why,
-        "apps set aside 600 of 1000 MB on active servers (60%); no active server has room for another production \
+        "600 of 1000 MB is set aside on active servers (60%); no active server has room for another production \
          app (512 MB)"
     );
 }
@@ -267,11 +267,11 @@ fn says_why_with_the_figures_that_decided_it() {
     let why = explain(&Scaling::Hold(HoldReason::AtMaxServers), &ScalingPolicy::default(), &busy);
     assert_eq!(
         why,
-        "apps waiting for a server need 256 MB; apps set aside 850 of 1000 MB on active servers (85%), above 80%"
+        "apps waiting for a server need 256 MB; 850 of 1000 MB is set aside on active servers (85%), above 80%"
     );
     let quiet = pool(vec![server("s1", Active, 4096, 0, 0), server("s2", Active, 4096, 0, 0)], 0, 3);
     let why = explain(&Scaling::Drain(id("s2")), &ScalingPolicy::default(), &quiet);
-    assert_eq!(why, "apps set aside 0 of 8192 MB on active servers (0%), below 30%");
+    assert_eq!(why, "0 of 8192 MB is set aside on active servers (0%), below 30%");
 }
 
 #[test]
@@ -285,8 +285,5 @@ fn adds_up_servers_that_cannot_tell_their_memory_without_overflowing() {
 fn says_above_the_watermark_only_when_it_is() {
     let waiting = pool(vec![server("s1", Active, 200, 0, 0)], 512, 3);
     let why = explain(&Scaling::ScaleOut, &ScalingPolicy::default(), &waiting);
-    assert_eq!(
-        why,
-        "apps waiting for a server need 512 MB; apps set aside 0 of 200 MB on active servers (0%)"
-    );
+    assert_eq!(why, "apps waiting for a server need 512 MB; 0 of 200 MB is set aside on active servers (0%)");
 }
