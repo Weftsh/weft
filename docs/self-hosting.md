@@ -146,7 +146,7 @@ key, hex) and their `SHA256SUMS` signed with its private half
 People sign in with GitHub (decision 0013). Create a GitHub OAuth app whose callback is
 `<WEFT_PUBLIC_URL>/v1/auth/github/callback`, give the control plane `WEFT_GITHUB_CLIENT_ID`,
 `WEFT_GITHUB_CLIENT_SECRET` and `WEFT_PUBLIC_URL`, and add the team's members by GitHub login with the
-operator's token: `cargo run -p weft-cli -- members add <login>`. The first GitHub account to sign in under that login
+operator's token: `weft members add <login>`. The first GitHub account to sign in under that login
 is the member from then on, whatever its login becomes. On GitHub Enterprise Server, set
 `WEFT_GITHUB_URL` and `WEFT_GITHUB_API_URL` (`https://github.example.com` and `.../api/v3`) as well. A member
 then runs `weft login`, signs in in the browser, and the CLI keeps a token of their own (in
