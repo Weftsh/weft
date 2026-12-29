@@ -59,6 +59,10 @@ Feature: weft.sh/docs: the guides, as they are written
       | /docs/guide        |
       | /docs/self-hosting |
 
+  Scenario: The quick start says that Weft's starter is not public for as long as it is not
+    When a reader opens "/docs/quick-start"
+    Then it says the starter is not public yet, and links to it nowhere, only until anyone can open it
+
   Scenario: An agent finds the quick start first among the docs
     When an agent reads "/llms.txt"
     Then the first link under "Docs" is to "/docs/quick-start.md"
