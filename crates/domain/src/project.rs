@@ -186,25 +186,28 @@ impl Project {
         crate::env::EnvTarget::for_branch(branch, &self.production_branch)
     }
 
-    /// Whether a push or pull-request event for `branch` should create a deployment. Off when
-    /// [`Self::auto_deploy`] is off (every branch); otherwise production always deploys and a preview branch is
-    /// skipped when [`Self::branch_previews_enabled`] is off.
+    /// Whether a push or pull-request event for `branch` should create a deployment: when nothing says to skip it
+    /// ([`Self::push_skip_reason`]).
     pub fn deploys_push_of(&self, branch: &str) -> bool {
-        self.auto_deploy
-            && (self.branch_previews_enabled
-                || self.environment_for(branch) == crate::env::EnvTarget::Production)
+        self.push_skip_reason(branch).is_none()
     }
 
-    /// Why a push of `branch` is skipped, if it is: auto-deploy off, or branch previews off for a non-production
-    /// branch. `None` when the push should deploy.
-    pub fn push_skip_reason(&self, branch: &str) -> Option<&'static str> {
+    /// Why a push of `branch` is skipped, if it is: the project is stopped (decision 1829), auto-deploy is off, or branch
+    /// previews are off for a non-production branch. `None` when the push should deploy.
+    pub fn push_skip_reason(&self, branch: &str) -> Option<String> {
+        if self.stopped.is_some() {
+            let name = &self.name;
+            return Some(format!(
+                "it is stopped: `weft projects start {name}` starts it, and so does `weft deploy {name}`"
+            ));
+        }
         if !self.auto_deploy {
-            return Some("auto-deploy is off");
+            return Some("auto-deploy is off".to_owned());
         }
         if self.branch_previews_enabled || self.environment_for(branch) == crate::env::EnvTarget::Production {
             None
         } else {
-            Some("branch previews are disabled")
+            Some("branch previews are disabled".to_owned())
         }
     }
 }
@@ -255,7 +258,7 @@ mod tests {
         let off = shop(false);
         assert!(!off.deploys_push_of("feature"));
         assert!(off.deploys_push_of("main"));
-        assert_eq!(off.push_skip_reason("feature"), Some("branch previews are disabled"));
+        assert_eq!(off.push_skip_reason("feature").as_deref(), Some("branch previews are disabled"));
         assert_eq!(off.push_skip_reason("main"), None);
     }
 
@@ -265,8 +268,8 @@ mod tests {
         off.auto_deploy = false;
         assert!(!off.deploys_push_of("feature"));
         assert!(!off.deploys_push_of("main"));
-        assert_eq!(off.push_skip_reason("main"), Some("auto-deploy is off"));
-        assert_eq!(off.push_skip_reason("feature"), Some("auto-deploy is off"));
+        assert_eq!(off.push_skip_reason("main").as_deref(), Some("auto-deploy is off"));
+        assert_eq!(off.push_skip_reason("feature").as_deref(), Some("auto-deploy is off"));
     }
 
     #[test]

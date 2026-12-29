@@ -108,8 +108,8 @@ impl<
     /// build server (decision 0094): its deploy's job waits while a prebuild is queued or running, and a build
     /// server is handed the prebuild while the deploy's job waits. With nothing else for it, `server` builds ahead for one
     /// that is at work (`help`). A deploy is handed out with the memory its project says now, and passed over while
-    /// `server` has no room for that (`take`). A deploy the team's plan holds back ends here, and so does the build of a
-    /// preview that was removed.
+    /// `server` has no room for that (`take`). A deploy the team's plan holds back ends here, and so do the build of a
+    /// preview that was removed and one from before its project was stopped.
     pub async fn claim_for(
         &self,
         server: &ServerId,

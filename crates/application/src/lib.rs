@@ -38,6 +38,7 @@ mod builds_figures;
 mod builds_kept;
 mod builds_plan;
 mod builds_pushed;
+mod builds_stopped;
 pub mod bypass;
 pub mod challenges;
 pub mod cloud_errors;

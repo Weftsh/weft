@@ -17,13 +17,13 @@ mod figures;
 pub use figures::*;
 
 /// Agents that last called at this time or before are quiet; those that called after it are calling.
-const CUTOFF: u64 = 50;
+pub(crate) const CUTOFF: u64 = 50;
 
 fn at(ms: u64) -> Timestamp {
     Timestamp::from_millis(ms)
 }
 
-fn project(name: &str) -> ProjectId {
+pub(crate) fn project(name: &str) -> ProjectId {
     ProjectId::parse(name).unwrap()
 }
 
@@ -53,7 +53,7 @@ pub(crate) async fn pool(store: &impl ServerStore) {
 }
 
 /// `name`'s production spread to `to`, made at `ms`, as the autoscaler asks for it.
-fn spread_of(name: &str, to: &str, ms: u64) -> Spread {
+pub(crate) fn spread_of(name: &str, to: &str, ms: u64) -> Spread {
     Spread {
         team: ours(),
         project: project(name),
@@ -69,12 +69,12 @@ pub(crate) async fn spread(store: &impl SpreadStore, name: &str, to: &str, ms: u
     store.spread(spread_of(name, to, ms), at(CUTOFF)).await.unwrap()
 }
 
-async fn step(store: &impl SpreadStore, name: &str, on: &str, event: SpreadEvent) -> bool {
+pub(crate) async fn step(store: &impl SpreadStore, name: &str, on: &str, event: SpreadEvent) -> bool {
     store.advance_spread(&project(name), &server(on), event).await.unwrap()
 }
 
 /// The phase of `name`'s spread on `on`, `None` once the store keeps no row for it.
-async fn phase(store: &impl SpreadStore, name: &str, on: &str) -> SpreadPhase {
+pub(crate) async fn phase(store: &impl SpreadStore, name: &str, on: &str) -> SpreadPhase {
     let all = store.spreads().await.unwrap();
     all.iter()
         .find(|s| s.project == project(name) && s.server == server(on))

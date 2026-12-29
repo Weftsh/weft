@@ -15,6 +15,8 @@ use crate::{Result, postgres};
 
 /// For the programs all together, but for the first run of each. The job `shake` may take this much longer for them.
 const LIMIT: Duration = Duration::from_secs(10);
+/// What the first run of a program leaves for that of each one after it, should it never end.
+const RESERVE: Duration = Duration::from_secs(5);
 
 /// What the runs of one program came to.
 struct Tried<'a> {
@@ -61,10 +63,8 @@ fn within(
         for (at, tried) in all.iter_mut().enumerate() {
             let fits = run == 0 || started.elapsed() + tried.longest <= limit;
             if fits && tried.broken.is_none() {
-                // One that never ends leaves those that had no run yet their part.
-                let waiting = if run == 0 { programs - at } else { 1 };
-                let left = ceiling.saturating_sub(started.elapsed()) / u32::try_from(waiting)?;
-                tried.run(root, env, left)?;
+                let after = if run == 0 { programs - at - 1 } else { 0 };
+                tried.run(root, env, may_take(ceiling, started.elapsed(), u32::try_from(after)?))?;
             }
         }
     }
@@ -74,6 +74,13 @@ fn within(
     }
     let passed = said.iter().all(|(_, passed)| *passed);
     Ok(Some((said.into_iter().map(|(said, _)| said).collect::<Vec<_>>().join("\n\n"), passed)))
+}
+
+/// How long a run may go on, `spent` of the `ceiling` being gone and so many programs `after` it still without a run:
+/// till only their `RESERVE` is left, or for an equal share where that is more.
+fn may_take(ceiling: Duration, spent: Duration, after: u32) -> Duration {
+    let left = ceiling.saturating_sub(spent);
+    left.saturating_sub(RESERVE.saturating_mul(after)).max(left / after.saturating_add(1))
 }
 
 impl<'a> Tried<'a> {
@@ -111,7 +118,7 @@ impl<'a> Tried<'a> {
     }
 
     /// What to tell of the program's runs, and whether that is a pass. A test that failed is run by itself first, within
-    /// what is `left` of the time: one that fails there too shares nothing.
+    /// what is `left` of the time: one that fails there too shares nothing, and of one that was stopped nobody knows.
     fn judge(
         &self,
         root: &Path,
@@ -124,14 +131,16 @@ impl<'a> Tried<'a> {
         if failed.is_empty() && broken.is_none() {
             return Ok((said + "\nnone failed", true));
         }
-        let (mut shares, mut by_itself) = (broken.is_some(), Vec::new());
+        let (mut shares, mut by_itself, mut unknown) = (false, Vec::new(), Vec::new());
         for (name, (times, words)) in failed {
             said += &format!(
                 "\n\n{} {name} failed in {times} of its {runs} runs. The first time it said:\n{words}",
                 program.package
             );
             let alone = start(root, program, &[name], env, left())?;
-            if alone.failed || alone.stopped.is_some() {
+            if alone.stopped.is_some() {
+                unknown.push(name.as_str());
+            } else if alone.failed {
                 by_itself.push(name.as_str());
             } else {
                 shares = true;
@@ -144,11 +153,17 @@ impl<'a> Tried<'a> {
             said +=
                 &format!("\n\nNot for what they share, as these do not pass alone: {}", by_itself.join(" "));
         }
-        if by_itself.len() < failed.len() {
+        if !unknown.is_empty() {
+            said += &format!(
+                "\n\nNot known whether these pass alone, as that run was stopped before its end: {}",
+                unknown.join(" ")
+            );
+        }
+        if shares {
             said += "\n\nThese pass alone and fail in one process with each other: they share a static, a folder or a \
                      port. Give each test its own, or let them take turns on a lock.";
         }
-        if shares {
+        if shares || broken.is_some() || !unknown.is_empty() {
             said += &format!("\n\nTo run them so again:\n  {}", again(program, env));
         }
         Ok((said, false))

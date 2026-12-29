@@ -10,7 +10,7 @@ use weft_domain::{
 use weft_ports::{ServerStoreError, SpreadStore};
 
 use crate::moves::{in_flight, under_way};
-use crate::pool::{locked, locked_for, megabytes};
+use crate::pool::megabytes;
 use crate::room::taken;
 use crate::servers::unavailable;
 use crate::{PgStores, corrupt, millis, readable, timestamp};
@@ -186,7 +186,7 @@ pub(crate) async fn take(
 /// its server is active, the spread's team's as its home's is, and calling, gives the app no less than its home has, and
 /// has room for it beside what is placed, booked and spread there (any room while its agent has not said its memory); no
 /// move of the app is in flight, none is under way onto or off its server, and the app has no spread there.
-async fn may_set_aside(
+pub(crate) async fn may_set_aside(
     tx: &mut Tx,
     spread: &Spread,
     (home, home_mb): (&str, u64),
@@ -221,40 +221,7 @@ async fn may_set_aside(
 
 impl SpreadStore for PgStores {
     async fn spread(&self, spread: Spread, cutoff: Timestamp) -> Result<bool, ServerStoreError> {
-        let Some(mut tx) = locked_for(self, &spread.project).await? else { return Ok(false) };
-        let home: Option<(String, i64)> = sqlx::query_as(
-            "SELECT server, memory_mb FROM placements WHERE project = $1 AND environment = 'production'",
-        )
-        .bind(spread.project.as_str())
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(unavailable)?;
-        let memory_mb = match home.filter(|(server, _)| server != spread.server.as_str()) {
-            Some((server, home_mb)) => {
-                let home_mb = u64::try_from(home_mb).map_err(|e| unavailable(corrupt("placements", e)))?;
-                may_set_aside(&mut tx, &spread, (&server, home_mb), cutoff).await?
-            }
-            None => None,
-        };
-        let Some(memory_mb) = memory_mb else {
-            tx.rollback().await.map_err(unavailable)?;
-            return Ok(false);
-        };
-        sqlx::query(concat!(
-            "INSERT INTO spreads (",
-            spread_columns!(),
-            ") VALUES ($1, $2, $3, $4, 'starting', $5, NULL)"
-        ))
-        .bind(spread.team.as_str())
-        .bind(spread.project.as_str())
-        .bind(spread.server.as_str())
-        .bind(memory_mb)
-        .bind(millis(spread.made_at))
-        .execute(&mut *tx)
-        .await
-        .map_err(unavailable)?;
-        tx.commit().await.map_err(unavailable)?;
-        Ok(true)
+        crate::spreads_told::begin(self, &spread, cutoff, None).await
     }
 
     async fn advance_spread(
@@ -263,48 +230,7 @@ impl SpreadStore for PgStores {
         server: &ServerId,
         event: SpreadEvent,
     ) -> Result<bool, ServerStoreError> {
-        if !matches!(event, SpreadEvent::Serve | SpreadEvent::End | SpreadEvent::Gone) {
-            return Ok(false);
-        }
-        let mut tx = locked(self).await?;
-        let row: Option<(String, Option<i64>)> =
-            sqlx::query_as("SELECT phase, left_at FROM spreads WHERE project = $1 AND server = $2")
-                .bind(project.as_str())
-                .bind(server.as_str())
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(unavailable)?;
-        let next = row
-            .filter(|(_, left_at)| event != SpreadEvent::Gone || left_at.is_some())
-            .and_then(|(phase, _)| SpreadPhase::parse(&phase))
-            .and_then(|phase| phase.after(event));
-        let (project, server) = (project.as_str(), server.as_str());
-        match next {
-            None => {
-                tx.rollback().await.map_err(unavailable)?;
-                return Ok(false);
-            }
-            Some(SpreadPhase::None) => {
-                sqlx::query("DELETE FROM spreads WHERE project = $1 AND server = $2")
-                    .bind(project)
-                    .bind(server)
-                    .execute(&mut *tx)
-                    .await
-            }
-            Some(next) => {
-                sqlx::query(
-                    "UPDATE spreads SET phase = $3, left_at = NULL WHERE project = $1 AND server = $2",
-                )
-                .bind(project)
-                .bind(server)
-                .bind(next.as_str())
-                .execute(&mut *tx)
-                .await
-            }
-        }
-        .map_err(unavailable)?;
-        tx.commit().await.map_err(unavailable)?;
-        Ok(true)
+        Ok(crate::spreads_told::advance(self, project, server, event, None).await?.is_some())
     }
 
     async fn names_left(

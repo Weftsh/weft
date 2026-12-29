@@ -140,9 +140,9 @@ async fn push<S: Stores>(state: &AppState<S>, body: &[u8]) -> Result<(StatusCode
             held.push(json!({ "project": project.name.to_string(), "waits": why }));
             continue;
         }
-        // Auto-deploy off, or branch previews off for a non-production push: builds nothing (2xx; activity notes).
+        // Stopped, auto-deploy off, or branch previews off for another branch: builds nothing (2xx; activity notes).
         if let Some(why) = project.push_skip_reason(branch) {
-            skipped.push(skip(state, &project, branch, why).await?);
+            skipped.push(skip(state, &project, branch, &why).await?);
             continue;
         }
         // A team whose first app is live builds a push only on the plan (decision 0087).

@@ -1,6 +1,7 @@
 // Servers Weft makes in a cloud account, through the stand-in for the providers' APIs; and edge mode, as far as here.
 // Covers: crates/*/src/{clouds,cloud,cloud_sizes,cloud_tokens,cloud_errors,compute,edge}
-// Covers: crates/application/src/autoscaling crates/domain/src/autoscale
+// Covers: crates/application/src/{autoscaling,autoscale_spreads} crates/domain/src/autoscale
+// Covers: crates/ports/src/tells_of_spreads crates/adapters/postgres/src/spreads_told
 // Covers: crates/contracts/src/{catalog_clouds,catalog_edge} bins/control-plane/src/http/{clouds,cloud_sizes}
 // Covers: bins/control-plane/src/{cloud,autoscaler} bins/cli/src/clouds
 // Covers: web/dashboard/src/{clouds,cloud-words,connect-cloud,size-picker,size-words} web/sdk/src/clouds.ts
@@ -148,30 +149,30 @@ await step("connected again with a token that sees none of the servers Weft made
   await vic.weft("servers list", { code: 0 });
   await vic.weft("clouds list", { code: 0 });
 }, { guarded: true });
+// Servers that a script speaks for: what is tried is where the autoscaler has an app go, and none of them has to run it.
+const as = (id) => `${SCRATCH}/as-${id}`;
+const says = async (id, at, body) => {
+  fs.writeFileSync(`${as(id)}/body`, JSON.stringify({ server: id, ...body }));
+  const { out, all } = await quietly(() => run("node", [`${TREE}/tools/e2e/as-server.mjs`, as(id), "POST", `/v1/agent/${at}`, `${as(id)}/body`], { env: { WEFT_API_URL: CP } }));
+  check(out.startsWith("200\n"), `${at}, as ${id}: ${all}`);
+  return JSON.parse(out.slice(4) || "null");
+};
+const claims = (id, more = {}) => says(id, "claim", { version: "0.1.0", memory_mb: 1024, cpus: 2, takes_memory: true, ...more });
+const joins = async (who, address, more) => {
+  const said = (await who.weft(["--json", "servers", "connect", address, "--user", "deploy", "--port", "2222", "--keep-key"], { code: 0 })).json();
+  const id = said.id ?? said.server.id;
+  const { key } = await installKey(who, id);
+  fs.mkdirSync(as(id), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(`${as(id)}/key`, key, { mode: 0o600 });
+  await claims(id, more);
+  return id;
+};
+const psql = (sql) => quietly(() => run("psql", ["-qAt", "postgres://weft@127.0.0.1:13432/postgres", "-c", sql], { code: 0 })).then((ran) => ran.out.trim());
 await step("an app whose deploy waits for more memory than its server has is not moved to even two servers out, and is once the deploy fits", async () => {
-  // Servers that a script speaks for: what is tried is where the autoscaler has an app go, and none of them has to run it.
   const zoe = await newcomer("cl-zoe");
-  const as = (id) => `${SCRATCH}/as-${id}`;
-  const says = async (id, at, body) => {
-    fs.writeFileSync(`${as(id)}/body`, JSON.stringify({ server: id, ...body }));
-    const { out, all } = await quietly(() => run("node", [`${TREE}/tools/e2e/as-server.mjs`, as(id), "POST", `/v1/agent/${at}`, `${as(id)}/body`], { env: { WEFT_API_URL: CP } }));
-    check(out.startsWith("200\n"), `${at}, as ${id}: ${all}`);
-    return JSON.parse(out.slice(4) || "null");
-  };
-  const claims = (id) => says(id, "claim", { version: "0.1.0", memory_mb: 1024, cpus: 2, takes_memory: true });
-  const joins = async (address) => {
-    const said = (await zoe.weft(["--json", "servers", "connect", address, "--user", "deploy", "--port", "2222", "--keep-key"], { code: 0 })).json();
-    const id = said.id ?? said.server.id;
-    const { key } = await installKey(zoe, id);
-    fs.mkdirSync(as(id), { recursive: true, mode: 0o700 });
-    fs.writeFileSync(`${as(id)}/key`, key, { mode: 0o600 });
-    await claims(id);
-    return id;
-  };
-  const psql = (sql) => quietly(() => run("psql", ["-qAt", "postgres://weft@127.0.0.1:13432/postgres", "-c", sql], { code: 0 })).then((ran) => ran.out.trim());
   // No command sets an app's memory yet (#380).
   const set = (name, mb) => psql(`UPDATE projects SET memory_production_mb = ${mb} WHERE name = '${name}'`);
-  const full = await joins("127.0.0.48");
+  const full = await joins(zoe, "127.0.0.48");
   for (const name of ["zo-one", "zo-two"]) {
     await zoe.weft(["projects", "create", name, "--repo", "acme/shop"], { code: 0 });
     await zoe.weft(["deploy", name], { code: 0 });
@@ -182,7 +183,7 @@ await step("an app whose deploy waits for more memory than its server has is not
     await set(name, 20_000);
     await zoe.weft(["deploy", name], { code: 0 });
   }
-  const empty = await joins("127.0.0.49");
+  const empty = await joins(zoe, "127.0.0.49");
   await zoe.weft("clouds connect hetzner --region fsn1 --max-servers 1", { env: { HCLOUD_TOKEN: "walk-hetzner-zoe" }, code: 0 });
   const both = async () => { for (const id of [full, empty]) equal((await claims(id)).job?.id ?? null, null, `what ${id} is given to build`); };
   const log = async () => (await quietly(() => zoe.weft("activity", { code: 0 }))).out;
@@ -194,5 +195,38 @@ await step("an app whose deploy waits for more memory than its server has is not
   // Its own server would be given the deploy, so only the empty one calls in: the other did a moment ago.
   await until("the autoscaler to move it", async () => { await claims(empty); return (await log()).includes(`autoscaler: moving zo-one's production from ${full} to ${empty}`); }, { timeout: 50_000, every: 1000 });
 }, { timeout: 240_000 });
+await step("a busy production is spread to a second server only once the activity log can say so, and taken back once both are quiet", async () => {
+  // A team with no cloud account: its autoscaler spreads across the servers it has, and does nothing else.
+  const yan = await newcomer("cl-yan");
+  const calls = (id) => claims(id, { spreads: true });
+  const home = await joins(yan, "127.0.0.50", { spreads: true });
+  await yan.weft(["projects", "create", "ya-shop", "--repo", "acme/shop"], { code: 0 });
+  await yan.weft(["deploy", "ya-shop"], { code: 0 });
+  const { job } = await calls(home);
+  check(job, `${home} is given no build`);
+  await says(home, `jobs/${job.id}/report`, { succeeded: true, commit: "c0ffee".padEnd(40, "0") });
+  const second = await joins(yan, "127.0.0.51", { spreads: true });
+  // What the servers' agents would say of the app by the minute, a few of them ahead: the looks go by those that are over.
+  const uses = (ms) => psql(`INSERT INTO metric_minutes (project, revision, server, minute, requests, ok, redirects, client_errors, server_errors, p50_us, p95_us, bytes_out, cpu_ms) SELECT p.id, d.id, s.id, m * 60 * 1000, 60, 60, 0, 0, 0, 1000, 1000, 1, ${ms} FROM projects p JOIN revisions d ON d.project = p.id, servers s, generate_series(floor(extract(epoch FROM now()) / 60)::bigint - 30, floor(extract(epoch FROM now()) / 60)::bigint + 9) m WHERE p.name = 'ya-shop' AND s.id IN ('${home}', '${second}') AND (s.id = '${home}' OR EXISTS (SELECT 1 FROM spreads WHERE server = s.id)) ON CONFLICT (project, minute, revision, server) DO UPDATE SET cpu_ms = EXCLUDED.cpu_ms`);
+  const spreads = () => psql(`SELECT count(*) FROM spreads WHERE server = '${second}'`);
+  const log = async () => (await quietly(() => yan.weft("activity", { code: 0 }))).out;
+  const both = () => Promise.all([home, second].map(calls));
+  // The log takes no such entry, and counts how often it was asked to: a sequence keeps its count when the rest is undone.
+  await psql(`CREATE SEQUENCE walk_unspread; CREATE FUNCTION walk_unspread() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM nextval('walk_unspread'); RAISE 'the walk refuses it'; END $$; CREATE TRIGGER walk_unspread BEFORE INSERT ON activity FOR EACH ROW WHEN (NEW.what LIKE 'spreading ya-shop%') EXECUTE FUNCTION walk_unspread()`);
+  try {
+    await uses(108_000);
+    await until("the log to refuse the entry", async () => { await both(); return (await psql("SELECT is_called FROM walk_unspread")) === "t"; }, { timeout: 90_000, every: 1000 });
+    equal(await spreads(), "0", "the spreads begun with nothing said of them");
+  } finally {
+    await psql("DROP TRIGGER walk_unspread ON activity; DROP FUNCTION walk_unspread(); DROP SEQUENCE walk_unspread");
+  }
+  await until("the spread to begin", async () => { await both(); return (await spreads()) === "1"; }, { timeout: 90_000, every: 1000 });
+  includes(await log(), `autoscaler: spreading ya-shop's production from ${home} to ${second}`, "the activity log");
+  // Both quiet, and the five minutes over that it rests after an action.
+  await uses(600);
+  await psql("UPDATE activity SET at = at - 600000 WHERE what LIKE 'spreading ya-shop%'");
+  await until("the spread to end", async () => { await both(); return (await spreads()) === "0"; }, { timeout: 90_000, every: 1000 });
+  includes(await log(), `autoscaler: stopped spreading ya-shop's production to ${second}`, "the activity log");
+}, { timeout: 300_000 });
 await close();
 done();
