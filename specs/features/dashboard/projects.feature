@@ -128,8 +128,7 @@ Feature: The dashboard: signing in and projects
     And the project "off-down" says "Taken down"
     And the project "off-down" does not show "Stopp"
     When the server says that nothing of "off-shop" runs on it
-    Then the project "off-shop" says "Stopped · by "
-    And the project "off-shop" says "just now"
+    Then the project "off-shop" says "Stopped · by the operator's token", and how long ago
     And axe finds nothing wrong at desktop and phone widths
     And nothing scrolls sideways on a phone
 

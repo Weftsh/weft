@@ -49,6 +49,12 @@ Then("the project {string} says {string}", async ({ page }, name: string, text: 
   await expect(row(page, name)).toContainText(text);
 });
 
+// In whichever words the time has by then: "just now" is over within five seconds, which a busy machine takes to show the
+// list, and it does not come back.
+Then("the project {string} says {string}, and how long ago", async ({ page }, name: string, words: string) => {
+  await expect(row(page, name).getByText(words)).toHaveText(/ · (just now|.+ ago)$/);
+});
+
 Then("the project {string} leads to the servers", async ({ page }, name: string) => {
   await expect(row(page, name).getByRole("link", { name: "See servers", exact: true })).toHaveAttribute(
     "href",
