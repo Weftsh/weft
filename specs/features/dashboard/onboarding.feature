@@ -17,6 +17,10 @@ Feature: The dashboard: new-user onboarding
     And I see "Your app answers on your own servers, at an address Weft gives it or at a domain of yours."
     And the sign-in screen fits without sideways scroll at 375 and 1280 in light and dark
 
+  Scenario: The sign-in screen's picture ends under its last line at every width
+    When I open the dashboard
+    Then the sign-in picture ends right under its last line at 320, 375, 768 and 1280
+
   Scenario: The sign-in screen works without its picture when the picture's code does not load
     Given the code of the sign-in picture does not load
     When I open the dashboard

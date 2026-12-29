@@ -1,6 +1,6 @@
 // Steps for specs/features/dashboard/onboarding.feature: what the sign-in screen says at the hosted Weft's address, and
-// at one that is not it. The browser is at that address, and this run's control plane answers every request
-// it makes there, never the real one.
+// at one that is not it, and how its picture is drawn. For an address, the browser is at it, and this run's control
+// plane answers every request it makes there, never the real one.
 
 import { expect, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
@@ -63,6 +63,19 @@ async function stoodStill(page: Page): Promise<void> {
 When("the sign-in picture has come in", async ({ page }) => {
   await expect(picture(page)).toBeVisible();
   await stoodStill(page);
+});
+
+// The room kept for the picture is higher than the picture, so one that stretched to fill it would end in empty space.
+Then("the sign-in picture ends right under its last line at 320, 375, 768 and 1280", async ({ page }) => {
+  await expect(picture(page)).toBeVisible();
+  for (const width of [320, 375, 768, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    const empty = await picture(page).evaluate((card) => {
+      const last = card.lastElementChild;
+      return last ? card.getBoundingClientRect().bottom - last.getBoundingClientRect().bottom : Number.NaN;
+    });
+    expect(empty, `pixels from its last line to its edge at ${width}px`).toBeCloseTo(1, 0); // the border
+  }
 });
 
 When("the browser asks for the dark theme", async ({ page }) => {

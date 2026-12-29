@@ -23,9 +23,9 @@ export function SignIn() {
     );
   }, []);
   // Below the card the picture has its room kept, a row of its own with a line to spare for fonts that wrap more,
-  // however long the card is: a page that grew would get a scrollbar, and move.
+  // however long the card is: a page that grew would get a scrollbar, and move. The picture does not stretch to fill it.
   return (
-    <div className="mx-auto grid min-w-0 max-w-4xl content-start gap-8 max-lg:grid-rows-[auto_minmax(26rem,auto)] lg:grid-cols-2 lg:items-start lg:gap-10">
+    <div className="mx-auto grid min-w-0 max-w-4xl content-start items-start gap-8 max-lg:grid-rows-[auto_minmax(26rem,auto)] lg:grid-cols-2 lg:gap-10">
       <div className="min-w-0 rounded-lg border border-border bg-card px-5 py-8 text-center sm:px-8 sm:py-10 lg:text-left">
         <p className="flex items-center justify-center gap-2 font-semibold tracking-tight lg:justify-start">
           <span aria-hidden="true" className="inline-block size-3 rotate-45 rounded-[2px] bg-accent" />
