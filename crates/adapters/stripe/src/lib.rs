@@ -304,6 +304,9 @@ mod account_tests;
 #[path = "adapter_tests.rs"]
 mod adapter_tests;
 #[cfg(test)]
+#[path = "closing_tests.rs"]
+mod closing_tests;
+#[cfg(test)]
 #[path = "events_tests.rs"]
 mod events_tests;
 #[cfg(test)]

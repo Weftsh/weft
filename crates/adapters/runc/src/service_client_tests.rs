@@ -24,17 +24,93 @@ fn service_from(socket: &Path, after: Duration, answer: Answer) {
     });
 }
 
-/// Dropped on the way, the service would be started as an app with no command.
+/// The calls the release before services knew, as far as this test makes them.
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Earlier {
+    Processes,
+    Start(Box<Spec>),
+}
+
+/// Read as a request it knows, the service would be started as an app with no command. The runtime service moves to the
+/// agent's release while the agent runs on.
 #[test]
-fn a_service_of_a_teams_is_refused_by_name_and_never_sent_without_what_makes_it_one() {
+fn a_service_of_an_earlier_release_runs_no_services_until_it_has_moved_to_this_one() {
     let dir = TempDir::new("runtime-client");
+    let socket = dir.path().join("socket");
+    let listener = UnixListener::bind(&socket).unwrap();
+    let moved = std::sync::Arc::new(AtomicBool::new(false));
+    let has_moved = std::sync::Arc::clone(&moved);
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let stream = stream.unwrap();
+            let answer = if has_moved.load(Ordering::SeqCst) {
+                let _: Request = service_wire::receive(BufReader::new(&stream)).unwrap();
+                Answer::Done
+            } else {
+                match service_wire::receive(BufReader::new(&stream)) {
+                    Ok(Earlier::Processes) => {
+                        Answer::Processes(vec![("prj_a.rev_1.web".to_owned(), service_wire::Status::Running)])
+                    }
+                    Ok(Earlier::Start(app)) => {
+                        assert_eq!(app.id, "prj_a.rev_1.web");
+                        Answer::Done
+                    }
+                    // As `RuntimeService::answer` says it, in every release so far.
+                    Err(e) => Answer::Failed(format!("cannot read the request: {e}")),
+                }
+            };
+            service_wire::send(&mut &stream, &answer).unwrap();
+        }
+    });
+    let runtime = ServiceRuntime::connect(&socket).unwrap();
     let service = weft_testkit::runtime::service("svc_1", dir.path());
-    assert_eq!(service_wire::Spec::of(&service), None);
-    // Nothing listens on the socket: what is said is said before anything is asked.
-    let runtime = ServiceRuntime::on(dir.path().join("socket"), Duration::ZERO);
+    assert_eq!(service_wire::Spec::of(&service), None, "it is no app on the wire");
+    let why = runtime.runs_services().unwrap_err();
+    assert!(why.contains("earlier release") && why.contains("runs no services"), "{why}");
     let refused = runtime.start(&service).unwrap_err().to_string();
-    assert!(refused.contains("svc_1") && refused.contains("no services"), "{refused}");
-    assert!(!refused.contains("an app from an image"), "{refused}");
+    assert!(refused.contains("svc_1") && refused.contains(&why), "{refused}");
+    // Its apps are as they were.
+    assert_eq!(runtime.processes().unwrap(), [("prj_a.rev_1.web".to_owned(), ProcessStatus::Running)]);
+    let app = ProcessSpec { id: "prj_a.rev_1.web".to_owned(), service: None, ..service.clone() };
+    runtime.start(&app).unwrap();
+
+    moved.store(true, Ordering::SeqCst);
+    assert_eq!(runtime.runs_services(), Ok(()));
+    assert!(runtime.start(&service).is_ok());
+}
+
+/// What the runtime service says of itself, or of one service, is told as it is.
+#[test]
+fn a_service_that_cannot_run_services_says_why_in_its_own_words() {
+    let dir = TempDir::new("runtime-client");
+    let socket = dir.path().join("socket");
+    let runtime = ServiceRuntime::on(socket.clone(), Duration::from_secs(10));
+    let why = "unknown variant `x`, which the image said";
+    service_from(&socket, Duration::ZERO, Answer::Failed(why.to_owned()));
+    assert_eq!(runtime.runs_services(), Err(why.to_owned()));
+}
+
+/// A server's agent and its runtime service move to a release apart. What an agent of the release before wrote, and an
+/// answer it read.
+#[test]
+fn a_request_of_an_earlier_agent_is_read_as_before() {
+    let line = br#"{"start":{"id":"prj_a.rev_1.web","command":"serve","build":"/b/prj_a/rev_1","dir":"/b/prj_a/rev_1/web","env":[["PORT","20001"]],"limits":{"memory_mb":512,"cpu_millis":1000,"pids":1024},"toolchain":["/t/node"]}}"#;
+    let asked: Request = service_wire::receive(&[&line[..], b"\n"].concat()[..]).unwrap();
+    let Request::Start(app) = asked else { panic!("read as something else: {asked:?}") };
+    let app = app.process();
+    assert_eq!((app.id.as_str(), app.command.as_str()), ("prj_a.rev_1.web", "serve"));
+    assert_eq!((app.build, app.dir), ("/b/prj_a/rev_1".into(), "/b/prj_a/rev_1/web".into()));
+    assert_eq!((app.env, app.toolchain), (vec![("PORT".into(), "20001".into())], vec!["/t/node".into()]));
+    assert_eq!(app.limits, AppLimits { memory_mb: 512, cpu_millis: 1000, pids: 1024 });
+    assert_eq!((app.image, app.calls, app.service), (None, None, None));
+    for (line, request) in [
+        (&b"\"processes\"\n"[..], Request::Processes),
+        (b"\"snapshots\"\n", Request::Snapshots),
+        (b"{\"stop\":\"prj_a.rev_1.web\"}\n", Request::Stop("prj_a.rev_1.web".to_owned())),
+    ] {
+        assert_eq!(service_wire::receive::<Request>(line).unwrap(), request);
+    }
 }
 
 #[test]

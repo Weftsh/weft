@@ -16,7 +16,8 @@ use weft_ports::{
     CommandOutcome, HeldTo, MemoryStops, ProcessSpec, ProcessStatus, Runtime, RuntimeError, Usage,
 };
 
-use crate::service_wire::{self, Answer, Limits, Request, Spec};
+use crate::service_wire::{self, Answer, Limits, Request, ServiceSpec, Spec};
+use crate::services;
 
 /// How long a call may take: a snapshot of an app that holds a lot of memory takes a while. A command in a service has
 /// its own limit besides.
@@ -25,6 +26,10 @@ const WAIT: Duration = Duration::from_secs(600);
 /// How long a call waits for a service that is starting again (systemd starts it two seconds after it exits, as it
 /// does when it moves to a new release) before it says the service does not answer.
 const RESTARTING: Duration = Duration::from_secs(15);
+
+/// Why no service runs where the runtime service cannot read a call for one: it moves to the agent's release by itself.
+const EARLIER: &str =
+    "the runtime service on this server is of an earlier release, which runs no services, such as databases";
 
 #[derive(Debug)]
 pub struct ServiceRuntime {
@@ -107,19 +112,27 @@ fn unexpected(answer: &Answer) -> String {
     format!("the runtime service answered something else: {answer:?}")
 }
 
-/// `spec` on the wire, or why it cannot go there.
+/// `spec`, an app's, on the wire, or why it cannot go there.
 fn wire(spec: &ProcessSpec) -> Result<Spec, String> {
     let why = if spec.service.is_some() {
-        "the runtime service on this server runs no services, such as databases"
+        services::NOT_SNAPSHOTTED
     } else {
         "an app from an image runs in the agent's own runtime"
     };
     Spec::of(spec).ok_or_else(|| why.to_owned())
 }
 
+/// `why` a call for a service failed; `EARLIER` where the runtime service does not know such a call.
+fn of_a_service(why: String) -> String {
+    if why.starts_with("cannot read the request: unknown variant") { EARLIER.to_owned() } else { why }
+}
+
 impl Runtime for ServiceRuntime {
     fn start(&self, spec: &ProcessSpec) -> Result<(), RuntimeError> {
-        let started = wire(spec).and_then(|wire| self.done(&Request::Start(wire)));
+        let started = match ServiceSpec::of(spec) {
+            Some(service) => self.done(&Request::StartService(service)).map_err(of_a_service),
+            None => wire(spec).and_then(|wire| self.done(&Request::Start(wire))),
+        };
         started.map_err(|reason| RuntimeError::Start { id: spec.id.clone(), reason })
     }
 
@@ -217,6 +230,11 @@ impl Runtime for ServiceRuntime {
     /// calls, and its apps call no other by name until it is upgraded.
     fn takes_calls(&self) -> bool {
         true
+    }
+
+    /// Asked each time: the service may have moved to another release since.
+    fn runs_services(&self) -> Result<(), String> {
+        self.done(&Request::RunsServices).map_err(of_a_service)
     }
 
     fn snapshots(&self) -> Result<(), String> {

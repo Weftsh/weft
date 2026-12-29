@@ -6,9 +6,10 @@ use std::io::{BufRead, Write};
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
-use weft_domain::AppLimits;
+use weft_domain::{AppLimits, ImageConfig};
 use weft_ports::{
-    CommandOutcome, HeldTo, MemoryStops, ProcessCalls, ProcessSpec, ProcessStatus, ServicePort, Usage,
+    CommandOutcome, HeldTo, MemoryStops, ProcessCalls, ProcessSpec, ProcessStatus, ServiceFolder,
+    ServicePort, ServiceProcess, Usage,
 };
 
 /// The most a request or an answer may be: an app's variables, with room to spare.
@@ -18,6 +19,11 @@ pub(crate) const MOST_BYTES: u64 = 4 * 1024 * 1024;
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Request {
     Start(Spec),
+    /// Starts a service of a team's (decision 2051). A request of its own: a runtime service of an earlier release
+    /// refuses one it does not know, and would read past a field of `Spec`, starting an app with no command.
+    StartService(ServiceSpec),
+    /// Whether it can run one here, and why not.
+    RunsServices,
     Stop(String),
     Limit {
         id: String,
@@ -77,7 +83,7 @@ pub(crate) enum Answer {
     },
 }
 
-/// A process to run, as `ProcessSpec` has it, with no image and no service.
+/// An app's process to run, as `ProcessSpec` has it, with no image. A service is a `ServiceSpec`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub(crate) struct Spec {
     pub(crate) id: String,
@@ -90,6 +96,28 @@ pub(crate) struct Spec {
     /// How it calls its team's other apps (decision 0167): none from an agent of an earlier release.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) calls: Option<Calls>,
+}
+
+/// A service of a team's to run, as `ProcessSpec` has it. Who it runs as is no part of it: that is whoever owns its data
+/// folder, which is the agent's user (`Allowed::open_service`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub(crate) struct ServiceSpec {
+    pub(crate) id: String,
+    pub(crate) env: Vec<(String, String)>,
+    pub(crate) limits: Limits,
+    pub(crate) rootfs: PathBuf,
+    pub(crate) config: ImageConfig,
+    pub(crate) data: Shown,
+    pub(crate) dumps: Shown,
+    pub(crate) port: u16,
+    pub(crate) listens: u16,
+}
+
+/// `ServiceFolder` on the wire.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub(crate) struct Shown {
+    pub(crate) on_server: PathBuf,
+    pub(crate) inside: PathBuf,
 }
 
 /// `ProcessCalls` on the wire.
@@ -169,6 +197,43 @@ impl Spec {
             toolchain: self.toolchain,
             calls: self.calls.map(Calls::process),
             service: None,
+        }
+    }
+}
+
+impl ServiceSpec {
+    /// The service `spec` is on the wire; none where it is an app.
+    pub(crate) fn of(spec: &ProcessSpec) -> Option<Self> {
+        let ServiceProcess { rootfs, config, data, dumps, port, listens } = spec.service.clone()?;
+        let shown = |ServiceFolder { on_server, inside }| Shown { on_server, inside };
+        Some(Self {
+            id: spec.id.clone(),
+            env: spec.env.clone(),
+            limits: Limits::of(spec.limits),
+            rootfs,
+            config,
+            data: shown(data),
+            dumps: shown(dumps),
+            port,
+            listens,
+        })
+    }
+
+    pub(crate) fn process(self) -> ProcessSpec {
+        let Self { id, env, limits, rootfs, config, data, dumps, port, listens } = self;
+        let folder = |Shown { on_server, inside }| ServiceFolder { on_server, inside };
+        let (data, dumps) = (folder(data), folder(dumps));
+        ProcessSpec {
+            id,
+            command: String::new(),
+            build: PathBuf::new(),
+            dir: PathBuf::new(),
+            env,
+            limits: limits.app(),
+            image: None,
+            toolchain: Vec::new(),
+            calls: None,
+            service: Some(ServiceProcess { rootfs, config, data, dumps, port, listens }),
         }
     }
 }

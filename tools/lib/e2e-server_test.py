@@ -120,7 +120,7 @@ class Server(unittest.TestCase):
         self.addCleanup(self.stack.shutdown)
         asked, self.port, self.tls = str(self.stack.server_port), claimed(self), claimed(self)
         here = {"4700": asked, "4702": asked, "8080": self.port, "8443": self.tls, TOOL: self.tool,
-                "=/sys/fs/cgroup": f"={self.cgroups}", "=/tmp/weft-e2e-pg": f"={self.tmp}/pg"}
+                "=/sys/fs/cgroup": f"={self.cgroups}", "/dev/net/tun": self.tmp / "tun", "=/tmp/weft-e2e-pg": f"={self.tmp}/pg"}
         for folder in ("tools/lib", "tools/e2e"):
             shutil.copytree(ROOT / folder, self.tree / folder)
         for script in self.tree.glob("tools/*/*.sh"):
@@ -210,6 +210,16 @@ exec rm -r "$5" """)
         given = self.given("b")
         self.assertEqual({name: given.get(name) for name in own | proxies}, own | proxies)
         self.assertIn("127.0.0.2", given["NO_PROXY"].split(","))
+
+    def test_the_device_apps_networks_are_made_with_is_opened_for_a_server_that_runs_containers(self):
+        tun = self.tmp / "tun"
+        tun.touch(0o600)
+        tun.chmod(0o600)
+        self.assertNotIn(str(tun), self.run_it("server.sh", "start", "b"))
+        self.assertEqual(tun.stat().st_mode & 0o777, 0o600)
+        self.assertIn(f"{tun} is now open to every user", self.run_it("server.sh", "start", "b", WEFT_RUNTIME="containers"))
+        self.assertEqual(tun.stat().st_mode & 0o777, 0o666)
+        self.assertNotIn(str(tun), self.run_it("server.sh", "start", "b", WEFT_RUNTIME="containers"))
 
     def test_a_server_from_the_cloud_is_the_one_its_user_data_names(self):
         self.scaling("on")

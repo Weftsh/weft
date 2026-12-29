@@ -293,7 +293,9 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   print what runsc said before its first goroutine.
 - After the cloud sandbox restarted, `weft-adapter-runc`'s image tests failed with pasta's "Failed to open() /dev/net/tun:
   Permission denied": the restored machine's `/dev/net/tun` is `0600`, where Ubuntu and Debian leave it `0666` for the
-  app's user (decision 0077). `chmod 0666 /dev/net/tun` makes it a server's again; `uptime` says whether it restarted.
+  app's user (decision 0077). The test stack opens it by itself and says so (`tools/e2e/up.sh`, `stack.sh up`,
+  `server.sh` for containers). Only tests run without the stack still need `chmod 0666 /dev/net/tun`; `uptime` says
+  whether the machine restarted.
 - In the cloud sandbox, the agent's fetches of Node and package managers (decision 0090) fail TLS verification:
   nodejs.org and registry.npmjs.org come through the sandbox's HTTPS proxy, whose certificate Mozilla's roots do not
   hold. The agent trusts the roots in `SSL_CERT_FILE` in their place when it is set (`/root/.ccr/ca-bundle.crt`

@@ -259,6 +259,6 @@ taken=$(find "$E" -maxdepth 1 -name '*.log' ! -name 'agent-*' -newer "$logs/star
 
 plain=; [ $srv_a = 0 ] || plain=$(grep -m1 "^ *[A-Z]* apps run as plain processes" "$E/agent-a.log")
 [ -z "$plain" ] || echo "No containers on this machine: apps run as plain processes (${plain#* error=})" | cut -c1-400
-grep '^A second team: \|^Next: ' "$logs/up"
+grep '^/dev/net/tun \|^A second team: \|^Next: ' "$logs/up"
 rm -rf "$logs"
 echo "Up after ${SECONDS}s, on $([ $keep = 1 ] && echo "the database that was there" || echo "an empty database"). Dashboard: $API. Next: $(environment "$root" "$profile")"

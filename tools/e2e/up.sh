@@ -21,6 +21,8 @@ cd $E
 . "$ROOT/tools/lib/e2e-stop.sh"
 # shellcheck source=tools/lib/e2e-ports.sh
 . "$ROOT/tools/lib/e2e-ports.sh"
+# shellcheck source=tools/lib/e2e-server.sh
+. "$ROOT/tools/lib/e2e-server.sh"
 postgres_runs() { runuser -u postgres -- $PGBIN/pg_ctl -D $PG/data status >/dev/null 2>&1; }
 # The database outlives $E, and what it holds is sealed under the key there: with another it would be of no use.
 if postgres_runs && [ ! -s secret-key ]; then
@@ -220,6 +222,7 @@ if [ "${WEFT_E2E_SRV_A:-1}" = 0 ]; then echo "up: control plane :4700, and no se
 # An app built from a Dockerfile starts as another user from its image's files in here, so it must pass through the
 # folder (search only, no listing); the agent, as root, checks that it can (decision 0077).
 mkdir -p data-a && chmod 0711 data-a
+weft_e2e_open_tun
 # The agent runs with systemd's umask, 022: its builds are for apps in containers to read, which run as another
 # user (decision 0047). What it keeps that is secret, it writes for itself alone whatever the umask. It says it has
 # 2048 MB, room for four productions; WEFT_E2E_MEMORY_MB gives a long session's flows more.

@@ -17,7 +17,8 @@ permissions:
 
 # The whole run, not one job: specs/tla/WarmDependencies.tla breaks when a run asks before its turn. Every run that waits
 # keeps its place (`queue: max`): GitHub starts the runs of two pushes in any order, so the one that comes last need not be
-# the newest push's. `ask` ends those of an older state (decision 2201).
+# the newest push's. `ask` ends those of an older state (decision 2201), and those whose copy of this file or of the script
+# that puts up is not main's: one that fails would fail in each, and the push that mends it waits behind them (2245).
 concurrency:
   group: warm-dependencies
   queue: max
@@ -49,16 +50,24 @@ jobs:
           path: main-now
           persist-credentials: false
       # An older state's file would push out the newest one's. Main's own script names main's: it may have changed too.
-      - name: Whether this is still main's state of the manifests, and has no whole file with its bundle yet
+      - name: Whether this is still main's copy of the workflow and state of the manifests, with no whole file and bundle yet
         id: ask
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           name=$(tools/lib/warm-name.sh)
-          now=$(main-now/tools/lib/warm-name.sh)
-          there=$(tools/lib/warm-publish.sh there "$name")
-          echo "$name is there: $there. Main's now is $now"
-          if [ "$name" = "$now" ] && [ "$there" = false ]; then build=true; else build=false; fi
+          build=true
+          for file in .github/workflows/warm.yml tools/lib/warm-publish.sh; do
+            cmp -s "$file" "main-now/$file" && continue
+            echo "Builds nothing: main's $file is not this run's by now. The run of a newer push has main's"
+            build=false
+          done
+          if [ "$build" = true ]; then
+            now=$(main-now/tools/lib/warm-name.sh)
+            there=$(tools/lib/warm-publish.sh there "$name")
+            echo "$name is there: $there. Main's now is $now"
+            [ "$name" = "$now" ] && [ "$there" = false ] || build=false
+          fi
           printf 'name=%s\nbuild=%s\n' "$name" "$build" >> "$GITHUB_OUTPUT"
 
   build:

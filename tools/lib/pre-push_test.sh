@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# What .githooks/pre-push says of main before a push to it, with a stand-in for GitHub and commits that are not in the clone.
+# What .githooks/pre-push says of main before a push to it, with a stand-in for GitHub and commits that are not in the clone,
+# and what it asks the changelog's gate of every other branch, with a stand-in for cargo.
 # Run by `cargo xtask check` and by hand, also with a Mac's bash 3.2.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -23,7 +24,14 @@ case "$2" in
   *) echo "gh: asked for $2" >&2; exit 1 ;;
 esac | jq -r "$4"
 GH
-chmod +x "$tmp/bin/gh"
+# `cargo xtask pushed <commit>`: writes down what it is asked, and answers as the file named for the commit does.
+cat >"$tmp/bin/cargo" <<'CARGO'
+#!/usr/bin/env bash
+cat >/dev/null
+echo "$*" >>"$FAKE/asked"
+if [ -f "$FAKE/answer-$3" ]; then . "$FAKE/answer-$3"; fi
+CARGO
+chmod +x "$tmp/bin/gh" "$tmp/bin/cargo"
 export FAKE=$tmp PATH="$tmp/bin:$PATH"
 unset WEFT_FIXES_MAIN
 cd "$tmp/repo"
@@ -73,4 +81,56 @@ pushes 0 "main's CI was not checked"
 knows
 rm "$tmp/runs.json"
 pushes 0 "main's CI was not checked"
+
+# The note of what is pushed. `push <exit code> <what it asks the gate about> <line git gives the hook>...`, its answer in $said.
+none=${older//[0-9]/0}
+push() {
+  local code=0 want=$1 about=$2
+  shift 2
+  : >"$tmp/asked"
+  said=$(printf '%s\n' "$@" | "$BASH" "$root/.githooks/pre-push" 2>&1) || code=$?
+  [ "$code" = "$want" ] || fail "exit code $code, not $want: $said"
+  [ "$(sed 's/^xtask pushed //' "$tmp/asked" | tr '\n' ' ')" = "$about" ] || fail "it asks: $(cat "$tmp/asked")"
+}
+says() { grep -qF -e "$1" <<<"$said" || fail "it does not say '$1': $said"; }
+one_line() { [ "$(wc -l <<<"$said")" -eq 1 ] || fail "more than a line: $said"; }
+runs "$(run 1 success "$newest")"
+a="refs/heads/a $older refs/heads/a $none"
+b="refs/heads/b $newer refs/heads/b $none"
+main="refs/heads/a $newest refs/heads/main $older"
+
+# The gate's own message, and what is pushed is what is asked about.
+echo 'echo "xtask: no note" >&2; exit 3' >"$tmp/answer-$older"
+push 1 "$older " "$a"
+says "xtask: no note"
+says "refs/heads/a"
+push 0 "$newer " "$b"
+[ -z "$said" ] || fail "it says: $said"
+# Each branch of a push, and one refusal is enough, in either order.
+push 1 "$older $newer " "$a" "$b"
+push 1 "$newer $older " "$b" "$a"
+# Neither a branch that goes, nor a tag, nor main.
+push 0 "" "(delete) $none refs/heads/a $older" "refs/tags/v1 $older refs/tags/v1 $none" "$main"
+[ -z "$said" ] || fail "it says: $said"
+# A push with main in it is held by a red main as before, and by a branch beside it.
+push 1 "$older " "$main" "$a"
+runs "$(run 1 failure "$newest")"
+push 1 "$newer " "$b" "$main"
+says "main is red"
+
+# What git could not say, as the gate says it, and a gate that gives no answer: one line, and the push goes ahead.
+echo 'echo "the note was not checked here" >&2' >"$tmp/answer-$older"
+push 0 "$older " "$a"
+says "the note was not checked here"
+one_line
+for code in 1 101; do
+  printf 'echo "error: it does not build" >&2\necho more >&2\nexit %s\n' "$code" >"$tmp/answer-$older"
+  push 0 "$older " "$a"
+  says "was not checked"
+  one_line
+done
+mkdir "$tmp/without"
+said=$(PATH=$tmp/without "$BASH" "$root/.githooks/pre-push" 2>&1 <<<"$a") || fail "without cargo it refuses: $said"
+says "was not checked"
+one_line
 echo "pre-push_test: ok"

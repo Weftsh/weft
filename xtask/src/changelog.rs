@@ -12,6 +12,8 @@ mod new;
 #[cfg(test)]
 #[path = "changelog_notes_tests.rs"]
 mod notes_tests;
+#[path = "changelog_push.rs"]
+mod push;
 #[cfg(test)]
 #[path = "changelog_repo.rs"]
 pub(crate) mod repo;
@@ -20,6 +22,7 @@ mod walk;
 
 pub(crate) use gate::{Change, hold};
 pub(crate) use new::list;
+pub(crate) use push::{REFUSED, Refused, ask, here};
 
 /// Where the changelog is.
 pub(crate) const FILE: &str = "CHANGELOG.md";

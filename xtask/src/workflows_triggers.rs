@@ -3,7 +3,8 @@
 //! And one that starts on a label ends no run for a label that changes nothing: build-time.yml did, and a green pull
 //! request counted as failed (#758). Nor does one of a pull request end the run of another of its commits: GitHub starts
 //! the runs of two pushes in any order, and the older one's would end the newest commit's (#2184). And no run on `main`
-//! ends another: the newer push's clean builds ended the older one's, whose change nobody then measured (#2200).
+//! ends another that is going: the newer push's clean builds ended the older one's, whose change nobody then measured
+//! (#2200).
 
 use super::{ends_yaml_block, indent, key_value, unquote};
 
@@ -13,9 +14,10 @@ const LABELS: &str = "starts on every label, and its `concurrency` ends the run 
 
 const COMMITS: &str = "starts on a pull request, and its `concurrency` has one group for two of its commits: GitHub starts the runs of two pushes in any order, and the older one's then ends the newest commit's, or with `cancel-in-progress: false` takes its waiting place. Put `${{ github.event.pull_request.head.sha }}` in `group:`; older-runs.yml ends what an older push left, once `workflows:` there and WORKFLOWS in tools/factory/older_runs.py name this one (decision 2184)";
 
-const MAIN: &str = "starts on more than a pull request, and a run of its `concurrency` can end another one on `main`: what the older push's run was to say, nobody then says, and GitHub starts the runs of two pushes in any order. Give each run there a group of its own, with `${{ github.event.pull_request.head.sha || github.run_id }}` in `group:` (build-time.yml does; `github.sha` is the same for a run by hand of the same commit), or write `cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}` (ci.yml does)";
+const MAIN: &str = "starts on more than a pull request, and a run of its `concurrency` can end another one on `main`: what the older push's run was to say, nobody then says, and GitHub starts the runs of two pushes in any order. Give each run there a group of its own, with `${{ github.event.pull_request.head.sha || github.run_id }}` in `group:` (build-time.yml does; `github.sha` is the same for a run by hand of the same commit), or, only where a newer run answers for the older one, write `cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}` (ci.yml does): the run that is going then ends by itself, but one that waits still loses its place to the next";
 
-/// What `cancel-in-progress` may say of a workflow that ends no run on `main`: anything else may be true there.
+/// What `cancel-in-progress` may say of a workflow that ends no run that is going on `main`: anything else may be true
+/// there. One that waits still loses its place to the next, which this does not refuse.
 const ENDS_NONE: [&str; 4] =
     ["", "false", "github.ref != 'refs/heads/main'", "github.event_name == 'pull_request'"];
 
