@@ -49,7 +49,8 @@ fn says_what_pasta_forwards() {
 fn forwards_an_apps_calls_unless_its_image_listens_where_they_go() {
     use weft_domain::ImageConfig;
     use weft_ports::{ImageProcess, ProcessCalls};
-    let calls = ProcessCalls { port: 21901, hosts: PathBuf::from("/var/lib/weft/calls-hosts") };
+    let calls =
+        ProcessCalls { port: 21901, hosts: PathBuf::from("/var/lib/weft/calls-hosts"), services: Vec::new() };
     let app = crate::runtime::tests::spec("prj_1.rev_1.web", "", Path::new("/b"));
     assert_eq!(caller(&app), None, "no calls, nothing forwarded");
     let calling = weft_ports::ProcessSpec { calls: Some(calls), ..app };

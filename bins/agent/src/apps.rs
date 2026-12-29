@@ -88,6 +88,8 @@ use app_set::AppSet;
 use limits::Held;
 use snapshots::Snapshots;
 
+use crate::services::ports::Ports;
+
 pub(crate) struct Apps {
     data_dir: PathBuf,
     runtime: Box<dyn Runtime + Send + Sync>,
@@ -151,6 +153,8 @@ pub(crate) struct Apps {
     toolchains: Option<Arc<dyn weft_ports::Toolchains>>,
     /// The ports each revision's calls to its team's other apps reach the router on (decision 0167).
     callers: caller_ports::Callers,
+    /// The port each of the team's services has here, and which of them listen.
+    services: Ports,
 }
 
 /// Lines the agent writes into a project's logs, from any thread.
@@ -171,6 +175,7 @@ impl Apps {
             frozen: AppSet::load(&data_dir, "frozen.json"),
             filled: AppSet::load(&data_dir, "filled-disk.json"),
             callers: caller_ports::Callers::load(&data_dir),
+            services: Ports::load(&data_dir),
             snapshots: Snapshots::new(&data_dir),
             turns: turns::Turns::default(),
             keeping: Mutex::default(),
@@ -223,6 +228,12 @@ impl Apps {
     /// What provides the runtime each build and app runs on, where this server provides one.
     pub(crate) fn toolchains(&self) -> Option<&dyn weft_ports::Toolchains> {
         self.toolchains.as_deref()
+    }
+
+    /// Where a service's own thread says that it listens, ended or was removed.
+    #[cfg_attr(not(test), expect(dead_code, reason = "asked by what runs a service, #2066"))]
+    pub(crate) fn service_ports(&self) -> &Ports {
+        &self.services
     }
 
     fn listening(&self) -> MutexGuard<'_, BTreeMap<String, (String, u16)>> {

@@ -63,6 +63,7 @@ impl Apps {
         spreads::web_alone(&mut wanted, &spread_here(table));
         // Not told what runs, nothing is taken for gone: each app runs on, and is sent to, as it was.
         let Some(mut actual) = self.listed() else { return problems };
+        problems.extend(self.services.settle(&actual).err());
         // What is halfway through a turn is that turn's: it may not have run yet when this was listed.
         actual.retain(|(id, _)| !look.leaves(id));
         wanted.retain(|wanted| !look.leaves(&wanted.id));

@@ -21,6 +21,7 @@ fn process(id: &str) -> ProcessSpec {
         image: None,
         toolchain: Vec::new(),
         calls: None,
+        service: None,
     }
 }
 

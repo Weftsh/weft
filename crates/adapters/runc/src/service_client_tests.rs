@@ -24,6 +24,19 @@ fn service_from(socket: &Path, after: Duration, answer: Answer) {
     });
 }
 
+/// Dropped on the way, the service would be started as an app with no command.
+#[test]
+fn a_service_of_a_teams_is_refused_by_name_and_never_sent_without_what_makes_it_one() {
+    let dir = TempDir::new("runtime-client");
+    let service = weft_testkit::runtime::service("svc_1", dir.path());
+    assert_eq!(service_wire::Spec::of(&service), None);
+    // Nothing listens on the socket: what is said is said before anything is asked.
+    let runtime = ServiceRuntime::on(dir.path().join("socket"), Duration::ZERO);
+    let refused = runtime.start(&service).unwrap_err().to_string();
+    assert!(refused.contains("svc_1") && refused.contains("no services"), "{refused}");
+    assert!(!refused.contains("an app from an image"), "{refused}");
+}
+
 #[test]
 fn a_call_waits_for_the_service_to_answer_again_while_it_restarts() {
     let dir = TempDir::new("runtime-client");
