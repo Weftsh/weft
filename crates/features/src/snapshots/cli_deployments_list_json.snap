@@ -49,6 +49,7 @@ exit 0
     "branch": "main",
     "status": "building",
     "production": false,
+    "runs_as_production": true,
     "url": "https://main--shop-1757ems0.preview.test",
     "created_at": 1000,
     "waits": "no server yet: connect one, and the build starts on it",

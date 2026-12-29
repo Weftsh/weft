@@ -1234,6 +1234,10 @@
               }
             ]
           },
+          "runs_as_production": {
+            "description": "Production's settings are what holds it, so `memory_production` counts for it; where this is absent,\n`memory_previews` does. `production` says another thing: which deployment production points at. After a rollback\nthe newest build of the production branch is production's no more (`production` is false), and is held to\nproduction's memory still, as it was made as production.",
+            "type": "boolean"
+          },
           "runs_on": {
             "description": "On production spread across the team's servers (decision 0178): its home first, then each server running its\nweb processes besides, oldest first. Empty while it runs on its home alone.",
             "items": {

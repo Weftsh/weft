@@ -127,6 +127,19 @@ Feature: A person says how much memory an app gets
     When I run `weft servers list`
     Then it prints "128/2048 MB"
 
+  Scenario: The list of deployments says which are held to production's memory, the newest build that a rollback left too
+    Given a server with 2048 MB is connected
+    And I ran `weft deploy shop`
+    And the server took its next job
+    And I ran `weft deploy shop`
+    And the server took its next job
+    And I ran `weft deploy shop --branch feature/login`
+    And the server took its next job
+    And I ran `weft rollback shop`
+    When I run `weft deployments list shop --json`
+    Then every listed deployment of main runs as production, and only one is production's
+    And no listed deployment of feature/login runs as production
+
   Scenario: A preview promoted to production gets production's memory, not the previews'
     Given a server with 2048 MB is connected
     And I ran `weft projects update shop --memory-production 1024 --memory-previews 128`

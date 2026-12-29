@@ -193,6 +193,31 @@ await step("a server found after its provider's answer was lost is Weft's only o
   await eli.weft(["servers", "destroy", id], { code: 0 });
   await none(cloud);
 }, { timeout: 200_000 });
+await step("a server the autoscaler added is Weft's only once the activity log can say so, and no second one is made meanwhile", async () => {
+  const [cloud] = CLOUDS;
+  const team = await psql("SELECT team FROM members WHERE login = 'mc-eli'");
+  check(team, "mc-eli is on no team");
+  const rows = () => psql(`SELECT id, machine <> '' FROM cloud_servers WHERE team = '${team}'`);
+  const told = (what) => psql(`SELECT count(*) FROM activity WHERE team = '${team}' AND what LIKE '${what}'`);
+  const before = await told("added %");
+  let id;
+  // It rests for five minutes after what it last did, and the step before this one ends with that. Then, as the team has
+  // no server, its next look adds one.
+  await psql(`UPDATE activity SET at = at - 600000 WHERE team = '${team}' AND by_whom = 'autoscaler'`);
+  await untold(`team = '${team}' AND NEW.what LIKE 'added %'`, () => eli.weft(["clouds", "scaling", cloud.kind, "on"], { code: 0 }), async () => {
+    const row = await rows();
+    check(/^srv_\w+\|f$/.test(row), `one place, reserved, while the log refuses: ${row}`);
+    [id] = row.split("|");
+    equal((await machines(cloud)).length, 1, "machines at the provider");
+  });
+  await earlier(id, 11);
+  await until("it to be found", async () => (await rows()) === `${id}|t`, { timeout: 45_000, every: 1000 });
+  equal([await told(`found ${id}: %`), await told("added %"), (await machines(cloud)).length], ["1", before, 1], "times the log says it was found, and that one was added, and the machines");
+  await eli.weft(["clouds", "scaling", cloud.kind, "off"], { code: 0 });
+  includes((await eli.weft("activity", { code: 0 })).out, `found ${id}`, "the activity log");
+  await eli.weft(["servers", "destroy", id], { code: 0 });
+  await none(cloud);
+}, { timeout: 200_000 });
 await step("a dry run gives up on no server: the log says which one it would, once; switched on, it does, and a provider that refuses holds nothing up", async () => {
   const [cloud] = CLOUDS;
   const id = await make(cloud);

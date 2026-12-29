@@ -143,13 +143,10 @@ pub(super) fn once(
     let (tmp, log) = (dir.join("t"), dir.join("log"));
     std::fs::create_dir(&tmp)?;
     let printed = File::create(&log)?;
-    let mut test = test
-        .env(leftovers::MARK, &tmp)
-        .stdin(Stdio::null())
-        .stdout(printed.try_clone()?)
-        .stderr(printed)
-        .spawn()
-        .map_err(|error| format!("{name} does not start: {error}"))?;
+    test.env(leftovers::MARK, &tmp).stdin(Stdio::null()).stdout(printed.try_clone()?).stderr(printed);
+    // One at a time: on a Mac, a script forked while another's start makes its pipe keeps that pipe, and the other's
+    // start waits until it ends. `start` says how.
+    let mut test = tools_lib::start(&mut test).map_err(|error| format!("{name} does not start: {error}"))?;
     let said = || Ok::<_, std::io::Error>(String::from_utf8_lossy(&std::fs::read(&log)?).into_owned());
     loop {
         if let Some(status) = test.try_wait()? {

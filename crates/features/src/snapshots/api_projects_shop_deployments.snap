@@ -48,6 +48,7 @@ GET /v1/projects/shop/deployments
     "created_at": 1000,
     "id": "rev_4",
     "production": false,
+    "runs_as_production": true,
     "status": "building",
     "timeline": {
       "current_index": 0,
