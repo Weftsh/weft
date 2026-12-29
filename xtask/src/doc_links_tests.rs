@@ -240,6 +240,93 @@ fn reads_all_that_a_footnote_holds() {
     }
 }
 
+/// A fence that begins an item on a line of its own, which the reader written by hand took for one that is open.
+#[test]
+fn reads_on_after_a_fence_under_an_empty_item() {
+    is_refused("-\n\n    ```\n\n  [a](gone.md)\n", 5, "git has no docs/working/gone.md");
+}
+
+/// Where the parser by itself takes for code what GitHub shows as a link (#2141).
+#[test]
+fn reads_items_tabs_and_declarations_as_github_does() {
+    for (text, line) in [
+        // The mark of a task with nothing behind it is the item's first words.
+        ("- [x]\n      [a](gone.md)\n", 2),
+        ("1. [x]\n\n    [a](gone.md)\n", 3),
+        ("> - [ ]\n\t[a](gone.md)\n", 2),
+        // Spaces keep an empty item open, where a line of nothing ends it.
+        ("-\n  \n  ```\n[a](gone.md)\n", 4),
+        ("-\n\t\n  ```\n[a](gone.md)\n", 4),
+        ("-\r\n  \r\n  ```\r\n[a](gone.md)\r\n", 4),
+        ("-\n  \n    [a](gone.md)\n", 3),
+        ("10.\n    \n    \n       [a](gone.md)\n", 4),
+        ("> -\n>   \n>   ```\n> [a](gone.md)\n", 4),
+        // A tab reaches to the next fourth column of the line, also behind a mark.
+        (">\n\t>~~~\n>[a](gone.md)\n", 3),
+        ("Words.[^1]\n\n[^1]: 1.  \t[a](gone.md)\n", 3),
+        // Only a capital behind `<!` begins HTML.
+        ("<!doctype html>\n    [a](gone.md)\n", 2),
+        ("> <!x\n    [a](gone.md)\n", 2),
+        // A page break is a word, which the line below it goes on from.
+        ("\u{c}\n    [a](gone.md)\n", 2),
+        ("-\n  \u{b}\n      [a](gone.md)\n", 3),
+    ] {
+        is_refused(text, line, "git has no docs/working/gone.md");
+    }
+    for text in [
+        "-\n\n  ```\n[a](gone.md)\n  ```\n",
+        "-\n \n  ```\n[a](gone.md)\n  ```\n",
+        "-\n  \n\n  ```\n[a](gone.md)\n  ```\n",
+        "- [x] so\n\n      [a](gone.md)\n",
+        "- so\n\n\t\t[a](gone.md)\n",
+        "<!DOCTYPE html>\n    [a](gone.md)\n",
+    ] {
+        assert_eq!(refused(text), Vec::<String>::new(), "{text}");
+    }
+}
+
+/// A space that does not break is a word to GitHub, and a line of marks is not always an item (#2141).
+#[test]
+fn keeps_each_place_under_what_only_looks_like_an_empty_item() {
+    for text in [
+        "-\n  \u{a0}\n\n## Top\n\n<a id=\"old-name\"></a>\n\n[s](#old-name) [t](#top)\n",
+        "-\n  \u{a0}\u{a0}\u{a0}\u{a0}\n\nSo `a[0](b)` is code.\n",
+        "-\n  \u{3000}\u{3000}\n\nSo `a[0](b)` is code.\n",
+        "-\u{a0}\n   \n    [a](gone.md)\n",
+        ")\n  \n    [a](gone.md)\n",
+        "+-\n   \n    [a](gone.md)\n",
+        "words\n    -\n      \n    [a](gone.md)\n",
+        "- [b]:\n  ../guide.md\n  \n      [a](gone.md)\n",
+    ] {
+        let said = refused(text);
+        assert!(
+            !said.iter().any(|said| said.contains("](`") || said.contains("nowhere")),
+            "{text}: {said:?}"
+        );
+    }
+    let shifted = format!("-\n  {}\n\nwords\nwords\n[a](gone.md)\nmore\nmore\n", "\u{a0}".repeat(12));
+    is_refused(&shifted, 6, "git has no docs/working/gone.md");
+}
+
+/// GitHub shows each of these as it is written, so nobody can follow it.
+#[test]
+fn refuses_what_only_looks_like_a_link() {
+    for (text, line) in [
+        ("<div>\n[a](gone.md)\n</div>\n", 2),
+        ("<div>\n[a](../guide.md)\n</div>\n", 2),
+        ("<!-- [a](gone.md) -->\n", 1),
+        ("Words <b title=\"[a](gone.md)\">b</b>\n", 1),
+        ("[a [b](../guide.md)\nc](gone.md)\n", 2),
+        ("[a](../guide.md \"[b](gone.md)\")\n", 1),
+        ("\\\\[a](\n\ngone.md)\n", 1),
+    ] {
+        is_refused(text, line, "GitHub reads no link at this `](`");
+    }
+    for text in ["<div>\n\n[a](../guide.md)\n\n</div>\n", "[a \\](b `](` c](../guide.md)\n"] {
+        assert_eq!(refused(text), Vec::<String>::new(), "{text}");
+    }
+}
+
 /// A release's lines stay as they are (`changelog_gate.rs`), so the way out is where the link leads.
 #[test]
 fn says_what_to_do_where_the_changelog_leads_nowhere() {
@@ -263,10 +350,15 @@ fn refuses_a_link_whose_target_stands_below() {
         ("See [guide].\n\n  [guide]: <../guide.md> \"titled\"\n", 3),
         ("> [the guide]:\n> ../guide.md\n", 2),
         ("- [guide]: https://weft.sh\n", 1),
+        // Under a paragraph GitHub shows it as it is written, and what names it is no link.
+        ("See [the guide][guide].\n[guide]: ../guide.md\n", 2),
+        ("> 1. So\n> [guide]: ../guide.md\n", 2),
     ] {
         is_refused(text, line, "write `[words](target)`");
     }
-    for text in ["Seen[^1].\n\n[^1]: there\n", "- [ ]: one\n", "[Note]: this is no target\n"] {
+    for text in
+        ["Seen[^1].\n\n[^1]: there\n", "- [ ]: one\n", "[Note]: this is no target\n", "```\n[b]: c\n```\n"]
+    {
         assert_eq!(refused(text), Vec::<String>::new(), "{text}");
     }
 }

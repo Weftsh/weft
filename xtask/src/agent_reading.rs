@@ -128,15 +128,9 @@ fn holds_a_model(line: &str) -> Option<&str> {
 
 /// Where the links of a Markdown file lead within this repository, code left out.
 fn links(text: &str) -> Vec<String> {
-    let mut links = Vec::new();
-    for part in crate::doc_links::parts(text) {
-        for line in part.text.lines() {
-            let prose: String = line.split('`').step_by(2).collect();
-            let targets = prose.split("](").skip(1).filter_map(|rest| rest.split([')', '#']).next());
-            links.extend(targets.filter(|to| !to.is_empty() && !to.contains(':')).map(str::to_owned));
-        }
-    }
-    links
+    let links = crate::doc_links::links(text).into_iter().filter(|to| !to.contains(':'));
+    let paths = links.map(|to| to.split_once('#').map_or(to.clone(), |(path, _)| path.to_owned()));
+    paths.filter(|path| !path.is_empty()).collect()
 }
 
 /// Whether a line starts a flow's section (`### 47. A title`, `### 4–6. A title`) or is its row in a table (`| 47 | ...`).
