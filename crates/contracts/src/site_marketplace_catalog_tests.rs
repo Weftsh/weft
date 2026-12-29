@@ -60,3 +60,23 @@ fn available_templates_carry_a_provision_command() {
         }
     }
 }
+
+/// The day Self-Hosted Neon is available, its page says how it is installed and what memory it needs, as its template has it.
+#[test]
+fn an_available_template_says_how_it_is_installed_and_what_memory_it_needs() {
+    let neon = catalog().iter().find(|entry| entry.id.as_str() == "neon").unwrap();
+    let memory = neon.runtime.as_ref().unwrap().limits.memory_mb;
+    let site = app(&ServiceTemplate { status: TemplateStatus::Available, ..neon.clone() });
+    assert_eq!(
+        (site.status.as_str(), site.provision.as_str(), site.memory_mb),
+        ("available", "weft marketplace provision neon <name>", Some(memory))
+    );
+}
+
+#[test]
+fn an_app_with_nothing_to_run_yet_says_no_memory() {
+    for (site, entry) in document()["apps"].as_array().unwrap().iter().zip(catalog()) {
+        let memory = entry.runtime.as_ref().map(|runtime| runtime.limits.memory_mb);
+        assert_eq!(site.get("memory_mb").and_then(serde_json::Value::as_u64), memory, "{}", entry.id);
+    }
+}

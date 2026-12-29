@@ -1,6 +1,8 @@
 // `/llms.txt` (llmstxt.org): what Weft is, pricing, where its docs are, and keyless tool APIs, as Markdown.
 import type { APIRoute } from "astro";
 import { SITE, STARTER_DOCS } from "../content";
+import { marketplaceWords } from "../content-marketplace";
+import { catalog } from "../data/marketplace";
 import { toolsSections } from "../tools/llms-tools.ts";
 
 export const GET: APIRoute = () =>
@@ -42,7 +44,7 @@ Human-readable pricing: ${SITE.url}/pricing
 - [Privacy](${SITE.url}/privacy): what weft.sh and the hosted Weft keep about people, for how long, and who else handles it; a self-hosted Weft sends us nothing
 - [Terms](${SITE.url}/terms): what somebody agrees to who uses the hosted Weft: what stays theirs, what they may not do, paying, cancelling and refunds; a self-hosted Weft has the software's license instead
 - [Support](${SITE.url}/support): where to write for help, a bug, a harmful app or a security problem, and what to send
-- [Marketplace](${SITE.url}/marketplace): the databases, sign-in, queues and search being built to run on your own servers, Postgres first; none can be installed yet; the plan for each is at ${SITE.url}/marketplace/<slug>
+- [Marketplace](${SITE.url}/marketplace): ${marketplaceWords(catalog.apps).forAgents} ${SITE.url}/marketplace/<slug>
 - [Tools](${SITE.url}/tools): keyless calculators and JSON APIs for people and agents
 - [Deployed with Weft badge](${SITE.url}/badge.svg): static SVG for READMEs (\`${SITE.url}/tools/badge\`)
 - Tools with a page and no API, which work in a person's browser and send nothing they are given anywhere: [Railway, Render or Heroku against your own server](${SITE.url}/tools/paas-bill-calculator), [compose file to projects](${SITE.url}/tools/compose-to-weft), [check a .env file](${SITE.url}/tools/env-linter), [read a cron schedule](${SITE.url}/tools/cron-healthcheck)

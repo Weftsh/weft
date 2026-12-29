@@ -45,6 +45,9 @@ struct App {
     config: Vec<Config>,
     backup: Backup,
     highlights: Vec<String>,
+    /// The memory a server must have free for it, as its template has it; none while there is nothing to run.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    memory_mb: Option<u64>,
     /// CLI provision line for Available templates; empty for Coming Soon.
     provision: String,
 }
@@ -103,6 +106,7 @@ fn app(template: &ServiceTemplate) -> App {
         exports,
         config,
         backup,
+        memory_mb: template.runtime.as_ref().map(|runtime| runtime.limits.memory_mb),
         provision,
     }
 }
