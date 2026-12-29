@@ -31,6 +31,10 @@ const LINUX_ONLY: &[(&str, &str)] = &[
         "e2e-server_test.py",
         "server.sh finds a server's programs in /proc, and gives it addresses in 127.0.0.0/8",
     ),
+    (
+        "e2e-systemctl_test.py",
+        "tools/e2e/systemctl starts a unit with setsid and getent, as only Linux has them",
+    ),
     ("stack_test.py", "stack.sh starts the real programs, which take /proc, apt and root's containers"),
     ("warm_test.sh", "warm.sh sets up a Linux cloud session, with GNU's stat, sha256sum and timeout"),
 ];

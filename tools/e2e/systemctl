@@ -1,20 +1,80 @@
 #!/bin/bash
 # A stand-in for systemctl, for the cloud sandbox, which has no systemd (docs/e2e.md, flows 41 and 47): put its folder
 # first on the PATH of an install script and it starts each unit in /etc/systemd/system as systemd would, closely
-# enough for Weft's own units: as the unit's User (with its HOME, USER and LOGNAME), with its EnvironmentFile and
-# Environment, its AmbientCapabilities given through setpriv, its ExecStartPre before each start, its output in
-# /var/log/<unit>.log, started again RestartSec after it ends when Restart=always, and on stop or restart its main process alone signalled when
-# KillMode=process (as the agent's is), else its whole process group. A Type=oneshot unit (the firewall's) runs to
-# its end before start returns, and stays active once it succeeded with RemainAfterExit=yes; a unit's Requires are
-# started first, and it does not start when one fails. daemon-reload does nothing; enable records nothing;
-# is-active says whether the unit's main process lives, or its oneshot succeeded. A .path unit is taken and watches
-# nothing: start the service it names by hand when its path changes.
+# enough for Weft's own units: as the unit's User (with its HOME, USER and LOGNAME), its AmbientCapabilities given
+# through setpriv, its ExecStartPre before each start, its RuntimeDirectory (and RuntimeDirectoryMode) made in /run, its
+# output in /var/log/<unit>.log, started again RestartSec after it ends when Restart=always, and on stop or restart its
+# main process alone signalled when KillMode=process (as the agent's is), else its whole process group. A Type=oneshot
+# unit (the firewall's) runs its ExecStart as root to its end before start returns, and stays active once it succeeded
+# with RemainAfterExit=yes; a unit's Requires are started first, and it does not start when one fails.
+#
+# Its program gets every Environment= line, a later one winning and an empty one clearing those before it, and over them
+# what its EnvironmentFile holds. A unit that names twice what systemd adds up and this takes once, or writes a setting in
+# a way this cannot read, does not start, and the message says which. It reads no other key than those named here, and no
+# drop-ins (<unit>.service.d/).
+#
+# daemon-reload does nothing; enable records nothing; is-active says whether the unit's main process lives, or its oneshot
+# succeeded. A .path unit is taken and watches nothing: start the service it names by hand when its path changes.
+#
+#   WEFT_SYSTEMCTL_ROOT=<folder>   its etc/systemd/system, run and var/log instead of the machine's, for a test
 set -euo pipefail
-RUN=/run/weft-systemctl
+ROOT="${WEFT_SYSTEMCTL_ROOT:-}"
+UNITS="$ROOT/etc/systemd/system"
+LOG="$ROOT/var/log"
+RUN="$ROOT/run/weft-systemctl"
 mkdir -p "$RUN"
 SELF="$(readlink -f "$0")"
 
-field() { sed -n "s/^$2=//p" "/etc/systemd/system/$1.service" | tail -n 1; }
+# Each value a unit gives a key, a line each, and the last of them.
+every() { sed -n "s/^[[:space:]]*$2[[:space:]]*=[[:space:]]*//p" "$UNITS/$1.service"; }
+field() { every "$1" "$2" | tail -n 1; }
+
+refuse() { echo "systemctl stand-in: $1 does not start: $2" >&2; return 1; }
+
+# Refuses what systemd puts together from several lines, and this takes from one.
+once() {
+  local unit="$1" key
+  for key in ExecStart ExecStartPre EnvironmentFile Requires AmbientCapabilities RuntimeDirectory; do
+    [ "$(every "$unit" "$key" | wc -l)" -le 1 ] \
+      || refuse "$unit" "it has more than one $key=, and this takes one: put them on one line, or teach tools/e2e/systemctl to add them up" || return 1
+  done
+  ! grep -q '^[^#;].*\\$' "$UNITS/$unit.service" \
+    || refuse "$unit" "a line of it ends in \\ to go on in the next, which this does not read: write it on one line"
+}
+
+# Sets `vars` to what the unit's program is given, each a NAME=value: what systemd gives by itself, then the unit's
+# Environment, then its EnvironmentFile. The last of a name wins, in `env` as in systemd.
+environment() {
+  local unit="$1" user env_file own line name value
+  vars=(PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin)
+  user="$(field "$unit" User)"
+  # As systemd does for a unit's User: its home, name and login name.
+  [ -z "$user" ] || vars+=("HOME=$(getent passwd "$user" | cut -d: -f6)" "USER=$user" "LOGNAME=$user")
+  # An empty line clears those before it. Without a \ or a %, xargs takes words and quotes apart as systemd does.
+  own="$(every "$unit" Environment | awk '!NF { kept = ""; next } { kept = kept $0 "\n" } END { printf "%s", kept }')"
+  case "$own" in
+    *[\\%]*) refuse "$unit" "an Environment= of it has a \\ or a %, which this does not read as systemd does: write it without" || return 1 ;;
+  esac
+  own="$(xargs -r printf '%s\n' <<< "$own")" || refuse "$unit" "an Environment= of it has a quote that does not end" || return 1
+  while IFS= read -r line; do
+    case "$line" in *=*) vars+=("$line") ;; esac
+  done <<< "$own"
+  env_file="$(field "$unit" EnvironmentFile)"
+  [ -n "$env_file" ] || return 0
+  [ -r "$env_file" ] || refuse "$unit" "its EnvironmentFile=$env_file cannot be read" || return 1
+  while read -r line || [ -n "$line" ]; do
+    case "$line" in '#'* | ';'*) continue ;; *=*) ;; *) continue ;; esac
+    read -r name <<< "${line%%=*}"
+    read -r value <<< "${line#*=}"
+    if [[ $value =~ ^\"([^\"\\]*)\"$ || $value =~ ^\'([^\'\\]*)\'$ ]]; then
+      value="${BASH_REMATCH[1]}"
+    elif [[ $value == [\"\']* || $value == *\\* ]]; then
+      # The name alone: the value may be a secret.
+      refuse "$unit" "$name in its EnvironmentFile=$env_file has a \\, or a quote that does not end with the line: write it without" || return 1
+    fi
+    vars+=("$name=$value")
+  done < "$env_file"
+}
 
 alive() { [ -f "$RUN/$1.main" ] && kill -0 "$(cat "$RUN/$1.main")" 2>/dev/null; }
 
@@ -23,25 +83,16 @@ supervised() { [ -f "$RUN/$1.pid" ] && kill -0 "$(cat "$RUN/$1.pid")" 2>/dev/nul
 # The unit's process, as systemd keeps it: ExecStartPre, then ExecStart, and again after RestartSec whenever it ends
 # with Restart=always. Runs as root, in a session of its own; each command runs as the unit's User.
 supervise() {
-  local unit="$1" user exec pre caps env_file line restart delay
+  local unit="$1" user exec pre caps restart delay vars
   user="$(field "$unit" User)"
   exec="$(field "$unit" ExecStart)"
   pre="$(field "$unit" ExecStartPre)"
   restart="$(field "$unit" Restart)"
   delay="$(field "$unit" RestartSec)"
   caps="$(field "$unit" AmbientCapabilities | tr 'A-Z' 'a-z' | sed 's/cap_/+/g; s/ /,/g')"
-  local vars=(PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin)
-  env_file="$(field "$unit" EnvironmentFile)"
-  if [ -n "$env_file" ]; then
-    while IFS= read -r line; do
-      case "$line" in '#'* | '') ;; *) vars+=("$line") ;; esac
-    done < "$env_file"
-  fi
-  for line in $(field "$unit" Environment); do vars+=("$line"); done
+  environment "$unit"
   local as=()
   if [ -n "$user" ]; then
-    # As systemd does for a unit's User: its home, name and login name.
-    vars+=("HOME=$(getent passwd "$user" | cut -d: -f6)" "USER=$user" "LOGNAME=$user")
     as=(setpriv --reuid "$user" --regid "$user" --init-groups)
     [ -z "$caps" ] || as+=(--inh-caps "$caps" --ambient-caps "$caps")
   fi
@@ -49,7 +100,7 @@ supervise() {
   local run_dir
   run_dir="$(field "$unit" RuntimeDirectory)"
   while :; do
-    [ -z "$run_dir" ] || install -d -o "${user:-root}" -m "$(field "$unit" RuntimeDirectoryMode | grep . || echo 0755)" "/run/$run_dir"
+    [ -z "$run_dir" ] || install -d ${user:+-o "$user"} -m "$(field "$unit" RuntimeDirectoryMode | grep . || echo 0755)" "$ROOT/run/$run_dir"
     # shellcheck disable=SC2086 # ExecStartPre and ExecStart are command lines
     if [ -z "$pre" ] || "${as[@]}" env -i "${vars[@]}" $pre; then
       echo "systemctl stand-in: starting $exec" >&2
@@ -65,27 +116,31 @@ supervise() {
 
 # A Type=oneshot unit: its command, as root, to its end; active afterwards when it succeeded with RemainAfterExit.
 oneshot() {
-  local unit="$1" exec
+  local unit="$1" exec vars
   [ -f "$RUN/$unit.done" ] && return 0
   exec="$(field "$unit" ExecStart)"
+  environment "$unit" || return 1
   # shellcheck disable=SC2086 # ExecStart is a command line
-  if ! env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin $exec >> "/var/log/$unit.log" 2>&1; then
-    echo "systemctl stand-in: $unit failed: see /var/log/$unit.log" >&2
+  if ! env -i "${vars[@]}" $exec >> "$LOG/$unit.log" 2>&1; then
+    echo "systemctl stand-in: $unit failed: see $LOG/$unit.log" >&2
     return 1
   fi
   [ "$(field "$unit" RemainAfterExit)" != yes ] || touch "$RUN/$unit.done"
 }
 
 start() {
-  local unit="$1" need
-  [ -f "/etc/systemd/system/$unit.service" ] || { echo "systemctl stand-in: no unit $unit" >&2; return 1; }
+  local unit="$1" need vars
+  [ -f "$UNITS/$unit.service" ] || { echo "systemctl stand-in: no unit $unit" >&2; return 1; }
+  once "$unit" || return 1
   for need in $(field "$unit" Requires); do
     start "${need%.service}" || { echo "systemctl stand-in: $unit needs $need, which failed" >&2; return 1; }
   done
   if [ "$(field "$unit" Type)" = oneshot ]; then oneshot "$unit"; return; fi
   supervised "$unit" && return 0
+  # Asked here too, where whoever starts it reads why it cannot.
+  environment "$unit" || return 1
   rm -f "$RUN/$unit.main"
-  setsid "$SELF" __supervise "$unit" >> "/var/log/$unit.log" 2>&1 < /dev/null &
+  setsid "$SELF" __supervise "$unit" >> "$LOG/$unit.log" 2>&1 < /dev/null &
   echo $! > "$RUN/$unit.pid"
   for _ in $(seq 100); do [ -f "$RUN/$unit.main" ] && break; sleep 0.05; done
 }
