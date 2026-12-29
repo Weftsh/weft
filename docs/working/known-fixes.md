@@ -559,6 +559,9 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   still-running program fails; and under parallel load this filesystem sometimes returns ETXTBSY on the first
   exec of a freshly written program even on a new path. Stage beside it, `rename` after unlink, and retry
   spawn on `ExecutableFileBusy` (`install_router_tests.rs`).
+  The other cause is tests in one process (`cargo xtask shake`): a program one test starts holds, until it runs, the
+  file another is just writing, and a rename does not help. Have a child write it: `script` in
+  `bins/agent/src/ssh_guard_journal_tests.rs`.
 - `install::apt_tests` failed with "pasta … does not acknowledge TCP keep-alives" or `dpkg` needing root:
   the step those tests extract once ended at `tmp="$(mktemp -d)"`, and decision 0202 put `pasta_keeps_tcp_alive`
   (and pasta's AppArmor) in that range, so the apt mock hit the real host. Cut the step at `pasta_keeps_tcp_alive`;
