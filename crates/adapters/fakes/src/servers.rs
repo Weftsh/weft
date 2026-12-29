@@ -63,6 +63,8 @@ pub struct MemoryServers(
     pub(crate) Mutex<BTreeMap<ServerId, u32>>,
     /// The marketplace services a `MemoryMarketplace` made beside these keeps (`crate::room`), taken after the spreads.
     pub(crate) Arc<Mutex<crate::room::Services>>,
+    /// The deleted services each server has yet to remove (`crate::marketplace_gone`), taken after the services.
+    pub(crate) Arc<Mutex<crate::marketplace_gone::Gone>>,
 );
 
 /// A placement's key, in the order `placements` lists them: by project, then environment by name.
@@ -260,6 +262,7 @@ impl ServerStore for MemoryServers {
             return Ok(false);
         }
         record.standing = Standing::Retired;
+        lock(&self.26).retain(|_, (_, on)| on != server);
         Ok(true)
     }
 

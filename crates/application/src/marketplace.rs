@@ -157,9 +157,10 @@ where
         server: ServerId,
         port: u16,
     ) -> Result<ShownService, MarketplaceError> {
+        let service = self.require(team, name).await?.id;
         let changed = self
             .services
-            .change(team, &MarketplaceName::parse(name)?, ServiceChange::Started { server, port })
+            .change(team, &service, &server, ServiceChange::Started { port })
             .await
             .map_err(|error| not_now(name, error))?
             .ok_or_else(|| MarketplaceError::NoService(name.to_owned()))?;

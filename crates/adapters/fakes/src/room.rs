@@ -8,6 +8,7 @@ use weft_domain::marketplace::{MarketplaceName, MarketplaceService};
 use weft_domain::{Move, MoveId, Placement, ProjectId, ServerId, ServerRecord, Standing, TeamId};
 use weft_ports::MarketplaceStoreError;
 
+use crate::marketplace_gone::Gone;
 use crate::spreads::Spreads;
 use crate::{MemoryServers, lock};
 
@@ -40,11 +41,12 @@ pub(crate) fn fits(server: &ServerRecord, taken: u64, memory_mb: u64) -> bool {
 /// anything of the marketplace's own.
 #[derive(Debug, Clone)]
 pub(crate) struct Room {
-    servers: Arc<Mutex<BTreeMap<ServerId, ServerRecord>>>,
+    pub(crate) servers: Arc<Mutex<BTreeMap<ServerId, ServerRecord>>>,
     placements: Arc<Mutex<BTreeMap<(ProjectId, &'static str), Placement>>>,
     moves: Arc<Mutex<BTreeMap<MoveId, Move>>>,
     spreads: Arc<Mutex<Spreads>>,
     pub(crate) services: Arc<Mutex<Services>>,
+    pub(crate) gone: Arc<Mutex<Gone>>,
 }
 
 impl Room {
@@ -55,6 +57,7 @@ impl Room {
             moves: Arc::clone(&servers.3),
             spreads: Arc::clone(&servers.7),
             services: Arc::clone(&servers.25),
+            gone: Arc::clone(&servers.26),
         }
     }
 

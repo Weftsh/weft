@@ -3,7 +3,7 @@
 use weft_domain::marketplace::{
     MarketplaceBackupConfig, MarketplaceName, MarketplaceService, ServiceChange, ServiceStatus, TemplateId,
 };
-use weft_domain::{BucketPlace, ServiceId, Timestamp};
+use weft_domain::{BucketPlace, ServerId, ServiceId, Timestamp};
 use weft_ports::{MarketplaceStore, SealedKind, SealedValues};
 
 use crate::sealed_kinds::{Kind, team};
@@ -67,7 +67,8 @@ impl<S: MarketplaceStore + SealedValues> Kind for ServicePasswords<'_, S> {
     }
 
     async fn update_metadata(&self, n: u8) {
-        let stopped = self.0.change(&team(1), &service_name(n), ServiceChange::Stopped).await.unwrap();
+        let (said_by, why) = (ServerId::parse("srv_1").unwrap(), ServiceChange::Stopped("it ended".into()));
+        let stopped = self.0.change(&team(1), &service(n), &said_by, why).await.unwrap();
         assert_eq!(stopped.map(|service| service.status), Some(ServiceStatus::Stopped));
     }
 }

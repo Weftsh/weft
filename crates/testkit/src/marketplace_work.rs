@@ -10,7 +10,7 @@ use weft_domain::marketplace::{
 use weft_domain::{BackupId, BucketPlace, ServiceWorkId, Timestamp};
 use weft_ports::{MarketplaceStore, MarketplaceStoreError};
 
-use crate::marketplace_store::{name, service, started, team};
+use crate::marketplace_store::{name, service, starts, team};
 
 pub(crate) fn at(ms: u64) -> Timestamp {
     Timestamp::from_millis(ms)
@@ -50,7 +50,7 @@ pub(crate) const DB: (&str, &str) = ("svc_a", "shop-db");
 /// `team_a`'s `shop-db`, running.
 pub(crate) async fn running(store: &impl MarketplaceStore) {
     store.create(service("team_a", DB.1, DB.0)).await.unwrap();
-    store.change(&team("team_a"), &name(DB.1), started()).await.unwrap().unwrap();
+    starts(store, DB.0).await;
 }
 
 async fn ids(store: &impl MarketplaceStore) -> Vec<String> {

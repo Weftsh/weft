@@ -68,14 +68,15 @@ fn links_no_service_that_nothing_answers_for() {
     let world = begin();
     let m = world.marketplace();
     let link = || block_on(m.link(&team(), "shop-db", "shop", None, false));
-    let stop = weft_domain::marketplace::ServiceChange::Stopped;
+    let stop = weft_domain::marketplace::ServiceChange::Stopped("it ended with 1".to_owned());
     let name = weft_domain::marketplace::MarketplaceName::parse("shop-db").unwrap();
-    block_on(world.services.change(&team(), &name, stop)).unwrap().unwrap();
+    let server = weft_domain::ServerId::parse("srv_1").unwrap();
+    let service = block_on(world.services.find(&team(), &name)).unwrap().unwrap().id;
+    block_on(world.services.change(&team(), &service, &server, stop)).unwrap().unwrap();
     let refused = link().unwrap_err().to_string();
     assert_eq!(refused, "shop-db is stopped");
     assert_eq!(world.urls(), []);
 
-    let server = weft_domain::ServerId::parse("srv_1").unwrap();
     block_on(m.mark_running(&team(), "shop-db", server, 15_432)).unwrap();
     link().unwrap();
     // By a name that holds wherever it runs, at the port its container listens on.

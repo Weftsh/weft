@@ -10,7 +10,7 @@ use weft_domain::marketplace::{
 use weft_domain::{BackupId, EnvTarget, ProjectId, ServerId, ServiceId, ServiceWorkId, TeamId, Timestamp};
 use weft_ports::{MarketplaceStore, MarketplaceStoreError, NewLink, Relinked};
 
-use crate::marketplace_links::{held, linked, links_of};
+use crate::marketplace_links::{linked, links_of};
 use crate::marketplace_placing::{begun, takes};
 use crate::pool::megabytes;
 use crate::{PgStores, corrupt};
@@ -275,17 +275,12 @@ impl MarketplaceStore for PgStores {
     async fn change(
         &self,
         team: &TeamId,
-        name: &MarketplaceName,
+        service: &ServiceId,
+        server: &ServerId,
         change: ServiceChange,
     ) -> Result<Option<MarketplaceService>, MarketplaceStoreError> {
         let mut tx = self.pool.begin().await.map_err(unavailable)?;
-        let changed = match held(&mut tx, team, name).await {
-            Ok(Some(mut service)) => match service.apply(change) {
-                Ok(()) => write_standing(&mut tx, &service).await.map(|()| Some(service)),
-                Err(stands) => Err(MarketplaceStoreError::NotNow(stands)),
-            },
-            other => other,
-        };
+        let changed = crate::marketplace_links::change(&mut tx, team, service, server, change).await;
         ended(tx, changed).await
     }
 

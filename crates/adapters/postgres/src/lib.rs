@@ -51,6 +51,7 @@ mod locks;
 mod logs;
 mod marketplace;
 mod marketplace_backups;
+mod marketplace_gone;
 mod marketplace_links;
 mod marketplace_list;
 mod marketplace_placing;
