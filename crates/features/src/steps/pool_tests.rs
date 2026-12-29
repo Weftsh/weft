@@ -137,6 +137,36 @@ async fn a_server_that_never_says_what_it_serves_fails_the_step_a_minute_after_t
     servers.abort();
 }
 
+/// #2014: a round's calls are left out of the minute, and there is a round for every half second of it, so without an end
+/// to what they leave out a server that says nothing failed the step after eleven minutes.
+#[tokio::test(start_paused = true)]
+async fn a_server_that_calls_in_and_says_nothing_fails_the_step_however_long_the_later_calls_take() {
+    let (world, state) = control_plane().await;
+    let (passed, passes) = passing(&world);
+    let servers = tokio::spawn(async move {
+        // The first calls take more than a minute together, and every one of them is in time.
+        let (mut rounds, mut each) = (0, Duration::from_secs(40));
+        loop {
+            while passed.load(Ordering::SeqCst) == rounds {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+            for id in &SERVERS[..2] {
+                tokio::time::sleep(each).await;
+                calls(&state, id).await;
+            }
+            (rounds, each) = (rounds + 1, Duration::from_millis(2500));
+            says(&state, "srv_1").await;
+        }
+    });
+    let since = Instant::now();
+    let both = &SERVERS[..2];
+    let said = say_again(&world, (both, both), Duration::from_secs(660), passes).await;
+    assert_eq!(said, Err("{\"srv_2\"} did not say again what it serves, or had no answer".to_owned()));
+    let after = since.elapsed().checked_sub(Duration::from_secs(80)).unwrap();
+    assert!((120..=130).contains(&after.as_secs()), "it waited {after:?}");
+    servers.abort();
+}
+
 /// `srv_1` says what it serves every few milliseconds, and the control plane answers from second `answered` on.
 async fn says_again_answered_at(answered: u64) -> (Result<(), String>, u64) {
     let (world, state) = control_plane().await;

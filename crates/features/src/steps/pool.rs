@@ -315,12 +315,12 @@ async fn say_again(
     passes: impl Fn(Duration),
 ) -> Result<(), String> {
     let state = world.control_plane.as_ref().expect("the control plane is not running");
+    passes(by);
+    let mut now = state.clock.now();
+    // Before the minute begins: each server may take one of its own to call in, and is in time.
+    call_in(state, calling).await?;
     let mut each = EachComes::within(WITHIN);
-    let mut by = by;
     loop {
-        passes(by);
-        let now = state.clock.now();
-        each.apart(call_in(state, calling)).await?;
         // ast-grep-ignore: test-wait-counted-in-looks -- `each` ends it: these looks are one round.
         for _ in 0..25 {
             let over = each.is_over();
@@ -337,7 +337,9 @@ async fn say_again(
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-        by = Duration::from_secs(60);
+        passes(Duration::from_secs(60));
+        now = state.clock.now();
+        each.apart(call_in(state, calling)).await?;
     }
 }
 

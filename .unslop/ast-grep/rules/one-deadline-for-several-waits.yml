@@ -13,6 +13,37 @@ note: |
 
   It does not see a limit over rounds of a plain `loop`, nor `timeout_at(deadline, ..)` and `elapsed()`, which are most
   often limits for the whole. A test on a paused clock holds those.
+utils:
+  # `let deadline = ..`, or beside something else: `let (data, deadline) = ..`.
+  binds-the-deadline:
+    kind: let_declaration
+    has:
+      field: pattern
+      any: [{ pattern: $DEADLINE }, { has: { stopBy: end, pattern: $DEADLINE } }]
+  for-under-one-deadline:
+    kind: for_expression
+    not:
+      has:
+        stopBy: end
+        any:
+          - matches: binds-the-deadline
+          - { kind: assignment_expression, has: { field: left, pattern: $DEADLINE } }
+    inside:
+      stopBy: end
+      kind: block
+      has: { matches: binds-the-deadline }
+  # A block that panics by itself, not in a branch of its own. The look inside macros reads only what they are given, so
+  # here the macro is met as it is written; the call is what it is made of there.
+  panics:
+    kind: block
+    has:
+      any:
+        - matches: panic
+        - { kind: expression_statement, has: { matches: panic } }
+  panic:
+    any:
+      - { kind: macro_invocation, has: { field: macro, regex: ^panic$ } }
+      - { kind: call_expression, has: { field: function, regex: ^panic$ } }
 rule:
   # The look at the clock, `Instant::now() < deadline`, either way round.
   kind: binary_expression
@@ -44,16 +75,18 @@ rule:
         - inside:
             stopBy: end
             any: [{ kind: loop_expression }, { kind: while_expression }]
-            inside:
-              stopBy: end
-              kind: for_expression
-              not:
-                has:
-                  stopBy: end
-                  any:
-                    - { kind: let_declaration, has: { field: pattern, pattern: $DEADLINE } }
-                    - { kind: assignment_expression, has: { field: left, pattern: $DEADLINE } }
-              inside:
-                stopBy: end
-                kind: block
-                has: { kind: let_declaration, has: { field: pattern, pattern: $DEADLINE } }
+            inside: { stopBy: end, matches: for-under-one-deadline }
+        # The same where a helper does the waiting: the `for` itself fails once the deadline is past.
+        - inside:
+            stopBy: end
+            kind: call_expression
+            has: { field: function, regex: ^(debug_)?assert$ }
+            inside: { stopBy: end, matches: for-under-one-deadline }
+        - inside:
+            stopBy: end
+            field: condition
+            kind: if_expression
+            any:
+              - has: { field: consequence, matches: panics }
+              - has: { field: alternative, has: { matches: panics } }
+            inside: { stopBy: end, matches: for-under-one-deadline }

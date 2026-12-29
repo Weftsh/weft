@@ -13,6 +13,12 @@ valid:
   - 'fn f() { let deadline = Instant::now() + WITHIN; while Instant::now() < deadline { look(); } }'
   # A list gone through under one limit, with no wait for any of it.
   - 'fn f() { let deadline = Instant::now() + WITHIN; for app in apps { if Instant::now() >= deadline { break; } ask(app); } }'
+  # Each has a deadline of its own, bound beside something else.
+  - 'async fn f() { for id in SERVERS { let (data, deadline) = (data_of(id), Instant::now() + WITHIN); loop { if there(&data).await { break; } assert(Instant::now() < deadline, "{id}"); sleep(LOOK).await; } } }'
+  - 'fn f() { for id in SERVERS { let (data, deadline) = (data_of(id), Instant::now() + WITHIN); wait(&data); assert(Instant::now() < deadline, "{id}"); } }'
+  # It fails for something else than the time.
+  - 'fn f() { let deadline = Instant::now() + WITHIN; for app in apps { if Instant::now() < deadline { for one in app { if one.bad() { panic("{one}"); } } } } }'
+  - 'fn f() { let deadline = Instant::now() + WITHIN; for app in apps { if app.bad() { let late = Instant::now() > deadline; panic!("{app}, late: {late}"); } } }'
 invalid:
   # `pool.rs` as it was (#1998).
   - |
@@ -89,3 +95,13 @@ invalid:
   - 'fn f() { let deadline = Instant::now() + WITHIN; for id in SERVERS { while !there(id) { if Instant::now() >= deadline { panic("{id} never came"); } sleep(LOOK); } } }'
   - 'fn f() { let until = tokio::time::Instant::now() + WITHIN; for id in SERVERS { loop { if there(id) { break; } assert(until > tokio::time::Instant::now(), "{id}"); sleep(LOOK); } } }'
   - 'fn f() { let deadline = Instant::now() + WITHIN; note(); for id in SERVERS { let name = id.name(); loop { if there(name) { break; } assert(Instant::now() <= deadline); } } }'
+  # A helper does the waiting (#2014).
+  - 'fn f() { let deadline = Instant::now() + WITHIN; for id in SERVERS { wait(id); assert(Instant::now() < deadline) } }'
+  - 'fn f() { let deadline = Instant::now() + WITHIN; for id in SERVERS { wait(id); assert(there(id) && Instant::now() < deadline, "{id}"); } }'
+  - 'fn f() { let deadline = Instant::now() + WITHIN; for id in SERVERS { wait(id); if Instant::now() > deadline { panic("{id} came late"); } } }'
+  - 'fn f() { let deadline = Instant::now() + WITHIN; for id in SERVERS { wait(id); if Instant::now() > deadline { panic!("{id} came late"); } } }'
+  - 'fn f() { let deadline = Instant::now() + WITHIN; for id in SERVERS { wait(id); if Instant::now() > deadline { panic!("{id} came late") } } }'
+  - 'fn f() { let deadline = Instant::now() + WITHIN; for id in SERVERS { wait(id); if Instant::now() < deadline { note(id); } else { panic!("{id} came late"); } } }'
+  # The deadline is bound beside something else, as `crossing.rs` binds one (#2014).
+  - 'async fn f() { let (data, deadline) = (data_of(FIRST), Instant::now() + WITHIN); for id in SERVERS { loop { if there(&data, id).await { break; } assert(Instant::now() < deadline, "{id}"); sleep(LOOK).await; } } }'
+  - 'fn f() { let (data, mut deadline) = (data_of(FIRST), Instant::now() + WITHIN); for id in SERVERS { wait(&data, id); assert(Instant::now() < deadline, "{id}"); } }'
