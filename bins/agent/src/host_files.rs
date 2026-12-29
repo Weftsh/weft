@@ -3,10 +3,12 @@
 //! through these alone (the Rust rule pack holds it), since a file skipped in silence once read as a check passed.
 
 use std::io::ErrorKind;
+use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::time::SystemTime;
 
 use weft_domain::glob::glob_matches;
+use weft_domain::ssh::keys_only::Kept;
 use weft_domain::{HostFile, Timestamp};
 
 /// What the file at `path` says. Bytes that are not UTF-8 (a comment in an old encoding) are replaced, not refused.
@@ -68,6 +70,17 @@ pub(crate) fn is_there(path: &Path) -> Option<bool> {
 /// Where the link at `path` leads; `None` where there is no link to read.
 pub(crate) fn link(path: &Path) -> Option<std::path::PathBuf> {
     std::fs::read_link(path).ok()
+}
+
+/// Where `path` really is, all links followed; `None` where it leads nowhere or nobody can say.
+pub(crate) fn real(path: &Path) -> Option<std::path::PathBuf> {
+    std::fs::canonicalize(path).ok()
+}
+
+/// Who may change the file or the folder at `path`; `None` where there is none to ask.
+pub(crate) fn kept(path: &Path) -> Option<Kept> {
+    let found = std::fs::metadata(path).ok()?;
+    Some(Kept { owner: found.uid(), group: found.gid(), mode: found.mode() })
 }
 
 /// When the file at `path` was last written; `None` where there is none to ask.

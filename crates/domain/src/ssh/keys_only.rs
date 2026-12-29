@@ -35,6 +35,8 @@ pub struct SshdSettings {
     pub keys: bool,
     /// Whether one signs root in, to a shell.
     pub root_by_key: bool,
+    /// Whether it reads keys only where nobody but the user and root may change them (`StrictModes`).
+    pub strict: bool,
     key_files: Vec<String>,
 }
 
@@ -54,6 +56,7 @@ impl SshdSettings {
                 value("permitrootlogin"),
                 Some("yes" | "prohibit-password" | "without-password")
             ),
+            strict: value("strictmodes") != Some("no"),
             key_files: value("authorizedkeysfile")?.split_whitespace().map(ToOwned::to_owned).collect(),
         })
     }
@@ -97,7 +100,16 @@ impl<'a> Logged<'a> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Account {
     pub name: String,
+    pub id: u32,
     pub home: String,
+}
+
+/// Who may change a file or a folder: its owner, its group and its mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Kept {
+    pub owner: u32,
+    pub group: u32,
+    pub mode: u32,
 }
 
 impl Account {
@@ -108,7 +120,8 @@ impl Account {
         let mut fields = passwd.trim().split(':');
         // The database finds a number as a user's id too: what it answered may be somebody else.
         let name = fields.next().filter(|name| *name == user)?;
-        let own_group = fields.nth(2)?;
+        let id = fields.nth(1)?.parse().ok()?;
+        let own_group = fields.next()?;
         let home = fields.nth(1)?;
         let shell = fields.next().unwrap_or_default();
         let mut group = sudo.trim().split(':').skip(2);
@@ -116,7 +129,19 @@ impl Account {
             || group.next() == Some(own_group)
             || group.next().is_some_and(|members| members.split(',').any(|member| member == name));
         let turned_away = shell.ends_with("/nologin") || shell.ends_with("/false");
-        (may && !turned_away).then(|| Self { name: name.to_owned(), home: home.to_owned() })
+        (may && !turned_away).then(|| Self { name: name.to_owned(), id, home: home.to_owned() })
+    }
+
+    /// Whether nobody but the account and root may change what is `kept` so, as Debian's and Ubuntu's sshd see it: the
+    /// account's group may, by `group`, its line of the group database, where that is its own and nobody else is in it.
+    #[must_use]
+    pub fn alone_changes(&self, kept: Kept, group: &str) -> bool {
+        let mut fields = group.trim().split(':');
+        let named = fields.next() == Some(self.name.as_str());
+        let same = fields.nth(1).and_then(|id| id.parse().ok()) == Some(kept.group);
+        let alone = fields.next().is_some_and(|members| members.is_empty() || members == self.name);
+        let by_group = kept.mode & 0o020 == 0 || (named && same && alone);
+        (kept.owner == 0 || kept.owner == self.id) && kept.mode & 0o002 == 0 && by_group
     }
 }
 

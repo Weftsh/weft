@@ -21,6 +21,8 @@ use crate::ssh_guard_rules::{ensure_folder, run};
 
 #[path = "ssh_keys_only_command.rs"]
 mod command;
+#[path = "ssh_keys_only_files.rs"]
+mod key_files;
 
 pub(crate) use command::leave_command;
 use command::put;
@@ -206,15 +208,7 @@ impl SshKeysOnly {
             let passwd = self.run("getent", &["passwd", user]).unwrap_or_default();
             let account = Account::of_an_administrator(user, &passwd, &sudo)
                 .filter(|account| account.name != "root" || sshd.root_by_key);
-            // One text of all of the account's files: sshd goes by the first line in them that names the key.
-            let text_of = |file: &String| match host_files::file(&self.at(file)) {
-                HostFile::Said(text) => Some(text),
-                HostFile::Absent | HostFile::Unreadable => None,
-            };
-            account.is_some_and(|account| {
-                let texts: Vec<_> = sshd.key_files(&account).iter().filter_map(text_of).collect();
-                lets_in(&texts.join("\n"), key, &ssh_fingerprint)
-            })
+            account.is_some_and(|account| lets_in(&self.keys_of(&account, sshd), key, &ssh_fingerprint))
         };
         signed_in.into_iter().find(lets_in).map(|(user, _)| user).ok_or_else(|| {
             "In the last seven days, nobody who administers this server signed in to it with a key that still lets \

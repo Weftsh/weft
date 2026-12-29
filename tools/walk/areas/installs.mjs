@@ -231,9 +231,10 @@ await step("a real sshd there takes walker's password and Weft's key, and starts
   released();
   // A real sshd. There is no systemd there: what the command asks of the journal and of systemctl is answered from
   // sshd's own log and with its signal, by stand-ins that go as the next step ends.
+  // GitHub's runners make files their group may write, and sshd passes over such an authorized_keys: hence the umask.
   const made = await there.sh(`set -e
 command -v sshd > /dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openssh-server > /tmp/sshd-apt.log 2>&1 || { tail -n 4 /tmp/sshd-apt.log; exit 1; }
-mkdir -p /run/sshd /tmp/keys && ssh-keygen -A > /dev/null
+umask 022; mkdir -p /run/sshd /tmp/keys && ssh-keygen -A > /dev/null
 printf 'Include /etc/ssh/sshd_config.d/*.conf\\nPasswordAuthentication yes\\nUsePAM yes\\nPidFile /run/walk-sshd.pid\\n' > /etc/ssh/sshd_config
 rm -f /etc/ssh/sshd_config.d/*
 useradd -m -s /bin/bash -G sudo walker && echo walker:walked-in-here | chpasswd

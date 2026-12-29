@@ -44,7 +44,7 @@ fn root_counts_only_where_sshd_lets_it_in_by_a_key() {
 
 #[test]
 fn looks_for_keys_where_sshd_does() {
-    let deploy = Account { name: "deploy".into(), home: "/home/deploy".into() };
+    let deploy = Account { name: "deploy".into(), id: 1000, home: "/home/deploy".into() };
     let files = |says: &str| fresh_but(".ssh/authorized_keys .ssh/authorized_keys2", says).key_files(&deploy);
     assert_eq!(
         files(".ssh/authorized_keys /etc/keys/%u"),
@@ -177,4 +177,20 @@ fn finds_the_lines_that_turn_passwords_on() {
     assert!(turning_on(KEYS_ONLY).is_empty());
     assert!(includes_drop_ins("Include /etc/ssh/sshd_config.d/*.conf\n"));
     assert!(!includes_drop_ins("#Include /etc/ssh/sshd_config.d/*.conf\nPort 22\n"));
+}
+
+/// Each as a real sshd of Ubuntu's took it, or refused with "bad ownership or modes".
+#[test]
+fn a_file_counts_only_while_nobody_but_its_user_and_root_may_change_it() {
+    let deploy = Account { name: "deploy".into(), id: 1000, home: "/home/deploy".into() };
+    let may = |owner, group, mode, line: &str| deploy.alone_changes(Kept { owner, group, mode }, line);
+    let own = "deploy:x:1000:\n";
+    assert!(may(1000, 1000, 0o100_600, own) && may(0, 0, 0o100_644, own) && may(1000, 1000, 0o40_755, ""));
+    assert!(may(1000, 1000, 0o100_664, own) && may(1000, 1000, 0o40_775, "deploy:x:1000:deploy"));
+    assert!(!may(1001, 1000, 0o100_600, own), "another user's");
+    assert!(!may(1000, 1000, 0o100_646, own), "for all to change");
+    assert!(!may(1000, 0, 0o100_664, own), "for another group to change");
+    for group in ["deploy:x:1000:guest", "deploy:x:1000:deploy,guest", "staff:x:1000:", ""] {
+        assert!(!may(1000, 1000, 0o100_664, group), "{group}");
+    }
 }

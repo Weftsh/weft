@@ -1,6 +1,6 @@
 //! The command on a server made of a folder and stand-ins for its programs (`weft_testkit::ssh_server`).
 
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
 use weft_testkit::ssh_server::{OWNERS_KEY, OWNERS_PRINT, SshServer, WEFTS_KEY, WEFTS_PRINT};
 
@@ -62,6 +62,32 @@ fn turns_passwords_off_after_asking_sshd_and_says_to_try_a_second_connection() {
     assert_eq!(server.tried_and_reloaded(), once, "nothing is done twice");
 }
 
+/// The folder above the user's own is not sshd's concern, a group of the user's own is the user, as Ubuntu leaves such
+/// files, and with `StrictModes` off sshd reads them all.
+#[test]
+fn a_file_that_others_may_change_counts_where_sshd_reads_it_all_the_same() {
+    let server = proven();
+    server.set_mode("home", 0o777);
+    assert_eq!(asked(&server, "on").code, 0);
+
+    let own = |members: &str| {
+        let server = proven();
+        let group = std::fs::metadata(server.at(KEYS)).unwrap().gid();
+        server.write("etc/group", &format!("sudo:x:27:ops,deploy\ndeploy:x:{group}:{members}\n"));
+        for file in [KEYS, "home/deploy/.ssh", "home/deploy"] {
+            server.set_mode(file, 0o775);
+        }
+        server
+    };
+    assert_eq!(asked(&own(""), "on").code, 0);
+    refused(&own("deploy,guest"));
+
+    let server = proven();
+    server.set_mode(KEYS, 0o666);
+    server.write("etc/ssh/sshd_config", "Include /etc/ssh/sshd_config.d/*.conf\nStrictModes no\n");
+    assert_eq!(asked(&server, "on").code, 0);
+}
+
 /// Weft signs in with its own key to install, and gives it up a minute later: the owner would be locked out.
 #[test]
 fn wefts_own_key_is_no_proof() {
@@ -104,6 +130,15 @@ fn a_sign_in_that_proves_nothing_is_no_proof() {
         server.write(KEYS, &format!("command=\"uptime\" {OWNERS_KEY} me@laptop"));
         server.write(&format!("{KEYS}2"), &format!("{OWNERS_KEY} me@laptop\n"));
     });
+    // sshd reads no keys from a file that others may change, or may put another in the place of.
+    for open in [KEYS, "home/deploy/.ssh", "home/deploy"] {
+        for others in [0o775, 0o757] {
+            with(&|server| {
+                server.signed_in("deploy", OWNERS_PRINT, NOW, HOUR);
+                server.set_mode(open, others);
+            });
+        }
+    }
     let journal = with(&|server| std::fs::remove_file(server.at("journal")).unwrap());
     assert!(journal.contains("The journal, which holds who signed in, cannot be read"), "{journal}");
     let root = with(&|server| {

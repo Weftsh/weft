@@ -3,7 +3,7 @@
 //! includes them, and the first value of each setting. A real sshd reads the setting itself in
 //! `crates/adapters/runc/src/lockdown_tests.rs`.
 
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -48,10 +48,14 @@ impl SshServer {
         );
         std::fs::create_dir_all(server.at("etc/ssh/sshd_config.d")).unwrap();
         server.write("journal", "");
+        let id = std::fs::metadata(server.root()).unwrap().uid();
         server.write(
             "etc/passwd",
-            "root:x:0:0:root:/root:/bin/bash\ndeploy:x:1000:1000::/home/deploy:/bin/bash\n\
-             guest:x:1001:1001::/home/guest:/bin/bash\n",
+            // Its files belong to whoever runs the tests, and so are root's and deploy's here.
+            &format!(
+                "root:x:{id}:0:root:/root:/bin/bash\ndeploy:x:{id}:1000::/home/deploy:/bin/bash\n\
+                 guest:x:1001:1001::/home/guest:/bin/bash\n"
+            ),
         );
         server.write("etc/group", "sudo:x:27:ops,deploy\n");
         server.program("sshd", SSHD);
@@ -76,10 +80,19 @@ impl SshServer {
         self.dir.path().join(file)
     }
 
+    /// Written so that none but its owner may change it or its folders, whatever the umask here.
     pub fn write(&self, file: &str, text: &str) {
-        let file = self.at(file);
-        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-        std::fs::write(file, text).unwrap();
+        let at = self.at(file);
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(at, text).unwrap();
+        self.set_mode(file, 0o644);
+        for folder in Path::new(file).ancestors().skip(1).filter(|folder| !folder.as_os_str().is_empty()) {
+            self.set_mode(folder.to_str().unwrap(), 0o755);
+        }
+    }
+
+    pub fn set_mode(&self, file: &str, mode: u32) {
+        std::fs::set_permissions(self.at(file), std::fs::Permissions::from_mode(mode)).unwrap();
     }
 
     /// The text of `file`, or `None` where there is none.
@@ -97,7 +110,7 @@ impl SshServer {
              echo \"{name} $* ($with)\" >> \"$at/calls\""
         );
         self.write(&file, &format!("#!/bin/sh\nat='{at}'\n{called}\n{body}\n"));
-        std::fs::set_permissions(self.at(&file), std::fs::Permissions::from_mode(0o755)).unwrap();
+        self.set_mode(&file, 0o755);
     }
 
     /// How sshd was tried and reloaded so far, each with whether Weft's setting was there.

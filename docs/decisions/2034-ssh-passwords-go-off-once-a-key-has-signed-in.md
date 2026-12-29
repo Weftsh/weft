@@ -5,7 +5,7 @@ Date: 2026-12-29. Status: accepted. Adds to 0108.
 ## Question
 
 A server Weft made takes SSH by key alone from its first boot (0108). A server its owner connected is left as they keep it,
-because a mistake there locks them out. How does that owner get the same, and what has to be true before Weft does it?
+because a mistake there locks them out. How does that owner get the same, and what has to be true first?
 
 ## Decision
 
@@ -27,13 +27,13 @@ in.** A line in `authorized_keys` alone proves nothing: its private half may be 
   - one whose line names a command: cloud images leave the owner's key at root so, only to say "log in as ubuntu";
   - one whose line has an end date, and a certificate;
   - one whose line sshd passes over: commented out, or with an option it does not know. Only options that Weft knows to
-    leave a shell count (`restrict`, `pty` and such, `from=`, `environment=`).
+    leave a shell count (`restrict`, `pty` and such, `from=`, `environment=`);
+  - one in a file that sshd passes over (`StrictModes`): others may change it or a folder it is in.
 - **A key has to do by itself**: where sshd takes none, or asks for a code after it, the command refuses.
 
-**The setting is a file of its own**, `/etc/ssh/sshd_config.d/00-weft-keys-only.conf`: no passwords, no
-keyboard-interactive, no empty passwords. It has **no `PermitRootLogin`**: with the rest off root signs in by key alone
-anyway, and sshd keeps the first value it reads, so ours would let root in where the owner's own file says `no`. Forwarding,
-tries and all else stay the owner's, unlike on a server Weft made.
+**The setting is a file of its own**, `/etc/ssh/sshd_config.d/00-weft-keys-only.conf`, against all ways to ask for a password.
+It has **no `PermitRootLogin`**: root signs in by key alone then anyway, and sshd keeps the first value it reads, so ours would
+let root in where the owner's own file says `no`. Forwarding, tries and all else stay the owner's.
 
 **sshd has the last word.** `sshd -t` before the reload, `sshd -T` after it. Where either says no, or sshd cannot be told, the
 file is taken away again, sshd reads its settings once more if it had read them, and the command says which lines turn passwords
@@ -44,7 +44,7 @@ leaves the file, as 0108 leaves the SSH settings of a server Weft made, and says
 
 ## Not chosen
 
-- **`--force`**: whoever is sure can write the three lines by hand. A flag serves those who are not.
+- **`--force`**: whoever is sure can write the lines by hand.
 - **Turning them off for a time, and on again unless somebody confirms**: it needs something that lasts to turn them on
   again. An open connection stays open through a reload, and the command says to keep it.
 
