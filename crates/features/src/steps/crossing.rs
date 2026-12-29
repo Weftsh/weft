@@ -20,6 +20,7 @@ use weft_contracts::ROUTER_KEY_FILE;
 use weft_domain::{EnvTarget, ServerId, SpreadEvent, SpreadPhase, TeamId};
 use weft_ports::{Clock as _, MoveStore as _, SpreadStore as _};
 
+use super::comes_to::{all_come, missing};
 use super::https::ANSWERED_WITHIN;
 use super::networks::{call_from, revision};
 use super::places::channel_at;
@@ -105,27 +106,33 @@ async fn api_runs_on_the_second(world: &mut Weft) {
 #[when("both servers refresh their routes")]
 async fn both_refresh(world: &mut Weft) {
     super::preview_sign_in::refreshes(world).await;
-    let deadline = Instant::now() + WITHIN;
-    for id in [FIRST, SECOND] {
-        let routes = data_of(world, id).join("routes.json");
-        loop {
-            let table: Value = std::fs::read(&routes)
-                .ok()
-                .and_then(|text| serde_json::from_slice(&text).ok())
-                .unwrap_or_default();
-            let listed = |server: &str| {
-                let servers = table["calls"]["servers"].as_array().cloned().unwrap_or_default();
-                servers.iter().any(|s| s["id"] == server && s["router_key"].is_string())
-            };
-            let apps = table["calls"]["apps"].as_array().cloned().unwrap_or_default();
-            let on_second = apps.iter().any(|app| app["server"] == SECOND);
-            if listed(FIRST) && listed(SECOND) && on_second {
-                break;
-            }
-            assert!(Instant::now() < deadline, "{id}'s table names no call across servers: {table}");
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    }
+    let table = |id: &str| -> Value {
+        let text = std::fs::read(data_of(world, id).join("routes.json")).ok();
+        text.and_then(|text| serde_json::from_slice(&text).ok()).unwrap_or_default()
+    };
+    tables_name_calls(table).await.unwrap_or_else(|why| panic!("{why}"));
+}
+
+/// Waits until the table `table` gives of each of the two servers names a call to the other.
+async fn tables_name_calls(table: impl Fn(&str) -> Value) -> Result<(), String> {
+    let look = async || {
+        let tables = [FIRST, SECOND].map(|id| (id, table(id)));
+        let without = tables.iter().filter(|(_, table)| !names_a_call(table));
+        let said =
+            |(id, table): &(&str, Value)| format!("{id}'s table names no call across servers: {table}");
+        missing(without.map(|of| (of.0.to_owned(), said(of))).collect())
+    };
+    all_come(WITHIN, look).await
+}
+
+/// Whether `table` lists both servers with their routers' keys, and an app that runs on the second.
+fn names_a_call(table: &Value) -> bool {
+    let listed = |server: &str| {
+        let servers = table["calls"]["servers"].as_array().cloned().unwrap_or_default();
+        servers.iter().any(|s| s["id"] == server && s["router_key"].is_string())
+    };
+    let apps = table["calls"]["apps"].as_array().cloned().unwrap_or_default();
+    listed(FIRST) && listed(SECOND) && apps.iter().any(|app| app["server"] == SECOND)
 }
 
 /// web's id, and where it spreads to.
@@ -316,3 +323,7 @@ impl ServerCertVerifier for Unchecked {
         self.0.signature_verification_algorithms.supported_schemes()
     }
 }
+
+#[cfg(test)]
+#[path = "crossing_tests.rs"]
+mod tests;

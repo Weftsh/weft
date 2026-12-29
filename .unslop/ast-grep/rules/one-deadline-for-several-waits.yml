@@ -1,0 +1,59 @@
+id: one-deadline-for-several-waits
+language: Rust
+severity: error
+message: One deadline judges several waits that come one after another, so a busy machine runs out of it with nothing wrong
+note: |
+  The deadline is set once, and then each of the things is waited for under what the ones before it left of it. Each is in
+  time and all of them together are not: a red run with nothing wrong (#1957, #1993, #1998).
+  Give each its limit from the one that came before: `all_come` in `crates/features/src/steps/comes_to.rs` for several
+  things by name, `answers_go_on` in `crates/features/src/steps/traffic.rs` for a number of them, or a deadline that is
+  set inside the `for`, or set again each time one more comes.
+  A limit that is meant for all of them together: `// ast-grep-ignore: one-deadline-for-several-waits` on the line before
+  the look at the clock, with why. In a macro such a line is not read: give the look a name with `let` first.
+
+  It does not see a limit over rounds of a plain `loop`, nor `timeout_at(deadline, ..)` and `elapsed()`, which are most
+  often limits for the whole. A test on a paused clock holds those.
+rule:
+  # The look at the clock, `Instant::now() < deadline`, either way round.
+  kind: binary_expression
+  all:
+    - has: { field: operator, regex: ^(<|<=|>|>=)$ }
+    - any:
+        - all:
+            - has: { field: left, regex: '(^|::)Instant::now\(\)$' }
+            - has: { field: right, pattern: $DEADLINE }
+        - all:
+            - has: { field: right, regex: '(^|::)Instant::now\(\)$' }
+            - has: { field: left, pattern: $DEADLINE }
+    - any:
+        # A count that is waited for: `while answered.len() < enough { assert!(Instant::now() < deadline) }`.
+        - inside:
+            stopBy: end
+            kind: while_expression
+            has:
+              field: condition
+              kind: binary_expression
+              has: { field: operator, regex: ^(<|<=|>|>=)$ }
+              not: { regex: Instant::now }
+            not:
+              has:
+                stopBy: end
+                kind: assignment_expression
+                has: { field: left, pattern: $DEADLINE }
+        # A wait for each of several: a loop inside a `for`, whose deadline is set before the `for`.
+        - inside:
+            stopBy: end
+            any: [{ kind: loop_expression }, { kind: while_expression }]
+            inside:
+              stopBy: end
+              kind: for_expression
+              not:
+                has:
+                  stopBy: end
+                  any:
+                    - { kind: let_declaration, has: { field: pattern, pattern: $DEADLINE } }
+                    - { kind: assignment_expression, has: { field: left, pattern: $DEADLINE } }
+              inside:
+                stopBy: end
+                kind: block
+                has: { kind: let_declaration, has: { field: pattern, pattern: $DEADLINE } }
