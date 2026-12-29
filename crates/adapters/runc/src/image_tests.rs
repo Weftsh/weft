@@ -46,6 +46,7 @@ fn spec() -> ProcessSpec {
         image: Some(image()),
         toolchain: Vec::new(),
         calls: None,
+        service: None,
     }
 }
 

@@ -268,6 +268,7 @@ fn reason(result: Result<(), RuntimeError>) -> Result<(), String> {
         | RuntimeError::Limit { reason, .. }
         | RuntimeError::Snapshot { reason, .. }
         | RuntimeError::Restore { reason, .. }
+        | RuntimeError::RunIn { reason, .. }
         | RuntimeError::List { reason } => reason,
     })
 }

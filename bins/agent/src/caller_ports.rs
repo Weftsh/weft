@@ -83,7 +83,7 @@ impl Callers {
             self.forget(revision, port)?;
             port = give()?;
         }
-        Ok(ProcessCalls { port, hosts })
+        Ok(ProcessCalls { port, hosts, services: Vec::new() })
     }
 
     /// Whether the router comes to say it listens on `port` for `revision` within the wait.
