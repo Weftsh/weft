@@ -44,7 +44,7 @@ export const MARKETPLACE_DETAILS: Record<string, MarketplaceDetail> = {
         "Data directory on the server disk. Scheduled and on-demand backups will go to your team's S3-compatible bucket (BYO-S3), and a restore will read a kept dump back.",
       ports:
         "Listens on container port 5432 inside the server network. Not published on the public internet: linked apps will reach it by a private name, which DATABASE_URL holds.",
-      env: "A link will set DATABASE_URL. Optional config: database name (default neondb) created on first start.",
+      env: "A link will set DATABASE_URL.",
     },
     steps: [
       {
