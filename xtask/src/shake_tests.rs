@@ -1,7 +1,6 @@
 use super::*;
 use crate::changelog::repo::Repo;
 use crate::own_tree::{file, whole};
-use crate::scan::{Strings, at_the_edges};
 use crate::web_tests::Suite;
 
 fn tests<C: FromIterator<Test>>(names: &[(&str, &str)]) -> C {
@@ -13,36 +12,6 @@ fn tests<C: FromIterator<Test>>(names: &[(&str, &str)]) -> C {
 pub(super) fn refused(args: &[&str]) -> String {
     let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
     run(whole(), &args).unwrap_err().to_string()
-}
-
-#[test]
-fn finds_the_functions_under_a_test_attribute_and_none_in_a_comment_or_a_string() {
-    let text = r##"
-        #[test]
-        fn plain() { helper(); }
-        #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-        #[cfg(target_os = "linux")]
-        /// #[test] fn in_a_doc_comment() {}
-        pub(crate) async fn with_more_attributes() {}
-        #[cfg(test)]
-        fn helper() { let quote = '"'; }
-        // #[test] fn in_a_comment() {}
-        /* #[test] /* nested */ fn in_a_long_comment() {} */
-        const TEXT: &str = "#[test] fn in_a_string() {}";
-        const RAW: &str = r#"#[test] fn in_a_raw_string() { "" }"#;
-        proptest! { #[test] fn under_proptest(x in 0..9) {} }
-        macro_rules! cases { ($($case:ident),+) => { $( #[test] fn $case() {} )+ } }
-        fn after() {}
-    "##;
-    assert_eq!(tests_in(text), ["plain", "with_more_attributes", "under_proptest", "$case"]);
-}
-
-#[test]
-fn is_not_misled_by_a_quote_a_comment_or_a_string() {
-    for attribute in ["#[test]", "#[tokio::test(start_paused = true)]"] {
-        let test = format!("{attribute} fn seen() {{}}");
-        at_the_edges(&test, Strings::Skipped, |text| tests_in(text).iter().any(|name| name == "seen"));
-    }
 }
 
 #[test]
@@ -219,7 +188,9 @@ fn refuses_what_it_cannot_run_and_says_why() {
     // The name stands here in strings alone, which make no test.
     let nothing = refused(&["--test", "tests::no_test_has_this_name"]);
     assert_eq!(nothing, "no Rust file has a test named no_test_has_this_name");
-    assert_eq!(refused(&["--test", SCENARIOS]), format!("{SCENARIOS} is left out, so nothing ran"));
+    let scenarios = refused(&["--test", SCENARIOS]);
+    assert!(scenarios.starts_with(&format!("{SCENARIOS} is left out, so nothing ran\n")), "{scenarios}");
+    assert!(scenarios.ends_with("`cargo xtask shake --scenario <file>:<line>` runs one"), "{scenarios}");
     assert_eq!(refused(&["--test"]), USAGE);
     assert_eq!(refused(&["--test", ""]), USAGE);
     for args in

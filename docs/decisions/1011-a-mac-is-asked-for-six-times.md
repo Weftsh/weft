@@ -1,6 +1,7 @@
 # 1011: A run of main that no Mac took asks for the next, six in a row
 
-Date: 2026-12-26. Status: accepted. Adds to 0215 and 0267.
+Date: 2026-12-26. Status: accepted. Adds to 0215 and 0267. Changed by 2199: which commit a run checks, and which
+other run stops it from asking.
 
 ## Question
 
@@ -11,9 +12,9 @@ others push meanwhile?
 ## Decision
 
 The run does it itself, in its last job, `mac-again` (`tools/lib/mac-again.sh`). When GitHub says that no runner took the job
-`mac`, it starts a new run of `mac.yml` on `main` with a count one higher. It starts none when a newer run exists, which
-checks these changes too, or while an open issue has `stop-all`. The order is that of `specs/tla/MacRuns.tla`: the look for a
-newer run is the last thing before the request.
+`mac`, it starts a new run of `mac.yml` on `main` with a count one higher. It starts none when another run is not over, which
+will check `main` as it is then, or while an open issue has `stop-all`. The order is that of `specs/tla/MacRuns.tla`: the look for
+another run is the last thing before the request.
 
 **Six in a row.** With about every second run left without a Mac, one more try still leaves one merge in four unchecked. Six
 leave one or two in a hundred, if each run is as likely as the last to get none. GitHub takes at least fifteen minutes
@@ -21,12 +22,11 @@ to give up, so six are spread over an hour and a half with no pause of ours. The
 came for main" with `needs-lundin`, or adds to the open one. It is no fault in the code, and the issue says so. The next run
 that a Mac took closes it, green or red: a red one has an issue of its own.
 
-**A new run, not the old one again.** GitHub's "run again" checks the commit the run had. A push may have come since the look,
-and the old commit's run would take the place of that push's run, which waits (`MacRunsMC.must-fail-old.cfg`). A new run
-takes `main` as it is when it is asked for. It also carries the count as an input. Without one each run would be the first,
-and they would never end (`MacRunsMC.must-fail-forgets.cfg`).
+**A new run, not the old one again.** A new run carries the count as an input. GitHub's "run again" keeps the count the run had,
+and without a count that grows they would never end (`MacRunsMC.must-fail-forgets.cfg`). Nor may what is asked for be held to
+the commit of the run that asks: it would take the place of a newer push's run, which waits (`MacRunsMC.must-fail-old.cfg`).
 
-**A push at the same moment.** One run goes and one waits, and a newer one takes the place of the one that waits. A push
+**A push at the same moment.** One run goes and one waits, and one that comes takes the place of the one that waits. A push
 between the look and the request has its run replaced by the one asked for, which checks that push's commit, or a newer one. It
 has as few as one try left then, and the issue still comes if that one gets no Mac.
 
@@ -40,7 +40,8 @@ asked for, and the summary says that the run did not end for want of a Mac. The 
 - No merge, deploy or `gates` waits for it. On `main` each run has one more short job on Linux. On a pull request it is skipped.
 - `mac-again` may write `actions` and `issues`. It runs on `main` alone, and one script of `main`. The job that compiles and
   runs the code has neither permission.
-- While pushes never stop and no Mac ever comes, each run may find a newer one, and nobody is told (specs/README.md).
+- While pushes never stop and no Mac ever comes, each run may find another that waits, and nobody is told
+  (`specs/tla/MacRuns.md`).
 
 ## Not chosen
 

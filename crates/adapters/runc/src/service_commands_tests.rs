@@ -6,6 +6,7 @@ use std::time::Instant;
 use weft_ports::{ProcessSpec, ProcessStatus, Runtime, RuntimeError};
 
 use super::*;
+use crate::procs::child_named;
 use crate::runtime::tests::{Fixture, eventually, fixture};
 use crate::services::tests::{AGENT, ID, kept, service_in, started};
 
@@ -39,8 +40,26 @@ pub(crate) fn going_on(runtime: &RuncRuntime) -> Vec<Proc> {
             .filter_map(Proc::now)
             .collect()
     };
-    eventually(|| found().iter().filter(|process| process.runs_as(&["sh"])).count() >= 3);
+    // One about to become a `sleep` is named as its shell is, and has none itself.
+    eventually(|| found().iter().filter(|process| child_named(process.pid, "sleep").is_some()).count() >= 3);
     found()
+}
+
+/// Runs `GOES_ON` until its limit, which passes once `meanwhile` is done with what runs of it, and never before, however
+/// slow the machine is. It passes too when one of them fails: the scope waits for the command, which never ends.
+fn past_its_limit(runtime: &RuncRuntime, meanwhile: impl FnOnce(&[Proc])) -> (Vec<Proc>, CommandOutcome) {
+    std::thread::scope(|scope| {
+        let (limit, passed) = mpsc::channel::<()>();
+        let left = move |_| match passed.try_recv() {
+            Err(mpsc::TryRecvError::Disconnected) => Duration::ZERO,
+            _ => LONG,
+        };
+        let ended = scope.spawn(move || run_while(runtime, ID, &sh(GOES_ON), left));
+        let command = going_on(runtime);
+        meanwhile(&command);
+        drop(limit);
+        (command, ended.join().unwrap().unwrap())
+    })
 }
 
 /// That none of `command` runs, that nothing beats on, and that the service runs as it did, its first process `first`.
@@ -83,14 +102,19 @@ fn runs_the_words_as_they_are_as_the_services_user_with_its_variables_and_its_li
     assert!(unread.output_tail.contains("$HOME; id") && !unread.output_tail.contains("uid="), "{unread:?}");
     // In its service's cgroup, or in one below it, whichever limits that has.
     let services = format!(":{}/{ID}", fixture.cgroups);
-    std::thread::scope(|scope| {
-        let ended = scope.spawn(|| runtime.run_in(ID, &sh(GOES_ON), Duration::from_secs(2)));
-        for process in going_on(runtime) {
-            let groups = std::fs::read_to_string(format!("/proc/{}/cgroup", process.pid)).unwrap();
-            assert!(groups.lines().all(|line| line.contains(&services)), "{groups}");
+    let held = |process: &Proc| {
+        let groups = std::fs::read_to_string(format!("/proc/{}/cgroup", process.pid));
+        groups.is_ok_and(|groups| groups.lines().all(|line| line.contains(&services)))
+    };
+    let (_, ended) = past_its_limit(runtime, |command| {
+        for process in command {
+            // A `sleep` that ends leaves its cgroups before it is gone.
+            eventually(|| held(process) || !process.runs());
         }
-        assert!(ended.join().unwrap().unwrap().timed_out);
+        let shells = command.iter().filter(|process| process.runs_as(&["sh"])).count();
+        assert!(shells >= 3, "{shells} of its shells run: {command:?}");
     });
+    assert!(ended.timed_out, "{ended:?}");
     refused(runtime.run_in(ID, &["/bin/none".to_owned()], LONG), "/bin/none");
 }
 
@@ -101,13 +125,12 @@ fn leaves_nothing_of_a_command_past_its_limit_that_made_children_and_ignores_eve
     let runtime = fixture.runtime();
     let spec = serving(runtime, fixture.dir.path());
     let first = network::first_pid(runtime, ID);
-    std::thread::scope(|scope| {
-        let ended = scope.spawn(|| runtime.run_in(ID, &sh(GOES_ON), Duration::from_secs(2)));
-        let command = going_on(runtime);
-        let ended = ended.join().unwrap().unwrap();
-        assert!(ended.timed_out && ended.output_tail == "dumping", "{ended:?}");
-        nothing_left(runtime, &spec, &command, first);
-    });
+    let (command, ended) = past_its_limit(runtime, |_| ());
+    // Killed one by one, on cgroup v1, a shell may live to say that its `sleep` was.
+    let mut said = ended.output_tail.lines();
+    assert!(said.next() == Some("dumping") && said.all(|line| line == "Killed"), "{ended:?}");
+    assert!(ended.timed_out, "{ended:?}");
+    nothing_left(runtime, &spec, &command, first);
 }
 
 #[test]

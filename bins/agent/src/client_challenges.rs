@@ -14,7 +14,7 @@ impl Client {
         let body = json(&self.challenge(name, value))?;
         let url = format!("{}{path}", self.base);
         let answer = self
-            .sent(|| self.signed(self.agent.put(&url), "PUT", path, &body).content_type(JSON).send(&body));
+            .sent(|agent| self.signed(agent.put(&url), "PUT", path, &body).content_type(JSON).send(&body));
         let _: weft_contracts::challenges::ChallengeKept = self.read(answer)?;
         Ok(())
     }
@@ -24,8 +24,8 @@ impl Client {
         let path = weft_contracts::challenges::TAKE_BACK_ROUTE.1;
         let body = json(&self.challenge(name, value))?;
         let url = format!("{}{path}", self.base);
-        let answer = self.sent(|| {
-            let request = self.agent.delete(&url).force_send_body();
+        let answer = self.sent(|agent| {
+            let request = agent.delete(&url).force_send_body();
             self.signed(request, "DELETE", path, &body).content_type(JSON).send(&body)
         });
         let mut response = answer.map_err(|e| {

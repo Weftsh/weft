@@ -81,12 +81,22 @@ pub(crate) fn check(root: &Path) -> Result {
         let checked = timed("static checks", &say, || static_checks(root));
         (layout.join().unwrap_or_else(|_| Err("the look at the layout stopped short".to_owned())), checked)
     });
-    match (laid_out, checked) {
-        (Ok(()), Ok(())) => timed("Rust rule pack", &say, || rule_pack::check(root, Mode::Local)),
-        (Err(layout), Err(checks)) => Err(format!("{checks}, and {layout}").into()),
-        (Err(problem), Ok(())) => Err(problem.into()),
-        (Ok(()), Err(problems)) => Err(problems),
+    // Of the commits and not of the tree, for a clone whose hooks are off (`changelog_push.rs`).
+    // ast-grep-ignore: switch-left-in-the-program (GitHub sets it on its runners, where CI's plan job asks instead)
+    let on_github = std::env::var_os("GITHUB_ACTIONS").is_some();
+    let note = timed("changelog note", &say, || changelog::here(root, on_github, &say));
+    let wrong: Vec<String> = [
+        checked.err().map(|error| error.to_string()),
+        laid_out.err(),
+        note.err().map(|error| error.to_string()),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    if !wrong.is_empty() {
+        return Err(wrong.join(", and ").into());
     }
+    timed("Rust rule pack", &say, || rule_pack::check(root, Mode::Local))
 }
 
 /// What `part` gives, once `say` got how long it took: also when it failed, as a slow one may.

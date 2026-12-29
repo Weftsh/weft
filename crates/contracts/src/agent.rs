@@ -33,6 +33,8 @@ pub const AGENT_ROUTES: &[(Method, &str)] = &[
     crate::app_states::APPS_ROUTE,
     (Method::Post, "/v1/agent/smoke-tests"),
     (Method::Get, "/v1/agent/storage"),
+    (Method::Get, "/v1/agent/services"),
+    (Method::Post, "/v1/agent/services"),
     crate::seals::SEAL_ROUTE,
     crate::uploads::FETCH_ROUTE,
     crate::challenges::KEEP_ROUTE,

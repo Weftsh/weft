@@ -30,11 +30,19 @@ pub(crate) enum Stands {
 
 /// How a backup or a restore ended, as `Stands` says it.
 #[derive(Debug, Clone)]
-#[cfg_attr(not(test), expect(dead_code, reason = "what backs a service up says them, and is not built yet"))]
 pub(crate) enum WorkEnd {
-    BackedUp { bytes: u64, sha256: String },
+    BackedUp {
+        bytes: u64,
+        sha256: String,
+    },
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "what restores a service says it, and is not built yet")
+    )]
     Restored,
-    Failed { why: String },
+    Failed {
+        why: String,
+    },
 }
 
 #[derive(Debug, Default)]

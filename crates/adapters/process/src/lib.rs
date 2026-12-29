@@ -61,6 +61,11 @@ pub struct ShellRunner;
 
 impl CommandRunner for ShellRunner {
     fn run(&self, spec: &CommandSpec<'_>) -> Result<CommandOutcome, CommandError> {
+        if spec.services.is_some() {
+            let reason =
+                "commands run as plain processes on this server, which have no way to the app's services";
+            return Err(CommandError { command: spec.command.to_owned(), reason: reason.to_owned() });
+        }
         let mut command = Command::new("sh");
         // `exec 2>&1` sends errors down the same pipe as output, so the log keeps the order it was written in
         // (two pipes read by two threads would interleave by chance).

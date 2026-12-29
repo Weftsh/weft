@@ -13,8 +13,8 @@ pub(crate) const RESOLVER: &str = "/etc/resolv.conf";
 /// Where a container reads the names it knows without asking a name server.
 pub(crate) const HOSTS: &str = "/etc/hosts";
 
-/// What a container that calls its team's other apps, or its services, by name is shown at `/etc/hosts`, read-only: the agent's file,
-/// which it changes in place as the team's projects change (decision 0167).
+/// What a container that calls its team's other apps, or its services, by name (a command only its services) is shown at
+/// `/etc/hosts`, read-only: the agent's file, which it changes in place as the team's projects change (decision 0167).
 pub(crate) fn hosts(common: &Common<'_>) -> Option<Value> {
     common.hosts.map(|hosts| read_only_at(hosts, Path::new(HOSTS)))
 }

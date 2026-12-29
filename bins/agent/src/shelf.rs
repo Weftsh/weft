@@ -74,7 +74,7 @@ impl<T: ObjectStore> Shelf for T {
 }
 
 /// Opens the team's bucket from what the control plane handed over.
-pub(crate) type Opener = Box<dyn Fn(&AgentBucket) -> Result<Arc<dyn Shelf>, String> + Send + Sync>;
+pub(crate) type Opener = Arc<dyn Fn(&AgentBucket) -> Result<Arc<dyn Shelf>, String> + Send + Sync>;
 
 /// The team's bucket over S3: what a server uses.
 pub(crate) fn s3(bucket: &AgentBucket) -> Result<Arc<dyn Shelf>, String> {

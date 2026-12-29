@@ -85,6 +85,7 @@ impl CommandRunner for Chrome {
             timeout: spec.timeout,
             reach: spec.reach.to_vec(),
         });
+        assert!(spec.services.is_none(), "a page's own scripts run in it");
         (self.draw)(spec.image_root.unwrap());
         Ok(self.outcome.clone())
     }
