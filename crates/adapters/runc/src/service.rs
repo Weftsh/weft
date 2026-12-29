@@ -32,7 +32,8 @@ pub struct RuntimeService {
     snapshots: PathBuf,
     /// One call at a time for each process: what a start pins, a stop must not take away halfway.
     busy: Mutex<BTreeMap<String, Arc<Mutex<()>>>>,
-    /// Held to read by every call from its request to its answer, and to write by [`RuntimeService::quiet`].
+    /// Held to read by every call from its request to its answer, but a command in a service, which may take hours, and
+    /// to write by [`RuntimeService::quiet`].
     calls: RwLock<()>,
 }
 
@@ -113,7 +114,8 @@ impl RuntimeService {
                 .and_then(|()| service_wire::receive(BufReader::new(stream)));
             match request {
                 Ok(request) => {
-                    let call = self.calls.read().unwrap_or_else(PoisonError::into_inner);
+                    let call = (!matches!(request, Request::RunIn { .. }))
+                        .then(|| self.calls.read().unwrap_or_else(PoisonError::into_inner));
                     let answer = self.handle(request);
                     drop(service_wire::send(&mut &*stream, &answer));
                     drop(call);
@@ -135,7 +137,8 @@ impl RuntimeService {
     }
 
     /// Waits for every call under way to be answered, and holds back any new one for as long as what it returns is
-    /// held: for a service about to exit, so that no container is left half started or a snapshot half taken.
+    /// held: for a service about to exit, so that no container is left half started or a snapshot half taken. Not for a
+    /// command in a service: the next runtime service stops what is left of it as it starts.
     pub fn quiet(&self) -> RwLockWriteGuard<'_, ()> {
         self.calls.write().unwrap_or_else(PoisonError::into_inner)
     }
@@ -171,6 +174,11 @@ impl RuntimeService {
             Request::HeldTo(id) => known(&id, || service_wire::held_to(self.runtime.held_to(&id))),
             Request::Pids(id) => known(&id, || Answer::Pids(self.runtime.pids(&id))),
             Request::Listening(id) => known(&id, || Answer::Listening(self.runtime.listening(&id))),
+            // Not in its service's turn: a stop, or the command of an agent that started again, is never kept waiting.
+            Request::RunIn { id, words, limit_ms } => known(&id, || {
+                let ran = self.runtime.run_in(&id, &words, Duration::from_millis(limit_ms));
+                reason(ran).map_or_else(Answer::Failed, service_wire::ran)
+            }),
         }
     }
 
@@ -261,7 +269,7 @@ fn done(result: Result<(), String>) -> Answer {
 }
 
 /// Why a call failed: the agent's side says which call it was.
-fn reason(result: Result<(), RuntimeError>) -> Result<(), String> {
+fn reason<T>(result: Result<T, RuntimeError>) -> Result<T, String> {
     result.map_err(|e| match e {
         RuntimeError::Start { reason, .. }
         | RuntimeError::Stop { reason, .. }

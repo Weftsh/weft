@@ -3,7 +3,7 @@
 // Covers: bins/cli/src/login
 // Covers: bins/control-plane/src/http/{sign_in,cli_login,preview_sign_in,page_policy,codes,cookies,canonical}
 // Covers: crates/domain/src/{session,cookie_site,cli_code} crates/application/src/invitations
-// Covers: crates/adapters/postgres/src/invitations web/dashboard/src/{sign-in,sign-in-preview}
+// Covers: crates/adapters/postgres/src/invitations web/dashboard/src/{sign-in,sign-in-preview,hosted-links}
 // Covers: bins/control-plane/src/cookie_reach
 import fs from "node:fs";
 import net from "node:net";
@@ -83,6 +83,25 @@ await step("a browser left signed in gives the terminal nothing when somebody el
   equal(await Promise.race([cli.ended, sleep(20_000 * PATIENCE).then(() => "still waiting")]), 0, "how weft login ended once si-oona confirmed");
   cli.end();
 }, { timeout: 60_000 });
+await step("the sign-in screen of the hosted Weft says that signing in is agreeing to the terms, and no other Weft's does", async () => {
+  const [line, page] = ["By signing in you agree to the terms", await person()];
+  // The browser is at the hosted address, and this control plane answers it there.
+  await page.route("https://app.weft.sh/**", async (route) => route.fulfill({ response: await route.fetch({ url: route.request().url().replace("https://app.weft.sh", CP) }) }));
+  for (const [at, says] of [["https://app.weft.sh/", true], [`${CP}/`, false]]) {
+    await page.goto(at);
+    await page.getByRole("link", { name: "Continue with GitHub" }).waitFor();
+    await settled(page);
+    (says ? includes : lacks)(await words(page), line, `the sign-in screen at ${at}`);
+    if (!says) continue;
+    equal(await page.getByRole("link", { name: "terms", exact: true }).getAttribute("href"), "https://weft.sh/terms", "where its link goes");
+    for (const width of [1280, 375, 320]) {
+      await page.setViewportSize({ width, height: 800 });
+      equal(await sideways(page), 0, `pixels it scrolls sideways at ${width}`);
+      await shot(page, `signin-hosted-${width}`);
+    }
+  }
+  write(`at app.weft.sh it says: ${line}`);
+});
 await step("nothing the browser's history keeps of it signs anybody in", async () => {
   const last = new URL(back.been.at(-1));
   write(`the last address it was at holds: ${[...last.searchParams.keys()].join(", ")}`);

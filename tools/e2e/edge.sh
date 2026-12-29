@@ -158,7 +158,7 @@ start() { # cut | stop | moves
   "$ROOT/tools/e2e/repos.sh"
   export WEFT_PLATFORM_DOMAIN=$DOMAIN WEFT_PREVIEWS_DOMAIN=preview.$DOMAIN
   WEFT_E2E_SRV_A=0 WEFT_E2E_ACME=1 WEFT_E2E_ACME_ROUTER=dns:80 \
-    WEFT_E2E_UPTIME_VIA=http://$NET.54:80 WEFT_E2E_CLOUD_NET=$NET WEFT_E2E_CLOUD_ROUTES=1 "$ROOT/tools/e2e/up.sh"
+    WEFT_E2E_UPTIME_VIA=http://$NET.54:80 WEFT_E2E_CLOUD_NET=$NET WEFT_E2E_CLOUD_ROUTES=$E/routes "$ROOT/tools/e2e/up.sh"
   WEFT_TOKEN=$(cat "$E/token"); export WEFT_TOKEN WEFT_API_URL=http://127.0.0.1:4700
   local n app
   relay 4700; authority
@@ -208,7 +208,7 @@ one() { # [<the step's number>]: everything as it should be, and a visitor for e
   for n in 1 2 3; do echo "  server $n has the certificates of: $(cd "$E/data-$n/certs" 2>/dev/null && echo *.json | sed 's/\.json//g')"; done
   sleep 20
 }
-summary() { # how each app was answered, step by step: a request missed outside step 5 is WRONG
+summary() { # how each app was answered, step by step: a request missed outside step 5 is WRONG, unless the address's move cut it
   local app asked=""
   for app in $APPS; do kill "$(cat "$E/pids/visitor-$app")"; asked="$asked $app=$(page "$app")"; done
   wait_for_visitors

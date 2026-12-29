@@ -66,7 +66,7 @@ export interface Hygiene {
   readonly unattended_upgrades: string;
   /** `true` when SSH password authentication is enabled. */
   readonly ssh_password_auth?: boolean;
-  /** Whether SSH guessing is blocked; left out by a server that has not said so in the five minutes before. */
+  /** Whether Weft's guard blocks SSH guessing; left out by a server that has not said so in the five minutes before. */
   readonly ssh_guard?: SshGuard;
   /** Whether a firewall is configured, by its files; not whether its rules are loaded. */
   readonly firewall_active?: boolean;
@@ -80,7 +80,10 @@ export interface Hygiene {
   readonly cve_summary?: CveSummary;
 }
 
-/** `SshGuardView`: whether SSH guessing is blocked on a server, and for how many addresses; which ones is never sent. */
+/**
+ * `SshGuardView`: whether Weft's guard blocks SSH guessing on a server, and for how many addresses; which ones is never
+ * sent. Another guard, such as fail2ban, is not looked for: `on: false` does not say that nothing blocks it.
+ */
 export interface SshGuard {
   readonly on: boolean;
   /** How many addresses were blocked when the server reported, an IPv6 /64 counted as one. */

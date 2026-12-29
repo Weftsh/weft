@@ -35,6 +35,7 @@ pub(crate) struct Client {
     updates_itself: bool,
     /// Whether it runs apps as plain processes, so no private network reaches them (decision 0167).
     plain_processes: bool,
+    runs_services: Option<std::sync::Arc<crate::services::CanRun>>,
     /// The public half of its router's key, which the team's other routers pin (decision 0167).
     router_key: Option<String>,
     /// Whether the team's bucket answers this server, which every call says (decision 0169).
@@ -103,6 +104,7 @@ impl Client {
             folder,
             updates_itself: false,
             plain_processes: false,
+            runs_services: None,
             router_key,
             bucket: std::sync::Arc::default(),
             agent,
@@ -124,10 +126,11 @@ impl Client {
         self.plain_processes = plain;
     }
 
-    /// Who is calling, with the memory placement weighs (decision 0024), and whether its server may hold its team's
-    /// edge address and which one its router passes for (decision 0086); that it builds ahead for the team's other servers when labelled `build`
-    /// (decision 0094); that it takes a folder's build from the bucket alone (decision 0096); whether it runs apps as plain processes (decision 0167); and why the team's bucket does not
-    /// answer it, while it does not (decision 0169); and which apps stopped answering after the release it runs (0069).
+    /// Who is calling, with the memory placement weighs (decision 0024), and whether its server may hold its team's edge
+    /// address and which one its router passes for (0086); that it builds ahead for the team's other servers when labelled
+    /// `build` (0094); that it takes a folder's build from the bucket alone (0096); whether it runs apps as plain processes
+    /// (0167); whether it can run services now (2051); why the team's bucket does not answer it, while it does not (0169);
+    /// and which apps stopped answering after the release it runs (0069).
     pub(crate) fn hello(&self) -> AgentHello {
         AgentHello {
             server: self.server.as_str().into(),
@@ -152,7 +155,7 @@ impl Client {
             builds_ahead: true,
             takes_folders: true,
             takes_memory: true,
-            runs_services: false,
+            runs_services: self.runs_services.as_ref().is_some_and(|can| can.now()),
             // It runs a production's web processes as a spread, its router sending on to the app's other servers
             // what its own replicas cannot serve yet (decision 0178).
             spreads: true,
@@ -163,11 +166,10 @@ impl Client {
         }
     }
 
-    /// The next job for this server, telling the control plane which routed revisions it has no build for. With
-    /// `hold`, the control plane may keep the call open that long while there is nothing to do and `routes`, the
-    /// agent's routing table, is current (decision 0043).
-    /// `went_back` is the release it last went back from, and why, until a claim has said so (decision 0069).
-    /// `moves` says how far this server has got with each move it takes part in (decision 0071).
+    /// The next job for this server, telling the control plane which routed revisions it has no build for. With `hold`,
+    /// the control plane may keep the call open that long while there is nothing to do and `routes`, the agent's routing
+    /// table, is current (decision 0043). `went_back` is the release it last went back from, and why, until a claim has said
+    /// so (0069). `moves` says how far this server has got with each move it takes part in (0071).
     pub(crate) fn claim(
         &self,
         missing: Vec<MissingBuild>,

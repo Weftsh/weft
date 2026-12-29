@@ -38,7 +38,8 @@ backup takes the place of the first, whose record stays pending for good. In `Se
 server says "it is done" and not what is, and a word on work that is over ends the work in hand.
 `ServiceOpsMC.must-fail-endless.cfg` waits for the server's word alone: it dies, and the service is `backing_up` for good.
 `ServiceOpsMC.must-fail-outlives.cfg` has the server go on past the end it was told, and the next restore writes beside the
-last: the server's side of the bargain, which the runtime that is to run these must keep.
+last: the server's side of the bargain, which `crates/adapters/runc/src/service_commands.rs` keeps (decision 2063) and its
+tests hold it to, as they do that a server which starts again stops what the last one left (`Die`).
 `ServiceOpsScheduleMC.must-fail-unmarked.cfg` goes by the clock alone: a backup over within its minute is begun again by the other
 control plane. Not modelled: a schedule that names some minutes and not others, which asks for less; what the server
 reads of its bucket, whose dumps it checks against the digest the record holds, and deleting the service, which ends all

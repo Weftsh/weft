@@ -21,8 +21,9 @@ first and leaves it all up; `tools/e2e/edge.sh down` stops it.
   own, with its own interface and address, 95.217.0.1 to 95.217.0.3, the router on 80 and 443. The addresses look public
   because Weft asks no router at one that is not (decision 0177); nothing sent to 95.217.0.0/24 leaves the machine
   meanwhile. `WEFT_E2E_CLOUD_NET=95.217.0` has the stand-in give them.
-- **The edge address** is on every server's interface, and this machine routes it to one: with `WEFT_E2E_CLOUD_ROUTES=1` the
-  stand-in sets that route as it is asked to assign the address, so a request goes where the stand-in says.
+- **The edge address** is on every server's interface, and this machine routes it to one: with
+  `WEFT_E2E_CLOUD_ROUTES=<file>` the stand-in sets that route as it is asked to assign the address, so a request goes where
+  the stand-in says, and writes to the file when it did (`$WEFT_E2E/routes`).
 - **Certificates** are each router's own, from the ACME stand-in (`WEFT_E2E_ACME=1`), which with
   `WEFT_E2E_ACME_ROUTER=dns:80` asks for the proof where Weft's name server says the name is, as Let's Encrypt does. With a
   test authority's root (`WEFT_ACME_ROOT`) a router does not look a name up before it asks, so that check is not walked here.
@@ -32,6 +33,10 @@ first and leaves it all up; `tools/e2e/edge.sh down` stops it.
   `tools/lib/edge_requests.py` prints how each app was answered in each step. One request outside step 5 that did not get
   the app's own page is a `WRONG`, and so is a step in which an app was not asked at all. Step 5 stops two servers, so there
   the walk holds when each app must be back instead.
+- **A connection that is open as the address moves** is reset: its next packet comes to a server that does not know it, which
+  no router can prevent. Such a request is no `WRONG`, and the table counts it: "1 refused (1 cut as the address moved)". It
+  must have been asked before the route changed, not have been over by then, and have read "Connection reset by peer". A
+  reset at any other moment is a `WRONG`, and so is anything else that a request was told as the address moved.
 
 What each step shows, and what came back:
 

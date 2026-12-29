@@ -9,13 +9,14 @@ folder, has the runtime start and stop its container, writes down that it listen
 the agent ever said may be heard late, twice or never. At any point the agent stops, and the next one knows only what is on
 the disk and what runs, while a start the last one asked for still comes; a container ends; an answer is lost, is old, or
 leaves out any of what it should name; the server is silent and comes back. The agent's side is held to it by
-`bins/agent/src/services/running_tests.rs`: a start, with the agent stopped after each step of it. Giving a service up and
-removing one are not built yet. Backups and restores are `ServiceOps`
+`bins/agent/src/services/running_tests.rs`: a start, with the agent stopped after each step of it; and by
+`restarting_tests.rs` beside it: a start again, with the service ending and the agent stopped at each step, and giving a
+service up. Removing one is not built yet. Backups and restores are `ServiceOps`
 
 ## What was checked
 
-**Yes**, every CI run that touches a spec: every state of `ServiceRunsMC` (571,782 of them: two services, and one thing that
-goes wrong at any point) for what must never happen, and of `ServiceRunsAgainMC` (20,268: one service, and everything that
+**Yes**, every CI run that touches a spec: every state of `ServiceRunsMC` (572,714 of them: two services, and one thing that
+goes wrong at any point) for what must never happen, and of `ServiceRunsAgainMC` (20,232: one service, and everything that
 goes wrong any number of times) for that and for what must happen in the end. Four naive versions must break: data removed
 because its service is not named, a row forgotten at the delete, a report that writes a row that is gone, and a server
 retired between the look and the placing
@@ -44,8 +45,9 @@ the database goes. `must-fail-forgets` keeps nothing at a delete, so no server i
 
 What it asks of the code, each a rule whose loss breaks a claim:
 
-- That a service was handed out is written in the step that reads it for the answer. One that no answer named leaves
-  nothing to remember.
+- A delete remembers every service that has a server, whatever its status and whether or not an answer named it yet: its
+  server may have asked a moment before. One without a server leaves nothing to remember.
+- A word names a service by its id and says which server's it is, and counts only where that service is on that server.
 - The runtime's start leaves a container that is there, and does nothing where there is no folder.
 - The runtime takes one call at a time for each service, and a look at whether it runs is one: it waits for a start under
   way, also one an earlier agent asked for. Otherwise the agent finds nothing, says "removed", and the container appears
@@ -62,5 +64,10 @@ Taken as given: one agent runs at a time; a silent server comes back or is retir
 kept now; an answer may leave out what it should name, and never names as deleted what is not; an id is never used again;
 and a service that has listened once listens again after a start. One that never does is given up.
 
-Not modelled: a second server, whose word on this one's services changes nothing; a draining server; a password that no
-longer opens; how long the agent waits between two starts; the disk floor, which is `DiskFloor`'s.
+`weft_testkit::marketplace_gone_contract!` holds both stores to `DeletedStaysDeleted`, `ForgottenIsGone`,
+`KeepsDataOfWhatIsKept` and `NoneOnARetiredServer`, and `tests_marketplace_gone.rs` puts a delete beside a retirement on
+Postgres, each of them first once.
+
+Not modelled: a second server, whose word on this one's services changes nothing (the same contract holds that); a
+draining server; a password that no longer opens; how long the agent waits between two starts; the disk floor, which is
+`DiskFloor`'s.

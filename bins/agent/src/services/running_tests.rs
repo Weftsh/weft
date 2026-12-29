@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use weft_adapter_fakes::{MemoryRuntime, ScriptedRunner};
-use weft_contracts::ServiceState;
+use weft_contracts::{ServiceState, StartStep};
 use weft_ports::{ImageBuild, ImageBuildError, Runtime};
 use weft_testkit::TempDir;
 use weft_testkit::traced::traced;
@@ -17,13 +17,13 @@ use crate::claimed::tests::agent_of;
 use crate::services::ports::Ports;
 use crate::services::told::tests::{PASSWORD, SAYS, database, plane};
 
-const DB: &str = "svc_1";
+pub(crate) const DB: &str = "svc_1";
 const OTHER: &str = "svc_2";
 
-type Fetches = Box<dyn Fn(&str) -> Result<(), ImageBuildError> + Send + Sync>;
+pub(crate) type Fetches = Box<dyn Fn(&str) -> Result<(), ImageBuildError> + Send + Sync>;
 
 /// Fetches the image a Dockerfile names once `0` lets it, with a file of its own in it.
-struct Images(Fetches);
+pub(crate) struct Images(pub(crate) Fetches);
 
 impl ImageBuilder for Images {
     fn build(&self, build: &ImageBuild<'_>) -> Result<ImageConfig, ImageBuildError> {
@@ -34,7 +34,7 @@ impl ImageBuilder for Images {
 }
 
 /// `id` as a server is told to run it, by an image of its own, with `more` said of it.
-fn told(id: &str, more: &Value) -> Value {
+pub(crate) fn told(id: &str, more: &Value) -> Value {
     let mut service = database(id);
     let digit = id.rsplit('_').next().unwrap();
     service["image"] = json!(format!("postgres@sha256:{}", digit.repeat(64)));
@@ -43,14 +43,14 @@ fn told(id: &str, more: &Value) -> Value {
 }
 
 /// A server whose agent comes and goes, and which counts how often a container was made.
-struct Server {
-    data: TempDir,
-    runtime: Arc<MemoryRuntime>,
+pub(crate) struct Server {
+    pub(crate) data: TempDir,
+    pub(crate) runtime: Arc<MemoryRuntime>,
     made: Arc<AtomicUsize>,
 }
 
 impl Server {
-    fn new(name: &str) -> Self {
+    pub(crate) fn new(name: &str) -> Self {
         let (runtime, made) = (Arc::new(MemoryRuntime::default()), Arc::new(AtomicUsize::new(0)));
         let counts = Arc::clone(&made);
         runtime.as_started(move |_| {
@@ -61,7 +61,7 @@ impl Server {
     }
 
     /// An agent that starts, and its thread for the service: told nothing yet, and with no control plane.
-    fn agent(&self) -> (Agent, Running) {
+    pub(crate) fn agent(&self) -> (Agent, Running) {
         let agent =
             agent_of(&self.data, "http://127.0.0.1:1", ScriptedRunner::default(), Arc::clone(&self.runtime));
         let agent = agent.with_images(Images(Box::new(|_| Ok(()))));
@@ -69,33 +69,37 @@ impl Server {
         (agent, running)
     }
 
-    fn made(&self) -> usize {
+    pub(crate) fn made(&self) -> usize {
         self.made.load(Ordering::SeqCst)
     }
 
     /// What the router reads.
-    fn named(&self) -> Option<u16> {
+    pub(crate) fn named(&self) -> Option<u16> {
         let file = std::fs::read(self.data.path().join("service-ports.json")).ok()?;
         serde_json::from_slice::<Value>(&file).unwrap()["ports"][DB].as_u64().map(|port| port as u16)
     }
 
-    fn has(&self, path: &str) -> bool {
+    pub(crate) fn has(&self, path: &str) -> bool {
         self.data.path().join("services/svc_1").join(path).exists()
     }
 }
 
-fn tell(agent: &Agent, services: &Value) {
+pub(crate) fn tell(agent: &Agent, services: &Value) {
     let services = serde_json::from_value(json!({ "services": services })).unwrap();
     agent.services.told.heard("a".to_owned(), services);
 }
 
-fn steps(running: &mut Running, count: usize) {
+pub(crate) fn steps(running: &mut Running, count: usize) {
     (0..count).for_each(|_| assert!(running.step(Instant::now)));
 }
 
 /// The newest word on the service.
-fn said(agent: &Agent) -> Option<ServiceState> {
-    let (words, _) = agent.services.saying.due(agent.services.told.last().as_deref(), Instant::now());
+pub(crate) fn said(agent: &Agent) -> Option<ServiceState> {
+    newest(&agent.services)
+}
+
+fn newest(services: &Services) -> Option<ServiceState> {
+    let (words, _) = services.saying.due(services.told.last().as_deref(), Instant::now());
     words.into_iter().find(|word| word.id.as_str() == DB).map(|word| word.state)
 }
 
@@ -111,8 +115,14 @@ fn a_service_is_fetched_started_as_it_was_told_and_said_to_run_once_it_listens()
     assert!(!running.step(Instant::now), "told nothing, it does nothing");
     let service = told(DB, &json!({ "command": ["sh", "start.sh"], "files": { "/etc/start.sh": "exec" } }));
     tell(&agent, &json!([service]));
+    let (services, meanwhile) = (Arc::clone(&agent.services), Arc::new(Mutex::new(None)));
+    let sees = Arc::clone(&meanwhile);
+    running.images = Some(Arc::new(Images(Box::new(move |_| {
+        *sees.lock().unwrap() = newest(&services);
+        Ok(())
+    }))));
     steps(&mut running, 1);
-    assert_eq!(said(&agent), starting(StartStep::FetchingImage, None));
+    assert_eq!(*meanwhile.lock().unwrap(), starting(StartStep::FetchingImage, None));
     assert!(server.has("rootfs/etc/start.sh") && server.has("data") && server.made() == 0);
     steps(&mut running, 1);
     assert_eq!(said(&agent), starting(StartStep::Starting, None));
@@ -126,7 +136,8 @@ fn a_service_is_fetched_started_as_it_was_told_and_said_to_run_once_it_listens()
     assert_eq!((runs.data.inside.to_str(), runs.listens), (Some("/var/lib/postgresql/data"), 5432));
 
     steps(&mut running, 3);
-    assert_eq!(said(&agent), starting(StartStep::Starting, Some("nothing listens on its port")));
+    let deaf = "nothing listens on its port; it runs, but does not listen";
+    assert_eq!(said(&agent), starting(StartStep::Starting, Some(deaf)));
     assert!(!server.has("listened") && server.named().is_none(), "it does not listen yet");
     server.runtime.all_listen_but(&[]);
     steps(&mut running, 1);
@@ -215,9 +226,6 @@ fn one_that_cannot_be_started_is_not_and_one_that_runs_already_is_left_as_it_is(
     let server = Server::new("service-runs-barred");
     let barred = json!([told(DB, &json!({ "cannot_start": "its password no longer opens" }))]);
     let (agent, mut running) = server.agent();
-    tell(&agent, &barred);
-    steps(&mut running, 3);
-    assert_eq!((said(&agent), server.made(), server.has("")), (None, 0, false));
     tell(&agent, &json!([told(DB, &json!({}))]));
     steps(&mut running, 3);
     let port = server.named().unwrap();
@@ -225,10 +233,13 @@ fn one_that_cannot_be_started_is_not_and_one_that_runs_already_is_left_as_it_is(
     let (agent, mut running) = server.agent();
     tell(&agent, &barred);
     steps(&mut running, 3);
-    assert_eq!((said(&agent), server.made(), server.named()), (None, 1, Some(port)));
+    assert_eq!(said(&agent), Some(ServiceState::Running { port }));
+    assert_eq!((server.made(), server.named()), (1, Some(port)));
     server.runtime.stop(DB).unwrap();
     steps(&mut running, 3);
-    assert_eq!((said(&agent), server.made(), server.named()), (None, 1, None));
+    let Some(ServiceState::Stopped { why }) = said(&agent) else { panic!("{:?}", said(&agent)) };
+    assert!(why.as_str().starts_with("its password no longer opens"), "{why}");
+    assert_eq!((server.made(), server.named()), (1, None));
     assert!(server.has("data"), "its data is kept");
 }
 

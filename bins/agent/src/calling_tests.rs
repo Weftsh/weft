@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use weft_adapter_fakes::{ManualClock, MemoryRuntime};
@@ -20,8 +21,8 @@ fn worker(revision: &str) -> WantedProcess {
     }
 }
 
-/// Apps on a runtime whose apps call each other, as runc's do, waiting `within` for the router.
-fn apps(data: &TempDir, within: Duration) -> (Apps, Arc<MemoryRuntime>) {
+/// Apps on a runtime whose apps call each other, as runc's do, with a router that never listens.
+fn apps(data: &TempDir) -> (Apps, Arc<MemoryRuntime>) {
     let runtime = Arc::new(MemoryRuntime::default());
     runtime.take_calls();
     let mut apps = Apps::new(
@@ -30,23 +31,8 @@ fn apps(data: &TempDir, within: Duration) -> (Apps, Arc<MemoryRuntime>) {
         Duration::from_secs(2),
         Box::new(ManualClock::at(0)),
     );
-    apps.callers.wait_for_the_router(within);
+    apps.callers.with_router(Duration::from_millis(100), || {});
     (apps, runtime)
-}
-
-/// The router, as the agent sees it: once the agent lists a port, it says it listens on every port listed.
-fn router(data: &TempDir) -> std::thread::JoinHandle<()> {
-    let data = data.path().to_path_buf();
-    std::thread::spawn(move || {
-        loop {
-            let listed = std::fs::read(data.join(CALLERS_FILE)).unwrap_or_default();
-            if serde_json::from_slice::<CallerPorts>(&listed).is_ok_and(|asked| !asked.ports.is_empty()) {
-                std::fs::write(data.join(CALLERS_HELD_FILE), listed).unwrap();
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-    })
 }
 
 fn listed(data: &TempDir) -> Vec<(String, u16)> {
@@ -67,10 +53,17 @@ fn calling(names: &[&str]) -> RoutingTable {
 #[test]
 fn an_app_calls_its_teams_others_through_its_revisions_port_once_the_router_listens() {
     let data = TempDir::new("agent-calling");
-    let (apps, runtime) = apps(&data, Duration::from_secs(5));
-    let router = router(&data);
+    let (mut apps, runtime) = apps(&data);
+    let (path, started, looks) = (data.path().to_path_buf(), Arc::clone(&runtime), AtomicUsize::new(0));
+    apps.callers.with_router(Duration::MAX, move || {
+        // Not by the agent's first look: it waits for the router.
+        if looks.fetch_add(1, Ordering::Relaxed) == 2 {
+            assert!(started.spec("prj_1.rev_1.worker").is_none(), "started before the router listens");
+            std::fs::copy(path.join(CALLERS_FILE), path.join(CALLERS_HELD_FILE)).unwrap();
+        }
+    });
     apps.start(&worker("rev_1")).unwrap();
-    router.join().unwrap();
+    assert!(data.path().join(CALLERS_HELD_FILE).is_file(), "started before the router listens");
     let calls = runtime.spec("prj_1.rev_1.worker").and_then(|spec| spec.calls).unwrap();
     assert_eq!(listed(&data), [("rev_1".to_owned(), calls.port)]);
     assert_eq!(calls.hosts, data.path().join(weft_adapter_runc::CALLS_HOSTS));
@@ -81,7 +74,7 @@ fn an_app_calls_its_teams_others_through_its_revisions_port_once_the_router_list
 #[test]
 fn an_app_starts_without_calls_when_the_router_does_not_listen_and_says_why() {
     let data = TempDir::new("agent-calling-alone");
-    let (apps, runtime) = apps(&data, Duration::from_millis(100));
+    let (apps, runtime) = apps(&data);
     apps.start(&worker("rev_1")).unwrap();
     assert_eq!(runtime.spec("prj_1.rev_1.worker").unwrap().calls, None);
     let notes = apps.notes.lock().unwrap().clone();
@@ -111,7 +104,7 @@ fn a_runtime_whose_apps_cannot_call_each_other_is_given_no_calls() {
 #[test]
 fn names_the_teams_projects_and_gives_each_starting_revision_its_port_at_once() {
     let data = TempDir::new("agent-calling-names");
-    let (apps, _) = apps(&data, Duration::from_millis(100));
+    let (apps, _) = apps(&data);
     let problems = apps.follow_calls(
         &calling(&["api", "web"]),
         &BTreeSet::new(),
@@ -133,7 +126,7 @@ fn names_the_teams_projects_and_gives_each_starting_revision_its_port_at_once() 
 #[test]
 fn takes_a_port_back_once_its_revision_neither_runs_nor_is_routed_here() {
     let data = TempDir::new("agent-calling-back");
-    let (apps, runtime) = apps(&data, Duration::from_millis(100));
+    let (apps, runtime) = apps(&data);
     apps.follow_calls(&calling(&[]), &BTreeSet::new(), ["rev_1", "rev_2"].into_iter());
     let running = ProcessSpec {
         id: "prj_1.rev_1.worker".to_owned(),

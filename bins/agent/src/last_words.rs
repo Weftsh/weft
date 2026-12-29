@@ -111,7 +111,7 @@ impl Outputs {
 }
 
 /// Cuts `text` to its end, `most` bytes at most, from the start of a line; how many bytes went.
-fn keep_end(text: &mut String, most: usize) -> usize {
+pub(crate) fn keep_end(text: &mut String, most: usize) -> usize {
     if text.len() <= most {
         return 0;
     }

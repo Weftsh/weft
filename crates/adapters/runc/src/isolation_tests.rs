@@ -38,11 +38,49 @@ fn never_sends_a_call_to_a_proxy() {
 fn says_what_pasta_forwards() {
     let none = Forwards::default();
     assert_eq!((none.inward(), none.outward()), ("none".to_owned(), "none".to_owned()));
-    let both = Forwards { inward: Some((21000, 80)), outward: vec![3128, 8080], caller: None };
+    let both = Forwards { inward: Some((21000, 80)), outward: vec![3128, 8080], ..Forwards::default() };
     assert_eq!((both.inward(), both.outward()), ("127.0.0.1/21000:80".to_owned(), "3128,8080".to_owned()));
     let calling = Forwards { caller: Some(21901), ..both };
     assert_eq!(calling.outward(), "3128,8080,80:21901", "its own port 80 is its caller port on the server's");
     assert_eq!(Forwards { caller: Some(21901), ..Forwards::default() }.outward(), "80:21901");
+    let linked = Forwards { services: vec![to(5432, 21902), to(6379, 21903)], ..calling };
+    assert_eq!(linked.outward(), "3128,8080,80:21901,5432:21902,6379:21903");
+}
+
+fn to(inside: u16, on_server: u16) -> ServicePort {
+    ServicePort { inside, on_server }
+}
+
+/// pasta ends where a port is named twice, and the app would not start.
+#[test]
+fn gives_no_port_twice_and_says_which_service_the_app_starts_without() {
+    use weft_domain::ImageConfig;
+    use weft_ports::{ImageProcess, ProcessCalls};
+    let app = crate::runtime::tests::spec("prj_1.rev_1.web", "", Path::new("/b"));
+    assert_eq!(services(&app, &[]), (Vec::new(), Vec::new()), "linked to nothing, nothing to say");
+    let linked = vec![to(5432, 21902), to(5432, 21903), to(80, 21904), to(3128, 21905), to(6379, 21906)];
+    let calls = ProcessCalls { port: 21901, hosts: PathBuf::from("/h"), services: linked };
+    let app = weft_ports::ProcessSpec { calls: Some(calls), ..app };
+    let without = |inside: u16, on_server: u16, why: &str| {
+        format!(
+            "weft: started without a way to its service on port {inside} (port {on_server} on the server): {why}\n"
+        )
+    };
+    let (given, said) = services(&app, &[3128]);
+    assert_eq!(given, [to(5432, 21902), to(6379, 21906)]);
+    assert_eq!(
+        said,
+        [
+            without(5432, 21903, "another of its services has that port"),
+            without(80, 21904, "that port leads elsewhere already"),
+            without(3128, 21905, "that port leads elsewhere already"),
+        ]
+    );
+    let config = ImageConfig { exposed_ports: vec![5432], ..ImageConfig::default() };
+    let image = ImageProcess { rootfs: PathBuf::from("/b/rootfs"), config, port: 20001 };
+    let (given, said) = services(&weft_ports::ProcessSpec { image: Some(image), ..app }, &[]);
+    assert_eq!(given, [to(3128, 21905), to(6379, 21906)], "both on 5432 give way to the image's own");
+    assert_eq!(said[..2], [21902, 21903].map(|port| without(5432, port, "it listens on that port itself")));
 }
 
 #[test]
@@ -61,9 +99,13 @@ fn forwards_an_apps_calls_unless_its_image_listens_where_they_go() {
         port: 20001,
     };
     let on_3000 = weft_ports::ProcessSpec { image: Some(image(3000)), ..calling.clone() };
-    assert_eq!(caller(&on_3000), Some(21901));
+    assert_eq!((caller(&on_3000), calls_out(&on_3000)), (Some(21901), true));
     let on_80 = weft_ports::ProcessSpec { image: Some(image(80)), ..calling };
     assert_eq!(caller(&on_80), None, "nginx on 80 keeps it: pasta cannot listen there too");
+    assert!(!calls_out(&on_80), "with no service either, every name would reach nginx itself");
+    let mut linked = on_80;
+    linked.calls.as_mut().unwrap().services = vec![to(5432, 21902)];
+    assert!(calls_out(&linked), "it finds its service by name");
 }
 
 #[test]

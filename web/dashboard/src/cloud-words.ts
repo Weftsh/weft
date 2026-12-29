@@ -2,12 +2,6 @@
 
 import { TOKEN_NEEDS, type Cloud, type CloudServerMade } from "@weft/sdk";
 
-export const PROVIDERS = [
-  { value: "hetzner", label: "Hetzner" },
-  { value: "digitalocean", label: "DigitalOcean" },
-  { value: "vultr", label: "Vultr" },
-] as const;
-
 /** A region each provider makes Weft's servers in, named as it names them, for the form's placeholder. */
 const A_REGION: Record<string, string> = { hetzner: "fsn1", digitalocean: "fra1", vultr: "ewr" };
 
@@ -25,11 +19,6 @@ export const SCALING = [
   { value: "dry-run", label: "Dry run" },
   { value: "off", label: "Off" },
 ] as const;
-
-/** The provider's own name for itself: `Hetzner`, `DigitalOcean`. */
-export function providerName(provider: string): string {
-  return PROVIDERS.find((p) => p.value === provider)?.label ?? provider;
-}
 
 /** A price in a currency's smallest unit, as the CLI writes it: `$24.00`, `€4.51`, `£5.00`, `6.99 CHF`. */
 export function money(cents: number, currency: string): string {

@@ -166,3 +166,35 @@ fn reads_what_a_process_is_held_to_as_the_service_says_it() {
     let runtime = ServiceRuntime::on(socket, Duration::from_secs(10));
     assert_eq!(runtime.held_to("prj_a.rev_1.web"), Some(held));
 }
+
+#[test]
+fn waits_for_a_command_in_a_service_to_its_own_limit_and_for_nothing_else_as_long() {
+    let dir = TempDir::new("runtime-client");
+    let socket = dir.path().join("socket");
+    let listener = UnixListener::bind(&socket).unwrap();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let stream = stream.unwrap();
+            let asked: Request = service_wire::receive(BufReader::new(&stream)).unwrap();
+            std::thread::sleep(Duration::from_millis(600));
+            let answer = match asked {
+                Request::RunIn { id, words, limit_ms: 30_000 }
+                    if id == "svc_1" && words == ["pg_dump", "-Fc"] =>
+                {
+                    Answer::Ran { code: Some(3), timed_out: false, output_tail: "no such role".to_owned() }
+                }
+                _ => Answer::Done,
+            };
+            drop(service_wire::send(&mut &stream, &answer));
+        }
+    });
+    let mut runtime = ServiceRuntime::on(socket, Duration::ZERO);
+    runtime.wait = Duration::from_millis(100);
+    let words = ["pg_dump", "-Fc"].map(str::to_owned);
+    let ended = runtime.run_in("svc_1", &words, Duration::from_secs(30)).unwrap();
+    assert_eq!(
+        (ended.succeeded, ended.exit_code, ended.output_tail.as_str()),
+        (false, Some(3), "no such role")
+    );
+    assert!(runtime.stop("svc_1").unwrap_err().to_string().contains("did not answer"));
+}

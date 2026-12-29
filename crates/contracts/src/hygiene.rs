@@ -51,7 +51,8 @@ impl From<DiskUseView> for DiskUse {
     }
 }
 
-/// Whether SSH guessing is blocked on a server: an address that keeps failing to sign in is shut out of SSH for a while.
+/// Whether Weft's guard blocks SSH guessing on a server: an address that keeps failing to sign in is shut out of SSH for
+/// a while. Another guard, such as fail2ban, is not looked for: `on: false` does not say that nothing blocks it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct SshGuardView {
     pub on: bool,
@@ -93,7 +94,7 @@ pub struct HygienePayload {
     /// `true` when SSH password authentication is enabled.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ssh_password_auth: Option<bool>,
-    /// Whether SSH guessing is blocked; left out by a server that has not said so in the five minutes before.
+    /// Whether Weft's guard blocks SSH guessing; left out by a server that has not said so in the five minutes before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ssh_guard: Option<SshGuardView>,
     /// Whether a firewall is configured on the server (Weft's own table, or ufw enabled), read from its files: the
@@ -139,7 +140,7 @@ pub struct HygieneView {
     pub unattended_upgrades: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ssh_password_auth: Option<bool>,
-    /// Whether SSH guessing is blocked; left out by a server that has not said so in the five minutes before.
+    /// Whether Weft's guard blocks SSH guessing; left out by a server that has not said so in the five minutes before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ssh_guard: Option<SshGuardView>,
     /// Whether a firewall is configured on the server (Weft's own table, or ufw enabled), read from its files: the

@@ -132,6 +132,7 @@ impl Agent {
         let spread = crate::apps::is_spread(table.as_ref(), project, revision);
         let environment = if *production { EnvTarget::Production } else { EnvTarget::Preview };
         let limits = AppLimits::with_memory(environment, *memory_mb);
+        self.apps.built_as(key, *production);
         self.apps.launch((project, revision), &spec, replicas, limits, spread, Some(log))?;
         // Stopped since it looked: what was started ends with the next pass over the apps, as no table routes it.
         self.refuse_if_stopped(project, revision)?;

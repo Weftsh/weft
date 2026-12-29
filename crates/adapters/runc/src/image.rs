@@ -43,9 +43,10 @@ pub(crate) fn config(launch: &Launch<'_>, image: &ImageProcess) -> Value {
     let cwd = Path::new(image.config.working_dir());
     // Not the server's system folders, `/etc` files or runtimes: the image has its own.
     let mut mounts = config::own_mounts(&common, None);
-    // Its calls to its team's other apps name them in a file of the agent's (decision 0167), over the image's own;
-    // not where its own port 80 is the image's, where they would reach the app itself.
-    if crate::isolation::caller(launch.spec).is_some() {
+    // Its calls to its team's other apps and its services name them in a file of the agent's (decisions 0167, 2051),
+    // over the image's own; not where its own port 80 is the image's and it has no service, where every name would
+    // reach the app itself.
+    if crate::isolation::calls_out(launch.spec) {
         mounts.extend(crate::names::hosts(&common));
     }
     if let Some(sys) = mounts.iter_mut().find(|m| m.get("destination") == Some(&json!("/sys"))) {

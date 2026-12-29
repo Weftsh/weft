@@ -5,9 +5,11 @@
 use std::collections::BTreeSet;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use weft_contracts::RoutedService;
 use weft_ports::ProcessStatus;
 
 use super::Apps;
+use super::caller_ports::service_ports::App;
 
 /// The ports in the hands of a turn under way.
 #[derive(Debug, Default)]
@@ -64,6 +66,12 @@ impl Apps {
         self.callers.give(revision, &self.taken_beside(&held))
     }
 
+    /// Gives `app` the port it reaches each of `linked` on, where it has none: no app is given one meanwhile.
+    pub(super) fn give_service_ports(&self, app: App<'_>, linked: &[&RoutedService]) -> Result<(), String> {
+        let held = self.claims.held();
+        self.callers.give_services(app, linked, &self.taken_beside(&held))
+    }
+
     /// The port service `id` has on this server, given now if it has none. It gets another only when a program listens on
     /// its own while it does not run; where the runtime cannot say, it may. One that ended is stopped first
     /// (`Runtime::stop`): what joined its network to the server's may hold its port until then.
@@ -77,8 +85,8 @@ impl Apps {
         self.services.give(id, &self.taken_beside(&held), lost)
     }
 
-    /// Every port an app listens on or is about to, a frozen app will wake on, a revision's calls reach the router on, a
-    /// service has, or the router still sends an app's visitors to.
+    /// Every port an app listens on or is about to, a frozen app will wake on, a revision's calls or
+    /// its services reach the router on, a service has, or the router still sends an app's visitors to.
     #[cfg(test)]
     pub(super) fn ports_in_use(&self) -> BTreeSet<u16> {
         self.taken_beside(&self.claims.held())

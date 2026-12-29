@@ -146,7 +146,9 @@ pub use logs::{
     NewLogLine,
 };
 pub use mailer::{Mailer, MailerError};
-pub use marketplace::{MarketplaceStore, MarketplaceStoreError, NewLink, Relinked, ScheduledBackups};
+pub use marketplace::{
+    GoneServices, MarketplaceStore, MarketplaceStoreError, NewLink, Relinked, ScheduledBackups,
+};
 pub use metrics::{
     KEPT_METRIC_MINUTES, MINUTE_MS, MetricRow, MetricStore, MetricStoreError, kept_metric_minutes,
 };

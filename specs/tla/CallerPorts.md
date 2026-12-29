@@ -33,4 +33,9 @@ apps and two ports (14,066 states), with the same answer.
 
 The port an app reaches one of its services on (decision 2051) is listed, held and said in the same files, so all this
 holds of it with "app" read as one revision and one service. `callers_tests.rs` in `bins/router/src` holds the router
-to it: `a_port_listed_anew_for_another_service_or_revision_is_from_then_on_that_ones_alone`.
+to it: `a_port_listed_anew_for_another_service_or_revision_is_from_then_on_that_ones_alone`. The agent
+(`bins/agent/src/service_ports.rs`) is held to it by
+`a_port_is_given_only_once_the_router_listens_on_it_for_exactly_that_revision_and_service`, which is `eager`, and
+`an_unlinked_apps_port_is_taken_back_once_nothing_of_its_revision_runs_or_starts`, which is `early`. A port that another
+program took first is given up for another only while nothing of the revision runs, for the same reason:
+`a_port_something_else_has_is_given_up_for_another_only_while_nothing_of_the_revision_runs`.

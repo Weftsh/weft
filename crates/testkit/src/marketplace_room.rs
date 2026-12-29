@@ -17,13 +17,19 @@ const fn at(ms: u64) -> Timestamp {
 }
 
 /// `team`'s server `id` calls, with `memory_mb`, and says whether it runs services.
-async fn calls(servers: &impl ServerStore, id: &str, team: &TeamId, memory_mb: Option<u64>, runs: bool) {
+pub(crate) async fn calls(
+    servers: &impl ServerStore,
+    id: &str,
+    team: &TeamId,
+    memory_mb: Option<u64>,
+    runs: bool,
+) {
     let report = AgentReport { runs_services: runs, ..AgentReport::new("0.1.0", memory_mb) };
     assert!(servers.seen(&server(id), team, &report, at(100)).await.unwrap());
 }
 
 /// `ours`'s service `named`, which holds `memory_mb` on `on`.
-fn holding(named: &str, on: &str, memory_mb: u64) -> MarketplaceService {
+pub(crate) fn holding(named: &str, on: &str, memory_mb: u64) -> MarketplaceService {
     MarketplaceService {
         team: ours(),
         server: Some(server(on)),

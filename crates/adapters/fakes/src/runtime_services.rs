@@ -31,6 +31,11 @@ impl MemoryRuntime {
         *lock(&self.services.unable) = Some(why.to_owned());
     }
 
+    /// Makes it one that runs services again, as after an update of the runtime service.
+    pub fn can_run_services(&self) {
+        *lock(&self.services.unable) = None;
+    }
+
     /// Has each command run in a service from now on end as `ends` says of the service's id and the command's words,
     /// which may do what the command would have done, as write a dump.
     pub fn commands_end(&self, ends: impl Fn(&str, &[String]) -> CommandOutcome + Send + Sync + 'static) {

@@ -88,7 +88,7 @@ export const MARKETPLACE = {
       stepsTitle: "How it works on Weft",
     },
     link: "weft marketplace link <name> <project>",
-    processes: "A server that runs apps as plain processes takes no service.",
+    processes: "A server that runs apps as plain processes, or under gVisor, takes no service.",
   },
   /** On Neon's page alone: what to do today in its place, beside what the command for it printed. */
   today: {

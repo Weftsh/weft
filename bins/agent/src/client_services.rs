@@ -3,8 +3,14 @@
 use weft_contracts::{AgentServices, ApiError, ErrorCode, ReportedService, ServicesReport};
 
 use super::Client;
+use crate::services::CanRun;
 
 impl Client {
+    /// Says in every call whether this server can run services, as `can` finds it then.
+    pub(crate) fn runs_services(&mut self, can: CanRun) {
+        self.runs_services = Some(std::sync::Arc::new(can));
+    }
+
     /// The services this server is to run, with their passwords, and those it is to remove.
     pub(crate) fn services(&self) -> Result<AgentServices, ApiError> {
         // Nothing in a server's id needs escaping in a query (`routes`).

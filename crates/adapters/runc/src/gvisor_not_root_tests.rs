@@ -78,7 +78,7 @@ fn start_as_nobody<'a>(
 ) -> Result<Removed<'a>, String> {
     let runtime = fixture.runtime();
     runtime.prepare(process).unwrap();
-    let forwards = Forwards { inward, outward: Vec::new(), caller: None };
+    let forwards = Forwards { inward, ..Forwards::default() };
     let made = connect(&runtime.bundle(&process.id), NOBODY, (true, true), &forwards).unwrap();
     let removed = Removed { runtime, id: &process.id };
     let joined = Joined { joins: Joins::StartedInside, ..made };

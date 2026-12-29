@@ -29,7 +29,6 @@ CONSTANTS Services, Most, Endless, Flaw
 VARIABLES
     asked,      \* what people did with each service: "none", "looked" (a server was found), "kept" or "deleted"
     row,        \* row[s]: the status in the control plane's row, or "none" where there is no row
-    handed,     \* the services an answer to the server ever named
     owed,       \* those the server has to remove, as the control plane remembers
     retired,    \* the server is retired, for good
     answer,     \* the answer on its way to the agent, or Nothing
@@ -46,7 +45,7 @@ VARIABLES
     away,       \* nothing passes between the server and the control plane
     wrong       \* how often something may go wrong yet (`Endless`: any number of times until it is 0)
 
-control == <<asked, row, handed, owed, retired>>
+control == <<asked, row, owed, retired>>
 agent == <<told, starts>>
 disk == <<data, mark, wiped>>
 runtime == <<left, boxes, listening, ending>>
@@ -61,7 +60,7 @@ Steps == {<<"provisioning", "running">>, <<"provisioning", "failed">>, <<"runnin
 
 Init ==
     /\ asked = [s \in Services |-> "none"] /\ row = [s \in Services |-> "none"]
-    /\ handed = {} /\ owed = {} /\ retired = FALSE
+    /\ owed = {} /\ retired = FALSE
     /\ answer = Nothing /\ told = Nothing /\ said = [s \in Services |-> {}]
     /\ data = [s \in Services |-> "none"] /\ mark = [s \in Services |-> "none"]
     /\ starts = {} /\ left = {} /\ boxes = [s \in Services |-> 0] /\ listening = {} /\ ending = {}
@@ -75,7 +74,7 @@ Kept == {s \in Services : row[s] # "none"}
 Looks(s) ==
     /\ asked[s] = "none" /\ ~retired
     /\ asked' = [asked EXCEPT ![s] = "looked"]
-    /\ UNCHANGED <<row, handed, owed, retired, answer, agent, said, disk, runtime, away>>
+    /\ UNCHANGED <<row, owed, retired, answer, agent, said, disk, runtime, away>>
 
 \* The row is written in the step that finds the server active still.
 Places(s) ==
@@ -83,28 +82,26 @@ Places(s) ==
     /\ ~retired \/ Flaw = "looked"
     /\ asked' = [asked EXCEPT ![s] = "kept"]
     /\ row' = [row EXCEPT ![s] = "provisioning"]
-    /\ UNCHANGED <<handed, owed, retired, answer, agent, said, disk, runtime, away>>
+    /\ UNCHANGED <<owed, retired, answer, agent, said, disk, runtime, away>>
 
-\* One that no answer ever named leaves nothing to remember.
+\* Remembered whether or not an answer named it yet: the server may have asked a moment before.
 Deletes(s) ==
     /\ asked[s] = "kept"
     /\ asked' = [asked EXCEPT ![s] = "deleted"]
     /\ row' = [row EXCEPT ![s] = "none"]
-    /\ owed' = IF s \in handed /\ Flaw # "forgets" THEN owed \cup {s} ELSE owed
-    /\ UNCHANGED <<handed, retired, answer, agent, said, disk, runtime, away>>
+    /\ owed' = IF Flaw # "forgets" THEN owed \cup {s} ELSE owed
+    /\ UNCHANGED <<retired, answer, agent, said, disk, runtime, away>>
 
 \* Refused while a service is on it. It may never answer again, so what it had to remove is forgotten.
 Retires ==
     /\ ~retired /\ Kept = {}
     /\ retired' = TRUE /\ owed' = {}
-    /\ UNCHANGED <<asked, row, handed, answer, agent, said, disk, runtime, away>>
+    /\ UNCHANGED <<asked, row, answer, agent, said, disk, runtime, away>>
 
-\* That it was handed out is written in the step that reads it.
 Answers(run, gone) ==
     /\ ~away /\ ~retired /\ ~answer.is
     /\ answer' = [run |-> run, gone |-> gone, is |-> TRUE]
     /\ answer' # told
-    /\ handed' = handed \cup run
     /\ UNCHANGED <<asked, row, owed, retired, agent, said, disk, runtime, away>>
 
 Hears(s, word) ==
@@ -114,7 +111,7 @@ Hears(s, word) ==
        ELSE /\ <<row[s], word>> \in Steps \/ (Flaw = "writes" /\ row[s] = "none")
             /\ row' = [row EXCEPT ![s] = word]
             /\ UNCHANGED owed
-    /\ UNCHANGED <<asked, handed, retired, answer, agent, said, disk, runtime, away>>
+    /\ UNCHANGED <<asked, retired, answer, agent, said, disk, runtime, away>>
 
 -----------------------------------------------------------------------------
 \* The agent. Told nothing, it leaves everything as it is.
@@ -266,7 +263,7 @@ Spec ==
 TypeOK ==
     /\ asked \in [Services -> {"none", "looked", "kept", "deleted"}]
     /\ row \in [Services -> {"none", "provisioning", "running", "stopped", "failed"}]
-    /\ handed \subseteq Services /\ owed \subseteq Services /\ starts \subseteq Services /\ left \subseteq Services
+    /\ owed \subseteq Services /\ starts \subseteq Services /\ left \subseteq Services
     /\ listening \subseteq Services /\ ending \subseteq Services /\ wiped \subseteq Services
     /\ retired \in BOOLEAN /\ away \in BOOLEAN /\ wrong \in 0..Most
     /\ \A told_or_answer \in {told, answer} :
