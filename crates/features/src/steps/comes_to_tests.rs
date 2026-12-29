@@ -9,7 +9,7 @@ use weft_adapter_fakes::MemoryStore;
 use weft_domain::ObjectKey;
 use weft_ports::ObjectStore;
 
-use super::comes_to;
+use super::{all_come, comes_to, missing};
 use crate::steps::https::ANSWERED_WITHIN;
 
 #[tokio::test(start_paused = true)]
@@ -49,4 +49,19 @@ async fn fails_with_what_the_bucket_lists_instead() {
         kept.as_ref().is_ok_and(|keys| keys.iter().any(|key| key.as_str().ends_with(".tar.gz")))
     };
     comes_to(Duration::from_millis(50), "images/shop/", look, holds).await;
+}
+
+/// Something that is there at every other look has come once, and is not what came last for ever.
+#[tokio::test(start_paused = true)]
+async fn what_comes_and_goes_does_not_keep_a_wait_for_the_rest_going() {
+    let looks = Cell::new(0);
+    let look = async || {
+        looks.set(looks.get() + 1);
+        let still = if looks.get() % 2 == 0 { vec!["never"] } else { vec!["never", "now and then"] };
+        missing(still.into_iter().map(|name| (name.to_owned(), format!("{name} came not"))).collect())
+    };
+    let started = Instant::now();
+    let said = all_come(ANSWERED_WITHIN, look).await.unwrap_err();
+    assert!(said.starts_with("never came not"), "{said}");
+    assert_eq!(started.elapsed().as_secs(), ANSWERED_WITHIN.as_secs());
 }

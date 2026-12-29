@@ -3,6 +3,7 @@
 //! ...), every router on the same port as on servers, so the one an app leaves forwards to the one it moved to for
 //! real. What each server's agent fetched is written down, and which servers run shop's processes is sampled.
 
+use std::collections::BTreeSet;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -10,10 +11,12 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use weft_adapter_fakes::{ManualClock, TestCa};
+use weft_control_plane::{AppState, InMemory};
 use weft_domain::{RepoRef, RepoToken, TeamId};
 use weft_ports::{AppStateStore, Clock, Fetched, ServerStore, Source, SourceError};
 
 use super::builds::{Kit, repository, start};
+use super::comes_to::{EachComes, all_come, missing};
 use super::held::{Running, running};
 use super::places::Places;
 use super::under_way::{UnderWay, waiting};
@@ -265,21 +268,27 @@ fn runs_one(run: &Path, prefix: &str) -> bool {
 pub(crate) async fn everyone_calls_in(world: &Weft) {
     let Some(pool) = &world.pool else { return };
     let state = world.control_plane.as_ref().expect("the control plane is not running");
+    call_in(state, &calling(&pool.servers)).await.unwrap_or_else(|why| panic!("{why}"));
+}
+
+/// The servers that call in: each but one a scenario cut off.
+fn calling(servers: &[Server]) -> Vec<&str> {
+    servers.iter().filter(|server| server.running.is_some()).map(|server| server.id.as_str()).collect()
+}
+
+/// Waits until each of `servers` has called in from now on.
+async fn call_in(state: &AppState<InMemory>, servers: &[&str]) -> Result<(), String> {
     let now = state.clock.now();
-    let deadline = Instant::now() + WITHIN;
-    for server in pool.servers.iter().filter(|server| server.running.is_some()) {
-        loop {
-            // Each look anew: a claim that was counted before the time passed, and began to listen after it was made
-            // known, would hear of it no more and be held for twenty seconds of the machine's own time.
-            state.changes.announce(None).await;
-            let records = state.servers.list(&TeamId::first()).await.unwrap();
-            if records.iter().any(|r| r.id.as_str() == server.id && r.last_seen >= now) {
-                break;
-            }
-            assert!(Instant::now() < deadline, "{} did not call in again", server.id);
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    }
+    let look = async || {
+        // Each look anew: a claim that was counted before the time passed, and began to listen after it was made
+        // known, would hear of it no more and be held for twenty seconds of the machine's own time.
+        state.changes.announce(None).await;
+        let records = state.servers.list(&TeamId::first()).await.unwrap();
+        let called = |id: &str| records.iter().any(|r| r.id.as_str() == id && r.last_seen >= now);
+        let quiet = servers.iter().filter(|id| !called(id));
+        missing(quiet.map(|id| ((*id).to_owned(), format!("{id} did not call in again"))).collect())
+    };
+    all_come(WITHIN, look).await
 }
 
 /// `by` passes for the pool's servers and the control plane alike, and a minute more for as long as one has not said again
@@ -289,27 +298,49 @@ pub(super) async fn time_passes(world: &Weft, by: Duration) {
     let state = world.control_plane.as_ref().expect("the control plane is not running");
     let clock = world.clock.as_ref().expect("the control plane is not running");
     let servers = &pool(world).servers;
-    let deadline = Instant::now() + WITHIN;
-    let mut passes = by;
-    loop {
+    let every: Vec<&str> = servers.iter().map(|server| server.id.as_str()).collect();
+    let passes = |by| {
         // The servers' first: a claim ends by the control plane's, and its agent then has something to say.
-        servers.iter().for_each(|server| server.clock.advance(passes));
-        clock.advance(passes);
-        let now = clock.now();
-        everyone_calls_in(world).await;
-        let mut quiet = None;
-        // ast-grep-ignore: test-wait-counted-in-looks -- the deadline above ends it: these looks are one round.
+        servers.iter().for_each(|server| server.clock.advance(by));
+        clock.advance(by);
+    };
+    say_again(state, (&calling(servers), &every), by, passes).await.unwrap_or_else(|why| panic!("{why}"));
+}
+
+/// Has `by` pass, then a minute at a time, until each of `calling` has called in and each of `every` has said what it
+/// serves since the time last passed.
+async fn say_again(
+    state: &AppState<InMemory>,
+    (calling, every): (&[&str], &[&str]),
+    by: Duration,
+    passes: impl Fn(Duration),
+) -> Result<(), String> {
+    let mut each = EachComes::within(WITHIN);
+    let mut by = by;
+    loop {
+        passes(by);
+        let now = state.clock.now();
+        each.apart(call_in(state, calling)).await?;
+        // ast-grep-ignore: test-wait-counted-in-looks -- `each` ends it: these looks are one round.
         for _ in 0..25 {
+            let over = each.is_over();
             let words = state.app_states.read(&TeamId::first(), now).await.unwrap();
-            let said = |server: &&Server| words.iter().any(|word| word.server.as_str() == server.id);
-            quiet = servers.iter().find(|server| !said(server));
-            if quiet.is_none() {
-                return;
+            let said = |id: &str| words.iter().any(|word| word.server.as_str() == id);
+            let quiet =
+                every.iter().filter(|id| !said(id)).map(|id| (*id).to_owned()).collect::<BTreeSet<_>>();
+            if quiet.is_empty() {
+                return Ok(());
+            }
+            each.sees(&quiet);
+            if over && each.is_over() {
+                return Err(format!("{quiet:?} did not say again what it serves"));
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-        let quiet = quiet.map(|server| &server.id);
-        assert!(Instant::now() < deadline, "{quiet:?} did not say again what it serves");
-        passes = Duration::from_secs(60);
+        by = Duration::from_secs(60);
     }
 }
+
+#[cfg(test)]
+#[path = "pool_tests.rs"]
+mod tests;

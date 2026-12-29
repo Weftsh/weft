@@ -3,6 +3,7 @@
 //! the team's others on the one port they share, so a spread's router sends on for real what it cannot serve yet. The
 //! team has no bucket, so a spread's server builds the production again from its commit.
 
+use std::collections::BTreeSet;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -16,6 +17,7 @@ use weft_domain::{
 use weft_ports::{AppStateStore, Clock as _, ProjectStore, ServerStore, Settings, SpreadStore};
 
 use super::builds::{answer_from, ask};
+use super::comes_to::{Look, all_come, missing};
 use super::moves::{ANSWER, SHOP, deploy_shop};
 use super::places::channel_at;
 use super::pool::{WITHIN, join_at, pool, runs_a_process_of, server};
@@ -98,21 +100,29 @@ async fn spreads_unstarted(world: &mut Weft, to: String) {
     server(world, &to).reach.store(false, Ordering::SeqCst);
     spread_to(world, &to).await;
     let home = home(world).await;
-    let deadline = Instant::now() + WITHIN;
-    loop {
-        let named = route(world, &to).await.is_some_and(|r| {
-            r.spread_from.as_deref() == Some(home.as_str())
+    let table = async |id: &str| route(world, id).await;
+    tables_name_each_other(&home, &to, table).await.unwrap_or_else(|why| panic!("{why}"));
+    assert!(!runs_a_process_of(world, &to, shop(world).await.as_str()), "{to} started shop");
+}
+
+/// Waits until `table` gives a route for shop at `to` that names `home` running it, and one at `home` that names `to`.
+async fn tables_name_each_other(
+    home: &str,
+    to: &str,
+    table: impl AsyncFn(&str) -> Option<HostRoute>,
+) -> Result<(), String> {
+    let look = async || {
+        let named = table(to).await.is_some_and(|r| {
+            r.spread_from.as_deref() == Some(home)
                 && r.servers.iter().any(|s| s.id == home && s.runs(&r.revision))
         });
         // The home believes a visitor the spread sends on only once its own table names the spread (decision 0178).
-        let believed = route(world, &home).await.is_some_and(|r| r.servers.iter().any(|s| s.id == to));
-        if named && believed {
-            break;
-        }
-        assert!(Instant::now() < deadline, "{to}'s and {home}'s tables never named each other for shop");
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    assert!(!runs_a_process_of(world, &to, shop(world).await.as_str()), "{to} started shop");
+        let believed = table(home).await.is_some_and(|r| r.servers.iter().any(|s| s.id == to));
+        let tables = [(named, to, home), (believed, home, to)].into_iter().filter(|(names, ..)| !names);
+        let said = |id, other| format!("{id}'s table never named {other} for shop");
+        missing(tables.map(|(_, id, other)| (id.to_owned(), said(id, other))).collect())
+    };
+    all_come(WITHIN, look).await
 }
 
 /// `id`'s router asks its test authority for the certificates its table needs, and its agent has said that it has `host`'s
@@ -207,26 +217,15 @@ async fn home(world: &Weft) -> String {
 
 /// Whether shop's production is placed on `home` and spread to `spreads` alone, each serving or leaving, and each of
 /// those servers runs a process of it and answers for it.
-async fn served(world: &Weft, home: &str, spreads: &[&str]) -> Result<(), String> {
+async fn served(world: &Weft, home: &str, spreads: &[&str]) -> Look {
     let state = world.control_plane.as_ref().expect("the control plane is not running");
     let shop = state.projects().get(&TeamId::first(), "shop").await.unwrap();
     let (project, public) = (shop.id, !shop.access.private);
     let placed = self::home(world).await;
-    if placed != home {
-        return Err(format!("shop's production is placed on {placed}"));
-    }
     let all = state.servers.spreads_of(std::slice::from_ref(&project)).await.unwrap();
     let running: Vec<(String, SpreadPhase)> =
         all.iter().filter(|s| s.phase.runs()).map(|s| (s.server.to_string(), s.phase)).collect();
-    let serving = |id: &&str| {
-        running
-            .iter()
-            .any(|(on, phase)| on == id && matches!(phase, SpreadPhase::Serving | SpreadPhase::Leaving))
-    };
-    if running.len() != spreads.len() || !spreads.iter().all(serving) {
-        return Err(format!("shop's production runs as spreads on {running:?}"));
-    }
-    for id in std::iter::once(home).chain(spreads.iter().copied()) {
+    let answers = async |id: &str| {
         if !runs_a_process_of(world, id, project.as_str()) {
             return Err(format!("{id} runs no process of shop's"));
         }
@@ -236,24 +235,55 @@ async fn served(world: &Weft, home: &str, spreads: &[&str]) -> Result<(), String
         if public && answer != (200, ANSWER.to_owned()) {
             return Err(format!("{id}'s router answered {answer:?}"));
         }
-    }
+        Ok(())
+    };
     let others = pool(world).servers.iter().map(|s| s.id.as_str()).filter(|id| *id != home);
     let strays: Vec<&str> =
         others.filter(|id| !spreads.contains(id) && runs_a_process_of(world, id, project.as_str())).collect();
-    if !strays.is_empty() {
-        return Err(format!("{strays:?} still run a process of shop's"));
+    served_as((home, spreads), (&placed, &running), &strays, answers).await
+}
+
+/// `served` by what was seen: where production is `placed`, the spreads that run it, and the `strays` that still have a
+/// process of it. A server is asked for its answer only once those before it are right.
+async fn served_as(
+    (home, spreads): (&str, &[&str]),
+    (placed, running): (&str, &[(String, SpreadPhase)]),
+    strays: &[&str],
+    answers: impl AsyncFn(&str) -> Result<(), String>,
+) -> Look {
+    let by_all = || std::iter::once(home).chain(spreads.iter().copied());
+    let mut still = BTreeSet::from(["the home".to_owned(), "no other spread".to_owned()]);
+    still.extend(spreads.iter().map(|id| format!("{id} serves")));
+    still.extend(by_all().map(|id| format!("{id} answers")));
+    still.extend(strays.iter().map(|id| format!("{id} stops")));
+    if placed != home {
+        return Err((still, format!("shop's production is placed on {placed}")));
     }
-    Ok(())
+    still.remove("the home");
+    for (on, phase) in running {
+        if matches!(phase, SpreadPhase::Serving | SpreadPhase::Leaving) {
+            still.remove(&format!("{on} serves"));
+        }
+    }
+    if running.iter().all(|(on, _)| spreads.contains(&on.as_str())) {
+        still.remove("no other spread");
+    }
+    if still.contains("no other spread") || spreads.iter().any(|id| still.contains(&format!("{id} serves"))) {
+        return Err((still, format!("shop's production runs as spreads on {running:?}")));
+    }
+    for id in by_all() {
+        if let Err(why) = answers(id).await {
+            return Err((still, why));
+        }
+        still.remove(&format!("{id} answers"));
+    }
+    if strays.is_empty() { Ok(()) } else { Err((still, format!("{strays:?} still run a process of shop's"))) }
 }
 
 async fn eventually_served(world: &Weft, home: &str, spreads: &[&str]) {
-    let deadline = Instant::now() + WITHIN;
-    while let Err(why) = served(world, home, spreads).await {
-        if Instant::now() > deadline {
-            let activity = weft_activity(world).await;
-            panic!("{why}; the activity log says:\n{activity}");
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
+    if let Err(why) = all_come(WITHIN, async || served(world, home, spreads).await).await {
+        let activity = weft_activity(world).await;
+        panic!("{why}; the activity log says:\n{activity}");
     }
 }
 
@@ -364,3 +394,7 @@ async fn takes_its_moves_a_step(world: &mut Weft) {
     }
     state.changes.announce(Some(&TeamId::first())).await;
 }
+
+#[cfg(test)]
+#[path = "spreads_tests.rs"]
+mod tests;
