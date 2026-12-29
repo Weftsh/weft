@@ -1,7 +1,7 @@
 Feature: An app that goes over its memory says so
   An app may use so much of its server's memory and no more: past it, the kernel stops the app, which can say nothing
-  itself. Its log says it was stopped, for which limit, and that it is started again; a deploy that goes over it before
-  it listens fails with the same reason.
+  itself. Its log says it was stopped, for which limit, that it is started again and how to give it more; a deploy that
+  goes over it before it listens fails with the same reason.
 
   Background:
     Given the control plane is running
@@ -14,8 +14,31 @@ Feature: An app that goes over its memory says so
     And the server took its next job
     When shop's app takes more memory than it may
     And the server takes its next turn
-    Then `weft logs shop` shows "shop's web process went over its 512 MB of memory and was stopped. It is started again." from "memory"
+    Then `weft logs shop` shows "shop's web process went over its 512 MB of memory and was stopped. It is started again. To give it more: `weft projects update shop --memory-production <MB>`, or Settings on the dashboard, and then deploy." from "memory"
     And the router on that server answers "shop.weft.test/" with "hello at /"
+
+  Scenario: After a rollback, the newer build at its branch's address is given more as production is
+    Given the repository acme/shop is an app that answers "hello"
+    And a server is connected
+    And I ran `weft projects update shop --memory-production 256 --memory-previews 128`
+    And I ran `weft deploy shop`
+    And the server took its next job
+    And I ran `weft deploy shop`
+    And the server took its next job
+    When I run `weft rollback shop`
+    And the server takes its next turn
+    And shop's app takes more memory than it may
+    And the server takes its next turn
+    Then `weft logs shop` shows "shop's web process went over its 256 MB of memory and was stopped. It is started again. To give it more: `weft projects update shop --memory-production <MB>`, or Settings on the dashboard, and then deploy." from "memory"
+    And `weft logs shop` does not show "--memory-previews"
+    When I run `weft projects update shop --memory-production 512`
+    And I run `weft deploy shop`
+    And the server takes its next job
+    And the server takes its next turn
+    And shop's app takes more memory than it may
+    And the server takes its next turn
+    Then `weft logs shop` shows "shop's web process went over its 512 MB of memory and was stopped." from "memory"
+    And `weft logs shop` does not show "--memory-previews"
 
   Scenario: An app that ends for any other reason says nothing of memory
     Given the repository acme/shop is an app that answers "hello"

@@ -109,4 +109,22 @@ await step("an app told never to freeze stays up", async () => {
   includes((await visit(nap, "/still")).text, "/still");
   write("up a minute and a quarter later");
 }, { timeout: 120_000 });
+await step("an app that goes over its memory is started again, and its log says how to give it more", async () => {
+  // Asked for more, it takes 16 MB forty times a second until it is stopped.
+  await repo("hungry", { "server.js": `const kept = [];
+require("node:http").createServer((q, r) => {
+  if (q.url === "/more") setInterval(() => kept.push(Buffer.alloc(16 << 20, 1)), 25);
+  r.end("fed " + q.url);
+}).listen(process.env.PORT);`, "package.json": { name: "hungry", scripts: { start: "node server.js" } } });
+  await weft("projects create hungry --repo acme/hungry", { code: 0 });
+  await weft("projects update hungry --memory-production 256", { code: 0 });
+  await deploy("hungry");
+  const hungry = await address("hungry");
+  await serves(hungry, "/", (a) => a.status === 200);
+  equal((await visit(hungry, "/more")).status, 200, "what the visitor it takes memory for is answered");
+  const said = "hungry's web process went over its 256 MB of memory and was stopped. It is started again. To give it more: "
+    + "`weft projects update hungry --memory-production <MB>`, or Settings on the dashboard, and then deploy.";
+  await until("its log to say so", async () => (await weft("logs hungry --lines 200", { code: 0 })).out.includes(said), { timeout: 60_000, every: 2000 });
+  await serves(hungry, "/again", (a) => a.status === 200 && a.text === "fed /again");
+}, { timeout: 280_000 });
 done();

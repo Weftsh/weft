@@ -64,6 +64,7 @@ impl StoppedProject {
             freeze_after_seconds: _,
             spread_from: _,
             memory_mb: _,
+            runs_as_production: _,
             // Read only while DNS gives no answer for a name just published, and a stopped app's are older.
             published: _,
         } = route;

@@ -66,6 +66,7 @@ mod tests {
             published: Vec::new(),
             // The most an app may have (decision 0257).
             memory_mb: std::num::NonZeroU64::new(65_536),
+            runs_as_production: true,
         };
         // A project is routed or stopped, never both. It is counted as both here, which is more than one can take.
         let stopped = StoppedProject {
