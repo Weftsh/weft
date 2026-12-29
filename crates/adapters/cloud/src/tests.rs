@@ -28,6 +28,9 @@ mod sizes_tests;
 #[path = "tests_redirect.rs"]
 mod redirect;
 
+#[path = "tests_closing.rs"]
+mod closing;
+
 #[path = "tests_servers.rs"]
 mod servers;
 use servers::{digitalocean, droplet, hetzner, instance, server, vultr};

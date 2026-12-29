@@ -91,6 +91,9 @@ impl Api {
             .timeout_global(Some(CALL_LIMIT))
             // Its own host alone: a redirect is never followed (decision 0111).
             .max_redirects(0)
+            // Each call on a connection of its own. One kept for the next may be closed by the provider just as that
+            // call is written on it, and nobody knows then whether a server was made or removed (#2234).
+            .max_idle_connections(0)
             .user_agent("weft-autoscaler")
             .build()
             .into();
