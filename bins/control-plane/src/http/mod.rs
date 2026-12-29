@@ -105,6 +105,7 @@ mod sign_in;
 mod smoke;
 mod ssh_keys;
 mod standing_in;
+mod stopped_deploys;
 mod storage;
 mod team;
 mod tokens;
