@@ -396,6 +396,8 @@ While it is stopped:
 - A push builds nothing, and the activity log says why. Previews are not built either.
 - `weft deploy shop` builds the production branch, and starts the app with that build as it goes live. So a fix goes out
   without the broken version running first. Stop the app once more, and that deploy does not start it.
+  An agent token that reaches production, a CI job's too, may ask for this deploy and so start the app: if it is to stay
+  down, revoke that token (`weft tokens revoke <id>`).
 - `weft rollback shop` moves production to the deployment before, and leaves the app stopped.
 - A changed variable is kept. Start the app, then deploy to take it.
 
