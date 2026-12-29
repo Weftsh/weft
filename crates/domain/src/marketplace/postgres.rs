@@ -1,5 +1,8 @@
 //! What a server needs to run Postgres, back it up and restore it. An app that is linked signs in as `weft`, which owns
 //! the database `neondb` and is no superuser: a superuser runs programs in the container (`COPY ... FROM PROGRAM`).
+//!
+//! `weft` may change settings of its own role and of its database, and leave a transaction open. The dump and the restore
+//! set or end whatever of that would stop them (decision 2050). `weft-adapter-postgres` runs both on a real Postgres.
 
 use super::template::{
     Dumps, EnvExport, HealthCheck, ImageFile, Pattern, Restore, RuntimeSpec, Variable, VariableValue,
@@ -31,9 +34,13 @@ pub(super) const RUNTIME: RuntimeSpec = RuntimeSpec {
     ],
     limits: AppLimits { memory_mb: 512, cpu_millis: 1000, pids: 256 },
     dumps: Some(Dumps {
+        // As a role that `weft` cannot change and that no policy hides rows from. The app may change the database's settings, so
+        // the two that stop a dump are set here.
         write: &[
+            Pattern("env"),
+            Pattern("PGOPTIONS=-c local_preload_libraries= -c role=none"),
             Pattern("pg_dump"),
-            Pattern("--username=weft"),
+            Pattern("--username=weft_dump"),
             Pattern("--format=custom"),
             Pattern("--file={path}"),
             Pattern("neondb"),
@@ -61,12 +68,15 @@ fi
 exec docker-entrypoint.sh postgres "$@"
 "#;
 
-/// Read by the image's entrypoint while Postgres answers on the container's own socket alone.
+/// Read by the image's entrypoint while Postgres answers on the container's own socket alone. `weft_dump` has no password,
+/// so that socket is its only way in, and `weft` is no member of it.
 const FIRST_START: &str = r#"# Makes the role and the database a linked app uses. Written by Weft.
 set -e
 psql --username=postgres --dbname=postgres --no-psqlrc --quiet --set=ON_ERROR_STOP=1 <<'SQL'
 \getenv password POSTGRES_PASSWORD
 CREATE ROLE weft LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION PASSWORD :'password';
+CREATE ROLE weft_dump LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION BYPASSRLS
+    IN ROLE weft, pg_read_all_data;
 CREATE DATABASE neondb OWNER weft;
 ALTER ROLE postgres PASSWORD NULL;
 SQL
@@ -74,9 +84,13 @@ touch "$PGDATA/weft-first-start-done"
 "#;
 
 /// The dump goes into a database of its own, as `weft`, and that takes the old one's name once it is whole: both renames in
-/// one transaction. Nobody may connect to the old one meanwhile, as a rename waits for the last to leave. The app may
-/// have dropped its database, which its owner can, so nothing here needs the old one to be there. `tidy` also puts right
-/// what a restore that was killed left.
+/// one transaction. Nobody may connect to the old one meanwhile, as a rename waits for the last to leave, and the app's
+/// sessions end before that is said, as one with a change to the database open holds it up. The app may have dropped its
+/// database, which its owner can, so nothing here needs the old one to be there, or made it a template, which cannot be
+/// dropped. `tidy` also puts right what a restore that was killed left.
+///
+/// Policies are on again when a materialized view is filled, last of all: it gets the rows its owner sees
+/// (`--enable-row-security`), where the restore would fail. Tables are filled before that, whole.
 const RESTORE: &str = r#"# Puts the dump at $1 in the place of the database. Written by Weft.
 set -e
 as_postgres() {
@@ -85,7 +99,9 @@ as_postgres() {
 tidy() {
     as_postgres <<'SQL'
 SET client_min_messages = warning;
-SELECT 'ALTER DATABASE neondb ALLOW_CONNECTIONS true' FROM pg_database WHERE datname = 'neondb' \gexec
+SELECT 'ALTER DATABASE neondb ALLOW_CONNECTIONS true' FROM pg_database WHERE datname = 'neondb' AND NOT datallowconn \gexec
+SELECT format('ALTER DATABASE %I IS_TEMPLATE false', datname)
+    FROM pg_database WHERE datname IN ('neondb_new', 'neondb_old') \gexec
 DROP DATABASE IF EXISTS neondb_new WITH (FORCE);
 DROP DATABASE IF EXISTS neondb_old WITH (FORCE);
 SQL
@@ -93,8 +109,11 @@ SQL
 tidy
 trap tidy EXIT
 echo 'CREATE DATABASE neondb_new OWNER weft TEMPLATE template0;' | as_postgres
-pg_restore --username=weft --dbname=neondb_new --no-owner --exit-on-error --single-transaction "$1"
+PGOPTIONS='-c local_preload_libraries= -c default_transaction_read_only=off' \
+    pg_restore --username=weft --dbname=neondb_new --no-owner --exit-on-error --single-transaction \
+    --enable-row-security "$1"
 as_postgres <<'SQL'
+SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = 'weft';
 SELECT 'ALTER DATABASE neondb ALLOW_CONNECTIONS false' FROM pg_database WHERE datname = 'neondb' \gexec
 SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname IN ('neondb', 'neondb_new');
 BEGIN;

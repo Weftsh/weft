@@ -6,6 +6,8 @@ use super::*;
 mod idempotency_races;
 #[path = "tests_marketplace.rs"]
 mod marketplace_races;
+#[path = "tests_marketplace_service.rs"]
+mod marketplace_service;
 
 /// One fresh database as the services, the variables their links write and the projects those are to.
 async fn linked() -> ((PgStores, PgStores, PgStores), ()) {

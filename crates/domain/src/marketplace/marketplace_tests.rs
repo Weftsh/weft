@@ -207,16 +207,21 @@ fn postgres_is_never_served_when_its_first_start_did_not_finish() {
 }
 
 #[test]
-fn postgres_is_dumped_and_restored_as_its_owner_beside_what_is_there() {
+fn postgres_is_dumped_whole_and_restored_as_its_owner_beside_what_is_there() {
     let runtime = neon().runtime.as_ref().unwrap();
     let dumps = runtime.dumps.as_ref().unwrap();
-    let dump = ["pg_dump", "--username=weft", "--format=custom", "--file=/d/1", "neondb"];
+    let settings = "PGOPTIONS=-c local_preload_libraries= -c role=none";
+    let dump =
+        ["env", settings, "pg_dump", "--username=weft_dump", "--format=custom", "--file=/d/1", "neondb"];
     assert_eq!(filled(dumps.write, "/d/1").unwrap(), dump);
     let Restore::Run(restore) = dumps.restore else { panic!("in the running service") };
     assert_eq!(filled(restore, "/d/1").unwrap(), ["sh", "/etc/weft/restore.sh", "/d/1"]);
     let script = file(runtime, "/etc/weft/restore.sh");
-    let read = "pg_restore --username=weft --dbname=neondb_new --no-owner --exit-on-error --single-transaction \"$1\"";
+    let read =
+        "pg_restore --username=weft --dbname=neondb_new --no-owner --exit-on-error --single-transaction";
     let whole = script.find(read).expect(read);
     let swapped = script.find("RENAME TO neondb;").unwrap();
     assert!(script.contains("\nset -e\n") && whole < swapped, "the old one stays until the new one is whole");
+    let no_template = script.find("IS_TEMPLATE false").unwrap();
+    assert!(no_template < script.find("DROP DATABASE").unwrap(), "a template cannot be dropped");
 }

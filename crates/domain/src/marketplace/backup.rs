@@ -48,7 +48,7 @@ impl BackupCapability {
 }
 
 /// What a finished backup left in the bucket. Whoever may write to that bucket may change it, and a restore runs what it
-/// holds as the database's own superuser: a server restores only what still has this digest.
+/// holds as the database's owner, the role linked apps sign in as: a server restores only what still has this digest.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Dump {
     pub bytes: u64,
