@@ -83,6 +83,17 @@ pub(crate) fn kept(path: &Path) -> Option<Kept> {
     Some(Kept { owner: found.uid(), group: found.gid(), mode: found.mode() })
 }
 
+/// When the text, the owner or the mode of the file at `path` was last changed, or of the link there; `None` where there
+/// is none to ask. Nobody can set this time back, as they can when it was written.
+pub(crate) fn changed(path: &Path) -> Option<Timestamp> {
+    let at = |found: std::fs::Metadata| {
+        let millis = found.ctime().checked_mul(1000)?.checked_add(found.ctime_nsec() / 1_000_000)?;
+        u64::try_from(millis).ok().map(Timestamp::from_millis)
+    };
+    let of = |found: std::io::Result<std::fs::Metadata>| found.ok().and_then(at);
+    of(std::fs::symlink_metadata(path)).max(of(std::fs::metadata(path)))
+}
+
 /// When the file at `path` was last written; `None` where there is none to ask.
 pub(crate) fn written(path: &Path) -> Option<Timestamp> {
     let at = std::fs::metadata(path).ok()?.modified().ok()?;

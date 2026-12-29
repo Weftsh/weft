@@ -2,7 +2,7 @@
 //! 2034). It refuses when that could lock them out, and takes its setting away again wherever sshd does not follow it.
 //! Nothing but root on the server runs it: no operation of the API's reaches it.
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -190,8 +190,8 @@ impl SshKeysOnly {
         })
     }
 
-    /// An administrator who signed in within seven days by a key that still lets them in and is not Weft's; or why there
-    /// is none.
+    /// An administrator who signed in within seven days by a key that still lets them in and is not Weft's, and after the
+    /// last change to what sshd goes by; or why there is none.
     fn proof(&self, sshd: &SshdSettings, now: Timestamp) -> Result<String, String> {
         if !sshd.keys {
             return Err(
@@ -203,18 +203,27 @@ impl SshKeysOnly {
             .map_err(|why| format!("The journal, which holds who signed in, cannot be read: {why}."))?;
         // On a server with no such group, root alone administers it.
         let sudo = self.run("getent", &["group", "sudo"]).unwrap_or_default();
-        let signed_in: BTreeSet<_> = journal.lines().filter_map(|line| signed_in(line, now)).collect();
-        let lets_in = |(user, key): &(String, String)| {
-            let passwd = self.run("getent", &["passwd", user]).unwrap_or_default();
-            let account = Account::of_an_administrator(user, &passwd, &sudo)
-                .filter(|account| account.name != "root" || sshd.root_by_key);
-            account.is_some_and(|account| lets_in(&self.keys_of(&account, sshd), key, &ssh_fingerprint))
-        };
-        signed_in.into_iter().find(lets_in).map(|(user, _)| user).ok_or_else(|| {
-            "In the last seven days, nobody who administers this server signed in to it with a key that still lets \
-             them in."
-                .to_owned()
-        })
+        let mut last = BTreeMap::new();
+        for (who, at) in journal.lines().filter_map(|line| signed_in(line, now)) {
+            let known = last.entry(who).or_insert(at);
+            *known = at.max(*known);
+        }
+        let mut why = "In the last seven days, nobody who administers this server signed in to it with a key that still \
+                       lets them in."
+            .to_owned();
+        for ((user, key), at) in last {
+            let passwd = self.run("getent", &["passwd", &user]).unwrap_or_default();
+            let account = Account::of_an_administrator(&user, &passwd, &sudo)
+                .filter(|account| account.name != "root" || sshd.root_by_key)
+                .filter(|account| lets_in(&self.keys_of(account, sshd), &key, &ssh_fingerprint));
+            let Some(account) = account else { continue };
+            let Some(file) = self.changed_since(at, &account, sshd) else { return Ok(user) };
+            why = format!(
+                "{user} signed in with a key, but {file} was changed after that: sign in with it once more, to show that \
+                 it still works."
+            );
+        }
+        Err(why)
     }
 
     fn at(&self, file: &str) -> PathBuf {
@@ -352,9 +361,9 @@ fn refusal(why: &str, sshd: &SshdSettings) -> String {
     )
 }
 
-/// The user and key of a line of `journalctl --output=json` that says somebody signed in by one. Fields that are not
-/// text (journalctl writes bytes as numbers, and what is too long as null) say nothing.
-fn signed_in(line: &str, now: Timestamp) -> Option<(String, String)> {
+/// The user and key of a line of `journalctl --output=json` that says somebody signed in by one, and
+/// when. Fields that are not text (journalctl writes bytes as numbers, and what is too long as null) say nothing.
+fn signed_in(line: &str, now: Timestamp) -> Option<((String, String), Timestamp)> {
     let line: serde_json::Value = serde_json::from_str(line).ok()?;
     let field = |name: &str| line.get(name)?.as_str();
     let micros: u64 = field("__REALTIME_TIMESTAMP")?.parse().ok()?;
@@ -364,7 +373,7 @@ fn signed_in(line: &str, now: Timestamp) -> Option<(String, String)> {
         at: Timestamp::from_millis(micros / 1000),
         message: field("MESSAGE")?,
     };
-    logged.signed_in_by_key(now).map(|(user, key)| (user.to_owned(), key.to_owned()))
+    logged.signed_in_by_key(now).map(|(user, key)| ((user.to_owned(), key.to_owned()), logged.at))
 }
 
 #[cfg(test)]

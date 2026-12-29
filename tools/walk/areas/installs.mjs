@@ -230,7 +230,8 @@ let enters;
 await step("a real sshd there takes walker's password and Weft's key, and starts again when it is told to", async () => {
   released();
   // A real sshd. There is no systemd there: what the command asks of the journal and of systemctl is answered from
-  // sshd's own log and with its signal, by stand-ins that go as the next step ends.
+  // sshd's own log and with its signal, by stand-ins that go as the next step ends. Each line of the log begins with when
+  // it was said, which sshd itself does not write there: the command asks whether anything changed since.
   // On GitHub's runners sshd called the owner or mode of walker's authorized_keys bad under a umask of 022 too, and why is
   // not known. So the mode is set by itself, which holds over a folder's default ACL as well, and a refusal shows both.
   const made = await there.sh(`set -e
@@ -246,15 +247,17 @@ chown walker /home/walker/.ssh/authorized_keys
 chmod 600 /home/walker/.ssh/authorized_keys && chmod go-w /home/walker
 cat > /usr/local/sbin/journalctl <<'END'
 #!/bin/sh
-now=$(date +%s)
-sed 's/["\\\\]//g; s/\\r$//' /var/log/walk-sshd.log | while read -r line; do
-  printf '{"_COMM":"sshd","_UID":"0","__REALTIME_TIMESTAMP":"%s000000","MESSAGE":"%s"}\\n' "$now" "$line"
+sed 's/["\\\\]//g; s/\\r$//' /var/log/walk-sshd.log | while read -r at line; do
+  printf '{"_COMM":"sshd","_UID":"0","__REALTIME_TIMESTAMP":"%s","MESSAGE":"%s"}\\n' "$at" "$line"
 done
 END
 printf '#!/bin/sh\\n[ "$1" = try-reload-or-restart ] && kill -HUP "$(cat /run/walk-sshd.pid)" && sleep 1\\n' > /usr/local/sbin/systemctl
 printf '#!/bin/sh\\necho walked-in-here\\n' > /tmp/keys/say
 chmod 755 /usr/local/sbin/journalctl /usr/local/sbin/systemctl /tmp/keys/say
-$(command -v sshd) -p 2222 -E /var/log/walk-sshd.log`, { shown: "an sshd that takes passwords, and walker, who may use sudo, with two keys: the owner's and Weft's", timeout: 100_000 });
+rm -f /run/walk-sshd.pid
+setsid sh -c '"$0" -D -e -p 2222 2>&1 | while read -r line; do echo "$(date +%s%6N) $line"; done >> /var/log/walk-sshd.log' "$(command -v sshd)" < /dev/null > /dev/null 2>&1 &
+for i in $(seq 100); do [ -s /run/walk-sshd.pid ] && exit 0; sleep 0.1; done
+tail -n 4 /var/log/walk-sshd.log; exit 1`, { shown: "an sshd that takes passwords, and walker, who may use sudo, with two keys: the owner's and Weft's", timeout: 100_000 });
   equal(made.code, 0, `the sshd (${made.all.trim().slice(-300)})`);
   const how = "-p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=10";
   const by = {
@@ -292,6 +295,16 @@ await step("root turns SSH passwords off there once a key of the owner's has sig
   equal((await command("on")).code, 1, "its code while the owner's key is commented out");
   check(await password(), "a password signs in after that refusal");
   await line("s/^# //");
+  const changed = await command("on");
+  equal(changed.code, 1, "its code before the owner's key signed in again");
+  includes(changed.all, "authorized_keys was changed after that", "why it refuses");
+  check(await owner(), "the owner's key signs in again");
+  const folder = (mode) => there.sh(`chmod ${mode} /home/walker/.ssh`);
+  await folder(600);
+  equal((await command("on")).code, 1, "its code while walker cannot enter their .ssh");
+  check(!(await owner()), "sshd finds no key there");
+  check(await password(), "a password signs in all the same");
+  await folder(700);
   const on = await command("on");
   equal(on.code, 0, `its code once the owner's key signed in (${on.all.trim().slice(0, 300)})`);
   includes(on.out, "Keep this connection open, and try a second one now", "what it says");

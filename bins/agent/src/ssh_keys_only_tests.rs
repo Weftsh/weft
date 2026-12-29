@@ -6,7 +6,6 @@ use weft_testkit::ssh_server::{OWNERS_KEY, OWNERS_PRINT, SshServer, WEFTS_KEY, W
 
 use super::*;
 
-const NOW: Timestamp = Timestamp::from_millis(1_800_000_000_000);
 const HOUR: Duration = Duration::from_secs(3600);
 const KEYS: &str = "home/deploy/.ssh/authorized_keys";
 
@@ -14,12 +13,12 @@ const KEYS: &str = "home/deploy/.ssh/authorized_keys";
 fn proven() -> SshServer {
     let server = SshServer::connected();
     server.write(KEYS, &format!("{OWNERS_KEY} me@laptop\n{WEFTS_KEY}\n"));
-    server.signed_in("deploy", OWNERS_PRINT, NOW, HOUR);
+    server.signed_in("deploy", OWNERS_PRINT, HOUR);
     server
 }
 
 fn asked(server: &SshServer, word: &str) -> Answer {
-    SshKeysOnly::under(server.root(), &server.programs()).answer(&[word], true, NOW)
+    SshKeysOnly::under(server.root(), &server.programs()).answer(&[word], true, server.now())
 }
 
 fn setting(server: &SshServer) -> Option<String> {
@@ -93,7 +92,7 @@ fn a_file_that_others_may_change_counts_where_sshd_reads_it_all_the_same() {
 fn wefts_own_key_is_no_proof() {
     let server = SshServer::connected();
     server.write(KEYS, &format!("{OWNERS_KEY} me@laptop\n{WEFTS_KEY}\n"));
-    server.signed_in("deploy", WEFTS_PRINT, NOW, HOUR);
+    server.signed_in("deploy", WEFTS_PRINT, HOUR);
     assert!(refused(&server).contains("Weft's own key"));
 }
 
@@ -108,25 +107,25 @@ fn a_sign_in_that_proves_nothing_is_no_proof() {
         refused(&server)
     };
     with(&|_| {});
-    with(&|server| server.signed_in("guest", OWNERS_PRINT, NOW, HOUR));
-    with(&|server| server.signed_in("deploy", OWNERS_PRINT, NOW, HOUR * 24 * 7 + HOUR));
+    with(&|server| server.signed_in("guest", OWNERS_PRINT, HOUR));
+    with(&|server| server.signed_in("deploy", OWNERS_PRINT, HOUR * 24 * 7 + HOUR));
     // Another user of the server's writes the line, in sshd's name.
-    with(&|server| server.logged("sshd", "1001", "deploy", OWNERS_PRINT, NOW));
-    with(&|server| server.logged("logger", "0", "deploy", OWNERS_PRINT, NOW));
+    with(&|server| server.logged("sshd", "1001", "deploy", OWNERS_PRINT, server.now()));
+    with(&|server| server.logged("logger", "0", "deploy", OWNERS_PRINT, server.now()));
     with(&|server| {
-        server.signed_in("deploy", OWNERS_PRINT, NOW, HOUR);
+        server.signed_in("deploy", OWNERS_PRINT, HOUR);
         server.write(KEYS, "");
     });
     // The key signed in, and its owner put it out of use since: sshd passes over both of these lines.
     for before in ["# ", "no-such-option "] {
         with(&|server| {
-            server.signed_in("deploy", OWNERS_PRINT, NOW, HOUR);
+            server.signed_in("deploy", OWNERS_PRINT, HOUR);
             server.write(KEYS, &format!("{before}{OWNERS_KEY} me@laptop\n"));
         });
     }
     // sshd goes by the first of the user's two files that names the key.
     with(&|server| {
-        server.signed_in("deploy", OWNERS_PRINT, NOW, HOUR);
+        server.signed_in("deploy", OWNERS_PRINT, HOUR);
         server.write(KEYS, &format!("command=\"uptime\" {OWNERS_KEY} me@laptop"));
         server.write(&format!("{KEYS}2"), &format!("{OWNERS_KEY} me@laptop\n"));
     });
@@ -134,7 +133,7 @@ fn a_sign_in_that_proves_nothing_is_no_proof() {
     for open in [KEYS, "home/deploy/.ssh", "home/deploy"] {
         for others in [0o775, 0o757] {
             with(&|server| {
-                server.signed_in("deploy", OWNERS_PRINT, NOW, HOUR);
+                server.signed_in("deploy", OWNERS_PRINT, HOUR);
                 server.set_mode(open, others);
             });
         }
@@ -142,15 +141,71 @@ fn a_sign_in_that_proves_nothing_is_no_proof() {
     let journal = with(&|server| std::fs::remove_file(server.at("journal")).unwrap());
     assert!(journal.contains("The journal, which holds who signed in, cannot be read"), "{journal}");
     let root = with(&|server| {
-        server.signed_in("root", OWNERS_PRINT, NOW, HOUR);
+        server.signed_in("root", OWNERS_PRINT, HOUR);
         server.write("etc/ssh/sshd_config", "PermitRootLogin no\n");
     });
     assert!(root.contains("root (whom sshd lets in by no key now)"), "{root}");
     let keys = with(&|server| {
-        server.signed_in("deploy", OWNERS_PRINT, NOW, HOUR);
+        server.signed_in("deploy", OWNERS_PRINT, HOUR);
         server.write("etc/ssh/sshd_config", "PubkeyAuthentication no\n");
     });
     assert!(keys.contains("PubkeyAuthentication"), "{keys}");
+}
+
+/// sshd reads it as the user, and root, who runs this, can read what they cannot. A real sshd on the same:
+/// `crates/adapters/runc/src/authorized_keys_tests.rs`.
+#[test]
+fn a_key_in_a_file_its_own_user_cannot_read_is_no_proof() {
+    let server = proven();
+    server.shut(KEYS);
+    refused(&server);
+    let id = std::fs::metadata(server.root()).unwrap().uid();
+    let read = format!("setpriv --reuid={id} --regid=1000 --init-groups cat {}", server.at(KEYS).display());
+    assert!(server.read("calls").unwrap().contains(&read));
+}
+
+/// A sign-in proves what sshd met then. Whatever was done since to what it goes by, a new sign-in has to prove it.
+#[test]
+fn a_sign_in_from_before_a_change_of_what_sshd_goes_by_is_no_proof() {
+    const LINKED: &str = "home/deploy/.ssh/authorized_keys2";
+    let files = [
+        KEYS,
+        LINKED,
+        "etc/passwd",
+        "etc/shadow",
+        "etc/group",
+        "etc/ssh/sshd_config",
+        "etc/ssh/sshd_config.d/50-own.conf",
+    ];
+    let link = |server: &SshServer| std::os::unix::fs::symlink("others", server.at(LINKED)).unwrap();
+    let signed_in = || {
+        let server = SshServer::connected();
+        server.write(KEYS, &format!("{OWNERS_KEY} me@laptop\n"));
+        server.write("home/deploy/.ssh/others", "");
+        link(&server);
+        server.write("etc/shadow", "deploy:!:20000::::::\n");
+        server.write("etc/ssh/sshd_config.d/50-own.conf", "AllowUsers deploy\n");
+        let at = files.iter().map(|file| server.changed(file)).max().unwrap();
+        server.logged("sshd", "0", "deploy", OWNERS_PRINT, at);
+        (server, at)
+    };
+    assert_eq!(asked(&signed_in().0, "on").code, 0);
+    for file in files {
+        let (server, at) = signed_in();
+        while server.changed(file) <= at {
+            if file == LINKED {
+                std::fs::remove_file(server.at(file)).unwrap();
+                link(&server);
+            } else {
+                server.set_mode(file, 0o644);
+            }
+        }
+        let said = refused(&server);
+        assert!(
+            said.contains(&format!("deploy signed in with a key, but /{file} was changed after that")),
+            "{said}"
+        );
+    }
 }
 
 #[test]
@@ -160,7 +215,7 @@ fn reads_past_lines_of_the_journal_that_hold_no_text() {
     let odd = "cut in the mid\n{\"_COMM\":\"sshd\",\"_UID\":\"0\",\"__REALTIME_TIMESTAMP\":\"1\",\"MESSAGE\":[255,1]}\n\
                {\"_COMM\":\"sshd\",\"_UID\":\"0\",\"__REALTIME_TIMESTAMP\":\"1\",\"MESSAGE\":null}\n";
     server.write("journal", odd);
-    server.logged("sshd-session", "0", "root", OWNERS_PRINT, NOW);
+    server.logged("sshd-session", "0", "root", OWNERS_PRINT, server.now());
     assert_eq!(asked(&server, "on").code, 0);
 }
 
@@ -286,11 +341,11 @@ fn answers_root_alone_and_only_the_words_it_knows() {
     let server = proven();
     let on = SshKeysOnly::under(server.root(), &server.programs());
     for word in ["on", "off", "status"] {
-        let answer = on.answer(&[word], false, NOW);
+        let answer = on.answer(&[word], false, server.now());
         assert_eq!((answer.said.as_str(), answer.code), ("run this as root, or with sudo", 1));
     }
     for words in [&[][..], &["On"], &["--help"], &["on", "off"]] {
-        assert_eq!(on.answer(words, true, NOW), Answer { said: USAGE.to_owned(), code: 2 });
+        assert_eq!(on.answer(words, true, server.now()), Answer { said: USAGE.to_owned(), code: 2 });
     }
     assert_eq!(server.read("calls"), None, "nothing was asked");
 }

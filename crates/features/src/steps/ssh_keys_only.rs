@@ -5,19 +5,16 @@ use std::time::Duration;
 
 use cucumber::{given, then, when};
 use weft_agent::ssh_keys_only::{Answer, SshKeysOnly};
-use weft_domain::Timestamp;
 use weft_testkit::ssh_server::{OWNERS_KEY, OWNERS_PRINT, SshServer, WEFTS_KEY, WEFTS_PRINT};
 
 use crate::world::{Outcome, Weft};
-
-const NOW: Timestamp = Timestamp::from_millis(1_800_000_000_000);
 
 #[given(expr = "a connected server where only Weft's key has signed in this week")]
 fn only_wefts_key(world: &mut Weft) {
     let server = SshServer::connected();
     // The owner's key is there too, and nobody has used it: nothing says that it works.
     server.write("home/deploy/.ssh/authorized_keys", &format!("{OWNERS_KEY} me@laptop\n{WEFTS_KEY}\n"));
-    server.signed_in("deploy", WEFTS_PRINT, NOW, Duration::from_secs(3600));
+    server.signed_in("deploy", WEFTS_PRINT, Duration::from_secs(3600));
     world.ssh_server = Some(server);
 }
 
@@ -25,7 +22,7 @@ fn only_wefts_key(world: &mut Weft) {
 fn the_owners_key(world: &mut Weft) {
     let server = SshServer::connected();
     server.write("home/deploy/.ssh/authorized_keys", &format!("{OWNERS_KEY} me@laptop\n{WEFTS_KEY}\n"));
-    server.signed_in("deploy", OWNERS_PRINT, NOW, Duration::from_secs(3600));
+    server.signed_in("deploy", OWNERS_PRINT, Duration::from_secs(3600));
     world.ssh_server = Some(server);
 }
 
@@ -33,7 +30,16 @@ fn the_owners_key(world: &mut Weft) {
 fn the_owners_key_put_out_of_use(world: &mut Weft) {
     let server = SshServer::connected();
     server.write("home/deploy/.ssh/authorized_keys", &format!("# {OWNERS_KEY} me@laptop\n{WEFTS_KEY}\n"));
-    server.signed_in("deploy", OWNERS_PRINT, NOW, Duration::from_secs(3600));
+    server.signed_in("deploy", OWNERS_PRINT, Duration::from_secs(3600));
+    world.ssh_server = Some(server);
+}
+
+#[given(expr = "a connected server whose accounts were changed after the owner's key signed in this week")]
+fn accounts_changed_since(world: &mut Weft) {
+    let server = SshServer::connected();
+    server.write("home/deploy/.ssh/authorized_keys", &format!("{OWNERS_KEY} me@laptop\n{WEFTS_KEY}\n"));
+    // Its files are a day old.
+    server.signed_in("deploy", OWNERS_PRINT, Duration::from_secs(2 * 24 * 3600));
     world.ssh_server = Some(server);
 }
 
@@ -48,7 +54,7 @@ fn root_runs(world: &mut Weft, word: String) {
 
 fn answer(world: &Weft, word: &str) -> Answer {
     let server = world.ssh_server.as_ref().expect("no server was connected");
-    SshKeysOnly::under(server.root(), &server.programs()).answer(&[word], true, NOW)
+    SshKeysOnly::under(server.root(), &server.programs()).answer(&[word], true, server.now())
 }
 
 #[then("it is refused, and says to sign in once with a key of one's own")]

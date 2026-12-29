@@ -5,7 +5,7 @@
 
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use weft_domain::Timestamp;
 
@@ -32,16 +32,28 @@ const SSHD: &str = r#"case $1 in
       NF && !/^#/ && !matched { name = tolower($1); if (name != "include" && !seen[name]++) { $1 = name; print } }' ;;
 esac"#;
 
+/// Only root may become another user, so this reads as whoever runs the tests. What `shut` names is refused.
+const SETPRIV: &str = r#"shift 3
+if grep -qxF "$2" "$at/shut" 2>/dev/null; then echo "cat: $2: Permission denied" >&2; exit 1; fi
+exec "$@""#;
+
+const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+
 #[derive(Debug)]
 pub struct SshServer {
     dir: TempDir,
+    now: Timestamp,
 }
 
 impl SshServer {
     /// One that takes passwords, whose user `deploy` may use sudo and `guest` may not. Nobody has signed in.
     #[must_use]
     pub fn connected() -> Self {
-        let server = Self { dir: TempDir::new("ssh-server") };
+        // When a file was changed cannot be set, so the clock is: a sign-in of some hours ago is after all that is written
+        // here, and one of more than a day ago before it.
+        let here = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap() + DAY;
+        let now = Timestamp::from_millis(u64::try_from(here.as_millis()).unwrap());
+        let server = Self { dir: TempDir::new("ssh-server"), now };
         server.write(
             "etc/ssh/sshd_config",
             "Include /etc/ssh/sshd_config.d/*.conf\nPasswordAuthentication yes\n",
@@ -62,7 +74,14 @@ impl SshServer {
         server.program("systemctl", "[ ! -e \"$at/reload-fails\" ] || exit 1");
         server.program("journalctl", "cat \"$at/journal\"");
         server.program("getent", "grep \"^$2:\" \"$at/etc/$1\"");
+        server.program("setpriv", SETPRIV);
         server
+    }
+
+    /// What time it is there: a day after it was made.
+    #[must_use]
+    pub fn now(&self) -> Timestamp {
+        self.now
     }
 
     #[must_use]
@@ -95,6 +114,19 @@ impl SshServer {
         std::fs::set_permissions(self.at(file), std::fs::Permissions::from_mode(mode)).unwrap();
     }
 
+    /// The account whose file this is cannot read it, or not enter a folder it is in. What a real one says to that is in
+    /// `crates/adapters/runc/src/authorized_keys_tests.rs`.
+    pub fn shut(&self, file: &str) {
+        self.write("shut", &format!("{}\n", self.at(file).display()));
+    }
+
+    /// When `file`, or the link of that name, was last changed: its text, its owner or its mode.
+    #[must_use]
+    pub fn changed(&self, file: &str) -> Timestamp {
+        let is = std::fs::symlink_metadata(self.at(file)).unwrap();
+        Timestamp::from_millis(u64::try_from(is.ctime() * 1000 + is.ctime_nsec() / 1_000_000).unwrap())
+    }
+
     /// The text of `file`, or `None` where there is none.
     #[must_use]
     pub fn read(&self, file: &str) -> Option<String> {
@@ -121,9 +153,9 @@ impl SshServer {
         calls.lines().filter(kept).map(ToOwned::to_owned).collect()
     }
 
-    /// `user` signed in by the key with this fingerprint, `ago` before `now`.
-    pub fn signed_in(&self, user: &str, print: &str, now: Timestamp, ago: Duration) {
-        self.logged("sshd", "0", user, print, now.minus(ago));
+    /// `user` signed in by the key with this fingerprint, `ago` before now.
+    pub fn signed_in(&self, user: &str, print: &str, ago: Duration) {
+        self.logged("sshd", "0", user, print, self.now.minus(ago));
     }
 
     /// A line in the journal that says so, by the program `comm` of the user `uid`.

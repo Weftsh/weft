@@ -63,7 +63,8 @@ the session was for and how it went; what Weft hands the server is never written
 To have a server you connected take SSH keys alone, as one Weft made does, run `sudo weft-ssh-keys-only on` on it: it turns
 SSH passwords off and changes nothing else of how you sign in (decision 2034). It refuses while that could lock you out:
 within the last seven days root, or a user in the group `sudo`, has to have signed in with a key that is still in their
-`~/.ssh/authorized_keys`, and Weft's own key does not count. So add yours, sign in with it once, then run it. Connections that
+`~/.ssh/authorized_keys`, and Weft's own key does not count. A sign-in from before the last change to that file, to the
+server's users or to sshd's settings does not count either. So add yours, sign in with it once, then run it. Connections that
 are open stay open: keep yours, and try a second one before you close it. `sudo weft-ssh-keys-only off` takes the setting
 away again, and `sudo weft-ssh-keys-only status` says which it is. While it is on, `weft servers install --password` no
 longer works. The command comes with the server's next release, with nothing to install, and `weft-uninstall` removes it and

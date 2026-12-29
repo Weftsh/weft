@@ -101,6 +101,7 @@ impl<'a> Logged<'a> {
 pub struct Account {
     pub name: String,
     pub id: u32,
+    pub group: u32,
     pub home: String,
 }
 
@@ -121,15 +122,23 @@ impl Account {
         // The database finds a number as a user's id too: what it answered may be somebody else.
         let name = fields.next().filter(|name| *name == user)?;
         let id = fields.nth(1)?.parse().ok()?;
-        let own_group = fields.next()?;
+        let group = fields.next()?.parse().ok()?;
         let home = fields.nth(1)?;
         let shell = fields.next().unwrap_or_default();
-        let mut group = sudo.trim().split(':').skip(2);
+        let mut sudo = sudo.trim().split(':').skip(2);
         let may = name == "root"
-            || group.next() == Some(own_group)
-            || group.next().is_some_and(|members| members.split(',').any(|member| member == name));
+            || sudo.next().and_then(|id| id.parse().ok()) == Some(group)
+            || sudo.next().is_some_and(|members| members.split(',').any(|member| member == name));
         let turned_away = shell.ends_with("/nologin") || shell.ends_with("/false");
-        (may && !turned_away).then(|| Self { name: name.to_owned(), id, home: home.to_owned() })
+        (may && !turned_away).then(|| Self { name: name.to_owned(), id, group, home: home.to_owned() })
+    }
+
+    /// The program and its words by which root reads `file` as the account does, in all its groups: so sshd opens the
+    /// files with its keys, and passes over one that is shut to the account.
+    #[must_use]
+    pub fn reads(&self, file: &str) -> (&'static str, [String; 5]) {
+        let (id, group) = (format!("--reuid={}", self.id), format!("--regid={}", self.group));
+        ("setpriv", [id, group, "--init-groups".to_owned(), "cat".to_owned(), file.to_owned()])
     }
 
     /// Whether nobody but the account and root may change what is `kept` so, as Debian's and Ubuntu's sshd see it: the
