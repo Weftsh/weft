@@ -21,3 +21,8 @@ Invalid user x from 198.51.100.9 port 1 ssh2 from UNKNOWN port 65535
 Failed password for root from UNKNOWN port 65535 ssh2
 Invalid user x from fe80::1%eth0 port 22
 Invalid user x from ::ffff:203.0.113.7 port 22
+error: PAM: Authentication failure for illegal user root from 198.51.100.9 from 203.0.113.7
+Failed keyboard-interactive/pam for invalid user root from 198.51.100.9 from 203.0.113.7 port 37238 ssh2
+error: PAM: Authentication failure for illegal user x from 198.51.100.9 port 1 ssh2 from 203.0.113.7
+error: PAM: Authentication failure for root from UNKNOWN
+error: PAM: Authentication failure for root from ::ffff:203.0.113.7
