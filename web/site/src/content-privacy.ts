@@ -9,12 +9,9 @@ export const PRIVACY_PAGE = {
     "What weft.sh and the hosted Weft keep about you, how long they keep it, who else handles it, and how to get a copy of it or have it deleted.",
 } as const;
 
-/** Where to write to us about it: each place the text names it is a link. */
-export const PRIVACY_EMAIL = "support@weft.sh";
-
-/** One of a list: what it is about, then the rest of its line, as it goes on from there. */
+/** One of a list: what it is about, when it says so first, then the rest of its line, as it goes on from there. */
 interface Item {
-  readonly name: string;
+  readonly name?: string;
   readonly rest: string;
 }
 
@@ -23,6 +20,15 @@ export type Piece =
   | { readonly text: string }
   | { readonly items: readonly Item[] }
   | { readonly periods: readonly { readonly name: string; readonly period: string }[] };
+
+/** A page of words alone, as `pages/[words].astro` sets it. */
+export interface Words {
+  readonly headline: string;
+  readonly updated?: string;
+  readonly lead: readonly string[];
+  readonly short?: { readonly id: string; readonly title: string; readonly lines: readonly string[] };
+  readonly parts: readonly { readonly id: string; readonly title: string; readonly pieces: readonly Piece[] }[];
+}
 
 export const PRIVACY = {
   headline: "Privacy",
@@ -141,5 +147,5 @@ export const PRIVACY = {
         },
       ],
     },
-  ] satisfies readonly { id: string; title: string; pieces: readonly Piece[] }[],
-};
+  ],
+} satisfies Words;
