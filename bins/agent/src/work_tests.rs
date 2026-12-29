@@ -1,6 +1,7 @@
 //! A build job as this server's agent works it.
 
 use weft_adapter_fakes::{FixtureSource, MemoryRuntime, ScriptedRunner};
+use weft_contracts::RouteEnvironment;
 use weft_testkit::TempDir;
 
 use super::*;
@@ -108,5 +109,29 @@ fn a_builds_processes_start_with_the_memory_its_job_says_or_what_every_app_of_it
         assert_eq!(held(), memory_mb, "{marks}");
         assert!(agent.apps.keep_routed(false).is_empty());
         assert_eq!(held(), memory_mb, "{marks}, after a turn with a table that does not name it");
+    }
+}
+
+/// Before any table names it, too: its services are those of the environment its job says.
+#[test]
+fn a_builds_processes_start_as_the_environment_its_job_says() {
+    for (marks, environment) in
+        [("", RouteEnvironment::Preview), (r#", "production": true"#, RouteEnvironment::Production)]
+    {
+        let data = TempDir::new("agent-work-environment");
+        let runtime = std::sync::Arc::new(MemoryRuntime::default());
+        runtime.take_calls();
+        let mut agent = crate::tests::stranded(&data, runtime);
+        agent.source = Box::new(FixtureSource::new("acme/shop", &SHOP));
+        let link = |to: &str| serde_json::json!({"project": "prj_1", "environment": to});
+        let db = serde_json::json!({"id": "svc_db", "name": "db", "port": 5432, "server": "srv_1",
+            "links": [link("production"), link("preview")]});
+        let table = serde_json::json!({"routes": [], "services": {"services": [db]}});
+        std::fs::write(data.path().join("routes.json"), table.to_string()).unwrap();
+        agent.work(&job(marks), &mut Worked::default()).unwrap();
+        let listed = std::fs::read(data.path().join(weft_contracts::CALLERS_FILE)).unwrap();
+        let listed: weft_contracts::CallerPorts = serde_json::from_slice(&listed).unwrap();
+        let given: Vec<_> = listed.services.iter().map(|given| given.environment).collect();
+        assert_eq!(given, [environment], "{marks}");
     }
 }
