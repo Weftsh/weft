@@ -50,3 +50,20 @@ a group as above with no quota (`-1`), and when its log prints the step before, 
 **What fixed it.** Each answer has the minute from the one before it (`answers_go_on` in `crates/features/src/steps/traffic.rs`),
 and the step says how long the request that waits has waited, and at which server. Its words are now "went by without one
 more of them", as only the answers it waits for need have stopped (#1976).
+
+## "before the move: ... AccessDenied": the order was still under way
+
+**What you see.** `moves.feature` fails in CI at "requests ... keep arriving over HTTPS at the edge address" (#1993): the
+server refuses the handshake for the custom domain, as a router does that has no certificate for a name.
+
+**Why.** The authority takes three seconds of the scenario's clock over an order, and the step itself has them pass, one
+at each look. Cucumber polls every scenario from one task, so a busy machine makes a look and the pause after it take
+20 to 50 s, and all looks shared one minute. The order was going on in every one of them.
+
+**How to see it.** The group with a quota, as above, from the line ``I ran `weft domains add` `` on: 1000 of 700000 fails with
+CI's words after four looks, 2000 of 200000 passes in six seconds after as many. A count of the looks tells the two
+apart: a certificate that never comes has hundreds.
+
+**What fixed it.** The limit is for how long nothing goes on, and an order that gets its second goes on (`Waits` in
+`crates/features/src/steps/moves_https.rs`). Only that type has time pass for an order, so no step can do it under a
+limit for all of its looks. When it fails now it says how many orders were under way.

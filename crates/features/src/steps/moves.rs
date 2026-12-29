@@ -60,12 +60,8 @@ async fn served_by(world: &Weft, id: &str) -> Result<(), String> {
 }
 
 async fn eventually_served_by(world: &Weft, id: &str) {
-    let deadline = Instant::now() + WITHIN;
-    while let Err(why) = served_by(world, id).await {
-        assert!(Instant::now() < deadline, "{why}");
-        super::moves_https::an_order_takes_its_time(world);
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+    let look = async || served_by(world, id).await;
+    super::moves_https::comes_right(world, Duration::from_millis(20), look).await;
 }
 
 #[given(regex = r"^(srv_\d+) with (\d+) MB runs shop's production$")]
