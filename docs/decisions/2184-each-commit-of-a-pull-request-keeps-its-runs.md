@@ -13,7 +13,8 @@ still ends the older one's?
 ## Decision
 
 **The group has the head commit in it.** No run ends one of another commit, in whatever order they come. `cargo xtask check`
-refuses a workflow on `pull_request` that can end a run and has one group for two commits (`xtask/src/workflows_triggers.rs`).
+refuses a workflow on `pull_request` that has one group for two commits (`xtask/src/workflows_triggers.rs`), also with
+`cancel-in-progress: false` or without it: a group has one waiting place, and GitHub ends the run that has it when the next comes.
 
 **`older-runs.yml` ends the older commits' runs.** Whenever one of the four is asked for on a pull request, it runs
 `tools/factory/older_runs.py`: which runs of this branch are not over, then which commit is the newest, and then it cancels

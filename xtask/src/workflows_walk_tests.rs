@@ -4,6 +4,7 @@
 use std::path::Path;
 
 use super::jobs::{JobStep, jobs, steps_of};
+use super::order_tests::only_its_two_steps_have_the_token;
 use super::triggers::events;
 use crate::changelog::repo::Repo;
 use crate::scan::strip_hash_comments;
@@ -43,13 +44,12 @@ fn broken(text: &str) -> Vec<&'static str> {
         .iter()
         .map(|step| ["name", "path", "retention-days"].map(|key| with(step, key).unwrap_or_default()))
         .collect();
-    let tokens = steps.iter().filter(|step| step.env.iter().any(|(_, value)| value.contains("github.token")));
     [
         ("events", started_by == ["pull_request", "workflow_dispatch"]),
         ("secrets", !text.contains("secrets")),
         ("permissions", said.contains(may) && text.matches("permissions:").count() == 1),
         ("cache", !text.contains("actions/cache@") && !text.contains("actions/cache/save@")),
-        ("token", tokens.count() == 2 && text.matches("github.token").count() == 2),
+        ("token", only_its_two_steps_have_the_token(text)),
         ("name", jobs(text).iter().map(|job| job.name.as_str()).eq(JOBS) && !text.contains("\n    name:")),
         ("log", walks.len() == 1 && walks.iter().all(|step| with(step, "log") == Some("false"))),
         (

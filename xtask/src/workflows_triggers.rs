@@ -8,9 +8,9 @@ use super::{ends_yaml_block, indent, key_value, unquote};
 
 const WHY: &str = "has a `schedule` and no `workflow_dispatch`: GitHub starts a schedule hours late or not at all, and then nobody can start the workflow, nor try it. Add `workflow_dispatch:` under `on:`";
 
-const LABELS: &str = "starts on every label, and its `concurrency` ends the run that is going, whichever label it was: a check is then cancelled for nothing, and begun again. Give a label that changes nothing here a group of its own, with `github.event.label.name` in `group:` (build-time.yml does)";
+const LABELS: &str = "starts on every label, and its `concurrency` ends the run that is going, or with `cancel-in-progress: false` the one that waits, whichever label it was: a check is then cancelled for nothing. Give a label that changes nothing here a group of its own, with `github.event.label.name` in `group:` (build-time.yml does)";
 
-const COMMITS: &str = "starts on a pull request, and its `concurrency` has one group for two of its commits: GitHub starts the runs of two pushes in any order, and the older one's then ends the newest commit's. Put `${{ github.event.pull_request.head.sha }}` in `group:`; older-runs.yml ends what an older push left, once `workflows:` there and WORKFLOWS in tools/factory/older_runs.py name this one (decision 2184)";
+const COMMITS: &str = "starts on a pull request, and its `concurrency` has one group for two of its commits: GitHub starts the runs of two pushes in any order, and the older one's then ends the newest commit's, or with `cancel-in-progress: false` takes its waiting place. Put `${{ github.event.pull_request.head.sha }}` in `group:`; older-runs.yml ends what an older push left, once `workflows:` there and WORKFLOWS in tools/factory/older_runs.py name this one (decision 2184)";
 
 /// What differs between two commits of a pull request.
 const OF_A_COMMIT: [&str; 3] = ["github.event.pull_request.head.sha", "github.sha", "github.run_id"];
@@ -22,13 +22,13 @@ const ALWAYS: [&str; 3] =
 /// A schedule that nothing can stand in for, and a run that any label or another commit ends.
 pub(super) fn problems(text: &str) -> Vec<(usize, String)> {
     let mut found = schedule(text);
-    let ends = ending(text);
+    let groups = groups(text);
     if starts_on_a_label(text) {
-        let any = ends.iter().filter(|(_, group)| !group.contains("github.event.label.name"));
+        let any = groups.iter().filter(|(_, group)| !group.contains("github.event.label.name"));
         found.extend(any.map(|(line, _)| (*line, LABELS.to_owned())));
     }
     if events(text).iter().any(|(_, event)| event.starts_with("pull_request")) {
-        let one = ends.iter().filter(|(_, group)| !keeps_commits_apart(group));
+        let one = groups.iter().filter(|(_, group)| !keeps_commits_apart(group));
         found.extend(one.map(|(line, _)| (*line, COMMITS.to_owned())));
     }
     found
@@ -37,7 +37,7 @@ pub(super) fn problems(text: &str) -> Vec<(usize, String)> {
 /// Whether a run of it may end another.
 #[cfg(test)]
 pub(super) fn ends_a_run(text: &str) -> bool {
-    !ending(text).is_empty()
+    !groups(text).is_empty()
 }
 
 /// Whether an expression in `group` has another value for each commit of a pull request: the first that `||` chooses
@@ -69,9 +69,9 @@ fn starts_on_a_label(text: &str) -> bool {
     })
 }
 
-/// The line and the group of each `concurrency`, the workflow's or a job's, that may end a run. An expression after
-/// `cancel-in-progress` may say yes, so only a plain `false` ends none.
-fn ending(text: &str) -> Vec<(usize, String)> {
+/// The line and the group of each `concurrency`, the workflow's or a job's. Any may end a run: GitHub ends the one that
+/// waits when another of its group comes, and `cancel-in-progress: false` only spares the one that is going.
+fn groups(text: &str) -> Vec<(usize, String)> {
     let plain = crate::scan::strip_hash_comments(text);
     let lines: Vec<&str> = plain.lines().collect();
     let mut found = Vec::new();
@@ -81,12 +81,10 @@ fn ending(text: &str) -> Vec<(usize, String)> {
         };
         let below = lines.iter().skip(at + 1).take_while(|next| !ends_yaml_block(next, indent(line)));
         let block = std::iter::once(value).chain(below.copied()).collect::<Vec<_>>().join("\n");
-        let (before, cancel) = block.split_once("cancel-in-progress:").unwrap_or((&block, "false"));
-        // The group is what comes before it, or the `group:` after it.
+        // The group is what comes before `cancel-in-progress:`, or the `group:` after it.
+        let (before, cancel) = block.split_once("cancel-in-progress:").unwrap_or((&block, ""));
         let group = cancel.split_once("group:").map_or(before, |(_, after)| after);
-        if !cancel.trim_start().starts_with("false") {
-            found.push((at + 1, group.to_owned()));
-        }
+        found.push((at + 1, group.to_owned()));
     }
     found
 }

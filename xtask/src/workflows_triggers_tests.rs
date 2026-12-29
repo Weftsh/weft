@@ -133,6 +133,9 @@ fn refuses_a_workflow_that_any_label_starts_and_that_ends_the_run_that_is_going(
         ("  cancel-in-progress: true", "  # github.event.label.name\n  cancel-in-progress: true"),
         ("in-progress: true", "in-progress: ${{ github.event.label.name != 'x' }}"),
         (group, "cancel-in-progress: true\n  group: x"),
+        // It ends the run that waits.
+        ("in-progress: true", "in-progress: false"),
+        ("  cancel-in-progress: true\n", ""),
         (concurrency.as_str(), "concurrency: { group: x, cancel-in-progress: true }"),
         // A job's own.
         (
@@ -147,15 +150,14 @@ fn refuses_a_workflow_that_any_label_starts_and_that_ends_the_run_that_is_going(
 }
 
 #[test]
-fn passes_a_workflow_that_keeps_its_labels_apart_or_ends_no_run_or_starts_on_none() {
+fn passes_a_workflow_that_keeps_its_labels_apart_or_has_no_group_or_starts_on_none() {
     for (was, is) in [
         ("${{ github.ref }}", "${{ github.ref }}-${{ github.event.label.name }}"),
         (
             "group: build-time-${{ github.ref }}",
             "group: >-\n    build-time-${{ github.ref }}-${{\n    github.event.label.name }}",
         ),
-        ("in-progress: true", "in-progress: false"),
-        ("  cancel-in-progress: true\n", ""),
+        ("concurrency:\n  group: build-time-${{ github.ref }}\n  cancel-in-progress: true\n", ""),
         (", labeled, unlabeled", ""),
     ] {
         let text = BUILD_TIME.replace(was, is);

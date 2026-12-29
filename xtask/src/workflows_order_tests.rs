@@ -66,18 +66,43 @@ fn refuses_one_group_for_two_commits_of_a_pull_request() {
     assert!(refused("on: pull_request\nconcurrency: { group: x, cancel-in-progress: true }\n"));
 }
 
+/// GitHub ends the run that waits when one more of its group comes, whatever `cancel-in-progress` says.
 #[test]
-fn passes_a_group_of_each_commit_and_one_that_ends_no_run() {
+fn refuses_one_group_for_two_commits_that_only_queues_their_runs() {
+    for concurrency in [
+        "\n  group: \"qa-${{ github.ref }}\"\n  cancel-in-progress: false\n",
+        "\n  cancel-in-progress: false\n  group: qa-${{ github.ref }}\n",
+        "\n  group: qa-${{ github.ref }}\n",
+        "\n  group: >-\n    qa-${{\n    github.ref }}\n",
+        " { group: qa, cancel-in-progress: false }\n",
+        " { group: qa }\n",
+        " qa-${{ github.ref }}\n",
+        "\n  qa-${{ github.ref }}\n",
+        // What differs is not in the group.
+        "\n  group: qa\n  cancel-in-progress: ${{ github.sha == 'x' || github.sha }}\n",
+    ] {
+        let text = format!("on:\n  pull_request:\n\nconcurrency:{concurrency}\njobs:\n");
+        assert!(refused(&text), "{text}");
+    }
+    let job = "on: pull_request\njobs:\n  a:\n    concurrency:\n      group: x\n    steps:\n";
+    assert!(refused(job));
+}
+
+#[test]
+fn passes_a_group_of_each_commit() {
     for group in [
         "  group: x-${{ github.ref }}-${{ github.event.pull_request.head.sha }}\n  cancel-in-progress: true\n",
         "  group: x-${{github.event.pull_request.head.sha || github.run_id}}\n  cancel-in-progress: true\n",
         "  group: x-${{ github.sha }}\n  cancel-in-progress: true\n",
         "  group: >-\n    x${{ github.event.pull_request &&\n    format('-{0}', github.event.pull_request.head.sha) || '' }}\n  cancel-in-progress: true\n",
-        "  group: x\n  cancel-in-progress: false\n",
-        "  group: x\n",
+        "  group: x-${{ github.event.pull_request.head.sha }}\n  cancel-in-progress: false\n",
+        "  cancel-in-progress: false\n  group: x-${{ github.event.pull_request.head.sha }}\n",
+        "  group: x-${{ github.event.pull_request.head.sha }}\n",
     ] {
         assert!(!refused(&with(group)), "{group}");
     }
+    assert!(!refused("on: pull_request\nconcurrency: x-${{ github.sha }}\njobs:\n"));
+    assert!(!refused("on: pull_request\njobs:\n"));
     let on_main = with(ONE_FOR_THE_PULL_REQUEST[2]).replacen("pull_request:", "push:", 1);
     assert!(!refused(&on_main), "{on_main}");
 }
@@ -220,5 +245,33 @@ fn nothing_waits_ahead_of_the_first_work() {
         assert_eq!(jobs[0].name, first);
         assert!(!jobs[0].body.contains("    needs:"), "{file}");
         assert!(jobs[0].steps[0].uses.as_deref().is_some_and(|uses| uses.starts_with("actions/checkout@")));
+    }
+}
+
+/// The steps of walk.yml that are given the run's token. Neither runs the pull request's code.
+const HAVE_THE_TOKEN: [&str; 2] = ["Whether it is a draft now", "The newest night's walk of main"];
+
+/// Whether those steps of `text`, a walk.yml, have the token and nothing else has.
+pub(super) fn only_its_two_steps_have_the_token(text: &str) -> bool {
+    let steps = jobs(text).into_iter().flat_map(|job| job.steps);
+    let given = steps.filter(|step| step.env.iter().any(|(_, value)| value.contains("github.token")));
+    let names: Vec<&str> =
+        given.map(|step| text.lines().nth(step.line - 1).unwrap_or_default().trim()).collect();
+    names == HAVE_THE_TOKEN.map(|name| format!("- name: {name}")) && text.matches("github.token").count() == 2
+}
+
+/// Counted alone, two tokens are two wherever they are: also beside the pull request's own code.
+#[test]
+fn the_walks_token_goes_to_no_other_step() {
+    let text = strip_hash_comments(&workflow("walk.yml"));
+    assert!(only_its_two_steps_have_the_token(&text), "{text}");
+    let token = "          GH_TOKEN: ${{ github.token }}\n";
+    for of in HAVE_THE_TOKEN {
+        let (above, own) = text.split_once(&format!("- name: {of}\n")).expect(of);
+        let without = format!("{above}- name: {of}\n{}", own.replacen(token, "", 1));
+        let walk = "      - name: The walk\n";
+        let moved = without.replacen(walk, &format!("{walk}        env:\n{token}"), 1);
+        assert_eq!(moved.matches("github.token").count(), 2, "{moved}");
+        assert!(!only_its_two_steps_have_the_token(&moved), "{of}");
     }
 }
