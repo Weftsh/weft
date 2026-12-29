@@ -195,7 +195,8 @@ fn leaves_a_connection_that_was_open_before_also_one_that_was_silent_since_befor
         echoes(&mut open).unwrap();
         open
     };
-    // Until a rule asks for it, the kernel follows no connections, so it has never heard of this one.
+    // No rule here asks the kernel to follow connections, so it has heard of neither of these: only the flags of their
+    // packets say that they are open.
     let mut before_the_table = open();
     server.guard(&SSH);
     let mut before_the_block = open();
@@ -203,6 +204,19 @@ fn leaves_a_connection_that_was_open_before_also_one_that_was_silent_since_befor
     assert_eq!(server.visit(server.ns.outside, &[22]), "silent");
     echoes(&mut before_the_block).expect("open before the block");
     echoes(&mut before_the_table).expect("open before the table");
+}
+
+/// A server's own rules may tell the kernel not to follow the connections to a port (`notrack`, SYNPROXY).
+#[test]
+fn shuts_a_blocked_address_out_where_the_kernel_does_not_follow_the_connection() {
+    let server = Server::new();
+    server.load(
+        "table inet raw { chain prerouting { type filter hook prerouting priority raw; tcp dport 22 notrack; }; }",
+    );
+    server.guard(&SSH);
+    server.block(server.ns.outside, LONG);
+    assert_eq!(server.visit(server.ns.outside, &SSH), "silent silent");
+    assert_eq!(server.visit(server.other, &SSH), "answered answered");
 }
 
 #[test]
