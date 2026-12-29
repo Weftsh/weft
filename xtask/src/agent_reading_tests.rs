@@ -183,6 +183,21 @@ fn refuses_a_link_to_a_flow_that_is_not_there() {
     );
 }
 
+/// The first two passed until #2100: no fence is open where GitHub shows the link.
+#[test]
+fn reads_a_flows_links_where_github_shows_them() {
+    for (flow, refused) in [
+        ("    ```\n\n[flow 48](48-gone.md)\n", 1),
+        ("> ```\n> code\n\n[flow 48](48-gone.md)\n", 1),
+        ("> ```\n> [a](b.md)\n> ```\n\n    [a](b.md)\n", 0),
+        ("~~~\n[a](b.md)\n~~~\n", 0),
+    ] {
+        let found = found_in(&[("docs/e2e.md", INDEX), (FLOW_47, flow)]);
+        assert_eq!(found.len(), refused, "{flow}: {found:?}");
+        assert!(found.iter().all(|one| one.contains("links to 48-gone.md")), "{found:?}");
+    }
+}
+
 #[test]
 fn refuses_a_flow_that_the_index_does_not_link_to() {
     let from_a_flow = "See [flow 48](48-a-projects-production-branch.md).\n";

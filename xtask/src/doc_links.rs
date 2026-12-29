@@ -5,13 +5,18 @@
 //! Links written as `[words][name]`, with `[name]: target` below, are refused, not read: the line with the target is what
 //! is refused, as without one GitHub shows no link.
 //!
-//! Not seen: `<a href>` and `<img src>`, a `#L10` in a file that is not Markdown, and an indented block of code, which is
-//! read as words. Nothing is asked of the network.
+//! A heading can be renamed and keep its old name for what links to it, with `<a id="old-name"></a>` above it.
+//!
+//! Not seen: `<a href>` and `<img src>`, and a `#L10` in a file that is not Markdown. Nothing is asked of the network.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use regex_lite::Regex;
+
+#[path = "doc_links_parts.rs"]
+mod doc_links_parts;
+pub(crate) use doc_links_parts::parts;
 
 /// Stands for a character that Markdown does not read as its own: one between backticks, or behind a backslash.
 const PLAIN: char = '\u{1}';
@@ -22,8 +27,10 @@ const UNDERSCORE: char = '\u{2}';
 const TARGET: &str =
     r#"^\]\(\s*(?:<([^<>\n]*)>|((?:[^\s()]|\([^\s()]*\))*))(?:\s+(?:"[^"]*"|'[^']*'|\([^()]*\)))?\s*\)"#;
 /// `[name]: target`, but not a footnote's `[^1]:`.
-const DEFINED_BELOW: &str =
-    r#"(?m)^[ \t>]*(?:[-*+] )?\[[^\s\[\]^][^\[\]]*\]:[\s>]*([^\s>]\S*)[ \t]*(?:$|["'(].*$)"#;
+const DEFINED_BELOW: &str = r#"(?m)^ *\[[^\s\[\]^][^\[\]]*\]:\s*(\S+) *(?:$|["'(].*$)"#;
+/// What is left to do about a line that stays as its release has it (`changelog_gate.rs`).
+const RELEASED: &str = "; a released line is not edited, so mend it where it leads: keep a section's old name as \
+                        `<a id=\"…\"></a>` where the section was, or leave a stub at the old path of a moved file";
 
 pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
     let (Ok(target), Ok(defined_below), Some(headings)) =
@@ -47,6 +54,7 @@ pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
         if !text.contains("](") && !text.contains("]:") {
             continue;
         }
+        let to_do = if file == "CHANGELOG.md" { RELEASED } else { "" };
         for part in parts(&text) {
             let words = spelled(&part.text, |c| if "[]()`".contains(c) { Some(PLAIN) } else { Some(c) });
             let line = |at: usize| part.line + words.get(..at).unwrap_or_default().matches('\n').count();
@@ -55,7 +63,7 @@ pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
                 let wrong = match found.and_then(|found| found.get(1).or(found.get(2))) {
                     Some(to) => tree
                         .leads_nowhere(file, to.as_str())
-                        .map(|why| format!("the link `{}` leads nowhere: {why}", to.as_str())),
+                        .map(|why| format!("the link `{}` leads nowhere: {why}{to_do}", to.as_str())),
                     None => Some(
                         "GitHub reads no link at this `](`: write a space in a target as `%20`, and what is no link \
                          between backticks"
@@ -112,6 +120,8 @@ impl<'a> Tree<'a> {
             return Some("it names nothing".to_owned());
         }
         let (path, section) = target.split_once('#').unwrap_or((target, ""));
+        // GitHub's own, which says how to show the file: `?raw=true`, `?plain=1`.
+        let (path, query) = path.split_once('?').unwrap_or((path, ""));
         let mut to = if path.is_empty() {
             file.to_owned()
         } else {
@@ -128,7 +138,8 @@ impl<'a> Tree<'a> {
             // GitHub shows it below what the folder holds.
             to = format!("{to}/README.md").trim_start_matches('/').to_owned();
         }
-        if section.is_empty() || !to.ends_with(".md") {
+        let has_no_sections = !to.ends_with(".md") || query.split('&').any(|asked| asked == "plain=1");
+        if section.is_empty() || has_no_sections {
             return None;
         }
         let section = decoded(section);
@@ -171,8 +182,9 @@ fn decoded(text: &str) -> String {
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
-/// How GitHub names a file's sections by its headings.
+/// How GitHub names a file's sections, by its headings and by each `<a id="…">`.
 struct Headings {
+    kept: Regex,
     picture: Regex,
     link: Regex,
     tag: Regex,
@@ -182,6 +194,7 @@ struct Headings {
 impl Headings {
     fn new() -> Option<Self> {
         Some(Self {
+            kept: Regex::new(r#"(?i)<a\s(?:[^<>]*\s)?id\s*=\s*(?:"([^"<>]+)"|'([^'<>]+)')"#).ok()?,
             picture: Regex::new(r"!\[[^\[\]]*\]\([^()]*\)").ok()?,
             link: Regex::new(r"\[([^\[\]]*)\]\([^()]*\)").ok()?,
             tag: Regex::new(r"</?[A-Za-z][^<>]*>").ok()?,
@@ -192,8 +205,14 @@ impl Headings {
     fn sections(&self, text: &str) -> BTreeSet<String> {
         let mut times: BTreeMap<String, usize> = BTreeMap::new();
         let mut sections = BTreeSet::new();
-        for heading in parts(text).into_iter().filter(|part| part.is_heading) {
-            let name = self.name(&heading.text);
+        for part in parts(text) {
+            let words = spelled(&part.text, |_| Some(PLAIN));
+            let kept = self.kept.captures_iter(&words).filter_map(|found| found.get(1).or(found.get(2)));
+            sections.extend(kept.map(|name| name.as_str().to_owned()));
+            if !part.is_heading {
+                continue;
+            }
+            let name = self.name(&part.text);
             let before = times.entry(name.clone()).or_default();
             sections.insert(if *before == 0 { name } else { format!("{name}-{before}") });
             *before += 1;
@@ -261,93 +280,6 @@ fn code(text: &str, ticks: usize) -> Option<usize> {
             return Some(at);
         }
     }
-}
-
-/// Lines that Markdown reads together: a paragraph, an item, a row or a heading.
-struct Part {
-    line: usize,
-    text: String,
-    is_heading: bool,
-}
-
-/// The parts of `text`, without its fenced blocks.
-fn parts(text: &str) -> Vec<Part> {
-    let mut parts: Vec<Part> = Vec::new();
-    let mut fence: Option<&str> = None;
-    // Whether the last part goes on with the next line, and whether that can make a heading of it.
-    let (mut open, mut paragraph) = (false, false);
-    for (at, line) in text.lines().enumerate() {
-        let quoted = line.trim_start_matches([' ', '\t', '>']);
-        if let Some(opened) = fence {
-            let marks = quoted.trim_end();
-            if marks.starts_with(opened) && marks.trim_start_matches(['`', '~']).is_empty() {
-                fence = None;
-            }
-            continue;
-        }
-        let words = without_marker(quoted);
-        let began = opens_fence(words);
-        if began.is_some() || quoted.is_empty() {
-            (fence, open) = (began, false);
-            continue;
-        }
-        let underline = quoted.trim_end();
-        if open && paragraph && ["=", "-"].iter().any(|mark| underline.trim_start_matches(mark).is_empty()) {
-            if let Some(last) = parts.last_mut() {
-                last.is_heading = true;
-            }
-            open = false;
-            continue;
-        }
-        let heading = heading(words).filter(|_| !line.starts_with("    "));
-        let is_new = !open || heading.is_some() || words.len() < quoted.len() || quoted.starts_with('|');
-        match parts.last_mut().filter(|_| !is_new) {
-            Some(last) => {
-                last.text.push('\n');
-                last.text.push_str(line);
-            }
-            None => {
-                let text = heading.unwrap_or(line).to_owned();
-                parts.push(Part { line: at + 1, text, is_heading: heading.is_some() });
-                paragraph = quoted.len() == line.trim_start().len() && words.len() == quoted.len();
-            }
-        }
-        open = heading.is_none();
-    }
-    parts
-}
-
-/// The marks that open a fenced block at the start of `line`.
-fn opens_fence(line: &str) -> Option<&str> {
-    ['`', '~'].into_iter().find_map(|mark| {
-        let rest = line.trim_start_matches(mark);
-        let marks = line.get(..line.len() - rest.len())?;
-        (marks.len() >= 3 && !(mark == '`' && rest.contains('`'))).then_some(marks)
-    })
-}
-
-/// `line` behind the marks of the items it begins, if it begins any.
-fn without_marker(line: &str) -> &str {
-    let rest = line.trim_start_matches(|c: char| c.is_ascii_digit());
-    let after = if rest.len() < line.len() {
-        rest.strip_prefix(['.', ')'])
-    } else {
-        rest.strip_prefix(['-', '*', '+'])
-    };
-    match after.filter(|after| after.starts_with([' ', '\t'])) {
-        Some(after) => without_marker(after.trim_start()),
-        None => line,
-    }
-}
-
-/// The words of the heading `line` is.
-fn heading(line: &str) -> Option<&str> {
-    let rest = line.trim_start_matches('#');
-    let is_one =
-        (1..=6).contains(&(line.len() - rest.len())) && (rest.is_empty() || rest.starts_with([' ', '\t']));
-    let words = rest.trim();
-    let open = words.trim_end_matches('#');
-    is_one.then_some(if open.is_empty() || open.ends_with([' ', '\t']) { open.trim_end() } else { words })
 }
 
 #[cfg(test)]
