@@ -5,6 +5,30 @@ its own section, and no other change writes here: [decision 0110](docs/decisions
 
 ## Unreleased
 
+## 0.1.34 (2026-12-29)
+
+### Apps
+
+- **Stop an app without deleting anything**: `weft projects stop shop` ends its web processes, workers, crons and
+  background jobs, and `weft projects start shop` brings it back with the same variables, domains and deployments. In
+  the API and MCP too. Visitors read that the app is stopped, and a push does not start it. `weft projects get shop`
+  says "stopped" once every server has said that nothing of it runs, so you can move a worker to or from another host
+  without it running twice. A server says so from this release on (#1983).
+- `weft deployments list --json`, the API and MCP say when an app last went over its memory, the limit it had then, and
+  how often in the last 24 hours, once its server has this release (#1970, #1982).
+- `weft deployments list --json`, the API and MCP also say which deployments run with production's memory setting, as
+  `runs_as_production`. That includes the newest build after a rollback. The others have the previews' setting (#1990).
+- The log line of an app that went over its memory says how to give it more (#1968).
+- After `weft rollback`, the build that production left keeps production's CPU and process limits when it starts again.
+  It got a preview's before (#1980).
+
+### Servers
+
+- The activity log always says when Weft added a cloud server by itself, and what became of one whose provider never
+  answered when Weft asked for it, also when something failed right after (#1953, #1978).
+- When autoscaling holds at your cloud account's limit, the activity log and the mail name one limit, the account's own,
+  also when you have servers of your own (#1958).
+
 ## 0.1.33 (2026-12-29)
 
 ### Apps
