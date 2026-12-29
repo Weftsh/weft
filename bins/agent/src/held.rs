@@ -75,7 +75,7 @@ impl Agent {
         let floor = || every_second(stop, || self.look_at_disk());
         let stops = || every_second(stop, || self.say_what_ended());
         let gone = || every_second(stop, || self.delete_gone_builds());
-        let services = || every_second(stop, || self.tend_services(Instant::now()));
+        let services = || every_second(stop, || self.tend_services(Instant::now));
         let listener = || every_second(stop, || self.leave_if_deaf(stop));
         let table = || every(LOOKED_AT_EVERY, stop, || self.read_if_due());
         together(

@@ -27,24 +27,24 @@ fn a_word_goes_when_it_changes_and_all_of_them_once_a_minute() {
     let (_data, plane, agent) = server("agent-saying-changes", Some("a"));
     agent.refresh_routes(false).unwrap();
     let start = Instant::now();
-    agent.tend_services(start);
+    agent.tend_services(|| start);
     assert!(heard(&plane).is_empty(), "there is nothing to say yet");
     stopped(&agent, "svc_1", "it ended");
     stopped(&agent, "svc_2", "it ended");
-    agent.tend_services(start + seconds(1));
+    agent.tend_services(|| start + seconds(1));
     let both = ["svc_1 stopped: it ended", "svc_2 stopped: it ended"];
     assert_eq!(heard(&plane), [both]);
     for after in 2..60 {
         stopped(&agent, "svc_1", "it ended");
-        agent.tend_services(start + seconds(after));
+        agent.tend_services(|| start + seconds(after));
     }
     assert_eq!(heard(&plane).len(), 1, "the same is no news");
     stopped(&agent, "svc_1", "again");
-    agent.tend_services(start + seconds(60));
+    agent.tend_services(|| start + seconds(60));
     assert_eq!(heard(&plane)[1..], [["svc_1 stopped: again"]], "only what changed");
-    agent.tend_services(start + seconds(62));
+    agent.tend_services(|| start + seconds(61));
     assert_eq!(heard(&plane)[2..], [["svc_1 stopped: again", "svc_2 stopped: it ended"]]);
-    agent.tend_services(start + seconds(100));
+    agent.tend_services(|| start + seconds(100));
     assert_eq!(heard(&plane).len(), 3);
 }
 
@@ -54,11 +54,11 @@ fn a_word_that_got_no_answer_goes_again_and_never_after_a_newer_one() {
     let start = Instant::now();
     *plane.takes.lock().unwrap() = 503;
     stopped(&agent, "svc_1", "first");
-    let looked = |after: u64| agent.tend_services(start + Duration::from_millis(after));
+    let looked = |after: u64| agent.tend_services(|| start + Duration::from_millis(after));
     looked(0);
-    looked(500);
+    looked(999);
     assert_eq!(heard(&plane).len(), 1, "within a second");
-    looked(1_500);
+    looked(1_000);
     assert_eq!(heard(&plane), [["svc_1 stopped: first"], ["svc_1 stopped: first"]]);
     // News goes at once, in place of the word before it.
     stopped(&agent, "svc_1", "second");
@@ -68,6 +68,20 @@ fn a_word_that_got_no_answer_goes_again_and_never_after_a_newer_one() {
     assert_eq!(heard(&plane)[2..], [["svc_1 stopped: second"], ["svc_1 stopped: second"]]);
     looked(200_000);
     assert_eq!(heard(&plane).len(), 4, "it was heard");
+}
+
+#[test]
+fn the_wait_to_say_it_again_begins_once_the_call_is_over() {
+    let (_data, plane, agent) = server("agent-saying-slow", Some("a"));
+    *plane.takes.lock().unwrap() = 503;
+    stopped(&agent, "svc_1", "it ended");
+    let start = Instant::now();
+    // The call takes 50 seconds.
+    agent.tend_services(|| start + if heard(&plane).is_empty() { seconds(0) } else { seconds(50) });
+    agent.tend_services(|| start + Duration::from_millis(50_999));
+    assert_eq!(heard(&plane).len(), 1, "within a second of its end");
+    agent.tend_services(|| start + seconds(51));
+    assert_eq!(heard(&plane).len(), 2);
 }
 
 #[test]
@@ -92,11 +106,11 @@ fn removed_is_said_until_it_is_heard_with_no_service_left_and_then_no_more() {
     agent.refresh_routes(false).unwrap();
     let start = Instant::now();
     agent.services.saying.removed("svc_1");
-    agent.tend_services(start);
+    agent.tend_services(|| start);
     *plane.takes.lock().unwrap() = 200;
-    agent.tend_services(start + seconds(10));
+    agent.tend_services(|| start + seconds(10));
     assert_eq!(heard(&plane), [["svc_1 removed"], ["svc_1 removed"]]);
-    agent.tend_services(start + seconds(1_000));
+    agent.tend_services(|| start + seconds(1_000));
     assert_eq!(heard(&plane).len(), 2, "with no service nothing is said");
 
     // Nor with the words of another, once the control plane names it no more.
@@ -104,8 +118,8 @@ fn removed_is_said_until_it_is_heard_with_no_service_left_and_then_no_more() {
     *plane.to_run.lock().unwrap() = Some("b");
     agent.refresh_routes(false).unwrap();
     stopped(&agent, "svc_2", "it ended");
-    agent.tend_services(start + seconds(1_001));
-    agent.tend_services(start + seconds(2_000));
+    agent.tend_services(|| start + seconds(1_001));
+    agent.tend_services(|| start + seconds(2_000));
     assert_eq!(heard(&plane)[2..], [["svc_2 stopped: it ended"], ["svc_2 stopped: it ended"]]);
 }
 
@@ -134,7 +148,7 @@ fn no_text_it_sends_holds_a_password_and_a_long_one_keeps_its_end() {
     let start = Instant::now();
     for (after, stands) in (0..).zip(states) {
         agent.services.saying.say(&of, stands, Some(("wrk_1", WorkEnd::Failed { why: why() })));
-        agent.tend_services(start + seconds(after));
+        agent.tend_services(|| start + seconds(after));
     }
     let sent = plane.sent(SAYS);
     let hidden = "no: [redacted], [redacted], [redacted] and [redacted]";
@@ -157,7 +171,7 @@ fn a_backup_or_restore_that_ended_goes_with_the_services_word() {
     let ends = [WorkEnd::BackedUp { bytes: 7, sha256: "0f".to_owned() }, WorkEnd::Restored];
     for end in ends {
         agent.services.saying.say(&service("svc_1"), Stands::Running { port: 20_001 }, Some(("wrk_1", end)));
-        agent.tend_services(Instant::now());
+        agent.tend_services(Instant::now);
     }
     let ended: Vec<_> = plane.sent(SAYS).iter().map(|sent| sent["services"][0]["ended"].clone()).collect();
     assert_eq!(

@@ -43,29 +43,28 @@ impl Again {
 }
 
 impl Agent {
-    /// One look, at `now`, as the agent takes every second on a thread of its own: makes each of the two calls that is due.
-    pub(crate) fn tend_services(&self, now: Instant) {
-        let began = Instant::now();
-        let by_now = || now + began.elapsed();
+    /// One look, as the agent takes every second on a thread of its own: makes each of the two calls that is due. It reads
+    /// `clock` again after a call, which may take long: a wait begins once the call is over.
+    pub(crate) fn tend_services(&self, clock: impl Fn() -> Instant) {
         let Services { told, saying } = &self.services;
         let to_run = self.asked_routes().and_then(|table| table.services?.to_run);
-        if let Some(to_run) = to_run.filter(|to_run| told.is_due(to_run, now)) {
+        if let Some(to_run) = to_run.filter(|to_run| told.is_due(to_run, clock())) {
             match self.client.services() {
                 Ok(services) => told.heard(to_run, services),
                 Err(error) => {
-                    told.failed(by_now());
+                    told.failed(clock());
                     tracing::warn!(error = %error.message, "which services to run was not answered, asking again within a minute");
                 }
             }
         }
-        let (words, all) = saying.due(told.last().as_deref(), by_now());
+        let (words, all) = saying.due(told.last().as_deref(), clock());
         if words.is_empty() {
             return;
         }
         match self.client.say_services(words.clone()) {
-            Ok(()) => saying.heard(&words, all, by_now()),
+            Ok(()) => saying.heard(&words, all, clock()),
             Err(error) => {
-                saying.failed(by_now());
+                saying.failed(clock());
                 tracing::warn!(error = %error.message, "how the services stand was not sent, trying again within a minute");
             }
         }

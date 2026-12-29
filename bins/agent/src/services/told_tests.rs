@@ -121,7 +121,7 @@ fn a_table_that_says_nothing_of_services_has_it_ask_and_say_nothing() {
     let start = Instant::now();
     for after in 0..200 {
         agent.refresh_routes(false).unwrap();
-        agent.tend_services(start + seconds(after));
+        agent.tend_services(|| start + seconds(after));
     }
     assert_eq!((plane.asked(), plane.sent(SAYS).len()), (0, 0));
     assert_eq!(told(&agent), None);
@@ -133,19 +133,19 @@ fn it_asks_when_it_starts_and_once_each_time_the_table_says_that_this_changed() 
     // The table the agent before it left, and none read yet.
     std::fs::write(data.path().join("routes.json"), plane.table().to_string()).unwrap();
     let start = Instant::now();
-    agent.tend_services(start);
+    agent.tend_services(|| start);
     assert_eq!((plane.asked(), told(&agent)), (1, Some(vec!["svc_1".to_owned()])));
     for after in 1..200 {
         agent.refresh_routes(false).unwrap();
-        agent.tend_services(start + seconds(after));
+        agent.tend_services(|| start + seconds(after));
     }
     assert_eq!(plane.asked(), 1, "nothing changed");
 
     *plane.to_run.lock().unwrap() = Some("b");
     *plane.services.lock().unwrap() = (200, json!({ "deleted": ["svc_1"] }));
     agent.refresh_routes(false).unwrap();
-    agent.tend_services(start + seconds(200));
-    agent.tend_services(start + seconds(300));
+    agent.tend_services(|| start + seconds(200));
+    agent.tend_services(|| start + seconds(300));
     assert_eq!((plane.asked(), told(&agent)), (2, Some(Vec::new())));
     assert_eq!(agent.services.told.last().unwrap().deleted, ["svc_1"]);
 }
@@ -155,7 +155,7 @@ fn an_answer_it_cannot_use_leaves_what_it_was_told_and_it_asks_again_later_and_l
     let (_data, plane, agent) = server("agent-services-fails", Some("a"));
     agent.refresh_routes(false).unwrap();
     let start = Instant::now();
-    agent.tend_services(start);
+    agent.tend_services(|| start);
     // A password where a list belongs, which the parser would quote.
     let unreadable = json!({ "services": PASSWORD });
     let away = json!({ "code": "unavailable", "message": "away" });
@@ -166,8 +166,7 @@ fn an_answer_it_cannot_use_leaves_what_it_was_told_and_it_asks_again_later_and_l
         let (before, mut asked_at) = (plane.asked(), Vec::new());
         for after in 0..130 {
             let asked = plane.asked();
-            // A tenth of a second late, as each wait begins once the answer is there.
-            agent.tend_services(start + seconds(after) + Duration::from_millis(after * 100));
+            agent.tend_services(|| start + seconds(after));
             if plane.asked() > asked {
                 asked_at.push(after);
             }
@@ -180,8 +179,22 @@ fn an_answer_it_cannot_use_leaves_what_it_was_told_and_it_asks_again_later_and_l
     assert!(!format!("{error:?}").contains(PASSWORD), "a line may say it: {error:?}");
 
     *plane.services.lock().unwrap() = (200, json!({ "services": [database("svc_2")] }));
-    agent.tend_services(start + seconds(1_000));
+    agent.tend_services(|| start + seconds(1_000));
     assert_eq!(told(&agent), Some(vec!["svc_2".to_owned()]));
+}
+
+#[test]
+fn the_wait_to_ask_again_begins_once_the_call_is_over() {
+    let (_data, plane, agent) = server("agent-services-slow", Some("a"));
+    *plane.services.lock().unwrap() = (503, json!({}));
+    agent.refresh_routes(false).unwrap();
+    let start = Instant::now();
+    // The call takes 50 seconds.
+    agent.tend_services(|| start + if plane.asked() == 0 { seconds(0) } else { seconds(50) });
+    agent.tend_services(|| start + Duration::from_millis(50_999));
+    assert_eq!(plane.asked(), 1, "within a second of its end");
+    agent.tend_services(|| start + seconds(51));
+    assert_eq!(plane.asked(), 2);
 }
 
 fn files(folder: &Path) -> Vec<std::path::PathBuf> {
@@ -207,7 +220,7 @@ fn a_control_plane_that_never_answers_the_two_holds_up_no_claim_no_app_and_no_jo
         let agent = &agent_of(&data, &url, ScriptedRunner::default(), Arc::clone(&runtime));
         if silent_at == SAYS {
             agent.refresh_routes(false).unwrap();
-            agent.tend_services(Instant::now());
+            agent.tend_services(Instant::now);
             let service = agent.services.told.last().unwrap().services[0].clone();
             agent.services.saying.say(&service, super::super::saying::Stands::Running { port: 20_001 }, None);
         }
@@ -231,7 +244,7 @@ fn no_file_of_the_agents_has_any_of_what_it_was_told() {
     let (data, plane, agent) = server("agent-services-memory", Some("a"));
     build(&data, "rev_1");
     agent.run_once().unwrap();
-    agent.tend_services(Instant::now());
+    agent.tend_services(Instant::now);
     agent.run_once().unwrap();
     assert_eq!((plane.asked(), told(&agent)), (1, Some(vec!["svc_1".to_owned()])));
     let files = files(data.path());
