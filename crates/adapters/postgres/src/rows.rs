@@ -75,7 +75,20 @@ const MOST_SAID: usize = 1_000;
 
 /// The rows said already, each by a hash of its name and of why. A routing table is read at every poll of every server
 /// of a team, and one row must not write a line at each.
-static SAID: Mutex<BTreeSet<u64>> = Mutex::new(BTreeSet::new());
+#[cfg(not(test))]
+fn said_already() -> &'static Mutex<BTreeSet<u64>> {
+    static SAID: Mutex<BTreeSet<u64>> = Mutex::new(BTreeSet::new());
+    &SAID
+}
+
+/// Each test's own: `cargo test` runs them in one process, a thread each, and a row one of them read is news to the next.
+#[cfg(test)]
+fn said_already() -> &'static Mutex<BTreeSet<u64>> {
+    thread_local! {
+        static SAID: &'static Mutex<BTreeSet<u64>> = Box::leak(Box::default());
+    }
+    SAID.with(|said| *said)
+}
 
 /// Whether the row `name`, which cannot be read for `why`, is yet to be said; once this answers, it is not.
 fn to_say(said: &mut BTreeSet<u64>, name: &str, why: &str) -> bool {
@@ -102,7 +115,7 @@ pub(crate) fn readable<R: Named, T, E: Display>(
             Err(error) => {
                 left_out += 1;
                 let why = error.to_string();
-                let mut said = SAID.lock().unwrap_or_else(PoisonError::into_inner);
+                let mut said = said_already().lock().unwrap_or_else(PoisonError::into_inner);
                 if names.len() < MOST_NAMED && to_say(&mut said, &name, &why) {
                     names.push(name);
                     first.get_or_insert(why);
@@ -145,6 +158,18 @@ mod tests {
         let said = read(&[("prj_a", -1), ("prj_b", -2)]);
         let named: Vec<&str> = said.iter().map(|said| said.fields["rows"].as_str()).collect();
         assert_eq!(named, ["prj_b"], "one that stopped being readable since is said");
+    }
+
+    /// `cargo test` runs every test of this crate in one process, each on a thread of its own, and many put in the same
+    /// unreadable row.
+    #[test]
+    fn a_row_two_tests_read_is_said_to_each_of_them_once() {
+        let read = || {
+            let read = |(_, n)| u64::try_from(n).map_err(|e| crate::corrupt("teams", e));
+            weft_testkit::traced(|| readable([("team_a", -1_i64)], read)).1.len()
+        };
+        let test = || std::thread::spawn(move || (read(), read())).join().unwrap();
+        assert_eq!([test(), test()], [(1, 0), (1, 0)]);
     }
 
     #[test]
