@@ -10,7 +10,7 @@ use weft_contracts::{AgentMinute, RouterLoad, Upstreams};
 use weft_domain::{Fullness, MinuteTotals};
 use weft_ports::ProcessStatus;
 
-use super::Apps;
+use super::{Apps, app_of};
 
 const MINUTE_MS: u64 = 60_000;
 /// Minutes kept: the one in progress and the four before it, as the router reports them.
@@ -36,13 +36,6 @@ pub(crate) struct Ledger {
     used: BTreeMap<Key, Used>,
     /// What was last sent of each app's minute.
     sent: BTreeMap<Key, MinuteTotals>,
-}
-
-/// `<project>/<revision>` of a process `<project>.<revision>.<service>[.<replica>]`.
-fn app_of(id: &str) -> Option<String> {
-    let mut parts = id.split('.');
-    let (project, revision) = (parts.next()?, parts.next()?);
-    parts.next().map(|_| Upstreams::key(project, revision))
 }
 
 impl Apps {
