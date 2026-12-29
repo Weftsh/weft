@@ -317,7 +317,7 @@ Each is stated as the code is today, with where it is tracked. "Not tracked" mea
     it; it accepts two today, both on apps' hosts only (10038, no CSP of Weft's on an app's pages; 10020, no frame
     rule). ZAP is not among the suites a release waits on (0174).
   - Fuzzing (`fuzz/fuzz_targets`, decision 0117): `agent_protocol`, `config_files`, `proxy_header`, `query`,
-    `request_values`, `route_pattern`, `upload_archive`, `url_path`. Their seeds run in every affected CI run
+    `request_values`, `route_pattern`, `ssh_log_lines`, `upload_archive`, `url_path`. Their seeds run in every affected CI run
     (`crates/fuzz`); 20 minutes each on demand.
   - The chaos suite (`tools/chaos-test.sh`), the VM matrix (`tools/vm-test.sh`) and the upgrade test also exercise
     lockdown, isolation and the update path on real machines.
