@@ -32,10 +32,47 @@ nothing was installed`, exited 1, left `weft-control-plane` as it was, and remov
 The first try found two faults, both fixed before the runs above: a port held by a program named like the control
 plane counted as free, so it chose 4700, where the stack's control plane was; and the wait took the stack's `/healthz`
 for its own. Any holder now counts, and the wait is for an answer to its own token. Postgres from the system's packages
-(the default) is not run here: it needs systemd to start it. Last run 4 December 2026.
+(the default) is not run here: it needs systemd to start it. This part was last run on 4 December 2026.
+
+## The quick start's own commands
+
+"On a server of your own" in [the quick start](../quick-start.md), each command as it stands on the page, with the
+published release. What this sandbox has to change first, and nothing in the commands themselves:
+
+- `tools/e2e/systemctl` copied to `/usr/local/sbin`, first on `sudo`'s path, and Postgres (already installed from the
+  system's packages) started by hand, as the stand-in starts only Weft's units. `sudo` keeps the sandbox's proxy settings.
+- The repositories come from the GitHub stand-in: `WEFT_GIT_BASE=http://127.0.0.1:4701` in `/etc/weft/agent.env`, then
+  `systemctl restart weft-agent`. Without runc's network here the agent waits a minute for its runtime service before it
+  calls in, and runs apps as plain processes.
+- For sign-in, `WEFT_GITHUB_URL` and `WEFT_GITHUB_API_URL` name the stand-in beside the OAuth app's two settings.
+
+What it showed: the script took 1 min 56 s, took port 4700, needed no setting, and ended with "Weft 0.1.35 is running on this
+server", the dashboard's address, the apps' names under `192-0-2-2.sslip.io` and where the token is. With `WEFT_TOKEN` alone
+set, `weft projects create`, `weft deploy` and `weft deployments list` made a repository of one `index.html` live, the
+line with `*` naming `https://hello-7h7awf7q.192-0-2-2.sslip.io`; `http://` there answered 200 with the page.
+`weft deploy` prints the preview's address, `main--hello-…`, which answered 401: the page says which of the two to open.
+
+The four failures: `weft servers diagnose <id>` said online, the release and the last call; `weft deployments logs` ended
+with the failing command's own words; a repository that is not there read "was not found: check the branch, and that Weft's
+GitHub App reads it if it is private (`weft github repos`)" in `weft deployments list`, and `weft github repos` said that the
+App is not set up; and the list said `building` until the address answered.
+
+Before sign-in was set up, `/v1/auth/github` said "Sign-in is off". After `systemctl restart weft-control-plane` and
+`weft members add octocat`, octocat signed in at :4700 and saw the projects. Step 1's block, run whole in a new login
+shell, failed twice before the page had its two additions: `no API token` without the `export` line, and `Connection
+refused` without the wait, as the control plane answers 0.2 s after systemd has started it. With both it added octocat.
+
+The domain, with bind (`named`) on 127.0.0.1:53 serving `example.com` with the page's two A records and nothing else of
+Weft's, asked through a `resolv.conf` of its own (`unshare -m` and a bind mount): `getent hosts` printed the server's
+address for both names. The page's block with `WEFT_DOMAIN=apps.example.com` took 25 s and listed `hello` under
+`apps.example.com`. By those records `http://hello-<scope>.apps.example.com` answered 200, the preview's address under
+`preview.apps.example.com` 401, and the sslip.io address that had answered 200 before the run 404.
+
+Not run: a certificate (no authority reaches this sandbox, so `https://` had none), records at a real DNS provider, HTTPS
+in front of the control plane, GitHub itself, and registering a GitHub App.
 
 ## Last run
 
-- Date: 2026-12-04
-- Flow: Self-hosting in one command: `curl .../self-host.sh | bash` on this machine, with the release of flow 40 served on :4799 (the control plane's archive holding the dashboard), a database in the stack's Postgres and the stand-in for systemd; the control plane on 4704 (4700 to 4703 being the stack's and its stand-ins', and it said so) as its own user, the settings 0600 and the token 0600, this server connected to it and installed by its own script and online in 11 s; a first deploy of the static site answering 200 at `hello.127-0-0-1.sslip.io` on port 80; run again with no settings given, the token, the key, the port, the server, two lines of my own and the deployment all kept; a control plane archive changed by one byte refused, nothing replaced and nothing left in /tmp
-- Result: Pass (decision 0060), after two fixes: the port check let a control plane that was not ours count as free, and the wait took any answer on the port for ours
+- Date: 2026-12-29
+- Flow: The quick start's own commands on a server of your own, with release 0.1.35 as published: the script, a first deploy on that server with the operator's token, each of the four failures' commands, GitHub sign-in through the stand-in with `weft members add`, and the script again with `WEFT_DOMAIN`, the app then opened by the two DNS records the page names
+- Result: Pass, with what the sandbox changes and what was not run named above. The first part (a port that is taken, settings kept, a changed archive refused) was not run again

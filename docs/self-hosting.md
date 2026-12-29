@@ -18,7 +18,8 @@ under systemd on port 4700, or the next free one. It then connects the server to
 router as on any other server, waits for it to come online, and says where the dashboard is and how to set up GitHub
 sign-in. Apps are named
 under `<address>.sslip.io`, which reaches the server with no DNS to set up, unless `WEFT_DOMAIN` names a domain of
-your own. Settings go after `sudo`: `... | sudo WEFT_DOMAIN=example.com bash`. Behind NAT, say where the internet
+your own. Settings go after `sudo`: `... | sudo WEFT_DOMAIN=example.com bash`. Make [the domain's DNS records](#dns)
+first: from that run on, no app answers at its address under the domain before. Behind NAT, say where the internet
 reaches the server with `WEFT_ADDRESS=<its public address>`, which its agent is told too, then and at every later
 install (decision 0050). Running it again keeps the token, the
 key, the data, the ports and any line of your own in `/etc/weft/control-plane.env`. The control plane answers over
@@ -202,6 +203,11 @@ that is long, or of two characters, has six more characters after it (`qa-<six>-
 had before still answers). The domain check (`POST /api/tools/domain-check` on your control plane, and MCP's `domain_check`)
 follows the same two settings: the CNAME it gives ends in your platform domain, and it refuses names under either. While
 the control plane publishes no names (below), it gives an A record to your server instead, as `weft domains list` does.
+
+With all apps on one server, two records made by hand where the domain's DNS is kept are enough: `*.<platform domain>`
+and `*.<previews domain>`, each an A record with that server's public address. For `WEFT_DOMAIN=apps.example.com` they
+are `*.apps.example.com` and `*.preview.apps.example.com`. With more servers a name has to lead to the one that runs its
+app, so let the control plane publish the names, in one of the ways below.
 
 Set `WEFT_DNS_LISTEN=0.0.0.0:53` on the control plane and it answers DNS for those domains itself: each name
 resolves to the server that runs it (or the team's edge address) as soon as a deploy goes live, and stops
