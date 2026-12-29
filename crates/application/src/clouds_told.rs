@@ -2,16 +2,73 @@
 //! (`specs/tla/ServerTold.tla`): both are made or neither, so a store that fails in between, or a control plane that
 //! stops, leaves the server as it was, and the next look asks the provider again and tells of it then.
 
-use weft_domain::{Activity, CloudServer};
+use weft_domain::{
+    Activity, CloudKind, CloudServer, MachineId, ServerRecord, kept_unlisted, machine_name, unsettled,
+};
 use weft_ports::{
-    ActivityStore, AlertStore, Clock, ComputeProvider, DeploymentStore, DomainStore, EdgeStore, Ids,
-    JobQueue, MetricStore, ProjectStore, Sealer, ServerStore, TellsOfClouds, TellsOfMoves, TellsOfServers,
-    TellsOfSpreads,
+    ActivityStore, AlertStore, Clock, CloudStore, ComputeProvider, DeploymentStore, DomainStore, EdgeStore,
+    Ids, JobQueue, Machine, MetricStore, ProjectStore, Sealer, ServerStore, TellsOfClouds, TellsOfMoves,
+    TellsOfServers, TellsOfSpreads,
 };
 
 use crate::autoscale_moves::Did;
 use crate::autoscaling::{AUTOSCALER, AutoscaleError, Autoscaling};
-use crate::clouds::CloudError;
+use crate::clouds::{CLOUD_TAG, CloudError, Clouds};
+use crate::server_upkeep::LookedAfter;
+
+/// What a provider's lists say of a server whose making it never answered (`Clouds::unanswered`).
+pub(crate) struct Learned<'r> {
+    pub(crate) row: &'r CloudServer,
+    /// The machine it made; `None` where it has none, so that the place is to be freed.
+    pub(crate) machine: Option<MachineId>,
+    /// What settling it does, in the words the team reads.
+    pub(crate) what: String,
+}
+
+impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clouds<'_, S, X, I, C> {
+    /// What the provider's lists say of the reservations among `rows` whose answer never came, changing nothing: one
+    /// whose machine is there is that server; one whose machine is not there is to be freed, unless the team's
+    /// `records`, every one of them, say that its agent called in and it is not retired since (`kept_unlisted`).
+    /// Tagged machines with no reservation are left alone: another Weft may share the account.
+    pub(crate) async fn unanswered<'r>(
+        &self,
+        provider: &impl ComputeProvider,
+        kind: CloudKind,
+        rows: &'r [CloudServer],
+        records: &[ServerRecord],
+    ) -> Result<Vec<Learned<'r>>, CloudError> {
+        let now = self.clock.now();
+        // Only this team's: another team's reservation is not in this account, and would be freed as "not
+        // found" while its machine runs in its own (`ServerLifecycle.tla`, `must-fail-crossteam`).
+        let open: Vec<&CloudServer> =
+            rows.iter().filter(|r| &r.team == self.team && r.kind == kind && unsettled(r, now)).collect();
+        if open.is_empty() {
+            return Ok(Vec::new());
+        }
+        let (_, token) = self.account(kind).await?;
+        let named = |machines: &[Machine], row: &CloudServer| {
+            machines.iter().find(|m| m.name == machine_name(&row.id)).map(|m| m.id.clone())
+        };
+        let mut machines = provider.list(&token, CLOUD_TAG).await?;
+        // A list is read a page at a time, and one read as another machine is removed can miss a machine between two
+        // pages: only one that two lists miss was never made.
+        if open.iter().any(|row| named(&machines, row).is_none()) {
+            machines.extend(provider.list(&token, CLOUD_TAG).await?);
+        }
+        let learned = open.into_iter().filter_map(|row| {
+            let record = records.iter().find(|record| record.id == row.id);
+            let (id, kind, machine) = (&row.id, kind.as_str(), named(&machines, row));
+            let what = match (&machine, record) {
+                (Some(_), _) => format!("found {id}: {kind} made it, though its answer was lost"),
+                (None, record) if kept_unlisted(record, now) => return None,
+                (None, Some(_)) => format!("freed {id}'s place: {kind} has it no more"),
+                (None, None) => format!("freed {id}'s place: {kind} never made it"),
+            };
+            Some(Learned { row, machine, what })
+        });
+        Ok(learned.collect())
+    }
+}
 
 impl<Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C> Autoscaling<'_, Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C>
 where
@@ -27,6 +84,33 @@ where
     I: Ids + ?Sized,
     C: Clock + ?Sized,
 {
+    /// Settles the reservations in `made` whose provider's answer never came, each with an entry of its own, which goes
+    /// to `looked` as it is written: so where one fails, those before it are told of all the same, and the next look
+    /// settles the rest. One that another control plane, or a person, settled first is not told of again.
+    pub(crate) async fn settle_telling(
+        &self,
+        provider: &impl ComputeProvider,
+        kind: CloudKind,
+        (made, records): (&[CloudServer], &[ServerRecord]),
+        looked: &mut LookedAfter,
+    ) -> Result<(), CloudError> {
+        for Learned { row, machine, what } in self.cloud().unanswered(provider, kind, made, records).await? {
+            let why = "the cloud's answer to creating it never came, so the cloud was asked what it holds";
+            let word = self.moving().word(AUTOSCALER, what, why.to_owned());
+            let (log, team, id) = (self.activity, self.team, &row.id);
+            let told = match &machine {
+                Some(machine) => self.clouds.created_telling(log, team, id, machine, &word).await?,
+                None => self.clouds.freed_telling(log, team, id, &word).await?,
+            };
+            if told {
+                looked.wrote.push(word.entry);
+            } else {
+                looked.came_second = true;
+            }
+        }
+        Ok(())
+    }
+
     /// Destroys `server`, retired already, and forgets it with the entry that says so and `why`: the entry, or `None`
     /// where another control plane (or a person) forgot it first, and told of it. For `leaving` to do, as every step
     /// that takes a server away.

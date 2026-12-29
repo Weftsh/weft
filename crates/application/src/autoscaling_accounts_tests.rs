@@ -8,7 +8,7 @@ use super::*;
 
 impl World {
     /// The team's own server calling in, so that the pool is as it was.
-    fn own_calls_in(&self, memory_mb: u64) {
+    pub(super) fn own_calls_in(&self, memory_mb: u64) {
         let report = AgentReport::new("0.1.0", Some(memory_mb));
         block_on(self.servers.seen(&id("srv_own"), &self.team, &report, self.clock.now())).unwrap();
     }
