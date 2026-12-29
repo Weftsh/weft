@@ -127,6 +127,7 @@ pub(crate) fn static_checks(root: &Path) -> Result {
         &|| crate::own_tree_ways::shape(root, &files),
         &|| crate::test_programs::shape(root, &files),
         &|| crate::walk_areas::shape(root, &files),
+        &|| crate::doc_links::shape(root, &files),
     ]));
     problems.extend(web_rules::violations(root, &files));
     problems.extend(crate::css_layers::violations(root, &files));
