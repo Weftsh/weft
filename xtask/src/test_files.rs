@@ -39,7 +39,7 @@ fn by_the_web(root: &Path) -> Result<Taken, String> {
     Suite::ALL.into_iter().map(|suite| Ok((suite, suite.patterns(root)?))).collect()
 }
 
-fn is_a_test(file: &str) -> bool {
+pub(crate) fn is_a_test(file: &str) -> bool {
     let name = file.rsplit('/').next().unwrap_or(file);
     ENDS.iter().any(|end| name.ends_with(end)) || (name.starts_with("test_") && name.ends_with(".py"))
 }
