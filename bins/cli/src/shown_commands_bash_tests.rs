@@ -156,6 +156,8 @@ fn in_bash(lines: &[String]) -> Vec<Vec<Vec<String>>> {
         sudo() { "$@"; }
         npx() { :; }
         we() { :; }
+        cat() { echo 1; }
+        head() { read -r first && echo "$first"; }
         while IFS= read -r -d '' code <&3; do
             (eval "$code"; wait) 3<&- </dev/null >/dev/null 2>&1
             line=$((line + 1))
