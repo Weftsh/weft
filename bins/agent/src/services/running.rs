@@ -7,14 +7,16 @@ use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Instant;
 
-use weft_contracts::{AgentService, StartStep};
+use weft_application::{ServiceNews, ServiceTodo};
+use weft_contracts::AgentService;
 use weft_domain::{AppLimits, ImageConfig};
 use weft_ports::{ImageBuilder, ProcessSpec, ProcessStatus, ServiceProcess};
 
 use super::folders::ServiceFolder;
 use super::image::ServiceImage;
-use super::saying::{Stands, fit};
-use super::{Again, Services, health};
+use super::restarting::{Printed, Upkeep};
+use super::saying::Stands;
+use super::{Services, health};
 use crate::Agent;
 use crate::apps::Apps;
 use crate::disk_floor::FloorWatch;
@@ -67,24 +69,29 @@ impl Agent {
 }
 
 /// One service, as its thread knows it.
-struct Running {
-    id: String,
-    apps: Arc<Apps>,
-    services: Arc<Services>,
-    images: Option<Arc<dyn ImageBuilder>>,
-    floor: Arc<FloorWatch>,
-    folder: ServiceFolder,
-    image: ServiceImage,
-    /// What holds its start up, until that is over.
-    why: Option<String>,
-    /// When a start that failed is tried again.
-    again: Again,
-    /// Whether it was found to listen since it last started, or since this agent did.
-    listens: bool,
+pub(super) struct Running {
+    pub(super) id: String,
+    pub(super) apps: Arc<Apps>,
+    pub(super) services: Arc<Services>,
+    pub(super) images: Option<Arc<dyn ImageBuilder>>,
+    pub(super) floor: Arc<FloorWatch>,
+    pub(super) folder: ServiceFolder,
+    pub(super) image: ServiceImage,
+    pub(super) upkeep: Upkeep,
+    pub(super) printed: Printed,
+    /// Whether it ran at the last look; `None` until this agent has looked. An end is told to the rule once.
+    pub(super) runs: Option<bool>,
+    /// What this agent finds wrong with one that runs.
+    pub(super) trouble: Option<String>,
+    /// Why the router could not be told yet that it ended: until then it is not started.
+    pub(super) unsettled: Option<String>,
+    pub(super) said: Option<Stands>,
+    /// What it had printed when it was first said to have stopped while it runs.
+    pub(super) quoted: Option<String>,
 }
 
 impl Running {
-    fn of(agent: &Agent, id: &str) -> Result<Self, String> {
+    pub(super) fn of(agent: &Agent, id: &str) -> Result<Self, String> {
         let folder = ServiceFolder::of(&agent.config.data_dir, id).map_err(|e| e.to_string())?;
         Ok(Self {
             id: id.to_owned(),
@@ -93,10 +100,14 @@ impl Running {
             images: agent.images.clone(),
             floor: Arc::clone(&agent.floor),
             image: ServiceImage::of(folder.clone()),
+            upkeep: Upkeep::new(folder.known()),
             folder,
-            why: None,
-            again: Again::default(),
-            listens: false,
+            printed: Printed::default(),
+            runs: None,
+            trouble: None,
+            unsettled: None,
+            said: None,
+            quoted: None,
         })
     }
 
@@ -108,98 +119,109 @@ impl Running {
     }
 
     /// Does the one thing that is next for the service. False when the server is not told to run it.
-    fn step(&mut self, clock: impl Fn() -> Instant) -> bool {
+    pub(super) fn step(&mut self, clock: impl Fn() -> Instant) -> bool {
         let told = self.services.told.last();
         let service = told.iter().flat_map(|told| &told.services).find(|service| service.id == self.id);
         let Some(service) = service else { return false };
         // While the runtime cannot say what runs, it may run.
         let Ok(listed) = self.apps.runtime().processes() else { return true };
         let is = listed.into_iter().find_map(|(id, is)| (id == self.id).then_some(is));
-        if is == Some(ProcessStatus::Running) {
-            self.look(service);
+        if self.upkeep.is_given_up() {
+            // Also one whose container came late, from a start that an earlier agent asked for.
+            if is.is_some() || !matches!(self.said, Some(Stands::Failed { .. })) {
+                self.tell(service, ServiceNews::Nothing, clock());
+            }
             return true;
         }
-        self.listens = false;
-        if let Err(why) = self.apps.service_ports().ended(&self.id) {
-            self.held_up(service, StartStep::Starting, why);
-        } else if is.is_none() && service.cannot_start.is_none() && self.again.is_due(clock()) {
-            self.start(service, clock);
+        if is.is_some() {
+            self.printed.read(self.apps.runtime(), &self.id);
+        }
+        if is == Some(ProcessStatus::Running) {
+            self.runs = Some(true);
+            let news = self.look(service);
+            self.tell(service, news, clock());
+            return true;
+        }
+        let ended = self.ended(service, is.as_ref());
+        (self.runs, self.trouble) = (Some(false), None);
+        self.unsettled = self.apps.service_ports().ended(&self.id).err();
+        let news = ended.as_deref().map_or(ServiceNews::Nothing, ServiceNews::Ended);
+        if self.tell(service, news, clock()) == ServiceTodo::Start {
+            self.start(service, is.is_some(), clock);
         }
         true
     }
 
-    /// Has its image here, or else starts it.
-    fn start(&mut self, service: &AgentService, clock: impl Fn() -> Instant) {
-        if self.image.kept(&service.image).is_none() {
-            self.say_starting(service, StartStep::FetchingImage);
-            match self.image.had(service, self.images.as_deref(), &self.floor, clock()) {
-                // What it was told may have changed meanwhile: the next step starts it.
-                Ok(_) => self.why = None,
-                Err(why) => self.held_up(service, StartStep::FetchingImage, why),
+    /// Why it ended, once for each end. An agent that starts tells one that it finds, too.
+    fn ended(&self, service: &AgentService, is: Option<&ProcessStatus>) -> Option<String> {
+        match is {
+            Some(ProcessStatus::Exited { code, output_tail }) if self.runs != Some(false) => {
+                Some(self.printed.why_ended(service, *code, output_tail))
             }
+            None if self.runs == Some(true) => Some("its container is gone".to_owned()),
+            _ => None,
+        }
+    }
+
+    /// Has its image here, or else starts it, once the container of one that `exited` is gone.
+    fn start(&mut self, service: &AgentService, exited: bool, clock: impl Fn() -> Instant) {
+        if self.image.kept(&service.image).is_none() {
+            if !self.image.is_due(&service.image, clock()) {
+                return;
+            }
+            self.tell(service, ServiceNews::Fetching, clock());
+            let had = self.image.had(service, self.images.as_deref(), &self.floor, clock());
+            // What it was told may have changed meanwhile: the next step starts it.
+            let news = had.as_ref().map_or_else(|why| ServiceNews::NotFetched(why), |_| ServiceNews::Fetched);
+            self.tell(service, news, clock());
             return;
         }
-        self.say_starting(service, StartStep::Starting);
-        match self.started(service, clock()) {
+        match self.started(service, exited, clock()) {
             Ok(port) => {
-                (self.why, self.again) = (None, Again::default());
+                self.runs = Some(true);
                 tracing::info!(service = self.id, port, "a service was started");
             }
             Err(why) => {
-                self.again.failed(clock());
-                self.held_up(service, StartStep::Starting, why);
+                self.tell(service, ServiceNews::Ended(&why), clock());
             }
         }
     }
 
-    /// Starts it on the port it has here, which it answers.
-    fn started(&mut self, service: &AgentService, now: Instant) -> Result<u16, String> {
+    /// Starts it on the port it has here, which it answers, and on its data.
+    fn started(&mut self, service: &AgentService, exited: bool, now: Instant) -> Result<u16, String> {
         let runs = self.image.had(service, self.images.as_deref(), &self.floor, now)?;
+        if exited {
+            // What joined its network to the server's may hold its port until then (`Apps::service_port`).
+            self.apps.runtime().stop(&self.id).map_err(|e| e.to_string())?;
+        }
         let port = self.apps.service_port(&self.id)?;
         let spec = self.spec(service, runs, port);
+        self.printed = Printed::default();
         self.apps.runtime().start(&spec).map_err(|e| e.to_string())?;
         Ok(port)
     }
 
-    /// Looks whether it listens, until it does. That is written beside its data first, then for the router, and only then
-    /// said: `SaidAsWritten`.
-    fn look(&mut self, service: &AgentService) {
+    /// Looks whether it listens. That is written beside its data first, then for the router, and only then said:
+    /// `SaidAsWritten`.
+    fn look(&mut self, service: &AgentService) -> ServiceNews<'static> {
         let ports = self.apps.service_ports();
-        let Some(port) = ports.of(&self.id) else {
-            let why = "it runs, and this server no longer knows on which port".to_owned();
-            return self.held_up(service, StartStep::Starting, why);
-        };
-        if !self.listens {
-            if let Err(why) = health::look(self.apps.runtime(), &self.id, &service.check, port) {
-                self.why = Some(why.to_owned());
-                return self.say_starting(service, StartStep::Starting);
+        let listens = ports
+            .of(&self.id)
+            .ok_or_else(|| "it runs, and this server no longer knows on which port".to_owned())
+            .and_then(|port| {
+                health::look(self.apps.runtime(), &self.id, &service.check, port).map_err(str::to_owned)
+            })
+            .and_then(|()| self.folder.note_listened());
+        match listens {
+            // Once that is written it has listened, whether or not the router could be told.
+            Ok(()) => {
+                self.trouble = ports.listens(&self.id).err();
+                ServiceNews::Listens
             }
-            if let Err(why) = self.folder.note_listened().and_then(|()| ports.listens(&self.id)) {
-                return self.held_up(service, StartStep::Starting, why);
+            Err(why) => {
+                self.trouble = Some(why);
+                ServiceNews::Runs
             }
-            (self.why, self.listens) = (None, true);
-            tracing::info!(service = self.id, port, "a service listens");
-        }
-        self.say(service, Stands::Running { port });
-    }
-
-    fn held_up(&mut self, service: &AgentService, step: StartStep, why: String) {
-        if self.why.as_ref() != Some(&why) {
-            let reason = fit(service, why.clone());
-            tracing::warn!(service = self.id, %reason, "a service is held up as it starts");
-        }
-        self.why = Some(why);
-        self.say_starting(service, step);
-    }
-
-    fn say_starting(&self, service: &AgentService, step: StartStep) {
-        self.say(service, Stands::Starting { step, why: self.why.clone() });
-    }
-
-    /// Nothing is said of one that cannot be started: why is the control plane's own word (#2094 says what became of it).
-    fn say(&self, service: &AgentService, stands: Stands) {
-        if service.cannot_start.is_none() {
-            self.services.saying.say(service, stands, None);
         }
     }
 
@@ -239,4 +261,4 @@ impl Running {
 
 #[cfg(test)]
 #[path = "running_tests.rs"]
-mod tests;
+pub(super) mod tests;

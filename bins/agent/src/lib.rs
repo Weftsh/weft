@@ -228,9 +228,11 @@ impl Agent {
         client.updates_itself(releases.updates_itself());
         let answers = after_release::Answers::at_start(&config.data_dir);
         client.plain_processes(!runtime.takes_calls());
+        let runtime: Arc<dyn Runtime + Send + Sync> = Arc::from(runtime);
+        client.runs_services(services::CanRun::new(&runtime));
         let apps = Arc::new(Apps::new(
             config.data_dir.clone(),
-            runtime,
+            Box::new(runtime),
             config.start_timeout,
             Box::new(SystemClock),
         ));

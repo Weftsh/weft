@@ -9,8 +9,9 @@ folder, has the runtime start and stop its container, writes down that it listen
 the agent ever said may be heard late, twice or never. At any point the agent stops, and the next one knows only what is on
 the disk and what runs, while a start the last one asked for still comes; a container ends; an answer is lost, is old, or
 leaves out any of what it should name; the server is silent and comes back. The agent's side is held to it by
-`bins/agent/src/services/running_tests.rs`: a start, with the agent stopped after each step of it. Giving a service up and
-removing one are not built yet. Backups and restores are `ServiceOps`
+`bins/agent/src/services/running_tests.rs`: a start, with the agent stopped after each step of it; and by
+`restarting_tests.rs` beside it: a start again, with the service ending and the agent stopped at each step, and giving a
+service up. Removing one is not built yet. Backups and restores are `ServiceOps`
 
 ## What was checked
 

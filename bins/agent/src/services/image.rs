@@ -80,6 +80,13 @@ impl ServiceImage {
         (kept.image == image).then_some(kept.runs)
     }
 
+    /// Whether `image` may be fetched at `now`: not again too soon after a fetch that failed, or too often.
+    pub(super) fn is_due(&self, image: &str, now: Instant) -> bool {
+        self.failed.get(image).is_none_or(|failed| {
+            failed.times < TRIES && now.saturating_duration_since(failed.began) >= BETWEEN
+        })
+    }
+
     fn fetched(
         &mut self,
         service: &AgentService,
@@ -89,7 +96,7 @@ impl ServiceImage {
     ) -> Result<ImageConfig, String> {
         let image = &service.image;
         if let Some(failed) = self.failed.get(image)
-            && (failed.times >= TRIES || now.saturating_duration_since(failed.began) < BETWEEN)
+            && !self.is_due(image, now)
         {
             return Err(failed.why.clone());
         }
