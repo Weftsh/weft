@@ -137,8 +137,9 @@ fn what_an_earlier_runtime_left_is_stopped_before_the_next_runs_anything() {
     let command = going_on(&earlier);
     fixture.runtime = Some(RuncRuntime::new(fixture.dir.path().join("run"), &fixture.cgroups).unwrap());
     nothing_left(fixture.runtime(), &spec, &command, first);
-    assert!(fixture.runtime().run_in(ID, &sh("exit 0"), LONG).unwrap().succeeded);
+    // A dead one takes nothing away any more. This one does as it ends, under the name the next command has too.
     assert!(!ended.join().unwrap().unwrap().succeeded);
+    assert!(fixture.runtime().run_in(ID, &sh("exit 0"), LONG).unwrap().succeeded);
 }
 
 #[test]
