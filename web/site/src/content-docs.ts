@@ -42,7 +42,7 @@ export const DOCS = {
       {
         name: "Server hygiene & patch status",
         href: "/server-hygiene",
-        body: "Seven read-only host probes on servers you own, and what Weft does not claim as managed security.",
+        body: "Eight read-only host probes on servers you own, and what Weft does not claim as managed security.",
       },
     ],
   },

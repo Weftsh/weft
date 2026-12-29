@@ -144,8 +144,8 @@ fn every_pattern_in_the_catalog_has_only_words_weft_knows() {
         let Some(dumps) = &runtime.dumps else { continue };
         let mut commands = vec![dumps.write];
         match dumps.restore {
-            Restore::Run(command) => commands.push(command),
-            Restore::StartAnew { backup_at } => assert!(backup_at.starts_with('/'), "{}", entry.id),
+            RestoreBy::Run(command) => commands.push(command),
+            RestoreBy::StartAnew { backup_at } => assert!(backup_at.starts_with('/'), "{}", entry.id),
         }
         for command in commands {
             let words = filled(command, "/dumps/one").unwrap_or_else(|error| panic!("{}: {error}", entry.id));
@@ -212,7 +212,7 @@ fn postgres_is_dumped_whole_and_restored_as_its_owner_beside_what_is_there() {
     let dumps = runtime.dumps.as_ref().unwrap();
     let dump = ["pg_dump", "--username=weft_dump", "--format=custom", "--file=/d/1", "neondb"];
     assert_eq!(filled(dumps.write, "/d/1").unwrap(), dump);
-    let Restore::Run(restore) = dumps.restore else { panic!("in the running service") };
+    let RestoreBy::Run(restore) = dumps.restore else { panic!("in the running service") };
     assert_eq!(filled(restore, "/d/1").unwrap(), ["sh", "/etc/weft/restore.sh", "/d/1"]);
     let script = file(runtime, "/etc/weft/restore.sh");
     let read =

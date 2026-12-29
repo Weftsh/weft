@@ -1,7 +1,7 @@
 # 0270: A pull request is walked beside CI, and nothing waits for it
 
-Date: 2026-12-24 (amended 2026-12-25, #526: the walk is spread over up to four runners, and what it hands on, who reads
-that and what was measured is decision 0526). Status: accepted. Adds to 0237 and 0243.
+Date: 2026-12-24 (amended 2026-12-25, #526: the walk is spread over up to four runners, decision 0526; 2026-12-29, #2120: a
+draft's own areas). Status: accepted. Adds to 0237 and 0243.
 
 ## Question
 
@@ -14,7 +14,8 @@ may a public run say of what it heard?
 **What, and when.** `.github/workflows/walk.yml` walks a pull request that is out of draft, again after each push, and a
 newer push ends the walk of the older one. It walks what `tools/walk.sh changed` chooses. GitHub's merge of the pull
 request is what is checked out, and it is compared with that merge's first parent, so what `main` got meanwhile is not
-walked. A change that reaches no area builds nothing and says so.
+walked. A change that reaches no area builds nothing and says so. A draft is walked only in the areas whose own files it
+changes, so that a new step has run before anybody judges it: red for one of those, `claim.py` does not give it to QA.
 
 **What it answers.** One check, `walk`: green when nothing is held against the change, red when a step is, or when the walk
 could not start or was stopped. Its annotations and the run's summary hold the whole answer (`tools/walk/verdict.mjs`), so

@@ -6,7 +6,7 @@ import { existsSync } from "node:fs";
 import { expect } from "@playwright/test";
 import type { DataTable } from "playwright-bdd";
 
-import { SITE } from "../../src/content";
+import { SITE, STARTER_PUBLIC, STARTER_REPO } from "../../src/content";
 import { REPO, ROOT, state, Then } from "./common";
 
 /** The hosted Weft, which the look at the live site after each deploy asks for (.github/deploy/verify-live.sh). */
@@ -103,6 +103,21 @@ Then("{string} in its first lines leads to {string}", async ({ page }, name: str
   const link = page.locator("article h1 + p").getByRole("link", { name, exact: true });
   await expect(link).toHaveAttribute("href", href);
 });
+
+// The guide is Markdown and cannot read the flag that /starter follows, so the day it is set this names the file to change.
+Then(
+  "it says the starter is not public yet, and links to it nowhere, only until anyone can open it",
+  async ({ page }) => {
+    const guide = page.locator("article");
+    const why = `docs/quick-start.md and STARTER_PUBLIC (${STARTER_PUBLIC}) say different things about the starter`;
+    if (STARTER_PUBLIC) {
+      await expect(guide, why).not.toContainText("not public");
+    } else {
+      await expect(guide, why).toContainText("is not public yet");
+      await expect(guide.locator(`a[href^="${STARTER_REPO}"]`), why).toHaveCount(0);
+    }
+  },
+);
 
 Then("the first link under {string} is to {string}", ({}, heading: string, path: string) => {
   const section = state.read.split(`\n## ${heading}\n`)[1] ?? "";

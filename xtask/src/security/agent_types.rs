@@ -18,7 +18,7 @@ enum Token {
 
 /// One field of a struct, by its name or its place, or an enum's variants under no name.
 pub(in crate::security) struct Field {
-    pub(super) name: String,
+    pub(in crate::security) name: String,
     attributes: Vec<Token>,
     of: Vec<Token>,
     /// For an enum's variants, whether one of them takes any word (`#[serde(other)]`).

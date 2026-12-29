@@ -25,7 +25,7 @@ is deleted, its server is drained or lost, a newer image is out, or the disk is 
    - **A server removes data only for an id that is named as deleted.** What is not named is stopped, keeps its data
      and runs again once named. Told nothing, a server changes nothing. So an answer that is short, old or lost at
      most stops a database.
-   - What it was told is in memory alone, so that no password goes to disk. Restarted while the control plane is away, it
+   - What it was told holds passwords, so it is kept in memory alone. Restarted while the control plane is away, it
      runs its apps, from `routes.json`, without their database until that answers.
 5. **It keeps the image it was started with**, by digest. One major version of Postgres does not open another's data, and a
    release of Weft would restart every database. A newer image comes with a new service, restored from a backup.

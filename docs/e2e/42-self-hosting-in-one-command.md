@@ -71,8 +71,24 @@ address for both names. The page's block with `WEFT_DOMAIN=apps.example.com` too
 Not run: a certificate (no authority reaches this sandbox, so `https://` had none), records at a real DNS provider, HTTPS
 in front of the control plane, GitHub itself, and registering a GitHub App.
 
+## Run again over settings added by hand
+
+This checkout's programs packed as release 0.0.2106 and served on :4799, on the stack's Postgres and under
+`tools/e2e/systemctl`, as in the first part. Then five lines more in `/etc/weft/agent.env` (`WEFT_GIT_BASE` with a
+password in it, `WEFT_DISK_FLOOR` twice, an empty `WEFT_CPUS=` and a comment), two in `/etc/weft/router.env`, and
+`self-host.sh` again, twice:
+
+```
+left out of /etc/weft/agent.env, which every install writes afresh: WEFT_GIT_BASE WEFT_DISK_FLOOR. Add again what you still want, then: systemctl restart weft-agent
+left out of /etc/weft/router.env, which every install writes afresh: WEFT_TRUSTED_PROXIES WEFT_ROUTER_SCHEME. Add again what you still want, then: systemctl restart weft-router
+```
+
+The second run (23 s) said these two lines on standard error and neither the password nor the agent's token. The first
+run and the third, with nothing added, said nothing of settings. Both files were as the first run had left them, but for
+the agent's token, which is new each time, and the server was online. Last run 29 December 2026.
+
 ## Last run
 
 - Date: 2026-12-29
-- Flow: The quick start's own commands on a server of your own, with release 0.1.35 as published: the script, a first deploy on that server with the operator's token, each of the four failures' commands, GitHub sign-in through the stand-in with `weft members add`, and the script again with `WEFT_DOMAIN`, the app then opened by the two DNS records the page names
-- Result: Pass, with what the sandbox changes and what was not run named above. The first part (a port that is taken, settings kept, a changed archive refused) was not run again
+- Flow: `self-host.sh` run again over settings added by hand to `agent.env` and `router.env`, then once more with nothing added
+- Result: Pass: the names alone, once each, with what to do, then nothing. The quick start's commands and the first part (a port that is taken, settings kept, a changed archive refused) were not run again

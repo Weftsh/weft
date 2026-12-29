@@ -9,7 +9,7 @@ use std::process::{Command, Output, Stdio};
 use std::str::FromStr;
 
 use sqlx::postgres::PgConnectOptions;
-use weft_domain::marketplace::{Dumps, Pattern, Restore, RuntimeSpec, catalog_entries, filled};
+use weft_domain::marketplace::{Dumps, Pattern, RestoreBy, RuntimeSpec, catalog_entries, filled};
 
 struct Service {
     server: PgConnectOptions,
@@ -126,7 +126,7 @@ impl Service {
     /// Loses its rows and gets them back, with nothing left beside the database.
     fn is_restored(&self) {
         self.admin(&self.database(), "DELETE FROM kept");
-        let Restore::Run(restore) = dumps().restore else { panic!("in the running service") };
+        let RestoreBy::Run(restore) = dumps().restore else { panic!("in the running service") };
         self.runs(restore);
         assert_eq!(self.admin(&self.database(), "SELECT count(*) FROM kept"), "100");
         let beside = format!("SELECT count(*) FROM pg_database WHERE datname LIKE '{}%'", self.role);

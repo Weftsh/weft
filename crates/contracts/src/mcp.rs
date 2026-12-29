@@ -320,6 +320,7 @@ fn tool(op: &Operation) -> Value {
     let required: Vec<&str> = op.inputs.iter().filter(|i| i.required).map(|i| i.name).collect();
     json!({
         "name": op.mcp_tool,
+        "title": op.title,
         "description": op.summary,
         "inputSchema": { "type": "object", "properties": properties, "required": required, "additionalProperties": false },
         "annotations": mcp_annotations::for_operation(op).as_json()

@@ -11,6 +11,7 @@ pub(crate) const STATUS: Operation = Operation {
     path: "/v1/secret-key",
     cli: &["secret-key", "status"],
     mcp_tool: "secret_key_status",
+    title: "Show the status of a secret key change",
     effect: Effect::READS,
     summary: "Show where a change of the control plane's secret key stands: the keys it holds, and the values, \
               servers and deployments still under the key before, until it may be removed",

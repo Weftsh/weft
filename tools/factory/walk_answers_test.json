@@ -1,0 +1,106 @@
+[
+ {"pull": 1576, "commit": "15119eb8",
+  "files": [".unslop/ast-grep/rules/entry-written-apart.yml", "crates/adapters/fakes/src/moves.rs", "crates/adapters/fakes/src/moves_told.rs", "crates/adapters/postgres/src/moves.rs", "crates/adapters/postgres/src/moves_told.rs", "crates/application/src/moves_led.rs", "crates/application/src/moves_led_tests.rs", "crates/ports/src/tells_of_moves.rs", "crates/testkit/src/tells_of_moves.rs", "specs/tla/StepTold.md", "tools/walk/areas/drains.mjs"],
+  "check_runs": [
+   {"id": 161379465646, "name": "walk", "status": "completed", "conclusion": "failure"},
+   {"id": 161371102706, "name": "walk", "status": "completed", "conclusion": "skipped"}
+  ],
+  "annotations": [
+   {"annotation_level": "warning", "title": "", "message": "Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/"},
+   {"annotation_level": "failure", "title": "", "message": "Process completed with exit code 1."},
+   {"annotation_level": "failure", "title": "drains: a day after a move began, its visitors go to a server without a certificate only once the activity log can say so", "message": "apps: wanted 200, got 401"},
+   {"annotation_level": "notice", "title": "The walk", "message": "111 steps in 8 areas: 109 ok, 1 FAIL, 1 known broken on main, 0 known broken that now work, 0 not run here. 0 of the FAIL also fail on main."}
+  ]},
+ {"pull": 1576, "commit": "c7fd2ed1",
+  "files": [".unslop/ast-grep/rules/entry-written-apart.yml", "crates/adapters/fakes/src/moves.rs", "crates/adapters/fakes/src/moves_told.rs", "crates/adapters/postgres/src/moves.rs", "crates/adapters/postgres/src/moves_told.rs", "crates/application/src/moves_led.rs", "crates/application/src/moves_led_tests.rs", "crates/ports/src/tells_of_moves.rs", "crates/testkit/src/tells_of_moves.rs", "specs/tla/StepTold.md", "tools/walk/areas/drains.mjs"],
+  "check_runs": [
+   {"id": 161399450266, "name": "walk", "status": "completed", "conclusion": "success"}
+  ],
+  "annotations": [
+   {"annotation_level": "warning", "title": "", "message": "Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/"},
+   {"annotation_level": "notice", "title": "The walk", "message": "111 steps in 8 areas: 110 ok, 0 FAIL, 1 known broken on main, 0 known broken that now work, 0 not run here. 0 of the FAIL also fail on main."}
+  ]},
+ {"pull": 1978, "commit": "d2f76db1",
+  "files": ["crates/application/src/autoscaling.rs", "crates/application/src/autoscaling_told_tests.rs", "crates/application/src/clouds.rs", "crates/application/src/clouds_told.rs", "specs/tla/ServerTold.md", "tools/walk/areas/machines.mjs"],
+  "check_runs": [
+   {"id": 162214377443, "name": "walk", "status": "completed", "conclusion": "failure"},
+   {"id": 162198137056, "name": "walk", "status": "completed", "conclusion": "skipped"}
+  ],
+  "annotations": [
+   {"annotation_level": "warning", "title": "", "message": "Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/"},
+   {"annotation_level": "failure", "title": "", "message": "Process completed with exit code 1."},
+   {"annotation_level": "failure", "title": "machines: a server the autoscaler added is Weft's only once the activity log can say so, and no second one is made meanwhile", "message": "the log to refuse the entry: not within 150 s"},
+   {"annotation_level": "notice", "title": "The walk", "message": "33 steps in 2 areas: 31 ok, 1 FAIL, 0 known broken on main, 0 known broken that now work, 1 not run here. 0 of the FAIL also fail on main."}
+  ]},
+ {"pull": 1978, "commit": "9ce3a987",
+  "files": ["crates/application/src/autoscaling.rs", "crates/application/src/autoscaling_told_tests.rs", "crates/application/src/clouds.rs", "crates/application/src/clouds_told.rs", "specs/tla/ServerTold.md", "tools/walk/areas/machines.mjs"],
+  "check_runs": [
+   {"id": 162243893393, "name": "walk", "status": "completed", "conclusion": "success"}
+  ],
+  "annotations": [
+   {"annotation_level": "warning", "title": "", "message": "Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/"},
+   {"annotation_level": "notice", "title": "The walk", "message": "33 steps in 2 areas: 32 ok, 0 FAIL, 0 known broken on main, 0 known broken that now work, 1 not run here. 0 of the FAIL also fail on main."}
+  ]},
+ {"pull": 1979, "commit": "6786b88c",
+  "files": ["specs/features/dashboard/deployments.feature", "tools/walk/areas/dashboard.mjs", "web/dashboard/src/deployments.tsx", "web/dashboard/src/over-memory-words.test.ts", "web/dashboard/src/over-memory-words.ts", "web/dashboard/src/over-memory.tsx", "web/dashboard/tests/steps/app-states.ts"],
+  "check_runs": [
+   {"id": 162217907862, "name": "walk", "status": "completed", "conclusion": "failure"},
+   {"id": 162201469722, "name": "walk", "status": "completed", "conclusion": "skipped"}
+  ],
+  "annotations": [
+   {"annotation_level": "warning", "title": "", "message": "Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/"},
+   {"annotation_level": "failure", "title": "", "message": "Process completed with exit code 1."},
+   {"annotation_level": "failure", "title": "dashboard: an app that went over its memory says so above its project's deployments, which leads to the setting that gives it more", "message": "its server to say it went over: not within 120 s"},
+   {"annotation_level": "notice", "title": "The walk", "message": "32 steps in 3 areas: 31 ok, 1 FAIL, 0 known broken on main, 0 known broken that now work, 0 not run here. 0 of the FAIL also fail on main."}
+  ]},
+ {"pull": 1979, "commit": "6f44d587",
+  "files": ["specs/features/dashboard/deployments.feature", "tools/walk/areas/dashboard.mjs", "web/dashboard/src/deployments.tsx", "web/dashboard/src/over-memory-words.test.ts", "web/dashboard/src/over-memory-words.ts", "web/dashboard/src/over-memory.tsx", "web/dashboard/tests/steps/app-states.ts"],
+  "check_runs": [
+   {"id": 162255050678, "name": "walk", "status": "completed", "conclusion": "success"}
+  ],
+  "annotations": [
+   {"annotation_level": "warning", "title": "", "message": "Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/"},
+   {"annotation_level": "notice", "title": "The walk", "message": "32 steps in 3 areas: 32 ok, 0 FAIL, 0 known broken on main, 0 known broken that now work, 0 not run here. 0 of the FAIL also fail on main."}
+  ]},
+ {"pull": 2099, "commit": "efd1ee00",
+  "files": ["bins/agent/src/disk_floor.rs", "bins/agent/src/disk_floor_tests.rs", "bins/agent/src/hygiene.rs", "bins/agent/src/hygiene_collect.rs", "bins/agent/src/hygiene_collect_tests.rs", "bins/cli/src/diagnose.rs", "bins/control-plane/src/http/hooks_events_tests.rs", "bins/control-plane/src/http/hygiene.rs", "bins/control-plane/src/http/hygiene_tests.rs", "crates/contracts/src/agent_bodies_tests.rs", "crates/contracts/src/hygiene.rs", "crates/contracts/src/lib.rs", "crates/domain/src/disk_floor.rs", "crates/domain/src/disk_floor_tests.rs", "crates/domain/src/host_checks.rs", "crates/domain/src/hygiene.rs", "crates/domain/src/hygiene_tests.rs", "crates/features/src/steps/hygiene.rs", "crates/testkit/src/hygiene_store.rs", "docs/decisions/0185-a-server-keeps-a-floor-of-free-disk.md", "docs/decisions/0212-server-hygiene-and-patch-status.md", "docs/openapi.json", "specs/features/servers.feature", "tools/walk/areas/hygiene.mjs", "tools/walk/normalise.mjs", "tools/walk/normalise.test.mjs", "tools/walk/recorded/hygiene.txt", "web/sdk/src/server-types.ts"],
+  "check_runs": [
+   {"id": 162503263575, "name": "walk", "status": "completed", "conclusion": "failure"},
+   {"id": 162489051484, "name": "walk", "status": "completed", "conclusion": "skipped"}
+  ],
+  "annotations": [
+   {"annotation_level": "warning", "title": "", "message": "Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/"},
+   {"annotation_level": "failure", "title": "", "message": "Process completed with exit code 1."},
+   {"annotation_level": "failure", "title": "hygiene: someone who asked to be told by webhook when a server needs attention is told", "message": "deliveries of server.hygiene_alert since a server was found to need attention: wanted [\"server.hygiene_alert\"], got [\"server.hygiene_alert\",\"server.hygiene_alert\"]"},
+   {"annotation_level": "notice", "title": "The walk", "message": "139 steps in 10 areas: 133 ok, 1 FAIL, 1 known broken on main, 0 known broken that now work, 4 not run here. 0 of the FAIL also fail on main."}
+  ]},
+ {"pull": 2099, "commit": "241e4b6c",
+  "files": ["bins/agent/src/disk_floor.rs", "bins/agent/src/disk_floor_tests.rs", "bins/agent/src/hygiene.rs", "bins/agent/src/hygiene_collect.rs", "bins/agent/src/hygiene_collect_tests.rs", "bins/cli/src/diagnose.rs", "bins/control-plane/src/http/hooks_events_tests.rs", "bins/control-plane/src/http/hygiene.rs", "bins/control-plane/src/http/hygiene_tests.rs", "crates/contracts/src/agent_bodies_tests.rs", "crates/contracts/src/hygiene.rs", "crates/contracts/src/lib.rs", "crates/domain/src/disk_floor.rs", "crates/domain/src/disk_floor_tests.rs", "crates/domain/src/host_checks.rs", "crates/domain/src/hygiene.rs", "crates/domain/src/hygiene_tests.rs", "crates/features/src/steps/hygiene.rs", "crates/testkit/src/hygiene_store.rs", "docs/decisions/0185-a-server-keeps-a-floor-of-free-disk.md", "docs/decisions/0212-server-hygiene-and-patch-status.md", "docs/openapi.json", "specs/features/servers.feature", "tools/walk/areas/hygiene.mjs", "tools/walk/normalise.mjs", "tools/walk/normalise.test.mjs", "tools/walk/recorded/hygiene.txt", "web/sdk/src/server-types.ts"],
+  "check_runs": [
+   {"id": 162532091231, "name": "walk", "status": "completed", "conclusion": "success"}
+  ],
+  "annotations": [
+   {"annotation_level": "warning", "title": "", "message": "Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/"},
+   {"annotation_level": "notice", "title": "The walk", "message": "139 steps in 10 areas: 134 ok, 0 FAIL, 1 known broken on main, 0 known broken that now work, 4 not run here. 0 of the FAIL also fail on main."}
+  ]},
+ {"pull": 1817, "commit": "b10db16d",
+  "files": ["bins/control-plane/src/http/failure_servers.rs", "crates/adapters/fakes/src/deployments.rs", "crates/application/src/autoscale_evens.rs", "crates/application/src/autoscale_moves.rs", "crates/application/src/autoscaling_only_builds_tests.rs", "crates/application/src/autoscaling_unread_tests.rs", "crates/application/src/billing.rs", "crates/application/src/deployments.rs", "crates/application/src/free_gate_unread_tests.rs", "crates/application/src/live_apps.rs", "crates/application/src/memory_answers.rs", "crates/application/src/moving.rs", "crates/application/src/moving_drain.rs", "crates/application/src/moving_for_memory_booked_tests.rs", "crates/application/src/moving_for_memory_still_short_tests.rs", "crates/application/src/moving_undrain.rs", "crates/application/src/only_builds.rs", "crates/application/src/only_builds_tests.rs", "crates/application/src/spreads_served.rs", "crates/application/src/spreads_served_tests.rs", "crates/application/src/unrouted_moves.rs", "crates/application/src/unrouted_moves_tests.rs", "tools/walk/areas/unread.mjs"],
+  "check_runs": [
+   {"id": 161801519368, "name": "walk", "status": "completed", "conclusion": "failure"},
+   {"id": 161780387430, "name": "walk", "status": "completed", "conclusion": "skipped"}
+  ],
+  "annotations": [
+   {"annotation_level": "warning", "title": "", "message": "Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/"},
+   {"annotation_level": "failure", "title": "3 more", "message": "3 more: dashboard: a project is made from the form, deployed at once, and deleted once its name is typed; dashboard: a wrong name is refused in the form, in words, with nothing made; dashboard: someone removed from the team has no page of it from their next look"},
+   {"annotation_level": "failure", "title": "dashboard: a member is added and removed, and an agent's token, made with the command the page writes, comes into its list and is revoked", "message": "its name alone is told: what it heard is where it was walked"},
+   {"annotation_level": "failure", "title": "dashboard: a branch is deployed from the page, its build followed live, then promoted and rolled back", "message": "the deploy to be made: not within 120 s (Cannot read properties of undefined (reading 'token'))"},
+   {"annotation_level": "failure", "title": "dashboard: a domain is added with its record shown, and removed", "message": "the record to make does not hold undefined: Weft | Projects | Servers | Marketplace | Team | da-own"},
+   {"annotation_level": "failure", "title": "dashboard: an edit that unticks production asks first, and takes the value away there only once its name is typed", "message": "its name alone is told: what it heard is where it was walked"},
+   {"annotation_level": "failure", "title": "dashboard: a variable is set, seen in the list without its value, and removed once its name is typed", "message": "its name alone is told: what it heard is where it was walked"},
+   {"annotation_level": "failure", "title": "dashboard: the freeze line under Worth doing next passes over a static site listed first, which the custom domain line leads to", "message": "TypeError: Cannot read properties of undefined (reading 'weft') |     at step.timeout (file:///home/runner/work/weft/weft/tools/walk/areas/dashboard.mjs:95:13) |     at process.processTicksAndRejections (node:internal/process/task_queues:103:5) |     at async step (file:///home/runner/work/weft/weft/tools/walk/transcript.mjs:132:20) |     at async file:///home/runner/work/weft/weft/tools/walk/areas/dashboard.mjs:93:1"},
+   {"annotation_level": "failure", "title": "dashboard: the lines under Worth doing next pass over a project that runs only a worker, though it is listed first", "message": "TypeError: Cannot read properties of undefined (reading 'weft') |     at step.timeout (file:///home/runner/work/weft/weft/tools/walk/areas/dashboard.mjs:80:13) |     at process.processTicksAndRejections (node:internal/process/task_queues:103:5) |     at async step (file:///home/runner/work/weft/weft/tools/walk/transcript.mjs:132:20) |     at async file:///home/runner/work/weft/weft/tools/walk/areas/dashboard.mjs:78:1"},
+   {"annotation_level": "failure", "title": "dashboard: each line under Worth doing next leads to the place it is done: the project's domains, its settings, the team's members", "message": "locator.click: Timeout 20000ms exceeded. | Call log: |   - waiting for locator('section').filter({ hasText: 'Worth doing next' }).getByRole('link', { name: 'Add a custom domain', exact: true }) |  |     at /home/runner/work/weft/weft/tools/walk/areas/dashboard.mjs:70:115 |     at async step (/home/runner/work/weft/weft/tools/walk/transcript.mjs:132:20)"},
+   {"annotation_level": "failure", "title": "dashboard: a team with a project in production, a preview, a failed build, a domain, variables, jobs and tokens", "message": "a server called e is another area's: storage.mjs"},
+   {"annotation_level": "notice", "title": "The walk", "message": "170 steps in 14 areas: 155 ok, 12 FAIL, 1 known broken on main, 0 known broken that now work, 2 not run here. 0 of the FAIL also fail on main."}
+  ]}
+]

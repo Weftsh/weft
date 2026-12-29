@@ -172,11 +172,15 @@ umask 077
 # the agent makes a new call key, which this install's key binds (decision 0181).
 rm -f /var/lib/weft/server-key /var/lib/weft/call-key
 umask 022
+# router settings: begin
+had="$(setting_names /etc/weft/router.env)"
 cat > /etc/weft/router.env <<WEFT_PORTS
 WEFT_DATA_DIR=/var/lib/weft
 WEFT_ROUTER_LISTEN=0.0.0.0:$http_port
 WEFT_ROUTER_TLS_LISTEN=0.0.0.0:$https_port
 WEFT_PORTS
+say_left_out /etc/weft/router.env "$had" router
+# router settings: end
 # Apps share this server's network, and most listen on every address it has: the ports Weft gives them are closed
 # to everything but the server itself, so nothing reaches an app around the router (decision 0076). Loaded before
 # the agent starts any app, at every boot, and again now as one change, so the ports are never open meanwhile.

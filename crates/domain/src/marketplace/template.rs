@@ -106,11 +106,11 @@ pub struct ImageFile {
 pub struct Dumps {
     /// Writes a whole dump to `{path}`.
     pub write: &'static [Pattern],
-    pub restore: Restore,
+    pub restore: RestoreBy,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Restore {
+pub enum RestoreBy {
     /// A command in the running service that reads the dump at `{path}`.
     Run(&'static [Pattern]),
     /// The service starts on an empty data folder with the backup at this path, and reads it as it starts.

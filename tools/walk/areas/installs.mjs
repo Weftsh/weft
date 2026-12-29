@@ -114,10 +114,15 @@ await step("this release installed over it: the app answers all the while, and t
       await new Promise((yes) => setTimeout(yes, 100));
     }
   });
-  await install({ code: 0 });
+  // As a server's operator adds to both files of settings, which this install writes afresh: it names what it left out.
+  await there.sh("echo WEFT_TRUSTED_PROXIES=10.9.8.0/24 >> /etc/weft/router.env");
+  const told = (await install({ code: 0 })).all;
   await running("0.2.0");
   on = false;
   await asking;
+  for (const [name, reads] of [["WEFT_GIT_BASE", "agent"], ["WEFT_TRUSTED_PROXIES", "router"]])
+    includes(told, `left out of /etc/weft/${reads}.env, which every install writes afresh: ${name}. Add again what you still want, then: systemctl restart weft-${reads}\n`);
+  for (const value of [`${HERE_TO_IT}:4701`, "10.9.8.0/24"]) lacks(told, value, "what the install says");
   check(asked > 20, `it was asked ${asked} times only`);
   write(`asked all along, it missed ${missed.length}`);
   // A router from a release that could not hand itself over is started again: a moment, as every install before it.

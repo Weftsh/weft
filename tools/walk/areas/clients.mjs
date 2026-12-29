@@ -99,8 +99,9 @@ await step("signed in, the client says hello, is told what its answers may hold,
 await step("each tool says whether it reads, changes what cannot be taken back, or reaches outside Weft, as the repository lists", async () => {
   const HINTS = ["readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"];
   const said = (tool) => HINTS.map((hint) => (tool.annotations?.[hint] ? "yes" : "no")).join(" ");
-  const listed = [...fs.readFileSync(`${TREE}/crates/contracts/mcp-tools.md`, "utf8").matchAll(/^\| `(\w+)` \| (yes|no) \| (yes|no) \| (yes|no) \| (yes|no) \|/gm)].filter(([, name]) => !KEYLESS_TOOLS.includes(name));
-  equal(tools.map((t) => `${t.name} ${said(t)}`).sort(), listed.map(([, name, ...hints]) => `${name} ${hints.join(" ")}`).sort(), "each tool's hints");
+  const listed = [...fs.readFileSync(`${TREE}/crates/contracts/mcp-tools.md`, "utf8").matchAll(/^\| `(\w+)` \| ([^|]+) \| (yes|no) \| (yes|no) \| (yes|no) \| (yes|no) \|/gm)].filter(([, name]) => !KEYLESS_TOOLS.includes(name));
+  equal(tools.map((t) => `${t.name} ${said(t)}`).sort(), listed.map(([, name, , ...hints]) => `${name} ${hints.join(" ")}`).sort(), "each tool's hints");
+  for (const place of [(t) => t.title, (t) => t.annotations?.title]) equal(tools.map((t) => `${t.name}: ${place(t)}`).sort(), listed.map(([, name, title]) => `${name}: ${title}`).sort(), "each tool's title");
   write(`reads only, destructive, safe to repeat, reaches outside:\n${tools.map((t) => `${t.name}: ${said(t)}`).sort().join("\n")}`);
   const of = (name) => tools.find((t) => t.name === name).annotations;
   for (const name of ["pull_env", "run_command", "set_env", "add_member", "delete_project", "create_token"]) equal([Boolean(of(name).readOnlyHint), of(name).destructiveHint], [false, true], `${name}, which a client asks its person about`);

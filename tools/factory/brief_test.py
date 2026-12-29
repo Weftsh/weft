@@ -164,6 +164,8 @@ class Asked(unittest.TestCase):
         self.asked.append(path)
         if self.fails and re.search(self.fails, path):
             return subprocess.CompletedProcess(argv, 1, "", "error connecting to api.github.com")
+        if re.search(r"/check-runs/\d+/annotations\Z", path):
+            self.hub.setdefault(path, [])
         if path not in self.hub:
             return subprocess.CompletedProcess(argv, 1, "{}", "gh: Not Found (HTTP 404)")
         body, page = self.hub[path], re.search(r"\bpage=(\d+)", query)
@@ -210,6 +212,29 @@ class PullRequest(Asked):
             with self.subTest(change=change):
                 self.pull |= {"draft": False, "state": "open", "merged": False} | change
                 self.assertNotIn("NOT finished", self.ask(7))
+
+    def test_a_step_of_its_own_that_the_walk_found_red_is_shown_as_the_sentence_is(self):
+        notes = [{"annotation_level": "failure", "title": "shop: it ›sells\x1b", "message": "it did not"}]
+        self.hub[f"{AT}/check-runs/2/annotations"] = notes
+        red, own = run("walk", "failure", 2), changed("tools/walk/areas/shop.mjs")
+        self.runs["check_runs"] = [run("lint"), red]
+        self.assertNotIn("walk fails", self.ask(7))
+        self.hub[f"{AT}/pulls/7/files"] = own
+        said = self.ask(7)
+        self.assertIn("its own step of the walk fails: ‹shop: it 'sells›\n", self.part("facts"))
+        self.assertRegex(said, r"Next: its own step of the walk has to be mended .*`facts`.*\.\n\Z")
+        # The walk that leaving draft started runs: `checks` says so, and the one before it still counts.
+        self.runs["check_runs"] = [red, run("walk-build", None, 3, "in_progress"), run("walk", "cancelled", 4)]
+        self.assertIn("walk fails", self.ask(7))
+        for change in ({"draft": True}, {"state": "closed"}):
+            with self.subTest(change=change):
+                self.pull |= {"draft": False, "state": "open"} | change
+                self.assertNotIn("walk fails", self.ask(7))
+        self.pull |= {"draft": False, "state": "open"}
+        for runs in ([red, run("walk", number=3)], [run("walk", "cancelled", 2)], [run("walk", None, 2, "queued")], []):
+            self.runs["check_runs"], self.asked = runs, []
+            self.assertNotIn("walk fails", self.ask(7))
+            self.assertNotIn(f"{AT}/check-runs/2/annotations", self.asked)
 
     def test_the_issue_it_closes_comes_with_its_done_when(self):
         self.comments(

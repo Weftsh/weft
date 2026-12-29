@@ -120,7 +120,7 @@ fn holding(held: &Held) -> CallerPorts {
         .iter()
         .map(|(port, (revision, _))| CallerPort { port: *port, revision: revision.clone() })
         .collect();
-    CallerPorts { ports }
+    CallerPorts { ports, services: Vec::new() }
 }
 
 /// Writes what the router listens on whole, so the agent never reads half of it.

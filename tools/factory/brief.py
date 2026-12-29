@@ -6,8 +6,9 @@
 
 Run it first, in place of asking GitHub for each of these. Its parts:
   facts     state, labels, newest commit, whether it conflicts, whether its files make the merge ask the reviewer for the
-            line "Architecture: sound", and the sentence of an open one out of draft that says it is a draft or its proof
-            is still to come; for an issue its parent
+            line "Architecture: sound", and of an open one out of draft the sentence that says it is a draft or its proof
+            is still to come, and the first step the newest walk with an answer found red in an area whose file it changes;
+            for an issue its parent
   done      "Done when" of the issue, or of each issue the pull request closes: every list in its text, and each
             comment of the factory's account that has one as a heading or in bold, oldest first, with the time it was
             written, because a later one adds to those before it or replaces them. The newest is under a heading of its
@@ -83,6 +84,10 @@ RULES = re.compile(
 TEAM = ("OWNER", "MEMBER", "COLLABORATOR")
 # The check `walk` and the jobs before it in walk.yml. The same line is in merge.py and claim.py.
 WALK = re.compile(r"walk(-build|-runner( \(\d+\))?)?")
+# The file of an area of the walk, and how the walk names the steps it has no annotation of their own for. Both, with
+# red_walk() and own_step(), are the same in claim.py.
+AREA = re.compile(r"tools/walk/areas/([\w-]+)\.mjs")
+MORE = re.compile(r"\d+ more")
 # What stands in a description in backticks, in double quotation marks or in a comment nobody sees. The rule for a
 # description that says it is not finished, from ASIDE to FOLLOWS and unfinished(), is the same in claim.py.
 ASIDE = re.compile(
@@ -205,6 +210,27 @@ def unfinished(text):
         drafts = any(map(DRAFT.match, sentence.split("|")))
         if drafts or any(PROOF.search(part) and FOLLOWS.search(part) for part in re.split("[;|]", sentence)):
             return plain(sentence).lstrip(">#|*+- ")
+    return None
+
+
+def red_walk(runs):
+    """The newest `walk` that ended with an answer, if that is red, or None. One skipped, cancelled or under way has none,
+    so it says nothing against the one before it."""
+    ended = (run for run in runs if run["name"] == "walk" and run["conclusion"] in ("success", "failure"))
+    newest = max(ended, key=lambda run: run["id"], default=None)
+    return newest if newest and newest["conclusion"] == "failure" else None
+
+
+def own_step(files, notes):
+    """The first step (`<area>: <step>`) that the annotations of a red `walk` name in an area whose file is among `files`,
+    or None. GitHub gives the last annotation first."""
+    areas = {area[1] for file in files if (area := AREA.fullmatch(file["filename"]))}
+    for note in reversed(notes):
+        title, said = plain(note["title"]), plain(note["message"])
+        named = re.split(r"; (?=[\w-]+: )", said.removeprefix(f"{title}: ")) if MORE.fullmatch(title) else [title]
+        for step in named if note["annotation_level"] == "failure" else []:
+            if step.partition(": ")[0] in areas:
+                return step
     return None
 
 
@@ -506,7 +532,8 @@ def of_pull(say, repo, number, item, account, side):
     settled = [side.submit(every, f"{at}/issues/{n}/comments") for n in closes[:3]]
     pull = asked.result()
     newest = pull["head"]["sha"]
-    runs = side.submit(every, f"{at}/commits/{newest}/check-runs", "check_runs")
+    # Without `filter=all` GitHub leaves out a run that was started again.
+    runs = side.submit(every, f"{at}/commits/{newest}/check-runs?filter=all", "check_runs")
     rest = [p for p in pulls.result() if p["number"] != number]
     theirs = [side.submit(every, f"{at}/pulls/{p['number']}/files") for p in rest]
 
@@ -525,6 +552,10 @@ def of_pull(say, repo, number, item, account, side):
     says = unfinished(item["body"]) if state == "open" else None
     if says:
         facts.append(f"NOT finished, as its own text says: {quoted(says)}")
+    red = red_walk(runs.result()) if state == "open" else None
+    step = own_step(files.result(), every(f"{at}/check-runs/{red['id']}/annotations")) if red else None
+    if step:
+        facts.append(f"NOT finished, as its own step of the walk fails: {quoted(step)}")
     say("facts", f"#{number}", *facts)
     if not closes:
         say("done", "The issue it closes", "Its text closes no issue (`Closes #N`).")
@@ -567,6 +598,8 @@ def of_pull(say, repo, number, item, account, side):
         return "settle what `review`, `qa` and `findings` say is open"
     if says:
         return "its text has to be finished before anybody judges it: `facts` has the sentence that says it is not"
+    if step:
+        return "its own step of the walk has to be mended before anybody judges it: `facts` names it"
     return NOTHING if over else f"{NOTHING} so far, but CI is not over"
 
 

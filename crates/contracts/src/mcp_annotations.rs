@@ -1,15 +1,16 @@
 //! MCP tool annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) so clients and
-//! directory reviewers can classify read vs write tools. Hints only: never a security boundary.
+//! directory reviewers can classify read vs write tools, beside the tool's title. Hints only: never a security boundary.
 
 use serde_json::{Value, json};
 
 use crate::Operation;
 use crate::effect::Does;
 
-/// The four MCP ToolAnnotations hints, plus an optional display title.
+/// The four MCP ToolAnnotations hints, and the title a person is shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Annotations {
-    pub title: Option<&'static str>,
+    /// The tool's own `title` again: clients of before 2025-06-18 know it only here.
+    pub title: &'static str,
     pub read_only_hint: bool,
     pub destructive_hint: bool,
     pub idempotent_hint: bool,
@@ -20,18 +21,13 @@ impl Annotations {
     /// As the MCP `annotations` object on a tool.
     #[must_use]
     pub fn as_json(self) -> Value {
-        let mut object = json!({
+        json!({
+            "title": self.title,
             "readOnlyHint": self.read_only_hint,
             "destructiveHint": self.destructive_hint,
             "idempotentHint": self.idempotent_hint,
             "openWorldHint": self.open_world_hint,
-        });
-        if let Some(title) = self.title
-            && let Some(map) = object.as_object_mut()
-        {
-            map.insert("title".into(), Value::from(title));
-        }
-        object
+        })
     }
 }
 
@@ -43,7 +39,7 @@ impl Annotations {
 pub const fn for_operation(op: &Operation) -> Annotations {
     let effect = op.effect;
     Annotations {
-        title: None,
+        title: op.title,
         read_only_hint: matches!(effect.does, Does::Reads),
         destructive_hint: effect.does.for_good(),
         idempotent_hint: !effect.every_time,
@@ -53,9 +49,9 @@ pub const fn for_operation(op: &Operation) -> Annotations {
 
 /// Closed-world, read-only hints for a keyless calculator (no Weft account state changes).
 #[must_use]
-pub const fn keyless_read_only() -> Annotations {
+pub const fn keyless_read_only(title: &'static str) -> Annotations {
     Annotations {
-        title: None,
+        title,
         read_only_hint: true,
         destructive_hint: false,
         idempotent_hint: true,

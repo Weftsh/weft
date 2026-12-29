@@ -110,6 +110,10 @@ pub const CALLERS_HELD_FILE: &str = "callers-held.json";
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CallerPorts {
     pub ports: Vec<CallerPort>,
+    /// The ports apps reach their services on (decision 2051). Apart from `ports`: a router from before them reads past
+    /// this list, and so never says that it holds one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub services: Vec<ServiceCallerPort>,
 }
 
 /// One app's caller port.
@@ -117,6 +121,17 @@ pub struct CallerPorts {
 pub struct CallerPort {
     pub port: u16,
     /// The revision whose processes call through it.
+    pub revision: String,
+}
+
+/// The port one app reaches one service on: it says which app asks, and for which service.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServiceCallerPort {
+    pub port: u16,
+    /// The service's id.
+    pub service: String,
+    pub project: String,
+    pub environment: RouteEnvironment,
     pub revision: String,
 }
 

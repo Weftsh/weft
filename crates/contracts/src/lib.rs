@@ -11,6 +11,8 @@ pub mod agent_jobs;
 pub mod agent_lines;
 pub mod agent_memory;
 pub mod agent_moves;
+mod agent_report;
+pub mod agent_services;
 pub mod agent_spreads;
 pub mod agents;
 pub mod alerts;
@@ -130,16 +132,22 @@ pub use access::{AccessView, ChangeAccess, ProjectAccess, ProtectProduction, Set
 pub use activity::ActivityView;
 pub use agent::{
     AGENT_ROUTES, AgentHello, AppsSilent, AssignedJob, Claimed, HostRoute, MAX_HOLD_SECONDS, MissingBuild,
-    Report, RouteEnvironment, RouterLoad, RoutesFor, RoutingTable, SERVER_KEY_HEADER, Upstreams,
-    WEBHOOK_ROUTES, WentBack, Work,
+    RouteEnvironment, RouterLoad, RoutesFor, RoutingTable, SERVER_KEY_HEADER, Upstreams, WEBHOOK_ROUTES,
+    WentBack, Work,
 };
 pub use agent_calls::{
     CALLERS_FILE, CALLERS_HELD_FILE, CallNetwork, CallProject, CallServer, CallerPort, CallerPorts, Calls,
-    ForwardingServer, InternalApp, ROUTER_KEY_FILE,
+    ForwardingServer, InternalApp, ROUTER_KEY_FILE, ServiceCallerPort,
 };
 pub use agent_jobs::{AssignedDelivery, Deliveries, DeliveryClaim, DeliveryReport, MOST_DELIVERING};
 pub use agent_lines::LinesFrom;
 pub use agent_moves::{MoveReached, MoveReport, RouteMove};
+pub use agent_report::Report;
+pub use agent_services::{
+    AgentService, AgentServices, AssignedServiceWork, EndedServiceWork, ReportedService, RoutedService,
+    RoutedServices, SERVICE_PORTS_FILE, ServiceCaller, ServiceCheck, ServiceLimits, ServiceLink,
+    ServicePorts, ServiceState, ServiceTask, ServiceWorkEnd, ServicesReport, StartStep,
+};
 pub use agent_spreads::RouteServer;
 pub use agents::{RolloutView, RouterApartView, StuckView, TookView, Update};
 pub use alerts::{

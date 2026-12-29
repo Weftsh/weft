@@ -10,6 +10,7 @@ pub(crate) const REPOSITORIES: Operation = Operation {
     path: "/v1/github/repositories",
     cli: &["github", "repos"],
     mcp_tool: "list_github_repositories",
+    title: "List GitHub repositories",
     effect: Effect::READS.outside(),
     summary: "The repositories Weft's GitHub App reads for the team, private ones included, and the link to install \
               it on more",

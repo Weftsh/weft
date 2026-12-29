@@ -6,7 +6,7 @@
 //! nothing here names the settings that do harm. `weft-adapter-postgres` runs both on a real Postgres.
 
 use super::template::{
-    Dumps, EnvExport, HealthCheck, ImageFile, Pattern, Restore, RuntimeSpec, Variable, VariableValue,
+    Dumps, EnvExport, HealthCheck, ImageFile, Pattern, RestoreBy, RuntimeSpec, Variable, VariableValue,
 };
 use crate::AppLimits;
 
@@ -43,7 +43,7 @@ pub(super) const RUNTIME: RuntimeSpec = RuntimeSpec {
             Pattern("--file={path}"),
             Pattern("neondb"),
         ],
-        restore: Restore::Run(&[Pattern("sh"), Pattern("/etc/weft/restore.sh"), Pattern("{path}")]),
+        restore: RestoreBy::Run(&[Pattern("sh"), Pattern("/etc/weft/restore.sh"), Pattern("{path}")]),
     }),
 };
 
