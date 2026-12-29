@@ -94,3 +94,6 @@ invalid:
     fn t() {}
     /* why */
     fn f() -> PathBuf { std::env::temp_dir().join("weft") }
+  # Bound beside something else, at either place (#2024).
+  - 'fn f() { let (dir, name) = ("/tmp", "weft.lock"); lock(Path::new(dir).join(name)); }'
+  - 'fn f() { let (name, dir) = ("weft.lock", "/tmp"); lock(Path::new(dir).join(name)); }'

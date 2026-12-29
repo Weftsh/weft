@@ -1,8 +1,10 @@
 //! The rule pack's cases, written another way. A rule is written from the line that was wrong, and its cases held that
 //! spelling alone: `every-teams-rows-for-one` looked for `placements().await`, passed its own test, and let
 //! `placements().map_err(unavailable).await` through (#1517). So each case of a Rust rule that awaits something is
-//! written in three other everyday ways as well, and one that names something with a long function after it, and the rule
-//! has to refuse those too. The rules of the other languages are not asked: `await` stands in front there.
+//! written in three other everyday ways as well, one that names something with a long function after it and with its value
+//! bound beside another, at the first place and at the second, and one whose call is a statement by itself with the
+//! answer kept under a name (#2024), and the rule has to refuse those too. The rules of the other languages are not
+//! asked: `await` stands in front there.
 
 use std::path::Path;
 use std::process::Command;
@@ -28,14 +30,46 @@ pub(super) struct Way {
     name: &'static str,
     /// What it does, for whoever has to mend a rule.
     does: &'static str,
+    /// How a rule that misses it is mended.
+    mend: &'static str,
     of: fn(&str) -> String,
 }
 
-pub(super) const WAYS: [Way; 4] = [
-    Way { name: "after", does: "`X.await?` as `X.await.map_err(said)?`", of: after },
-    Way { name: "before", does: "`X.await?` as `X.map_err(said).await?`", of: before },
-    Way { name: "bound", does: "`let P = X.await?;` as `let asked = X.await; let P = asked?;`", of: bound },
-    Way { name: "far", does: "400 statements after the first `let P = X;`", of: far },
+/// How a rule that misses a case is mended where what stands after an `.await` hid it.
+const BY_THE_CALL: &str = "goes by the call and not by what stands directly after its `.await`; \
+     `mail-failure-ends-the-pass.yml` shows how";
+
+pub(super) const WAYS: [Way; 7] = [
+    Way { name: "after", does: "`X.await?` as `X.await.map_err(said)?`", mend: BY_THE_CALL, of: after },
+    Way { name: "before", does: "`X.await?` as `X.map_err(said).await?`", mend: BY_THE_CALL, of: before },
+    Way {
+        name: "bound",
+        does: "`let P = X.await?;` as `let asked = X.await; let P = asked?;`",
+        mend: BY_THE_CALL,
+        of: bound,
+    },
+    Way { name: "far", does: "400 statements after the first `let P = X;`", mend: BY_THE_CALL, of: far },
+    Way {
+        name: "beside",
+        does: "`let x = X;` as `let (x, _beside) = (X, 0);`",
+        mend: "lets the name be one of several in a `tuple_pattern`, as `binds-the-deadline` in \
+               `one-deadline-for-several-waits.yml` does, and where it judges the value too, takes both at the same \
+               place in their brackets, as `binds-it` in `provider-answer-dropped.yml` does",
+        of: beside,
+    },
+    Way {
+        name: "second",
+        does: "`let x = X;` as `let (_, x) = (0, X);`",
+        mend: "takes the name at the second place too, and tells the places by the commas before them, as `first` and \
+               `second` in `provider-answer-dropped.yml` do: `nthChild` passes over a `_`",
+        of: second,
+    },
+    Way {
+        name: "kept",
+        does: "`call(..);` as `let _kept = call(..);`",
+        mend: "takes a name that begins with `_` for one nobody reads, as `thread-started-and-let-go.yml` does",
+        of: kept,
+    },
 ];
 
 /// A rule of the pack, as its two files have it.
@@ -156,7 +190,7 @@ fn all_ran(way: &Way, printed: &str, held: usize) -> Result {
 /// What to say of a test that failed: `[Missing]` in what ast-grep printed is a case the rule passes, `[Noisy]` one that
 /// was let off and that it refuses, each with the rule and the case.
 fn told(way: &Way, printed: &str, error: &str) -> String {
-    let Way { name, does, .. } = way;
+    let Way { name, does, mend, .. } = way;
     let printed = printed.replace(&STATEMENT.repeat(STATEMENTS), " ..");
     let cases: Vec<_> = printed.lines().filter(|line| !line.starts_with("PASS ")).collect();
     let mut said = format!("the cases of the pack's rules written another way, \"{name}\" ({does}):\n");
@@ -164,9 +198,9 @@ fn told(way: &Way, printed: &str, error: &str) -> String {
     let (missing, noisy) = (printed.contains("[Missing]"), printed.contains("[Noisy]"));
     if missing {
         said.push_str(&format!(
-            "\n[Missing] is the same mistake, and the rule passes it: mend the rule so that it goes by the call and not \
-             by what stands directly after its `.await`; `mail-failure-ends-the-pass.yml` shows how. Where no rule can \
-             see it, or it is no longer the mistake, say so on the line above the case: `# {LET_OFF}\"{name}\": <why>`"
+            "\n[Missing] is the same mistake, and the rule passes it: mend the rule so that it {mend}. Where no \
+             rule can see it, or it is no longer the mistake, say so on the line above the case: \
+             `# {LET_OFF}\"{name}\": <why>`"
         ));
     }
     if noisy {
@@ -259,6 +293,36 @@ fn far(case: &str) -> String {
     let named = Regex::new(r"let [^;{}]*;");
     let put = format!("${{0}}{}", STATEMENT.repeat(STATEMENTS));
     named.map_or_else(|_| case.to_owned(), |named| named.replace(case, put.as_str()).into_owned())
+}
+
+/// `case` with each value that a `let` gives a plain name bound beside another. A name nobody reads, `_` or `_name`, is
+/// left: "kept" writes those.
+fn beside(case: &str) -> String {
+    each_named(case, "let ($1, _beside) = ($2, 0);")
+}
+
+/// `case` with each of those values at the second place, and a `_` at the first (#2027).
+fn second(case: &str) -> String {
+    each_named(case, "let (_, $1) = (0, $2);")
+}
+
+/// `case` with `written` for each `let` that gives a plain name, `$1`, a value, `$2`.
+fn each_named(case: &str, written: &str) -> String {
+    let named = Regex::new(r"\blet ((?:mut )?[A-Za-z]\w*) = ([^;{}]*);");
+    named.map_or_else(|_| case.to_owned(), |named| named.replace_all(case, written).into_owned())
+}
+
+/// `case` with the answer of each call that is a statement by itself kept under a name nobody reads. `return f(x);`,
+/// `x = f();` and a macro are none.
+fn kept(case: &str) -> String {
+    let Ok(call) = Regex::new(r"^(\s+)([\w:.]+\([^;{}]*\)(?:\.await)?\??;)$") else { return case.to_owned() };
+    // What stands before the first `;`, `{` or `}` follows none of them, so it is no statement of a block.
+    let mut parts = case.split_inclusive([';', '{', '}']);
+    let mut written = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        written.push_str(&call.replace(part, "${1}let _kept = $2"));
+    }
+    written
 }
 
 #[cfg(test)]
