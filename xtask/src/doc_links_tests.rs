@@ -218,6 +218,28 @@ fn reads_on_where_a_fence_ends_as_github_does() {
     }
 }
 
+/// A footnote holds what stands four columns in, wherever its own mark stands.
+#[test]
+fn reads_all_that_a_footnote_holds() {
+    for (text, line) in [
+        ("Words.[^1]\n\n[^1]: A note.\n\n    More: [a](gone.md)\n", 5),
+        ("Words.[^1]\n\n   [^1]: a\n\n    [a](gone.md)\n", 5),
+        ("Words.[^1]\n[^1]: a\n\n    [a](gone.md)\n", 4),
+        ("Words.[^1]\n\n- [^1]: a\n\n      [a](gone.md)\n", 5),
+        ("Words.[^1]\n\n[^1]:      [a](gone.md)\n", 3),
+        ("Words.[^1]\n\n[^1]: ```\n    code\n\n[a](gone.md)\n", 6),
+    ] {
+        is_refused(text, line, "git has no docs/working/gone.md");
+    }
+    for text in [
+        "Words.[^1]\n\n[^1]: a\n\n        [a](gone.md)\n",
+        "Words.[^1]\n\n[^1]: a\n\n    ```\n    [a](gone.md)\n    ```\n",
+        "Words.[^a b]\n\n[^a b]: a\n\n    [a](gone.md)\n",
+    ] {
+        assert_eq!(refused(text), Vec::<String>::new(), "{text}");
+    }
+}
+
 /// A release's lines stay as they are (`changelog_gate.rs`), so the way out is where the link leads.
 #[test]
 fn says_what_to_do_where_the_changelog_leads_nowhere() {

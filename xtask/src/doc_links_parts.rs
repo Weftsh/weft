@@ -16,7 +16,7 @@ pub(crate) struct Part {
 /// What holds a line.
 enum Holder {
     Quote,
-    /// An item, whose lines begin this many columns in.
+    /// An item or a footnote, whose lines begin this many columns in.
     Item(usize),
 }
 
@@ -113,8 +113,8 @@ fn quoted(words: &str) -> Option<&str> {
     words.strip_prefix('>').map(|inside| inside.strip_prefix(' ').unwrap_or(inside))
 }
 
-/// The quote or the item that `line` begins, and what it says inside. Inside a paragraph only an item with words begins,
-/// and of those with a number the first.
+/// The quote, the footnote or the item that `line` begins, and what it says inside. Inside a paragraph only an item with
+/// words begins, and of those with a number the first.
 fn begins(line: &str, in_paragraph: bool) -> Option<(Holder, &str)> {
     let words = line.trim_start_matches(' ');
     let indent = line.len() - words.len();
@@ -123,6 +123,10 @@ fn begins(line: &str, in_paragraph: bool) -> Option<(Holder, &str)> {
     }
     if let Some(inside) = quoted(words) {
         return Some((Holder::Quote, inside));
+    }
+    if let Some(inside) = footnote(words) {
+        // However far in its mark stands.
+        return Some((Holder::Item(4), inside));
     }
     let digits = words.len() - words.trim_start_matches(|c: char| c.is_ascii_digit()).len();
     let after = match digits {
@@ -139,6 +143,13 @@ fn begins(line: &str, in_paragraph: bool) -> Option<(Holder, &str)> {
     // Further in than that, its words are a block of code.
     let gap = if said.is_empty() || gap > 4 { 1 } else { gap };
     Some((Holder::Item(indent + words.len() - after.len() + gap), after.get(gap..).unwrap_or_default()))
+}
+
+/// What the footnote that `words` begin says: `[^name]: words`.
+fn footnote(words: &str) -> Option<&str> {
+    let (name, said) = words.strip_prefix("[^")?.split_once("]:")?;
+    let is_name = !name.is_empty() && !name.contains([' ', ']']);
+    is_name.then_some(said.trim_start_matches(' '))
 }
 
 /// Whether `words` are a line drawn across the page.
