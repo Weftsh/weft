@@ -84,8 +84,15 @@ fn limits_the_report_knows() -> String {
     limits.and_then(|limits| limits.strip_suffix('\'')).unwrap_or_default().to_owned()
 }
 
+/// The commit a Mac had, which is not the run's own.
+const HAD: &str = "2222222222222222222222222222222222222222";
+
 /// Whether the report's step went well, and what it asked GitHub, which answers `run` and `issues`, or nothing at all.
 fn report(name: &str, run: Option<&str>, issues: Option<&str>) -> (bool, String) {
+    report_on(HAD, name, run, issues)
+}
+
+fn report_on(had: &str, name: &str, run: Option<&str>, issues: Option<&str>) -> (bool, String) {
     let jobs = jobs(MAC);
     let step = job(&jobs, "mac-report").steps.iter().find_map(|step| step.run.as_deref()).unwrap();
     let dir = std::env::temp_dir().join(format!("xtask-main-mac-{}-{name}", std::process::id()));
@@ -104,6 +111,7 @@ fn report(name: &str, run: Option<&str>, issues: Option<&str>) -> (bool, String)
         .current_dir(&dir)
         .env("PATH", format!("{}:{}", dir.display(), std::env::var("PATH").unwrap()))
         .env("LIMITS", limits_the_report_knows())
+        .env("COMMIT", had)
         .env("GITHUB_REPOSITORY", "Weftsh/weft")
         .env("GITHUB_SERVER_URL", "https://github.com")
         .env("GITHUB_RUN_ID", "77")
@@ -147,6 +155,29 @@ fn a_push_to_main_ends_no_run_that_is_going() {
     assert_eq!(queue(MAC).replace("mac-", "ci-"), queue(CI));
 }
 
+/// GitHub starts the runs of two pushes in any order, and the last to come takes the newest one's place. On `main` it checks
+/// `main` as it is then (decision 2199, `specs/tla/MacRunsMC.must-fail-own.cfg`), and elsewhere, with no `ref`, its own commit.
+#[test]
+fn a_run_of_main_checks_main_as_it_is_and_hands_on_which_commit_that_was() {
+    let jobs = jobs(MAC);
+    let mac = job(&jobs, "mac");
+    let refs = mac.steps.iter().flat_map(|step| &step.with).filter(|(key, _)| key == "ref");
+    let refs: Vec<_> = refs.map(|(_, value)| value.as_str()).collect();
+    assert_eq!(refs, ["${{ github.ref == 'refs/heads/main' && 'main' || '' }}"]);
+    let [checkout, said, ..] = &mac.steps[..] else { panic!("a checkout, and what it was") };
+    assert!(checkout.uses.as_deref().is_some_and(|uses| uses.starts_with("actions/checkout@")));
+    let run: Vec<_> = said.run.as_deref().unwrap_or_default().lines().map(str::trim).collect();
+    assert_eq!(run, ["commit=$(git rev-parse HEAD)", r#"echo "commit=$commit" >> "$GITHUB_OUTPUT""#]);
+    assert!(mac.body.contains("\n    outputs:\n      commit: ${{ steps.code.outputs.commit }}\n"));
+    assert!(mac.body.contains("\n      - id: code\n"));
+    for name in ["mac-report", "mac-again"] {
+        assert!(
+            job(&jobs, name).body.contains("\n          COMMIT: ${{ needs.mac.outputs.commit }}\n"),
+            "{name}"
+        );
+    }
+}
+
 /// The limits and the report know the steps by name alone: with `run: "true"` in both, the Mac would be green having checked nothing.
 #[test]
 fn the_two_steps_run_the_check_and_the_tests_of_xtask() {
@@ -187,7 +218,7 @@ fn a_run_that_passed_near_a_limit_opens_one_issue_and_the_next_one_adds_to_it() 
         "-X POST repos/Weftsh/weft/issues -f title=The Mac run of main is near its limit -f body=",
         "labels[]=needs-check",
         "https://github.com/Weftsh/weft/actions/runs/77",
-        "`1111111111111111111111111111111111111111`",
+        "on `2222222222222222222222222222222222222222`:",
         &took,
     ] {
         assert!(first.contains(says), "{says}: {first}");
@@ -214,7 +245,7 @@ fn a_failed_run_opens_one_issue_and_the_next_one_adds_to_it() {
         "-X POST repos/Weftsh/weft/issues -f title=The Mac run of main failed -f body=",
         "labels[]=needs-check",
         "https://github.com/Weftsh/weft/actions/runs/77",
-        "`1111111111111111111111111111111111111111`",
+        "on `2222222222222222222222222222222222222222`:",
         "\n- cargo xtask check\n- The tests of xtask\n",
     ] {
         assert!(first.contains(says), "{says}: {first}");
@@ -227,12 +258,14 @@ fn a_failed_run_opens_one_issue_and_the_next_one_adds_to_it() {
     assert!(!second.contains("title="), "never a second issue while the first is open: {second}");
 }
 
-/// A Mac that was lost on the way fails the job and none of its steps.
+/// A Mac that was lost on the way fails the job and none of its steps, and hands on no commit.
 #[test]
 fn a_run_whose_mac_was_lost_is_reported_without_a_step() {
     let lost = r#"{"jobs": [{"name": "mac", "conclusion": "failure", "steps": [{"name": "Set up job", "conclusion": "success"}]}]}"#;
-    let (ok, asked) = report("lost", Some(lost), Some(NO_ISSUE));
+    let (ok, asked) = report_on("", "lost", Some(lost), Some(NO_ISSUE));
     assert!(ok && asked.contains("title=") && asked.contains("\n- none of its steps"), "{asked}");
+    let own = "of `1111111111111111111111111111111111111111` and did not say which commit it had:";
+    assert!(asked.contains(own), "the run's own, and not as one a Mac had: {asked}");
 }
 
 #[test]

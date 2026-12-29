@@ -7,10 +7,10 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
 cat >"$tmp/runs.json" <<'RUNS'
-[{"id":9,"event":"pull_request","conclusion":"success","head_sha":"fork"},
- {"id":8,"event":"push","conclusion":"failure","head_sha":"red"},
- {"id":7,"event":"workflow_dispatch","conclusion":"success","head_sha":"byhand"},
- {"id":5,"event":"push","conclusion":"success","head_sha":"green"}]
+[{"id":9,"event":"pull_request","status":"completed","conclusion":"success","head_sha":"fork"},
+ {"id":8,"event":"push","status":"completed","conclusion":"failure","head_sha":"red"},
+ {"id":7,"event":"workflow_dispatch","status":"completed","conclusion":"success","head_sha":"byhand"},
+ {"id":5,"event":"push","status":"completed","conclusion":"success","head_sha":"green"}]
 RUNS
 # `gh api <path> --jq .workflow_runs`, answering what the path asks for, as GitHub filters it. `kept.json` has what each run
 # of the heavy suites kept, by the run's id.
@@ -39,12 +39,20 @@ fail() { echo "main-runs_test: $1" >&2; exit 1; }
 if GH_DOWN=/ "$here/main-runs.sh" passed 2>/dev/null; then fail "GitHub did not answer, and it said main had no run"; fi
 if GH_DOWN=event=workflow_dispatch "$here/main-runs.sh" passed >/dev/null 2>&1; then fail "half an answer passed for all the runs"; fi
 : >"$tmp/asked"
-[ "$("$here/main-runs.sh" newest mac.yml)" = 8 ] || fail "not the newest run of main, or a fork's"
-if grep -v 'mac.yml/runs?' "$tmp/asked"; then fail "another workflow was asked for its newest run"; fi
-if GH_DOWN=event=workflow_dispatch "$here/main-runs.sh" newest mac.yml >/dev/null 2>&1; then fail "half an answer has a newest run"; fi
+[ -z "$("$here/main-runs.sh" unfinished mac.yml)" ] || fail "a run that is over is not over"
+if grep -v 'mac.yml/runs?' "$tmp/asked"; then fail "another workflow was asked for its runs"; fi
+# Every state GitHub has for a run that is not over, and a fork's.
+echo '[{"id":19,"event":"pull_request","status":"queued"}, {"id":18,"event":"push","status":"completed"},
+ {"id":17,"event":"push","status":"in_progress"}, {"id":16,"event":"workflow_dispatch","status":"pending"},
+ {"id":15,"event":"push","status":"queued"}, {"id":14,"event":"push","status":"waiting"},
+ {"id":13,"event":"workflow_dispatch","status":"requested"}]' >"$tmp/runs.json"
+[ "$("$here/main-runs.sh" unfinished mac.yml | tr '\n' ' ')" = "17 16 15 14 13 " ] || fail "not main's runs that are not over"
+for down in event=push event=workflow_dispatch; do
+  if GH_DOWN=$down "$here/main-runs.sh" unfinished mac.yml >/dev/null 2>&1; then fail "half an answer passed for all the runs"; fi
+done
 echo '[]' >"$tmp/runs.json"
 [ -z "$("$here/main-runs.sh" passed)" ] || fail "no run is no commit"
-[ -z "$("$here/main-runs.sh" newest mac.yml)" ] || fail "no run is no id"
+[ -z "$("$here/main-runs.sh" unfinished mac.yml)" ] || fail "no run is no id"
 
 # The heavy suites: a fork's run, one that is going, one for other suites alone, one whose walk ran twice, and older ones.
 jq -n '(now - 3 * 86400 | todate) as $new | (now - 8 * 86400 | todate) as $old |
