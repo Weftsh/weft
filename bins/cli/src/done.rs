@@ -73,7 +73,8 @@ pub(crate) enum Done {
     MemberAdded(MemberAdded),
     Members(MemberList),
     MemberRemoved(MemberRemoved),
-    Imported(Box<ImportReport>),
+    /// And what production serves, by which the words say how to deploy it.
+    Imported(Box<ImportReport>, crate::deploy_words::Production),
     /// And whether it was asked that Weft keep its key to it.
     ServerConnected(ServerConnected, bool),
     InstallScript(InstallScript),

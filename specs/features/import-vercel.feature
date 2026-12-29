@@ -58,6 +58,18 @@ Feature: Moving from Vercel
     And it prints "`weft domains list storefront` says when each is live."
     And it does not print "Deploy it with"
 
+  Scenario: What it says to do for a folder's deploy names the folder, not the repository
+    Given a server is connected
+    And I ran `weft projects create storefront --repo acme/storefront`
+    And a folder holding an app whose message.txt says "from my laptop"
+    When I run `weft deploy storefront --folder .` in the folder
+    And the server takes its next job
+    And I run `weft import vercel storefront` with the Vercel token "vercel-token"
+    Then it prints "Deploy again, so production has the variables imported: `weft deploy storefront --folder <folder>`"
+    When I run `weft deploy storefront --folder .` in the folder
+    And the server takes its next job
+    Then the router on that server answers "storefront.weft.test/" with "from my laptop"
+
   Scenario: A token Vercel refuses imports nothing
     When I run `weft import vercel storefront` with the Vercel token "not-the-token"
     Then the command fails with exit code 4

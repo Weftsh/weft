@@ -4,12 +4,12 @@
 // Covers: crates/application/src/{env_edit,env_vars,import_plan,build_env}
 // Covers: bins/control-plane/src/http/{env,env_export,import} bins/control-plane/src/importer
 // Covers: crates/adapters/postgres/src/env crates/domain/src/{dotenv,vercel_env} bins/agent/src/{env_files,vercel_vars}
-// Covers: bins/cli/src/{dev,dev_command,link,import_words,output_env,args_project}
+// Covers: bins/cli/src/{dev,dev_command,link,import_words,deploy_words,output_env,args_project}
 // Covers: web/dashboard/src/{variables,variable-row,variable-words,set-variable,copy-variables,export-variables}
 // Covers: web/dashboard/src/import-vercel web/sdk/src/env-types crates/adapters/vercel tools/e2e/vercel.mjs
 import fs from "node:fs";
 import { spawn } from "node:child_process";
-import { area, ask, api, built, check, CP, deploy, deployments, done, equal, git, hostOf, includes, lacks, operator, quietly, repo, run, SCRATCH, serves, step, until, visit, W, weft, write, E } from "../lib.mjs";
+import { area, ask, api, built, check, CP, deploy, deployFolder, deployments, done, equal, git, hostOf, includes, lacks, operator, quietly, repo, run, SCRATCH, serves, step, until, visit, W, weft, write, E } from "../lib.mjs";
 import { confirm, mail, mails } from "../mail.mjs";
 
 area("env", "A project's variables");
@@ -127,6 +127,21 @@ await step("a Vercel project moves in with its repository, variables, domain and
   includes((await serves(at, "/cart", (a) => a.status === 200)).text, "greeting=from-vercel");
   includes((await serves("www.storefront.example", "/cart", (a) => a.status === 200)).text, "greeting=from-vercel");
   await weft("import vercel storefront", { code: 0, env: { VERCEL_TOKEN: "good-token" } });
+}, { timeout: 180_000 });
+await step("what is said to deploy a folder's production again names the folder, and following it keeps the app", async () => {
+  const folder = `${E}/work/storefront-folder`;
+  fs.rmSync(folder, { recursive: true, force: true });
+  await git(E, "clone", "-q", `${E}/git/acme/shop.git`, folder);
+  fs.writeFileSync(`${folder}/server.js`, fs.readFileSync(`${folder}/server.js`, "utf8").replaceAll('"v1"', '"from my laptop"'));
+  await deployFolder("storefront", folder);
+  const again = "`weft deploy storefront --folder <folder>`";
+  const imported = await weft("import vercel storefront", { code: 0, env: { VERCEL_TOKEN: "good-token" } });
+  includes(imported.out, `Deploy again, so production has the variables imported: ${again}`);
+  const rotated = await weft("app-key rotate storefront", { code: 0 });
+  includes(rotated.out, `Until production is deployed again (${again}), its app's key is refused.`);
+  await deployFolder("storefront", folder);
+  await serves("www.storefront.example", "/cart", (a) => a.text.includes("from my laptop"));
+  includes((await weft("app-key show storefront", { code: 0 })).out, "holds the key now in use");
 }, { timeout: 180_000 });
 await step("weft link finds the project from a checkout's remote, and commands there need no name", async () => {
   const folder = `${E}/work/vars-checkout`;

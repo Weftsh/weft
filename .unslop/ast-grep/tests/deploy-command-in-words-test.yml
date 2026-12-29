@@ -1,0 +1,20 @@
+id: deploy-command-in-words
+valid:
+  - 'fn f() { format!("`weft deploy {name} --folder <folder>`") }'
+  - 'fn f() { format!("`weft deploy {} --upload {}`", name, up) }'
+  - 'fn f() { "Start one with `weft deploy <project>`." }'
+  - 'fn f() { format!("`weft deployments list {name}` says when") }'
+  - 'fn f() { format!("Deploy it with `{}`.", first_deploy(name)) }'
+  - 'fn f() { /* `weft deploy {name}` deploys the production branch */ }'
+  - 'mod tests { fn f() { format!("`weft deploy {name}`") } }'
+invalid:
+  - 'fn f() { format!("Until production is deployed again (`weft deploy {project}`), its app''s key is refused.") }'
+  - 'fn f() { format!("Deploy again, so production has the variables imported: weft deploy {name}") }'
+  - 'fn f() { format!("then `weft deploy {}`", name) }'
+  - |
+    fn f() { format!("deploy it again (`weft \
+        deploy {name}`).") }
+  - 'fn f() { format!(r"then `weft deploy {name}`") }'
+  - 'fn f() { format!(r#"then `weft deploy {name}`"#) }'
+  - 'fn f() { format!("`weft deploy {name} --branch {branch}`") }'
+  - 'fn f() { String::from("`weft deploy ") + name }'
