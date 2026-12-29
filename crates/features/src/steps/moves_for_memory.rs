@@ -76,6 +76,16 @@ async fn shows_set_aside(world: &mut Weft, memory: String, id: String) {
     assert!(row.contains(&format!("  {memory}")), "{listed}");
 }
 
+/// However far it is: srv_2 may still be starting the app, or serve it while the other forwards.
+#[then(regex = r"^shop's move from (srv_\d+) to (srv_\d+) is not over$")]
+async fn the_move_is_not_over(world: &mut Weft, from: String, to: String) {
+    for id in [&from, &to] {
+        let lines = super::moves::under(world, id).await;
+        let moving = format!("moving shop from {from} to {to}: ");
+        assert!(lines.iter().any(|line| line.starts_with(&moving)), "under {id}: {lines:?}");
+    }
+}
+
 /// Long enough for what an agent looks at each minute, as whether the bucket has the builds that run there.
 #[when(regex = r"^(\d+) minutes pass for Weft and its servers$")]
 async fn minutes_pass(world: &mut Weft, minutes: u64) {

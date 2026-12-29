@@ -50,7 +50,7 @@ Feature: An app that needs more memory than its server has moves to one that has
     Then it prints "shop needs 8192 MB, and no server has that much free (the most is 1024 MB on srv_1): lower its memory, or connect a server"
     Given I ran `weft deploy shop`
     Then `weft deployments list shop` says "shop needs 8192 MB, and no server has that much free (the most is 1024 MB on srv_1): lower its memory, or connect a server"
-    And `weft servers list` says "moving shop from srv_1 to srv_2: srv_1 forwards its requests until its names point at srv_2" under srv_1 and srv_2
+    And shop's move from srv_1 to srv_2 is not over
 
   Scenario: An app does not move to a server whose agent is from before an app could have its own memory
     Given srv_1 with 1024 MB runs shop's production
