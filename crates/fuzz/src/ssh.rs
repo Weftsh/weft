@@ -26,16 +26,30 @@ pub fn ssh_log_lines(data: &[u8]) {
         let twice = tried.starts_with("Failed password for invalid user ");
         let counted = if twice { SshLine::Neither } else { sshd_wrote };
         assert_eq!(SshLine::read(&tried), counted, "{tried:?}");
+        let tried = format!("error: PAM: Authentication failure for {line} from 203.0.113.7");
+        let twice = tried.starts_with("error: PAM: Authentication failure for illegal user ");
+        let counted = if twice { SshLine::Neither } else { sshd_wrote };
+        assert_eq!(SshLine::read(&tried), counted, "{tried:?}");
+        // The same wrong password once more, which PAM's line counted.
+        let again = format!("Failed keyboard-interactive/pam for {line} from 203.0.113.7 port 22 ssh2");
+        assert_eq!(SshLine::read(&again), SshLine::Neither, "{again:?}");
     }
 }
 
-/// The line's last words, taken apart without the reader's own code: `from <address> port <number>`, maybe `ssh2`.
+/// The line's last words, taken apart without the reader's own code: `from <address>` in PAM's line, and in the others
+/// `from <address> port <number>`, maybe `ssh2`.
 fn last_address(line: &str) -> Option<IpAddr> {
     let mut words: Vec<&str> = line.split(' ').collect();
-    if words.last() == Some(&"ssh2") {
-        words.pop();
-    }
-    let [.., "from", address, "port", _] = words[..] else { return None };
+    let address = if line.starts_with("error: PAM: ") {
+        let [.., "from", address] = words[..] else { return None };
+        address
+    } else {
+        if words.last() == Some(&"ssh2") {
+            words.pop();
+        }
+        let [.., "from", address, "port", _] = words[..] else { return None };
+        address
+    };
     match address.parse().ok()? {
         IpAddr::V6(v6) => Some(v6.to_ipv4_mapped().map_or(IpAddr::V6(v6), IpAddr::V4)),
         v4 => Some(v4),
