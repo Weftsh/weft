@@ -225,8 +225,8 @@ pub use lingering::{Lingering, lingering_by};
 pub use live_apps::Held;
 pub use logs::{Logs, LogsError, redact, redact_cut, secrets};
 pub use marketplace::{
-    BackupTurn, CatalogItem, ConfigureBackup, Marketplace, MarketplaceError, Rewired, ShownService,
-    TeamMarketplace,
+    BackupTurn, CatalogItem, ConfigureBackup, Marketplace, MarketplaceError, Rewired, SaidOfService,
+    ServerServices, ServiceToRun, ShownService, TeamMarketplace,
 };
 pub use memory_answers::{MemoryAnswers, ShortApp};
 pub use memory_set::TooMuchMemory;

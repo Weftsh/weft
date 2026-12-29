@@ -15,10 +15,10 @@ removing one are not built yet. Backups and restores are `ServiceOps`
 ## What was checked
 
 **Yes**, every CI run that touches a spec: every state of `ServiceRunsMC` (572,714 of them: two services, and one thing that
-goes wrong at any point) for what must never happen, and of `ServiceRunsAgainMC` (20,232: one service, and everything that
-goes wrong any number of times) for that and for what must happen in the end. Four naive versions must break: data removed
-because its service is not named, a row forgotten at the delete, a report that writes a row that is gone, and a server
-retired between the look and the placing
+goes wrong at any point) for what must never happen, and of `ServiceRunsAgainMC` (26,892: one service, an answer that may
+be read in two steps, and everything that goes wrong any number of times) for that and for what must happen in the end. Five naive versions must break: data removed
+because its service is not named, a row forgotten at the delete, a report that writes a row that is gone, a server
+retired between the look and the placing, and an answer that names a service both to run and to remove
 
 ## What `ServiceRuns` claims
 
@@ -41,11 +41,15 @@ retired between the look and the placing
 the database goes. `must-fail-forgets` keeps nothing at a delete, so no server is ever told to remove it.
 `must-fail-writes` writes the row a report is on, there or not: a late "running" makes a deleted service again.
 `must-fail-looked` places a service on the server it found, without a second look: it was retired meanwhile.
+`must-fail-order` reads what a server is to run before what was deleted: a service deleted in between is in both lists, and
+the agent says "removed" and makes it again.
 
 What it asks of the code, each a rule whose loss breaks a claim:
 
 - A delete remembers every service that has a server, whatever its status and whether or not an answer named it yet: its
   server may have asked a moment before. One without a server leaves nothing to remember.
+- An answer's two lists are read in one step, or what was deleted first. Then one deleted in between is in neither, which
+  stops it, and the next answer names it.
 - A word names a service by its id and says which server's it is, and counts only where that service is on that server.
 - The runtime's start leaves a container that is there, and does nothing where there is no folder.
 - The runtime takes one call at a time for each service, and a look at whether it runs is one: it waits for a start under
@@ -63,6 +67,8 @@ Taken as given: one agent runs at a time; a silent server comes back or is retir
 kept now; an answer may leave out what it should name, and never names as deleted what is not; an id is never used again;
 and a service that has listened once listens again after a start. One that never does is given up.
 
+The routes are held to `DeletedStaysDeleted` and `ForgottenIsGone` by `bins/control-plane/src/http/agent_services_tests.rs`,
+and to the order of the two reads by `database_trips_agents_services_tests.rs` beside it, on Postgres.
 `weft_testkit::marketplace_gone_contract!` holds both stores to `DeletedStaysDeleted`, `ForgottenIsGone`,
 `KeepsDataOfWhatIsKept` and `NoneOnARetiredServer`, and `tests_marketplace_gone.rs` puts a delete beside a retirement on
 Postgres, each of them first once.

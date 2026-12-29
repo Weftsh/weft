@@ -156,6 +156,12 @@ fn certificates() -> ServerTls {
     ])
 }
 
+fn smoke() -> SmokeReport {
+    let screenshot = ScreenshotToken::parse(&"0f".repeat(16)).ok();
+    let smoke = SmokeTest { status: Some(200), millis: 1, note: Some("no browser".into()), screenshot };
+    SmokeReport { server: "srv_a".into(), project: "prj_1".into(), revision: "rev_1".into(), smoke }
+}
+
 fn bodies() -> Vec<Body> {
     let id = || ("prj_1".into(), "rev_1".into());
     let (project, revision) = id();
@@ -175,10 +181,6 @@ fn bodies() -> Vec<Body> {
         stands_in_for: Some(ReportedStandIn { revision: "rev_2".into(), failed: Some("no".into()) }),
         over_memory: Some(OverMemoryView { last: 1, limit_mb: 128, times: 1 }),
     };
-    let (project, revision) = id();
-    let screenshot = ScreenshotToken::parse(&"0f".repeat(16)).ok();
-    let smoke = SmokeTest { status: Some(200), millis: 1, note: Some("no browser".into()), screenshot };
-    let smoke = SmokeReport { server: "srv_a".into(), project, revision, smoke };
     let challenge = || challenges::ChallengeValue {
         server: "srv_a".into(),
         name: "_acme-challenge.x".into(),
@@ -232,15 +234,16 @@ fn bodies() -> Vec<Body> {
                 stopped: vec![EndedProject { project: "prj_1".into(), number: 1 }].into(),
             },
         ),
-        body(post("/v1/agent/smoke-tests"), &smoke),
+        body(post("/v1/agent/smoke-tests"), &smoke()),
+        body(post("/v1/agent/services"), &services()),
         body(seals::SEAL_ROUTE, &seal),
         body(challenges::KEEP_ROUTE, &challenge()),
         body(challenges::TAKE_BACK_ROUTE, &challenge()),
     ]
 }
 
-/// What an agent will say by a route that is not there yet, held as what it says by one that is.
-fn to_come() -> Vec<Body> {
+/// A service in each state, and each end of a backup or a restore.
+fn services() -> ServicesReport {
     let why = || agent_services::ServiceWhy::from("no");
     let states = vec![
         ServiceState::Starting { step: StartStep::FetchingImage, why: Some(why()) },
@@ -260,8 +263,7 @@ fn to_come() -> Vec<Body> {
         .zip(ended.chain([None, None]))
         .map(|(state, ended)| ReportedService { id: "svc_1".into(), state, ended })
         .collect();
-    let report = ServicesReport { server: "srv_a".into(), services: services.into() };
-    vec![body((Method::Post, "/v1/agent/services"), &report)]
+    ServicesReport { server: "srv_a".into(), services: services.into() }
 }
 
 /// The pointers of the values in `of` that `wanted` picks.
@@ -303,7 +305,7 @@ fn every_route_an_agent_sends_a_body_to_is_tried_here() {
 #[test]
 fn no_text_an_agent_sends_is_kept_whole_however_long_it_is() {
     let long = json!(format!("\0{}", "a ".repeat(LONGEST_KEPT)));
-    for Body { route, said, read } in bodies().into_iter().chain(to_come()) {
+    for Body { route, said, read } in bodies() {
         assert_eq!(read(said.clone()).as_ref(), Some(&said), "{route:?} is read as it was said");
         for at in places(&said, Value::is_string) {
             let mut said = said.clone();
@@ -315,7 +317,7 @@ fn no_text_an_agent_sends_is_kept_whole_however_long_it_is() {
 
 #[test]
 fn no_list_an_agent_sends_is_kept_whole_however_long_it_is() {
-    for Body { route, said, read } in bodies().into_iter().chain(to_come()) {
+    for Body { route, said, read } in bodies() {
         for at in places(&said, Value::is_array) {
             let mut said = said.clone();
             let items = said.pointer_mut(&at).and_then(Value::as_array_mut).unwrap();
