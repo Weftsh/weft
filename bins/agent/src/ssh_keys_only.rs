@@ -24,8 +24,7 @@ mod command;
 #[path = "ssh_keys_only_files.rs"]
 mod key_files;
 
-pub(crate) use command::leave_command;
-use command::put;
+pub(crate) use command::{leave_command, put};
 
 const USAGE: &str = "usage: sudo weft-ssh-keys-only on | off | status";
 const CONFIG: &str = "/etc/ssh/sshd_config";

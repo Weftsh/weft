@@ -1,14 +1,21 @@
 //! The firewall table that can shut an address out of SSH, as the runtime service keeps it: it asks sshd for its ports
 //! and has nft load the domain's rules for them. Neither gets longer than [`Programs::limit`] (decision 0217).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::ErrorKind;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-use weft_domain::ssh::guard_rules::{SSH_GUARD_TABLE, guard_removal, guard_rules};
+use weft_domain::ssh::guard_rules::{
+    SSH_GUARD_TABLE, guard_block, guard_removal, guard_rules, guard_unblock, guard_unblock_all,
+};
+use weft_domain::ssh::guesses::{BLOCK_LENGTH, Block};
+use weft_domain::{IpNet, Timestamp};
+
+/// How many changes nft is given at once: they are one argument of its, which the kernel holds to 128 KiB.
+const AT_ONCE: usize = 256;
 
 /// The programs the table takes, and the folder sshd does not answer without.
 pub(crate) struct Programs {
@@ -35,11 +42,13 @@ enum Known {
 pub(crate) struct Table {
     programs: Programs,
     known: Known,
+    /// Whom this service blocked in it, and until when: `None` where it cannot say who is.
+    blocked: Option<BTreeMap<IpNet, Timestamp>>,
 }
 
 impl Table {
     pub(crate) fn new(programs: Programs) -> Self {
-        Self { programs, known: Known::Nothing }
+        Self { programs, known: Known::Nothing, blocked: None }
     }
 
     /// Whether this service has touched the table since it started.
@@ -47,15 +56,29 @@ impl Table {
         !matches!(self.known, Known::Nothing)
     }
 
+    /// Whether this service removed it.
+    pub(crate) fn gone(&self) -> bool {
+        matches!(self.known, Known::Gone)
+    }
+
+    /// Whether its rules are loaded, as far as this service knows.
+    pub(crate) fn loaded(&self) -> bool {
+        matches!(self.known, Known::Loaded(..))
+    }
+
     /// Has the table there, for the ports sshd listens on now. One that is as it was loaded is only looked at. When sshd
     /// does not say its ports, whatever is there stays.
     pub(crate) fn keep(&mut self) -> Result<(), String> {
         let ports = self.programs.ports()?;
-        if let Known::Loaded(before, chain) = &self.known
-            && *before == ports
-            && self.programs.chain().as_ref() == Ok(chain)
-        {
-            return Ok(());
+        if let Known::Loaded(before, chain) = &self.known {
+            let there = self.programs.chain();
+            if *before == ports && there.as_ref() == Ok(chain) {
+                return Ok(());
+            }
+            if there.is_err() {
+                // Somebody removed it, and who was blocked in it with it.
+                self.blocked = None;
+            }
         }
         let rules = guard_rules(&ports).ok_or("sshd names no port it listens on")?;
         self.known = Known::Unsure;
@@ -66,12 +89,43 @@ impl Table {
         Ok(())
     }
 
+    /// Has `blocks` in the table and no others, each for what is left of its time at `now`. Only what changed is told to
+    /// nft; where this service cannot say who is blocked, all of it is.
+    pub(crate) fn hold(&mut self, blocks: &[Block], now: Timestamp) -> Result<(), String> {
+        let wanted: BTreeMap<IpNet, Timestamp> =
+            blocks.iter().map(|block| (block.address, block.until)).collect();
+        let before = match self.blocked.take() {
+            Some(before) => before,
+            None => {
+                self.change(&guard_unblock_all())?;
+                BTreeMap::new()
+            }
+        };
+        let over = before.keys().filter(|address| !wanted.contains_key(address));
+        let mut changes: Vec<String> = over.map(|address| guard_unblock(address.network())).collect();
+        for (address, until) in wanted.iter().filter(|(address, until)| before.get(address) != Some(until)) {
+            // Never longer than a block lasts, also where the clock was set back since.
+            changes.push(guard_block(address.network(), until.since(now).min(BLOCK_LENGTH)));
+        }
+        for some in changes.chunks(AT_ONCE) {
+            self.change(&some.concat())?;
+        }
+        self.blocked = Some(wanted);
+        Ok(())
+    }
+
+    /// Changes who is blocked. Where nft refuses, what is there is not known any more.
+    fn change(&mut self, text: &str) -> Result<(), String> {
+        self.programs.nft(&[text]).map(drop).inspect_err(|_| self.known = Known::Unsure)
+    }
+
     /// Has no table there. Once it is removed, nothing is run for it again.
     pub(crate) fn remove(&mut self) -> Result<(), String> {
         if matches!(self.known, Known::Gone) {
             return Ok(());
         }
         self.known = Known::Unsure;
+        self.blocked = None;
         self.programs.nft(&[&guard_removal()])?;
         self.known = Known::Gone;
         Ok(())
