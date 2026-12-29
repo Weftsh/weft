@@ -44,3 +44,8 @@ that A says the app moved only when it has neither read the call's body nor sent
 still whole then, as every call is but one with a body, sent before the caller's router had read of the move. Left out: a call
 no network lets in, which each router refuses at once; a caller that itself moves or spreads (`SpreadCallers`); an app that
 spreads; and a server that fails (`ServerFailover`).
+
+An app's connection to a service on another server (decision 2051, `services_across.rs`) crosses by the same channel, and
+is held to `FromItsOwnRouter` and `OnlyWhereNamed` by
+`the_other_end_decides_again_by_its_own_table_and_never_sends_it_on` in `services_across_tests.rs`. It needs nothing more
+of this model, as a service does not move.
