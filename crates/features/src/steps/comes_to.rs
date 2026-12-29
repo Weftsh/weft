@@ -51,11 +51,13 @@ pub(super) struct EachComes {
     since: Instant,
     /// Those missing at every look so far.
     left: Option<BTreeSet<String>>,
+    /// How much time `apart` has left out: never more than `within`.
+    left_out: Duration,
 }
 
 impl EachComes {
     pub(super) fn within(within: Duration) -> Self {
-        Self { within, since: Instant::now(), left: None }
+        Self { within, since: Instant::now(), left: None, left_out: Duration::ZERO }
     }
 
     /// Whether none came for too long. Ask before a look: one is then taken after the limit, however long the step was
@@ -74,11 +76,14 @@ impl EachComes {
         self.left = Some(left);
     }
 
-    /// Waits for `other`, which has limits of its own: its time is not taken from what is waited for here.
+    /// Waits for `other`, which has limits of its own: its time is not taken from what is waited for here, up to `within`
+    /// for all such waits together. With no end to it, what never comes would end the wait only much later (#2014).
     pub(super) async fn apart<T>(&mut self, other: impl Future<Output = T>) -> T {
         let began = Instant::now();
         let done = other.await;
-        self.since += began.elapsed();
+        let more = began.elapsed().min(self.within.saturating_sub(self.left_out));
+        self.left_out += more;
+        self.since += more;
         done
     }
 }
