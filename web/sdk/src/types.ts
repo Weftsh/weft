@@ -371,6 +371,8 @@ interface Known extends AccessAnswers, AppKeyAnswers, MarketplaceAnswers, Webhoo
   "networks.create": Network;
   "networks.delete": NetworkDeleted;
   "projects.delete": ProjectDeleted;
+  "projects.stop": Project;
+  "projects.start": Project;
   "previews.remove": PreviewRemoved;
   "networks.add": Network;
   "networks.remove": Network;

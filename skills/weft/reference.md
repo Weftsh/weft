@@ -978,6 +978,30 @@ Delete a project: its deployments, variables, domains and the rest go with it, i
 | --- | --- | --- |
 | `name` | required | The project's name |
 
+## `weft projects stop`
+
+Stop a project: its production, previews, workers, crons and background jobs, until it is started again. Its variables, domains and deployments stay, and a push does not start it; a person or the operator only, never an agent token.
+
+- HTTP: `POST /v1/projects/{name}/stop`
+- MCP tool: `stop_project`
+- Token: one that reaches the project's production
+
+| Input | | What it is |
+| --- | --- | --- |
+| `name` | required | The project's name |
+
+## `weft projects start`
+
+Start a stopped project again as it was: nothing is built, and its production and previews run the deployments they had; a person or the operator only, never an agent token.
+
+- HTTP: `POST /v1/projects/{name}/start`
+- MCP tool: `start_project`
+- Token: one that reaches the project's production
+
+| Input | | What it is |
+| --- | --- | --- |
+| `name` | required | The project's name |
+
 ## `weft deploy`
 
 Deploy a branch of a project; production's branch goes live when its build is ready, unless a newer deploy is live or production was rolled back.

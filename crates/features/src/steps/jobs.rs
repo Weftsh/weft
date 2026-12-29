@@ -143,7 +143,7 @@ fn keys_of(world: &Weft, environment: &str) -> Vec<String> {
 }
 
 /// The key the newest build of `environment` was given: the one its app holds.
-fn key_of(world: &Weft, environment: &str) -> String {
+pub(super) fn key_of(world: &Weft, environment: &str) -> String {
     let keys = keys_of(world, environment);
     keys.last().cloned().unwrap_or_else(|| panic!("no build of shop's {environment} was given a key"))
 }

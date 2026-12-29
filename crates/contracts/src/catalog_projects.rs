@@ -229,3 +229,32 @@ pub(crate) const DELETE: Operation = Operation {
               servers get their memory back; a person or the operator only, never an agent token",
     inputs: &[PROJECT],
 };
+
+/// Stopping a project (decision 1829). Guarded as `DELETE` is, and held to a person or the operator likewise.
+pub(crate) const STOP: Operation = Operation {
+    id: "projects.stop",
+    guard: Guard::Production,
+    method: Method::Post,
+    path: "/v1/projects/{name}/stop",
+    cli: &["projects", "stop"],
+    mcp_tool: "stop_project",
+    effect: Effect::OVERWRITES.strangers(),
+    summary: "Stop a project: its production, previews, workers, crons and background jobs, until it is started again. \
+              Its variables, domains and deployments stay, and a push does not start it; a person or the operator only, \
+              never an agent token",
+    inputs: &[PROJECT],
+};
+
+/// Starting it again: what production points at runs, and nothing is built.
+pub(crate) const START: Operation = Operation {
+    id: "projects.start",
+    guard: Guard::Production,
+    method: Method::Post,
+    path: "/v1/projects/{name}/start",
+    cli: &["projects", "start"],
+    mcp_tool: "start_project",
+    effect: Effect::ADDS.strangers(),
+    summary: "Start a stopped project again as it was: nothing is built, and its production and previews run the \
+              deployments they had; a person or the operator only, never an agent token",
+    inputs: &[PROJECT],
+};

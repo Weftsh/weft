@@ -23,6 +23,10 @@ use crate::state::{AppState, Stores};
 pub(crate) const ONLY_THE_OPERATOR: &str = "only the control plane's operator, with its own token, may do this: \
      it spans every team's servers";
 
+/// Why an agent token or an app's key is refused a stop or a start, whatever it reaches (decision 1829).
+pub(crate) const ONLY_A_PERSON_STOPS: &str =
+    "only a person or the operator stops or starts a project, never an agent token or an app's key";
+
 pub(crate) async fn hold_agents_to_their_scope<S: Stores>(
     State(state): State<AppState<S>>,
     request: Request,
@@ -98,6 +102,9 @@ pub(crate) async fn hold_agents_to_their_scope<S: Stores>(
         }
     };
     if let Err(why) = verdict {
+        // Another token would not help, so it is told the same as one that reaches production.
+        let stops = matches!(operation.map(|op| op.id), Some("projects.stop" | "projects.start"));
+        let why = if stops { ONLY_A_PERSON_STOPS.to_owned() } else { why };
         return Failure::new(ErrorCode::Forbidden, why).into_response();
     }
     next.run(request).await

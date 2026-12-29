@@ -4,8 +4,9 @@
 use std::io::BufRead;
 use std::path::Path;
 
+use serde_json::json;
 use weft_contracts::{
-    AddDomain, ApiError, CopyEnv, CreateBypass, CreateProject, ExportEnv, SetEnv, UpdateProject,
+    AddDomain, ApiError, CopyEnv, CreateBypass, CreateProject, ExportEnv, ProjectView, SetEnv, UpdateProject,
 };
 
 use crate::client::{Client, segment};
@@ -75,6 +76,18 @@ pub(crate) fn projects(client: &Client, command: ProjectsCommand) -> Result<Done
         ProjectsCommand::List => client.get("/v1/projects").map(Done::Projects),
         ProjectsCommand::Get { name } => {
             client.get(&format!("/v1/projects/{}", segment(&name))).map(Done::Project)
+        }
+        ProjectsCommand::Stop { name } => client
+            .post(&format!("/v1/projects/{}/stop", segment(&name)), &json!({}))
+            .map(|project| Done::Stop(project, done::Stop::Stopped)),
+        ProjectsCommand::Start { name } => {
+            let path = format!("/v1/projects/{}", segment(&name));
+            // The start's own answer is the same whether or not it was stopped. Whoever may not read it is told by the
+            // start why they may not start it either.
+            let before = client.get::<ProjectView>(&path).ok();
+            let ran = before.is_some_and(|project| project.stopped.is_none());
+            let did = if ran { done::Stop::Ran } else { done::Stop::Started };
+            client.post(&format!("{path}/start"), &json!({})).map(|project| Done::Stop(project, did))
         }
         ProjectsCommand::Delete { name } => {
             client.delete(&format!("/v1/projects/{}", segment(&name))).map(Done::ProjectDeleted)
@@ -182,12 +195,12 @@ pub(crate) fn uptime(client: &Client, project: String) -> Result<Done, ApiError>
 
 pub(crate) fn promote(client: &Client, project: String, deployment: &str) -> Result<Done, ApiError> {
     let path = format!("/v1/projects/{}/deployments/{}/promote", segment(&project), segment(deployment));
-    client.post(&path, &serde_json::json!({})).map(|d| Done::Live(project, d))
+    client.post(&path, &json!({})).map(|d| Done::Live(project, d))
 }
 
 pub(crate) fn rollback(client: &Client, project: String) -> Result<Done, ApiError> {
     client
-        .post(&format!("/v1/projects/{}/rollback", segment(&project)), &serde_json::json!({}))
+        .post(&format!("/v1/projects/{}/rollback", segment(&project)), &json!({}))
         .map(|d| Done::Live(project, d))
 }
 

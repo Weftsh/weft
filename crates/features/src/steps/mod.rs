@@ -81,6 +81,7 @@ pub(crate) mod preview_sign_in;
 mod previews_remove;
 pub(crate) mod programs;
 mod project_deletion;
+mod project_stop;
 pub(crate) mod projects;
 mod promoted;
 mod published_names;

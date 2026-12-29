@@ -4,7 +4,7 @@ use weft_contracts::{
 };
 
 use super::*;
-use crate::done::Changed;
+use crate::done::{Changed, Stop};
 
 #[path = "output_servers_tests.rs"]
 mod servers;
@@ -79,6 +79,21 @@ fn says_that_a_project_is_stopping_or_stopped_and_then_how_to_start_it() {
     };
     let shop = shown(ProjectView { taken_down: Some(down), ..stopped(StopState::Stopped, done, None) });
     assert!(shop.ends_with(&format!("operator: Phishing\n  {done}")), "{shop}");
+}
+
+#[test]
+fn says_what_a_stop_and_a_start_did_and_that_an_app_that_ran_is_not_stopped() {
+    let stopping = "shop is being stopped by octocat: web-1 has not said yet that nothing of it runs";
+    let stays = "Its variables, domains and deployments stay. A push does not start it.";
+    let shop = text(&Done::Stop(stopped(StopState::Stopping, stopping, None), Stop::Stopped));
+    assert_eq!(shop, format!("{stopping}\n{stays}"));
+    let done = "shop was stopped by octocat 3 minutes ago, and nothing of it runs";
+    let shop = text(&Done::Stop(stopped(StopState::Stopped, done, None), Stop::Stopped));
+    assert_eq!(shop, format!("{done}. Start it: weft projects start shop\n{stays}"));
+    let started = text(&Done::Stop(project("shop"), Stop::Started));
+    assert_eq!(started, "Started shop. What ran before runs again within seconds, and nothing is built.");
+    assert_eq!(text(&Done::Stop(project("shop"), Stop::Ran)), "shop is not stopped.");
+    assert_eq!(json(&Done::Stop(project("shop"), Stop::Ran)), json(&Done::Project(project("shop"))));
 }
 
 #[test]

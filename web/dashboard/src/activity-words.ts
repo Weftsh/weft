@@ -62,6 +62,8 @@ const SAYS: Partial<Record<OperationId, (p: Named) => string>> = {
   "import.vercel": () => "imported a project from Vercel",
   "projects.update": (p) => `changed ${p.name}'s settings`,
   "projects.delete": (p) => `deleted the project ${p.name}`,
+  "projects.stop": (p) => `stopped ${p.name}`,
+  "projects.start": (p) => `started ${p.name}`,
   "deployments.create": (p) => `deployed ${p.name}`,
   "deployments.promote": (p) => `promoted a deployment of ${p.name}`,
   "projects.rollback": (p) => `rolled ${p.name} back`,
