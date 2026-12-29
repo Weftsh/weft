@@ -7,7 +7,9 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use weft_domain::AppLimits;
-use weft_ports::{CommandOutcome, HeldTo, MemoryStops, ProcessCalls, ProcessSpec, ProcessStatus, Usage};
+use weft_ports::{
+    CommandOutcome, HeldTo, MemoryStops, ProcessCalls, ProcessSpec, ProcessStatus, ServicePort, Usage,
+};
 
 /// The most a request or an answer may be: an app's variables, with room to spare.
 pub(crate) const MOST_BYTES: u64 = 4 * 1024 * 1024;
@@ -95,6 +97,17 @@ pub(crate) struct Spec {
 pub(crate) struct Calls {
     pub(crate) port: u16,
     pub(crate) hosts: PathBuf,
+    /// The services it is linked to (decision 2051): none from an agent of an earlier release, and a service of one
+    /// reads past them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) services: Vec<Service>,
+}
+
+/// `ServicePort` on the wire.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub(crate) struct Service {
+    pub(crate) inside: u16,
+    pub(crate) on_server: u16,
 }
 
 /// `MemoryStops` on the wire.
@@ -140,7 +153,7 @@ impl Spec {
             env: spec.env.clone(),
             limits: Limits::of(spec.limits),
             toolchain: spec.toolchain.clone(),
-            calls: spec.calls.as_ref().map(|calls| Calls { port: calls.port, hosts: calls.hosts.clone() }),
+            calls: spec.calls.as_ref().map(Calls::of),
         })
     }
 
@@ -154,13 +167,23 @@ impl Spec {
             limits: self.limits.app(),
             image: None,
             toolchain: self.toolchain,
-            calls: self.calls.map(|calls| ProcessCalls {
-                port: calls.port,
-                hosts: calls.hosts,
-                services: Vec::new(),
-            }),
+            calls: self.calls.map(Calls::process),
             service: None,
         }
+    }
+}
+
+impl Calls {
+    fn of(calls: &ProcessCalls) -> Self {
+        let services = calls.services.iter();
+        let services = services.map(|&ServicePort { inside, on_server }| Service { inside, on_server });
+        Self { port: calls.port, hosts: calls.hosts.clone(), services: services.collect() }
+    }
+
+    fn process(self) -> ProcessCalls {
+        let services = self.services.into_iter();
+        let services = services.map(|Service { inside, on_server }| ServicePort { inside, on_server });
+        ProcessCalls { port: self.port, hosts: self.hosts, services: services.collect() }
     }
 }
 

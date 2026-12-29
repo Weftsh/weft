@@ -180,7 +180,7 @@ impl BuildContainers {
     ) -> Result<(PathBuf, PathBuf, Vec<String>), String> {
         let (bundle, rootfs, scratch) = self.folders(id, user).map_err(|e| e.to_string())?;
         let forwards =
-            Forwards { inward: None, outward: isolation::outward(&self.passed, spec.reach), caller: None };
+            Forwards { outward: isolation::outward(&self.passed, spec.reach), ..Forwards::default() };
         let on_server = crate::image::on_server(&self.host, user);
         let gvisor = self.oci.engine.gvisor();
         let joined = isolation::connect(&bundle, on_server, (self.host.root, gvisor), &forwards)?;
