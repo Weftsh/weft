@@ -40,6 +40,39 @@ fn tests_only_xtask_for_its_code_that_runs_the_web_gates_alone() {
     }
 }
 
+/// `web_rules.rs` got a tests file of its own, which was in no list: the next change to a rule and its test ran every
+/// crate's gates. A file split off one of these is found by its name here, not by a list.
+#[test]
+fn tests_only_xtask_for_the_tests_of_its_code_that_runs_the_web_gates_alone() {
+    let tracked = crate::scan::repo_files(crate::own_tree::whole()).unwrap();
+    let split_off: Vec<(&str, String)> = RUNS_WEB_GATES_ONLY
+        .iter()
+        .map(|module| (*module, module.replace(".rs", "_tests.rs")))
+        .filter(|(_, tests)| tracked.contains(tests))
+        .collect();
+    assert!(!split_off.is_empty(), "none of them has a tests file, so this holds nothing");
+    let run_more: Vec<&String> = split_off
+        .iter()
+        .filter(|(module, tests)| {
+            let alone = plan_for(&files(&[tests]), &workspace());
+            let module_alone = plan_for(&files(&[module]), &workspace());
+            let both = plan_for(&files(&[module, tests]), &workspace());
+            let web = |plan: &Plan| (plan.site.clone(), plan.dashboard, plan.app_sdk, plan.web_lint);
+            alone.rust != crates(&["xtask"])
+                || both.rust != crates(&["xtask"])
+                || web(&both) != web(&module_alone)
+        })
+        .map(|(_, tests)| tests)
+        .collect();
+    assert!(run_more.is_empty(), "add these to RULES_ALONE (affected_rules.rs): {run_more:#?}");
+    for every_gate in ["xtask/src/gates.rs", "xtask/src/background.rs", "xtask/src/rust_tests.rs"] {
+        for (_, tests) in &split_off {
+            let plan = plan_for(&files(&[every_gate, tests]), &workspace());
+            assert_eq!(plan.rust, Scope::Everything, "{every_gate} beside {tests}");
+        }
+    }
+}
+
 #[test]
 fn tests_only_xtask_for_a_static_rule_which_every_run_checks_every_file_against() {
     for rule in
