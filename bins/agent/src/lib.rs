@@ -214,11 +214,10 @@ impl Agent {
         let memory_mb = config.memory_mb.or_else(this_server::memory);
         let cpus = config.cpus.or_else(this_server::processors);
         let address = config.public_address.or_else(|| address::towards(&config.control_plane));
-        let server = config.server.as_str();
         let mut client = Client::new(
             &config.control_plane,
             &config.token,
-            server,
+            config.server.as_str(),
             (memory_mb, cpus),
             address,
             &config.data_dir,
@@ -227,6 +226,7 @@ impl Agent {
         archive::clear_unfinished(&config.data_dir);
         let releases = Releases::standard(&config.data_dir).with_roots(config.cert_file.clone());
         client.updates_itself(releases.updates_itself());
+        client.trusts_too(config.cert_file.clone());
         let answers = after_release::Answers::at_start(&config.data_dir);
         client.plain_processes(!runtime.takes_calls());
         let runtime: Arc<dyn Runtime + Send + Sync> = Arc::from(runtime);

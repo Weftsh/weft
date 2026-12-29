@@ -16,7 +16,7 @@ impl Client {
         // Nothing in a server's id needs escaping in a query (`routes`).
         let path = format!("/v1/agent/services?server={}", self.server);
         let url = format!("{}{path}", self.base);
-        let answer = self.sent(|| self.signed(self.agent.get(&url), "GET", &path, b"").call());
+        let answer = self.sent(|agent| self.signed(agent.get(&url), "GET", &path, b"").call());
         self.read(answer).map_err(|error| match error.code {
             // The parser's own words quote the answer, which holds passwords.
             ErrorCode::Internal => ApiError::new(error.code, "this agent cannot read the answer"),

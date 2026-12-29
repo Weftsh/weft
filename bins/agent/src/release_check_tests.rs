@@ -11,11 +11,11 @@ use weft_testkit::TempDir;
 
 use super::*;
 
-/// The releases in `published` at an HTTPS address behind a certificate that Mozilla's roots do not hold: the address,
-/// and the certificate as a PEM file holds one.
-pub(crate) fn behind_its_own_certificate(published: &Path) -> (String, String) {
+/// What serves HTTPS for `name` behind a certificate that Mozilla's roots do not hold, and that certificate as a PEM file
+/// holds one.
+pub(crate) fn own_certificate(name: &str) -> (Arc<ServerConfig>, String) {
     let key = KeyPair::generate().unwrap();
-    let own = CertificateParams::new(vec!["127.0.0.1".to_owned()]).unwrap().self_signed(&key).unwrap();
+    let own = CertificateParams::new(vec![name.to_owned()]).unwrap().self_signed(&key).unwrap();
     let chain = vec![CertificateDer::from_pem_slice(own.pem().as_bytes()).unwrap()];
     let config = ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
         .with_safe_default_protocol_versions()
@@ -23,7 +23,13 @@ pub(crate) fn behind_its_own_certificate(published: &Path) -> (String, String) {
         .with_no_client_auth()
         .with_single_cert(chain, PrivateKeyDer::from_pem_slice(key.serialize_pem().as_bytes()).unwrap())
         .unwrap();
-    let config = Arc::new(config);
+    (Arc::new(config), own.pem())
+}
+
+/// The releases in `published` at an HTTPS address behind a certificate that Mozilla's roots do not hold: the address,
+/// and the certificate as a PEM file holds one.
+pub(crate) fn behind_its_own_certificate(published: &Path) -> (String, String) {
+    let (config, own) = own_certificate("127.0.0.1");
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("https://{}", listener.local_addr().unwrap());
     let published = published.to_path_buf();
@@ -45,7 +51,7 @@ pub(crate) fn behind_its_own_certificate(published: &Path) -> (String, String) {
             stream.flush().unwrap();
         }
     });
-    (url, own.pem())
+    (url, own)
 }
 
 pub(crate) fn file(dir: &TempDir, name: &str, text: &str) -> PathBuf {

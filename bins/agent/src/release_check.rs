@@ -97,9 +97,11 @@ fn client(tls: Option<TlsConfig>) -> ureq::Agent {
         .into()
 }
 
-/// Whether the answer was refused for its certificate: the handshake's own errors come as data that is not valid.
-fn not_trusted(error: &ureq::Error) -> bool {
-    matches!(error, ureq::Error::Io(e) if e.kind() == std::io::ErrorKind::InvalidData)
+/// Whether the server's certificate was refused, and so nothing sent to it.
+pub(crate) fn not_trusted(error: &ureq::Error) -> bool {
+    let ureq::Error::Io(error) = error else { return false };
+    let tls = error.get_ref().and_then(|inner| inner.downcast_ref::<rustls::Error>());
+    matches!(tls, Some(rustls::Error::InvalidCertificate(_)))
 }
 
 /// Unpacks the agent and the router from `archive` into `into`, a new folder, each executable; an archive without
