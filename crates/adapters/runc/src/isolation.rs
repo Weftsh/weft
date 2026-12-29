@@ -185,11 +185,7 @@ pub(crate) fn for_app(runtime: &RuncRuntime, spec: &ProcessSpec) -> Result<Joine
     let caller = caller(spec);
     let proxies = if spec.image.is_some() { Vec::new() } else { outward(&runtime.passed, &[]) };
     let (services, mut said) = services(spec, &proxies);
-    if spec.calls.is_some() && caller.is_none() {
-        said.push(format!(
-            "weft: its image listens on port {CALLED_ON}, where calls to the team's other apps go: it calls none of them by name\n"
-        ));
-    }
+    said.extend(calls_nobody(spec));
     if !said.is_empty() {
         let log = std::fs::OpenOptions::new().append(true).open(runtime.log(&spec.id));
         drop(log.and_then(|mut log| std::io::Write::write_all(&mut log, said.concat().as_bytes())));
@@ -220,19 +216,32 @@ pub(crate) fn caller(spec: &ProcessSpec) -> Option<u16> {
     Some(calls.port)
 }
 
+/// The line for the output of an app that has calls and no way to make them (`caller`). Shown the hosts file for its
+/// services (`calls_out`), it finds its team's other apps there too, all at its own port.
+fn calls_nobody(spec: &ProcessSpec) -> Option<String> {
+    if spec.calls.is_none() || caller(spec).is_some() {
+        return None;
+    }
+    let to_itself = if calls_out(spec) { ", and `<project>.internal` leads to the app itself" } else { "" };
+    Some(format!(
+        "weft: its image listens on port {CALLED_ON}, where calls to the team's other apps go: it calls none of them by name{to_itself}\n"
+    ))
+}
+
 /// The services `spec` is given a way to (decision 2051), and a line for its output for each it starts without: pasta
 /// takes a port once, and one it cannot take would keep the app from starting. So the app keeps the port it listens on,
-/// `proxies` (forwarded out already) and its calls theirs, and of two services on one port the first has it.
+/// `proxies` (forwarded out already) and its calls theirs, and of two services on one port the first has it. The name of
+/// one left out still leads to that port, so the line says what answers there.
 fn services(spec: &ProcessSpec, proxies: &[u16]) -> (Vec<ServicePort>, Vec<String>) {
     let own = spec.image.as_ref().map(|image| image.config.port()).or_else(|| port(spec));
     let (mut given, mut said) = (Vec::<ServicePort>::new(), Vec::new());
     for to in spec.calls.iter().flat_map(|calls| &calls.services) {
         let why = if own == Some(to.inside) {
-            "it listens on that port itself"
+            "it listens on that port itself, and the service's name leads to the app itself"
         } else if proxies.contains(&to.inside) || caller(spec).is_some() && to.inside == CALLED_ON {
-            "that port leads elsewhere already"
+            "that port leads elsewhere already, and the service's name leads there too"
         } else if given.iter().any(|first| first.inside == to.inside) {
-            "another of its services has that port"
+            "another of its services has that port, and the names of both lead to that one"
         } else {
             given.push(*to);
             continue;
