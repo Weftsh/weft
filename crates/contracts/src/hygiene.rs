@@ -2,7 +2,7 @@
 //! You own your server's security; this is informational posture, not managed security.
 
 use serde::{Deserialize, Serialize};
-use weft_domain::{OneLine, SaidReason, SaidVersion};
+use weft_domain::{DiskUse, OneLine, Percent, SaidReason, SaidVersion};
 
 use crate::bounded::Name;
 
@@ -19,6 +19,36 @@ pub struct CveSummaryView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<String>)]
     pub note: Option<SaidReason>,
+}
+
+/// How full a server's disk is: the filesystem its agent's data folder is on, in whole percents of what a user that is not
+/// root may take. One above 100 is cut to it as it is read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct DiskUseView {
+    /// The percent of its space that is used.
+    #[schema(value_type = u8, maximum = 100)]
+    pub space_used_percent: Percent,
+    /// The percent of its inodes that is used; left out on a filesystem that counts none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<u8>, maximum = 100)]
+    pub files_used_percent: Option<Percent>,
+    /// The percent of its space the agent keeps free (`WEFT_DISK_FLOOR`), stopping what fills it further.
+    #[schema(value_type = u8, maximum = 100)]
+    pub keeps_free_percent: Percent,
+}
+
+impl From<DiskUse> for DiskUseView {
+    fn from(disk: DiskUse) -> Self {
+        let DiskUse { space_used_percent, files_used_percent, keeps_free_percent } = disk;
+        Self { space_used_percent, files_used_percent, keeps_free_percent }
+    }
+}
+
+impl From<DiskUseView> for DiskUse {
+    fn from(disk: DiskUseView) -> Self {
+        let DiskUseView { space_used_percent, files_used_percent, keeps_free_percent } = disk;
+        Self { space_used_percent, files_used_percent, keeps_free_percent }
+    }
 }
 
 /// Body of `POST /v1/agent/hygiene`.
@@ -49,6 +79,9 @@ pub struct HygienePayload {
     pub firewall_active: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_cert_expires_in_days: Option<i64>,
+    /// How full its disk is; left out by an older agent, or one that could not read it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disk: Option<DiskUseView>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<String>)]
     pub agent_version: Option<SaidVersion>,
@@ -89,6 +122,9 @@ pub struct HygieneView {
     pub firewall_active: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_cert_expires_in_days: Option<i64>,
+    /// How full its disk is; left out by an older agent, or one that could not read it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disk: Option<DiskUseView>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_version: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -125,6 +161,7 @@ impl From<weft_domain::ServerHygiene> for HygieneView {
             ssh_password_auth: h.ssh_password_auth,
             firewall_active: h.firewall_active,
             tls_cert_expires_in_days: h.tls_cert_expires_in_days,
+            disk: h.disk.map(DiskUseView::from),
             agent_version: h.agent_version.map(String::from),
             runtime_version: h.runtime_version.map(String::from),
             target_version: h.target_version,

@@ -21,6 +21,17 @@ Feature: Servers
     When I run `weft servers list`
     Then it prints Server Hygiene & Patch Status needing attention
 
+  Scenario: A server says how full its disk is, and needs attention before Weft has to act on it
+    Given the server reports a disk 43% full, and every other check well
+    When I run `weft servers diagnose srv_1`
+    Then it prints "Its disk is 43% full."
+    And it prints "Server Hygiene & Patch Status is ok"
+    Given the server reports a disk 84% full, and every other check well
+    When I run `weft servers list`
+    Then it prints "hygiene attention: 0 security updates, disk 84% full"
+    When I run `weft servers diagnose srv_1`
+    Then it prints "Its disk is 84% full."
+
   Scenario: A connected server shows where it is reached, which is where its apps' names will point
     When I run `weft servers list`
     Then it prints "ADDRESS"

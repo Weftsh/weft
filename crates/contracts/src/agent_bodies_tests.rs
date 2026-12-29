@@ -6,7 +6,8 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use weft_domain::{
-    Cron, DiskWrites, MinuteTotals, Running, SaidTls, ScreenshotToken, ServerTls, Site, SmokeTest, Worker,
+    Cron, DiskWrites, MinuteTotals, Percent, Running, SaidTls, ScreenshotToken, ServerTls, Site, SmokeTest,
+    Worker,
 };
 
 use super::*;
@@ -98,6 +99,11 @@ fn hygiene() -> HygieneReport {
         ssh_password_auth: Some(false),
         firewall_active: Some(true),
         tls_cert_expires_in_days: Some(60),
+        disk: Some(DiskUseView {
+            space_used_percent: Percent::new(43),
+            files_used_percent: Some(Percent::new(7)),
+            keeps_free_percent: Percent::new(10),
+        }),
         agent_version: Some("1.4.0".into()),
         runtime_version: Some("1.4.0".into()),
         cve_summary: Some(CveSummaryView { source: "osv".into(), findings: 1, note: Some("one".into()) }),

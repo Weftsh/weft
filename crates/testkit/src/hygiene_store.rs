@@ -1,8 +1,11 @@
 //! The `HygieneStore` contract: `weft_testkit::hygiene_store_contract!((store, guard))`.
 
-use weft_domain::{CveSummary, ServerHygiene, ServerId, TeamId, Timestamp, UnattendedStanding};
+use weft_domain::{
+    CveSummary, DiskFloor, FreeDisk, ServerHygiene, ServerId, TeamId, Timestamp, UnattendedStanding,
+};
 use weft_ports::HygieneStore;
 
+const HALF_FULL: FreeDisk = FreeDisk { bytes_free: 50, bytes_total: 100, files_free: 90, files_total: 100 };
 const NOW: Timestamp = Timestamp::from_millis(1_796_580_000_000);
 
 fn team(id: &str) -> TeamId {
@@ -20,6 +23,7 @@ fn said(server: &str, at: Timestamp, security: Option<u32>) -> ServerHygiene {
         ssh_password_auth: Some(false),
         firewall_active: Some(true),
         tls_cert_expires_in_days: Some(60),
+        disk: DiskFloor::DEFAULT.used(&HALF_FULL),
         agent_version: Some("0.1.9".into()),
         runtime_version: Some("0.1.9".into()),
         target_version: None,

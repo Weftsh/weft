@@ -44,6 +44,7 @@ fn empty_payload() -> HygienePayload {
         ssh_password_auth: None,
         firewall_active: None,
         tls_cert_expires_in_days: None,
+        disk: None,
         agent_version: None,
         runtime_version: None,
         cve_summary: None,
@@ -63,7 +64,7 @@ impl Agent {
             .flat_map(weft_contracts::RoutingTable::every_route)
             .map(|route| route.host.to_ascii_lowercase())
             .collect();
-        let payload = hygiene_collect::collect(&self.config.data_dir, &served, now);
+        let payload = hygiene_collect::collect(&self.config.data_dir, &served, self.floor.used(), now);
         match self.client.hygiene(&payload) {
             Ok(()) => self.hygiene.took(payload, now),
             Err(error) => {

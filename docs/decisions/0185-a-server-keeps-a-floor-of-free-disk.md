@@ -86,5 +86,6 @@ snapshot and log of the server is, as Kubernetes' kubelet keeps one for a node (
   Kubernetes' per-pod one needs each pod to ask for its storage.
 - **A frozen app's snapshot** is written to the disk where the server keeps them; freezing is not refused under the
   floor.
-- **The server's page does not show its disk.** What is short shows where it bites: a stopped app's state, a build's
-  failure, and the agent's log.
+- **What is short shows where it bites**: a stopped app's state, a build's failure, and the agent's log. Before that,
+  from twice the floor and at most ten points above it, the server needs attention and says how full its disk is
+  (decision 0212, changed 29 December 2026).

@@ -123,3 +123,60 @@ fn counts_each_file_and_its_size() {
     counted.count(u64::MAX);
     assert_eq!(counted, written(u64::MAX, 2));
 }
+
+/// How full a disk of 100 GB and a million inodes is, with these percents of them free, beside a floor of `keeps`.
+fn used(keeps: &str, space_free: u64, files_free: u64) -> DiskUse {
+    DiskFloor::parse(keeps).unwrap().used(&disk(space_free * GB, files_free * 10_000)).unwrap()
+}
+
+#[test]
+fn says_how_full_a_disk_is_as_what_is_not_free() {
+    let read = used("10", 57, 93);
+    let whole = DiskUse {
+        space_used_percent: Percent::new(43),
+        files_used_percent: Some(Percent::new(7)),
+        keeps_free_percent: Percent::new(10),
+    };
+    assert_eq!(read, whole);
+    // Under the floor it says so too: 9% free, as the refusal has it, is 91% used.
+    let short = DiskFloor::DEFAULT.used(&disk(10 * GB - 1, 500_000)).unwrap();
+    assert_eq!(short.space_used_percent, Percent::new(91));
+}
+
+#[test]
+fn says_nothing_of_inodes_nobody_counts_nor_of_a_disk_of_no_size() {
+    let btrfs = FreeDisk { bytes_free: 5 * GB, bytes_total: 100 * GB, files_free: 0, files_total: 0 };
+    let read = DiskFloor::DEFAULT.used(&btrfs).unwrap();
+    assert_eq!((read.space_used_percent, read.files_used_percent), (Percent::new(95), None));
+    assert_eq!(read.attention(), ["disk 95% full"]);
+    assert_eq!(DiskFloor::DEFAULT.used(&FreeDisk::default()), None);
+}
+
+#[test]
+fn a_disk_needs_attention_from_twice_its_floor_and_at_most_ten_points_above_it() {
+    // The floor, and the percent free from which the space, and the inodes, are said.
+    for (keeps, space, files) in [("10", 20, 10), ("30", 40, 25), ("50", 60, 35), ("4", 8, 4), ("1", 2, 2)] {
+        assert_eq!(used(keeps, space + 1, files + 1).attention(), [""; 0], "one point under, floor {keeps}");
+        let (full, inodes) = (100 - space, 100 - files);
+        assert_eq!(used(keeps, space, files + 1).attention(), [format!("disk {full}% full")]);
+        assert_eq!(
+            used(keeps, space + 1, files).attention(),
+            [format!("{inodes}% of the disk's inodes used")]
+        );
+    }
+    assert_eq!(used("10", 16, 9).attention(), ["disk 84% full", "91% of the disk's inodes used"]);
+}
+
+#[test]
+fn a_percent_is_never_above_a_hundred_whatever_was_said() {
+    let said =
+        r#"{"space_used_percent":101,"files_used_percent":18446744073709551615,"keeps_free_percent":300}"#;
+    let read: DiskUse = serde_json::from_str(said).unwrap();
+    let hundred = Percent::new(100);
+    assert_eq!((read.space_used_percent, read.files_used_percent), (hundred, Some(hundred)));
+    assert_eq!(read.keeps_free_percent, hundred);
+    assert_eq!(serde_json::to_string(&hundred).unwrap(), "100");
+    for refused in ["-1", "84.5", "\"84\""] {
+        assert!(serde_json::from_str::<Percent>(refused).is_err(), "{refused}");
+    }
+}

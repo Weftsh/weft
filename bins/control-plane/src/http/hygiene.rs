@@ -41,6 +41,7 @@ pub(super) async fn record<S: Stores>(
         ssh_password_auth: payload.ssh_password_auth,
         firewall_active: payload.firewall_active,
         tls_cert_expires_in_days: payload.tls_cert_expires_in_days,
+        disk: payload.disk.map(Into::into),
         agent_version: payload.agent_version,
         runtime_version: payload.runtime_version,
         target_version: None,
