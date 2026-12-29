@@ -15,10 +15,12 @@ on:
 permissions:
   contents: read
 
-# The whole run, not one job: specs/tla/WarmDependencies.tla breaks when a run asks before its turn. Of the runs that
-# wait only the newest stays.
+# The whole run, not one job: specs/tla/WarmDependencies.tla breaks when a run asks before its turn. Every run that waits
+# keeps its place (`queue: max`): GitHub starts the runs of two pushes in any order, so the one that comes last need not be
+# the newest push's. `ask` ends those of an older state (decision 2201).
 concurrency:
   group: warm-dependencies
+  queue: max
   cancel-in-progress: false
 
 # `bash -eo pipefail`: a step fails when any part of a pipe does, not only its last (decision 0215).
@@ -35,24 +37,33 @@ jobs:
     timeout-minutes: 5
     outputs:
       name: ${{ steps.ask.outputs.name }}
-      there: ${{ steps.ask.outputs.there }}
+      build: ${{ steps.ask.outputs.build }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
-      - name: Whether a whole file for this state of the manifests is there, and its bundle
+      # As it is in this run's turn, not as it was at its push.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: main
+          path: main-now
+          persist-credentials: false
+      # An older state's file would push out the newest one's. Main's own script names main's: it may have changed too.
+      - name: Whether this is still main's state of the manifests, and has no whole file with its bundle yet
         id: ask
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           name=$(tools/lib/warm-name.sh)
+          now=$(main-now/tools/lib/warm-name.sh)
           there=$(tools/lib/warm-publish.sh there "$name")
-          echo "$name is there: $there"
-          printf 'name=%s\nthere=%s\n' "$name" "$there" >> "$GITHUB_OUTPUT"
+          echo "$name is there: $there. Main's now is $now"
+          if [ "$name" = "$now" ] && [ "$there" = false ]; then build=true; else build=false; fi
+          printf 'name=%s\nbuild=%s\n' "$name" "$build" >> "$GITHUB_OUTPUT"
 
   build:
     needs: ask
-    if: needs.ask.outputs.there == 'false'
+    if: needs.ask.outputs.build == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:

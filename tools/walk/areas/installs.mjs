@@ -4,7 +4,7 @@
 // Covers: install crates/application/src/{install,install_releases,agent_updates,agent_trial,uninstall,ssh_sessions}
 // Covers: bins/agent/src/{ssh_keys_only,ssh_guard,ssh_guard_journal,ssh_guard_rules} crates/domain/src/ssh/{keys_only,guard_rules,guesses,lines}
 // Covers: crates/application/src/server_install
-// Covers: bins/agent/src/{releases,release_check,runtime_update,runtime_service,split_runtime,nofile_limit}
+// Covers: bins/agent/src/{client_roots,releases,release_check,runtime_update,runtime_service,split_runtime,nofile_limit}
 // Covers: bins/control-plane/src/http/{agent_updates,join} bins/control-plane/src/{install_stamp,release_key,shell}
 // Covers: crates/domain/src/{server_release,rollout,install_key} crates/ports/src/{rollouts,install_keys}
 // Covers: crates/adapters/postgres/src/{rollouts,install_keys}
@@ -12,14 +12,14 @@
 // Covers: bins/cli/src/main
 import fs from "node:fs";
 import http from "node:http";
-import https from "node:https";
 import path from "node:path";
 import { area, ask, check, done, E, equal, includes, lacks, put, quietly, repo, run, SCRATCH, step, until, weft, write } from "../lib.mjs";
 import { HERE_TO_IT, Machine, released, RELEASES, THERE } from "../machine.mjs";
+import { behindItsOwnCertificate, handsOnTo } from "../own-certificate.mjs";
 import { ownControl, PROGRAM } from "../own-control.mjs";
 
 area("installs", "Installing Weft on a server, and moving it to the next release", { told: true });
-const [PORT, WWW, OWN] = [4797, 4798, 4796];
+const [PORT, WWW, OWN, PROXY] = [4797, 4798, 4796, 4799];
 const www = `http://${HERE_TO_IT}:${WWW}`;
 const { start, op } = ownControl(PORT);
 const database = "weft_walk_installs";
@@ -178,20 +178,9 @@ await step("where a link leads out of the releases folder, an install stops, and
   await install({ code: 0 });
   await running("0.2.0");
 }, { guarded: true });
-/** The same releases behind a certificate that only the stack's own authority vouches for, as a company's proxy shows one. */
-async function behindItsOwnCertificate() {
-  const at = `${SCRATCH}/own`;
-  put(at, { ext: `subjectAltName=IP:${HERE_TO_IT}\n` });
-  const made = await quietly(() => run("sh", ["-ec", `cd ${at}
-    openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout key.pem -out own.csr -subj "/CN=the walk's proxy"
-    openssl x509 -req -in own.csr -CA ${E}/ca/ca.pem -CAkey ${E}/ca/ca.key -CAcreateserial -CAserial own.srl -days 2 -extfile ext -out own.pem`]));
-  equal(made.code, 0, `making the certificate (${made.all.trim().split("\n").at(-1)})`);
-  https.createServer({ key: fs.readFileSync(`${at}/key.pem`), cert: fs.readFileSync(`${at}/own.pem`) }, serves).listen(OWN, HERE_TO_IT).unref();
-  return `https://${HERE_TO_IT}:${OWN}`;
-}
 await step("the agent moves itself to the next release, behind a certificate that only its SSL_CERT_FILE knows, keeping the one before, and no visitor is refused", async () => {
   released();
-  const own = await behindItsOwnCertificate();
+  const own = await behindItsOwnCertificate(OWN, serves);
   await there.sh("cat > /etc/weft-ca.crt && echo SSL_CERT_FILE=/etc/weft-ca.crt >> /etc/weft/agent.env && systemctl restart weft-agent", { stdin: fs.readFileSync(`${E}/ca/ca.pem`, "utf8"), shown: "the proxy's authority named in /etc/weft/agent.env (SSL_CERT_FILE), and the agent restarted" });
   // Its runtime service was installed to take releases over plain HTTP, which shows no certificate: a real server's are GitHub's.
   await there.sh(`sed -i 's|^Environment=WEFT_RELEASES=.*|Environment=WEFT_RELEASES=${own}|' /etc/systemd/system/weft-runtime.service && grep -c '^Environment=WEFT_RELEASES=https:' /etc/systemd/system/weft-runtime.service && systemctl daemon-reload && systemctl restart weft-runtime`, { shown: "its runtime service told to take releases there too, and nothing of the certificate" });
@@ -216,6 +205,28 @@ await step("the agent moves itself to the next release, behind a certificate tha
   await until("the runtime service to follow", async () => (await there.sh("readlink /usr/local/lib/weft/runtime/current")).out.trim() === "0.2.1", { timeout: 100_000, every: 2000 });
   await op("agents rollout");
 });
+await step("the agent takes its work from a control plane behind a certificate that only its SSL_CERT_FILE knows, and from none once that line is gone", async () => {
+  released();
+  let through = 0;
+  const proxy = await behindItsOwnCertificate(PROXY, handsOnTo(PORT, () => { through += 1; }));
+  const settings = (edit, shown) => there.sh(`sed -i '${edit}' /etc/weft/agent.env && systemctl restart weft-agent`, { shown });
+  await settings(`s|^WEFT_CONTROL_PLANE=.*|WEFT_CONTROL_PLANE=${proxy}|`, "the control plane named where that proxy answers, and the agent restarted");
+  await until("the agent to call through the proxy", async () => through > 0, { timeout: 60_000 });
+  const folder = `${SCRATCH}/in-proxied`;
+  put(folder, { "vercel.json": '{ "outputDirectory": "public" }\n', "public/index.html": "through the proxy\n" });
+  await op(["deploy", "in-site", "--folder", folder], { code: 0 });
+  await until("the app to answer with what came through the proxy", async () => (await app()).text === "through the proxy\n", { timeout: 60_000 });
+  await settings("/^SSL_CERT_FILE=/d", "the line with SSL_CERT_FILE taken out, and the agent restarted");
+  // What the agent before it had under way ends first.
+  await until("the agent to refuse the certificate", async () => /invalid peer certificate: UnknownIssuer/.test((await quietly(() => there.sh("tail -n 5 /var/log/weft-agent.log"))).out), { timeout: 60_000 });
+  const before = through;
+  await new Promise((yes) => setTimeout(yes, 7000));
+  equal(through, before, "what was asked through the proxy since");
+  equal((await app()).status, 200, "the app, all the same");
+  await there.sh("echo SSL_CERT_FILE=/etc/weft-ca.crt >> /etc/weft/agent.env");
+  await settings(`s|^WEFT_CONTROL_PLANE=.*|WEFT_CONTROL_PLANE=http://${HERE_TO_IT}:${PORT}|`, "both as they were, and the agent restarted");
+  await running("0.2.1");
+}, { guarded: true, timeout: 170_000 });
 await step("a control plane built without Weft's release key says so as it starts, and in the script it writes", async () => {
   released();
   await control("0.2.0", "plain");

@@ -121,7 +121,9 @@ not before the push (decision 0250).
   `.cargo/`), `build-time.yml`: two clean builds, about eight minutes (decision 0163), again for each push and for its
   sign-off's label, and for no other: a workflow that starts on labels keeps them apart in its `concurrency`
   group, if it has one, and one on pull requests their commits (`xtask/src/workflows_triggers.rs`), also with
-  `cancel-in-progress: false`: GitHub still ends the run that waits. For a change to the scripts or
+  `cancel-in-progress: false`: GitHub still ends the run that waits. On `main`, and by hand, each of its runs has a group of
+  its own (`github.run_id`) and goes to its end, since it alone measures its push: the same file refuses a workflow in which
+  a run that is not of a pull request can end another one on `main`. For a change to the scripts or
   `xtask/` also `mac.yml`: the static checks and `xtask`'s tests with a Mac's own bash, Python and tools. It is no job of
   `gates`, and a merge does not wait for a Mac that never comes: red counts only from one that ran. So a push to `main` that changes the
   same folders runs it again, one run at a time, and no merge or deploy waits for that either: a run there that a Mac took
@@ -188,6 +190,8 @@ not before the push (decision 0250).
   still gets its issue and its fix. Nothing runs a test again inside a job, and a red pull request stays red.
 - Every pull request starts CI, whatever it changes: `main` asks each for the check `gates`, and one that started nothing
   would wait for it for ever (#1617). One that changes only a model's words runs the static checks and nothing else.
+- The runs of `warm.yml` all wait their turn (`queue: max`), and one whose manifests `main` no longer has ends in its first job
+  (decision 2201, `specs/tla/WarmDependencies.tla`).
 - A push to `main` that touches only markdown outside `docs/` (`**/*.md`) does not start CI, except `CLAUDE.md`, whose map is
   checked, `CHANGELOG.md`, whose shape is checked, `skills/`, whose agent skill the CLI's tests hold to the contract,
   the other copy whose words the static checks read (`CONTRIBUTING.md`, `ROADMAP.md`, `README.md`, `.md` under

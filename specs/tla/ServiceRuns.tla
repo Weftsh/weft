@@ -21,17 +21,19 @@
 (* "forgets": a delete keeps nothing of what the server has to remove.     *)
 (* "writes": a report writes the row, there or not.                        *)
 (* "looked": a service is placed on the server that was active at the look.*)
+(* "order": an answer's services are read before those that were deleted.  *)
 (***************************************************************************)
 EXTENDS Naturals
 
-CONSTANTS Services, Most, Endless, Flaw
+CONSTANTS Services, Most, Endless, Flaw,
+    Halves      \* whether an answer may be read in two steps
 
 VARIABLES
     asked,      \* what people did with each service: "none", "looked" (a server was found), "kept" or "deleted"
     row,        \* row[s]: the status in the control plane's row, or "none" where there is no row
     owed,       \* those the server has to remove, as the control plane remembers
     retired,    \* the server is retired, for good
-    answer,     \* the answer on its way to the agent, or Nothing
+    answer,     \* the answer on its way to the agent, the half of one that was read so far, or Nothing
     told,       \* what the agent was told last, or Nothing: it is in memory alone
     said,       \* said[s]: every word the agent ever said of it
     data,       \* data[s]: its folder is "none", "part" (being made or removed) or "whole"
@@ -103,6 +105,17 @@ Answers(run, gone) ==
     /\ answer' = [run |-> run, gone |-> gone, is |-> TRUE]
     /\ answer' # told
     /\ UNCHANGED <<asked, row, owed, retired, agent, said, disk, runtime, away>>
+
+\* The two lists may be read one after the other, and anything happens in between. What was deleted is read first: a service
+\* deleted meanwhile is then in neither list, and never in both.
+ReadsHalf ==
+    /\ Halves /\ ~away /\ ~retired /\ answer = Nothing
+    /\ answer' = IF Flaw = "order" THEN [Nothing EXCEPT !.run = Kept] ELSE [Nothing EXCEPT !.gone = owed]
+    /\ UNCHANGED <<asked, row, owed, retired, agent, said, disk, runtime, away>>
+
+ReadsTheRest ==
+    /\ ~answer.is /\ answer # Nothing
+    /\ IF Flaw = "order" THEN Answers(answer.run, owed) ELSE Answers(Kept, answer.gone)
 
 Hears(s, word) ==
     /\ word \in said[s]
@@ -242,7 +255,7 @@ GoesOn ==
     \/ \E s \in Services :
         \/ Looks(s) \/ Places(s) \/ Deletes(s) \/ Tends(s) \/ Obeys(s) \/ Listens(s)
         \/ \E word \in Words : Hears(s, word)
-    \/ Retires \/ Answers(Kept, owed) \/ Receives \/ ComesBack
+    \/ Retires \/ Answers(Kept, owed) \/ ReadsHalf \/ ReadsTheRest \/ Receives \/ ComesBack
 
 Next ==
     \/ GoesOn /\ UNCHANGED wrong

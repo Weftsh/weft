@@ -7,6 +7,8 @@
 mod disk;
 #[path = "database_trips_agents_rows_tests.rs"]
 mod rows;
+#[path = "database_trips_agents_services_tests.rs"]
+mod services;
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -98,6 +100,10 @@ const AGENT_CALLS: &[Call] = &[
     ("which builds are gone", weft_contracts::gone_builds::GONE_BUILDS_ROUTE, None, (3, 1), (3, 1)),
     // Where the team's builds are kept.
     ("the team's bucket", (Method::Get, "/v1/agent/storage"), None, (2, 1), (2, 1)),
+    // Asked where the routing table says that it changed: the deleted ones, the team's and their links.
+    ("the services it is to run", (Method::Get, services::PATH), None, (4, 1), (4, 1)),
+    // All of them again each minute, with nothing new. A word that changes one is written in a step of its own.
+    ("how its services stand", (Method::Post, services::PATH), None, (3, 1), (3, 1)),
     // Sent only while the server is switched on.
     ("Weft's own lines", WEFT_LINES_ROUTE, None, (2, 1), (2, 1)),
 ];
@@ -166,12 +172,19 @@ fn a_route_with_neither_is_named() {
     assert_eq!(unnumbered(&[AGENT_ROUTES, &[made_up]].concat()), ["POST /v1/agent/weather"]);
 }
 
+/// Two teams of `size`, whose names are published, and as many services on `SERVER`.
+async fn has_all(database: &str, size: usize) -> AppState<Postgres> {
+    let state = teams::plane(database).await;
+    teams::two_teams(&state, size).await;
+    publish_once(&state, &MemoryDns::default(), false).await.unwrap();
+    services::with_services(database, &state, size).await;
+    state
+}
+
 /// Counts every call for a team of `size`, whose database answers each ping `late`, and says all that is wrong at once.
 async fn hold(size: usize, late: Duration, numbers: fn(Call) -> Cost) {
     let database = new_database(&format!("agents_{size}")).await;
-    let state = teams::plane(&database).await;
-    teams::two_teams(&state, size).await;
-    publish_once(&state, &MemoryDns::default(), false).await.unwrap();
+    let state = has_all(&database, size).await;
     let nothing_waits = "DELETE FROM jobs; DELETE FROM background_jobs";
     run(&database, nothing_waits).await;
     let (mut wrong, mut off) = (String::new(), BTreeSet::new());
@@ -300,6 +313,9 @@ fn did_its_work(call: &str, path: &str, held: bool, size: usize, answer: &Value)
         assert!(*answer == json!({}) || *answer == json!({"deliveries": []}), "{call}: {answer}");
     } else if path == WEFT_LINES_ROUTE.1 {
         assert_eq!(*answer, json!({"lines_from": "warn"}), "{call}: its server is not switched on");
+    } else if let Some(told) = answer["services"].as_array() {
+        let opened = told.iter().filter(|one| one["variables"]["POSTGRES_PASSWORD"] == "pw");
+        assert_eq!(opened.count(), size, "{call}");
     } else if let Some(kept) = answer.get("kept") {
         let size = if call == LINES_OF_BUILDS { 2 * size } else { size };
         assert!(*kept == json!(size) || *kept == json!(true), "{call}: {answer}");
@@ -353,6 +369,7 @@ pub(super) async fn body(state: &AppState<Postgres>, call: &str, path: &str, eta
             }
             Some(sent)
         }
+        services::PATH => Some(services::said(state).await),
         "/v1/agent/hygiene" => {
             let hygiene =
                 json!({"reboot_required": false, "unattended_upgrades": "enabled", "agent_version": VERSION});
