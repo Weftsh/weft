@@ -298,7 +298,7 @@ fn runs_both_web_gates_when_what_they_share_changes() {
 #[test]
 fn runs_the_app_sdks_gate_when_the_package_or_the_operations_it_is_held_to_change() {
     let plan = plan_for(&files(&["web/app-sdk/README.md"]), &workspace());
-    let only_app_sdk = Plan { app_sdk: true, web_lint: true, ..idle() };
+    let only_app_sdk = Plan { rust: crates(&["weft-cli"]), app_sdk: true, web_lint: true, ..idle() };
     assert_eq!(plan, only_app_sdk);
     let plan = plan_for(&files(&["web/sdk/src/operations.ts"]), &workspace());
     assert!(plan.app_sdk && plan.dashboard && plan.site.is_none());

@@ -66,6 +66,10 @@ valid:
     #[tokio::test(start_paused = true)]
     /* why */
     async fn gives_up_after_its_limit() { assert!(started.elapsed() < Duration::from_millis(600)); }
+  # Bound beside it, and another value than that one (#2024).
+  - 'async fn f() { let (asked, at) = (timeout(Duration::from_millis(500), x).await, now()); note(asked); at.unwrap(); }'
+  # `_` is a place too: the name beside it has the second value.
+  - 'async fn f() { let (_, at) = (timeout(Duration::from_millis(500), x).await, now()); at.unwrap(); }'
 invalid:
   # `asks_eight_at_a_time_and_nobody_once_the_time_is_up` as it was.
   - |
@@ -148,3 +152,8 @@ invalid:
   - 'async fn f() { let asked = timeout(Duration::from_millis(500), x).await; let asked = asked.map_err(said); asked.unwrap(); }'
   - 'async fn f() { let asked = timeout(Duration::from_millis(500), x).await.map_err(said); asked.unwrap(); }'
   - 'async fn f() { let a = timeout(Duration::from_millis(5), x).await; note(a); let a = b; note(a); let a = timeout(Duration::from_millis(5), y).await; a.unwrap(); }'
+  # Bound beside something else, at either place (#2024).
+  - 'async fn f() { let (asked, at) = (timeout(Duration::from_millis(500), x).await, now()); asked.unwrap(); }'
+  - 'async fn f() { let (at, asked) = (now(), timeout(Duration::from_millis(500), x).await); asked.unwrap(); }'
+  # `_` is a place too: the name beside it has the second value.
+  - 'async fn f() { let (_, asked) = (now(), timeout(Duration::from_millis(500), x).await); asked.unwrap(); }'

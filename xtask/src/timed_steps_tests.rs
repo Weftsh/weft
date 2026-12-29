@@ -80,6 +80,22 @@ fn refuses_a_dashboard_step_that_expects_words_over_within_seconds() {
         r#"the row says "a few seconds ago""#,
         r#"the row says "Just now""#,
         r#"the row says "the \"web\" app stopped \"just now\"""#,
+        // A `{string}` takes single quotes too, and may begin the step.
+        "the row says 'just now'",
+        "the row says '5 seconds ago'",
+        "the row says 'Just now'",
+        r"the row says 'the \'web\' app stopped just now'",
+        "'just now' is on the row",
+        r#"the servers' row "web" says 'just now'"#,
+        r#"the row says 'the "web" app stopped just now'"#,
+        // An apostrophe after a quote, a `>` or a `)`, or before a figure, opens no text and hides none.
+        r#""web"'s row says "the server's app stopped just now""#,
+        r#""web"'s row says 'just now'"#,
+        "<app>'s row says 'just now'",
+        "the app (acme)'s row says 'just now'",
+        r#"the '90s row says "the app's stopped just now""#,
+        "the '90s row says 'just now'",
+        "the row says how long ago ('just now')",
     ] {
         for word in ["Then", "Then it stops\n    And", "Then it stops\n    But", "Then it stops\n    *"] {
             assert_eq!(steps(DASHBOARD, &feature(&format!("    {word} {step}"))), [step], "{word}");
@@ -108,6 +124,13 @@ fn accepts_words_that_last_and_words_no_one_waits_for() {
         r#"    Then the row says "it took 5 seconds, a day ago""#,
         r#"    Then "shop" has just now stopped, as "web" did 5 seconds ago"#,
         r#"    And I type "just now""#,
+        "    Then the operator's row has just now stopped, as the server's did",
+        "    Then the servers' row has just now stopped, as the apps' did",
+        r#"    Then the row "the operator's" has just now stopped, as "the server's" did"#,
+        r#"    Then "web"'s row has just now stopped, as the server's did"#,
+        "    Then the '90s row has just now stopped, as the server's did",
+        "    Then the row says '4 minutes ago'",
+        "    Given a row\n    And I type 'just now'",
         "    Given a row that says \"just now\"\n    And one that says \"5 seconds ago\"",
         "    # Then the row says \"just now\"",
         "    Then it prints:\n      \"\"\"\n      Then it says \"just now\"\n      \"\"\"",
@@ -118,13 +141,15 @@ fn accepts_words_that_last_and_words_no_one_waits_for() {
 
 #[test]
 fn accepts_such_words_where_the_clock_is_the_tests_own() {
-    let text = feature(r#"    Then the command says "just now""#);
-    for file in [
-        "specs/features/builds.feature",
-        "specs/features/site/tools.feature",
-        "specs/features/dashboard.feature",
-    ] {
-        assert!(steps(file, &text).is_empty(), "{file}");
+    for said in [r#""just now""#, "'just now'"] {
+        let text = feature(&format!("    Then the command says {said}"));
+        for file in [
+            "specs/features/builds.feature",
+            "specs/features/site/tools.feature",
+            "specs/features/dashboard.feature",
+        ] {
+            assert!(steps(file, &text).is_empty(), "{file}: {said}");
+        }
     }
 }
 

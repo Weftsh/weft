@@ -72,7 +72,10 @@ const READ_BY: [(&str, &str); 13] = [
 ];
 
 /// Files only a crate's own tests read: that crate is tested, and nothing that depends on it.
-const READ_BY_TESTS: [(&str, &str); 47] = [
+const READ_BY_TESTS: [(&str, &str); 49] = [
+    // The commands these two show are held to the ones the CLI takes, as a guide's are (`is_a_guide`).
+    ("README.md", "weft-cli"),
+    ("web/app-sdk/README.md", "weft-cli"),
     // Its lines on what a browser's session is given and refused are held to the contract's lists.
     ("docs/decisions/0042-the-dashboard.md", "weft-contracts"),
     // The domain's cron parser, written again for weft.sh: the site's test holds it to `cron_answers.json`, and the
@@ -328,6 +331,9 @@ pub(crate) fn plan_for(changed: &[String], packages: &[Package]) -> Plan {
     for file in changed {
         let readers = READ_BY_TESTS.iter().filter(|(read, _)| file.starts_with(read));
         rust.extend(readers.map(|(_, package)| (*package).to_owned()));
+        if is_a_guide(file) {
+            rust.insert("weft-cli".to_owned());
+        }
     }
     Plan {
         rust: Scope::Packages(rust),
@@ -341,6 +347,12 @@ pub(crate) fn plan_for(changed: &[String], packages: &[Package]) -> Plan {
         measure,
         semgrep,
     }
+}
+
+/// Whether `file` is Markdown directly in `docs/`, all of which weft-cli's `guide_commands_tests.rs` reads: not the
+/// decisions, the flows walked by hand or the working documents, in folders of their own.
+fn is_a_guide(file: &str) -> bool {
+    file.strip_prefix("docs/").is_some_and(|name| name.ends_with(".md") && !name.contains('/'))
 }
 
 /// The package whose directory holds `file`; the deepest one wins, so nested crates are told apart.

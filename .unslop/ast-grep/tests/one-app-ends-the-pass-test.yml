@@ -13,6 +13,10 @@ valid:
   - 'async fn one() { let key = state.production_keys().for_delivery(keyed, serves).await.map_err(said)?; Ok(key) }'
   # Another read into the name, and a name no read of production went into.
   - 'async fn f() { for p in projects { let read = store.revisions(&p.id).await; let x = read?; all.push(x); } }'
+  # Bound beside it, and another value than that one (#2024).
+  - 'async fn f() { for p in projects { let (read, of) = (store.alias(&p.id).await, name(p)); note(read); all.push(of?); } }'
+  # `_` is a place too: the name beside it has the second value.
+  - 'async fn f() { for p in projects { let (_, of) = (store.alias(&p.id).await, name(p)); all.push(of?); } }'
 invalid:
   - 'async fn f() { for p in projects { let x = store.alias(&p.id).await?; all.push(x); } }'
   - 'async fn f() { for p in projects { let x = self.deployments().alias(&p.id).await.map_err(unavailable)?; all.push(x); } }'
@@ -29,3 +33,8 @@ invalid:
   - 'async fn f() { for project in projects { let under = match (changing, serves) { (Some(keys), Some(revision)) => { let recorded = state.deployments.revision_key(project, revision).await.map_err(unavailable)?; Some(recorded) } _ => None }; all.push(under); } }'
   # In a loop of its own inside an `async` block, which that loop ends.
   - 'async fn f() { let all = async { for p in projects { let x = store.alias(&p.id).await?; all.push(x); } Ok(all) }; }'
+  # Bound beside something else, at either place (#2024).
+  - 'async fn f() { for p in projects { let (read, of) = (store.alias(&p.id).await, name(p)); all.push(read?); } }'
+  - 'async fn f() { for p in projects { let (of, read) = (name(p), store.alias(&p.id).await); let x = read.map_err(unavailable)?; all.push(x); } }'
+  # `_` is a place too: the name beside it has the second value.
+  - 'async fn f() { for p in projects { let (_, read) = (name(p), store.alias(&p.id).await); all.push(read?); } }'

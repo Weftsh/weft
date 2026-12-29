@@ -6,30 +6,21 @@ use weft_contracts::OPERATIONS;
 use weft_contracts::mcp_skills::SKILLS;
 
 use crate::Cli;
+use crate::guide_commands_tests::shown;
 
 const SKILL: &str = include_str!("../../../skills/weft/SKILL.md");
 
-/// Every `weft …` written in backticks in `text`.
-fn commands(text: &'static str) -> Vec<&'static str> {
-    text.split('`').skip(1).step_by(2).filter(|quoted| quoted.starts_with("weft ")).collect()
-}
-
 #[test]
 fn shows_only_commands_this_cli_takes() {
-    let shown = commands(SKILL);
-    assert!(shown.len() > 10, "{shown:?}");
+    let shows = shown(SKILL);
+    assert!(shows.len() > 10, "{shows:?}");
     // Those the control plane's own MCP server hands an agent too (decision 0238).
-    let served: Vec<_> = SKILLS.iter().flat_map(|skill| commands(skill.body)).collect();
+    let served: Vec<_> = SKILLS.iter().flat_map(|skill| shown(skill.body)).collect();
     assert!(served.len() >= 3, "{served:?}");
-    for command in shown.into_iter().chain(served) {
-        let words = command.split_whitespace().map(|word| match word {
-            // A placeholder stands for what the agent fills in.
-            "<id>" => "rev_123",
-            "<value>" => "https://api.example.com",
-            other => other,
-        });
-        if let Err(error) = Cli::try_parse_from(words) {
-            panic!("`{command}` does not parse: {error}");
+    for command in shows.into_iter().chain(served) {
+        // Whole, also in a sentence: an agent runs what it reads.
+        if let Err(error) = Cli::try_parse_from(command.words()) {
+            panic!("`{}` does not parse: {error}", command.text);
         }
     }
 }
