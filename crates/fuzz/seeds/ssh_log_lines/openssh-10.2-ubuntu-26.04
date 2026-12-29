@@ -20,3 +20,6 @@ Connection closed by invalid user admin 203.0.113.7 port 54100 [preauth]
 error: PAM: Authentication failure for deploy from 203.0.113.7
 Failed password for deploy from 203.0.113.7 port 54112 ssh2
 Accepted publickey for deploy from 203.0.113.7 port 54074 ssh2: ED25519-CERT SHA256:LPeS6ZroML5KsYBXQ2kOXfLHTkLupFAEUQLQxuk0XX0 ID laptop (serial 7) CA ED25519 SHA256:AIryGR6CDtzHOHpjJ8U9TwmkqwT3lE72KKsApm7nW/k
+error: PAM: Authentication failure for illegal user admin from 203.0.113.7
+Failed keyboard-interactive/pam for invalid user admin from 203.0.113.7 port 37482 ssh2
+Failed keyboard-interactive/pam for deploy from 203.0.113.7 port 44088 ssh2
