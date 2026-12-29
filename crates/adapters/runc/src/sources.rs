@@ -29,7 +29,8 @@ pub(crate) struct Sources {
     pub(crate) hosts: Option<PathBuf>,
 }
 
-/// What a service's container is made from: its root, its data folder and the folder for its dumps.
+/// What a service's container is made from: its root, with its data folder and the folder for its dumps mounted in it,
+/// and those two by themselves.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ServiceSources {
     pub(crate) rootfs: PathBuf,
@@ -70,12 +71,22 @@ impl RuncRuntime {
         Some(service)
     }
 
-    /// `config` with each folder `spec`'s pin names mounted from it.
+    /// `config` with each folder `spec`'s pin names mounted from it, or not at all where it is mounted already.
     pub(crate) fn pinned(&self, spec: &ProcessSpec, mut config: Value) -> Value {
-        if let Some(Pinned::App(sources)) = self.sources().get(&spec.id) {
-            apply(&mut config, spec, sources);
+        match self.sources().get(&spec.id) {
+            Some(Pinned::App(sources)) => apply(&mut config, spec, sources),
+            Some(Pinned::Service(sources)) => leave_out(&mut config, sources),
+            None => {}
         }
         config
+    }
+}
+
+/// Leaves to runc no mount of a folder that `Pins::mount_service` put in the service's root.
+fn leave_out(config: &mut Value, sources: &ServiceSources) {
+    if let Some(mounts) = config.get_mut("mounts").and_then(Value::as_array_mut) {
+        mounts
+            .retain(|mount| ![&sources.data, &sources.dumps].iter().any(|pin| mount["source"] == json!(pin)));
     }
 }
 

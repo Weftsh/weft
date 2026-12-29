@@ -134,7 +134,7 @@ impl RuncRuntime {
             network: joined,
         };
         let config = match (self.service_of(spec), &spec.image) {
-            (Some(service), _) => crate::services::config(&launch, &service),
+            (Some(service), _) => self.pinned(spec, crate::services::config(&launch, &service)),
             (None, Some(image)) => crate::image::config(&launch, image),
             (None, None) => self.pinned(spec, config::config(&launch, &bundle.join("rootfs"))),
         };

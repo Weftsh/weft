@@ -7,20 +7,22 @@
 //! that is a mount only root can move.
 //!
 //! A service of a team's (decision 2051) is given the same way three folders of its own, `<data>/services/<id>`: its
-//! image's filesystem, its data and its dumps.
+//! image's filesystem, its data and its dumps. The last two are mounted into the first here, not by runc, which would
+//! follow a link of the image's: to `/dev`, where it then makes its devices, as root, in the agent's folder.
 //!
 //! A process id names files and folders of the service's (bundles, records, images), so it is checked first, always.
 
-use std::os::fd::OwnedFd;
+use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::path::{Component, Path, PathBuf};
 
 use rustix::fs::{CWD, FileType, Mode, OFlags, ResolveFlags};
-use rustix::mount::{MoveMountFlags, OpenTreeFlags, UnmountFlags};
+use rustix::mount::{MountFlags, MountPropagationFlags, MoveMountFlags, OpenTreeFlags, UnmountFlags};
 use weft_domain::APP_PORTS;
+use weft_folders::Folder;
 
-use crate::service_wire::{Calls, ServiceSpec, Spec};
+use crate::service_wire::{Calls, ServiceSpec, Shown, Spec};
 use crate::sources::{ServiceSources, Sources};
 
 /// The longest process id the service takes.
@@ -30,9 +32,9 @@ const LONGEST_ID: usize = 200;
 /// is an app's calls'.
 const LOWEST_INSIDE: u16 = 1024;
 
-/// What runc makes in every container, and writes to and reads as root while it does: no folder of the agent's is shown
-/// there.
-const RUNCS_OWN: [&str; 3] = ["/proc", "/sys", "/dev"];
+/// What runc mounts in every container (`config::own_mounts`), over whatever is there, and writes to and reads as root
+/// while it does: no folder of the agent's is shown there.
+const RUNCS_OWN: [&str; 4] = ["/proc", "/sys", "/dev", "/tmp"];
 
 /// The file in the agent's data folder its apps that call the team's others are shown as `/etc/hosts`.
 pub const CALLS_HOSTS: &str = "calls-hosts";
@@ -49,8 +51,15 @@ pub(crate) struct Opened {
 #[derive(Debug)]
 pub(crate) struct OpenedService {
     rootfs: OwnedFd,
-    data: OwnedFd,
-    dumps: OwnedFd,
+    data: OpenedFolder,
+    dumps: OpenedFolder,
+}
+
+/// A folder of a service's, and where in its image it is shown, as names with `/` between them.
+#[derive(Debug)]
+struct OpenedFolder {
+    folder: OwnedFd,
+    inside: String,
 }
 
 /// Whom the service answers, and the folders of theirs it may give a container.
@@ -105,22 +114,18 @@ impl Allowed {
         if spec.listens < LOWEST_INSIDE {
             return Err(format!("{} is not a port a service listens on", spec.listens));
         }
-        for inside in [&spec.data.inside, &spec.dumps.inside] {
-            let runcs = RUNCS_OWN.iter().any(|own| inside.starts_with(own));
-            if !inside.is_absolute() || inside == Path::new("/") || dotted(inside) || runcs {
-                return Err(format!("{} is not where a service is shown a folder", inside.display()));
-            }
-        }
         let under = format!("services/{}", spec.id);
         let own = |path: &Path| match dotted(path) {
             true => Err(format!("{} is not named without `.` and `..`", path.display())),
             false => self.folder(path, &under, Some(1)),
         };
-        Ok(OpenedService {
-            rootfs: own(&spec.rootfs)?,
-            data: own(&spec.data.on_server)?,
-            dumps: own(&spec.dumps.on_server)?,
-        })
+        let shown = |shown: &Shown| {
+            let inside = in_image(&shown.inside).ok_or_else(|| {
+                format!("{} is not where a service is shown a folder", shown.inside.display())
+            })?;
+            Ok::<_, String>(OpenedFolder { folder: own(&shown.on_server)?, inside })
+        };
+        Ok(OpenedService { rootfs: own(&spec.rootfs)?, data: shown(&spec.data)?, dumps: shown(&spec.dumps)? })
     }
 
     /// An app's calls (decision 0167): a caller port, and one for each of its services (decision 2051), of the range
@@ -191,6 +196,15 @@ fn dotted(path: &Path) -> bool {
     path.as_os_str().as_bytes().split(|byte| *byte == b'/').any(|part| matches!(part, b"." | b".."))
 }
 
+/// The names that lead to `path` from the top of an image; none for a path no service is shown a folder at.
+fn in_image(path: &Path) -> Option<String> {
+    if !path.is_absolute() || dotted(path) || RUNCS_OWN.iter().any(|own| path.starts_with(own)) {
+        return None;
+    }
+    let names: Vec<&str> = path.iter().skip(1).map(|name| name.to_str()).collect::<Option<_>>()?;
+    (!names.is_empty()).then(|| names.join("/"))
+}
+
 /// Whether every part of `path` is a name: no `.` or `..` to lead it elsewhere.
 fn plain(path: &Path) -> bool {
     path.components().all(|part| matches!(part, Component::Normal(_) | Component::RootDir))
@@ -213,13 +227,17 @@ impl Pins {
         })
     }
 
-    /// The same for a service's folders.
+    /// The same for a service's folders, its data and its dumps also in its image's filesystem, where it is shown them.
     pub(crate) fn mount_service(&self, id: &str, opened: &OpenedService) -> Result<ServiceSources, String> {
         self.afresh(id, |own| {
+            let rootfs = place(&own.join("rootfs"), &opened.rootfs)?;
+            // What is mounted in it is in it alone: a copy of a shared mount, as systemd's are, shares with the first.
+            rustix::mount::mount_change(&rootfs, MountPropagationFlags::PRIVATE)
+                .map_err(|e| format!("cannot keep the mounts of {} its own: {e}", rootfs.display()))?;
             Ok(ServiceSources {
-                rootfs: place(&own.join("rootfs"), &opened.rootfs)?,
-                data: place(&own.join("data"), &opened.data)?,
-                dumps: place(&own.join("dumps"), &opened.dumps)?,
+                data: show(&rootfs, &own.join("data"), &opened.data)?,
+                dumps: show(&rootfs, &own.join("dumps"), &opened.dumps)?,
+                rootfs,
             })
         })
     }
@@ -277,14 +295,33 @@ fn place_file(at: &Path, opened: &OwnedFd) -> Result<PathBuf, String> {
     mount_at(at, opened)
 }
 
+/// Mounts the folder of `shown` at `at`, with no device or setuid program in it to use, and from there where it is shown
+/// in `rootfs`. The way there goes through no link and is made where it is missing, the image's owner's; and it is
+/// mounted on the folder that way led to, so none put there since moves it.
+fn show(rootfs: &Path, at: &Path, shown: &OpenedFolder) -> Result<PathBuf, String> {
+    let placed = place(at, &shown.folder)?;
+    let cannot = |e: std::io::Error| format!("cannot show a folder at the image's /{}: {e}", shown.inside);
+    rustix::mount::mount_remount(&placed, MountFlags::BIND | MountFlags::NOSUID | MountFlags::NODEV, "")
+        .map_err(|e| cannot(e.into()))?;
+    let owner = std::fs::metadata(rootfs).map(|image| (image.uid(), image.gid())).map_err(cannot)?;
+    let there =
+        Folder::open(rootfs).and_then(|image| image.make(&shown.inside, Some(owner))).map_err(cannot)?;
+    let flags = MoveMountFlags::MOVE_MOUNT_F_EMPTY_PATH | MoveMountFlags::MOVE_MOUNT_T_EMPTY_PATH;
+    rustix::mount::move_mount(copy(&Folder::open(&placed).map_err(cannot)?)?, "", &there, "", flags)
+        .map_err(|e| cannot(e.into()))?;
+    Ok(placed)
+}
+
 /// Mounts what `opened` holds at `at`, which is ready for it.
 fn mount_at(at: &Path, opened: &OwnedFd) -> Result<PathBuf, String> {
-    let shown = at.display();
+    rustix::mount::move_mount(copy(opened)?, "", CWD, at, MoveMountFlags::MOVE_MOUNT_F_EMPTY_PATH)
+        .map_err(|e| format!("cannot mount a folder at {}: {e}", at.display()))?;
+    Ok(at.to_path_buf())
+}
+
+/// A mount of what `opened` holds, nowhere yet.
+fn copy(opened: impl AsFd) -> Result<OwnedFd, String> {
     let flags =
         OpenTreeFlags::OPEN_TREE_CLONE | OpenTreeFlags::OPEN_TREE_CLOEXEC | OpenTreeFlags::AT_EMPTY_PATH;
-    let tree = rustix::mount::open_tree(opened, "", flags)
-        .map_err(|e| format!("cannot copy a folder to mount: {e}"))?;
-    rustix::mount::move_mount(&tree, "", CWD, at, MoveMountFlags::MOVE_MOUNT_F_EMPTY_PATH)
-        .map_err(|e| format!("cannot mount a folder at {shown}: {e}"))?;
-    Ok(at.to_path_buf())
+    rustix::mount::open_tree(opened, "", flags).map_err(|e| format!("cannot copy a folder to mount: {e}"))
 }

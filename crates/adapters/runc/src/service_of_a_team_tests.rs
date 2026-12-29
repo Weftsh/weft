@@ -143,7 +143,9 @@ fn refuses_an_id_that_is_no_process_id() {
 #[test]
 fn refuses_to_show_a_folder_where_runc_makes_its_own() {
     let fixture = Fixture::new(AGENT);
-    for inside in ["/", "data", "", "/data/../proc", "/./data", "/proc", "/proc/self", "/sys/fs", "/dev"] {
+    for inside in
+        ["/", "data", "", "/data/../proc", "/./data", "/proc", "/proc/self", "/sys/fs", "/dev", "/tmp/data"]
+    {
         let saying = "is not where a service is shown a folder";
         refuses(&fixture, saying, |spec| spec.data.inside = inside.into());
         refuses(&fixture, saying, |spec| spec.dumps.inside = inside.into());
@@ -179,12 +181,15 @@ fn runs_from_the_folders_it_checked_when_the_agent_swaps_them() {
     assert!(!config.contains(fixture.data().to_str().unwrap()), "{config}");
     let config: serde_json::Value = serde_json::from_str(&config).unwrap();
     assert_eq!(config["root"]["path"], sources.rootfs.to_str().unwrap());
-    let mounted = |at: &str| {
-        let mounts = config["mounts"].as_array().unwrap();
-        mounts.iter().find(|mount| mount["destination"] == at).unwrap()["source"].clone()
-    };
-    assert_eq!(mounted("/data"), sources.data.to_str().unwrap());
-    assert_eq!(mounted("/dumps"), sources.dumps.to_str().unwrap());
+    // Its data and its dumps are in that root already, and runc is told of neither.
+    for at in ["/data", "/dumps"] {
+        let shown = sources.rootfs.join(at.trim_start_matches('/')).join("said");
+        assert_eq!(std::fs::read_to_string(shown).unwrap(), "checked", "{at}");
+        assert!(
+            config["mounts"].as_array().unwrap().iter().all(|mount| mount["destination"] != at),
+            "{config}"
+        );
+    }
     fixture.service().unpin(ID);
 }
 
@@ -221,9 +226,9 @@ fn never_runs_as_root_whatever_the_request_says() {
     assert!(fixture.service().pins.held().is_empty(), "its pins go with it");
 }
 
-/// The image is somebody else's, and root writes its names and makes its mounts in it.
+/// The image is somebody else's, and root writes its names in it.
 #[test]
-fn writes_and_mounts_through_no_link_of_the_image() {
+fn writes_through_no_link_of_the_image() {
     let fixture = Fixture::new(AGENT);
     let outside = fixture.dir.path().join("outside");
     std::fs::create_dir_all(&outside).unwrap();
@@ -237,7 +242,7 @@ fn writes_and_mounts_through_no_link_of_the_image() {
         }
         assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 3, "{of}");
     };
-    for link in ["etc", "etc/passwd", "etc/group", "data", "dumps"] {
+    for link in ["etc", "etc/passwd", "etc/group"] {
         let spec = service(&fixture, SERVES);
         let at = spec.rootfs.join(link);
         drop(std::fs::remove_dir_all(&at).or_else(|_| std::fs::remove_file(&at)));
@@ -246,13 +251,70 @@ fn writes_and_mounts_through_no_link_of_the_image() {
             let answer = fixture.service().handle(Request::StartService(spec.clone()));
             refused(answer, "the image's /etc is not a folder in the image");
         } else {
-            // What it writes and mounts there is inside the image.
+            // What it writes there is inside the image.
             start(&fixture, &spec);
         }
         untouched(link);
         assert_eq!(fixture.service().handle(Request::Stop(ID.to_owned())), Answer::Done);
         weft_folders::remove(&spec.rootfs).unwrap();
     }
+}
+
+/// runc takes a link at a mount point for the container's: to `/dev`, it would show the folder there, and make its
+/// devices in it as root.
+#[test]
+fn shows_a_folder_through_no_link_of_the_image() {
+    let fixture = Fixture::new(AGENT);
+    let asked = service(&fixture, SERVES);
+    let link = asked.rootfs.join("link");
+    let outside = fixture.dir.path().join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    let shown: [fn(&mut ServiceSpec) -> &mut PathBuf; 2] =
+        [|spec| &mut spec.data.inside, |spec| &mut spec.dumps.inside];
+    for to in ["/dev", "/sys", "/dev/shm", "/proc", "dev", "etc", outside.to_str().unwrap()] {
+        symlink(to, &link).unwrap();
+        for inside in ["/link", "/link/deeper"] {
+            for folder in shown {
+                let mut spec = asked.clone();
+                *folder(&mut spec) = inside.into();
+                let answer = fixture.service().handle(Request::StartService(spec));
+                refused(answer, &format!("cannot show a folder at the image's {inside}"));
+                assert!(fixture.service().runtime.processes().unwrap().is_empty());
+                assert!(fixture.service().pins.held().is_empty());
+                for untouched in [&asked.data.on_server, &asked.dumps.on_server, &outside] {
+                    assert_eq!(std::fs::read_dir(untouched).unwrap().count(), 0, "{to} {inside}");
+                }
+            }
+        }
+        std::fs::remove_file(&link).unwrap();
+    }
+}
+
+/// On a server whose mounts are shared, as systemd's are, one made in a copy of a mount is made in every other too.
+#[test]
+fn shows_its_folders_in_its_own_container_alone() {
+    let fixture = Fixture::new(AGENT);
+    let on_server = fixture.data();
+    rustix::mount::mount_bind(&on_server, &on_server).unwrap();
+    rustix::mount::mount_change(&on_server, rustix::mount::MountPropagationFlags::SHARED).unwrap();
+    let mut asked = service(&fixture, "cat /made/for/it/said /proc/self/mountinfo");
+    asked.data.inside = "/made/for/it".into();
+    std::fs::write(asked.data.on_server.join("said"), "its data\n").unwrap();
+    start(&fixture, &asked);
+    let said = printed(fixture.service(), ID);
+    assert!(said.starts_with("its data\n"), "{said}");
+    for inside in ["/made/for/it", "/dumps"] {
+        let mount = said.lines().find(|line| line.split(' ').nth(4) == Some(inside));
+        assert!(mount.is_some_and(|mount| mount.contains(" rw,nosuid,nodev")), "{inside}: {said}");
+        let at = asked.rootfs.join(inside.trim_start_matches('/'));
+        assert_eq!(std::fs::read_dir(&at).unwrap().count(), 0, "{inside} is mounted on the server");
+        assert_eq!(std::fs::metadata(&at).unwrap().uid(), AGENT, "{inside}");
+    }
+    assert_eq!(fixture.service().handle(Request::Stop(ID.to_owned())), Answer::Done);
+    let mounts = std::fs::read_to_string("/proc/self/mountinfo").unwrap();
+    let pins = fixture.service().pins.dir.display().to_string();
+    assert!(!mounts.contains(&pins), "{mounts}");
+    rustix::mount::unmount(&on_server, rustix::mount::UnmountFlags::DETACH).unwrap();
 }
 
 /// What is asked of a running one is answered as for an app, through the agent's side of the wire.
@@ -272,8 +334,11 @@ fn is_listed_held_to_its_limits_and_listened_for_as_an_app_is() {
     });
     assert!(started, "every port was taken");
     assert_eq!(runtime.processes().unwrap(), [(ID.to_owned(), ProcessStatus::Running)]);
-    crate::runtime::tests::eventually(|| runtime.listening(ID) == Some(true));
-    assert_eq!((runtime.read_output(ID, 0).0, runtime.output_tail(ID)), ("up\n".to_owned(), "up".to_owned()));
+    // `nc` may listen before the shell that started it says anything.
+    crate::runtime::tests::eventually(|| {
+        runtime.listening(ID) == Some(true) && runtime.read_output(ID, 0).0 == "up\n"
+    });
+    assert_eq!(runtime.output_tail(ID), "up");
     let limits = AppLimits::for_environment(EnvTarget::Preview);
     runtime.limit(ID, limits).unwrap();
     assert_eq!(runtime.held_to(ID).unwrap().limits, limits);

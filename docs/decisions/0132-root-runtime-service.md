@@ -28,6 +28,10 @@ CRIU for its unprivileged mode ("the setup of rootless containers might make thi
   - a service of a team's (decision 2051), asked for by a request of its own, names three folders right inside its own
     `<data>/services/<id>`: its image's filesystem, its data and its dumps, each checked the same way; a port of the range
     Weft gives apps; and no user, as it runs as the owner of its data folder, which is the agent's user;
+  - that service's data and dumps are mounted in its image's filesystem by the runtime service itself, `nosuid,nodev`,
+    before runc starts, and runc is not told of them: runc follows the image's links, and a link to `/dev` had it make
+    device nodes in the agent's folder. A link anywhere on the way refuses the start, as does a place under `/proc`,
+    `/sys`, `/dev` or `/tmp`, where runc mounts its own over it;
   - what the container is given is that folder as it was found, bind-mounted into the service's own folder first,
     which only root may change: the agent cannot swap a link in between the check and the mount;
   - an image app (decision 0077) and gVisor's (decision 0107) stay with the agent's own runtime, as now.
