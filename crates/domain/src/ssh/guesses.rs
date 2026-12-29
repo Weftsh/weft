@@ -39,7 +39,8 @@ enum Standing {
 }
 
 impl Guesses {
-    /// Somebody signed in. A block already given runs to its end: it is in the firewall by then.
+    /// Somebody signed in. From a blocked address, over a connection that was open already, that is to end the block, in
+    /// the firewall and in the count (decision 2042): #2031 builds it, and until then the block is left as it is.
     pub fn signed_in(&mut self, from: IpAddr, at: Timestamp) {
         let key = rate_key(from);
         // The later of the two: a clock set back does not make a known address unknown sooner.

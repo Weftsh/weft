@@ -34,14 +34,17 @@ server uses it yet.
 - **Loopback is never blocked**, so a tunnel that ends on the server gets in. That goes for all of `::/64`, since a
   block of it would hold `::1`.
 - **Only failures count.** A refused key is none (#2030): an SSH client that offers five wrong keys is not guessing.
-- **A block ends by itself after ten minutes** and is for new connections alone (#2043). A sign-in over a connection that was
-  open already does not end it sooner.
+- **A block ends by itself after ten minutes** and is for new connections alone (#2043). A sign-in that works from a blocked
+  address, over a connection that was open already, ends that block, in the table and in the count: whoever mistypes five
+  times and then gets it right is not shut out. #2031 builds that; until then `signed_in` leaves the block.
 - **A clock set back shuts nobody out.** Failures, and blocks, more than ten minutes ahead of the time now told count no
   more. Of two sign-ins the later time counts, so an address may stay known for longer than seven days, never for less.
 
 ## Not chosen
 
-- **Longer blocks for whoever comes back**: more to remember, and a mistake about an operator would last longer. Five
-  tries in ten minutes are at most 720 a day, too few to find any but the worst passwords.
+- **Longer blocks for whoever comes back**: more to remember, and a mistake about an operator would last longer. Ten
+  minutes after every five failures is already too slow to find any but the worst passwords. That holds too for whoever
+  opens several connections first: those may finish their tries after the block, but sshd limits how many wait to sign in
+  and how often each may try.
 - **Giving the block's address as a single IPv6 address**: whoever loads it could then block one address of the 2^64
   the guesser has. The answer is an `IpNet`, the /64 itself.
