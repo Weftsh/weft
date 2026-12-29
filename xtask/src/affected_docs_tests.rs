@@ -57,7 +57,11 @@ fn every_source_file_mapped_by_docs_links_triggers_the_site_gate() {
 
 #[test]
 fn checks_the_site_again_when_a_guide_it_renders_changes_and_lighthouse_skips_other_docs() {
-    for (guide, page) in [("docs/guide.md", "/docs/guide"), ("docs/self-hosting.md", "/docs/self-hosting")] {
+    for (guide, page) in [
+        ("docs/quick-start.md", "/docs/quick-start"),
+        ("docs/guide.md", "/docs/guide"),
+        ("docs/self-hosting.md", "/docs/self-hosting"),
+    ] {
         let plan = plan_for(&files(&[guide]), &workspace());
         assert_eq!(
             plan.site,

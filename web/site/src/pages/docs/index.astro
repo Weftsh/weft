@@ -27,11 +27,21 @@ const people = { ...forPeople, items: [...forPeople.items, STARTER_DOCS] };
           <Cta position="docs" />
           <p class="note">{NO_CARD}</p>
         </div>
+        <p>
+          <a class="link" href={start.hosted.steps}>
+            {start.every}
+          </a>
+        </p>
       </article>
       <article aria-labelledby="self-title">
         <h3 id="self-title">{start.selfHosted.name}</h3>
         <p>{start.selfHosted.body}</p>
         <pre><code>{start.selfHosted.command}</code></pre>
+        <p>
+          <a class="link" href={start.selfHosted.steps}>
+            {start.every}
+          </a>
+        </p>
       </article>
     </div>
   </section>
