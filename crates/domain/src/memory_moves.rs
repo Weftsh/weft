@@ -43,8 +43,17 @@ pub struct ShortOfMemory<'a> {
 /// What becomes of the app, which needs `memory_mb`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MemoryMove {
-    To { server: ServerId, memory_mb: u64 },
-    Stays { memory_mb: u64, why: Stays },
+    To {
+        server: ServerId,
+        memory_mb: u64,
+    },
+    Stays {
+        memory_mb: u64,
+        why: Stays,
+        /// Where a move holds it (`why`) and no server would do once the moves under way are over either: the reason it
+        /// stays for then. Only the words go by it (decision 2005).
+        once_over: Option<Stays>,
+    },
 }
 
 /// The servers with room that a reason passes by.
@@ -143,9 +152,12 @@ impl ShortOfMemory<'_> {
     pub fn decide(&self) -> MemoryMove {
         let need = Need::by_figures(self.app.environment, self.figures);
         let memory_mb = need.memory_mb;
-        match self.stays_wherever_there_is_room().map_or_else(|| self.target(&need), Err) {
+        if let Some(why) = self.stays_wherever_there_is_room() {
+            return MemoryMove::Stays { memory_mb, once_over: self.once_over(&why, &need), why };
+        }
+        match self.target(&need) {
             Ok(server) => MemoryMove::To { server, memory_mb },
-            Err(why) => MemoryMove::Stays { memory_mb, why },
+            Err(why) => MemoryMove::Stays { memory_mb, why, once_over: None },
         }
     }
 
@@ -194,6 +206,37 @@ impl ShortOfMemory<'_> {
         busy(&app.server, self.moves).then(|| Stays::AwaitsMove { server: app.server.clone() })
     }
 
+    /// Where `why` it stays is a move: why it would stay all the same with every move under way over, its own server too
+    /// small still. Each other app is counted where it goes. What its own move holds is free to it, so that one is left out.
+    fn once_over(&self, why: &Stays, need: &Need) -> Option<Stays> {
+        match why {
+            // It goes to where its whole figure is held for it.
+            Stays::Moving { to, cause: MoveCause::Memory, memory_mb }
+                if to != &self.app.server && *memory_mb >= need.memory_mb =>
+            {
+                return None;
+            }
+            Stays::Moving { .. } | Stays::AwaitsMove { .. } => {}
+            _ => return None,
+        }
+        let mut placements = self.placements.to_vec();
+        for placed in placements.iter_mut().filter(|p| !self.is_the_app(p)) {
+            if let Some(goes) = self.moves.iter().find(|m| m.phase.holds_room() && m.of(placed)) {
+                placed.server = goes.to.clone();
+                placed.memory_mb = goes.memory_mb;
+            }
+        }
+        let then = ShortOfMemory { placements: &placements, moves: &[], ..*self };
+        let its_own = then.room().into_iter().find(|c| c.id == self.app.server);
+        let fits_there =
+            its_own.is_some_and(|c| c.free_mb().saturating_add(self.app.memory_mb) >= need.memory_on(&c));
+        if fits_there { None } else { then.target(need).err() }
+    }
+
+    fn is_the_app(&self, placed: &Placement) -> bool {
+        placed.project == self.app.project && placed.environment == self.app.environment
+    }
+
     /// The server it goes to, or why none of the others will do. A server with room that is passed by counts for the
     /// first reason here that holds for it.
     fn target(&self, need: &Need) -> Result<ServerId, Stays> {
@@ -234,11 +277,15 @@ impl ShortOfMemory<'_> {
         }))
     }
 
-    /// The team's other servers that are active, online and take the app by their labels, each with what is placed,
-    /// booked and spread there.
-    fn others(&self, need: &Need) -> Vec<ServerCapacity> {
+    /// Each server, with what is placed, booked and spread there.
+    fn room(&self) -> Vec<ServerCapacity> {
         let room = with_bookings(capacities(self.servers, self.placements, None, self.now), self.moves);
-        let mut room = with_spreads(room, self.spreads);
+        with_spreads(room, self.spreads)
+    }
+
+    /// The team's other servers that are active, online and take the app by their labels.
+    fn others(&self, need: &Need) -> Vec<ServerCapacity> {
+        let mut room = self.room();
         room.retain(|c| {
             let of_the_team = self.record(&c.id).is_some_and(|its| &its.team == self.team);
             of_the_team && c.id != self.app.server && c.online && c.labels.contains(&need.label)

@@ -5,6 +5,7 @@
 // Covers: crates/contracts/src/{catalog_clouds,catalog_edge} bins/control-plane/src/http/{clouds,cloud_sizes}
 // Covers: bins/control-plane/src/{cloud,autoscaler} bins/cli/src/clouds
 // Covers: web/dashboard/src/{clouds,cloud-words,connect-cloud,size-picker,size-words} web/sdk/src/clouds.ts
+// Covers: crates/domain/src/{memory_moves,memory_move_words} crates/application/src/{memory_answers,moving_for_memory}
 // Covers: crates/adapters/cloud crates/adapters/postgres/src/clouds tools/e2e/cloud.mjs
 import fs from "node:fs";
 import { area, ask, check, CP, done, equal, includes, lacks, notHere, quietly, run, SCRATCH, sleep, step, TREE, until, weft, write } from "../lib.mjs";
@@ -217,6 +218,41 @@ await step("an app whose deploy waits for more memory than its server has is not
   // Its own server would be given the deploy, so only the empty one calls in: the other did a moment ago.
   await until("the autoscaler to move it", async () => { await claims(empty); return (await log()).includes(`autoscaler: moving zo-one's production from ${full} to ${empty}`); }, { timeout: 50_000, every: 1000 });
 }, { timeout: 240_000 });
+await step("a deploy that waits for more memory than any server has says so also while its app is on its way and while the server it left forwards", async () => {
+  const wes = await newcomer("cl-wes");
+  const left = await joins(wes, "127.0.0.53");
+  const deploy = (name) => wes.weft(["deploy", name], { code: 0 });
+  const runs = async (name, on, more) => {
+    await wes.weft(["projects", "create", name, "--repo", "acme/shop"], { code: 0 });
+    await deploy(name);
+    const { job } = await claims(on, more);
+    check(job, `${on} is given no build of ${name}`);
+    await says(on, `jobs/${job.id}/report`, { succeeded: true, commit: "c0ffee".padEnd(40, "0") });
+  };
+  const set = (mb) => wes.weft(["projects", "update", "we-shop", "--memory-production", String(mb)], { code: 0 });
+  await runs("we-shop", left);
+  const larger = { memory_mb: 4096 };
+  const now = await joins(wes, "127.0.0.54", larger);
+  // It takes 512 MB of the larger server, which so has room for less than it has.
+  await runs("we-beside", now, larger);
+  await set(2048);
+  await deploy("we-shop");
+  const phase = () => psql(`SELECT m.phase FROM moves m JOIN projects p ON p.id = m.project WHERE p.name = 'we-shop'`);
+  const comes = (to) => until(`the move to be ${to}`, async () => { await claims(left); await claims(now, larger); return (await phase()) === to; }, { timeout: 60_000, every: 1000 });
+  const waits = async (need, most, on, when) => {
+    const words = `we-shop needs ${need} MB, and no server has that much free (the most is ${most} MB on ${on}): lower its memory, or connect a server`;
+    includes((await wes.weft(["deployments", "list", "we-shop"], { code: 0 })).out, words, `what its deploy says ${when}`);
+    includes((await wes.weft(["deploy", "we-shop", "--dry-run"], { code: 0 })).out, words, `what a dry run says ${when}`);
+  };
+  await comes("booked");
+  includes((await wes.weft(["deployments", "list", "we-shop"], { code: 0 })).out, `we-shop is moving to ${now}, which has room for its 2048 MB`, "what its deploy says on its way");
+  await set(4000);
+  await waits(4000, 3584, now, "on its way");
+  const id = await psql(`SELECT m.id FROM moves m JOIN projects p ON p.id = m.project WHERE p.name = 'we-shop'`);
+  for (const [at, reached, more] of [[now, "staged", larger], [left, "stopped", {}], [now, "running", larger]]) await claims(at, { ...more, moves: [{ id, reached }] });
+  equal(await phase(), "started", "how far the move is");
+  await waits(4000, 1024, left, `while ${left} forwards`);
+}, { timeout: 180_000 });
 await step("a busy production is spread to a second server only once the activity log can say so, and taken back once both are quiet", async () => {
   // A team with no cloud account: its autoscaler spreads across the servers it has, and does nothing else.
   const yan = await newcomer("cl-yan");

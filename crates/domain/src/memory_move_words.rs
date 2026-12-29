@@ -92,10 +92,13 @@ impl ShortWhereItRuns {
         let Words { they, s, .. } = self.words();
         match decided {
             MemoryMove::To { server, .. } => format!("{}: {they} move{s} to {server} first", self.short()),
-            MemoryMove::Stays { why, memory_mb } => new
-                .filter(|_| why.for_want_of_a_server() && !matches!(why, Stays::OlderAgents(_)))
-                .and_then(|new| new.too_little_for(&self.app, self.environment, *memory_mb))
-                .unwrap_or_else(|| self.stays(why, down)),
+            MemoryMove::Stays { why, memory_mb, once_over } => {
+                // That it moves once a move is over would not come true.
+                let why = once_over.as_ref().unwrap_or(why);
+                new.filter(|_| why.for_want_of_a_server() && !matches!(why, Stays::OlderAgents(_)))
+                    .and_then(|new| new.too_little_for(&self.app, self.environment, *memory_mb))
+                    .unwrap_or_else(|| self.stays(why, down))
+            }
         }
     }
 

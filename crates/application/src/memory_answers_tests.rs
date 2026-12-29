@@ -93,6 +93,17 @@ impl Waits {
         let (from, to, moving) = (server("srv_1"), server("srv_3"), self.world.moving());
         block_on(moving.relieve(&from, &to, &blog, EnvTarget::Production, &builds, "")).unwrap().unwrap();
     }
+
+    /// It runs there, and srv_1 forwards.
+    fn shop_moves_to_srv_2(&self) {
+        assert!(self.turn());
+        let shop = self.under_way().id;
+        for (from, step) in
+            [("srv_2", MoveStep::Staged), ("srv_1", MoveStep::Stopped), ("srv_2", MoveStep::Running)]
+        {
+            assert!(self.world.report(from, &shop, step));
+        }
+    }
 }
 
 fn says_what_the_loop_does(cases: &[Case]) {
@@ -234,6 +245,74 @@ fn a_deploy_says_what_the_loop_does_with_an_app_by_the_room_other_servers_have()
             |w| ["srv_2", "srv_3"].iter().for_each(|id| w.stands(id, Standing::Draining)),
             "shop needs 2048 MB, and srv_1, where it runs, has room for 1200 MB, and ",
             "no other server takes it: lower its memory, or connect a server",
+            None,
+        ),
+    ]);
+}
+
+/// Decision 2005: that it moves once a move is over is said only where some server would hold it then.
+#[test]
+fn a_deploy_says_during_a_move_whether_any_server_will_have_the_room_once_that_is_over() {
+    says_what_the_loop_does(&[
+        (
+            "another's move, and no server has room",
+            |w| {
+                w.blog_moves_off_srv_1();
+                [("srv_1", 1712), ("srv_2", 700), ("srv_3", 600)].iter().for_each(|(id, mb)| w.has(id, *mb));
+            },
+            "shop needs 2048 MB, and ",
+            "no server has that much free (the most is 700 MB on srv_2): lower its memory, or connect a server",
+            None,
+        ),
+        (
+            "another's move, which makes the room on its own server",
+            |w| {
+                w.blog_moves_off_srv_1();
+                [("srv_1", 2048), ("srv_2", 700), ("srv_3", 600)].iter().for_each(|(id, mb)| w.has(id, *mb));
+            },
+            "shop needs 2048 MB, and srv_1, where it runs, has room for 1536 MB: ",
+            "it moves once the move under way is over",
+            None,
+        ),
+        (
+            "it has moved, the server it left forwards, and no server has room",
+            |w| {
+                w.shop_moves_to_srv_2();
+                w.says("shop", "9000");
+            },
+            "shop needs 9000 MB, and ",
+            "no server has that much free (the most is 2048 MB on srv_3): lower its memory, or connect a server",
+            None,
+        ),
+        (
+            "it has moved, the server it left forwards, and another has room",
+            |w| {
+                w.shop_moves_to_srv_2();
+                w.says("shop", "9000");
+                w.has("srv_3", 9000);
+            },
+            "shop needs 9000 MB, and srv_2, where it runs, has room for 8192 MB: ",
+            "it moves once the move under way is over",
+            None,
+        ),
+        (
+            "it is on its way with less than its project says since, which no server has",
+            |w| {
+                assert!(w.turn());
+                w.says("shop", "9000");
+            },
+            "shop needs 9000 MB, and ",
+            "no server has that much free (the most is 8192 MB on srv_2): lower its memory, or connect a server",
+            None,
+        ),
+        (
+            "it is on its way with less than its project says since, which that server has",
+            |w| {
+                assert!(w.turn());
+                w.says("shop", "8192");
+            },
+            "shop needs 8192 MB, and srv_1, where it runs, has room for 1200 MB: ",
+            "it moves once the move under way is over",
             None,
         ),
     ]);
