@@ -135,11 +135,13 @@ pub(crate) async fn place(
 }
 
 /// What a server said of itself, which is nobody's once it is removed: its hosts and its patch state would otherwise
-/// stay for good, and an autoscaler removes servers daily. Its apps' states go with its word on them. Each is given the
+/// stay for good, and an autoscaler removes servers daily. Its apps' states go with its word on them, and the deleted
+/// services it had yet to remove with it, as it may never say that it did (`specs/tla/ServiceRuns.tla`). Each is given the
 /// server and its team. A word on its way as its server is removed may be kept yet: one row, which nobody is shown.
 const SAID: &[&str] = &[
     "DELETE FROM app_state_words WHERE server = $1 AND team = $2",
     "DELETE FROM server_hygiene WHERE server = $1 AND team = $2",
+    "DELETE FROM marketplace_gone WHERE server = $1 AND team = $2",
 ];
 
 pub(crate) async fn retire(stores: &PgStores, server: &ServerId) -> Result<bool, ServerStoreError> {

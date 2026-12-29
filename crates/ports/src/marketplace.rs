@@ -10,7 +10,7 @@ use weft_domain::marketplace::{
     ServiceChange, ServiceStatus, TemplateId, WorkEnd,
 };
 use weft_domain::{
-    BackupId, EnvName, EnvTarget, ProjectId, ServiceId, ServiceWorkId, Standing, TeamId, Timestamp,
+    BackupId, EnvName, EnvTarget, ProjectId, ServerId, ServiceId, ServiceWorkId, Standing, TeamId, Timestamp,
 };
 
 use crate::StoredEnv;
@@ -67,14 +67,17 @@ pub struct Relinked {
 ///     services (`RunsNoServices`) and has room for its memory (`NoRoom`), in one step with every other change to what is
 ///     taken there (`specs/tla/Placement.tla`, `specs/tla/Moves.tla`). A server that has not said its memory has any room.
 ///   - What a service holds counts wherever a server's room is judged (`ServerStore::place`), until it is deleted.
-/// - `change` applies one `ServiceChange` while holding the row, and touches no link. What the service's status does not
-///   let it do is refused (`NotNow`) and changes nothing.
+/// - `change` applies what `server` says of a service (`ServiceChange`) while holding the row, and touches no link. What the
+///   service's status does not let it do is refused (`NotNow`) and changes nothing.
+///   - The service is named by its id, so a late word on a deleted one does not land on the next of its name. It answers
+///     `None`, and writes nothing, when the team has no such service, and when that is on another server.
 /// - `link`, `unlink` and `delete` change links and the variables they wrote in one step, all or nothing, holding the
 ///   service, so what stops halfway leaves neither a link without its variables nor variables no service answers for.
 ///   - `link` writes a variable only where the project has none; the service's own stays as it is. One the team set, or
 ///     another service wrote, refuses the whole link (`VariableTaken`), as does a project that is gone (`NoProject`).
 ///   - `unlink` and `delete` take away only what this service wrote: a value set by hand since stays.
 ///   - `delete` answers where variables went, `None` when the team has no such service.
+///   - `delete` remembers the service for its server in the same step (`GoneServices`), and its name is free at once.
 ///   - `delete` keeps the records of the service's dumps, the newest `MAX_BACKUPS_OF_DELETED` of all the team deleted.
 /// - `begin` and `finish` are `MarketplaceService`'s own, on the row while it is held: one backup or restore at a time, work
 ///   past its end over first (`settle`), a backup's record written, or ended, with the service's status or not at all.
@@ -110,7 +113,8 @@ pub trait MarketplaceStore: Send + Sync {
     fn change(
         &self,
         team: &TeamId,
-        name: &MarketplaceName,
+        service: &ServiceId,
+        server: &ServerId,
         change: ServiceChange,
     ) -> impl Future<Output = Result<Option<MarketplaceService>, MarketplaceStoreError>> + Send;
 
@@ -194,6 +198,29 @@ pub trait MarketplaceStore: Send + Sync {
         team: &TeamId,
         id: &BackupId,
     ) -> impl Future<Output = Result<Option<BackupRecord>, MarketplaceStoreError>> + Send;
+}
+
+/// The deleted services whose server has not said yet that nothing of them is left there (`specs/tla/ServiceRuns.tla`): the
+/// only ones whose data a server removes.
+///
+/// - `MarketplaceStore::delete` puts one here in the step that deletes it, whatever its status was: its server may have been
+///   told of it a moment before. One without a server is not put here, nor one whose server is retired.
+/// - `to_remove` are those `server` has to remove, by id.
+/// - `removed` forgets one at the word of its own `server`, and says whether it did. Any other server's changes nothing.
+/// - `ServerStore::retire` forgets all of a server's in the step that retires it: it may never answer again.
+pub trait GoneServices: MarketplaceStore {
+    fn to_remove(
+        &self,
+        team: &TeamId,
+        server: &ServerId,
+    ) -> impl Future<Output = Result<Vec<ServiceId>, MarketplaceStoreError>> + Send;
+
+    fn removed(
+        &self,
+        team: &TeamId,
+        server: &ServerId,
+        service: &ServiceId,
+    ) -> impl Future<Output = Result<bool, MarketplaceStoreError>> + Send;
 }
 
 /// The services that are backed up by themselves (`specs/tla/ServiceOps.tla`), by any control plane that looks.

@@ -2048,7 +2048,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/SshGuardView",
-                "description": "Whether SSH guessing is blocked; left out by a server that has not said so in the five minutes before."
+                "description": "Whether Weft's guard blocks SSH guessing; left out by a server that has not said so in the five minutes before."
               },
               {
                 "type": "null"
@@ -4942,7 +4942,7 @@
         "type": "object"
       },
       "SshGuardView": {
-        "description": "Whether SSH guessing is blocked on a server: an address that keeps failing to sign in is shut out of SSH for a while.",
+        "description": "Whether Weft's guard blocks SSH guessing on a server: an address that keeps failing to sign in is shut out of SSH for\na while. Another guard, such as fail2ban, is not looked for: `on: false` does not say that nothing blocks it.",
         "properties": {
           "blocked": {
             "description": "How many addresses were blocked when the server reported, an IPv6 /64 counted as one. Which ones is never sent.",

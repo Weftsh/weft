@@ -127,11 +127,12 @@ impl<'a, S: Stores> Kept<'a, S> {
         }
         let server = weft_domain::ServerId::parse(&format!("srv_{}", self.login)).unwrap();
         for (name, port) in [("shop-db", 5432), ("old-db", 5433)] {
-            let started = ServiceChange::Started { server: server.clone(), port };
-            services.change(&self.id, &called(name), started).await.unwrap().unwrap();
+            let (service, started) = (self.service(name).id, ServiceChange::Started { port });
+            services.change(&self.id, &service, &server, started).await.unwrap().unwrap();
         }
         let failed = ServiceChange::Failed(format!("no room for {}", self.login));
-        services.change(&self.id, &called("failed-db"), failed).await.unwrap().unwrap();
+        let service = self.service("failed-db").id;
+        services.change(&self.id, &service, &server, failed).await.unwrap().unwrap();
         let (work, backup) = (format!("wrk_{}", self.login), format!("bak_{}", self.login));
         let (work, backup) = (ServiceWorkId::parse(&work).unwrap(), BackupId::parse(&backup).unwrap());
         let (restore, long_ago) = (NewWork::Restore(backup), Timestamp::from_millis(1));

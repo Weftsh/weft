@@ -79,11 +79,11 @@ fn a_status_change_while_the_project_is_deleted_brings_no_link_back() {
     run(async {
         let stores = with_a_service_and_a_project().await;
         stores.link(&team(), &db(), link()).await.unwrap().unwrap();
-        let running = weft_testkit::marketplace_store::started();
         let mut changing = None;
         deleting_the_project(&stores, async {
             let of = stores.clone();
-            let change = tokio::spawn(async move { of.change(&team(), &db(), running).await });
+            let change =
+                tokio::spawn(async move { weft_testkit::marketplace_store::starts(&of, "svc_a").await });
             // Over at once now, as it touches no link; it used to wait here for the deletion, its links already read.
             while !change.is_finished() && !waiting_on_a_lock(&stores).await {
                 tokio::time::sleep(Duration::from_millis(2)).await;
@@ -91,7 +91,7 @@ fn a_status_change_while_the_project_is_deleted_brings_no_link_back() {
             changing = Some(change);
         })
         .await;
-        changing.unwrap().await.unwrap().unwrap().unwrap();
+        changing.unwrap().await.unwrap();
         assert_eq!(stores.find(&team(), &db()).await.unwrap().unwrap().links, BTreeSet::new());
     });
 }
@@ -137,8 +137,7 @@ fn of_two_looks_and_a_person_at_the_same_time_one_begins_a_backup() {
 
     run(async {
         let stores = with_a_service_and_a_project().await;
-        let service = stores.change(&team(), &db(), weft_testkit::marketplace_store::started()).await;
-        let service = service.unwrap().unwrap();
+        let service = weft_testkit::marketplace_store::starts(&stores, "svc_a").await;
         let config = MarketplaceBackupConfig {
             service: service.id.clone(),
             team: team(),
