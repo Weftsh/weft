@@ -6,7 +6,11 @@
 const REPO = "https://github.com/weftsh/weft";
 
 /** The guides weft.sh renders: their file in docs/, and the page each is at. @type {Record<string, string>} */
-export const GUIDES = { "guide.md": "/docs/guide", "self-hosting.md": "/docs/self-hosting" };
+export const GUIDES = {
+  "quick-start.md": "/docs/quick-start",
+  "guide.md": "/docs/guide",
+  "self-hosting.md": "/docs/self-hosting",
+};
 
 /** Files outside docs/ that weft.sh serves, or says, itself, by their path from docs/. @type {Record<string, string>} */
 const SERVED = {

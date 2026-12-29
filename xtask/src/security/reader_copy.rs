@@ -8,8 +8,15 @@ use std::path::Path;
 
 use super::public_hosts::MCP_PATHS;
 
-const READ: [&str; 6] =
-    ["web/site/src/", "web/dashboard/src/", "skills/", "docs/guide.md", "docs/self-hosting.md", "README.md"];
+const READ: [&str; 7] = [
+    "web/site/src/",
+    "web/dashboard/src/",
+    "skills/",
+    "docs/quick-start.md",
+    "docs/guide.md",
+    "docs/self-hosting.md",
+    "README.md",
+];
 const MCP_HOST: &str = "https://mcp.weft.sh";
 const OURS: &str = "--repo weftsh/";
 

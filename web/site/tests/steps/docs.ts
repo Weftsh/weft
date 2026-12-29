@@ -4,8 +4,13 @@
 import { existsSync } from "node:fs";
 
 import { expect } from "@playwright/test";
+import type { DataTable } from "playwright-bdd";
 
+import { SITE } from "../../src/content";
 import { REPO, ROOT, state, Then } from "./common";
+
+/** The hosted Weft, which the look at the live site after each deploy asks for (.github/deploy/verify-live.sh). */
+const HOSTED = "https://app.weft.sh";
 
 Then("its heading is the first line of {string}", async ({ page, request }, markdown: string) => {
   const title = (await request.get(markdown).then((r) => r.text())).split("\n")[0]?.replace(/^# /, "");
@@ -13,7 +18,7 @@ Then("its heading is the first line of {string}", async ({ page, request }, mark
 });
 
 Then(
-  "every link in it leads to a page or section weft.sh serves, or to a file the repository has",
+  "every link in it leads to a page or section weft.sh serves, a file the repository has, or the hosted Weft",
   async ({ page, request }) => {
     const hrefs = await page
       .locator("article a")
@@ -26,6 +31,8 @@ Then(
         expect(existsSync(new URL(file, ROOT)), `${href}: not in the repository`).toBe(true);
         continue;
       }
+      // Where the quick start sends a reader to sign in: its first page, and no deeper address, which nothing here holds.
+      if (href === HOSTED) continue;
       expect(href.startsWith("/") || href.startsWith("#"), `${href}: a link the site cannot follow`).toBe(true);
       const html =
         path === ""
@@ -41,6 +48,7 @@ Then(
 
 Then('"On this page" lists every section, in order, each linked to its heading', async ({ page }) => {
   const sections = await page.locator("article h2").evaluateAll((hs) => hs.map((h) => [h.id, h.textContent]));
+  expect(sections.length, "a page with sections").toBeGreaterThan(0);
   const listed = await page
     .getByRole("navigation", { name: "On this page" })
     .locator("li a")
@@ -70,4 +78,33 @@ Then("{string} is the page the main navigation marks", async ({ page }, name: st
     "aria-current",
     "page",
   );
+});
+
+Then("{string} is the first guide it lists, at {string}", async ({ page }, name: string, href: string) => {
+  const first = page.getByRole("region", { name: "Guides" }).getByRole("listitem").first().getByRole("link");
+  await expect(first).toHaveText(name);
+  await expect(first).toHaveAttribute("href", href);
+});
+
+Then(
+  "{string} of each way leads to that way's section of the quick start:",
+  async ({ page }, link: string, ways: DataTable) => {
+    for (const { way = "", section = "" } of ways.hashes()) {
+      await page.goto("/docs");
+      await page.getByRole("article", { name: way, exact: true }).getByRole("link", { name: link }).click();
+      await expect(page).toHaveURL(/\/docs\/quick-start#/);
+      // The heading the address names: none once its section is renamed, and the link then leads to the page's top.
+      await expect(page.locator("article h2:target"), `${way}: no such section`).toHaveText(section);
+    }
+  },
+);
+
+Then("{string} in its first lines leads to {string}", async ({ page }, name: string, href: string) => {
+  const link = page.locator("article h1 + p").getByRole("link", { name, exact: true });
+  await expect(link).toHaveAttribute("href", href);
+});
+
+Then("the first link under {string} is to {string}", ({}, heading: string, path: string) => {
+  const section = state.read.split(`\n## ${heading}\n`)[1] ?? "";
+  expect(/\]\(([^)\s]+)\)/.exec(section)?.[1]).toBe(`${SITE.url}${path}`);
 });

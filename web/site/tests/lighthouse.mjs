@@ -32,6 +32,7 @@ const EVERY = [
   "/starter",
   "/server-hygiene",
   "/docs",
+  "/docs/quick-start",
   "/docs/guide",
   "/docs/self-hosting",
 ];

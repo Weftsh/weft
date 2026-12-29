@@ -6,11 +6,13 @@ import Base from "../../layouts/Base.astro";
 import DocBody from "../../components/DocBody.astro";
 import FinalCta from "../../components/FinalCta.astro";
 import { DOCS, NO_CARD, PAGES } from "../../content";
+import * as quickStart from "../../../../../docs/quick-start.md";
 import * as guide from "../../../../../docs/guide.md";
 import * as selfHosting from "../../../../../docs/self-hosting.md";
 import "../../styles/docs.css";
 
 export const getStaticPaths = (() => [
+  { params: { guide: "quick-start" }, props: { doc: quickStart, page: PAGES.quickStart } },
   { params: { guide: "guide" }, props: { doc: guide, page: PAGES.guide } },
   { params: { guide: "self-hosting" }, props: { doc: selfHosting, page: PAGES.selfHosting } },
 ]) satisfies GetStaticPaths;

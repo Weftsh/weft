@@ -160,6 +160,12 @@
   scroll-margin-top: 24px;
 }
 
+/* A link alone on its line is 24 pixels high to a finger; the room it takes beside others stays the same. */
+.docs-ways .link,
+.prose a {
+  padding: 2px 0;
+}
+
 .prose a {
   color: var(--clay-ink);
   text-decoration-thickness: 1px;

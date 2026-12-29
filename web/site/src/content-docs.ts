@@ -7,19 +7,28 @@ export const DOCS = {
   lead: "How to deploy on your own servers with Weft, and how to run the whole platform yourself.",
   start: {
     title: "Quick start",
+    /** The end of each way: to its own section of docs/quick-start.md. */
+    every: "Every step",
     hosted: {
       name: "Hosted",
       body: "Weft runs the control plane and your apps run on your servers: sign in with GitHub, connect a server, pick a repository.",
+      steps: "/docs/quick-start#on-the-hosted-weft",
     },
     selfHosted: {
       name: "Self-hosted",
       body: "Free. On a fresh Ubuntu 24.04+ or Debian 13+ server, this installs the control plane and lets the server run apps too:",
       command: "curl -fsSL https://github.com/Weftsh/weft/releases/latest/download/self-host.sh | sudo bash",
+      steps: "/docs/quick-start#on-a-server-of-your-own",
     },
   },
   forPeople: {
     title: "Guides",
     items: [
+      {
+        name: "Quick start",
+        href: "/docs/quick-start",
+        body: "From nothing to your first app live, on the hosted Weft or on a server of your own.",
+      },
       {
         name: "The guide",
         href: "/docs/guide",
