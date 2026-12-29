@@ -9,6 +9,7 @@ pub const LARGE_TABLE: usize = 8 << 20;
 
 #[cfg(test)]
 mod tests {
+    use weft_domain::marketplace::{MAX_SERVICE_NAME_LEN, catalog};
     use weft_domain::{
         MAX_BYPASS_TOKENS, MAX_GRANTEES, MAX_IP_RULES, MAX_LIMIT_REQUESTS, MAX_LIMIT_SECONDS, MAX_SHARE_LINKS,
     };
@@ -16,7 +17,8 @@ mod tests {
     use super::*;
     use crate::{
         BypassDigest, HostRoute, IpRuleView, ProjectAccess, ProjectFirewall, RateLimitView, RouteEnvironment,
-        RouteMove, RoutingTable, StoppedChallenges, StoppedProject,
+        RouteMove, RoutedService, RoutedServices, RoutingTable, ServiceCaller, ServiceLink,
+        StoppedChallenges, StoppedProject,
     };
 
     /// How many routes one project has here: nothing caps them, and this many is a busy project's.
@@ -110,6 +112,35 @@ mod tests {
             private: Vec::new(),
             names: [(project(), "n".repeat(weft_domain::MAX_PROJECT_LEN))].into(),
             stopped: vec![stopped],
+            services: Some(services_at_every_cap(&project())),
+        }
+    }
+
+    /// What one project's links to services put there: `at_every_cap`'s part of it.
+    fn services_at_every_cap(project: &str) -> RoutedServices {
+        let environments = [RouteEnvironment::Production, RouteEnvironment::Preview];
+        let service = RoutedService {
+            id: format!("svc_{}", "0".repeat(16)),
+            name: "n".repeat(MAX_SERVICE_NAME_LEN),
+            port: u16::MAX,
+            server: format!("srv_{}", "0".repeat(16)),
+            links: environments
+                .map(|environment| ServiceLink { project: project.to_owned(), environment })
+                .into(),
+        };
+        let caller = |environment| ServiceCaller {
+            project: project.to_owned(),
+            environment,
+            // Its home, those it spreads to, and both ends of a move.
+            servers: vec![format!("srv_{}", "0".repeat(16)); SPREAD + 3],
+        };
+        RoutedServices {
+            to_run: Some("d".repeat(64)),
+            // A link is refused where the project has a variable of the name it writes, so a project is linked to one
+            // service of a template in an environment, and to none that writes no variable.
+            services: vec![service; catalog().iter().filter(|of| !of.exports.is_empty()).count()],
+            callers: environments.map(caller).into(),
+            servers: Vec::new(),
         }
     }
 
