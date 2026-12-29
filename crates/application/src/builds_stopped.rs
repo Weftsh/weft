@@ -46,7 +46,8 @@ impl<
     }
 
     /// The deploys among `waiting` that may not go live any more, each with why. A rebuild, a prebuild and a run are
-    /// compared with nothing. Only a project that was ever stopped, and of which a deploy waits, costs a read.
+    /// compared with nothing. Only a project that was ever stopped, and of which a deploy waits, costs a read:
+    /// of those that wait, or of all it ever deployed while one is noted to start it.
     ///
     /// `ours` may have been read before `waiting` was, so only what no later read of the project can change counts: a
     /// deploy asked for before a stop that `ours` knows, or one that is older than the deploy noted to start the project,
@@ -63,9 +64,18 @@ impl<
             if wait.is_empty() {
                 continue;
             }
-            // Newest first.
-            let made = self.deployments.revisions(&project.id).await.map_err(DeployError::from)?;
             let starts_with = project.stopped.as_ref().and_then(|stop| stop.starts_with.as_ref());
+            let made = match starts_with {
+                // Newest first: which are older than it takes the order of all there are.
+                Some(_) => self.deployments.revisions(&project.id).await,
+                // None is older than one that is not there. This is how every project that was started again stays.
+                None => {
+                    let its = wait.iter().map(|id| (project.id.clone(), (*id).clone())).collect();
+                    let named = self.deployments.named(&its).await;
+                    named.map(|named| named.into_values().map(|(deploy, _)| deploy).collect())
+                }
+            };
+            let made = made.map_err(DeployError::from)?;
             let older = made.iter().skip_while(|deploy| Some(&deploy.id) != starts_with).skip(1);
             let older: BTreeSet<&RevisionId> = older.map(|deploy| &deploy.id).collect();
             // One that ended or was removed is the claim's to close, with nobody told that it failed.
