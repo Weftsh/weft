@@ -1,14 +1,16 @@
 //! While an app is stopped nothing builds by itself, and a build whose result could not run is refused before anything of
 //! it is written (decision 1829, points 3 and 4).
 
+use std::sync::Arc;
+
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
-use weft_adapter_fakes::TestMessageAuth;
-use weft_domain::{BuildEnd, Project, RevisionId, Stop, TeamId};
+use weft_adapter_fakes::{FakeStripe, PLAN_PRICE, TestMessageAuth};
+use weft_domain::{BuildEnd, NeedsPlan, Project, RevisionId, Stop, TeamId, UploadId};
 use weft_ports::{ActivityStore, DeploymentStore, JobQueue, MessageAuth, ProjectStore, UploadStore};
 
 use super::super::marketplace_tests::keep_service;
@@ -52,6 +54,24 @@ impl Shop {
         crate::fixtures::stop(&state, &project).await;
         let [first, _, preview] = made.try_into().unwrap();
         Self { state, app, project, first, preview }
+    }
+
+    /// The same shop on a control plane that bills: its app is live and its team has no card, so it needs the plan.
+    fn needing_the_plan(mut self) -> Self {
+        self.state = self.state.with_stripe(Arc::new(FakeStripe::default()), "the secret", PLAN_PRICE);
+        self.app = router(self.state.clone());
+        self
+    }
+
+    /// A folder uploaded to deploy, all of it there.
+    async fn uploaded(&self) -> String {
+        let archive = b"a folder, packed";
+        let digest = weft_adapter_crypto::sha256_hex(archive);
+        let made = json!({"bytes": archive.len(), "sha256": digest});
+        let (_, upload) = self.ask(Method::POST, "/v1/projects/shop/uploads", Some(made)).await;
+        let id = UploadId::parse(upload["id"].as_str().unwrap()).unwrap();
+        self.state.uploads().receive(&TeamId::first(), &id, archive.to_vec(), &digest).await.unwrap();
+        id.to_string()
     }
 
     async fn ask(&self, method: Method, path: &str, body: Option<Value>) -> (StatusCode, Value) {
@@ -191,14 +211,8 @@ async fn a_change_that_would_have_deployed_nothing_says_nothing_of_the_stop() {
 async fn refuses_every_build_but_productions_before_anything_is_written() {
     let shop = Shop::stopped().await;
     let stopped = (StatusCode::CONFLICT, "conflict", REFUSED);
-    let archive = b"a folder, packed";
-    let digest = weft_adapter_crypto::sha256_hex(archive);
-    let made = json!({"bytes": archive.len(), "sha256": digest});
-    let (_, upload) = shop.ask(Method::POST, "/v1/projects/shop/uploads", Some(made)).await;
-    let id = weft_domain::UploadId::parse(upload["id"].as_str().unwrap()).unwrap();
-    let team = TeamId::first();
-    shop.state.uploads().receive(&team, &id, archive.to_vec(), &digest).await.unwrap();
-    let folder = json!({"branch": "cart", "upload": upload["id"]});
+    let upload = shop.uploaded().await;
+    let folder = json!({"branch": "cart", "upload": upload});
     let promote = format!("{DEPLOYS}/{}/promote", shop.preview);
     // Also where what it goes by has to be read table by table.
     for unread in [false, true] {
@@ -208,7 +222,11 @@ async fn refuses_every_build_but_productions_before_anything_is_written() {
         shop.refuses(&promote, None, stopped).await;
     }
     shop.state.custom_domains.fail(false);
-    assert_eq!(shop.state.uploads.list(&team).await.unwrap()[0].deployed, None, "it can be deployed yet");
+    assert_eq!(
+        shop.state.uploads.list(&TeamId::first()).await.unwrap()[0].deployed,
+        None,
+        "it can be deployed yet"
+    );
 
     let before = shop.written().await;
     for branch in ["cart", "main"] {
@@ -217,10 +235,44 @@ async fn refuses_every_build_but_productions_before_anything_is_written() {
         assert_eq!((status, &plan["branch"]), (StatusCode::OK, &json!(branch)), "{plan}");
     }
     assert_eq!(shop.written().await, before);
-    for body in [json!({}), json!({"upload": upload["id"]})] {
+    for body in [json!({}), json!({"upload": upload})] {
         let (status, taken) = shop.ask(Method::POST, DEPLOYS, Some(body)).await;
         assert_eq!((status, &taken["branch"]), (StatusCode::ACCEPTED, &json!("main")), "{taken}");
     }
+}
+
+#[tokio::test]
+async fn a_team_that_needs_the_plan_is_told_the_stop_first_wherever_a_build_would_not_start_the_app() {
+    let shop = Shop::stopped().await.needing_the_plan();
+    let blog = json!({"name": "blog", "repo": "acme/blog"});
+    shop.ask(Method::POST, "/v1/projects", Some(blog)).await;
+    let stopped = (StatusCode::CONFLICT, "conflict", REFUSED);
+    let plan = NeedsPlan::FirstAppLive.to_string();
+    let needs_plan = (StatusCode::PAYMENT_REQUIRED, "billing_required", plan.as_str());
+
+    let folder = json!({"branch": "cart", "upload": shop.uploaded().await});
+    shop.refuses(DEPLOYS, Some(json!({"branch": "cart"})), stopped).await;
+    shop.refuses(DEPLOYS, Some(folder), stopped).await;
+    assert_eq!(shop.state.uploads.list(&TeamId::first()).await.unwrap()[0].deployed, None);
+    shop.refuses(&format!("{DEPLOYS}/{}/promote", shop.preview), None, stopped).await;
+    let before = shop.written().await;
+    for branch in ["main", "cart"] {
+        let skipped = json!([{"project": "shop", "reason": SKIPPED}]);
+        assert_eq!(shop.pushed(branch).await, json!({"deployments": [], "skipped": skipped}));
+    }
+    let (_, set) = shop.ask(Method::PUT, "/v1/projects/shop/env/KEY", Some(json!({"value": "1"}))).await;
+    assert_eq!(set["kept"], json!([KEPT]), "{set}");
+    assert_eq!(shop.written().await, before);
+
+    // What starts the app, or only says what a deploy would do, is the plan's to refuse, and so is a running app's.
+    for body in [json!({}), json!({"dry_run": true}), json!({"branch": "cart", "dry_run": true})] {
+        shop.refuses(DEPLOYS, Some(body), needs_plan).await;
+    }
+    let cart = Some(json!({"branch": "cart"}));
+    shop.refuses("/v1/projects/blog/deployments", cart.clone(), needs_plan).await;
+    shop.takedown().await;
+    let down = "shop was taken down by this control plane's operator: Phishing";
+    shop.refuses(DEPLOYS, cart, (StatusCode::FORBIDDEN, "forbidden", down)).await;
 }
 
 #[tokio::test]
