@@ -11,6 +11,7 @@ pub(crate) const CREATE: Operation = Operation {
     path: "/v1/tokens",
     cli: &["tokens", "create"],
     mcp_tool: "create_token",
+    title: "Create an agent token",
     effect: Effect::OPENS.every_time(),
     summary: "Make a token for an agent that reaches one project's previews, or its production too, for some days; shown once",
     inputs: &[
@@ -43,6 +44,7 @@ pub(crate) const LIST: Operation = Operation {
     path: "/v1/tokens",
     cli: &["tokens", "list"],
     mcp_tool: "list_tokens",
+    title: "List tokens",
     effect: Effect::READS,
     summary: "List the team's tokens: whose each is, what it reaches and when it stops, never the token",
     inputs: &[],
@@ -55,6 +57,7 @@ pub(crate) const REVOKE: Operation = Operation {
     path: "/v1/tokens/{id}",
     cli: &["tokens", "revoke"],
     mcp_tool: "revoke_token",
+    title: "Revoke a token",
     effect: Effect::OVERWRITES,
     summary: "Stop a token on its next request",
     inputs: &[Input {

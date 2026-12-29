@@ -163,6 +163,7 @@ pub(crate) const CREATE: Operation = Operation {
     path: "/v1/projects",
     cli: &["projects", "create"],
     mcp_tool: "create_project",
+    title: "Create a project",
     effect: Effect::ADDS.strangers(),
     summary: "Create a project that deploys a GitHub repository",
     inputs: &[
@@ -187,6 +188,7 @@ pub(crate) const UPDATE: Operation = Operation {
     path: "/v1/projects/{name}",
     cli: &["projects", "update"],
     mcp_tool: "update_project",
+    title: "Change a project's settings",
     effect: Effect::OVERWRITES.strangers(),
     summary: "Change a project's settings: where it lives, its production branch, its memory and its build \
               settings apply from its next deploy, when it freezes at once, whether auto-deploy and branch previews run, whether a \
@@ -224,6 +226,7 @@ pub(crate) const DELETE: Operation = Operation {
     path: "/v1/projects/{name}",
     cli: &["projects", "delete"],
     mcp_tool: "delete_project",
+    title: "Delete a project",
     effect: Effect::OVERWRITES,
     summary: "Delete a project: its deployments, variables, domains and the rest go with it, its apps stop, and its \
               servers get their memory back; a person or the operator only, never an agent token",
@@ -238,6 +241,7 @@ pub(crate) const STOP: Operation = Operation {
     path: "/v1/projects/{name}/stop",
     cli: &["projects", "stop"],
     mcp_tool: "stop_project",
+    title: "Stop a project",
     effect: Effect::OVERWRITES.strangers(),
     summary: "Stop a project: its production, previews, workers, crons and background jobs, until it is started again. \
               Its variables, domains and deployments stay, and a push does not start it; a person or the operator only, \
@@ -253,6 +257,7 @@ pub(crate) const START: Operation = Operation {
     path: "/v1/projects/{name}/start",
     cli: &["projects", "start"],
     mcp_tool: "start_project",
+    title: "Start a stopped project",
     effect: Effect::ADDS.strangers(),
     summary: "Start a stopped project again as it was: nothing is built, and its production and previews run the \
               deployments they had; a person or the operator only, never an agent token",

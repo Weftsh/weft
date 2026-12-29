@@ -10,6 +10,7 @@ pub(crate) const REMOVE: Operation = Operation {
     path: "/v1/projects/{name}/previews/remove",
     cli: &["previews", "remove"],
     mcp_tool: "remove_preview",
+    title: "Remove a preview",
     effect: Effect::OVERWRITES,
     summary: "Remove a branch's preview at once: its address stops answering and its app stops, until the branch is deployed again; what production serves or can be rolled back to stays",
     inputs: &[

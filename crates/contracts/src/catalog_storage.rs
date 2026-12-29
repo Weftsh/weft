@@ -10,6 +10,7 @@ pub(crate) const CONNECT: Operation = Operation {
     path: "/v1/storage",
     cli: &["storage", "connect"],
     mcp_tool: "connect_storage",
+    title: "Connect a storage bucket",
     effect: Effect::OVERWRITES.outside(),
     summary: "Connect the team's own S3-compatible bucket: a write, read and delete test runs first, and a refusal \
               names the permission the key lacks",
@@ -56,6 +57,7 @@ pub(crate) const SHOW: Operation = Operation {
     path: "/v1/storage",
     cli: &["storage", "show"],
     mcp_tool: "show_storage",
+    title: "Show the storage bucket",
     effect: Effect::READS,
     summary: "Show the team's connected bucket, never its secret, and any server it has stopped answering; or say \
               that servers keep everything on disk",
@@ -69,6 +71,7 @@ pub(crate) const DISCONNECT: Operation = Operation {
     path: "/v1/storage",
     cli: &["storage", "disconnect"],
     mcp_tool: "disconnect_storage",
+    title: "Disconnect the storage bucket",
     effect: Effect::OVERWRITES,
     summary: "Forget the team's bucket: servers keep new objects on disk, and what is in the bucket stays there",
     inputs: &[],
@@ -81,6 +84,7 @@ pub(crate) const POLICY: Operation = Operation {
     path: "/v1/storage/policy",
     cli: &["storage", "policy"],
     mcp_tool: "storage_policy",
+    title: "Show the storage key's policy",
     effect: Effect::READS,
     summary: "The least-privilege policy for the key Weft is given: write, read, delete and list under the prefix, \
               and nothing else; as an IAM policy for AWS S3 and MinIO, and in R2's, Spaces' and B2's words",

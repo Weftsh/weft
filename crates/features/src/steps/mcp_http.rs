@@ -24,7 +24,7 @@ pub(crate) struct McpClient {
     /// What it was answered last in MCP's newest revision.
     pub(super) newest: Value,
     /// What `/v1/mcp` or the registration answered last: its status, its `WWW-Authenticate`, its body.
-    answered: Option<(u16, String, Value)>,
+    pub(super) answered: Option<(u16, String, Value)>,
     page: Option<Page>,
     /// The page its person was asked on last.
     pub(super) asked_on: Option<String>,

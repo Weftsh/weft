@@ -58,6 +58,10 @@ duplicating the control plane or breaking OAuth 2.1 discovery?
   member or token does what it likes before it is taken out, and a secret once out stays out (`pull_env`, which also leaves
   `readOnlyHint` off, since a client may run what only reads without asking). `crates/contracts/mcp-tools.md` lists every tool's,
   held by a test, and `web/sdk` carries what each operation does, for the buttons the dashboard leaves to a person (0042).
+  *Changed 29 December 2026:* each tool has a title too, which the Claude Connectors Directory asks for and a client shows a
+  person in place of the name. It is written by hand beside the name (`Operation::title`, `KeylessTool::title`), a field none
+  can leave out, and never made from the name: `pull_env` is "Pull environment variables". `tools/list` says it as `title` and,
+  for older clients, as `annotations.title`; a test holds each to words of its own, 50 characters at most.
 - **Text others wrote** (added 21 December 2026). An agent reads a tool's answer as it reads its user, and a line of a log, a
   commit's message or a report of abuse is written by whoever sent it. An operation whose answer holds such text says so
   (`Effect::strangers`, held to each answer's schema by a test); its answer then has a second part saying that it is data, after
