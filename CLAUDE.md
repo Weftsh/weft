@@ -46,8 +46,7 @@ which is no workspace: install nothing there.
 
 ## Spending few tokens
 
-What a session costs is its context times its calls. Measured over a day here: nine tenths went to agents that each began
-with 120,000 tokens, and half of what was written to the cache was written again after a wait.
+What a session costs is its context times its calls.
 
 - **Look, then read.** `grep -n` first, then the function (`sed -n`), never a whole file over 200 lines. Never read whole:
   `CHANGELOG.md`, `docs/threat-model.md`, `docs/openapi.json`, `docs/working/known-fixes.md`, a lockfile.
@@ -140,6 +139,7 @@ edited. Every operation is one entry in `weft_contracts::OPERATIONS`, which the 
 - `crates/load`: The load suite's own client
 - `crates/os`: What the adapters and bins share of the operating system they run on
 - `crates/ports`: The traits the application needs from the outside world
+- `crates/reach`: HTTP clients that go by SSL_CERT_FILE too
 - `crates/testkit`: Port contract suites every adapter and fake must pass
 - `xtask`: The gate runner
 

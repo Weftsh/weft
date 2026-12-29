@@ -133,12 +133,28 @@
         "testkit"
       ]
     },
+    "reach": {
+      "description": "The one place that makes an HTTP client which also goes by the authorities an operator named in SSL_CERT_FILE (decision 2001), so no adapter or bin has a rule of its own for whom it trusts",
+      "mayUse": [],
+      "external": [
+        "rustls",
+        "thiserror",
+        "ureq"
+      ],
+      "devMayUse": [
+        "testkit"
+      ],
+      "devExternal": [
+        "rcgen"
+      ]
+    },
     "adapter": {
       "description": "One port implemented over one vendor or system; adapters never depend on each other",
       "mayUse": [
         "domain",
         "ports",
         "folders",
+        "reach",
         "support"
       ],
       "external": "*",
@@ -185,6 +201,7 @@
         "contracts",
         "adapter",
         "folders",
+        "reach",
         "fake",
         "support",
         "telemetry"
@@ -270,6 +287,7 @@
     "weft-application": "application",
     "weft-contracts": "contracts",
     "weft-folders": "folders",
+    "weft-reach": "reach",
     "weft-adapter-config-dockerfile": {
       "layer": "adapter",
       "importableBy": [

@@ -1,0 +1,23 @@
+[package]
+name = "weft-reach"
+description = "HTTP clients that go by SSL_CERT_FILE too: an ordinary ureq agent that takes a server's certificate from Mozilla's authorities, and where those refuse it, from the ones in a PEM file an operator named, tried while it connects and so before anything of a call is sent; and what trusts such a file alone"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lib]
+doctest = false
+
+[dependencies]
+rustls.workspace = true
+thiserror.workspace = true
+ureq.workspace = true
+
+[dev-dependencies]
+rcgen.workspace = true
+weft-testkit.workspace = true
+
+[lints]
+workspace = true
