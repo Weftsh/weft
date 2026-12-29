@@ -41,6 +41,7 @@ fn record(standing: Standing) -> ServerRecord {
         plain_processes: false,
         takes_spreads: false,
         takes_memory: false,
+        runs_services: false,
         router_key: None,
         held: Default::default(),
         offline_since: None,

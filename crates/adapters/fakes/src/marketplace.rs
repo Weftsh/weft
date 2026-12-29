@@ -1,7 +1,7 @@
 //! In-memory `MarketplaceStore` (decision 0214).
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use weft_domain::marketplace::{
     BackupRecord, BackupState, MAX_BACKUPS_KEPT, MAX_BACKUPS_OF_DELETED, MAX_FAILURES_KEPT, MAX_SERVICES,
@@ -13,13 +13,15 @@ use weft_ports::{MarketplaceStore, MarketplaceStoreError, NewLink, Relinked};
 
 use crate::activity::without_nuls;
 use crate::figures::LogBeside;
-use crate::{MemoryActivity, MemoryEnv, MemoryProjects, lock};
+use crate::room::{Room, Services};
+use crate::{MemoryActivity, MemoryEnv, MemoryProjects, MemoryServers, lock};
 
-/// Made `beside` the projects, the variables a link writes in and the activity log a failed backup is told in, which Postgres keeps in the same database: there is
-/// no store of services alone, whose links would write where nothing reads.
+/// Made `beside` the projects, the variables a link writes in, the activity log a failed backup is told in and the servers
+/// whose memory the services hold, which Postgres keeps in the same database: there is no store of services alone, whose
+/// links would write where nothing reads.
 #[derive(Debug)]
 pub struct MemoryMarketplace {
-    pub(crate) services: Mutex<BTreeMap<(TeamId, MarketplaceName), MarketplaceService>>,
+    pub(crate) services: Arc<Mutex<Services>>,
     by_id: Mutex<BTreeMap<ServiceId, (TeamId, MarketplaceName)>>,
     /// Every record of every team, oldest first.
     pub(crate) backups: Mutex<Vec<BackupRecord>>,
@@ -29,6 +31,7 @@ pub struct MemoryMarketplace {
     projects: MemoryProjects,
     env: MemoryEnv,
     activity: LogBeside,
+    room: Room,
 }
 
 impl MemoryMarketplace {
@@ -49,9 +52,15 @@ impl MemoryMarketplace {
         taken
     }
 
-    pub fn beside(projects: &MemoryProjects, env: &MemoryEnv, activity: &MemoryActivity) -> Self {
+    pub fn beside(
+        projects: &MemoryProjects,
+        env: &MemoryEnv,
+        activity: &MemoryActivity,
+        servers: &MemoryServers,
+    ) -> Self {
+        let room = Room::of(servers);
         Self {
-            services: Mutex::default(),
+            services: Arc::clone(&room.services),
             by_id: Mutex::default(),
             backups: Mutex::default(),
             backup_configs: Mutex::default(),
@@ -59,6 +68,7 @@ impl MemoryMarketplace {
             projects: projects.clone(),
             env: env.clone(),
             activity: LogBeside(activity.clone()),
+            room,
         }
     }
 
@@ -121,17 +131,20 @@ impl MarketplaceStore for MemoryMarketplace {
     }
 
     async fn create(&self, service: MarketplaceService) -> Result<(), MarketplaceStoreError> {
-        let mut services = lock(&self.services);
         let key = (service.team.clone(), service.name.clone());
-        if services.contains_key(&key) {
-            return Err(MarketplaceStoreError::NameTaken(service.name));
-        }
-        if services.keys().filter(|(team, _)| team == &service.team).count() >= MAX_SERVICES {
-            return Err(MarketplaceStoreError::TooMany);
-        }
-        lock(&self.by_id).insert(service.id.clone(), key.clone());
-        services.insert(key, service);
-        Ok(())
+        let known = |services: &Services| {
+            if services.contains_key(&key) {
+                return Err(MarketplaceStoreError::NameTaken(key.1.clone()));
+            }
+            if services.keys().filter(|(team, _)| *team == key.0).count() >= MAX_SERVICES {
+                return Err(MarketplaceStoreError::TooMany);
+            }
+            Ok(())
+        };
+        self.room.hold(service, known, |services, service| {
+            lock(&self.by_id).insert(service.id.clone(), key.clone());
+            services.insert(key.clone(), service);
+        })
     }
 
     async fn change(
@@ -350,19 +363,28 @@ impl MarketplaceStore for MemoryMarketplace {
 
 #[cfg(test)]
 mod tests {
-    use crate::{MemoryActivity, MemoryEnv, MemoryMarketplace, MemoryProjects};
+    use crate::{MemoryActivity, MemoryEnv, MemoryMarketplace, MemoryProjects, MemoryServers};
 
     fn told() -> (MemoryMarketplace, MemoryActivity) {
         let activity = MemoryActivity::default();
-        (MemoryMarketplace::beside(&MemoryProjects::default(), &MemoryEnv::default(), &activity), activity)
+        let (projects, env) = (MemoryProjects::default(), MemoryEnv::default());
+        (MemoryMarketplace::beside(&projects, &env, &activity, &MemoryServers::default()), activity)
     }
 
     fn stores() -> (MemoryMarketplace, MemoryEnv, MemoryProjects) {
         let (projects, env) = (MemoryProjects::default(), MemoryEnv::default());
-        (MemoryMarketplace::beside(&projects, &env, &MemoryActivity::default()), env, projects)
+        let (activity, servers) = (MemoryActivity::default(), MemoryServers::default());
+        (MemoryMarketplace::beside(&projects, &env, &activity, &servers), env, projects)
+    }
+
+    fn roomed() -> (MemoryMarketplace, MemoryServers) {
+        let (activity, servers) = (MemoryActivity::default(), MemoryServers::default());
+        let (projects, env) = (MemoryProjects::default(), MemoryEnv::default());
+        (MemoryMarketplace::beside(&projects, &env, &activity, &servers), servers)
     }
 
     weft_testkit::marketplace_store_contract!((stores().0, ()));
+    weft_testkit::marketplace_room_contract!((roomed(), ()));
     weft_testkit::marketplace_links_contract!((stores(), ()));
     weft_testkit::marketplace_work_contract!((stores().0, ()));
     weft_testkit::marketplace_schedule_contract!((told(), ()));

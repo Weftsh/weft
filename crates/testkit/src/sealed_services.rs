@@ -29,6 +29,8 @@ async fn keep_service<S: MarketplaceStore>(store: &S, n: u8, sealed: &[u8]) {
         template: TemplateId::parse("neon").unwrap(),
         status: ServiceStatus::Running,
         server: None,
+        image: None,
+        memory_mb: None,
         port: Some(5432),
         work: None,
         sealed_password: sealed.to_vec(),
