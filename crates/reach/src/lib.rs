@@ -163,19 +163,39 @@ fn once_more<'a>(
         }
         timeout.after = Duration::Exact(left);
     }
+    // The way to a proxy is the client's own connector again, which would keep `config`'s authorities as Mozilla's: it
+    // is trusted as in the first try.
+    let (run, tls) = (Arc::clone(&details.run_connector), details.config.tls_config().clone());
+    let request_level = details.request_level;
+    let to_proxy = move |proxy: &ConnectionDetails<'_>| {
+        let config = trusting(&tls, proxy.config);
+        run(&ConnectionDetails { config: &config, request_level, ..again(proxy) })
+    };
     Ok(ConnectionDetails {
-        uri: details.uri,
-        addrs: details.addrs.clone(),
         config,
         // The connector is this file's alone: it may keep what it makes of `config`'s authorities.
         request_level: false,
-        resolver: details.resolver,
         now,
         timeout,
+        run_connector: Arc::new(to_proxy),
+        ..again(details)
+    })
+}
+
+/// The same `details`, which `ureq` makes no clone of.
+fn again<'a>(details: &ConnectionDetails<'a>) -> ConnectionDetails<'a> {
+    ConnectionDetails {
+        uri: details.uri,
+        addrs: details.addrs.clone(),
+        config: details.config,
+        request_level: details.request_level,
+        resolver: details.resolver,
+        now: details.now,
+        timeout: details.timeout,
         current_time: Arc::clone(&details.current_time),
         run_connector: Arc::clone(&details.run_connector),
         register_shutdown: Arc::clone(&details.register_shutdown),
-    })
+    }
 }
 
 /// Whether the server's certificate was refused, and so nothing sent to it.
