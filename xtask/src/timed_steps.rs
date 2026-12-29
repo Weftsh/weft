@@ -72,15 +72,27 @@ fn passes(step: &str) -> bool {
 fn quoted(step: &str) -> Vec<&str> {
     let (mut texts, mut before, mut rest) = (Vec::new(), ' ', step.chars());
     while let Some(c) = rest.next() {
-        // The one in "operator's" is no quote.
-        let opens = c == '"' || (c == '\'' && !before.is_alphanumeric());
+        let end = match c {
+            '"' => rest.as_str().find(c),
+            // The one in "operator's" is no quote, nor the one in `"web"'s`.
+            '\'' if before.is_whitespace() || before == '(' => closing(rest.as_str()),
+            _ => None,
+        };
         before = c;
-        if opens && let Some((text, after)) = rest.as_str().split_once(c) {
+        if let Some((text, after)) = end.and_then(|end| rest.as_str().split_at_checked(end)) {
             texts.push(text);
             rest = after.chars();
+            rest.next();
         }
     }
     texts
+}
+
+/// Where the `'` is that ends the text `from` begins with: one before a letter or a figure is an apostrophe.
+fn closing(from: &str) -> Option<usize> {
+    let apostrophe =
+        |at: usize| from.get(at + 1..).is_some_and(|after| after.starts_with(char::is_alphanumeric));
+    from.match_indices('\'').map(|(at, _)| at).find(|at| !apostrophe(*at))
 }
 
 #[cfg(test)]

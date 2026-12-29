@@ -88,6 +88,14 @@ fn refuses_a_dashboard_step_that_expects_words_over_within_seconds() {
         "'just now' is on the row",
         r#"the servers' row "web" says 'just now'"#,
         r#"the row says 'the "web" app stopped just now'"#,
+        // An apostrophe after a quote, a `>` or a `)`, or before a figure, opens no text and hides none.
+        r#""web"'s row says "the server's app stopped just now""#,
+        r#""web"'s row says 'just now'"#,
+        "<app>'s row says 'just now'",
+        "the app (acme)'s row says 'just now'",
+        r#"the '90s row says "the app's stopped just now""#,
+        "the '90s row says 'just now'",
+        "the row says how long ago ('just now')",
     ] {
         for word in ["Then", "Then it stops\n    And", "Then it stops\n    But", "Then it stops\n    *"] {
             assert_eq!(steps(DASHBOARD, &feature(&format!("    {word} {step}"))), [step], "{word}");
@@ -119,6 +127,8 @@ fn accepts_words_that_last_and_words_no_one_waits_for() {
         "    Then the operator's row has just now stopped, as the server's did",
         "    Then the servers' row has just now stopped, as the apps' did",
         r#"    Then the row "the operator's" has just now stopped, as "the server's" did"#,
+        r#"    Then "web"'s row has just now stopped, as the server's did"#,
+        "    Then the '90s row has just now stopped, as the server's did",
         "    Then the row says '4 minutes ago'",
         "    Given a row\n    And I type 'just now'",
         "    Given a row that says \"just now\"\n    And one that says \"5 seconds ago\"",
