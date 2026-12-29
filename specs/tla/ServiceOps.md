@@ -5,19 +5,22 @@
 Backups and restores of one marketplace service (decision 0214; `crates/domain/src/marketplace/work.rs`, both stores):
 people beginning them at any point, each with a number of its own and an end, the service's server reading what it is
 asked to run, running it and saying how it ended, the word arriving late or never, its agent dying at any point while the
-command goes on, the next agent stopping that (`bins/agent/src/services/work.rs`), and work past its end being over. A service's schedule, which names every minute: two control planes that look for what is
+command goes on, the next agent stopping that (`bins/agent/src/services/work.rs`), work past its end being over, and work
+that the control plane cannot hand out, or not again, which it ends by itself while the server may run it
+(`crates/application/src/marketplace_backups.rs`, `work_to_run`). A service's schedule, which names every minute: two control planes that look for what is
 due and take its turn at once or minutes later, a person asking meanwhile, minutes in which nobody looks, and the schedule
 changed at any point (`MarketplaceService::take_turn`, both stores). The steps a service takes equal the domain's table
 (a conformance test)
 
 ## What was checked
 
-**Yes**, every CI run that touches a spec: every state of `ServiceOpsMC` (167,213 of them: three backups or restores in
-any order, in one minute) and of `ServiceOpsScheduleMC` (48,450: two of them, over two minutes), with every one of them
-ending and what is due having its turn. Eight naive versions must break: beginning one wherever the service stands, a
+**Yes**, every CI run that touches a spec: every state of `ServiceOpsMC` (210,521 of them: three backups or restores in
+any order, in one minute) and of `ServiceOpsScheduleMC` (61,350: two of them, over two minutes), with every one of them
+ending and what is due having its turn. Nine naive versions must break: beginning one wherever the service stands, a
 server's word that does not say which work it is of, work with no end but that word, a server that goes on past the end it
 was told, a look that keeps no mark of the last minute, an agent that keeps in memory alone what it began, one that does not
-stop what the one before it left, and one that says a backup is done as its command ends
+stop what the one before it left, one that says a backup is done as its command ends, and one that begins what it is told
+beside what it is asked for no more
 
 ## What `ServiceOps` claims
 
@@ -49,6 +52,10 @@ in the service's folder first. In `ServiceOpsMC.must-fail-leaves.cfg` it says th
 runs, and in `ServiceOpsMC.must-fail-hasty.cfg` a backup is complete and the bucket never took its dump. The agent's tests of
 all three, and of the end, are in `bins/agent/src/services/work_tests.rs`. A backup whose end was not heard before the agent
 restarted is said to have failed (`Admit`), also where its dump is in the bucket.
+`GiveUp` is the control plane's own step: the bucket's key opens no more, or the backup's record does not say its size and
+SHA-256, so the work ends as failed with why. The server may have been told of it before that and run it by now.
+`ServiceOpsMC.must-fail-beside.cfg` is an agent that then begins the next beside it: it stops the first before
+(`a_command_whose_work_is_no_longer_asked_for_is_stopped_before_the_next_begins`), and its word on that one comes too late.
 `ServiceOpsScheduleMC.must-fail-unmarked.cfg` goes by the clock alone: a backup over within its minute is begun again by the other
 control plane. Not modelled: a schedule that names some minutes and not others, which asks for less; what the server
 reads of its bucket, whose dumps it checks against the digest the record holds, and deleting the service, which ends all
