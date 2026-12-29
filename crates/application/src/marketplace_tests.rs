@@ -22,11 +22,11 @@ mod schedule;
 #[path = "marketplace_wiring_tests.rs"]
 mod wiring;
 
-fn team() -> TeamId {
+pub(super) fn team() -> TeamId {
     TeamId::parse("team_a").unwrap()
 }
 
-struct World {
+pub(super) struct World {
     services: MemoryMarketplace,
     activity: MemoryActivity,
     projects: MemoryProjects,
@@ -39,7 +39,7 @@ struct World {
 }
 
 impl World {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let (projects, env) = (MemoryProjects::default(), MemoryEnv::default());
         let activity = MemoryActivity::default();
         let servers = MemoryServers::beside(&activity);
@@ -59,7 +59,7 @@ impl World {
         }
     }
 
-    fn marketplace(&self) -> TeamMarketplace<'_, MemoryMarketplace, MemoryProjects, MemoryEnv> {
+    pub(super) fn marketplace(&self) -> TeamMarketplace<'_, MemoryMarketplace, MemoryProjects, MemoryEnv> {
         Marketplace {
             services: &self.services,
             projects: &self.projects,
@@ -91,7 +91,7 @@ impl World {
     }
 
     /// Insert a neon-shaped service even while the catalog has neon Coming Soon.
-    fn seed_neon_service(&self, name: &str) -> MarketplaceService {
+    pub(super) fn seed_neon_service(&self, name: &str) -> MarketplaceService {
         let id = ServiceId::parse(&self.ids.next("svc")).unwrap();
         let password = self.ids.next("pw").replace('_', "");
         let sealed_password = self.sealer.seal(&password, &password_context(&id));
