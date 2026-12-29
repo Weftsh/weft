@@ -100,6 +100,21 @@ fn nothing_of_a_run_is_left_and_what_others_run_beside_it_is_not_touched() {
     assert_eq!(there(&others), 0);
 }
 
+/// The runtime contract asks as the agent's user, who may make a folder in `/tmp` and so in the run's own.
+#[test]
+fn a_test_that_is_not_root_for_a_while_may_write_to_its_temp_folder_as_to_tmp() {
+    let Some(as_root) = root_here() else { return };
+    let mut held = Held::under(whole(), &as_root).unwrap();
+    let agent = ["setpriv", "--reuid=65534", "--regid=65534", "--clear-groups", "sh", "-c"];
+    let makes = "mkdir \"$TMPDIR/images\" && echo \"$TMPDIR/images\"";
+    let words: Vec<&str> = held.runner.1.split_whitespace().chain(agent).chain([makes]).collect();
+    let (mut child, made) = said(&AsRoot::Already, &words, 1);
+    assert!(child.wait().unwrap().success());
+    assert!(Path::new(&made[0]).is_dir());
+    held.end().unwrap();
+    assert!(!Path::new(&made[0]).exists());
+}
+
 #[test]
 fn a_test_that_needs_what_this_machine_has_not_is_refused_by_name_with_what_is_missing() {
     let test = |name: &str| (containers::CRATE.to_owned(), name.to_owned());

@@ -12,8 +12,10 @@ trap '' INT TERM HUP PIPE
 cd /
 
 dir=$(mktemp -d /tmp/weft-XXXXXX) || exit 1
-# The containers' user has to get to what is in it.
+# The containers' user has to get to what is in it, and a test that asks as the agent's user to write there, as in /tmp.
+# Only there: root runs what is beside it.
 chmod 755 "$dir"
+mkdir -m 1777 "$dir/tmp" || exit 1
 # It ends with this script, however that ends: its stdin is this one's.
 coproc KEEPER { exec unshare --time --fork sh -c 'echo $$; read _'; }
 if ! read -r keeper <&"${KEEPER[0]}"; then
@@ -44,7 +46,7 @@ own_cgroups() {
 before=$(cgroups)
 : >"$dir/ids" >"$dir/pastas"
 cat >"$dir/in" <<EOF
-exec nsenter --time=/proc/$keeper/ns/time sh -c 'echo \$\$ >>$dir/ids; export TMPDIR=$dir; exec "\$@"' in "\$@"
+exec nsenter --time=/proc/$keeper/ns/time sh -c 'echo \$\$ >>$dir/ids; export TMPDIR=$dir/tmp; exec "\$@"' in "\$@"
 EOF
 echo "$dir/in"
 
