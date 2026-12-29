@@ -4,9 +4,11 @@ addresses its database knows. Run by `cargo xtask check` and by hand. On ports o
 
 import http.client
 import json
+import os
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -21,9 +23,9 @@ class Cloud(unittest.TestCase):
         self.file, self.running = self.tmp / "cloud.json", None
         self.addCleanup(self.stop)
 
-    def start(self, *file):
+    def start(self, *file, **env):
         self.stop()
-        self.running = subprocess.Popen(["node", CLOUD, "0", *file], stdout=subprocess.PIPE, text=True)
+        self.running = subprocess.Popen(["node", CLOUD, "0", *file], stdout=subprocess.PIPE, text=True, env=os.environ | env)
         self.port = int(self.running.stdout.readline().rsplit(":", 1)[1])
 
     def stop(self):
@@ -95,6 +97,27 @@ class Cloud(unittest.TestCase):
         self.assertEqual(self.ask("POST", "/v1/servers", SERVER)[0], 201)
         self.start()
         self.assertEqual(self.ask("GET", "/v1/servers")[1]["servers"], [])
+
+    def test_writes_down_when_it_led_an_address_to_which_server(self):
+        """With an `ip` of the test's own, which fails when it is told to. tools/lib/edge_requests.py reads the file."""
+        routes, ip = self.tmp / "routes", self.tmp / "ip"
+        ip.write_text(f'#!/bin/sh\necho "$@" >> "{self.tmp}/ran"\n[ ! -e "{self.tmp}/fails" ]\n')
+        ip.chmod(0o755)
+        self.start(PATH=f"{self.tmp}:{os.environ['PATH']}", WEFT_E2E_CLOUD_ROUTES=str(routes))
+        made = [self.ask("POST", "/v1/servers", SERVER)[1]["server"] for _ in range(2)]
+        address = self.ask("POST", "/v1/floating_ips", {"home_location": "fsn1"})[1]["floating_ip"]
+        before = time.time_ns() // 1_000_000
+        for server in made:
+            self.assertEqual(self.ask("POST", f"/v1/floating_ips/{address['id']}/actions/assign", {"server": server["id"]})[0], 201)
+        after = time.time_ns() // 1_000_000
+        wrote = [line.split(" ") for line in routes.read_text().splitlines()]
+        self.assertEqual([int(server) for _, server in wrote], [server["id"] for server in made])
+        self.assertTrue(before <= int(wrote[0][0]) <= int(wrote[1][0]) <= after, wrote)
+        to = [server["public_net"]["ipv4"]["ip"] for server in made]
+        self.assertEqual((self.tmp / "ran").read_text(), "".join(f"route replace {address['ip']}/32 via {at}\n" for at in to))
+        (self.tmp / "fails").touch()
+        self.ask("POST", f"/v1/floating_ips/{address['id']}/actions/assign", {"server": made[0]["id"]})
+        self.assertEqual(len(routes.read_text().splitlines()), 2, "a route that was not set is not written")
 
 
 if __name__ == "__main__":
