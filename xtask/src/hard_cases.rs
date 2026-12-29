@@ -17,26 +17,18 @@ const THEIR_OWN: [&str; 2] = ["xtask/src/scan.rs", "xtask/src/scan_rust.rs"];
 const HELPER: &str = "at_the_edges";
 
 /// The checks that are not asked, each with why. It only gets shorter: an entry that is not needed is refused.
-const NOT_ASKED: [(&str, &str); 1] =
-    [("xtask/src/shake.rs", "#852 was changing its tests when this check came: ask it once that is merged")];
+const NOT_ASKED: &[(&str, &str)] = &[];
 
 /// The same for the checks that read scripts, and the layouts.
-const NOT_ASKED_OF_SCRIPTS: [(&str, &str); 2] = [
-    (
-        "xtask/src/web_rules.rs",
-        "it says so when it cannot read a `preload(…)`, and was seen to in every layout; it is at its 400 lines, so its \
-         tests go to a file of their own first",
-    ),
-    (
-        "xtask/src/site_copy_paint.rs",
-        "it reads stylesheets; a `face(…)` it does not see is a weight no sheet may use, so it refuses more, not less",
-    ),
-];
+const NOT_ASKED_OF_SCRIPTS: &[(&str, &str)] = &[(
+    "xtask/src/site_copy_paint.rs",
+    "it reads stylesheets; a `face(…)` it does not see is a weight no sheet may use, so it refuses more, not less",
+)];
 
 pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
     let read = |file: &str| std::fs::read_to_string(root.join(file)).ok();
-    let mut found = problems(files, &NOT_ASKED, read);
-    found.extend(scripts::problems(files, &NOT_ASKED_OF_SCRIPTS, read));
+    let mut found = problems(files, NOT_ASKED, read);
+    found.extend(scripts::problems(files, NOT_ASKED_OF_SCRIPTS, read));
     found
 }
 
