@@ -64,13 +64,32 @@ fn checks_the_site_again_when_a_guide_it_renders_changes_and_lighthouse_skips_ot
             Some(Pages::Only(BTreeSet::from([page]))),
             "weft.sh renders {guide} at {page} alone"
         );
-        assert_eq!(plan.rust, crates(&[]), "{guide} is read by no crate");
+        assert_eq!(plan.rust, crates(&["weft-cli"]), "the CLI's tests alone read {guide}'s commands");
     }
     let plan = plan_for(&files(&["docs/e2e.md", "docs/decisions/0104-docs-on-weft-sh.md"]), &workspace());
     assert_eq!(
         plan.site, None,
         "no page of the site is made from these, and the static checks read their words"
     );
+}
+
+#[test]
+fn runs_the_clis_tests_for_every_file_whose_commands_they_read() {
+    // The last is one nobody has named: a new guide is read from its first day.
+    for read in ["README.md", "web/app-sdk/README.md", "docs/guide.md", "docs/threat-model.md", "docs/new.md"]
+    {
+        let plan = plan_for(&files(&[read]), &workspace());
+        assert!(plan.rust.has("weft-cli"), "{read}: {:?}", plan.rust);
+        assert!(!plan.rust.has("weft-control-plane"), "nothing that depends on it: {:?}", plan.rust);
+    }
+    for unread in [
+        "docs/decisions/0104-docs-on-weft-sh.md",
+        "docs/e2e/47-a-custom-domains-dns-record.md",
+        "docs/working/testing.md",
+        "docs/screen.png",
+    ] {
+        assert_eq!(plan_for(&files(&[unread]), &workspace()).rust, crates(&[]), "{unread}");
+    }
 }
 
 /// PR #78 said in a decision what the site must not, in a change that ran no check of it (decision 0213's first words).
@@ -87,7 +106,13 @@ fn the_static_checks_read_the_words_of_every_doc_and_ci_runs_for_each() {
         assert!(whole().join(doc).exists(), "{doc}");
         assert!(crate::licence_words::read(doc), "{doc} is copy the licence check must read");
         let plan = plan_for(&files(&[doc]), &workspace());
-        assert_eq!((plan.site, plan.rust), (None, crates(&[])), "{doc} needs neither a browser nor a build");
+        // The CLI's tests read a guide's commands, as the test above says.
+        let tested = if is_a_guide(doc) { crates(&["weft-cli"]) } else { crates(&[]) };
+        assert_eq!(
+            (plan.site, plan.rust),
+            (None, tested),
+            "{doc} needs no browser, and no build but a guide's"
+        );
     }
     let ci = std::fs::read_to_string(file(".github/workflows/ci.yml")).expect("read ci.yml");
     assert_eq!(ci.matches("- \"docs/**\"").count(), 1, "a push that touches only docs starts CI");
