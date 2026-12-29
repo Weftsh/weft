@@ -1,0 +1,106 @@
+//! warm.yml held to `specs/tla/WarmDependencies.tla` where no script of its own can be: one run at a time, none taken
+//! from the queue, and in its turn a run builds only what main's manifests are by then (decision 2201). A run's further
+//! steps are `tools/lib/warm-publish_test.sh`'s.
+
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+
+use super::{Job, JobStep, jobs};
+use crate::temp_folder::TempFolder;
+use crate::test_programs::program;
+
+const WARM: &str = include_str!("../../.github/workflows/warm.yml");
+const NAME: &str = include_str!("../../tools/lib/warm-name.sh");
+
+fn job(name: &str) -> Job {
+    jobs(WARM).into_iter().find(|job| job.name == name).expect(name)
+}
+
+#[test]
+fn a_run_asks_builds_and_puts_up_in_one_turn_and_none_that_waits_is_replaced() {
+    let top = |key: &str| {
+        let (_, block) = WARM.split_once(&format!("\n{key}:\n")).unwrap();
+        block.lines().take_while(|line| line.starts_with(' ')).map(str::trim).collect::<Vec<_>>()
+    };
+    assert_eq!(top("on"), ["push:", "branches: [main]"]);
+    // specs/tla/WarmDependenciesOrderMC.must-fail-replaces.cfg is the workflow without `queue: max`.
+    assert_eq!(top("concurrency"), ["group: warm-dependencies", "queue: max", "cancel-in-progress: false"]);
+    let order: Vec<_> = jobs(WARM).into_iter().map(|job| (job.name, job.needs)).collect();
+    let needs = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect::<Vec<_>>();
+    assert_eq!(
+        order,
+        [
+            ("ask".to_owned(), needs(&[])),
+            ("build".to_owned(), needs(&["ask"])),
+            ("publish".to_owned(), needs(&["ask", "build"])),
+        ]
+    );
+}
+
+/// A checkout with one manifest that says `state`, and its own script that names it.
+fn checkout(tree: &Path, state: &str, script: &str) {
+    for folder in [".cargo", "tools/lib"] {
+        std::fs::create_dir_all(tree.join(folder)).unwrap();
+    }
+    for file in ["rust-toolchain.toml", ".cargo/config.toml", "Cargo.lock"] {
+        std::fs::write(tree.join(file), "").unwrap();
+    }
+    std::fs::write(tree.join("Cargo.toml"), state).unwrap();
+    let publish = "#!/bin/sh\n[ \"$1\" = there ] && [ -n \"$THERE\" ] && echo \"$THERE\"\n";
+    for (file, text) in [("tools/lib/warm-name.sh", script), ("tools/lib/warm-publish.sh", publish)] {
+        std::fs::write(tree.join(file), text).unwrap();
+        std::fs::set_permissions(tree.join(file), std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    for args in [&["init", "-q"][..], &["add", "."]] {
+        assert!(program("git").args(args).current_dir(tree).status().unwrap().success());
+    }
+}
+
+/// What `ask` says of building, for a run whose push had the manifest `own` when `main` has `now`, named by `script`.
+fn builds(own: &str, now: &str, script: &str, there: &str) -> Option<String> {
+    let dir = TempFolder::new("warm-ask");
+    checkout(&dir, own, NAME);
+    checkout(&dir.join("main-now"), now, script);
+    let step = job("ask").steps.into_iter().find_map(|step| step.run).unwrap();
+    let out = program("bash")
+        .args(["-eo", "pipefail", "-c", &step])
+        .current_dir(&*dir)
+        .env("THERE", there)
+        .env("GITHUB_OUTPUT", dir.join("outputs"))
+        .output()
+        .unwrap();
+    let said = std::fs::read_to_string(dir.join("outputs")).unwrap_or_default();
+    assert_eq!(out.status.success(), !said.is_empty(), "{out:?}");
+    said.lines().find_map(|line| line.strip_prefix("build=")).map(str::to_owned)
+}
+
+#[test]
+fn a_run_builds_only_for_the_manifests_main_has_in_its_turn() {
+    assert_eq!(builds("one", "one", NAME, "false").as_deref(), Some("true"));
+    assert_eq!(builds("one", "one", NAME, "true").as_deref(), Some("false"), "its file is there");
+    // specs/tla/WarmDependenciesOrderMC.must-fail-any-state.cfg: it would push out the newest one's.
+    assert_eq!(builds("one", "two", NAME, "false").as_deref(), Some("false"), "main moved on");
+    let renamed = NAME.replace("echo \"deps-", "echo \"dependencies-");
+    assert_ne!(renamed, NAME);
+    assert_eq!(
+        builds("one", "one", &renamed, "false").as_deref(),
+        Some("false"),
+        "main names it otherwise now"
+    );
+    assert_eq!(builds("one", "one", NAME, ""), None, "GitHub refused");
+}
+
+/// It looks at `main` before it asks for the file, and what it builds and attests is its own push's commit.
+#[test]
+fn only_the_question_reads_main_as_it_is_now() {
+    let ask = job("ask");
+    let of = |step: &JobStep, key: &str| step.with.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone());
+    let read: Vec<_> = ask.steps.iter().map(|step| (of(step, "ref"), of(step, "path"))).collect();
+    assert_eq!(read, [(None, None), (Some("main".into()), Some("main-now".into())), (None, None)]);
+    assert!(ask.body.contains("\n      build: ${{ steps.ask.outputs.build }}\n"), "{}", ask.body);
+    let build = job("build");
+    assert_eq!(build.if_condition.as_deref(), Some("needs.ask.outputs.build == 'true'"));
+    for step in build.steps.iter().chain(&job("publish").steps) {
+        assert_eq!(of(step, "ref"), None);
+    }
+}
