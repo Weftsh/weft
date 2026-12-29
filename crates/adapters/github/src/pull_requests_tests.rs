@@ -9,6 +9,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, patch};
 use axum::{Json, Router};
 use serde_json::{Value, json};
+use weft_testkit::closing::Closing;
 use weft_testkit::pull_requests::PullRequestHost;
 
 use super::*;
@@ -253,4 +254,24 @@ fn never_follows_a_redirect_off_githubs_api() {
         assert!(GitHubPullRequests::without_token(&vendor.url).open_for(&shop, "feature").await.is_err());
         vendor.assert_nothing_followed();
     });
+}
+
+#[test]
+fn asks_on_no_connection_github_may_be_closing() {
+    let github = Closing::after(1, "[]");
+    let (pulls, shop) =
+        (GitHubPullRequests::at("the-token", &github.url), RepoRef::parse("acme/shop").unwrap());
+    pulls.open_for_blocking(&shop, "one").expect("the first branch's");
+    pulls.open_for_blocking(&shop, "two").expect("the second's");
+    assert_eq!(github.arrived().len(), 2, "each call arrived once: {:?}", github.arrived());
+}
+
+/// A comment that was lost may have been made: sent again by itself, it would stand there twice.
+#[test]
+fn a_comment_lost_on_the_way_is_not_sent_again() {
+    let github = Closing::after(0, "[]");
+    let path = "/repos/acme/shop/issues/1/comments";
+    let lost = GitHubPullRequests::at("the-token", &github.url).send("POST", path, "a comment");
+    assert!(matches!(lost, Err(PullRequestError::Unavailable(_))), "{lost:?}");
+    assert_eq!(github.arrived(), [format!("POST {path}")]);
 }

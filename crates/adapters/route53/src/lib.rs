@@ -331,6 +331,9 @@ fn lowercase(name: &str) -> String {
 }
 
 #[cfg(test)]
+#[path = "closing_tests.rs"]
+mod closing_tests;
+#[cfg(test)]
 #[path = "stand_in.rs"]
 mod stand_in;
 #[cfg(test)]
