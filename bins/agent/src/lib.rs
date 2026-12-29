@@ -69,6 +69,7 @@ mod screenshot;
 mod sealed;
 mod sending;
 mod server_key;
+mod services;
 mod shelf;
 mod smoke;
 mod socket;
