@@ -33,10 +33,15 @@ refuse() { echo "systemctl stand-in: $1 does not start: $2" >&2; return 1; }
 
 # Refuses what systemd puts together from several lines, and this takes from one.
 once() {
-  local unit="$1" key
+  local unit="$1" key remedy
   for key in ExecStart ExecStartPre EnvironmentFile Requires AmbientCapabilities RuntimeDirectory; do
+    case "$key" in
+      # Taken apart at the spaces. Of the others this would run, read or make something else than the unit says.
+      Requires | AmbientCapabilities) remedy="put them on one line" ;;
+      *) remedy="teach tools/e2e/systemctl to add them up" ;;
+    esac
     [ "$(every "$unit" "$key" | wc -l)" -le 1 ] \
-      || refuse "$unit" "it has more than one $key=, and this takes one: put them on one line, or teach tools/e2e/systemctl to add them up" || return 1
+      || refuse "$unit" "it has more than one $key=, and this takes one: $remedy" || return 1
   done
   ! grep -q '^[^#;].*\\$' "$UNITS/$unit.service" \
     || refuse "$unit" "a line of it ends in \\ to go on in the next, which this does not read: write it on one line"

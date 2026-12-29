@@ -65,12 +65,14 @@ class Systemctl(unittest.TestCase):
         self.assertEqual(stays, ends)
         return stays
 
-    def refused(self, *lines, says):
+    def refused(self, *lines, says, never=()):
         self.unit("\n".join(["[Service]", *lines, ""]))
         ran = self.systemctl("start", "made-up")
         self.assertNotEqual(ran.returncode, 0, lines)
         for words in ("made-up", *says):
             self.assertIn(words, ran.stderr)
+        for words in never:
+            self.assertNotIn(words, ran.stderr)
         self.assertFalse((self.tmp / "program.given").exists())
 
     def test_the_runtime_services_own_unit_gets_each_of_its_settings(self):
@@ -111,17 +113,19 @@ class Systemctl(unittest.TestCase):
     def test_what_systemd_adds_up_and_this_does_not_stops_the_start(self):
         program = f"ExecStart={self.program}"
         self.file.write_text("ONE=1\n")
-        for key, value in {
-            "ExecStart": self.program,
-            "ExecStartPre": "/bin/true",
-            "EnvironmentFile": self.file,
-            "Requires": "other.service",
-            "AmbientCapabilities": "CAP_KILL",
-            "RuntimeDirectory": "made-up",
-        }.items():
+        one_line, teach = "one line", "teach tools/e2e/systemctl to add them up"
+        # Only what this takes apart at its spaces may be told to go on one line: the others would start wrong there.
+        for key, value, remedy, wrong in (
+            ("ExecStart", self.program, teach, one_line),
+            ("ExecStartPre", "/bin/true", teach, one_line),
+            ("EnvironmentFile", self.file, teach, one_line),
+            ("RuntimeDirectory", "made-up", teach, one_line),
+            ("Requires", "other.service", one_line, teach),
+            ("AmbientCapabilities", "CAP_KILL", one_line, teach),
+        ):
             with self.subTest(key):
                 twice = [f"{key}={value}"] * 2
-                self.refused(*([] if key == "ExecStart" else [program]), *twice, says=[f"{key}=", "one line"])
+                self.refused(*([] if key == "ExecStart" else [program]), *twice, says=[f"{key}=", remedy], never=[wrong])
 
     def test_what_it_cannot_read_stops_the_start(self):
         program = f"ExecStart={self.program}"
