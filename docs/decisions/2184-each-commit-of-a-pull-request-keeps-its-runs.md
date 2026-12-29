@@ -49,4 +49,5 @@ it takes nothing from the run that started it but its number.
   ended by then.
 - **`pull_request_target`**: decision 0215 refuses it.
 
-`main` keeps its queue (0264): its groups are the same words as before.
+`main` keeps its queue (0264): its groups are the same words as before. That an older push's run can take the waiting place there
+is #2195.
