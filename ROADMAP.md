@@ -17,7 +17,7 @@ Each phase ends at a gate: the thing that must be true before the next one start
 
 ## Left to do
 
-Each line's issue says what it takes, and when it is done.
+A line with a number links the issue that says what it takes, and when it is done.
 
 - **Build servers and GitHub Actions runners that exist only while there is work**, made in the team's own cloud
   account for a job and taken away after it ([#131](https://github.com/Weftsh/weft/issues/131)).

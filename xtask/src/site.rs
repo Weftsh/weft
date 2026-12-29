@@ -21,7 +21,8 @@ const CHROME: &str = "/usr/bin/google-chrome";
 /// static checks read (`licence_words.rs`), which Lighthouse never judges. More-specific `docs/` paths must come before
 /// `docs/`. The commands the tools give (`site_tools.txt`) and what the domain answers for a cron schedule
 /// (`cron_answers.json`) are read by the site's own tests and built into no page, and what answers the tools' pages is asked by pages Lighthouse does not measure.
-const ONE_PAGE: [(&str, Option<&str>); 13] = [
+const ONE_PAGE: [(&str, Option<&str>); 14] = [
+    ("docs/quick-start.md", Some("/docs/quick-start")),
     ("docs/guide.md", Some("/docs/guide")),
     ("docs/self-hosting.md", Some("/docs/self-hosting")),
     ("docs/", None),
@@ -144,6 +145,7 @@ mod tests {
     #[test]
     fn judges_only_the_page_a_guide_renders() {
         assert_eq!(of(&["docs/guide.md"]), Pages::Only(BTreeSet::from(["/docs/guide"])));
+        assert_eq!(of(&["docs/quick-start.md"]), Pages::Only(BTreeSet::from(["/docs/quick-start"])));
         assert_eq!(of(&["README.md"]), Pages::Only(BTreeSet::from(["/docs"])));
         assert_eq!(
             of(&["docs/self-hosting.md", "docs/guide.md"]),

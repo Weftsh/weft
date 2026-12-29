@@ -7,10 +7,11 @@ canvas (Marketing site page), and lives in `src/content.ts`. Keyless tool APIs u
 served by **weft-control-plane** (Rust/Axum) and proxied by Caddy on weft.sh (see `.github/deploy/Caddyfile`);
 local `tests/serve.mjs` proxies the same paths to a control plane Playwright starts.
 
-The docs live at `/docs` (decision 0104): a quick start and a list of the guides, and each guide in the
-repository's `docs/` (`guide.md`, `self-hosting.md`) rendered as it is written there, beside the list of its
-sections. Their relative links are sent where they lead on the site or on GitHub (`src/docs-links.mjs`), and each
-is served as Markdown too (`/docs/guide.md`), with the agent skill and the reference, all listed in `/llms.txt`.
+The docs live at `/docs` (decision 0104): the two ways to start and a list of the guides, and each guide in the
+repository's `docs/` (`quick-start.md`, `guide.md`, `self-hosting.md`) rendered as it is written there, beside the
+list of its sections. Their relative links are sent where they lead on the site or on GitHub
+(`src/docs-links.mjs`), and each is served as Markdown too (`/docs/guide.md`), with the agent skill and the reference,
+all listed in `/llms.txt`.
 Edit a guide in `docs/`, never here; the site's gate runs when one changes.
 
 The look is its own (decision 0037): warm paper and ink, one clay accent, Newsreader for what is said and

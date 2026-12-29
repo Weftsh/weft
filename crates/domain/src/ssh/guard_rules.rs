@@ -18,6 +18,11 @@ const IPV6: &str = "blocked6";
 /// The most entries each set holds. nft refuses one more, and those that are there stay.
 const MOST_BLOCKED: u32 = 16_384;
 
+/// The packet that opens a connection, and no later one. To the kernel a connection it has not followed so far is new as
+/// well, whichever packet it sees first: by `ct state new` alone, somebody signed in since before the table was loaded,
+/// and silent until their address was blocked, would be cut off.
+const OPENS: &str = "tcp flags & (fin | syn | rst | ack) == syn ct state new";
+
 /// The table, its two sets and the rules that drop new connections to `ports` from an address in a set. `None` without
 /// a port: there is nothing to guard. Loaded again it empties its chain and fills it, and never touches the sets, so
 /// whoever is blocked stays blocked. An entry added without a time of its own ends after the set's.
@@ -48,8 +53,8 @@ pub fn guard_rules(ports: &BTreeSet<u16>) -> Option<String> {
          flush chain inet {SSH_GUARD_TABLE} input\n\
          table inet {SSH_GUARD_TABLE} {{\n\
          \tchain input {{\n\
-         \t\ttcp dport {{ {ports} }} ct state new ip saddr @{IPV4} drop\n\
-         \t\ttcp dport {{ {ports} }} ct state new ip6 saddr @{IPV6} drop\n\
+         \t\ttcp dport {{ {ports} }} {OPENS} ip saddr @{IPV4} drop\n\
+         \t\ttcp dport {{ {ports} }} {OPENS} ip6 saddr @{IPV6} drop\n\
          \t}}\n\
          }}\n"
     ))
@@ -103,8 +108,8 @@ mod tests {
         assert_eq!(
             lines(&rules, "drop"),
             [
-                "tcp dport { 22, 2222 } ct state new ip saddr @blocked4 drop",
-                "tcp dport { 22, 2222 } ct state new ip6 saddr @blocked6 drop",
+                "tcp dport { 22, 2222 } tcp flags & (fin | syn | rst | ack) == syn ct state new ip saddr @blocked4 drop",
+                "tcp dport { 22, 2222 } tcp flags & (fin | syn | rst | ack) == syn ct state new ip6 saddr @blocked6 drop",
             ]
         );
         assert_eq!(
@@ -128,7 +133,8 @@ mod tests {
         assert_eq!(lines(&rules, "set "), ["set blocked4 {", "set blocked6 {"]);
         assert_eq!(lines(&rules, "_addr"), ["type ipv4_addr", "type ipv6_addr"]);
         assert_eq!(lines(&rules, "size"), ["size 16384"; 2]);
-        assert_eq!(lines(&rules, "flags"), ["flags timeout", "flags interval, timeout"], "/64s are ranges");
+        let (sets, _) = rules.split_once("chain").unwrap();
+        assert_eq!(lines(sets, "flags"), ["flags timeout", "flags interval, timeout"], "/64s are ranges");
         assert_eq!(lines(&rules, "timeout 10m").len(), 2);
     }
 

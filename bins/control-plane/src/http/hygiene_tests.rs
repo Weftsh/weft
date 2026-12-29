@@ -237,6 +237,7 @@ async fn another_teams_hygiene_stays_off_this_teams_servers_list() {
                 ssh_password_auth: Some(true),
                 firewall_active: Some(false),
                 tls_cert_expires_in_days: Some(1),
+                disk: None,
                 agent_version: None,
                 runtime_version: None,
                 target_version: None,
@@ -275,4 +276,55 @@ async fn a_removed_server_shows_nothing_it_said() {
     assert_eq!(after["server"]["status"], "removed");
     assert!(after["server"].get("hygiene").is_none(), "{after}");
     assert!(after.get("tls").and_then(|tls| tls.as_array()).is_none_or(Vec::is_empty), "{after}");
+}
+
+/// A server on which every other check is well says `disk` of its disk; what `servers.list` and `servers.diagnose` then
+/// show of its hygiene, which is the same.
+async fn shown_with_disk(disk: serde_json::Value) -> serde_json::Value {
+    let app = crate::router(state());
+    agent(&app, "/v1/agent/claim", json!({"server": "srv_1", "version": "0.1.0"})).await;
+    let mut said = json!({"reboot_required": false, "unattended_upgrades": "active", "security_updates_pending": 0,
+                          "ssh_password_auth": false, "firewall_active": true});
+    if !disk.is_null() {
+        said["disk"] = disk;
+    }
+    let (status, body) = agent(&app, "/v1/agent/hygiene", json!({"server": "srv_1", "hygiene": said})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (_, list) = call(&app, Method::GET, "/v1/servers", None, Some(TOKEN)).await;
+    let (_, diagnosis) = call(&app, Method::GET, "/v1/servers/srv_1/diagnose", None, Some(TOKEN)).await;
+    assert_eq!(list[0]["hygiene"], diagnosis["server"]["hygiene"]);
+    list[0]["hygiene"].clone()
+}
+
+#[tokio::test]
+async fn shows_how_full_a_servers_disk_is_as_it_reported_it() {
+    let disk = json!({"space_used_percent": 84, "files_used_percent": 7, "keeps_free_percent": 10});
+    let shown = shown_with_disk(disk.clone()).await;
+    assert_eq!(shown["disk"], disk);
+    assert_eq!(shown["standing"], "attention");
+    assert_eq!(shown["summary"], "0 security updates, disk 84% full");
+
+    let btrfs = json!({"space_used_percent": 43, "keeps_free_percent": 10});
+    let shown = shown_with_disk(btrfs.clone()).await;
+    assert_eq!(
+        (&shown["disk"], &shown["standing"]),
+        (&btrfs, &json!("ok")),
+        "no inodes counted, and room left"
+    );
+}
+
+#[tokio::test]
+async fn takes_a_report_that_says_nothing_of_the_disk_and_shows_none() {
+    let shown = shown_with_disk(serde_json::Value::Null).await;
+    assert_eq!((&shown["standing"], &shown["summary"]), (&json!("ok"), &json!("0 security updates")));
+    assert!(shown.get("disk").is_none() && shown.get("unknown").is_none(), "{shown}");
+}
+
+#[tokio::test]
+async fn never_shows_a_percent_above_a_hundred() {
+    let disk = json!({"space_used_percent": 4_000, "files_used_percent": 101, "keeps_free_percent": 10});
+    let shown = shown_with_disk(disk).await;
+    assert_eq!(shown["summary"], "0 security updates, disk 100% full, 100% of the disk's inodes used");
+    let cut = json!({"space_used_percent": 100, "files_used_percent": 100, "keeps_free_percent": 10});
+    assert_eq!(shown["disk"], cut);
 }

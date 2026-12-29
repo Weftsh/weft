@@ -190,7 +190,10 @@ not before the push (decision 0250).
   the same way, the guides weft.sh renders at /docs, decision 0104, and `docs/openapi.json`, which a test holds to the
   contract). Those words are read in every run; only what weft.sh renders or serves builds the site. The static checks
   also follow every link in every tracked `.md` file to another file, a folder or a section (`xtask/src/doc_links.rs`):
-  one that leads nowhere is refused, and so is one written `[words][name]`.
+  one that leads nowhere is refused, and so is one written `[words][name]`. And they look up each setting (`WEFT_...`)
+  that `README.md`, `web/app-sdk/README.md`, `skills/weft/SKILL.md` or a guide directly in `docs/` names
+  (`xtask/src/guide_settings.rs`): its whole name has to stand in the code of `bins/`, `crates/`, `install/`, `tools/`,
+  `web/app-sdk/src/` or `.github/`, where a test or a comment does not count. `WEFT_ROUTE53_*` asks for one that begins so.
 - Caches: the pinned toolchain (`rust-toolchain.toml`), Rust dependencies and the TLC jar come from caches;
   dependencies are saved only from `main`. Tools come as prebuilt binaries (`taiki-e/install-action`), never
   `cargo install` in CI, and from their project's release only when a cache named by their version has none: one refused

@@ -73,6 +73,17 @@ security product (EDR, intrusion detection, or 0-day protection)?
 - **What a server said goes with it** (changed 21 December 2026). Removing a server deletes its report and its word on
   its apps in the same transaction, migration 0091 deletes what earlier removals left, and a server shown as removed
   shows neither. A report is taken only for a server of the caller's team, the operator's agent token included.
+- **How full the disk is, while there is time to act** (changed 29 December 2026). The report has `disk`: the percent of
+  the space and of the inodes used on the filesystem the agent's data folder is on, and the percent of space the agent
+  keeps free there (`WEFT_DISK_FLOOR`, decision 0185). It is the one check not read from a file: `statvfs`, as the floor
+  itself is read, and still no program. Used is what is not free to a user that is not root, rounded up, so that it and
+  what a refused build says is free make 100.
+  - A server needs attention from twice its floor, but at most ten points above it: by default from 80% of the space or
+    90% of the inodes, both said when both are short. Twice alone would call a disk with a floor of 50 always full.
+  - It is no part of what `ok` rests on. A report without `disk` (an older agent, a disk nobody could read, a filesystem
+    that counts no inodes) stands as it did before, and never reads `unknown` for it.
+  - A percent above 100 is cut to 100 as it is read, on the wire and out of the store, as a server's words are cut.
+  - The report goes out every 30 minutes, so a disk filled faster than that meets the floor first.
 
 ## Why
 

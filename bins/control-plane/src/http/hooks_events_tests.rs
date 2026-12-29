@@ -240,6 +240,21 @@ async fn a_server_that_comes_to_need_attention_is_told_to_its_own_team_once_a_tu
     assert!(to_them.is_empty(), "{to_them:?}");
 }
 
+#[tokio::test]
+async fn a_disk_near_its_floor_is_told_as_any_other_check_is() {
+    let (app, _, clock) = shop_told_of(&["server.hygiene_alert"]).await;
+    for (percent, events) in [(79, vec![]), (80, vec!["server.hygiene_alert"])] {
+        clock.advance(Duration::from_secs(1_800));
+        let said = json!({"security_updates_pending": 0, "reboot_required": false, "unattended_upgrades": "active",
+                          "ssh_password_auth": false, "firewall_active": true,
+                          "disk": {"space_used_percent": percent, "keeps_free_percent": 10}});
+        let (status, body) =
+            agent(&app, "/v1/agent/hygiene", json!({"server": "srv_1", "hygiene": said})).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(told(&app).await, events, "{percent}% full");
+    }
+}
+
 /// A control plane that stopped between keeping a report and queueing its event: the next report finds the turn begun.
 #[tokio::test]
 async fn an_alert_lost_on_the_way_is_made_up_for_by_the_next_report() {
@@ -254,6 +269,7 @@ async fn an_alert_lost_on_the_way_is_made_up_for_by_the_next_report() {
         ssh_password_auth: Some(false),
         firewall_active: Some(true),
         tls_cert_expires_in_days: None,
+        disk: None,
         agent_version: None,
         runtime_version: None,
         target_version: None,

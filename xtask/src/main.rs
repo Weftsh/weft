@@ -35,6 +35,7 @@ mod factory_scripts;
 mod font_letters;
 mod fuzz;
 mod gates;
+mod guide_settings;
 mod hard_cases;
 mod hygiene_root;
 mod images;

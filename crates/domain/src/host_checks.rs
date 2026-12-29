@@ -1,5 +1,6 @@
 //! What a server is looked over for (`hygiene`): its names, which the crate exports with the rest of its own (`lib.rs`).
 
+pub use crate::disk_floor::{DiskUse, Percent};
 pub use crate::hygiene::{
     CveSummary, FRESH_MS as HYGIENE_FRESH_MS, HygieneBody, HygieneCheck, HygieneStanding, ServerHygiene,
     TLS_ATTENTION_DAYS, UnattendedStanding,

@@ -2,9 +2,10 @@
 // and one that says too little; what the CLI, an agent and the dashboard say of each, and that none of it stops a deploy.
 // Covers: crates/*/src/hygiene crates/domain/src/hygiene_apt bins/agent/src/hygiene bins/control-plane/src/http/hygiene
 // Covers: crates/adapters/postgres/src/hygiene web/dashboard/src/server-hygiene
+// Covers: crates/domain/src/disk_floor bins/agent/src/disk_floor bins/cli/src/diagnose
 import fs from "node:fs";
 import path from "node:path";
-import { address, area, check, deploy, done, E, equal, includes, quietly, repo, step, until, write } from "../lib.mjs";
+import { address, area, check, deploy, done, E, equal, includes, quietly, repo, run, step, until, write } from "../lib.mjs";
 import { close, person, settled, shot, sideways, signIn, words } from "../browser.mjs";
 import { agentWith } from "../over-mcp.mjs";
 import { newcomer, server } from "../team.mjs";
@@ -49,6 +50,17 @@ const BEHIND = {
   "run/reboot-required": "*** System restart required ***\n",
 };
 let [kept, behind, shut, hook] = [];
+/** What the webhook was told so far. */
+const deliveries = async () => (await quietly(() => nora.weft(["--json", "webhooks", "deliveries", hook], { code: 0 }))).json();
+/** A disk of its own for the server kept well, to fill without filling this machine's: what is only set aside there takes no room here. */
+const DISK = `${E}/data-p`;
+async function ownDisk() {
+  fs.mkdirSync(DISK, { recursive: true });
+  for (const [program, ...args] of [["truncate", "-s", "4G", `${E}/walk/disk-p`], ["mkfs.ext4", "-q", "-F", "-m", "0", `${E}/walk/disk-p`], ["mount", "-o", "loop", `${E}/walk/disk-p`, DISK]]) {
+    const made = await quietly(() => run(program, args));
+    equal(made.code, 0, `${program} (${made.out})`);
+  }
+}
 
 await step("a server behind on its updates, with passwords on, no firewall and a restart waiting is said to need attention, and why", async () => {
   hook = /whook_\w+/.exec((await nora.weft(["webhooks", "create", "--url", "https://hooks.walk.example/hygiene", "--event", "server.hygiene_alert"], { code: 0 })).out)[0];
@@ -68,7 +80,8 @@ await step("none of it stops a deploy to that server", async () => {
   equal((await behind.visit(at)).status, 200, "the app on it");
 });
 await step("one kept well is said to be ok, and one whose files say too little to be unknown, each check not answered named", async () => {
-  kept = await server(nora, { name: "p", address: "127.0.0.16", host: host("p") });
+  await ownDisk();
+  kept = await server(nora, { name: "p", address: "127.0.0.16", host: host("p"), env: { WEFT_DISK_FLOOR: "10" } });
   // cloud-init's drop-in, which only root can read, comes first; and apt has not read its lists for a week.
   const dir = host("q", { "etc/ssh/sshd_config.d/00-walk.conf": { to: "00-walk.conf" } });
   const week = Date.now() / 1000 - 7 * 86_400;
@@ -122,9 +135,31 @@ await step("updated and restarted, the server that was behind is said to be ok",
   told("the one that was behind", said);
 }, { timeout: 120_000 });
 await step("someone who asked to be told by webhook when a server needs attention is told", async () => {
-  const list = (await nora.weft(["--json", "webhooks", "deliveries", hook], { code: 0 })).json();
+  // Whether it was tried yet is by when the half minute between two rounds of deliveries ended: the recording has its event alone.
+  const list = (await nora.weft(["--json", "webhooks", "deliveries", hook], { code: 0, short: (out) => JSON.parse(out).map((d) => d.event).join("\n") })).json();
   equal(list.map((d) => d.event), ["server.hygiene_alert"], "deliveries of server.hygiene_alert since a server was found to need attention");
 });
+await step("a server whose disk fills is said to need attention before its agent acts at the floor, and weft servers diagnose says how full it is", async () => {
+  const room = (await hygiene(kept)).disk;
+  check(room.space_used_percent < 80 && room.keeps_free_percent === 10, `its disk before: ${JSON.stringify(room)}`);
+  await kept.stop(["running"]);
+  // Sixteen parts of a hundred left free: under twice the floor of ten, and above it.
+  const { blocks, bavail, bsize } = fs.statfsSync(DISK);
+  const filled = await quietly(() => run("fallocate", ["-l", String((bavail - Math.floor(blocks * 0.16)) * bsize), `${DISK}/filled`]));
+  equal(filled.code, 0, `fallocate (${filled.out})`);
+  await kept.starts();
+  const said = await until("it to need attention", async () => { const now = await hygiene(kept); return now.standing === "attention" && now; }, { timeout: 90_000, every: 1500 });
+  told("the one whose disk fills", said);
+  const { space_used_percent: used } = said.disk;
+  check(used >= 80 && used <= 90, `the space used: ${used}%`);
+  equal(said.summary, `0 security updates, disk ${used}% full`, "its summary");
+  includes((await nora.weft("servers list", { code: 0 })).out, `disk ${used}% full`, "weft servers list");
+  includes((await nora.weft(["servers", "diagnose", kept.id], { code: 0, short: (out) => out.split("\n").filter((l) => /disk is|Hygiene/.test(l)).join("\n") })).out, `Its disk is ${used}% full.`, "weft servers diagnose");
+  // The server that was behind had its own before: one for each server that begins to need attention.
+  const sent = await until("a second delivery", async () => { const list = await deliveries(); return list.length > 1 && list; }, { timeout: 30_000 });
+  equal(sent.map((d) => [behind, kept].find((one) => d.msg_id.includes(one.id))?.id).sort(), [behind.id, kept.id].sort(), "the servers the webhook was told of");
+}, { timeout: 150_000 });
 await close();
 for (const one of [behind, kept, shut]) await one?.die();
+await quietly(() => run("umount", ["--lazy", DISK]));
 done();

@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{OneLine, SaidReason, SaidVersion, ServerId, Timestamp};
+use crate::{DiskUse, OneLine, SaidReason, SaidVersion, ServerId, Timestamp};
 
 /// How long a hygiene report stays fresh on `servers.list` (twice the agent's usual full send).
 pub const FRESH_MS: u64 = 2 * 60 * 60_000;
@@ -97,6 +97,8 @@ pub struct ServerHygiene {
     pub firewall_active: Option<bool>,
     /// Fewest days left on the certificate of any name the server serves; absent when none was read.
     pub tls_cert_expires_in_days: Option<i64>,
+    /// How full the disk its data folder is on is; absent from an older agent, or where it could not be read.
+    pub disk: Option<DiskUse>,
     pub agent_version: Option<SaidVersion>,
     pub runtime_version: Option<SaidVersion>,
     /// The release the control plane moves agents to; filled when the list is built.
@@ -121,6 +123,8 @@ pub struct HygieneBody {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_cert_expires_in_days: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disk: Option<DiskUse>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_version: Option<SaidVersion>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runtime_version: Option<SaidVersion>,
@@ -144,6 +148,7 @@ impl From<&ServerHygiene> for HygieneBody {
             ssh_password_auth: h.ssh_password_auth,
             firewall_active: h.firewall_active,
             tls_cert_expires_in_days: h.tls_cert_expires_in_days,
+            disk: h.disk,
             agent_version: h.agent_version.clone(),
             runtime_version: h.runtime_version.clone(),
             target_version: h.target_version.clone(),
@@ -168,6 +173,7 @@ impl HygieneBody {
             ssh_password_auth: self.ssh_password_auth,
             firewall_active: self.firewall_active,
             tls_cert_expires_in_days: self.tls_cert_expires_in_days,
+            disk: self.disk,
             agent_version: self.agent_version,
             runtime_version: self.runtime_version,
             target_version: self.target_version,
@@ -276,6 +282,7 @@ impl ServerHygiene {
             ssh_password_auth,
             firewall_active,
             tls_cert_expires_in_days,
+            disk,
             // The three are read against each other as `version_drift`.
             agent_version: _,
             runtime_version: _,
@@ -290,6 +297,8 @@ impl ServerHygiene {
             Some(0) => {}
             Some(n) => attention.push(counted(*n, "security update")),
         }
+        // One nobody read is no check left unanswered: an older agent says nothing of it.
+        attention.extend(disk.iter().flat_map(DiskUse::attention));
         if *reboot_required {
             attention.push("reboot required".to_owned());
         }

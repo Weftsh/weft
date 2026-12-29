@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
 use weft_contracts::Upstreams;
-use weft_domain::{DiskFloor, FreeDisk, Short, Written, grew_most};
+use weft_domain::{DiskFloor, DiskUse, FreeDisk, Short, Written, grew_most};
 use weft_folders::Folder;
 
 use crate::Agent;
@@ -105,6 +105,11 @@ impl FloorWatch {
             Standing::Short(short, refusal) => Some((short, refusal)),
             Standing::Clear { .. } | Standing::Near { .. } => None,
         }
+    }
+
+    /// How full the disk is, for the hygiene report (decision 0212); none where it cannot be read.
+    pub(crate) fn used(&self) -> Option<DiskUse> {
+        self.floor.used(&(self.gauge)(&self.data_dir)?)
     }
 
     /// Why nothing new may start now: the disk is under the floor. None above it.

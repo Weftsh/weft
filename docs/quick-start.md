@@ -13,8 +13,8 @@ From nothing to your app open in a browser. Choose one of two ways:
 - **On a server of your own, port 4700 open too**, or the port the script says it took. The dashboard and signing in
   answer there until you put a domain with HTTPS in front. The first deploy does not need it open.
 - **A GitHub repository with an app in it.** Next.js, Astro, SvelteKit, Vite and others need no settings, and a
-  Dockerfile works too. No app yet? Weft's own starter, https://github.com/Weftsh/weft-starter, is not public yet. Until
-  it is, make a public repository with one file in it, `index.html`: Weft serves it as it is.
+  Dockerfile works too. No app yet? Weft's own starter, `https://github.com/Weftsh/weft-starter`, is not public yet.
+  Until it is, make a public repository with one file in it, `index.html`: Weft serves it as it is.
 
 ## On the hosted Weft
 

@@ -10,6 +10,7 @@ pub mod agent;
 pub mod config;
 pub mod nameserver;
 pub mod router;
+pub mod ssh;
 pub mod values;
 
 /// A target: bytes in, a panic when a promise breaks.
@@ -26,4 +27,5 @@ pub const TARGETS: &[(&str, Target)] = &[
     ("config_files", config::config_files),
     ("agent_protocol", agent::agent_protocol),
     ("upload_archive", agent::upload_archive),
+    ("ssh_log_lines", ssh::ssh_log_lines),
 ];

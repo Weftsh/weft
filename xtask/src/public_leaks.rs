@@ -100,7 +100,7 @@ fn web_page(file: &str) -> bool {
         && [".astro", ".ts", ".tsx", ".mjs", ".json", ".html"].iter().any(|kind| file.ends_with(kind))
 }
 
-fn rust_test_file(file: &str) -> bool {
+pub(crate) fn rust_test_file(file: &str) -> bool {
     let name = Path::new(file).file_name().and_then(|n| n.to_str()).unwrap_or("");
     name.ends_with("_tests.rs")
         || name == "tests.rs"

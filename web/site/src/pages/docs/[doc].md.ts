@@ -5,6 +5,7 @@
 import type { APIRoute, GetStaticPaths } from "astro";
 import agents from "../../../../../skills/weft/SKILL.md?raw";
 import reference from "../../../../../skills/weft/reference.md?raw";
+import quickStart from "../../../../../docs/quick-start.md?raw";
 import guide from "../../../../../docs/guide.md?raw";
 import selfHosting from "../../../../../docs/self-hosting.md?raw";
 import { docLinks } from "../../docs-links.mjs";
@@ -12,6 +13,7 @@ import { docLinks } from "../../docs-links.mjs";
 export const DOCS: Record<string, string> = {
   agents,
   reference,
+  "quick-start": docLinks(quickStart),
   guide: docLinks(guide),
   "self-hosting": docLinks(selfHosting),
 };

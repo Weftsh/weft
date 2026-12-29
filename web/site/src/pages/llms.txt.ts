@@ -26,6 +26,7 @@ Human-readable pricing: ${SITE.url}/pricing
 
 ## Docs
 
+- [Quick start](${SITE.url}/docs/quick-start.md): from nothing to a first app live, on the hosted Weft or on a server of your own
 - [The Weft guide](${SITE.url}/docs/guide.md): everything Weft does for the people using it, with the commands that do it
 - [Self-hosting](${SITE.url}/docs/self-hosting.md): running the whole platform, control plane included, on servers of your own
 - [Working on Weft as an agent](${SITE.url}/docs/agents.md): the deploy, read, fix, redeploy and test loop, and what else an agent may be asked

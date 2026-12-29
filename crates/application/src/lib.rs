@@ -147,6 +147,7 @@ pub mod server_keys;
 pub mod server_removal;
 mod server_upkeep;
 pub mod servers;
+mod service_upkeep;
 pub mod share_links;
 mod skip;
 pub mod spreads_served;
@@ -262,6 +263,9 @@ pub use server_keys::ServerKeys;
 pub use server_removal::{Removal, RemoveError, TakenOff, UNINSTALL_BY_HAND};
 pub use server_upkeep::LookedAfter;
 pub use servers::{LabelServerError, SendLinesError, Servers};
+pub use service_upkeep::{
+    ServiceBar, ServiceKnown, ServiceNews, ServiceNext, ServiceTodo, ServiceUpkeep, ServiceWord,
+};
 pub use share_links::{LinkRevoked, ShareLinks};
 pub use spreads_served::{Said, ServedError, SpreadsServed};
 pub use ssh_key::{KeyError, Revoked, Rotated, SshKey};
