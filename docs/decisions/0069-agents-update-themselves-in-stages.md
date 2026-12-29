@@ -288,8 +288,8 @@ its old one and the rollout halted.
   root's to write, so the weft user cannot name another. An install keeps the line.
 - **A file that cannot be read** still keeps the agent from starting, as its builds' downloads trust it alone; the
   agent's log names it. The runtime service goes on, and says so when a release needs it.
-- **The agent's calls to the control plane trust Mozilla's roots alone**, as before: what they carry has no signature of
-  Weft's to be checked by, so whom to trust there is a decision of its own (#2001).
+- **The agent's calls to the control plane** carry no signature of Weft's to be checked by, so whom to trust there is a
+  decision of its own: 2001, by which they go by the same file.
 - **Nothing more is trusted.** Weft's signature is checked on whatever arrives, as before, by the key compiled in: where
   a release comes from was never what made it Weft's.
 - Held by `takes_a_release_behind_a_certificate_that_the_named_roots_hold`, in `releases_tests.rs` and

@@ -30,9 +30,12 @@ impl Client {
             lines: lines.into(),
         };
         let (path, body) = (WEFT_LINES_ROUTE.1, json(&batch)?);
-        let request = self.signed(self.agent.post(format!("{}{path}", self.base)), "POST", path, &body);
-        let request = request.config().timeout_global(Some(WITHIN)).build();
-        let taken: LinesTaken = self.read(request.content_type(JSON).send(&body))?;
+        let url = format!("{}{path}", self.base);
+        let taken: LinesTaken = self.read(self.reach.call(|agent| {
+            let request = self.signed(agent.post(&url), "POST", path, &body);
+            let request = request.config().timeout_global(Some(WITHIN)).build();
+            request.content_type(JSON).send(&body)
+        }))?;
         Ok(taken.lines_from)
     }
 

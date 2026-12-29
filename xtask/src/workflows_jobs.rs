@@ -359,3 +359,7 @@ mod main_mac;
 #[cfg(test)]
 #[path = "workflows_factory_tests.rs"]
 mod factory;
+
+#[cfg(test)]
+#[path = "workflows_warm_tests.rs"]
+mod warm;

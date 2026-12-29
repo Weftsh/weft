@@ -11,11 +11,11 @@ use weft_testkit::TempDir;
 
 use super::*;
 
-/// The releases in `published` at an HTTPS address behind a certificate that Mozilla's roots do not hold: the address,
-/// and the certificate as a PEM file holds one.
-pub(crate) fn behind_its_own_certificate(published: &Path) -> (String, String) {
+/// What serves HTTPS for `name` behind a certificate that Mozilla's roots do not hold, and that certificate as a PEM file
+/// holds one.
+pub(crate) fn own_certificate(name: &str) -> (Arc<ServerConfig>, String) {
     let key = KeyPair::generate().unwrap();
-    let own = CertificateParams::new(vec!["127.0.0.1".to_owned()]).unwrap().self_signed(&key).unwrap();
+    let own = CertificateParams::new(vec![name.to_owned()]).unwrap().self_signed(&key).unwrap();
     let chain = vec![CertificateDer::from_pem_slice(own.pem().as_bytes()).unwrap()];
     let config = ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
         .with_safe_default_protocol_versions()
@@ -23,7 +23,13 @@ pub(crate) fn behind_its_own_certificate(published: &Path) -> (String, String) {
         .with_no_client_auth()
         .with_single_cert(chain, PrivateKeyDer::from_pem_slice(key.serialize_pem().as_bytes()).unwrap())
         .unwrap();
-    let config = Arc::new(config);
+    (Arc::new(config), own.pem())
+}
+
+/// The releases in `published` at an HTTPS address behind a certificate that Mozilla's roots do not hold: the address,
+/// and the certificate as a PEM file holds one.
+pub(crate) fn behind_its_own_certificate(published: &Path) -> (String, String) {
+    let (config, own) = own_certificate("127.0.0.1");
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("https://{}", listener.local_addr().unwrap());
     let published = published.to_path_buf();
@@ -45,7 +51,7 @@ pub(crate) fn behind_its_own_certificate(published: &Path) -> (String, String) {
             stream.flush().unwrap();
         }
     });
-    (url, own.pem())
+    (url, own)
 }
 
 pub(crate) fn file(dir: &TempDir, name: &str, text: &str) -> PathBuf {
@@ -72,8 +78,12 @@ fn refuses_a_release_behind_a_certificate_that_the_named_roots_do_not_hold_eithe
     let (address, _) = behind_its_own_certificate(dir.path());
     let (_, another) = behind_its_own_certificate(dir.path());
     let url = format!("{address}/SHA256SUMS");
-    let refused = fetch(&url, Some(&file(&dir, "another.pem", &another))).unwrap_err();
-    assert!(refused.contains("invalid peer certificate"), "{refused}");
+    let named = file(&dir, "another.pem", &another);
+    let refused = fetch(&url, Some(&named)).unwrap_err();
+    let unknown = "invalid peer certificate: UnknownIssuer";
+    let by_it = "invalid peer certificate: BadSignature";
+    let both = format!("{unknown} (SSL_CERT_FILE names {}, and by it: {by_it})", named.display());
+    assert!(refused.contains(&both), "{refused}");
     let unread = fetch(&url, Some(&dir.path().join("nothing.pem"))).unwrap_err();
     assert!(unread.contains("invalid peer certificate"), "{unread}");
     assert!(unread.contains("could not read the root certificates in"), "{unread}");

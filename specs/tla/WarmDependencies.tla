@@ -8,13 +8,16 @@
 (* with. Each call to GitHub is a step of its own.                         *)
 (*                                                                         *)
 (* Every push to main starts a run, and one runs at a time: a run waits    *)
-(* for its turn, and a newer one takes the place of one that still waits.  *)
-(* In its turn it asks whether a whole archive with its name is there, and *)
-(* a whole bundle for it. If not, it builds one, looks again, removes what *)
-(* is there under that name, sends its bundle and then its archive, and    *)
-(* removes all whole archives but the newest few, and the bundles of all   *)
-(* that do not stay. Where it removes both files of a name, the archive    *)
-(* goes first. It can be cut off at any step.                              *)
+(* for its turn, and takes no other's place. GitHub may let runs begin to  *)
+(* wait, and give them their turns, in any order, whichever push came      *)
+(* first. In its turn a run looks at main as it is now, and ends when      *)
+(* main's archive has another name than its own: a newer push's run sees   *)
+(* to that one. Else it asks whether a whole archive with its name is      *)
+(* there, and a whole bundle for it. If not, it builds one, looks again,   *)
+(* removes what is there under that name, sends its bundle and then its    *)
+(* archive, and removes all whole archives but the newest few, and the     *)
+(* bundles of all that do not stay. Where it removes both files of a name, *)
+(* the archive goes first. It can be cut off at any step.                  *)
 (*                                                                         *)
 (* A session looks for the archive with its name, downloads it, then the   *)
 (* bundle beside it, and unpacks the archive only if both are whole and    *)
@@ -30,12 +33,12 @@
 (* there, "unchecked" unpacks whatever came, "asks-early" asks before the  *)
 (* run's turn, so that only what follows is one at a time, "archive-first" *)
 (* sends the archive before its bundle, "bundle-goes-first" removes the    *)
-(* bundle before its archive, and "bundle-left" clears away no bundle      *)
-(* before it sends its own.                                                *)
+(* bundle before its archive, "bundle-left" clears away no bundle before   *)
+(* it sends its own, "any-state" does not look at main, and "replaces"     *)
+(* neither does, nor keeps the place of a run that waits when one comes.   *)
 (*                                                                         *)
-(* Taken as given, though GitHub does not promise it: runs begin to wait   *)
-(* in the order of their pushes. Left out: an old run started again by     *)
-(* hand, and what is inside a file.                                        *)
+(* Left out: an old run started again by hand, more runs waiting than      *)
+(* GitHub keeps (100), and what is inside a file.                          *)
 (***************************************************************************)
 EXTENDS Naturals, Sequences, FiniteSets
 
@@ -71,12 +74,12 @@ Named(f) == <<f.kind, name[f.by]>>
 Files == {release[i] : i \in 1..Len(release)}
 
 Over == {"unpushed", "before", "done", "replaced", "refused", "cut"}
-Working == {r \in Runs : run[r] \notin Over \cup {"early", "waits"}}
+Working == {r \in Runs : run[r] \notin Over \cup {"comes", "waits"}}
 
 TypeOK ==
     /\ name \in [Runs -> 0..Names]
     /\ run \in [Runs -> Over \cup
-        {"early", "waits", "builds", "clears", "sends-first", "between", "sends-second", "lists", "tidies"}]
+        {"comes", "waits", "builds", "clears", "sends-first", "between", "sends-second", "lists", "tidies"}]
     /\ saw \in [Runs -> SUBSET AllFiles]
     /\ whole \subseteq Files
     /\ Files \subseteq {f \in AllFiles : f.by \in Pushed}
@@ -86,14 +89,12 @@ TypeOK ==
     /\ found \in 0..Pushes
     /\ got \in BOOLEAN
 
-Begins == IF Mode = "asks-early" THEN "early" ELSE "waits"
-
 \* The first `old` pushes came before there were bundles, and each left an archive under a name of its own. The next push
 \* starts a run.
 Init == \E old \in 0..Keep :
     /\ \E n \in 1..(old + 1) :
         name = [r \in Runs |-> IF r <= old THEN r ELSE IF r = old + 1 THEN n ELSE 0]
-    /\ run = [r \in Runs |-> IF r <= old THEN "before" ELSE IF r = old + 1 THEN Begins ELSE "unpushed"]
+    /\ run = [r \in Runs |-> IF r <= old THEN "before" ELSE IF r = old + 1 THEN "comes" ELSE "unpushed"]
     /\ saw = [r \in Runs |-> {}]
     /\ release = [r \in 1..old |-> Archive(r)]
     /\ whole = {Archive(r) : r \in 1..old}
@@ -103,9 +104,9 @@ Init == \E old \in 0..Keep :
 
 (* The runs. *)
 
-\* `r` begins to wait for its turn, in the place of whichever waited.
+\* `r` begins to wait for its turn.
 Waiting(r) ==
-    [q \in Runs |-> IF q = r THEN "waits" ELSE IF run[q] = "waits" /\ Mode # "together" THEN "replaced" ELSE run[q]]
+    [q \in Runs |-> IF q = r THEN "waits" ELSE IF run[q] = "waits" /\ Mode = "replaces" THEN "replaced" ELSE run[q]]
 
 \* A push with a name there was before, or with a new one.
 Push ==
@@ -113,23 +114,28 @@ Push ==
     /\ \E n \in 1..Names :
         /\ \A m \in 1..(n - 1) : \E r \in Pushed : name[r] = m
         /\ name' = [name EXCEPT ![Last + 1] = n]
-    /\ run' = IF Mode = "asks-early" THEN [run EXCEPT ![Last + 1] = "early"] ELSE Waiting(Last + 1)
+    /\ run' = [run EXCEPT ![Last + 1] = "comes"]
     /\ UNCHANGED <<saw, release, whole, sessions>>
 
 \* Both files of the name are there. It knows them by their names, not by who sent them.
 IsThere(n) == \A kind \in {"archive", "bundle"} :
     \E f \in Files : Named(f) = <<kind, n>> /\ (f \in whole \/ Mode = "halves")
 
-AskEarly(r) ==
-    /\ run[r] = "early"
-    /\ run' = IF IsThere(name[r]) THEN [run EXCEPT ![r] = "done"] ELSE Waiting(r)
+\* A run has nothing to do: main has another name by now, or the files are there. Main's name is looked up first, and what
+\* is there changes only by the run whose turn it is, so the two are one step.
+NothingToDo(r) == (Mode \notin {"replaces", "any-state"} /\ name[r] # name[Last]) \/ IsThere(name[r])
+
+\* GitHub creates the runs of two pushes in any order: any that comes may be the next to wait.
+Come(r) ==
+    /\ run[r] = "comes"
+    /\ run' = IF Mode = "asks-early" /\ NothingToDo(r) THEN [run EXCEPT ![r] = "done"] ELSE Waiting(r)
     /\ UNCHANGED <<name, saw, release, whole, sessions>>
 
-\* Its turn comes, and it asks.
+\* Its turn comes, before or after that of others that wait, and it looks and asks.
 Turn(r) ==
     /\ run[r] = "waits"
     /\ Working = {} \/ Mode = "together"
-    /\ run' = [run EXCEPT ![r] = IF Mode # "asks-early" /\ IsThere(name[r]) THEN "done" ELSE "builds"]
+    /\ run' = [run EXCEPT ![r] = IF Mode # "asks-early" /\ NothingToDo(r) THEN "done" ELSE "builds"]
     /\ UNCHANGED <<name, saw, release, whole, sessions>>
 
 \* It has built its archive, and looks again.
@@ -206,7 +212,7 @@ CutOff(r) ==
     /\ UNCHANGED <<name, release, whole, sessions>>
 
 Step(r) ==
-    \/ AskEarly(r) \/ Turn(r) \/ LookAgain(r) \/ Remove(r)
+    \/ Come(r) \/ Turn(r) \/ LookAgain(r) \/ Remove(r)
     \/ Send(r) \/ List(r) \/ Finish(r)
 
 (* The session, which is at any commit main had. *)

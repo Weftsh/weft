@@ -16,6 +16,7 @@ ctrlc.workspace = true
 flate2.workspace = true
 libc.workspace = true
 rustix.workspace = true
+rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tar.workspace = true
@@ -46,7 +47,6 @@ weft-ports.workspace = true
 
 [dev-dependencies]
 rcgen.workspace = true
-rustls.workspace = true
 weft-adapter-fakes.workspace = true
 weft-testkit.workspace = true
 
