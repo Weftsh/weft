@@ -20,6 +20,9 @@ pub(crate) struct Remembered {
     /// How often something of each process was stopped for memory, and its limit reached (`over_memory`).
     #[serde(default)]
     pub(crate) memory: BTreeMap<String, (u64, u64)>,
+    /// How often each app went over its memory lately (`over_memory_kept`).
+    #[serde(default)]
+    pub(crate) over_memory: super::over_memory_kept::Kept,
 }
 
 fn path(data_dir: &Path) -> PathBuf {
@@ -38,6 +41,9 @@ impl super::Apps {
     /// Keeps the ports, how far output was sent and what was counted, for the next agent here.
     pub(super) fn remember(&self) {
         let snapshot = || Remembered {
+            // Before `memory`, which has a stop first: one kept there and not here is not told again, the other way
+            // round it would be counted twice.
+            over_memory: self.went_over().clone(),
             listening: self.listening().clone(),
             sent: self.sent.lock().unwrap_or_else(PoisonError::into_inner).clone(),
             replicas: self.replica_states().clone(),

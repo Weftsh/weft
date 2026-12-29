@@ -56,7 +56,7 @@ async fn went_over(world: &mut Weft, server: String, branch: String, limit_mb: u
 }
 
 /// The deployment of `branch` in the last `weft deployments list --json`.
-fn deployment(world: &Weft, branch: &str) -> serde_json::Value {
+pub(super) fn deployment(world: &Weft, branch: &str) -> serde_json::Value {
     let outcome = world.last.as_ref().expect("nothing was run");
     let listed: Vec<serde_json::Value> = serde_json::from_str(&outcome.stdout).expect("not a JSON list");
     let found = listed.into_iter().find(|d| d["branch"] == branch);

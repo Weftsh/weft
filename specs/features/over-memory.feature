@@ -17,6 +17,18 @@ Feature: An app that goes over its memory says so
     Then `weft logs shop` shows "shop's web process went over its 512 MB of memory and was stopped. It is started again. To give it more: `weft projects update shop --memory-production <MB>`, or Settings on the dashboard, and then deploy." from "memory"
     And the router on that server answers "shop.weft.test/" with "hello at /"
 
+  Scenario: The list of deployments says that an app went over its memory, and that it runs again
+    Given the repository acme/shop is an app that answers "hello"
+    And a server is connected
+    And I ran `weft deploy shop`
+    And the server took its next job
+    When the server takes its next turn
+    And shop's app takes more memory than it may
+    And the server takes its next turn
+    And I run `weft deployments list shop --json`
+    Then the deployment of main is "running" on srv_1
+    And the deployment of main went over its 512 MB of memory once, just now
+
   Scenario: After a rollback, the newer build at its branch's address is given more as production is
     Given the repository acme/shop is an app that answers "hello"
     And a server is connected

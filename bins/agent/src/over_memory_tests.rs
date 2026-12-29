@@ -9,6 +9,11 @@ use weft_testkit::TempDir;
 
 use super::super::Apps;
 
+#[path = "over_memory_counted_tests.rs"]
+mod counting;
+
+use counting::counted;
+
 const EMAILS: &str = "prj_1.rev_1.emails";
 const RESTARTED: &str = "shop's emails process went over its 512 MB of memory and was stopped. It is started again. \
                          To give it more: `weft projects update shop --memory-production <MB>`, or Settings on the \
@@ -119,6 +124,7 @@ fn a_process_whose_child_was_stopped_says_so_at_most_once_a_minute() {
         server.clock.advance(Duration::from_secs(1));
     }
     assert_eq!(said, ["a big one", CHILD, CHILD, CHILD], "at 1, 61 and 121 seconds");
+    assert_eq!(counted(&server.apps), None, "it ran on");
 }
 
 /// `npm start` ends a moment after the server it started was stopped: that is the app's end, told of as such.
@@ -131,6 +137,7 @@ fn a_process_that_ends_right_after_its_child_was_stopped_went_over_its_memory() 
     server.runtime.exit(EMAILS, Some(1), "npm error signal SIGKILL\n");
     server.turn();
     assert_eq!(server.sends(), ["npm error signal SIGKILL", RESTARTED]);
+    assert_eq!(counted(&server.apps), Some((1_000, 512, 1)));
 }
 
 #[test]
@@ -145,6 +152,7 @@ fn a_process_that_ends_for_any_other_reason_says_nothing_of_memory() {
     server.runtime.exit(EMAILS, None, "the server ran out\n");
     server.turn();
     assert_eq!(server.sends(), ["the server ran out"], "its own limit was not reached");
+    assert_eq!(counted(&server.apps), None);
 }
 
 #[test]
@@ -168,6 +176,7 @@ fn an_app_stopped_for_its_memory_right_before_it_is_routed_no_more_says_so_too()
     server.apps.stop(EMAILS);
     let over = RESTARTED.replace(" It is started again.", "");
     assert_eq!(server.sends(), ["sending", over.as_str()]);
+    assert_eq!(counted(&server.apps), None);
 }
 
 #[test]
@@ -360,6 +369,7 @@ fn a_deploy_that_goes_over_its_memory_before_it_listens_fails_saying_so() {
                 apps.launch(("prj_1", "rev_1"), &spec, 1, crate::tests::LIVE, false, None).unwrap_err();
             let why = "the web process went over its 512 MB of memory before listening on its PORT:\nloading the model";
             assert_eq!(refused.trim_end(), why, "it ended by itself: {ends}");
+            assert_eq!(counted(&apps), None, "it is not started again");
             let logged = apps.collect_logs(2_000).lines.last().unwrap().text.clone();
             let over = if ends {
                 format!("{whose} web process went over its 512 MB of memory and was stopped.")

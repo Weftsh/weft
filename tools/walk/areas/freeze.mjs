@@ -1,6 +1,6 @@
 // An idle app freezes, and wakes for the next visitor; replicas, and an app that asks for more than there is.
 // Covers: crates/domain/src/{freeze,wake,lifecycle,replicas} crates/contracts/src/wake
-// Covers: bins/router/src/{waking,lifecycle} bins/agent/src/{claims,freezing,over_memory,reconciling,replicas,turns,upstreams}
+// Covers: bins/router/src/{waking,lifecycle} bins/agent/src/{claims,freezing,over_memory,over_memory_kept,reconciling,replicas,turns,upstreams}
 // Covers: web/dashboard/src/{freeze,freeze-words}
 import fs from "node:fs";
 import net from "node:net";
@@ -126,5 +126,9 @@ require("node:http").createServer((q, r) => {
     + "`weft projects update hungry --memory-production <MB>`, or Settings on the dashboard, and then deploy.";
   await until("its log to say so", async () => (await weft("logs hungry --lines 200", { code: 0 })).out.includes(said), { timeout: 60_000, every: 2000 });
   await serves(hungry, "/again", (a) => a.status === 200 && a.text === "fed /again");
+  await until("the list of deployments to say so too", async () => {
+    const { app } = JSON.parse((await weft("deployments list hungry --json", { code: 0 })).out)[0];
+    return app?.over_memory?.limit_mb === 256 && app.over_memory.times === 1;
+  }, { timeout: 60_000, every: 2000 });
 }, { timeout: 280_000 });
 done();
