@@ -2,6 +2,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::{Ipv4Addr, TcpListener};
 use std::sync::mpsc;
 
+use weft_testkit::closing::Closing;
 use weft_testkit::uptime_probe::serve_canned_checks;
 
 use super::*;
@@ -110,5 +111,19 @@ fn asks_each_address_itself_once_direct() {
         let public_only = HttpProbe::new().unwrap().direct();
         let found = public_only.check(&format!("http://{address}/")).await;
         assert!(matches!(&found, Found::Failed { why, .. } if why.contains("private")), "{found:?}");
+    });
+}
+
+/// An app that lets go of an idle connection just as the next check arrives on it is up: it read as down.
+#[test]
+fn checks_on_no_connection_the_app_may_be_closing() {
+    run(async {
+        let app = Closing::after(1, "");
+        let probe = HttpProbe::trusting(vec![LOCALHOST], Duration::from_secs(5)).unwrap();
+        for path in ["/1", "/2"] {
+            let found = probe.check(&format!("{}{path}", app.url)).await;
+            assert_eq!(found, Found::Answered { status: 200, took_ms: found.took_ms() }, "{path}");
+        }
+        assert_eq!(app.arrived(), ["GET /1", "GET /2"]);
     });
 }
