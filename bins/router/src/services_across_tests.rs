@@ -331,8 +331,8 @@ async fn asked_on_the_channel(two: &Two, also: &[(&str, &str)]) -> StatusCode {
     sender.send_request(request).await.unwrap().status()
 }
 
-/// The router of an earlier release sends on what an app or a visitor wrote in a header it does not know, beside the
-/// one it always adds: that is no router asking.
+/// The router of an earlier release sends on what an app or a visitor wrote in a header it does not know, for the host
+/// they asked for and, from 0.1.11 on, always beside a hop header of its own: each alone says that no router asks.
 #[tokio::test]
 async fn what_an_app_or_a_visitor_has_a_router_send_on_is_never_taken_for_a_router_asking() {
     let db = TcpListener::bind("127.0.0.1:0").await.unwrap();
