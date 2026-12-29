@@ -5,7 +5,7 @@ Feature: The dashboard: a project's deployments
   rebuilding, read what each build printed, following it while it runs (decision 0053), and what each ready one runs,
   as its build found it (decision 0080), whether its app runs, idles and when it freezes, or sleeps until the next
   visit (decision 0097), and what its app wrote to its server's disk, which a move or the next deploy
-  loses (decision 0082). A build no server can take says why, and one whose server is at work on another says on
+  loses (decision 0082), and that it went over its memory. A build no server can take says why, and one whose server is at work on another says on
   what; both lead to the servers page, where a server is connected or told to take it. Moving production is marked for
   a person: a browser agent is left to ask (decision 0042). A server's agent is played by the steps, through the agent
   API, so builds print and finish when a scenario says.
@@ -414,6 +414,25 @@ Feature: The dashboard: a project's deployments
     And the deployment before the newest is "Frozen", and says "Frozen: the next visit wakes it."
     And axe finds nothing wrong at desktop and phone widths
     And nothing scrolls sideways on a phone
+
+  Scenario: An app that went over its memory says so, production above the list and a preview on its row, and leads to its setting
+    Given the team has a project "glutton" from "acme/glutton"
+    And "glutton" has a ready deployment of "main"
+    And "glutton" has a ready deployment of "feature/login"
+    And the server says production of "glutton" went over its 128 MB of memory 4 minutes ago, 3 times in a day, and the preview over its 256 MB 2 minutes ago, once
+    And what stands above the list of deployments is noted as the list is first drawn
+    When I open the project "glutton" signed in as "octocat"
+    Then above the list it says "Production went over its 128 MB of memory 4 minutes ago and was started again (3 times in the last 24 hours). Give it more in Settings, then deploy."
+    And that line came with the list, not after it
+    And the newest deployment is "Running", and says "Went over its 256 MB of memory 2 minutes ago and was started again."
+    And production's own row is "Running", and says nothing of its memory
+    And axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone
+    When I follow "Settings" on the newest deployment's row with the keyboard
+    Then the open tab is "Settings"
+    When I move to the tab "Deployments"
+    And I follow "Settings" above the list of deployments
+    Then the open tab is "Settings"
 
   Scenario: Why production's server could not build a deployment is read whole on its row, however long a word in it is
     Given the team has a project "stuck" from "acme/stuck"

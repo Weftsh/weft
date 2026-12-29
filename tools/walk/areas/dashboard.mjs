@@ -351,6 +351,28 @@ await step("a wrong name is refused in the form, in words, with nothing made", a
   write(`(browser) the form says: ${(await alert.count()) ? (await alert.innerText()).trim() : "nothing"}`);
   equal((await mine("/v1/projects")).map((p) => p.name), ["gallery"], "the team's projects");
 });
+await step("an app that went over its memory says so above its project's deployments, which leads to the setting that gives it more", async () => {
+  // Asked for more, it takes 16 MB forty times a second until it is stopped.
+  await repo("glutton", { "server.js": `const kept = []; require("node:http").createServer((q, r) => {
+  if (q.url === "/more") setInterval(() => kept.push(Buffer.alloc(16 << 20, 1)), 25);
+  r.end("fed " + q.url);
+}).listen(process.env.PORT);`, "package.json": { name: "glutton", scripts: { start: "node server.js" } } });
+  for (const make of ["create glutton --repo acme/glutton", "update glutton --memory-production 128"]) await own.weft(`projects ${make}`, { code: 0 });
+  await deploy("glutton", [], { token: own.token, as: "da-own" });
+  const glutton = await address("glutton", { token: own.token });
+  await until("glutton to answer", async () => (await e.visit(glutton, "/more")).text === "fed /more", { timeout: 40_000 });
+  await until("its server to say it went over", async () => (await mine("/v1/projects/glutton/deployments"))[0].app?.over_memory, { timeout: 60_000 });
+  await go("/project/?name=glutton");
+  const line = page.getByRole("status").filter({ hasText: "went over its 128 MB of memory" });
+  includes(await line.innerText(), "and was started again. Give it more in Settings, then deploy.", "the line above the list");
+  for (const width of [375, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    equal(await sideways(page), 0, `pixels past the edge at ${width}`);
+    await shot(page, `over-memory-${width}`);
+  }
+  await line.getByRole("link", { name: "Settings" }).click();
+  await page.getByRole("listitem", { name: "Memory", exact: true }).waitFor();
+}, { timeout: 170_000 });
 await step("someone removed from the team has no page of it from their next look", async () => {
   const theirs = await person();
   await signIn(theirs, "da-mem");

@@ -1,6 +1,6 @@
 // Steps for whether each deployment's app runs, idles or sleeps, and how many more fit on a server
 // (specs/features/dashboard/deployments.feature and servers.feature, decision 0097): the test server, played through
-// the agent API, says what its apps are doing, as a server's agent does when that changes (`POST /v1/agent/apps`).
+// the agent API, says what its apps are doing and that one went over its memory, as a server's agent does when that changes (`POST /v1/agent/apps`).
 
 import { type APIRequestContext, expect, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
@@ -9,7 +9,7 @@ import { rows } from "./deployment-details.ts";
 import { asAgent, asOperator, SERVER, test } from "./fixtures.ts";
 import { row } from "./servers.ts";
 
-const { Given, Then } = createBdd(test);
+const { Given, When, Then } = createBdd(test);
 
 const MINUTE = 60_000;
 
@@ -54,6 +54,91 @@ Then(
     await expect(before.getByText(words, { exact: true })).toBeVisible();
   },
 );
+
+Given(
+  "the server says production of {string} went over its {int} MB of memory {int} minutes ago, {int} times in a day, and the preview over its {int} MB {int} minutes ago, once",
+  async (
+    { request },
+    name: string,
+    limit: number,
+    ago: number,
+    times: number,
+    previewLimit: number,
+    previewAgo: number,
+  ) => {
+    const project = (await asOperator(request, "GET", `/v1/projects/${name}`)) as { id: string };
+    const deployments = (await asOperator(request, "GET", `/v1/projects/${name}/deployments`)) as {
+      id: string;
+      production: boolean;
+    }[];
+    const now = Date.now();
+    const apps = deployments.map(({ id, production }) => ({
+      project: project.id,
+      revision: id,
+      state: "running",
+      over_memory: production
+        ? { last: now - ago * MINUTE, limit_mb: limit, times }
+        : { last: now - previewAgo * MINUTE, limit_mb: previewLimit, times: 1 },
+    }));
+    await asAgent(request, "/v1/agent/apps", { server: SERVER, apps });
+  },
+);
+
+/** The line about production's memory, above the list. */
+const aboveTheList = (page: Page) => page.getByRole("status").filter({ hasText: "of memory" });
+
+/** Whether that line was there when the list was first drawn, on the page's window. */
+const CAME_WITH = "__weftCameWithTheList";
+
+Given("what stands above the list of deployments is noted as the list is first drawn", async ({ page }) => {
+  await page.addInitScript((at) => {
+    const seen = new MutationObserver(() => {
+      if (!document.querySelector('ul[aria-label="Deployments"]')) return;
+      const lines = [...document.querySelectorAll('[role="status"]')];
+      (window as unknown as Record<string, boolean>)[at] = lines.some((line) =>
+        line.textContent?.includes("of memory"),
+      );
+      seen.disconnect();
+    });
+    seen.observe(document, { childList: true, subtree: true });
+  }, CAME_WITH);
+});
+
+Then("above the list it says {string}", async ({ page }, words: string) => {
+  const line = aboveTheList(page);
+  await expect(line).toHaveText(words);
+  await expect(line.locator("time")).toHaveAttribute("title", /^\w{3} \d+, \d{4}, \d+:\d\d [AP]M$/);
+  const said = await line.boundingBox();
+  const list = await page.getByRole("list", { name: "Deployments" }).boundingBox();
+  if (!said || !list) throw new Error("the page does not show both");
+  expect(said.y + said.height).toBeLessThanOrEqual(list.y);
+  expect(said.width).toBe(list.width);
+});
+
+Then("that line came with the list, not after it", async ({ page }) => {
+  expect(await page.evaluate((at) => (window as unknown as Record<string, boolean>)[at], CAME_WITH)).toBe(true);
+});
+
+Then("production's own row is {string}, and says nothing of its memory", async ({ page }, state: string) => {
+  const own = rows(page).filter({ has: page.getByText("Production", { exact: true }) });
+  await expect(own.getByText(state, { exact: true })).toBeVisible();
+  await expect(own.getByText(/of memory/)).toHaveCount(0);
+});
+
+When("I follow {string} on the newest deployment's row with the keyboard", async ({ page }, name: string) => {
+  const link = rows(page).first().getByRole("link", { name, exact: true });
+  // From the link before it: Tab has to reach it, as it does for whoever has no mouse.
+  await rows(page).first().getByRole("link").first().focus();
+  await expect(async () => {
+    await page.keyboard.press("Tab");
+    await expect(link).toBeFocused({ timeout: 100 });
+  }).toPass({ timeout: 5000 });
+  await page.keyboard.press("Enter");
+});
+
+When("I follow {string} above the list of deployments", async ({ page }, name: string) => {
+  await aboveTheList(page).getByRole("link", { name, exact: true }).click();
+});
 
 Given(
   "the server says it serves the one before the newest deployment of {string}, for the build of the newest failed with a word of {int} letters",
