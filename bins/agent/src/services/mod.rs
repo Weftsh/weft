@@ -1,14 +1,12 @@
 //! A team's marketplace services on this server (decisions 0214 and 2051). One thread asks what is to run here when
 //! the routing table says that it changed (`told`), and says how each service stands until that is heard (`saying`).
-//! Whoever runs a service waits for neither call.
+//! Whoever runs a service (`running`, a thread for each) waits for neither call.
 
-#[cfg_attr(not(test), expect(dead_code, reason = "nothing starts or removes a service yet (#2066, #2067)"))]
 mod folders;
-#[cfg_attr(not(test), expect(dead_code, reason = "nothing looks yet: what starts a service will"))]
 mod health;
-#[cfg_attr(not(test), expect(dead_code, reason = "nothing starts a service yet (#2066)"))]
 mod image;
 pub(crate) mod ports;
+mod running;
 pub(crate) mod saying;
 pub(crate) mod told;
 
@@ -23,6 +21,7 @@ const LONGEST_WAIT: Duration = Duration::from_secs(60);
 pub(crate) struct Services {
     pub(crate) told: told::Told,
     pub(crate) saying: saying::Saying,
+    threads: running::Threads,
 }
 
 /// When a call that failed goes again: after 1, 2, 4 seconds and so on.
@@ -49,7 +48,7 @@ impl Agent {
     /// One look, as the agent takes every second on a thread of its own: makes each of the two calls that is due. It reads
     /// `clock` again after a call, which may take long: a wait begins once the call is over.
     pub(crate) fn tend_services(&self, clock: impl Fn() -> Instant) {
-        let Services { told, saying } = &self.services;
+        let Services { told, saying, .. } = &*self.services;
         let to_run = self.asked_routes().and_then(|table| table.services?.to_run);
         if let Some(to_run) = to_run.filter(|to_run| told.is_due(to_run, clock())) {
             match self.client.services() {

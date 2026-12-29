@@ -8,8 +8,9 @@ the server's word, and may retire the server. The agent is told what to run and 
 folder, has the runtime start and stop its container, writes down that it listened or was given up, and removes it. Any word
 the agent ever said may be heard late, twice or never. At any point the agent stops, and the next one knows only what is on
 the disk and what runs, while a start the last one asked for still comes; a container ends; an answer is lost, is old, or
-leaves out any of what it should name; the server is silent and comes back. No code runs a service yet: what is built holds
-itself to this. Backups and restores are `ServiceOps`
+leaves out any of what it should name; the server is silent and comes back. The agent's side is held to it by
+`bins/agent/src/services/running_tests.rs`: a start, with the agent stopped after each step of it. Giving a service up and
+removing one are not built yet. Backups and restores are `ServiceOps`
 
 ## What was checked
 

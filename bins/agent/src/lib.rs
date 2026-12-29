@@ -165,7 +165,7 @@ pub struct Agent {
     /// Which apps answered before the release it runs, and which stopped since (decision 0069).
     answers: after_release::Answers,
     /// What builds an app from its Dockerfile (decision 0077): none where nothing here can.
-    images: Option<Box<dyn ImageBuilder>>,
+    images: Option<Arc<dyn ImageBuilder>>,
     /// When the image builder's store was last pruned (decision 0192).
     images_pruned: Mutex<Option<std::time::Instant>>,
     /// What the routed apps wrote to this server's disk, and what of it was sent (decision 0082).
@@ -187,7 +187,7 @@ pub struct Agent {
     /// When it last asked for word of a release alone, its routing table being one it could not take (`unread`).
     asked_unread: Mutex<Option<std::time::Instant>>,
     /// The team's services on this server: what it was told to run, and what it says of them (`services`).
-    services: services::Services,
+    services: Arc<services::Services>,
     /// The apps routed to a revision this server has no build of yet.
     unbuilt: unbuilt::Unbuilt,
     /// Set once the listener the router asks for freezes and wakes has ended: the agent leaves then (`held`).
@@ -270,7 +270,7 @@ impl Agent {
             deleting: Arc::default(),
             gone: Mutex::default(),
             asked_unread: Mutex::default(),
-            services: services::Services::default(),
+            services: Arc::default(),
             unbuilt: unbuilt::Unbuilt::default(),
             deaf: Arc::default(),
             lines: OnceLock::new(),
