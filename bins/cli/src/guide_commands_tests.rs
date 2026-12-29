@@ -5,33 +5,20 @@ use std::path::Path;
 
 use clap::error::{ContextKind, ContextValue, ErrorKind};
 
+use crate::shown_commands::{Shown, shown, words};
 use crate::typed::command_line;
 
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 /// The one place where a reader has the source and may have no `weft` command yet.
 const FROM_SOURCE: (&str, &str) = ("docs/self-hosting.md", "## From the source");
 
-/// A command as a text shows it.
-#[derive(Debug)]
-pub(crate) struct Shown {
-    line: usize,
-    pub(crate) text: String,
-    /// It stands in a fenced block, to be copied whole. In a sentence a command may be only named.
-    fenced: bool,
-}
-
 impl Shown {
-    /// What a shell would hand the CLI, a value standing for each placeholder.
-    pub(crate) fn words(&self) -> Vec<String> {
-        words(&self.text)
-    }
-
     /// Why this CLI does not take it, if it does not.
     fn refused(&self) -> Option<String> {
         let words = self.words();
-        let error = command_line(&words).err()?;
+        let error = command_line(words).err()?;
         let asks_for_help = matches!(error.kind(), ErrorKind::DisplayHelp | ErrorKind::DisplayVersion);
-        if asks_for_help || (!self.fenced && only_named(&error, &words)) {
+        if asks_for_help || (!self.fenced && only_named(&error, words)) {
             return None;
         }
         Some(match error.kind() {
@@ -58,129 +45,6 @@ fn only_named(error: &clap::Error, words: &[String]) -> bool {
                 && said(ContextKind::InvalidArg).split_whitespace().next() == words.last().map(String::as_str)
         }
         _ => false,
-    }
-}
-
-/// The first command in `text` as a shell splits it: up to a pipe, `&`, `;`, `>` or a comment, without the variables
-/// set for it (`NAME=value weft …`).
-fn words(text: &str) -> Vec<String> {
-    first_command(text).0
-}
-
-/// The words of the first command in `text`, and whether it is over before `text` is.
-fn first_command(text: &str) -> (Vec<String>, bool) {
-    let (mut words, mut word, mut quote) = (Vec::new(), None::<String>, None);
-    let (mut sets_a_variable, mut over) = (false, false);
-    let mut rest = text.chars();
-    while let Some(c) = rest.next().filter(|_| !over) {
-        let before =
-            text.strip_suffix(rest.as_str()).and_then(|read| read.strip_suffix(c)).unwrap_or_default();
-        // What touches `c`, with its quotes: `"2"` is no number to a shell, and `"A"=` sets nothing.
-        let touches = before.rsplit(char::is_whitespace).next().unwrap_or_default();
-        match (quote, c) {
-            (Some(open), _) if c == open => quote = None,
-            (None, '"' | '\'' | '`') => {
-                quote = Some(c);
-                word.get_or_insert_default();
-            }
-            // `$(cat <file> | head)`: a value too, and what is in it is no end of this command.
-            (None | Some('"'), '$') if rest.as_str().starts_with('(') => {
-                let mut open = 0;
-                rest.by_ref().find(|c| {
-                    open += i32::from(*c == '(') - i32::from(*c == ')');
-                    open == 0
-                });
-                word.get_or_insert_default().push('1');
-            }
-            // `<id>`, `<a preview's id>`: a number, which is a name too.
-            (None, '<') if rest.as_str().starts_with(char::is_alphabetic) && rest.as_str().contains('>') => {
-                rest.by_ref().find(|c| *c == '>');
-                word.get_or_insert_default().push('1');
-            }
-            // `2>&1`: which output goes elsewhere, and no argument.
-            (None, '>' | '<') if !touches.is_empty() && touches.chars().all(|c| c.is_ascii_digit()) => {
-                (word, over) = (None, true);
-            }
-            (None, '|' | '&' | ';' | '>' | '<') => over = true,
-            (None, '#') if word.is_none() => over = true,
-            (None, _) if c.is_whitespace() => {
-                words.extend(word.take().filter(|_| !std::mem::take(&mut sets_a_variable)));
-            }
-            (None, '=') if words.is_empty() && is_a_name(touches) => {
-                sets_a_variable = true;
-                word.get_or_insert_default().push(c);
-            }
-            // `[--user deploy]`: a part that may be left out.
-            (None, '[') if word.is_none() => {}
-            (None, ']') if text.contains(" [") => {}
-            // Any other, and all that is quoted.
-            _ => word.get_or_insert_default().push(c),
-        }
-    }
-    words.extend(word.filter(|_| !sets_a_variable));
-    (words, over)
-}
-
-/// Whether a shell takes `text` for the name of a variable.
-fn is_a_name(text: &str) -> bool {
-    !text.starts_with(|c: char| c.is_ascii_digit())
-        && !text.is_empty()
-        && text.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-}
-
-/// Whether `text` runs `weft`, and does not only name the program.
-fn runs_weft(text: &str) -> bool {
-    text != "weft" && words(text).first().is_some_and(|program| program == "weft")
-}
-
-/// Whether the line after `text`, which ended in a backslash, is still of its first command, and that may be `weft`.
-/// Any other line is read by itself, so that nothing before a command hides it.
-fn goes_on(text: &str) -> bool {
-    let (words, over) = first_command(text);
-    !over && words.first().is_none_or(|program| program == "weft")
-}
-
-/// Every command `markdown` shows: a line of a fenced block that runs `weft`, with those it goes on in, and each
-/// `weft …` in backticks in the text.
-pub(crate) fn shown(markdown: &str) -> Vec<Shown> {
-    let (mut shown, mut fence, mut paragraph) = (Vec::new(), None, Vec::new());
-    let mut lines = (1..).zip(markdown.lines().map(str::trim)).peekable();
-    while let Some((line, text)) = lines.next() {
-        let marker = ["```", "~~~"].into_iter().find(|marker| text.starts_with(marker));
-        if marker.is_some() && (fence.is_none() || fence == marker) {
-            fence = if fence.is_none() { marker } else { None };
-            in_sentences(&std::mem::take(&mut paragraph), &mut shown);
-        } else if fence.is_none() {
-            paragraph.push((line, text));
-            if text.is_empty() {
-                in_sentences(&std::mem::take(&mut paragraph), &mut shown);
-            }
-        } else {
-            let mut command = text.to_owned();
-            while let Some(so_far) = command.strip_suffix('\\').filter(|so_far| goes_on(so_far)) {
-                // Not past the end of the block.
-                let next = lines.next_if(|(_, next)| fence.is_none_or(|marker| !next.starts_with(marker)));
-                command = format!("{so_far}{}", next.map_or("", |(_, next)| next));
-            }
-            if runs_weft(&command) {
-                shown.push(Shown { line, text: command, fenced: true });
-            }
-        }
-    }
-    in_sentences(&paragraph, &mut shown);
-    shown
-}
-
-/// The commands between backticks in one paragraph, whose lines may break inside one.
-fn in_sentences(paragraph: &[(usize, &str)], shown: &mut Vec<Shown>) {
-    let Some((first, _)) = paragraph.first() else { return };
-    let text = paragraph.iter().map(|(_, text)| *text).collect::<Vec<_>>().join("\n");
-    let mut line = *first;
-    for (at, part) in text.split('`').enumerate() {
-        if at % 2 == 1 && runs_weft(part) {
-            shown.push(Shown { line, text: part.replace('\n', " "), fenced: false });
-        }
-        line += part.matches('\n').count();
     }
 }
 
