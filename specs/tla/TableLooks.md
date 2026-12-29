@@ -38,7 +38,8 @@ away has no rule for, and taking whether a header's sender is listed from one ta
   - `address`: an address the change lets in was refused by the project's firewall.
 
   So whoever the first look does not find is looked for again, waiting for that change, before they are turned away. The
-  look for whom an `X-Forwarded-For` is believed from is one look that waits.
+  look for whom an `X-Forwarded-For` is believed from is one look that waits. So is the one for whether an app's project
+  is linked to the service it connects to (decision 2051, `services.rs`), which is no kind of its own here.
 - `StrangersClosed`: nobody is let in whom neither the table the router had as they came nor any newer one lists.
   `TableLooksMC.must-fail-trusts.cfg` lets in whoever comes while a change is read. A change may also take the project
   away, with its policy and its firewall: `TableLooksMC.must-fail-gone.cfg` takes that for a project that keeps nobody
@@ -65,7 +66,9 @@ The router is held to it by tests in `bins/router/src`: in `edge_looks_tests.rs`
 `an_address_neither_table_lets_in_is_refused_and_one_the_table_before_lets_in_waits_for_no_change`;
 `a_server_a_change_another_caller_is_reading_adds_is_never_closed` in `connections_tests.rs`; and
 `believes_who_a_forwarder_a_change_another_is_reading_adds_says_its_visitor_is` and
-`checks_under_every_key_a_changing_control_plane_names_and_its_one_key_otherwise` in `state_tests.rs`. Not modelled: a
+`checks_under_every_key_a_changing_control_plane_names_and_its_one_key_otherwise` in `state_tests.rs`; and
+`a_link_that_a_change_another_caller_is_reading_adds_is_waited_for_and_one_it_takes_away_is_gone` and
+`an_app_that_neither_the_table_nor_the_change_being_read_links_is_closed` in `services_tests.rs`. Not modelled: a
 table that cannot be read or parsed, which leaves the one before it standing; how a header's signature is checked
 (`signed_pass.rs`), and a listed key that another takes the place of, or that is taken away: a header is judged by the
 key of the table before until the change is read; and a host whose route the change takes away as it begins to pass the
