@@ -10,6 +10,7 @@ pub(crate) const CREATE: Operation = Operation {
     path: "/v1/projects/{name}/uploads",
     cli: &["uploads", "create"],
     mcp_tool: "create_upload",
+    title: "Get a link to upload a folder to deploy",
     effect: Effect::ADDS.every_time(),
     summary: "Where to PUT a folder's packed archive (a gzipped tar of it under build/) to deploy it, for 15 minutes: \
               the team's own bucket, by a signed URL, or the control plane when the team has none. `weft deploy \

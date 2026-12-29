@@ -41,6 +41,14 @@ Feature: MCP from the control plane, signed in in the browser
     When an MCP client calls the keyless "vercel_savings" tool
     Then the keyless tool answers without an error
 
+  Scenario: Every tool has a title a person can read
+    When an MCP client lists keyless tools with no token
+    Then every tool it lists has a title of its own
+    When octocat lets the MCP client in from the browser
+    And the MCP client exchanges its code
+    And the MCP client lists its tools
+    Then every tool it lists has a title of its own
+
   Scenario: A code is exchanged once, only with its own verifier, and within a minute
     When octocat lets the MCP client in from the browser
     And the MCP client exchanges its code with another verifier

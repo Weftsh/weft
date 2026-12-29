@@ -12,6 +12,7 @@ pub(crate) const CREATE: Operation = Operation {
     path: "/v1/projects/{name}/runs",
     cli: &["run"],
     mcp_tool: "run_command",
+    title: "Run a one-off command",
     effect: Effect::OVERWRITES.every_time().outside(),
     summary: "Run a shell command once against a deployment (a migration, a seed script), on the server that runs \
               its app, in a copy of its build with its variables; then read what it prints and how it ended with \
@@ -40,6 +41,7 @@ pub(crate) const GET: Operation = Operation {
     path: "/v1/projects/{name}/runs/{id}",
     cli: &["runs", "get"],
     mcp_tool: "get_run",
+    title: "Show a command's run",
     effect: Effect::READS.strangers(),
     summary: "Read a run: how far it has got, its exit code once it ends, and what it printed, with secrets \
               redacted",

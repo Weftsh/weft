@@ -141,24 +141,81 @@ fn an_operations_effect_is_what_its_method_says() {
     }
 }
 
-/// `crates/contracts/mcp-tools.md` is what the directories' reviewers are sent, and what a change to a tool's hints shows
-/// up in.
+/// What is wrong with a tool's title, which a person reads in a list of all of them.
+fn fault(title: &str) -> Option<&'static str> {
+    if !title.starts_with(|first: char| first.is_uppercase()) {
+        return Some("it starts with no capital letter, or is empty");
+    }
+    if title.contains('_') {
+        return Some("it is a tool's name, not words");
+    }
+    if title.split(' ').any(str::is_empty) || title.contains(|c: char| c.is_whitespace() && c != ' ') {
+        return Some("it has a space at an end, two in a row, or one that is no plain space");
+    }
+    (title.chars().count() > 50).then_some("it is over 50 characters")
+}
+
+#[test]
+fn every_tool_has_a_title_of_its_own_in_words() {
+    let operations = OPERATIONS.iter().map(|op| (op.mcp_tool, op.title));
+    let keyless = crate::keyless_mcp::KEYLESS_TOOLS.iter().map(|tool| (tool.name, tool.title));
+    let mut titled = std::collections::BTreeMap::new();
+    for (tool, title) in operations.chain(keyless) {
+        assert_eq!(fault(title), None, "{tool}: {title:?}");
+        // Two that differ in capitals alone read as one.
+        if let Some(other) = titled.insert(title.to_lowercase(), tool) {
+            panic!("{tool} and {other} are both {title:?}");
+        }
+    }
+}
+
+#[test]
+fn a_title_that_is_no_title_is_told() {
+    let long = format!("L{}", "o".repeat(50));
+    for bad in ["", " ", "list projects", "1 project", "List_projects", "list_projects", " List projects"]
+        .into_iter()
+        .chain(["List projects ", "List  projects", "List\tprojects", "List projects\n", long.as_str()])
+    {
+        assert!(fault(bad).is_some(), "{bad:?}");
+    }
+    for good in ["List projects", "Deploy", &long[..50]] {
+        assert_eq!(fault(good), None, "{good:?}");
+    }
+}
+
+/// The newest revision lists the same tools (`mcp_newest_tests`).
+#[test]
+fn every_list_says_a_tools_title_twice_in_the_same_words() {
+    use crate::mcp::{Surface, listed};
+    for surface in [Surface::Stdio, Surface::Http, Surface::Reader, Surface::Keyless] {
+        let tools = listed(surface);
+        assert!(!tools.is_empty(), "{surface:?}");
+        for tool in tools {
+            assert!(tool["title"].is_string(), "{surface:?}: {tool}");
+            assert_eq!(tool["title"], tool["annotations"]["title"], "{surface:?}: {tool}");
+        }
+    }
+}
+
+/// `crates/contracts/mcp-tools.md` is what the directories' reviewers are sent, and what a change to a tool's title or
+/// hints shows up in.
 #[test]
 fn mcp_tools_md_says_what_clients_are_told() {
     let operations = OPERATIONS.iter().map(|op| (op.mcp_tool, for_operation(op)));
-    let keyless = crate::keyless_mcp::KEYLESS_TOOLS.iter().map(|tool| (tool.name, keyless_read_only()));
+    let keyless = crate::keyless_mcp::KEYLESS_TOOLS.iter().map(|tool| (tool.name, tool.annotations()));
     let mut wanted = String::from(
         "# What each MCP tool tells a client about itself\n\n\
-         Made from `Operation::effect` in this crate's catalog: after changing one, run \
+         Made from `Operation::title` and `Operation::effect` in this crate's catalog: after changing one, run \
          `WEFT_WRITE=1 cargo nextest run -p weft-contracts mcp_tools` (a test fails until you do).\n\n\
-         | Tool | `readOnlyHint` | `destructiveHint` | `idempotentHint` | `openWorldHint` |\n\
-         | --- | --- | --- | --- | --- |\n",
+         | Tool | Title | `readOnlyHint` | `destructiveHint` | `idempotentHint` | `openWorldHint` |\n\
+         | --- | --- | --- | --- | --- | --- |\n",
     );
     let word = |hint: bool| if hint { "yes" } else { "no" };
     for (tool, hints) in operations.chain(keyless) {
         let _ = writeln!(
             wanted,
-            "| `{tool}` | {} | {} | {} | {} |",
+            "| `{tool}` | {} | {} | {} | {} | {} |",
+            hints.title,
             word(hints.read_only_hint),
             word(hints.destructive_hint),
             word(hints.idempotent_hint),

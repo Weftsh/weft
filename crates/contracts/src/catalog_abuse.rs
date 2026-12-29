@@ -19,6 +19,7 @@ pub(crate) const LIST: Operation = Operation {
     path: "/v1/abuse",
     cli: &["abuse"],
     mcp_tool: "list_abuse",
+    title: "List abuse reports and takedowns",
     effect: Effect::READS.strangers(),
     summary: "Show the reports of abuse waiting to be read, of every team, and the projects taken down, with why",
     inputs: &[],
@@ -31,6 +32,7 @@ pub(crate) const TAKEDOWN: Operation = Operation {
     path: "/v1/abuse/takedowns/{project}",
     cli: &["abuse", "takedown"],
     mcp_tool: "take_down_project",
+    title: "Take down a project",
     effect: Effect::OVERWRITES,
     summary: "Take a project down: its names leave DNS and its servers stop serving and running it within a \
               minute, deploys are refused, its open reports close, and its team is shown why",
@@ -52,6 +54,7 @@ pub(crate) const RESTORE: Operation = Operation {
     path: "/v1/abuse/takedowns/{project}",
     cli: &["abuse", "restore"],
     mcp_tool: "restore_project",
+    title: "Restore a project that was taken down",
     effect: Effect::ADDS,
     summary: "Put a project taken down back: its names and routes return, and the reputation check leaves it alone \
               from then",
@@ -65,6 +68,7 @@ pub(crate) const DISMISS: Operation = Operation {
     path: "/v1/abuse/reports/{report}/dismiss",
     cli: &["abuse", "dismiss"],
     mcp_tool: "dismiss_report",
+    title: "Dismiss an abuse report",
     effect: Effect::OVERWRITES,
     summary: "Close a report of abuse with nothing done: the app was not what it said",
     inputs: &[Input {

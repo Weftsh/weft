@@ -78,7 +78,7 @@ Submit at [https://grok.com/marketplace/submit-a-plugin](https://grok.com/market
 - [ ] OAuth metadata reachable (protected resource + authorization server)
 - [ ] Keyless tools work without credentials on `/v1/mcp/keyless`
 - [ ] Authenticated `/v1/mcp` refuses without bearer / complete OAuth (`initialize` included)
-- [ ] Tool annotations present on every tool (`readOnlyHint`, etc.)
+- [ ] A title and the four hints (`readOnlyHint`, etc.) present on every tool
 - [ ] License stated as FSL-1.1-ALv2 / source-available / open code (never an OSI-approved license)
 - [ ] Privacy / data-processing questionnaire completed (below)
 - [ ] Persona business verification documents prepared (legal name, domain `weft.sh`, contact)
@@ -107,8 +107,9 @@ Submit at [https://grok.com/marketplace/submit-a-plugin](https://grok.com/market
 
 ### Read / write classification (Muse)
 
-Every tool with its four hints, to paste whole: [`crates/contracts/mcp-tools.md`](../crates/contracts/mcp-tools.md). It is made from what
-each operation says it does (`Operation::effect`), the same as the live annotations on `tools/list`, and a test holds it to them.
+Every tool with its title and its four hints, to paste whole: [`crates/contracts/mcp-tools.md`](../crates/contracts/mcp-tools.md). It is made
+from what each operation says of itself (`Operation::title`, `Operation::effect`), the same as the live `title` and annotations on
+`tools/list`, and a test holds it to them.
 
 | What a tool does | Hints | Examples |
 | --- | --- | --- |
