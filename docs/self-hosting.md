@@ -563,7 +563,8 @@ it takes new apps again. What an app wrote to its own folder there stays on that
 Each agent keeps a floor of free space on the disk its data folder is on (decision 0185): a tenth of the space and a
 twentieth of the inodes, which the first lines it prints say. `WEFT_DISK_FLOOR` sets the space's, a percent from 1 to
 50 (the inodes' is half of it, at least 1): add it to `/etc/weft/agent.env`, which installing Weft on the server again
-writes afresh (all but `WEFT_PUBLIC_ADDRESS` and `SSL_CERT_FILE`), and `systemctl restart weft-agent`. A value it cannot read stops the agent as it starts, naming the
+writes afresh (all but `WEFT_PUBLIC_ADDRESS` and `SSL_CERT_FILE`), naming the settings it left out so that you can add
+them again, and `systemctl restart weft-agent`. A value it cannot read stops the agent as it starts, naming the
 setting. It holds 1 MiB of the disk in `disk-reserve` in its data folder, let go of so that what it records as it stops
 an app is written even on a full disk.
 
