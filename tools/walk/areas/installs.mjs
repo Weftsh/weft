@@ -231,8 +231,9 @@ let enters;
 await step("a real sshd there takes walker's password and Weft's key, and starts again when it is told to", async () => {
   released();
   // A real sshd. There is no systemd there: what the command asks of the journal and of systemctl is answered from
-  // sshd's own log and with its signal, by stand-ins that go as the next step ends. Each line of the log begins with when
-  // it was said, which sshd itself does not write there: the command asks whether anything changed since.
+  // sshd's own log and with its signal, by stand-ins that go as the last of these steps ends. Each line of the log begins
+  // with when it was said, which sshd itself does not write there: the command asks whether anything changed since. Not by
+  // `date`, whose %6N is no six digits in Ubuntu 26.04.
   // On GitHub's runners sshd called the owner or mode of walker's authorized_keys bad under a umask of 022 too, and why is
   // not known. So the mode is set by itself, which holds over a folder's default ACL as well, and a refusal shows both.
   const made = await there.sh(`set -e
@@ -240,6 +241,8 @@ command -v sshd > /dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y
 umask 022; mkdir -p /run/sshd /tmp/keys && ssh-keygen -A > /dev/null
 printf 'Include /etc/ssh/sshd_config.d/*.conf\\nPasswordAuthentication yes\\nUsePAM yes\\nPidFile /run/walk-sshd.pid\\nPort 2222\\n' > /etc/ssh/sshd_config
 rm -f /etc/ssh/sshd_config.d/*
+# From 9.8 on sshd shuts out by itself, for some seconds, who fails to sign in: that would be taken for Weft's doing.
+! sshd -T -o PerSourcePenalties=no > /dev/null 2>&1 || echo 'PerSourcePenalties no' >> /etc/ssh/sshd_config
 useradd -m -s /bin/bash -G sudo walker && echo walker:walked-in-here | chpasswd
 for k in owner weft; do ssh-keygen -q -t ed25519 -N '' -C $k -f /tmp/keys/$k; done
 install -d -m 700 -o walker /home/walker/.ssh
@@ -257,7 +260,7 @@ printf '#!/bin/sh\\n[ "$1" = try-reload-or-restart ] && kill -HUP "$(cat /run/wa
 printf '#!/bin/sh\\necho walked-in-here\\n' > /tmp/keys/say; printf '#!/bin/sh\\necho a-guess\\n' > /tmp/keys/guess
 chmod 755 /usr/local/sbin/journalctl /usr/local/sbin/systemctl /tmp/keys/say /tmp/keys/guess
 rm -f /run/walk-sshd.pid
-setsid sh -c '"$0" -D -e -p 2222 2>&1 | while read -r line; do echo "$(date +%s%6N) $line"; done >> /var/log/walk-sshd.log' "$(command -v sshd)" < /dev/null > /dev/null 2>&1 &
+setsid bash -c '"$0" -D -e -p 2222 2>&1 | while read -r line; do echo "\${EPOCHREALTIME/[.,]/} $line"; done >> /var/log/walk-sshd.log' "$(command -v sshd)" < /dev/null > /dev/null 2>&1 &
 for i in $(seq 100); do [ -s /run/walk-sshd.pid ] && exit 0; sleep 0.1; done
 tail -n 4 /var/log/walk-sshd.log; exit 1`, { shown: "an sshd that takes passwords, and walker, who may use sudo, with two keys: the owner's and Weft's", timeout: 100_000 });
   equal(made.code, 0, `the sshd (${made.all.trim().slice(-300)})`);
