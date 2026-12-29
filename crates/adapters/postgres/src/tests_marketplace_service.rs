@@ -1,5 +1,5 @@
 //! The catalog's Postgres, its own first start, dump and restore run on a real one: what a linked app may change with the
-//! role it signs in as never stops the next backup or restore.
+//! role it signs in as never stops the next backup or restore, and a restore changes nothing but the data.
 //!
 //! The scripts run word for word but for their names, as every test has a role and a database of its own on one server,
 //! whose superuser is not called `postgres`.
@@ -98,7 +98,8 @@ impl Service {
 
     /// As the server's superuser, whatever the app has set for its database.
     fn admin(&self, database: &str, sql: &str) -> String {
-        let options = "PGOPTIONS=-c local_preload_libraries= -c role=none -c idle_session_timeout=0";
+        let options = "PGOPTIONS=-c local_preload_libraries= -c role=none -c idle_session_timeout=0 \
+            -c client_encoding=UTF8 -c DateStyle=ISO -c IntervalStyle=postgres -c TimeZone=UTC -c extra_float_digits=1";
         let user = self.server.get_username();
         let psql = ["env", options, "psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-U", user, "-d", database];
         self.succeeds(&[&psql[..], &["-c", sql]].concat())
@@ -126,17 +127,33 @@ impl Service {
     /// Loses its rows and gets them back, with nothing left beside the database.
     fn is_restored(&self) {
         self.admin(&self.database(), "DELETE FROM kept");
-        let RestoreBy::Run(restore) = dumps().restore else { panic!("in the running service") };
-        self.runs(restore);
+        self.is_replaced();
         assert_eq!(self.admin(&self.database(), "SELECT count(*) FROM kept"), "100");
         let beside = format!("SELECT count(*) FROM pg_database WHERE datname LIKE '{}%'", self.role);
         assert_eq!(self.admin("postgres", &beside), "1");
+    }
+
+    fn is_replaced(&self) {
+        let RestoreBy::Run(restore) = dumps().restore else { panic!("in the running service") };
+        self.runs(restore);
+    }
+
+    /// All that Postgres knows to write of the database but its rows: its own settings, rights, limits and comment, and
+    /// everything in it.
+    fn described(&self) -> Vec<String> {
+        let (user, database) = (self.server.get_username(), self.database());
+        let options = "PGOPTIONS=-c local_preload_libraries= -c role=none -c idle_session_timeout=0";
+        let words = ["env", options, "pg_dump", "--create", "--schema-only", "-U", user, &database];
+        // Newer releases of `pg_dump` put a random word in two lines, so that no dump can end them.
+        let random = |line: &&str| !line.starts_with("\\restrict") && !line.starts_with("\\unrestrict");
+        self.succeeds(&words).lines().filter(random).map(str::to_owned).collect()
     }
 }
 
 /// The app sets every setting it may, for itself and for the database, and those to harmful values that end a session at
 /// once, or show only in what the data holds: a letter outside Latin-1, an array with a NULL, a view over a view. None of
-/// them is in the session that dumps, nor in the one that restores: that one fills `seen`.
+/// them is in the session that dumps. The one that restores fills `seen`: it has those that only say how a value is
+/// written, and of what Postgres calls formatting no other than these three is left out.
 #[test]
 fn no_setting_of_a_linked_app_reaches_the_session_that_dumps_or_restores() {
     let service = Service::started();
@@ -146,10 +163,10 @@ fn no_setting_of_a_linked_app_reaches_the_session_that_dumps_or_restores() {
     service.app(&service.database(), sql);
     let every = "
         SELECT format('ALTER %s SET %I FROM CURRENT', whose, name)
-            FROM pg_settings, (VALUES ('ROLE weft'), ('DATABASE neondb')) AS both_of (whose)
+            FROM pg_settings, (VALUES ('ROLE weft'), ('DATABASE neondb')) AS all_of (whose)
             WHERE context = 'user' AND name NOT IN ('transaction_deferrable', 'transaction_isolation') \\gexec
         SELECT format('ALTER %s SET %s', whose, harm)
-            FROM (VALUES ('ROLE weft'), ('DATABASE neondb')) AS both_of (whose), (VALUES
+            FROM (VALUES ('ROLE weft'), ('DATABASE neondb'), ('ROLE weft IN DATABASE neondb')) AS all_of (whose), (VALUES
                 ('client_encoding = LATIN1'), ('array_nulls = off'), ('idle_session_timeout = 1'),
                 ('restrict_nonsystem_relation_kind = view')) AS those (harm) \\gexec";
     let file = service.path("every.sql");
@@ -163,21 +180,87 @@ fn no_setting_of_a_linked_app_reaches_the_session_that_dumps_or_restores() {
     assert_eq!(service.succeeds(&psql), "", "in the session that dumps");
     service.is_backed_up();
     service.is_restored();
-    let seen = service.admin(&service.database(), "SELECT name FROM seen");
-    assert_eq!(seen, "", "in the session that restores");
+    let seen = service.admin(&service.database(), "SELECT name FROM seen ORDER BY name");
+    let written =
+        "SELECT name FROM pg_settings WHERE context = 'user' AND (name IN ('bytea_output', 'xmlbinary')
+        OR category LIKE '%Locale and Formatting'
+            AND name NOT IN ('client_encoding', 'icu_validation_level', 'lc_monetary')) ORDER BY name";
+    assert_eq!(seen, service.admin("postgres", written), "in the session that restores");
     let word = service.admin(&service.database(), "SELECT word.*, filled.it FROM word, filled");
     assert_eq!(word, "żółw 🐢|{x,NULL,\"NULL\"}|{1,NULL}|żółw 🐢");
 }
 
-/// What a restore sets for its own session is gone from the database the app gets back.
+/// What the app may set or say of its database, beside what is in it.
+const OF_THE_DATABASE: &str = r#"
+    ALTER ROLE weft SET search_path = 'theirs';
+    ALTER ROLE weft SET timezone = 'Pacific/Auckland';
+    ALTER ROLE weft SET xmlbinary = 'hex';
+    ALTER DATABASE neondb SET search_path = app, "$user", public;
+    ALTER DATABASE neondb SET timezone = 'America/New_York';
+    ALTER DATABASE neondb SET datestyle = 'SQL, DMY';
+    ALTER DATABASE neondb SET extra_float_digits = -10;
+    ALTER DATABASE neondb SET default_text_search_config = 'app.plain';
+    ALTER ROLE weft IN DATABASE neondb SET intervalstyle = 'sql_standard';
+    ALTER ROLE weft IN DATABASE neondb SET bytea_output = 'escape';
+    ALTER ROLE weft IN DATABASE neondb SET search_path = app, "it's", public;
+    COMMENT ON DATABASE neondb IS 'the app''s own';
+    REVOKE ALL ON DATABASE neondb FROM PUBLIC;
+    REVOKE TEMPORARY ON DATABASE neondb FROM weft;
+    GRANT CONNECT ON DATABASE neondb TO pg_monitor WITH GRANT OPTION;
+    ALTER DATABASE neondb CONNECTION LIMIT 50 IS_TEMPLATE true;"#;
+
+/// Values that are read or written in another way under another setting.
+const VALUES: &str = r"
+    CREATE FUNCTION app.day(timestamptz) RETURNS text IMMUTABLE LANGUAGE sql RETURN $1::date::text;
+    CREATE TABLE app.said (at timestamptz, day date, long interval, much float8, bytes bytea, price money,
+        days daterange, local text GENERATED ALWAYS AS (app.day(at)) STORED);
+    INSERT INTO app.said (at, day, long, much, bytes, price, days) VALUES
+        ('2026-01-01 11:30+00', '2026-02-01', '-1 day +02:03:04', 0.1::float8 + 0.2, '\x00ff', 1234.5,
+            '[2026-02-01,2026-03-04)'),
+        ('0044-03-15 12:00+00 BC', '12026-02-03', '-1 year -2 mons +3 days', '-Infinity', 'a', -0.01, 'empty');
+    CREATE MATERIALIZED VIEW app.shaped AS SELECT at::date::text AS day, at::text, days::text, long::text, much::text,
+        bytes::text, app.day(at) AS local, to_tsvector('the turtles')::text AS words,
+        xmlelement(name it, bytes)::text AS xml FROM app.said;
+    CREATE UNIQUE INDEX ON app.shaped (at);
+    CREATE MATERIALIZED VIEW app.unfilled AS SELECT 1 AS one WITH NO DATA;";
+
+/// Only what is in the database is the dump's. The rest, and what a materialized view makes of a value in the app's own
+/// session, is after a restore as it was before it.
 #[test]
-fn a_linked_app_has_its_own_settings_after_a_restore() {
+fn a_restore_changes_nothing_of_a_database_but_its_data() {
     let service = Service::started();
-    service.app("postgres", &service.named("ALTER ROLE weft SET search_path = 'theirs'"));
+    // Before the session that uses it: Postgres looks for the one a setting names when a session begins.
+    let plain = "CREATE SCHEMA app; CREATE TEXT SEARCH CONFIGURATION app.plain (COPY = pg_catalog.simple)";
+    service.app(&service.database(), plain);
+    service.app("postgres", &service.named(OF_THE_DATABASE));
+    service.app(&service.database(), VALUES);
+    let rows = "SELECT * FROM app.said ORDER BY at; SELECT * FROM app.shaped ORDER BY at";
+    let held = service.admin(&service.database(), rows);
+    // Each is there only where one of the settings above had its effect.
+    for shaped in ["02/01/2026", "'the':1", r"\000\377", "00FF", "|0.3|", "-1 +2:03:04"] {
+        assert!(held.contains(shaped), "{shaped}: {held}");
+    }
+    let described = service.described();
     service.is_backed_up();
-    service.is_restored();
-    let psql = ["psql", "-XqAt", "-U", &service.role, "-d", &service.database(), "-c", "SHOW search_path"];
-    assert_eq!(service.succeeds(&psql), "theirs");
+    // Again, as nothing the first one carried over may stop the next.
+    for time in ["first", "second"] {
+        service.is_restored();
+        assert_eq!(service.admin(&service.database(), rows), held, "after the {time}");
+        assert_eq!(service.described(), described, "after the {time}");
+    }
+}
+
+/// The settings a restore gives its own session go with it, also where no database is left to take the app's from.
+#[test]
+fn a_database_that_a_linked_app_dropped_comes_back_with_no_setting_of_the_restore() {
+    let service = Service::started();
+    service.is_backed_up();
+    service.app("postgres", &service.named("DROP DATABASE neondb"));
+    service.is_replaced();
+    assert_eq!(service.admin(&service.database(), "SELECT count(*) FROM kept"), "100");
+    let set =
+        "SELECT count(*) FROM pg_db_role_setting, pg_database WHERE setdatabase = oid AND datname = 'neondb'";
+    assert_eq!(service.admin("postgres", &service.named(set)), "0");
 }
 
 #[test]

@@ -2,8 +2,9 @@
 //! the database `neondb` and is no superuser: a superuser runs programs in the container (`COPY ... FROM PROGRAM`).
 //!
 //! `weft` may set nearly every setting for its own role and for its database. None of them reaches the session that dumps or
-//! the one that restores: each has the server's own value of all of them, set where Postgres looks first (decision 2050), so
-//! nothing here names the settings that do harm. `weft-adapter-postgres` runs both on a real Postgres.
+//! the one that restores, but for those that only say how a value is written: each has the server's own value, set where
+//! Postgres looks first (decision 2050), so nothing here names the settings that do harm. And a restore changes nothing of
+//! the database but its data. `weft-adapter-postgres` holds both on a real Postgres.
 
 use super::template::{
     Dumps, EnvExport, HealthCheck, ImageFile, Pattern, RestoreBy, RuntimeSpec, Variable, VariableValue,
@@ -97,13 +98,21 @@ touch "$PGDATA/weft-first-start-done"
 /// database, which its owner can, so nothing here needs the old one to be there, or made it a template, which cannot be
 /// dropped. `tidy` also puts right what a restore that was killed left.
 ///
-/// What is set for a role in one database goes before what is set for the role, so `weft` has the server's own settings in
-/// the new one, as `weft_dump` has them, until it takes the old one's name.
+/// What is set for a role in one database goes before all else, so `weft` has the server's own settings in the new one, as
+/// `weft_dump` has them, until it takes the old one's name. Those left out only say how a value is written, never how the
+/// dump is read, so there the app's own hold, copied from the old one: a day in a materialized view stays that day.
+/// `lc_monetary` is not one of them: a sum of money in the dump is read by it.
 ///
-/// Policies are on again when a materialized view is filled, last of all: it gets the rows its owner sees
-/// (`--enable-row-security`), where the restore would fail. Tables are filled before that, whole.
+/// Materialized views are filled last, in a session of their own: a setting may name what only the dump brings, such as a
+/// text search configuration, and Postgres looks for that when a session begins. Policies are on again by then, so a view
+/// gets the rows its owner sees (`--enable-row-security`), where the restore would fail. Tables are filled before, whole.
+///
+/// The swap carries over all that is the database's own and in no dump: its settings, limit, comment and rights, which are
+/// what `pg_dump --create` writes of one. The rows of settings are moved as they are, as Postgres has no function that
+/// writes one as a statement.
 const RESTORE: &str = r#"# Puts the dump at $1 in the place of the database. Written by Weft.
 set -e
+dump=$1
 as_postgres() {
     psql --username=postgres --dbname=postgres --no-psqlrc --quiet --output=/dev/null --set=ON_ERROR_STOP=1
 }
@@ -117,24 +126,48 @@ DROP DATABASE IF EXISTS neondb_new WITH (FORCE);
 DROP DATABASE IF EXISTS neondb_old WITH (FORCE);
 SQL
 }
+# Reads what the sed script $1 leaves of the dump's list.
+read_dump() {
+    printf '%s\n' "$list" | sed "$1" |
+        pg_restore --username=weft --dbname=neondb_new --no-owner --exit-on-error --single-transaction \
+            --enable-row-security --use-list=/dev/stdin "$dump"
+}
+list=$(pg_restore --list "$dump")
+views='/^[0-9]*; [0-9]* [0-9]* MATERIALIZED VIEW DATA /'
 tidy
 trap tidy EXIT
 as_postgres <<'SQL'
 CREATE DATABASE neondb_new OWNER weft TEMPLATE template0;
 BEGIN;
+INSERT INTO pg_db_role_setting (setdatabase, setrole, setconfig)
+    SELECT new.oid, setrole, setconfig FROM pg_db_role_setting, pg_database AS old, pg_database AS new
+    WHERE setdatabase = old.oid AND old.datname = 'neondb' AND new.datname = 'neondb_new';
 SELECT format('ALTER ROLE weft IN DATABASE neondb_new SET %I FROM CURRENT', name) FROM pg_settings WHERE context = 'user'
-    AND name NOT IN ('transaction_deferrable', 'transaction_isolation', 'transaction_read_only') \gexec
+    AND name NOT IN ('transaction_deferrable', 'transaction_isolation', 'transaction_read_only')
+    AND name NOT IN ('DateStyle', 'IntervalStyle', 'TimeZone', 'bytea_output', 'default_text_search_config',
+        'extra_float_digits', 'lc_numeric', 'lc_time', 'timezone_abbreviations', 'xmlbinary') \gexec
 ALTER ROLE weft IN DATABASE neondb_new SET role = 'none';
 COMMIT;
 SQL
-pg_restore --username=weft --dbname=neondb_new --no-owner --exit-on-error --single-transaction \
-    --enable-row-security "$1"
+read_dump "${views}d"
+read_dump "${views}!d"
 as_postgres <<'SQL'
 SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = 'weft';
 SELECT 'ALTER DATABASE neondb ALLOW_CONNECTIONS false' FROM pg_database WHERE datname = 'neondb' \gexec
 SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname IN ('neondb', 'neondb_new');
 BEGIN;
-ALTER ROLE weft IN DATABASE neondb_new RESET ALL;
+DELETE FROM pg_db_role_setting USING pg_database WHERE setdatabase = oid AND datname = 'neondb_new';
+UPDATE pg_db_role_setting SET setdatabase = new.oid FROM pg_database AS old, pg_database AS new
+    WHERE setdatabase = old.oid AND old.datname = 'neondb' AND new.datname = 'neondb_new';
+SELECT format('ALTER DATABASE neondb_new CONNECTION LIMIT %s IS_TEMPLATE %s', datconnlimit, datistemplate::text),
+    format('COMMENT ON DATABASE neondb_new IS %L', shobj_description(oid, 'pg_database'))
+    FROM pg_database WHERE datname = 'neondb' \gexec
+SELECT 'REVOKE ALL ON DATABASE neondb_new FROM PUBLIC, weft'
+    FROM pg_database WHERE datname = 'neondb' AND datacl IS NOT NULL \gexec
+SELECT format('GRANT %s ON DATABASE neondb_new TO %s %s', privilege_type,
+        CASE grantee WHEN 0 THEN 'PUBLIC' ELSE grantee::regrole::text END,
+        CASE WHEN is_grantable THEN 'WITH GRANT OPTION' END)
+    FROM pg_database, aclexplode(datacl) WHERE datname = 'neondb' \gexec
 SELECT 'ALTER DATABASE neondb RENAME TO neondb_old' FROM pg_database WHERE datname = 'neondb' \gexec
 ALTER DATABASE neondb_new RENAME TO neondb;
 COMMIT;
