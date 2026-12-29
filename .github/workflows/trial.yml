@@ -1,0 +1,48 @@
+# A throwaway trial for issue 2030: what Debian 12's own sshd writes. Deleted once read.
+name: trial-2030
+on:
+  push:
+    branches: [claude/trial-2030-sshd92]
+permissions: {}
+jobs:
+  sshd:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    container: debian:12
+    steps:
+      - shell: bash
+        run: |
+          apt-get update -q >/dev/null; DEBIAN_FRONTEND=noninteractive apt-get install -yq openssh-server openssh-client sshpass python3 >/dev/null 2>&1
+          mkdir -p /lab /run/sshd; cd /lab; /usr/sbin/sshd -V 2>&1 | head -2 || true; dpkg-query -W openssh-server
+          cat > log.py <<'P'
+          import socket,os
+          s=socket.socket(socket.AF_UNIX,socket.SOCK_DGRAM); s.bind('/dev/log'); os.chmod('/dev/log',0o666)
+          f=open('/lab/log.txt','ab',buffering=0)
+          while True: f.write(s.recv(65536)+b'\n')
+          P
+          python3 log.py & sleep 1
+          useradd -m deploy; useradd -m backup2; echo "deploy:right-one" | chpasswd
+          for k in host good ca; do ssh-keygen -q -t ed25519 -N '' -f $k; done; ssh-keygen -q -t rsa -N '' -f bad
+          cp good cgood; cp good.pub cgood.pub; ssh-keygen -q -s ca -I laptop -n deploy -z 7 cgood.pub
+          install -d -o deploy -m700 /home/deploy/.ssh; install -o deploy -m600 good.pub /home/deploy/.ssh/authorized_keys
+          printf '%s\n' 'Port 2222' 'ListenAddress 127.0.0.1' 'HostKey /lab/host' 'UsePAM yes' 'PasswordAuthentication yes' 'KbdInteractiveAuthentication yes' 'TrustedUserCAKeys /lab/ca.pub' 'DenyUsers backup2' 'MaxStartups 100' > conf
+          /usr/sbin/sshd -f /lab/conf; sleep 1
+          O="-p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR"
+          pw() { timeout 40 sshpass -p "$1" ssh $O -o NumberOfPasswordPrompts=1 -o PubkeyAuthentication=no -o PreferredAuthentications=$2 -l "$3" 127.0.0.1 true </dev/null >/dev/null 2>&1 || true; }
+          key() { timeout 20 ssh $O -o IdentitiesOnly=yes -o PreferredAuthentications=publickey "$@" deploy@127.0.0.1 true </dev/null || true; }
+          pw wrong password deploy; pw wrong password admin; pw wrong keyboard-interactive admin; pw wrong password backup2
+          pw right-one password deploy; pw right-one keyboard-interactive deploy
+          for u in '' '   ' 'x from 198.51.100.9 port 1 ssh2' 'bob from'; do pw wrong password "$u"; done
+          key -i bad; key -i good; key -i cgood -o CertificateFile=cgood-cert.pub
+          python3 - <<'P'
+          import pty,os,time,select
+          pid,fd=pty.fork()
+          if pid==0:
+              os.execvp('ssh','ssh -p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o NumberOfPasswordPrompts=6 -o PubkeyAuthentication=no -o PreferredAuthentications=keyboard-interactive deploy@127.0.0.1 true'.split())
+          end=time.time()+45
+          try:
+              while time.time()<end:
+                  if select.select([fd],[],[],1)[0] and b'assword:' in os.read(fd,4096): os.write(fd,b'wrong\n')
+          except OSError: pass
+          P
+          sleep 1; echo LINES; grep -a 'sshd\[' log.txt | sed 's/^/L /'
