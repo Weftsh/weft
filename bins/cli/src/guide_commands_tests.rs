@@ -64,19 +64,33 @@ fn only_named(error: &clap::Error, words: &[String]) -> bool {
 /// The first command in `text` as a shell splits it: up to a pipe, `&`, `;`, `>` or a comment, without the variables
 /// set for it (`NAME=value weft …`).
 fn words(text: &str) -> Vec<String> {
+    first_command(text).0
+}
+
+/// The words of the first command in `text`, and whether it is over before `text` is.
+fn first_command(text: &str) -> (Vec<String>, bool) {
     let (mut words, mut word, mut quote) = (Vec::new(), None::<String>, None);
-    let mut sets_a_variable = false;
+    let (mut sets_a_variable, mut over) = (false, false);
     let mut rest = text.chars();
-    while let Some(c) = rest.next() {
+    while let Some(c) = rest.next().filter(|_| !over) {
         let before =
             text.strip_suffix(rest.as_str()).and_then(|read| read.strip_suffix(c)).unwrap_or_default();
         // What touches `c`, with its quotes: `"2"` is no number to a shell, and `"A"=` sets nothing.
         let touches = before.rsplit(char::is_whitespace).next().unwrap_or_default();
         match (quote, c) {
             (Some(open), _) if c == open => quote = None,
-            (None, '"' | '\'') => {
+            (None, '"' | '\'' | '`') => {
                 quote = Some(c);
                 word.get_or_insert_default();
+            }
+            // `$(cat <file> | head)`: a value too, and what is in it is no end of this command.
+            (None | Some('"'), '$') if rest.as_str().starts_with('(') => {
+                let mut open = 0;
+                rest.by_ref().find(|c| {
+                    open += i32::from(*c == '(') - i32::from(*c == ')');
+                    open == 0
+                });
+                word.get_or_insert_default().push('1');
             }
             // `<id>`, `<a preview's id>`: a number, which is a name too.
             (None, '<') if rest.as_str().starts_with(char::is_alphabetic) && rest.as_str().contains('>') => {
@@ -85,11 +99,10 @@ fn words(text: &str) -> Vec<String> {
             }
             // `2>&1`: which output goes elsewhere, and no argument.
             (None, '>' | '<') if !touches.is_empty() && touches.chars().all(|c| c.is_ascii_digit()) => {
-                word = None;
-                break;
+                (word, over) = (None, true);
             }
-            (None, '|' | '&' | ';' | '>' | '<') => break,
-            (None, '#') if word.is_none() => break,
+            (None, '|' | '&' | ';' | '>' | '<') => over = true,
+            (None, '#') if word.is_none() => over = true,
             (None, _) if c.is_whitespace() => {
                 words.extend(word.take().filter(|_| !std::mem::take(&mut sets_a_variable)));
             }
@@ -105,7 +118,7 @@ fn words(text: &str) -> Vec<String> {
         }
     }
     words.extend(word.filter(|_| !sets_a_variable));
-    words
+    (words, over)
 }
 
 /// Whether a shell takes `text` for the name of a variable.
@@ -118,6 +131,13 @@ fn is_a_name(text: &str) -> bool {
 /// Whether `text` runs `weft`, and does not only name the program.
 fn runs_weft(text: &str) -> bool {
     text != "weft" && words(text).first().is_some_and(|program| program == "weft")
+}
+
+/// Whether the line after `text`, which ended in a backslash, is still of its first command, and that may be `weft`.
+/// Any other line is read by itself, so that nothing before a command hides it.
+fn goes_on(text: &str) -> bool {
+    let (words, over) = first_command(text);
+    !over && words.first().is_none_or(|program| program == "weft")
 }
 
 /// Every command `markdown` shows: a line of a fenced block that runs `weft`, with those it goes on in, and each
@@ -137,10 +157,10 @@ pub(crate) fn shown(markdown: &str) -> Vec<Shown> {
             }
         } else {
             let mut command = text.to_owned();
-            while let Some(goes_on) = command.strip_suffix('\\') {
+            while let Some(so_far) = command.strip_suffix('\\').filter(|so_far| goes_on(so_far)) {
                 // Not past the end of the block.
                 let next = lines.next_if(|(_, next)| fence.is_none_or(|marker| !next.starts_with(marker)));
-                command = format!("{goes_on}{}", next.map_or("", |(_, next)| next));
+                command = format!("{so_far}{}", next.map_or("", |(_, next)| next));
             }
             if runs_weft(&command) {
                 shown.push(Shown { line, text: command, fenced: true });
@@ -260,6 +280,13 @@ fn reads_a_command_that_breaks_across_two_lines() {
     );
     let broken = refusals("a.md", "One.\nTwo `weft servers\nconect` three.");
     assert_eq!(broken, ["a.md:2: `weft servers conect`: error: unrecognized subcommand 'conect'"]);
+    // Each of these ends its command, or runs another program: the line after it is read by itself.
+    let ends = ["cd a &&", "echo k |", "sleep 5;", "# run", "A=1;", "A=1 # b", "npx a"];
+    for before in ends {
+        assert_eq!(block(&format!("{before} \\\nweft deploi")).len(), 1, "{before}");
+        assert_eq!(block(&format!("{before} \\\nweft deploy shop")), [""; 0], "{before}");
+    }
+    assert_eq!(block("weft deploy shop && \\\nweft deploi").len(), 1);
     // A backtick left open ends with its paragraph, and hides nothing after it.
     assert_eq!(refusals("a.md", "One ` alone.\n\nThen `weft deploi`.").len(), 1);
 }
@@ -303,11 +330,23 @@ fn reads_a_command_behind_the_variables_set_for_it() {
             assert_eq!(sentence(&shown).len(), wrong, "{shown}: {:?}", sentence(&shown));
         }
     }
-    for other in ["A=1", "A=weft", "A=1; weft", "A='1 weft deploi'", "A=1 npx weft deploi", "2=1 weft deploi"]
-    {
+    for value in ["$(sudo cat /a)", "\"$(cat \"a b\" | head)\"", "$(a $(b c); d)", "`cat /a | head`"] {
+        assert_eq!(block(&format!("A={value} weft deploi")).len(), 1, "{value}");
+        assert_eq!(block(&format!("A={value} weft deploy shop")), [""; 0], "{value}");
+    }
+    for other in [
+        "A=1",
+        "A=$(weft deploi)",
+        "A=weft",
+        "A=1; weft",
+        "A='1 weft deploi'",
+        "A=1 npx weft deploi",
+        "2=1 weft deploi",
+    ] {
         assert_eq!(block(other), [""; 0]);
         assert_eq!(sentence(other), [""; 0]);
     }
+    assert_eq!(words("weft logs $(cat a | b) --x"), ["weft", "logs", "1", "--x"]);
     assert_eq!(words("A=1 weft run shop B=2"), ["weft", "run", "shop", "B=2"]);
     // A backslash that ends a block does not hide what comes after it.
     assert_eq!(refusals("a.md", "```\nnpx a \\\n```\n\n`weft deploi`").len(), 1);
