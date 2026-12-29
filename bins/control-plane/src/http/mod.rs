@@ -105,6 +105,7 @@ mod sign_in;
 mod smoke;
 mod ssh_keys;
 mod standing_in;
+mod started_by_deploy;
 mod stopped_deploys;
 mod storage;
 mod team;
@@ -117,7 +118,6 @@ mod waits_memory;
 mod waits_new_server;
 mod weft_lines;
 
-pub(crate) use self::agent_report::deploy_over;
 pub(crate) use self::app_states::lead_moves;
 pub(crate) use self::auth::BySession;
 pub(crate) use self::dashboard::page_at;
@@ -125,6 +125,7 @@ pub(crate) use self::failure::Failure;
 #[cfg(test)]
 use self::routes::operations;
 pub use self::routes::router;
+pub(crate) use self::started_by_deploy::after_deploy;
 pub(crate) use self::team::Team;
 
 // Test modules `use super::*` and expect these names from the HTTP module root.

@@ -176,8 +176,9 @@ pub(super) async fn deploy<S: Stores>(
     let id = upload_id(upload)?;
     let bucket = state.storage(&project.team).open(&state.buckets).await?;
     let builds = state.builds();
-    let (revision, _job) =
-        builds.deploy_upload(&*state.uploads, project, branch, &id, bucket.as_ref()).await?;
+    let (revision, _job) = builds
+        .deploy_upload(&*state.uploads, &*state.projects, project, branch, &id, bucket.as_ref())
+        .await?;
     Ok(revision)
 }
 

@@ -9,8 +9,8 @@ use weft_domain::{
     Job, Project, ProjectId, Revision, RevisionId, TeamId, Upload, UploadId, UploadPlace, UploadRefused,
 };
 use weft_ports::{
-    BlobStore, Clock, DeploymentStore, Ids, JobQueue, MoveStore, ObjectStore, ServerStore, SignedFor,
-    SignedUrl, SpreadStore, StoreError, UploadStore, UploadStoreError,
+    BlobStore, Clock, DeploymentStore, Ids, JobQueue, MoveStore, ObjectStore, ProjectStore, ServerStore,
+    SignedFor, SignedUrl, SpreadStore, StoreError, UploadStore, UploadStoreError,
 };
 
 use crate::builds::{BuildError, Builds};
@@ -246,12 +246,13 @@ impl<
 > Builds<'_, Q, D, S, I, C, G>
 {
     /// A deploy of `branch` from the folder uploaded as `id`: the upload's record is marked with the new revision by
-    /// one compare-and-set, then the build is queued as any deploy's, with no commit. Refused for an upload that is
+    /// one compare-and-set, then the build is queued as any deploy's that somebody asked for, with no commit. Refused for an upload that is
     /// another project's, not whole yet (the bucket's object is not its size; the control plane holds nothing for
     /// it), deployed already, or made more than 50 minutes ago.
     pub async fn deploy_upload<U: UploadStore + ?Sized, B: BlobStore>(
         &self,
         uploads: &U,
+        projects: &impl ProjectStore,
         project: &Project,
         branch: &str,
         id: &UploadId,
@@ -277,7 +278,8 @@ impl<
             now_found.deployable_by(&project.id)?;
             return Err(UploadRefused::Expired(id.to_string()).into());
         }
-        Ok(self.start_as(project, branch, None, revision, None, None).await?)
+        let revision = self.add_as(project, branch, None, revision, None, None).await?;
+        Ok(self.queue_to_start(projects, project, revision).await?)
     }
 }
 

@@ -218,3 +218,6 @@ fn a_rebuild_a_prebuild_and_a_run_are_compared_with_no_stop() {
     assert_eq!(left.revision, waits, "its app's server is still to end it");
     assert_eq!((shop.kept(&live), shop.alias()), as_it_was);
 }
+
+#[path = "starting_deploys_tests.rs"]
+mod starting;

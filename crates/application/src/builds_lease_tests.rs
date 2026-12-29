@@ -61,7 +61,8 @@ fn fails_the_revision_of_a_deploy_the_queue_turns_away() {
     block_on(builds.deploy(&project, "main", None)).unwrap();
     let full = JobQueueError::Full(MOST_WAITING_JOBS);
     let id = builds.deployments().next_id().unwrap();
-    let refused = block_on(builds.start_as(&project, "main", None, id, None, None));
+    let added = block_on(builds.add_as(&project, "main", None, id, None, None)).unwrap();
+    let refused = block_on(builds.queue(&project, added, false));
     assert_eq!(refused, Err(BuildError::Queue(full.clone())));
     let made = block_on(world.deployments.revisions(&project.id)).unwrap();
     let failed: Vec<_> = made.iter().filter(|r| r.status == RevisionStatus::Failed).collect();
@@ -78,10 +79,11 @@ fn queues_one_of_two_deploys_that_both_read_the_last_place_free() {
         block_on(builds.deploy(&project, "main", None)).unwrap();
     }
     let made = block_on(world.deployments.revisions(&project.id)).unwrap();
+    let projects = weft_adapter_fakes::MemoryProjects::default();
     let read = ReadToDeploy { made: &made, open: block_on(world.jobs.open(&project.id)).unwrap() };
-    let (queued, _) = block_on(builds.deploy_from(&project, "main", None, read)).unwrap();
+    let (queued, _) = block_on(builds.deploy_from(&projects, &project, "main", None, Some(read))).unwrap();
     let full = JobQueueError::Full(MOST_WAITING_JOBS);
-    let refused = block_on(builds.deploy_from(&project, "main", None, read));
+    let refused = block_on(builds.deploy_from(&projects, &project, "main", None, Some(read)));
     assert_eq!(refused, Err(BuildError::Queue(full.clone())));
     assert_eq!(block_on(world.jobs.open(&project.id)), Ok(MOST_WAITING_JOBS), "the most there may be");
     let after = block_on(world.deployments.revisions(&project.id)).unwrap();
