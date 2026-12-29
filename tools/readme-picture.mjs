@@ -20,6 +20,8 @@ import { Person } from "./walk/team.mjs";
 const PICTURE = path.join(TREE, "docs/images/dashboard-project.png");
 const [APPS, PREVIEWS] = ["apps.example.com", "preview.example.com"];
 const START = `WEFT_PLATFORM_DOMAIN=${APPS} WEFT_PREVIEWS_DOMAIN=${PREVIEWS} bash tools/factory/stack.sh up`;
+/** What helps on a stack whose addresses are others. */
+const AGAIN = `Next: bash tools/factory/stack.sh down, and then ${START}`;
 const MOST_BYTES = 400_000;
 /** Oldest first: the list has the newest at its top. */
 const PREVIEWED = [
@@ -113,7 +115,7 @@ async function photograph() {
   ).filter((host) => host !== "127.0.0.1");
   check(
     addresses.length && addresses.every((host) => host.endsWith(`.${APPS}`) || host.endsWith(`.${PREVIEWS}`)),
-    `an address is not a made-up one: ${addresses.join(", ")}`,
+    `an address is not a made-up one: ${addresses.join(", ")}. ${AGAIN}`,
   );
   const last = await rows.nth(2).boundingBox();
   return page.screenshot({
@@ -147,15 +149,22 @@ async function take() {
   }
 }
 
+/**
+ * Where the stack's previews are, as its control plane says when it starts: its API names the apps' domain alone.
+ * Nothing where it does not say; `photograph` looks at the addresses all the same.
+ */
+function previewsOf() {
+  const log = `${E}/cp.log`;
+  return fs.existsSync(log) ? /^previews at ([^\s,]+)/m.exec(fs.readFileSync(log, "utf8"))?.[1] : undefined;
+}
 /** Where the stack's apps are; nothing where no stack answers. */
 const stands = async () => (await ok("GET", "/v1/me")).apps_domain;
 const domain = await stands().catch(() => undefined);
-if (domain !== APPS) {
-  refuse(
-    domain
-      ? `the stack's apps are at ${domain}. Next: bash tools/factory/stack.sh down, and then ${START}`
-      : `no stack answers. Next: ${START}`,
-  );
+const previews = domain && previewsOf();
+if (!domain) {
+  refuse(`no stack answers. Next: ${START}`);
+} else if (domain !== APPS || (previews && previews !== PREVIEWS)) {
+  refuse(`the stack's apps are at ${domain}${previews ? `, and its previews at ${previews}` : ""}. ${AGAIN}`);
 } else {
   try {
     const picture = await take();
