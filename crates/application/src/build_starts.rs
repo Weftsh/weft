@@ -41,8 +41,9 @@ impl<
         room_among(self.jobs.open(&project.id).await?)
     }
 
-    /// A deploy as the revision `id`, made beforehand, of a project just found to have room for it (`room_for`).
-    pub(crate) async fn start_as(
+    /// A deploy as the revision `id`, made beforehand, of a project just found to have room for it (`room_for`). Its build
+    /// is not queued yet: `queue`, or `queue_to_start` for one that somebody asked for.
+    pub(crate) async fn add_as(
         &self,
         project: &Project,
         branch: &str,
@@ -50,11 +51,10 @@ impl<
         id: RevisionId,
         github: Option<GitHubIds>,
         commit_message: Option<String>,
-    ) -> Result<(Revision, Job), BuildError> {
+    ) -> Result<Revision, BuildError> {
         let deployments = self.deployments();
         let revision = deployments.made(project, branch, commit, id, github, commit_message)?;
-        let revision = deployments.add(revision).await?;
-        self.queue(project, revision, false).await
+        Ok(deployments.add(revision).await?)
     }
 
     /// The build of `revision`, just made, queued, `pushed` when a push started it (may skip).

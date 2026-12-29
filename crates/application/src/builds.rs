@@ -10,8 +10,8 @@ use weft_domain::{
     Revision, RevisionStatus, ServerId, TeamId, built_on, routed_as,
 };
 use weft_ports::{
-    Clock, DeploymentStore, Ids, JobQueue, JobQueueError, MoveStore, ServerStore, ServerStoreError,
-    SpreadStore,
+    Clock, DeploymentStore, Ids, JobQueue, JobQueueError, MoveStore, ProjectStore, ServerStore,
+    ServerStoreError, SpreadStore,
 };
 
 use crate::build_starts::{ReadToDeploy, room_among};
@@ -63,32 +63,53 @@ impl<
         Deployments { store: self.deployments, ids: self.ids, clock: self.clock }
     }
 
-    /// A deploy someone asked for (`deploy_from`), for whoever has read nothing of the project yet.
+    /// A deploy that follows from something else, such as a change to the variables: it starts no stopped app.
     pub async fn deploy(
         &self,
         project: &Project,
         branch: &str,
         commit: Option<String>,
     ) -> Result<(Revision, Job), BuildError> {
-        let made = self.deployments().list(&project.id).await?.revisions;
-        let open = self.jobs.open(&project.id).await?;
-        self.deploy_from(project, branch, commit, ReadToDeploy { made: &made, open }).await
+        let revision = self.add_from(project, branch, commit, None).await?;
+        self.queue(project, revision, false).await
     }
 
-    /// A deploy someone asked for (decision 0068): keeps GitHub's word of its commit (0142) and that commit's
-    /// message when an earlier revision of it has one (0199). What was `read` only refuses it early (`room_among`).
+    /// A deploy someone asked for (decision 0068), which starts the app if it is stopped (`queue_to_start`). `project` is
+    /// as their request read it, and so is what was `read` beside it, where anything was.
     pub async fn deploy_from(
+        &self,
+        projects: &impl ProjectStore,
+        project: &Project,
+        branch: &str,
+        commit: Option<String>,
+        read: Option<ReadToDeploy<'_>>,
+    ) -> Result<(Revision, Job), BuildError> {
+        let revision = self.add_from(project, branch, commit, read).await?;
+        self.queue_to_start(projects, project, revision).await
+    }
+
+    /// Adds a deploy with GitHub's word of its commit (decision 0142) and that commit's message when an earlier revision of
+    /// it has one (0199). What was `read` only refuses it early (`room_among`).
+    async fn add_from(
         &self,
         project: &Project,
         branch: &str,
         commit: Option<String>,
-        read: ReadToDeploy<'_>,
-    ) -> Result<(Revision, Job), BuildError> {
+        read: Option<ReadToDeploy<'_>>,
+    ) -> Result<Revision, BuildError> {
+        let made;
+        let read = match read {
+            Some(read) => read,
+            None => {
+                made = self.deployments().list(&project.id).await?.revisions;
+                ReadToDeploy { made: &made, open: self.jobs.open(&project.id).await? }
+            }
+        };
         room_among(read.open)?;
         let github = GitHubIds::kept(read.made, branch, commit.as_deref());
         let message = kept_message(read.made, branch, commit.as_deref());
         let id = self.deployments().next_id()?;
-        self.start_as(project, branch, commit, id, github, message).await
+        self.add_as(project, branch, commit, id, github, message).await
     }
 
     /// The next job for `server`, one of `team`'s, among those of `ours`, its projects, for a team with no bucket of its own.

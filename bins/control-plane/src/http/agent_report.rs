@@ -66,7 +66,7 @@ pub(super) async fn report<S: Stores>(
 
 /// What follows a deployment's end: a deploy's folder goes once its build has ended (decision 0096; a prebuild's report
 /// ends nothing), and the pull requests of its branch are told.
-pub(crate) async fn deploy_over<S: Stores>(
+pub(super) async fn deploy_over<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
     revision: &weft_domain::Revision,
