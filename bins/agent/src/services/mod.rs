@@ -1,0 +1,90 @@
+//! The team's services on this server (decision 2051). One thread asks what is to run here when the routing table says
+//! that it changed (`told`), and says how each service stands until that is heard (`saying`). Whoever runs a service
+//! waits for neither call.
+
+pub(crate) mod saying;
+pub(crate) mod told;
+
+use std::time::{Duration, Instant};
+
+use crate::Agent;
+
+/// The longest wait before a call that failed goes again.
+const LONGEST_WAIT: Duration = Duration::from_secs(60);
+
+#[derive(Debug, Default)]
+pub(crate) struct Services {
+    pub(crate) told: told::Told,
+    pub(crate) saying: saying::Saying,
+}
+
+/// When a call that failed goes again: after 1, 2, 4 seconds and so on.
+#[derive(Debug, Default)]
+struct Again {
+    failed: u32,
+    /// At once when none.
+    at: Option<Instant>,
+}
+
+impl Again {
+    fn is_due(&self, now: Instant) -> bool {
+        self.at.is_none_or(|at| now >= at)
+    }
+
+    fn failed(&mut self, now: Instant) {
+        let wait = Duration::from_secs(1).saturating_mul(2_u32.saturating_pow(self.failed));
+        self.failed = self.failed.saturating_add(1);
+        self.at = Some(now + wait.min(LONGEST_WAIT));
+    }
+}
+
+impl Agent {
+    /// One look, at `now`, as the agent takes every second on a thread of its own: makes each of the two calls that is due.
+    pub(crate) fn tend_services(&self, now: Instant) {
+        let began = Instant::now();
+        let by_now = || now + began.elapsed();
+        let Services { told, saying } = &self.services;
+        let to_run = self.asked_routes().and_then(|table| table.services?.to_run);
+        if let Some(to_run) = to_run.filter(|to_run| told.is_due(to_run, now)) {
+            match self.client.services() {
+                Ok(services) => told.heard(to_run, services),
+                Err(error) => {
+                    told.failed(by_now());
+                    tracing::warn!(error = %error.message, "which services to run was not answered, asking again within a minute");
+                }
+            }
+        }
+        let (words, all) = saying.due(told.last().as_deref(), by_now());
+        if words.is_empty() {
+            return;
+        }
+        match self.client.say_services(words.clone()) {
+            Ok(()) => saying.heard(&words, all, by_now()),
+            Err(error) => {
+                saying.failed(by_now());
+                tracing::warn!(error = %error.message, "how the services stand was not sent, trying again within a minute");
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_call_that_failed_goes_again_after_twice_as_long_each_time_and_a_minute_at_most() {
+        let (mut again, mut now) = (Again::default(), Instant::now());
+        assert!(again.is_due(now), "the first goes at once");
+        for wait in [1, 2, 4, 8, 16, 32, 60, 60] {
+            again.failed(now);
+            let due = now + Duration::from_secs(wait);
+            assert!(!again.is_due(due - Duration::from_millis(1)), "sooner than {wait} s");
+            assert!(again.is_due(due), "later than {wait} s");
+            now = due;
+        }
+        again.failed = u32::MAX;
+        again.failed(now);
+        assert!(again.is_due(now + LONGEST_WAIT));
+    }
+}
