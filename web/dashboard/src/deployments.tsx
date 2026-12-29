@@ -2,9 +2,10 @@
 
 // A project's deployments, newest first: how each build went, whether each ready one's app runs, idles (and when it
 // freezes) or sleeps until the next visit (decision 0097), a warning when its app keeps files on its server's disk
-// (decision 0082), which one production serves, and the address of each one an address serves. All else there is to
-// read of one is under the one line it has to open (`deployment-details.tsx`). Promote a ready one to production, or
-// roll production back, without rebuilding while its server has its build. The row a preview's address is on removes
+// (decision 0082) or went over its memory (production's stands above the list), which one production serves, and the
+// address of each one an address serves. All else there is to read of one is under the one line it has to open
+// (`deployment-details.tsx`). Promote a ready one to production, or roll production back, without rebuilding while its
+// server has its build. The row a preview's address is on removes
 // the preview (`remove-preview.tsx`); what went with it stays in the list, and says who removed it (decision 0258).
 // Moving production carries `data-agent-confirm`, so a browser agent leaves it to a person (decision 0042). "Deploy a
 // branch" opens its form above the list (most deploys come from a push or `weft deploy`). The list is read again
@@ -19,7 +20,7 @@ import { asApiError } from "./api-error.ts";
 import { APP_STATUS, appNote, movingOver, runsOn } from "./app-words.ts";
 import { CommitOnRow } from "./commit-on-row.tsx";
 import { DeployRunTimeline, DeploymentDetails } from "./deployment-details.tsx";
-import { later } from "./later.tsx";
+import { later, useCodeOf } from "./later.tsx";
 import { LiveUrl } from "./live-url.tsx";
 import { Coming, isOld, Old, useUnanswered } from "./old-answer.tsx";
 import { PrivateAddress } from "./private-address.tsx";
@@ -33,6 +34,7 @@ import { useOperation } from "./use-operation.ts";
 import { ago, at } from "./when.ts";
 
 const DiskWarning = later(() => import("./disk-warning.tsx").then((m) => m.DiskWarning), true);
+const OverMemory = later(() => import("./over-memory.tsx").then((m) => m.OverMemory), true);
 const ConfigWarnings = later(() => import("./config-warnings.tsx").then((m) => m.ConfigWarnings), true);
 
 const MOVES_PRODUCTION = "Moves production to this deployment. A preview is built again as production's first";
@@ -77,6 +79,8 @@ interface RowProps {
   readonly openAtFirst?: boolean;
   /** What production's server serves until it has this deployment's build (decision 0036). */
   readonly over?: string;
+  /** That its app went over its memory, on any row but production's. */
+  readonly overMemory?: ReactNode;
   /** The paths the app's background jobs go to, on production's row. */
   readonly jobs?: readonly string[];
   /** What moves production from this row: promoting it, or rolling back from it. */
@@ -92,7 +96,7 @@ interface RowProps {
 }
 
 function Row({ name, deployment, oldSince, address, isPrivate, openAtFirst = false, over, jobs, ...acts }: RowProps) {
-  const { move, remove } = acts;
+  const { move, remove, overMemory } = acts;
   // Of one that was removed nothing runs, waits or keeps files any more: its row says who removed it.
   const removed = isRemoved(deployment);
   const building = deployment.status === "building" && !removed;
@@ -124,6 +128,7 @@ function Row({ name, deployment, oldSince, address, isPrivate, openAtFirst = fal
         {deployment.status === "ready" && !removed && deployment.app && appNote(deployment.app) ? (
           <p className="text-sm text-muted-foreground">{appNote(deployment.app)}</p>
         ) : null}
+        {overMemory}
         {deployment.runs_on && runsOn(deployment.runs_on) ? (
           <p className="text-sm text-muted-foreground">{runsOn(deployment.runs_on)}</p>
         ) : null}
@@ -200,9 +205,17 @@ export function Deployments({ project, onProductionMoved }: { project: Project; 
   const { reload, reloadAndAgainIn } = list;
   const going = useUnanswered(list);
   // The last list there was: a read refused since takes nothing off the page.
-  const data = list.last?.data;
+  const read = list.last?.data;
+  // A list with a line above it is first drawn once the line's code is here, or the line would push it down. One that is
+  // drawn stays while that code comes.
+  const hasLine = read?.some((d) => d.app?.over_memory) ?? false;
+  const lineHere = useCodeOf(OverMemory, hasLine);
+  const [drawn, setDrawn] = useState(false);
+  const data = drawn || lineHere || !hasLine ? read : undefined;
+  if (data && !drawn) setDrawn(true);
   // The page's header says what production serves: it is read again when production moves here.
-  const live = data?.find((d) => d.production)?.id;
+  const production = data?.find((d) => d.production);
+  const live = production?.id;
   const shown = project.production?.id;
   useEffect(() => {
     if (data && live !== shown) onProductionMoved();
@@ -243,6 +256,8 @@ export function Deployments({ project, onProductionMoved }: { project: Project; 
       <RemovePreview branch={branch} ask={removal.ask} />
     ) : undefined;
 
+  const overMemory = (deployment?: Deployment) =>
+    deployment?.app?.over_memory ? <OverMemory project={project} deployment={deployment} /> : null;
   const autoDeployOff = project.auto_deploy === false;
   const heading = (
     <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -291,6 +306,7 @@ export function Deployments({ project, onProductionMoved }: { project: Project; 
           </p>
         </Card>
       ) : null}
+      {overMemory(production)}
       {data?.length ? (
         <ul
           aria-label="Deployments"
@@ -314,6 +330,7 @@ export function Deployments({ project, onProductionMoved }: { project: Project; 
                     )
                   : undefined
               }
+              overMemory={deployment.production ? null : overMemory(deployment)}
               jobs={deployment.production ? jobPaths : undefined}
               move={moveFrom(deployment)}
               remove={removeFrom(deployment)}
