@@ -28,7 +28,7 @@ fn broken(text: &str) -> Vec<&'static str> {
     let mut started_by: Vec<String> = events(text).into_iter().map(|(_, event)| event).collect();
     started_by.sort();
     // Up to the next key of the workflow, so that one more is seen.
-    let may = "\npermissions:\n  contents: read\n  actions: read\nconcurrency:\n";
+    let may = "\npermissions:\n  contents: read\n  actions: read\n  pull-requests: read\nconcurrency:\n";
     let said: String =
         text.lines().filter(|line| !line.trim().is_empty()).map(|line| format!("{line}\n")).collect();
     let steps = steps(text);
@@ -49,7 +49,7 @@ fn broken(text: &str) -> Vec<&'static str> {
         ("secrets", !text.contains("secrets")),
         ("permissions", said.contains(may) && text.matches("permissions:").count() == 1),
         ("cache", !text.contains("actions/cache@") && !text.contains("actions/cache/save@")),
-        ("token", tokens.count() == 1 && text.matches("github.token").count() == 1),
+        ("token", tokens.count() == 2 && text.matches("github.token").count() == 2),
         ("name", jobs(text).iter().map(|job| job.name.as_str()).eq(JOBS) && !text.contains("\n    name:")),
         ("log", walks.len() == 1 && walks.iter().all(|step| with(step, "log") == Some("false"))),
         (
@@ -101,17 +101,17 @@ fn a_strangers_walk_reads_and_shows_no_more_than_it_may() {
 }
 
 #[test]
-fn a_draft_that_changes_no_area_walks_nothing_and_a_newer_push_ends_only_its_own_pull_requests_walk() {
+fn a_draft_that_changes_no_area_walks_nothing_and_a_run_ends_only_its_own_commits_walk() {
     assert!(WALK.contains("\n    types: [opened, reopened, ready_for_review, synchronize]\n"));
     // Without an area nobody walks.
     assert!(WALK.contains("\n    needs: walk-build\n    if: needs.walk-build.outputs.areas != ''\n"));
-    // The one that adds up goes on after a runner that died, but not after a newer push nor for such a draft.
-    let adds_up = "\n    if: ${{ always() && !cancelled() && (!github.event.pull_request.draft || \
+    // The one that adds up goes on after a runner that died, but not after a newer run nor for such a draft.
+    let adds_up = "\n    if: ${{ always() && !cancelled() && (needs.walk-build.outputs.draft != 'true' || \
                    needs.walk-build.outputs.areas != '') }}\n";
     assert!(WALK.contains(&format!("\n    needs: [{}]{adds_up}", JOBS[..2].join(", "))));
     // Started by hand there is no number, and the run's own id is no other's group.
-    let group =
-        "group: walk-${{ github.event.pull_request.number || github.run_id }}\n  cancel-in-progress: true\n";
+    let group = "group: walk-${{ github.event.pull_request.number || github.run_id }}-${{ \
+                 github.event.pull_request.head.sha }}\n  cancel-in-progress: true\n";
     assert!(WALK.contains(group));
 }
 
@@ -184,7 +184,7 @@ fn a_draft_is_walked_in_the_areas_whose_own_files_it_changes() {
     repo.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
     let own = "The areas whose own files a draft changes";
     assert!(
-        WALK.contains(&format!("{own}\n        id: draft\n        if: github.event.pull_request.draft\n"))
+        WALK.contains(&format!("{own}\n        id: draft\n        if: steps.now.outputs.draft == 'true'\n"))
     );
     let areas = |step: &str, env: &[(&str, &str)]| {
         let (code, said, _) = run(step, &repo.dir, env);

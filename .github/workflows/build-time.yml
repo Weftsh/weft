@@ -46,11 +46,14 @@ on:
 
 permissions:
   contents: read
+  # To read the sign-off's label as it is now.
+  pull-requests: read
 
 concurrency:
-  # One for the pull request or branch, but for a label that does not matter one of its own. The same words as in the job.
+  # One for the pull request's commit or the branch, but for a label that does not matter one of its own, in the same words
+  # as in the job. GitHub starts the runs of two events in any order: older-runs.yml ends an older push's.
   group: >-
-    build-time-${{ github.ref }}${{ github.event.label && github.event.label.name != 'build-time-signed-off' &&
+    build-time-${{ github.ref }}-${{ github.event.pull_request.head.sha }}${{ github.event.label && github.event.label.name != 'build-time-signed-off' &&
     format('-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
@@ -108,11 +111,26 @@ jobs:
         if: env.BUILDS == 'true'
         with:
           save-if: false
+      # An event has the labels as they were when it was sent, and the run that started last, which stays, may be of the older
+      # one. Without an answer it goes by its event.
+      - name: Whether it is signed off now
+        id: now
+        if: env.BUILDS == 'true'
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          if [ -z "$NUMBER" ]; then exit 0; fi
+          signed=$(gh api "repos/$GITHUB_REPOSITORY/issues/$NUMBER/labels?per_page=100" \
+            --jq 'any(.[]; .name == "build-time-signed-off")')
+          echo "signed=$signed" >> "$GITHUB_OUTPUT"
       - name: This tree's clean build against its base's
         if: env.BUILDS == 'true'
         env:
           EVENT: ${{ github.event_name }}
-          LABELLED: ${{ contains(github.event.pull_request.labels.*.name, 'build-time-signed-off') }}
+          LABELLED: ${{ steps.now.outputs.signed || contains(github.event.pull_request.labels.*.name, 'build-time-signed-off') }}
         run: |
           args=(--base "$BASE")
           if [ "$EVENT" = pull_request ]; then args+=(--pull-request); fi

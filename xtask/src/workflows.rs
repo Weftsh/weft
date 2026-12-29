@@ -19,6 +19,9 @@ mod gh;
 mod jobs;
 #[path = "workflows_layout.rs"]
 mod layout;
+#[cfg(test)]
+#[path = "workflows_order_tests.rs"]
+mod order_tests;
 #[path = "workflows_pip.rs"]
 mod pip;
 #[path = "workflows_sh.rs"]

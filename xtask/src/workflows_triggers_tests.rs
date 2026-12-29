@@ -33,6 +33,11 @@ on:
 permissions: {}
 "#;
 
+/// What is said of a run that any label ends. That the same group is of every commit is workflows_order_tests.rs's.
+fn labels(text: &str) -> Vec<(usize, String)> {
+    problems(text).into_iter().filter(|(_, said)| said.contains("every label")).collect()
+}
+
 fn workflow(file: &str) -> String {
     let own = crate::own_tree::file(&format!(".github/workflows/{file}"));
     std::fs::read_to_string(own).expect(file)
@@ -113,7 +118,7 @@ fn a_finished_ci_run_starts_the_restarts_and_tells_them_nothing() {
 
 #[test]
 fn refuses_a_workflow_that_any_label_starts_and_that_ends_the_run_that_is_going() {
-    let found = problems(BUILD_TIME);
+    let found = labels(BUILD_TIME);
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(found[0].0, 14);
     assert!(found[0].1.contains("`github.event.label.name`"), "{found:?}");
@@ -137,7 +142,7 @@ fn refuses_a_workflow_that_any_label_starts_and_that_ends_the_run_that_is_going(
     ] {
         let text = BUILD_TIME.replace(was, is);
         assert_ne!(text, BUILD_TIME, "{was}");
-        assert_eq!(problems(&text).len(), 1, "{text}");
+        assert_eq!(labels(&text).len(), 1, "{text}");
     }
 }
 
@@ -155,7 +160,7 @@ fn passes_a_workflow_that_keeps_its_labels_apart_or_ends_no_run_or_starts_on_non
     ] {
         let text = BUILD_TIME.replace(was, is);
         assert_ne!(text, BUILD_TIME, "{was}");
-        assert_eq!(problems(&text), Vec::new(), "{text}");
+        assert_eq!(labels(&text), Vec::new(), "{text}");
     }
     assert_eq!(problems(&workflow("factory.yml")), Vec::new());
 }
@@ -167,10 +172,10 @@ fn only_the_sign_offs_label_starts_the_clean_builds_again() {
     let text = crate::scan::strip_hash_comments(&workflow("build-time.yml"));
     let words = text.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(words.contains("types: [opened, reopened, synchronize, labeled, unlabeled]"), "{words}");
-    // No label (a push), or the sign-off's: one group for the pull request. Any other label: a group of the run's own.
+    // No label (a push), or the sign-off's: one group for the commit. Any other label: a group of the run's own.
     assert!(
         words.contains(
-            "concurrency: group: >- build-time-${{ github.ref }}${{ github.event.label && github.event.label.name != \
+            "concurrency: group: >- build-time-${{ github.ref }}-${{ github.event.pull_request.head.sha }}${{ github.event.label && github.event.label.name != \
              'build-time-signed-off' && format('-{0}', github.run_id) || '' }} cancel-in-progress: true"
         ),
         "{words}"

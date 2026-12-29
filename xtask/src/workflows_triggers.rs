@@ -1,7 +1,8 @@
 //! What starts a workflow. One with a `schedule` can be started by hand too: GitHub promises no time for a schedule, and
 //! factory-restarts.yml, due every ten minutes, was not run once in its first four hours, with no other way in (#671).
 //! And one that starts on a label ends no run for a label that changes nothing: build-time.yml did, and a green pull
-//! request counted as failed (#758).
+//! request counted as failed (#758). Nor does one of a pull request end the run of another of its commits: GitHub starts
+//! the runs of two pushes in any order, and the older one's would end the newest commit's (#2184).
 
 use super::{ends_yaml_block, indent, key_value, unquote};
 
@@ -9,13 +10,48 @@ const WHY: &str = "has a `schedule` and no `workflow_dispatch`: GitHub starts a 
 
 const LABELS: &str = "starts on every label, and its `concurrency` ends the run that is going, whichever label it was: a check is then cancelled for nothing, and begun again. Give a label that changes nothing here a group of its own, with `github.event.label.name` in `group:` (build-time.yml does)";
 
-/// A schedule that nothing can stand in for, and a run that any label ends.
+const COMMITS: &str = "starts on a pull request, and its `concurrency` has one group for two of its commits: GitHub starts the runs of two pushes in any order, and the older one's then ends the newest commit's. Put `${{ github.event.pull_request.head.sha }}` in `group:`; older-runs.yml ends what an older push left, once `workflows:` there and WORKFLOWS in tools/factory/older_runs.py name this one (decision 2184)";
+
+/// What differs between two commits of a pull request.
+const OF_A_COMMIT: [&str; 3] = ["github.event.pull_request.head.sha", "github.sha", "github.run_id"];
+
+/// What a value may hang on and still be there for each run of a pull request.
+const ALWAYS: [&str; 3] =
+    ["github.event.pull_request", "github.event.pull_request.number", "github.event_name == 'pull_request'"];
+
+/// A schedule that nothing can stand in for, and a run that any label or another commit ends.
 pub(super) fn problems(text: &str) -> Vec<(usize, String)> {
     let mut found = schedule(text);
+    let ends = ending(text);
     if starts_on_a_label(text) {
-        found.extend(ends_whatever_runs(text).into_iter().map(|line| (line, LABELS.to_owned())));
+        let any = ends.iter().filter(|(_, group)| !group.contains("github.event.label.name"));
+        found.extend(any.map(|(line, _)| (*line, LABELS.to_owned())));
+    }
+    if events(text).iter().any(|(_, event)| event.starts_with("pull_request")) {
+        let one = ends.iter().filter(|(_, group)| !keeps_commits_apart(group));
+        found.extend(one.map(|(line, _)| (*line, COMMITS.to_owned())));
     }
     found
+}
+
+/// Whether a run of it may end another.
+#[cfg(test)]
+pub(super) fn ends_a_run(text: &str) -> bool {
+    !ending(text).is_empty()
+}
+
+/// Whether an expression in `group` has another value for each commit of a pull request: the first that `||` chooses
+/// from, which hangs on nothing that a run of one may lack.
+fn keeps_commits_apart(group: &str) -> bool {
+    let within = group.split("${{").skip(1).filter_map(|rest| rest.split("}}").next());
+    within.filter_map(|expression| expression.split("||").next()).any(|first| {
+        let mut parts = first.rsplit("&&").map(|part| part.trim().trim_matches(['(', ')']).trim());
+        let value = parts.next().unwrap_or_default();
+        let mut words = value.split(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '.')));
+        let differs = OF_A_COMMIT.contains(&value)
+            || (value.starts_with("format(") && words.any(|word| OF_A_COMMIT.contains(&word)));
+        differs && parts.all(|part| ALWAYS.contains(&part))
+    })
 }
 
 /// Whether `on` names the `labeled` or `unlabeled` of a pull request or an issue.
@@ -33,9 +69,9 @@ fn starts_on_a_label(text: &str) -> bool {
     })
 }
 
-/// The line of each `concurrency`, the workflow's or a job's, that may end a run and whose group is the same for every
-/// label. An expression after `cancel-in-progress` may say yes, so only a plain `false` ends none.
-fn ends_whatever_runs(text: &str) -> Vec<usize> {
+/// The line and the group of each `concurrency`, the workflow's or a job's, that may end a run. An expression after
+/// `cancel-in-progress` may say yes, so only a plain `false` ends none.
+fn ending(text: &str) -> Vec<(usize, String)> {
     let plain = crate::scan::strip_hash_comments(text);
     let lines: Vec<&str> = plain.lines().collect();
     let mut found = Vec::new();
@@ -48,8 +84,8 @@ fn ends_whatever_runs(text: &str) -> Vec<usize> {
         let (before, cancel) = block.split_once("cancel-in-progress:").unwrap_or((&block, "false"));
         // The group is what comes before it, or the `group:` after it.
         let group = cancel.split_once("group:").map_or(before, |(_, after)| after);
-        if !cancel.trim_start().starts_with("false") && !group.contains("github.event.label.name") {
-            found.push(at + 1);
+        if !cancel.trim_start().starts_with("false") {
+            found.push((at + 1, group.to_owned()));
         }
     }
     found
