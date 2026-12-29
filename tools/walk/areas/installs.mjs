@@ -2,7 +2,8 @@
 // writes, by self-host.sh and by install.sh; what a release that is not Weft's leaves behind; and an agent that moves
 // itself to the next release.
 // Covers: install crates/application/src/{install,install_releases,agent_updates,agent_trial,uninstall,ssh_sessions}
-// Covers: bins/agent/src/ssh_keys_only crates/domain/src/ssh/keys_only
+// Covers: bins/agent/src/{ssh_keys_only,ssh_guard,ssh_guard_journal,ssh_guard_rules}
+// Covers: crates/domain/src/ssh/{keys_only,guard_rules,guesses,lines}
 // Covers: crates/application/src/server_install
 // Covers: bins/agent/src/{releases,release_check,runtime_update,runtime_service,split_runtime,nofile_limit}
 // Covers: bins/control-plane/src/http/{agent_updates,join} bins/control-plane/src/{install_stamp,release_key,shell}
@@ -237,7 +238,7 @@ await step("a real sshd there takes walker's password and Weft's key, and starts
   const made = await there.sh(`set -e
 command -v sshd > /dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openssh-server > /tmp/sshd-apt.log 2>&1 || { tail -n 4 /tmp/sshd-apt.log; exit 1; }
 umask 022; mkdir -p /run/sshd /tmp/keys && ssh-keygen -A > /dev/null
-printf 'Include /etc/ssh/sshd_config.d/*.conf\\nPasswordAuthentication yes\\nUsePAM yes\\nPidFile /run/walk-sshd.pid\\n' > /etc/ssh/sshd_config
+printf 'Include /etc/ssh/sshd_config.d/*.conf\\nPasswordAuthentication yes\\nUsePAM yes\\nPidFile /run/walk-sshd.pid\\nPort 2222\\n' > /etc/ssh/sshd_config
 rm -f /etc/ssh/sshd_config.d/*
 useradd -m -s /bin/bash -G sudo walker && echo walker:walked-in-here | chpasswd
 for k in owner weft; do ssh-keygen -q -t ed25519 -N '' -C $k -f /tmp/keys/$k; done
@@ -247,13 +248,14 @@ chown walker /home/walker/.ssh/authorized_keys
 chmod 600 /home/walker/.ssh/authorized_keys && chmod go-w /home/walker
 cat > /usr/local/sbin/journalctl <<'END'
 #!/bin/sh
-sed 's/["\\\\]//g; s/\\r$//' /var/log/walk-sshd.log | while read -r at line; do
-  printf '{"_COMM":"sshd","_UID":"0","__REALTIME_TIMESTAMP":"%s","MESSAGE":"%s"}\\n' "$at" "$line"
-done
+for word; do case $word in --after-cursor=*) after=\${word#*=} ;; esac; done
+sed 's/["\\\\]//g; s/\\r$//' /var/log/walk-sshd.log | { n=0; while read -r at line; do
+  n=$((n + 1)); [ "$n" -le "\${after:-0}" ] || printf '{"__CURSOR":"%s","_COMM":"sshd","_UID":"0","__REALTIME_TIMESTAMP":"%s","MESSAGE":"%s"}\\n' "$n" "$at" "$line"
+done; }
 END
 printf '#!/bin/sh\\n[ "$1" = try-reload-or-restart ] && kill -HUP "$(cat /run/walk-sshd.pid)" && sleep 1\\n' > /usr/local/sbin/systemctl
-printf '#!/bin/sh\\necho walked-in-here\\n' > /tmp/keys/say
-chmod 755 /usr/local/sbin/journalctl /usr/local/sbin/systemctl /tmp/keys/say
+printf '#!/bin/sh\\necho walked-in-here\\n' > /tmp/keys/say; printf '#!/bin/sh\\necho a-guess\\n' > /tmp/keys/guess
+chmod 755 /usr/local/sbin/journalctl /usr/local/sbin/systemctl /tmp/keys/say /tmp/keys/guess
 rm -f /run/walk-sshd.pid
 setsid sh -c '"$0" -D -e -p 2222 2>&1 | while read -r line; do echo "$(date +%s%6N) $line"; done >> /var/log/walk-sshd.log' "$(command -v sshd)" < /dev/null > /dev/null 2>&1 &
 for i in $(seq 100); do [ -s /run/walk-sshd.pid ] && exit 0; sleep 0.1; done
@@ -265,7 +267,8 @@ tail -n 4 /var/log/walk-sshd.log; exit 1`, { shown: "an sshd that takes password
     "Weft's key": "-i /tmp/keys/weft -o IdentitiesOnly=yes -o PreferredAuthentications=publickey",
     "the owner's key": "-i /tmp/keys/owner -o IdentitiesOnly=yes -o PreferredAuthentications=publickey",
   };
-  const signIn = (way) => there.sh(`ssh ${how} ${by[way]} walker@127.0.0.1 echo in`, { env: { SSH_ASKPASS: "/tmp/keys/say", SSH_ASKPASS_REQUIRE: "force" }, shown: `ssh walker@127.0.0.1, by ${way}` });
+  // From the address it goes to, as the server calls itself.
+  const signIn = (way, at = "127.0.0.1", says = "say") => there.sh(`ssh ${how} ${by[way]} walker@${at} echo in`, { env: { SSH_ASKPASS: `/tmp/keys/${says}`, SSH_ASKPASS_REQUIRE: "force" }, shown: `ssh walker@${at}, by ${way}` });
   const has = async (way, when) => {
     const [from, ran] = [Date.now(), await signIn(way)];
     const log = ran.out.trim() === "in" ? "" : (await there.sh("id -u walker; stat -c '%a %u:%g %n' /home /home/walker /home/walker/.ssh /home/walker/.ssh/authorized_keys; grep -i refused /var/log/walk-sshd.log | tail -n 1; tail -n 3 /var/log/walk-sshd.log")).out;
@@ -277,8 +280,30 @@ tail -n 4 /var/log/walk-sshd.log; exit 1`, { shown: "an sshd that takes password
   const told = await there.sh("/usr/local/sbin/systemctl try-reload-or-restart ssh.service");
   equal(told.code, 0, `the code of the reload (${told.all.trim().slice(-300)})`);
   await has("password", "signs in after a reload");
-  enters = async (way) => (await signIn(way)).out.trim() === "in";
+  enters = async (...way) => (await signIn(...way)).out.trim() === "in";
 });
+await step("five wrong SSH passwords shut an address out there once root turned that on, no other address, and until root turns it off", async () => {
+  released();
+  check(enters, "no sshd stands there");
+  const choose = (word) => there.sh(`echo ${word} > /etc/weft/ssh-guard`);
+  const says = (what, on, blocked) => until(what, async () => {
+    const report = (await there.sh("cat /run/weft-runtime/ssh-guard.json")).out;
+    return report.includes(`"on":${on},"blocked":${blocked},`);
+  }, { timeout: 40_000, every: 1000 });
+  await says("nothing to be blocked before root says so", false, 0);
+  await choose("on");
+  await says("the guard to be on", true, 0);
+  const guesses = await Promise.all(Array.from({ length: 5 }, () => enters("password", THERE, "guess")));
+  check(!guesses.includes(true), "a wrong password signs in");
+  await says("the address that guessed to be blocked", true, 1);
+  const knocks = (at) => there.sh(`timeout 3 bash -c ': < /dev/tcp/${at}/2222'`);
+  equal([(await knocks(THERE)).code, (await knocks("127.0.0.1")).code], [124, 0], "no answer to the address that guessed, and one to another");
+  check(await enters("password"), "another address signs in all the while");
+  await choose("off");
+  await says("the guard to be off", false, 0);
+  check(await enters("password", THERE), "the address that guessed signs in once root turned it off");
+  await there.sh("rm /etc/weft/ssh-guard");
+}, { guarded: true, timeout: 170_000 });
 await step("root turns SSH passwords off there once a key of the owner's has signed in, Weft's key alone not being enough, and on again", async () => {
   released();
   check(enters, "no sshd stands there");

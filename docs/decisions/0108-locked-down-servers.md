@@ -1,6 +1,6 @@
 # 0108: Servers Weft creates are locked down on their first boot
 
-Date: 2026-12-07. Status: accepted.
+Date: 2026-12-07. Status: accepted. Who guesses SSH passwords on such a server is shut out for ten minutes: 2042.
 
 ## Question
 
