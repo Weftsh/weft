@@ -21,6 +21,9 @@ between the two.
 4. Take both sides with one Playwright script, so that the account, the data, the address and the size are the same. Wait
    for what the screen shows, not for a time, and move the mouse away first.
 
+When the change alters the Deployments tab of a project, take the README's picture again too, with
+`node tools/readme-picture.mjs`, and commit it with the change: `docs/working/commands.md` has the stack it needs.
+
 ## What to take
 
 Each screen the change touches, **1280 and 375 pixels** wide, in each state it can be in:

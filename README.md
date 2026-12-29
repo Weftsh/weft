@@ -10,7 +10,7 @@ deployment that only your team can open.
 Idle previews freeze and wake on the next visit, so one small server holds many projects. Weft is source-available
 ([FSL-1.1-ALv2](LICENSE.md)): run all of it yourself for free, or use the hosted control plane with your own servers.
 
-![A project in the Weft dashboard: its production address, and its deployments, with a running preview for each of two branches above the one in production](docs/images/dashboard-project.png)
+![A project in the Weft dashboard: its production address, that it is up, and its three deployments, a running preview for each of two branches above the one in production, each with its commit, its address and what it runs](docs/images/dashboard-project.png)
 
 > **Status: released.** The hosted Weft is live: the site and docs at [weft.sh](https://weft.sh), the
 > dashboard and control plane at [app.weft.sh](https://app.weft.sh). What this page describes works today and is
@@ -34,46 +34,24 @@ Idle previews freeze and wake on the next visit, so one small server holds many 
 
 ## Quick start
 
-### Hosted
+**On the hosted Weft**, sign in with GitHub at [app.weft.sh](https://app.weft.sh), add a server, pick a repository and press
+Deploy. It is $5 a month including two servers, $3 for each server after that, and needs no card until your first app is
+live. [Step by step](docs/quick-start.md#on-the-hosted-weft).
 
-The quickest way to start is the hosted Weft: [weft.sh](https://weft.sh) introduces it, and you sign in with GitHub at
-[app.weft.sh](https://app.weft.sh). Weft runs the control plane, and your apps run on your
-servers. Sign in with GitHub, connect a server (or let Weft create one in your cloud account), and pick a repository.
-It is $5 a month including two servers, $3 for each server after that, and needs no card until your first app is live.
-
-### Self-hosted
-
-Run the whole thing yourself, for free. On a fresh Ubuntu 24.04+ or Debian 13+ server:
+**On a server of your own**, run all of Weft yourself, for free. On a fresh Ubuntu 24.04+ or Debian 13+ server:
 
 ```sh
 curl -fsSL https://github.com/Weftsh/weft/releases/latest/download/self-host.sh | sudo bash
 ```
 
-This installs the control plane with Postgres, connects the server to itself so it can run apps too, and prints the
-dashboard's address. Apps are named under `<server address>.sslip.io`, which needs no DNS set up, until you give
-Weft a domain of your own. [Self-hosting](docs/self-hosting.md) covers GitHub sign-in, DNS, email and updates.
+[Then make the first deploy, on that server](docs/quick-start.md#on-a-server-of-your-own).
 
-### Deploy an app from the command line
-
-Install the `weft` command (Linux on x86-64 or arm64, or macOS on Apple Silicon):
+**The `weft` command** does all that the dashboard does. The script above puts it on that server. To install it on your own
+machine (Linux on x86-64 or arm64, or macOS on Apple Silicon):
 
 ```sh
 curl -fsSL https://github.com/Weftsh/weft/releases/latest/download/install.sh | sh
 ```
-
-Then point it at your control plane (`https://app.weft.sh` for the hosted one), connect a server, and deploy:
-
-```sh
-export WEFT_API_URL=https://<your control plane>
-weft login                                    # sign in with GitHub in the browser
-weft servers connect 203.0.113.10             # prints the line that adds Weft's SSH key to the server
-weft servers install <server id>              # checks the server, then installs Weft on it over SSH
-weft projects create shop --repo acme/shop
-weft deploy shop                              # builds on your server and makes it live
-weft deploy shop --branch feature/login       # a preview of a branch
-```
-
-`weft --help` lists every command. The dashboard does all of this in a browser.
 
 ## How it works
 
@@ -96,6 +74,7 @@ weft deploy shop --branch feature/login       # a preview of a branch
 
 ## Learn more
 
+- [Quick start](docs/quick-start.md): from nothing to your first app live, on the hosted Weft or on a server of your own.
 - [The Weft guide](docs/guide.md) ([on weft.sh](https://weft.sh/docs/guide)): servers, deploys, previews, domains,
   scaling, and every other feature, with the commands for each.
 - [Self-hosting](docs/self-hosting.md) ([on weft.sh](https://weft.sh/docs/self-hosting)): your own control plane, GitHub
