@@ -2,7 +2,8 @@
 //! searched for an address: a failure's address is read from the line's end, which sshd wrote after the name.
 //!
 //! sshd says less of a real user's failures through PAM than of the rest: it writes `Failed keyboard-interactive/pam`
-//! only from half of `MaxAuthTries` on.
+//! only from half of `MaxAuthTries` on. Those before are not counted yet: #2101, which comes before anything blocks by
+//! these answers.
 
 use core::net::IpAddr;
 
