@@ -22,7 +22,8 @@
 # link a Trusted Publisher to repo Weftsh/weft, workflow release.yml). A misconfigured publisher fails that job red;
 # the GitHub release stands. A release that is no prerelease is then named on the official MCP registry too, as
 # sh.weft/weft (server.json, decision 2119), signed for with MCP_REGISTRY_PRIVATE_KEY, a secret of the `release`
-# environment: nothing waits for that job, and a red one is started again by itself.
+# environment: nothing waits for that job. A red one stays red until a person starts it again, which can be done on its
+# own, once the registry answers.
 # Once each is out, `try-linux` and `try-macos` install it the way a person does (tools/lib/try-release.sh), and are red
 # with what that person would have met: nothing waits for them, and they take nothing back.
 # A version needs its own section in CHANGELOG.md, which becomes the release's notes (decision 0110): write
