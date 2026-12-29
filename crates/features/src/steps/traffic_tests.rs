@@ -164,7 +164,27 @@ async fn one_request_never_answered_fails_the_step_which_says_how_long_it_waited
     let failed = waited.await.unwrap_err().into_panic();
     assert_eq!(since.elapsed().as_secs(), 60, "it is given no longer than before");
     let said = failed.downcast_ref::<String>().unwrap();
-    let held = "requests stopped being answered: 6 of 20 more came, and none in 60s; 7 answered {200: 7}; \
+    let held = "6 of 20 more came, and 60s went by without one more of them; 7 answered {200: 7}; \
                 the last has waited 60.0 s at srv_1, of which 59.0 s at srv_2";
+    assert_eq!(said, held);
+}
+
+/// The review of #1971: a promotion that never reaches the server leaves the old deployment answering every request, and
+/// "requests stopped being answered" sent whoever read the log after a hang.
+#[tokio::test(start_paused = true)]
+async fn answers_that_are_not_the_wanted_ones_are_not_said_to_have_stopped() {
+    let traffic = Traffic::keep(1, |_| async {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        (200, "v1".to_owned())
+    });
+    let waited = tokio::spawn(async move {
+        let waiting = || "none waits at a server".to_owned();
+        let by_the_new = |answer: &(u16, String)| answer.1 == "v2";
+        answers_go_on(&traffic.answers, (20, "20 of v2"), Duration::from_secs(60), by_the_new, waiting).await;
+    });
+    let failed = waited.await.unwrap_err().into_panic();
+    let said = failed.downcast_ref::<String>().unwrap();
+    let held = "0 of 20 of v2 came, and 60s went by without one more of them; 59 answered {200: 59}; \
+                none waits at a server";
     assert_eq!(said, held);
 }

@@ -89,7 +89,8 @@ pub(super) fn by_status(answers: &Mutex<Vec<Answer>>) -> String {
 /// Waits for `more` answers that `counts` accepts, `wanted` in words, to requests sent one after another. Each has
 /// `within` from the one before it, and never all of them together: with little of a processor twenty were answered in a
 /// few seconds each, nineteen of them in the minute they had, and the step said that they had stopped (#1957). When one
-/// has not come in that time the step fails, with what was answered and what `waiting` says of the one that was not.
+/// has not come in that time the step fails, with what was answered and what `waiting` says of the one that was not. It
+/// does not say that requests stopped being answered: those that `counts` refuses may still be.
 pub(super) async fn answers_go_on(
     answers: &Mutex<Vec<Answer>>,
     (more, wanted): (usize, &str),
@@ -111,7 +112,7 @@ pub(super) async fn answers_go_on(
         }
         assert!(
             !over,
-            "requests stopped being answered: {} of {wanted} came, and none in {within:?}; {}; {}",
+            "{} of {wanted} came, and {within:?} went by without one more of them; {}; {}",
             last.0 - before,
             by_status(answers),
             waiting()

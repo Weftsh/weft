@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use axum::Router;
-use axum::body::Body;
+use axum::body::{Body, HttpBody};
 use axum::http::Request;
 use axum::middleware::from_fn_with_state;
 use http_body_util::BodyExt;
@@ -40,6 +40,8 @@ async fn a_request_waits_until_its_answer_has_gone_back_whole() {
     let answer = app.oneshot(request()).await.unwrap();
     tokio::time::sleep(Duration::from_secs(2)).await;
     assert_eq!(waiting([("srv_1", &at)]), "the last has waited 2.0 s at srv_1");
+    // With no length it would go out in chunks, as the real router's answer does not.
+    assert_eq!(answer.body().size_hint().exact(), Some(5));
     assert_eq!(answer.into_body().collect().await.unwrap().to_bytes(), "hello");
     assert_eq!(waiting([("srv_1", &at)]), "none waits at a server");
 }
