@@ -160,6 +160,7 @@ pub mod sign_up;
 pub mod site_program;
 pub mod smoke;
 pub mod spreads;
+pub mod ssh;
 pub mod storage;
 pub mod text;
 pub mod time;
