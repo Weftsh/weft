@@ -5,7 +5,8 @@
 //! what they fetch, or that `/tmp` when it is given none. Not `/etc/weft` (the agent's token), not the agent's data,
 //! not another build or app, not the server's other processes; no capabilities and no new privileges. A network of
 //! its own (`isolation`), which reaches the internet, as an install needs, and on the server's loopback only the proxy
-//! the agent's settings name and what the command is handed (`reach`): no app, nothing else the server keeps there.
+//! the agent's settings name and what the command is handed (`reach`, and `services` for one that runs as its app
+//! does): no app, nothing else the server keeps there.
 //! With a cgroup (the agent is root), each command is held to `AppLimits::BUILD`, and runs as nobody, who is given
 //! the checkout first; an agent that is not root runs it in a user namespace of its own user.
 //!
@@ -28,7 +29,7 @@ use crate::cli::{self, Engine, Oci, quote};
 use crate::config::{self, Common, NOBODY};
 use crate::delegation;
 use crate::host::{self, Host};
-use crate::isolation::{self, Forwards};
+use crate::isolation;
 use crate::{network, roots, seen};
 
 /// The container's first process: runs the command (`$1`) and, when it fails in a cgroup that stopped a process
@@ -160,6 +161,7 @@ impl BuildContainers {
             toolchain: &[],
             programs: &[],
             reach: &[],
+            services: None,
         };
         let ran = self.run(&spec);
         drop(weft_folders::remove(&checkout));
@@ -179,8 +181,7 @@ impl BuildContainers {
         user: (u32, u32),
     ) -> Result<(PathBuf, PathBuf, Vec<String>), String> {
         let (bundle, rootfs, scratch) = self.folders(id, user).map_err(|e| e.to_string())?;
-        let forwards =
-            Forwards { outward: isolation::outward(&self.passed, spec.reach), ..Forwards::default() };
+        let forwards = services::forwards(spec, isolation::outward(&self.passed, spec.reach))?;
         let on_server = crate::image::on_server(&self.host, user);
         let gvisor = self.oci.engine.gvisor();
         let joined = isolation::connect(&bundle, on_server, (self.host.root, gvisor), &forwards)?;
@@ -197,7 +198,7 @@ impl BuildContainers {
             toolchain: spec.toolchain,
             gvisor,
             network: joined.as_ref(),
-            hosts: None,
+            hosts: spec.services.map(|services| services.hosts.as_path()),
         };
         let written = serde_json::to_vec_pretty(&build_config(&common, spec, &rootfs, &scratch))
             .map_err(std::io::Error::from)
@@ -270,6 +271,7 @@ impl CommandRunner for BuildContainers {
             home: None,
             image_root: None,
             system_root: None,
+            services: None,
             ..*spec
         };
         let (oci, named) = (&self.oci, id.as_str());
@@ -362,6 +364,9 @@ pub(crate) fn hand_to_its_app(spec: &ProcessSpec, build: &Path, root: bool) -> s
 fn own(checkout: &Path, user: (u32, u32)) -> std::io::Result<()> {
     Folder::open(checkout)?.give(user)
 }
+
+#[path = "builds_services.rs"]
+pub(crate) mod services;
 
 #[cfg(test)]
 #[path = "builds_tests.rs"]

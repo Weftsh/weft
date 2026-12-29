@@ -60,6 +60,7 @@ fn built_with(hooks: Option<&PutHook<'_>>, runner: &ScriptedRunner, routing: &st
     let tools = BuildTools {
         source: &source,
         runner,
+        release: runner,
         open: &open,
         configs: &configs,
         detector: &PackageJson,

@@ -2,7 +2,7 @@
 //! service its project is linked to in its environment, listed in `callers.json` beside the caller ports. What
 //! `specs/tla/CallerPorts.tla` says of an app holds here of one revision and one service: a process is given the port
 //! only once the router says that it listens on it for exactly that, and it is taken back only once no process of the
-//! revision runs.
+//! revision runs, those of its commands among them (`command_services`).
 //!
 //! Whether an app may reach a service is the router's to say, by the table, at each connection. That an app has a port
 //! here opens nothing.
@@ -77,13 +77,15 @@ impl Callers {
     /// router listens on them; and the names of those it does not listen for in time, which the process starts without.
     ///
     /// As with a caller port, one that something else took first is given up once for another, unless a process of the
-    /// revision `runs`, which goes on sending to it.
+    /// revision `runs`, or more than `own` commands of it do or are about to: they go on sending to it. `own` is 1 for a
+    /// command, which is counted by then, and 0 for an app.
     pub(crate) fn services(
         &self,
         app: App<'_>,
         linked: &[&RoutedService],
         give: impl Fn() -> Result<(), String>,
         runs: impl Fn() -> bool,
+        own: usize,
     ) -> Result<(Vec<ServicePort>, Vec<String>), String> {
         if linked.is_empty() {
             return Ok((Vec::new(), Vec::new()));
@@ -91,8 +93,7 @@ impl Callers {
         give()?;
         if !self.router_listens_for(app, linked) {
             let lost = self.lost(app, linked);
-            if !lost.is_empty() && !runs() {
-                self.give_up(&lost)?;
+            if !lost.is_empty() && self.give_up(app, &lost, runs, own)? {
                 give()?;
                 self.router_listens_for(app, linked);
             }
@@ -109,17 +110,25 @@ impl Callers {
         Ok((reached, left_out))
     }
 
-    /// Lists each port for the environment `now` says its revision runs in, and takes back those it says `None` of.
+    /// Counts a command of `revision` until the answer is dropped, which must be once nothing of it runs: until then no
+    /// port of the revision's is taken back.
+    pub(crate) fn count_command(&self, revision: &str) -> Counted<'_> {
+        *self.given().commands.entry(revision.to_owned()).or_default() += 1;
+        Counted { callers: self, revision: revision.to_owned() }
+    }
+
+    /// Lists each port for the environment `now` says its revision runs in, and takes back those it says `None` of,
+    /// unless a command of the revision is counted.
     pub(crate) fn keep_services(
         &self,
         now: impl Fn(&ServiceCallerPort) -> Option<RouteEnvironment>,
     ) -> Result<(), String> {
         let mut given = self.given();
         let mut next = given.clone();
-        next.services.retain_mut(|given| {
-            let environment = now(given);
-            given.environment = environment.unwrap_or(given.environment);
-            environment.is_some()
+        next.services.retain_mut(|one| {
+            let environment = now(one);
+            one.environment = environment.unwrap_or(one.environment);
+            environment.is_some() || given.commands.contains_key(&one.revision)
         });
         if next.services != given.services {
             self.list(&next)?;
@@ -152,13 +161,40 @@ impl Callers {
         given
     }
 
-    fn give_up(&self, lost: &[ServiceCallerPort]) -> Result<(), String> {
+    /// Gives `lost` up, unless something still sends there. Asked in the step that takes them from the list: what of the
+    /// revision starts after it is given others.
+    fn give_up(
+        &self,
+        app: App<'_>,
+        lost: &[ServiceCallerPort],
+        runs: impl Fn() -> bool,
+        own: usize,
+    ) -> Result<bool, String> {
         let mut given = self.given();
+        if given.commands.get(app.revision).is_some_and(|commands| *commands > own) || runs() {
+            return Ok(false);
+        }
         let mut next = given.clone();
         next.services.retain(|given| !lost.contains(given));
         self.list(&next)?;
         *given = next;
-        Ok(())
+        Ok(true)
+    }
+}
+
+/// A command counted as its revision's (`Callers::count_command`).
+pub(crate) struct Counted<'a> {
+    callers: &'a Callers,
+    revision: String,
+}
+
+impl Drop for Counted<'_> {
+    fn drop(&mut self) {
+        let mut given = self.callers.given();
+        if let Some(commands) = given.commands.get_mut(&self.revision) {
+            *commands = commands.saturating_sub(1);
+        }
+        given.commands.retain(|_, commands| *commands > 0);
     }
 }
 

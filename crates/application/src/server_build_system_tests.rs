@@ -89,6 +89,7 @@ fn build(
     let tools = BuildTools {
         source: &source,
         runner: &runner,
+        release: &runner,
         open: &open,
         configs: &[],
         detector: &Site { system },

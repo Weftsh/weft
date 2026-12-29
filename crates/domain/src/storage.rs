@@ -24,10 +24,12 @@ pub enum BucketArea {
     Snapshots,
     /// Folders uploaded to deploy, each until its build is over (decision 0096).
     Uploads,
+    /// Dumps of the team's marketplace services (decision 0214): never removed by Weft.
+    Marketplace,
 }
 
 impl BucketArea {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Assets,
         Self::Cache,
         Self::Images,
@@ -36,6 +38,7 @@ impl BucketArea {
         Self::Isr,
         Self::Snapshots,
         Self::Uploads,
+        Self::Marketplace,
     ];
 
     /// The prefix, with its trailing slash.
@@ -49,6 +52,7 @@ impl BucketArea {
             Self::Isr => "isr/",
             Self::Snapshots => "snapshots/",
             Self::Uploads => "uploads/",
+            Self::Marketplace => "marketplace/",
         }
     }
 }

@@ -6,7 +6,7 @@ use super::backup::{BackupRecord, BackupState, MarketplaceBackupConfig};
 use super::instance::MarketplaceService;
 use super::work::NewWork;
 use crate::ids::{BackupId, ServiceWorkId};
-use crate::{Activity, BucketPlace, CronSchedule, Timestamp};
+use crate::{Activity, BucketArea, BucketPlace, CronSchedule, Timestamp};
 
 /// When a schedule is due that names no day there is, such as 31 February: the last moment a store keeps.
 pub const NEVER: Timestamp = Timestamp::from_millis(i64::MAX as u64);
@@ -20,7 +20,7 @@ impl MarketplaceService {
     /// A backup of it that begins at `now`, to `place`.
     pub fn new_backup(&self, id: BackupId, place: BucketPlace, now: Timestamp) -> BackupRecord {
         BackupRecord {
-            object_key: format!("marketplace/{}/{}/{id}.dump", self.team, self.name),
+            object_key: format!("{}{}/{}/{id}.dump", BucketArea::Marketplace.prefix(), self.team, self.name),
             id,
             service: self.id.clone(),
             service_name: self.name.clone(),

@@ -75,6 +75,7 @@ fn build_full(
         &BuildTools {
             source,
             runner,
+            release: runner,
             open: &open,
             configs: &CONFIGS,
             detector: &PackageJson,
@@ -345,6 +346,7 @@ fn serves_what_the_build_left_in_vercel_output_in_place_of_its_config() {
     let tools = BuildTools {
         source: &source,
         runner: &runner,
+        release: &runner,
         open: &open,
         configs: &configs,
         detector: &PackageJson,
