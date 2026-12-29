@@ -124,10 +124,10 @@ pub(crate) fn text(done: &Done) -> String {
         ),
         Done::Deploying(project, d) => crate::deploy::deploying(project, d),
         Done::Folder(done) => crate::deploy::text(done, crate::now_millis()),
-        Done::Deployments(list) if list.is_empty() => {
+        Done::Deployments(_, list, _) if list.is_empty() => {
             "No deployments yet. Start one with `weft deploy <project>`.".to_owned()
         }
-        Done::Deployments(list) => deployments(list),
+        Done::Deployments(project, list, now) => deployments(project, list, *now),
         Done::Live(project, d) => live(project, d),
         Done::PreviewRemoved(done) => crate::previews::text(done),
         Done::Servers(list, _) if list.is_empty() => {
@@ -261,7 +261,7 @@ pub(crate) fn json(done: &Done) -> String {
         Done::Linked(project, path) => {
             serde_json::to_string_pretty(&json!({ "project": project, "linked_in": path }))
         }
-        Done::Deployments(list) => serde_json::to_string_pretty(list),
+        Done::Deployments(_, list, _) => serde_json::to_string_pretty(list),
         Done::Servers(list, _) => serde_json::to_string_pretty(list),
         Done::LoggedIn(signed) => serde_json::to_string_pretty(&json!({
             "login": signed.login, "kept_in": signed.kept_in, "expires_at": signed.expires_at

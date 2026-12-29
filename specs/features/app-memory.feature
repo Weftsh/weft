@@ -140,6 +140,26 @@ Feature: A person says how much memory an app gets
     Then every listed deployment of main runs as production, and only one is production's
     And no listed deployment of feature/login runs as production
 
+  Scenario: The list of deployments says that an app went over its memory, and the command that gives it more
+    Given a server with 2048 MB is connected
+    And I ran `weft deploy shop`
+    And the server took its next job
+    And I ran `weft deploy shop`
+    And the server took its next job
+    And I ran `weft deploy shop --branch feature/login`
+    And the server took its next job
+    When 4 minutes pass
+    And srv_1 says that shop's production went over 512 MB 4 minutes ago, 3 times in 24 hours
+    And I run `weft deployments list shop`
+    Then it prints "went over its 512 MB of memory 4 minutes ago and was started again (3 times in the last 24 hours). To give it more: `weft projects update shop --memory-production <MB>`, then `weft deploy shop`"
+    When srv_1 says that shop's preview of feature/login went over 256 MB 1 minutes ago, 1 times in 24 hours
+    And I run `weft deployments list shop`
+    Then it prints "went over its 256 MB of memory 1 minute ago and was started again. To give it more: `weft projects update shop --memory-previews <MB>`, then `weft deploy shop --branch feature/login`"
+    When I run `weft rollback shop`
+    And srv_1 says that shop's newest build of main went over 512 MB 0 minutes ago, 2 times in 24 hours
+    And I run `weft deployments list shop`
+    Then it prints "went over its 512 MB of memory just now and was started again (2 times in the last 24 hours). To give it more: `weft projects update shop --memory-production <MB>`, then `weft deploy shop`"
+
   Scenario: A preview promoted to production gets production's memory, not the previews'
     Given a server with 2048 MB is connected
     And I ran `weft projects update shop --memory-production 1024 --memory-previews 128`

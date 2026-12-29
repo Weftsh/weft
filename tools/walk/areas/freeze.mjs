@@ -1,6 +1,6 @@
 // An idle app freezes, and wakes for the next visitor; replicas, and an app that asks for more than there is.
 // Covers: crates/domain/src/{freeze,wake,lifecycle,replicas} crates/contracts/src/wake
-// Covers: bins/router/src/{waking,lifecycle} bins/agent/src/{claims,freezing,limits,over_memory,over_memory_kept,reconciling,replicas,turns,upstreams}
+// Covers: bins/router/src/{waking,lifecycle} bins/agent/src/{claims,freezing,limits,over_memory,over_memory_kept,reconciling,replicas,turns,upstreams} bins/cli/src/over_memory
 // Covers: web/dashboard/src/{freeze,freeze-words}
 import fs from "node:fs";
 import net from "node:net";
@@ -130,6 +130,9 @@ require("node:http").createServer((q, r) => {
     const { app } = JSON.parse((await weft("deployments list hungry --json", { code: 0 })).out)[0];
     return app?.over_memory?.limit_mb === 256 && app.over_memory.times === 1;
   }, { timeout: 60_000, every: 2000 });
+  const listed = (await weft("deployments list hungry", { code: 0 })).out;
+  check(/went over its 256 MB of memory (just now|1 minute ago) and was started again\. To give it more: /.test(listed), "the list says nothing of its memory");
+  includes(listed, "`weft projects update hungry --memory-production <MB>`, then `weft deploy hungry`", "what the list says to do");
 }, { timeout: 280_000 });
 await step("a build that production left in a rollback still starts as many processes as production's may once it is started again", async () => {
   // A preview's app may have 256 processes at once, production's 1024.

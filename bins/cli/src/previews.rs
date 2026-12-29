@@ -59,11 +59,11 @@ mod tests {
             .unwrap()
         };
         assert_eq!(
-            crate::tables::deployments(&[made(Some("ada"), false)]),
+            crate::tables::deployments("shop", &[made(Some("ada"), false)], 0),
             "  ID     BRANCH   STATUS    URL\n  rev_1  feature  removed\n    removed by ada\n    \
              smoke test: GET / answered 200 in 5 ms"
         );
-        let live = |by| crate::tables::deployments(&[made(by, true)]);
+        let live = |by| crate::tables::deployments("shop", &[made(by, true)], 0);
         assert_eq!(live(Some("ada")), live(None), "production's row is as it was");
     }
 
@@ -77,7 +77,7 @@ mod tests {
             }))
             .unwrap();
             assert_eq!(
-                crate::tables::deployments(&[goes]),
+                crate::tables::deployments("shop", &[goes], 0),
                 "  ID     BRANCH   STATUS    URL\n  rev_1  feature  ready     https://feature--shop.test\n    \
                  goes on 2026-12-29: its branch was deleted on GitHub"
             );

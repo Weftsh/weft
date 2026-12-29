@@ -193,6 +193,11 @@ pub(crate) fn uptime(client: &Client, project: String) -> Result<Done, ApiError>
         .map(|view| Done::Uptime(project, crate::now_millis(), view))
 }
 
+pub(crate) fn deployments(client: &Client, project: String) -> Result<Done, ApiError> {
+    let list = client.get(&format!("/v1/projects/{}/deployments", segment(&project)))?;
+    Ok(Done::Deployments(project, list, crate::now_millis()))
+}
+
 pub(crate) fn promote(client: &Client, project: String, deployment: &str) -> Result<Done, ApiError> {
     let path = format!("/v1/projects/{}/deployments/{}/promote", segment(&project), segment(deployment));
     client.post(&path, &json!({})).map(|d| Done::Live(project, d))

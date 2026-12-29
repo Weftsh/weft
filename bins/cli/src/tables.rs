@@ -164,7 +164,8 @@ fn failure(error: &str) -> Option<String> {
     })
 }
 
-pub(crate) fn deployments(list: &[DeploymentView]) -> String {
+/// The deployments of `project` at `now`.
+pub(crate) fn deployments(project: &str, list: &[DeploymentView], now: u64) -> String {
     let id_width = list.iter().map(|d| d.id.len()).max().unwrap_or(0).max(2);
     let branch_width = list.iter().map(|d| d.branch.len()).max().unwrap_or(0).max(6);
     let mut lines = vec![format!("  {:<id_width$}  {:<branch_width$}  {:<8}  URL", "ID", "BRANCH", "STATUS")];
@@ -195,6 +196,9 @@ pub(crate) fn deployments(list: &[DeploymentView]) -> String {
             row.push_str(&format!("\n    production's build of {preview}, promoted"));
         }
         if let Some(line) = d.app.as_ref().filter(|_| !removed).and_then(app_note) {
+            row.push_str(&format!("\n    {line}"));
+        }
+        if let Some(line) = crate::over_memory::line(project, d, now).filter(|_| !removed) {
             row.push_str(&format!("\n    {line}"));
         }
         if let Some(line) = runs_on(&d.runs_on) {

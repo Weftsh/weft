@@ -25,15 +25,15 @@ async fn the_server_says(world: &mut Weft) {
     tokio::task::spawn_blocking(move || agent.run_once()).await.unwrap().unwrap();
 }
 
-/// The server takes a turn, as one online does, and says next of a preview of shop's that it went over its memory and was
-/// started again.
+/// The server takes a turn, as one online does, and says next of shop's production, of a branch's newest preview, or of
+/// the newest build of the production branch, which a rollback leaves, that it went over its memory and was started again.
 #[when(
-    regex = r"^(srv_\d+) says that shop's preview of (\S+) went over (\d+) MB (\d+) minutes ago, (\d+) times in 24 hours$"
+    regex = r"^(srv_\d+) says that shop's (production|preview of \S+|newest build of \S+) went over (\d+) MB (\d+) minutes ago, (\d+) times in 24 hours$"
 )]
-async fn went_over(world: &mut Weft, server: String, branch: String, limit_mb: u64, ago: u64, times: u64) {
+async fn went_over(world: &mut Weft, server: String, side: String, limit_mb: u64, ago: u64, times: u64) {
     the_server_says(world).await;
     let now = world.clock.as_ref().expect("the control plane is not running").now();
-    let (project, revision) = revision(world, "shop", &format!("preview of {branch}")).await;
+    let (project, revision) = revision(world, "shop", &side.replace("newest build of ", "preview of ")).await;
     let last = now.minus(Duration::from_secs(ago * 60)).as_millis();
     let app = ReportedApp {
         project: project.as_str().into(),

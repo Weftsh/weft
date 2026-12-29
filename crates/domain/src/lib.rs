@@ -294,7 +294,7 @@ pub use ids::{
     BackgroundJobId, BackupId, InvalidId, JobId, MoveId, ProjectId, RevisionId, ServerId, ServiceId,
     ServiceWorkId, TeamId, UploadId,
 };
-pub use image_config::ImageConfig;
+pub use image_config::{ImageConfig, sh_quoted};
 pub use images::{
     DEFAULT_QUALITY, DEFAULT_SIZES, ImageFormat, ImageRequest, ImageRequestError, ImageSource,
     answers_in_webp, image_request,

@@ -36,7 +36,8 @@ pub(crate) enum Done {
     Linked(String, String),
     /// What a deploy would do: a dry run.
     DeployPlan(String, DeployPlan),
-    Deployments(Vec<DeploymentView>),
+    /// A project's deployments, and the time now (milliseconds since the epoch) for when one went over its memory.
+    Deployments(String, Vec<DeploymentView>, u64),
     Live(String, DeploymentView),
     PreviewRemoved(weft_contracts::PreviewRemoved),
     /// The servers, and the time now (milliseconds since the epoch) for "last seen".

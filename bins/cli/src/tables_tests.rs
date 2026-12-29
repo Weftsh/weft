@@ -3,7 +3,11 @@
 
 use weft_contracts::{DeploymentStatus, DeploymentView, DomainRecord, DomainView, MoveView, ServerView};
 
-use super::{deployments, live, servers};
+use super::{live, servers};
+
+fn deployments(list: &[DeploymentView]) -> String {
+    super::deployments("shop", list, 0)
+}
 
 #[test]
 fn shows_each_server_with_how_long_ago_it_called() {

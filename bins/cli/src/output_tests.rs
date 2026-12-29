@@ -210,6 +210,10 @@ fn deployment(id: &str, branch: &str, status: DeploymentStatus, production: bool
     }
 }
 
+fn listed(list: Vec<DeploymentView>) -> Done {
+    Done::Deployments("shop".to_owned(), list, 0)
+}
+
 #[test]
 fn says_what_an_app_wrote_to_its_servers_disk_and_where_such_files_belong() {
     let mut writing = deployment("rev_1", "main", DeploymentStatus::Ready, true);
@@ -218,14 +222,14 @@ fn says_what_an_app_wrote_to_its_servers_disk_and_where_such_files_belong() {
         bytes: 5_000,
         places: vec!["data/".to_owned(), "data/uploads/".to_owned(), "db.sqlite3".to_owned()],
     });
-    let printed = text(&Done::Deployments(vec![writing]));
+    let printed = text(&listed(vec![writing]));
     assert!(
         printed
             .contains("writes to its server's disk: 3 files, 5 KiB, in data/, data/uploads/ and db.sqlite3"),
         "{printed}"
     );
     assert!(printed.contains("the team's bucket (`weft blobs`)"), "{printed}");
-    let quiet = text(&Done::Deployments(vec![deployment("rev_2", "main", DeploymentStatus::Ready, true)]));
+    let quiet = text(&listed(vec![deployment("rev_2", "main", DeploymentStatus::Ready, true)]));
     assert!(!quiet.contains("disk"), "{quiet}");
 }
 
@@ -238,7 +242,7 @@ fn says_how_a_preview_answered_its_smoke_test_and_where_its_screenshot_is() {
         note: None,
         screenshot: Some(weft_domain::ScreenshotToken::parse("0123456789abcdef0123456789abcdef").unwrap()),
     });
-    let printed = text(&Done::Deployments(vec![tested]));
+    let printed = text(&listed(vec![tested]));
     assert!(
         printed.ends_with(
             "\n    smoke test: GET / answered 200 in 312 ms, screenshot at \
@@ -252,7 +256,7 @@ fn says_how_a_preview_answered_its_smoke_test_and_where_its_screenshot_is() {
 fn says_why_a_build_waits_for_a_server() {
     let mut waiting = deployment("rev_1", "main", DeploymentStatus::Building, false);
     waiting.waits = Some("no server labelled `prod` has 512 MB free (the most free is 0 MB)".to_owned());
-    let printed = text(&Done::Deployments(vec![waiting]));
+    let printed = text(&listed(vec![waiting]));
     assert!(
         printed.ends_with(
             "\n    waiting for a server: no server labelled `prod` has 512 MB free (the most free is 0 MB)"
@@ -265,14 +269,13 @@ fn says_why_a_build_waits_for_a_server() {
 fn says_when_production_was_rolled_back_and_how_builds_go_live_again() {
     let mut live = deployment("rev_1", "main", DeploymentStatus::Ready, true);
     live.rolled_back = true;
-    let printed =
-        text(&Done::Deployments(vec![deployment("rev_2", "main", DeploymentStatus::Ready, false), live]));
+    let printed = text(&listed(vec![deployment("rev_2", "main", DeploymentStatus::Ready, false), live]));
     assert!(printed.ends_with("* production\nproduction was rolled back: new deploys wait until you promote one (`weft promote <project> <id>`)"), "{printed}");
 }
 
 #[test]
 fn marks_the_deployment_production_serves() {
-    let printed = text(&Done::Deployments(vec![
+    let printed = text(&listed(vec![
         deployment("rev_2", "feature/x", DeploymentStatus::Building, false),
         deployment("rev_1", "main", DeploymentStatus::Ready, true),
     ]));
@@ -287,7 +290,7 @@ fn says_why_a_deployment_failed_under_it() {
     let mut failed = deployment("rev_3", "main", DeploymentStatus::Failed, false);
     failed.error =
         Some("`npm run build` exited with 1:\n> next build\nError: Cannot find module 'react'\n".into());
-    let printed = text(&Done::Deployments(vec![failed]));
+    let printed = text(&listed(vec![failed]));
     assert!(
         printed.ends_with("failed    https://rev_3.test\n    Error: Cannot find module 'react'"),
         "{printed}"
@@ -298,7 +301,7 @@ fn says_why_a_deployment_failed_under_it() {
 fn says_what_skipped_a_deployment_under_it() {
     let mut skipped = deployment("rev_4", "docs", DeploymentStatus::Skipped, false);
     skipped.skipped = Some("vercel.json's git.deploymentEnabled turns off deploys of `docs`".into());
-    let printed = text(&Done::Deployments(vec![skipped]));
+    let printed = text(&listed(vec![skipped]));
     assert!(
         printed.ends_with(
             "skipped   https://rev_4.test\n    skipped: vercel.json's git.deploymentEnabled turns off deploys of `docs`"
@@ -309,8 +312,7 @@ fn says_what_skipped_a_deployment_under_it() {
 
 #[test]
 fn shows_the_production_legend_only_when_something_is_in_production() {
-    let printed =
-        text(&Done::Deployments(vec![deployment("rev_1", "main", DeploymentStatus::Building, false)]));
+    let printed = text(&listed(vec![deployment("rev_1", "main", DeploymentStatus::Building, false)]));
     assert!(!printed.contains("* production"), "{printed}");
 }
 
