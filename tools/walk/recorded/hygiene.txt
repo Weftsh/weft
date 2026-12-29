@@ -46,6 +46,7 @@ $   (as hy-nora)
     auto-deploy  on
     worker-only  off
     freeze  previews after 15 idle minutes (default); production stays on (default)
+    Memory: production 512 MB, previews 256 MB
     build   (the repository's or its framework's)
   = 0
 $ weft --json deploy hygiene
@@ -55,6 +56,7 @@ $   (as hy-nora)
    "branch": "main",
    "status": "building",
    "production": false,
+   "runs_as_production": true,
    "url": "https://main--hygiene-<scope>.preview.weft.localhost",
    "created_at": <ms>,
    "timeline": {
@@ -153,13 +155,13 @@ $ weft servers list
 $   (as hy-nora)
   ID                    AGENT  STATUS  LAST SEEN  ADDRESS     MEMORY       HOST
   srv_<id>  0.0.0  online  <ago>  127.0.0.15  512/8192 MB  deploy@127.0.0.15
-      hygiene; <1 running or idle>; room for 15 more productions or 30 more projects' previews; hygiene attention: 12 security updates, reboot required, SSH passwords on, no firewall configured, unattended-upgrades inactive
+      hygiene; <1 running or idle>; 7,680 MB free: room for 15 more productions (512 MB each) or 30 more projects' previews (256 MB each); hygiene attention: 12 security updates, reboot required, SSH passwords on, no firewall configured, unattended-upgrades inactive
       Weft holds an SSH key and keeps it: `weft servers revoke-key srv_<id>` takes it off
   srv_<id>  0.0.0  online  <ago>  127.0.0.16  0/8192 MB    deploy@127.0.0.16
-      room for 16 more productions or 32 more projects' previews; hygiene ok: 0 security updates
+      8,192 MB free: room for 16 more productions (512 MB each) or 32 more projects' previews (256 MB each); hygiene ok: 0 security updates
       Weft holds an SSH key and keeps it: `weft servers revoke-key srv_<id>` takes it off
   srv_<id>  0.0.0  online  <ago>  127.0.0.17  0/8192 MB    deploy@127.0.0.17
-      room for 16 more productions or 32 more projects' previews; hygiene unknown: patch status and SSH passwords not known
+      8,192 MB free: room for 16 more productions (512 MB each) or 32 more projects' previews (256 MB each); hygiene unknown: patch status and SSH passwords not known
       Weft holds an SSH key and keeps it: `weft servers revoke-key srv_<id>` takes it off
   = 0
 an agent's list_servers: [
@@ -178,6 +180,11 @@ an agent's list_servers: [
     "findings": 0,
     "note": "optional OSV/Trivy summary not configured",
     "source": "none"
+   },
+   "disk": {
+    "files_used_percent": <n>,
+    "keeps_free_percent": 1,
+    "space_used_percent": <n>
    },
    "firewall_active": false,
    "reboot_required": true,
@@ -201,8 +208,10 @@ an agent's list_servers: [
   "memory_mb": 8192,
   "reserved_mb": 512,
   "room": {
+   "free_mb": 7680,
    "previews": 30,
-   "productions": 15
+   "productions": 15,
+   "takes_memory": true
   },
   "router_version": "0.0.0",
   "ssh_key": "held",
@@ -223,6 +232,11 @@ an agent's list_servers: [
     "findings": 0,
     "note": "optional OSV/Trivy summary not configured",
     "source": "none"
+   },
+   "disk": {
+    "files_used_percent": <n>,
+    "keeps_free_percent": 10,
+    "space_used_percent": <n>
    },
    "firewall_active": true,
    "reboot_required": false,
@@ -246,10 +260,11 @@ an agent's list_servers: [
   "memory_mb": 8192,
   "reserved_mb": 0,
   "room": {
+   "free_mb": 8192,
    "previews": 32,
-   "productions": 16
+   "productions": 16,
+   "takes_memory": true
   },
-  "router_version": "0.0.0",
   "ssh_key": "held",
   "states": {},
   "status": "online"
@@ -266,6 +281,11 @@ an agent's list_servers: [
     "findings": 0,
     "note": "optional OSV/Trivy summary not configured",
     "source": "none"
+   },
+   "disk": {
+    "files_used_percent": <n>,
+    "keeps_free_percent": 1,
+    "space_used_percent": <n>
    },
    "firewall_active": true,
    "reboot_required": false,
@@ -290,10 +310,11 @@ an agent's list_servers: [
   "memory_mb": 8192,
   "reserved_mb": 0,
   "room": {
+   "free_mb": 8192,
    "previews": 32,
-   "productions": 16
+   "productions": 16,
+   "takes_memory": true
   },
-  "router_version": "0.0.0",
   "ssh_key": "held",
   "states": {},
   "status": "online"
@@ -328,7 +349,9 @@ $   (as hy-nora)
     },
     "room": {
      "productions": 15,
-     "previews": 30
+     "previews": 30,
+     "free_mb": 7680,
+     "takes_memory": true
     },
     "hygiene": {
      "checked_at": <ms>,
@@ -340,6 +363,11 @@ $   (as hy-nora)
      "unattended_upgrades": "inactive",
      "ssh_password_auth": true,
      "firewall_active": false,
+     "disk": {
+      "space_used_percent": <n>,
+      "files_used_percent": <n>,
+      "keeps_free_percent": 1
+     },
      "agent_version": "0.0.0",
      "target_version": "0.0.0",
      "version_drift": false,
@@ -353,7 +381,6 @@ $   (as hy-nora)
    {
     "id": "srv_<id>",
     "agent_version": "0.0.0",
-    "router_version": "0.0.0",
     "status": "online",
     "host": "deploy@127.0.0.16",
     "first_seen": <ms>,
@@ -371,7 +398,9 @@ $   (as hy-nora)
     "states": {},
     "room": {
      "productions": 16,
-     "previews": 32
+     "previews": 32,
+     "free_mb": 8192,
+     "takes_memory": true
     },
     "hygiene": {
      "checked_at": <ms>,
@@ -383,6 +412,11 @@ $   (as hy-nora)
      "unattended_upgrades": "active",
      "ssh_password_auth": false,
      "firewall_active": true,
+     "disk": {
+      "space_used_percent": <n>,
+      "files_used_percent": <n>,
+      "keeps_free_percent": 10
+     },
      "agent_version": "0.0.0",
      "target_version": "0.0.0",
      "version_drift": false,
@@ -396,7 +430,6 @@ $   (as hy-nora)
    {
     "id": "srv_<id>",
     "agent_version": "0.0.0",
-    "router_version": "0.0.0",
     "status": "online",
     "host": "deploy@127.0.0.17",
     "first_seen": <ms>,
@@ -414,7 +447,9 @@ $   (as hy-nora)
     "states": {},
     "room": {
      "productions": 16,
-     "previews": 32
+     "previews": 32,
+     "free_mb": 8192,
+     "takes_memory": true
     },
     "hygiene": {
      "checked_at": <ms>,
@@ -427,6 +462,11 @@ $   (as hy-nora)
      "reboot_required": false,
      "unattended_upgrades": "active",
      "firewall_active": true,
+     "disk": {
+      "space_used_percent": <n>,
+      "files_used_percent": <n>,
+      "keeps_free_percent": 1
+     },
      "agent_version": "0.0.0",
      "target_version": "0.0.0",
      "version_drift": false,
@@ -472,7 +512,9 @@ $   (as hy-nora)
     },
     "room": {
      "productions": 15,
-     "previews": 30
+     "previews": 30,
+     "free_mb": 7680,
+     "takes_memory": true
     },
     "hygiene": {
      "checked_at": <ms>,
@@ -484,6 +526,11 @@ $   (as hy-nora)
      "unattended_upgrades": "inactive",
      "ssh_password_auth": true,
      "firewall_active": false,
+     "disk": {
+      "space_used_percent": <n>,
+      "files_used_percent": <n>,
+      "keeps_free_percent": 1
+     },
      "agent_version": "0.0.0",
      "target_version": "0.0.0",
      "version_drift": false,
@@ -497,7 +544,6 @@ $   (as hy-nora)
    {
     "id": "srv_<id>",
     "agent_version": "0.0.0",
-    "router_version": "0.0.0",
     "status": "online",
     "host": "deploy@127.0.0.16",
     "first_seen": <ms>,
@@ -515,7 +561,9 @@ $   (as hy-nora)
     "states": {},
     "room": {
      "productions": 16,
-     "previews": 32
+     "previews": 32,
+     "free_mb": 8192,
+     "takes_memory": true
     },
     "hygiene": {
      "checked_at": <ms>,
@@ -527,6 +575,11 @@ $   (as hy-nora)
      "unattended_upgrades": "active",
      "ssh_password_auth": false,
      "firewall_active": true,
+     "disk": {
+      "space_used_percent": <n>,
+      "files_used_percent": <n>,
+      "keeps_free_percent": 10
+     },
      "agent_version": "0.0.0",
      "target_version": "0.0.0",
      "version_drift": false,
@@ -540,7 +593,6 @@ $   (as hy-nora)
    {
     "id": "srv_<id>",
     "agent_version": "0.0.0",
-    "router_version": "0.0.0",
     "status": "online",
     "host": "deploy@127.0.0.17",
     "first_seen": <ms>,
@@ -558,7 +610,9 @@ $   (as hy-nora)
     "states": {},
     "room": {
      "productions": 16,
-     "previews": 32
+     "previews": 32,
+     "free_mb": 8192,
+     "takes_memory": true
     },
     "hygiene": {
      "checked_at": <ms>,
@@ -571,6 +625,11 @@ $   (as hy-nora)
      "reboot_required": false,
      "unattended_upgrades": "active",
      "firewall_active": true,
+     "disk": {
+      "space_used_percent": <n>,
+      "files_used_percent": <n>,
+      "keeps_free_percent": 1
+     },
      "agent_version": "0.0.0",
      "target_version": "0.0.0",
      "version_drift": false,
@@ -616,7 +675,9 @@ $   (as hy-nora)
     },
     "room": {
      "productions": 15,
-     "previews": 30
+     "previews": 30,
+     "free_mb": 7680,
+     "takes_memory": true
     },
     "hygiene": {
      "checked_at": <ms>,
@@ -628,6 +689,11 @@ $   (as hy-nora)
      "unattended_upgrades": "inactive",
      "ssh_password_auth": true,
      "firewall_active": false,
+     "disk": {
+      "space_used_percent": <n>,
+      "files_used_percent": <n>,
+      "keeps_free_percent": 1
+     },
      "agent_version": "0.0.0",
      "target_version": "0.0.0",
      "version_drift": false,
@@ -641,7 +707,6 @@ $   (as hy-nora)
    {
     "id": "srv_<id>",
     "agent_version": "0.0.0",
-    "router_version": "0.0.0",
     "status": "online",
     "host": "deploy@127.0.0.16",
     "first_seen": <ms>,
@@ -659,7 +724,9 @@ $   (as hy-nora)
     "states": {},
     "room": {
      "productions": 16,
-     "previews": 32
+     "previews": 32,
+     "free_mb": 8192,
+     "takes_memory": true
     },
     "hygiene": {
      "checked_at": <ms>,
@@ -671,6 +738,11 @@ $   (as hy-nora)
      "unattended_upgrades": "active",
      "ssh_password_auth": false,
      "firewall_active": true,
+     "disk": {
+      "space_used_percent": <n>,
+      "files_used_percent": <n>,
+      "keeps_free_percent": 10
+     },
      "agent_version": "0.0.0",
      "target_version": "0.0.0",
      "version_drift": false,
@@ -684,7 +756,6 @@ $   (as hy-nora)
    {
     "id": "srv_<id>",
     "agent_version": "0.0.0",
-    "router_version": "0.0.0",
     "status": "online",
     "host": "deploy@127.0.0.17",
     "first_seen": <ms>,
@@ -702,7 +773,9 @@ $   (as hy-nora)
     "states": {},
     "room": {
      "productions": 16,
-     "previews": 32
+     "previews": 32,
+     "free_mb": 8192,
+     "takes_memory": true
     },
     "hygiene": {
      "checked_at": <ms>,
@@ -715,6 +788,11 @@ $   (as hy-nora)
      "reboot_required": false,
      "unattended_upgrades": "active",
      "firewall_active": true,
+     "disk": {
+      "space_used_percent": <n>,
+      "files_used_percent": <n>,
+      "keeps_free_percent": 1
+     },
      "agent_version": "0.0.0",
      "target_version": "0.0.0",
      "version_drift": false,
@@ -745,17 +823,29 @@ the one that was behind: ok: 0 security updates
 == someone who asked to be told by webhook when a server needs attention is told
 $ weft --json webhooks deliveries whook_<id>
 $   (as hy-nora)
-  [
-   {
-    "id": <n>,
-    "event": "server.hygiene_alert",
-    "msg_id": "msg_server_hygiene_alert_srv_<id>_<ms>",
-    "status": "failed",
-    "tries": 1,
-    "last_error": "the webhook URL has no public address: it was not found, or is private or local",
-    "created_at": <ms>,
-    "due": <ms>
-   }
-  ]
+  (in short) server.hygiene_alert
   = 0
 -> ok       someone who asked to be told by webhook when a server needs attention is told
+
+== a server whose disk fills is said to need attention before its agent acts at the floor, and weft servers diagnose says how full it is
+the one whose disk fills: attention: 0 security updates, disk <n>% full
+  {"security":0,"updates":3,"reboot":false,"upgrades":"active","passwords":false,"firewall":true}
+$ weft servers list
+$   (as hy-nora)
+  ID                    AGENT  STATUS  LAST SEEN  ADDRESS     MEMORY       HOST
+  srv_<id>  0.0.0  online  <ago>  127.0.0.15  512/8192 MB  deploy@127.0.0.15
+      hygiene; <1 running or idle>; 7,680 MB free: room for 15 more productions (512 MB each) or 30 more projects' previews (256 MB each); hygiene ok: 0 security updates
+      Weft holds an SSH key and keeps it: `weft servers revoke-key srv_<id>` takes it off
+  srv_<id>  0.0.0  online  <ago>  127.0.0.16  0/8192 MB    deploy@127.0.0.16
+      8,192 MB free: room for 16 more productions (512 MB each) or 32 more projects' previews (256 MB each); hygiene attention: 0 security updates, disk <n>% full
+      Weft holds an SSH key and keeps it: `weft servers revoke-key srv_<id>` takes it off
+  srv_<id>  0.0.0  online  <ago>  127.0.0.17  0/8192 MB    deploy@127.0.0.17
+      8,192 MB free: room for 16 more productions (512 MB each) or 32 more projects' previews (256 MB each); hygiene unknown: patch status and SSH passwords not known
+      Weft holds an SSH key and keeps it: `weft servers revoke-key srv_<id>` takes it off
+  = 0
+$ weft servers diagnose srv_<id>
+$   (as hy-nora)
+  (in short) Its disk is <n>% full.
+  Server Hygiene & Patch Status is attention: 0 security updates, disk <n>% full.
+  = 0
+-> ok       a server whose disk fills is said to need attention before its agent acts at the floor, and weft servers diagnose says how full it is

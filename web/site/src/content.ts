@@ -66,6 +66,12 @@ export const PAGES = {
     description:
       "How to deploy on your own servers with Weft, and how to run the whole platform yourself, with the commands that do each thing.",
   },
+  quickStart: {
+    path: "/docs/quick-start",
+    title: "Quick start: from nothing to your first app live · Weft",
+    description:
+      "From nothing to your app open in a browser, step by step: on the hosted Weft with a server you bring, or all of Weft on a server of your own.",
+  },
   guide: {
     path: "/docs/guide",
     title: "The Weft guide: servers, deploys, previews and more · Weft",

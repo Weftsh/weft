@@ -69,11 +69,22 @@ export interface Hygiene {
   /** Whether a firewall is configured, by its files; not whether its rules are loaded. */
   readonly firewall_active?: boolean;
   readonly tls_cert_expires_in_days?: number;
+  /** How full its disk is; left out by an older agent, or one that could not read it. */
+  readonly disk?: DiskUse;
   readonly agent_version?: string;
   readonly runtime_version?: string;
   readonly target_version?: string;
   readonly version_drift: boolean;
   readonly cve_summary?: CveSummary;
+}
+
+/** `DiskUseView`: how full the disk a server's data folder is on is, in whole percents. */
+export interface DiskUse {
+  readonly space_used_percent: number;
+  /** Left out on a filesystem that counts no inodes. */
+  readonly files_used_percent?: number;
+  /** The percent of its space the agent keeps free (`WEFT_DISK_FLOOR`, decision 0185). */
+  readonly keeps_free_percent: number;
 }
 
 /** Optional informational CVE summary (OSV / Trivy / …). Never blocks a deploy. */

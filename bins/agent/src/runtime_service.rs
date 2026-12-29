@@ -39,6 +39,7 @@ pub fn serve_runtime(get: impl Fn(&str) -> Option<String>) -> Result<(), String>
     say_limits(limits);
     crate::runtimes::say_freezes(snapshots);
     tracing::info!(path = %data.display(), socket = %socket.display(), "answering the agent");
+    crate::ssh_guard::start();
     let service = Arc::new(service);
     let exe = std::env::current_exe().ok();
     let update = RuntimeUpdate::new(

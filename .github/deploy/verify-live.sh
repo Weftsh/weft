@@ -204,6 +204,7 @@ fi
 echo "ok: ${SITE_URL}/pricing has no [Team price] placeholder"
 
 fetch_200 "${SITE_URL}/docs" "$tmp_dir/docs.html"
+fetch_200 "${SITE_URL}/docs/quick-start" "$tmp_dir/quick-start.html"
 fetch_200 "${SITE_URL}/docs/guide" "$tmp_dir/guide.html"
 fetch_200 "${SITE_URL}/docs/self-hosting" "$tmp_dir/self-hosting.html"
 

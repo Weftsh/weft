@@ -280,7 +280,13 @@ Then("it starts by saying what Weft Deploy is", () => {
 Then("every doc it links is served, the reference with each command's MCP tool", async ({ request }) => {
   const links = [...state.read.matchAll(/\]\((https:\/\/weft\.sh[^)]*)\)/g)].map((m) => m[1]?.replace(SITE.url, ""));
   expect(links).toEqual(
-    expect.arrayContaining(["/docs/agents.md", "/docs/reference.md", "/docs/guide.md", "/docs/self-hosting.md"]),
+    expect.arrayContaining([
+      "/docs/agents.md",
+      "/docs/reference.md",
+      "/docs/quick-start.md",
+      "/docs/guide.md",
+      "/docs/self-hosting.md",
+    ]),
   );
   for (const path of links) expect((await request.get(path ?? "")).ok(), path).toBe(true);
   const reference = await (await request.get("/docs/reference.md")).text();

@@ -3,7 +3,8 @@
 //! when Weft could not. It stops the agent, its runtime service and the router for good, then every process of the
 //! `weft` user, which is every app and build they ran (an app's container maps its root to `weft`, and apps outlive
 //! their agent by design, decision 0034), and removes what they kept, the settings with the server's key, the
-//! services, the rules that closed the apps' ports (decision 0076), the runtime service's containers and the builds it
+//! services, the rules that closed the apps' ports (decision 0076), root's choice for the SSH guard
+//! (`weft_domain::ssh::guard`) and its firewall table, the runtime service's containers and the builds it
 //! mounted for them (decision 0132), the team's edge address it held (decision 0086), the AppArmor profile it gave
 //! pasta while it is still Weft's own (decision 0166), CRIU's PPA where it added it (decision 0168), where buildah looks
 //! for images, the open-file limits the runtime service added to the units (decision 0204), the binaries, the user and
@@ -42,10 +43,12 @@ for pin in $(awk '$5 ~ "^/var/lib/weft-runtime/" { print $5 }' /proc/self/mounti
   umount -l "$pin" 2>/dev/null || true
 done
 # The apps' ports were closed for the apps alone (decision 0076): with none left, the rules go too. So does the
-# lockdown of a server Weft made (decision 0108), whose unit goes below; its SSH and update settings stay.
+# lockdown of a server Weft made (decision 0108), whose unit goes below; its SSH and update settings stay. And the
+# table that shuts addresses out of SSH, which the runtime service, stopped above, kept there.
 if command -v nft >/dev/null 2>&1; then
   nft delete table inet weft 2>/dev/null || true
   nft delete table inet weft_lockdown 2>/dev/null || true
+  nft delete table inet weft_ssh_guard 2>/dev/null || true
 fi
 # The profile the install gave pasta where AppArmor wanted one (decision 0166), while it is still Weft's own.
 if grep -qs "^# Weft's (decision 0166)" "$root/etc/apparmor.d/usr.bin.pasta"; then
@@ -66,7 +69,7 @@ done
 # Only what the install made: a self-hosted or hosted control plane keeps its own settings in /etc/weft
 # (decisions 0060 and 0205). Never remove control-plane.env, token, github-app.pem or the control-plane unit.
 rm -rf "$root/var/lib/weft" "$root/var/lib/weft-runtime" "$root/etc/weft/agent.env" "$root/etc/weft/router.env" \
-  "$root/etc/weft/firewall.nft" \
+  "$root/etc/weft/firewall.nft" "$root/etc/weft/ssh-guard" \
   "$root/etc/systemd/system/weft-agent.service" "$root/etc/systemd/system/weft-runtime.service" \
   "$root/etc/systemd/system/weft-router.service" \
   "$root/etc/systemd/system/weft-firewall.service" "$root/etc/systemd/system/weft-edge.service" \

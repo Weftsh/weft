@@ -128,6 +128,16 @@ test("ids, times and hashes are written as what they are", () => {
     ["Ruby's system, docker.io/library/ruby:3.3.14-bookworm, pulled", "Ruby's system, docker.io/library/ruby:3.3.14-bookworm, <fetched or kept>"],
   ]) assert.equal(normalise(said), kept);
 });
+test("how full a disk is, is of the machine walked on, and what its floor keeps free is not", () => {
+  for (const [said, kept] of [
+    ['  "space_used_percent": 84,', '  "space_used_percent": <n>,'],
+    ['{"space_used_percent":100,"files_used_percent":7}', '{"space_used_percent":<n>,"files_used_percent":<n>}'],
+    ["Its disk is 43% full.", "Its disk is <n>% full."],
+    ["0 security updates, disk 84% full", "0 security updates, disk <n>% full"],
+    ["disk 85% full, 91% of the disk's inodes used", "disk <n>% full, <n>% of the disk's inodes used"],
+  ]) assert.equal(normalise(said), kept);
+  for (const said of ['"keeps_free_percent": 10', "only 9% of its space is free", "a queue 80% full"]) assert.equal(normalise(said), said);
+});
 test("what an app and its author say is left as it is", () => {
   for (const said of [
     "shop v1 GET /items/42?page=3 200", "error: no project `srv_browser`", "repo    acme/shop", "exit 7, 512 MB, 3 replicas",

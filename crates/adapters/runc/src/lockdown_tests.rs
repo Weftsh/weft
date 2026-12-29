@@ -43,14 +43,14 @@ print(said.decode() + ' ' + told.decode())
 
 /// A network namespace of the test's own, joined to this machine; it goes, and its cable with it, however the
 /// test ends.
-struct Namespace {
+pub(crate) struct Namespace {
     name: String,
-    outside: Ipv4Addr,
-    inside: Ipv4Addr,
+    pub(crate) outside: Ipv4Addr,
+    pub(crate) inside: Ipv4Addr,
 }
 
 impl Namespace {
-    fn new() -> Namespace {
+    pub(crate) fn new() -> Namespace {
         let id = std::process::id();
         let name = format!("weft-lock-{id}");
         // A /30 of its own in 10.231.0.0/16, for tests that run at once.
@@ -61,7 +61,7 @@ impl Namespace {
             inside: Ipv4Addr::new(10, 231, third, fourth + 2),
             name,
         };
-        let (here, there) = (format!("wl{id}a"), format!("wl{id}b"));
+        let (here, there) = Namespace::cable();
         // What a killed run with the same id left goes first, the cable by itself: one goes with its namespace only some
         // time after `ip` has answered. Mostly there is neither, which `ip` says as an error.
         for left in [["link", "del", &here], ["netns", "del", &ns.name]] {
@@ -86,11 +86,17 @@ impl Namespace {
         ns
     }
 
-    fn exec<'a>(&'a self, words: &[&'a str]) -> Vec<&'a str> {
+    /// The names of the cable's two ends: the one on this machine, and the one in the namespace.
+    pub(crate) fn cable() -> (String, String) {
+        let id = std::process::id();
+        (format!("wl{id}a"), format!("wl{id}b"))
+    }
+
+    pub(crate) fn exec<'a>(&'a self, words: &[&'a str]) -> Vec<&'a str> {
         [vec!["ip", "netns", "exec", self.name.as_str()], words.to_vec()].concat()
     }
 
-    fn spawn(&self, words: &[&str]) -> Child {
+    pub(crate) fn spawn(&self, words: &[&str]) -> Child {
         let words = self.exec(words);
         Command::new(words[0]).args(&words[1..]).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap()
     }
@@ -102,7 +108,7 @@ impl Drop for Namespace {
     }
 }
 
-fn run(words: &[&str]) {
+pub(crate) fn run(words: &[&str]) {
     let ran = Command::new(words[0]).args(&words[1..]).output().unwrap_or_else(|e| panic!("{words:?}: {e}"));
     assert!(ran.status.success(), "{words:?}: {}", String::from_utf8_lossy(&ran.stderr));
 }

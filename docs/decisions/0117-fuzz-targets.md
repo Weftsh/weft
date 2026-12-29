@@ -39,6 +39,8 @@ toolchain and the workspace forbids `unsafe`?
   - `name_server` (added 21 December 2026): whatever a datagram holds, what Weft's name server sends back fits one
     packet, is an answer and is never answered itself; and a query that does not ask exactly one question gets back no
     more than it sent, whoever it says it is from (decision 0050).
+  - `ssh_log_lines` (added 29 December 2026): whatever sshd's lines hold, the address of a failed sign-in is the one at
+    the line's end, and no user name, which whoever tries to sign in picks, makes a line name another address.
 
   Everything else a visitor sends is read by hyper, rustls and serde, which are fuzzed upstream.
 - **Seeds in the repository, run by every affected run.** `crates/fuzz/seeds/<target>/` holds inputs that reach each

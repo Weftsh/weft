@@ -81,7 +81,7 @@ impl Ubuntu {
     }
 
     fn collect(&self) -> HygienePayload {
-        collect_from(self.root.path(), self.data.path(), &[], self.now)
+        collect_from(self.root.path(), self.data.path(), &[], None, self.now)
     }
 
     fn upgrades(&self) -> String {
@@ -253,7 +253,7 @@ fn a_certificate_that_cannot_be_read_leaves_only_one_that_is_ending_to_say() {
 #[test]
 fn collect_never_panics_without_host_tools() {
     let dir = TempDir::new("hygiene-collect");
-    let payload = collect(dir.path(), &[], Timestamp::from_millis(1));
+    let payload = collect(dir.path(), &[], None, Timestamp::from_millis(1));
     assert_eq!(payload.agent_version.as_deref(), Some(VERSION));
     assert!(payload.cve_summary.is_some());
 }
@@ -298,7 +298,7 @@ fn collect_from_prefers_weft_lockdown_over_provider_defaults() {
     let rules = lockdown_rules(LOCKDOWN_TABLE, "80", "443");
     std::fs::write(root.join("etc/weft/firewall.nft"), rules).unwrap();
 
-    let payload = collect_from(root, data.path(), &[], Timestamp::from_millis(1));
+    let payload = collect_from(root, data.path(), &[], None, Timestamp::from_millis(1));
     assert_eq!(payload.ssh_password_auth, Some(false), "00-weft.conf must win over cloud-init");
     assert_eq!(payload.firewall_active, Some(true), "weft_lockdown nftables is active");
     assert_eq!(

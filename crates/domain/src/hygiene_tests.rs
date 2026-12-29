@@ -1,7 +1,7 @@
 use proptest::prelude::*;
 
 use super::*;
-use crate::Timestamp;
+use crate::{Percent, Timestamp};
 
 /// A server every check was read on, and found well.
 fn well() -> ServerHygiene {
@@ -15,6 +15,7 @@ fn well() -> ServerHygiene {
         ssh_password_auth: Some(false),
         firewall_active: Some(true),
         tls_cert_expires_in_days: None,
+        disk: None,
         agent_version: Some("0.1.9".into()),
         runtime_version: None,
         target_version: Some("0.1.9".into()),
@@ -35,6 +36,7 @@ fn standing_is_attention_when_security_updates_pending() {
         ssh_password_auth: Some(false),
         firewall_active: Some(true),
         tls_cert_expires_in_days: Some(60),
+        disk: None,
         agent_version: Some("0.1.9".into()),
         runtime_version: Some("0.1.9".into()),
         target_version: Some("0.1.9".into()),
@@ -56,6 +58,7 @@ fn standing_is_ok_when_checks_are_clean() {
         ssh_password_auth: Some(false),
         firewall_active: Some(true),
         tls_cert_expires_in_days: Some(60),
+        disk: None,
         agent_version: Some("0.1.9".into()),
         runtime_version: Some("0.1.9".into()),
         target_version: Some("0.1.9".into()),
@@ -77,6 +80,7 @@ fn with_target_marks_version_drift() {
         ssh_password_auth: None,
         firewall_active: None,
         tls_cert_expires_in_days: None,
+        disk: None,
         agent_version: Some("0.1.8".into()),
         runtime_version: Some("0.1.8".into()),
         target_version: None,
@@ -106,6 +110,7 @@ fn standing_is_unknown_when_only_agent_version_and_none_cve() {
         ssh_password_auth: None,
         firewall_active: None,
         tls_cert_expires_in_days: None,
+        disk: None,
         agent_version: Some("0.1.9".into()),
         runtime_version: Some("0.1.9".into()),
         target_version: Some("0.1.9".into()),
@@ -150,6 +155,25 @@ fn what_needs_attention_is_said_even_when_other_checks_are_not_known() {
     assert_eq!(open.summary(), "SSH passwords on, no firewall configured (patch status not known)");
 }
 
+#[test]
+fn a_disk_near_its_floor_needs_attention_and_the_summary_says_how_full_it_is() {
+    let at = |space, files| ServerHygiene {
+        disk: Some(DiskUse {
+            space_used_percent: Percent::new(space),
+            files_used_percent: Some(Percent::new(files)),
+            keeps_free_percent: Percent::new(10),
+        }),
+        ..well()
+    };
+    assert_eq!(
+        (at(79, 89).standing(), at(79, 89).summary()),
+        (HygieneStanding::Ok, "0 security updates".into())
+    );
+    assert_eq!(at(80, 7).standing(), HygieneStanding::Attention);
+    assert_eq!(at(84, 7).summary(), "0 security updates, disk 84% full");
+    assert_eq!(at(43, 91).summary(), "0 security updates, 91% of the disk's inodes used");
+}
+
 prop_compose! {
     /// Any report at all, each check read or not. Built field by field with no `..`, so a check added to the report
     /// must be given a value here, and the promise below then holds it too.
@@ -161,6 +185,7 @@ prop_compose! {
         firewall in any::<Option<bool>>(),
         tls in proptest::option::of(-5i64..90),
         cve in proptest::option::of((any::<bool>(), 0u32..3)),
+        disk in proptest::option::of((0u64..120, proptest::option::of(0u64..120), 1u64..51)),
     ) -> ServerHygiene {
         ServerHygiene {
             server: ServerId::parse("srv_a").unwrap(),
@@ -176,6 +201,11 @@ prop_compose! {
             ssh_password_auth: ssh,
             firewall_active: firewall,
             tls_cert_expires_in_days: tls,
+            disk: disk.map(|(space, files, keeps)| DiskUse {
+                space_used_percent: Percent::new(space),
+                files_used_percent: files.map(Percent::new),
+                keeps_free_percent: Percent::new(keeps),
+            }),
             agent_version: None,
             runtime_version: None,
             target_version: None,
@@ -198,5 +228,18 @@ proptest! {
             && report.ssh_password_auth.is_some()
             && report.firewall_active.is_some();
         prop_assert!(report.standing() != HygieneStanding::Ok || read_whole, "{report:?}");
+    }
+
+    /// An older agent says nothing of its disk: with it left out, no check is unknown that was not, and a disk with room
+    /// changes nothing.
+    #[test]
+    fn a_disk_left_out_or_with_room_changes_nothing_else(report in any_report()) {
+        let without = ServerHygiene { disk: None, ..report.clone() };
+        prop_assert_eq!(without.unknown(), report.unknown());
+        if report.disk.is_none_or(|disk| disk.attention().is_empty()) {
+            prop_assert_eq!((without.standing(), without.summary()), (report.standing(), report.summary()));
+        } else {
+            prop_assert_eq!(report.standing(), HygieneStanding::Attention);
+        }
     }
 }
