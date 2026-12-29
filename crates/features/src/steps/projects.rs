@@ -78,12 +78,13 @@ fn in_memory_stores() -> StoreSet<InMemory> {
     let (projects, env) = (MemoryProjects::default(), MemoryEnv::default());
     let deployments = MemoryDeployments::beside(&projects);
     let activity = weft_adapter_fakes::MemoryActivity::default();
-    let marketplace = weft_adapter_fakes::MemoryMarketplace::beside(&projects, &env, &activity);
+    let servers = MemoryServers::beside(&activity);
+    let marketplace = weft_adapter_fakes::MemoryMarketplace::beside(&projects, &env, &activity, &servers);
     (
         projects,
         deployments,
         MemoryJobs::default(),
-        MemoryServers::beside(&activity),
+        servers,
         env,
         MemoryLogs::default(),
         MemoryDomains::default(),

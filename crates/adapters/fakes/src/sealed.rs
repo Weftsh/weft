@@ -254,6 +254,7 @@ mod tests {
             &MemoryProjects::default(),
             &MemoryEnv::default(),
             &MemoryActivity::default(),
+            &MemoryServers::default(),
         )
     }
 

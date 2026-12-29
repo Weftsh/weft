@@ -53,6 +53,7 @@ export async function letIn(person, name, { decision = "allow", access = "full",
   // To let one do everything they can, GitHub says who pressed it first (decision 0161).
   const back = new URL((decision === "allow" && access === "full" ? await person.confirms(pressed) : pressed.headers.location) ?? "about:blank");
   write(`${person.login}'s browser is sent back to ${back.origin}${back.pathname} with ${[...back.searchParams.keys()].join(", ")}`);
+  if (back.protocol !== "about:") equal(back.searchParams.get("iss"), asked.control, "who the client is told answered it");
   if (!back.searchParams.has("code")) return { back };
   const given = await exchange(asked, back.searchParams.get("code"));
   equal(given.status, 200, `the exchange (${given.text.slice(0, 200)})`);

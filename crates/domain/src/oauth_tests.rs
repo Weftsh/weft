@@ -6,6 +6,10 @@ const REDIRECT: &str = "http://127.0.0.1:53682/callback";
 /// 43 characters: the shortest verifier or challenge PKCE allows.
 const CHALLENGE: &str = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
 
+fn authorize(ask: &AuthorizationAsk<'_>, resources: &[&str]) -> Result<Authorization, AuthorizeRefused> {
+    super::authorize(ask, resources, "https://weft.example")
+}
+
 fn client() -> McpClient {
     McpClient::register(Some("Claude Code"), &[REDIRECT, "http://localhost:3118/oauth/callback"]).unwrap()
 }
@@ -133,7 +137,7 @@ fn a_client_on_the_web_is_known_by_its_exact_address_and_by_nothing_like_it() {
         let to = client.redirect(uri).unwrap();
         assert_eq!((to.as_str(), to.site(), to.place()), (uri, Some(site), site.to_owned()));
         assert!(to.origins().contains(&format!("https://{site}")), "{:?}", to.origins());
-        assert_eq!(to.with(&[("code", "a b")]), format!("{uri}?code=a%20b"));
+        assert_eq!(to.answered(&[("code", "a b")], "i", None), format!("{uri}?code=a%20b&iss=i"));
     }
     for uri in [
         "http://claude.ai/api/mcp/auth_callback",
@@ -260,9 +264,13 @@ fn authorizes_a_registered_client_with_an_s256_challenge() {
     assert_eq!(authorization.client, client);
     assert_eq!(authorization.redirect.as_str(), REDIRECT);
     assert_eq!(authorization.challenge, CHALLENGE);
-    assert_eq!(authorization.code_back("c 1"), format!("{REDIRECT}?code=c%201&state=x%26y%3Dz"));
+    let iss = "&iss=https%3A%2F%2Fweft.example";
+    assert_eq!(authorization.code_back("c 1"), format!("{REDIRECT}?code=c%201{iss}&state=x%26y%3Dz"));
     let no_resource = AuthorizationAsk { resource: None, state: None, ..ask(&id) };
-    assert_eq!(authorize(&no_resource, &[RESOURCE]).unwrap().code_back("c"), format!("{REDIRECT}?code=c"));
+    assert_eq!(
+        authorize(&no_resource, &[RESOURCE]).unwrap().code_back("c"),
+        format!("{REDIRECT}?code=c{iss}")
+    );
     let trailing = AuthorizationAsk { resource: Some("https://weft.example/v1/mcp/"), ..ask(&id) };
     assert!(authorize(&trailing, &[RESOURCE]).is_ok());
 }

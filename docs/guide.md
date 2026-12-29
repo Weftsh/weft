@@ -1124,6 +1124,10 @@ Claude on the web connects the same way (decision 0241): add a custom connector 
 and has reading chosen already. A client that reads sees your projects, deployments, build logs, logs, metrics and uptime.
 It is offered no tool that changes anything, is refused every other call, and is never shown a variable, not even its name.
 
+ChatGPT connects with the same address, `https://mcp.weft.sh/v1/mcp`: add it in ChatGPT as a connector that signs in with
+OAuth. The page says that chatgpt.com asks. ChatGPT only reads, every project or those you tick: nobody can let it do more,
+so to deploy, set a variable or change your plan, use the dashboard, `weft`, or a client that can be let do everything.
+
 A client that speaks MCP's newest revision (2026-07-28) gets more at the same address (decision 0238). Where it can put
 a question to you, it asks before a call that cannot be taken back, such as deleting a project, and shows what the call
 was given. A secret the call leaves out, a variable's value for one, is asked for on the dashboard and not in the chat.

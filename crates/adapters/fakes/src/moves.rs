@@ -42,14 +42,14 @@ impl MemoryServers {
         let servers = lock(&self.0);
         let placements = lock(&self.2);
         let mut moves = lock(&self.3);
-        let spreads = lock(&self.7);
+        let (spreads, services) = (lock(&self.7), lock(&self.25));
         let placed = placements.values().find(|p| booking.of(p) && p.server == booking.from);
         let Some(set_aside) = placed.map(|p| p.memory_mb) else { return Ok(false) };
         let spread_there = booking.environment == EnvTarget::Production
             && spreads.contains_key(&(booking.project.clone(), booking.to.clone()));
         let label = Need::for_environment(booking.environment).label;
         let target_takes_it = servers.get(&booking.to).is_some_and(|s| {
-            let taken = taken(&s.id, &placements, &moves, &spreads);
+            let taken = taken(&s.id, &placements, &moves, &spreads, &services);
             s.standing == Standing::Active
                 && s.team == booking.team
                 && s.labels.contains(&label)
@@ -84,7 +84,8 @@ impl MemoryServers {
                         && s.standing == Standing::Active
                         && s.memory_mb == seen.memory_total_mb
                         && s.labels.contains(&production) == seen.takes_productions
-                        && taken(&seen.id, &placements, &moves, &spreads) == seen.memory_reserved_mb
+                        && taken(&seen.id, &placements, &moves, &spreads, &services)
+                            == seen.memory_reserved_mb
                 })
             });
             if in_the_way || !same {

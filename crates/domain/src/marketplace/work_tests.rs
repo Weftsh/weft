@@ -45,6 +45,8 @@ pub(in crate::marketplace) fn service(status: ServiceStatus) -> MarketplaceServi
         template: TemplateId::parse("neon").unwrap(),
         status,
         server: None,
+        image: None,
+        memory_mb: None,
         port: None,
         work: None,
         sealed_password: vec![1],

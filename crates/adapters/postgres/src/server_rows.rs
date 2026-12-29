@@ -13,7 +13,7 @@ macro_rules! server_columns {
         "id, team, ARRAY[agent_version, router_version, arch, edge_address], first_seen, last_seen, memory_mb, standing, \
          labels, address, \
          ARRAY[updates_itself, router_down, edge_ready, builds_ahead, plain_processes, takes_spreads, \
-         takes_memory], offline_since, cpus, router_key, bucket_away_since, bucket_away_why, \
+         takes_memory, runs_services], offline_since, cpus, router_key, bucket_away_since, bucket_away_why, \
          ARRAY[address_held, address_since::text, router_key_held, router_key_since::text]"
     };
 }
@@ -23,11 +23,11 @@ pub(crate) use server_columns;
 pub(crate) const CALLED: &str = "INSERT INTO servers (id, team, agent_version, first_seen, last_seen, memory_mb, address, updates_itself, \
      router_down, edge_ready, cpus, builds_ahead, router_key, plain_processes, takes_spreads, bucket_away_since, \
      bucket_away_why, address_held, address_since, router_key_held, router_key_since, router_version, arch, \
-     edge_address, takes_memory) \
+     edge_address, takes_memory, runs_services) \
      VALUES ($1, $2, $3, $4, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $15, \
      CASE WHEN $14::text IS NULL THEN NULL ELSE $4 END, $14, \
      $6, CASE WHEN $6::text IS NULL THEN NULL ELSE $4 END, \
-     $12, CASE WHEN $12::text IS NULL THEN NULL ELSE $4 END, $16, $17, $18, $19) \
+     $12, CASE WHEN $12::text IS NULL THEN NULL ELSE $4 END, $16, $17, $18, $19, $20) \
      ON CONFLICT (id) DO UPDATE SET agent_version = EXCLUDED.agent_version, \
      last_seen = EXCLUDED.last_seen, memory_mb = EXCLUDED.memory_mb, cpus = EXCLUDED.cpus, \
      address = EXCLUDED.address, \
@@ -35,6 +35,7 @@ pub(crate) const CALLED: &str = "INSERT INTO servers (id, team, agent_version, f
      edge_ready = EXCLUDED.edge_ready, edge_address = EXCLUDED.edge_address, builds_ahead = EXCLUDED.builds_ahead, \
      router_key = EXCLUDED.router_key, plain_processes = EXCLUDED.plain_processes, \
      takes_spreads = EXCLUDED.takes_spreads, takes_memory = EXCLUDED.takes_memory, \
+     runs_services = EXCLUDED.runs_services, \
      bucket_away_since = CASE WHEN EXCLUDED.bucket_away_why IS NULL THEN NULL \
      ELSE COALESCE(servers.bucket_away_since, EXCLUDED.bucket_away_since) END, \
      bucket_away_why = EXCLUDED.bucket_away_why, router_version = EXCLUDED.router_version, \
@@ -87,7 +88,7 @@ pub(crate) type ServerRow = (
 
 /// What an agent said yes or no to, in the order `server_columns!` reads them: whether it updates itself, whether
 /// its router is down, whether it can add an edge address, whether it builds for other servers, whether it runs
-/// apps as plain processes, whether it takes spreads, and whether it takes memory figures.
+/// apps as plain processes, whether it takes spreads, whether it takes memory figures, and whether it runs services.
 struct Said {
     updates_itself: bool,
     router_down: bool,
@@ -96,6 +97,7 @@ struct Said {
     plain_processes: bool,
     takes_spreads: bool,
     takes_memory: bool,
+    runs_services: bool,
 }
 
 impl Said {
@@ -109,6 +111,7 @@ impl Said {
                 plain_processes,
                 takes_spreads,
                 takes_memory,
+                runs_services,
             ] => Ok(Self {
                 updates_itself,
                 router_down,
@@ -117,6 +120,7 @@ impl Said {
                 plain_processes,
                 takes_spreads,
                 takes_memory,
+                runs_services,
             }),
             _ => Err(unavailable(corrupt("servers", format!("{} of its agent's flags", flags.len())))),
         }
@@ -182,6 +186,7 @@ pub(crate) fn record(
         plain_processes: said.plain_processes,
         takes_spreads: said.takes_spreads,
         takes_memory: said.takes_memory,
+        runs_services: said.runs_services,
         router_key,
         held: held_of(&held),
         offline_since: offline.map(timestamp),

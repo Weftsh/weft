@@ -2,8 +2,8 @@
 
 use weft_adapter_crypto::{HmacSha256, XChaChaSealer};
 use weft_adapter_fakes::{
-    MemoryAccounts, MemoryBypass, MemoryDeployments, MemoryDomains, MemoryEnv, MemoryJobs, MemoryLogs,
-    MemoryProjects, MemoryServers,
+    MemoryAccounts, MemoryActivity, MemoryBypass, MemoryDeployments, MemoryDomains, MemoryEnv, MemoryJobs,
+    MemoryLogs, MemoryMarketplace, MemoryProjects, MemoryServers,
 };
 use weft_adapter_github::{GitHubAppClient, GitHubOAuth};
 use weft_adapter_system::{RandomIds, SystemClock};
@@ -73,15 +73,15 @@ async fn main() -> anyhow::Result<()> {
                 "projects, deployments, jobs and variables are kept in memory: set WEFT_DATABASE_URL and \
                  WEFT_SECRET_KEY to keep them"
             );
-            let (projects, env) = (MemoryProjects::default(), MemoryEnv::default());
-            let deployments = MemoryDeployments::beside(&projects);
-            let activity = weft_adapter_fakes::MemoryActivity::default();
-            let marketplace = weft_adapter_fakes::MemoryMarketplace::beside(&projects, &env, &activity);
+            let (projects, env, activity): (MemoryProjects, MemoryEnv, MemoryActivity) = Default::default();
+            let (deployments, servers) =
+                (MemoryDeployments::beside(&projects), MemoryServers::beside(&activity));
+            let marketplace = MemoryMarketplace::beside(&projects, &env, &activity, &servers);
             let stores = (
                 projects,
                 deployments,
                 MemoryJobs::default(),
-                MemoryServers::beside(&activity),
+                servers,
                 env,
                 MemoryLogs::default(),
                 MemoryDomains::default(),

@@ -28,7 +28,7 @@ pub struct MarketplaceList {
 /// What `ServiceRow` reads but for the password, in `ListedRow`'s order.
 macro_rules! listed_columns {
     () => {
-        "id, team, name, template, status, server, port, work, work_backup, work_until, detail, created_at"
+        "id, team, name, template, status, server, image, memory_mb, port, work, work_backup, work_until, detail, created_at"
     };
 }
 pub(crate) use listed_columns;
@@ -67,6 +67,8 @@ type ListedRow = (
     String,
     String,
     Option<String>,
+    Option<String>,
+    Option<i64>,
     Option<i32>,
     Option<String>,
     Option<String>,
@@ -80,7 +82,22 @@ type Gathered = (Option<String>, Option<String>, Option<String>, Option<String>)
 
 /// The row its reader takes, with nothing where the password is.
 fn without_password(
-    (id, team, name, template, status, server, port, work, work_backup, work_until, detail, created_at): ListedRow,
+    (
+        id,
+        team,
+        name,
+        template,
+        status,
+        server,
+        image,
+        memory_mb,
+        port,
+        work,
+        work_backup,
+        work_until,
+        detail,
+        created_at,
+    ): ListedRow,
 ) -> ServiceRow {
     let sealed_password = Vec::new();
     ServiceRow {
@@ -90,6 +107,8 @@ fn without_password(
         template,
         status,
         server,
+        image,
+        memory_mb,
         port,
         work,
         work_backup,

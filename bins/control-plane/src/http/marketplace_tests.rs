@@ -6,7 +6,7 @@ use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use weft_application::marketplace::password_context;
 use weft_domain::marketplace::{MarketplaceName, MarketplaceService, ServiceStatus, TemplateId};
-use weft_domain::{ServerId, ServiceId, TeamId, Timestamp};
+use weft_domain::{ServiceId, TeamId, Timestamp};
 use weft_ports::{ActivityStore, MarketplaceStore};
 
 use super::router;
@@ -21,7 +21,9 @@ pub(super) async fn keep_service(state: &State, name: &str) {
         name: MarketplaceName::parse(name).unwrap(),
         template: TemplateId::parse("neon").unwrap(),
         status: ServiceStatus::Running,
-        server: Some(ServerId::parse("srv_1").unwrap()),
+        server: None,
+        image: None,
+        memory_mb: None,
         port: Some(5432),
         work: None,
         sealed_password: state.sealer.seal("pw", &password_context(&id)),

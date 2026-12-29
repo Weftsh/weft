@@ -99,6 +99,8 @@ where
             template: entry.id.clone(),
             status: ServiceStatus::Provisioning,
             server,
+            image: None,
+            memory_mb: None,
             port: entry.runtime.as_ref().map(|r| r.port),
             work: None,
             sealed_password,
