@@ -2,6 +2,10 @@
 
 use axum::http::{Method, StatusCode};
 use serde_json::json;
+use weft_domain::marketplace::MarketplaceService;
+use weft_domain::{AgentReport, ServerId, TeamId, Timestamp};
+use weft_ports::{MarketplaceStore, ServerStore};
+use weft_testkit::marketplace_room::holding;
 
 use super::router;
 use super::tests::{TOKEN, agent, call, state};
@@ -162,4 +166,23 @@ async fn an_install_that_says_to_keep_a_revoked_key_is_refused_and_changes_nothi
     // Nor is the choice kept for the next key.
     assert_eq!(post("rotate-key", None).await.0, StatusCode::OK);
     assert_eq!(key_of(&app, &id).await, (json!("held"), json!(false)));
+}
+
+#[tokio::test]
+async fn a_server_with_a_service_shows_its_memory_as_set_aside_and_room_for_fewer_apps() {
+    let state = state();
+    let report = AgentReport { runs_services: true, ..AgentReport::new("0.1.0", Some(2048)) };
+    for id in ["srv_1", "srv_2"] {
+        let (id, now) = (ServerId::parse(id).unwrap(), Timestamp::from_millis(1000));
+        assert!(state.servers.seen(&id, &TeamId::first(), &report, now).await.unwrap());
+    }
+    let db = MarketplaceService { team: TeamId::first(), ..holding("db", "srv_1", 512) };
+    state.marketplace.create(db).await.unwrap();
+    let (_, servers) = call(&router(state), Method::GET, "/v1/servers", None, Some(TOKEN)).await;
+    let shown = servers.as_array().unwrap().iter().map(|s| {
+        let room = &s["room"];
+        json!([s["id"], s["reserved_mb"], room["free_mb"], room["productions"], room["previews"]])
+    });
+    let expected = [json!(["srv_1", 512, 1536, 3, 6]), json!(["srv_2", 0, 2048, 4, 8])];
+    assert_eq!(shown.collect::<Vec<_>>(), expected);
 }

@@ -150,7 +150,7 @@ fn adds_a_server_when_apps_set_aside_most_of_the_memory_and_says_why() {
         "{}",
         entry.what
     );
-    assert_eq!(entry.why, "apps set aside 912 of 1024 MB on active servers (89%), above 80%");
+    assert_eq!(entry.why, "912 of 1024 MB is set aside on active servers (89%), above 80%");
     assert_eq!(world.machines(), 1);
     assert_eq!(world.tick(), None, "the new server is booting: nothing more until it calls in");
     assert_eq!(world.machines(), 1);
@@ -289,7 +289,7 @@ fn counts_no_other_teams_waiting_app_as_a_reason_to_add_a_server() {
     let entry = world.tick().expect("it adds a server for the warm spare");
     assert_eq!(
         entry.why,
-        "apps set aside 0 of 200 MB on active servers (0%); no active server has room for another production app \
+        "0 of 200 MB is set aside on active servers (0%); no active server has room for another production app \
          (512 MB)"
     );
 }

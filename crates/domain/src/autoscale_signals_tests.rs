@@ -80,7 +80,7 @@ fn adds_a_server_for_a_busy_one_when_no_quiet_server_has_room_then_moves_an_app_
     };
     assert_eq!(
         explain(&Scaling::ScaleOut, &ScalingPolicy::default(), &pool),
-        "apps set aside 1536 of 8192 MB on active servers (18%); s1's apps used 85%, 90% and 95% of its 2 processors \
+        "1536 of 8192 MB is set aside on active servers (18%); s1's apps used 85%, 90% and 95% of its 2 processors \
          in the last 3 minutes, above 80%, and no quiet server that takes one of its apps has room for it"
     );
     assert_eq!(decide_now(servers.clone(), 2), Scaling::Hold(HoldReason::AtMaxServers), "at the limit");

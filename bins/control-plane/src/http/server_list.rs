@@ -1,5 +1,5 @@
 //! `servers.list`: every server of the team as `weft servers list` shows it. Its state, where it is, the apps placed
-//! on it and the memory they set aside (with the room a move booked onto it holds), the moves under way onto it or
+//! on it and the memory they set aside (with what its services and a move booked onto it hold), the moves under way onto it or
 //! off it, and the custom domains it still forwards after a production moved off it (decision 0071); how many of its
 //! apps run or sleep, and how many more fit (decision 0097); and each production it runs as a spread from its home,
 //! with the room it holds (decision 0178).
@@ -54,7 +54,7 @@ pub(super) fn move_view(projects: &[Project], moved: &Move) -> Option<MoveView> 
     })
 }
 
-/// What a server holds: the apps placed on it, the memory they and any move booked onto it set aside, the moves
+/// What a server holds: the apps placed on it, the memory they, its services and any move booked onto it set aside, the moves
 /// under way onto it or off it, and the domains it forwards.
 #[derive(Default)]
 struct Held {
@@ -67,7 +67,9 @@ struct Held {
 /// What each of the team's servers holds.
 fn held<S: Stores>(state: &AppState<S>, read: &ServerList) -> BTreeMap<ServerId, Held> {
     let ServerList { servers, projects, placements, spreads, moving, .. } = read;
-    let mut held: BTreeMap<ServerId, Held> = BTreeMap::new();
+    // Its services' memory is taken as its apps' is (decision 0214).
+    let served = |s: &ServerRecord| (s.id.clone(), Held { reserved_mb: s.services_mb, ..Held::default() });
+    let mut held: BTreeMap<ServerId, Held> = servers.iter().map(served).collect();
     for placement in placements {
         let Some(project) = projects.iter().find(|p| p.id == placement.project) else { continue };
         let entry = held.entry(placement.server.clone()).or_default();

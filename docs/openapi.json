@@ -4498,7 +4498,7 @@
             "type": "array"
           },
           "reserved_mb": {
-            "description": "What the apps placed on it set aside.",
+            "description": "What the apps placed on it and its marketplace services set aside.",
             "format": "int64",
             "minimum": 0,
             "type": "integer"
