@@ -142,7 +142,8 @@ pub(super) struct Again {
 
 /// Deploys again what each environment in `targets` runs, so it takes the change (decision 0109); in a dry run, says
 /// what it would deploy. The change itself is made by now, so what stops a deploy is said in `kept`, never an error:
-/// a project taken down, a team that needs the plan for a build, a deploy the queue refused, a store out of reach.
+/// a project taken down or stopped, a team that needs the plan for a build, a deploy the queue refused, a store out of
+/// reach.
 pub(super) async fn redeploy<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
@@ -155,10 +156,13 @@ pub(super) async fn redeploy<S: Stores>(
     let refused = match weft_application::takedown_refusal(&*state.reports, project).await {
         Ok(Some(why)) => Some(why),
         Err(error) => Some(error.to_string()),
-        Ok(None) => match state.may_build(team).await {
-            Ok(()) => None,
-            Err(PlanError::NeedsPlan(needs)) => Some(needs.to_string()),
-            Err(other) => Some(other.to_string()),
+        Ok(None) => match super::stopped_deploys::deploys_no_change(project) {
+            Some(stopped) => Some(stopped),
+            None => match state.may_build(team).await {
+                Ok(()) => None,
+                Err(PlanError::NeedsPlan(needs)) => Some(needs.to_string()),
+                Err(other) => Some(other.to_string()),
+            },
         },
     };
     let builds = state.builds();
