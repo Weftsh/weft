@@ -11,7 +11,9 @@ use std::time::{Duration, Instant};
 
 use weft_adapter_runc::ServiceRuntime;
 use weft_domain::AppLimits;
-use weft_ports::{HeldTo, MemoryStops, ProcessSpec, ProcessStatus, Runtime, RuntimeError, Usage};
+use weft_ports::{
+    CommandOutcome, HeldTo, MemoryStops, ProcessSpec, ProcessStatus, Runtime, RuntimeError, Usage,
+};
 
 use crate::config::{Config, RuntimeChoice};
 
@@ -247,6 +249,10 @@ impl Runtime for SplitRuntime {
         let own = self.own.forget_snapshot(id);
         let service = self.service.forget_snapshot(id);
         own.and(service)
+    }
+
+    fn run_in(&self, id: &str, words: &[String], limit: Duration) -> Result<CommandOutcome, RuntimeError> {
+        self.of(id).run_in(id, words, limit)
     }
 }
 

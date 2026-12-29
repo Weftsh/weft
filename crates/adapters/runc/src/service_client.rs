@@ -12,11 +12,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use weft_domain::AppLimits;
-use weft_ports::{HeldTo, MemoryStops, ProcessSpec, ProcessStatus, Runtime, RuntimeError, Usage};
+use weft_ports::{
+    CommandOutcome, HeldTo, MemoryStops, ProcessSpec, ProcessStatus, Runtime, RuntimeError, Usage,
+};
 
 use crate::service_wire::{self, Answer, Limits, Request, Spec};
 
-/// How long a call may take: a snapshot of an app that holds a lot of memory takes a while.
+/// How long a call may take: a snapshot of an app that holds a lot of memory takes a while. A command in a service has
+/// its own limit besides.
 const WAIT: Duration = Duration::from_secs(600);
 
 /// How long a call waits for a service that is starting again (systemd starts it two seconds after it exits, as it
@@ -27,6 +30,7 @@ const RESTARTING: Duration = Duration::from_secs(15);
 pub struct ServiceRuntime {
     socket: PathBuf,
     restarting: Duration,
+    wait: Duration,
     /// The last call waited out `restarting` and the service never came back: calls fail at once until it answers.
     down: AtomicBool,
 }
@@ -43,13 +47,17 @@ impl ServiceRuntime {
     }
 
     fn on(socket: PathBuf, restarting: Duration) -> Self {
-        Self { socket, restarting, down: AtomicBool::new(false) }
+        Self { socket, restarting, wait: WAIT, down: AtomicBool::new(false) }
     }
 
     fn call(&self, request: &Request) -> std::io::Result<Answer> {
         let mut stream = UnixStream::connect(&self.socket)?;
-        stream.set_read_timeout(Some(WAIT))?;
-        stream.set_write_timeout(Some(WAIT))?;
+        let lasts = match request {
+            Request::RunIn { limit_ms, .. } => Duration::from_millis(*limit_ms),
+            _ => Duration::ZERO,
+        };
+        stream.set_read_timeout(Some(self.wait.saturating_add(lasts)))?;
+        stream.set_write_timeout(Some(self.wait))?;
         service_wire::send(&mut stream, request)?;
         stream.shutdown(Shutdown::Write)?;
         service_wire::receive(BufReader::new(stream))
@@ -235,6 +243,18 @@ impl Runtime for ServiceRuntime {
     fn forget_snapshot(&self, id: &str) -> Result<(), RuntimeError> {
         let forgotten = self.done(&Request::ForgetSnapshot(id.to_owned()));
         forgotten.map_err(|reason| RuntimeError::Snapshot { id: id.to_owned(), reason })
+    }
+
+    fn run_in(&self, id: &str, words: &[String], limit: Duration) -> Result<CommandOutcome, RuntimeError> {
+        let limit_ms = u64::try_from(limit.as_millis()).unwrap_or(u64::MAX);
+        let ran = match self.ask(&Request::RunIn { id: id.to_owned(), words: words.to_vec(), limit_ms }) {
+            Ok(Answer::Ran { code, timed_out, output_tail }) => {
+                Ok(CommandOutcome { succeeded: code == Some(0), exit_code: code, timed_out, output_tail })
+            }
+            Ok(other) => Err(unexpected(&other)),
+            Err(reason) => Err(reason),
+        };
+        ran.map_err(|reason| RuntimeError::RunIn { id: id.to_owned(), reason })
     }
 }
 

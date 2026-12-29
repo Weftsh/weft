@@ -15,10 +15,10 @@ use crate::image::tests::{image_of, start_on_one_of};
 use crate::runtime::RuncRuntime;
 use crate::runtime::tests::{Fixture, cgroup, eventually, fixture};
 
-const ID: &str = "svc_1";
+pub(crate) const ID: &str = "svc_1";
 
 /// Who the agent is on the server here: a user neither it nor the image has a name for.
-const AGENT: (u32, u32) = (4711, 4712);
+pub(crate) const AGENT: (u32, u32) = (4711, 4712);
 
 /// Adds a line to its data as it starts, and one as it ends, which `INT` alone makes it do; says `up` in between.
 const KEEPS: &str = "trap 'echo INT >>/data/ended; exit 0' INT; trap 'echo TERM >>/data/ended' TERM
@@ -33,7 +33,12 @@ fn folder(path: &Path, owner: (u32, u32)) -> PathBuf {
 
 /// The service, running `script` in a new copy of its image, named `copy`; its folders are `owner`'s on the server.
 fn service(fixture: &Fixture, copy: &str, script: &str, owner: (u32, u32)) -> ProcessSpec {
-    let dir = fixture.dir.path().join("services");
+    service_in(fixture.dir.path(), copy, script, owner)
+}
+
+/// The same, in the folder `dir` of a test's own.
+pub(crate) fn service_in(dir: &Path, copy: &str, script: &str, owner: (u32, u32)) -> ProcessSpec {
+    let dir = dir.join("services");
     let rootfs = dir.join(copy);
     for program in ["/bin/sh", "/usr/bin/cat", "/usr/bin/id", "/usr/bin/nc", "/usr/bin/sleep"] {
         image_of(program, &rootfs);
@@ -81,13 +86,13 @@ fn start(runtime: &RuncRuntime, spec: &ProcessSpec) -> ProcessSpec {
     .0
 }
 
-fn started(runtime: &RuncRuntime, spec: &ProcessSpec) -> ProcessSpec {
+pub(crate) fn started(runtime: &RuncRuntime, spec: &ProcessSpec) -> ProcessSpec {
     let spec = start(runtime, spec);
     eventually(|| runtime.read_output(ID, 0).0.contains("up\n"));
     spec
 }
 
-fn kept(spec: &ProcessSpec, file: &str) -> String {
+pub(crate) fn kept(spec: &ProcessSpec, file: &str) -> String {
     std::fs::read_to_string(of(spec).data.on_server.join(file)).unwrap_or_default()
 }
 

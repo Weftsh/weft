@@ -13,7 +13,9 @@ use std::time::{Duration, Instant};
 
 use weft_domain::AppLimits;
 use weft_os::output;
-use weft_ports::{HeldTo, MemoryStops, ProcessSpec, ProcessStatus, Runtime, RuntimeError, Usage};
+use weft_ports::{
+    CommandOutcome, HeldTo, MemoryStops, ProcessSpec, ProcessStatus, Runtime, RuntimeError, Usage,
+};
 
 use crate::cli::{self, Engine, Oci};
 use crate::config::fingerprint;
@@ -21,6 +23,7 @@ use crate::delegation;
 use crate::held_to;
 use crate::host::{self, Host};
 use crate::network;
+use crate::service_commands::{self, Commands};
 use crate::services;
 use crate::taken_over;
 use crate::usage;
@@ -40,6 +43,8 @@ pub struct RuncRuntime {
     known: Mutex<BTreeSet<String>>,
     /// What the runtime service pinned each container's folders to (decision 0132, `sources`).
     pub(crate) sources: Mutex<BTreeMap<String, crate::sources::Sources>>,
+    /// The commands it runs in its services.
+    pub(crate) commands: Commands,
     /// Set by `hand_over`: dropping stops nothing.
     handed_over: AtomicBool,
     /// Whether CRIU can snapshot containers here, and why not (`snapshot::probe`).
@@ -78,6 +83,7 @@ impl RuncRuntime {
             certificates,
             known: Mutex::default(),
             sources: Mutex::default(),
+            commands: Commands::default(),
             handed_over: AtomicBool::new(false),
             dir,
         };
@@ -175,7 +181,12 @@ impl RuncRuntime {
     /// `TERM` (`INT` for a service), `KILL` after the grace period, then the container is deleted with its cgroup. While
     /// runc does not say how it stands, it may still be ending.
     fn halt(&self, id: &str) -> Result<(), String> {
-        let (signal, grace) = services::ending(&self.bundle(id)).unwrap_or(("TERM", GRACE));
+        let ending = services::ending(&self.bundle(id));
+        if ending.is_some() {
+            // One that does not end is in the container, and ends with it.
+            drop(service_commands::end(self, id, service_commands::STOPPED));
+        }
+        let (signal, grace) = ending.unwrap_or(("TERM", GRACE));
         drop(self.call(["kill", id, signal]));
         let started = Instant::now();
         while started.elapsed() < grace && self.status(id).is_none_or(|s| s == "running") {
@@ -325,6 +336,11 @@ impl Runtime for RuncRuntime {
 
     fn runs_services(&self) -> Result<(), String> {
         services::run_here(self)
+    }
+
+    fn run_in(&self, id: &str, words: &[String], limit: Duration) -> Result<CommandOutcome, RuntimeError> {
+        let ran = service_commands::run(self, id, words, limit);
+        ran.map_err(|reason| RuntimeError::RunIn { id: id.to_owned(), reason })
     }
 
     fn snapshots(&self) -> Result<(), String> {
