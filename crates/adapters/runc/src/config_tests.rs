@@ -17,6 +17,7 @@ fn spec() -> ProcessSpec {
         image: None,
         toolchain: Vec::new(),
         calls: None,
+        service: None,
     }
 }
 
@@ -248,7 +249,11 @@ fn shows_an_app_that_calls_its_teams_others_the_agents_hosts_file_in_place_of_th
     let mut host = host(true);
     host.etc.push(PathBuf::from("/etc/hosts"));
     let mut caller = spec();
-    caller.calls = Some(ProcessCalls { port: 21901, hosts: PathBuf::from("/var/lib/weft/calls-hosts") });
+    caller.calls = Some(ProcessCalls {
+        port: 21901,
+        hosts: PathBuf::from("/var/lib/weft/calls-hosts"),
+        services: Vec::new(),
+    });
     let shown = |spec: &ProcessSpec| {
         let mounts = mounts(&made_from(spec, &host, &[], None));
         mounts.into_iter().filter(|(at, _, _)| at == "/etc/hosts").collect::<Vec<_>>()
@@ -262,7 +267,11 @@ fn shows_an_app_that_calls_its_teams_others_the_agents_hosts_file_in_place_of_th
     assert_eq!(alone[0].1, "/etc/hosts", "an app with no calls sees the server's");
     assert_ne!(fingerprint(&caller), fingerprint(&spec()), "a snapshot is held to the file it was shown");
     let mut elsewhere = caller.clone();
-    elsewhere.calls = Some(ProcessCalls { port: 21902, hosts: PathBuf::from("/var/lib/weft/calls-hosts") });
+    elsewhere.calls = Some(ProcessCalls {
+        port: 21902,
+        hosts: PathBuf::from("/var/lib/weft/calls-hosts"),
+        services: Vec::new(),
+    });
     assert_eq!(fingerprint(&caller), fingerprint(&elsewhere), "its caller port is outside the container");
 }
 

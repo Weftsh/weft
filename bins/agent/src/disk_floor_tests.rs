@@ -166,6 +166,7 @@ fn running_process(id: &str) -> weft_ports::ProcessSpec {
         image: None,
         toolchain: Vec::new(),
         calls: None,
+        service: None,
     }
 }
 

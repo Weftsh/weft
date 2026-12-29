@@ -24,6 +24,7 @@ not be settled by reading the repo, and says what would settle it. Keep it true:
 | The team's bucket | The team's own S3 | Builds, caches, blobs. Revision variables never go there (0057). The secret goes to every server of the team. |
 | Customer source | GitHub | A server gets an installation token that reads one repository for an hour, handed to git in its environment (0045). |
 | Weft's release key | The repository secret `WEFT_RELEASE_SIGNING_KEY`; its public half compiled into the agent and the control plane, and written into `install.sh` and `self-host.sh` as they are published (0069, 0189) | Signs `SHA256SUMS` of every release. |
+| Weft's key to the MCP registry | The secret `MCP_REGISTRY_PRIVATE_KEY` of the `release` environment, which `release.yml` asks for on `main` alone; its public half in the TXT record of weft.sh (2119) | Given to the one step that signs, and never an argument of a program (`tools/lib/mcp-registry.sh`). Whoever holds it can point `sh.weft/weft` at another server, where people's assistants would sign in; decision 2119 says how to end a key that got out. |
 | Availability | Every server | Each serves from its last routing table while the control plane is down (`docs/self-hosting.md`, "The control plane is down"). |
 
 ## 2. Trust boundaries

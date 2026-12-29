@@ -193,6 +193,27 @@ fn an_apt_config_it_cannot_read_leaves_upgrades_unknown() {
     assert_eq!(host.upgrades(), "unknown");
 }
 
+#[test]
+fn says_whether_ssh_guessing_is_blocked_only_while_the_guards_report_holds() {
+    const REPORT: &str = "run/weft-runtime/ssh-guard.json";
+    let host = Ubuntu::new("ssh-guard");
+    assert_eq!(host.collect().ssh_guard, None, "no such file");
+    let written = |on: bool, blocked: u64, ago: u64| {
+        let written_at = host.now.as_millis() - ago;
+        let report = serde_json::json!({ "on": on, "blocked": blocked, "written_at": written_at });
+        host.write(REPORT, report.to_string());
+        host.collect().ssh_guard.map(|guard| (guard.on, guard.blocked))
+    };
+    const FIVE_MINUTES: u64 = 5 * 60_000;
+    assert_eq!(written(true, 3, FIVE_MINUTES), Some((true, 3)));
+    assert_eq!(written(false, 0, 0), Some((false, 0)));
+    assert_eq!(written(true, 3, FIVE_MINUTES + 1), None, "older than five minutes");
+    host.write(REPORT, "{");
+    assert_eq!(host.collect().ssh_guard, None, "no such report");
+    host.unreadable(REPORT);
+    assert_eq!(host.collect().ssh_guard, None, "unreadable");
+}
+
 const DAY: u64 = 86_400_000;
 
 /// Certificates as the router keeps them, each named by its file with the days it has left.

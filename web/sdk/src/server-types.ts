@@ -66,6 +66,8 @@ export interface Hygiene {
   readonly unattended_upgrades: string;
   /** `true` when SSH password authentication is enabled. */
   readonly ssh_password_auth?: boolean;
+  /** Whether SSH guessing is blocked; left out by a server that has not said so in the five minutes before. */
+  readonly ssh_guard?: SshGuard;
   /** Whether a firewall is configured, by its files; not whether its rules are loaded. */
   readonly firewall_active?: boolean;
   readonly tls_cert_expires_in_days?: number;
@@ -76,6 +78,13 @@ export interface Hygiene {
   readonly target_version?: string;
   readonly version_drift: boolean;
   readonly cve_summary?: CveSummary;
+}
+
+/** `SshGuardView`: whether SSH guessing is blocked on a server, and for how many addresses; which ones is never sent. */
+export interface SshGuard {
+  readonly on: boolean;
+  /** How many addresses were blocked when the server reported, an IPv6 /64 counted as one. */
+  readonly blocked: number;
 }
 
 /** `DiskUseView`: how full the disk a server's data folder is on is, in whole percents. */

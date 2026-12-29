@@ -82,6 +82,13 @@ pub struct CveSummary {
     pub note: Option<SaidReason>,
 }
 
+/// Whether SSH guessing is blocked on a server, as its guard last said (`ssh::guard`): how many addresses, never which.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SshGuard {
+    pub on: bool,
+    pub blocked: u64,
+}
+
 /// One server's last hygiene report. `server` and `at` live in store columns; the JSON body is [`HygieneBody`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServerHygiene {
@@ -93,6 +100,8 @@ pub struct ServerHygiene {
     pub unattended_upgrades: UnattendedStanding,
     /// `Some(true)` when password authentication is enabled (attention); `Some(false)` when disabled.
     pub ssh_password_auth: Option<bool>,
+    /// Absent where the server's guard has said nothing lately.
+    pub ssh_guard: Option<SshGuard>,
     /// Whether a firewall is configured, by its files: what the kernel has loaded takes root to read.
     pub firewall_active: Option<bool>,
     /// Fewest days left on the certificate of any name the server serves; absent when none was read.
@@ -118,6 +127,8 @@ pub struct HygieneBody {
     pub unattended_upgrades: UnattendedStanding,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ssh_password_auth: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ssh_guard: Option<SshGuard>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub firewall_active: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -146,6 +157,7 @@ impl From<&ServerHygiene> for HygieneBody {
             reboot_required: h.reboot_required,
             unattended_upgrades: h.unattended_upgrades,
             ssh_password_auth: h.ssh_password_auth,
+            ssh_guard: h.ssh_guard,
             firewall_active: h.firewall_active,
             tls_cert_expires_in_days: h.tls_cert_expires_in_days,
             disk: h.disk,
@@ -171,6 +183,7 @@ impl HygieneBody {
             reboot_required: self.reboot_required,
             unattended_upgrades: self.unattended_upgrades,
             ssh_password_auth: self.ssh_password_auth,
+            ssh_guard: self.ssh_guard,
             firewall_active: self.firewall_active,
             tls_cert_expires_in_days: self.tls_cert_expires_in_days,
             disk: self.disk,
@@ -280,6 +293,8 @@ impl ServerHygiene {
             reboot_required,
             unattended_upgrades,
             ssh_password_auth,
+            // It counts only beside passwords, which are what is guessed.
+            ssh_guard,
             firewall_active,
             tls_cert_expires_in_days,
             disk,
@@ -304,6 +319,9 @@ impl ServerHygiene {
         }
         match ssh_password_auth {
             None => unknown.push(HygieneCheck::SshPasswords),
+            Some(true) if ssh_guard.is_some_and(|guard| !guard.on) => {
+                attention.push("SSH passwords on, guessing not blocked".to_owned());
+            }
             Some(true) => attention.push("SSH passwords on".to_owned()),
             Some(false) => {}
         }
