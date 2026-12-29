@@ -3,7 +3,7 @@ use std::path::Path;
 use super::super::{CASES, RULES};
 use super::{
     Case, Rule, WAYS, after, all_ran, before, beside, bound, copy, far, held, kept, listed, rust_rules,
-    tested, told,
+    second, tested, told,
 };
 use crate::Result;
 use crate::temp_folder::TempFolder;
@@ -94,6 +94,9 @@ fn binds_each_value_beside_another() {
         ("let a = b\n    .ask()\n    .await;", "let (a, _beside) = (b\n    .ask()\n    .await, 0);"),
     ] {
         assert_eq!(beside(case), written);
+        // The same at the second place, after a `_`: the mistake of #2027, whose rules did not count that one.
+        let after_one = written.replace("let (", "let (_, ").replace(", _beside) = (", ") = (0, ");
+        assert_eq!(second(case), after_one.replace(", 0);", ");"));
     }
     for left in [
         "let _ = spawn(send);",
@@ -105,7 +108,7 @@ fn binds_each_value_beside_another() {
         "if let a = b { c(a); }",
         "a = b;",
     ] {
-        assert_eq!(beside(left), left);
+        assert_eq!((beside(left).as_str(), second(left).as_str()), (left, left));
     }
 }
 
@@ -313,9 +316,10 @@ fn says_which_rule_passes_what_and_how_to_mend_it() {
     assert!(!said.contains("lock-taken-twice") && !said.contains("[Noisy] is"), "{said}");
     let said = told(bound, &PRINTED.replace("[Missing]", "[Noisy]"), "");
     assert!(said.contains("take `# Let off \"bound\"` off") && !said.contains("mend the rule"), "{said}");
-    let [.., beside, kept] = &WAYS;
+    let [.., beside, second, kept] = &WAYS;
     for (way, parts) in [
         (beside, ["`tuple_pattern`", "`one-deadline-for-several-waits.yml`"]),
+        (second, ["the commas before them", "`provider-answer-dropped.yml`"]),
         (kept, ["begins with `_`", "`thread-started-and-let-go.yml`"]),
     ] {
         let said = told(way, PRINTED, "");

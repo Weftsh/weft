@@ -15,6 +15,8 @@ valid:
   - 'async fn f() { for p in projects { let read = store.revisions(&p.id).await; let x = read?; all.push(x); } }'
   # Bound beside it, and another value than that one (#2024).
   - 'async fn f() { for p in projects { let (read, of) = (store.alias(&p.id).await, name(p)); note(read); all.push(of?); } }'
+  # `_` is a place too: the name beside it has the second value.
+  - 'async fn f() { for p in projects { let (_, of) = (store.alias(&p.id).await, name(p)); all.push(of?); } }'
 invalid:
   - 'async fn f() { for p in projects { let x = store.alias(&p.id).await?; all.push(x); } }'
   - 'async fn f() { for p in projects { let x = self.deployments().alias(&p.id).await.map_err(unavailable)?; all.push(x); } }'
@@ -34,3 +36,5 @@ invalid:
   # Bound beside something else, at either place (#2024).
   - 'async fn f() { for p in projects { let (read, of) = (store.alias(&p.id).await, name(p)); all.push(read?); } }'
   - 'async fn f() { for p in projects { let (of, read) = (name(p), store.alias(&p.id).await); let x = read.map_err(unavailable)?; all.push(x); } }'
+  # `_` is a place too: the name beside it has the second value.
+  - 'async fn f() { for p in projects { let (_, read) = (name(p), store.alias(&p.id).await); all.push(read?); } }'

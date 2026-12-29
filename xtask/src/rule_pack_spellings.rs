@@ -2,8 +2,9 @@
 //! spelling alone: `every-teams-rows-for-one` looked for `placements().await`, passed its own test, and let
 //! `placements().map_err(unavailable).await` through (#1517). So each case of a Rust rule that awaits something is
 //! written in three other everyday ways as well, one that names something with a long function after it and with its value
-//! bound beside another, and one whose call is a statement by itself with the answer kept under a name (#2024), and the
-//! rule has to refuse those too. The rules of the other languages are not asked: `await` stands in front there.
+//! bound beside another, at the first place and at the second, and one whose call is a statement by itself with the
+//! answer kept under a name (#2024), and the rule has to refuse those too. The rules of the other languages are not
+//! asked: `await` stands in front there.
 
 use std::path::Path;
 use std::process::Command;
@@ -38,7 +39,7 @@ pub(super) struct Way {
 const BY_THE_CALL: &str = "goes by the call and not by what stands directly after its `.await`; \
      `mail-failure-ends-the-pass.yml` shows how";
 
-pub(super) const WAYS: [Way; 6] = [
+pub(super) const WAYS: [Way; 7] = [
     Way { name: "after", does: "`X.await?` as `X.await.map_err(said)?`", mend: BY_THE_CALL, of: after },
     Way { name: "before", does: "`X.await?` as `X.map_err(said).await?`", mend: BY_THE_CALL, of: before },
     Way {
@@ -55,6 +56,13 @@ pub(super) const WAYS: [Way; 6] = [
                `one-deadline-for-several-waits.yml` does, and where it judges the value too, takes both at the same \
                place in their brackets, as `binds-it` in `provider-answer-dropped.yml` does",
         of: beside,
+    },
+    Way {
+        name: "second",
+        does: "`let x = X;` as `let (_, x) = (0, X);`",
+        mend: "takes the name at the second place too, and tells the places by the commas before them, as `first` and \
+               `second` in `provider-answer-dropped.yml` do: `nthChild` passes over a `_`",
+        of: second,
     },
     Way {
         name: "kept",
@@ -290,11 +298,18 @@ fn far(case: &str) -> String {
 /// `case` with each value that a `let` gives a plain name bound beside another. A name nobody reads, `_` or `_name`, is
 /// left: "kept" writes those.
 fn beside(case: &str) -> String {
+    each_named(case, "let ($1, _beside) = ($2, 0);")
+}
+
+/// `case` with each of those values at the second place, and a `_` at the first (#2027).
+fn second(case: &str) -> String {
+    each_named(case, "let (_, $1) = (0, $2);")
+}
+
+/// `case` with `written` for each `let` that gives a plain name, `$1`, a value, `$2`.
+fn each_named(case: &str, written: &str) -> String {
     let named = Regex::new(r"\blet ((?:mut )?[A-Za-z]\w*) = ([^;{}]*);");
-    named.map_or_else(
-        |_| case.to_owned(),
-        |named| named.replace_all(case, "let ($1, _beside) = ($2, 0);").into_owned(),
-    )
+    named.map_or_else(|_| case.to_owned(), |named| named.replace_all(case, written).into_owned())
 }
 
 /// `case` with the answer of each call that is a statement by itself kept under a name nobody reads. `return f(x);`,

@@ -12,9 +12,12 @@ files:
 ignores:
   - '**/*_tests.rs'
 utils:
-  # The places in the brackets of `let (a, b) = (.., ..);`, for a name and its value to stand at the same one.
-  first: { nthChild: { position: 1, ofRule: { not: { any: [{ kind: line_comment }, { kind: block_comment }] } } } }
-  second: { nthChild: { position: 2, ofRule: { not: { any: [{ kind: line_comment }, { kind: block_comment }] } } } }
+  # The places in the brackets of `let (a, b) = (.., ..);`, for a name and its value to stand at the same one. Told by
+  # the commas before them: `nthChild` passes over a `_`, and in `let (_, b) = ..` would take `b` for the first.
+  first: { not: { follows: { stopBy: end, regex: '^,$' } } }
+  second:
+    follows: { stopBy: end, regex: '^,$' }
+    not: { follows: { stopBy: end, regex: '^,$', follows: { stopBy: end, regex: '^,$' } } }
   answer:
     kind: await_expression
     has:

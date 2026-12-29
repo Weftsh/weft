@@ -199,6 +199,30 @@ rule:
      - 'fn watch_bucket(&self) { std::thread::spawn(move || bucket.probe(&server)); }'\n",
 ];
 
+/// `test-gives-a-program-a-second` as the first commit of #2027 had it (`3bc3bed0`), of one name and one case. `nthChild`
+/// passes over a `_`, so it took the name after one for the first and its value for the second.
+const COUNTED_WITHOUT_THE_UNDERSCORE: [&str; 2] = [
+    r"id: test-gives-a-program-a-second
+language: Rust
+utils:
+  first: { nthChild: 1 }
+  second: { nthChild: 2 }
+  short: { regex: '^Duration::from_millis' }
+rule:
+  kind: let_declaration
+  any:
+    - all: [{ has: { field: pattern, regex: ^limit$ } }, { has: { field: value, matches: short } }]
+    - all:
+        - has: { field: pattern, kind: tuple_pattern, has: { matches: first, regex: ^limit$ } }
+        - has: { field: value, kind: tuple_expression, has: { all: [{ matches: first }, { matches: short }] } }
+    - all:
+        - has: { field: pattern, kind: tuple_pattern, has: { matches: second, regex: ^limit$ } }
+        - has: { field: value, kind: tuple_expression, has: { all: [{ matches: second }, { matches: short }] } }
+",
+    "id: test-gives-a-program-a-second\nvalid: []\ninvalid:\n  \
+     - 'fn stopped() { let limit = Duration::from_millis(500); }'\n",
+];
+
 fn cases_written_another_way(program: &str) -> Result {
     // Of one rule here, which not every way changes: ast-grep calls a copy without a test an error.
     let ask = |rules: &[Rule]| {
@@ -213,6 +237,7 @@ fn cases_written_another_way(program: &str) -> Result {
         (BY_THE_AWAIT, "every-teams-rows-for-one", "before", "self.servers.spreads().map_err(said).await?"),
         (DIRECTLY_ON_THE_AWAIT, "fails-after-the-write", "after", "&project).await.map_err(said)?\n"),
         (BY_A_NAME_OF_ITS_OWN, "one-deadline-for-several-waits", "beside", "let (deadline, _beside) = ("),
+        (COUNTED_WITHOUT_THE_UNDERSCORE, "test-gives-a-program-a-second", "second", "let (_, limit) = (0, "),
         (BOUND_TO_NOTHING, "thread-started-and-let-go", "kept", "{ let _kept = std::thread::spawn("),
     ] {
         let missed = [&format!("\"{way}\""), written, &format!("rule {name} to report issues")];
@@ -229,6 +254,11 @@ fn cases_written_another_way(program: &str) -> Result {
     ] {
         ask(&[rule(name, &text.replace(was, is), cases)])?;
     }
+    let [text, cases] = COUNTED_WITHOUT_THE_UNDERSCORE;
+    let by_the_commas = text
+        .replace("{ nthChild: 1 }", "{ not: { follows: { stopBy: end, regex: '^,$' } } }")
+        .replace("{ nthChild: 2 }", "{ follows: { stopBy: end, regex: '^,$' } }");
+    ask(&[rule("test-gives-a-program-a-second", &by_the_commas, cases)])?;
     let [text, cases] = STATEMENT_BY_STATEMENT;
     let [_, _, _, far, ..] = &WAYS;
     let far_apart = copy(&[rule("provider-answer-dropped", text, cases)], far)?;

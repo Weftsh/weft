@@ -68,6 +68,8 @@ valid:
     async fn gives_up_after_its_limit() { assert!(started.elapsed() < Duration::from_millis(600)); }
   # Bound beside it, and another value than that one (#2024).
   - 'async fn f() { let (asked, at) = (timeout(Duration::from_millis(500), x).await, now()); note(asked); at.unwrap(); }'
+  # `_` is a place too: the name beside it has the second value.
+  - 'async fn f() { let (_, at) = (timeout(Duration::from_millis(500), x).await, now()); at.unwrap(); }'
 invalid:
   # `asks_eight_at_a_time_and_nobody_once_the_time_is_up` as it was.
   - |
@@ -153,3 +155,5 @@ invalid:
   # Bound beside something else, at either place (#2024).
   - 'async fn f() { let (asked, at) = (timeout(Duration::from_millis(500), x).await, now()); asked.unwrap(); }'
   - 'async fn f() { let (at, asked) = (now(), timeout(Duration::from_millis(500), x).await); asked.unwrap(); }'
+  # `_` is a place too: the name beside it has the second value.
+  - 'async fn f() { let (_, asked) = (now(), timeout(Duration::from_millis(500), x).await); asked.unwrap(); }'

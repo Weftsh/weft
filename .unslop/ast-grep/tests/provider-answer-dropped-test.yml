@@ -21,6 +21,8 @@ valid:
   - 'async fn f() { let asked = provider.destroy(&t, &id).await; note(asked); if x { let asked = settle().await; drop(asked); } }'
   # Bound beside it, and another value than that one (#2024).
   - 'async fn f() { let (asked, at) = (provider.destroy(&t, &id).await, now()); note(asked); drop(at); }'
+  # `_` is a place too: the name beside it has the second value.
+  - 'async fn f() { let (_, at) = (provider.destroy(&t, &id).await, now()); drop(at); }'
 invalid:
   - 'async fn f() { let _ = provider.delete_address(&token, &address.id).await; }'
   - 'async fn f() { let _ = provider.destroy(&token, &machine.id).await.map_err(|e| e.to_string()); }'
@@ -41,3 +43,5 @@ invalid:
   # Bound beside something else, at either place (#2024).
   - 'async fn f() { let (asked, at) = (provider.destroy(&t, &id).await, now()); drop(asked); }'
   - 'async fn f() { let (at, asked) = (now(), provider.destroy(&t, &id).await); let _ = asked.map_err(said); }'
+  # `_` is a place too: the name beside it has the second value.
+  - 'async fn f() { let (_, asked) = (now(), provider.destroy(&t, &id).await); drop(asked); }'
