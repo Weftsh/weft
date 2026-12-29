@@ -67,13 +67,6 @@ impl Printed {
         }
     }
 
-    /// The end of it, cut only once the values of `service`'s variables are out.
-    fn quoted(&self, service: &AgentService) -> String {
-        let text = clean(service, self.kept.clone());
-        let text = text.trim_end();
-        text.get(text.ceil_char_boundary(text.len().saturating_sub(QUOTED))..).unwrap_or_default().to_owned()
-    }
-
     /// Why it ended, where the runtime says `code` and `tail`. A last line of that which the service did not print is
     /// the runtime's own, as that its network ended.
     pub(super) fn why_ended(&self, service: &AgentService, code: Option<i32>, tail: &str) -> String {
@@ -82,11 +75,18 @@ impl Printed {
         let last = tail.rsplit_once('\n').map(|(_, last)| last).or((self.next == 0).then_some(tail));
         let own = last.filter(|last| !last.is_empty() && !self.kept.trim_end().ends_with(last));
         let own = own.map(|own| format!(", {own}")).unwrap_or_default();
-        said_with(format!("{how}{own}"), &self.quoted(service))
+        said_with(format!("{how}{own}"), &quoted(service, self.kept.clone()))
     }
 }
 
-fn said_with(why: String, printed: &str) -> String {
+/// The end of what was `printed`, cut only once the values of `service`'s variables are out.
+pub(super) fn quoted(service: &AgentService, printed: String) -> String {
+    let text = clean(service, printed);
+    let text = text.trim_end();
+    text.get(text.ceil_char_boundary(text.len().saturating_sub(QUOTED))..).unwrap_or_default().to_owned()
+}
+
+pub(super) fn said_with(why: String, printed: &str) -> String {
     if printed.is_empty() { why } else { format!("{why}. It printed:\n{printed}") }
 }
 
@@ -178,7 +178,7 @@ impl Running {
         if self.runs != Some(true) {
             return why;
         }
-        let printed = self.quoted.get_or_insert_with(|| self.printed.quoted(service));
+        let printed = self.quoted.get_or_insert_with(|| quoted(service, self.printed.kept.clone()));
         said_with(why, printed)
     }
 
@@ -187,7 +187,7 @@ impl Running {
             self.log(service, &stands);
             self.said = Some(stands.clone());
         }
-        self.services.saying.say(service, stands, None);
+        self.services.saying.say(service, stands, self.works.ended());
     }
 
     /// One line for each word that is not the one before. One that runs and does not listen yet is no trouble.

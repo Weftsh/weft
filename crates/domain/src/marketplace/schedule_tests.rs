@@ -55,6 +55,7 @@ fn a_turn_backs_up_what_is_due_and_moves_on_past_all_that_was_missed() {
     assert_eq!(next.as_millis(), three.as_millis() + 96 * HOUR);
     assert_eq!((begun.id.as_str(), begun.created_at, begun.scheduled), ("bak_1", late, true));
     assert_eq!(begun.object_key, "marketplace/team_a/shop-db/bak_1.dump");
+    assert!(crate::ObjectKey::parse(&begun.object_key).is_ok(), "a server sends its dump there");
     assert_eq!((db.status, db.work.unwrap().backup), (ServiceStatus::BackingUp, begun.id));
 }
 

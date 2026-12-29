@@ -1,8 +1,9 @@
 //! A team's marketplace services on this server (decisions 0214 and 2051). One thread asks what is to run here when
 //! the routing table says that it changed (`told`), and says how each service stands until that is heard (`saying`).
 //! Whoever runs a service (`running`, a thread for each) waits for neither call, and starts it again as one rule says
-//! (`restarting`).
+//! (`restarting`). Beside that it backs the service up when it is asked to (`work`).
 
+mod backing_up;
 mod folders;
 mod health;
 mod image;
@@ -11,6 +12,7 @@ mod restarting;
 mod running;
 pub(crate) mod saying;
 pub(crate) mod told;
+mod work;
 
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
