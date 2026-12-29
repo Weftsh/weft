@@ -201,7 +201,9 @@ await step("a server the autoscaler added is Weft's only once the activity log c
   const told = (what) => psql(`SELECT count(*) FROM activity WHERE team = '${team}' AND what LIKE '${what}'`);
   const before = await told("added %");
   let id;
-  // The team has no server, so its next look adds one.
+  // It rests for five minutes after what it last did, and the step before this one ends with that. Then, as the team has
+  // no server, its next look adds one.
+  await psql(`UPDATE activity SET at = at - 600000 WHERE team = '${team}' AND by_whom = 'autoscaler'`);
   await untold(`team = '${team}' AND NEW.what LIKE 'added %'`, () => eli.weft(["clouds", "scaling", cloud.kind, "on"], { code: 0 }), async () => {
     const row = await rows();
     check(/^srv_\w+\|f$/.test(row), `one place, reserved, while the log refuses: ${row}`);
