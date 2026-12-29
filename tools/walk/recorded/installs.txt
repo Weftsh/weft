@@ -21,8 +21,8 @@
 == where a link leads out of the releases folder, an install stops, and root writes nothing at its end
 -> not-here where a link leads out of the releases folder, an install stops, and root writes nothing at its end: not run here: no releases to install: tools/walk/releases.sh <tree> <folder>, then WALK_RELEASES=<folder>
 
-== the agent moves itself to the next release, keeping the one before, and no visitor is refused
--> not-here the agent moves itself to the next release, keeping the one before, and no visitor is refused: not run here: no releases to install: tools/walk/releases.sh <tree> <folder>, then WALK_RELEASES=<folder>
+== the agent moves itself to the next release, behind a certificate that only its SSL_CERT_FILE knows, keeping the one before, and no visitor is refused
+-> not-here the agent moves itself to the next release, behind a certificate that only its SSL_CERT_FILE knows, keeping the one before, and no visitor is refused: not run here: no releases to install: tools/walk/releases.sh <tree> <folder>, then WALK_RELEASES=<folder>
 
 == a control plane built without Weft's release key says so as it starts, and in the script it writes
 -> not-here a control plane built without Weft's release key says so as it starts, and in the script it writes: not run here: no releases to install: tools/walk/releases.sh <tree> <folder>, then WALK_RELEASES=<folder>

@@ -318,6 +318,18 @@ mod tests {
         coming.abort();
     }
 
+    /// Its own limit is for a `come_on` that waits for ever: the test then fails, and does not hang.
+    #[tokio::test(start_paused = true)]
+    async fn visitors_who_stopped_coming_fail_the_step_after_a_minute() {
+        let since = Instant::now();
+        let step = tokio::spawn(async { come_on(&AtomicUsize::new(0), 3).await });
+        let ended = tokio::time::timeout(10 * WITHIN, step).await.expect("the step waits for ever");
+        let failed = ended.unwrap_err().into_panic();
+        let said = failed.downcast_ref::<String>().unwrap();
+        assert_eq!(said, "visitors stopped coming: 3 more were to, and none did for 60s");
+        assert_eq!(since.elapsed().as_secs(), WITHIN.as_secs());
+    }
+
     #[tokio::test]
     async fn a_question_nobody_answered_is_asked_again_and_an_answer_counts_at_once() {
         let names = NameServer::new(Authority::new(&["weft.app"], &["ns1.weft.sh"]).unwrap());

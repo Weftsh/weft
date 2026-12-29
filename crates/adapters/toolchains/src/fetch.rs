@@ -32,9 +32,7 @@ impl Fetcher {
             .timeout_global(Some(LIMIT))
             .user_agent("weft-agent");
         if let Some(roots) = roots {
-            let tls =
-                TlsConfig::builder().root_certs(RootCerts::Specific(Arc::new(certificates(roots)?))).build();
-            config = config.tls_config(tls);
+            config = config.tls_config(trusts_only(roots)?);
         }
         Ok(Self { http: config.build().into() })
     }
@@ -78,6 +76,11 @@ pub(crate) fn host(url: &str) -> String {
     let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
     let host = rest.split(['/', '?', '#']).next().unwrap_or(rest);
     host.rsplit_once('@').map_or(host, |(_, host)| host).to_owned()
+}
+
+/// Trusts the root certificates in the PEM file `roots`, as `SSL_CERT_FILE` names one, and no others.
+pub fn trusts_only(roots: &Path) -> Result<TlsConfig, ToolchainError> {
+    Ok(TlsConfig::builder().root_certs(RootCerts::Specific(Arc::new(certificates(roots)?))).build())
 }
 
 fn certificates(path: &Path) -> Result<Vec<Certificate<'static>>, ToolchainError> {

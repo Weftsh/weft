@@ -1,0 +1,91 @@
+id: one-deadline-for-several-waits
+# Its macros are written as the calls that the look inside macros makes of them (`xtask/src/rule_pack_macros.rs`).
+valid:
+  # Each has a deadline of its own.
+  - 'async fn f() { for id in SERVERS { let deadline = Instant::now() + WITHIN; loop { if there(id).await { break; } assert(Instant::now() < deadline, "{id}"); sleep(LOOK).await; } } }'
+  # The deadline is set again each time one more has come.
+  - 'async fn f() { let mut deadline = Instant::now() + WITHIN; for id in SERVERS { while !there(id).await { assert(Instant::now() < deadline, "{id}"); sleep(LOOK).await; } deadline = Instant::now() + WITHIN; } }'
+  - 'async fn f() { let mut deadline = Instant::now() + WITHIN; while came < enough { if one_more() { came += 1; deadline = Instant::now() + WITHIN; } assert(Instant::now() < deadline); sleep(LOOK).await; } }'
+  # One thing is waited for.
+  - 'async fn f() { let deadline = Instant::now() + WITHIN; loop { if there().await { return; } assert(Instant::now() < deadline, "it never came"); sleep(LOOK).await; } }'
+  - 'async fn f() { let deadline = Instant::now() + WITHIN; while !seen().await { assert(Instant::now() < deadline, "{never}"); sleep(LOOK).await; } }'
+  # The deadline is the loop's own condition: whatever is left of the time is used.
+  - 'fn f() { let deadline = Instant::now() + WITHIN; while Instant::now() < deadline { look(); } }'
+  # A list gone through under one limit, with no wait for any of it.
+  - 'fn f() { let deadline = Instant::now() + WITHIN; for app in apps { if Instant::now() >= deadline { break; } ask(app); } }'
+invalid:
+  # `pool.rs` as it was (#1998).
+  - |
+    pub(crate) async fn everyone_calls_in(world: &Weft) {
+        let Some(pool) = &world.pool else { return };
+        let state = world.control_plane.as_ref().expect("the control plane is not running");
+        let now = state.clock.now();
+        let deadline = Instant::now() + WITHIN;
+        for server in pool.servers.iter().filter(|server| server.running.is_some()) {
+            loop {
+                // Each look anew: a claim that was counted before the time passed, and began to listen after it was made
+                // known, would hear of it no more and be held for twenty seconds of the machine's own time.
+                state.changes.announce(None).await;
+                let records = state.servers.list(&TeamId::first()).await.unwrap();
+                if records.iter().any(|r| r.id.as_str() == server.id && r.last_seen >= now) {
+                    break;
+                }
+                assert(Instant::now() < deadline, "{} did not call in again", server.id);
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        }
+    }
+  # `crossing.rs` as it was (#1998).
+  - |
+    async fn both_refresh(world: &mut Weft) {
+        super::preview_sign_in::refreshes(world).await;
+        let deadline = Instant::now() + WITHIN;
+        for id in [FIRST, SECOND] {
+            let routes = data_of(world, id).join("routes.json");
+            loop {
+                let table: Value = std::fs::read(&routes)
+                    .ok()
+                    .and_then(|text| serde_json::from_slice(&text).ok())
+                    .unwrap_or_default();
+                let listed = |server: &str| {
+                    let servers = table["calls"]["servers"].as_array().cloned().unwrap_or_default();
+                    servers.iter().any(|s| s["id"] == server && s["router_key"].is_string())
+                };
+                let apps = table["calls"]["apps"].as_array().cloned().unwrap_or_default();
+                let on_second = apps.iter().any(|app| app["server"] == SECOND);
+                if listed(FIRST) && listed(SECOND) && on_second {
+                    break;
+                }
+                assert(Instant::now() < deadline, "{id}'s table names no call across servers: {table}");
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        }
+    }
+  # `visitors.rs` as it was: each name's certificate (#1993), and twenty visitors (#1957).
+  - |
+    async fn requests_keep_arriving(world: &mut Weft) {
+        let deadline = Instant::now() + WITHIN;
+        for host in &hosts {
+            while let Some(wrong) = visit.ask(host).await.wrong {
+                assert(Instant::now() < deadline, "before the move: {wrong:?}");
+                an_order_takes_its_time(world);
+                tokio::time::sleep(EVERY).await;
+            }
+        }
+    }
+  - |
+    async fn more_come(world: &Weft, more: usize) {
+        let came = &visitors(world).came;
+        let enough = came.load(Ordering::SeqCst) + more;
+        let deadline = Instant::now() + WITHIN;
+        while came.load(Ordering::SeqCst) < enough {
+            assert(Instant::now() < deadline, "visitors stopped coming");
+            tokio::time::sleep(EVERY).await;
+        }
+    }
+  # Other spellings.
+  - 'fn f() { let deadline = std::time::Instant::now() + WITHIN; for id in SERVERS { loop { if there(id) { break; } assert(std::time::Instant::now() < deadline, "{id}"); sleep(LOOK); } } }'
+  - 'fn f() { let deadline = Instant::now() + WITHIN; for id in SERVERS { while !there(id) { if Instant::now() > deadline { panic("{id} never came"); } sleep(LOOK); } } }'
+  - 'fn f() { let deadline = Instant::now() + WITHIN; for id in SERVERS { while !there(id) { if Instant::now() >= deadline { panic("{id} never came"); } sleep(LOOK); } } }'
+  - 'fn f() { let until = tokio::time::Instant::now() + WITHIN; for id in SERVERS { loop { if there(id) { break; } assert(until > tokio::time::Instant::now(), "{id}"); sleep(LOOK); } } }'
+  - 'fn f() { let deadline = Instant::now() + WITHIN; note(); for id in SERVERS { let name = id.name(); loop { if there(name) { break; } assert(Instant::now() <= deadline); } } }'

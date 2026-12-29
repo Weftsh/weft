@@ -51,6 +51,10 @@ a group as above with no quota (`-1`), and when its log prints the step before, 
 and the step says how long the request that waits has waited, and at which server. Its words are now "went by without one
 more of them", as only the answers it waits for need have stopped (#1976).
 
+Five waits for several servers or their tables had one minute for all of them too ("srv_2 did not call in again", #1998). They
+go through `all_come` in `crates/features/src/steps/comes_to.rs` now, which gives each thing its minute from the one
+before it, and the pack's rule `one-deadline-for-several-waits` refuses the loops they were.
+
 ## "before the move: ... AccessDenied": the order was still under way
 
 **What you see.** `moves.feature` fails in CI at "requests ... keep arriving over HTTPS at the edge address" (#1993): the

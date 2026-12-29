@@ -6,6 +6,7 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
 use flate2::read::GzDecoder;
+use ureq::tls::TlsConfig;
 use weft_adapter_crypto::{Ed25519Check, sha256_hex};
 use weft_ports::{SignatureCheck, read_at_most};
 
@@ -21,17 +22,22 @@ pub(crate) fn target() -> &'static str {
 }
 
 /// The archive of `version` from `releases` (`<releases>/v<version>/`), once its sums are signed with `key` and it
-/// matches them.
-pub(crate) fn fetch_checked(releases: &str, version: &str, key: &str) -> Result<Vec<u8>, String> {
+/// matches them. `roots` is as `fetch` has it.
+pub(crate) fn fetch_checked(
+    releases: &str,
+    version: &str,
+    key: &str,
+    roots: Option<&Path>,
+) -> Result<Vec<u8>, String> {
     let base = format!("{}/v{version}", releases.trim_end_matches('/'));
-    let sums = fetch(&format!("{base}/SHA256SUMS"))?;
-    let signature = fetch(&format!("{base}/SHA256SUMS.sig"))?;
+    let sums = fetch(&format!("{base}/SHA256SUMS"), roots)?;
+    let signature = fetch(&format!("{base}/SHA256SUMS.sig"), roots)?;
     if !Ed25519Check.verify(key, &sums, &signature) {
         return Err(format!("{base}/SHA256SUMS is not signed with Weft's release key"));
     }
     let name = format!("weft-{version}-{}.tar.gz", target());
     let expected = listed(&sums, &name).ok_or_else(|| format!("{base}/SHA256SUMS lists no {name}"))?;
-    let archive = fetch(&format!("{base}/{name}"))?;
+    let archive = fetch(&format!("{base}/{name}"), roots)?;
     if sha256_hex(&archive) != expected {
         return Err(format!("{name} does not match the SHA256SUMS Weft signed"));
     }
@@ -53,17 +59,24 @@ pub fn listed(sums: &[u8], name: &str) -> Option<String> {
 
 /// A file of a release: from a folder on this server (`file://`) or over HTTP(S), up to `MOST_BYTES`. What arrives
 /// is checked against Weft's signature before anything uses it, so where it comes from need not be trusted.
-fn fetch(url: &str) -> Result<Vec<u8>, String> {
+///
+/// Where Mozilla's roots do not hold its certificate, those in `roots` (a PEM file, as `SSL_CERT_FILE` names one) are
+/// tried: behind a proxy that shows a certificate of its own, a server would else keep its release and halt the rollout.
+/// Mozilla's come first, so a file that lacks GitHub's root, or cannot be read, stops no download that needs none of it.
+fn fetch(url: &str, roots: Option<&Path>) -> Result<Vec<u8>, String> {
     if let Some(path) = url.strip_prefix("file://") {
         let file = std::fs::File::open(path).map_err(|e| format!("cannot read {url}: {e}"))?;
         read_at_most(file, MOST_BYTES).map_err(|e| format!("cannot read {url}: {e}"))
     } else if url.starts_with("https://") || url.starts_with("http://") {
-        let agent: ureq::Agent = ureq::Agent::config_builder()
-            .http_status_as_error(false)
-            .timeout_global(Some(std::time::Duration::from_secs(600)))
-            .build()
-            .into();
-        let mut response = agent.get(url).call().map_err(|e| format!("cannot fetch {url}: {e}"))?;
+        let mut answer = client(None).get(url).call();
+        if let (Err(error), Some(roots)) = (&answer, roots)
+            && not_trusted(error)
+        {
+            let tls = weft_adapter_toolchains::trusts_only(roots)
+                .map_err(|e| format!("cannot fetch {url}: {error}, and {e}"))?;
+            answer = client(Some(tls)).get(url).call();
+        }
+        let mut response = answer.map_err(|e| format!("cannot fetch {url}: {e}"))?;
         if response.status() != 200 {
             return Err(format!("{url} answered {}", response.status()));
         }
@@ -72,6 +85,21 @@ fn fetch(url: &str) -> Result<Vec<u8>, String> {
     } else {
         Err(format!("releases come from file://, https:// or http:// addresses, not {url}"))
     }
+}
+
+/// What asks for a file of a release: trusting `tls`'s roots, or Mozilla's.
+fn client(tls: Option<TlsConfig>) -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .timeout_global(Some(std::time::Duration::from_secs(600)))
+        .tls_config(tls.unwrap_or_default())
+        .build()
+        .into()
+}
+
+/// Whether the answer was refused for its certificate: the handshake's own errors come as data that is not valid.
+fn not_trusted(error: &ureq::Error) -> bool {
+    matches!(error, ureq::Error::Io(e) if e.kind() == std::io::ErrorKind::InvalidData)
 }
 
 /// Unpacks the agent and the router from `archive` into `into`, a new folder, each executable; an archive without
@@ -108,3 +136,7 @@ pub(crate) fn unpack(archive: &[u8], into: &Path) -> Result<(), String> {
         None => Ok(()),
     }
 }
+
+#[cfg(test)]
+#[path = "release_check_tests.rs"]
+pub(crate) mod tests;
