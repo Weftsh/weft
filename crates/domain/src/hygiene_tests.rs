@@ -187,7 +187,7 @@ fn passwords_on_say_whether_guessing_is_blocked_only_where_it_is_not() {
     };
     let attention = |said: &str| (HygieneStanding::Attention, format!("0 security updates, {said}"));
     let guard = |on| Some(SshGuard { on, blocked: 0 });
-    assert_eq!(with(guard(false)), attention("SSH passwords on, guessing not blocked"));
+    assert_eq!(with(guard(false)), attention("SSH passwords on, guessing not blocked by Weft"));
     assert_eq!(with(guard(true)), attention("SSH passwords on"));
     assert_eq!(with(None), attention("SSH passwords on"));
 }

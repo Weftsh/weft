@@ -98,11 +98,13 @@ fn agent_line(agent: &AgentHealth) -> String {
     format!("Its agent runs {}{release}, and last called {}.", agent.version, ago(agent.quiet_seconds))
 }
 
+/// Only what Weft knows: another guard may run where its own is off, and the count is as old as the last report
+/// (decision 0212).
 fn guessing(guard: SshGuardView) -> String {
     match (guard.on, guard.blocked) {
-        (false, _) => "SSH guessing is not blocked.".to_owned(),
-        (true, 1) => "SSH guessing is blocked: 1 address now.".to_owned(),
-        (true, blocked) => format!("SSH guessing is blocked: {blocked} addresses now."),
+        (false, _) => "Weft is not blocking SSH guessing.".to_owned(),
+        (true, 1) => "SSH guessing is blocked: 1 address when it last reported.".to_owned(),
+        (true, blocked) => format!("SSH guessing is blocked: {blocked} addresses when it last reported."),
     }
 }
 
@@ -153,10 +155,10 @@ mod tests {
     #[test]
     fn says_how_many_addresses_are_blocked_as_a_person_counts() {
         let said = |on, blocked| guessing(SshGuardView { on, blocked });
-        assert_eq!(said(true, 0), "SSH guessing is blocked: 0 addresses now.");
-        assert_eq!(said(true, 1), "SSH guessing is blocked: 1 address now.");
-        assert_eq!(said(true, 3), "SSH guessing is blocked: 3 addresses now.");
-        assert_eq!(said(false, 0), "SSH guessing is not blocked.");
+        assert_eq!(said(true, 0), "SSH guessing is blocked: 0 addresses when it last reported.");
+        assert_eq!(said(true, 1), "SSH guessing is blocked: 1 address when it last reported.");
+        assert_eq!(said(true, 3), "SSH guessing is blocked: 3 addresses when it last reported.");
+        assert_eq!(said(false, 0), "Weft is not blocking SSH guessing.");
     }
 
     #[test]
