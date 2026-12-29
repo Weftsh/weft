@@ -8,6 +8,7 @@ mod add_member;
 mod agent;
 mod agent_caller;
 mod agent_report;
+mod agent_services;
 mod agent_updates;
 mod alerts;
 mod allowance;

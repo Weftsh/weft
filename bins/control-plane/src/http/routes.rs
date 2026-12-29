@@ -7,14 +7,14 @@ use axum::middleware;
 use axum::routing::{delete, get, post, put};
 
 use super::{
-    LARGEST_CLIENT_ERROR, abuse, access, add_member, agent, agent_caller, agent_report, agent_updates,
-    alerts, app_states, asked_at_github, auth, billing, blobs, bypass, challenges, cli_login, cloud_sizes,
-    clouds, dashboard, deliveries, deployments, diagnose, disk, domains, drain, edge, env, feedback,
-    firewall, github, github_app, gone_builds, hooks, hygiene, import, jobs, join, logs, marketplace,
-    mcp_http, members, metrics, networks, oauth, openapi, page_policy, preview_sign_in, previews,
-    production_key, project_list, project_stop, projects, referrals, report, router_links, routing_table,
-    runs, seals, secret_key, server_list, servers, share_links, sign_in, smoke, ssh_keys, storage, tokens,
-    tools, uploads, uptime, weft_lines,
+    LARGEST_CLIENT_ERROR, abuse, access, add_member, agent, agent_caller, agent_report, agent_services,
+    agent_updates, alerts, app_states, asked_at_github, auth, billing, blobs, bypass, challenges, cli_login,
+    cloud_sizes, clouds, dashboard, deliveries, deployments, diagnose, disk, domains, drain, edge, env,
+    feedback, firewall, github, github_app, gone_builds, hooks, hygiene, import, jobs, join, logs,
+    marketplace, mcp_http, members, metrics, networks, oauth, openapi, page_policy, preview_sign_in,
+    previews, production_key, project_list, project_stop, projects, referrals, report, router_links,
+    routing_table, runs, seals, secret_key, server_list, servers, share_links, sign_in, smoke, ssh_keys,
+    storage, tokens, tools, uploads, uptime, weft_lines,
 };
 use crate::claim_places::in_their_share;
 use crate::state::{AppState, Stores};
@@ -50,6 +50,7 @@ fn agent_routes<S: Stores>(state: &AppState<S>) -> Router<AppState<S>> {
         .route(weft_contracts::APPS_ROUTE.1, post(app_states::record::<S>))
         .route("/v1/agent/smoke-tests", post(smoke::record::<S>))
         .route("/v1/agent/storage", get(storage::for_agent::<S>))
+        .route("/v1/agent/services", get(agent_services::to_run::<S>).post(agent_services::record::<S>))
         .route(weft_contracts::seals::SEAL_ROUTE.1, post(seals::seal::<S>))
         .route(weft_contracts::uploads::FETCH_ROUTE.1, get(uploads::fetch::<S>))
         .route(

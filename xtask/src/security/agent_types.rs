@@ -180,18 +180,29 @@ fn fields(inside: &[Token]) -> Vec<Field> {
     fields
 }
 
-/// An enum's variants as one field with no name: whatever text one of them carries, the enum is held whole.
+/// An enum's variants as one field with no name: whatever text one of them carries, the enum is held whole. What a variant is
+/// called is left out: it is no type, though a type elsewhere may have the same name.
 fn variants(inside: &[Token]) -> Field {
     let mut of = Vec::new();
     let mut takes_any_word = false;
+    let mut names_one = true;
+    let mut depth = 0_usize;
     let mut at = 0;
     while let Some(token) = inside.get(at) {
+        match token {
+            Token::Mark('(' | '[' | '{' | '<') => depth += 1,
+            Token::Mark(')' | ']' | '}' | '>') => depth = depth.saturating_sub(1),
+            _ => {}
+        }
         if *token == Token::Mark('#') {
             let end = closing(inside, at + 1);
             let said = inside.get(at + 2..end).unwrap_or_default();
             takes_any_word |= said.iter().any(|token| is(token, "other"));
             at = end;
+        } else if names_one && matches!(token, Token::Word(_)) {
+            names_one = false;
         } else {
+            names_one = depth == 0 && *token == Token::Mark(',');
             of.push(token.clone());
         }
         at += 1;

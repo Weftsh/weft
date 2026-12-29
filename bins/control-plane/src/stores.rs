@@ -10,12 +10,12 @@ use weft_ports::AppKeyStore;
 use weft_ports::{
     ActivityStore, AlertStore, AllowanceStore, AppStateStore, BackgroundJobStore, BucketPasses, BypassStore,
     ChallengeStore, Clock, DeletedBranches, DeploymentStore, DiskWriteStore, EdgeStore, EnvStore,
-    HygieneStore, IdempotencyStore, Ids, InstallKeyStore, InvitationStore, JobQueue, KeyedRevisions,
-    KeyedServers, LogStore, MetricStore, MoveStore, NetworkStore, ProjectStore, PublishedNameStore,
-    ReferralStore, ScheduledBackups, SealedValues, Sealer, ServerStore, ShareLinkStore, SpreadStore,
-    SshInstallStore, StorageStore, StripeEventStore, TellsOfBilling, TellsOfClouds, TellsOfDomains,
-    TellsOfEdges, TellsOfMoves, TellsOfRollout, TellsOfServers, TellsOfSpreads, TellsOfTakedowns,
-    TellsOfUptime, UploadStore, WebhookStore,
+    GoneServices, HygieneStore, IdempotencyStore, Ids, InstallKeyStore, InvitationStore, JobQueue,
+    KeyedRevisions, KeyedServers, LogStore, MetricStore, MoveStore, NetworkStore, ProjectStore,
+    PublishedNameStore, ReferralStore, ScheduledBackups, SealedValues, Sealer, ServerStore, ShareLinkStore,
+    SpreadStore, SshInstallStore, StorageStore, StripeEventStore, TellsOfBilling, TellsOfClouds,
+    TellsOfDomains, TellsOfEdges, TellsOfMoves, TellsOfRollout, TellsOfServers, TellsOfSpreads,
+    TellsOfTakedowns, TellsOfUptime, UploadStore, WebhookStore,
 };
 
 pub trait Stores:
@@ -86,7 +86,7 @@ pub trait Stores:
     /// Each team's private networks (decision 0167).
     type Networks: NetworkStore + 'static;
     /// Marketplace services and BYO-S3 backups (decision 0214).
-    type Marketplace: ScheduledBackups + SealedValues + 'static;
+    type Marketplace: GoneServices + ScheduledBackups + SealedValues + 'static;
     /// A record of each share link made, and who revoked one (decision 0186).
     type ShareLinks: ShareLinkStore + 'static;
     /// How many times each project's production key was rotated, and what each revision was given (decision 0187).
