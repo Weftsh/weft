@@ -1,0 +1,55 @@
+name: Mac trial of issue 1995
+on:
+  push:
+    branches: [claude/issue-1995-mac-trial]
+permissions:
+  contents: read
+jobs:
+  trial:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - { name: before, sha: d4be5ca86134f3bd4f182d12ac29b57ac05a7a4b }
+          - { name: after, sha: 074a40e4e9af6fc826be78746199a76ec89f5c51 }
+    name: trial (${{ matrix.name }})
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          ref: ${{ matrix.sha }}
+      - run: cargo test -p xtask --bin xtask --locked --no-run
+      - run: |
+          cat > "$RUNNER_TEMP/again.py" <<'P'
+          import json, os, signal, subprocess, sys, threading, time
+          built = subprocess.run(["cargo", "test", "-p", "xtask", "--bin", "xtask", "--locked", "--no-run",
+                                  "--message-format", "json"], capture_output=True, text=True, check=True).stdout
+          program = [m["executable"] for m in map(json.loads, built.splitlines()) if m.get("executable")][-1]
+          test = "shake::in_scripts::tests::one_failed_file_is_red_whatever_the_others_did_and_one_not_tried_is_not"
+          SECONDS, LIMIT, ends = 90, 20, []
+          began = time.time()
+          def again():
+              while time.time() - began < SECONDS:
+                  one = subprocess.Popen([program, "--exact", test], cwd="xtask", start_new_session=True,
+                                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                  try:
+                      said, _ = one.communicate(timeout=LIMIT)
+                      ends.append("passed" if one.returncode == 0 and "1 passed" in said else "failed: " + said[-600:])
+                  except subprocess.TimeoutExpired:
+                      os.killpg(one.pid, signal.SIGKILL)
+                      one.communicate()
+                      ends.append("hung")
+          threads = [threading.Thread(target=again) for _ in range(6)]
+          [t.start() for t in threads]; [t.join() for t in threads]
+          other = [e for e in ends if e not in ("passed", "hung")]
+          print(f"runs {len(ends)} passed {ends.count('passed')} hung {ends.count('hung')} failed {len(other)}")
+          print("\n".join(other[:3]))
+          sys.exit(ends.count("passed") != len(ends))
+          P
+          python3 "$RUNNER_TEMP/again.py"
