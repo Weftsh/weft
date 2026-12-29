@@ -126,6 +126,7 @@ impl Camera<'_> {
             toolchain: &[],
             programs: &[],
             reach: &[port],
+            services: None,
         };
         let ran = self.runner.run(&spec);
         let kept = picture(&copy).and_then(|png| self.keep(revision, &png));

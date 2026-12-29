@@ -52,6 +52,26 @@ impl Drop for Fixture {
     }
 }
 
+/// `command` in `checkout` as a build runs one that asks for nothing else.
+pub(crate) fn plain<'a>(command: &'a str, checkout: &'a Path) -> CommandSpec<'a> {
+    CommandSpec {
+        command,
+        dir: checkout,
+        checkout,
+        env: &[],
+        timeout: Duration::from_secs(30),
+        output: None,
+        wrapper: None,
+        home: None,
+        image_root: None,
+        system_root: None,
+        toolchain: &[],
+        programs: &[],
+        reach: &[],
+        services: None,
+    }
+}
+
 pub(super) fn fixture() -> Fixture {
     fixture_on(Engine::Runc)
 }
@@ -80,21 +100,7 @@ impl Fixture {
 
     pub(super) fn run_in(&self, checkout: &Path, command: &str, timeout: Duration) -> CommandOutcome {
         let env = [("GREETING".to_owned(), "hello".to_owned())];
-        let spec = CommandSpec {
-            command,
-            dir: checkout,
-            checkout,
-            env: &env,
-            timeout,
-            output: None,
-            wrapper: None,
-            home: None,
-            image_root: None,
-            system_root: None,
-            toolchain: &[],
-            programs: &[],
-            reach: &[],
-        };
+        let spec = CommandSpec { env: &env, timeout, ..plain(command, checkout) };
         self.runner.run(&spec).unwrap()
     }
 
@@ -159,6 +165,7 @@ fn builds_every_revision_at_one_path_where_its_programs_and_variables_find_it() 
             toolchain: &[],
             programs: &programs,
             reach: &[],
+            services: None,
         };
         let outcome = fixture.runner.run(&spec).unwrap();
         let wanted =
@@ -256,21 +263,7 @@ fn keeps_what_a_build_writes_in_its_home_for_the_next_and_shows_it_no_other_cach
     std::fs::write(previews.join("planted"), "from a branch\n").unwrap();
     let run = |revision: &str, command: &str| {
         let checkout = fixture.checkout(revision);
-        let spec = CommandSpec {
-            command,
-            dir: &checkout,
-            checkout: &checkout,
-            env: &[],
-            timeout: Duration::from_secs(30),
-            output: None,
-            wrapper: None,
-            home: Some(&home),
-            image_root: None,
-            system_root: None,
-            toolchain: &[],
-            programs: &[],
-            reach: &[],
-        };
+        let spec = CommandSpec { home: Some(&home), ..plain(command, &checkout) };
         fixture.runner.run(&spec).unwrap()
     };
     let first =
@@ -312,6 +305,7 @@ fn runs_a_build_on_the_toolchain_it_is_handed_which_it_may_not_change() {
         toolchain: &folders,
         programs: &[],
         reach: &[],
+        services: None,
     };
     let outcome = fixture.runner.run(&spec).unwrap();
     assert_eq!((outcome.succeeded, outcome.output_tail.as_str()), (true, "v22.11.0\nread-only"));
@@ -324,21 +318,7 @@ fn refuses_a_folder_outside_its_checkout() {
     let fixture = fixture();
     let checkout = fixture.checkout("rev_1");
     let elsewhere = fixture.dir.path().join("elsewhere");
-    let spec = CommandSpec {
-        command: "true",
-        dir: &elsewhere,
-        checkout: &checkout,
-        env: &[],
-        timeout: Duration::from_secs(5),
-        output: None,
-        wrapper: None,
-        home: None,
-        image_root: None,
-        system_root: None,
-        toolchain: &[],
-        programs: &[],
-        reach: &[],
-    };
+    let spec = CommandSpec { dir: &elsewhere, ..plain("true", &checkout) };
     assert!(fixture.runner.run(&spec).unwrap_err().reason.contains("not in its checkout"));
 }
 
@@ -367,6 +347,7 @@ fn removes_a_build_an_agent_that_stopped_mid_build_left_running() {
         toolchain: &[],
         programs: &[],
         reach: &[],
+        services: None,
     };
     let (bundle, ..) = fixture.runner.prepare("build-left", &spec, NOBODY).unwrap();
     let pasta =

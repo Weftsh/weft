@@ -42,6 +42,7 @@ fn built(before: &[(&'static str, &'static str)], after: &[(&'static str, &'stat
     let tools = BuildTools {
         source: &source,
         runner: &runner,
+        release: &runner,
         open: &open,
         configs: &CONFIGS,
         detector: &PackageJson,

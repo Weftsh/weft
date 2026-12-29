@@ -34,6 +34,7 @@ mod building;
 mod caller_ports;
 #[path = "calling.rs"]
 mod calling;
+pub(crate) use calling::command_services::AsTheApp;
 #[path = "claims.rs"]
 mod claims;
 #[path = "down.rs"]

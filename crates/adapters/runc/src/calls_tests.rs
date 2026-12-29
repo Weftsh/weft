@@ -52,7 +52,7 @@ fn router_on(port: u16) {
 }
 
 /// A stand-in for the router on a port of its own for one service: says `name` to whoever connects.
-fn service_on(inside: u16, name: &'static str) -> ServicePort {
+pub(crate) fn service_on(inside: u16, name: &'static str) -> ServicePort {
     let on_server = free_app_port();
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, on_server)).unwrap();
     std::thread::spawn(move || {
@@ -64,7 +64,7 @@ fn service_on(inside: u16, name: &'static str) -> ServicePort {
 }
 
 /// Writes `names` over the hosts file at `path`, in place, as the agent does: a container that shows it sees the change.
-fn name_in_place(path: &Path, names: &[&str]) {
+pub(crate) fn name_in_place(path: &Path, names: &[&str]) {
     let mut said = String::from("127.0.0.1 localhost\n");
     for name in names {
         said.push_str(&format!("127.0.0.1 {name}.internal\n"));

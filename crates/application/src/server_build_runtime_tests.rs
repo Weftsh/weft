@@ -83,6 +83,7 @@ pub(super) fn build_with(
     let tools = BuildTools {
         source: &source,
         runner: &runner,
+        release: &runner,
         open: &open,
         configs: &configs,
         detector: &PackageJson,
@@ -205,6 +206,7 @@ fn emits_progress_markers_for_clone_and_build() {
     let tools = BuildTools {
         source: &source,
         runner: &runner,
+        release: &runner,
         open: &open,
         configs: &configs,
         detector: &PackageJson,
