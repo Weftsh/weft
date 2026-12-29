@@ -1,4 +1,4 @@
-//! A cloud server that Weft's own look found, freed or destroyed is told of in the step that records or forgets it
+//! A cloud server that Weft's own look added, found, freed or destroyed is told of in the step that records or forgets it
 //! (`specs/tla/ServerTold.tla`): told of after it, a write that failed in between left nothing for the next look to find.
 
 use weft_domain::{RESERVATION_SETTLES, machine_name};
@@ -317,4 +317,78 @@ fn a_person_who_removes_a_server_not_settled_yet_gets_no_entry_of_the_autoscaler
         assert_eq!((world.machines(), world.reservations()), (0, vec![]));
         assert_eq!((world.tick(), world.entries()), (None, vec![]), "nor from the next look");
     }
+}
+
+/// `must-fail-split`: the server was recorded first, and nobody was told why it is there. No second one is made while its
+/// place is reserved, and the store's failure is never told of as the provider's.
+#[test]
+fn a_server_the_autoscaler_added_stays_a_reservation_until_the_log_can_say_so() {
+    let world = World::new(1024, "3", ScalingMode::On);
+    world.place("prj_1", 1000);
+    world.log_refuses();
+    let looked = world.look(|_| Some(&world.cloud));
+    assert!(looked.wrote.is_empty() && looked.failed.len() == 1, "{looked:?}");
+    let reserved = world.reservations();
+    assert_eq!((world.machines(), reserved.len(), &reserved[0].machine), (1, 1, &None));
+    world.log_writes();
+    assert_eq!((world.tick(), world.entries()), (None, vec![]), "its answer may still be on its way");
+    assert_eq!((world.machines(), world.reservations()), (1, reserved.clone()));
+    world.clock.advance(RESERVATION_SETTLES);
+    let own = AgentReport::new("0.1.0", Some(1024));
+    block_on(world.servers.seen(&id("srv_own"), &world.team, &own, world.clock.now())).unwrap();
+    let told = world.tick().expect("a later look finds it");
+    assert_eq!((told.what, told.why.as_str()), (found(&reserved[0].id), ASKED));
+    assert_eq!(
+        (world.tick(), world.entries().len(), world.machines()),
+        (None, 1, 1),
+        "once, and one machine"
+    );
+}
+
+/// `must-fail-blind`: another control plane found the machine in the provider's list before this one recorded it.
+#[test]
+fn a_server_found_before_the_look_that_added_it_records_it_is_told_of_once() {
+    let world = World::new(4096, "3", ScalingMode::On);
+    let autoscaling = world.autoscaling();
+    let clouds = autoscaling.cloud();
+    let (row, machine) =
+        block_on(clouds.make(&world.cloud, CloudKind::Hetzner, &test_release(), None)).unwrap();
+    world.is_to_be_settled();
+    assert_eq!(world.tick().expect("the other's look").what, found(&row.id));
+    let recorded = world.reservations();
+    let account = block_on(clouds.account(CloudKind::Hetzner)).unwrap().0;
+    let late = block_on(autoscaling.added_telling(&account, (&row, &machine.id), 1, "apps need it")).unwrap();
+    assert_eq!((late, world.entries()), (None, vec![found(&row.id)]));
+    assert_eq!(world.reservations(), recorded);
+}
+
+/// None of these is a server that was added, and each is told of in words of its own.
+#[test]
+fn a_server_that_was_not_made_or_may_not_have_been_is_never_told_of_as_added() {
+    let full = || {
+        let world = World::new(1024, "1", ScalingMode::On);
+        world.place("prj_1", 1000);
+        world
+    };
+    let world = full();
+    let locked_out = FakeCloud::for_token("another-token");
+    let refused = world.look(|_| Some(&locked_out)).wrote.pop().expect("it says that it was refused");
+    assert!(refused.what.starts_with("could not add a server in hetzner: "), "{refused:?}");
+    assert_eq!((refused.done, world.reservations()), (false, vec![]), "its place is free");
+
+    let world = full();
+    world.cloud.lose_next_answer();
+    let lost = world.tick().expect("it says that it had no answer");
+    assert!(lost.what.starts_with("could not add a server in hetzner: "), "{lost:?}");
+    assert_eq!((lost.done, world.reservations().len()), (false, 1), "its place is kept");
+
+    let world = full();
+    let rows = world.rows();
+    world.made_and_called_in(1024);
+    let second = world.look_by(&rows).unwrap();
+    assert!(
+        second.wrote.is_empty() && second.failed.is_empty(),
+        "{second:?}: the limit was reached meanwhile"
+    );
+    assert_eq!((world.machines(), world.entries()), (1, vec![]), "and a person's server has no entry");
 }
