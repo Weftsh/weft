@@ -4,7 +4,7 @@
 //! router's word, which is a second old; an app with no web process is not frozen by the router, and never freezes.
 //!
 //! All of it is sent whenever what it says of any app changes (its state, whether its router has seen it, how long it
-//! may go unvisited), and at least once a minute: the control plane tells the time left before a freeze from the last
+//! may go unvisited, that it went over its memory), and at least once a minute: the control plane tells the time left before a freeze from the last
 //! visit, which is only sent again with one of those.
 
 use std::collections::BTreeMap;
@@ -12,7 +12,8 @@ use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use weft_contracts::{
-    EndedProject, ReportedApp, ReportedStandIn, RouterLoad, RoutingTable, TlsHostStatus, Upstreams,
+    EndedProject, OverMemoryView, ReportedApp, ReportedStandIn, RouterLoad, RoutingTable, TlsHostStatus,
+    Upstreams,
 };
 use weft_domain::{Awake, ProjectId, ServerApp, Timestamp};
 
@@ -23,12 +24,13 @@ use crate::apps::Apps;
 const AT_LEAST_EVERY: Duration = Duration::from_secs(60);
 
 /// What the control plane last took of each app, by `<project>/<revision>`, and when: its state word, whether its router
-/// had seen it, how long it may go unvisited and what it stands in for (`unbuilt`); plus a digest of each host's
-/// TLS/ACME standing (decision 0210), and the stopped projects it said nothing is left of (decision 1829).
+/// had seen it, how long it may go unvisited, what it stands in for (`unbuilt`) and when and how often it went over its
+/// memory; plus a digest of each host's TLS/ACME standing (decision 0210), and the stopped projects it said nothing is
+/// left of (decision 1829).
 #[derive(Debug, Default)]
 pub(crate) struct StatesSent(Mutex<Option<LastSent>>);
 
-type Said = (String, bool, Option<u64>, Option<ReportedStandIn>);
+type Said = (String, bool, Option<u64>, Option<ReportedStandIn>, Option<OverMemoryView>);
 type TlsSaid = (String, String, Option<String>);
 type LastSent = (BTreeMap<String, Said>, Vec<TlsSaid>, Vec<EndedProject>, Timestamp);
 
@@ -71,7 +73,8 @@ fn words(apps: &[ReportedApp]) -> BTreeMap<String, Said> {
     apps.iter()
         .map(|app| {
             let stands_in = app.stands_in_for.clone();
-            let said = (app.state.to_string(), app.last_visit.is_some(), app.freeze_after_seconds, stands_in);
+            let seen = app.last_visit.is_some();
+            let said = (app.state.to_string(), seen, app.freeze_after_seconds, stands_in, app.over_memory);
             (Upstreams::key(&app.project, &app.revision), said)
         })
         .collect()
@@ -126,7 +129,7 @@ pub(crate) fn serving(
             last_visit: seen.map(|seen| Timestamp::from_millis(seen.last_visit)),
             freeze_after: limit.filter(|_| spec.web().is_some()).map(Duration::from_secs),
             stands_in_for: None,
-            over_memory: None,
+            over_memory: apps.last_over_memory(&key, now),
         };
         serving.push(ReportedApp {
             project: project.into(),
@@ -141,7 +144,7 @@ pub(crate) fn serving(
             last_visit: app.last_visit.map(Timestamp::as_millis),
             freeze_after_seconds: app.freeze_after.map(|after| after.as_secs()),
             stands_in_for: None,
-            over_memory: None,
+            over_memory: app.over_memory.map(Into::into),
         });
     }
     serving

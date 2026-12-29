@@ -55,6 +55,8 @@ mod minutes;
 mod moved;
 #[path = "over_memory.rs"]
 mod over_memory;
+#[path = "over_memory_kept.rs"]
+mod over_memory_kept;
 #[path = "reconciling.rs"]
 mod reconciling;
 #[path = "remembered.rs"]
@@ -104,6 +106,8 @@ pub(crate) struct Apps {
     crashes: Mutex<BTreeMap<String, Crashes>>,
     /// What of each process was stopped for memory, and told of.
     memory: over_memory::Watch,
+    /// How often each app went over its memory lately.
+    went_over: Mutex<over_memory_kept::Kept>,
     /// Lines the agent writes itself (how a cron call went), sent with the processes' output.
     notes: Notes,
     /// The apps frozen on this server, kept on disk.
@@ -186,6 +190,7 @@ impl Apps {
             clock,
             crashes: Mutex::default(),
             memory: over_memory::Watch::new(remembered.memory),
+            went_over: Mutex::new(remembered.over_memory),
             notes: Notes::default(),
             build_logs: build_logs::BuildLogs::default(),
             unlisted: AtomicBool::new(false),

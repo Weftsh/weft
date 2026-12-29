@@ -5,9 +5,9 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use cucumber::{given, when};
+use cucumber::{given, then, when};
 use weft_domain::{AppLimits, TeamId};
-use weft_ports::{HeldTo, MemoryStops, ProcessSpec};
+use weft_ports::{Clock, HeldTo, MemoryStops, ProcessSpec};
 
 use crate::world::Weft;
 
@@ -83,4 +83,12 @@ async fn the_app_takes_too_much(world: &mut Weft, project: String) {
 #[given("each app takes more memory than it may as it starts")]
 fn each_app_takes_too_much_as_it_starts(world: &mut Weft) {
     world.memory.counted().at_start = true;
+}
+
+/// As its server said, by the server's own clock.
+#[then(regex = r"^the deployment of (\S+) went over its (\d+) MB of memory once, just now$")]
+fn went_over_once(world: &mut Weft, branch: String, limit_mb: u64) {
+    let now = world.server_clock.as_ref().expect("no server is connected").now().as_millis();
+    let said = serde_json::json!({"last": now, "limit_mb": limit_mb, "times": 1});
+    assert_eq!(super::app_states::deployment(world, &branch)["app"]["over_memory"], said);
 }

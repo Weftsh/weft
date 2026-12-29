@@ -5,6 +5,8 @@
 //! What was stopped while its process ran on is told of a turn later: a process that ends right after its child was
 //! stopped, as `npm start` does with its server, went over its memory itself. One that runs on says so at most once a
 //! minute.
+//!
+//! What went over its memory itself and is started again is also counted for its app (`over_memory_kept`).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -94,6 +96,7 @@ impl Apps {
         wanted: &[WantedProcess],
         look: &Look<'_>,
     ) {
+        self.forget_old_stops();
         let here: BTreeSet<&str> = actual.iter().map(|(id, _)| id.as_str()).collect();
         self.memory.all().retain(|id, _| here.contains(id.as_str()) || look.leaves(id));
         for (id, status) in actual {
@@ -149,6 +152,9 @@ impl Apps {
         let Some((project, revision, process)) = split_id(id) else { return };
         if child.is_none() && itself.is_none() {
             return;
+        }
+        if let Some(mb) = itself.filter(|_| again) {
+            self.count_over_memory(Upstreams::key(project, revision), mb);
         }
         self.keep_last_words(id);
         let table = crate::last_routes(&self.data_dir).unwrap_or_default();

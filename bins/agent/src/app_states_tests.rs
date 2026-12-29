@@ -91,6 +91,27 @@ fn says_each_app_it_serves_and_only_a_web_app_freezes() {
 }
 
 #[test]
+fn says_of_each_app_that_it_went_over_its_memory_in_the_last_24_hours_and_nothing_of_any_other() {
+    let data = TempDir::new("agent-states-over-memory");
+    for revision in ["rev_1", "rev_2", "rev_3"] {
+        build(&data, "prj_1", revision, &[ServiceKind::Worker]);
+    }
+    let hour = 60 * MINUTE;
+    let stops = |ago: u64| {
+        let last = NOW - ago;
+        json!({"last": last, "limit_mb": 256, "by_hour": {((last - hour) / hour).to_string(): 2, (last / hour).to_string(): 1}})
+    };
+    let kept = json!({"listening": {}, "sent": {},
+        "over_memory": {"prj_1/rev_1": stops(4 * MINUTE), "prj_1/rev_2": stops(24 * hour)}});
+    std::fs::write(data.path().join("apps.json"), kept.to_string()).unwrap();
+    let routes = ["rev_1", "rev_2", "rev_3"].map(|r| route(&format!("{r}.weft.test"), "prj_1", r, None));
+    let serving = serving(&apps(&data), &table(&json!(routes)), None, Timestamp::from_millis(NOW));
+    let said: Vec<_> = serving.iter().map(|app| app.over_memory).collect();
+    let over = OverMemoryView { last: NOW - 4 * MINUTE, limit_mb: 256, times: 3 };
+    assert_eq!(said, [Some(over), None, None]);
+}
+
+#[test]
 fn an_app_on_several_hosts_freezes_after_the_longest_limit_or_never() {
     let data = TempDir::new("agent-states-hosts");
     build(&data, "prj_1", "rev_1", &[ServiceKind::Web]);
@@ -171,6 +192,14 @@ fn sends_again_when_anything_it_says_changes_or_a_minute_has_passed() {
     let mut held = report("running");
     held[0].stands_in_for = Some(ReportedStandIn { revision: "rev_2".into(), failed: None });
     assert!(sent.due(&held, none, &[], at(NOW + 1)), "it is served in place of another");
+    let mut over = report("running");
+    over[0].over_memory = Some(OverMemoryView { last: NOW, limit_mb: 512, times: 1 });
+    assert!(sent.due(&over, none, &[], at(NOW + 1)), "it went over its memory");
+    sent.took(&over, none, Vec::new(), at(NOW));
+    assert!(!sent.due(&over, none, &[], at(NOW + 1)), "it was said already");
+    over[0].over_memory = Some(OverMemoryView { last: NOW + 1, limit_mb: 512, times: 2 });
+    assert!(sent.due(&over, none, &[], at(NOW + 1)), "it did once more");
+    sent.took(&report("running"), none, Vec::new(), at(NOW));
     assert!(sent.due(&[], none, &[], at(NOW + 1)), "it is served here no more");
     assert!(sent.due(&report("running"), none, &[], at(NOW + MINUTE)), "a minute has passed");
     let waiting = vec![TlsHostStatus {
