@@ -1,0 +1,80 @@
+id: program-written-by-its-own-test
+valid:
+  # A child writes it, or copies it.
+  - |
+    fn script(folder: &Path, body: &str) {
+        let text = format!("#!/bin/sh\n{body}\n");
+        let write = r#"printf %s "$1" > "$2.new" && chmod 755 "$2.new" && mv "$2.new" "$2""#;
+        Command::new("sh").args(["-c", write, "sh", &text]).arg(folder.join("tool")).status().unwrap();
+    }
+  - 'fn of(staging: &Path) { Command::new("cp").arg("/bin/bash").arg(staging).status().unwrap(); }'
+  - 'fn of(at: &Path) { weft_testkit::write_program(at, "#!/bin/sh\nexit 0\n"); }'
+  # No program.
+  - |
+    fn secret(path: &Path, body: &str) {
+        std::fs::write(&path, body).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+  # The folder is given the mode, and not the file in it.
+  - |
+    fn folder(dir: &Path, body: &str) {
+        std::fs::write(dir.join("settings"), body).unwrap();
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+  - 'fn home(&self) { std::fs::write(self.at("home/a"), "a").unwrap(); self.set_mode("home", 0o755); }'
+invalid:
+  # As #993 found it.
+  - 'fn of(program: &Path) { std::fs::copy("/bin/bash", &program).unwrap(); }'
+  - 'fn of(program: &Path) { fs::copy(env!("CARGO_BIN_EXE_weft-router"), program).unwrap(); }'
+  # As #2222 found it.
+  - |
+    fn program(&self, name: &str, body: &str) {
+        let at = self.at(name);
+        std::fs::write(&at, format!("#!/bin/sh\nat='{}'\n{body}\n", self.dir.path().display())).unwrap();
+        std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+  # The text under a name.
+  - |
+    fn program(path: &Path, body: &str) {
+        std::fs::write(&path, body).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+  - |
+    fn programs(dir: &Path) {
+        for (name, body) in PROGRAMS {
+            let path = dir.join(name);
+            fs::write(&path, body).unwrap();
+            fs::set_permissions(&path, Permissions::from_mode(0o755)).unwrap();
+        }
+    }
+  - |
+    fn copied(shell: &Path, path: &Path) {
+        std::fs::copy(shell, &path).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+  # Its mode set through the permissions it has.
+  - |
+    fn program(path: &Path, body: &str) {
+        std::fs::write(path, body).unwrap();
+        let mut perms = std::fs::metadata(path).unwrap().permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(path, perms).unwrap();
+    }
+  # The statements with what they answer kept under a name.
+  - |
+    fn program(path: &Path, body: &str) {
+        let _kept = std::fs::write(&path, body);
+        let _kept = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755));
+    }
+  - |
+    fn copied(shell: &Path, path: &Path) {
+        let _kept = fs::copy(shell, &path);
+        let _kept = fs::set_permissions(&path, Permissions::from_mode(0o755));
+    }
+  # Something else done in between.
+  - |
+    fn program(path: &Path, body: &str) {
+        std::fs::write(&path, body).unwrap();
+        std::fs::create_dir_all(path.with_extension("d")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }

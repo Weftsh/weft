@@ -1,0 +1,100 @@
+id: program-written-by-its-own-test
+language: Rust
+severity: error
+message: 'A program is written by the process that starts it: this process may still hold the program open as it is run ("Text file busy"): write it with `weft_testkit::write_program`, copy it with `weft_testkit::copy_program`, in xtask write it with `temp_folder::write_program`'
+note: |
+  A program that another thread starts holds, from its fork to its exec, every file this process has open just then, and
+  the kernel runs no file that somebody has open to write (#993, #2222). A rename does not help: it is the same file. So a
+  child writes the program. It shows only now and then, where tests share a process (`cargo xtask shake`, `cargo test`)
+  or the code under test starts programs on threads of its own.
+  Not seen here: a mode that is set in another function than the one that writes the file.
+rule:
+  any:
+    # A script spelled out where it is written and made a program: `write(&at, "#!/bin/sh ..")` and `0o755` in one function.
+    - any: [{ kind: string_literal }, { kind: raw_string_literal }]
+      regex: '^b?r?#*"#!'
+      inside:
+        stopBy: end
+        kind: function_item
+        all:
+          - has: { stopBy: end, kind: integer_literal, regex: '^0o7[0-7]{2}$' }
+          - has: { stopBy: end, kind: call_expression, has: { field: function, regex: '(^|::|\.)(write|write_all)$' } }
+    # A program of the system, or one of ours, copied: its mode comes with it.
+    - kind: call_expression
+      all:
+        - has: { field: function, regex: '(^|::)fs::copy$' }
+        - has: { field: arguments, regex: '"/(usr/)?(local/)?s?bin/|CARGO_BIN_EXE_' }
+    # A file written or copied, and then made a program by the same path.
+    - any: [{ kind: expression_statement }, { kind: let_declaration, has: { field: pattern, regex: ^_ } }]
+      all:
+        - has: { stopBy: end, kind: integer_literal, regex: '^0o7[0-7]{2}$' }
+        - any:
+            - has: { stopBy: end, pattern: 'std::fs::set_permissions($PATH, $$$)' }
+            - has: { stopBy: end, pattern: 'fs::set_permissions($PATH, $$$)' }
+        - follows:
+            stopBy: end
+            all:
+              - any: [{ kind: expression_statement }, { kind: let_declaration, has: { field: pattern, regex: ^_ } }]
+              - any:
+                  - has: { stopBy: end, pattern: 'std::fs::write($PATH, $$$)' }
+                  - has: { stopBy: end, pattern: 'fs::write($PATH, $$$)' }
+                  - has: { stopBy: end, pattern: 'std::fs::copy($FROM, $PATH)' }
+                  - has: { stopBy: end, pattern: 'fs::copy($FROM, $PATH)' }
+    # Its mode is set through the permissions it has.
+    - kind: call_expression
+      all:
+        - pattern: '$PERMISSIONS.set_mode($MODE)'
+        - has: { field: arguments, has: { kind: integer_literal, regex: '^0o7[0-7]{2}$' } }
+        - inside:
+            stopBy: end
+            kind: function_item
+            has: { stopBy: end, kind: call_expression, has: { field: function, regex: '(^|::)fs::(write|copy)$' } }
+# Not mended yet, each under the issue that does it.
+ignores:
+  # #2260
+  - "crates/folders/src/copy_tests.rs"
+  - "crates/adapters/buildah/src/testing.rs"
+  - "crates/adapters/process/src/lib_tests.rs"
+  - "crates/adapters/toolchains/src/lib_tests.rs"
+  - "crates/adapters/runc/src/builds_image_tests.rs"
+  - "crates/adapters/runc/src/builds_tests.rs"
+  - "crates/adapters/runc/src/check_tests.rs"
+  - "crates/adapters/runc/src/delegation_tests.rs"
+  - "crates/adapters/runc/src/network.rs"
+  - "crates/adapters/runc/src/network_upgrade.rs"
+  - "crates/adapters/runc/src/network_version.rs"
+  # #2261
+  - "crates/application/src/edge_addresses_tests.rs"
+  - "crates/application/src/install_apt_tests.rs"
+  - "crates/application/src/install_criu_tests.rs"
+  - "crates/application/src/install_lockdown_tests.rs"
+  - "crates/application/src/install_pasta_keepalive_tests.rs"
+  - "crates/application/src/install_pasta_tests.rs"
+  - "crates/application/src/install_releases_tests.rs"
+  - "crates/application/src/install_router_tests.rs"
+  - "crates/application/src/install_tests.rs"
+  - "crates/application/src/install_uninstall_etc_weft_tests.rs"
+  - "crates/application/src/install_uninstall_left_tests.rs"
+  - "crates/application/src/install_uninstall_tests.rs"
+  # #2262
+  - "bins/agent/src/archive_tests.rs"
+  - "bins/agent/src/folder_tests.rs"
+  - "bins/agent/src/nofile_limit.rs"
+  - "bins/agent/src/ssh_guard_tests.rs"
+  - "bins/cli/src/install_mac_tests.rs"
+  - "bins/cli/src/install_signature_tests.rs"
+  - "bins/cli/src/install_tests.rs"
+  - "bins/router/tests/handover.rs"
+  # #2263
+  - "xtask/src/check_specs_tests.rs"
+  - "xtask/src/deploy_scripts_etc_weft_tests.rs"
+  - "xtask/src/deploy_scripts_sandbox.rs"
+  - "xtask/src/semgrep.rs"
+  - "xtask/src/workflows_ci_tests.rs"
+  - "xtask/src/workflows_factory_tests.rs"
+  - "xtask/src/workflows_mac_tests.rs"
+  - "xtask/src/workflows_main_mac_tests.rs"
+  - "xtask/src/workflows_nightly_tests.rs"
+  - "xtask/src/workflows_order_tests.rs"
+  - "xtask/src/workflows_walk_tests.rs"
+  - "xtask/src/workflows_warm_tests.rs"
