@@ -192,7 +192,7 @@ fn an_old_deploy_that_was_removed_is_skipped_and_nobody_is_told_that_it_failed()
 }
 
 #[test]
-fn only_a_project_that_was_stopped_and_has_a_deploy_that_waits_costs_a_read() {
+fn only_a_project_that_waits_for_the_deploy_that_starts_it_has_all_that_it_ever_deployed_read() {
     let world = World::new();
     let deploy = world.asked(&project("shop"), PRODUCTION);
     let run = world.queues("job_run", ("shop", PRODUCTION), "srv_1", true);
@@ -204,5 +204,19 @@ fn only_a_project_that_was_stopped_and_has_a_deploy_that_waits_costs_a_read() {
     };
     assert_eq!(reads(project("shop"), &[&deploy, &run]), 0);
     assert_eq!(reads(after(1, "shop"), &[&run]), 0);
-    assert_eq!(reads(after(1, "shop"), &[&deploy, &run]), 1);
+    assert_eq!(reads(after(1, "shop"), &[&deploy, &run]), 0, "it runs again");
+    assert_eq!(reads(stopped(1, None), &[&deploy, &run]), 0, "nothing is to start it");
+    assert_eq!(reads(stopped(1, Some(&deploy)), &[&run]), 0);
+    assert_eq!(reads(stopped(1, Some(&deploy)), &[&deploy, &run]), 1);
+}
+
+#[test]
+fn a_claim_that_cannot_read_what_waits_of_a_project_that_was_stopped_fails_and_ends_nothing() {
+    let world = World::new();
+    let old = world.asked(&project("shop"), PRODUCTION);
+    world.deployments.fail_reads(true);
+    let passed = block_on(world.builds().passed_by_stop(&[after(1, "shop")], std::slice::from_ref(&old)));
+    assert!(passed.is_err(), "{passed:?}");
+    world.deployments.fail_reads(false);
+    assert_eq!(world.status(&old), RevisionStatus::Building);
 }
