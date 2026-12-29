@@ -5101,6 +5101,7 @@ dependencies = [
  "cucumber",
  "flate2",
  "http-body-util",
+ "hyper",
  "image",
  "insta",
  "rustls",

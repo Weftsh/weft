@@ -48,4 +48,5 @@ a group as above with no quota (`-1`), and when its log prints the step before, 
 `cpu.cfs_period_us` of 200000. Never judge by a run that `gdb` or `kill -STOP` held: it fails with the same words.
 
 **What fixed it.** Each answer has the minute from the one before it (`answers_go_on` in `crates/features/src/steps/traffic.rs`),
-and the step says how long the request that waits has waited, and at which server.
+and the step says how long the request that waits has waited, and at which server. Its words are now "went by without one
+more of them", as only the answers it waits for need have stopped (#1976).
