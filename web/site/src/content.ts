@@ -89,7 +89,7 @@ export const PAGES = {
     path: "/server-hygiene",
     title: "Server hygiene & patch status · Weft",
     description:
-      "Seven checks read from the files on your own server: updates, automatic updates, a pending restart, SSH passwords, firewall, certificates and Weft itself.",
+      "Eight checks on your own server: updates, automatic updates, a pending restart, SSH passwords, firewall, disk space, certificates and Weft itself.",
   },
   starter: STARTER_PAGE,
   marketplace: MARKETPLACE_PAGE,

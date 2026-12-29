@@ -13,6 +13,7 @@ fn well() -> ServerHygiene {
         reboot_required: false,
         unattended_upgrades: UnattendedStanding::Active,
         ssh_password_auth: Some(false),
+        ssh_guard: None,
         firewall_active: Some(true),
         tls_cert_expires_in_days: None,
         disk: None,
@@ -34,6 +35,7 @@ fn standing_is_attention_when_security_updates_pending() {
         reboot_required: false,
         unattended_upgrades: UnattendedStanding::Active,
         ssh_password_auth: Some(false),
+        ssh_guard: None,
         firewall_active: Some(true),
         tls_cert_expires_in_days: Some(60),
         disk: None,
@@ -56,6 +58,7 @@ fn standing_is_ok_when_checks_are_clean() {
         reboot_required: false,
         unattended_upgrades: UnattendedStanding::Active,
         ssh_password_auth: Some(false),
+        ssh_guard: None,
         firewall_active: Some(true),
         tls_cert_expires_in_days: Some(60),
         disk: None,
@@ -78,6 +81,7 @@ fn with_target_marks_version_drift() {
         reboot_required: false,
         unattended_upgrades: UnattendedStanding::Unknown,
         ssh_password_auth: None,
+        ssh_guard: None,
         firewall_active: None,
         tls_cert_expires_in_days: None,
         disk: None,
@@ -108,6 +112,7 @@ fn standing_is_unknown_when_only_agent_version_and_none_cve() {
         reboot_required: false,
         unattended_upgrades: UnattendedStanding::Unknown,
         ssh_password_auth: None,
+        ssh_guard: None,
         firewall_active: None,
         tls_cert_expires_in_days: None,
         disk: None,
@@ -174,6 +179,19 @@ fn a_disk_near_its_floor_needs_attention_and_the_summary_says_how_full_it_is() {
     assert_eq!(at(43, 91).summary(), "0 security updates, 91% of the disk's inodes used");
 }
 
+#[test]
+fn passwords_on_say_whether_guessing_is_blocked_only_where_it_is_not() {
+    let with = |ssh_guard| {
+        let open = ServerHygiene { ssh_password_auth: Some(true), ssh_guard, ..well() };
+        (open.standing(), open.summary())
+    };
+    let attention = |said: &str| (HygieneStanding::Attention, format!("0 security updates, {said}"));
+    let guard = |on| Some(SshGuard { on, blocked: 0 });
+    assert_eq!(with(guard(false)), attention("SSH passwords on, guessing not blocked"));
+    assert_eq!(with(guard(true)), attention("SSH passwords on"));
+    assert_eq!(with(None), attention("SSH passwords on"));
+}
+
 prop_compose! {
     /// Any report at all, each check read or not. Built field by field with no `..`, so a check added to the report
     /// must be given a value here, and the promise below then holds it too.
@@ -182,6 +200,7 @@ prop_compose! {
         flags in (any::<bool>(), any::<bool>()),
         unattended in 0u8..3,
         ssh in any::<Option<bool>>(),
+        guard in any::<Option<(bool, u64)>>(),
         firewall in any::<Option<bool>>(),
         tls in proptest::option::of(-5i64..90),
         cve in proptest::option::of((any::<bool>(), 0u32..3)),
@@ -199,6 +218,7 @@ prop_compose! {
                 _ => UnattendedStanding::Unknown,
             },
             ssh_password_auth: ssh,
+            ssh_guard: guard.map(|(on, blocked)| SshGuard { on, blocked }),
             firewall_active: firewall,
             tls_cert_expires_in_days: tls,
             disk: disk.map(|(space, files, keeps)| DiskUse {
@@ -240,6 +260,17 @@ proptest! {
             prop_assert_eq!((without.standing(), without.summary()), (report.standing(), report.summary()));
         } else {
             prop_assert_eq!(report.standing(), HygieneStanding::Attention);
+        }
+    }
+
+    /// Guessing matters only where a password is taken: with them off or not known, the guard on, off or silent changes
+    /// nothing, and silent it is never a check left unanswered.
+    #[test]
+    fn the_guard_changes_nothing_but_what_is_said_of_passwords_that_are_on(report in any_report()) {
+        let without = ServerHygiene { ssh_guard: None, ..report.clone() };
+        prop_assert_eq!((without.standing(), without.unknown()), (report.standing(), report.unknown()));
+        if report.ssh_password_auth != Some(true) {
+            prop_assert_eq!(without.summary(), report.summary());
         }
     }
 }

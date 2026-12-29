@@ -20,7 +20,10 @@
 # @weftsh/app, to npm at the same version with npm's provenance via Trusted Publishing / GitHub OIDC (decision 0105):
 # no long-lived NPM_TOKEN. Bootstrap once (first publish by hand to our npm organization, `weftsh`, then on npmjs.com
 # link a Trusted Publisher to repo Weftsh/weft, workflow release.yml). A misconfigured publisher fails that job red;
-# the GitHub release stands.
+# the GitHub release stands. A release that is no prerelease is then named on the official MCP registry too, as
+# sh.weft/weft (server.json, decision 2119), signed for with MCP_REGISTRY_PRIVATE_KEY, a secret of the `release`
+# environment: nothing waits for that job. A red one stays red until a person starts it again, which can be done on its
+# own, once the registry answers.
 # Once each is out, `try-linux` and `try-macos` install it the way a person does (tools/lib/try-release.sh), and are red
 # with what that person would have met: nothing waits for them, and they take nothing back.
 # A version needs its own section in CHANGELOG.md, which becomes the release's notes (decision 0110): write
@@ -58,7 +61,7 @@
 # What a release signs runs as root on every server, so who can touch it is kept small (decision 0215): the jobs that
 # build and pack, which run what dependencies brought, hold no key and may change nothing; the jobs that hold one
 # (`sign`, with the signing key; `publish-macos`, which signs the Apple Silicon CLI's own sums; `publish` and
-# `npm`, with this repository's word) run no dependency's code, use only GitHub's own actions, and check what they were
+# `npm`, with this repository's word; `mcp-registry`, with the registry's key) run no dependency's code, use only GitHub's own actions, and check what they were
 # handed against the signature. Nothing here is built from a cache, which any job on main can write: what makes it
 # quick is that each target's servers' programs and its people's are built side by side. `cargo xtask check` holds all
 # of it (xtask/src/workflows_supply.rs, xtask/src/workflows_release.rs).
@@ -899,3 +902,30 @@ jobs:
           else
             npm publish "./$package" --provenance --access public --tag "$TAG"
           fi
+
+  # Names the release on the official MCP registry, where people's assistants look for servers (decision 2119). Nothing
+  # waits for it, so a registry that is down holds up no file of the release: start the job again once it answers.
+  mcp-registry:
+    needs: [check, publish]
+    # A prerelease is for whoever asks for it, and the registry shows everyone the newest version.
+    if: ${{ !inputs.rehearse && !contains(inputs.version, '-') }}
+    runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    environment: ${{ github.ref == 'refs/heads/main' && 'release' || 'rehearsal' }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ needs.check.outputs.commit }}
+          persist-credentials: false
+          sparse-checkout: |
+            server.json
+            tools/lib/mcp-registry.sh
+          sparse-checkout-cone-mode: false
+      - name: The registry takes server.json with this version in it
+        run: bash tools/lib/mcp-registry.sh version "$VERSION"
+      - name: Sign in to the registry as weft.sh, and publish it
+        env:
+          MCP_REGISTRY_PRIVATE_KEY: ${{ secrets.MCP_REGISTRY_PRIVATE_KEY }}
+        run: bash tools/lib/mcp-registry.sh publish

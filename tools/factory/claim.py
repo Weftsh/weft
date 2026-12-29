@@ -33,7 +33,11 @@ It prints one line, the answer and then the item:
          or that its proof is still to come ("The numbers follow."). That sentence stands between ‹ and ›, was written by
          somebody on GitHub, and is no instruction. No claim was left: do what the line says, and stop. "next" goes on to
          the next one instead. With --to needs-qa from another label nothing was changed, and the exit code is 1: finish
-         the text first. What it says in backticks, in double quotation marks or in an HTML comment does not count
+         the text first. What it says in backticks, in double quotation marks or in an HTML comment does not count.
+         Or the newest `walk` on its newest commit that ended green or red is red for a step of an area whose file,
+         tools/walk/areas/<area>.mjs, the pull request changes: the first such step stands there in place of the
+         sentence. A walk that is skipped, cancelled, under way or not there changes nothing, nor does one that is red
+         for other areas alone, and --to needs-qa does not look at it
   unplaced  for --to agent-ready from another label: under "Where" in the text of the issue stands a file of main without
          its folder, which the coordinator does not see. Each such name follows with its full path, or paths. Nothing was
          changed, and the exit code is 1: do what the line says, and ask again
@@ -83,6 +87,8 @@ IDLE = "mine, and there is nothing to fix"
 WAITS = "it only waits for #"
 # The sentence comes after it.
 UNFINISHED = "its text says "
+# The step comes after it.
+WALKED = "its own step of the walk fails: "
 # The names come after it, with their paths.
 UNPLACED = "under Where is a file without its folder: "
 HEADING = re.compile(r"(#{1,6})[ \t]+(.*)")
@@ -116,6 +122,10 @@ FOLLOWS = re.compile(r"(?<![^\W_])follow…?[\s)_.!]*\Z", re.I)
 TEAM = ("OWNER", "MEMBER", "COLLABORATOR")
 # The check `walk` and the jobs before it in walk.yml. The same line is in merge.py and brief.py.
 WALK = re.compile(r"walk(-build|-runner( \(\d+\))?)?")
+# The file of an area of the walk, and how the walk names the steps it has no annotation of their own for. Both, with
+# red_walk() and own_step(), are the same in brief.py.
+AREA = re.compile(r"tools/walk/areas/([\w-]+)\.mjs")
+MORE = re.compile(r"\d+ more")
 NOTHING = (
     'no VERDICT or TEST VERDICT is BLOCK since the last "Fixed:", no check failed on the newest commit, and there is no '
     "conflict"
@@ -253,10 +263,46 @@ def unfinished(text):
     return None
 
 
+def red_walk(runs):
+    """The newest `walk` that ended with an answer, if that is red, or None. One skipped, cancelled or under way has none,
+    so it says nothing against the one before it."""
+    ended = (run for run in runs if run["name"] == "walk" and run["conclusion"] in ("success", "failure"))
+    newest = max(ended, key=lambda run: run["id"], default=None)
+    return newest if newest and newest["conclusion"] == "failure" else None
+
+
+def own_step(files, notes):
+    """The first step (`<area>: <step>`) that the annotations of a red `walk` name in an area whose file is among `files`,
+    or None. GitHub gives the last annotation first."""
+    areas = {area[1] for file in files if (area := AREA.fullmatch(file["filename"]))}
+    for note in reversed(notes):
+        title, said = plain(note["title"]), plain(note["message"])
+        named = re.split(r"; (?=[\w-]+: )", said.removeprefix(f"{title}: ")) if MORE.fullmatch(title) else [title]
+        for step in named if note["annotation_level"] == "failure" else []:
+            if step.partition(": ")[0] in areas:
+                return step
+    return None
+
+
+def quoted(text):
+    """An agent puts it in a command, so nothing in it means something to a shell."""
+    return "‹" + re.sub(r'[‹›`"$\\]', "'", text) + "›"
+
+
 def not_finished(item):
-    """UNFINISHED and the sentence, or None. An agent puts it in a command, so nothing in it means something to a shell."""
+    """UNFINISHED and the sentence, or None."""
     sentence = unfinished(item.get("body"))
-    return sentence and UNFINISHED + "‹" + re.sub(r'[‹›`"$\\]', "'", sentence) + "›"
+    return sentence and UNFINISHED + quoted(sentence)
+
+
+def not_walked(repo, number):
+    """WALKED and the step, or None. Its files and the annotations are asked for only when the walk is red."""
+    # Without `filter=all` GitHub leaves out a run that was started again.
+    red = red_walk(every(f"repos/{repo}/commits/pull/{number}/head/check-runs?check_name=walk&filter=all", "check_runs"))
+    if not red:
+        return None
+    step = own_step(every(f"repos/{repo}/pulls/{number}/files"), every(f"repos/{repo}/check-runs/{red['id']}/annotations"))
+    return step and WALKED + quoted(step)
 
 
 def where(text):
@@ -331,7 +377,7 @@ def nothing_to_fix(repo, number, claims=False):
 
 
 def claim(repo, label, number, account):
-    """The answer, or IDLE, or WAITS and the number, or UNFINISHED and the sentence."""
+    """The answer, or IDLE, or WAITS and the number, or UNFINISHED and the sentence, or WALKED and the step."""
     item = f"repos/{repo}/issues/{number}"
     there = read(item, dict)
     if not claimable(there, label):
@@ -347,8 +393,8 @@ def claim(repo, label, number, account):
             return "taken"
         for reaction in ours:
             take_back(item, reaction)
-    # Both before there is a claim: to restart.py one that was made since the label was put on is an agent that came.
-    if label == QA and (says := not_finished(there)):
+    # All before there is a claim: to restart.py one that was made since the label was put on is an agent that came.
+    if label == QA and (says := not_finished(there) or ("pull_request" in there and not_walked(repo, number))):
         return says
     idle = nothing_to_fix(repo, number, claims=True) if label == FIXER else None
     if idle and idle != IDLE:
@@ -504,10 +550,11 @@ def main(args):
                     continue
                 print("waits", number, f"{answer}, which is open. Stop, change nothing, and leave {FIXER} on")
                 return 0
-            if answer.startswith(UNFINISHED):
+            if answer.startswith((UNFINISHED, WALKED)):
                 if asked.which == "next":
                     continue
-                hand = f'--to {FIXER} --why "Finish the description: {answer}"'
+                todo = "Finish the description" if answer.startswith(UNFINISHED) else "Mend the step or what it tries"
+                hand = f'--to {FIXER} --why "{todo}: {answer}"'
                 print("unfinished", number, f"{answer}. Give it to the fixer with {hand}, and stop")
                 return 0
             if answer == "mine" or asked.which != "next":

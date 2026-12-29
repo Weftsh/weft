@@ -19,6 +19,7 @@ pub(crate) const SHOW: Operation = Operation {
     path: "/v1/projects/{name}/access",
     cli: &["access", "show"],
     mcp_tool: "get_access",
+    title: "Show who can open a project",
     effect: Effect::READS,
     summary: "Who may open a project's previews, and whether production asks for sign-in too",
     inputs: &[PROJECT],
@@ -31,6 +32,7 @@ pub(crate) const ALLOW: Operation = Operation {
     path: "/v1/projects/{name}/access/allow",
     cli: &["access", "allow"],
     mcp_tool: "allow_access",
+    title: "Let someone open previews",
     effect: Effect::OPENS,
     summary: "Let someone into a project's previews: its team members, a GitHub org, team or user",
     inputs: &[PROJECT, WHO],
@@ -43,6 +45,7 @@ pub(crate) const DENY: Operation = Operation {
     path: "/v1/projects/{name}/access/deny",
     cli: &["access", "deny"],
     mcp_tool: "deny_access",
+    title: "Stop letting someone open previews",
     effect: Effect::OVERWRITES,
     summary: "Stop letting someone into a project's previews; whoever is signed in is checked on their next request",
     inputs: &[PROJECT, WHO],
@@ -55,6 +58,7 @@ pub(crate) const PROTECT_PRODUCTION: Operation = Operation {
     path: "/v1/projects/{name}/access/production",
     cli: &["access", "protect-production"],
     mcp_tool: "protect_production",
+    title: "Turn sign-in on production on or off",
     effect: Effect::OVERWRITES,
     summary: "Ask for sign-in on production too (on), or leave production public (off)",
     inputs: &[PROJECT, Input { name: "protect", summary: "on or off", required: true, flag: false }],
@@ -67,6 +71,7 @@ pub(crate) const PRIVATE: Operation = Operation {
     path: "/v1/projects/{name}/access/private",
     cli: &["access", "private"],
     mcp_tool: "make_private",
+    title: "Make a project private or public",
     effect: Effect::OVERWRITES,
     summary: "Give a project no public address (on): no visitor reaches it, only the projects in a private network \
               with it, at http://<project>.internal; or give it its address back (off)",
@@ -80,6 +85,7 @@ pub(crate) const SHARE: Operation = Operation {
     path: "/v1/projects/{name}/share",
     cli: &["share"],
     mcp_tool: "create_share_link",
+    title: "Create a preview share link",
     effect: Effect::OPENS.every_time(),
     summary: "A link that opens a branch's preview for someone without GitHub, until it runs out",
     inputs: &[
@@ -113,6 +119,7 @@ pub(crate) const SHARE_LINKS_LIST: Operation = Operation {
     path: "/v1/projects/{name}/share-links",
     cli: &["share-links", "list"],
     mcp_tool: "list_share_links",
+    title: "List preview share links",
     effect: Effect::READS,
     summary: "List a project's share links that have not run out: the branch, who made each and until when, and who \
               revoked one (never the links themselves)",
@@ -126,6 +133,7 @@ pub(crate) const SHARE_LINKS_REVOKE: Operation = Operation {
     path: "/v1/projects/{name}/share-links/{id}",
     cli: &["share-links", "revoke"],
     mcp_tool: "revoke_share_link",
+    title: "Revoke a preview share link",
     effect: Effect::OVERWRITES,
     summary: "Stop one share link, in browsers that already opened it too; the project's other links go on working. \
               Routers refuse it from their next refresh",

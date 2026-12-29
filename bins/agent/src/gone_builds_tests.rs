@@ -115,6 +115,7 @@ fn runs(server: &Server, id: &str) {
         image: None,
         toolchain: Vec::new(),
         calls: None,
+        service: None,
     };
     server.runtime.start(&process).unwrap();
 }

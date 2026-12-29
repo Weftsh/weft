@@ -145,6 +145,7 @@ fn takes_a_port_back_once_its_revision_neither_runs_nor_is_routed_here() {
         image: None,
         toolchain: Vec::new(),
         calls: None,
+        service: None,
     };
     runtime.start(&running).unwrap();
     let frozen = BTreeSet::from([weft_contracts::Upstreams::key("prj_1", "rev_2")]);

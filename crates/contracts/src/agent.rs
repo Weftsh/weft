@@ -9,9 +9,9 @@ use std::collections::BTreeMap;
 use std::num::NonZeroU64;
 
 use serde::{Deserialize, Serialize};
-use weft_domain::{OneLine, SaidReason, SaidVersion};
+use weft_domain::{SaidReason, SaidVersion};
 
-use crate::bounded::{First, Name, Text};
+use crate::bounded::{First, Name};
 use crate::operations::Method;
 pub use crate::router_files::{RouterLoad, Upstreams};
 pub use crate::work::{AssignedJob, Work};
@@ -158,6 +158,9 @@ pub struct AgentHello {
     /// holds it to what every app of its environment gets.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub takes_memory: bool,
+    /// The server can run services now (decision 2051): only such a server is given one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub runs_services: bool,
 }
 
 /// The most revisions without a build, or moves, one call names: more than the control plane acts on at once.
@@ -204,39 +207,6 @@ pub struct MissingBuild {
 pub struct RoutesFor {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub server: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Report {
-    pub server: Name,
-    pub succeeded: bool,
-    /// Why it failed, in a line a person can act on.
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "weft_domain::cut_to::<8192, _, _>"
-    )]
-    pub detail: Option<String>,
-    /// What the build's configuration asked for that Weft did not do, one line each.
-    #[serde(default, skip_serializing_if = "First::is_empty")]
-    pub warnings: First<OneLine<500>, MOST_NAMED>,
-    /// The commit it built, once it had the code: a deploy of a branch learns which commit that was.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub commit: Option<Name>,
-    /// The commit's whole message, once it had the code (decision 0199): kept on the revision when it has none yet.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub commit_message: Option<Text<8_192>>,
-    /// What skipped it, when the project's own rules did (decision 0068). `succeeded` is false beside it, and
-    /// `detail` says the same, so a control plane from before skipped deploys fails it rather than put a build
-    /// that was never made live.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub skipped: Option<OneLine<500>>,
-    /// What the build found it runs, when it succeeded (decision 0080).
-    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "crate::bounded::running")]
-    pub running: Option<weft_domain::Running>,
-    /// A run's exit code, when its command ran to its end (decision 0083); absent, `detail` says why it did not.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub exit_code: Option<i32>,
 }
 
 /// The answer to a claim: a job, or nothing to do yet.
@@ -382,6 +352,9 @@ pub struct RoutingTable {
     /// The team's stopped projects. None of them has a route here, so a router from before them never serves one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stopped: Vec<crate::StoppedProject>,
+    /// The services this server runs, and those an app of it may reach (decision 2051); absent while there is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub services: Option<crate::RoutedServices>,
 }
 
 impl RoutingTable {

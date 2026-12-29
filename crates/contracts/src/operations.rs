@@ -77,6 +77,8 @@ pub struct Operation {
     pub cli: &'static [&'static str],
     /// The MCP tool's name: `create_project`.
     pub mcp_tool: &'static str,
+    /// What an MCP client shows a person in place of the tool's name: `Create a project`. Written by hand, in sentence case.
+    pub title: &'static str,
     /// What calling it does: every operation says, and an MCP client is told (`mcp_annotations`).
     pub effect: Effect,
     /// One line for help text, docs and tool descriptions.

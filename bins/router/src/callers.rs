@@ -4,7 +4,10 @@
 //! `callers-held.json` which it listens on, for the agent to wait for before it forwards anything there: a port is only
 //! ever forwarded once its listener is that app's (`specs/tla/CallerPorts.tla`).
 //!
-//! A port the agent no longer lists, or lists for another revision, is let go at once. The router binds on a timer, so
+//! The agent lists the ports apps reach their services on in the same file (decision 2051), one for each app and
+//! service. They are held and said the same way, and what comes in on one is no request (`services`).
+//!
+//! A port the agent no longer lists, or lists for another revision or service, is let go at once. The router binds on a timer, so
 //! a port another process holds (the router before it, while it stops) is bound as soon as it is free.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -19,7 +22,7 @@ use hyper::body::Incoming;
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 use tower::ServiceExt;
-use weft_contracts::{CALLERS_FILE, CALLERS_HELD_FILE, CallerPort, CallerPorts};
+use weft_contracts::{CALLERS_FILE, CALLERS_HELD_FILE, CallerPort, CallerPorts, ServiceCallerPort};
 
 use crate::calls::Caller;
 use crate::kept_body::CalledOn;
@@ -31,8 +34,24 @@ use crate::watched::Watched;
 /// How often the router looks at what the agent asks for: a new app's calls wait at most this for their port.
 const LOOK_EVERY: Duration = Duration::from_millis(250);
 
-/// The ports listened on, each with the revision it is for and the task that takes its connections.
-type Held = BTreeMap<u16, (String, JoinHandle<()>)>;
+/// What a port is listened on for: what comes in on it is taken for this and nothing else.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum For {
+    /// The calls of the app running this revision.
+    Calls(String),
+    /// One app's connections to one service.
+    Service(ServiceCallerPort),
+}
+
+/// The ports listened on, each with what it is for and the task that takes its connections.
+type Held = BTreeMap<u16, (For, JoinHandle<()>)>;
+
+/// Each port the agent lists, with what it is for.
+fn listed(wanted: &CallerPorts) -> Vec<(u16, For)> {
+    let calls = wanted.ports.iter().map(|want| (want.port, For::Calls(want.revision.clone())));
+    let services = wanted.services.iter().map(|want| (want.port, For::Service(want.clone())));
+    calls.chain(services).collect()
+}
 
 /// Keeps a listener on each caller port the agent lists until the router is asked to stop, when it lets every one go.
 pub async fn keep(state: Arc<RouterState>, mut stop: Stop) {
@@ -64,30 +83,44 @@ async fn apply(
     failed: &mut BTreeSet<u16>,
     stop: &Stop,
 ) {
-    held.retain(|port, (revision, task)| {
-        let kept = wanted.ports.iter().any(|want| want.port == *port && want.revision == *revision);
+    let wanted = listed(wanted);
+    held.retain(|port, (used_for, task)| {
+        let kept = wanted.iter().any(|(listed, wants)| listed == port && wants == used_for);
         if !kept {
             task.abort();
         }
         kept
     });
-    for want in &wanted.ports {
-        if held.contains_key(&want.port) {
+    for (port, wants) in wanted {
+        if held.contains_key(&port) {
             continue;
         }
-        match TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, want.port))).await {
+        match TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, port))).await {
             Ok(listener) => {
-                failed.remove(&want.port);
-                let caller = Caller { revision: want.revision.clone(), from: None };
-                let task = tokio::spawn(accept(listener, Arc::clone(state), caller, stop.clone()));
-                held.insert(want.port, (want.revision.clone(), task));
+                failed.remove(&port);
+                let state = Arc::clone(state);
+                let task = match wants.clone() {
+                    For::Calls(revision) => {
+                        tokio::spawn(accept(listener, state, Caller { revision, from: None }, stop.clone()))
+                    }
+                    For::Service(listed) => tokio::spawn(crate::services::accept(listener, state, listed)),
+                };
+                held.insert(port, (wants, task));
             }
             Err(error) => {
-                if failed.insert(want.port) {
-                    let (revision, port) = (&want.revision, want.port);
-                    tracing::error!(revision, port, %error, "cannot listen for an app's calls");
+                if failed.insert(port) {
+                    say_not_held(port, &wants, &error);
                 }
             }
+        }
+    }
+}
+
+fn say_not_held(port: u16, wants: &For, error: &std::io::Error) {
+    match wants {
+        For::Calls(revision) => tracing::error!(revision, port, %error, "cannot listen for an app's calls"),
+        For::Service(ServiceCallerPort { project, service, revision, .. }) => {
+            tracing::error!(project, service, revision, port, %error, "cannot listen for an app's service");
         }
     }
 }
@@ -116,11 +149,16 @@ pub(crate) async fn accept(listener: TcpListener, state: Arc<RouterState>, calle
 }
 
 fn holding(held: &Held) -> CallerPorts {
-    let ports = held
-        .iter()
-        .map(|(port, (revision, _))| CallerPort { port: *port, revision: revision.clone() })
-        .collect();
-    CallerPorts { ports }
+    let mut holding = CallerPorts::default();
+    for (port, (used_for, _)) in held {
+        match used_for {
+            For::Calls(revision) => {
+                holding.ports.push(CallerPort { port: *port, revision: revision.clone() });
+            }
+            For::Service(listed) => holding.services.push(listed.clone()),
+        }
+    }
+    holding
 }
 
 /// Writes what the router listens on whole, so the agent never reads half of it.

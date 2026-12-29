@@ -57,3 +57,26 @@ async fn reports_its_disk(world: &mut Weft, percent: u8) {
     let said = json!({ "server": "srv_1", "hygiene": hygiene });
     agent_call(world, "POST", "/v1/agent/hygiene".to_owned(), Some(said)).await;
 }
+
+#[given(expr = "the server reports SSH guessing blocked for {int} addresses, and SSH passwords on")]
+async fn reports_guessing_blocked(world: &mut Weft, addresses: u64) {
+    reports_its_ssh_guard(world, json!({ "on": true, "blocked": addresses })).await;
+}
+
+#[given("the server reports SSH guessing not blocked, and SSH passwords on")]
+async fn reports_guessing_not_blocked(world: &mut Weft) {
+    reports_its_ssh_guard(world, json!({ "on": false, "blocked": 0 })).await;
+}
+
+async fn reports_its_ssh_guard(world: &mut Weft, guard: serde_json::Value) {
+    let hygiene = json!({
+        "security_updates_pending": 0,
+        "reboot_required": false,
+        "unattended_upgrades": "active",
+        "ssh_password_auth": true,
+        "firewall_active": true,
+        "ssh_guard": guard
+    });
+    let said = json!({ "server": "srv_1", "hygiene": hygiene });
+    agent_call(world, "POST", "/v1/agent/hygiene".to_owned(), Some(said)).await;
+}

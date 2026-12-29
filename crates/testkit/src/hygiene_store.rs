@@ -1,7 +1,7 @@
 //! The `HygieneStore` contract: `weft_testkit::hygiene_store_contract!((store, guard))`.
 
 use weft_domain::{
-    CveSummary, DiskFloor, FreeDisk, ServerHygiene, ServerId, TeamId, Timestamp, UnattendedStanding,
+    CveSummary, DiskFloor, FreeDisk, ServerHygiene, ServerId, SshGuard, TeamId, Timestamp, UnattendedStanding,
 };
 use weft_ports::HygieneStore;
 
@@ -21,6 +21,7 @@ fn said(server: &str, at: Timestamp, security: Option<u32>) -> ServerHygiene {
         reboot_required: false,
         unattended_upgrades: UnattendedStanding::Active,
         ssh_password_auth: Some(false),
+        ssh_guard: Some(SshGuard { on: true, blocked: 3 }),
         firewall_active: Some(true),
         tls_cert_expires_in_days: Some(60),
         disk: DiskFloor::DEFAULT.used(&HALF_FULL),

@@ -222,6 +222,7 @@ impl Apps {
             image,
             toolchain,
             calls: self.calls_for(process),
+            service: None,
         })
     }
 

@@ -84,6 +84,13 @@ security product (EDR, intrusion detection, or 0-day protection)?
     that counts no inodes) stands as it did before, and never reads `unknown` for it.
   - A percent above 100 is cut to 100 as it is read, on the wire and out of the store, as a server's words are cut.
   - The report goes out every 30 minutes, so a disk filled faster than that meets the floor first.
+- **Whether SSH guessing is blocked** (changed 29 December 2026). The report has `ssh_guard`: whether the guard is on and
+  how many addresses it blocks, never which. It is read from the file the runtime service leaves for it,
+  `/run/weft-runtime/ssh-guard.json`, and left out where that is missing, unreadable or older than five minutes.
+  - It says one thing more of passwords that are on: `SSH passwords on, guessing not blocked`. Passwords on need
+    attention with the guard on too, since guesses from many addresses still get through.
+  - With passwords off, or not known, it changes neither the standing nor the summary. Not reported, it is no check left
+    unanswered.
 
 ## Why
 

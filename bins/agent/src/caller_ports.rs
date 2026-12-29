@@ -83,7 +83,7 @@ impl Callers {
             self.forget(revision, port)?;
             port = give()?;
         }
-        Ok(ProcessCalls { port, hosts })
+        Ok(ProcessCalls { port, hosts, services: Vec::new() })
     }
 
     /// Whether the router comes to say it listens on `port` for `revision` within the wait.
@@ -167,7 +167,7 @@ impl Callers {
     fn list(&self, given: &BTreeMap<String, u16>) -> Result<(), String> {
         let ports =
             given.iter().map(|(revision, port)| CallerPort { port: *port, revision: revision.clone() });
-        let listed = CallerPorts { ports: ports.collect() };
+        let listed = CallerPorts { ports: ports.collect(), services: Vec::new() };
         let temp = self.data_dir.join(format!(".{CALLERS_FILE}.tmp"));
         let written = serde_json::to_vec(&listed)
             .map_err(std::io::Error::other)

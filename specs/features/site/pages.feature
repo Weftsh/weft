@@ -197,10 +197,11 @@ Feature: weft.sh: what every page of the marketing site promises
     And no copy in the repository that weft.sh or its readers see calls Weft open source
     And the home page's description and badge, and llms.txt, call Weft open code
 
-  Scenario: Server hygiene names the seven checks and the security boundary
+  Scenario: Server hygiene names the eight checks and the security boundary
     When a visitor opens "/server-hygiene"
-    Then the page says "Seven checks, and the file behind each"
+    Then the page says "Eight checks, and the file behind each"
     And it lists each check with what it reads and what Weft says of it
+    And the page says "disk 84% full"
     And the page says "You keep root"
     And the page says "What Weft does not claim"
     And the page says "0-day protection"

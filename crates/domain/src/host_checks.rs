@@ -3,7 +3,7 @@
 pub use crate::disk_floor::{DiskUse, Percent};
 pub use crate::hygiene::{
     CveSummary, FRESH_MS as HYGIENE_FRESH_MS, HygieneBody, HygieneCheck, HygieneStanding, ServerHygiene,
-    TLS_ATTENTION_DAYS, UnattendedStanding,
+    SshGuard, TLS_ATTENTION_DAYS, UnattendedStanding,
 };
 pub use crate::hygiene_apt::{apt_reads, apt_upgrades_itself};
 pub use crate::hygiene_parse::{

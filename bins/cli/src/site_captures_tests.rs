@@ -18,6 +18,7 @@ fn waiting() -> Value {
     json!({
         "security_updates_pending": 2, "updates_pending": 5, "reboot_required": true,
         "unattended_upgrades": "active", "ssh_password_auth": false, "firewall_active": true, "version_drift": false,
+        "disk": { "space_used_percent": 24, "files_used_percent": 1, "keeps_free_percent": 10 },
     })
 }
 
@@ -26,6 +27,7 @@ fn patched() -> Value {
     json!({
         "security_updates_pending": 0, "updates_pending": 0, "reboot_required": false,
         "unattended_upgrades": "active", "ssh_password_auth": false, "firewall_active": true, "version_drift": false,
+        "disk": { "space_used_percent": 32, "files_used_percent": 1, "keeps_free_percent": 10 },
     })
 }
 

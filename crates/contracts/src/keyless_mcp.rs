@@ -42,6 +42,8 @@ pub struct KeylessInput {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct KeylessTool {
     pub name: &'static str,
+    /// What a person reads in place of the name, as an operation's is (`Operation::title`).
+    pub title: &'static str,
     pub summary: &'static str,
     /// Control-plane path, e.g. `/api/tools/vercel-savings`.
     pub path: &'static str,
@@ -52,7 +54,7 @@ pub struct KeylessTool {
 impl KeylessTool {
     #[must_use]
     pub fn annotations(self) -> Annotations {
-        mcp_annotations::keyless_read_only()
+        mcp_annotations::keyless_read_only(self.title)
     }
 
     /// As an MCP `tools/list` entry.
@@ -71,6 +73,7 @@ impl KeylessTool {
         let required: Vec<&str> = self.inputs.iter().filter(|i| i.required).map(|i| i.name).collect();
         json!({
             "name": self.name,
+            "title": self.title,
             "description": self.summary,
             "inputSchema": {
                 "type": "object",
@@ -87,6 +90,7 @@ impl KeylessTool {
 pub const KEYLESS_TOOLS: &[KeylessTool] = &[
     KeylessTool {
         name: "vercel_savings",
+        title: "Estimate savings over Vercel",
         summary: "Estimate monthly Vercel Pro spend vs Weft + a DigitalOcean droplet (keyless)",
         path: "/api/tools/vercel-savings",
         method: Method::Post,
@@ -137,6 +141,7 @@ pub const KEYLESS_TOOLS: &[KeylessTool] = &[
     },
     KeylessTool {
         name: "vercel_json_check",
+        title: "Check a vercel.json file",
         summary: "Check a vercel.json (or platform.json) for Weft compatibility (keyless)",
         path: "/api/tools/vercel-json-check",
         method: Method::Post,
@@ -149,6 +154,7 @@ pub const KEYLESS_TOOLS: &[KeylessTool] = &[
     },
     KeylessTool {
         name: "vps_size",
+        title: "Recommend a server size",
         summary: "Recommend a DigitalOcean droplet size and Weft monthly cost from traffic and stack (keyless)",
         path: "/api/tools/vps-size",
         method: Method::Post,
@@ -187,6 +193,7 @@ pub const KEYLESS_TOOLS: &[KeylessTool] = &[
     },
     KeylessTool {
         name: "nextjs_dockerfile",
+        title: "Write a Next.js Dockerfile",
         summary: "Generate a production Next.js standalone Dockerfile for Weft / Buildah (keyless)",
         path: "/api/tools/nextjs-dockerfile",
         method: Method::Post,
@@ -213,6 +220,7 @@ pub const KEYLESS_TOOLS: &[KeylessTool] = &[
     },
     KeylessTool {
         name: "domain_check",
+        title: "Check a domain's DNS",
         summary: "Check custom-domain readiness for Weft (CNAME/ALIAS, CAA, HTTPS) (keyless)",
         path: "/api/tools/domain-check",
         method: Method::Post,

@@ -78,7 +78,7 @@ Submit at [https://grok.com/marketplace/submit-a-plugin](https://grok.com/market
 - [ ] OAuth metadata reachable (protected resource + authorization server)
 - [ ] Keyless tools work without credentials on `/v1/mcp/keyless`
 - [ ] Authenticated `/v1/mcp` refuses without bearer / complete OAuth (`initialize` included)
-- [ ] Tool annotations present on every tool (`readOnlyHint`, etc.)
+- [ ] A title and the four hints (`readOnlyHint`, etc.) present on every tool
 - [ ] License stated as FSL-1.1-ALv2 / source-available / open code (never an OSI-approved license)
 - [ ] Privacy / data-processing questionnaire completed (below)
 - [ ] Persona business verification documents prepared (legal name, domain `weft.sh`, contact)
@@ -107,8 +107,9 @@ Submit at [https://grok.com/marketplace/submit-a-plugin](https://grok.com/market
 
 ### Read / write classification (Muse)
 
-Every tool with its four hints, to paste whole: [`crates/contracts/mcp-tools.md`](../crates/contracts/mcp-tools.md). It is made from what
-each operation says it does (`Operation::effect`), the same as the live annotations on `tools/list`, and a test holds it to them.
+Every tool with its title and its four hints, to paste whole: [`crates/contracts/mcp-tools.md`](../crates/contracts/mcp-tools.md). It is made
+from what each operation says of itself (`Operation::title`, `Operation::effect`), the same as the live `title` and annotations on
+`tools/list`, and a test holds it to them.
 
 | What a tool does | Hints | Examples |
 | --- | --- | --- |
@@ -130,17 +131,13 @@ each operation says it does (`Operation::effect`), the same as the live annotati
 
 ## Official MCP registry
 
-Publish a server card pointing at:
+Weft is there as `sh.weft/weft`, a name that belongs to whoever holds the key in `weft.sh`'s TXT record (`v=MCPv1`). Its
+entry is `server.json` at the root of this repository: change the text, the address or the icon there. Every release
+publishes it with the release's own version (the job `mcp-registry` in `.github/workflows/release.yml`,
+[decision 2119](decisions/2119-a-release-names-itself-on-the-mcp-registry.md)); a rehearsal and a prerelease do not. A
+version that is out is never changed, so a change to the file shows with the next release.
 
-```json
-{
-  "name": "io.github.Weftsh/weft",
-  "description": "Weft Deploy MCP — keyless calculators and OAuth-managed deploys on your servers (FSL-1.1-ALv2).",
-  "remotes": [{ "type": "streamable-http", "url": "https://mcp.weft.sh/v1/mcp" }]
-}
-```
-
-Include homepage `https://weft.sh`, license `FSL-1.1-ALv2`, and OAuth instructions from decision 0161.
+What it holds now: `curl 'https://registry.modelcontextprotocol.io/v0.1/servers?search=sh.weft/weft'`.
 
 ## Smithery
 

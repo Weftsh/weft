@@ -15,6 +15,7 @@ pub(crate) const LIST: Operation = Operation {
     path: "/v1/hooks",
     cli: &["webhooks"],
     mcp_tool: "list_webhooks",
+    title: "List webhooks",
     summary: "List the team's outbound webhooks: each HTTPS address and the events it receives. The signing secret is not in this list",
     inputs: &[],
 };
@@ -27,6 +28,7 @@ pub(crate) const CREATE: Operation = Operation {
     path: "/v1/hooks",
     cli: &["webhooks", "create"],
     mcp_tool: "create_webhook",
+    title: "Create a webhook",
     summary: "Name an HTTPS address that receives Standard Webhooks when a deploy starts or ends, or a server goes offline or needs attention. The signing secret is shown once, in this answer",
     inputs: &[
         Input {
@@ -52,6 +54,7 @@ pub(crate) const SHOW: Operation = Operation {
     path: "/v1/hooks/{id}",
     cli: &["webhooks", "show"],
     mcp_tool: "get_webhook",
+    title: "Show a webhook",
     summary: "Show one outbound webhook. The signing secret is not in this answer",
     inputs: &[ID],
 };
@@ -64,6 +67,7 @@ pub(crate) const UPDATE: Operation = Operation {
     path: "/v1/hooks/{id}",
     cli: &["webhooks", "update"],
     mcp_tool: "update_webhook",
+    title: "Change a webhook",
     summary: "Change an outbound webhook's address, the events it receives, or whether it is on. A field left out stays as it is",
     inputs: &[
         ID,
@@ -96,6 +100,7 @@ pub(crate) const DELETE: Operation = Operation {
     path: "/v1/hooks/{id}",
     cli: &["webhooks", "delete"],
     mcp_tool: "delete_webhook",
+    title: "Delete a webhook",
     summary: "Remove an outbound webhook. Deliveries already queued are not sent",
     inputs: &[ID],
 };
@@ -108,6 +113,7 @@ pub(crate) const ROTATE: Operation = Operation {
     path: "/v1/hooks/{id}/rotate",
     cli: &["webhooks", "rotate"],
     mcp_tool: "rotate_webhook_secret",
+    title: "Rotate a webhook's signing secret",
     summary: "Replace an outbound webhook's signing secret. The new secret is shown once, and the previous one stops working",
     inputs: &[ID],
 };
@@ -120,6 +126,7 @@ pub(crate) const TEST: Operation = Operation {
     path: "/v1/hooks/{id}/test",
     cli: &["webhooks", "test"],
     mcp_tool: "test_webhook",
+    title: "Send a test webhook",
     summary: "Queue a test delivery to an outbound webhook. It is of the first event the webhook asked for when none is named",
     inputs: &[
         ID,
@@ -140,6 +147,7 @@ pub(crate) const DELIVERIES: Operation = Operation {
     path: "/v1/hooks/{id}/deliveries",
     cli: &["webhooks", "deliveries"],
     mcp_tool: "list_webhook_deliveries",
+    title: "List a webhook's deliveries",
     summary: "List an outbound webhook's recent deliveries, newest first: the event, whether it was sent, and the last error",
     inputs: &[ID],
 };

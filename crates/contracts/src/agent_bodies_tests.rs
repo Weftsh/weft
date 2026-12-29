@@ -61,6 +61,7 @@ fn hello() -> AgentHello {
         builds_ahead: true,
         takes_folders: true,
         takes_memory: true,
+        runs_services: true,
         spreads: true,
         plain_processes: true,
         router_key: Some("ed25519:0f".into()),
@@ -97,6 +98,7 @@ fn hygiene() -> HygieneReport {
         reboot_required: true,
         unattended_upgrades: "active".into(),
         ssh_password_auth: Some(false),
+        ssh_guard: Some(SshGuardView { on: true, blocked: 3 }),
         firewall_active: Some(true),
         tls_cert_expires_in_days: Some(60),
         disk: Some(DiskUseView {
@@ -237,6 +239,31 @@ fn bodies() -> Vec<Body> {
     ]
 }
 
+/// What an agent will say by a route that is not there yet, held as what it says by one that is.
+fn to_come() -> Vec<Body> {
+    let why = || agent_services::ServiceWhy::from("no");
+    let states = vec![
+        ServiceState::Starting { step: StartStep::FetchingImage, why: Some(why()) },
+        ServiceState::Running { port: 20_001 },
+        ServiceState::Stopped { why: why() },
+        ServiceState::Failed { why: why() },
+        ServiceState::Removed,
+    ];
+    let ends = vec![
+        ServiceWorkEnd::BackedUp { bytes: 1, sha256: "0f".repeat(32).into() },
+        ServiceWorkEnd::Failed { why: why() },
+        ServiceWorkEnd::Restored,
+    ];
+    let ended = ends.into_iter().map(|end| Some(EndedServiceWork { id: "wrk_1".into(), end }));
+    let services: Vec<_> = states
+        .into_iter()
+        .zip(ended.chain([None, None]))
+        .map(|(state, ended)| ReportedService { id: "svc_1".into(), state, ended })
+        .collect();
+    let report = ServicesReport { server: "srv_a".into(), services: services.into() };
+    vec![body((Method::Post, "/v1/agent/services"), &report)]
+}
+
 /// The pointers of the values in `of` that `wanted` picks.
 fn places(of: &Value, wanted: fn(&Value) -> bool) -> Vec<String> {
     let mut found = Vec::new();
@@ -276,7 +303,7 @@ fn every_route_an_agent_sends_a_body_to_is_tried_here() {
 #[test]
 fn no_text_an_agent_sends_is_kept_whole_however_long_it_is() {
     let long = json!(format!("\0{}", "a ".repeat(LONGEST_KEPT)));
-    for Body { route, said, read } in bodies() {
+    for Body { route, said, read } in bodies().into_iter().chain(to_come()) {
         assert_eq!(read(said.clone()).as_ref(), Some(&said), "{route:?} is read as it was said");
         for at in places(&said, Value::is_string) {
             let mut said = said.clone();
@@ -288,7 +315,7 @@ fn no_text_an_agent_sends_is_kept_whole_however_long_it_is() {
 
 #[test]
 fn no_list_an_agent_sends_is_kept_whole_however_long_it_is() {
-    for Body { route, said, read } in bodies() {
+    for Body { route, said, read } in bodies().into_iter().chain(to_come()) {
         for at in places(&said, Value::is_array) {
             let mut said = said.clone();
             let items = said.pointer_mut(&at).and_then(Value::as_array_mut).unwrap();

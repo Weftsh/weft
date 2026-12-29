@@ -20,6 +20,7 @@ pub(crate) const UPLOAD: Operation = Operation {
     path: "/v1/projects/{name}/blobs",
     cli: &["blobs", "put"],
     mcp_tool: "upload_blob",
+    title: "Get a link to upload a file",
     effect: Effect::OVERWRITES.outside(),
     summary: "A URL to PUT a file to, in the team's own bucket, for 15 minutes: the file goes straight there, never \
               through Weft, and replaces any file at that path",
@@ -33,6 +34,7 @@ pub(crate) const URL: Operation = Operation {
     path: "/v1/projects/{name}/blobs/url",
     cli: &["blobs", "url"],
     mcp_tool: "blob_url",
+    title: "Get a link to a file",
     effect: Effect::LINKS.outside(),
     summary: "A URL anyone holding it can GET a file from, straight from the team's own bucket, until it expires",
     inputs: &[
@@ -54,6 +56,7 @@ pub(crate) const LIST: Operation = Operation {
     path: "/v1/projects/{name}/blobs",
     cli: &["blobs", "list"],
     mcp_tool: "list_blobs",
+    title: "List a project's files",
     effect: Effect::READS.outside().strangers(),
     summary: "A project's files, by path, with their sizes and when each was written: the first thousand",
     inputs: &[
@@ -74,6 +77,7 @@ pub(crate) const DELETE: Operation = Operation {
     path: "/v1/projects/{name}/blobs",
     cli: &["blobs", "rm"],
     mcp_tool: "delete_blob",
+    title: "Delete a file",
     effect: Effect::OVERWRITES.outside(),
     summary: "Remove a file from the project's blobs; removing one that is not there is done too",
     inputs: &[PROJECT, PATH],
