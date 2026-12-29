@@ -1,0 +1,93 @@
+id: stored-word-read-as-answered
+valid:
+  - |
+    pub(super) async fn answered_words(world: &Weft, since: Timestamp) -> Vec<ServerApps> {
+        let mut words = state.app_states.read(&TeamId::first(), since).await.unwrap();
+        words.retain(|word| noted.answered(word.server.as_str()));
+        words
+    }
+  - |
+    async fn word_of(world: &Weft, id: &str) -> Option<ServerApps> {
+        let words = answered_words(world, Timestamp::from_millis(0)).await;
+        words.into_iter().find(|word| word.server.as_str() == id)
+    }
+  # A server played in a test says something.
+  - |
+    async fn says(state: &AppState<InMemory>, said: ServerApps) {
+        state.app_states.record(&TeamId::first(), said).await.unwrap();
+    }
+  - |
+    async fn says(state: &AppState<InMemory>, said: ServerApps) {
+        assert!(state.app_states.record(&TeamId::first(), said).await.is_ok());
+    }
+  # The module of steps of that name.
+  - |
+    fn over(world: &Weft, branch: &str) {
+        assert_eq!(super::app_states::deployment(world, branch)["app"]["over_memory"], said);
+    }
+  # Another store.
+  - |
+    async fn placed(state: &AppState<InMemory>) {
+        let placements = state.servers.placements().await.unwrap();
+    }
+invalid:
+  # As it was (#2007).
+  - |
+    async fn word_of(world: &Weft, id: &str) -> Option<ServerApps> {
+        let words = state.app_states.read(&TeamId::first(), Timestamp::from_millis(0)).await.unwrap();
+        words.into_iter().find(|word| word.server.as_str() == id)
+    }
+  - |
+    async fn say_again(state: &AppState<InMemory>) {
+        for _ in 0..25 {
+            let words = state.app_states.read(&TeamId::first(), now).await.unwrap();
+        }
+    }
+  - |
+    async fn over_lines(world: &Weft) {
+        let words = world.control_plane.as_ref().unwrap()
+            .app_states
+            .read(&TeamId::first(), now)
+            .await
+            .unwrap();
+    }
+  # Bound to a name first.
+  - |
+    async fn bound(state: &AppState<InMemory>) {
+        let store = &state.app_states;
+        let words = store.read(&TeamId::first(), now).await.unwrap();
+    }
+  - |
+    async fn cloned(state: &AppState<InMemory>) {
+        let store = Arc::clone(&state.app_states);
+        store.read(&TeamId::first(), now).await.unwrap();
+    }
+  - |
+    async fn taken_out(state: AppState<InMemory>) {
+        let AppState { app_states, .. } = state;
+        app_states.read(&TeamId::first(), now).await.unwrap();
+    }
+  - |
+    async fn taken_out_by_another_name(state: AppState<InMemory>) {
+        let AppState { app_states: store, .. } = state;
+        store.read(&TeamId::first(), now).await.unwrap();
+    }
+  # Handed to another function, and by the trait's own name.
+  - |
+    async fn handed_on(state: &AppState<InMemory>) {
+        let word = newest(&*state.app_states, "srv_2").await;
+    }
+  - |
+    async fn by_the_trait(state: &AppState<InMemory>) {
+        AppStateStore::read(&*state.app_states, &TeamId::first(), now).await.unwrap();
+    }
+  # In a macro.
+  - |
+    async fn in_a_macro(state: &AppState<InMemory>) {
+        assert!(state.app_states.read(&TeamId::first(), now).await.unwrap().is_empty());
+    }
+  # In a function inside, or beside, the one that may.
+  - |
+    async fn answered_words_of(state: &AppState<InMemory>) {
+        state.app_states.read(&TeamId::first(), now).await.unwrap();
+    }

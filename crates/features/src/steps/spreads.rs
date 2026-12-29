@@ -7,17 +7,17 @@ use std::collections::BTreeSet;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::time::{Duration, Instant};
 
 use cucumber::{given, then, when};
 use weft_contracts::{HostRoute, RouteEnvironment, RoutingTable};
 use weft_domain::{
     Awake, EnvTarget, MemoryFigure, ProjectId, ServerApps, ServerId, Spread, SpreadPhase, TeamId, Timestamp,
 };
-use weft_ports::{AppStateStore, Clock as _, ProjectStore, ServerStore, Settings, SpreadStore};
+use weft_ports::{Clock as _, ProjectStore, ServerStore, Settings, SpreadStore};
 
 use super::builds::{answer_from, ask};
 use super::comes_to::{Look, all_come, missing};
+use super::held::answered_words;
 use super::moves::{ANSWER, SHOP, deploy_shop};
 use super::places::channel_at;
 use super::pool::{WITHIN, join_at, pool, runs_a_process_of, server};
@@ -125,45 +125,45 @@ async fn tables_name_each_other(
     all_come(WITHIN, look).await
 }
 
-/// `id`'s router asks its test authority for the certificates its table needs, and its agent has said that it has `host`'s
-/// once this returns.
+/// `id`'s router asks its test authority for the certificates its table needs, until its agent was answered that it has `host`'s.
 #[given(regex = r"^(srv_\d+) gets a certificate for (\S+)$")]
 #[when(regex = r"^(srv_\d+) gets a certificate for (\S+)$")]
 async fn gets_a_certificate(world: &mut Weft, id: String, host: String) {
     let router = Arc::clone(&server(world, &id).router);
-    eventually(&format!("{id} never said that it has a certificate for {host}"), async || {
-        router.issue_certificates().await;
-        let word = word_of(world, &id).await;
-        word.is_some_and(|word| word.tls.iter().any(|said| said.host() == host && said.until().is_some()))
-    })
-    .await;
+    let has = |word: &ServerApps| word.tls.iter().any(|s| s.host() == host && s.until().is_some());
+    let what = format!("has a certificate for {host}");
+    let said = says(world, (&id, &what), async || router.issue_certificates().await, has).await;
+    said.unwrap_or_else(|why| panic!("{why}"));
 }
 
 #[when(regex = r"^shop's production spreads to (srv_\d+), which runs it and has no certificate for it yet$")]
 async fn spreads_uncertified(world: &mut Weft, to: String) {
     spread_to(world, &to).await;
     let project = shop(world).await;
-    eventually(&format!("{to} never said that it runs shop"), async || {
-        let word = word_of(world, &to).await;
-        word.is_some_and(|w| w.apps.iter().any(|app| app.project == project && app.awake == Awake::Running))
-    })
-    .await;
+    says_it_runs(world, &to, &project).await.unwrap_or_else(|why| panic!("{why}"));
     assert!(runs_a_process_of(world, &to, project.as_str()), "{to} runs no process of shop's");
 }
 
-/// What `id`'s agent last said of its apps and its certificates.
-async fn word_of(world: &Weft, id: &str) -> Option<ServerApps> {
-    let state = world.control_plane.as_ref().expect("the control plane is not running");
-    let words = state.app_states.read(&TeamId::first(), Timestamp::from_millis(0)).await.unwrap();
-    words.into_iter().find(|word| word.server.as_str() == id)
+async fn says_it_runs(world: &Weft, id: &str, project: &ProjectId) -> Result<(), String> {
+    let runs = |w: &ServerApps| w.apps.iter().any(|a| a.project == *project && a.awake == Awake::Running);
+    says(world, (id, "runs shop"), async || (), runs).await
 }
 
-async fn eventually(never: &str, mut seen: impl AsyncFnMut() -> bool) {
-    let deadline = Instant::now() + WITHIN;
-    while !seen().await {
-        assert!(Instant::now() < deadline, "{never}");
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+/// Waits until the control plane has answered a word of `id`'s that `holds`, saying that it `what`, and `asks` before each look.
+async fn says(
+    world: &Weft,
+    (id, what): (&str, &str),
+    mut asks: impl AsyncFnMut(),
+    holds: impl Fn(&ServerApps) -> bool,
+) -> Result<(), String> {
+    let look = async || {
+        asks().await;
+        let words = answered_words(world, Timestamp::from_millis(0)).await;
+        let said = words.iter().any(|word| word.server.as_str() == id && holds(word));
+        let never = format!("the control plane never answered a word of {id}'s that it {what}");
+        missing(if said { Vec::new() } else { vec![(id.to_owned(), never)] })
+    };
+    all_come(WITHIN, look).await
 }
 
 /// Where Weft's names lead, by the servers' addresses.

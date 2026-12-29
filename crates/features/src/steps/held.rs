@@ -1,6 +1,7 @@
 //! A server waiting for work in a held claim (decision 0043): the real agent's own loop, on a thread of its
 //! own, against the scenario's control plane, which notes how each claim was answered.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -11,9 +12,10 @@ use axum::extract::{Request, State};
 use axum::middleware::{Next, from_fn, from_fn_with_state};
 use axum::response::Response;
 use cucumber::{given, then};
-use weft_contracts::Claimed;
+use weft_contracts::{AppsReport, Claimed};
 use weft_control_plane::changes::Changes;
-use weft_domain::TeamId;
+use weft_domain::{ServerApps, TeamId, Timestamp};
+use weft_ports::AppStateStore as _;
 
 use super::builds::{connect, through_the_router};
 use super::https::ANSWERED_WITHIN;
@@ -137,6 +139,86 @@ async fn note(State(claims): State<Claims>, request: Request, next: Next) -> Res
     Response::from_parts(parts, Body::from(bytes))
 }
 
+/// What servers say of their apps, as the control plane takes it: by server, the calls it is still acting on, and whether
+/// the last to end had no answer.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Words(Arc<Mutex<BTreeMap<String, Calls>>>);
+
+#[derive(Debug, Default)]
+struct Calls {
+    under_way: usize,
+    unanswered: bool,
+}
+
+/// One such call, until dropped: it was answered, or whoever made it has gone.
+#[derive(Debug)]
+pub(super) struct Call {
+    of: Words,
+    server: String,
+    answered: bool,
+}
+
+impl Words {
+    fn calls(&self) -> MutexGuard<'_, BTreeMap<String, Calls>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// `server` says something, from now until what this returns is dropped.
+    pub(super) fn begins(&self, server: &str) -> Call {
+        self.calls().entry(server.to_owned()).or_default().under_way += 1;
+        Call { of: self.clone(), server: server.to_owned(), answered: false }
+    }
+
+    /// Whether the control plane has answered all that `server` said. One that said nothing here has no answer to come.
+    fn answered(&self, server: &str) -> bool {
+        self.calls().get(server).is_none_or(|calls| calls.under_way == 0 && !calls.unanswered)
+    }
+}
+
+impl Call {
+    pub(super) fn answer(mut self) {
+        self.answered = true;
+    }
+}
+
+impl Drop for Call {
+    fn drop(&mut self) {
+        let mut calls = self.of.calls();
+        let its = calls.entry(self.server.clone()).or_default();
+        its.under_way -= 1;
+        its.unanswered = !self.answered;
+    }
+}
+
+/// The layer that notes them, in front of a control plane. A report that does not read is refused, and nothing is stored.
+pub(super) async fn note_words(State(words): State<Words>, request: Request, next: Next) -> Response {
+    if request.uri().path() != weft_contracts::APPS_ROUTE.1 {
+        return next.run(request).await;
+    }
+    let (parts, body) = request.into_parts();
+    let bytes = to_bytes(body, usize::MAX).await.unwrap_or_default();
+    let said = serde_json::from_slice::<AppsReport>(&bytes).ok();
+    let call = said.map(|report| words.begins(&report.server));
+    let response = next.run(Request::from_parts(parts, Body::from(bytes))).await;
+    // One that failed is said again: until then the control plane is not done with it.
+    if let Some(call) = call.filter(|_| response.status().is_success()) {
+        call.answer();
+    }
+    response
+}
+
+/// What each server last said of its apps and its certificates, since `since`, but for a server the control plane has not
+/// answered yet: it stores a word first and acts on it after, by the clock as it is then, so a step that went on once the
+/// word was stored would move the clock under it (#2007). A step waits by looking again.
+pub(super) async fn answered_words(world: &Weft, since: Timestamp) -> Vec<ServerApps> {
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    let mut words = state.app_states.read(&TeamId::first(), since).await.unwrap();
+    // Only after the read: whatever it found was noted before it was stored.
+    let noted = world.serving.as_ref().expect("the control plane is not running").words();
+    words.retain(|word| noted.answered(word.server.as_str()));
+    words
+}
+
 /// Whether the deploy was given to the claim that waited for it: `before` are the answers up to when the deploy had
 /// been asked for, and `since` those after. None while no answer says so yet. A claim that was open then, or came
 /// later, finds the deploy as it is woken or as it looks first; only one that nothing woke, and that waited out its
@@ -165,7 +247,11 @@ async fn a_server_waiting_for_work(world: &mut Weft) {
     let claims = Claims::default();
     let noting = weft_control_plane::router(state)
         .layer(from_fn(crate::answers::held))
-        .layer(from_fn_with_state(claims.clone(), note));
+        .layer(from_fn_with_state(claims.clone(), note))
+        .layer(from_fn_with_state(
+            world.serving.as_ref().expect("it is serving").words().clone(),
+            note_words,
+        ));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let noted_at = format!("http://{}", listener.local_addr().unwrap());
     let serving = tokio::spawn(async move { axum::serve(listener, noting).await });

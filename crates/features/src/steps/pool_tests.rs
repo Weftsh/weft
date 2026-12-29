@@ -11,6 +11,7 @@ use weft_domain::{AgentReport, ServerApps, ServerId, TeamId};
 use weft_ports::{AppStateStore as _, Clock as _, ServerStore as _};
 
 use super::{WITHIN, call_in, say_again};
+use crate::steps::held::Call;
 use crate::world::Weft;
 
 const SERVERS: [&str; 3] = ["srv_1", "srv_2", "srv_3"];
@@ -101,7 +102,7 @@ async fn servers_that_each_say_what_they_serve_within_a_minute_are_waited_for_ho
         }
     });
     let since = Instant::now();
-    let said = say_again(&state, (&[], &SERVERS), Duration::from_secs(660), passes).await;
+    let said = say_again(&world, (&[], &SERVERS), Duration::from_secs(660), passes).await;
     assert_eq!(said, Ok(()));
     assert_eq!(since.elapsed().as_secs(), 120);
     assert!(passed.load(Ordering::SeqCst) > 1, "no more time passed for those that were quiet");
@@ -128,10 +129,38 @@ async fn a_server_that_never_says_what_it_serves_fails_the_step_a_minute_after_t
     });
     let since = Instant::now();
     let both = &SERVERS[..2];
-    let said = say_again(&state, (both, both), Duration::from_secs(660), passes).await;
-    assert_eq!(said, Err("{\"srv_2\"} did not say again what it serves".to_owned()));
+    let said = say_again(&world, (both, both), Duration::from_secs(660), passes).await;
+    assert_eq!(said, Err("{\"srv_2\"} did not say again what it serves, or had no answer".to_owned()));
     // The calls of the later rounds take a few of its milliseconds each.
     let after = since.elapsed().checked_sub(Duration::from_secs(80)).unwrap();
     assert!((60..70).contains(&after.as_secs()), "it waited {after:?}");
     servers.abort();
+}
+
+/// `srv_1` says what it serves every few milliseconds, and the control plane answers from second `answered` on.
+async fn says_again_answered_at(answered: u64) -> (Result<(), String>, u64) {
+    let (world, state) = control_plane().await;
+    let (_, passes) = passing(&world);
+    let call = world.serving.as_ref().unwrap().words().begins("srv_1");
+    let server = tokio::spawn(async move {
+        let (since, mut call) = (Instant::now(), Some(call));
+        loop {
+            says(&state, "srv_1").await;
+            if since.elapsed().as_secs() >= answered {
+                call.take().into_iter().for_each(Call::answer);
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    });
+    let since = Instant::now();
+    let said = say_again(&world, (&[], &SERVERS[..1]), Duration::from_secs(660), passes).await;
+    server.abort();
+    (said, since.elapsed().as_secs())
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_server_has_said_what_it_serves_only_once_it_was_answered() {
+    assert_eq!(says_again_answered_at(40).await, (Ok(()), 40));
+    let never = "{\"srv_1\"} did not say again what it serves, or had no answer".to_owned();
+    assert_eq!(says_again_answered_at(u64::MAX).await, (Err(never), WITHIN.as_secs()));
 }
