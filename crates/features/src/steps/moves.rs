@@ -11,7 +11,7 @@ use weft_ports::{MoveStore, ServerStore};
 use super::builds::ask;
 use super::pool::{WITHIN, everyone_calls_in, join, pool, server, watch};
 use super::projects::weft;
-use super::traffic::by_status;
+use super::traffic::answers_go_on;
 use crate::world::{TOKEN, Weft};
 
 /// shop's production, as browsers ask for it, and what it answers there.
@@ -101,14 +101,17 @@ pub(super) fn named(world: &Weft, server: &str) -> String {
 /// A request every 10 ms through the router of `server`, until a step stops them.
 #[given(regex = r"^requests for shop keep arriving at (srv_\d+|the server Weft made)$")]
 async fn requests_keep_arriving(world: &mut Weft, at: String) {
-    let router = Arc::clone(&server(world, &named(world, &at)).router);
+    let server = server(world, &named(world, &at));
+    let (router, under_way) = (Arc::clone(&server.router), server.under_way.clone());
     let host = super::hosts::scoped_host(world, SHOP).await;
     let pool = world.pool.as_mut().expect("no servers of this scenario's are running");
     let (stop, answered) = (Arc::new(AtomicBool::new(false)), Arc::clone(&pool.answered));
     let stopped = Arc::clone(&stop);
     let traffic = tokio::spawn(async move {
         while !stopped.load(Ordering::SeqCst) {
+            let asked = under_way.asked();
             let answer = ask(Arc::clone(&router), &format!("{host}/"), &[]).await;
+            drop(asked);
             answered.lock().unwrap().push(answer);
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -121,12 +124,7 @@ async fn requests_keep_arriving(world: &mut Weft, at: String) {
 async fn stop_requests(world: &mut Weft) {
     let pool = world.pool.as_mut().expect("no servers of this scenario's are running");
     let Some((stop, traffic)) = pool.traffic.take() else { return };
-    let enough = pool.answered.lock().unwrap().len() + 20;
-    let deadline = Instant::now() + WITHIN;
-    while pool.answered.lock().unwrap().len() < enough {
-        assert!(Instant::now() < deadline, "requests stopped being answered: {}", by_status(&pool.answered));
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    answers_go_on(&pool.answered, (20, "20 more"), WITHIN, |_| true, || pool.waiting()).await;
     stop.store(true, Ordering::SeqCst);
     traffic.await.unwrap();
 }
