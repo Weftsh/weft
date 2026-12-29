@@ -34,9 +34,8 @@ fn agent(data: &TempDir, runtime: &Arc<MemoryRuntime>, knows_services: &Arc<Atom
     let clock = Box::new(ManualClock::at(0));
     let runtime = Box::new(Arc::clone(runtime));
     let mut apps = Apps::new(data.path().to_path_buf(), runtime, Duration::from_secs(2), clock);
-    apps.callers.wait_for_the_router(Duration::ZERO);
     let (path, knows_services) = (data.path().to_path_buf(), Arc::clone(knows_services));
-    apps.callers.with_router(move || {
+    apps.callers.with_router(Duration::ZERO, move || {
         let mut held = callers(&path);
         if !knows_services.load(Ordering::Relaxed) {
             held.services.clear();

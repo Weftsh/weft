@@ -70,14 +70,11 @@ impl Callers {
         }
     }
 
+    /// Waits `within` for `router`, which answers from inside that wait, so that no test depends on how soon a thread of
+    /// its own gets to. The one way to set the wait: a test says who answers in it, and `|| {}` never does.
     #[cfg(test)]
-    pub(crate) fn wait_for_the_router(&mut self, within: Duration) {
+    pub(crate) fn with_router(&mut self, within: Duration, router: impl Fn() + Send + Sync + 'static) {
         self.router_wait = within;
-    }
-
-    /// Has `router` answer from inside the wait, so that no test depends on how soon a thread of its own gets to.
-    #[cfg(test)]
-    pub(crate) fn with_router(&mut self, router: impl Fn() + Send + Sync + 'static) {
         self.router = Some(Box::new(router));
     }
 
