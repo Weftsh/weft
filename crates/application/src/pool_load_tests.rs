@@ -1,8 +1,8 @@
 use std::collections::BTreeSet;
 
 use weft_domain::{
-    CustomDomain, MinuteTotals, Move, MoveCause, MoveId, MovePhase, PoolServer, ServerId, ServerLabel,
-    Spread, SpreadPhase, Standing, TeamId,
+    CustomDomain, MinuteTotals, Move, MoveCause, MoveId, MovePhase, PoolLimit, PoolServer, ServerId,
+    ServerLabel, Spread, SpreadPhase, Standing, TeamId,
 };
 
 use super::*;
@@ -97,7 +97,7 @@ fn pool(ids: &[&str]) -> Pool {
         servers,
         waiting_mb: 0,
         waited_for: BTreeSet::new(),
-        max_servers: 5,
+        limit: PoolLimit::of(5, 0, 0),
         spreads: Vec::new(),
         under_way: Vec::new(),
         wait_for_memory: BTreeSet::new(),

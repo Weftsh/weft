@@ -47,7 +47,7 @@ fn says_nothing_of_apps_whose_builds_the_bucket_may_get_as_the_list_does() {
         let (world, _) = held_with();
         world.confirm_an_address();
         let why = world.holds_in(BUCKET, &bucket);
-        assert!(why.ends_with("at the limit of 2 servers"), "{bucket:?}: {why}");
+        assert!(why.ends_with("; at the limit of 1 server"), "{bucket:?}: {why}");
         assert_eq!(world.listed_in(&bucket), Vec::<String>::new(), "{bucket:?}");
         let mailed = block_on(world.activity.claim_alerts(world.clock.now(), ALERT_LEASE, 10)).unwrap();
         let to = EmailAddress::parse("ops@example.com").unwrap();
@@ -88,7 +88,7 @@ fn says_that_apps_rest_as_the_list_does_whatever_the_bucket_said_of_them() {
         assert_eq!(listed.len(), 2, "what is unused, and that the moves were cancelled: {listed:?}");
         let why = world.holds_in(BUCKET, &bucket);
         assert!(
-            why.ends_with(&format!("at the limit of 2 servers. {}", listed.join(" "))),
+            why.ends_with(&format!("; at the limit of 1 server. {}", listed.join(" "))),
             "busy: {is_busy}, {bucket:?}: {why}"
         );
     }
@@ -116,7 +116,7 @@ fn says_that_only_one_server_has_a_build_only_where_the_team_is_known_to_have_no
     let bucket = Of { apps: &[], else_says: InBucket::Unknown };
     let (world, _) = held_with();
     let why = world.holds_in(UNREAD, &bucket);
-    assert!(why.ends_with("at the limit of 2 servers"), "{why}");
+    assert!(why.ends_with("; at the limit of 1 server"), "{why}");
     let (world, _) = held_with();
     let why = world.holds_in(NO_BUCKET, &bucket);
     assert!(why.contains(FROM_A_FOLDER), "{why}");

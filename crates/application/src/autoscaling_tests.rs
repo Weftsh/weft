@@ -203,7 +203,7 @@ fn holds_at_the_accounts_limit_and_says_so_once() {
         (held.what.as_str(), held.done),
         ("held at the limit of 1 server in hetzner: raise it with `weft clouds limit hetzner 3`", false)
     );
-    let why = "at the limit of 2 servers. srv_1 has 100% of its memory free, and nothing can move there. No app on \
+    let why = "; at the limit of 1 server. srv_1 has 100% of its memory free, and nothing can move there. No app on \
                srv_own is small enough to make the two more even.";
     assert!(held.why.ends_with(why), "{}", held.why);
     assert_eq!(world.tick(), None);

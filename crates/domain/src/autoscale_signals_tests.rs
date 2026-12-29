@@ -26,7 +26,7 @@ fn decide_now(servers: Vec<PoolServer>, max_servers: u32) -> Scaling {
             servers,
             waiting_mb: 0,
             waited_for: BTreeSet::new(),
-            max_servers,
+            limit: PoolLimit::of(max_servers, 0, 0),
             spreads: vec![],
             under_way: vec![],
             wait_for_memory: BTreeSet::new(),
@@ -73,7 +73,7 @@ fn adds_a_server_for_a_busy_one_when_no_quiet_server_has_room_then_moves_an_app_
         servers: servers.clone(),
         waiting_mb: 0,
         waited_for: BTreeSet::new(),
-        max_servers: 3,
+        limit: PoolLimit::of(3, 0, 0),
         spreads: vec![],
         under_way: vec![],
         wait_for_memory: BTreeSet::new(),
@@ -99,7 +99,7 @@ fn cools_down_before_moving_another_app() {
         servers: vec![busy_one(), loaded("s2", 2, &[], vec![])],
         waiting_mb: 0,
         waited_for: BTreeSet::new(),
-        max_servers: 3,
+        limit: PoolLimit::of(3, 0, 0),
         spreads: vec![],
         under_way: vec![],
         wait_for_memory: BTreeSet::new(),
@@ -114,7 +114,7 @@ fn says_which_server_is_busy_and_where_its_app_goes() {
         servers: vec![busy_one(), loaded("s2", 2, &[], vec![])],
         waiting_mb: 0,
         waited_for: BTreeSet::new(),
-        max_servers: 3,
+        limit: PoolLimit::of(3, 0, 0),
         spreads: vec![],
         under_way: vec![],
         wait_for_memory: BTreeSet::new(),
@@ -180,7 +180,7 @@ fn rejects_a_stale_move_once_its_target_drains_or_its_app_has_gone() {
         servers: vec![busy_one(), target.clone()],
         waiting_mb: 0,
         waited_for: BTreeSet::new(),
-        max_servers: 3,
+        limit: PoolLimit::of(3, 0, 0),
         spreads: vec![],
         under_way: vec![],
         wait_for_memory: BTreeSet::new(),
@@ -262,7 +262,7 @@ fn a_relief_stays_valid_only_while_its_target_takes_the_app_as_the_model_has_it(
                     servers,
                     waiting_mb: 0,
                     waited_for: BTreeSet::new(),
-                    max_servers: 3,
+                    limit: PoolLimit::of(3, 0, 0),
                     spreads: vec![],
                     under_way: vec![],
                     wait_for_memory: BTreeSet::new(),
@@ -328,7 +328,8 @@ proptest! {
             .collect();
         let waited_for = BTreeSet::new();
         let (spreads, under_way) = (vec![], vec![]);
-        let pool = Pool { servers, waiting_mb: 0, waited_for, max_servers, spreads, under_way, wait_for_memory: BTreeSet::new() };
+        let limit = PoolLimit::of(max_servers, 0, 0);
+        let pool = Pool { servers, waiting_mb: 0, waited_for, limit, spreads, under_way, wait_for_memory: BTreeSet::new() };
         let last = if cooled { None } else { Some(NOW) };
         let decision = decide(&ScalingPolicy::default(), &pool, last, NOW);
         prop_assert!(still_valid(&decision, &ScalingPolicy::default(), &pool), "{decision:?} on {pool:?}");

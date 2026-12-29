@@ -53,6 +53,10 @@ fn says_near_and_at_the_limit_with_the_command_that_raises_it() {
         account(5).held(),
         "held at the limit of 5 servers in hetzner: raise it with `weft clouds limit hetzner 7`"
     );
+    assert_eq!(
+        [1, 5].map(|n| account(n).at_limit()),
+        ["at the limit of 1 server", "at the limit of 5 servers"]
+    );
     assert_eq!((account(99).raised(), account(100).raised()), (Some(100), None));
 }
 

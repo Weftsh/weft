@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use super::*;
-use crate::autoscale::still_valid;
+use crate::autoscale::{PoolLimit, still_valid};
 use crate::autoscale_load::tests::{cpu, loaded, steady};
 use crate::autoscale_words::explain;
 use crate::connect::Arch;
@@ -48,7 +48,7 @@ pub(crate) fn pool(servers: Vec<PoolServer>) -> Pool {
         servers,
         waiting_mb: 0,
         waited_for: BTreeSet::new(),
-        max_servers: 3,
+        limit: PoolLimit::of(3, 0, 0),
         spreads: vec![],
         under_way: vec![],
         wait_for_memory: BTreeSet::new(),

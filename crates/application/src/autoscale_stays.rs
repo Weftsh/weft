@@ -53,6 +53,7 @@ where
         if *decision != Scaling::Hold(HoldReason::AtMaxServers) {
             return Ok(why);
         }
+        let why = format!("{why}; {}", account.at_limit());
         let not_on = (account.scaling != ScalingMode::On).then_some(account.kind);
         if not_on.is_none() {
             // Whether there is a bucket could not be read: that one server alone has a build would be a guess.
