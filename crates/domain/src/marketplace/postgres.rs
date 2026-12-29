@@ -1,8 +1,9 @@
 //! What a server needs to run Postgres, back it up and restore it. An app that is linked signs in as `weft`, which owns
 //! the database `neondb` and is no superuser: a superuser runs programs in the container (`COPY ... FROM PROGRAM`).
 //!
-//! `weft` may change settings of its own role and of its database, and leave a transaction open. The dump and the restore
-//! set or end whatever of that would stop them (decision 2050). `weft-adapter-postgres` runs both on a real Postgres.
+//! `weft` may set nearly every setting for its own role and for its database. None of them reaches the session that dumps or
+//! the one that restores: each has the server's own value of all of them, set where Postgres looks first (decision 2050), so
+//! nothing here names the settings that do harm. `weft-adapter-postgres` runs both on a real Postgres.
 
 use super::template::{
     Dumps, EnvExport, HealthCheck, ImageFile, Pattern, Restore, RuntimeSpec, Variable, VariableValue,
@@ -34,11 +35,8 @@ pub(super) const RUNTIME: RuntimeSpec = RuntimeSpec {
     ],
     limits: AppLimits { memory_mb: 512, cpu_millis: 1000, pids: 256 },
     dumps: Some(Dumps {
-        // As a role that `weft` cannot change and that no policy hides rows from. The app may change the database's settings, so
-        // the two that stop a dump are set here.
+        // As a role that `weft` cannot change and that no policy hides rows from.
         write: &[
-            Pattern("env"),
-            Pattern("PGOPTIONS=-c local_preload_libraries= -c role=none"),
             Pattern("pg_dump"),
             Pattern("--username=weft_dump"),
             Pattern("--format=custom"),
@@ -70,6 +68,10 @@ exec docker-entrypoint.sh postgres "$@"
 
 /// Read by the image's entrypoint while Postgres answers on the container's own socket alone. `weft_dump` has no password,
 /// so that socket is its only way in, and `weft` is no member of it.
+///
+/// A role's settings go before its database's, so `weft_dump` has all that a user may set, as the server has it. The three
+/// left out are of one transaction: Postgres sets them anew when one begins. `role` is in no list Postgres gives. With
+/// `lo_compat_privileges` it reads a large object the app has taken from itself, which `pg_read_all_data` does not cover.
 const FIRST_START: &str = r#"# Makes the role and the database a linked app uses. Written by Weft.
 set -e
 psql --username=postgres --dbname=postgres --no-psqlrc --quiet --set=ON_ERROR_STOP=1 <<'SQL'
@@ -78,6 +80,12 @@ CREATE ROLE weft LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION PASSWOR
 CREATE ROLE weft_dump LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION BYPASSRLS
     IN ROLE weft, pg_read_all_data;
 CREATE DATABASE neondb OWNER weft;
+BEGIN;
+SELECT format('ALTER ROLE weft_dump SET %I FROM CURRENT', name) FROM pg_settings WHERE context = 'user'
+    AND name NOT IN ('transaction_deferrable', 'transaction_isolation', 'transaction_read_only') \gexec
+ALTER ROLE weft_dump SET role = 'none';
+ALTER ROLE weft_dump SET lo_compat_privileges = on;
+COMMIT;
 ALTER ROLE postgres PASSWORD NULL;
 SQL
 touch "$PGDATA/weft-first-start-done"
@@ -88,6 +96,9 @@ touch "$PGDATA/weft-first-start-done"
 /// sessions end before that is said, as one with a change to the database open holds it up. The app may have dropped its
 /// database, which its owner can, so nothing here needs the old one to be there, or made it a template, which cannot be
 /// dropped. `tidy` also puts right what a restore that was killed left.
+///
+/// What is set for a role in one database goes before what is set for the role, so `weft` has the server's own settings in
+/// the new one, as `weft_dump` has them, until it takes the old one's name.
 ///
 /// Policies are on again when a materialized view is filled, last of all: it gets the rows its owner sees
 /// (`--enable-row-security`), where the restore would fail. Tables are filled before that, whole.
@@ -108,15 +119,22 @@ SQL
 }
 tidy
 trap tidy EXIT
-echo 'CREATE DATABASE neondb_new OWNER weft TEMPLATE template0;' | as_postgres
-PGOPTIONS='-c local_preload_libraries= -c default_transaction_read_only=off' \
-    pg_restore --username=weft --dbname=neondb_new --no-owner --exit-on-error --single-transaction \
+as_postgres <<'SQL'
+CREATE DATABASE neondb_new OWNER weft TEMPLATE template0;
+BEGIN;
+SELECT format('ALTER ROLE weft IN DATABASE neondb_new SET %I FROM CURRENT', name) FROM pg_settings WHERE context = 'user'
+    AND name NOT IN ('transaction_deferrable', 'transaction_isolation', 'transaction_read_only') \gexec
+ALTER ROLE weft IN DATABASE neondb_new SET role = 'none';
+COMMIT;
+SQL
+pg_restore --username=weft --dbname=neondb_new --no-owner --exit-on-error --single-transaction \
     --enable-row-security "$1"
 as_postgres <<'SQL'
 SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = 'weft';
 SELECT 'ALTER DATABASE neondb ALLOW_CONNECTIONS false' FROM pg_database WHERE datname = 'neondb' \gexec
 SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname IN ('neondb', 'neondb_new');
 BEGIN;
+ALTER ROLE weft IN DATABASE neondb_new RESET ALL;
 SELECT 'ALTER DATABASE neondb RENAME TO neondb_old' FROM pg_database WHERE datname = 'neondb' \gexec
 ALTER DATABASE neondb_new RENAME TO neondb;
 COMMIT;

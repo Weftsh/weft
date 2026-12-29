@@ -98,7 +98,7 @@ impl Service {
 
     /// As the server's superuser, whatever the app has set for its database.
     fn admin(&self, database: &str, sql: &str) -> String {
-        let options = "PGOPTIONS=-c local_preload_libraries= -c role=none";
+        let options = "PGOPTIONS=-c local_preload_libraries= -c role=none -c idle_session_timeout=0";
         let user = self.server.get_username();
         let psql = ["env", options, "psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-U", user, "-d", database];
         self.succeeds(&[&psql[..], &["-c", sql]].concat())
@@ -134,6 +134,52 @@ impl Service {
     }
 }
 
+/// The app sets every setting it may, for itself and for the database, and those to harmful values that end a session at
+/// once, or show only in what the data holds: a letter outside Latin-1, an array with a NULL, a view over a view. None of
+/// them is in the session that dumps, nor in the one that restores: that one fills `seen`.
+#[test]
+fn no_setting_of_a_linked_app_reaches_the_session_that_dumps_or_restores() {
+    let service = Service::started();
+    let sql = "CREATE TABLE word AS SELECT 'żółw 🐢' AS it, ARRAY['x', NULL, 'NULL'] AS texts, ARRAY[1, NULL] AS numbers;
+        CREATE VIEW words AS SELECT it FROM word; CREATE MATERIALIZED VIEW filled AS SELECT it FROM words;
+        CREATE MATERIALIZED VIEW seen AS SELECT name FROM pg_settings WHERE source IN ('database', 'user')";
+    service.app(&service.database(), sql);
+    let every = "
+        SELECT format('ALTER %s SET %I FROM CURRENT', whose, name)
+            FROM pg_settings, (VALUES ('ROLE weft'), ('DATABASE neondb')) AS both_of (whose)
+            WHERE context = 'user' AND name NOT IN ('transaction_deferrable', 'transaction_isolation') \\gexec
+        SELECT format('ALTER %s SET %s', whose, harm)
+            FROM (VALUES ('ROLE weft'), ('DATABASE neondb')) AS both_of (whose), (VALUES
+                ('client_encoding = LATIN1'), ('array_nulls = off'), ('idle_session_timeout = 1'),
+                ('restrict_nonsystem_relation_kind = view')) AS those (harm) \\gexec";
+    let file = service.path("every.sql");
+    std::fs::write(&file, service.named(every)).unwrap();
+    let psql = ["psql", "-Xq", "-v", "ON_ERROR_STOP=1", "-U", &service.role, "-d", "postgres", "-f", &file];
+    service.succeeds(&psql);
+
+    let dumps = service.named("weft_dump");
+    let of_the_database = "SELECT name FROM pg_settings WHERE source = 'database'";
+    let psql = ["psql", "-XqAt", "-U", &dumps, "-d", &service.database(), "-c", of_the_database];
+    assert_eq!(service.succeeds(&psql), "", "in the session that dumps");
+    service.is_backed_up();
+    service.is_restored();
+    let seen = service.admin(&service.database(), "SELECT name FROM seen");
+    assert_eq!(seen, "", "in the session that restores");
+    let word = service.admin(&service.database(), "SELECT word.*, filled.it FROM word, filled");
+    assert_eq!(word, "żółw 🐢|{x,NULL,\"NULL\"}|{1,NULL}|żółw 🐢");
+}
+
+/// What a restore sets for its own session is gone from the database the app gets back.
+#[test]
+fn a_linked_app_has_its_own_settings_after_a_restore() {
+    let service = Service::started();
+    service.app("postgres", &service.named("ALTER ROLE weft SET search_path = 'theirs'"));
+    service.is_backed_up();
+    service.is_restored();
+    let psql = ["psql", "-XqAt", "-U", &service.role, "-d", &service.database(), "-c", "SHOW search_path"];
+    assert_eq!(service.succeeds(&psql), "theirs");
+}
+
 #[test]
 fn no_setting_a_linked_app_may_change_stops_its_backup_or_restore() {
     for change in [
@@ -142,6 +188,8 @@ fn no_setting_a_linked_app_may_change_stops_its_backup_or_restore() {
         "ALTER ROLE weft SET local_preload_libraries = 'none-such'",
         "ALTER DATABASE neondb SET local_preload_libraries = 'none-such'",
         "ALTER DATABASE neondb SET role = 'pg_read_all_data'",
+        "ALTER DATABASE neondb SET session_authorization = 'weft'",
+        "ALTER DATABASE neondb SET transaction_read_only = on",
     ] {
         println!("{change}");
         let service = Service::started();
@@ -157,6 +205,7 @@ fn a_table_that_hides_rows_from_its_own_owner_is_backed_up_whole_and_restored() 
         "ALTER TABLE kept ENABLE ROW LEVEL SECURITY; ALTER TABLE kept FORCE ROW LEVEL SECURITY;
          CREATE POLICY few ON kept USING (id <= 10); CREATE MATERIALIZED VIEW seen AS SELECT * FROM kept",
         "REVOKE ALL ON kept FROM weft",
+        "SELECT lo_from_bytea(4711, 'kept'); REVOKE ALL ON LARGE OBJECT 4711 FROM weft",
     ] {
         println!("{change}");
         let service = Service::started();

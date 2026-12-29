@@ -19,16 +19,30 @@ to keep an app's own customers apart, could not be dumped as `weft` at all.
   from running programs in the container.
 - **The restore stays `weft`'s**, so that all it runs from a dump runs with the app's own rights.
 
-**Both commands set, or end, what `weft` may have changed**: `local_preload_libraries`, `default_transaction_read_only`, `role`,
-`IS_TEMPLATE`, and a transaction left open with a change to the database. The app's own settings are not wiped: many set a
-`search_path` on the role.
+**No setting of the app reaches the session that dumps or the one that restores.** Postgres looks for a setting first at the
+role in that database, then at the role, then at the database. So the server's own value of every setting a user may set is
+put one step before all that `weft` can write: on the role `weft_dump`, once, at the first start; and on `weft` in the new,
+empty database for as long as it is filled. The server names the settings itself (`pg_settings`), so a newer major's are in
+it too. The app's own are not wiped: many set a `search_path` on the role.
 
-**How the list was found**: each setting `pg_settings` calls `user` or `backend`, at its ends or each of its words, set on the
-role and then on the database, 614 in all, with a dump and a restore after each, on Postgres 16. A newer major gets the
-same try before it is in the catalog. `tests_marketplace_service.rs` in `weft-adapter-postgres` holds those that mattered.
+- **Not a list of the settings that do harm** in `PGOPTIONS`. That was tried first. A sweep of 614 values gave the list, and
+  it still lacked `idle_session_timeout`, which ends a dump or a restore on a busy machine only, `client_encoding`, which
+  stops a dump only when a letter in the data is outside it, and `array_nulls`, with which a NULL in an array came back as
+  the text `NULL` and nothing said so. What one try does not show, the next app finds.
+- `role` is named, as Postgres shows it in no list. `session_authorization` is not either, and does no harm: Postgres refuses
+  it to these roles and goes on.
+
+**What is no setting is ended or cleared by name**: `IS_TEMPLATE`, a transaction left open with a change to the database, and
+a large object the app has taken from itself, which `weft_dump` reads with `lo_compat_privileges`.
+
+`tests_marketplace_service.rs` in `weft-adapter-postgres` has the app set every setting it may, and holds that neither
+session has one of them.
 
 ## What stays as it is
 
 - An app can still shut everyone but a superuser out of its database (`ALLOW_CONNECTIONS false`, `CONNECTION LIMIT 0`), itself
   too. The backup then fails and says so. A restore works, and ends it.
 - A materialized view over a table with a forced policy is filled again with the rows `weft` sees, as its own refresh does.
+- An app that keeps a table locked holds a dump up for as long, as it would any reader. What runs the dump gives it an end.
+- An app that is signed in during a restore can still get in its way, by ending its session or taking every connection. What
+  runs the restore keeps the app out meanwhile.
