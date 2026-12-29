@@ -29,6 +29,9 @@ and the script to it.
 - **A run follows the `mac.yml` of its own commit.** If the newest push changed that file and an older push's run came last, the
   code is the newest and the steps are the older ones. The new steps are first used by the next run; the pull request has
   already tried them.
+  So older steps run against newer code, and what a step needs to agree with that code it reads from the checkout. Caddy's
+  version and its sum both come from there: with the run's own sum, a push that moved Caddy while the run waited for its Mac
+  made it refuse the right archive (#2255).
 - GitHub's page of a run shows the commit it was made of, which may be older than the one checked. The step "Which commit that
   is" and the issues have the right one.
 
