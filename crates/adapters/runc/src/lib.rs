@@ -5,7 +5,7 @@
 //! its unit (`delegation`), or to nothing where it was handed none.
 //!
 //! Where the runtime is root it runs a service of a team's too, such as its database, from the image it is published
-//! as, as an ordinary user (`services`).
+//! as, as an ordinary user (`services`), and commands in it, such as a dump (`service_commands`).
 //!
 //! runc is the OCI runtime containerd itself drives; the PRD's containerd adds images, which apps here do not
 //! use, and nothing a container needs.
@@ -30,6 +30,7 @@ mod seccomp;
 mod seen;
 mod service;
 mod service_client;
+mod service_commands;
 mod service_pins;
 mod service_wire;
 mod services;

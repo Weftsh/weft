@@ -1,9 +1,10 @@
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 use weft_adapter_fakes::MemoryRuntime;
 use weft_domain::{AppLimits, EnvTarget, ImageConfig};
-use weft_ports::{HeldTo, ImageProcess, ProcessSpec, ProcessStatus, Runtime, Usage};
+use weft_ports::{CommandOutcome, HeldTo, ImageProcess, ProcessSpec, ProcessStatus, Runtime, Usage};
 
 use super::SplitRuntime;
 
@@ -135,6 +136,23 @@ fn says_the_service_cannot_snapshot_when_it_cannot() {
     let split = split();
     split.service.cannot_snapshot("CRIU is not installed");
     assert_eq!(split.runtime.snapshots(), Err("CRIU is not installed".to_owned()));
+}
+
+#[test]
+fn runs_a_command_in_a_service_where_that_runs() {
+    let split = split();
+    let dir = weft_testkit::TempDir::new("split-runtime");
+    split.runtime.start(&weft_testkit::runtime::service("svc_1", dir.path())).unwrap();
+    split.own.commands_end(|_, _| panic!("asked the agent's own runtime"));
+    split.service.commands_end(|id, words| CommandOutcome {
+        succeeded: true,
+        exit_code: Some(0),
+        timed_out: false,
+        output_tail: format!("{id}: {}", words.join(" ")),
+    });
+    let ran = |id: &str| split.runtime.run_in(id, &["pg_dump".to_owned()], Duration::from_secs(1));
+    assert_eq!(ran("svc_1").unwrap().output_tail, "svc_1: pg_dump");
+    assert!(ran("svc_2").is_err());
 }
 
 /// Two runtimes behave as one: the port's contract, unchanged.

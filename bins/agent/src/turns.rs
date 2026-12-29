@@ -56,6 +56,11 @@ impl Turns {
         free.then(|| Turn { turns: self, app: app.to_owned() })
     }
 
+    /// The apps whose turn is taken now.
+    pub(crate) fn taken(&self) -> BTreeSet<String> {
+        self.now().taken.clone()
+    }
+
     /// A look at every app, beside the turns taken now.
     pub(crate) fn look(&self) -> Look<'_> {
         let mut now = self.once(|now| !now.looking);

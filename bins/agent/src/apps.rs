@@ -149,9 +149,12 @@ pub(crate) struct Apps {
     stops: Mutex<BTreeSet<crate::stopped::Stop>>,
     /// The revision a job builds here, which no routing table names yet (`building`).
     building: Mutex<Option<String>>,
+    /// The last revision built here, and whether as production's.
+    built_as: Mutex<Option<(String, bool)>>,
     /// What provides the runtime each app's build ran on (decision 0090); none: apps use the server's own.
     toolchains: Option<Arc<dyn weft_ports::Toolchains>>,
-    /// The ports each revision's calls to its team's other apps reach the router on (decision 0167).
+    /// The ports each revision's calls to its team's other apps reach the router on (decision 0167), and those it
+    /// reaches its services on (decision 2051).
     callers: caller_ports::Callers,
     /// The port each of the team's services has here, and which of them listen.
     services: Ports,
@@ -204,6 +207,7 @@ impl Apps {
             held_back: Mutex::new(crate::moves::held_back(&table)),
             stops: Mutex::new(crate::stopped::Stop::all_of(&table)),
             building: Mutex::default(),
+            built_as: Mutex::default(),
             toolchains: None,
         }
     }

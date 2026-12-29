@@ -1,0 +1,21 @@
+id: waiting-counted-by-hand
+language: Rust
+severity: error
+message: Who waits for a lock is counted by hand, which takes a connection being opened for the caller it waits for
+note: |
+  Not every statement that waits for a lock is a caller's: a connection the pool opens meanwhile prepares its own, and a
+  test that counted it went on before its caller had begun (#2172). Count with `waiting` or `until_waiting` in
+  `crates/adapters/postgres/src/tests_waiting.rs`, which leave those out.
+
+  It finds a string that names `wait_event` or `wait_event_type`, in capitals or not, in every Rust file but that one:
+  tests stand in files of any name. It does not see SQL that names neither: a count of `pg_locks` rows not granted, which
+  is right where it asks for one table's or one row's (`waiting_for` in the control plane's tests), `SELECT *`, or SQL
+  kept in a file of its own.
+ignores:
+  - crates/adapters/postgres/src/tests_waiting.rs
+rule:
+  any:
+    - kind: string_literal
+    - kind: raw_string_literal
+  # An escape before it (`\nwait_event`) ends in a letter, and is no part of the name.
+  regex: '(?i)(^|[^a-z0-9_]|\\[nrt])wait_event(_type)?([^a-z0-9_]|$)'

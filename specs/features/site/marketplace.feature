@@ -44,3 +44,37 @@ Feature: weft.sh Marketplace landing page
     # A service may run on another of the team's servers: it is reached by its private name (decision 0214).
     When a visitor opens each catalog app's page
     Then none says "localhost", "LAN" or "VPC-local"
+
+  # The tag has these read the site built from tests/first-available.ts: today's catalog, with Self-Hosted Neon available.
+  @first-available
+  Scenario: The day an app can be installed, the list says once which one, and that the others are planned
+    When a visitor opens "/marketplace"
+    Then it says once that "Self-Hosted Neon" can be installed and that the others are planned
+    And the list's description and its line in llms.txt say so too, and none says that nothing can be installed
+    And each app's name leads to the plan for it, and is the only link beside it
+    And the marketplace fits without scrolling sideways at 1280, 768, 414, 390 and 375
+
+  @first-available
+  Scenario: The page of an app that can be installed says what it needs and how to install and link it
+    When a visitor opens "/marketplace/neon"
+    Then the page names "Self-Hosted Neon" and says beside its name that it is available, and the memory it needs free
+    And it gives the command that installs it and the one that links it
+    And its drawing is solid, and neither the page nor its description speaks of a plan
+    And it says that a server which runs apps as plain processes, or under gVisor, takes no service
+    And the marketplace fits without scrolling sideways at 1280, 768, 414, 390 and 375
+
+  @first-available
+  Scenario: Self-Hosted Neon's page says plainly what it is not
+    When a visitor opens "/marketplace/neon"
+    Then it says that it is Postgres 16 and not Neon's own software
+    And it says that it is one server with no copies, backed up when you ask or on a schedule
+    And it shows how to give a project the Postgres you have, for production, and says what a preview gets
+
+  @first-available
+  Scenario: The others are still planned the day one app can be installed
+    When a visitor opens "/marketplace/valkey"
+    Then the page names "Valkey" and says beside its name that it cannot be installed yet
+    And it gives no command to install it
+
+  Scenario: An app that can be installed with no words of its own for that day stops the site's build
+    Then "logto" set to available with no text for it stops the build, and is named

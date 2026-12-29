@@ -5,11 +5,9 @@ import { existsSync, readFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page } from "@playwright/test";
 
-import { fileURLToPath } from "node:url";
-
 import { CTA_EVENT, CTA_LABEL, EXPERIMENTS, NO_CARD, PAGES, SHARE_IMAGE, SITE } from "../../src/content";
+import { marketplacePage } from "../../src/content-marketplace";
 import { marketplaceAppPages } from "../../src/content-marketplace-details";
-import type { MarketplaceCatalog } from "../../src/data/marketplace";
 import {
   DESKTOP,
   gathered,
@@ -25,14 +23,13 @@ import {
   When,
   type Recorded,
 } from "./common";
+import { catalog } from "./marketplace";
 
 const DEPLOY = '[data-cta="deploy-with-github"]';
 
-const catalog = JSON.parse(
-  readFileSync(fileURLToPath(new URL("../../src/data/marketplace-catalog.json", import.meta.url)), "utf8"),
-) as MarketplaceCatalog;
-
 const marketplaceSeoPages = () => marketplaceAppPages(catalog.apps);
+/** Every page of PAGES as it is served: the marketplace's description says which apps can be installed. */
+const OWN = Object.values({ ...PAGES, marketplace: marketplacePage(catalog.apps) });
 const recorded = (page: Page) => page.evaluate(() => (window.weftEvents ?? []) as Recorded[]);
 
 /** What a page says of itself, its footer's links, its links to sign-in and its calls to action to deploy. */
@@ -80,13 +77,13 @@ async function look(page: Page, path: string) {
 }
 
 Then("no two pages share a title or a description", () => {
-  const pages = [...Object.values(PAGES), ...marketplaceSeoPages()];
+  const pages = [...OWN, ...marketplaceSeoPages()];
   expect(new Set(pages.map((p) => p.title)).size).toBe(pages.length);
   expect(new Set(pages.map((p) => p.description)).size).toBe(pages.length);
 });
 
 Then("every title is at most 65 characters, and every description 70 to 160", () => {
-  for (const { path, title, description } of [...Object.values(PAGES), ...marketplaceSeoPages()]) {
+  for (const { path, title, description } of [...OWN, ...marketplaceSeoPages()]) {
     expect(title.length, `${path}: title`).toBeLessThanOrEqual(65);
     expect(description.length, `${path}: description`).toBeGreaterThanOrEqual(70);
     expect(description.length, `${path}: description`).toBeLessThanOrEqual(160);
@@ -111,7 +108,7 @@ Then("they are sent to {string} with status {int}", async ({}, location: string,
 Then("each page carries its own title and description", () => {
   const titles = gathered("title");
   for (const { path, value: meta } of gathered("meta")) {
-    const own = Object.values(PAGES).find((p) => p.path === path);
+    const own = OWN.find((p) => p.path === path);
     expect(titles.find((t) => t.path === path)?.value, `${path}: title`).toBe(own?.title);
     expect(meta.description, `${path}: description`).toBe(own?.description);
   }

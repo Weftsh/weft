@@ -6,6 +6,10 @@
 # The check is called `factory` only once a label says the pull request is through, or that label is taken off again.
 # Until then the job has another name and does nothing: GitHub holds the merge for a check that is not there as it does
 # for a red one, and whoever waits for every check to be green is not held up by one that cannot be yet.
+#
+# An event has the labels as they were when it was sent, and GitHub starts the runs of two events in any order, and goes by
+# the one that started last (#2153). So a run whose event does not have the label asks for the labels as they are now
+# (specs/tla/FactoryCheck.tla).
 name: Factory
 
 on:
@@ -23,14 +27,40 @@ defaults:
     shell: bash
 
 jobs:
+  # Left out, and nothing waits for it, when the event says enough. Without an answer the check is not there yet, and
+  # nothing is red: the merger takes any red job for a CI that failed, and one that ran out of time too.
+  look:
+    name: labels as they are now
+    if: >-
+      ${{ !(contains(github.event.pull_request.labels.*.name, 'review-pass') || github.event.label.name == 'review-pass') }}
+    runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 2
+    outputs:
+      through: ${{ steps.now.outputs.through }}
+    steps:
+      - id: now
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          through=$(gh api "repos/$GITHUB_REPOSITORY/issues/$NUMBER/labels?per_page=100" --jq 'any(.[]; .name == "review-pass")')
+          echo "through=$through" >> "$GITHUB_OUTPUT"
+
   gate:
+    needs: look
+    # Never left out: GitHub takes a required check that was skipped for one that passed.
+    if: ${{ always() }}
     name: >-
-      ${{ (contains(github.event.pull_request.labels.*.name, 'review-pass') || github.event.label.name == 'review-pass')
+      ${{ (contains(github.event.pull_request.labels.*.name, 'review-pass') || github.event.label.name == 'review-pass'
+      || needs.look.outputs.through == 'true')
       && 'factory' || 'factory (not there yet)' }}
     # The same words as the name: a step runs only when the job is the check.
     env:
       THROUGH: >-
-        ${{ contains(github.event.pull_request.labels.*.name, 'review-pass') || github.event.label.name == 'review-pass' }}
+        ${{ contains(github.event.pull_request.labels.*.name, 'review-pass') || github.event.label.name == 'review-pass'
+        || needs.look.outputs.through == 'true' }}
     runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 2
     steps:

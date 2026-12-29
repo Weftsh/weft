@@ -11,6 +11,7 @@ use weft_ports::{FailedApp, MoveStore, ServerStore, TellsOfMoves};
 use weft_testkit::tells_of_servers::{said, word};
 
 use super::{PgStores, fresh, run};
+use crate::tests_waiting::waiting;
 
 fn server(id: &str) -> ServerId {
     ServerId::parse(id).unwrap()
@@ -32,14 +33,9 @@ async fn placed(stores: &PgStores, project: &str, on: &str) -> Placement {
     stores.place(placement).await.unwrap().unwrap()
 }
 
-/// Whether a statement on this database waits for a lock another transaction holds.
+/// Whether a caller waits for a lock another transaction holds.
 pub(super) async fn waiting_on_a_lock(stores: &PgStores) -> bool {
-    sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock')",
-    )
-    .fetch_one(&stores.pool)
-    .await
-    .unwrap()
+    waiting(stores).await > 0
 }
 
 #[test]

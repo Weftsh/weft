@@ -30,6 +30,12 @@ impl Proc {
         Some(Self { pid: pid.parse().ok()?, start: start.parse().ok()? })
     }
 
+    /// Whether it still runs, whatever it is named now: the same process, not ended.
+    pub(crate) fn runs(&self) -> bool {
+        std::fs::read_to_string(format!("/proc/{}/stat", self.pid))
+            .is_ok_and(|stat| parsed(&stat).is_some_and(|(name, ..)| still(&stat, self.start, &[name])))
+    }
+
     /// Whether it still runs, named one of `names`: the same process, not ended.
     pub(crate) fn runs_as(&self, names: &[&str]) -> bool {
         std::fs::read_to_string(format!("/proc/{}/stat", self.pid))
@@ -134,9 +140,10 @@ mod tests {
         assert!(!later.runs_as(&["sleep"]));
         assert!(!kept.runs_as(&["nc"]));
         assert!(kept.runs_as(&["sleep"]));
+        assert!(kept.runs() && !later.runs());
         kept.kill_as(&["sleep"]);
         assert_eq!(child.wait().unwrap().signal(), Some(9));
-        assert!(!kept.runs_as(&["sleep"]), "gone");
+        assert!(!kept.runs_as(&["sleep"]) && !kept.runs(), "gone");
     }
 
     /// The holder is found as pasta's own child by name, never another program's.

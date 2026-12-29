@@ -7,6 +7,7 @@ use weft_ports::{InstallBegun, InstallKeyStore, KeySeen, ServerStore, SshInstall
 use crate::PgStores;
 use crate::connections::Connections;
 use crate::tests::{empty, fresh, run};
+use crate::tests_waiting::waiting;
 
 const NOW: Timestamp = Timestamp::from_millis(1_797_811_200_000);
 const KEY: &str = "ssh-ed25519 AAAA weft";
@@ -63,11 +64,9 @@ fn asked(stores: &PgStores, asks: Asks) -> JoinHandle<bool> {
     })
 }
 
-/// Until `count` statements wait for a lock another transaction holds.
-async fn waiting(stores: &PgStores, count: i64) {
-    let held = "SELECT count(*) FROM pg_stat_activity \
-                WHERE datname = current_database() AND wait_event_type = 'Lock'";
-    while sqlx::query_scalar::<_, i64>(held).fetch_one(&stores.pool).await.unwrap() < count {
+/// Until `count` callers wait for a lock another transaction holds.
+async fn until(stores: &PgStores, count: i64) {
+    while waiting(stores).await < count {
         tokio::task::yield_now().await;
     }
 }
@@ -79,9 +78,9 @@ async fn both_at_once(first: Asks, second: Asks) -> (PgStores, bool, bool) {
     let mut held = stores.pool.begin().await.unwrap();
     sqlx::query("SELECT 1 FROM server_connections FOR UPDATE").execute(&mut *held).await.unwrap();
     let first = asked(&stores, first);
-    waiting(&stores, 1).await;
+    until(&stores, 1).await;
     let second = asked(&stores, second);
-    waiting(&stores, 2).await;
+    until(&stores, 2).await;
     held.commit().await.unwrap();
     let (first, second) = (first.await.unwrap(), second.await.unwrap());
     (stores, first, second)
