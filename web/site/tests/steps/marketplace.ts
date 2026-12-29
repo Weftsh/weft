@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 
 import { marketplaceAppPages } from "../../src/content-marketplace-details";
 import type { MarketplaceCatalog } from "../../src/data/marketplace";
+import { available } from "../first-available";
 import { DESKTOP, PHONE, setsForProduction, Then, When } from "./common";
 
 const catalogPath = fileURLToPath(new URL("../../src/data/marketplace-catalog.json", import.meta.url));
@@ -178,4 +179,78 @@ Then("none says {string}, {string} or {string}", async ({ page }, one: string, t
     const text = await page.locator("main").innerText();
     for (const word of [one, two, three]) expect(text, app.id).not.toMatch(new RegExp(`\\b${word}\\b`));
   });
+});
+
+/** What a page says of itself to those who only read that. */
+const described = async (page: Page) =>
+  (await page.locator('meta[name="description"]').getAttribute("content")) ?? "no description";
+
+Then("it says once that {string} can be installed and that the others are planned", async ({ page }, name: string) => {
+  await expect(page.getByText(`${name} can be installed today. The others are planned.`)).toHaveCount(1);
+  await expect(page.locator("main").getByText(/can be installed|coming soon/i)).toHaveCount(1);
+});
+
+Then(
+  "the list's description and its line in llms.txt say so too, and none says that nothing can be installed",
+  async ({ page }) => {
+    const llms = await (await page.request.get("/llms.txt")).text();
+    const line = llms.split("\n").find((each) => each.startsWith("- [Marketplace]"));
+    for (const said of [await described(page), line, await page.locator("main").innerText()]) {
+      expect(said).toMatch(/Self-Hosted Neon can be installed today\W+(and )?the others are planned/i);
+      expect(said).not.toMatch(/none can be installed/i);
+    }
+  },
+);
+
+const neon = catalog.apps.find((app) => app.id === "neon");
+
+Then(
+  "the page names {string} and says beside its name that it is available, and the memory it needs free",
+  async ({ page }, name: string) => {
+    const head = page.locator("main .hero-head");
+    await expect(head.getByRole("heading", { level: 1, name, exact: true })).toBeVisible();
+    expect(neon?.memory_mb, "the held catalog says what memory it needs").toBeGreaterThan(0);
+    await expect(head.getByText(/^Available\b/)).toContainText(
+      `a server Weft is installed on, with ${neon?.memory_mb} MB of memory free`,
+    );
+  },
+);
+
+Then("it gives the command that installs it and the one that links it", async ({ page }) => {
+  await expect(page.locator("main .hero .commands span")).toHaveText([
+    "weft marketplace provision neon <name>",
+    "weft marketplace link <name> <project>",
+  ]);
+});
+
+Then("its drawing is solid, and neither the page nor its description speaks of a plan", async ({ page }) => {
+  const drawing = page.locator("main .hero figure svg");
+  await expect(drawing).toBeVisible();
+  const dashes = await drawing
+    .locator("rect, path, circle")
+    .evaluateAll((all) => all.map((shape) => getComputedStyle(shape).strokeDasharray));
+  expect(new Set(dashes)).toEqual(new Set(["none"]));
+  // `textContent` has the drawing's title in it, which `innerText` leaves out.
+  const said = [await described(page), (await page.locator("main").textContent()) ?? ""].join(" ");
+  expect(said).not.toMatch(/\bplan(s|ned)?\b|dashed|\bwill\b|cannot be installed|are building|runs no database/i);
+});
+
+Then("it says that a server which runs apps as plain processes takes no service", async ({ page }) => {
+  await expect(page.getByText("A server that runs apps as plain processes takes no service")).toBeVisible();
+});
+
+Then("it says that it is Postgres 16 and not Neon's own software", async ({ page }) => {
+  await expect(page.getByText("Postgres 16, not Neon's own software")).toBeVisible();
+});
+
+Then("it says that it is one server with no copies, backed up when you ask or on a schedule", async ({ page }) => {
+  await expect(page.getByText("one server, with no copies, and a backup when you ask or on a schedule")).toBeVisible();
+});
+
+Then("{string} set to available with no text for it stops the build, and is named", ({}, id: string) => {
+  const apps = catalog.apps.filter((app) => app.id === id);
+  expect(apps).toHaveLength(1);
+  // What each page is made of as the site is built.
+  expect(marketplaceAppPages(apps)).toHaveLength(1);
+  expect(() => marketplaceAppPages(apps.map(available))).toThrow(id);
 });

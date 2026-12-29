@@ -69,7 +69,7 @@ the steps are in `tests/steps`).
 | Vercel → Weft calculator + vercel.json checker; `POST /api/tools/*` on control plane (Caddy proxy); llms.txt; URL restore / PNG receipt   | `specs/features/site/tools.feature`                             |
 | The bill, compose, .env and cron tools: every command they give is one `weft` takes, no secret is in one, and nothing typed is sent       | `specs/features/site/tools.feature`, `src/tools/**/*.test.ts`   |
 | A terminal on a page shows what the command printed: captured into `src/data`, never written into the page                                | `xtask/src/site_copy.rs`                                        |
-| Every app of the marketplace has a page of its own, which says before anything else that it cannot be installed yet                       | `specs/features/site/marketplace.feature`                       |
+| Every app of the marketplace has a page of its own, which says before anything else whether it can be installed, from the held catalog    | `specs/features/site/marketplace.feature`                       |
 | UI/API guardrails: no UA-default buttons, no 4xx/5xx XHR, no console/`pageerror`, no sideways scroll at six widths (WEF-84)               | `specs/features/site/guardrails.feature`, `@weft/guardrails`    |
 | The header on one line from 1180px, in the web fonts and in what stands in for them, which takes the same room                            | `specs/features/site/guardrails.feature`, `@weft/guardrails`    |
 | No word run into the code or the link beside it; no button wider than its own words, but a plan's                                         | `specs/features/site/guardrails.feature`, `@weft/guardrails`    |

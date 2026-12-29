@@ -107,6 +107,25 @@
   font-size: 16px;
 }
 
+/* The commands of an app that can be installed, between the page's words. */
+.mkt-install {
+  display: grid;
+  gap: 12px;
+  align-self: stretch;
+  padding: 18px 0;
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+}
+
+.mkt-install .commands {
+  color: var(--ink);
+}
+
+.mkt-install > p {
+  color: var(--muted);
+  font-size: 16px;
+}
+
 .split.mkt-split {
   align-items: start;
 }
@@ -175,7 +194,8 @@
   }
 }
 
-/* What is planned, drawn (MarketplaceNeon, MarketplaceWiring): solid is yours already, dashed is what we are building. */
+/* An app of the marketplace, drawn (MarketplaceNeon, MarketplaceWiring): solid is yours already or can be installed,
+   dashed is what we are building. */
 .plan-drawing {
   display: flex;
   flex-direction: column;
@@ -200,21 +220,28 @@
   fill: var(--paper);
 }
 
-.planned rect,
-.planned path {
+.service rect,
+.service path {
   fill: none;
   stroke: var(--clay);
   stroke-width: 2;
-  stroke-dasharray: 7 7;
   stroke-linecap: round;
 }
 
-.planned .thread {
+.service .thread {
   stroke-width: 5;
+}
+
+.planned rect,
+.planned path {
+  stroke-dasharray: 7 7;
+}
+
+.planned .thread {
   stroke-dasharray: 9 12;
 }
 
-.planned circle {
+.service circle {
   fill: var(--paper);
   stroke: var(--clay);
   stroke-width: 3.5;

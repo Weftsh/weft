@@ -3,21 +3,23 @@ import Base from "../layouts/Base.astro";
 import FinalCta from "../components/FinalCta.astro";
 import MarketplaceNeon from "../components/MarketplaceNeon.astro";
 import { NO_CARD, SITE } from "../content";
-import { MARKETPLACE, MARKETPLACE_PAGE } from "../content-marketplace";
+import { MARKETPLACE, marketplacePage, marketplaceWords } from "../content-marketplace";
 import { marketplaceAppPage } from "../content-marketplace-details";
-import { catalog, categoriesOf } from "../data/marketplace";
+import { catalog, categoriesOf, isAvailable } from "../data/marketplace";
 import "../styles/marketplace.css";
 
 const apps = catalog.apps;
+const page = marketplacePage(apps);
+const list = marketplaceWords(apps);
 // What an app needs, and what there is for it: the list has one line for each need, so nothing on it has to say its own.
 const needs = categoriesOf(apps).map((need) => ({ ...need, apps: apps.filter((app) => app.category === need.id) }));
 
 const jsonLd = {
   "@context": "https://schema.org",
   "@type": "CollectionPage",
-  name: MARKETPLACE_PAGE.title,
-  description: MARKETPLACE_PAGE.description,
-  url: new URL(MARKETPLACE_PAGE.path, SITE.url).toString(),
+  name: page.title,
+  description: page.description,
+  url: new URL(page.path, SITE.url).toString(),
   isPartOf: { "@type": "WebSite", name: SITE.name, url: SITE.url },
   mainEntity: {
     "@type": "ItemList",
@@ -33,16 +35,16 @@ const jsonLd = {
 };
 ---
 
-<Base page={MARKETPLACE_PAGE}>
+<Base page={page}>
   {/* nosemgrep: astro-set-html -- build-time JSON-LD from domain-held catalog, < escaped */}
   <script type="application/ld+json" set:html={JSON.stringify(jsonLd).replace(/</g, "\\u003c")} />
   <section class="wrap mkt-head" aria-labelledby="marketplace-title">
     <div class="mkt-lead">
       <h1 id="marketplace-title">{MARKETPLACE.headline}</h1>
-      <p class="lead">{MARKETPLACE.lead}</p>
-      <p class="mkt-soon">{MARKETPLACE.soon}</p>
+      <p class="lead">{list.lead}</p>
+      <p class="mkt-soon">{list.status}</p>
     </div>
-    <MarketplaceNeon />
+    <MarketplaceNeon available={apps.some((app) => app.id === "neon" && isAvailable(app))} />
   </section>
 
   <div class="section-band">
@@ -72,5 +74,5 @@ const jsonLd = {
     </div>
   </div>
 
-  <FinalCta title={MARKETPLACE.finalTitle} note={NO_CARD} />
+  <FinalCta title={list.finalTitle} note={NO_CARD} />
 </Base>

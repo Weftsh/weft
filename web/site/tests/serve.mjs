@@ -7,12 +7,12 @@
 // `WEFT_TOOLS_ORIGIN` (default `http://127.0.0.1:4790`) is the control plane Playwright starts.
 //
 // `serve(port, { split: true })` sends each page in two pieces for Lighthouse first-paint checks, and `{ root }` serves
-// the site built there.
+// the site built there, as `WEFT_SITE_ROOT` does when this is started and not imported.
 
 import { createServer } from "node:http";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
-import { extname, join, normalize } from "node:path";
+import { extname, join, normalize, resolve as absolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import { constants, createGzip } from "node:zlib";
 
@@ -204,6 +204,7 @@ export function serve(port, { split = false, root = ROOT } = {}) {
 // Started, not imported: by whatever path, so without its links, as node gives this file's own.
 if (existsSync(process.argv[1] ?? "") && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT ?? 4410);
-  await serve(port);
-  console.log(`serving dist on http://127.0.0.1:${port} (tools → ${TOOLS_ORIGIN})`);
+  const root = process.env.WEFT_SITE_ROOT ? absolute(process.env.WEFT_SITE_ROOT) : ROOT;
+  await serve(port, { root });
+  console.log(`serving ${root} on http://127.0.0.1:${port} (tools → ${TOOLS_ORIGIN})`);
 }
