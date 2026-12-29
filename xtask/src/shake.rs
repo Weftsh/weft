@@ -14,8 +14,7 @@ use std::time::{Duration, Instant};
 use crate::affected::{changed_files, owner};
 use crate::gates::command;
 use crate::metadata::{cargo, workspace_packages};
-use crate::scan::{blank_literals, strip_comments_preserving_newlines};
-use crate::scenarios::{Named, to_run};
+use crate::scenarios::{Named, git, to_run};
 use crate::shake_loops::{self, Loops};
 use crate::temp_folder::TempFolder;
 use crate::{Result, containers, images, postgres};
@@ -33,6 +32,8 @@ const USAGE: &str = "`shake` takes `--base <commit>` (default origin/main), `--t
                      <file>:<line>` as often as you like; with `--dashboard`, which runs the scenarios that need a \
                      browser, no `--test`; or `--script <file>`, one test of a script under tools/, and nothing else";
 
+#[path = "shake_edited.rs"]
+mod edited;
 #[path = "shake_dashboard.rs"]
 mod in_a_browser;
 #[path = "shake_scenarios.rs"]
@@ -48,6 +49,7 @@ mod selection;
 #[path = "shake_together.rs"]
 mod together;
 
+use edited::{code, tests_in};
 use results::{Ended, Of};
 use selection::{Program, everywhere, list, selection};
 
@@ -66,6 +68,18 @@ struct Batch {
     env: Vec<(&'static str, String)>,
 }
 
+/// What runs, and what is said of the tests that do not.
+#[derive(Default)]
+struct Asked<'a> {
+    tests: Vec<Test>,
+    /// The one name asked for, if it was.
+    one: Option<&'a str>,
+    scenarios: Vec<Named>,
+    scripts: Vec<String>,
+    /// Said last: before the build it was read past, and `none failed` at the end taken for a pass of these (#2214).
+    left: String,
+}
+
 pub(crate) fn run(root: &Path, args: &[String]) -> Result {
     // Before the build, which may put another program in this one's place.
     let program = std::env::current_exe()?;
@@ -77,15 +91,38 @@ pub(crate) fn run(root: &Path, args: &[String]) -> Result {
         args.remove(at);
         return in_a_browser::run(root, &program, &args);
     }
-    let ((found, scenarios, scripts), one) = match args.as_slice() {
-        [] => (of_the_change(root, "origin/main")?, None),
-        ["--base", base] => (of_the_change(root, base)?, None),
+    let mut asked = asked(root, &args)?;
+    let left = std::mem::take(&mut asked.left);
+    let last = edited::with_left(shaken(root, &program, asked), &left)?;
+    print!("{last}");
+    Ok(())
+}
+
+fn asked<'a>(root: &Path, args: &[&'a str]) -> Result<Asked<'a>> {
+    match args {
+        [] => of_the_change(root, "origin/main"),
+        ["--base", base] => of_the_change(root, base),
         ["--test", name] if !function(name).is_empty() => {
-            ((named(root, name)?, Vec::new(), Vec::new()), Some(*name))
+            let (left, tests) = apart(named(root, name)?);
+            let left = edited::left(&left, None);
+            if tests.is_empty() && !left.is_empty() {
+                return Err(format!("{name} is left out, so nothing ran\n{left}").into());
+            }
+            Ok(Asked { tests, one: Some(name), left, ..Asked::default() })
         }
-        _ => ((BTreeSet::new(), in_scenarios::named(root, &args, false)?, Vec::new()), None),
-    };
-    let mut batches: Vec<Batch> = tests(root, found, one)?.into_iter().collect();
+        _ => Ok(Asked { scenarios: in_scenarios::named(root, args, false)?, ..Asked::default() }),
+    }
+}
+
+/// Those that do not run here, and those that do.
+fn apart(found: BTreeSet<Test>) -> (Vec<Test>, Vec<Test>) {
+    found.into_iter().partition(|(package, name)| left_out(package, name).is_some())
+}
+
+/// Runs what is `asked` for beside the loops, each of which is `program`, and says how each kind of it went.
+fn shaken(root: &Path, program: &Path, asked: Asked) -> Result {
+    let Asked { tests: chosen, one, scenarios, scripts, .. } = asked;
+    let mut batches: Vec<Batch> = tests(root, &chosen, one)?.into_iter().collect();
     if !scenarios.is_empty() {
         batches.push(in_scenarios::batch(root, scenarios)?);
     }
@@ -118,7 +155,7 @@ pub(crate) fn run(root: &Path, args: &[String]) -> Result {
              loops"
         );
     };
-    let loops = Loops::start(count, &program, &[shake_loops::COMMAND])?;
+    let loops = Loops::start(count, program, &[shake_loops::COMMAND])?;
     let started = Instant::now();
     for (batch, left) in batches.iter().zip((1..=kinds).rev()) {
         tell(batch.of.count(batch.listed.len()));
@@ -144,7 +181,7 @@ pub(crate) fn run(root: &Path, args: &[String]) -> Result {
 }
 
 /// The Rust tests, the scenarios and the tests of scripts of the change since `base`.
-fn of_the_change(root: &Path, base: &str) -> Result<(BTreeSet<Test>, Vec<Named>, Vec<String>)> {
+fn of_the_change(root: &Path, base: &str) -> Result<Asked<'static>> {
     let files = since(root, base)?;
     let (scenarios, browser) = to_run(root, base)?;
     if !browser.is_empty() {
@@ -153,24 +190,21 @@ fn of_the_change(root: &Path, base: &str) -> Result<(BTreeSet<Test>, Vec<Named>,
             Of::Dashboard.count(browser.len())
         );
     }
-    Ok((tests_of(root, &files)?, scenarios, in_scripts::among(root, &files)?))
+    let (left, tests) = apart(tests_of(root, &files)?);
+    let left = match left.as_slice() {
+        [] => String::new(),
+        left => edited::left(left, Some(&edited::edited(root, base, &files)?)),
+    };
+    Ok(Asked { tests, one: None, scenarios, scripts: in_scripts::among(root, &files)?, left })
 }
 
-/// Builds the tests of those `found` that run here, or those of the `one` name asked for; nothing when there is none.
-fn tests(root: &Path, found: BTreeSet<Test>, one: Option<&str>) -> Result<Option<Batch>> {
-    let (left, chosen): (Vec<Test>, Vec<Test>) =
-        found.into_iter().partition(|(package, name)| left_out(package, name).is_some());
-    for (package, name) in &left {
-        println!("left out: {package} {name}: {}", left_out(package, name).unwrap_or_default());
-    }
+/// Builds the tests of those `chosen`, or those of the `one` name asked for; nothing when there is none.
+fn tests(root: &Path, chosen: &[Test], one: Option<&str>) -> Result<Option<Batch>> {
     let selected = match one {
-        Some(name) if !left.is_empty() && chosen.is_empty() => {
-            return Err(format!("{name} is left out, so nothing ran").into());
-        }
         // No file has it, but one has the word: a macro makes a test of it, and only nextest knows in which package.
         Some(name) if chosen.is_empty() => everywhere(function(name)),
         None if chosen.is_empty() => return Ok(None),
-        _ => selection(&chosen),
+        _ => selection(chosen),
     };
     let programs = list(root, &selected)?;
     let listed: BTreeSet<Test> = programs.iter().flat_map(Program::listed).collect();
@@ -233,12 +267,21 @@ fn plural(count: usize, one: &str) -> String {
 
 /// The files that differ from where the change began, so not those `main` got since.
 fn since(root: &Path, base: &str) -> Result<Vec<String>> {
-    let began = Command::new("git").args(["merge-base", base, "HEAD"]).current_dir(root).output()?;
-    let began = String::from_utf8_lossy(&began.stdout).trim().to_owned();
-    // A clone too shallow to say where that was compares with the base itself.
-    changed_files(root, if began.is_empty() { base } else { &began })?.ok_or_else(|| {
-        format!("{base} is no commit this clone has: `git fetch` it, or give another --base").into()
-    })
+    changed_files(root, &began(root, base)?)?.ok_or_else(|| unknown(base))
+}
+
+/// The commit the change since `base` began at. A clone too shallow to say compares with the base itself.
+fn began(root: &Path, base: &str) -> Result<String> {
+    let commit = format!("{base}^{{commit}}");
+    let began = match git(root, &["merge-base", base, "HEAD"])? {
+        None => git(root, &["rev-parse", "--verify", "--quiet", &commit])?,
+        began => began,
+    };
+    began.map(|began| began.trim().to_owned()).ok_or_else(|| unknown(base))
+}
+
+fn unknown(base: &str) -> Box<dyn std::error::Error> {
+    format!("{base} is no commit this clone has: `git fetch` it, or give another --base").into()
 }
 
 /// A test's own name: nextest prints it with the path of its module, and that is what gets pasted.
@@ -271,45 +314,23 @@ fn named(root: &Path, name: &str) -> Result<BTreeSet<Test>> {
 }
 
 fn tests_of(root: &Path, files: &[String]) -> Result<BTreeSet<Test>> {
+    in_packages(root, files, |_, text| Ok(tests_in(text)))
+}
+
+/// The tests that `tests` finds in the text of each Rust file of `files` that is there, with the file's package.
+fn in_packages(
+    root: &Path,
+    files: &[String],
+    tests: impl Fn(&str, &str) -> Result<Vec<edited::Found>>,
+) -> Result<BTreeSet<Test>> {
     let packages = workspace_packages(root)?;
     let mut found = BTreeSet::new();
     for file in files.iter().filter(|file| file.ends_with(".rs") && root.join(file).exists()) {
         let Some(package) = owner(file, &packages) else { continue };
         let text = std::fs::read_to_string(root.join(file))?;
-        found.extend(tests_in(&text).into_iter().map(|name| (package.to_owned(), name)));
+        found.extend(tests(file, &text)?.into_iter().map(|test| (package.to_owned(), test.name)));
     }
     Ok(found)
-}
-
-fn code(text: &str) -> String {
-    blank_literals(&strip_comments_preserving_newlines(text))
-}
-
-/// The names of the functions under `#[test]`, `#[tokio::test]` and their like. One that a macro names is `$case`.
-fn tests_in(text: &str) -> Vec<String> {
-    let code = code(text);
-    let mut names = Vec::new();
-    let mut marked = false;
-    let mut rest = code.as_str();
-    while let Some(at) = rest.find(|c: char| c == '#' || c == '$' || c == '_' || c.is_alphanumeric()) {
-        rest = rest.get(at..).unwrap_or_default();
-        if let Some(attribute) = rest.strip_prefix("#[") {
-            let path = attribute.split(['(', ']', '=']).next().unwrap_or_default();
-            marked |= path.rsplit("::").next().is_some_and(|last| last.trim() == "test");
-            rest = attribute;
-            continue;
-        }
-        let word = rest.find(|c: char| !(c == '$' || c == '_' || c.is_alphanumeric())).unwrap_or(rest.len());
-        let (word, after) = rest.split_at(word.max(1));
-        rest = after;
-        if marked && word == "fn" {
-            marked = false;
-            let name = after.trim_start();
-            let end = name.find(['(', '<']).unwrap_or(name.len());
-            names.push(name.get(..end).unwrap_or_default().trim().to_owned());
-        }
-    }
-    names
 }
 
 /// Whether a macro names the test: `$case` is no name, and would be an end of line to nextest.
