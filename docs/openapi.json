@@ -1313,6 +1313,40 @@
         ],
         "type": "object"
       },
+      "DiskUseView": {
+        "description": "How full a server's disk is: the filesystem its agent's data folder is on, in whole percents of what a user that is not\nroot may take. One above 100 is cut to it as it is read.",
+        "properties": {
+          "files_used_percent": {
+            "description": "The percent of its inodes that is used; left out on a filesystem that counts none.",
+            "format": "int32",
+            "maximum": 100,
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "keeps_free_percent": {
+            "description": "The percent of its space the agent keeps free (`WEFT_DISK_FLOOR`), stopping what fills it further.",
+            "format": "int32",
+            "maximum": 100,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "space_used_percent": {
+            "description": "The percent of its space that is used.",
+            "format": "int32",
+            "maximum": 100,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "space_used_percent",
+          "keeps_free_percent"
+        ],
+        "type": "object"
+      },
       "DiskWrites": {
         "description": "`weft_domain::DiskWrites`: what an app's files on its server's disk came to, as measured.",
         "properties": {
@@ -1969,6 +2003,17 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/CveSummaryView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "disk": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DiskUseView",
+                "description": "How full its disk is; left out by an older agent, or one that could not read it."
               },
               {
                 "type": "null"

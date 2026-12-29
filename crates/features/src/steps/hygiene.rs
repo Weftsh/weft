@@ -43,3 +43,17 @@ async fn prints_hygiene_attention(world: &mut Weft) {
         outcome.stdout
     );
 }
+
+#[given(expr = "the server reports a disk {int}% full, and every other check well")]
+async fn reports_its_disk(world: &mut Weft, percent: u8) {
+    let hygiene = json!({
+        "security_updates_pending": 0,
+        "reboot_required": false,
+        "unattended_upgrades": "active",
+        "ssh_password_auth": false,
+        "firewall_active": true,
+        "disk": { "space_used_percent": percent, "files_used_percent": 7, "keeps_free_percent": 10 }
+    });
+    let said = json!({ "server": "srv_1", "hygiene": hygiene });
+    agent_call(world, "POST", "/v1/agent/hygiene".to_owned(), Some(said)).await;
+}

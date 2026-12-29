@@ -8,9 +8,9 @@ use std::path::Path;
 
 use weft_contracts::{CveSummaryView, HygienePayload, VERSION};
 use weft_domain::{
-    HostFile, LOCKDOWN_TABLE, SaidVersion, TLS_ATTENTION_DAYS, Timestamp, UnattendedStanding, apt_reads,
-    apt_upgrades_itself, cert_days_left, nft_has_table, reboot_required, sshd_takes_passwords, ufw_active,
-    updates_available,
+    DiskUse, HostFile, LOCKDOWN_TABLE, SaidVersion, TLS_ATTENTION_DAYS, Timestamp, UnattendedStanding,
+    apt_reads, apt_upgrades_itself, cert_days_left, nft_has_table, reboot_required, sshd_takes_passwords,
+    ufw_active, updates_available,
 };
 
 use crate::host_files;
@@ -22,9 +22,15 @@ const LISTS_LAST_MS: u64 = 3 * 24 * 60 * 60_000;
 /// apt's timer that installs what `unattended-upgrades` picks.
 const UPGRADE_TIMER: &str = "apt-daily-upgrade.timer";
 
-/// Gathers posture checks from the live host (`/`), whose router answers for the names in `served`.
-pub(crate) fn collect(data_dir: &Path, served: &[String], now: Timestamp) -> HygienePayload {
-    collect_from(Path::new("/"), data_dir, served, now)
+/// Gathers posture checks from the live host (`/`), whose router answers for the names in `served` and whose disk is as
+/// full as `disk` says.
+pub(crate) fn collect(
+    data_dir: &Path,
+    served: &[String],
+    disk: Option<DiskUse>,
+    now: Timestamp,
+) -> HygienePayload {
+    collect_from(Path::new("/"), data_dir, served, disk, now)
 }
 
 /// Gathers posture checks under `root` (production: `/`; tests: a temp tree of Weft lockdown files).
@@ -32,6 +38,7 @@ pub(crate) fn collect_from(
     root: &Path,
     data_dir: &Path,
     served: &[String],
+    disk: Option<DiskUse>,
     now: Timestamp,
 ) -> HygienePayload {
     let (updates_pending, security_updates_pending) = pending_updates(root, now).unzip();
@@ -49,6 +56,7 @@ pub(crate) fn collect_from(
         ssh_password_auth,
         firewall_active,
         tls_cert_expires_in_days,
+        disk: disk.map(Into::into),
         agent_version: Some(VERSION.into()),
         runtime_version,
         cve_summary: Some(CveSummaryView {

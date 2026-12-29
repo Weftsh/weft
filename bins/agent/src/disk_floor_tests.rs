@@ -328,3 +328,20 @@ fn takes_its_reserve_again_only_where_that_leaves_the_disk_above_its_floor() {
 
 #[path = "image_prune_tests.rs"]
 mod image_prune_tests;
+
+#[test]
+fn says_how_full_the_disk_of_its_data_folder_is_for_the_hygiene_report() {
+    let dir = TempDir::new("disk-used");
+    let floor = DiskFloor::parse("30").unwrap();
+    let asked = dir.path().to_path_buf();
+    let gauge: DiskGauge = Arc::new(move |path| if path == asked { free(16) } else { None });
+    let used = FloorWatch::new(dir.path().to_path_buf(), floor, gauge).used().unwrap();
+    assert_eq!(
+        serde_json::to_value(used).unwrap(),
+        json!({"space_used_percent": 84, "files_used_percent": 50, "keeps_free_percent": 30})
+    );
+    let unread = FloorWatch::new(dir.path().to_path_buf(), floor, Arc::new(|_| None));
+    assert_eq!(unread.used(), None);
+    let here = FloorWatch::of_this_server(dir.path().to_path_buf(), floor).used();
+    assert!(here.is_some(), "statvfs reads the disk this test is on");
+}

@@ -5,9 +5,13 @@
 
 use std::collections::BTreeMap;
 
+use serde::{Deserialize, Serialize};
+
 /// The lowest and highest percent of the space a floor may keep free.
 const LOWEST: u8 = 1;
 const HIGHEST: u8 = 50;
+/// A server is said to need attention from twice its floor, and from no more than this many points above it.
+const SAID_ABOVE: u8 = 10;
 
 /// The least of its disk a server keeps free: a percent of its space, and half that of its inodes, at least 1%.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,6 +49,20 @@ impl DiskFloor {
     pub const fn files_percent(self) -> u8 {
         let half = self.space / 2;
         if half < LOWEST { LOWEST } else { half }
+    }
+
+    /// How full `disk` is, beside this floor; `None` for one that says it has no space at all, as nothing on disk does.
+    #[must_use]
+    pub fn used(self, disk: &FreeDisk) -> Option<DiskUse> {
+        // What `refusal` says is free and this make 100 together.
+        let used = |free, total| {
+            (total > 0).then(|| Percent::new(100_u128.saturating_sub(percent(free, total)) as u64))
+        };
+        Some(DiskUse {
+            space_used_percent: used(disk.bytes_free, disk.bytes_total)?,
+            files_used_percent: used(disk.files_free, disk.files_total),
+            keeps_free_percent: Percent::new(self.space.into()),
+        })
     }
 
     /// What is short on `disk`, its space before its inodes; `None` while both are above the floor. A filesystem that
@@ -97,6 +115,69 @@ pub struct FreeDisk {
     pub bytes_total: u64,
     pub files_free: u64,
     pub files_total: u64,
+}
+
+/// A whole percent, as a server says it of itself: one above 100 is cut to it as it is read, and never shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(from = "u64", into = "u8")]
+pub struct Percent(u8);
+
+impl Percent {
+    #[must_use]
+    pub fn new(of: u64) -> Self {
+        Self(u8::try_from(of).unwrap_or(u8::MAX).min(100))
+    }
+}
+
+impl From<u64> for Percent {
+    fn from(of: u64) -> Self {
+        Self::new(of)
+    }
+}
+
+impl From<Percent> for u8 {
+    fn from(percent: Percent) -> Self {
+        percent.0
+    }
+}
+
+impl std::fmt::Display for Percent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}%", self.0)
+    }
+}
+
+/// How full a server's disk is, as its agent reports it (decision 0212), and the floor of space it keeps free.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiskUse {
+    pub space_used_percent: Percent,
+    /// None on a filesystem that counts no inodes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub files_used_percent: Option<Percent>,
+    pub keeps_free_percent: Percent,
+}
+
+impl DiskUse {
+    /// What of it needs attention, in words, while there is still time to act before the agent does at the floor.
+    #[must_use]
+    pub fn attention(&self) -> Vec<String> {
+        let floor = DiskFloor { space: self.keeps_free_percent.0 };
+        let mut said = Vec::new();
+        if self.space_used_percent >= said_from(floor.space_percent()) {
+            said.push(format!("disk {} full", self.space_used_percent));
+        }
+        if let Some(files) = self.files_used_percent.filter(|used| *used >= said_from(floor.files_percent()))
+        {
+            said.push(format!("{files} of the disk's inodes used"));
+        }
+        said
+    }
+}
+
+/// The percent used from which a disk that keeps `floor` percent free needs attention.
+fn said_from(floor: u8) -> Percent {
+    let free = floor.saturating_mul(2).min(floor.saturating_add(SAID_ABOVE));
+    Percent(100_u8.saturating_sub(free))
 }
 
 /// What a disk under its floor is short of.
