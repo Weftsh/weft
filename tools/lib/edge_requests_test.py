@@ -11,15 +11,19 @@ SCRIPT = pathlib.Path(__file__).with_name("edge_requests.py")
 APPS = ("site", "shop", "front")
 PAGES = {"site": "200 <h1>site v1</h1>", "shop": "200 shop v1 greeting=hi path=/", "front": "200 front v1"}
 REFUSED = "no answer: [Errno 111] Connection refused"
+RESET = "no answer: [Errno 104] Connection reset by peer"
 CUT = ["1. all calling", "2. two cut off", "3. the third too", "4. all back"]
 STOP = ["1. all calling", "5. two servers stop"]
 
 
-def run(titles, change=lambda app, second, row: row, leave_out=(), names=APPS):
-    """A run with 60 s for each step and a request a second; `change` gives a request's (took, said), or None for none."""
+def run(titles, change=lambda app, second, row: row, leave_out=(), names=APPS, routes=None):
+    """A run with 60 s for each step and a request a second; `change` gives a request's (took, said), or None for none.
+    `routes` is the file of that name: when the edge address was led to which server."""
     with tempfile.TemporaryDirectory() as folder:
         at = pathlib.Path(folder)
         (at / "steps").write_text("".join(f"{i * 60000} {title}\n" for i, title in enumerate(titles)))
+        if routes is not None:
+            (at / "routes").write_text("".join(f"{when} {server}\n" for when, server in routes))
         for app in APPS:
             rows = ((s, change(app, s, (12, PAGES[app]))) for s in range(60 * len(titles)))
             text = "".join(f"{s * 1000 + 500} {row[0]} {row[1]}\n" for s, row in rows if row)
@@ -91,6 +95,56 @@ class EdgeRequests(unittest.TestCase):
         self.assertEqual(code, 1, said)
         self.assertIn("site: 0 of 60 answered 200", said)
         self.assertIn("shop: 60 of 60 answered 200", said)
+
+    # The third server takes the address 20 s into step 3, half a second after front's request of second 139 was asked.
+    MOVE = ((10, 2), (140000, 3))
+
+    def one_missed(self, second, took, said, routes=MOVE, titles=CUT):
+        """The run in which front's request of that second took so long and was told that, and every other was answered."""
+        return run(titles, lambda app, s, row: (took, said) if (app, s) == ("front", second) else row, routes=routes)
+
+    def test_a_connection_that_the_move_of_the_address_cut_is_no_miss_and_is_counted(self):
+        for titles in (CUT, ["0. edge mode on", "1. onto the holder", "2. a person drains the holder"]):
+            code, said = self.one_missed(139, 1000, RESET, titles=titles)
+            self.assertEqual(code, 0, said)
+            self.assertNotIn("WRONG", said)
+            line = "front: 59 of 60 answered 200 with its own page, 1 refused (1 cut as the address moved), the slowest"
+            self.assertIn(line, said.split(titles[2])[1])
+            self.assertIn("in all: 180 connections, 1 refused (1 cut as the address moved), the slowest", said)
+            self.assertEqual(said.count("cut as the address moved"), 2, said)
+
+    def test_a_reset_that_the_move_did_not_make_is_a_miss(self):
+        for why, second, took in (("asked after it", 140, 1000), ("over before it", 139, 400), ("long before", 125, 1000)):
+            with self.subTest(why):
+                code, said = self.one_missed(second, took, RESET)
+                self.assertEqual(code, 1, said)
+                self.assertIn("WRONG: front missed 1 of 60 requests in step 3. the third too", said)
+                self.assertIn("s: " + RESET, said)
+                self.assertNotIn("cut as the address moved", said)
+
+    def test_only_a_reset_is_what_the_move_does(self):
+        """Whatever else it was told came from a server that had the connection, or from none in time: that is Weft's."""
+        for told in (
+            "502 bad gateway",
+            f"502 {RESET}",
+            PAGES["site"],
+            REFUSED,
+            "no answer: timed out",
+            "no answer: Remote end closed connection without response",
+            "no answer: [SSL: TLSV1_ALERT_ACCESS_DENIED] tlsv1 alert access denied (_ssl.c:1000)",
+        ):
+            with self.subTest(told):
+                code, said = self.one_missed(139, 1000, told)
+                self.assertEqual(code, 1, said)
+                self.assertIn("WRONG: front missed 1 of 60 requests in step 3. the third too", said)
+
+    def test_leaves_nothing_out_when_no_move_was_written(self):
+        """None at all, the address led to its first server, and led again to the one that has it."""
+        for routes in (None, (), ((140000, 3),), ((10, 3), (140000, 3))):
+            with self.subTest(routes):
+                code, said = self.one_missed(139, 1000, RESET, routes)
+                self.assertEqual(code, 1, said)
+                self.assertIn("WRONG: front missed 1 of 60 requests in step 3. the third too", said)
 
 
 if __name__ == "__main__":

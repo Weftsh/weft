@@ -45,9 +45,9 @@ Weft's choice: the one asked least in the minutes before. In step 4 a router tha
 before it asks again, longer each time, so the certificates came later than the authority did.
 
 Draining the holder in step 2 moves the edge address too. A connection that is open at that very moment is reset, as its
-next packet comes to a server that does not know it: one request then reads "Connection reset by peer", and the walk says
-`WRONG` of it. The run below had none; `edge.sh cut` had one the same day, in the second the address moved. A request at any
-other moment, or a second one, has another cause.
+next packet comes to a server that does not know it: one request then reads "Connection reset by peer". The walk knows
+when the address moved, counts that request in its table as "cut as the address moved", and does not say `WRONG` of it (flow
+200 says which requests those are). The run below had none. A reset at any other moment has another cause, and is a `WRONG`.
 
 To run step 1 on an older commit, build its four programs and put them in a folder of their own in `target/`. It must end
 with `WRONG` for that app's names:
