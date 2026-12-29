@@ -111,17 +111,22 @@ fn commands(line: &str) -> (Vec<Command>, bool) {
                 quote = Some(c);
                 reader.put(at, "");
             }
-            // `$(cat <file> | head)`: a value too, and what is in it is no end of this command.
+            // `$(cat <file> | head)`: a value too, and what is in it is no end of this command. A backslash may end the
+            // line in it.
             (None | Some('"'), '$') if rest.as_str().starts_with('(') => {
                 let mut open = 0;
-                rest.by_ref().find(|c| {
+                let end = rest.by_ref().find(|c| {
                     open += i32::from(*c == '(') - i32::from(*c == ')');
                     open == 0
                 });
+                if end.is_none() && line.ends_with('\\') {
+                    goes_on = reader.goes_on(at, quote.is_some());
+                }
                 reader.put(at, "1");
             }
             (None | Some('"'), '`') => {
-                rest.by_ref().find(|c| *c == '`');
+                // The next line by itself would begin with the end of this value, and that would hide what follows.
+                goes_on = rest.by_ref().find(|c| *c == '`').is_none() && line.ends_with('\\');
                 reader.put(at, "1");
             }
             // `<id>`, `<a preview's id>`: a number, which is a name too.
@@ -139,7 +144,9 @@ fn commands(line: &str) -> (Vec<Command>, bool) {
                 reader.target = true;
                 rest = rest.as_str().trim_start_matches(['>', '<', '&', '|']).chars();
             }
-            (None, '|' | '&' | ';') => reader.end_command(at, at + 1),
+            // `(cd shop && weft deploy)`: commands as any other, in a shell of their own.
+            (None, '(') if reader.word.is_none() && reader.words.is_empty() => reader.from = at + 1,
+            (None, '|' | '&' | ';' | ')') => reader.end_command(at, at + 1),
             (None, '#') if reader.word.is_none() => {
                 reader.end_command(at, line.len());
                 return (reader.done, false);

@@ -18,6 +18,9 @@ const BEFORE: &[&str] = &[
     "A=$(cat f | head) ",
     r#"A="$(cat "f" | head)" "#,
     "A=`cat f | head` ",
+    "A=$(cat f \\\n  | head) ",
+    "echo \"$(cat f \\\n  | head)\" && ",
+    "echo `cat f \\\n  | head` && ",
     "A=1 \\\n  ",
     "A=1; ",
     ">out ",
@@ -60,6 +63,9 @@ const COMMANDS: &[&str] = &[
     "weft env set shop A=1 b#c",
     "weft logs $(cat f | head) --folow",
     r#"weft logs "a $(cat f) b" `cat f`"#,
+    "weft env set shop KEY \"$(cat f \\\n  | head)\" --dry-rn",
+    "weft logs $(cat f \\\n  | head \\\n  | cat) --folow",
+    "weft logs `cat f \\\n  | head` --folow",
     "weft logs 2 a2",
     r"'weft' logs",
     r"\weft logs",
@@ -98,11 +104,21 @@ const AFTER: &[&str] = &[
     "#late",
 ];
 
+/// Lines of their own: what stands before or after them would be no shell.
+const WHOLE: &[&str] = &[
+    "(weft deploi)",
+    "(cd shop && weft deploi) && weft whoami --late",
+    "(cd shop && \\\nweft logs shop --folow) 2>&1",
+    "( cd shop; (weft deploi; weft whoami) | cat )",
+    r#"(weft logs "a)" \) $(cat f))"#,
+    "`cat f \\\n  | head` weft a; weft deploi",
+    "$(cat f \\\n  | head); weft deploi",
+];
+
 /// What bash reads otherwise than the reader, and why that may stand. It only shrinks: a line the two agree on fails.
 const KNOWN: &[(&str, &str)] = &[
     ("weft", "alone it only names the program"),
-    ("(weft deploi)", "a shell of its own is not looked into; no guide is written so"),
-    ("A=$(weft deploi)", "nor is `$( … )`, which is a value"),
+    ("A=$(weft deploi)", "`$( … )` is a value, and is not looked into"),
     (
         "if true; then weft deploi; fi",
         "`then`, `do`, `{` and the like are read as the command; no guide has them",
@@ -119,6 +135,7 @@ const KNOWN: &[(&str, &str)] = &[
     ("weft logs [a]", "brackets hold a part that may be left out"),
     ("weft logs <f >out", "`<f >` is a placeholder"),
     ("weft logs $(echo ')') b", "a bracket in quotes ends `$( … )`; no guide has one"),
+    ("weft logs $(cat f\n) b", "`$( … )` goes on after a backslash only, as a quote does"),
     (
         "weft logs 'two\nwords'",
         "a quote ends with its line: blocks hold output too, where an apostrophe would hide all that follows",
@@ -128,7 +145,8 @@ const KNOWN: &[(&str, &str)] = &[
 
 /// Every two of the three ways meet, with the third taken in turn. All three at once are ten times as many lines.
 fn lines() -> Vec<String> {
-    let mut lines: Vec<String> = KNOWN.iter().map(|(line, _)| (*line).to_owned()).collect();
+    let known = KNOWN.iter().map(|(line, _)| line);
+    let mut lines: Vec<String> = known.chain(WHOLE).map(|line| (*line).to_owned()).collect();
     let nth = |ways: &[&'static str], nth: usize| ways[nth % ways.len()];
     for (b, before) in BEFORE.iter().enumerate() {
         for (c, command) in COMMANDS.iter().enumerate() {
