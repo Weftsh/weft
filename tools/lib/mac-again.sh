@@ -3,7 +3,7 @@
 # run of main as it is now, with a count one higher. The sixth says in an issue that main was not checked, and the next run
 # that a Mac took closes that issue. What it did, or why nothing, is in the run's summary.
 #
-#   COUNT=<which run in a row this is, 1 to 6> tools/lib/mac-again.sh
+#   COUNT=<which run in a row this is, 1 to 6> COMMIT=<what the Mac had, or nothing> tools/lib/mac-again.sh
 #
 # The order of its questions is specs/tla/MacRuns.tla (variant "safe"): change that first. Needs `gh` and `jq`, and what
 # GitHub sets in every job. Exits 1 when GitHub refused or did not answer.
@@ -56,8 +56,11 @@ if [ "$steps" -gt 0 ] && { [ "$ended" = success ] || [ "$ended" = failure ]; }; 
     say "A Mac took this run: nothing to ask for."
     exit 0
   fi
+  # A run checks main as it was when a Mac took it, which need not be the commit it was made of (decision 2199).
+  on="on \`${COMMIT:-}\`"
+  [ -n "${COMMIT:-}" ] || on="which is of \`$GITHUB_SHA\` and did not say which commit it had"
   ask "repos/$repo/issues/$open/comments" -X POST --jq .html_url \
-    -f body="A Mac took [this run]($runs/$GITHUB_RUN_ID) of \`main\`, on \`$GITHUB_SHA\`. It ended with: $ended."
+    -f body="A Mac took [this run]($runs/$GITHUB_RUN_ID) of \`main\`, $on. It ended with: $ended."
   ask "repos/$repo/issues/$open" -X PATCH -f state=closed --jq .html_url
   say "A Mac took this run: closed #$open."
   exit 0
@@ -80,14 +83,16 @@ if [ "$count" -lt "$tries" ]; then
   fi
 fi
 
-# The last look before the request: a push that comes in between has its run replaced by one of main as it is then.
-newest=$("$here/main-runs.sh" newest mac.yml 2>"$errors") ||
-  refuse "GitHub did not say which run of main is the newest: $(tr '\n' ' ' <"$errors")"
-if [ "${newest:-0}" -gt "$GITHUB_RUN_ID" ]; then
-  say "No Mac took run $count of $tries. Nothing asked for: [a newer run]($runs/$newest) checks these changes too."
+# The last look before the request. This run has the one place there is, so another that is not over waits, and checks main
+# as it is later, whichever push it is of. Its id says nothing: GitHub starts the runs of two pushes in any order.
+unfinished=$("$here/main-runs.sh" unfinished mac.yml 2>"$errors") ||
+  refuse "GitHub did not say which runs of main are not over: $(tr '\n' ' ' <"$errors")"
+grep -qx "$GITHUB_RUN_ID" <<<"$unfinished" || refuse "GitHub's list of main's runs that are not over lacks this one."
+other=$(grep -vx "$GITHUB_RUN_ID" <<<"$unfinished" || true)
+if [ -n "$other" ]; then
+  say "No Mac took run $count of $tries. Nothing asked for: [another run]($runs/${other%%$'\n'*}) waits, and checks \`main\` as it is then."
   exit 0
 fi
-[ "$newest" = "$GITHUB_RUN_ID" ] || refuse "GitHub's list of main's runs lacks this one."
 
 if [ "$count" -lt "$tries" ]; then
   ask "repos/$repo/actions/workflows/mac.yml/dispatches" -X POST -f ref=main -f "inputs[count]=$((count + 1))"
@@ -95,7 +100,7 @@ if [ "$count" -lt "$tries" ]; then
   exit 0
 fi
 
-body="GitHub had no Mac for \`main\`, $tries runs in a row. [The last one]($runs/$GITHUB_RUN_ID) was of \`$GITHUB_SHA\`, which was not checked on a Mac.
+body="GitHub had no Mac for \`main\`, $tries runs in a row. [The last one]($runs/$GITHUB_RUN_ID) was of \`$GITHUB_SHA\`. No Mac checked that commit, or what came after it.
 
 Nothing is known to be wrong. This starts a run by hand, and up to five more if no Mac comes:
 
