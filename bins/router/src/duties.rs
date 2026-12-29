@@ -1,10 +1,10 @@
 //! What the router does beside answering: freezing idle apps, telling the agent how busy each app was, asking for
-//! certificates, and holding each app's ports for its calls inside the team's networks. Each runs for the life of the
-//! router, so one that ends has failed, by a panic most likely, and the router then stops, gracefully, for systemd to
-//! start it again. Before, each was a `tokio::spawn` nobody held: one that panicked ended alone, and the router served
-//! on with, say, no certificate ever renewed or no app ever frozen again. A full disk showed it: `eprintln!` panics
-//! then, and the load report printed when it could not write (`lines.rs` drops such a line now). The agent's loops
-//! (`held.rs`) and the control plane's (`loops.rs`) are held the same way.
+//! certificates, and holding each app's ports for its calls inside the team's networks and for its services. Each runs
+//! for the life of the router, so one that ends has failed, by a panic most likely, and the router then stops,
+//! gracefully, for systemd to start it again. Before, each was a `tokio::spawn` nobody held: one that panicked ended
+//! alone, and the router served on with, say, no certificate ever renewed or no app ever frozen again. A full disk
+//! showed it: `eprintln!` panics then, and the load report printed when it could not write (`lines.rs` drops such a
+//! line now). The agent's loops (`held.rs`) and the control plane's (`loops.rs`) are held the same way.
 
 use std::any::Any;
 use std::collections::HashMap;
