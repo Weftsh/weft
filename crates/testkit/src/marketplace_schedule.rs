@@ -7,7 +7,7 @@ use weft_domain::marketplace::{MarketplaceBackupConfig, NEVER, NewWork, ServiceS
 use weft_domain::{Activity, BucketPlace, CronSchedule, Timestamp};
 use weft_ports::{ActivityStore, MarketplaceStoreError, ScheduledBackups};
 
-use crate::marketplace_store::{name, service, started, team};
+use crate::marketplace_store::{name, service, starts, team};
 use crate::marketplace_work::{DB, at, backup, bak, dumped, running, work};
 
 const MINUTE: u64 = 60_000;
@@ -98,7 +98,7 @@ pub async fn a_minute_the_service_cannot_be_backed_up_in_is_passed_over<S: Sched
     assert_eq!(look(store, "1", minute(5)).await, "passed over");
     assert_eq!(look(store, "1", minute(9)).await, "not due");
 
-    store.change(&ours, &db, started()).await.unwrap().expect("it stands as it did");
+    starts(store, DB.0).await;
     let asked = NewWork::Backup(Box::new(backup("bak_asked", DB, 1)));
     store.begin(&ours, &db, work("wrk_asked"), asked.clone(), minute(10)).await.unwrap().unwrap();
     assert_eq!(look(store, "2", minute(10)).await, "passed over");

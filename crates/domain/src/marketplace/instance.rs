@@ -37,9 +37,14 @@ pub struct MarketplaceLink {
 /// variables they write, and its backups and restores with their records, each in one step of the store's own.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ServiceChange {
-    Started { server: ServerId, port: u16 },
+    /// How far a start is, or what holds it up. The status stays.
+    Progress(String),
+    /// It listens at this port of the server's loopback.
+    Started { port: u16 },
+    /// Why it is not started again.
     Failed(String),
-    Stopped,
+    /// Why it does not run now.
+    Stopped(String),
 }
 
 /// A team's provisioned marketplace service.
@@ -108,29 +113,38 @@ impl From<MarketplaceService> for ListedService {
 }
 
 impl MarketplaceService {
-    /// Takes the change, or says where the service stands, which does not let it. One that holds memory runs on the server it
-    /// holds it on, and starts on no other: nobody looked for room there.
-    pub fn apply(&mut self, change: ServiceChange) -> Result<(), ServiceStatus> {
-        let event = match change {
-            ServiceChange::Started { .. } => ServiceEvent::Started,
-            ServiceChange::Failed(_) => ServiceEvent::Failed,
-            ServiceChange::Stopped => ServiceEvent::Stopped,
-        };
-        if let ServiceChange::Started { server, .. } = &change
-            && self.memory_mb.is_some()
-            && self.server.as_ref() != Some(server)
-        {
+    /// Whether `server` has a say over the service: it is on that one, or on none yet.
+    pub fn hears(&self, server: &ServerId) -> bool {
+        self.server.as_ref().is_none_or(|on| on == server)
+    }
+
+    /// Takes what `server` says, or says where the service stands, which does not let it. One that holds memory runs on the
+    /// server it holds it on, and starts on no other: nobody looked for room there. How far a start is counts only while one
+    /// may be under way, so a late word does not take the place of why the service failed.
+    pub fn apply(&mut self, server: &ServerId, change: ServiceChange) -> Result<(), ServiceStatus> {
+        let starts = matches!(change, ServiceChange::Started { .. });
+        if !self.hears(server) || (starts && self.memory_mb.is_some() && self.server.is_none()) {
             return Err(self.status);
         }
-        self.status = self.status.after(event).ok_or(self.status)?;
-        self.detail = None;
-        match change {
-            ServiceChange::Started { server, port } => {
-                (self.server, self.port) = (Some(server), Some(port));
+        let to = match change {
+            ServiceChange::Progress(_) => {
+                matches!(self.status, ServiceStatus::Provisioning | ServiceStatus::Stopped)
+                    .then_some(self.status)
             }
-            ServiceChange::Failed(why) => self.detail = Some(why),
-            ServiceChange::Stopped => {}
-        }
+            ServiceChange::Started { .. } => self.status.after(ServiceEvent::Started),
+            ServiceChange::Failed(_) => self.status.after(ServiceEvent::Failed),
+            ServiceChange::Stopped(_) => self.status.after(ServiceEvent::Stopped),
+        };
+        self.status = to.ok_or(self.status)?;
+        self.detail = match change {
+            ServiceChange::Started { port } => {
+                (self.server, self.port) = (Some(server.clone()), Some(port));
+                None
+            }
+            ServiceChange::Progress(said) | ServiceChange::Failed(said) | ServiceChange::Stopped(said) => {
+                Some(said)
+            }
+        };
         Ok(())
     }
 

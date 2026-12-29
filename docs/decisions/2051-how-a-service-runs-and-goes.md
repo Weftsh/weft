@@ -37,9 +37,9 @@ is deleted, its server is drained or lost, a newer image is out, or the disk is 
 
 `specs/tla/ServiceRuns.tla` holds 3 and 4 (`ServiceRuns.md` has its claims). It asks of the code:
 
-- **The control plane** writes that a service was handed out in the step that reads it for the answer: only one that never
-  was may be forgotten at its delete. It places a service in the step that finds the server active, and retires a server in
-  the step that finds no service on it.
+- **The control plane** remembers every deleted service that had a server, which may have asked a moment before (since
+  #2056; until then, only one an answer had named). It places a service in the step that finds the server active, and
+  retires a server in the step that finds no service on it.
 - **The runtime's start**, which may come after its agent is gone, leaves a container that is there, and does nothing where
   there is no data folder. A look at what runs waits for a start under way, also an earlier agent's.
 - **The agent** looks at what runs once more after the folder is gone, before it says "removed", and asks again until it was

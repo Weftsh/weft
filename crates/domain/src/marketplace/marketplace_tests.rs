@@ -75,10 +75,10 @@ fn a_change_moves_where_a_service_stands() {
         created_at: Timestamp::from_millis(0),
         detail: None,
     };
-    let started = ServiceChange::Started { server: ServerId::parse("srv_1").unwrap(), port: 5432 };
-    service.apply(started.clone()).unwrap();
+    let (server, started) = (ServerId::parse("srv_1").unwrap(), ServiceChange::Started { port: 5432 });
+    service.apply(&server, started.clone()).unwrap();
     assert_eq!((service.status, service.port), (ServiceStatus::Running, Some(5432)));
-    assert_eq!(service.apply(started), Err(ServiceStatus::Running), "one that runs does not start");
+    assert_eq!(service.apply(&server, started), Err(ServiceStatus::Running), "one that runs does not start");
     // By name: the server's loopback, which this once was, is out of every app's reach.
     let exported = service.exported(neon(), "secret").unwrap();
     let url = "postgres://weft:secret@shop-db.services.internal:5432/neondb";
@@ -230,7 +230,7 @@ fn postgres_is_dumped_whole_and_restored_as_its_owner_beside_what_is_there() {
 #[test]
 fn a_service_that_holds_memory_starts_only_on_its_own_server() {
     let on = |id: &str| ServerId::parse(id).unwrap();
-    let started = |id: &str| ServiceChange::Started { server: on(id), port: 5432 };
+    let started = ServiceChange::Started { port: 5432 };
     for given in [None, Some(on("srv_1"))] {
         let held = MarketplaceService {
             server: given,
@@ -238,10 +238,29 @@ fn a_service_that_holds_memory_starts_only_on_its_own_server() {
             ..super::work::tests::service(ServiceStatus::Provisioning)
         };
         let mut service = held.clone();
-        assert_eq!(service.apply(started("srv_2")), Err(ServiceStatus::Provisioning));
+        assert_eq!(service.apply(&on("srv_2"), started.clone()), Err(ServiceStatus::Provisioning));
         assert_eq!(service, held, "nothing of it changed");
         let starts = held.server.is_some();
-        assert_eq!(service.apply(started("srv_1")).is_ok(), starts);
+        assert_eq!(service.apply(&on("srv_1"), started.clone()).is_ok(), starts);
         assert_eq!(service.server, held.server);
+    }
+}
+
+/// A late one would write over why the service failed, or say of one that runs that it is starting.
+#[test]
+fn how_far_a_start_is_counts_only_while_one_may_be_under_way() {
+    use ServiceStatus::{BackingUp, Failed, Provisioning, Restoring, Running, Stopped};
+    let server = ServerId::parse("srv_1").unwrap();
+    for status in [Provisioning, Running, BackingUp, Restoring, Failed, Stopped] {
+        let mut service = super::work::tests::service(status);
+        service.detail = Some("as it was".to_owned());
+        let before = service.clone();
+        let said = service.apply(&server, ServiceChange::Progress("fetching its image".to_owned()));
+        if matches!(status, Provisioning | Stopped) {
+            let detail = Some("fetching its image".to_owned());
+            assert_eq!((said, service), (Ok(()), MarketplaceService { detail, ..before }));
+        } else {
+            assert_eq!((said, service), (Err(status), before));
+        }
     }
 }

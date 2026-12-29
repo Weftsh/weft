@@ -8,11 +8,12 @@ use weft_domain::marketplace::{
     MarketplaceBackupConfig, MarketplaceLink, MarketplaceName, MarketplaceService, NewWork, RecordEnd,
     ServiceChange, TemplateId, WorkEnd, next_due, to_forget,
 };
-use weft_domain::{BackupId, EnvTarget, ProjectId, ServiceId, ServiceWorkId, TeamId, Timestamp};
+use weft_domain::{BackupId, EnvTarget, ProjectId, ServerId, ServiceId, ServiceWorkId, TeamId, Timestamp};
 use weft_ports::{MarketplaceStore, MarketplaceStoreError, NewLink, Relinked};
 
 use crate::activity::without_nuls;
 use crate::figures::LogBeside;
+use crate::marketplace_gone::remember;
 use crate::room::{Room, Services};
 use crate::{MemoryActivity, MemoryEnv, MemoryProjects, MemoryServers, lock};
 
@@ -31,7 +32,7 @@ pub struct MemoryMarketplace {
     projects: MemoryProjects,
     env: MemoryEnv,
     activity: LogBeside,
-    room: Room,
+    pub(crate) room: Room,
 }
 
 impl MemoryMarketplace {
@@ -150,14 +151,14 @@ impl MarketplaceStore for MemoryMarketplace {
     async fn change(
         &self,
         team: &TeamId,
-        name: &MarketplaceName,
+        service: &ServiceId,
+        server: &ServerId,
         change: ServiceChange,
     ) -> Result<Option<MarketplaceService>, MarketplaceStoreError> {
         let mut services = lock(&self.services);
-        let Some(service) = services.get_mut(&(team.clone(), name.clone())) else {
-            return Ok(None);
-        };
-        service.apply(change).map_err(MarketplaceStoreError::NotNow)?;
+        let mut theirs = services.values_mut().filter(|s| s.team == *team && s.hears(server));
+        let Some(service) = theirs.find(|s| s.id == *service) else { return Ok(None) };
+        service.apply(server, change).map_err(MarketplaceStoreError::NotNow)?;
         Ok(Some(service.clone()))
     }
 
@@ -226,10 +227,12 @@ impl MarketplaceStore for MemoryMarketplace {
         team: &TeamId,
         name: &MarketplaceName,
     ) -> Result<Option<BTreeSet<MarketplaceLink>>, MarketplaceStoreError> {
+        let servers = lock(&self.room.servers);
         let mut services = lock(&self.services);
         let Some(service) = services.remove(&(team.clone(), name.clone())) else {
             return Ok(None);
         };
+        remember(&mut lock(&self.room.gone), &servers, &service);
         lock(&self.by_id).remove(&service.id);
         lock(&self.backup_configs).remove(&service.id);
         lock(&self.due).remove(&service.id);
@@ -385,6 +388,7 @@ mod tests {
 
     weft_testkit::marketplace_store_contract!((stores().0, ()));
     weft_testkit::marketplace_room_contract!((roomed(), ()));
+    weft_testkit::marketplace_gone_contract!((roomed(), ()));
     weft_testkit::marketplace_links_contract!((stores(), ()));
     weft_testkit::marketplace_work_contract!((stores().0, ()));
     weft_testkit::marketplace_schedule_contract!((told(), ()));

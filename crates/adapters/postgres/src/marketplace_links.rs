@@ -5,12 +5,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use sqlx::{Postgres, Transaction};
-use weft_domain::marketplace::{MarketplaceLink, MarketplaceName, MarketplaceService};
-use weft_domain::{EnvTarget, ProjectId, ServiceId, TeamId};
+use weft_domain::marketplace::{MarketplaceLink, MarketplaceName, MarketplaceService, ServiceChange};
+use weft_domain::{EnvTarget, ProjectId, ServerId, ServiceId, TeamId};
 use weft_ports::{MarketplaceStoreError, NewLink, Relinked, StoredEnv};
 
-use crate::marketplace::{ServiceRow, bad, ended, millis, read_service, service_columns, unavailable};
+use crate::marketplace::{
+    ServiceRow, bad, ended, millis, read_service, service_columns, unavailable, write_standing,
+};
 use crate::marketplace_backups::leave_backups;
+use crate::marketplace_gone::remember;
 use crate::{PgStores, readable};
 
 type Tx<'a> = Transaction<'a, Postgres>;
@@ -69,6 +72,35 @@ pub(super) async fn held(
     let Some(row) = row else { return Ok(None) };
     let links = links_of(&mut **tx, &row.id).await?;
     read_service(row, links).map(Some)
+}
+
+/// Writes what `server` says of the team's service of that id, its row held from the look to the end.
+pub(super) async fn change(
+    tx: &mut Tx<'_>,
+    team: &TeamId,
+    service: &ServiceId,
+    server: &ServerId,
+    change: ServiceChange,
+) -> Result<Option<MarketplaceService>, MarketplaceStoreError> {
+    let row: Option<ServiceRow> = sqlx::query_as(concat!(
+        "SELECT ",
+        service_columns!(),
+        " FROM marketplace_services WHERE team = $1 AND id = $2 FOR UPDATE"
+    ))
+    .bind(team.as_str())
+    .bind(service.as_str())
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(unavailable)?;
+    let Some(row) = row else { return Ok(None) };
+    let links = links_of(&mut **tx, &row.id).await?;
+    let mut service = read_service(row, links)?;
+    if !service.hears(server) {
+        return Ok(None);
+    }
+    service.apply(server, change).map_err(MarketplaceStoreError::NotNow)?;
+    write_standing(tx, &service).await?;
+    Ok(Some(service))
 }
 
 pub(super) async fn link(
@@ -225,6 +257,7 @@ pub(super) async fn delete(
         .execute(&mut *tx)
         .await
         .map_err(unavailable)?;
+    remember(&mut tx, &service).await?;
     leave_backups(&mut tx, team).await?;
     tx.commit().await.map_err(unavailable)?;
     Ok(Some(readable(taken, |(project, target)| read_link(&project, &target)).into_iter().collect()))
