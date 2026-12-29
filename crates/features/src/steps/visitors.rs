@@ -5,11 +5,12 @@ use std::collections::{HashMap, HashSet};
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use cucumber::{given, then};
 use tokio::sync::RwLock;
 use tokio::task::{JoinHandle, JoinSet};
+use tokio::time::Instant;
 use weft_adapter_fakes::FakeCloud;
 use weft_adapter_nameserver::{Answered, ask};
 use weft_control_plane::{AppState, InMemory};
@@ -18,7 +19,7 @@ use weft_ports::{CloudStore, MoveStore};
 
 use super::https::answer_at;
 use super::moves::{ANSWER, SHOP};
-use super::moves_https::an_order_takes_its_time;
+use super::moves_https::comes_right;
 use super::pool::{WITHIN, pool, time_passes};
 use crate::world::Weft;
 
@@ -171,13 +172,12 @@ async fn requests_keep_arriving(world: &mut Weft, one: String, other: String, do
     let opens = bypass.then(|| format!("x-weft-protection-bypass: {}\r\n", super::bypass::created(world).0));
     let root = world.authority.as_ref().expect("the servers serve no HTTPS").root_pem();
     let visit = Visit { state: state(world), door, root, opens: opens.unwrap_or_default() };
-    let deadline = Instant::now() + WITHIN;
     for host in &hosts {
-        while let Some(wrong) = visit.ask(host).await.wrong {
-            assert!(Instant::now() < deadline, "before the move: {wrong:?}");
-            an_order_takes_its_time(world);
-            tokio::time::sleep(EVERY).await;
-        }
+        let look = async || match visit.ask(host).await.wrong {
+            Some(wrong) => Err(format!("before the move: {wrong:?}")),
+            None => Ok(()),
+        };
+        comes_right(world, EVERY, look).await;
     }
     let mut visitors = Visitors {
         arriving: None,
@@ -218,12 +218,27 @@ fn visitors(world: &Weft) -> &Visitors {
 
 /// Waits until `more` visitors have come.
 pub(super) async fn more_come(world: &Weft, more: usize) {
-    let came = &visitors(world).came;
-    let enough = came.load(Ordering::SeqCst) + more;
-    let deadline = Instant::now() + WITHIN;
-    while came.load(Ordering::SeqCst) < enough {
-        assert!(Instant::now() < deadline, "visitors stopped coming");
+    come_on(&visitors(world).came, more).await;
+}
+
+/// Waits until `came` has counted `more`, each of which has `WITHIN` from the one before it, never all of them together.
+async fn come_on(came: &AtomicUsize, more: usize) {
+    let mut last = (came.load(Ordering::SeqCst), Instant::now());
+    let enough = last.0 + more;
+    while last.0 < enough {
         tokio::time::sleep(EVERY).await;
+        // Judged before the look, so that however long this step was held up, one look is taken after the limit.
+        let over = last.1.elapsed() >= WITHIN;
+        let now = came.load(Ordering::SeqCst);
+        if now > last.0 {
+            last = (now, Instant::now());
+        } else {
+            assert!(
+                !over,
+                "visitors stopped coming: {} more were to, and none did for {WITHIN:?}",
+                enough - now
+            );
+        }
     }
 }
 
@@ -282,7 +297,26 @@ mod tests {
     use weft_adapter_nameserver::{Authority, NameServer};
     use weft_ports::Dns as _;
 
-    use super::{Asked, Wrong, led_by_names, said};
+    use super::{
+        Arc, Asked, AtomicUsize, Duration, Instant, Ordering, WITHIN, Wrong, come_on, led_by_names, said,
+    };
+
+    /// The same mistake as in #1993 and #1957: twenty visitors shared one minute.
+    #[tokio::test(start_paused = true)]
+    async fn visitors_who_each_come_have_not_stopped_however_long_twenty_take() {
+        let came = Arc::new(AtomicUsize::new(0));
+        let counts = Arc::clone(&came);
+        let coming = tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(Duration::from_secs(4)).await;
+                counts.fetch_add(1, Ordering::SeqCst);
+            }
+        });
+        let since = Instant::now();
+        come_on(&came, 20).await;
+        assert!(since.elapsed() > WITHIN, "the machine was not slow enough: {:?}", since.elapsed());
+        coming.abort();
+    }
 
     #[tokio::test]
     async fn a_question_nobody_answered_is_asked_again_and_an_answer_counts_at_once() {

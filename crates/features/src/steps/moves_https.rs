@@ -3,9 +3,10 @@
 //! scenario's clock: it passes for the authority alone, while an order waits, and in the long waits of a move.
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use cucumber::{given, then, when};
+use tokio::time::Instant;
 use weft_adapter_fakes::TestCa;
 use weft_adapter_nameserver::ask_txt;
 use weft_control_plane::{AppState, InMemory};
@@ -23,17 +24,74 @@ const TAKES: Duration = Duration::from_secs(3);
 /// For how long a step watches that an authority that refuses has nobody led to the new server: what is watched, not a
 /// limit, so it is as long on any machine.
 const WATCHED: Duration = Duration::from_millis(500);
+/// What passes for an order at one look of a step.
+const A_SECOND: Duration = Duration::from_secs(1);
 
 /// How many orders the authority takes its time over now.
 fn orders(world: &Weft) -> usize {
     world.authority.as_ref().map_or(0, |authority| authority.under_way())
 }
 
-/// While the authority takes its time over an order, a second passes. For nothing else does time pass here, so however
-/// slow the machine, no server seems quiet.
-pub(super) fn an_order_takes_its_time(world: &Weft) {
-    if orders(world) > 0 {
-        world.clock.as_ref().expect("the control plane is not running").advance(Duration::from_secs(1));
+/// A step's wait for what takes orders, as a visitor's first answer over HTTPS does.
+///
+/// While the authority takes its time over an order, a second passes at each of the step's looks. For nothing else does
+/// time pass here, so however slow the machine, no server seems quiet. But the looks take the machine's own time: one
+/// limit for all of them ran out with the order going on as it should, and the step said that a server had no certificate
+/// (#1993). So the limit is for how long nothing goes on, and only this type has time pass for an order: a step cannot
+/// have the one without the other.
+#[derive(Debug)]
+pub(super) struct Waits {
+    within: Duration,
+    /// When what is waited for last went on.
+    since: Instant,
+    /// The scenario's time that orders took since the move, where one is waited for, last went on.
+    on_orders: Duration,
+    /// Where that move was at the last look.
+    seen: Option<Move>,
+}
+
+impl Waits {
+    /// Until nothing has gone on `within` that long.
+    pub(super) fn while_it_goes_on(within: Duration) -> Self {
+        Self { within, since: Instant::now(), on_orders: Duration::ZERO, seen: None }
+    }
+
+    /// The move is at `now`: elsewhere than at the last look, and it went on.
+    fn sees(&mut self, now: &Move) {
+        if self.seen.as_ref() != Some(now) {
+            *self = Self { seen: Some(now.clone()), ..Self::while_it_goes_on(self.within) };
+        }
+    }
+
+    /// Whether nothing went on for too long. Ask before a look: one is then taken after the limit, however long the
+    /// step was held up.
+    pub(super) fn are_over(&self) -> bool {
+        self.since.elapsed() >= self.within
+    }
+
+    /// A second passes for an order, if one is under way: it goes on. Not without end: a router that orders again and
+    /// again gets as long of the scenario's time as nothing may go on for.
+    pub(super) fn an_order_takes_its_time(&mut self, world: &Weft) {
+        if orders(world) == 0 {
+            return;
+        }
+        world.clock.as_ref().expect("the control plane is not running").advance(A_SECOND);
+        if self.on_orders < self.within {
+            self.on_orders += A_SECOND;
+            self.since = Instant::now();
+        }
+    }
+}
+
+/// Looks `every` so often until `look` finds nothing wrong, and has the authority get its time meanwhile.
+pub(super) async fn comes_right(world: &Weft, every: Duration, look: impl AsyncFn() -> Result<(), String>) {
+    let mut waits = Waits::while_it_goes_on(WITHIN);
+    loop {
+        let over = waits.are_over();
+        let Err(why) = look().await else { return };
+        assert!(!over, "{why}; for {WITHIN:?} nothing went on, with {} order(s) under way", orders(world));
+        waits.an_order_takes_its_time(world);
+        tokio::time::sleep(every).await;
     }
 }
 
@@ -87,11 +145,13 @@ async fn the_holder_runs_shop(world: &mut Weft) {
 
 /// One look at the move: `None` once it is over. Visitors come between any two looks, so some come in each phase that
 /// waits for an order, and the authority has its time.
-async fn goes_on(world: &Weft, state: &AppState<InMemory>) -> Option<Move> {
+async fn goes_on(world: &Weft, state: &AppState<InMemory>, waits: &mut Waits) -> Option<Move> {
     more_come(world, 2).await;
-    an_order_takes_its_time(world);
+    waits.an_order_takes_its_time(world);
     weft_control_plane::moving::step_every_team(state).await;
-    moving(state).await
+    let now = moving(state).await?;
+    waits.sees(&now);
+    Some(now)
 }
 
 async fn book(world: &mut Weft, app: &str, from: &str, to: &str) {
@@ -112,12 +172,12 @@ async fn moves_to_the_end(world: &mut Weft, app: String, from: String, to: Strin
 
 async fn to_its_end(world: &Weft) {
     let state = state(world);
-    let deadline = Instant::now() + 2 * WITHIN;
+    let mut waits = Waits::while_it_goes_on(2 * WITHIN);
     let (mut idle, mut holds) = (0, 0);
-    while let Some(now) = goes_on(world, &state).await {
-        assert!(Instant::now() < deadline, "the move is not over: {now:?}");
-        let waits = now.phase == MovePhase::Started && now.led_at.is_none() && orders(world) == 0;
-        idle = if waits { idle + 1 } else { 0 };
+    while let Some(now) = goes_on(world, &state, &mut waits).await {
+        assert!(!waits.are_over(), "the move does not go on: {now:?}");
+        let is_idle = now.phase == MovePhase::Started && now.led_at.is_none() && orders(world) == 0;
+        idle = if is_idle { idle + 1 } else { 0 };
         // The authority is done, and what is waited for is the new server's word, which goes with its next call: a held
         // one has run out by the clock. Twice at most, which is less than the minute after which the old server's
         // silence on its certificates would count.
@@ -146,15 +206,15 @@ fn gives_no_more(world: &mut Weft) {
 async fn moves_for_23_hours(world: &mut Weft, from: String) {
     book(world, "production", &from, "the server that holds the edge address").await;
     let state = state(world);
-    let deadline = Instant::now() + WITHIN;
-    while goes_on(world, &state).await.expect("the move is over").phase != MovePhase::Started {
-        assert!(Instant::now() < deadline, "the new server does not run shop");
+    let mut waits = Waits::while_it_goes_on(WITHIN);
+    while goes_on(world, &state, &mut waits).await.expect("the move is over").phase != MovePhase::Started {
+        assert!(!waits.are_over(), "the new server does not run shop");
     }
     a_long_wait(world, Duration::from_secs(23 * 60 * 60)).await;
     // Asked again after so long, the authority refuses again.
     let refused = Instant::now();
     while refused.elapsed() < WATCHED {
-        let shop = goes_on(world, &state).await.expect("the move is over");
+        let shop = goes_on(world, &state, &mut waits).await.expect("the move is over");
         assert!(shop.led_at.is_none(), "visitors are led to a server with no certificate: {shop:?}");
     }
 }
@@ -195,3 +255,7 @@ async fn no_certificate_of_its_own(world: &mut Weft, name: String) {
     let issued = world.authority.as_ref().expect("the servers serve no HTTPS").issued();
     assert!(issued.iter().any(|name| name == "*.preview.test") && !issued.contains(&host), "{issued:?}");
 }
+
+#[cfg(test)]
+#[path = "moves_https_tests.rs"]
+mod tests;
