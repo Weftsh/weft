@@ -5,6 +5,27 @@ its own section, and no other change writes here: [decision 0110](docs/decisions
 
 ## Unreleased
 
+## 0.1.35 (2026-12-29)
+
+### Apps
+
+- **Stop and start an app on the dashboard.** "Stop project" on a project's Settings tab stops it, and "Start" there, or
+  in the notice on each of its tabs, brings it back. The list of projects says who stopped it and since when (#2010).
+- **See which app went over its memory.** The Deployments tab and `weft deployments list` say when an app last went over
+  its memory, how often in the last 24 hours, and how to give it more: the tab links to the setting, the list names the
+  command. Its server needs 0.1.34 or newer (#1979, #1996).
+- A deploy that waits for more memory than any of your servers has free says so at once, and what helps, also while an
+  app is being moved (#2012).
+- What `weft app-key` and `weft import vercel` tell you to run to deploy production again keeps the app it serves, also
+  one deployed from a folder or promoted from a preview (#2009).
+
+### Servers
+
+- **Releases behind a proxy with its own certificate.** A server behind a proxy that shows a certificate of its own for
+  downloads takes new releases once `SSL_CERT_FILE` in `/etc/weft/agent.env` names that proxy's authority, from this
+  release on. Installing Weft on the server again keeps that line. The proxy must leave the control plane's certificate
+  as it is (#1994).
+
 ## 0.1.34 (2026-12-29)
 
 ### Apps
