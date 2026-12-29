@@ -40,6 +40,8 @@ Human-readable pricing: ${SITE.url}/pricing
 - [Server hygiene & patch status](${SITE.url}/server-hygiene): eight checks on a server you own (updates, unattended-upgrades, reboot-required, SSH, firewall, how full its disk is, TLS expiry, Weft version drift); it reads and reports, and changes nothing: you own your server's security
 - [Pricing](${SITE.url}/pricing): self-hosting is free; what the hosted control plane costs
 - [Privacy](${SITE.url}/privacy): what weft.sh and the hosted Weft keep about people, for how long, and who else handles it; a self-hosted Weft sends us nothing
+- [Terms](${SITE.url}/terms): what somebody agrees to who uses the hosted Weft: what stays theirs, what they may not do, paying, cancelling and refunds; a self-hosted Weft has the software's license instead
+- [Support](${SITE.url}/support): where to write for help, a bug, a harmful app or a security problem, and what to send
 - [Marketplace](${SITE.url}/marketplace): the databases, sign-in, queues and search being built to run on your own servers, Postgres first; none can be installed yet; the plan for each is at ${SITE.url}/marketplace/<slug>
 - [Tools](${SITE.url}/tools): keyless calculators and JSON APIs for people and agents
 - [Deployed with Weft badge](${SITE.url}/badge.svg): static SVG for READMEs (\`${SITE.url}/tools/badge\`)

@@ -39,10 +39,10 @@ const recorded = (page: Page) => page.evaluate(() => (window.weftEvents ?? []) a
 async function look(page: Page, path: string) {
   await page.goto(path);
   const meta = (selector: string) => page.locator(selector).getAttribute("content");
-  const footer: Record<string, string | null> = {};
-  for (const name of ["Report abuse", "Changelog", "Roadmap", "Marketplace", "Starter", "FSL licensed", "Privacy"]) {
-    footer[name] = await page.locator("footer").getByRole("link", { name, exact: true }).getAttribute("href");
-  }
+  const links = page.locator("footer").getByRole("link");
+  const footer = Object.fromEntries(
+    await links.evaluateAll((all) => all.map((a) => [a.textContent?.trim() ?? "", a.getAttribute("href")] as const)),
+  );
   const columns: Record<string, string[]> = {};
   for (const list of await page.getByRole("navigation", { name: "Footer" }).getByRole("list").all()) {
     const heading = await list.evaluate(
@@ -207,7 +207,7 @@ Then("every link on it to sign-in is a call to action that counts a sign-up", ()
 
 Then("every call to action to deploy says the same words, with the no-card line beside it but in the header", () => {
   for (const { path, value: deploys } of gathered("deploys")) {
-    const least = path === PAGES.privacy.path ? 1 : 2;
+    const least = ["/privacy", "/terms", "/support"].includes(path) ? 1 : 2;
     expect(deploys.length, `${path}: calls to action to deploy`).toBeGreaterThanOrEqual(least);
     for (const { text, header, around } of deploys) {
       expect(text, path).toBe(CTA_LABEL);

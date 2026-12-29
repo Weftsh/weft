@@ -90,8 +90,8 @@ Submit at [https://grok.com/marketplace/submit-a-plugin](https://grok.com/market
 | Legal / brand name | Weft / Weft Deploy |
 | Domain | weft.sh, mcp.weft.sh, app.weft.sh |
 | Public repo | https://github.com/Weftsh/weft |
-| Support contact | Use the address listed on weft.sh / GitHub org |
-| DPA / terms | Hosted control plane ToS on weft.sh; self-host keeps data on the operator’s servers |
+| Support contact | support@weft.sh, https://weft.sh/support |
+| DPA / terms | https://weft.sh/terms for the hosted control plane; self-host keeps data on the operator’s servers |
 
 ### Data-processing questionnaire (suggested answers)
 

@@ -1,10 +1,11 @@
-import { STARTER_PAGE } from "./content-starter";
-
 // Every word the site says, in one place, from the PRD's "Marketing site" section and the mockups canvas
 // (Marketing site page). One call to action, the same words everywhere: change it here, nowhere else.
 
 import { MARKETPLACE_PAGE } from "./content-marketplace";
 import { PRIVACY_PAGE } from "./content-privacy";
+import { STARTER_PAGE } from "./content-starter";
+import { SUPPORT_PAGE } from "./content-support";
+import { TERMS_PAGE } from "./content-terms";
 import { TOOL_PAGES } from "./content-tools";
 
 /** The one primary call to action. */
@@ -94,6 +95,8 @@ export const PAGES = {
   starter: STARTER_PAGE,
   marketplace: MARKETPLACE_PAGE,
   privacy: PRIVACY_PAGE,
+  terms: TERMS_PAGE,
+  support: SUPPORT_PAGE,
 } satisfies Record<string, Page>;
 
 /** The header's links: as many as fit on one row beside the button at 1280px. The footer and /docs link the rest. */

@@ -1,20 +1,20 @@
 ---
-// A sentence of the privacy page, with our address in it as a link to write to.
-import { PRIVACY_EMAIL } from "../content-privacy";
-
+// A sentence with its addresses as links: one to write to opens a mail, one on the web leads to exactly that address,
+// without the full stop or comma after it.
 interface Props {
   text: string;
 }
 
-const [before = "", ...after] = Astro.props.text.split(PRIVACY_EMAIL);
+// Split on what it catches, every second piece is an address.
+const pieces = Astro.props.text.split(/([\w.]+@[\w.]+\w|https:\/\/\S*[^\s.,])/);
 ---
 
-{before}
-{after.map((rest) => (
-  <>
-    <a class="link" href={`mailto:${PRIVACY_EMAIL}`}>
-      {PRIVACY_EMAIL}
+{pieces.map((piece, i) =>
+  i % 2 ? (
+    <a class="link" href={piece.startsWith("https:") ? piece : `mailto:${piece}`}>
+      {piece}
     </a>
-    {rest}
-  </>
-))}
+  ) : (
+    piece
+  ),
+)}

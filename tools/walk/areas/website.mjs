@@ -43,6 +43,12 @@ await step("the privacy page says what a server sends once its team switches it 
   const said = (await ask(`${AT}/privacy`, { short })).text;
   for (const line of ["If you switch it on for one of your servers", "agent and router on that server, cleaned the same way", "are not among them"]) includes(said, line);
 });
+await step("the terms page says what the plan costs and when money comes back, and the support page where to write", async () => {
+  const terms = (await ask(`${AT}/terms`, { short })).text;
+  for (const line of ["$5 a month with 2 servers, and $3 a month for each server more", "In the first 14 days of a new account you can have your money back", 'href="mailto:support@weft.sh"']) includes(terms, line);
+  const support = (await ask(`${AT}/support`, { short })).text;
+  for (const line of ["Write to <a", 'href="mailto:support@weft.sh"', 'href="https://weft.sh/docs"', 'href="https://app.weft.sh/report"']) includes(support, line);
+});
 await step("every page looks right at 1280 and 375: no console error, no failed request, nothing scrolling sideways", async () => {
   const looks = [[1280, 900], [375, 800]].map(async ([width, height]) =>
     lookAtEach(await person({ width, height }), PAGES.map((at) => [at, `${AT}${at}`]), {
