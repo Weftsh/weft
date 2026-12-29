@@ -46,8 +46,16 @@ What it asks of the code, each a rule whose loss breaks a claim:
 - That a service was handed out is written in the step that reads it for the answer. One that no answer named leaves
   nothing to remember.
 - The runtime's start leaves a container that is there, and does nothing where there is no folder.
+- The runtime takes one call at a time for each service, and a look at whether it runs is one: it waits for a start under
+  way, also one an earlier agent asked for. Otherwise the agent finds nothing, says "removed", and the container appears
+  after that. The runtime service's `Processes` waits for no start today.
+- The agent's steps on one service run one after another, each judged on what it was told last. So a fetch under way when the
+  delete arrives makes no folder after "removed".
 - The agent looks at what runs once more after the folder is gone, and only then says "removed".
 - It writes down that a service listened before it says that it runs.
+
+The model has the turns of the runtime and of the agent built in: a start is one step in it, and so is each thing the agent
+does. With either one split in two, and nothing that waits, `ForgottenIsGone` breaks.
 
 Taken as given: one agent runs at a time; a silent server comes back or is retired; an agent asks until it was told what is
 kept now; an answer may leave out what it should name, and never names as deleted what is not; an id is never used again;
