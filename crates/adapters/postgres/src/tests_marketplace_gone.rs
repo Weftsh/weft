@@ -1,16 +1,14 @@
 //! A delete beside its server's retirement, each interleaving forced from a second connection: whichever is first, a retired
 //! server has nothing left to remove (`NoneOnARetiredServer` in `specs/tla/ServiceRuns.tla`).
 
-use std::time::Duration;
-
 use weft_domain::marketplace::{MarketplaceName, MarketplaceService};
 use weft_domain::{AgentReport, ServerId, Standing, TeamId, Timestamp};
 use weft_ports::{GoneServices, MarketplaceStore, ServerStore};
 
 use crate::PgStores;
 use crate::marketplace_gone::remember;
-use crate::tests::failover::waiting_on_a_lock;
 use crate::tests::{fresh, run};
+use crate::tests_waiting::until_waiting;
 
 fn team() -> TeamId {
     TeamId::parse("team_a").unwrap()
@@ -32,13 +30,6 @@ async fn draining() -> (PgStores, MarketplaceService) {
     (stores, service)
 }
 
-/// Waits until a statement waits for a lock, or `over` says that none will.
-async fn until_one_waits(stores: &PgStores, over: impl Fn() -> bool) {
-    while !over() && !waiting_on_a_lock(stores).await {
-        tokio::time::sleep(Duration::from_millis(2)).await;
-    }
-}
-
 #[test]
 fn a_delete_that_waits_for_the_retirement_remembers_nothing() {
     run(async {
@@ -49,7 +40,7 @@ fn a_delete_that_waits_for_the_retirement_remembers_nothing() {
         let of = stores.clone();
         let name = MarketplaceName::parse("shop-db").unwrap();
         let deleting = tokio::spawn(async move { of.delete(&team(), &name).await });
-        until_one_waits(&stores, || deleting.is_finished()).await;
+        until_waiting(&stores, 1, &deleting).await;
         retiring.commit().await.unwrap();
         assert!(deleting.await.unwrap().unwrap().is_some());
         assert_eq!(stores.to_remove(&team(), &on()).await.unwrap(), []);
@@ -68,7 +59,7 @@ fn a_retirement_that_waits_for_the_delete_forgets_what_it_remembered() {
         remember(&mut deleting, &service).await.unwrap();
         let of = stores.clone();
         let retiring = tokio::spawn(async move { of.retire(&on()).await });
-        until_one_waits(&stores, || retiring.is_finished()).await;
+        until_waiting(&stores, 1, &retiring).await;
         deleting.commit().await.unwrap();
         assert!(retiring.await.unwrap().unwrap());
         assert_eq!(stores.to_remove(&team(), &on()).await.unwrap(), []);
