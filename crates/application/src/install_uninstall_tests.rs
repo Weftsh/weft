@@ -120,6 +120,7 @@ fn leaves_weft_uninstall_behind_which_takes_it_all_off_again() {
             "umount -l /var/lib/weft-runtime/pins/prj_a.rev_1.web/build",
             "nft delete table inet weft",
             &format!("nft delete table inet {}", weft_domain::LOCKDOWN_TABLE),
+            &format!("nft delete table inet {}", weft_domain::ssh::guard_rules::SSH_GUARD_TABLE),
             "grep -qs ^# Weft's (decision 0166) /etc/apparmor.d/usr.bin.pasta",
             "rm -f /etc/apt/keyrings/weft-criu.asc /etc/apt/sources.list.d/weft-criu.sources \
              /etc/apt/preferences.d/weft-criu",
@@ -131,6 +132,7 @@ fn leaves_weft_uninstall_behind_which_takes_it_all_off_again() {
             "rm -f /etc/systemd/system/weft-router.service.d/99-weft-nofile.conf",
             "rmdir /etc/systemd/system/weft-router.service.d",
             "rm -rf /var/lib/weft /var/lib/weft-runtime /etc/weft/agent.env /etc/weft/router.env /etc/weft/firewall.nft \
+             /etc/weft/ssh-guard \
              /etc/systemd/system/weft-agent.service /etc/systemd/system/weft-runtime.service \
              /etc/systemd/system/weft-router.service \
              /etc/systemd/system/weft-firewall.service /etc/systemd/system/weft-edge.service \
