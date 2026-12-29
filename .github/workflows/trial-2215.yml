@@ -1,0 +1,92 @@
+name: trial 2215
+on:
+  push:
+    branches: [claude/trial-2215-third]
+permissions:
+  contents: read
+jobs:
+  containers:
+    runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    env:
+      BASE: unknown
+      RUNSC: 20261207.2
+      RUNSC_SHA256: 9f09e4ec9f95423480f8059b392b43906943eeccaf50ee553b43527a9db1dcd8
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Fetch the base commit
+        run: test "$BASE" = unknown || git fetch --no-tags --depth=1 origin "$BASE"
+      - name: Read the pinned toolchain
+        run: |
+          toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          echo "TOOLCHAIN=$toolchain-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
+            ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
+          key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
+      - name: LLVM's tools for the pinned toolchain
+        run: cargo --version && rustup component add llvm-tools
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ci-rust
+          save-if: false
+      - id: tools
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cargo/bin/cargo-nextest
+          key: tools-cargo-nextest@0.9.154
+      - if: steps.tools.outputs.cache-hit != 'true'
+        uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+        with:
+          tool: cargo-nextest@0.9.154
+      - id: runsc
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/runsc.deb
+          key: runsc-${{ env.RUNSC }}
+      - if: steps.runsc.outputs.cache-hit != 'true'
+        name: runsc's package
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/runsc.deb" \
+            "https://storage.googleapis.com/gvisor/releases/pool/$RUNSC/binary-amd64/runsc.deb"
+      - name: CRIU, nftables, pasta, runsc and sshd
+        run: |
+          sudo apt-get install -y -qq --no-install-recommends criu nftables passt openssh-server ||
+            { sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends criu nftables passt openssh-server; }
+          echo "$RUNSC_SHA256  $RUNNER_TEMP/runsc.deb" | sha256sum -c -
+          sudo dpkg -i "$RUNNER_TEMP/runsc.deb"
+          sudo criu check
+          sudo nft --version
+          command -v pasta
+          runsc --version
+          command -v sshd
+      - name: Build
+        run: cargo build -q -p xtask && cargo nextest list -p weft-adapter-runc >/dev/null 2>&1
+      - name: gVisor's memory test, in the namespace and out of it, with loops and without
+        run: |
+          set +e
+          bin=$(ls -t target/debug/deps/weft_adapter_runc-* target/debug/build/weft-adapter-runc/*/out/weft_adapter_runc-* 2>/dev/null | grep -v '\.' | head -1)
+          name=with_runsc::an_app_that_takes_more_memory_than_it_may_is_counted_as_stopped_for_it
+          mkfifo hold; sudo bash xtask/src/shake_containers.sh <hold >in & exec 9>hold; sleep 3; in=$(cat in); echo "runner $in"
+          here=$PWD; cd crates/adapters/runc
+          runs() { ok=0; for n in 1 2 3 4 5 6 7 8; do timeout 60 sudo $2 $here/$bin --exact $name >$here/out 2>&1 && ok=$((ok+1)) || cp $here/out $here/bad; done; echo "$1: $ok of 8 passed"; }
+          runs "in it, no loops" "sh $in"; runs "out of it, no loops" "env"
+          for n in $(seq 40); do setsid sh -c 'while :; do :; done' & done
+          runs "in it, loops" "sh $in"; [ ! -e $here/bad ] || { grep -m1 -A12 panicked $here/bad; rm $here/bad; }
+          runs "out of it, loops" "env"; [ ! -e $here/bad ] || grep -m1 -A12 panicked $here/bad
+          pkill -f 'while :; do :; done'; exec 9>&-; sleep 3
+      - name: Killed in the middle, two at once
+        if: always()
+        run: |
+          set +e
+          left() { sudo find /sys/fs/cgroup/weft-tests -mindepth 1 -type d; ls -d /tmp/weft-*; ls /run/systemd/system | grep weft-test; ls /run/netns; ip -o link | grep wl; ps -eo pid,user,args | grep -E 'pasta|runc|sleep (600|inf)|nsenter|shake_containers' | grep -v grep; }
+          d=target/debug/xtask
+          $d shake --test holds_the_containers_of_an_agent_that_is_not_root_to_their_limits_in_the_cgroup_systemd_hands_it > one 2>&1 & a=$!
+          $d shake --test lets_nothing_reach_the_server_but_ssh_and_its_routers_ports > two 2>&1 & b=$!
+          for n in $(seq 1500); do ls /run/systemd/system | grep -q weft-test && ls /run/netns 2>/dev/null | grep -q weft && pgrep pasta >/dev/null && break; sleep 0.1; done
+          echo "BEFORE:"; left 2>&1; kill -KILL $a $b; sleep 20; echo "AFTER:"; left 2>&1; echo END
