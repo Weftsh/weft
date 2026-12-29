@@ -79,6 +79,22 @@ impl CronSchedule {
         };
         has(self.minute, t.minute) && has(self.hour, t.hour) && has(self.month, t.month) && day_matches
     }
+
+    /// The first minute it fires in past the one `at` falls in; `None` when no day of the next nine years is one it names,
+    /// such as 31 February. A day is looked through minute by minute only where the first minute the schedule names is one:
+    /// `matches` asks the day the same thing at every minute.
+    pub fn next_after(&self, at: Timestamp) -> Option<Timestamp> {
+        const DAY: u64 = 1_440;
+        let minute = |minute: u64| Timestamp::from_millis(minute.saturating_mul(60_000));
+        let first = u64::from(self.hour.allowed.trailing_zeros() * 60 + self.minute.allowed.trailing_zeros());
+        let (now, today) = (at.as_millis() / 60_000, at.as_millis() / 60_000 / DAY * DAY);
+        (0..366 * 9)
+            .map(|ahead| today + ahead * DAY)
+            .filter(|day| self.matches(minute(day + first)))
+            .flat_map(|day| day..day + DAY)
+            .find(|at| *at > now && self.matches(minute(*at)))
+            .map(minute)
+    }
 }
 
 impl fmt::Display for CronSchedule {

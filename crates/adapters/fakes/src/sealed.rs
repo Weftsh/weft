@@ -247,13 +247,21 @@ impl SealedValues for MemoryIdempotency {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::MemoryProjects;
+    use crate::{MemoryActivity, MemoryProjects};
+
+    fn services() -> MemoryMarketplace {
+        MemoryMarketplace::beside(
+            &MemoryProjects::default(),
+            &MemoryEnv::default(),
+            &MemoryActivity::default(),
+        )
+    }
 
     weft_testkit::sealed_values_contract!(Variables; (MemoryEnv::default(), ()));
     weft_testkit::sealed_values_contract!(SshKeys; (MemoryServers::default(), ()));
     weft_testkit::sealed_values_contract!(CloudTokens; (MemoryClouds::default(), ()));
     weft_testkit::sealed_values_contract!(BucketSecrets; (MemoryStorage::default(), ()));
-    weft_testkit::sealed_values_contract!(ServicePasswords; (MemoryMarketplace::beside(&MemoryProjects::default(), &MemoryEnv::default()), ()));
-    weft_testkit::sealed_values_contract!(BackupSecrets; (MemoryMarketplace::beside(&MemoryProjects::default(), &MemoryEnv::default()), ()));
+    weft_testkit::sealed_values_contract!(ServicePasswords; (services(), ()));
+    weft_testkit::sealed_values_contract!(BackupSecrets; (services(), ()));
     weft_testkit::sealed_values_contract!(Answers; (MemoryIdempotency::default(), ()));
 }

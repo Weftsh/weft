@@ -48,8 +48,8 @@ pub(super) fn state() -> AppState<InMemory> {
         github_urls: crate::config::GitHubUrls::github_com(),
     };
     let (projects, env) = (MemoryProjects::default(), MemoryEnv::default());
-    let marketplace = weft_adapter_fakes::MemoryMarketplace::beside(&projects, &env);
     let activity = weft_adapter_fakes::MemoryActivity::default();
+    let marketplace = weft_adapter_fakes::MemoryMarketplace::beside(&projects, &env, &activity);
     let stores = (
         projects,
         MemoryDeployments::default(),

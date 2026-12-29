@@ -12,8 +12,6 @@ const AFTER: Timestamp = Timestamp::from_millis(1_797_949_820_000);
 const RUNS: usize = 5;
 /// How many days are looked through for them: as many as the page looks through (`FURTHEST`).
 const DAYS: u64 = 366 * 9;
-const MINUTE: u64 = 60_000;
-const DAY: u64 = 1_440 * MINUTE;
 
 /// What somebody thought of: each is here for a reason of its own.
 const THOUGHT_OF: [&str; 77] = [
@@ -177,17 +175,11 @@ fn made() -> Vec<String> {
     made
 }
 
-/// The next runs after [`AFTER`], each asked of [`CronSchedule::matches`]. A day is looked through minute by minute only
-/// where the first minute the schedule names is a run: `matches` asks the day the same thing at every minute.
+/// The next runs after [`AFTER`], in the days that are looked through.
 fn next(schedule: &CronSchedule) -> Vec<String> {
-    let first =
-        u64::from(schedule.hour.allowed.trailing_zeros() * 60 + schedule.minute.allowed.trailing_zeros());
-    let today = AFTER.as_millis() / DAY * DAY;
-    (0..DAYS)
-        .map(|ahead| today + ahead * DAY)
-        .filter(|day| schedule.matches(Timestamp::from_millis(day + first * MINUTE)))
-        .flat_map(|day| (0..1_440).map(move |minute| Timestamp::from_millis(day + minute * MINUTE)))
-        .filter(|at| *at > AFTER && schedule.matches(*at))
+    let days = |at: Timestamp| at.as_millis() / 86_400_000;
+    std::iter::successors(schedule.next_after(AFTER), |run| schedule.next_after(*run))
+        .take_while(|run| days(*run) < days(AFTER) + DAYS)
         .take(RUNS)
         .map(|at| at.iso8601().replace('T', " ").replace(":00.000Z", ""))
         .collect()

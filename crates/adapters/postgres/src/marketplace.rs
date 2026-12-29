@@ -314,7 +314,7 @@ impl MarketplaceStore for PgStores {
         team: &TeamId,
         service: &ServiceId,
     ) -> Result<Option<MarketplaceBackupConfig>, MarketplaceStoreError> {
-        crate::marketplace_backups::backup_config(self, team, service).await
+        crate::marketplace_backups::backup_config(&self.pool, team, service).await
     }
 
     async fn backup_configured_ids(
