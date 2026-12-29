@@ -11,7 +11,7 @@ import { Badge, Button, Confirm, Notice, Words } from "@weft/ui";
 import { useState } from "react";
 
 import { asApiError } from "./api-error.ts";
-import { providerName } from "./cloud-words.ts";
+import { providerName } from "./providers.ts";
 import { edgeBadge, standing, turnedOff, turnedOn } from "./edge-words.ts";
 import { Old, useUnanswered, type Unanswered } from "./old-answer.tsx";
 import { type Read } from "./use-operation.ts";

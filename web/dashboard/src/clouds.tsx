@@ -15,7 +15,8 @@ import { useState } from "react";
 
 import { AccountSize } from "./account-size.tsx";
 import { asApiError } from "./api-error.ts";
-import { headroom, limited, made, providerName, SCALING, scaled } from "./cloud-words.ts";
+import { headroom, limited, made, SCALING, scaled } from "./cloud-words.ts";
+import { providerName } from "./providers.ts";
 import { useAnswered } from "./current.tsx";
 import { DoFirewallTags } from "./do-firewall-tags.tsx";
 import { accountSize } from "./size-words.ts";
