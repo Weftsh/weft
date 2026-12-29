@@ -1,9 +1,10 @@
 //! The team's other routers as this router's table lists them (decision 0167): each server's address and the key its
-//! router proves itself with, from the routers it trades visitors with (`routers`) and those carrying calls between
-//! the team's apps (`calls`). A visitor another server names is believed only from the servers the table says forward
-//! here (`forwarding`), each by its id and its key, never by an address, which a server says itself and could say of
-//! another; one it names with no key (an agent from before keys) is believed by its address, as before. A table from a
-//! control plane before `forwarding` names the forwarders' addresses alone, each a server listed at it.
+//! router proves itself with, from the routers it trades visitors with (`routers`), those carrying calls between the
+//! team's apps (`calls`) and those its services run on or are called from (`services`). A visitor another server names
+//! is believed only from the servers the table says forward here (`forwarding`), each by its id and its key, never by
+//! an address, which a server says itself and could say of another; one it names with no key (an agent from before
+//! keys) is believed by its address, as before. A table from a control plane before `forwarding` names the forwarders'
+//! addresses alone, each a server listed at it.
 
 use std::net::{IpAddr, SocketAddr};
 
@@ -135,7 +136,8 @@ pub(crate) fn named_by(visitor: SocketAddr, by: SocketAddr) -> SocketAddr {
 /// Every server the table lists with its router's key.
 pub(crate) fn listed(table: &RoutingTable) -> impl Iterator<Item = &CallServer> {
     let calls = table.calls.as_ref().map(|calls| calls.servers.as_slice()).unwrap_or_default();
-    table.routers.iter().chain(calls)
+    let services = table.services.as_ref().map(|services| services.servers.as_slice()).unwrap_or_default();
+    table.routers.iter().chain(calls).chain(services)
 }
 
 /// Every server whose router may open the channel here, by its id and the key it proves itself with: each the table

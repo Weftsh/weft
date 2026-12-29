@@ -17,7 +17,7 @@ use crate::crossing::Hopped;
 use crate::firewall::Visitor;
 use crate::forward::Sender;
 use crate::https::Secure;
-use crate::names::{HOP_CALLER, HOP_PROTO, HOP_VISITOR};
+use crate::names::{HOP_CALLER, HOP_PROTO, HOP_SERVICE, HOP_VISITOR};
 use crate::peers::{self, Peer};
 use crate::state::RouterState;
 
@@ -56,7 +56,7 @@ pub(crate) async fn connect(
 /// channel. Whatever the visitor wrote in those, or as a caller, is taken off first; and a server's own key, which only
 /// that server's router reads, goes nowhere else.
 pub(crate) async fn send_on(connected: Connected, host: &str, mut request: Request) -> Response {
-    for name in [HOP_VISITOR, HOP_PROTO, HOP_CALLER, LOCAL_KEY_HEADER] {
+    for name in [HOP_VISITOR, HOP_PROTO, HOP_CALLER, HOP_SERVICE, LOCAL_KEY_HEADER] {
         request.headers_mut().remove(name);
     }
     if connected.channel {
