@@ -69,8 +69,8 @@ await step("a team's app is placed on its own server, served there, and nowhere 
   equal((await ask(`http://${host}/`, { to: "127.0.0.1:8080" })).status, 404, "on the operator's server");
 }, { guarded: true });
 await step("on a server whose kernel has no IPv6, apps still run each in a container", async () => {
-  // The walk gives pasta no IPv6 address (own-view.sh), so that apps run here as they do on a server; this agent is
-  // started as such a server's is, with pasta as Weft calls it.
+  // For every other agent of the walk pasta leaves out an IPv6 address (own-view.sh). This one is started as such a
+  // server's is, with pasta as Weft calls it: the agent leaves the address out by itself.
   if (!process.env.WALK_NO_IPV6) notHere("this machine's kernel has IPv6");
   const data = `${E}/data-plain`;
   fs.mkdirSync(data, { recursive: true });

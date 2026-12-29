@@ -1,5 +1,20 @@
 use super::{events, problems};
 
+/// Word for word, how a push to `main` ended the clean builds of the one before it, which nobody then measured (#2200).
+const ONE_FOR_MAIN: &str = r#"on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: >-
+    build-time-${{ github.ref }}-${{ github.event.pull_request.head.sha }}${{ github.event.label && github.event.label.name != 'build-time-signed-off' &&
+    format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: true
+
+jobs:
+"#;
+
 /// What started build-time.yml, and what it ended, while every label on a pull request cancelled its two builds and
 /// began them again (#758).
 const BUILD_TIME: &str = r#"name: Build time
@@ -167,6 +182,79 @@ fn passes_a_workflow_that_keeps_its_labels_apart_or_has_no_group_or_starts_on_no
     assert_eq!(problems(&workflow("factory.yml")), Vec::new());
 }
 
+/// The lines at which a run that is not of a pull request can end another.
+fn ends_on_main(text: &str) -> Vec<usize> {
+    problems(text)
+        .into_iter()
+        .filter(|(_, said)| said.contains("can end another one on `main`"))
+        .map(|(line, _)| line)
+        .collect()
+}
+
+#[test]
+fn refuses_a_run_that_can_end_another_on_main() {
+    assert_eq!(ends_on_main(ONE_FOR_MAIN), [6]);
+    let (_, said) = problems(ONE_FOR_MAIN).pop().unwrap();
+    assert!(said.contains("|| github.run_id }}`"), "{said}");
+    assert!(said.contains("`cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}`"), "{said}");
+    assert!(said.contains("only where a newer run answers for the older one"), "{said}");
+    assert!(said.contains("one that waits still loses its place"), "{said}");
+
+    for on in ["on: push", "on: [workflow_dispatch]", "'on':\n  schedule:", "on:\n  workflow_run:"] {
+        for concurrency in [
+            "concurrency: { group: x, cancel-in-progress: true }",
+            "concurrency: { cancel-in-progress: true, group: x }",
+            "\"concurrency\": { \"group\": \"x\", \"cancel-in-progress\": true }",
+            "concurrency:\n  'group': 'x-${{ github.ref }}'\n  'cancel-in-progress': 'true'",
+            "concurrency:\n  cancel-in-progress: true\n  group: x-${{ github.ref }}",
+            "concurrency:\n  \"cancel-in-progress\" : true\n  \"group\" : x",
+            "jobs:\n  a:\n    concurrency:\n      group: x\n      cancel-in-progress: true",
+            // A run by hand of the commit that is being measured has the same one.
+            "concurrency:\n  group: x-${{ github.sha }}\n  cancel-in-progress: true",
+            // The run's number is not in the group, or only for some of the runs.
+            "concurrency:\n  group: x-github.run_id\n  cancel-in-progress: true",
+            "concurrency:\n  group: x # ${{ github.run_id }}\n  cancel-in-progress: true",
+            "concurrency:\n  group: x-${{ github.ref || github.run_id }}\n  cancel-in-progress: true",
+            "concurrency:\n  group: x-${{ github.event.label && (github.head_ref || github.run_id) }}\n  cancel-in-progress: true",
+            "concurrency:\n  group: x-${{ github.run_id == '1' }}\n  cancel-in-progress: true",
+            // It is `main` that it ends them on.
+            "concurrency:\n  group: x\n  cancel-in-progress: ${{ github.ref == 'refs/heads/main' }}",
+            "concurrency:\n  group: x\n  cancel-in-progress: ${{ github.ref != 'refs/heads/main' || true }}",
+        ] {
+            let text = format!("{on}\n{concurrency}\n");
+            assert_eq!(ends_on_main(&text).len(), 1, "{text}");
+        }
+    }
+}
+
+#[test]
+fn passes_a_workflow_whose_runs_on_main_end_none() {
+    for concurrency in [
+        "  group: x-${{ github.run_id }}\n  cancel-in-progress: true",
+        "  cancel-in-progress: true\n  'group': \"x-${{ github.head_ref || github.run_id }}\"",
+        "  group: x-${{ github.event.pull_request.head.sha || format('{0}', github.run_id) }}\n  cancel-in-progress: true",
+        "  group: >-\n    x-${{ github.event.pull_request &&\n    github.sha || github.run_id }}\n  cancel-in-progress: true",
+        "  group: x\n  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}",
+        "  group: x\n  \"cancel-in-progress\": \"${{github.event_name == 'pull_request'}}\"",
+        "  cancel-in-progress: false\n  group: x",
+        "  group: x",
+        "  x",
+    ] {
+        let text = format!("on: [push, workflow_dispatch]\nconcurrency:\n{concurrency}\njobs:\n");
+        assert_eq!(ends_on_main(&text), [0; 0], "{text}");
+    }
+    let of_a_pull_request = ONE_FOR_MAIN.replace("  push:\n    branches: [main]\n", "");
+    assert_eq!(ends_on_main(&of_a_pull_request), [0; 0]);
+
+    let dir = crate::own_tree::file(crate::workflows::DIR);
+    let files: Vec<_> = std::fs::read_dir(dir).unwrap().map(|file| file.unwrap().path()).collect();
+    assert!(files.len() > 10, "{files:?}");
+    for file in files {
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert_eq!(ends_on_main(&text), [0; 0], "{file:?}");
+    }
+}
+
 /// Another label than the sign-off's ends no run, builds nothing, and leaves no check with the builds' name, not even a
 /// skipped one, which would hide what they said (specs/tla/BuildTime.tla).
 #[test]
@@ -174,10 +262,11 @@ fn only_the_sign_offs_label_starts_the_clean_builds_again() {
     let text = crate::scan::strip_hash_comments(&workflow("build-time.yml"));
     let words = text.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(words.contains("types: [opened, reopened, synchronize, labeled, unlabeled]"), "{words}");
-    // No label (a push), or the sign-off's: one group for the commit. Any other label: a group of the run's own.
+    // On a pull request, no label (a push) or the sign-off's: one group for the commit. Any other label, and every run
+    // that is not of a pull request: a group of the run's own.
     assert!(
         words.contains(
-            "concurrency: group: >- build-time-${{ github.ref }}-${{ github.event.pull_request.head.sha }}${{ github.event.label && github.event.label.name != \
+            "concurrency: group: >- build-time-${{ github.ref }}-${{ github.event.pull_request.head.sha || github.run_id }}${{ github.event.label && github.event.label.name != \
              'build-time-signed-off' && format('-{0}', github.run_id) || '' }} cancel-in-progress: true"
         ),
         "{words}"

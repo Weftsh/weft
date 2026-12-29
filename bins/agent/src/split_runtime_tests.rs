@@ -138,6 +138,21 @@ fn says_the_service_cannot_snapshot_when_it_cannot() {
     assert_eq!(split.runtime.snapshots(), Err("CRIU is not installed".to_owned()));
 }
 
+/// The runtime service moves to another release while the agent runs on.
+#[test]
+fn runs_services_as_the_runtime_service_says_each_time_it_is_asked() {
+    let split = split();
+    let says = |why: &str| assert_eq!(split.runtime.runs_services(), Err(why.to_owned()));
+    split.own.cannot_run_services("an ordinary user's runtime runs none");
+    split.service.cannot_run_services("it is of an earlier release");
+    says("it is of an earlier release");
+    split.service.can_run_services();
+    assert_eq!(split.runtime.runs_services(), Ok(()));
+    let dir = weft_testkit::TempDir::new("split-runtime");
+    split.runtime.start(&weft_testkit::runtime::service("svc_1", dir.path())).unwrap();
+    assert_eq!((ids(&split.service), ids(&split.own)), (vec!["svc_1".to_owned()], Vec::new()));
+}
+
 #[test]
 fn runs_a_command_in_a_service_where_that_runs() {
     let split = split();

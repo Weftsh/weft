@@ -30,7 +30,7 @@ use crate::state::{AppState, Stores};
 const CLAIMS: [&str; 2] = ["/v1/agent/claim", "/v1/agent/deliveries/claim"];
 
 /// What else a server calls by its own clock, whoever is looking.
-const REPORTS: [&str; 9] = [
+const REPORTS: [&str; 10] = [
     "/v1/agent/routes",
     weft_contracts::APPS_ROUTE.1,
     "/v1/agent/metrics",
@@ -39,6 +39,7 @@ const REPORTS: [&str; 9] = [
     weft_contracts::HYGIENE_ROUTE.1,
     weft_contracts::gone_builds::GONE_BUILDS_ROUTE.1,
     "/v1/agent/storage",
+    "/v1/agent/services",
     weft_contracts::weft_lines::WEFT_LINES_ROUTE.1,
 ];
 

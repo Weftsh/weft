@@ -293,7 +293,11 @@ fn holds_back_every_call_while_it_is_quieted_to_exit() {
 /// The runtime contract, unchanged, over the agent's side of the service, asked as the agent's user: the test's
 /// own thread takes that user's identity once the service runs, so each build the contract makes is that user's.
 fn contract() -> (ServiceRuntime, Contracted) {
-    let fixture = Fixture::new(AGENT);
+    asked_as_the_agent(Fixture::new(AGENT))
+}
+
+/// The agent's side of `fixture`'s service, and this thread as the agent's user.
+fn asked_as_the_agent(fixture: Fixture) -> (ServiceRuntime, Contracted) {
     let socket = fixture.dir.path().join("runtime.sock");
     let builds = fixture.data().join("builds/prj_contract");
     std::fs::create_dir_all(&builds).unwrap();
@@ -370,3 +374,6 @@ mod calls;
 
 #[path = "service_run_in_tests.rs"]
 mod run_in;
+
+#[path = "service_of_a_team_tests.rs"]
+mod of_a_team;

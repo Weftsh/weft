@@ -100,14 +100,22 @@ pub(crate) fn agent_waiting(
     runtime: impl Runtime + Send + Sync + 'static,
     start_timeout: Duration,
 ) -> Agent {
-    let config = Config {
+    let config = Config { start_timeout, ..config(data, control_plane) };
+    let procfile = "release: ./migrate\nworker: node jobs.js\n";
+    let source = FixtureSource::new("acme/shop", &[("Procfile", procfile)]);
+    Agent::new(config, Box::new(source), Box::new(runner), Box::new(runtime)).with_disk(|_| None)
+}
+
+/// The settings of an agent whose server is `srv_1`, with its data in `data` and its control plane at `control_plane`.
+pub(crate) fn config(data: &TempDir, control_plane: &str) -> Config {
+    Config {
         control_plane: control_plane.to_owned(),
         token: "t".to_owned(),
         server: weft_domain::ServerId::parse("srv_1").unwrap(),
         data_dir: data.path().to_path_buf(),
         poll: Duration::from_millis(10),
         build_timeout: Duration::from_secs(5),
-        start_timeout,
+        start_timeout: Duration::from_secs(5),
         git_base: "unused".to_owned(),
         router: "http://127.0.0.1:1".to_owned(),
         memory_mb: None,
@@ -124,10 +132,7 @@ pub(crate) fn agent_waiting(
         cert_file: None,
         runtime_socket: None,
         disk_floor: weft_domain::DiskFloor::DEFAULT,
-    };
-    let procfile = "release: ./migrate\nworker: node jobs.js\n";
-    let source = FixtureSource::new("acme/shop", &[("Procfile", procfile)]);
-    Agent::new(config, Box::new(source), Box::new(runner), Box::new(runtime)).with_disk(|_| None)
+    }
 }
 
 /// A run of a revision this server has no build of: it fails at once, saying so.

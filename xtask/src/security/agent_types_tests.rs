@@ -75,7 +75,15 @@ fn a_tuple_struct_counts_when_it_derives_what_reads_it() {
 #[test]
 fn an_enum_is_one_field_of_all_its_variants_say() {
     let text = "pub enum Unread {\n    #[serde(rename = \"of\")]\n    Of { why: String },\n    #[schema(as = Text)]\n    No(u8),\n}";
-    assert_eq!(fields_of(text), [": Of why String No u8"]);
+    assert_eq!(fields_of(text), [": why String u8"]);
+}
+
+/// `ServiceState` has `Removed`, which carries nothing, and `weft_domain::Removed` is a struct that holds a text.
+#[test]
+fn what_a_variant_is_called_is_no_type() {
+    let text = "pub enum State {\n    Running { port: u16, on: Kept<u8, u16> },\n    Removed,\n    Restored(Vec<(A, B)>, C),\n    \
+                #[serde(other)]\n    Unknown,\n    Named(Named),\n    Last\n}";
+    assert_eq!(fields_of(text), [": port u16 on Kept u8 u16 Vec A B C Named"]);
 }
 
 #[test]

@@ -59,6 +59,7 @@ UP = f"""#!/bin/bash
 PG=@PG@
 echo "up.sh of $ROOT" >>"$FAKE/asked"
 [ ! -e "$FAKE/up-refuses" ] || { cat "$FAKE/up-refuses"; exit 1; }
+[ ! -e "$FAKE/up-says" ] || cat "$FAKE/up-says"
 [ -e "$FAKE/pg-runs" ] || { rm -rf "$PG"; mkdir -p "$PG/data"; echo 16 >"$PG/data/PG_VERSION"; touch "$FAKE/pg-runs"; }
 for secret in token secret-key; do [ -f $secret ] || echo "$RANDOM$RANDOM" >$secret; done
 (exec -a node "$REAL_BASH" "$ROOT/tools/e2e/github.mjs" "$FAKE/never") >github.log 2>&1 &
@@ -439,6 +440,11 @@ class Stack(unittest.TestCase):
         self.given("agent-says", " WARN apps run as plain processes of the agent's user, isolated from nothing error=runc cannot\n")
         said, _ = self.run_it("up")
         self.assertIn("No containers on this machine: apps run as plain processes (runc cannot)\n", said)
+
+    def test_what_up_sh_did_to_the_machines_device_is_passed_on(self):
+        line = "/dev/net/tun is now open to every user\n"
+        self.given("up-says", line)
+        self.assertEqual(self.run_it("up")[0].count(line), 1)
 
     def test_programs_that_do_not_come_up_end_it_with_their_log(self):
         self.given("control-plane-says", "migration 0099 failed\n")

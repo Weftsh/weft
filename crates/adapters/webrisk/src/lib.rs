@@ -46,6 +46,9 @@ impl WebRisk {
             // Its own host alone: ureq keeps every header but Authorization on a redirect, the key's included
             // (decision 0111).
             .max_redirects(0)
+            // Each call on a connection of its own: Google may close one kept for the next just as that call is
+            // written on it (#2234).
+            .max_idle_connections(0)
             .user_agent("weft-control-plane")
             .build()
             .into();
@@ -105,6 +108,9 @@ impl UrlReputation for WebRisk {
     }
 }
 
+#[cfg(test)]
+#[path = "closing_tests.rs"]
+mod closing_tests;
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;

@@ -68,6 +68,8 @@ async fn the_servers_own_key_opens_nothing_without_its_agents_key_pair() {
         (claim(), Some(hello.clone())),
         ((Method::GET, "/v1/agent/routes?server=srv_1"), None),
         ((Method::GET, "/v1/agent/storage"), None),
+        ((Method::GET, "/v1/agent/services"), None),
+        ((Method::POST, "/v1/agent/services"), Some(json!({"server": "srv_1"}))),
         ((Method::POST, "/v1/agent/logs"), Some(json!({"server": "srv_1", "lines": []}))),
     ] {
         let path = route.1;

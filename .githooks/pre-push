@@ -9,11 +9,35 @@
 #
 # After any push to main, `tools/ci-wait.sh` waits for its run and says what failed. Without `gh`, or when GitHub
 # does not answer, the push goes ahead and says main was not checked.
+#
+# Before a push of any other branch, refuses what CI's plan job would: a commit that brings users something without its
+# `Changelog:` line, or without what tries it (decisions 0110 and 0237). One commit more, before CI has started, is enough.
+# Without `cargo`, or where the gate does not build or git cannot say, the push goes ahead and says it was not checked.
 set -euo pipefail
+# The exit code of `cargo xtask pushed` for a no of the gate itself (`xtask/src/changelog_push.rs`).
+refusal=3
 to_main=false
-while read -r _ _ remote_ref _; do
-  if [ "$remote_ref" = refs/heads/main ]; then to_main=true; fi
+refused=false
+while read -r _ sha remote_ref _; do
+  case $remote_ref in
+    refs/heads/main) to_main=true; continue ;;
+    refs/heads/*) ;;
+    *) continue ;;
+  esac
+  # A branch that is deleted has a commit of zeros.
+  if [ -z "${sha//0/}" ]; then continue; fi
+  code=0
+  said=$(cargo xtask pushed "$sha" 2>&1 </dev/null) || code=$?
+  if [ "$code" = "$refusal" ]; then
+    printf '%s\n\npre-push: %s was not pushed\n' "$said" "$remote_ref" >&2
+    refused=true
+  elif [ "$code" != 0 ]; then
+    echo "pre-push: no answer from \`cargo xtask pushed\` (exit code $code), so the changelog's note of $remote_ref was not checked" >&2
+  elif [ -n "$said" ]; then
+    echo "pre-push: $said" >&2
+  fi
 done
+if $refused; then exit 1; fi
 $to_main || exit 0
 if ! command -v gh >/dev/null || ! command -v jq >/dev/null; then
   echo "pre-push: no gh or no jq here, so main's CI was not checked" >&2

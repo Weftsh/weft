@@ -47,6 +47,9 @@ impl GitHubOAuth {
             .timeout_global(Some(CALL_LIMIT))
             // Its own host alone: a redirect is never followed (decision 0111).
             .max_redirects(0)
+            // Each call on a connection of its own: GitHub may close one kept for the next just as that call is
+            // written on it (#2234).
+            .max_idle_connections(0)
             .user_agent("weft-control-plane")
             .build()
             .into();
@@ -239,5 +242,7 @@ mod rfc3339;
 pub use app::{AppKeyError, GitHubAppClient};
 pub use pull_requests::GitHubPullRequests;
 
+#[cfg(test)]
+mod closing_tests;
 #[cfg(test)]
 mod tests;
