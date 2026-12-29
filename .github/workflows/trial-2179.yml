@@ -1,0 +1,87 @@
+name: Trial 2179
+on:
+  push:
+    branches: [claude/issue-2179-trial]
+permissions:
+  contents: read
+jobs:
+  before:
+    name: trial before
+    runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 2
+    steps:
+      - run: echo judged
+  look-skipped:
+    name: labels skipped
+    if: ${{ !(github.ref == 'refs/heads/claude/issue-2179-trial') }}
+    runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 2
+    outputs:
+      through: ${{ steps.now.outputs.through }}
+    steps:
+      - id: now
+        continue-on-error: true
+        timeout-minutes: 1
+        run: |
+          through=false
+          echo "through=$through" >> "$GITHUB_OUTPUT"
+  gate-skipped:
+    needs: look-skipped
+    if: ${{ always() }}
+    name: ${{ (github.ref == 'refs/heads/claude/issue-2179-trial' || needs.look-skipped.outputs.through == 'true') && 'trial skipped through' || 'trial skipped not there yet' }}
+    env:
+      THROUGH: ${{ github.ref == 'refs/heads/claude/issue-2179-trial' || needs.look-skipped.outputs.through == 'true' }}
+    runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 2
+    steps:
+      - if: env.THROUGH == 'true'
+        run: echo judged
+  look-on:
+    name: labels on
+    runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 2
+    outputs:
+      through: ${{ steps.now.outputs.through }}
+    steps:
+      - id: now
+        continue-on-error: true
+        timeout-minutes: 1
+        run: |
+          through=true
+          echo "through=$through" >> "$GITHUB_OUTPUT"
+  gate-on:
+    needs: look-on
+    if: ${{ always() }}
+    name: ${{ (github.ref == 'none' || needs.look-on.outputs.through == 'true') && 'trial on through' || 'trial on not there yet' }}
+    env:
+      THROUGH: ${{ github.ref == 'none' || needs.look-on.outputs.through == 'true' }}
+    runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 2
+    steps:
+      - if: env.THROUGH == 'true'
+        run: echo judged
+  look-hangs:
+    name: labels hangs
+    needs: [before, gate-on]
+    runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 2
+    outputs:
+      through: ${{ steps.now.outputs.through }}
+    steps:
+      - id: now
+        continue-on-error: true
+        timeout-minutes: 1
+        run: |
+          sleep 300; through=true
+          echo "through=$through" >> "$GITHUB_OUTPUT"
+  gate-hangs:
+    needs: look-hangs
+    if: ${{ always() }}
+    name: ${{ (github.ref == 'none' || needs.look-hangs.outputs.through == 'true') && 'trial hangs through' || 'trial hangs not there yet' }}
+    env:
+      THROUGH: ${{ github.ref == 'none' || needs.look-hangs.outputs.through == 'true' }}
+    runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 2
+    steps:
+      - if: env.THROUGH == 'true'
+        run: echo judged
