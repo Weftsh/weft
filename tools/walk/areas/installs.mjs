@@ -231,7 +231,8 @@ await step("a real sshd there takes walker's password and Weft's key, and starts
   released();
   // A real sshd. There is no systemd there: what the command asks of the journal and of systemctl is answered from
   // sshd's own log and with its signal, by stand-ins that go as the next step ends.
-  // GitHub's runners make files their group may write, and sshd passes over such an authorized_keys: hence the umask.
+  // On GitHub's runners sshd called the owner or mode of walker's authorized_keys bad under a umask of 022 too, and why is
+  // not known. So the mode is set by itself, which holds over a folder's default ACL as well, and a refusal shows both.
   const made = await there.sh(`set -e
 command -v sshd > /dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openssh-server > /tmp/sshd-apt.log 2>&1 || { tail -n 4 /tmp/sshd-apt.log; exit 1; }
 umask 022; mkdir -p /run/sshd /tmp/keys && ssh-keygen -A > /dev/null
@@ -242,6 +243,7 @@ for k in owner weft; do ssh-keygen -q -t ed25519 -N '' -C $k -f /tmp/keys/$k; do
 install -d -m 700 -o walker /home/walker/.ssh
 { cat /tmp/keys/owner.pub; sed 's/ weft$/ weft@srv_1/' /tmp/keys/weft.pub; } > /home/walker/.ssh/authorized_keys
 chown walker /home/walker/.ssh/authorized_keys
+chmod 600 /home/walker/.ssh/authorized_keys && chmod go-w /home/walker
 cat > /usr/local/sbin/journalctl <<'END'
 #!/bin/sh
 now=$(date +%s)
@@ -263,8 +265,8 @@ $(command -v sshd) -p 2222 -E /var/log/walk-sshd.log`, { shown: "an sshd that ta
   const signIn = (way) => there.sh(`ssh ${how} ${by[way]} walker@127.0.0.1 echo in`, { env: { SSH_ASKPASS: "/tmp/keys/say", SSH_ASKPASS_REQUIRE: "force" }, shown: `ssh walker@127.0.0.1, by ${way}` });
   const has = async (way, when) => {
     const [from, ran] = [Date.now(), await signIn(way)];
-    const log = ran.out.trim() === "in" ? "" : (await there.sh("tail -n 6 /var/log/walk-sshd.log")).out;
-    equal(ran.out.trim(), "in", `${way} ${when}, after ${Date.now() - from} ms (${ran.all.trim().slice(-200)}; sshd: ${log.trim().slice(-500)})`);
+    const log = ran.out.trim() === "in" ? "" : (await there.sh("id -u walker; stat -c '%a %u:%g %n' /home /home/walker /home/walker/.ssh /home/walker/.ssh/authorized_keys; grep -i refused /var/log/walk-sshd.log | tail -n 1; tail -n 3 /var/log/walk-sshd.log")).out;
+    equal(ran.out.trim(), "in", `${way} ${when}, after ${Date.now() - from} ms (${ran.all.trim().slice(-200)}; sshd: ${log.trim().slice(0, 700)})`);
   };
   await has("password", "signs in");
   await has("Weft's key", "signs in");
