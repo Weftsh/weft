@@ -24,7 +24,7 @@ pub const SKILLS: &[Skill] = &[
     skill!("migrate-from-vercel", "c959c1c7a72f9c6811bd7806c75b4839ffcd3ee3fccf51248fc73e81f24a2f47"),
     skill!("migrate-from-railway", "b3a64047a209ee25f76ceb23b2d6d91da9291e19df45b9d24525d3d29863b914"),
     skill!("migrate-from-coolify", "59b738dfaacc9551baead08105cab61f5cf1d05c345ad7c46dabd67167455770"),
-    skill!("weft-starter", "d9e424f773182d5d3574ef65214a9786872995a01ee0725fb73af4122cd0adca"),
+    skill!("weft-starter", "30acd6df489adbc4f88b48a89eccaf21e128477ba0ea542bb14ddb140b405710"),
 ];
 
 impl Skill {
