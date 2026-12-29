@@ -77,6 +77,40 @@ fn one_that_has_listened_for_ten_minutes_begins_at_one_second_again() {
 }
 
 #[test]
+fn one_look_without_an_answer_does_not_begin_the_ten_healthy_minutes_anew() {
+    for missed in 1..10 {
+        let mut service = Service::new(Listened);
+        assert_eq!([service.ends(), service.ends(), service.ends()], [1, 2, 4]);
+        service.hears(4, Listens);
+        service.hears(missed * MINUTE, Runs);
+        service.hears(MINUTE - 1, Listens);
+        let mut short = service.clone();
+        short.hears((9 - missed) * MINUTE, Listens);
+        assert_eq!(short.ends(), 8, "a second short of ten minutes, silent at minute {missed}");
+        service.hears((9 - missed) * MINUTE + 1, Listens);
+        assert_eq!(service.ends(), 1, "silent at minute {missed}");
+    }
+}
+
+#[test]
+fn a_silent_minute_or_an_end_begins_the_ten_healthy_minutes_anew() {
+    for silent in [true, false] {
+        let mut service = Service::new(Listened);
+        assert_eq!([service.ends(), service.ends(), service.ends()], [1, 2, 4]);
+        service.hears(4, Listens);
+        let (gone, wait) = if silent { (MINUTE, 8) } else { (2, 16) };
+        service.hears(9 * MINUTE, if silent { Runs } else { Ended("exit 1") });
+        service.hears(1, Runs);
+        service.hears(gone - 1, Listens);
+        let mut healthy = service.clone();
+        service.hears(10 * MINUTE - 1, Listens);
+        assert_eq!(service.ends(), wait, "a second short of ten minutes from when it was back");
+        healthy.hears(10 * MINUTE, Listens);
+        assert_eq!(healthy.ends(), 1);
+    }
+}
+
+#[test]
 fn one_that_never_listens_is_starting_for_ten_minutes_from_its_first_start_and_then_given_up() {
     let mut service = Service::new(NeverListened);
     let next = service.hears(0, Nothing);

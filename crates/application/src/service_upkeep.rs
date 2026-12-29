@@ -12,7 +12,8 @@ use weft_domain::marketplace::ServiceStatus;
 /// How long one that has never listened is tried, from its first start; or from the first try to fetch its image, where
 /// it never came to a start.
 const TRIED_FOR: Duration = Duration::from_secs(600);
-/// One that has listened this long without a break is healthy: its next end counts as its first.
+/// One that has listened this long without ending is healthy: its next end counts as its first. A silence shorter than
+/// `SILENT_FOR` is one look without an answer, and no break.
 const HEALTHY_AFTER: Duration = Duration::from_secs(600);
 /// This many ends within `OFTEN_WITHIN` are said, however soon it was started again after each.
 const OFTEN: usize = 5;
@@ -87,8 +88,7 @@ pub struct ServiceNext {
 enum Process {
     Gone,
     Silent,
-    /// Since when, without a break.
-    Listening(Timestamp),
+    Listening,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -110,6 +110,8 @@ pub struct ServiceUpkeep {
     started: bool,
     /// When it was last seen to stop listening, or this agent began.
     silent_since: Timestamp,
+    /// From when `HEALTHY_AFTER` runs: since when it has listened, with no end and no silence of `SILENT_FOR` between.
+    listened_since: Option<Timestamp>,
     /// Its ends since it was last healthy, and why the last one was.
     ends: u32,
     last_end: String,
@@ -133,6 +135,7 @@ impl ServiceUpkeep {
             tried_since: None,
             started: false,
             silent_since: now,
+            listened_since: None,
             ends: 0,
             last_end: String::new(),
             recent: Vec::new(),
@@ -174,7 +177,8 @@ impl ServiceUpkeep {
     }
 
     fn hear(&mut self, news: ServiceNews<'_>, now: Timestamp) {
-        if matches!(self.process, Process::Listening(since) if now.since(since) >= HEALTHY_AFTER) {
+        let healthy = self.listened_since.is_some_and(|since| now.since(since) >= HEALTHY_AFTER);
+        if healthy && self.process == Process::Listening {
             self.ends = 0;
         }
         match news {
@@ -189,8 +193,10 @@ impl ServiceUpkeep {
             ServiceNews::Listens => {
                 self.start(now);
                 self.often = false;
-                if !matches!(self.process, Process::Listening(_)) {
-                    self.process = Process::Listening(now);
+                if self.process != Process::Listening {
+                    let goes_on = now.since(self.silent_since) < SILENT_FOR;
+                    self.listened_since = self.listened_since.filter(|_| goes_on).or(Some(now));
+                    self.process = Process::Listening;
                 }
                 if self.known == ServiceKnown::NeverListened {
                     self.known = ServiceKnown::Listened;
@@ -199,6 +205,7 @@ impl ServiceUpkeep {
             ServiceNews::Ended(why) => {
                 self.start(now);
                 self.fall_silent(Process::Gone, now);
+                self.listened_since = None;
                 self.ends = self.ends.saturating_add(1);
                 why.clone_into(&mut self.last_end);
                 self.recent.retain(|end| now.since(*end) < OFTEN_WITHIN);
@@ -223,7 +230,7 @@ impl ServiceUpkeep {
     }
 
     fn fall_silent(&mut self, process: Process, now: Timestamp) {
-        if matches!(self.process, Process::Listening(_)) {
+        if self.process == Process::Listening {
             self.silent_since = now;
         }
         self.process = process;
@@ -270,7 +277,7 @@ impl ServiceUpkeep {
         if let ServiceKnown::GivenUp(why) = &self.known {
             return explained(ServiceStatus::Failed, why.clone());
         }
-        if matches!(self.process, Process::Listening(_)) {
+        if self.process == Process::Listening {
             // Said once also of one that cannot be started again: from `provisioning` there is no step to `stopped`, so
             // its end could not be said otherwise.
             let news = !cannot_start || self.said != Some(ServiceStatus::Running);
