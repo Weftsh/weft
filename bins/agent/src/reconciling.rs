@@ -48,6 +48,7 @@ impl Apps {
             .filter_map(|(project, revision)| Some((project, revision, self.spec(project, revision)?)))
             .collect();
         self.hold_back(held_back);
+        self.follow_stops(table);
         let routed_keys: BTreeSet<String> = specs.iter().map(|(p, r, _)| Upstreams::key(p, r)).collect();
         let web_apps: BTreeSet<String> = specs
             .iter()

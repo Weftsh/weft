@@ -40,7 +40,7 @@ pub(crate) struct Crons {
     router: String,
     http: ureq::Agent,
     /// The command crons running here, none started again while it runs.
-    running: Arc<Running>,
+    pub(crate) running: Arc<Running>,
 }
 
 impl Crons {
@@ -51,7 +51,8 @@ impl Crons {
             .timeout_global(Some(CALL_LIMIT))
             .build()
             .into();
-        Self { data_dir, router: router.trim_end_matches('/').to_owned(), http, running: Arc::default() }
+        let running = Arc::new(Running::at_start(&data_dir));
+        Self { data_dir, router: router.trim_end_matches('/').to_owned(), http, running }
     }
 
     /// The minutes a check at `now` covers, or `None` when this minute is covered already.
@@ -239,6 +240,10 @@ impl crate::Agent {
                             .push(line);
                         return None;
                     };
+                    // After its place is taken (`stopped`): the table this check began with may be from before the stop.
+                    if self.stops_crons_of(&due.project) {
+                        return None;
+                    }
                     let (one_off, key) = (self.one_off(), format!("cron-{}-{index}", window.1));
                     Some(std::thread::spawn(move || {
                         one_off.run_cron(&due, &command, &key);

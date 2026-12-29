@@ -16,12 +16,12 @@ still run something of it.
 
 **Yes**, every CI run that touches it:
 
-- `ProjectStopMC`: what must never happen. Every state (2,053,837) of two servers, two stops, one deploy, a cron, and one
+- `ProjectStopMC`: what must never happen. Every state (3,785,797) of two servers, two stops, one deploy, a cron, and one
   move or one server out of reach.
-- `ProjectStopEndsMC`: what must happen in the end, too. Every state (15,567) of the same with no deploy.
-- `ProjectStopDeploysMC`: two deploys on one server and one stop. Every state (26,191), with what they start in the end.
+- `ProjectStopEndsMC`: what must happen in the end, too. Every state (26,577) of the same with no deploy.
+- `ProjectStopDeploysMC`: two deploys on one server and one stop. Every state (34,618), with what they start in the end.
 
-Seventeen broken versions must fail, each with one rule wrong (below).
+Eighteen broken versions must fail, each with one rule wrong (below).
 
 ## What `ProjectStop` claims
 
@@ -70,6 +70,8 @@ build of a stopped app ends there, unless it is of the deploy that is to start t
 - `ProjectStopMC.must-fail-compiling.cfg` answers while a build compiles.
 - `ProjectStopMC.must-fail-building.cfg` answers while a build is about to start, and `ProjectStopMC.must-fail-cron.cfg`
   while a cron is: it has read a table from before the stop on a thread of its own, and runs after "stopped" is said.
+- `ProjectStopMC.must-fail-house.cfg` answers while what the table before routed is about to be started: a worker that
+  crashed, or a frozen app that a visitor came for.
 - `ProjectStopMC.must-fail-unnumbered.cfg` counts any word: one about the first stop, late, counts for the second.
 
 **Which servers are asked**: every server of the team
@@ -96,10 +98,6 @@ build of a stopped app ends there, unless it is of the deploy that is to start t
   kept in a write before it; a stop between the two is one before `Report`.
 - A server's table never goes back to an older one: whoever reads it writes it under one lock
   (`bins/agent/src/table.rs`).
-- House-keeping and the answer take turns. Today one lock (`keeping`) holds house-keeping, and words are sent without it:
-  an answer has to take it, or it could be given while a crashed worker is about to be started.
-- The look at the table as a build begins and the answer take turns, under the same lock. Without it a server could say that
-  nothing is built by a table that the build which begins has not seen.
 - A server knows what it builds and runs, also after its agent started again. An agent that cannot tell says nothing.
 - A deploy that is asked for is noted. Where the control plane stops between the two, the person gets no answer, the deploy
   starts nothing, and they ask again.
@@ -107,3 +105,17 @@ build of a stopped app ends there, unless it is of the deploy that is to start t
 Not modelled: a server removed from the team, which is waited for no more; previews, which a server runs, starts and ends as
 it does production; a rollback, which changes what production points at and starts nothing; and a server that
 lacks the build of what it is to run (`AppsWhileBuilding.tla`).
+
+## How the agent keeps to it
+
+`bins/agent/src/stopped.rs`, held by the tests beside it, which name the broken versions they stand for.
+
+- The answer goes by the stops in the table that the last pass over the apps took over, not by the newest table read. A pass
+  begins once the one before has ended, so nothing is left of an older one that could start a crashed worker.
+- A build, a cron and a wake each say that they are under way, and then look whether the app is stopped. The answer reads the
+  stops first, and then who is under way. Whoever it does not find looks later, at the same table or a newer one. So the two
+  need no lock in common, and no answer waits for another app that is slow to start.
+- A build that its table bars asks for a newer one before it is refused. One that its table lets go on asks for none: with an
+  older table it may begin where `Take` would have it end, and it ends at its next look, or after its check.
+- A cron's run is recorded before it starts, and its processes carry the record's name. An agent that started again finds
+  them by it.
