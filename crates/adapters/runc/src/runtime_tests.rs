@@ -226,7 +226,7 @@ fn a_fork_bomb_stays_inside_its_app() {
 
 /// A file of a container's cgroup, as the kernel keeps it: `v1` under the controller's own hierarchy, `v2` in the
 /// unified one.
-fn cgroup(fixture: &Fixture, id: &str, controller: &str, v1: &str, v2: &str) -> Option<String> {
+pub(crate) fn cgroup(fixture: &Fixture, id: &str, controller: &str, v1: &str, v2: &str) -> Option<String> {
     let group = format!("{}/{id}", fixture.cgroups.trim_start_matches('/'));
     let v1 = Path::new("/sys/fs/cgroup").join(controller).join(&group).join(v1);
     let v2 = Path::new("/sys/fs/cgroup").join(&group).join(v2);

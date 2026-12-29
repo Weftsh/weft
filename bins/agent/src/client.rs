@@ -390,6 +390,8 @@ mod dated;
 
 #[path = "client_gone_builds.rs"]
 mod gone_builds;
+#[path = "client_services.rs"]
+mod services;
 
 #[cfg(test)]
 #[path = "client_tests.rs"]

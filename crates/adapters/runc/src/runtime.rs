@@ -21,6 +21,7 @@ use crate::delegation;
 use crate::held_to;
 use crate::host::{self, Host};
 use crate::network;
+use crate::services;
 use crate::taken_over;
 use crate::usage;
 
@@ -171,11 +172,13 @@ impl RuncRuntime {
         }
     }
 
-    /// `TERM`, `KILL` after the grace period, then the container is deleted with its cgroup.
+    /// `TERM` (`INT` for a service), `KILL` after the grace period, then the container is deleted with its cgroup. While
+    /// runc does not say how it stands, it may still be ending.
     fn halt(&self, id: &str) -> Result<(), String> {
-        drop(self.call(["kill", id, "TERM"]));
+        let (signal, grace) = services::ending(&self.bundle(id)).unwrap_or(("TERM", GRACE));
+        drop(self.call(["kill", id, signal]));
         let started = Instant::now();
-        while started.elapsed() < GRACE && self.status(id).is_some_and(|s| s == "running") {
+        while started.elapsed() < grace && self.status(id).is_none_or(|s| s == "running") {
             std::thread::sleep(Duration::from_millis(20));
         }
         drop(self.call(["kill", id, "KILL"]));
@@ -198,6 +201,7 @@ impl Runtime for RuncRuntime {
         if self.known().contains(id) && same && running {
             return Ok(());
         }
+        services::may_start(self, spec).map_err(|reason| RuntimeError::Start { id: id.clone(), reason })?;
         // Whatever runs under this id now (stopped, or started another way) goes first.
         if self.status(id).is_some() {
             self.halt(id).map_err(|reason| RuntimeError::Start { id: id.clone(), reason })?;
@@ -317,6 +321,10 @@ impl Runtime for RuncRuntime {
     /// (decision 0167).
     fn takes_calls(&self) -> bool {
         true
+    }
+
+    fn runs_services(&self) -> Result<(), String> {
+        services::run_here(self)
     }
 
     fn snapshots(&self) -> Result<(), String> {

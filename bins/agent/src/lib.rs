@@ -186,6 +186,8 @@ pub struct Agent {
     gone: Mutex<gone_builds::Asking>,
     /// When it last asked for word of a release alone, its routing table being one it could not take (`unread`).
     asked_unread: Mutex<Option<std::time::Instant>>,
+    /// The team's services on this server: what it was told to run, and what it says of them (`services`).
+    services: services::Services,
     /// The apps routed to a revision this server has no build of yet.
     unbuilt: unbuilt::Unbuilt,
     /// Set once the listener the router asks for freezes and wakes has ended: the agent leaves then (`held`).
@@ -268,6 +270,7 @@ impl Agent {
             deleting: Arc::default(),
             gone: Mutex::default(),
             asked_unread: Mutex::default(),
+            services: services::Services::default(),
             unbuilt: unbuilt::Unbuilt::default(),
             deaf: Arc::default(),
             lines: OnceLock::new(),
