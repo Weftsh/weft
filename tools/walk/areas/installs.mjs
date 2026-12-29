@@ -2,8 +2,7 @@
 // writes, by self-host.sh and by install.sh; what a release that is not Weft's leaves behind; and an agent that moves
 // itself to the next release.
 // Covers: install crates/application/src/{install,install_releases,agent_updates,agent_trial,uninstall,ssh_sessions}
-// Covers: bins/agent/src/{ssh_keys_only,ssh_guard,ssh_guard_journal,ssh_guard_rules}
-// Covers: crates/domain/src/ssh/{keys_only,guard_rules,guesses,lines}
+// Covers: bins/agent/src/{ssh_keys_only,ssh_guard,ssh_guard_journal,ssh_guard_rules} crates/domain/src/ssh/{keys_only,guard_rules,guesses,lines}
 // Covers: crates/application/src/server_install
 // Covers: bins/agent/src/{releases,release_check,runtime_update,runtime_service,split_runtime,nofile_limit}
 // Covers: bins/control-plane/src/http/{agent_updates,join} bins/control-plane/src/{install_stamp,release_key,shell}
@@ -232,8 +231,7 @@ await step("a real sshd there takes walker's password and Weft's key, and starts
   released();
   // A real sshd. There is no systemd there: what the command asks of the journal and of systemctl is answered from
   // sshd's own log and with its signal, by stand-ins that go as the last of these steps ends. Each line of the log begins
-  // with when it was said, which sshd itself does not write there: the command asks whether anything changed since. Not by
-  // `date`, whose %6N is no six digits in Ubuntu 26.04.
+  // with when it was said, for the command to ask whether anything changed since (`date` has no %6N in Ubuntu 26.04).
   // On GitHub's runners sshd called the owner or mode of walker's authorized_keys bad under a umask of 022 too, and why is
   // not known. So the mode is set by itself, which holds over a folder's default ACL as well, and a refusal shows both.
   const made = await there.sh(`set -e
@@ -289,10 +287,8 @@ await step("five wrong SSH passwords shut an address out there once root turned 
   released();
   check(enters, "no sshd stands there");
   const choose = (word) => there.sh(`echo ${word} > /etc/weft/ssh-guard`);
-  const says = (what, on, blocked) => until(what, async () => {
-    const report = (await there.sh("cat /run/weft-runtime/ssh-guard.json")).out;
-    return report.includes(`"on":${on},"blocked":${blocked},`);
-  }, { timeout: 40_000, every: 1000 });
+  const report = () => there.sh("cat /run/weft-runtime/ssh-guard.json");
+  const says = (what, on, blocked) => until(what, async () => (await report()).out.includes(`"on":${on},"blocked":${blocked},`), { timeout: 40_000, every: 1000 });
   await says("nothing to be blocked before root says so", false, 0);
   await choose("on");
   await says("the guard to be on", true, 0);
