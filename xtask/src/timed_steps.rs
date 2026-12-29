@@ -58,14 +58,29 @@ fn waits(step: &str) -> bool {
     within && words.nth(1).is_some_and(|word| matches!(word.trim_end_matches(','), "second" | "seconds"))
 }
 
-/// Whether a text the step has between double quotes says "just now", or "ago" of a number of seconds.
+/// Whether a text the step has between quotes says "just now", or "ago" of a number of seconds.
 fn passes(step: &str) -> bool {
-    // A quote inside such a text is written `\"`, and does not end it.
-    let step = step.replace("\\\"", " ").to_lowercase();
-    step.split('"').skip(1).step_by(2).any(|quoted| {
+    // A quote inside such a text is written with a `\` before it, and does not end it.
+    let step = step.replace(r"\\", " ").replace("\\\"", " ").replace(r"\'", " ").to_lowercase();
+    quoted(&step).into_iter().any(|quoted| {
         let words: Vec<_> = quoted.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
         words.windows(2).any(|pair| matches!(pair, ["just", "now"] | ["second" | "seconds", "ago"]))
     })
+}
+
+/// The texts a step has between `"` and `"`, or between `'` and `'`: a `{string}` takes both.
+fn quoted(step: &str) -> Vec<&str> {
+    let (mut texts, mut before, mut rest) = (Vec::new(), ' ', step.chars());
+    while let Some(c) = rest.next() {
+        // The one in "operator's" is no quote.
+        let opens = c == '"' || (c == '\'' && !before.is_alphanumeric());
+        before = c;
+        if opens && let Some((text, after)) = rest.as_str().split_once(c) {
+            texts.push(text);
+            rest = after.chars();
+        }
+    }
+    texts
 }
 
 #[cfg(test)]
