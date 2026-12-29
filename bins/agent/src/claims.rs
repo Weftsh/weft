@@ -5,6 +5,8 @@
 use std::collections::BTreeSet;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use weft_ports::ProcessStatus;
+
 use super::Apps;
 
 /// The ports in the hands of a turn under way.
@@ -62,8 +64,22 @@ impl Apps {
         self.callers.give(revision, &self.taken_beside(&held))
     }
 
-    /// Every port an app listens on or is about to, a frozen app will wake on, a revision's calls reach the router on, or
-    /// the router still sends an app's visitors to.
+    /// The port service `id` has on this server, given now if it has none. It gets another only when a program listens on
+    /// its own while it does not run; where the runtime cannot say, it may. One that ended is stopped first
+    /// (`Runtime::stop`): what joined its network to the server's may hold its port until then.
+    #[cfg_attr(not(test), expect(dead_code, reason = "asked by what runs a service, #2066"))]
+    pub(crate) fn service_port(&self, id: &str) -> Result<u16, String> {
+        let may_run = || match self.runtime.processes() {
+            Ok(listed) => listed.iter().any(|(of, is)| of == id && *is == ProcessStatus::Running),
+            Err(_) => true,
+        };
+        let lost = self.services.of(id).filter(|port| !crate::app_ports::free(*port) && !may_run());
+        let held = self.claims.held();
+        self.services.give(id, &self.taken_beside(&held), lost)
+    }
+
+    /// Every port an app listens on or is about to, a frozen app will wake on, a revision's calls reach the router on, a
+    /// service has, or the router still sends an app's visitors to.
     #[cfg(test)]
     pub(super) fn ports_in_use(&self) -> BTreeSet<u16> {
         self.taken_beside(&self.claims.held())
@@ -74,7 +90,12 @@ impl Apps {
         taken.extend(self.listening().values().map(|(_, port)| *port));
         taken.extend(self.snapshots.ports());
         taken.extend(self.callers.ports());
+        taken.extend(self.services.all());
         taken.extend(&self.table().ports);
         taken
     }
 }
+
+#[cfg(test)]
+#[path = "claims_tests.rs"]
+mod tests;
