@@ -50,7 +50,10 @@ fn never_gives_a_port_the_router_listens_on_for_another_revision() {
     let mut callers = Callers::load(data.path());
     callers.wait_for_the_router(Duration::from_millis(200));
     let port = callers.give("rev_1", &BTreeSet::new()).unwrap();
-    let held = CallerPorts { ports: vec![CallerPort { port, revision: "rev_old".to_owned() }] };
+    let held = CallerPorts {
+        ports: vec![CallerPort { port, revision: "rev_old".to_owned() }],
+        services: Vec::new(),
+    };
     std::fs::write(data.path().join(CALLERS_HELD_FILE), serde_json::to_vec(&held).unwrap()).unwrap();
     let why = callers.calls("rev_1", || callers.give("rev_1", &BTreeSet::new())).unwrap_err();
     assert!(why.contains("did not listen for its calls"), "{why}");
@@ -74,7 +77,7 @@ fn router_binds(data: &Path, stop: &std::sync::atomic::AtomicBool) {
         }
         let ports =
             held.keys().map(|(revision, port)| CallerPort { port: *port, revision: revision.clone() });
-        let holding = CallerPorts { ports: ports.collect() };
+        let holding = CallerPorts { ports: ports.collect(), services: Vec::new() };
         std::fs::write(data.join(CALLERS_HELD_FILE), serde_json::to_vec(&holding).unwrap()).unwrap();
         std::thread::sleep(Duration::from_millis(20));
     }

@@ -19,7 +19,7 @@ use crate::stopping::{Stop, Stopper};
 fn ask_for(dir: &TempDir, ports: &[(u16, &str)]) {
     let ports =
         ports.iter().map(|(port, revision)| CallerPort { port: *port, revision: (*revision).to_owned() });
-    let asked = CallerPorts { ports: ports.collect() };
+    let asked = CallerPorts { ports: ports.collect(), services: Vec::new() };
     let temp = dir.path().join("callers.tmp");
     std::fs::write(&temp, serde_json::to_vec(&asked).unwrap()).unwrap();
     std::fs::rename(temp, dir.path().join(CALLERS_FILE)).unwrap();

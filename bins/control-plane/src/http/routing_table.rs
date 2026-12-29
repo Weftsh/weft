@@ -135,6 +135,7 @@ pub(super) fn table_of(read: &TeamReading, asking: Option<&ServerId>, now: Times
         routers: Vec::new(),
         names,
         stopped,
+        services: None,
     };
     table.routers = routers(&table, servers, now);
     table

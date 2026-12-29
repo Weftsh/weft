@@ -11,7 +11,16 @@ use super::agent_words::agent_types::Field;
 use super::agent_words::types;
 
 /// What the programs send each other that one refused word would lose whole.
-const MESSAGES: [&str; 6] = ["RoutingTable", "Claimed", "AgentHello", "Report", "Upstreams", "RouterLoad"];
+const MESSAGES: [&str; 8] = [
+    "RoutingTable",
+    "Claimed",
+    "AgentHello",
+    "Report",
+    "Upstreams",
+    "RouterLoad",
+    "AgentServices",
+    "ServicesReport",
+];
 
 /// The enums that refuse a word they do not know, and what that costs.
 const REFUSED: &[(&str, &str)] = &[
@@ -89,6 +98,10 @@ pub struct Report {
 pub struct Upstreams {
 }
 pub struct RouterLoad {
+}
+pub struct AgentServices {
+}
+pub struct ServicesReport {
 }
 ";
 
