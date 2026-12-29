@@ -176,8 +176,37 @@ fn takes_a_release_behind_a_certificate_that_the_named_roots_hold() {
     let (address, own) = behind_its_own_certificate(server.published.path());
     let mut update = server.update();
     update.releases = address;
+    let settings = server.data.path().join("agent.env");
+    let update = update.with_roots(None, &settings);
     assert!(update.take("1.4.0").unwrap_err().contains("invalid peer certificate"));
+    // Named where the guide says to, once the service runs: its unit gives it no such setting.
     let roots = file(&server.data, "roots.pem", &own);
-    update.with_roots(Some(roots)).take("1.4.0").unwrap();
+    std::fs::write(&settings, format!("WEFT_SERVER_ID=srv_a\nSSL_CERT_FILE={}\n", roots.display())).unwrap();
+    update.take("1.4.0").unwrap();
     assert_eq!(server.own(), PathBuf::from("1.4.0"));
+}
+
+#[test]
+fn trusts_the_roots_its_own_setting_names_or_else_the_agents() {
+    let server = server();
+    let settings = server.data.path().join("agent.env");
+    let named = |own: Option<&str>, lines: &str| {
+        std::fs::write(&settings, lines).unwrap();
+        server.update().with_roots(own.map(PathBuf::from), &settings).roots()
+    };
+    for (lines, roots) in [
+        ("SSL_CERT_FILE=/etc/a.pem\n", Some("/etc/a.pem")),
+        // As systemd reads the same line for the agent.
+        ("SSL_CERT_FILE=\"/etc/a b.pem\"\n", Some("/etc/a b.pem")),
+        ("SSL_CERT_FILE='/etc/a.pem' \n", Some("/etc/a.pem")),
+        ("SSL_CERT_FILE=/etc/a.pem\nSSL_CERT_FILE=/etc/b.pem\n", Some("/etc/b.pem")),
+        ("SSL_CERT_FILE=/etc/a.pem\nSSL_CERT_FILE=\n", None),
+        ("#SSL_CERT_FILE=/etc/a.pem\nMY_SSL_CERT_FILE=/etc/b.pem\n", None),
+        ("", None),
+    ] {
+        assert_eq!(named(None, lines), roots.map(PathBuf::from), "{lines:?}");
+    }
+    assert_eq!(named(Some("/etc/own.pem"), "SSL_CERT_FILE=/etc/a.pem\n"), Some("/etc/own.pem".into()));
+    std::fs::remove_file(&settings).unwrap();
+    assert_eq!(server.update().with_roots(None, &settings).roots(), None, "no settings to read");
 }

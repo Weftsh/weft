@@ -281,8 +281,15 @@ proxy's authority and its builds' downloads trusted it: only Mozilla's roots cou
 its old one and the rollout halted.
 
 - **Where Mozilla's roots do not hold the certificate, those in `SSL_CERT_FILE` are tried**, by the agent and the runtime
-  service, each by its own setting. Mozilla's stay first, as a bundle may lack GitHub's root: no server that moves
-  without it is stopped by it.
+  service. Mozilla's stay first, as a bundle may lack GitHub's root: no server that moves without it is stopped by it.
+- **One line in `/etc/weft/agent.env` is for both.** The runtime service reads that line there itself, at each release,
+  unless its own unit sets `SSL_CERT_FILE`: a release never rewrites a unit, so one added to the unit would reach no server
+  already installed, and the whole file as its environment would give root's service the agent's token. The file is
+  root's to write, so the weft user cannot name another. An install keeps the line.
+- **A file that cannot be read** still keeps the agent from starting, as its builds' downloads trust it alone; the
+  agent's log names it. The runtime service goes on, and says so when a release needs it.
+- **The agent's calls to the control plane trust Mozilla's roots alone**, as before: what they carry has no signature of
+  Weft's to be checked by, so whom to trust there is a decision of its own (#2001).
 - **Nothing more is trusted.** Weft's signature is checked on whatever arrives, as before, by the key compiled in: where
   a release comes from was never what made it Weft's.
 - Held by `takes_a_release_behind_a_certificate_that_the_named_roots_hold`, in `releases_tests.rs` and

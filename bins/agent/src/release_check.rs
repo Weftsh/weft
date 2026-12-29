@@ -62,7 +62,7 @@ pub fn listed(sums: &[u8], name: &str) -> Option<String> {
 ///
 /// Where Mozilla's roots do not hold its certificate, those in `roots` (a PEM file, as `SSL_CERT_FILE` names one) are
 /// tried: behind a proxy that shows a certificate of its own, a server would else keep its release and halt the rollout.
-/// Mozilla's come first, so a file that lacks GitHub's root, or cannot be read, stops no server that moves without it.
+/// Mozilla's come first, so a file that lacks GitHub's root, or cannot be read, stops no download that needs none of it.
 fn fetch(url: &str, roots: Option<&Path>) -> Result<Vec<u8>, String> {
     if let Some(path) = url.strip_prefix("file://") {
         let file = std::fs::File::open(path).map_err(|e| format!("cannot read {url}: {e}"))?;

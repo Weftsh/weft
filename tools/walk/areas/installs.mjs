@@ -187,6 +187,8 @@ await step("the agent moves itself to the next release, behind a certificate tha
   released();
   const own = await behindItsOwnCertificate();
   await there.sh("cat > /etc/weft-ca.crt && echo SSL_CERT_FILE=/etc/weft-ca.crt >> /etc/weft/agent.env && systemctl restart weft-agent", { stdin: fs.readFileSync(`${E}/ca/ca.pem`, "utf8"), shown: "the proxy's authority named in /etc/weft/agent.env (SSL_CERT_FILE), and the agent restarted" });
+  // Its runtime service was installed to take releases over plain HTTP, which shows no certificate: a real server's are GitHub's.
+  await there.sh(`sed -i 's|^Environment=WEFT_RELEASES=.*|Environment=WEFT_RELEASES=${own}|' /etc/systemd/system/weft-runtime.service && grep -c '^Environment=WEFT_RELEASES=https:' /etc/systemd/system/weft-runtime.service && systemctl daemon-reload && systemctl restart weft-runtime`, { shown: "its runtime service told to take releases there too, and nothing of the certificate" });
   await control("0.2.1", "0.2.0", own);
   let [asked, missed, on] = [0, [], true];
   const asking = quietly(async () => {
@@ -204,6 +206,8 @@ await step("the agent moves itself to the next release, behind a certificate tha
   write(`asked all along, it missed ${missed.length}`);
   equal(missed.length, 0, `visitors not answered of ${asked} (${[...new Set(missed)].join(", ")})`);
   await layout();
+  // It looks once a minute at which release the agent runs.
+  await until("the runtime service to follow", async () => (await there.sh("readlink /usr/local/lib/weft/runtime/current")).out.trim() === "0.2.1", { timeout: 100_000, every: 2000 });
   await op("agents rollout");
 });
 await step("a control plane built without Weft's release key says so as it starts, and in the script it writes", async () => {
