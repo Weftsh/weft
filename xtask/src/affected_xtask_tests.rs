@@ -304,7 +304,8 @@ fn gives_the_rust_leg_eighteen_minutes_when_it_runs_crate_tests() {
         assert_eq!(plan_for(&files(with_tests), &workspace()).gate_minutes(), 18, "{with_tests:?}");
     }
     // A change that starts no crate tests keeps the shorter rust-leg budget.
-    for no_tests in [&["web/dashboard/src/app/page.tsx"][..], &["docs/guide.md"]] {
+    for no_tests in [&["web/dashboard/src/app/page.tsx"][..], &["docs/e2e/47-a-custom-domains-dns-record.md"]]
+    {
         assert_eq!(plan_for(&files(no_tests), &workspace()).gate_minutes(), 14, "{no_tests:?}");
     }
 }

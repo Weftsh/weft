@@ -25,6 +25,8 @@ rule:
       any:
         - inside: { kind: arguments, inside: { kind: call_expression, not: { has: { field: function, kind: field_expression } } } }
         - inside: { any: [ { kind: const_item }, { kind: static_item }, { kind: let_declaration } ] }
+        # Beside something else: `let (dir, name) = ("/tmp", ..);`.
+        - inside: { kind: tuple_expression, inside: { kind: let_declaration } }
       # Handed to `PrivateDir::in_folder` as it is, for a folder nobody can foresee to be made in it.
       not:
         inside:

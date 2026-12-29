@@ -1,0 +1,187 @@
+use super::*;
+use crate::temp_folder::TempFolder;
+
+/// What is refused of `text` as `docs/working/a.md`, beside a few files it can lead to.
+fn refused(text: &str) -> Vec<String> {
+    let root = TempFolder::new("doc-links");
+    let files = [
+        ("README.md", "# Weft\n\n## Quick start\n"),
+        ("docs/guide.md", GUIDE),
+        ("docs/a (new) one.md", "# One\n"),
+        ("docs/pictures/x.svg", "<svg/>"),
+        ("xtask/src/main.rs", "fn main() {}\n"),
+        ("docs/working/a.md", text),
+    ];
+    for (file, text) in files {
+        let at = root.join(file);
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(at, text).unwrap();
+    }
+    shape(&root, &files.map(|(file, _)| file.to_owned()))
+}
+
+const GUIDE: &str = "\
+# The guide
+
+## Going back
+
+### Going back
+
+## `weft logs <app>`, and _its_ `last_line`
+
+## See [the *other* one](working/a.md) ![drawn](pictures/x.svg) & more: 1.5 <b>é</b>
+
+## Closed ##
+#No heading
+
+Drawn under
+---
+
+> ## Quoted
+
+```sh
+# in a block
+```
+";
+
+fn is_refused(text: &str, line: usize, says: &str) {
+    let found = refused(text);
+    assert_eq!(found.len(), 1, "{text}: {found:?}");
+    assert!(found[0].starts_with(&format!("docs/working/a.md:{line}: ")), "{text}: {found:?}");
+    assert!(found[0].contains(says), "{text}: {found:?}");
+}
+
+#[test]
+fn refuses_a_link_to_what_is_not_there() {
+    for (link, says) in [
+        // As #2038 found it: written from the root.
+        (
+            "[`docs/guide.md`](docs/guide.md)",
+            "`docs/guide.md` leads nowhere: git has no docs/working/docs/guide.md",
+        ),
+        ("[a](../gone.md)", "git has no docs/gone.md"),
+        ("[a](../Guide.md)", "git has no docs/Guide.md"),
+        ("[a](../gone.md#going-back)", "git has no docs/gone.md"),
+        ("[a](/gone.md \"titled\")", "git has no gone.md"),
+        ("[a](<../a gone.md>)", "git has no docs/a gone.md"),
+        ("[a](../gone/)", "git has no docs/gone"),
+        ("[a](../../../weft/README.md)", "up out of the repository"),
+        ("[a]()", "names nothing"),
+        ("![a](../pictures/gone.svg)", "git has no docs/pictures/gone.svg"),
+        ("[![a](../pictures/gone.svg)](../guide.md)", "gone.svg"),
+        ("[![a](../pictures/x.svg)](../gone.md)", "gone.md"),
+        ("[a](../a (new) one.md)", "write a space in a target as `%20`"),
+    ] {
+        is_refused(&format!("# A\n\nSee {link}.\n"), 3, says);
+        is_refused(&format!("# A\n\n- one `b`\n  two\n- see\n  {link}\n"), 6, says);
+        is_refused(&format!("> | a | b |\n> |---|---|\n> | ` | {link} |\n> | ` | c |\n"), 3, says);
+        is_refused(&format!("```sh\n[a](b)\n```\n{link}\n"), 4, says);
+    }
+    is_refused("See [the words\nof it](\n../gone.md).\n", 2, "git has no docs/gone.md");
+}
+
+#[test]
+fn passes_a_link_that_leads_somewhere() {
+    for link in [
+        "[a](../guide.md)",
+        "[a](../guide.md 'titled')",
+        "[a](./../guide.md)",
+        "[a](/docs/guide.md)",
+        "[a](../a%20(new)%20one.md)",
+        "[a](<../a (new) one.md>)",
+        "[a](../../README.md#quick-start)",
+        "[a](../../xtask/src/main.rs#L1)",
+        "[a](..)",
+        "[a](../../)",
+        "[a](../../#quick-start)",
+        "![a](../pictures/x.svg)",
+        "[a](#a)",
+        "[a](#)",
+        "[a](https://weft.sh/gone#gone)",
+        "[a](HTTP://weft.sh)",
+        "[a](mailto:a@example.com)",
+    ] {
+        assert_eq!(refused(&format!("# A\n\nSee {link}.\n")), Vec::<String>::new(), "{link}");
+    }
+}
+
+#[test]
+fn refuses_a_section_that_no_heading_makes() {
+    for section in ["gone", "Going-back", "going-back-2", "no-heading", "in-a-block", "closed-"] {
+        is_refused(
+            &format!("[a](../guide.md#{section})\n"),
+            1,
+            &format!("no heading of docs/guide.md makes the section `{section}`"),
+        );
+    }
+    is_refused("# A\n\n[a](#b)\n", 3, "no heading of docs/working/a.md makes the section `b`");
+    is_refused("[a](../../#gone)\n", 1, "no heading of README.md");
+    is_refused("[a](..#gone)\n", 1, "no heading of docs/README.md");
+}
+
+#[test]
+fn names_a_section_as_github_does() {
+    for section in [
+        "the-guide",
+        "going-back",
+        // The second of one name.
+        "going-back-1",
+        "weft-logs-app-and-its-last_line",
+        "see-the-other-one---more-15-é",
+        "see-the-other-one---more-15-%C3%A9",
+        "closed",
+        "drawn-under",
+        "quoted",
+    ] {
+        assert_eq!(refused(&format!("[a](../guide.md#{section})\n")), Vec::<String>::new(), "{section}");
+    }
+}
+
+#[test]
+fn passes_over_what_is_code() {
+    for text in [
+        "```md\n[a](gone.md)\n```\n",
+        "- so:\n\n    ~~~~ md\n    [a](gone.md)\n    ~~~\n    ```\n    [a](gone.md)\n    ~~~~\n",
+        "> ```\n> [a](gone.md)\n>\n> [a]: gone.md\n> ```\n",
+        "It is `[a](gone.md)`, and ``[`a`](gone.md)``.\n",
+        "It is `[a]\n(gone.md) [a](gone.md)` over two lines.\n",
+        "It is \\[a\\](gone.md).\n",
+        "The list `a[0]`(gone.md), `[a]`: gone.md\n",
+    ] {
+        assert_eq!(refused(text), Vec::<String>::new(), "{text}");
+    }
+    // A mark that nothing closes, one behind a backslash, and three that open no block.
+    is_refused("It's a ` and [a](gone.md)\n", 1, "gone.md");
+    is_refused("It's \\` and [a](gone.md) `\n", 1, "gone.md");
+    is_refused("```a``` and\n[a](gone.md)\n", 2, "gone.md");
+}
+
+#[test]
+fn refuses_a_link_whose_target_stands_below() {
+    for (text, line) in [
+        ("See [the guide][guide].\n\n[guide]: ../guide.md\n", 3),
+        ("See [guide].\n\n  [guide]: <../guide.md> \"titled\"\n", 3),
+        ("> [the guide]:\n> ../guide.md\n", 2),
+        ("- [guide]: https://weft.sh\n", 1),
+    ] {
+        is_refused(text, line, "write `[words](target)`");
+    }
+    for text in ["Seen[^1].\n\n[^1]: there\n", "- [ ]: one\n", "[Note]: this is no target\n"] {
+        assert_eq!(refused(text), Vec::<String>::new(), "{text}");
+    }
+}
+
+#[test]
+fn says_which_file_it_cannot_read() {
+    let root = TempFolder::new("doc-links-bytes");
+    std::fs::write(root.join("a.md"), b"[a](b.md) \xff").unwrap();
+    let found = shape(&root, &["a.md".to_owned(), "deleted.md".to_owned()]);
+    assert!(found.len() == 1 && found[0].starts_with("a.md: its links cannot be read"), "{found:?}");
+}
+
+/// The repository as it is, which `cargo xtask check` reads at every change too.
+#[test]
+fn every_link_of_this_repository_leads_somewhere() {
+    let root = crate::own_tree::whole();
+    assert_eq!(shape(root, &crate::scan::repo_files(root).unwrap()), Vec::<String>::new());
+}
