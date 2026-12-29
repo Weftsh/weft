@@ -1,20 +1,30 @@
 ---
-// What Weft keeps about people, why and for how long (#559). A page that is its own index: the question on the left,
-// its answer on the right, and a line for each period. No closing band: it sells nothing.
+// The pages that are words alone: what Weft keeps about people (#559), the terms, and where to get help (#2126). Each is
+// its own index: a part's title on the left, its text on the right. No closing band: they sell nothing.
+import type { GetStaticPaths } from "astro";
 import WithEmail from "../components/WithEmail.astro";
 import Base from "../layouts/Base.astro";
 import { PAGES } from "../content";
-import { PRIVACY, type Piece } from "../content-privacy";
+import { PRIVACY, type Words } from "../content-privacy";
+import { SUPPORT } from "../content-support";
+import { TERMS } from "../content-terms";
 
-const parts: readonly { id: string; title: string; pieces: readonly Piece[] }[] = PRIVACY.parts;
+export const getStaticPaths = (() => [
+  { params: { words: "privacy" }, props: { page: PAGES.privacy, said: PRIVACY } },
+  { params: { words: "terms" }, props: { page: PAGES.terms, said: TERMS } },
+  { params: { words: "support" }, props: { page: PAGES.support, said: SUPPORT } },
+]) satisfies GetStaticPaths;
+
+const { page } = Astro.props;
+const { headline, updated, lead, short, parts }: Words = Astro.props.said;
 ---
 
-<Base page={PAGES.privacy}>
+<Base page={page}>
   <header class="wrap page-head head">
-    <h1>{PRIVACY.headline}</h1>
+    <h1>{headline}</h1>
     <div class="about">
-      <p class="updated">Last updated: {PRIVACY.updated}</p>
-      {PRIVACY.lead.map((text) => (
+      {updated && <p class="updated">Last updated: {updated}</p>}
+      {lead.map((text) => (
         <p>
           <WithEmail text={text} />
         </p>
@@ -23,14 +33,16 @@ const parts: readonly { id: string; title: string; pieces: readonly Piece[] }[] 
   </header>
 
   <div class="wrap parts">
-    <section class="part" aria-labelledby={PRIVACY.short.id}>
-      <h2 id={PRIVACY.short.id}>{PRIVACY.short.title}</h2>
-      <ul class="short">
-        {PRIVACY.short.lines.map((line) => (
-          <li>{line}</li>
-        ))}
-      </ul>
-    </section>
+    {short && (
+      <section class="part" aria-labelledby={short.id}>
+        <h2 id={short.id}>{short.title}</h2>
+        <ul class="short">
+          {short.lines.map((line) => (
+            <li>{line}</li>
+          ))}
+        </ul>
+      </section>
+    )}
     {parts.map(({ id, title, pieces }) => (
       <section class="part" aria-labelledby={id}>
         <h2 id={id}>{title}</h2>
@@ -48,8 +60,8 @@ const parts: readonly { id: string; title: string; pieces: readonly Piece[] }[] 
                 <ul class="items">
                   {piece.items.map(({ name, rest }) => (
                     <li>
-                      <strong>{name}</strong>
-                      {rest}
+                      {name && <strong>{name}</strong>}
+                      <WithEmail text={rest} />
                     </li>
                   ))}
                 </ul>
@@ -83,6 +95,7 @@ const parts: readonly { id: string; title: string; pieces: readonly Piece[] }[] 
     flex-direction: column;
     gap: 6px;
     max-width: 50em;
+    overflow-wrap: anywhere;
   }
 
   .updated {

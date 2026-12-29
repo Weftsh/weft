@@ -41,7 +41,9 @@ Feature: weft.sh: what every page of the marketing site promises
       | Open code | Source on GitHub, Changelog, Roadmap            |
     And each page's footer links "FSL licensed" to "https://github.com/weftsh/weft/blob/main/LICENSE.md"
     And each page's footer links "Privacy" to "/privacy"
-    And each page's footer ends its links with "FSL licensed, Privacy, Report abuse"
+    And each page's footer links "Terms" to "/terms"
+    And each page's footer links "Support" to "/support"
+    And each page's footer ends its links with "FSL licensed, Privacy, Terms, Support, Report abuse"
 
   Scenario: The name at the end of a page weaves itself once, when a visitor comes to it
     When a visitor opens "/"
@@ -66,7 +68,7 @@ Feature: weft.sh: what every page of the marketing site promises
     When a visitor opens each page
     Then every link on it to sign-in is a call to action that counts a sign-up
 
-  # The privacy page sells nothing, so it has only the header's (#559).
+  # The privacy, terms and support pages sell nothing, so they have only the header's (#559, #2126).
   Scenario: The call to action says the same words everywhere, with no card needed beside it
     When a visitor opens each page
     Then every call to action to deploy says the same words, with the no-card line beside it but in the header
@@ -111,6 +113,44 @@ Feature: weft.sh: what every page of the marketing site promises
     And it fits a phone of 320 pixels and one of 375, even with a longer line than any it has
     When an agent reads "/llms.txt"
     Then it links the privacy page
+
+  # The words are the ones Lundin agreed to in #2126, and they bind who runs the hosted Weft: nobody else changes them.
+  Scenario: The terms page says what somebody agrees to, and what the plan costs
+    When a visitor opens "/terms"
+    Then each of its parts can be linked to
+      | in-short | In short                      |
+      | account  | Your account                  |
+      | servers  | Your servers and your apps    |
+      | not-do   | What you may not do           |
+      | paying   | Paying                        |
+      | not-work | When something does not work  |
+      | ending   | Ending                        |
+      | changes  | Changes to these terms        |
+      | law      | The law that applies          |
+    And the page says "By using the hosted Weft you agree to them."
+    And the page says "If you run Weft yourself, these terms do not cover that."
+    And it says the day it was last updated
+    And each address on it to write to opens a mail to it
+    And each web address on it is a link to exactly that address
+    And it fits a phone of 320 pixels and one of 375
+    And what it says the plan costs is what "/pricing" says
+    When an agent reads "/llms.txt"
+    Then it links the site's page "/terms"
+
+  Scenario: The support page says where to write, and what to send
+    When a visitor opens "/support"
+    Then each of its parts can be linked to
+      | helps | What helps us help you |
+      | first | Look here first        |
+      | else  | Where else to write    |
+    And the page says "Write to support@weft.sh. A person reads it."
+    And the page says "Never send us a password, a key, a token or the value of a variable."
+    And it says no day it was last updated
+    And each address on it to write to opens a mail to it
+    And each web address on it is a link to exactly that address
+    And it fits a phone of 320 pixels and one of 375
+    When an agent reads "/llms.txt"
+    Then it links the site's page "/support"
 
   Scenario: An agent reads what Weft is from llms.txt, and every doc it links is served
     When an agent reads "/llms.txt"
