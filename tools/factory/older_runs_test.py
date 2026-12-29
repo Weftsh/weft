@@ -51,10 +51,14 @@ class Hub:
             owner, _, branch = query["head"].partition(":")
             of = lambda head: head["ref"] == branch and (head["repo"] or OURS)["owner"]["login"] == owner
             return [pull for pull in self.pulls if of(pull["head"])]
-        if rest == "actions/runs":
-            wants = {"status": query["status"], "event": query["event"], "head_branch": query["branch"]}
+        listed = re.fullmatch(r"actions/(?:workflows/(.+)/)?runs", rest)
+        if listed:
+            wants = {"event": query["event"], "head_branch": query["branch"]}
+            wants |= {"status": query["status"]} if "status" in query else {}
             runs = [run for run in self.runs if all(run[key] == want for key, want in wants.items())]
-            return {"total_count": len(runs), "workflow_runs": runs}
+            runs = [run for run in runs if not listed[1] or run["name"] == listed[1]]
+            # Runs go on while GitHub counts: of one status it said 6 and gave 4 as this was tried on #2196.
+            return {"total_count": len(runs) + ("status" in query), "workflow_runs": runs}
         number, _, what = rest.removeprefix("actions/runs/").partition("/")
         run = next(run for run in self.runs if run["id"] == int(number))
         if what == "cancel":
@@ -80,15 +84,15 @@ class OlderRuns(unittest.TestCase):
         for last in (OLD, NEW):
             self.hub = Hub()
             self.hub.pull(NEW)
-            old = [self.hub.run_of(OLD, name, status) for name, status in zip(older_runs.WORKFLOWS, older_runs.GOING)]
-            old.append(self.hub.run_of(OLD, status="in_progress"))
+            states = ("requested", "waiting", "pending", "queued", "in_progress")
+            old = [self.hub.run_of(OLD, name, state) for state in states for name in older_runs.WORKFLOWS]
             new = [self.hub.run_of(NEW, name) for name in older_runs.WORKFLOWS]
             ended, said = self.sweep(old[0] if last == OLD else new[0])
-            self.assertEqual((ended, self.cancelled()), (0, [run["id"] for run in old]), said)
+            self.assertEqual((ended, sorted(self.cancelled())), (0, [run["id"] for run in old]), said)
             self.assertIn(f"Ended `build-time.yml`, run {old[0]['id']} of aaaaaaaa.", said)
 
     def test_a_push_at_any_moment_keeps_its_runs(self):
-        for moment in range(1, 9):
+        for moment in range(1, 8):
             self.hub = Hub()
             self.hub.pull(OLD)
             first = self.hub.run_of(OLD)
@@ -130,7 +134,7 @@ class OlderRuns(unittest.TestCase):
         self.hub.pull(NEW)
         over, stays, goes = self.hub.run_of(OLD), self.hub.run_of(OLD, "mac.yml"), self.hub.run_of(OLD, "walk.yml")
         self.hub.fails = f"/({over['id']}|{stays['id']})/cancel"
-        self.hub.before[8] = lambda: over.update(status="completed", conclusion="success")
+        self.hub.before[7] = lambda: over.update(status="completed", conclusion="success")
         ended, said = self.sweep(self.hub.run_of(NEW))
         self.assertEqual((ended, self.cancelled()), (1, [goes["id"]]), said)
         self.assertIn(f"Already over: `ci.yml`, run {over['id']}", said)

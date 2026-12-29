@@ -24,18 +24,17 @@ from main_again import code, ran, say
 
 # Those that may end a run of the same commit (xtask/src/workflows_order_tests.rs holds the two to each other).
 WORKFLOWS = ("build-time.yml", "ci.yml", "mac.yml", "walk.yml")
-# In the order a run goes through them, so that one which moves on between two questions is in the answer to the second.
-GOING = ("requested", "waiting", "pending", "queued", "in_progress")
 
 
 def older(repo, number):
     """The runs to end, and the newest commit."""
     asked = read(f"repos/{repo}/actions/runs/{number}", dict)
     branch, home = asked["head_branch"], asked["head_repository"]
-    found = {}
-    for status in GOING:
-        listed = f"repos/{repo}/actions/runs?event=pull_request&branch={quote(branch, safe='')}&status={status}"
-        found |= {run["id"]: run for run in every(listed, "workflow_runs")}
+    # Whatever their status: asked for one, GitHub counts other runs than it lists while they go on, which `every` refuses.
+    found, which = {}, f"event=pull_request&branch={quote(branch, safe='')}"
+    for workflow in WORKFLOWS:
+        listed = every(f"repos/{repo}/actions/workflows/{workflow}/runs?{which}", "workflow_runs")
+        found |= {run["id"]: run for run in listed if run["status"] != "completed"}
     # Asked only now. The other way round, a push between the two would have its own runs ended as older ones.
     whose = quote(f"{home['owner']['login']}:{branch}", safe="")
     pulls = every(f"repos/{repo}/pulls?state=open&head={whose}")
@@ -44,8 +43,7 @@ def older(repo, number):
         return [], None
     # Another repository may have a branch of the same name.
     ours = [run for run in found.values() if (run["head_repository"] or {}).get("id") == home["id"]]
-    ended = [run for run in ours if run["path"].partition("@")[0].rpartition("/")[2] in WORKFLOWS and run["head_sha"] not in newest]
-    return sorted(ended, key=lambda run: run["id"]), newest.pop()
+    return [run for run in ours if run["head_sha"] not in newest], newest.pop()
 
 
 def end(repo, run):
