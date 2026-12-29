@@ -37,7 +37,7 @@ Human-readable pricing: ${SITE.url}/pricing
 
 - [Nx monorepo starter](${SITE.url}/starter): ${STARTER_DOCS.body}
 - [Moving from Vercel](${SITE.url}/move-from-vercel): what carries over from a Vercel project, and what to do about what does not
-- [Server hygiene & patch status](${SITE.url}/server-hygiene): seven checks read from a server's own files (updates, unattended-upgrades, reboot-required, SSH, firewall, TLS expiry, Weft version drift); it reads and reports, and changes nothing: you own your server's security
+- [Server hygiene & patch status](${SITE.url}/server-hygiene): eight checks on a server you own (updates, unattended-upgrades, reboot-required, SSH, firewall, how full its disk is, TLS expiry, Weft version drift); it reads and reports, and changes nothing: you own your server's security
 - [Pricing](${SITE.url}/pricing): self-hosting is free; what the hosted control plane costs
 - [Privacy](${SITE.url}/privacy): what weft.sh and the hosted Weft keep about people, for how long, and who else handles it; a self-hosted Weft sends us nothing
 - [Marketplace](${SITE.url}/marketplace): the databases, sign-in, queues and search being built to run on your own servers, Postgres first; none can be installed yet; the plan for each is at ${SITE.url}/marketplace/<slug>
