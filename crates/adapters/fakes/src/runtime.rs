@@ -329,9 +329,9 @@ impl Runtime for MemoryRuntime {
         self.services.run()
     }
 
-    fn run_in(&self, id: &str, words: &[String], _: Duration) -> Ended {
+    fn run_in(&self, id: &str, words: &[String], limit: Duration) -> Ended {
         let process = lock(&self.processes).get(id).cloned();
-        self.services.run_in(id, process.as_ref(), words)
+        self.services.run_in(id, process.as_ref(), words, limit)
     }
 }
 

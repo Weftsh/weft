@@ -16,15 +16,18 @@ use super::folders::ServiceFolder;
 use super::image::ServiceImage;
 use super::restarting::{Printed, Upkeep};
 use super::saying::Stands;
+use super::work::Works;
 use super::{Services, health};
 use crate::Agent;
 use crate::apps::Apps;
+use crate::beside::Beside;
 use crate::disk_floor::FloorWatch;
 use crate::held::EVERY;
 use crate::lasting::lasting;
+use crate::shelf::Opener;
 
 /// Where a service finds the folder for its dumps in its container.
-const DUMPS: &str = "/var/lib/weft-dumps";
+pub(super) const DUMPS: &str = "/var/lib/weft-dumps";
 
 /// The services that have a thread, by id.
 #[derive(Debug, Default)]
@@ -88,6 +91,10 @@ pub(super) struct Running {
     pub(super) said: Option<Stands>,
     /// What it had printed when it was first said to have stopped while it runs.
     pub(super) quoted: Option<String>,
+    pub(super) works: Works,
+    /// Opens the bucket a backup goes to.
+    pub(super) buckets: Opener,
+    pub(super) beside: Beside,
 }
 
 impl Running {
@@ -108,6 +115,9 @@ impl Running {
             unsettled: None,
             said: None,
             quoted: None,
+            works: Works::default(),
+            buckets: Arc::clone(&agent.buckets),
+            beside: agent.threads_beside(),
         })
     }
 
@@ -126,6 +136,7 @@ impl Running {
         // While the runtime cannot say what runs, it may run.
         let Ok(listed) = self.apps.runtime().processes() else { return true };
         let is = listed.into_iter().find_map(|(id, is)| (id == self.id).then_some(is));
+        self.tend_work(service, is == Some(ProcessStatus::Running), clock());
         if self.upkeep.is_given_up() {
             // Also one whose container came late, from a start that an earlier agent asked for.
             if is.is_some() || !matches!(self.said, Some(Stands::Failed { .. })) {

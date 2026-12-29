@@ -239,7 +239,7 @@ impl Agent {
         let crons = Arc::new(Crons::new(config.data_dir.clone(), &config.router));
         let deliverer = Arc::new(deliveries::Deliverer::new(config.data_dir.clone(), &config.router));
         let (working, shipping) = (Mutex::default(), Mutex::default());
-        let (buckets, keeping) = (Box::new(shelf::s3) as shelf::Opener, keeping::Keeping::default());
+        let (buckets, keeping) = (Arc::new(shelf::s3) as shelf::Opener, keeping::Keeping::default());
         let floor =
             Arc::new(disk_floor::FloorWatch::of_this_server(config.data_dir.clone(), config.disk_floor));
         Self {

@@ -1,0 +1,233 @@
+//! The backup this server is asked to run on a service, beside its steps: the agent of `specs/tla/ServiceOps.tla`. One at
+//! a time, on a thread of its own (`backing_up`), so that the service is looked at and answers its apps meanwhile.
+//!
+//! Which one it begins is on the disk before it begins, so no agent runs it a second time. An agent that starts stops
+//! what the one before it left before anything else, and only then says that this work failed. By the end it was told,
+//! the work is over here whatever still goes on: a dump on its way to the bucket is let go of, and never said to be there.
+
+use std::io::ErrorKind;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::time::{Duration, Instant};
+
+use weft_contracts::{AgentService, AssignedServiceWork, ServiceTask};
+use weft_domain::marketplace::WORK_LASTS;
+use weft_domain::{ObjectKey, Timestamp};
+use weft_folders::Folder;
+
+use super::backing_up::{self, BackingUp, Dump};
+use super::running::Running;
+use super::saying::{Stands, WorkEnd, clean, fit};
+
+/// Holds the id of the work that was begun last.
+const BEGUN: &str = "work";
+/// How long before the work's end its command is stopped: by the end, nothing of it runs.
+const SPARE: Duration = Duration::from_secs(10);
+/// Stops the command under way or left in a service, which has one at a time (decision 2063), and does nothing itself.
+const STOPS: &str = "true";
+const STOPS_WITHIN: Duration = Duration::from_secs(30);
+
+pub(super) const END_CAME: &str = "it was not done by the end it was given";
+const RESTARTED: &str = "the agent on its server started again in the middle of it";
+const NOT_RUNNING: &str = "the service does not run";
+const NOT_KNOWN: &str = "this release of the agent does not know how to do it";
+const CUT_OFF: &str = "the agent stopped in the middle of it";
+
+/// The work of one service, as its thread knows it.
+#[derive(Default)]
+pub(super) struct Works {
+    /// Whether what the agent before this one left is gone.
+    swept: bool,
+    under_way: Option<UnderWay>,
+    /// The one that ended last, which goes with each word on the service.
+    ended: Option<(String, WorkEnd)>,
+    /// Why what is to go could not be stopped or removed yet, which the log has once.
+    stuck: Option<String>,
+}
+
+struct UnderWay {
+    /// As it was told then: the bucket's key, which no word may hold, is in this alone once the work is over.
+    service: AgentService,
+    id: String,
+    ends: Instant,
+    /// Whether its command still runs.
+    writes: Arc<AtomicBool>,
+    dump: PathBuf,
+    end: Receiver<WorkEnd>,
+    /// Why it is over before its thread said how it ended.
+    stopped: Option<String>,
+}
+
+impl Works {
+    pub(super) fn ended(&self) -> Option<(&str, WorkEnd)> {
+        self.ended.as_ref().map(|(id, end)| (id.as_str(), end.clone()))
+    }
+}
+
+impl Running {
+    /// Looks at the work under way, or begins the one it is told of. `runs` says whether the service's container does:
+    /// where it does not, no command runs in it either.
+    pub(super) fn tend_work(&mut self, service: &AgentService, runs: bool, now: Instant) {
+        if let Some(mut work) = self.works.under_way.take() {
+            match self.followed(service, &mut work, runs, now) {
+                Some(end) => self.work_ended(service, &work.service, work.id, end),
+                None => self.works.under_way = Some(work),
+            }
+            return;
+        }
+        if !self.works.swept {
+            // Where no work was ever begun, nothing is left of one.
+            let is_new = matches!(self.begun(), Ok(None));
+            self.works.swept = is_new || self.cleared(runs);
+        }
+        let Some(work) = service.work.as_ref().filter(|_| self.works.swept) else { return };
+        if self.works.ended.as_ref().is_some_and(|(id, _)| *id == work.id) {
+            return;
+        }
+        match self.begin(service, work, runs, now) {
+            Ok(under_way) => self.works.under_way = under_way,
+            Err(why) => self.work_ended(service, service, work.id.clone(), WorkEnd::Failed { why }),
+        }
+    }
+
+    /// How `work` ended, once it has. What the control plane no longer asks for is over there, whatever this server's
+    /// clock says.
+    fn followed(
+        &mut self,
+        service: &AgentService,
+        work: &mut UnderWay,
+        runs: bool,
+        now: Instant,
+    ) -> Option<WorkEnd> {
+        let is_asked = service.work.as_ref().is_some_and(|asked| asked.id == work.id);
+        let writes = work.writes.load(Ordering::SeqCst);
+        if work.stopped.is_none() {
+            work.stopped = if now >= work.ends || !is_asked {
+                Some(END_CAME.to_owned())
+            } else if writes {
+                self.floor.refusal().or_else(|| backing_up::too_large(&work.dump))
+            } else {
+                None
+            };
+        }
+        if let Some(why) = &work.stopped {
+            // A command that had yet to reach the runtime runs after what stops it: it is over once its own call is.
+            let is_over = self.cleared(runs && writes) && !work.writes.load(Ordering::SeqCst);
+            return is_over.then(|| WorkEnd::Failed { why: why.clone() });
+        }
+        match work.end.try_recv() {
+            Ok(end) => Some(end),
+            Err(TryRecvError::Empty) => None,
+            Err(TryRecvError::Disconnected) => Some(WorkEnd::Failed { why: CUT_OFF.to_owned() }),
+        }
+    }
+
+    /// Begins `work`, or says why it failed. None while the service does not listen, which it may again before the end.
+    fn begin(
+        &self,
+        service: &AgentService,
+        work: &AssignedServiceWork,
+        runs: bool,
+        now: Instant,
+    ) -> Result<Option<UnderWay>, String> {
+        if self.begun()?.as_ref() == Some(&work.id) {
+            return Err(RESTARTED.to_owned());
+        }
+        // The server's clock is read once: one that is set meanwhile moves no end.
+        let left = Timestamp::from_millis(work.until).since(self.apps.now()).min(WORK_LASTS);
+        let limit = left.saturating_sub(SPARE);
+        if limit.is_zero() {
+            return Err(END_CAME.to_owned());
+        }
+        let ServiceTask::BackUp { command } = &work.task else { return Err(NOT_KNOWN.to_owned()) };
+        if self.upkeep.is_given_up() {
+            return Err(NOT_RUNNING.to_owned());
+        }
+        if !runs || !matches!(self.said, Some(Stands::Running { .. })) {
+            return Ok(None);
+        }
+        if let Some(full) = self.floor.refusal() {
+            return Err(full);
+        }
+        let object = ObjectKey::parse(&work.object).map_err(|e| format!("its object has no name: {e}"))?;
+        let dump = Dump::of(&self.folder, &work.id);
+        let writes = Arc::new(AtomicBool::new(true));
+        let (path, inside) = (dump.written().to_owned(), dump.inside());
+        let backing_up = BackingUp {
+            service: service.clone(),
+            bucket: work.bucket.clone(),
+            object,
+            command: command.iter().map(|word| word.replace("{path}", &inside)).collect(),
+            limit,
+            dump,
+            writes: Arc::clone(&writes),
+            apps: Arc::clone(&self.apps),
+            buckets: Arc::clone(&self.buckets),
+        };
+        Folder::open(self.folder.path())
+            .and_then(|own| own.write(BEGUN, work.id.as_bytes(), None))
+            .map_err(|e| format!("cannot write down that it begins: {e}"))?;
+        let (tell, end) = channel();
+        let thread = std::thread::Builder::new()
+            // Nobody listens any more once it was let go of.
+            .spawn(move || drop(tell.send(backing_up.run())))
+            .map_err(|e| format!("it has no thread to run on: {e}"))?;
+        self.beside.hold([thread]);
+        tracing::info!(service = self.id, work = work.id, "a backup of a service begins");
+        let (service, id) = (service.clone(), work.id.clone());
+        Ok(Some(UnderWay { service, id, ends: now + left, writes, dump: path, end, stopped: None }))
+    }
+
+    /// The id of the work that was begun last, by whichever agent.
+    fn begun(&self) -> Result<Option<String>, String> {
+        match std::fs::read(self.folder.path().join(BEGUN)) {
+            Ok(id) => Ok(Some(String::from_utf8_lossy(&id).into_owned())),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(format!("cannot read which was begun last: {error}")),
+        }
+    }
+
+    /// Whether nothing is left of any work: the command that runs in the service is stopped first where `stops`, and
+    /// then every dump goes. What fails of it is done at the next look.
+    fn cleared(&mut self, stops: bool) -> bool {
+        let stopped = if stops {
+            self.apps.runtime().run_in(&self.id, &[STOPS.to_owned()], STOPS_WITHIN).map(drop)
+        } else {
+            Ok(())
+        };
+        let gone = stopped.map_err(|e| e.to_string()).and_then(|()| backing_up::remove_dumps(&self.folder));
+        let stuck = gone.err();
+        if let Some(reason) = &stuck
+            && self.works.stuck != stuck
+        {
+            tracing::warn!(service = self.id, %reason, "what a backup of a service left is still there, trying again");
+        }
+        self.works.stuck = stuck;
+        self.works.stuck.is_none()
+    }
+
+    /// Says how the work `id` ended, with how the service stands, where that is known by now. `told` is the service as it
+    /// was told with that work.
+    fn work_ended(&mut self, service: &AgentService, told: &AgentService, id: String, end: WorkEnd) {
+        let end = match end {
+            WorkEnd::Failed { why } => WorkEnd::Failed { why: clean(told, why) },
+            done => done,
+        };
+        if let WorkEnd::Failed { why } = &end {
+            let reason = fit(told, why.clone());
+            tracing::warn!(service = self.id, work = id, %reason, "a backup of a service failed");
+        } else {
+            tracing::info!(service = self.id, work = id, "a service was backed up");
+        }
+        self.works.ended = Some((id, end));
+        if let Some(stands) = self.said.clone() {
+            self.services.saying.say(service, stands, self.works.ended());
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "work_tests.rs"]
+pub(super) mod tests;
