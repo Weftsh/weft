@@ -76,6 +76,7 @@ mod socket;
 mod split_runtime;
 mod ssh_guard;
 mod ssh_guard_rules;
+pub mod ssh_keys_only;
 mod stopped;
 mod systems;
 mod table;

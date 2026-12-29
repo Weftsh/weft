@@ -1,5 +1,6 @@
 //! `weft-agent`: claim and run jobs until stopped, or until it has taken a release (decision 0069), for systemd to
-//! start it; or, as `weft-agent runtime`, the runtime service beside an agent that is not root (decision 0132).
+//! start it; or, as `weft-agent runtime`, the runtime service beside an agent that is not root (decision 0132); or, as
+//! `weft-agent ssh-keys-only`, what root runs as `weft-ssh-keys-only` (decision 2034).
 //!
 //! Ctrl-C or SIGTERM finishes the job under way and exits, leaving the apps running for the next agent to take
 //! over (an upgrade or a restart keeps them serving, decision 0034); a second signal exits at once, and the next
@@ -15,12 +16,18 @@ use weft_agent::{Agent, Config, LinesLeaving};
 static ALLOCATOR: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 
 fn main() -> anyhow::Result<()> {
+    let mut words = std::env::args().skip(1);
+    let first = words.next();
+    // A command, not a service: it says what it did and ends.
+    if first.as_deref() == Some("ssh-keys-only") {
+        std::process::exit(weft_agent::ssh_keys_only::on_this_server(&words.collect::<Vec<_>>()));
+    }
     // What the agent says of each job, in its span (decision 0172).
     let lines = LinesLeaving::default();
     tracing::subscriber::set_global_default(weft_agent::lines::subscriber(lines.clone()))?;
     // `weft-agent runtime`: the runtime service, run as root beside an agent that is not (decision 0132). It makes no
     // claim, so nothing ever has it send its lines.
-    if std::env::args().nth(1).as_deref() == Some("runtime") {
+    if first.as_deref() == Some("runtime") {
         tracing::info!(version = weft_contracts::VERSION, "weft runtime service");
         return weft_agent::serve_runtime(|key| std::env::var(key).ok()).map_err(anyhow::Error::msg);
     }
