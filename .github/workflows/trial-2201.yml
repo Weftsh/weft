@@ -1,19 +1,56 @@
-# Throwaway: does `queue: max` keep every run that waits (#2201)? Not for main.
-name: Trial 2201
+# Throwaway (#2201): the first job of warm.yml as the change has it. Not for main.
+name: Trial 2201 ask
+
 on:
   push:
     branches: [claude/trial-2201-queue]
-permissions: {}
+
+permissions:
+  contents: read
+
+# The whole run, not one job: specs/tla/WarmDependencies.tla breaks when a run asks before its turn. Every run that waits
+# keeps its place (`queue: max`): GitHub starts the runs of two pushes in any order, so the one that comes last need not be
+# the newest push's. `ask` ends those of an older state (decision 2201).
 concurrency:
-  group: trial-2201
-  cancel-in-progress: false
+  group: trial-2201-ask
   queue: max
+  cancel-in-progress: false
+
+# `bash -eo pipefail`: a step fails when any part of a pipe does, not only its last (decision 0215).
+defaults:
+  run:
+    shell: bash
+
 jobs:
-  wait:
+  ask:
+    # A fork makes no files of its own.
+    if: github.repository == 'Weftsh/weft'
+    # The system a cloud session has: the file's name says it.
     runs-on: ubuntu-24.04
-    timeout-minutes: 3
+    timeout-minutes: 5
+    outputs:
+      name: ${{ steps.ask.outputs.name }}
+      build: ${{ steps.ask.outputs.build }}
     steps:
-      - run: date +%T; sleep 45; date +%T
-# 2
-# 3
-# 4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      # As it is in this run's turn, not as it was at its push.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: main
+          path: main-now
+          persist-credentials: false
+      # An older state's file would push out the newest one's. Main's own script names main's: it may have changed too.
+      - name: Whether this is still main's state of the manifests, and has no whole file with its bundle yet
+        id: ask
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          name=$(tools/lib/warm-name.sh)
+          now=$(main-now/tools/lib/warm-name.sh)
+          there=$(tools/lib/warm-publish.sh there "$name")
+          echo "$name is there: $there. Main's now is $now"
+          if [ "$name" = "$now" ] && [ "$there" = false ]; then build=true; else build=false; fi
+          printf 'name=%s\nbuild=%s\n' "$name" "$build" >> "$GITHUB_OUTPUT"
+
