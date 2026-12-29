@@ -25,8 +25,9 @@ mod marketplace_schedule;
 mod marketplace_types;
 #[path = "marketplace_wiring.rs"]
 mod marketplace_wiring;
+pub use marketplace_backups::WorkToRun;
 pub use marketplace_error::MarketplaceError;
-pub use marketplace_running::{SaidOfService, ServerServices, ServiceToRun};
+pub use marketplace_running::{SaidOfService, ServerServices, ServiceToRun, WordOnService};
 pub use marketplace_schedule::BackupTurn;
 pub use marketplace_types::{CatalogItem, ConfigureBackup, ShownService};
 pub use marketplace_wiring::Rewired;

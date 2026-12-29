@@ -4,12 +4,12 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use weft_domain::marketplace::{
-    MarketplaceService, RuntimeSpec, ServiceChange, VariableValue, catalog_entry,
+    MarketplaceService, RuntimeSpec, ServiceChange, VariableValue, WorkEnd, catalog_entry,
 };
-use weft_domain::{ServerId, ServiceId, TeamId};
-use weft_ports::{GoneServices, MarketplaceStoreError, Sealer};
+use weft_domain::{ServerId, ServiceId, ServiceWorkId, TeamId};
+use weft_ports::{Clock, GoneServices, MarketplaceStoreError, Sealer};
 
-use super::{Marketplace, MarketplaceError, password_context};
+use super::{Marketplace, MarketplaceError, WorkToRun, password_context};
 
 /// All that one server has to do with.
 #[derive(Debug, Default)]
@@ -24,15 +24,18 @@ pub struct ServiceToRun {
     pub service: MarketplaceService,
     /// How its template runs it: `None` where the catalog says that no more.
     pub runtime: Option<&'static RuntimeSpec>,
+    /// The backup or restore in hand.
+    pub work: Option<WorkToRun>,
     /// `None` where it does not open.
     password: Option<String>,
 }
 
-/// Without its password.
+/// Without its password and its bucket's key.
 impl fmt::Debug for ServiceToRun {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ServiceToRun")
             .field("service", &self.service)
+            .field("work", &self.work)
             .field("cannot_start", &self.cannot_start())
             .finish_non_exhaustive()
     }
@@ -59,7 +62,15 @@ impl ServiceToRun {
     }
 }
 
-/// A server's word on one service.
+/// All that a server says of one service.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WordOnService {
+    pub stands: Option<SaidOfService>,
+    /// The last backup or restore that ended there, said again with every word.
+    pub ended: Option<(ServiceWorkId, WorkEnd)>,
+}
+
+/// How a server says that one service stands.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SaidOfService {
     Stands(ServiceChange),
@@ -71,13 +82,13 @@ impl<M, P, E, X, C, I, T> Marketplace<'_, M, P, E, X, C, I, T>
 where
     M: GoneServices,
     X: Sealer + ?Sized,
-    C: ?Sized,
+    C: Clock + ?Sized,
     I: ?Sized,
     T: ?Sized,
 {
     /// The services `server` is to run, and those it is to remove. What was deleted is read first: one deleted between the
     /// two reads is then in neither list, and the next answer has it. In both, it would be made again once it was removed
-    /// (`must-fail-order`).
+    /// (`must-fail-order`). Work in hand that cannot be handed out ends here (`work_to_run`).
     pub async fn on_server(
         &self,
         team: &TeamId,
@@ -85,48 +96,59 @@ where
     ) -> Result<ServerServices, MarketplaceError> {
         let deleted = self.services.to_remove(team, server).await?;
         let theirs = self.services.of_team(team).await?;
-        let its_own = theirs.into_iter().filter(|service| service.server.as_ref() == Some(server));
-        Ok(ServerServices { to_run: its_own.map(|service| self.to_run(service)).collect(), deleted })
+        let mut to_run = Vec::new();
+        for service in theirs.into_iter().filter(|service| service.server.as_ref() == Some(server)) {
+            let work = self.work_to_run(&service).await?;
+            to_run.push(self.to_run(service, work));
+        }
+        Ok(ServerServices { to_run, deleted })
     }
 
-    fn to_run(&self, service: MarketplaceService) -> ServiceToRun {
+    fn to_run(&self, service: MarketplaceService, work: Option<WorkToRun>) -> ServiceToRun {
         let runtime = catalog_entry(&service.template).and_then(|entry| entry.runtime.as_ref());
         let password = self.sealer.open(&service.sealed_password, &password_context(&service.id)).ok();
-        ServiceToRun { service, runtime, password }
+        ServiceToRun { service, runtime, work, password }
     }
 
     /// Keeps what `server` says of its own services, and answers how many of `words` are on one it has or has to remove. The
     /// rest change nothing, nor does a step that `TRANSITIONS` does not let happen now. The store decides, one word at a
     /// time; what is read first only spares it the words that change nothing, which are most: a server says all of them
-    /// again each minute.
+    /// again each minute. How work ended comes before how the service stands, which counts once nothing is in hand.
     pub async fn heard(
         &self,
         team: &TeamId,
         server: &ServerId,
-        words: BTreeMap<ServiceId, SaidOfService>,
+        words: BTreeMap<ServiceId, WordOnService>,
     ) -> Result<usize, MarketplaceError> {
         let mut services = self.services.of_team(team).await?;
         services.retain(|service| service.server.as_ref() == Some(server));
-        let removed = words.values().any(|word| *word == SaidOfService::Removed);
+        let removed = words.values().any(|word| word.stands == Some(SaidOfService::Removed));
         let deleted = if removed { self.services.to_remove(team, server).await? } else { Vec::new() };
         let mut its_own = 0;
         for (id, word) in words {
-            match word {
-                SaidOfService::Removed if deleted.contains(&id) => {
+            if word.stands == Some(SaidOfService::Removed) {
+                if deleted.contains(&id) {
                     self.services.removed(team, server, &id).await?;
+                    its_own += 1;
                 }
-                SaidOfService::Stands(change) => {
-                    let Some(service) = services.iter().find(|service| service.id == id) else { continue };
-                    if is_news(service, server, &change) {
-                        match self.services.change(team, &id, server, change).await {
-                            Ok(_) | Err(MarketplaceStoreError::NotNow(_)) => {}
-                            Err(error) => return Err(error.into()),
-                        }
-                    }
-                }
-                SaidOfService::Removed => continue,
+                continue;
             }
+            let Some(service) = services.iter_mut().find(|service| service.id == id) else { continue };
             its_own += 1;
+            if let Some((work, end)) = word.ended
+                && service.work.as_ref().is_some_and(|in_hand| in_hand.id == work)
+                && let Some(after) = self.work_ended(team, service.name.as_str(), &work, end).await?
+            {
+                *service = after;
+            }
+            if let Some(SaidOfService::Stands(change)) = word.stands
+                && is_news(service, server, &change)
+            {
+                match self.services.change(team, &id, server, change).await {
+                    Ok(_) | Err(MarketplaceStoreError::NotNow(_)) => {}
+                    Err(error) => return Err(error.into()),
+                }
+            }
         }
         Ok(its_own)
     }

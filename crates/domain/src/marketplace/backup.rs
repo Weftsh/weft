@@ -144,6 +144,12 @@ pub enum CannotRestore {
 }
 
 impl BackupRecord {
+    /// Whether `place` is the bucket it was made to, whatever region either of them says.
+    pub fn is_in(&self, place: &BucketPlace) -> bool {
+        let of = |place: &BucketPlace| (place.endpoint.clone(), place.bucket.clone(), place.prefix.clone());
+        of(&self.place) == of(place)
+    }
+
     /// Whether it can be restored into a service of `template` whose backups go to `place`, with the key for that bucket
     /// and no other: its own service, or another of the team's in place of one that is gone.
     pub fn restores_into(&self, template: &TemplateId, place: &BucketPlace) -> Result<(), CannotRestore> {
@@ -153,8 +159,7 @@ impl BackupRecord {
         if self.template != *template {
             return Err(CannotRestore::AnotherTemplate(self.template.clone()));
         }
-        let of = |place: &BucketPlace| (place.endpoint.clone(), place.bucket.clone(), place.prefix.clone());
-        if of(&self.place) != of(place) {
+        if !self.is_in(place) {
             let BucketPlace { endpoint, bucket, .. } = self.place.clone();
             return Err(CannotRestore::AnotherBucket { bucket, endpoint });
         }
