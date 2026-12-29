@@ -282,7 +282,7 @@ async fn a_connection_that_is_full_is_kept_from_callers_no_longer() {
     let world = World::of(1).await;
     let relay = Relay::to(&world.database).await;
     // Room for what is prepared and nothing else.
-    let stores = rested(&relay, "&statement-cache-capacity=71").await;
+    let stores = rested(&relay, "&statement-cache-capacity=73").await;
     let app = router(hosted(&stores));
     let headers = [(header::COOKIE, world.keys[0].as_str())];
     let calls = ["clouds", "edge", "storage", "members", "tokens"].map(str::to_owned);

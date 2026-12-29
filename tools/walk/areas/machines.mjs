@@ -179,6 +179,20 @@ await step("another account is not connected while the provider may still make a
   await until("its place to be free", async () => (await listed(cloud)).length === 0, { timeout: 75_000, every: 3000 });
   await none(cloud);
 }, { timeout: 200_000 });
+await step("a server found after its provider's answer was lost is Weft's only once the activity log can say so", async () => {
+  const [cloud] = CLOUDS;
+  await next(cloud, { create: "lost" });
+  check((await eli.weft(["servers", "create", cloud.kind])).code !== 0, "it said the server was made");
+  const [id] = await listed(cloud);
+  check(id, "no server that Weft lists");
+  const says = `what = 'found ${id}: ${cloud.kind} made it, though its answer was lost'`;
+  const found = () => psql(`SELECT (SELECT count(*) FROM cloud_servers WHERE id = '${id}' AND machine <> ''), (SELECT count(*) FROM activity WHERE ${says})`);
+  await untold(says, () => earlier(id, 11), async () => equal(await found(), "0|0", "whether its machine is recorded, and what the log says, while the log refuses"));
+  await until("it to be found", async () => (await found()) === "1|1", { timeout: 45_000, every: 1000 });
+  includes((await eli.weft("activity", { code: 0 })).out, `found ${id}`, "the activity log");
+  await eli.weft(["servers", "destroy", id], { code: 0 });
+  await none(cloud);
+}, { timeout: 200_000 });
 await step("a dry run gives up on no server: the log says which one it would, once; switched on, it does, and a provider that refuses holds nothing up", async () => {
   const [cloud] = CLOUDS;
   const id = await make(cloud);

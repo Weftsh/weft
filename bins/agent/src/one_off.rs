@@ -41,11 +41,17 @@ pub(crate) struct OneOff {
 /// its log has ended. Only `OneOff::begin` makes one.
 pub(crate) struct Begun {
     env: BTreeMap<String, String>,
+    /// A variable it is known by among the server's processes, beside its own.
+    mark: Option<(String, String)>,
 }
 
 impl Begun {
     pub(crate) fn env(&self) -> &BTreeMap<String, String> {
         &self.env
+    }
+
+    pub(crate) fn marked(self, name: &str, value: String) -> Self {
+        Self { mark: Some((name.to_owned(), value)), ..self }
     }
 }
 
@@ -106,7 +112,7 @@ impl OneOff {
         let _nothing_deleted = self.deleting.lock().unwrap_or_else(PoisonError::into_inner);
         let env = self.env(project, revision);
         start(&self.apps.build_logs, &env)?;
-        Ok(Begun { env })
+        Ok(Begun { env, mark: None })
     }
 
     /// The variables the app runs with, as this server kept them when it built the deployment, and the server's
@@ -134,6 +140,7 @@ impl OneOff {
         // redaction reads the app's own alone, since none of Vercel's is a secret.
         let mut env = begun.env.clone();
         crate::vercel_vars::under(&self.data_dir, project, revision, &mut env);
+        env.extend(begun.mark.clone());
         let env = &env;
         let builds = self.data_dir.join("builds").join(project);
         let build = builds.join(revision);

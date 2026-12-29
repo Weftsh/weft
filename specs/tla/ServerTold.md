@@ -64,6 +64,13 @@ A server destroyed is held to this in `crates/application/src/autoscaling_told_t
 `split` is held off by `a_server_the_autoscaler_destroyed_is_kept_until_the_log_can_say_so`,
 `a_retired_server_the_upkeep_destroyed_is_kept_until_the_log_can_say_so` and
 `a_server_destroyed_by_a_control_plane_that_stopped_is_told_of_by_the_next_look`, and `blind` by
-`of_two_control_planes_that_finish_a_retired_server_one_tells_and_the_other_weighs_the_pool_later`. No code is held to the
-rest yet, a server that is added, found or freed: the tests come with the changes that give those steps their entry, and
-are named here then.
+`of_two_control_planes_that_finish_a_retired_server_one_tells_and_the_other_weighs_the_pool_later`.
+
+A server found or freed after a lost answer is held to it in the same file: the upkeep records it with `created_telling`
+and frees its place with `freed_telling`, each with an entry of its own (`Autoscaling::settle_telling`). `split` is held
+off by `a_server_found_after_a_lost_answer_stays_a_reservation_until_the_log_can_say_so`,
+`the_place_of_a_server_never_made_is_kept_until_the_log_can_say_it_is_free` and
+`two_servers_settled_in_one_look_have_an_entry_each_and_one_unwritten_hides_no_other`; `blind` by
+`of_two_control_planes_that_settle_a_reservation_one_tells_and_the_other_weighs_the_pool_later`; and what freeing has to
+mean by `a_server_recorded_between_a_looks_list_and_its_freeing_is_kept_and_never_called_freed`. No code is held to the
+rest yet, a server that is added: its tests come with the change that gives that step its entry, and are named here then.

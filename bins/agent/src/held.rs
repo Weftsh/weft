@@ -2,7 +2,7 @@
 //! routing table moves, that table read every two seconds while none is held (`table`), crons checked every second, the apps reconciled and their log lines sent every second,
 //! background jobs claimed and delivered as they come due, new previews smoke-tested once routed here, their pictures
 //! taken after, the apps that answered before a release looked at for an hour after it (decision 0069), the disk looked at every second against its floor (decision 0185), and the builds of removed previews
-//! deleted (decision 1000), what the apps did and are doing sent as it is asked for (`sending`), each on a thread of its own, so neither a held claim nor a Chrome that never draws delays the
+//! deleted (decision 1000), stopped projects watched until nothing of them is left (`stopped`), what the apps did and are doing sent as it is asked for (`sending`), each on a thread of its own, so neither a held claim nor a Chrome that never draws delays the
 //! rest. A loop that panics stops the others, so the
 //! agent leaves and systemd starts it again, rather than running on with no loop left to call the control plane.
 
@@ -73,6 +73,7 @@ impl Agent {
         let answers = || every_second(stop, || self.look_at_answers(stop));
         let deliveries = || self.deliver_jobs_until(stop);
         let floor = || every_second(stop, || self.look_at_disk());
+        let stops = || every_second(stop, || self.say_what_ended());
         let gone = || every_second(stop, || self.delete_gone_builds());
         let listener = || every_second(stop, || self.leave_if_deaf(stop));
         let table = || every(LOOKED_AT_EVERY, stop, || self.read_if_due());
@@ -88,6 +89,7 @@ impl Agent {
                 &deliveries,
                 &floor,
                 &gone,
+                &stops,
                 &listener,
                 &table,
                 &minutes,

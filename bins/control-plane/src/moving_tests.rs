@@ -249,15 +249,15 @@ async fn runs_app(state: &Plane, i: usize, app: &Runs) {
     let ((team, from), (_, to)) = (of_team(first + app.home), of_team(first + app.to));
     let mut project = Project { team, ..crate::fixtures::project(&format!("app-{i}")) };
     project.access.private = app.private;
-    project.stopped = app.stopped.then(weft_testkit::stopped_project).and_then(|of| of.stopped);
     state.projects.create(project.clone()).await.unwrap();
     if app.routed {
         let deploy = state.deployments().start(&project, branch, Some("a".repeat(40))).await.unwrap();
-        state
-            .deployments()
-            .finish(&project.id, &deploy.id, BuildEnd::Ready, vec![], None, None)
-            .await
-            .unwrap();
+        let (id, ready, deployments) = (&deploy.id, BuildEnd::Ready, state.deployments());
+        deployments.finish(&project.id, id, ready, vec![], None, None).await.unwrap();
+    }
+    // As a team stops it: what it runs was built before.
+    if app.stopped {
+        crate::fixtures::stop(state, &project).await;
     }
     let (Project { id, team, .. }, server) = (project, from.clone());
     let placement = Placement { project: id.clone(), environment, server, memory_mb: 512, placed_at: NOW };

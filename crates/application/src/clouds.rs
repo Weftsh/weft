@@ -4,7 +4,7 @@
 
 use weft_domain::{
     CloudAccount, CloudKind, CloudServer, LARGEST_LIMIT, MonthlyPrice, ScalingMode, ServerCap, ServerId,
-    ServerRecord, TeamId, kept_unlisted, machine_name, settles_in, team_do_tag, unsettled,
+    ServerRecord, TeamId, machine_name, settles_in, team_do_tag,
 };
 use weft_ports::{
     Clock, CloudStore, ComputeProvider, Disconnected, Ids, LimitSet, Machine, NewMachine, ProviderError,
@@ -12,6 +12,7 @@ use weft_ports::{
 };
 
 use crate::cloud_tokens::{AccountAsked, EdgeAddress, Offered};
+use crate::clouds_told::Learned;
 use crate::server_install::Release;
 
 pub use crate::cloud_errors::CloudError;
@@ -243,11 +244,8 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
         Ok((server, machine))
     }
 
-    /// Settles the reservations among `rows` whose provider answer never came, by listing the provider's machines:
-    /// one whose machine is there becomes that server; one whose machine is not there is freed, unless the team's
-    /// `records`, every one of them, say that its agent called in and it is not retired since (`kept_unlisted`).
-    /// Tagged machines with no reservation are left alone: another Weft may share the account. Says what it did, a
-    /// line each.
+    /// Settles, for a person, the reservations among `rows` that `unanswered` learns something of. Says what it did, a
+    /// line each; Weft's own look tells the team of it as it does it (`crate::clouds_told`).
     pub async fn settle(
         &self,
         provider: &impl ComputeProvider,
@@ -255,43 +253,14 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
         rows: &[CloudServer],
         records: &[ServerRecord],
     ) -> Result<Vec<String>, CloudError> {
-        let now = self.clock.now();
-        // Only this team's: another team's reservation is not in this account, and would be freed as "not
-        // found" while its machine runs in its own (`ServerLifecycle.tla`, `must-fail-crossteam`).
-        let open: Vec<&CloudServer> =
-            rows.iter().filter(|r| &r.team == self.team && r.kind == kind && unsettled(r, now)).collect();
-        if open.is_empty() {
-            return Ok(Vec::new());
-        }
-        let (_, token) = self.account(kind).await?;
-        let named = |machines: &[Machine], row: &CloudServer| {
-            machines.iter().find(|m| m.name == machine_name(&row.id)).cloned()
-        };
-        let mut machines = provider.list(&token, CLOUD_TAG).await?;
-        // A list is read a page at a time, and one read as another machine is removed can miss a machine between two
-        // pages: only one that two lists miss was never made.
-        if open.iter().any(|row| named(&machines, row).is_none()) {
-            machines.extend(provider.list(&token, CLOUD_TAG).await?);
-        }
         let mut done = Vec::new();
-        for row in open {
-            let record = records.iter().find(|record| record.id == row.id);
-            match named(&machines, row) {
-                Some(machine) => {
-                    self.store.created(CloudServer { machine: Some(machine.id), ..row.clone() }).await?;
-                    done.push(format!(
-                        "found {}: {} made it, though its answer was lost",
-                        row.id,
-                        kind.as_str()
-                    ));
-                }
-                None if kept_unlisted(record, now) => {}
-                None => {
-                    self.store.forget(self.team, &row.id).await?; // conditional-write-dropped: already freed under another settle; still say what this look found
-                    let why = if record.is_some() { "has it no more" } else { "never made it" };
-                    done.push(format!("freed {}'s place: {} {why}", row.id, kind.as_str()));
-                }
+        for Learned { row, machine, what } in self.unanswered(provider, kind, rows, records).await? {
+            if machine.is_some() {
+                self.store.created(CloudServer { machine, ..row.clone() }).await?;
+            } else {
+                self.store.forget(self.team, &row.id).await?; // conditional-write-dropped: already freed under another settle; still say what this look found
             }
+            done.push(what);
         }
         Ok(done)
     }
