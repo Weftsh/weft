@@ -42,6 +42,16 @@ pub async fn keeps_whether_its_agent_takes_memory_figures_as_it_said_last(store:
     }
 }
 
+/// So is whether it runs marketplace services: one that goes back to a release that runs none is given none.
+pub async fn keeps_whether_its_agent_runs_services_as_it_said_last(store: &impl ServerStore) {
+    for (n, runs_services) in [false, true, true, false].into_iter().enumerate() {
+        let report = AgentReport { runs_services, ..AgentReport::new("0.5.0", Some(2048)) };
+        store.seen(&server("srv_1"), &ours(), &report, Timestamp::from_millis(n as u64 + 1)).await.unwrap();
+        let kept = store.list(&ours()).await.unwrap().remove(0);
+        assert_eq!((kept.runs_services, kept.takes_memory), (runs_services, false), "call {n}");
+    }
+}
+
 /// A server's router runs what its agent said on its last call, beside what the agent runs itself: one that says
 /// nothing of it, as an agent of an older release, leaves nothing of what was said before.
 pub async fn keeps_what_its_router_runs_as_its_agent_said_last(store: &impl ServerStore) {

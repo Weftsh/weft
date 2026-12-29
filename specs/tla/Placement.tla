@@ -33,7 +33,15 @@
 (* asking who is at work; PlacesAll = TRUE places every waiting app the    *)
 (* server that asks may take, though it builds only one of them.           *)
 (*                                                                         *)
-(* Left out: memory, which the loads stand for (every server has room), and *)
+(* A server has room for so many (Cap). An app takes one place of it, and a *)
+(* marketplace service one: a person provisions it on a server of the      *)
+(* team's, in one step with the look for room, and may delete it. The loads *)
+(* show a server without room as such, and the record looks again: with    *)
+(* none left by then, the app stays unplaced and is chosen for again.      *)
+(* Uncounted = TRUE leaves what services hold out of what is taken.        *)
+(*                                                                         *)
+(* Left out: that apps differ in size, that production goes beside its own *)
+(* previews where no server has room (place_regardless), and               *)
 (* a server that hands its builds over (BuildServers.tla): it holds no job *)
 (* while they are made elsewhere, so here it is a server not at work.      *)
 (* Which of the servers not at work comes first is left open: the loads may *)
@@ -46,15 +54,18 @@ EXTENDS Naturals, FiniteSets
 CONSTANTS
     Servers,    \* servers whose agents ask for work
     Apps,       \* apps with builds waiting
+    Services,   \* marketplace services people provision
+    Cap,        \* how many of those two a server has room for
     Builds,     \* builds queued per app at the start
-    TeamOf,     \* TeamOf[x]: the team server or app x is
+    TeamOf,     \* TeamOf[x]: the team server, app or service x is
     Shifts,     \* how many times the loads may move
     Ends,       \* the servers whose jobs always end
     Naive,
     Teamless,
     Unfiltered,
     Blind,
-    PlacesAll
+    PlacesAll,
+    Uncounted
 
 VARIABLES
     placed,     \* placed[a]: the server app a is placed on, or None
@@ -63,11 +74,20 @@ VARIABLES
     chose,      \* chose[s]: the app s read as unplaced and chose itself for, or None
     best,       \* best[a]: the server the loads point at for unplaced app a
     shifted,    \* how many times the loads have moved
-    atWork      \* the servers that hold a job
+    atWork,     \* the servers that hold a job
+    holds       \* holds[v]: the server service v holds memory on, None before it is provisioned, Deleted after
 
-vars == <<placed, queued, builtOn, chose, best, shifted, atWork>>
+vars == <<placed, queued, builtOn, chose, best, shifted, atWork, holds>>
 
 None == "none"
+Deleted == "deleted"
+
+\* What is on server s: the apps placed there and the services provisioned there.
+AppsOn(s) == Cardinality({a \in Apps : placed[a] = s})
+ServicesOn(s) == Cardinality({v \in Services : holds[v] = s})
+
+\* Whether the store finds room for one more on s.
+HasRoom(s) == AppsOn(s) + (IF Uncounted THEN 0 ELSE ServicesOn(s)) < Cap
 
 \* The servers placement weighs for app a: its team's, or every team's in the teamless version.
 Candidates(a) == IF Teamless THEN Servers ELSE {s \in Servers : TeamOf[s] = TeamOf[a]}
@@ -75,12 +95,15 @@ Candidates(a) == IF Teamless THEN Servers ELSE {s \in Servers : TeamOf[s] = Team
 \* Whether server s asks about app a's builds: its own team's, or every team's when unfiltered.
 Asks(s, a) == Unfiltered \/ TeamOf[s] = TeamOf[a]
 
-\* Whether server s may take unplaced app a: the loads point at s, or at a server that is at work.
+\* Whether server s, which has room, may take unplaced app a: the loads point at s, or at a server that is at work or
+\* full.
 MayTake(s, a) ==
     /\ placed[a] = None
     /\ Asks(s, a)
+    /\ HasRoom(s)
     /\ \/ best[a] = s
        \/ ~Blind /\ s \in Candidates(a) /\ best[a] \in atWork
+       \/ s \in Candidates(a) /\ ~HasRoom(best[a])
 
 Init ==
     /\ placed = [a \in Apps |-> None]
@@ -90,6 +113,7 @@ Init ==
     /\ best \in {f \in [Apps -> Servers] : \A a \in Apps : f[a] \in Candidates(a)}
     /\ shifted = 0
     /\ atWork = {}
+    /\ holds = [v \in Services |-> None]
 
 \* Server s, not at work, reads app a's placement. Placed on s: it claims a build. Unplaced: it chooses itself if
 \* it may take the app.
@@ -102,10 +126,10 @@ Read(s, a) ==
           /\ queued' = [queued EXCEPT ![a] = @ - 1]
           /\ builtOn' = [builtOn EXCEPT ![a] = @ \cup {s}]
           /\ atWork' = atWork \cup {s}
-          /\ UNCHANGED <<placed, chose, best, shifted>>
+          /\ UNCHANGED <<placed, chose, best, shifted, holds>>
        \/ /\ MayTake(s, a)
           /\ chose' = [chose EXCEPT ![s] = a]
-          /\ UNCHANGED <<placed, queued, builtOn, best, shifted, atWork>>
+          /\ UNCHANGED <<placed, queued, builtOn, best, shifted, atWork, holds>>
 
 \* The loads move: another app came or went, so the best place for an unplaced app is another of its
 \* candidates. A server that read the loads before keeps the choice it made then.
@@ -114,14 +138,14 @@ Shift(a) ==
     /\ placed[a] = None
     /\ \E t \in Candidates(a) \ {best[a]} : best' = [best EXCEPT ![a] = t]
     /\ shifted' = shifted + 1
-    /\ UNCHANGED <<placed, queued, builtOn, chose, atWork>>
+    /\ UNCHANGED <<placed, queued, builtOn, chose, atWork, holds>>
 
-\* s records itself as the app's server, then claims a build if the app is placed on s. When it places all, it
-\* records itself for every other app it may take as well, and claims a build of none of those.
+\* s records itself as the app's server if it still has room, then claims a build if the app is placed on s. When it
+\* places all, it records itself for every other app it may take as well, and claims a build of none of those.
 Record(s) ==
     /\ chose[s] # None
     /\ LET a == chose[s]
-           won == IF Naive \/ placed[a] = None THEN s ELSE placed[a]
+           won == IF (Naive \/ placed[a] = None) /\ HasRoom(s) THEN s ELSE placed[a]
            others == IF PlacesAll THEN {b \in Apps \ {a} : MayTake(s, b)} ELSE {}
        IN /\ placed' = [b \in Apps |-> IF b = a THEN won ELSE IF b \in others THEN s ELSE placed[b]]
           /\ IF won = s /\ queued[a] > 0
@@ -130,13 +154,27 @@ Record(s) ==
                   /\ atWork' = atWork \cup {s}
              ELSE UNCHANGED <<queued, builtOn, atWork>>
     /\ chose' = [chose EXCEPT ![s] = None]
-    /\ UNCHANGED <<best, shifted>>
+    /\ UNCHANGED <<best, shifted, holds>>
 
 \* s ends its job, and asks for work again.
 End(s) ==
     /\ s \in atWork
     /\ atWork' = atWork \ {s}
-    /\ UNCHANGED <<placed, queued, builtOn, chose, best, shifted>>
+    /\ UNCHANGED <<placed, queued, builtOn, chose, best, shifted, holds>>
+
+\* A person provisions service v on s, a server of its team's with room: the look and the write are one step.
+Provision(v, s) ==
+    /\ holds[v] = None
+    /\ TeamOf[s] = TeamOf[v]
+    /\ HasRoom(s)
+    /\ holds' = [holds EXCEPT ![v] = s]
+    /\ UNCHANGED <<placed, queued, builtOn, chose, best, shifted, atWork>>
+
+\* A person deletes it, and what it held is free.
+Delete(v) ==
+    /\ holds[v] \in Servers
+    /\ holds' = [holds EXCEPT ![v] = Deleted]
+    /\ UNCHANGED <<placed, queued, builtOn, chose, best, shifted, atWork>>
 
 \* Every build is claimed: a place to rest.
 Done ==
@@ -147,6 +185,7 @@ Next ==
     \/ \E s \in Servers, a \in Apps : Read(s, a)
     \/ \E s \in Servers : Record(s) \/ End(s)
     \/ \E a \in Apps : Shift(a)
+    \/ \E v \in Services : Delete(v) \/ \E s \in Servers : Provision(v, s)
     \/ Done
 
 Spec ==
@@ -165,6 +204,7 @@ TypeOK ==
     /\ best \in [Apps -> Servers]
     /\ shifted \in 0..Shifts
     /\ atWork \subseteq Servers
+    /\ holds \in [Services -> Servers \cup {None, Deleted}]
 
 \* One app runs on one server: every build of an app is claimed by the same server.
 OneServerPerApp == \A a \in Apps : Cardinality(builtOn[a]) <= 1
@@ -176,6 +216,12 @@ BuiltWherePlaced == \A a \in Apps : builtOn[a] \subseteq {placed[a]}
 \* and variables.
 PlacedInTeam == \A a \in Apps : placed[a] # None => TeamOf[placed[a]] = TeamOf[a]
 BuiltInTeam == \A a \in Apps : \A s \in builtOn[a] : TeamOf[s] = TeamOf[a]
+
+\* No server is given away past its memory: what its services hold is taken there as what its apps do.
+RoomKept == \A s \in Servers : AppsOn(s) + ServicesOn(s) <= Cap
+
+\* A service is only on a server of its own team.
+ServiceInTeam == \A v \in Services : holds[v] \in Servers => TeamOf[holds[v]] = TeamOf[v]
 
 \* A placement, once made, stays: moving an app is the autoscaler's drain, not a race between agents.
 PlacementStays == [][\A a \in Apps : placed[a] # None => placed'[a] = placed[a]]_vars

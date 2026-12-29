@@ -1,5 +1,5 @@
-//! The room on a server, as a placement, a booking, a spread and a failover judge it, each in the transaction that holds
-//! the pool's lock (`crate::pool`, `RoomOn` in `specs/tla/Moves.tla`): one sum, so none gives away what another counts
+//! The room on a server, as a placement, a booking, a spread, a failover and a new marketplace service judge it, each in the
+//! transaction that holds the pool's lock (`crate::pool`, `RoomOn` in `specs/tla/Moves.tla`): one sum, so none gives away what another counts
 //! as taken.
 
 use weft_domain::ServerId;
@@ -10,8 +10,8 @@ use crate::servers::unavailable;
 
 type Tx = sqlx::Transaction<'static, sqlx::Postgres>;
 
-/// The megabytes taken on the server a query names `$server`: by the apps placed on it, the moves that hold room on it
-/// and the spreads on it, those `$but` leaves out aside.
+/// The megabytes taken on the server a query names `$server`: by the apps placed on it, the moves that hold room on it,
+/// the marketplace services on it and the spreads on it, those `$but` leaves out aside.
 macro_rules! taken {
     ($server:literal) => {
         crate::room::taken!($server, "")
@@ -24,6 +24,8 @@ macro_rules! taken {
             $server,
             " AND ",
             crate::moves::holds_room!(),
+            ") + (SELECT COALESCE(SUM(memory_mb), 0) FROM marketplace_services WHERE server = ",
+            $server,
             ") + (SELECT COALESCE(SUM(memory_mb), 0) FROM spreads WHERE server = ",
             $server,
             $but,

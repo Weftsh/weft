@@ -48,7 +48,7 @@ impl MemoryServers {
             return Ok(false);
         }
         let need = Need::running_with(home.environment, home.memory_mb).never_less(target.takes_memory);
-        let there = taken(&spread.server, &placements, &moves, &spreads);
+        let there = taken(&spread.server, &placements, &moves, &spreads, &lock(&self.25));
         let Some(memory_mb) = need.filter(|needed| fits(target, there, *needed)) else { return Ok(false) };
         if let Some((activity, word)) = told {
             activity.say(word).map_err(ServerStoreError::Unavailable)?;

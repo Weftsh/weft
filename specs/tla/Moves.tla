@@ -26,7 +26,9 @@
 (*                                                                         *)
 (* An app takes one place on any server here. How much it takes may differ *)
 (* from server to server (decision 0257): the store counts the figure it   *)
-(* books, and writes it at the switch.                                     *)
+(* books, and writes it at the switch. With HasService, a marketplace      *)
+(* service takes one too, for as long as the team has it, and stays on its *)
+(* server. That A is not destroyed with it there is not claimed (#2096).   *)
 (*                                                                         *)
 (* Each flag is a naive version the checks must catch:                     *)
 (*   Overlap      B starts the app as soon as it is staged                 *)
@@ -42,12 +44,13 @@
 (*   Unended      the failover moves the app but leaves its move as it is  *)
 (*   Hasty        the failover cancels a switched move that B's death      *)
 (*                alone touches, before the app is started elsewhere       *)
+(*   Uncounted    what a service holds is left out of what is taken        *)
 (***************************************************************************)
 EXTENDS FiniteSets, Naturals
 
 CONSTANTS Requests, MaxMoves, Failures,
           Overlap, Unheld, NoForward, EarlyEnd, EarlyDestroy, Unbooked, Unfenced, Anonymous,
-          Uncancelled, Blocked, Unended, Hasty
+          Uncancelled, Blocked, Unended, Hasty, HasService, Uncounted
 
 A == "A"
 B == "B"
@@ -55,7 +58,7 @@ C == "C"
 Servers == {A, B, C}
 Apps == {"app", "other"}
 None == "none"
-Cap(s) == IF s = C THEN 2 ELSE 1   \* A and B have room for one app, C for both
+Cap(s) == IF s = C THEN 2 ELSE 1   \* A and B have room for one app, or the service, and C for both apps
 
 \* The phases of one move as the control plane records it, and every step between them: equal to
 \* `crates/domain/src/moves.rs`'s table (a conformance test).
@@ -89,11 +92,14 @@ VARIABLES
     seen,       \* where a resolver may send a request: where the names point, or pointed within the TTL
     standing,   \* standing[s]: "active", "draining" or "gone"
     dead,       \* the servers that have died
+    service,    \* the server the team's marketplace service holds memory on, or None
     req         \* req[r]: "new", held at a server ("heldA"...), "served", "retry" (a retryable 503), "failed"
                 \* (refused), or "lost" (held by a server that died)
 
-vars == <<place, booked, phase, move, reported, live, holding, stopped, forwarding, names, seen, standing, dead,
+\* All but the service, which only its own two steps change.
+apps == <<place, booked, phase, move, reported, live, holding, stopped, forwarding, names, seen, standing, dead,
           req>>
+vars == <<apps, service>>
 
 Held(s) == CASE s = A -> "heldA" [] s = B -> "heldB" [] OTHER -> "heldC"
 Outcomes == {"new", "served", "retry", "failed", "lost"} \cup {Held(s) : s \in Servers}
@@ -109,6 +115,7 @@ TypeOK ==
     /\ standing \in [Servers -> {"active", "draining", "gone"}]
     /\ dead \subseteq {A, B}
     /\ req \in [Requests -> Outcomes]
+    /\ service \in Servers \cup {None}
 
 Init ==
     /\ place = [x \in Apps |-> IF x = "app" THEN A ELSE None]
@@ -119,9 +126,12 @@ Init ==
     /\ standing = [s \in Servers |-> "active"]
     /\ dead = {}
     /\ req = [r \in Requests |-> "new"]
+    /\ service = None
 
-\* Apps placed on s, plus a move booked onto it (unless bookings hold no room).
+\* Apps placed on s, plus a move booked onto it (unless bookings hold no room), plus the service on it (unless
+\* services are not counted).
 Taken(s) == Cardinality({x \in Apps : place[x] = s}) + (IF booked = s /\ ~Unbooked THEN 1 ELSE 0)
+            + (IF service = s /\ ~Uncounted THEN 1 ELSE 0)
 RoomOn(s) == standing[s] = "active" /\ Taken(s) < Cap(s)
 
 (* ---- the control plane ---- *)
@@ -281,6 +291,15 @@ Undrain ==
     /\ standing' = [standing EXCEPT ![A] = "active"]
     /\ UNCHANGED <<place, booked, phase, move, reported, live, holding, stopped, forwarding, names, seen, dead, req>>
 
+\* The team provisions its marketplace service on A or B, where the room is short, in one step with the look for it. It
+\* stays there: no drain moves it and no failover starts it elsewhere.
+Provision ==
+    /\ HasService /\ service = None /\ UNCHANGED apps
+    /\ \E s \in {A, B} : RoomOn(s) /\ service' = s
+
+\* The team deletes it, and what it held is free.
+DeleteService == service # None /\ service' = None /\ UNCHANGED apps
+
 (* ---- requests ---- *)
 
 \* A request reaches server s, one a resolver may send it to (one sent to a dead server is lost on the way, until
@@ -313,7 +332,7 @@ GiveUp(r) ==
     /\ UNCHANGED <<place, booked, phase, move, reported, live, holding, stopped, forwarding, names, seen,
                    standing, dead>>
 
-Next ==
+OfApps ==
     \/ Book \/ Stage \/ Cancel \/ Switch \/ Running \/ PointNames \/ Forgotten \/ EndWindow \/ FailoverCancel
     \/ FailoverCancelSwitched
     \/ Hold \/ Stop \/ Report \/ Restart \/ PlaceOther \/ Destroy \/ Undrain
@@ -321,15 +340,17 @@ Next ==
     \/ \E x \in Apps, t \in Servers : FailOver(x, t)
     \/ \E r \in Requests : (\E s \in Servers : Arrive(r, s)) \/ Release(r) \/ GiveUp(r)
 
-\* Every step but a cancellation by the moves loop, a death, a placement and a request's arrival or giving up is
-\* taken once it can be.
+Next == (OfApps /\ UNCHANGED service) \/ Provision \/ DeleteService
+
+\* Every step but a cancellation by the moves loop, a death, a placement, what the team does to its service and a
+\* request's arrival or giving up is taken once it can be.
 Fairness ==
-    /\ WF_vars(Book) /\ WF_vars(Stage) /\ WF_vars(Switch) /\ WF_vars(Running) /\ WF_vars(PointNames)
-    /\ WF_vars(Forgotten) /\ WF_vars(EndWindow) /\ WF_vars(Hold) /\ WF_vars(Stop) /\ WF_vars(Report)
-    /\ WF_vars(Restart) /\ WF_vars(FailoverCancel)
-    /\ \A s \in Servers : WF_vars(Start(s))
-    /\ \A x \in Apps : WF_vars(\E t \in Servers : FailOver(x, t))
-    /\ \A r \in Requests : WF_vars(Release(r))
+    /\ WF_apps(Book) /\ WF_apps(Stage) /\ WF_apps(Switch) /\ WF_apps(Running) /\ WF_apps(PointNames)
+    /\ WF_apps(Forgotten) /\ WF_apps(EndWindow) /\ WF_apps(Hold) /\ WF_apps(Stop) /\ WF_apps(Report)
+    /\ WF_apps(Restart) /\ WF_apps(FailoverCancel)
+    /\ \A s \in Servers : WF_apps(Start(s))
+    /\ \A x \in Apps : WF_apps(\E t \in Servers : FailOver(x, t))
+    /\ \A r \in Requests : WF_apps(Release(r))
 
 Spec == Init /\ [][Next]_vars /\ Fairness
 
@@ -342,8 +363,9 @@ OneLiveInstance == Cardinality(live) <= 1
 \* death, what reaches the server that died, or a router whose app went elsewhere in the failover, may fail.)
 NoneFailed == dead = {} => \A r \in Requests : req[r] \notin {"failed", "lost"}
 
-\* No server holds more apps than it has room for.
-RoomKept == \A s \in Servers : Cardinality({x \in Apps : place[x] = s}) <= Cap(s)
+\* No server holds more than it has room for: its apps, and the service.
+RoomKept ==
+    \A s \in Servers : Cardinality({x \in Apps : place[x] = s}) + (IF service = s THEN 1 ELSE 0) <= Cap(s)
 
 \* The app runs only where it is placed, and nothing is placed on a server that is gone.
 LiveWherePlaced == \A s \in live : place["app"] = s

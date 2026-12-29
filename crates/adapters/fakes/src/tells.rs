@@ -118,6 +118,7 @@ impl MemoryServers {
             plain_processes: false,
             takes_spreads: false,
             takes_memory: false,
+            runs_services: false,
             router_key: None,
             held: Held::default(),
             offline_since: None,

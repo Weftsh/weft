@@ -110,9 +110,10 @@ impl FigureStore for MemoryServers {
         let servers = lock(&self.0);
         let mut placements = lock(&self.2);
         let (moves, mut spreads, mut says) = (lock(&self.3), lock(&self.7), lock(&self.18));
+        let services = lock(&self.25);
         let key = (wants.project.clone(), wants.environment.as_str());
         let asks = servers.get(&wants.server);
-        let promised = taken(&wants.server, &placements, &moves, &spreads);
+        let promised = taken(&wants.server, &placements, &moves, &spreads, &services);
         let app = placements.get(&key).map(|placed| AppMemory {
             placed_on: placed.server.clone(),
             aside_mb: placed.memory_mb,
@@ -122,7 +123,8 @@ impl FigureStore for MemoryServers {
             takes_memory: asks.is_some_and(|server| server.takes_memory),
             free_mb: asks.and_then(|server| server.memory_mb).map(|all| all.saturating_sub(promised)),
         });
-        let its = counting(&spreads, &key, &servers, |on| taken(on, &placements, &moves, &spreads));
+        let its =
+            counting(&spreads, &key, &servers, |on| taken(on, &placements, &moves, &spreads, &services));
         let handed = match hand(wants, app.as_ref(), &its) {
             Ok(handed) => handed,
             Err(why) => return Ok(Err(why)),

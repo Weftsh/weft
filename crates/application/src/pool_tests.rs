@@ -34,6 +34,7 @@ fn record(id: &str, memory_mb: u64, labels: &[&str], ago_ms: u64) -> ServerRecor
         plain_processes: false,
         takes_spreads: false,
         takes_memory: false,
+        runs_services: false,
         router_key: None,
         held: Default::default(),
         offline_since: None,
@@ -157,6 +158,7 @@ fn a_server_takes_spreads_where_its_agent_does_and_it_takes_productions() {
     let taking = |id, labels: &[&str], ago_ms| ServerRecord {
         takes_spreads: true,
         takes_memory: false,
+        runs_services: false,
         ..record(id, 2048, labels, ago_ms)
     };
     let records = [

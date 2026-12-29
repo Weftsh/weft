@@ -86,9 +86,13 @@ impl From<MarketplaceStoreError> for MarketplaceError {
         match error {
             MarketplaceStoreError::NameTaken(name) => Self::NameTaken(name),
             MarketplaceStoreError::TooMany => Self::TooMany,
-            // Said by `link` and `not_now` of the project and the service they are about.
+            // Said by `link` and `not_now` of the project and the service they are about. No service is given a server yet.
             MarketplaceStoreError::VariableTaken { .. }
             | MarketplaceStoreError::NoProject
+            | MarketplaceStoreError::NoServer
+            | MarketplaceStoreError::ServerStands(_)
+            | MarketplaceStoreError::RunsNoServices
+            | MarketplaceStoreError::NoRoom
             | MarketplaceStoreError::NotNow(_) => Self::Unavailable(error.to_string()),
             MarketplaceStoreError::Unavailable(detail) => Self::Unavailable(detail),
         }
