@@ -112,8 +112,9 @@ not before the push (decision 0250).
   and 376 s.
 - `factory` (`factory.yml`, decision 0242) is what a merge waits for besides: `review-pass` on, and QA's and the
   reviewer's PASS on the newest commit, or on one that only merges of `main` came after, with `Architecture: sound` for a
-  change to the rules, the checks or the pipeline. Until the label is on, the check is not there. Red is no fault in the
-  code, and does not count as CI. It takes seconds.
+  change to the rules, the checks or the pipeline. Until the label is on, the check is not there: a run
+  whose event does not have the label asks for the labels as they are now (the job `labels as they are now`), because GitHub
+  starts the runs of two labels in any order. Red is no fault in the code, and does not count as CI. It takes seconds.
 - Beside CI on a pull request also `cla.yml`, a two-minute job that reads no code: whether the author signed `CLA.md`
   (decision 0110), and, for a change to what the build compiles with (a manifest, `Cargo.lock`, the toolchain,
   `.cargo/`), `build-time.yml`: two clean builds, about eight minutes (decision 0163), again for each push and for its

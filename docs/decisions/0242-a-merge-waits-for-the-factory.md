@@ -5,8 +5,8 @@ Date: 2026-12-22. Status: accepted. It adds to 0110 and 0215; see 0256.
 ## Question
 
 Only the factory's merger merges (`docs/working/rules.md`), after QA used a change and the reviewer read it. Until now
-only words held that: another session, or a button pressed too early, could merge whatever had green CI. The maintainer
-asked for gates in GitHub, "so we need certain labels to merge". What does GitHub ask for?
+only words held that: another session, or a button pressed too early, could merge whatever had green CI. What does GitHub
+ask for?
 
 ## Decision
 
@@ -19,15 +19,12 @@ each posted by an agent of ours. On top of that:
   cut short. `asks_for_sound` in `tools/factory/merge.py` holds the paths for the check and the merger both: when each had
   a list of its own, the two differed (#636). When it cannot be asked, the check is red.
 - **What takes back the newest merge** (`claude/revert-*` with `review-pass`) needs no verdicts when its tree is exactly what
-  `main` held before. This only adds a way in: a revert that holds more, that comes after another merge, or that cannot
-  be told to be exact goes by the two verdicts like any other change. So does one that takes back a change to the
-  database, because the database has run it already.
+  `main` held before. This only adds a way in: any other revert goes by the two verdicts, and so does one that
+  takes back a change to the database, because the database has run it already.
 
 **No person is waited for.** What fails gets fixed, and what is unclear is settled by the agent that has the pull request
-and written down (the maintainer, 22 December 2026: "nothing waits for a person before a merge"). An earlier form of this
-check let the maintainer approve a commit with a label, `lundin-ok`, and held one that had `needs-lundin`; it now reads
-neither. The one exception is a pull request from a stranger's fork: no agent runs its code before the maintainer let it
-in. The check needs no rule for that, because until then there are no verdicts.
+and written down (the maintainer, 22 December 2026: "nothing waits for a person before a merge"). The one exception is a
+stranger's fork: no agent runs its code before the maintainer let it in, and until then there are no verdicts.
 
 **What GitHub does not answer lets nothing in.** The script asks GitHub itself and stops at the first question that fails.
 
@@ -37,9 +34,14 @@ Whether an author is one of ours is their permission in the repository, because 
 `CONTRIBUTOR` when a workflow asks.
 
 The check has its name only once `review-pass` is on, or was just taken off. Before that the job is called something
-else and does nothing. GitHub holds a merge for a check that is missing as for a red one, and a check that is red
-from the first push would hold up every agent, and person, who waits for all of them to be green. It is no commit status
-that waits in yellow, because that needs a workflow that may write. The factory's own scripts do not count it as CI.
+else and does nothing. GitHub holds a merge for a missing check as for a red one, and one that is red from the first push
+would hold up all who wait for every check to be green. A commit status in yellow needs a workflow that may
+write. The factory's scripts do not count it as CI.
+
+**GitHub starts two events' runs in either order**, and goes by the last to start: once its event was from before
+`review-pass`, and a merge was refused (#2153). So a run whose event does not have the label asks for the labels as they
+are now, and is `factory` when it is on. Without an answer the check is not there yet, and nothing is red. Its job is
+never left out: a skipped check counts as passed (`specs/tla/FactoryCheck.tla`).
 
 `main`'s ruleset asks for it beside `gates` and `signed`, and has nobody who may pass it by.
 
@@ -53,5 +55,5 @@ root `Cargo.toml` are not on it, because nearly every new dependency changes tha
 ## Tests
 
 `xtask/src/factory_check_tests.rs`: labels, verdicts, reverts, and each question to GitHub that fails.
-`xtask/src/factory_check_paths_tests.rs`: one path for each part of the list, asked of the check and of the merger. A
-change to a script alone runs them (`READ_BY_TESTS` in `xtask/src/affected.rs`).
+`xtask/src/factory_check_paths_tests.rs`: one path for each part of the list, asked of the check and of the merger.
+`xtask/src/workflows_factory_tests.rs`: which run is the check. A change to a script alone runs them (`READ_BY_TESTS`).
