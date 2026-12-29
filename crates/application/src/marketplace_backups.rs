@@ -2,8 +2,8 @@
 //! server, one at a time (`specs/tla/ServiceOps.tla`).
 
 use weft_domain::marketplace::{
-    BackupRecord, BackupState, MarketplaceBackupConfig, MarketplaceName, MarketplaceService, NewWork,
-    ServiceTemplate, WorkEnd, catalog_entry,
+    BackupRecord, MarketplaceBackupConfig, MarketplaceName, MarketplaceService, NewWork, ServiceTemplate,
+    WorkEnd, catalog_entry,
 };
 use weft_domain::{BackupId, ServiceWorkId, TeamId};
 use weft_ports::{Clock, EnvStore, Ids, MarketplaceStore, ProjectStore, Sealer, Tokens};
@@ -24,17 +24,7 @@ where
         let service = self.require(team, name).await?;
         let config = self.backed_up(team, &service, |template| template.backup.byo_s3).await?;
         let id = BackupId::parse(&self.ids.next("bak")).map_err(unavailable)?;
-        let record = BackupRecord {
-            object_key: format!("marketplace/{team}/{}/{id}.dump", service.name),
-            id,
-            service: service.id,
-            service_name: service.name.clone(),
-            template: service.template,
-            team: team.clone(),
-            place: config.place,
-            state: BackupState::Pending,
-            created_at: self.clock.now(),
-        };
+        let record = service.new_backup(id, config.place, self.clock.now());
         self.begin(team, &service.name, NewWork::Backup(Box::new(record.clone()))).await?;
         Ok(record)
     }

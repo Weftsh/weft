@@ -8,6 +8,7 @@ mod catalog_coming;
 mod instance;
 mod name;
 mod postgres;
+mod schedule;
 mod status;
 mod template;
 mod work;
@@ -19,6 +20,7 @@ pub use backup::{
 pub use catalog::{Category, TemplateStatus, catalog, catalog_entries, catalog_entry};
 pub use instance::{ExportedEnv, ListedService, MarketplaceLink, MarketplaceService, ServiceChange};
 pub use name::{MAX_SERVICE_NAME_LEN, MAX_SERVICES, MarketplaceName, MarketplaceNameError};
+pub use schedule::{NEVER, next_due};
 pub use status::{ServiceEvent, ServiceStatus, TRANSITIONS};
 pub use template::{
     ConfigField, Dumps, EnvExport, HealthCheck, ImageFile, Pattern, Restore, RuntimeSpec, ServiceTemplate,

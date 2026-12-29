@@ -111,11 +111,25 @@ Owed by the change that runs services, and to be reviewed with it, before any st
 
 - `<service>.services.internal` answers from the apps linked to the service, on any of the team's servers, over the channel
   between routers, and from nothing else: not another project, not a build, not the server's public address.
-- The service has memory, CPU, process and disk limits of its own. The disk floor (which stops the app that fills a
-  server's disk) says so when it is a service it would stop, and what then happens to its data.
+- The service has memory, CPU and process limits of its own. The disk floor (which stops the app that fills a
+  server's disk) says so when it is a service it would stop, and what then happens to its data. (Changed 29 December 2026:
+  a disk limit of its own was owed here too. Decision 2051 replaces it with the floor of 0185.)
 - A server stops a backup or a restore by the end it was given (`ServiceOps`, `Outlives`), and answers with its id.
 - A restore checks the dump against the SHA-256 its record holds before any of it runs, as whoever may write to the bucket
   may have changed it, and runs it as the database's owner, not as its superuser.
 - Draining, moving and losing the server a service is on: what becomes of it and its data, said to the team before.
 - docs/threat-model.md has a row for services: who reaches one, what a linked app that is taken over reaches through it,
   and what whoever may write to the backup bucket can do.
+
+## Changed 29 December 2026: a service with a schedule is backed up by itself
+
+- **What is kept is the next time it is due** (`marketplace_backup_config.due_at`), not the last time it was: a look then
+  reads only what is due, whatever the number of teams, and never parses a schedule to find out. Every control plane
+  looks once a minute. One takes a service's turn with its row held: it moves the time on past now in the step that begins
+  the backup (`specs/tla/ServiceOps.tla`, `OneInAMinute`).
+- **Times are passed over, never saved up.** A service that does not run, or that has a backup or a restore in hand, is
+  tried again at its next time. After the control plane was away one backup is begun, for all the times it missed.
+- **A schedule that was changed counts from the change.** One given again as it was, as with a new key, goes on as it did.
+- **One that fails is told in the team's activity log**, once, in the step that ends it, since nobody was there to see it: also
+  when its server never said how it ended, which the next look notices. A backup somebody asked for is told to them, and
+  makes no entry. So a backup's record says which of the two it is.

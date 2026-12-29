@@ -39,8 +39,14 @@ Drawn under
 
 > ## Quoted
 
+<a id=\"kept-name\"></a>
+## Its new name
+
+It was `<a id=\"in-code\">` and \\<a id=\"escaped\">.
+
 ```sh
 # in a block
+<a id=\"in-a-fence\"></a>
 ```
 ";
 
@@ -70,6 +76,9 @@ fn refuses_a_link_to_what_is_not_there() {
         ("![a](../pictures/gone.svg)", "git has no docs/pictures/gone.svg"),
         ("[![a](../pictures/gone.svg)](../guide.md)", "gone.svg"),
         ("[![a](../pictures/x.svg)](../gone.md)", "gone.md"),
+        ("![a](../pictures/gone.svg?raw=true)", "git has no docs/pictures/gone.svg ("),
+        ("[a](../gone.md?plain=1#L10)", "git has no docs/gone.md ("),
+        ("[a](../guide.md?raw=true#L10)", "no heading of docs/guide.md makes the section `L10`"),
         ("[a](../a (new) one.md)", "write a space in a target as `%20`"),
     ] {
         is_refused(&format!("# A\n\nSee {link}.\n"), 3, says);
@@ -95,6 +104,9 @@ fn passes_a_link_that_leads_somewhere() {
         "[a](../../)",
         "[a](../../#quick-start)",
         "![a](../pictures/x.svg)",
+        "![a](../pictures/x.svg?raw=true)",
+        "[a](../guide.md?plain=1#L10)",
+        "[a](../guide.md?raw=true&plain=1#L10-L12)",
         "[a](#a)",
         "[a](#)",
         "[a](https://weft.sh/gone#gone)",
@@ -107,7 +119,18 @@ fn passes_a_link_that_leads_somewhere() {
 
 #[test]
 fn refuses_a_section_that_no_heading_makes() {
-    for section in ["gone", "Going-back", "going-back-2", "no-heading", "in-a-block", "closed-"] {
+    for section in [
+        "gone",
+        "Going-back",
+        "going-back-2",
+        "no-heading",
+        "in-a-block",
+        "closed-",
+        "Kept-name",
+        "in-code",
+        "escaped",
+        "in-a-fence",
+    ] {
         is_refused(
             &format!("[a](../guide.md#{section})\n"),
             1,
@@ -132,6 +155,9 @@ fn names_a_section_as_github_does() {
         "closed",
         "drawn-under",
         "quoted",
+        // A heading that was renamed, and kept its old name for the links to it.
+        "kept-name",
+        "its-new-name",
     ] {
         assert_eq!(refused(&format!("[a](../guide.md#{section})\n")), Vec::<String>::new(), "{section}");
     }
@@ -154,6 +180,80 @@ fn passes_over_what_is_code() {
     is_refused("It's a ` and [a](gone.md)\n", 1, "gone.md");
     is_refused("It's \\` and [a](gone.md) `\n", 1, "gone.md");
     is_refused("```a``` and\n[a](gone.md)\n", 2, "gone.md");
+}
+
+/// Each of these passed until #2100, as the fence hid all that came after it.
+#[test]
+fn reads_on_where_a_fence_ends_as_github_does() {
+    for (text, line) in [
+        ("    ```\n\n[a](gone.md)\n", 3),
+        ("    ```\n[a](gone.md) ```\n", 2),
+        ("\t```\n\n[a](gone.md)\n", 3),
+        ("Words\n    ```\n[a](gone.md)\n", 3),
+        ("- a\n\n      ```\n\n  [a](gone.md)\n", 5),
+        ("> ```\n> code\n\n[a](gone.md)\n", 4),
+        ("> ```\n> code\n[a](gone.md)\n", 3),
+        ("- ```\n  code\n\n[a](gone.md)\n", 4),
+        ("- ```\n  code\n- [a](gone.md)\n", 3),
+        ("10. so:\n\n    ```\n    code\n\n   [a](gone.md)\n", 6),
+        ("> - ```\n>   code\n>\n> [a](gone.md)\n", 4),
+        // A line of three that is too far in to close it, or has words behind it.
+        ("```\n    ```\n``` sh\n[a](b)\n```\n[a](gone.md)\n", 6),
+        // What only looks like an item: a rule, and a number inside a paragraph.
+        ("- - -\n    ```\n\n[a](gone.md)\n", 4),
+        ("In\n2026. ```\n[a](gone.md)\n", 3),
+    ] {
+        is_refused(text, line, "git has no docs/working/gone.md");
+    }
+    for text in [
+        "> ```\n> [a](gone.md)\n> ```\n",
+        "- ```\n  [a](gone.md)\n\n  [a](gone.md)\n  ```\n",
+        "10. so\n\n    ```\n    [a](gone.md)\n    ```\n",
+        "-\tso\n\n\t```\n\t[a](gone.md)\n\t```\n",
+        "10. so\nand on\n    ```\n    [a](gone.md)\n    ```\n",
+        "> 1. so\n>\n>    ```\n>    [a](gone.md)\n>    ```\n",
+        "So:\n\n    [a](gone.md)\n\n    [a](gone.md)\n",
+    ] {
+        assert_eq!(refused(text), Vec::<String>::new(), "{text}");
+    }
+}
+
+/// A footnote holds what stands four columns in, wherever its own mark stands.
+#[test]
+fn reads_all_that_a_footnote_holds() {
+    for (text, line) in [
+        ("Words.[^1]\n\n[^1]: A note.\n\n    More: [a](gone.md)\n", 5),
+        ("Words.[^1]\n\n   [^1]: a\n\n    [a](gone.md)\n", 5),
+        ("Words.[^1]\n[^1]: a\n\n    [a](gone.md)\n", 4),
+        ("Words.[^1]\n\n- [^1]: a\n\n      [a](gone.md)\n", 5),
+        ("Words.[^1]\n\n[^1]:      [a](gone.md)\n", 3),
+        ("Words.[^1]\n\n[^1]: ```\n    code\n\n[a](gone.md)\n", 6),
+    ] {
+        is_refused(text, line, "git has no docs/working/gone.md");
+    }
+    for text in [
+        "Words.[^1]\n\n[^1]: a\n\n        [a](gone.md)\n",
+        "Words.[^1]\n\n[^1]: a\n\n    ```\n    [a](gone.md)\n    ```\n",
+        "Words.[^a b]\n\n[^a b]: a\n\n    [a](gone.md)\n",
+    ] {
+        assert_eq!(refused(text), Vec::<String>::new(), "{text}");
+    }
+}
+
+/// A release's lines stay as they are (`changelog_gate.rs`), so the way out is where the link leads.
+#[test]
+fn says_what_to_do_where_the_changelog_leads_nowhere() {
+    let root = TempFolder::new("doc-links-changelog");
+    let text = "- [a](guide.md#gone)\n- [b](moved.md)\n- [c](guide.md#kept)\n";
+    std::fs::write(root.join("CHANGELOG.md"), text).unwrap();
+    std::fs::write(root.join("guide.md"), "<a id=\"kept\"></a>\n\n## New\n\n[a](#gone)\n").unwrap();
+    let found = shape(&root, &["CHANGELOG.md".to_owned(), "guide.md".to_owned()]);
+    assert_eq!(found.len(), 3, "{found:?}");
+    for (found, line) in found.iter().zip(1..=2) {
+        assert!(found.starts_with(&format!("CHANGELOG.md:{line}: ")), "{found}");
+        assert!(found.contains("`<a id=\"…\"></a>`") && found.contains("leave a stub"), "{found}");
+    }
+    assert!(found[2].starts_with("guide.md:5: ") && !found[2].contains("stub"), "{found:?}");
 }
 
 #[test]

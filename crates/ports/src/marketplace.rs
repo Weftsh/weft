@@ -65,6 +65,8 @@ pub struct Relinked {
 ///   past its end over first (`settle`), a backup's record written, or ended, with the service's status or not at all.
 ///   - `finish` answers `None` and changes nothing of a word that comes too late.
 ///   - a record that ends leaves the newest `MAX_BACKUPS_KEPT` dumps, and `MAX_FAILURES_KEPT` failures, of its service.
+///   - a backup its schedule began that ends failed is told in the team's activity log in the step that ends it, whichever
+///     call that is (`BackupRecord::entry`): the log is in the same store.
 /// - Backup config is one row per service. `backups` are a service's own, and `backups_of_deleted` those left by services
 ///   of a template the team has deleted, both newest first.
 pub trait MarketplaceStore: Send + Sync {
@@ -176,5 +178,27 @@ pub trait MarketplaceStore: Send + Sync {
         &self,
         team: &TeamId,
         id: &BackupId,
+    ) -> impl Future<Output = Result<Option<BackupRecord>, MarketplaceStoreError>> + Send;
+}
+
+/// The services that are backed up by themselves (`specs/tla/ServiceOps.tla`), by any control plane that looks.
+///
+/// - `due` are those, every team's, whose schedule is due at `now` or whose work is past its end, for `take_turn` to be asked
+///   of each.
+/// - `take_turn` is `MarketplaceService::take_turn` on the row while it is held. Work past its end is over first; then
+///   whether the service is due is read again, and moved on in the step that begins the backup it answers with.
+/// - A schedule counts from the `connected_at` of the config that brought it. One given again as it was goes on as it did.
+pub trait ScheduledBackups: MarketplaceStore {
+    fn due(
+        &self,
+        now: Timestamp,
+    ) -> impl Future<Output = Result<Vec<(TeamId, MarketplaceName)>, MarketplaceStoreError>> + Send;
+
+    fn take_turn(
+        &self,
+        team: &TeamId,
+        name: &MarketplaceName,
+        ids: (ServiceWorkId, BackupId),
+        now: Timestamp,
     ) -> impl Future<Output = Result<Option<BackupRecord>, MarketplaceStoreError>> + Send;
 }

@@ -81,6 +81,7 @@ mod scopes;
 pub mod secret_keys;
 pub mod server_lines;
 mod server_list_reads;
+pub mod service_backups;
 pub mod serving;
 mod shell;
 pub mod side_by_side;

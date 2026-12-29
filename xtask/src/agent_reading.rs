@@ -128,11 +128,9 @@ fn holds_a_model(line: &str) -> Option<&str> {
 
 /// Where the links of a Markdown file lead within this repository, code left out.
 fn links(text: &str) -> Vec<String> {
-    let (mut fenced, mut links) = (false, Vec::new());
-    for line in text.lines() {
-        if line.trim_start().starts_with("```") {
-            fenced = !fenced;
-        } else if !fenced {
+    let mut links = Vec::new();
+    for part in crate::doc_links::parts(text) {
+        for line in part.text.lines() {
             let prose: String = line.split('`').step_by(2).collect();
             let targets = prose.split("](").skip(1).filter_map(|rest| rest.split([')', '#']).next());
             links.extend(targets.filter(|to| !to.is_empty() && !to.contains(':')).map(str::to_owned));

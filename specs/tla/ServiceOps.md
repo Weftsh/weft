@@ -5,14 +5,18 @@
 Backups and restores of one marketplace service (decision 0214; `crates/domain/src/marketplace/work.rs`, both stores):
 people beginning them at any point, each with a number of its own and an end, the service's server reading what it is
 asked to run, running it and saying how it ended, the word arriving late or never, the server dying at any point, and
-work past its end being over. The steps a service takes equal the domain's table (a conformance test)
+work past its end being over. A service's schedule, which names every minute: two control planes that look for what is
+due and take its turn at once or minutes later, a person asking meanwhile, minutes in which nobody looks, and the schedule
+changed at any point (`MarketplaceService::take_turn`, both stores). The steps a service takes equal the domain's table
+(a conformance test)
 
 ## What was checked
 
-**Yes**, every CI run that touches a spec: every state of `ServiceOpsMC` (1,628 of them: three backups or restores in
-any order), with every one of them ending. Four naive versions must break: beginning one wherever the service stands, a
-server's word that does not say which work it is of, work with no end but that word, and a server that goes on past the
-end it was told
+**Yes**, every CI run that touches a spec: every state of `ServiceOpsMC` (33,718 of them: three backups or restores in
+any order, in one minute) and of `ServiceOpsScheduleMC` (16,218: two of them, over two minutes), with every one of them
+ending and what is due having its turn. Five naive versions must break: beginning one wherever the service stands, a
+server's word that does not say which work it is of, work with no end but that word, a server that goes on past the end it
+was told, and a look that keeps no mark of the last minute
 
 ## What `ServiceOps` claims
 
@@ -21,6 +25,11 @@ end it was told
 - `OneAtATime`: a service's server runs one backup or restore on it at a time.
 - `RunningIsWhole`: a service said to run, or to be backed up, holds a whole database.
 - `PendingIsInHand`: a backup's record is pending only while its work is in hand, so none stays so for good.
+- `OneInAMinute`: the schedule begins one backup in a minute at most, whoever looks, and so one for all the minutes nobody
+  looked in.
+- `CountsFromTheChange`: a schedule that was changed begins nothing for a minute up to the change.
+- `BeginsWhatIsDue`, `DueHasItsTurn`: what is due has its turn at some point, and is passed over only where the service does
+  not run or has a backup or a restore in hand.
 - `StepsInTable`: the control plane takes no step but `Transitions`', which equals `crates/domain/src/marketplace/status.rs`'s.
 - `WorkEnds`: every backup and restore is over at some point, whatever becomes of its server.
 
@@ -29,6 +38,8 @@ backup takes the place of the first, whose record stays pending for good. In `Se
 server says "it is done" and not what is, and a word on work that is over ends the work in hand.
 `ServiceOpsMC.must-fail-endless.cfg` waits for the server's word alone: it dies, and the service is `backing_up` for good.
 `ServiceOpsMC.must-fail-outlives.cfg` has the server go on past the end it was told, and the next restore writes beside the
-last: the server's side of the bargain, which the runtime that is to run these must keep. Not modelled: what the server
+last: the server's side of the bargain, which the runtime that is to run these must keep.
+`ServiceOpsScheduleMC.must-fail-unmarked.cfg` goes by the clock alone: a backup over within its minute is begun again by the other
+control plane. Not modelled: a schedule that names some minutes and not others, which asks for less; what the server
 reads of its bucket, whose dumps it checks against the digest the record holds, and deleting the service, which ends all
 of it.

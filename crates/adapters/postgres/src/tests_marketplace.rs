@@ -126,3 +126,52 @@ fn a_service_made_beside_another_control_planes_waits_and_is_counted_after_it() 
         assert_eq!(stores.of_team(&team()).await.unwrap().len(), MAX_SERVICES);
     });
 }
+
+/// Two control planes that both read that `shop-db` is due, each over connections of its own, and a person who asks for a
+/// backup in the same moment: one of the three begins, and the minute is taken (`specs/tla/ServiceOps.tla`).
+#[test]
+fn of_two_looks_and_a_person_at_the_same_time_one_begins_a_backup() {
+    use weft_domain::marketplace::{MarketplaceBackupConfig, NewWork};
+    use weft_domain::{BackupId, BucketPlace, CronSchedule, ServiceWorkId, Timestamp};
+    use weft_ports::ScheduledBackups;
+
+    run(async {
+        let stores = with_a_service_and_a_project().await;
+        let service = stores.change(&team(), &db(), weft_testkit::marketplace_store::started()).await;
+        let service = service.unwrap().unwrap();
+        let config = MarketplaceBackupConfig {
+            service: service.id.clone(),
+            team: team(),
+            place: BucketPlace::parse("https://s3.example.com", "auto", "backups", None).unwrap(),
+            access_key: "AKIAEXAMPLE".into(),
+            sealed_secret: vec![1],
+            schedule: Some(CronSchedule::parse("* * * * *").unwrap()),
+            connected_at: Timestamp::from_millis(1),
+        };
+        stores.set_backup_config(config.clone()).await.unwrap();
+        for round in 1..=10_u64 {
+            let now = Timestamp::from_millis(round * 60_000);
+            assert_eq!(stores.due(now).await.unwrap(), [(team(), db())]);
+            let ids = |who: &str| {
+                let id = format!("{who}_{round}");
+                let work = ServiceWorkId::parse(&format!("wrk_{id}")).unwrap();
+                (work, BackupId::parse(&format!("bak_{id}")).unwrap())
+            };
+            let (work, backup) = ids("asked");
+            let asked = NewWork::Backup(Box::new(service.new_backup(backup, config.place.clone(), now)));
+            let (ours, name) = (team(), db());
+            let (one, other, person) = tokio::join!(
+                stores.take_turn(&ours, &name, ids("one"), now),
+                stores.take_turn(&ours, &name, ids("other"), now),
+                stores.begin(&ours, &name, work, asked, now),
+            );
+            let begun = [one.unwrap().is_some(), other.unwrap().is_some(), person.is_ok()];
+            assert_eq!(begun.iter().filter(|begun| **begun).count(), 1, "{begun:?}");
+            assert_eq!(stores.due(now).await.unwrap(), [], "the minute is taken, whoever began");
+            assert_eq!(stores.backups(&team(), &service.id).await.unwrap().len(), round as usize);
+            let work = stores.find(&team(), &db()).await.unwrap().unwrap().work.unwrap().id;
+            let ended = weft_domain::marketplace::WorkEnd::Failed("made up".into());
+            stores.finish(&team(), &db(), &work, ended, now).await.unwrap().unwrap();
+        }
+    });
+}

@@ -21,7 +21,7 @@ pub(crate) type Says = Mutex<BTreeMap<(ProjectId, &'static str), AppSay>>;
 
 /// The activity log that the same store keeps. It is no part of what the servers are, so it is not shown with them.
 #[derive(Default)]
-pub(crate) struct LogBeside(MemoryActivity);
+pub(crate) struct LogBeside(pub(crate) MemoryActivity);
 
 impl std::fmt::Debug for LogBeside {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

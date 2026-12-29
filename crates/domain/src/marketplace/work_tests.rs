@@ -25,19 +25,19 @@ fn a_service_takes_the_steps_the_model_does() {
     assert_eq!(code, steps_in_the_model(), "status.rs on the left, ServiceOps.tla on the right");
 }
 
-fn at(ms: u64) -> Timestamp {
+pub(in crate::marketplace) fn at(ms: u64) -> Timestamp {
     Timestamp::from_millis(ms)
 }
 
-fn work(id: &str) -> ServiceWorkId {
+pub(in crate::marketplace) fn work(id: &str) -> ServiceWorkId {
     ServiceWorkId::parse(id).unwrap()
 }
 
-fn dump() -> Dump {
+pub(in crate::marketplace) fn dump() -> Dump {
     Dump { bytes: 9, sha256: Sha256Hex::parse(&"a".repeat(64)).unwrap() }
 }
 
-fn service(status: ServiceStatus) -> MarketplaceService {
+pub(in crate::marketplace) fn service(status: ServiceStatus) -> MarketplaceService {
     MarketplaceService {
         id: ServiceId::parse("svc_1").unwrap(),
         team: TeamId::parse("team_a").unwrap(),
@@ -54,11 +54,11 @@ fn service(status: ServiceStatus) -> MarketplaceService {
     }
 }
 
-fn place(bucket: &str) -> BucketPlace {
+pub(in crate::marketplace) fn place(bucket: &str) -> BucketPlace {
     BucketPlace::parse("https://s3.example.com", "auto", bucket, Some("weft")).unwrap()
 }
 
-fn record(id: &str, state: BackupState) -> BackupRecord {
+pub(in crate::marketplace) fn record(id: &str, state: BackupState) -> BackupRecord {
     let of = service(ServiceStatus::Running);
     BackupRecord {
         id: BackupId::parse(id).unwrap(),
@@ -70,6 +70,7 @@ fn record(id: &str, state: BackupState) -> BackupRecord {
         object_key: format!("{id}.dump"),
         state,
         created_at: at(0),
+        scheduled: false,
     }
 }
 

@@ -65,6 +65,8 @@ const LOOPS: &[Row] = &[
     ("SSH keys given up", [1, 1, 1], None),
     // Those whose branch went from GitHub a week ago.
     ("deleted branches' previews", [1, 1, 1], None),
+    // The services whose backup is due, and those with work past its end.
+    ("services' backups", [1, 1, 1], None),
     // Apps on their way between servers, drains and spreads.
     ("moves", [9, 9, 9], None),
     // Which servers went offline or came back.

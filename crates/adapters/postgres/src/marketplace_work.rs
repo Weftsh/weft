@@ -13,7 +13,7 @@ use crate::marketplace_links::held;
 type Tx<'a> = Transaction<'a, Postgres>;
 
 /// The team's service of that name, its row held, with work past its end over.
-async fn settled(
+pub(super) async fn settled(
     tx: &mut Tx<'_>,
     team: &TeamId,
     name: &MarketplaceName,
