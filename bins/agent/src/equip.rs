@@ -16,7 +16,7 @@ impl Agent {
     /// The same agent, building Dockerfiles with `images` (buildah on a server, a fake in tests).
     #[must_use]
     pub fn with_images(mut self, images: impl ImageBuilder + 'static) -> Self {
-        self.images = Some(Box::new(images));
+        self.images = Some(Arc::new(images));
         self
     }
 
@@ -101,7 +101,7 @@ impl Agent {
         if let Err(reason) = agent.apps.publish_what_runs() {
             tracing::error!(%reason, "could not tell the router what runs");
         }
-        agent.images = runtimes::images(&agent.config.data_dir);
+        agent.images = runtimes::images(&agent.config.data_dir).map(Arc::from);
         let buildah = agent.images.is_some();
         let config = &mut agent.config;
         config.screenshot_image = runtimes::screenshots(config.screenshot_image.take(), contained, buildah);

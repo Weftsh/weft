@@ -11,6 +11,7 @@ use super::failover::waiting_on_a_lock;
 use super::tests_project_deletion::project;
 use super::{PgStores, fresh, run};
 use crate::project_deletion::Deletion;
+use crate::tests_waiting::until_waiting;
 
 const NOW: Timestamp = Timestamp::from_millis(1_800_000_000_000);
 
@@ -26,16 +27,6 @@ async fn delete_shop(stores: &PgStores) -> Deletion {
 async fn rows(stores: &PgStores) -> (usize, usize, usize) {
     let (placements, moves) = (stores.placements().await.unwrap(), stores.moving().await.unwrap());
     (placements.len(), moves.len(), stores.spreads().await.unwrap().len())
-}
-
-/// How many statements wait for a lock another transaction holds.
-async fn waiting(stores: &PgStores) -> i64 {
-    sqlx::query_scalar(
-        "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
-    )
-    .fetch_one(&stores.pool)
-    .await
-    .unwrap()
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -98,9 +89,7 @@ fn what_is_asked_while_a_project_is_deleted_is_written_for_nobody() {
                 let stores = stores.clone();
                 async move { asked(&stores, late).await }
             });
-            while !asking.is_finished() && waiting(&stores).await < 2 {
-                tokio::task::yield_now().await;
-            }
+            until_waiting(&stores, 2, &asking).await;
             holds.commit().await.unwrap();
             assert_eq!(deleting.await.unwrap(), Deletion::Gone { domains: vec![] });
             assert!(!asking.await.unwrap(), "{late:?}: shop is gone");
@@ -128,9 +117,7 @@ fn a_project_placed_as_its_deletion_begins_is_deleted_with_its_placement() {
             let stores = stores.clone();
             async move { delete_shop(&stores).await }
         });
-        while !deleting.is_finished() && waiting(&stores).await < 2 {
-            tokio::task::yield_now().await;
-        }
+        until_waiting(&stores, 2, &deleting).await;
         pool.commit().await.unwrap();
         assert!(placing.await.unwrap(), "shop was there when it was asked for");
         assert_eq!(deleting.await.unwrap(), Deletion::Gone { domains: vec![] });

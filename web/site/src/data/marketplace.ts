@@ -1,7 +1,7 @@
 // Typed view of the domain-held marketplace catalog JSON (decision 0208).
 // Do not hand-edit marketplace-catalog.json; regenerate via weft-contracts.
 
-import raw from "./marketplace-catalog.json";
+import raw from "./marketplace-catalog.json" with { type: "json" };
 
 export interface MarketplaceExport {
   name: string;
@@ -34,6 +34,8 @@ export interface MarketplaceApp {
   config: MarketplaceConfig[];
   backup: MarketplaceBackup;
   highlights: string[];
+  /** What a server must have free for it; absent while there is nothing to run. */
+  memory_mb?: number;
   provision: string;
 }
 
@@ -42,6 +44,8 @@ export interface MarketplaceCatalog {
 }
 
 export const catalog = raw as MarketplaceCatalog;
+
+export const isAvailable = (app: MarketplaceApp): boolean => app.status === "available";
 
 /** Unique categories in catalog order (first appearance). */
 export function categoriesOf(apps: readonly MarketplaceApp[]): { id: string; label: string }[] {

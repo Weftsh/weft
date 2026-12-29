@@ -67,7 +67,6 @@ impl Apps {
     /// The port service `id` has on this server, given now if it has none. It gets another only when a program listens on
     /// its own while it does not run; where the runtime cannot say, it may. One that ended is stopped first
     /// (`Runtime::stop`): what joined its network to the server's may hold its port until then.
-    #[cfg_attr(not(test), expect(dead_code, reason = "asked by what runs a service, #2066"))]
     pub(crate) fn service_port(&self, id: &str) -> Result<u16, String> {
         let may_run = || match self.runtime.processes() {
             Ok(listed) => listed.iter().any(|(of, is)| of == id && *is == ProcessStatus::Running),

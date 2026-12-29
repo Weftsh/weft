@@ -1,5 +1,6 @@
 ---
 import Base from "../../layouts/Base.astro";
+import Commands from "../../components/Commands.astro";
 import Cta from "../../components/Cta.astro";
 import FinalCta from "../../components/FinalCta.astro";
 import MarketplaceNeon from "../../components/MarketplaceNeon.astro";
@@ -7,8 +8,8 @@ import MarketplaceWiring from "../../components/MarketplaceWiring.astro";
 import Transcript from "../../components/Transcript.astro";
 import { NO_CARD, PAGES, SITE } from "../../content";
 import { MARKETPLACE } from "../../content-marketplace";
-import { detailFor, marketplaceAppPage } from "../../content-marketplace-details";
-import { catalog } from "../../data/marketplace";
+import { detailFor, marketplaceAppPage, memoryOf } from "../../content-marketplace-details";
+import { catalog, isAvailable } from "../../data/marketplace";
 import ownPostgres from "../../data/own-postgres.txt?raw";
 import "../../styles/home.css";
 import "../../styles/marketplace.css";
@@ -21,10 +22,13 @@ export function getStaticPaths() {
 }
 
 const { app } = Astro.props;
-const detail = detailFor(app.id);
+const detail = detailFor(app);
 const page = marketplaceAppPage(app);
 const isNeon = app.id === "neon";
-const { today } = MARKETPLACE;
+const available = isAvailable(app);
+const planned = MARKETPLACE.detail;
+const words = available ? { ...planned, ...planned.available, soon: planned.available.soon(memoryOf(app)) } : planned;
+const today = available ? { ...MARKETPLACE.today, ...MARKETPLACE.today.available } : MARKETPLACE.today;
 
 const jsonLd = {
   "@context": "https://schema.org",
@@ -48,62 +52,70 @@ const jsonLd = {
     <div class="hero-head">
       <p class="eyebrow">
         <a class="mkt-back" href="/marketplace">
-          {MARKETPLACE.detail.back}
+          {words.back}
         </a>
       </p>
       <h1 id="app-title">{app.name}</h1>
-      <p class="mkt-soon">{MARKETPLACE.detail.soon}</p>
+      <p class="mkt-soon">{words.soon}</p>
     </div>
     <div class="hero-body">
       <div class="hero-copy">
         <p class="lead">{detail.pitch}</p>
         <p class="mkt-summary-hero">{app.summary}</p>
+        {available && (
+          <div class="mkt-install">
+            <div class="log">
+              <Commands commands={[app.provision, words.link]} />
+            </div>
+            <p>{words.processes}</p>
+          </div>
+        )}
         <div class="cta-row">
           <Cta position="hero" variant="large" icon />
           <a class="secondary" href="#tech-title" data-cta="marketplace-tech" data-position={app.id}>
-            {MARKETPLACE.detail.techLink}
+            {words.techLink}
           </a>
         </div>
         <p class="price-line">{NO_CARD}</p>
       </div>
-      {isNeon ? <MarketplaceNeon /> : <MarketplaceWiring id={app.id} name={app.name} />}
+      {isNeon ? <MarketplaceNeon available={available} /> : <MarketplaceWiring app={app} />}
     </div>
   </section>
 
   <section class="section-band" aria-labelledby="fit-title">
     <div class="wrap section split mkt-split reveal">
       <div class="split-copy">
-        <h2 id="fit-title">{MARKETPLACE.detail.fitTitle}</h2>
+        <h2 id="fit-title">{words.fitTitle}</h2>
         <p>{detail.fit}</p>
       </div>
       <div class="split-copy">
-        <h2 id="vs-title">{MARKETPLACE.detail.vsTitle}</h2>
+        <h2 id="vs-title">{words.vsTitle}</h2>
         <p>{detail.vsManaged}</p>
       </div>
     </div>
   </section>
 
   <section class="wrap section reveal" aria-labelledby="tech-title">
-    <h2 id="tech-title">{MARKETPLACE.detail.techTitle}</h2>
+    <h2 id="tech-title">{words.techTitle}</h2>
     <dl class="mkt-tech">
       <div>
-        <dt>{MARKETPLACE.detail.runs}</dt>
+        <dt>{words.runs}</dt>
         <dd>{detail.technical.runs}</dd>
       </div>
       <div>
-        <dt>{MARKETPLACE.detail.footprint}</dt>
+        <dt>{words.footprint}</dt>
         <dd>{detail.technical.footprint}</dd>
       </div>
       <div>
-        <dt>{MARKETPLACE.detail.storage}</dt>
+        <dt>{words.storage}</dt>
         <dd>{detail.technical.storage}</dd>
       </div>
       <div>
-        <dt>{MARKETPLACE.detail.ports}</dt>
+        <dt>{words.ports}</dt>
         <dd>{detail.technical.ports}</dd>
       </div>
       <div>
-        <dt>{MARKETPLACE.detail.env}</dt>
+        <dt>{words.env}</dt>
         <dd>
           {detail.technical.env}
           {app.exports.length > 0 && (
@@ -131,7 +143,7 @@ const jsonLd = {
 
   <section class="section-band" aria-labelledby="steps-title">
     <div class="wrap section reveal">
-      <h2 id="steps-title">{MARKETPLACE.detail.stepsTitle}</h2>
+      <h2 id="steps-title">{words.stepsTitle}</h2>
       <ol class="steps steps-down">
         {detail.steps.map((step, i) => (
           <li>
@@ -145,7 +157,7 @@ const jsonLd = {
       </ol>
       <p class="mkt-browse-all">
         <a class="secondary" href="/marketplace">
-          {MARKETPLACE.detail.browseAll}
+          {words.browseAll}
         </a>
       </p>
     </div>
@@ -164,7 +176,7 @@ const jsonLd = {
     </section>
   )}
 
-  <FinalCta title={MARKETPLACE.detail.finalTitle} note={NO_CARD} />
+  <FinalCta title={words.finalTitle} note={NO_CARD} />
 </Base>
 
 <style>

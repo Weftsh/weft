@@ -5,8 +5,11 @@
 //! (`services::Door`). From then on the two connections are one, which each router ends when its own table no longer
 //! links the two. A connection crosses once: the router it was sent to sends it on to none.
 //!
-//! What a visitor or an app writes in that header is nothing: a router takes it off what it sends on, and one from
-//! before this header, which does not, adds a header of its own to each request that a router asking never has.
+//! What a visitor or an app writes in that header is nothing: a router takes it off what it sends on. One from before
+//! this header does not, and what holds against it is the `Host` (`asked`): a router asking says `HOP_NAME`, and none
+//! sends on a request for that name alone. That none of the three hop headers is there is a second guard, which does
+//! not hold by itself: before 0.1.11, whoever wrote the request could have them taken off by naming them in
+//! `Connection`.
 
 use std::sync::Arc;
 

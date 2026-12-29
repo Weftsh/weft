@@ -16,6 +16,9 @@ const TOOLS_ORIGIN = `http://127.0.0.1:${TOOLS_PORT}`;
 process.env.WEFT_TOOLS_ORIGIN = TOOLS_ORIGIN;
 process.env.WEFT_SITE_TOOLS_TOKEN ??= randomBytes(32).toString("hex");
 
+/** The site as it is the day the first app of the marketplace can be installed (tests/first-available.ts). */
+const FIRST_AVAILABLE = { tag: /@first-available/, port: 4411, root: "node_modules/.first-available/" };
+
 const testDir = defineBddConfig({
   featuresRoot: "../../specs/features/site",
   features: "../../specs/features/site/*.feature",
@@ -35,6 +38,14 @@ export default defineConfig({
     // The last keeps Chrome from hanging when a page is resized (docs/solutions/chrome-page-answers-nothing.md).
     launchOptions: { executablePath, args: ["--no-sandbox", "--disable-main-frame-before-activation"] },
   },
+  projects: [
+    { name: "today", grepInvert: FIRST_AVAILABLE.tag },
+    {
+      name: "first-available",
+      grep: FIRST_AVAILABLE.tag,
+      use: { baseURL: `http://127.0.0.1:${FIRST_AVAILABLE.port}` },
+    },
+  ],
   webServer: [
     {
       command: process.env.WEFT_CONTROL_PLANE_BIN ?? "../../target/debug/weft-control-plane",
@@ -53,6 +64,13 @@ export default defineConfig({
       url: "http://127.0.0.1:4410/",
       reuseExistingServer: !process.env.CI,
       env: { PORT: "4410", WEFT_TOOLS_ORIGIN: TOOLS_ORIGIN },
+    },
+    {
+      command:
+        "astro build --silent --config tests/first-available.astro.ts && node --experimental-strip-types tests/serve.mjs",
+      url: `http://127.0.0.1:${FIRST_AVAILABLE.port}/`,
+      reuseExistingServer: !process.env.CI,
+      env: { PORT: String(FIRST_AVAILABLE.port), WEFT_SITE_ROOT: FIRST_AVAILABLE.root },
     },
   ],
 });

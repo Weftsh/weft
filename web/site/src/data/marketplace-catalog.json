@@ -21,6 +21,7 @@
         "Auto-wires DATABASE_URL"
       ],
       "id": "neon",
+      "memory_mb": 512,
       "name": "Self-Hosted Neon",
       "provision": "",
       "recommended": true,

@@ -2,8 +2,9 @@
 // per-app fit / ops / how-to copy lives in content-marketplace-apps.ts.
 
 import type { Page } from "./content";
-import type { MarketplaceApp } from "./data/marketplace";
+import { isAvailable, type MarketplaceApp } from "./data/marketplace";
 import { MARKETPLACE_DETAILS } from "./content-marketplace-apps";
+import { neonAvailable } from "./content-marketplace-neon";
 
 export interface MarketplaceDetail {
   /** SEO description (70–160 chars); titles come from marketplaceAppPage(). */
@@ -63,17 +64,33 @@ export function joinFor(id: string): MarketplaceJoin {
   return join;
 }
 
-export function detailFor(id: string): MarketplaceDetail {
-  const detail = MARKETPLACE_DETAILS[id];
+/** The page of an app that can be installed, given the memory it needs. An app without one here stops the site's build
+ *  the day it is available, so that no page of one speaks of a plan. */
+const MARKETPLACE_AVAILABLE: Record<string, (memory: string) => MarketplaceDetail> = {
+  neon: neonAvailable,
+};
+
+export function memoryOf({ id, memory_mb: mb }: MarketplaceApp): string {
+  if (!mb) throw new Error(`the catalog has no memory for ${id}, which can be installed`);
+  return mb % 1024 === 0 ? `${mb / 1024} GB` : `${mb} MB`;
+}
+
+export function detailFor(app: MarketplaceApp): MarketplaceDetail {
+  if (isAvailable(app)) {
+    const written = MARKETPLACE_AVAILABLE[app.id];
+    if (!written) throw new Error(`${app.id} can be installed, and its page has no text that says so`);
+    return written(memoryOf(app));
+  }
+  const detail = MARKETPLACE_DETAILS[app.id];
   if (!detail) {
-    throw new Error(`missing marketplace detail copy for catalog id ${id}`);
+    throw new Error(`missing marketplace detail copy for catalog id ${app.id}`);
   }
   return detail;
 }
 
 /** Page meta for a catalog app; kept out of PAGES so site-wide sweeps stay fast. */
 export function marketplaceAppPage(app: MarketplaceApp): Page {
-  const detail = detailFor(app.id);
+  const detail = detailFor(app);
   const title = `${app.name} · Weft Marketplace`.slice(0, 65);
   return {
     path: `/marketplace/${app.id}`,
