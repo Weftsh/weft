@@ -3,7 +3,7 @@
 /// What only the static checks and the rule pack read, both of which every run starts with on every file: a change to
 /// a rule runs xtask's own tests, which hold each rule to what broke it, and no crate's, which it cannot move. Before,
 /// a new rule cost a full run, which is a reason not to write one (decision 0215).
-pub(super) const RULES_ALONE: [&str; 35] = [
+pub(super) const RULES_ALONE: [&str; 36] = [
     ".unslop/ast-grep/",
     ".unslop/sgconfig.yml",
     ".unslop/requirements.txt",
@@ -14,6 +14,7 @@ pub(super) const RULES_ALONE: [&str; 35] = [
     "xtask/src/cursor_paths",
     "xtask/src/date_millis",
     "xtask/src/deploy_scripts",
+    "xtask/src/doc_links",
     "xtask/src/licence_words",
     "xtask/src/map.rs",
     "xtask/src/migrations",

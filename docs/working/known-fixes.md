@@ -208,7 +208,7 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   "mount-v2" remount errors on restore, then "mntns-compat-mode only valid on restore"; and on a real server, after
   a restore, every runc command said "no cgroup mount found in mountinfo" (the restore had taken away the server's
   `/sys/fs/cgroup`, through mounts systemd shares; CI never shows it): see
-  [`docs/solutions/criu-and-runc.md`](docs/solutions/criu-and-runc.md). In this cloud sandbox it also says
+  [`docs/solutions/criu-and-runc.md`](../solutions/criu-and-runc.md). In this cloud sandbox it also says
   "Can't get rlimit: Operation not permitted" for any app not running as root: its root lacks `CAP_SYS_RESOURCE`,
   which nothing here can give it.
 - A dashboard scenario's project read "Not in production yet" after its Given built two deployments, but only in the
@@ -434,7 +434,7 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
 - A frozen app on an arm64 Ubuntu 26.04 VM started afresh where it should have woken, now and then: CRIU said "BUG at
   criu/pagemap-cache.c:143". 26.04's glibc marks thread stacks' guard pages with `MADV_GUARD_INSTALL`, CRIU 4.2 lists those
   regions out of address order, and its pagemap cache asserts on them, on arm64 only (x86-64's `[vsyscall]` stops the walk
-  first). runc checkpoints with `CRIU_PMC_OFF=1`: see [`docs/solutions/criu-and-runc.md`](docs/solutions/criu-and-runc.md),
+  first). runc checkpoints with `CRIU_PMC_OFF=1`: see [`docs/solutions/criu-and-runc.md`](../solutions/criu-and-runc.md),
   9. A CRIU assertion that only some runs hit points at an app's memory layout: read CRIU's source at the line it names
   (Ubuntu's `.orig.tar.xz`, unpacked and read, never built).
 - A server read offline for good while its agent ran: the session's disk had filled, `eprintln!` panicked in the agent's
@@ -741,7 +741,7 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
 - `no picture of <address> at <width>: page.screenshot: Timeout 20000ms exceeded` in the walk's `website` area, on GitHub's
   runner alone (#957): Chrome is not stuck. A picture of `/docs/self-hosting` or `/docs/guide`, tens of thousands of pixels
   tall, is 3 s of one processor, which it did not get among the 27 areas of the first wave. The area is in the second since.
-  What was seen, and how to see it elsewhere: [`docs/solutions/walk-tall-pictures.md`](docs/solutions/walk-tall-pictures.md).
+  What was seen, and how to see it elsewhere: [`docs/solutions/walk-tall-pictures.md`](../solutions/walk-tall-pictures.md).
 - `tools/lib/e2e-up_test.py` failed on CI, "OSError: [Errno 98] Address already in use" (#1091), for two causes. Copies that
   ran at once picked the same port and used it later: a copy now keeps a mark bound for each block of ports it takes, and
   another passes that block over. And a program that a thread starts has every socket of the process until it execs, also

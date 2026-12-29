@@ -2,7 +2,8 @@ use std::path::Path;
 
 use super::super::{CASES, RULES};
 use super::{
-    Case, Rule, WAYS, after, all_ran, before, bound, copy, far, held, listed, rust_rules, tested, told,
+    Case, Rule, WAYS, after, all_ran, before, beside, bound, copy, far, held, kept, listed, rust_rules,
+    second, tested, told,
 };
 use crate::Result;
 use crate::temp_folder::TempFolder;
@@ -75,6 +76,64 @@ fn puts_a_long_function_after_the_first_name() {
     let printed = format!("[Missing] none found in: let a = b;{long} drop(a);");
     let said = told(&WAYS[3], &printed, "");
     assert!(said.contains("let a = b; .. drop(a);") && !said.contains("note(1)"), "{said}");
+}
+
+/// The mistake of #2006, whose rule knew `let deadline = ..` alone.
+#[test]
+fn binds_each_value_beside_another() {
+    for (case, written) in [
+        (
+            "let deadline = Instant::now() + WITHIN;",
+            "let (deadline, _beside) = (Instant::now() + WITHIN, 0);",
+        ),
+        ("let mut dir = env::temp_dir();", "let (mut dir, _beside) = (env::temp_dir(), 0);"),
+        (
+            "{ let a = b?; let c = d(a, e); }",
+            "{ let (a, _beside) = (b?, 0); let (c, _beside) = (d(a, e), 0); }",
+        ),
+        ("let a = b\n    .ask()\n    .await;", "let (a, _beside) = (b\n    .ask()\n    .await, 0);"),
+    ] {
+        assert_eq!(beside(case), written);
+        // The same at the second place, after a `_`: the mistake of #2027, whose rules did not count that one.
+        let after_one = written.replace("let (", "let (_, ").replace(", _beside) = (", ") = (0, ");
+        assert_eq!(second(case), after_one.replace(", 0);", ");"));
+    }
+    for left in [
+        "let _ = spawn(send);",
+        "let _sending = spawn(send);",
+        "let mut _sending = spawn(send);",
+        "let (data, deadline) = (a, b);",
+        "let Some(a) = b else { return };",
+        "let a = match b { c => d };",
+        "if let a = b { c(a); }",
+        "a = b;",
+    ] {
+        assert_eq!((beside(left).as_str(), second(left).as_str()), (left, left));
+    }
+}
+
+/// The mistake of #1743, whose rule knew `spawn(..);` and `let _ = spawn(..);` alone.
+#[test]
+fn keeps_the_answer_of_each_call_that_is_a_statement() {
+    for (case, written) in [
+        ("fn f() { spawn(send); }", "fn f() { let _kept = spawn(send); }"),
+        ("{ a.b(c).await?; d::e(f(g)); }", "{ let _kept = a.b(c).await?; let _kept = d::e(f(g)); }"),
+        ("{\n    a.b(c)\n        .ok();\n}", "{\n    let _kept = a.b(c)\n        .ok();\n}"),
+        ("{ if a { b(); } c(); }", "{ if a { let _kept = b(); } let _kept = c(); }"),
+    ] {
+        assert_eq!(kept(case), written);
+    }
+    for left in [
+        "fn f(a: A) { a.b() }",
+        "{ let a = b(c); }",
+        "{ a = b(c); }",
+        "{ return b(c); }",
+        "{ assert!(b(c)); }",
+        "use a::b;",
+        "spawn(send);",
+    ] {
+        assert_eq!(kept(left), left);
+    }
 }
 
 const TEST: &str = r#"id: some-rule
@@ -215,7 +274,7 @@ fn rule(name: &str, text: &str, cases: &str) -> Rule {
 
 #[test]
 fn a_case_let_off_has_to_pass_and_one_as_it_was_is_left_out() {
-    let [after, before, bound, _] = &WAYS;
+    let [after, before, bound, ..] = &WAYS;
     let cases_in = |way| {
         let copy = copy(&[rule("some-rule", "id: some-rule\n", TEST)], way).unwrap();
         assert_eq!(std::fs::read_to_string(copy.join("rules/some-rule.yml")).unwrap(), "id: some-rule\n");
@@ -243,7 +302,7 @@ const PRINTED: &str = "Running 2 tests\nPASS lock-taken-twice  ...\n\n----------
 
 #[test]
 fn says_which_rule_passes_what_and_how_to_mend_it() {
-    let [_, before, bound, _] = &WAYS;
+    let [_, before, bound, ..] = &WAYS;
     let said = told(before, PRINTED, "Error: test failed");
     for part in [
         "\"before\"",
@@ -257,6 +316,15 @@ fn says_which_rule_passes_what_and_how_to_mend_it() {
     assert!(!said.contains("lock-taken-twice") && !said.contains("[Noisy] is"), "{said}");
     let said = told(bound, &PRINTED.replace("[Missing]", "[Noisy]"), "");
     assert!(said.contains("take `# Let off \"bound\"` off") && !said.contains("mend the rule"), "{said}");
+    let [.., beside, second, kept] = &WAYS;
+    for (way, parts) in [
+        (beside, ["`tuple_pattern`", "`one-deadline-for-several-waits.yml`"]),
+        (second, ["the commas before them", "`provider-answer-dropped.yml`"]),
+        (kept, ["begins with `_`", "`thread-started-and-let-go.yml`"]),
+    ] {
+        let said = told(way, PRINTED, "");
+        assert!(parts.iter().all(|part| said.contains(part)) && !said.contains(".await`;"), "{said}");
+    }
     assert!(told(bound, "", "no such rule").contains("no such rule"), "what stopped it is said");
 }
 

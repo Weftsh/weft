@@ -14,6 +14,12 @@ valid:
   - 'fn a() { assert!(fetched(GitSource { within: Duration::from_secs(60), silence: Duration::from_secs(1), ..GitSource::new(base) })); }'
   - 'fn a() { assert!(fetched(GitSource { within, silence: Duration::from_secs(1), ..GitSource::new(base) })); }'
   - 'fn a() { assert!(fetched(GitSource { within: Duration::from_secs(1) * 60, ..GitSource::new(base) })); }'
+  # Each limit is judged by its own value: `http_tests.rs` of the git adapter (#2024).
+  - 'fn stopped() { let (within, silence) = (Duration::from_secs(60), Duration::from_secs(1)); }'
+  - 'fn stopped() { let (silence, limit) = (Duration::from_secs(1), Duration::from_secs(60)); }'
+  # `_` is a place too: the name beside it has the second value.
+  - 'fn stopped() { let (_, limit) = (Duration::from_millis(500), Duration::from_secs(60)); }'
+  - 'fn stopped() { let (_, within) = (Duration::from_secs(3), Duration::from_secs(60)); }'
 invalid:
   # As #1603 found them.
   - 'fn stopped() { saved_within(&mut checkpoint, dir.path(), Duration::from_millis(500)).unwrap_err() }'
@@ -35,3 +41,11 @@ invalid:
   - 'fn a() { assert!(fetched(GitSource { within: Duration::from_secs(3), ..GitSource::new(base) })); }'
   - 'fn a() { assert!(fetched(GitSource { within: std::time::Duration::from_millis(300), ..GitSource::new(base) })); }'
   - 'fn a() { source.within = Duration::from_secs(3); }'
+  # Bound beside something else, at either place (#2024).
+  - 'fn stopped() { let (limit, said) = (Duration::from_millis(500), why()); }'
+  - 'fn stopped() { let (said, limit) = (why(), Duration::from_millis(500)); }'
+  - 'fn stopped() { let (within, silence) = (Duration::from_secs(3), Duration::from_secs(60)); }'
+  - 'fn stopped() { let (silence, within) = (Duration::from_secs(60), Duration::from_secs(3)); }'
+  # `_` is a place too: the name beside it has the second value.
+  - 'fn stopped() { let (_, limit) = (Duration::from_secs(60), Duration::from_millis(500)); }'
+  - 'fn stopped() { let (_, within) = (Duration::from_secs(60), Duration::from_secs(3)); }'

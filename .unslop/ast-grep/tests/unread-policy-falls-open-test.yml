@@ -13,6 +13,10 @@ valid:
   - 'fn of(kept: Kept) -> Firewall { let few = kept.most.map(|most| { return most.unwrap_or_default(); }); of_few(few) }'
   - 'fn of(kept: Kept) -> AccessPolicy { AccessPolicy { private: kept.private, ..AccessPolicy::from_grantees(&kept.names.unwrap_or_default(), true) } }'
   - 'fn shut() -> AccessPolicy { AccessPolicy { team_members: false, ..Default::default() } }'
+  # Bound beside it, and another value than that one (#2024).
+  - 'fn of(row: &Row) -> Site { let (policy, name) = (read(row).unwrap_or_else(|_| shut()), named(row).unwrap_or_default()); site(policy, name) }'
+  # `_` is a place too: the name beside it has the second value.
+  - 'fn of(row: &Row) -> Site { let (_, policy) = (named(row).unwrap_or_default(), read(row).unwrap_or_else(|_| shut())); site(policy) }'
 invalid:
   - 'fn of(access: Access) -> AccessPolicy { let names: Result<Vec<Grantee>, _> = access.allowed.iter().map(|who| Grantee::parse(who)).collect(); names.map_or_else(|_| AccessPolicy { protect_production: access.protect_production, ..AccessPolicy::default() }, |names| AccessPolicy::from_grantees(&names, access.protect_production)) }'
   - 'fn of(rules: &str) -> Firewall { read(rules).unwrap_or_else(|_| weft_domain::Firewall::default()) }'
@@ -33,3 +37,8 @@ invalid:
   - 'fn of(rules: &str) -> Firewall { match read(rules) { Ok(firewall) => firewall, Err(_) => Default::default() } }'
   - 'fn of(rules: &str) -> Firewall { let Ok(firewall) = read(rules) else { return Default::default() }; firewall }'
   - 'fn of(access: Access) -> Site { let policy = read(&access).unwrap_or_else(|_| AccessPolicy { protect_production: true, ..Default::default() }); site(policy) }'
+  # Bound beside something else, at either place (#2024).
+  - 'fn of(row: &Row) -> Site { let (policy, name) = (read(row).unwrap_or_default(), named(row)); site(policy, name) }'
+  - 'fn of(row: &Row) -> Site { let (name, firewall) = (named(row), read(row).unwrap_or_default()); site(firewall, name) }'
+  # `_` is a place too: the name beside it has the second value.
+  - 'fn of(row: &Row) -> Site { let (_, policy) = (named(row), read(row).unwrap_or_default()); site(policy) }'
