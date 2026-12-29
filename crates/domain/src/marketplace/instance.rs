@@ -10,7 +10,7 @@ use crate::network::INTERNAL_SUFFIX;
 
 use super::name::MarketplaceName;
 use super::status::{ServiceEvent, ServiceStatus};
-use super::template::TemplateId;
+use super::template::{ServiceTemplate, TemplateId, UnknownWord};
 use super::work::ServiceWork;
 
 /// An environment variable value ready to inject into a linked project.
@@ -128,8 +128,12 @@ impl MarketplaceService {
         format!("{}.services{INTERNAL_SUFFIX}", self.name)
     }
 
-    /// Connection string for Self-Hosted Neon / Postgres-shaped templates, to the `port` its container listens on.
-    pub fn postgres_url(&self, password: &str, port: u16) -> String {
-        format!("postgres://weft:{password}@{}:{port}/neondb", self.host())
+    /// The variables a link to this service writes, as its `template` has them.
+    pub fn exported(
+        &self,
+        template: &ServiceTemplate,
+        password: &str,
+    ) -> Result<Vec<ExportedEnv>, UnknownWord> {
+        template.exported(&self.host(), password).collect()
     }
 }
