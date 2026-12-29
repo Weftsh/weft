@@ -197,6 +197,8 @@ fn refuses_a_run_that_can_end_another_on_main() {
     let (_, said) = problems(ONE_FOR_MAIN).pop().unwrap();
     assert!(said.contains("|| github.run_id }}`"), "{said}");
     assert!(said.contains("`cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}`"), "{said}");
+    assert!(said.contains("only where a newer run answers for the older one"), "{said}");
+    assert!(said.contains("one that waits still loses its place"), "{said}");
 
     for on in ["on: push", "on: [workflow_dispatch]", "'on':\n  schedule:", "on:\n  workflow_run:"] {
         for concurrency in [

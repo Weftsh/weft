@@ -123,7 +123,8 @@ not before the push (decision 0250).
   group, if it has one, and one on pull requests their commits (`xtask/src/workflows_triggers.rs`), also with
   `cancel-in-progress: false`: GitHub still ends the run that waits. On `main`, and by hand, each of its runs has a group of
   its own (`github.run_id`) and goes to its end, since it alone measures its push: the same file refuses a workflow in which
-  a run that is not of a pull request can end another one on `main`. For a change to the scripts or
+  a run that is not of a pull request can end one that is going on `main`; one that waits can still lose its place, so a
+  workflow that measures each push needs a group for each run. For a change to the scripts or
   `xtask/` also `mac.yml`: the static checks and `xtask`'s tests with a Mac's own bash, Python and tools. It is no job of
   `gates`, and a merge does not wait for a Mac that never comes: red counts only from one that ran. So a push to `main` that changes the
   same folders runs it again, one run at a time, and no merge or deploy waits for that either: a run there that a Mac took
