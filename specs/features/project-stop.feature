@@ -42,12 +42,12 @@ Feature: Stopping an app
     Given I ran `weft deploy shop --branch feature/login`
     And the server took its next job
     Then the router on that server asks for sign-in at "feature-login--shop.preview.test/"
-    And the server runs three processes for shop
+    And the server runs four processes for shop
     When I run `weft projects stop shop`
     Then the server has ended shop
     And the router on that server answers "feature-login--shop.preview.test/" with status 503
     When I run `weft projects start shop`
-    Then the server runs three processes for shop
+    Then the server runs four processes for shop
     And the router on that server asks for sign-in at "feature-login--shop.preview.test/"
     And shop has 2 deployments
 
