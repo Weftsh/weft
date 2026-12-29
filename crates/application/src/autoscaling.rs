@@ -12,12 +12,12 @@ use std::ops::ControlFlow;
 use std::slice::from_ref;
 use weft_domain::autoscale::decide;
 use weft_domain::{
-    Activity, CloudAccount, CloudKind, CloudServer, Headroom, HoldReason, NeedsPlan, Placement, Pool,
-    Scaling, ScalingMode, ScalingPolicy, ServerCap, TeamId, explain,
+    Activity, CloudAccount, CloudKind, CloudServer, HoldReason, NeedsPlan, Placement, Pool, Scaling,
+    ScalingMode, ScalingPolicy, ServerCap, TeamId,
 };
 use weft_ports::{
     ActivityStore, ActivityStoreError, AlertStore, Clock, ComputeProvider, DeploymentStore,
-    DeploymentStoreError, DomainStore, DomainStoreError, EdgeStore, Ids, JobQueue, JobQueueError, Machine,
+    DeploymentStoreError, DomainStore, DomainStoreError, EdgeStore, Ids, JobQueue, JobQueueError,
     MetricStore, MetricStoreError, ProjectStore, ProjectStoreError, Sealer, ServerStore, ServerStoreError,
     TellsOfClouds, TellsOfMoves, TellsOfServers, TellsOfSpreads,
 };
@@ -261,7 +261,7 @@ where
         }
         let why = self.why(&decision, account, &on, pool).await?;
         let did = match account.scaling {
-            ScalingMode::On => self.act(&decision, account, &on, &made, provider, release).await?,
+            ScalingMode::On => self.act((&decision, &why), account, &on, &made, provider, release).await?,
             _ => Some(Did::ToTell(would(&decision, account.kind.as_str()), false)),
         };
         let (what, done) = match did.filter(|_| !quiet) {
@@ -269,29 +269,22 @@ where
             Some(Did::Told(entry)) => return Ok(ControlFlow::Break(Some(entry))),
             None => return Ok(ControlFlow::Break(None)),
         };
-        // Mailed as well (decision 0100): a server added near or at the limit, and a hold at it.
-        let kept = u32::try_from(made.len()).unwrap_or(u32::MAX).saturating_add(1);
-        let alert = matches!(account.scaling, ScalingMode::On)
-            && match decision {
-                Scaling::Hold(_) => true,
-                Scaling::ScaleOut => done && Headroom::of(kept, account.max_servers) != Headroom::Room,
-                _ => false,
-            };
+        // Mailed as well (decision 0100): a hold at the limit, as a server added near or at it is (`added_telling`).
+        let alert = matches!((account.scaling, decision), (ScalingMode::On, Scaling::Hold(_)));
         self.write(&recent, (what, why, done), alert).await.map(ControlFlow::Break)
     }
 
-    /// Does what `decision` says, through the store's compare-and-sets: what it did, in the activity log's
-    /// words, or `None` when another control plane (or a person) got there first.
+    /// Does what `decision` says, because of `why`, through the store's compare-and-sets: what it did, in the activity
+    /// log's words, or `None` when another control plane (or a person) got there first.
     async fn act<P: ComputeProvider>(
         &self,
-        decision: &Scaling,
+        (decision, why): (&Scaling, &str),
         account: &CloudAccount,
         pool: &Pool,
         made: &[CloudServer],
         provider: &P,
         release: &Release<'_>,
     ) -> Result<Option<Did>, AutoscaleError> {
-        let kind = account.kind.as_str();
         let did = match decision {
             Scaling::Hold(HoldReason::AtMaxServers) => Some((account.held(), false)),
             Scaling::Hold(_) => None,
@@ -299,42 +292,19 @@ where
             Scaling::Spread { .. } | Scaling::EndSpread { .. } => {
                 return Ok(self.spread_act(decision, pool).await?.map(Did::Told));
             }
-            Scaling::ScaleOut => match self.scale_out(account.kind, provider, release).await {
-                Ok((server, _)) => {
-                    let kept = u32::try_from(made.len()).unwrap_or(u32::MAX).saturating_add(1);
-                    Some((account.added(server.id.as_str(), kept), true))
-                }
-                Err(CloudError::AtLimit { .. }) => None,
-                // Written once, as a hold at the limit is: the next entry about it is the one that adds the server.
-                Err(CloudError::NeedsPlan(why)) => {
-                    Some((format!("held back from adding a server in {kind}: {why}"), false))
-                }
-                Err(error) => Some((format!("could not add a server in {kind}: {error}"), false)),
-            },
+            Scaling::ScaleOut => return self.scale_out(provider, account, made, release, why).await,
             Scaling::Drain(_) | Scaling::Undrain(_) => {
-                return self.stand_as(decision, pool, &explain(decision, &self.policy, pool)).await;
+                return self.stand_as(decision, pool, why).await;
             }
             Scaling::Relieve { from, to, project, environment } => {
-                let why = explain(decision, &self.policy, pool);
-                return self.relieve(from, to, project, *environment, &why).await;
+                return self.relieve(from, to, project, *environment, why).await;
             }
             Scaling::Destroy(id) => {
                 let Some(server) = made.iter().find(|m| &m.id == id) else { return Ok(None) };
-                let why = explain(decision, &self.policy, pool);
-                return self.retire_and_destroy(provider, server, &why).await;
+                return self.retire_and_destroy(provider, server, why).await;
             }
         };
         Ok(did.map(|(what, done)| Did::ToTell(what, done)))
-    }
-
-    /// One server more, within the team's plan as it stood at the start of the look and, counted as it is kept, now.
-    async fn scale_out<P: ComputeProvider>(
-        &self,
-        kind: CloudKind,
-        provider: &P,
-        release: &Release<'_>,
-    ) -> Result<(CloudServer, Machine), CloudError> {
-        self.cloud().create_server(provider, kind, release, self.plan?).await
     }
 
     /// Writes an entry, unless it is a hold or a dry run that says what the pool's newest entry says already: a move's end is

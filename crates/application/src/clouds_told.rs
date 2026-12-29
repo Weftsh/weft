@@ -3,17 +3,19 @@
 //! stops, leaves the server as it was, and the next look asks the provider again and tells of it then.
 
 use weft_domain::{
-    Activity, CloudKind, CloudServer, MachineId, ServerRecord, kept_unlisted, machine_name, unsettled,
+    Activity, CloudAccount, CloudKind, CloudServer, Headroom, MachineId, ServerRecord, kept_unlisted,
+    machine_name, unsettled,
 };
 use weft_ports::{
     ActivityStore, AlertStore, Clock, CloudStore, ComputeProvider, DeploymentStore, DomainStore, EdgeStore,
     Ids, JobQueue, Machine, MetricStore, ProjectStore, Sealer, ServerStore, TellsOfClouds, TellsOfMoves,
-    TellsOfServers, TellsOfSpreads,
+    TellsOfServers, TellsOfSpreads, Word,
 };
 
 use crate::autoscale_moves::Did;
 use crate::autoscaling::{AUTOSCALER, AutoscaleError, Autoscaling};
 use crate::clouds::{CLOUD_TAG, CloudError, Clouds};
+use crate::server_install::Release;
 use crate::server_upkeep::LookedAfter;
 
 /// What a provider's lists say of a server whose making it never answered (`Clouds::unanswered`).
@@ -84,6 +86,54 @@ where
     I: Ids + ?Sized,
     C: Clock + ?Sized,
 {
+    /// One server more in `account`, where Weft keeps `made`, because of `why`, within the team's plan as it stood at the
+    /// start of the look and, counted as it is kept, now: what came of it, or `None` when another control plane (or a
+    /// person) got there first. An error is the store's, once the machine is made: its place stays reserved, and a later
+    /// look finds it.
+    pub(crate) async fn scale_out(
+        &self,
+        provider: &impl ComputeProvider,
+        account: &CloudAccount,
+        made: &[CloudServer],
+        release: &Release<'_>,
+        why: &str,
+    ) -> Result<Option<Did>, AutoscaleError> {
+        let kind = account.kind;
+        let making = async { self.cloud().make(provider, kind, release, self.plan?).await };
+        let not_added = match making.await {
+            Ok((row, machine)) => {
+                let kept = u32::try_from(made.len()).unwrap_or(u32::MAX).saturating_add(1);
+                let told = self.added_telling(account, (&row, &machine.id), kept, why).await?;
+                return Ok(told.map(Did::Told));
+            }
+            Err(CloudError::AtLimit { .. }) => return Ok(None),
+            // Written once, as a hold at the limit is: the next entry about it is the one that adds the server.
+            Err(CloudError::NeedsPlan(why)) => {
+                format!("held back from adding a server in {}: {why}", kind.as_str())
+            }
+            Err(error) => format!("could not add a server in {}: {error}", kind.as_str()),
+        };
+        Ok(Some(Did::ToTell(not_added, false)))
+    }
+
+    /// Records that the provider made `machine` for the reservation `row`, the account then keeping `kept` servers, with
+    /// the entry that says so and `why`, mailed as well near or at the account's limit (decision 0100): the entry, or
+    /// `None` where another control plane settled it first, and told of it.
+    pub(crate) async fn added_telling(
+        &self,
+        account: &CloudAccount,
+        (row, machine): (&CloudServer, &MachineId),
+        kept: u32,
+        why: &str,
+    ) -> Result<Option<Activity>, CloudError> {
+        let mut word = self.moving().word(AUTOSCALER, account.added(row.id.as_str(), kept), why.to_owned());
+        if Headroom::of(kept, account.max_servers) != Headroom::Room {
+            word = Word::mailed(word.entry);
+        }
+        let told = self.clouds.created_telling(self.activity, self.team, &row.id, machine, &word).await?;
+        Ok(told.then_some(word.entry))
+    }
+
     /// Settles the reservations in `made` whose provider's answer never came, each with an entry of its own, which goes
     /// to `looked` as it is written: so where one fails, those before it are told of all the same, and the next look
     /// settles the rest. One that another control plane, or a person, settled first is not told of again.

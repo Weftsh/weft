@@ -170,8 +170,24 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
     }
 
     /// Creates a server in `kind`'s account that installs Weft on its first boot, within the account's limit and what
-    /// the team is held to without a plan (`cap`, from `Billing::may_add_server`).
+    /// the team is held to without a plan (`cap`, from `Billing::may_add_server`), for a person: Weft's own look tells of
+    /// it as it records it (`crate::clouds_told`).
     pub async fn create_server(
+        &self,
+        provider: &impl ComputeProvider,
+        kind: CloudKind,
+        release: &Release<'_>,
+        cap: Option<ServerCap>,
+    ) -> Result<(CloudServer, Machine), CloudError> {
+        let (reserved, machine) = self.make(provider, kind, release, cap).await?;
+        let server = CloudServer { machine: Some(machine.id.clone()), ..reserved };
+        self.store.created(server.clone()).await?;
+        Ok((server, machine))
+    }
+
+    /// Reserves a server's place and has its machine made by the provider, for the caller to record: the place as it is
+    /// reserved, and the machine. Until it is recorded it is a reservation like one whose answer was lost.
+    pub(crate) async fn make(
         &self,
         provider: &impl ComputeProvider,
         kind: CloudKind,
@@ -223,25 +239,18 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
             }
             Reserved::NeedsPlan(why) => return Err(why.into()),
         }
-        let machine = match provider.create(&token, &new).await {
-            Ok(machine) => machine,
+        match provider.create(&token, &new).await {
+            Ok(machine) => Ok((reserved, machine)),
             // A lost answer may hide a machine that was made: the reservation stays, counting against the limit,
             // until `settle` finds the machine or finds there is none (`specs/tla/ServerLifecycle.tla`).
             Err(ProviderError::Unavailable(detail)) => {
-                return Err(CloudError::Unanswered {
-                    kind: kind.as_str(),
-                    server: reserved.id.to_string(),
-                    detail,
-                });
+                Err(CloudError::Unanswered { kind: kind.as_str(), server: reserved.id.to_string(), detail })
             }
             Err(error) => {
                 self.store.forget(self.team, &reserved.id).await?; // conditional-write-dropped: already freed, or never held; the create still failed
-                return Err(refused(kind, error));
+                Err(refused(kind, error))
             }
-        };
-        let server = CloudServer { machine: Some(machine.id.clone()), ..reserved };
-        self.store.created(server.clone()).await?;
-        Ok((server, machine))
+        }
     }
 
     /// Settles, for a person, the reservations among `rows` that `unanswered` learns something of. Says what it did, a

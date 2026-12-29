@@ -72,5 +72,10 @@ off by `a_server_found_after_a_lost_answer_stays_a_reservation_until_the_log_can
 `the_place_of_a_server_never_made_is_kept_until_the_log_can_say_it_is_free` and
 `two_servers_settled_in_one_look_have_an_entry_each_and_one_unwritten_hides_no_other`; `blind` by
 `of_two_control_planes_that_settle_a_reservation_one_tells_and_the_other_weighs_the_pool_later`; and what freeing has to
-mean by `a_server_recorded_between_a_looks_list_and_its_freeing_is_kept_and_never_called_freed`. No code is held to the
-rest yet, a server that is added: its tests come with the change that gives that step its entry, and are named here then.
+mean by `a_server_recorded_between_a_looks_list_and_its_freeing_is_kept_and_never_called_freed`.
+
+A server that is added is held to it there too: the autoscaler has the provider make the machine (`Clouds::make`) and
+records it with `created_telling` (`Autoscaling::added_telling`). `split` is held off by
+`a_server_the_autoscaler_added_stays_a_reservation_until_the_log_can_say_so`, `blind` by
+`a_server_found_before_the_look_that_added_it_records_it_is_told_of_once`, and "added" of one that was never made by
+`a_server_that_was_not_made_or_may_not_have_been_is_never_told_of_as_added`.
