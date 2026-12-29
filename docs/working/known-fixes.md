@@ -819,3 +819,7 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   one that is ready is all a team gets without the plan, and a preview counts. Make them with billing off
   (`tools/factory/stack.sh up`), then `WEFT_E2E_STRIPE=1 bash tools/factory/stack.sh up --keep-data` turns it on over the
   same data. Without the `down` or `--keep-data`, `up` leaves a running stack as it is and bills nobody.
+- A test of xtask hangs on a Mac alone, `mac` red after 600 s: `one_failed_file_is_red_whatever_the_others_did_and_one_not_tried_is_not`
+  with `fine_test.sh: 1 file ran, 1 times each; stopped at 600.2 seconds`, though `fine` is only `true`. A Mac cannot make a
+  pipe that is closed on exec from the start, so a program forked by another thread in that moment keeps it, and the first
+  one's `spawn` waits until that one ends. Start programs from several threads with `tools_lib::start`, one at a time.

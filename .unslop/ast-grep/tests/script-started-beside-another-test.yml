@@ -1,0 +1,20 @@
+id: script-started-beside-another
+valid:
+  - 'fn once(mut test: Command) { let mut test = tools_lib::start(&mut test)?; }'
+  - 'fn run_test(mut test: Command) { let output = match output(&mut test) { Ok(output) => output, Err(_) => return }; }'
+  # A thread, and how a program that ended did.
+  - 'fn all() { std::thread::scope(|scope| { scope.spawn(move || one(at, file)); }); }'
+  - 'fn told(output: Output) -> bool { output.status.success() }'
+invalid:
+  # Both as they stood before #1995.
+  - 'fn once(mut test: Command) { let mut test = test.env(MARK, &tmp).stdin(Stdio::null()).stderr(printed).spawn().map_err(said)?; }'
+  - 'fn run_test(mut test: Command) { let output = match test.output() { Ok(output) => output, Err(_) => return }; }'
+  - 'fn ends(mut test: Command) -> bool { test.status().is_ok_and(|status| status.success()) }'
+  - |
+    fn once(mut test: Command) {
+        let started = test
+            .stdin(Stdio::null())
+            .spawn();
+    }
+  - 'fn once(mut test: Command) { let started = Command::spawn(&mut test)?; }'
+  - 'fn all(tests: &mut [Command]) { let ran: Vec<_> = tests.iter_mut().map(std::process::Command::output).collect(); }'

@@ -7,8 +7,9 @@
 //! reach its caller's (`tools_lib_git.rs`).
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Child, Command, Output, Stdio};
 use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use regex_lite::Regex;
@@ -186,7 +187,7 @@ fn bash_syntax(root: &Path) -> Vec<String> {
         if let Ok(text) = std::fs::read_to_string(&script) {
             problems.extend(taken_apart(&rel.to_string(), &text));
         }
-        match Command::new("bash").arg("-n").arg(&script).output() {
+        match output(Command::new("bash").arg("-n").arg(&script)) {
             Ok(output) if output.status.success() => {}
             Ok(output) => {
                 let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
@@ -311,6 +312,23 @@ pub(crate) fn only_what_is_named(test: &mut Command) -> String {
     by_hand
 }
 
+/// Starts `program`, never while another thread here starts one; once started, they run side by side.
+///
+/// std forks a program that is named without its folder and gets a `PATH` of its own, and reads a pipe until the new
+/// program closes it. A Mac cannot make a pipe that is closed on exec from the start, so std marks it right after. One
+/// forked in between keeps the pipe open, and the first one's start waits until that other one ends (issue 1995).
+pub(crate) fn start(program: &mut Command) -> std::io::Result<Child> {
+    static STARTING: Mutex<()> = Mutex::new(());
+    let _alone = STARTING.lock().unwrap_or_else(PoisonError::into_inner);
+    // ast-grep-ignore: script-started-beside-another -- the one place that starts them, one at a time.
+    program.spawn()
+}
+
+/// What `program` printed and how it ended, started as [`start`] does.
+fn output(program: &mut Command) -> std::io::Result<Output> {
+    start(program.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()))?.wait_with_output()
+}
+
 /// What is wrong when `script` is a test that does not pass.
 fn run_test(root: &Path, script: &Path) -> Option<String> {
     let name = script.file_name().and_then(|n| n.to_str()).unwrap_or("");
@@ -321,7 +339,7 @@ fn run_test(root: &Path, script: &Path) -> Option<String> {
     {
         return None;
     }
-    let output = match test.output() {
+    let output = match output(&mut test) {
         Ok(output) if output.status.success() => return None,
         Ok(output) => output,
         Err(error) => return Some(format!("{rel}: could not run: {error}")),
