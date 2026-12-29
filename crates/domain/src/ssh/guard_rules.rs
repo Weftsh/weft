@@ -18,10 +18,11 @@ const IPV6: &str = "blocked6";
 /// The most entries each set holds. nft refuses one more, and those that are there stay.
 const MOST_BLOCKED: u32 = 16_384;
 
-/// The packet that opens a connection, and no later one. To the kernel a connection it has not followed so far is new as
-/// well, whichever packet it sees first: by `ct state new` alone, somebody signed in since before the table was loaded,
-/// and silent until their address was blocked, would be cut off.
-const OPENS: &str = "tcp flags & (fin | syn | rst | ack) == syn ct state new";
+/// The packet that opens a connection, and no later one, by its flags alone. What the kernel knows of the connection
+/// (`ct state`) is not asked: one it has not followed so far is new to it whichever packet it sees first, also that of
+/// somebody signed in since before the table was loaded, and one that the server's other rules have it not follow
+/// (`notrack`, SYNPROXY) is never new, so a blocked address would get in.
+const OPENS: &str = "tcp flags & (fin | syn | rst | ack) == syn";
 
 /// The table, its two sets and the rules that drop new connections to `ports` from an address in a set. `None` without
 /// a port: there is nothing to guard. Loaded again it empties its chain and fills it, and never touches the sets, so
@@ -108,8 +109,8 @@ mod tests {
         assert_eq!(
             lines(&rules, "drop"),
             [
-                "tcp dport { 22, 2222 } tcp flags & (fin | syn | rst | ack) == syn ct state new ip saddr @blocked4 drop",
-                "tcp dport { 22, 2222 } tcp flags & (fin | syn | rst | ack) == syn ct state new ip6 saddr @blocked6 drop",
+                "tcp dport { 22, 2222 } tcp flags & (fin | syn | rst | ack) == syn ip saddr @blocked4 drop",
+                "tcp dport { 22, 2222 } tcp flags & (fin | syn | rst | ack) == syn ip6 saddr @blocked6 drop",
             ]
         );
         assert_eq!(
