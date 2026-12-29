@@ -36,7 +36,12 @@ impl Log {
 impl MemoryActivity {
     /// The next word is not written, nor the change it tells of made: as when Postgres goes away before it has all.
     pub fn fail_next_word(&self) {
-        self.1.store(true, Ordering::Relaxed);
+        self.fail_word_after(0);
+    }
+
+    /// As `fail_next_word`, of the word that comes once `written` more are.
+    pub fn fail_word_after(&self, written: usize) {
+        self.1.store(written + 1, Ordering::Relaxed);
     }
 
     /// Writes `word`, or says why not, having written nothing of it. As Postgres does, an entry is written without the NULs
@@ -59,7 +64,8 @@ impl MemoryActivity {
         if words.is_empty() {
             return Ok(());
         }
-        if self.1.swap(false, Ordering::Relaxed) || words.iter().any(unwritable) {
+        let left = self.1.try_update(Ordering::Relaxed, Ordering::Relaxed, |left| left.checked_sub(1));
+        if left == Ok(1) || words.iter().any(unwritable) {
             return Err("the word could not be written".to_owned());
         }
         let mut log = lock(&self.0);

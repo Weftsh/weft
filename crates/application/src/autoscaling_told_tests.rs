@@ -1,7 +1,7 @@
-//! A cloud server that Weft's own look destroyed is told of in the step that forgets it (`specs/tla/ServerTold.tla`):
-//! forgotten first and told of after it, a write that failed in between left nothing for the next look to find.
+//! A cloud server that Weft's own look found, freed or destroyed is told of in the step that records or forgets it
+//! (`specs/tla/ServerTold.tla`): told of after it, a write that failed in between left nothing for the next look to find.
 
-use weft_domain::machine_name;
+use weft_domain::{RESERVATION_SETTLES, machine_name};
 use weft_ports::ProviderError;
 
 use super::*;
@@ -25,6 +25,34 @@ impl World {
     fn look_by(&self, rows: &PoolRows) -> Result<LookedAfter, AutoscaleError> {
         let again = || async { Ok(self.rows()) };
         block_on(self.autoscaling().tick_on(rows, again, |_| Some(&self.cloud), &test_release()))
+    }
+
+    /// A server in `kind` whose answer was lost, its machine there if the provider `made` it.
+    fn unanswered(&self, kind: CloudKind, made: bool) -> ServerId {
+        self.cloud.lose_next_answer();
+        let autoscaling = self.autoscaling();
+        let asked = block_on(autoscaling.cloud().create_server(&self.cloud, kind, &test_release(), None));
+        let Err(CloudError::Unanswered { server, .. }) = asked else { panic!("{asked:?}") };
+        if !made {
+            self.deleted_by_its_owner(&id(&server));
+        }
+        id(&server)
+    }
+
+    /// No answer can still be on its way.
+    fn is_to_be_settled(&self) {
+        self.clock.advance(RESERVATION_SETTLES);
+        self.own_calls_in(4096);
+    }
+
+    fn deleted_by_its_owner(&self, server: &ServerId) {
+        let machines = block_on(self.cloud.list("provider-token", "weft")).unwrap();
+        let machine = machines.iter().find(|machine| machine.name == machine_name(server)).unwrap();
+        block_on(self.cloud.destroy("provider-token", &machine.id)).unwrap();
+    }
+
+    fn reservations(&self) -> Vec<CloudServer> {
+        block_on(self.clouds.servers(&self.team)).unwrap()
     }
 
     /// `server` is retired and its machine gone, and the store has it still.
@@ -155,4 +183,138 @@ fn a_person_who_removes_a_server_gets_no_entry_of_the_autoscalers() {
     block_on(world.autoscaling().remove(&world.cloud, &made)).unwrap();
     assert_eq!((world.machines(), world.entries()), (0, vec![]));
     assert_eq!((world.tick(), world.entries()), (None, vec![]), "nor from the next look");
+}
+
+const ASKED: &str = "the cloud's answer to creating it never came, so the cloud was asked what it holds";
+
+fn found(server: &ServerId) -> String {
+    format!("found {server}: hetzner made it, though its answer was lost")
+}
+
+fn freed(server: &ServerId) -> String {
+    format!("freed {server}'s place: hetzner never made it")
+}
+
+/// The log refuses the entry on `lost`, whose machine the provider made or not: the reservation stays as it was, and once
+/// the log takes entries again one says `what` became of it.
+fn is_settled_once_the_log_can_say_so(world: &World, what: &str) {
+    let reserved = world.reservations();
+    world.log_refuses();
+    for _ in 0..2 {
+        let looked = world.look(|_| Some(&world.cloud));
+        assert!(looked.wrote.is_empty() && looked.failed.len() == 1, "{looked:?}");
+        assert!(looked.failed[0].starts_with("hetzner: "), "{looked:?}");
+        assert_eq!(world.reservations(), reserved, "as it was");
+    }
+    world.log_writes();
+    let told = world.tick().expect("the next look settles it");
+    assert_eq!((told.what.as_str(), told.why.as_str()), (what, ASKED));
+    assert_eq!((told.by.as_str(), told.done), (AUTOSCALER, true));
+    assert_eq!((world.tick(), world.entries()), (None, vec![told.what]), "one entry");
+}
+
+/// `must-fail-split`: recorded first, it was no reservation any more and nobody was told.
+#[test]
+fn a_server_found_after_a_lost_answer_stays_a_reservation_until_the_log_can_say_so() {
+    let world = World::new(4096, "2", ScalingMode::Off);
+    let lost = world.unanswered(CloudKind::Hetzner, true);
+    world.is_to_be_settled();
+    is_settled_once_the_log_can_say_so(&world, &found(&lost));
+    assert!(world.reservations()[0].machine.is_some(), "it is that server now");
+}
+
+/// `must-fail-split`: a place freed first left no row to tell of.
+#[test]
+fn the_place_of_a_server_never_made_is_kept_until_the_log_can_say_it_is_free() {
+    let world = World::new(4096, "2", ScalingMode::Off);
+    let lost = world.unanswered(CloudKind::Hetzner, false);
+    world.is_to_be_settled();
+    is_settled_once_the_log_can_say_so(&world, &freed(&lost));
+    assert_eq!(world.reservations(), []);
+}
+
+#[test]
+fn two_servers_settled_in_one_look_have_an_entry_each_and_one_unwritten_hides_no_other() {
+    let world = World::new(4096, "3", ScalingMode::Off);
+    let lost = [world.unanswered(CloudKind::Hetzner, true), world.unanswered(CloudKind::Hetzner, false)];
+    world.is_to_be_settled();
+    let looked = world.look(|_| Some(&world.cloud));
+    let wrote: Vec<_> = looked.wrote.iter().map(|entry| entry.what.clone()).collect();
+    assert_eq!((&wrote, looked.failed.len()), (&vec![found(&lost[0]), freed(&lost[1])], 0));
+    assert_eq!(world.entries(), wrote);
+
+    let world = World::new(4096, "3", ScalingMode::Off);
+    let lost = [world.unanswered(CloudKind::Hetzner, true), world.unanswered(CloudKind::Hetzner, false)];
+    world.is_to_be_settled();
+    world.activity.fail_word_after(1);
+    let looked = world.look(|_| Some(&world.cloud));
+    let wrote: Vec<_> = looked.wrote.iter().map(|entry| entry.what.clone()).collect();
+    assert_eq!((wrote, looked.failed.len()), (vec![found(&lost[0])], 1), "{looked:?}");
+    assert_eq!(world.tick().expect("the next look settles the second").what, freed(&lost[1]));
+    assert_eq!((world.tick(), world.entries().len()), (None, 2));
+}
+
+/// `must-fail-blind`: two control planes that both read the reservation.
+#[test]
+fn of_two_control_planes_that_settle_a_reservation_one_tells_and_the_other_weighs_the_pool_later() {
+    for made in [true, false] {
+        let world = World::new(4096, "3", ScalingMode::On);
+        let lost = world.unanswered(CloudKind::Hetzner, made);
+        world.is_to_be_settled();
+        world.place("prj_1", 4096);
+        let (rows, machines) = (world.rows(), world.machines());
+        let first = world.look_by(&rows).unwrap();
+        assert_eq!(first.wrote.len(), 1, "{first:?}");
+        let second = world.look_by(&rows).unwrap();
+        assert!(second.wrote.is_empty() && second.failed.is_empty(), "{second:?}");
+        assert_eq!(world.entries(), [if made { found(&lost) } else { freed(&lost) }], "one entry");
+        assert_eq!(world.machines(), machines, "what it read of the pool was out of date");
+    }
+}
+
+/// The other control plane saw the machine in its list and recorded it, its owner then deleted it, and this one's lists
+/// have it no more: the team was told that it was found.
+#[test]
+fn a_server_recorded_between_a_looks_list_and_its_freeing_is_kept_and_never_called_freed() {
+    let world = World::new(4096, "2", ScalingMode::Off);
+    let lost = world.unanswered(CloudKind::Hetzner, true);
+    world.is_to_be_settled();
+    let rows = world.rows();
+    world.look_by(&rows).unwrap();
+    let recorded = world.reservations();
+    assert!(recorded[0].machine.is_some());
+    world.deleted_by_its_owner(&lost);
+    let late = world.look_by(&rows).unwrap();
+    assert!(late.wrote.is_empty() && late.failed.is_empty(), "{late:?}");
+    assert_eq!((world.reservations(), world.entries()), (recorded, vec![found(&lost)]));
+}
+
+#[test]
+fn an_account_that_cannot_be_listed_is_reported_and_keeps_no_other_waiting() {
+    for (closed, open) in [(CloudKind::Hetzner, CloudKind::Vultr), (CloudKind::Vultr, CloudKind::Hetzner)] {
+        let world = World::new(4096, "2", ScalingMode::Off);
+        let autoscaling = world.autoscaling();
+        let clouds = autoscaling.cloud();
+        block_on(clouds.connect(&world.cloud, CloudKind::Vultr, "fra1", "2", "provider-token")).unwrap();
+        let (_, lost) = (world.unanswered(closed, true), world.unanswered(open, true));
+        world.is_to_be_settled();
+        let locked_out = FakeCloud::for_token("another-token");
+        let looked = world.look(|kind| Some(if kind == closed { &locked_out } else { &world.cloud }));
+        let wrote: Vec<_> = looked.wrote.iter().map(|entry| entry.what.as_str()).collect();
+        assert_eq!(wrote, [format!("found {lost}: {} made it, though its answer was lost", open.as_str())]);
+        assert!(looked.failed.len() == 1 && looked.failed[0].starts_with(closed.as_str()), "{looked:?}");
+        assert!(world.tick().is_some(), "found once its provider answers");
+    }
+}
+
+#[test]
+fn a_person_who_removes_a_server_not_settled_yet_gets_no_entry_of_the_autoscalers() {
+    for made in [true, false] {
+        let world = World::new(4096, "2", ScalingMode::Off);
+        world.unanswered(CloudKind::Hetzner, made);
+        world.is_to_be_settled();
+        block_on(world.autoscaling().remove(&world.cloud, &world.reservations()[0])).unwrap();
+        assert_eq!((world.machines(), world.reservations()), (0, vec![]));
+        assert_eq!((world.tick(), world.entries()), (None, vec![]), "nor from the next look");
+    }
 }
