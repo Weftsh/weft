@@ -2,11 +2,16 @@
 //! `(runtime, guard)`. Commands are plain `sh`, which every runtime can run. Each case's build is a folder of the
 //! system temp dir, or of the folder `runtime_contract!(make(), builds = |guard| ...)` names for a runtime that
 //! takes builds only from there.
+//!
+//! What it asks of a runtime that runs services is a macro of its own, `weft_testkit::runtime_services_contract!`.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
-use weft_domain::{AppLimits, EnvTarget};
-use weft_ports::{ProcessSpec, ProcessStatus, Runtime};
+use weft_domain::{AppLimits, EnvTarget, ImageConfig};
+use weft_ports::{
+    CommandOutcome, ProcessSpec, ProcessStatus, Runtime, RuntimeError, ServiceFolder, ServiceProcess,
+};
 
 use crate::TempDir;
 
@@ -22,6 +27,35 @@ pub fn long_running(id: &str, dir: &TempDir) -> ProcessSpec {
         image: None,
         toolchain: Vec::new(),
         calls: None,
+        service: None,
+    }
+}
+
+/// A service that keeps running until it is stopped, with its image and its folders in `folder`, none of which is made.
+pub fn service(id: &str, folder: &Path) -> ProcessSpec {
+    let within = |name: &str, inside: &str| ServiceFolder {
+        on_server: folder.join(name),
+        inside: PathBuf::from(inside),
+    };
+    let words = |words: &[&str]| words.iter().map(|word| (*word).to_owned()).collect();
+    ProcessSpec {
+        id: id.to_owned(),
+        command: String::new(),
+        build: folder.to_path_buf(),
+        dir: folder.to_path_buf(),
+        env: vec![("GREETING".to_owned(), "hello".to_owned())],
+        limits: AppLimits::for_environment(EnvTarget::Production),
+        image: None,
+        toolchain: Vec::new(),
+        calls: None,
+        service: Some(ServiceProcess {
+            rootfs: folder.join("rootfs"),
+            config: ImageConfig { entrypoint: words(&["sleep", "60"]), ..ImageConfig::default() },
+            data: within("data", "/var/lib/service"),
+            dumps: within("dumps", "/var/lib/dumps"),
+            port: 20_432,
+            listens: 5432,
+        }),
     }
 }
 
@@ -180,6 +214,113 @@ macro_rules! runtime_contract {
             snapshots_a_process_or_says_why_not,
             keeps_processes_apart_and_lists_them_by_id
         );
+    };
+}
+
+/// The command the services contract runs in a service: it says `dumping`, then ends with `code`.
+pub fn ends_with(code: i32) -> Vec<String> {
+    ["sh".to_owned(), "-c".to_owned(), format!("echo dumping; exit {code}")].into()
+}
+
+/// The command the services contract stops at its limit: it says `dumping`, then goes on for a minute.
+pub fn goes_on() -> Vec<String> {
+    ["sh", "-c", "echo dumping; sleep 60"].map(str::to_owned).into()
+}
+
+pub fn runs_a_service_it_starts_until_it_is_stopped(runtime: &impl Runtime, spec: &ProcessSpec, _: &Path) {
+    let running = [(spec.id.clone(), ProcessStatus::Running)];
+    runtime.start(spec).unwrap();
+    assert_eq!(runtime.processes().unwrap(), running);
+    runtime.start(spec).unwrap();
+    assert_eq!(runtime.processes().unwrap(), running, "left alone when started again");
+    runtime.stop(&spec.id).unwrap();
+    assert_eq!(runtime.processes().unwrap(), []);
+}
+
+pub fn says_how_a_command_in_a_service_ended(runtime: &impl Runtime, spec: &ProcessSpec, _: &Path) {
+    runtime.start(spec).unwrap();
+    for code in [0, 3] {
+        let ended = runtime.run_in(&spec.id, &ends_with(code), Duration::from_secs(30)).unwrap();
+        assert_eq!((ended.succeeded, ended.exit_code, ended.timed_out), (code == 0, Some(code), false));
+        assert!(ended.output_tail.contains("dumping"), "{ended:?}");
+    }
+    assert_eq!(runtime.processes().unwrap(), [(spec.id.clone(), ProcessStatus::Running)], "it runs on");
+    runtime.stop(&spec.id).unwrap();
+}
+
+/// That nothing of it is left by then is for each runtime's own tests: one that runs nothing has nothing to look for.
+pub fn stops_a_command_in_a_service_at_its_limit(runtime: &impl Runtime, spec: &ProcessSpec, _: &Path) {
+    runtime.start(spec).unwrap();
+    let started = Instant::now();
+    let ended = runtime.run_in(&spec.id, &goes_on(), Duration::from_secs(2)).unwrap();
+    assert!(started.elapsed() < Duration::from_secs(30), "stopped long after: {:?}", started.elapsed());
+    assert!(ended.timed_out && !ended.succeeded, "{ended:?}");
+    assert!(ended.output_tail.contains("dumping"), "what it said until then: {ended:?}");
+    assert_eq!(runtime.processes().unwrap(), [(spec.id.clone(), ProcessStatus::Running)], "it runs on");
+    runtime.stop(&spec.id).unwrap();
+}
+
+pub fn runs_a_command_only_in_a_running_service(runtime: &impl Runtime, spec: &ProcessSpec, builds: &Path) {
+    let refused = |id: &str| {
+        let ran: Result<CommandOutcome, RuntimeError> =
+            runtime.run_in(id, &ends_with(0), Duration::from_secs(30));
+        let said = ran.unwrap_err().to_string();
+        assert!(said.contains(id), "names it: {said}");
+    };
+    refused("svc_unknown");
+    let dir = TempDir::within(builds, "runtime-contract");
+    runtime.start(&long_running("prj_1.rev_1.web", &dir)).unwrap();
+    refused("prj_1.rev_1.web");
+    runtime.stop("prj_1.rev_1.web").unwrap();
+    runtime.start(spec).unwrap();
+    runtime.stop(&spec.id).unwrap();
+    refused(&spec.id);
+}
+
+/// The contract of a runtime that runs services (`Runtime::runs_services`); one that says why it does not is left out.
+/// `service = |guard| ...` is the service to start, a `ProcessSpec` that keeps running until it is stopped (`service`
+/// above, or one like it) in an image that has `sh` and `sleep`. `builds` is as in `runtime_contract!`.
+#[macro_export]
+macro_rules! runtime_services_contract {
+    ($make:expr, service = $service:expr) => {
+        $crate::runtime_services_contract!($make, service = $service, builds = |_| ::std::env::temp_dir());
+    };
+    ($make:expr, service = $service:expr, builds = $builds:expr) => {
+        $crate::__runtime_services_cases!(
+            $make,
+            $service,
+            $builds;
+            runs_a_service_it_starts_until_it_is_stopped,
+            says_how_a_command_in_a_service_ended,
+            stops_a_command_in_a_service_at_its_limit,
+            runs_a_command_only_in_a_running_service
+        );
+    };
+}
+
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __runtime_services_cases {
+    ($make:expr, $service:expr, $builds:expr; $($case:ident),+) => {
+        mod runtime_services_contract {
+            #[allow(unused_imports)]
+            use super::*;
+
+            $(
+                #[test]
+                fn $case() {
+                    let (runtime, guard) = $make;
+                    if let Err(why) = ::weft_ports::Runtime::runs_services(&runtime) {
+                        assert!(!why.is_empty(), "says why not");
+                        eprintln!("left out: {why}");
+                        return;
+                    }
+                    let spec: ::weft_ports::ProcessSpec = ($service)(&guard);
+                    let builds: ::std::path::PathBuf = ($builds)(&guard);
+                    $crate::runtime::$case(&runtime, &spec, &builds);
+                }
+            )+
+        }
     };
 }
 

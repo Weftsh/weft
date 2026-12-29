@@ -101,7 +101,12 @@ fn unexpected(answer: &Answer) -> String {
 
 /// `spec` on the wire, or why it cannot go there.
 fn wire(spec: &ProcessSpec) -> Result<Spec, String> {
-    Spec::of(spec).ok_or_else(|| "an app from an image runs in the agent's own runtime".to_owned())
+    let why = if spec.service.is_some() {
+        "the runtime service on this server runs no services, such as databases"
+    } else {
+        "an app from an image runs in the agent's own runtime"
+    };
+    Spec::of(spec).ok_or_else(|| why.to_owned())
 }
 
 impl Runtime for ServiceRuntime {

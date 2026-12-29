@@ -218,6 +218,7 @@ fn sleeping(dir: &Path) -> ProcessSpec {
         image: None,
         toolchain: Vec::new(),
         calls: None,
+        service: None,
     }
 }
 

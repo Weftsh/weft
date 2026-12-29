@@ -20,6 +20,7 @@ fn spec(id: &str, command: &str, dir: &TempDir) -> ProcessSpec {
         image: None,
         toolchain: Vec::new(),
         calls: None,
+        service: None,
     }
 }
 
@@ -353,6 +354,20 @@ fn refuses_a_dockerfile_image_instead_of_running_its_entrypoint_on_the_host() {
     assert!(said.contains("Dockerfile image"), "{said}");
     assert!(said.contains("decision 0207"), "{said}");
     assert!(!said.contains("not found"), "must refuse before spawning sh -c");
+}
+
+/// A service's image runs as a container or not at all, and whoever runs the server is told what to change.
+#[test]
+fn refuses_a_service_and_a_command_in_one_and_says_what_the_server_lacks() {
+    let (runtime, dir) = runtime();
+    let service = weft_testkit::runtime::service("svc_1", dir.path());
+    let why = runtime.runs_services().unwrap_err();
+    assert!(why.contains("containers") && why.contains("WEFT_RUNTIME"), "{why}");
+    let started = runtime.start(&service).unwrap_err().to_string();
+    assert_eq!(started, format!("could not start `svc_1`: {why}"));
+    assert_eq!(runtime.processes().unwrap(), []);
+    let ran = runtime.run_in("svc_1", &["true".to_owned()], Duration::from_secs(1)).unwrap_err().to_string();
+    assert_eq!(ran, format!("could not run a command in `svc_1`: {why}"));
 }
 
 #[test]

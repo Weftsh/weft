@@ -64,6 +64,7 @@ pub(crate) fn spec(id: &str, command: &str, build: &Path) -> ProcessSpec {
         image: None,
         toolchain: Vec::new(),
         calls: None,
+        service: None,
     }
 }
 

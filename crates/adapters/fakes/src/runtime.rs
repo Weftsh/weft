@@ -4,11 +4,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::time::Duration;
 
 use weft_domain::AppLimits;
 use weft_ports::{HeldTo, MemoryStops, ProcessSpec, ProcessStatus, Runtime, RuntimeError, Usage};
 
 use crate::lock;
+use crate::runtime_services::{Ended, Services};
 
 #[derive(Debug, Default)]
 pub struct MemoryRuntime {
@@ -50,6 +52,7 @@ pub struct MemoryRuntime {
     checkpointing: Mutex<()>,
     /// What a test does each time a process was started.
     as_started: OnceLock<AsStarted>,
+    pub(crate) services: Services,
 }
 
 struct AsStarted(Box<dyn Fn(&str) + Send + Sync>);
@@ -177,6 +180,7 @@ impl MemoryRuntime {
 
 impl Runtime for MemoryRuntime {
     fn start(&self, spec: &ProcessSpec) -> Result<(), RuntimeError> {
+        self.services.take(spec)?;
         let die = lock(&self.die_on_start).take();
         let mut processes = lock(&self.processes);
         if !matches!(processes.get(&spec.id), Some((_, ProcessStatus::Running))) {
@@ -319,6 +323,15 @@ impl Runtime for MemoryRuntime {
         processes.insert(spec.id.clone(), (spec.clone(), ProcessStatus::Running));
         lock(&self.restored).push(spec.id.clone());
         Ok(())
+    }
+
+    fn runs_services(&self) -> Result<(), String> {
+        self.services.run()
+    }
+
+    fn run_in(&self, id: &str, words: &[String], _: Duration) -> Ended {
+        let process = lock(&self.processes).get(id).cloned();
+        self.services.run_in(id, process.as_ref(), words)
     }
 }
 
