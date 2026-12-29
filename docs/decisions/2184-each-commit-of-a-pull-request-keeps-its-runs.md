@@ -29,10 +29,11 @@ with the two questions the other way round.
 
 ## Who may stop a run
 
-A workflow on `pull_request` runs a stranger's code, so its token only reads, as before. `build-time.yml` and `walk.yml` now
-read pull requests too, each in one step before any of that code runs. The token that can cancel (`actions: write`) is
-`older-runs.yml`'s alone: it follows the others by `workflow_run`, so it is `main`'s copy that runs, with `main`'s script, and
-it takes nothing from the run that started it but its number.
+A workflow on `pull_request` runs a stranger's code, so its token only reads, as before. `build-time.yml` and `walk.yml`
+now read pull requests too, each in one step before any of that code runs. The clean builds ask beside the fetch of
+their base. The token that can cancel (`actions: write`) is `older-runs.yml`'s alone: it follows the others by
+`workflow_run`, so it is `main`'s copy that runs, with `main`'s script, and it takes nothing from the run that started
+it but its number.
 
 ## What it costs
 

@@ -147,13 +147,19 @@ fn asks(file: &str, name: &str, gh: &str, env: &[(&str, &str)]) -> (bool, String
     let dir = TempFolder::new("order");
     let put = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
     put("out", "");
-    put("gh", &format!("#!/bin/sh\n{gh}\n"));
-    std::fs::set_permissions(dir.join("gh"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    // The fetches, whose answer nobody reads here, and what a Mac does not have.
+    for (name, text) in
+        [("gh", gh), ("git", "[ \"$1\" = fetch ] || echo base"), ("timeout", "shift; exec \"$@\"")]
+    {
+        put(name, &format!("#!/bin/sh\n{text}\n"));
+        std::fs::set_permissions(dir.join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
     let path = format!("{}:{}", dir.display(), std::env::var("PATH").unwrap());
     let ran = program("bash")
         .args(["--noprofile", "--norc", "-eo", "pipefail", "-c", step(file, name).run.as_deref().unwrap()])
         .envs([("PATH", path.as_str()), ("GITHUB_REPOSITORY", "x/y")])
-        .env("GITHUB_OUTPUT", dir.join("out"))
+        .envs([("GITHUB_OUTPUT", dir.join("out")), ("GITHUB_ENV", dir.join("env"))])
+        .env("RUNNER_TEMP", dir.join(""))
         .envs(env.iter().copied())
         .output()
         .unwrap();
@@ -183,24 +189,25 @@ fn a_run_goes_by_the_label_and_the_draft_as_they_are_now() {
     let none = "Whether it is a draft now";
     assert_eq!(asks("walk.yml", none, "exit 1", &by_hand), (true, "draft=\n".to_owned()));
 
-    let signed = "Whether it is signed off now";
+    // Beside the fetches of the base, which a question without an answer leaves as they are.
+    let signed = |gh: &str, number: &str| {
+        let env = [("NUMBER", number), ("BASE", "b"), ("GITHUB_SHA", "s")];
+        asks("build-time.yml", "Fetch the base, and ask whether it is signed off now", gh, &env)
+    };
     let labels = "[ \"$2\" = \"repos/x/y/issues/7/labels?per_page=100\" ] && echo";
     for now in ["true", "false"] {
-        let said = asks("build-time.yml", signed, &format!("{labels} {now}"), &[("NUMBER", "7")]);
-        assert_eq!(said, (true, format!("signed={now}\n")));
+        assert_eq!(signed(&format!("{labels} {now}"), "7"), (true, format!("signed={now}\n")));
     }
-    assert_eq!(asks("build-time.yml", signed, "exit 1", &[("NUMBER", "7")]), (false, String::new()));
-    assert_eq!(asks("build-time.yml", signed, "exit 1", &[("NUMBER", "")]), (true, String::new()));
+    assert_eq!(signed("echo true; exit 1", "7"), (true, String::new()));
+    assert_eq!(signed("echo true", ""), (true, String::new()));
     let builds = workflow("build-time.yml");
     let falls_back = "LABELLED: ${{ steps.now.outputs.signed || \
                       contains(github.event.pull_request.labels.*.name, 'build-time-signed-off') }}\n";
     assert!(builds.contains(falls_back));
 
-    for (file, name) in [("walk.yml", none), ("build-time.yml", signed)] {
-        let text = workflow(file);
-        let own = text.split_once(&format!("- name: {name}\n")).unwrap().1.split_once("run: |").unwrap().0;
-        assert!(own.contains("        continue-on-error: true\n        timeout-minutes: 1\n"), "{own}");
-    }
+    let text = workflow("walk.yml");
+    let own = text.split_once(&format!("- name: {none}\n")).unwrap().1.split_once("run: |").unwrap().0;
+    assert!(own.contains("        continue-on-error: true\n        timeout-minutes: 1\n"), "{own}");
     // The event's own copy is read there and nowhere else.
     assert_eq!(strip_hash_comments(&workflow("walk.yml")).matches("pull_request.draft").count(), 1);
 }
