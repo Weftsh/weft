@@ -10,7 +10,7 @@ deployment that only your team can open.
 Idle previews freeze and wake on the next visit, so one small server holds many projects. Weft is source-available
 ([FSL-1.1-ALv2](LICENSE.md)): run all of it yourself for free, or use the hosted control plane with your own servers.
 
-![A project in the Weft dashboard: its production address, and its deployments, with a running preview for each of two branches above the one in production](docs/images/dashboard-project.png)
+![A project in the Weft dashboard: its production address, that it is up, and its three deployments, a running preview for each of two branches above the one in production, each with its commit, its address and what it runs](docs/images/dashboard-project.png)
 
 > **Status: released.** The hosted Weft is live: the site and docs at [weft.sh](https://weft.sh), the
 > dashboard and control plane at [app.weft.sh](https://app.weft.sh). What this page describes works today and is
