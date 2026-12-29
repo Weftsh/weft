@@ -206,5 +206,5 @@ if (existsSync(process.argv[1] ?? "") && realpathSync(process.argv[1]) === fileU
   const port = Number(process.env.PORT ?? 4410);
   const root = process.env.WEFT_SITE_ROOT ? absolute(process.env.WEFT_SITE_ROOT) : ROOT;
   await serve(port, { root });
-  console.log(`serving ${root} on http://127.0.0.1:${port} (tools → ${TOOLS_ORIGIN})`);
+  console.log(`serving ${root === ROOT ? "dist" : root} on http://127.0.0.1:${port} (tools → ${TOOLS_ORIGIN})`);
 }
