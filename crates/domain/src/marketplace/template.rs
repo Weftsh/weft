@@ -4,6 +4,8 @@
 use std::fmt;
 
 use super::backup::{BackupCapability, Sha256Hex};
+use super::instance::ExportedEnv;
+use crate::AppLimits;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("a template id is 1 to 40 lowercase letters, digits and hyphens, starting with a letter")]
@@ -48,16 +50,90 @@ pub enum HealthCheck {
     Http { port: u16, path: &'static str },
 }
 
+/// A text with words in braces, as `{port}`, each of which stands for what only the one service knows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Pattern(pub &'static str);
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("the catalog's `{0}` has a word in braces that Weft does not know")]
+pub struct UnknownWord(pub &'static str);
+
+impl Pattern {
+    /// The text with each word's value in its place. What a value holds is never read as a word.
+    pub fn fill(self, words: &[(&str, &str)]) -> Result<String, UnknownWord> {
+        let (mut text, mut rest) = (String::new(), self.0);
+        while let Some((before, opened)) = rest.split_once('{') {
+            let (word, after) = opened.split_once('}').ok_or(UnknownWord(self.0))?;
+            let (_, value) = words.iter().find(|(known, _)| *known == word).ok_or(UnknownWord(self.0))?;
+            text.push_str(before);
+            text.push_str(value);
+            rest = after;
+        }
+        text.push_str(rest);
+        Ok(text)
+    }
+}
+
+/// `command` with the dump's path where it says `{path}`: a list of words, which no shell reads.
+pub fn filled(command: &[Pattern], path: &str) -> Result<Vec<String>, UnknownWord> {
+    command.iter().map(|word| word.fill(&[("path", path)])).collect()
+}
+
+/// An environment variable of the service's own container.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Variable {
+    pub name: &'static str,
+    pub value: VariableValue,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VariableValue {
+    Text(&'static str),
+    /// The service's own password.
+    Password,
+}
+
+/// A file put in the image's filesystem before its first start, with the folders above it. Everyone in the container may
+/// read it and nobody runs it by itself: a script is named to `sh`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ImageFile {
+    pub path: &'static str,
+    pub contents: &'static str,
+}
+
+/// How a service is backed up and restored. Commands run in the running service, as its container's user.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Dumps {
+    /// Writes a whole dump to `{path}`.
+    pub write: &'static [Pattern],
+    pub restore: Restore,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Restore {
+    /// A command in the running service that reads the dump at `{path}`.
+    Run(&'static [Pattern]),
+    /// The service starts on an empty data folder with the backup at this path, and reads it as it starts.
+    StartAnew { backup_at: &'static str },
+}
+
 /// Container/image runtime the agent starts for an Available template.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RuntimeSpec {
     /// OCI image reference, e.g. `postgres:16-alpine`.
     pub image: &'static str,
-    /// Container port the service listens on.
+    /// Container port the service listens on. No other template's, not 80 and not one in `APP_PORTS`.
     pub port: u16,
-    /// Command override; empty keeps the image's ENTRYPOINT/CMD.
+    /// Runs in place of the image's ENTRYPOINT and CMD; empty keeps both.
     pub command: &'static [&'static str],
     pub health: HealthCheck,
+    /// The folder in the container that its data is in: all that outlives the container.
+    pub data: &'static str,
+    pub variables: &'static [Variable],
+    pub files: &'static [ImageFile],
+    pub limits: AppLimits,
+    /// `None` for a service that is not backed up.
+    pub dumps: Option<Dumps>,
 }
 
 /// A config field the user may set at provision time.
@@ -76,6 +152,8 @@ pub struct EnvExport {
     pub name: &'static str,
     /// What the value is, for the catalog UI.
     pub summary: &'static str,
+    /// Of `{host}`, `{port}` and `{password}`.
+    pub value: Pattern,
 }
 
 /// One curated service in the catalog.
@@ -112,7 +190,26 @@ impl ServiceTemplate {
             }
             Some(_) => {}
         }
+        let has_dumps = self.runtime.as_ref().is_some_and(|runtime| runtime.dumps.is_some());
+        if self.backup != BackupCapability::NONE && !has_dumps {
+            lacks.push("how it is backed up and restored");
+        }
         lacks
+    }
+
+    /// What a link writes for a service of this template that answers at `host`.
+    pub(super) fn exported(
+        &self,
+        host: &str,
+        password: &str,
+    ) -> impl Iterator<Item = Result<ExportedEnv, UnknownWord>> {
+        // The container's own: the service is reached by name, not at a port of whichever server it is on.
+        let port = self.runtime.as_ref().map(|runtime| runtime.port.to_string());
+        self.exports.iter().map(move |export| {
+            let mut words = vec![("host", host), ("password", password)];
+            words.extend(port.as_deref().map(|port| ("port", port)));
+            Ok(ExportedEnv { name: export.name.to_owned(), value: export.value.fill(&words)? })
+        })
     }
 }
 

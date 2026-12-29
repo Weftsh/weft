@@ -1,6 +1,21 @@
+use std::collections::BTreeSet;
+
 use super::*;
-use crate::Timestamp;
 use crate::ids::{ServerId, ServiceId, TeamId};
+use crate::{APP_PORTS, AppLimits, Timestamp};
+
+fn neon() -> &'static ServiceTemplate {
+    catalog_entry(&TemplateId::parse("neon").unwrap()).unwrap()
+}
+
+/// Every template that has an image, with how it runs.
+fn that_run() -> impl Iterator<Item = (&'static ServiceTemplate, &'static RuntimeSpec)> {
+    catalog_entries().iter().filter_map(|entry| Some((entry, entry.runtime.as_ref()?)))
+}
+
+fn file(runtime: &RuntimeSpec, path: &str) -> &'static str {
+    runtime.files.iter().find(|file| file.path == path).unwrap_or_else(|| panic!("no {path}")).contents
+}
 
 #[test]
 fn catalog_ships_neon_coming_soon_with_its_runtime_written_down() {
@@ -63,10 +78,10 @@ fn a_change_moves_where_a_service_stands() {
     assert_eq!((service.status, service.port), (ServiceStatus::Running, Some(5432)));
     assert_eq!(service.apply(started), Err(ServiceStatus::Running), "one that runs does not start");
     // By name: the server's loopback, which this once was, is out of every app's reach.
-    assert_eq!(
-        service.postgres_url("secret", 5432),
-        "postgres://weft:secret@shop-db.services.internal:5432/neondb"
-    );
+    let exported = service.exported(neon(), "secret").unwrap();
+    let url = "postgres://weft:secret@shop-db.services.internal:5432/neondb";
+    let wanted = ExportedEnv { name: "DATABASE_URL".to_owned(), value: url.to_owned() };
+    assert_eq!(exported, [wanted]);
     assert_eq!(crate::network::internal_target(&service.host()), None, "no project answers to it");
 }
 
@@ -98,4 +113,110 @@ fn changing_a_templates_status_alone_makes_nothing_provisionable() {
     assert!(runs(
         "postgres:16-alpine@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     ));
+}
+
+/// An app reaches each of its services at the service's port on its own loopback, where its own port is too.
+#[test]
+fn no_two_templates_want_the_same_port_and_none_wants_an_apps() {
+    let mut taken = BTreeSet::from([80]);
+    for (entry, runtime) in that_run() {
+        assert!(taken.insert(runtime.port), "{}: {} is taken", entry.id, runtime.port);
+        assert!(!(APP_PORTS.0..=APP_PORTS.1).contains(&runtime.port), "{}: an app may get it", entry.id);
+        let (HealthCheck::Tcp { port } | HealthCheck::Http { port, .. }) = runtime.health;
+        assert_eq!(port, runtime.port, "{} is ready where it is reached", entry.id);
+    }
+}
+
+#[test]
+fn every_pattern_in_the_catalog_has_only_words_weft_knows() {
+    for entry in catalog_entries() {
+        assert!(
+            entry.exports.is_empty() || entry.runtime.is_some(),
+            "{} exports what nothing serves",
+            entry.id
+        );
+        for exported in entry.exported("shop.services.internal", "secret") {
+            let exported = exported.unwrap_or_else(|error| panic!("{}: {error}", entry.id));
+            assert!(!exported.value.contains(['{', '}']), "{}: {}", entry.id, exported.name);
+        }
+    }
+    for (entry, runtime) in that_run() {
+        let Some(dumps) = &runtime.dumps else { continue };
+        let mut commands = vec![dumps.write];
+        match dumps.restore {
+            Restore::Run(command) => commands.push(command),
+            Restore::StartAnew { backup_at } => assert!(backup_at.starts_with('/'), "{}", entry.id),
+        }
+        for command in commands {
+            let words = filled(command, "/dumps/one").unwrap_or_else(|error| panic!("{}: {error}", entry.id));
+            assert!(words.iter().any(|word| word.contains("/dumps/one")), "{}: {words:?}", entry.id);
+        }
+    }
+}
+
+#[test]
+fn a_pattern_is_filled_once_and_refuses_what_it_does_not_know() {
+    let words = [("host", "db"), ("password", "{host}")];
+    assert_eq!(Pattern("a {password}@{host}").fill(&words).unwrap(), "a {host}@db");
+    for unknown in ["{user}@{host}", "{host", "{}", "{ host }"] {
+        assert_eq!(Pattern(unknown).fill(&words), Err(UnknownWord(unknown)));
+    }
+}
+
+#[test]
+fn a_template_that_restores_lacks_the_commands_until_it_has_them() {
+    let mut entry = neon().clone();
+    assert_eq!(entry.lacks().len(), 1, "its digest: {:?}", entry.lacks());
+    entry.runtime.as_mut().unwrap().dumps = None;
+    assert!(entry.lacks().contains(&"how it is backed up and restored"));
+    entry.backup = BackupCapability::NONE;
+    assert_eq!(entry.lacks().len(), 1);
+}
+
+#[test]
+fn postgres_lets_nobody_in_over_tcp_without_a_password_and_never_its_superuser() {
+    let runtime = neon().runtime.as_ref().unwrap();
+    assert_eq!(runtime.data, "/var/lib/postgresql/data");
+    assert_eq!(runtime.limits, AppLimits { memory_mb: 512, cpu_millis: 1000, pids: 256 });
+    let variables = [
+        Variable { name: "POSTGRES_PASSWORD", value: VariableValue::Password },
+        Variable { name: "POSTGRES_INITDB_ARGS", value: VariableValue::Text("--auth-host=scram-sha-256") },
+    ];
+    assert_eq!(runtime.variables, variables);
+    // The first line that fits a connection decides it.
+    let rules = "local all all trust\nhost all postgres all reject\nhost all all all scram-sha-256\n";
+    assert_eq!(file(runtime, "/etc/weft/pg_hba.conf"), rules);
+    let command = ["sh", "/etc/weft/start.sh", "-c", "hba_file=/etc/weft/pg_hba.conf"];
+    assert_eq!(runtime.command, command);
+    let start = file(runtime, "/etc/weft/start.sh");
+    assert!(start.ends_with("\nexec docker-entrypoint.sh postgres \"$@\"\n"), "{start}");
+}
+
+/// Stopped halfway through its first start, the image serves at the next one with no role `weft`.
+#[test]
+fn postgres_is_never_served_when_its_first_start_did_not_finish() {
+    let runtime = neon().runtime.as_ref().unwrap();
+    let first = file(runtime, "/docker-entrypoint-initdb.d/weft.sh");
+    let (made, mark) = first.trim_end().rsplit_once('\n').unwrap();
+    assert_eq!(mark, "touch \"$PGDATA/weft-first-start-done\"");
+    assert!(made.contains("\nset -e\n") && made.contains("ON_ERROR_STOP=1"), "a failure leaves no mark");
+    assert!(made.contains(" NOSUPERUSER ") && made.contains("ALTER ROLE postgres PASSWORD NULL;"), "{made}");
+    let start = file(runtime, "/etc/weft/start.sh");
+    let refused = "if [ -e \"$PGDATA/PG_VERSION\" ] && [ ! -e \"$PGDATA/weft-first-start-done\" ]; then";
+    assert!(start.contains(refused) && start.contains("\n    exit 1\n"), "{start}");
+}
+
+#[test]
+fn postgres_is_dumped_and_restored_as_its_owner_beside_what_is_there() {
+    let runtime = neon().runtime.as_ref().unwrap();
+    let dumps = runtime.dumps.as_ref().unwrap();
+    let dump = ["pg_dump", "--username=weft", "--format=custom", "--file=/d/1", "neondb"];
+    assert_eq!(filled(dumps.write, "/d/1").unwrap(), dump);
+    let Restore::Run(restore) = dumps.restore else { panic!("in the running service") };
+    assert_eq!(filled(restore, "/d/1").unwrap(), ["sh", "/etc/weft/restore.sh", "/d/1"]);
+    let script = file(runtime, "/etc/weft/restore.sh");
+    let read = "pg_restore --username=weft --dbname=neondb_new --no-owner --exit-on-error --single-transaction \"$1\"";
+    let whole = script.find(read).expect(read);
+    let swapped = script.find("RENAME TO neondb;").unwrap();
+    assert!(script.contains("\nset -e\n") && whole < swapped, "the old one stays until the new one is whole");
 }

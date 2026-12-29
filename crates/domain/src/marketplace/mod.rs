@@ -7,6 +7,7 @@ mod catalog;
 mod catalog_coming;
 mod instance;
 mod name;
+mod postgres;
 mod status;
 mod template;
 mod work;
@@ -20,7 +21,8 @@ pub use instance::{ExportedEnv, ListedService, MarketplaceLink, MarketplaceServi
 pub use name::{MAX_SERVICE_NAME_LEN, MAX_SERVICES, MarketplaceName, MarketplaceNameError};
 pub use status::{ServiceEvent, ServiceStatus, TRANSITIONS};
 pub use template::{
-    ConfigField, EnvExport, HealthCheck, RuntimeSpec, ServiceTemplate, TemplateId, TemplateIdError,
+    ConfigField, Dumps, EnvExport, HealthCheck, ImageFile, Pattern, Restore, RuntimeSpec, ServiceTemplate,
+    TemplateId, TemplateIdError, UnknownWord, Variable, VariableValue, filled,
 };
 pub use work::{NewWork, RecordEnd, ServiceWork, WORK_LASTS, WorkEnd};
 

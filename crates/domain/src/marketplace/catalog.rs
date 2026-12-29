@@ -2,7 +2,8 @@
 
 use super::backup::BackupCapability;
 use super::catalog_coming::coming_soon;
-use super::template::{ConfigField, EnvExport, HealthCheck, RuntimeSpec, ServiceTemplate, TemplateId};
+use super::postgres;
+use super::template::{ServiceTemplate, TemplateId};
 
 /// Marketplace category for browsing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -73,25 +74,8 @@ impl TemplateStatus {
     }
 }
 
-const NEON_CONFIG: &[ConfigField] = &[ConfigField {
-    key: "database",
-    summary: "Database name created on first start",
-    required: false,
-    default: Some("neondb"),
-}];
-
-const NEON_EXPORTS: &[EnvExport] =
-    &[EnvExport { name: "DATABASE_URL", summary: "Postgres connection URL for the linked project" }];
-
-const NEON_RUNTIME: RuntimeSpec = RuntimeSpec {
-    image: "postgres:16-alpine",
-    port: 5432,
-    command: &[],
-    health: HealthCheck::Tcp { port: 5432 },
-};
-
 /// Built at first use so catalog construction runs once. Self-Hosted Neon is Coming Soon until an agent runs it, and backs
-/// it up and restores it with `pg_dump` and `pg_restore` (decision 0214); what it would run stays written down here.
+/// it up and restores it with `pg_dump` and `pg_restore` (decision 0214); what it would run is in `postgres.rs`.
 pub fn catalog_entries() -> &'static [ServiceTemplate] {
     use std::sync::OnceLock;
     static ENTRIES: OnceLock<Vec<ServiceTemplate>> = OnceLock::new();
@@ -114,9 +98,9 @@ fn build_catalog() -> Vec<ServiceTemplate> {
         summary: "Postgres 16, backed up to your own bucket",
         category: Category::Database,
         status: TemplateStatus::ComingSoon,
-        runtime: Some(NEON_RUNTIME),
-        config: NEON_CONFIG,
-        exports: NEON_EXPORTS,
+        runtime: Some(postgres::RUNTIME),
+        config: &[],
+        exports: postgres::EXPORTS,
         backup: BackupCapability::FULL,
         recommended: true,
     }];
