@@ -177,7 +177,15 @@ fn ran_as_root(world: &mut Weft, host: String, times: String) {
 #[then("the install left the server's SSH and firewall as its owner keeps them")]
 fn left_as_kept(world: &mut Weft) {
     for (_, script) in scripts(world, "203.0.113.10") {
-        assert!(!script.contains("<<WEFT_LOCKDOWN") && !script.contains("sshd_config.d"));
+        // The uninstall it leaves there runs later, and says where root's own choice about passwords stays (decision 2034).
+        let (before, rest) = script.split_once("<<'WEFT_UNINSTALL'\n").expect("no uninstall in the script");
+        let (uninstall, after) = rest.split_once("\nWEFT_UNINSTALL\n").expect("the uninstall has no end");
+        for run in [before, after] {
+            assert!(!run.contains("<<WEFT_LOCKDOWN") && !run.contains("sshd_config.d"));
+        }
+        let named = uninstall.lines().filter(|line| line.contains("sshd_config.d"));
+        let only_said = |line: &str| ["if [ -e ", "  echo "].iter().any(|start| line.starts_with(start));
+        assert!(named.into_iter().all(only_said), "{uninstall}");
     }
 }
 
