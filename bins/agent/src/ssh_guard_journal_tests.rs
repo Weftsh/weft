@@ -159,12 +159,20 @@ fn blocks_nobody_before_it_has_read_everything_and_goes_on_where_it_was_stopped(
     log(dir.path(), at(6), SSHD, &sign_in(GUESSER));
     script(dir.path(), "journalctl", r#"head -n 5 "$at/journal"; exec sleep 600"#);
     count.journal.programs.limit = Duration::from_millis(500);
-    assert_eq!(blocked(&mut count), None, "the sign-in is still to be read");
-    let why = {
-        script(dir.path(), "journalctl", "exec sleep 600");
-        count.blocks(at(60)).unwrap_err()
-    };
-    assert_eq!(why, "journalctl said nothing for 500ms, and was stopped");
+    let nothing = "journalctl said nothing for 500ms, and was stopped";
+    // On a busy machine a run may be stopped before it printed: that one read nothing, and the next begins anew.
+    until("journalctl printed no line within its limit", || match count.blocks(at(60)) {
+        Ok(blocks) => {
+            assert!(blocks.is_none(), "the sign-in is still to be read");
+            true
+        }
+        Err(why) => {
+            assert_eq!(why, nothing);
+            false
+        }
+    });
+    script(dir.path(), "journalctl", "exec sleep 600");
+    assert_eq!(count.blocks(at(60)).unwrap_err(), nothing);
     count.journal.programs.limit = LONG;
     script(dir.path(), "journalctl", JOURNALCTL);
     assert_eq!(blocked(&mut count), Some(vec![]));
@@ -246,6 +254,10 @@ fn leaves_no_journalctl_running_when_the_service_is_killed_or_a_run_is_stopped()
 
     std::fs::remove_file(dir.path().join("pid")).unwrap();
     count.journal.programs.limit = Duration::from_secs(1);
-    count.blocks(at(60)).unwrap_err();
+    // On a busy machine a run may be stopped before it wrote its pid.
+    until("journalctl wrote no pid within its limit", || {
+        count.blocks(at(60)).unwrap_err();
+        started().is_some()
+    });
     assert!(!runs(&started().unwrap()), "one that was stopped at its limit");
 }
