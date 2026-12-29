@@ -8,6 +8,7 @@ pub(super) use super::asking::answer_from;
 use super::https::ANSWERED_WITHIN;
 use super::projects::weft;
 use super::server_data::ServerData;
+use super::under_way::UnderWay;
 use crate::world::{AGENT_TOKEN, TOKEN, Weft};
 use cucumber::{given, then, when};
 use weft_adapter_fakes::{FixtureSource, ManualClock};
@@ -102,6 +103,8 @@ pub(super) struct Started {
     pub(super) router: String,
     pub(super) router_state: Arc<weft_router::RouterState>,
     pub(super) https: Option<std::net::SocketAddr>,
+    /// The requests its router has over plain HTTP and has not answered yet.
+    pub(super) under_way: UnderWay,
     /// The server's own clock, which the scenario moves.
     pub(super) clock: Arc<ManualClock>,
 }
@@ -109,8 +112,9 @@ pub(super) struct Started {
 /// The real agent and the router beside it, as a server runs them, against the scenario's control plane.
 pub(super) async fn start(world: &Weft, kit: Kit) -> Started {
     let mut data = ServerData::new("features-agent");
+    let (under_way, listeners) = (UnderWay::default(), (kit.listener, kit.channel));
     let (router_address, router_state, https) =
-        router_beside(world, &mut data, kit.listener, kit.forwarder, kit.authority, kit.channel).await;
+        router_beside(world, &mut data, listeners, kit.forwarder, kit.authority, &under_way).await;
     let config = Config {
         control_plane: world.api.clone().expect("the control plane is not running"),
         token: AGENT_TOKEN.to_owned(),
@@ -168,7 +172,7 @@ pub(super) async fn start(world: &Weft, kit: Kit) -> Started {
     data.hold(report.abort_handle());
     let hello = Arc::clone(&router_state);
     data.hold(tokio::spawn(async move { hello.say_hello().await }).abort_handle());
-    Started { agent, data, router: router_address, router_state, https, clock }
+    Started { agent, data, router: router_address, router_state, https, under_way, clock }
 }
 
 #[given("the server takes its next job")]
@@ -320,14 +324,15 @@ fn two_minutes_pass(world: &mut Weft) {
 
 /// The router beside a server's agent, listening for real (cron calls go through it): where it listens, its state,
 /// and where it serves HTTPS when it has an authority to get certificates from: on `channel` when given, where it takes
-/// the team's other routers' channel too, proving itself with the key its agent reports.
+/// the team's other routers' channel too, proving itself with the key its agent reports. What `listener` brings is noted
+/// in `under_way`.
 pub(super) async fn router_beside(
     world: &Weft,
     data: &mut ServerData,
-    listener: Option<tokio::net::TcpListener>,
+    (listener, channel): (Option<tokio::net::TcpListener>, Option<tokio::net::TcpListener>),
     forwarder: Option<weft_router::Forwarder>,
     authority: Option<Arc<weft_adapter_fakes::TestCa>>,
-    channel: Option<tokio::net::TcpListener>,
+    under_way: &UnderWay,
 ) -> (String, Arc<weft_router::RouterState>, Option<std::net::SocketAddr>) {
     let listener = match listener {
         Some(listener) => listener,
@@ -380,6 +385,7 @@ pub(super) async fn router_beside(
     });
     // With each connection's address, as on a server: a project's firewall reads it (decision 0056).
     let router = weft_router::router(Arc::clone(&router_state))
+        .layer(axum::middleware::from_fn_with_state(under_way.clone(), super::under_way::note))
         .into_make_service_with_connect_info::<std::net::SocketAddr>();
     data.hold(tokio::spawn(async move { axum::serve(listener, router).await }).abort_handle());
     (router_address, router_state, https)

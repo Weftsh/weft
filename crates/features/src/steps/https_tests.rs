@@ -14,6 +14,7 @@ use weft_testkit::certificate_authority::ChallengeBoard;
 use super::{answer_ended, ask, trusting};
 use crate::steps::builds::router_beside;
 use crate::steps::server_data::ServerData;
+use crate::steps::under_way::UnderWay;
 use crate::world::Weft;
 
 #[test]
@@ -97,7 +98,8 @@ async fn a_scenarios_router_waits_for_a_visitor_the_machine_holds_up() {
     std::fs::write(data.path().join(format!("certs/{HOST}.json")), kept.to_string()).unwrap();
     let config = trusting(&authority.root_pem());
     let (_, _state, https) =
-        router_beside(&Weft::default(), &mut data, None, None, Some(authority), None).await;
+        router_beside(&Weft::default(), &mut data, (None, None), None, Some(authority), &UnderWay::default())
+            .await;
 
     let name = rustls::pki_types::ServerName::try_from(HOST).unwrap();
     let mut visitor = Visitor {
