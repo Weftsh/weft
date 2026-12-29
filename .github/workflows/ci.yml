@@ -42,11 +42,13 @@ on:
   # (#1617; `xtask/src/affected_docs_tests.rs` holds it).
   pull_request:
 
-# On a pull request a new push ends the run of the one before. On main the run that is going ends, or commits CI would
+# On a pull request each commit has a group of its own, since GitHub starts the runs of two pushes in any order, and
+# older-runs.yml ends the older push's (specs/tla/BuildTime.tla). On main the run that is going ends, or commits CI would
 # have passed never go live while pushes go on: the newest push waits, in the place of an older one that waited, and its
 # run checks what that one brought too (decision 0264, specs/tla/MainDeploys.tla; `cargo xtask check` holds it).
 concurrency:
-  group: ci-${{ github.ref }}
+  group: >-
+    ci-${{ github.ref }}${{ github.event.pull_request && format('-{0}', github.event.pull_request.head.sha) || '' }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:

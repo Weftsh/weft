@@ -34,6 +34,7 @@ fn record(name: &str, quiet_for_ms: u64, memory_mb: u64) -> ServerRecord {
         takes_spreads: false,
         takes_memory: false,
         runs_services: false,
+        services_mb: 0,
         router_key: None,
         held: Default::default(),
         offline_since: None,
@@ -362,4 +363,11 @@ proptest! {
             prop_assert!(given <= server.memory_mb.unwrap_or(0), "{} given {given} MB", server.id);
         }
     }
+}
+
+#[test]
+fn a_failed_servers_app_goes_to_the_server_without_a_service() {
+    let served = ServerRecord { services_mb: 512, ..takes("srv_b", 2048) };
+    assert_eq!(shop_lands(512, &[served.clone(), takes("srv_c", 2048)]), on("srv_c", 512));
+    assert_eq!(shop_lands(2048, &[served]), on("srv_b", 512), "1536 MB are free there, and not 2048");
 }

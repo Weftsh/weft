@@ -99,7 +99,7 @@ pub struct ServerCapacity {
     pub labels: BTreeSet<ServerLabel>,
     pub online: bool,
     pub memory_total_mb: u64,
-    /// Memory promised to apps already placed (their limits, not their current use).
+    /// Memory promised to apps already placed (their limits, not their current use) and to marketplace services.
     pub memory_reserved_mb: u64,
     /// Whether its agent holds each app to the figure its project says (decision 0257).
     pub takes_memory: bool,
@@ -128,7 +128,7 @@ pub struct Placement {
 
 /// What the scheduler knows of each server: online by its agent's last call (and only while it stands active:
 /// a draining or retired server takes no new apps), its labels, the memory its
-/// agent reported, and what the apps placed on it set aside. `asking` is the server calling now: it is
+/// agent reported, and what the apps placed on it and its marketplace services set aside. `asking` is the server calling now: it is
 /// online, and counted even before its first call is on record.
 pub fn capacities(
     servers: &[ServerRecord],
@@ -152,6 +152,7 @@ pub fn capacities(
             let online = calling && s.standing == Standing::Active;
             ServerCapacity {
                 memory_total_mb: s.memory_mb.unwrap_or(UNKNOWN_MEMORY_MB),
+                memory_reserved_mb: s.services_mb.saturating_add(reserved(&s.id)),
                 takes_memory: s.takes_memory,
                 ..capacity(&s.id, s.labels.clone(), online)
             }

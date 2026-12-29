@@ -66,6 +66,7 @@ fn build(
         &BuildTools {
             source: &source,
             runner,
+            release: runner,
             open: &open,
             configs: &CONFIGS,
             detector: &PackageJson,

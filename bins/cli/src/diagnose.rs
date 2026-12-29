@@ -33,7 +33,7 @@ pub(crate) fn text(d: &ServerDiagnosis) -> String {
         lines.push(format!("Takes {}.", spoken(&said_order(&s.labels))));
     }
     if let Some(memory) = s.memory_mb {
-        lines.push(format!("{} of {memory} MB set aside for its apps.", s.reserved_mb));
+        lines.push(format!("{} of {memory} MB set aside.", s.reserved_mb));
     }
     if let Some(disk) = s.hygiene.as_ref().and_then(|hygiene| hygiene.disk) {
         lines.push(format!("Its disk is {} full.", disk.space_used_percent));

@@ -4,7 +4,8 @@
 //! nor running taken back; and each process started with its revision's port once the router listens on it.
 //!
 //! The same for the services its project is linked to (decision 2051), each on a port of its own (`service_ports`), which
-//! is taken back too once the two are not linked and nothing of the revision runs.
+//! is taken back too once the two are not linked and nothing of the revision runs. Its commands reach them as well
+//! (`command_services`).
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -140,7 +141,8 @@ impl Apps {
         linked: &[&RoutedService],
     ) -> Result<Vec<ServicePort>, String> {
         let give = || self.give_service_ports(app, linked);
-        let (reached, left_out) = self.callers.services(app, linked, give, || self.may_run(app.revision))?;
+        let runs = || self.may_run(app.revision);
+        let (reached, left_out) = self.callers.services(app, linked, give, runs, 0)?;
         if !left_out.is_empty() {
             let without = format!("a way to {}", left_out.join(", "));
             self.say_without(process, &without, "the router did not listen for it in time");
@@ -159,6 +161,9 @@ impl Apps {
         self.note(&process.project, &process.revision, &process.service.name, text);
     }
 }
+
+#[path = "command_services.rs"]
+pub(super) mod command_services;
 
 #[cfg(test)]
 #[path = "calling_tests.rs"]

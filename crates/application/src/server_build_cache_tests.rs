@@ -68,6 +68,7 @@ fn build(
     let tools = BuildTools {
         source,
         runner,
+        release: runner,
         open: &open,
         configs: &[],
         detector: &PackageJson,

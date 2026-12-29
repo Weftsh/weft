@@ -1,6 +1,7 @@
 //! One-off commands (decision 0083): a command run once against a deployment this server has the build of, in a
 //! throwaway copy of the build, held as a build command is (a container of its own where builds run in one), with
-//! the variables its app was built with and the server's public identity key, and no `PORT`. An app built from a
+//! the variables its app was built with, the way to its services (`command_services`) and the server's public identity
+//! key, and no `PORT`. An app built from a
 //! Dockerfile runs it in a copy of its image's filesystem, as its root, with the image's variables too. What it
 //! prints is sent as the process `run:<id>`, redacted with those variables, before its end is reported; the copy is
 //! removed then.
@@ -18,8 +19,8 @@ use weft_folders::Owner;
 use weft_ports::{CommandRunner, CommandSpec};
 
 use crate::Agent;
-use crate::apps::Apps;
 use crate::apps::build_logs::BuildLogs;
+use crate::apps::{Apps, AsTheApp};
 use crate::work::Worked;
 
 /// What a one-off command needs of the agent: a run's job, or a cron's command on a thread of its own
@@ -189,8 +190,11 @@ impl OneOff {
             toolchain: &toolchain,
             programs: &programs,
             reach: &[],
+            services: None,
         };
-        self.runner.run(&spec).map_err(|e| e.to_string())
+        let as_the_app =
+            AsTheApp { apps: &self.apps, runner: &*self.runner, project, revision, production: None };
+        as_the_app.run(&spec).map_err(|e| e.to_string())
     }
 }
 

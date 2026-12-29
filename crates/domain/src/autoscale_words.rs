@@ -16,7 +16,7 @@ pub use why_apps_stay::stays;
 pub fn explain(decision: &Scaling, policy: &ScalingPolicy, pool: &Pool) -> String {
     let (reserved, total) = active_memory(pool, None);
     let share = if total == 0 { 100 } else { u128::from(reserved) * 100 / u128::from(total) };
-    let load = format!("apps set aside {reserved} of {total} MB on active servers ({share}%)");
+    let load = format!("{reserved} of {total} MB is set aside on active servers ({share}%)");
     let waiting = if pool.waiting_mb > 0 {
         format!("apps waiting for a server need {} MB; ", pool.waiting_mb)
     } else {

@@ -1,4 +1,4 @@
-// What a server's row says of it, apart from the page so a test can hold it: how much of its memory its apps set
+// What a server's row says of it, apart from the page so a test can hold it: how much of its memory is set
 // aside, and whether another app still fits, which is the first thing to look at when a deploy waits for a server.
 
 import type { BucketKeyHeld, Domain, Move, Server, ServerDrained, ServerUndrained } from "@weft/sdk";

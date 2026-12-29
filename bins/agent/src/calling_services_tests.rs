@@ -17,12 +17,12 @@ use super::*;
 const APP: &str = "prj_1/rev_1";
 
 /// A server with one app, which has a worker, and a router that says it listens on what the agent lists.
-struct Server {
+pub(super) struct Server {
     data: TempDir,
-    apps: Apps,
-    runtime: Arc<MemoryRuntime>,
+    pub(super) apps: Apps,
+    pub(super) runtime: Arc<MemoryRuntime>,
     /// Whether the router is of this release, rather than of one that knows no services.
-    knows_services: Arc<AtomicBool>,
+    pub(super) knows_services: Arc<AtomicBool>,
 }
 
 fn callers(data: &Path) -> CallerPorts {
@@ -34,7 +34,13 @@ fn agent(data: &TempDir, runtime: &Arc<MemoryRuntime>, knows_services: &Arc<Atom
     let clock = Box::new(ManualClock::at(0));
     let runtime = Box::new(Arc::clone(runtime));
     let mut apps = Apps::new(data.path().to_path_buf(), runtime, Duration::from_secs(2), clock);
-    let (path, knows_services) = (data.path().to_path_buf(), Arc::clone(knows_services));
+    router_beside(&mut apps, data.path(), knows_services);
+    apps
+}
+
+/// Gives `apps`, whose data is in `data`, that router.
+pub(super) fn router_beside(apps: &mut Apps, data: &Path, knows_services: &Arc<AtomicBool>) {
+    let (path, knows_services) = (data.to_path_buf(), Arc::clone(knows_services));
     apps.callers.with_router(Duration::ZERO, move || {
         let mut held = callers(&path);
         if !knows_services.load(Ordering::Relaxed) {
@@ -42,11 +48,10 @@ fn agent(data: &TempDir, runtime: &Arc<MemoryRuntime>, knows_services: &Arc<Atom
         }
         std::fs::write(path.join(CALLERS_HELD_FILE), serde_json::to_vec(&held).unwrap()).unwrap();
     });
-    apps
 }
 
 impl Server {
-    fn new(name: &str) -> Self {
+    pub(super) fn new(name: &str) -> Self {
         let (data, runtime) = (TempDir::new(name), Arc::new(MemoryRuntime::default()));
         runtime.take_calls();
         let build = data.path().join("builds/prj_1/rev_1");
@@ -60,13 +65,13 @@ impl Server {
     }
 
     /// Writes the table and keeps house by it.
-    fn turn(&self, table: &Value) {
+    pub(super) fn turn(&self, table: &Value) {
         self.has(table);
         let problems = self.apps.keep_routed(true);
         assert!(problems.is_empty(), "{problems:?}");
     }
 
-    fn has(&self, table: &Value) {
+    pub(super) fn has(&self, table: &Value) {
         std::fs::write(self.data.path().join("routes.json"), table.to_string()).unwrap();
     }
 
@@ -79,7 +84,7 @@ impl Server {
         self.calls().services.iter().map(|service| service.inside).collect()
     }
 
-    fn listed(&self) -> Vec<ServiceCallerPort> {
+    pub(super) fn listed(&self) -> Vec<ServiceCallerPort> {
         callers(self.data.path()).services
     }
 
@@ -91,7 +96,7 @@ impl Server {
 
 /// A table in which the app is `environment`'s, and each of `links` a service by its name, its port and the environments
 /// the app's project is linked to it in. The team has no private network.
-fn table(environment: &str, links: &[(&str, u16, &[&str])]) -> Value {
+pub(super) fn table(environment: &str, links: &[(&str, u16, &[&str])]) -> Value {
     let services: Vec<Value> = links
         .iter()
         .map(|(name, port, linked)| {
@@ -105,7 +110,7 @@ fn table(environment: &str, links: &[(&str, u16, &[&str])]) -> Value {
     json!({"routes": [route], "services": {"services": services}})
 }
 
-const BOTH: &[&str] = &["production", "preview"];
+pub(super) const BOTH: &[&str] = &["production", "preview"];
 
 #[test]
 fn an_app_starts_with_a_port_for_each_service_it_is_linked_to_and_every_services_name() {

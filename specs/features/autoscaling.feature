@@ -26,7 +26,7 @@ Feature: Servers scale with load
     When the autoscaler looks at the pool
     And I run `weft activity`
     Then it prints "autoscaler: added srv_"
-    And it prints "apps set aside 512 of 600 MB on active servers (85%), above 80%"
+    And it prints "512 of 600 MB is set aside on active servers (85%), above 80%"
     And `weft servers list` shows the new server as "provisioning"
 
   Scenario: A server added near the account's limit says so once, with the command that raises it
@@ -248,7 +248,7 @@ Feature: Servers scale with load
     When the autoscaler looks at the pool
     And I run `weft activity`
     Then it prints "autoscaler: added srv_"
-    And it prints "apps waiting for a server need 512 MB; apps set aside 0 of 1200 MB on active servers (0%)"
+    And it prints "apps waiting for a server need 512 MB; 0 of 1200 MB is set aside on active servers (0%)"
     And the cloud holds 1 server of Weft's
 
   Scenario: A server is added so the next deploy lands on room kept spare, not on a booting server
@@ -259,7 +259,7 @@ Feature: Servers scale with load
     When the autoscaler looks at the pool
     And I run `weft activity`
     Then it prints "autoscaler: added srv_"
-    And it prints "apps set aside 512 of 900 MB on active servers (56%); no active server has room for another production app (512 MB)"
+    And it prints "512 of 900 MB is set aside on active servers (56%); no active server has room for another production app (512 MB)"
 
   Scenario: At the limit, apps move off two full servers onto an empty one, one at a time, and then nothing moves
     Given I ran `weft clouds connect hetzner --region fsn1 --max-servers 1` with the hetzner token "provider-token"

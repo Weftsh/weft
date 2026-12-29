@@ -47,7 +47,7 @@ fn a_port_is_given_only_once_the_router_listens_on_it_for_exactly_that_revision_
     let (db, cache) = (service("db", 5432), service("cache", 6379));
     let linked = [&db, &cache];
     let give = || callers.give_services(APP, &linked, &BTreeSet::new());
-    let asked = || callers.services(APP, &linked, give, || false).unwrap();
+    let asked = || callers.services(APP, &linked, give, || false, 0).unwrap();
     give().unwrap();
     let given = listed(data.path());
     assert_eq!(given.len(), 2, "one for each service: {given:?}");
@@ -68,9 +68,9 @@ fn a_port_is_given_only_once_the_router_listens_on_it_for_exactly_that_revision_
     assert_eq!(asked().0.len(), 2);
 }
 
-/// `CallerPortsMC.must-fail-early.cfg`: what a running process sends to its port would be the next one's.
+/// `CallerPortsMC.must-fail-early.cfg` and `must-fail-command-alone.cfg`: what a running process sends to its port would be the next one's.
 #[test]
-fn a_port_something_else_has_is_given_up_for_another_only_while_nothing_of_the_revision_runs() {
+fn a_port_something_else_has_is_given_up_for_another_only_while_nothing_else_of_the_revision_runs() {
     let data = TempDir::new("agent-service-ports-taken");
     let callers = callers(&data);
     let db = service("db", 5432);
@@ -84,11 +84,19 @@ fn a_port_something_else_has_is_given_up_for_another_only_while_nothing_of_the_r
     .take(5)
     .find_map(|(port, taken)| Some((port, taken.ok()?)))
     .expect("another test takes each port first");
-    callers.services(APP, &[&db], give, || true).unwrap();
+    callers.services(APP, &[&db], give, || true, 0).unwrap();
     assert_eq!(listed(data.path()).first().unwrap().port, first, "a process of it sends there");
-    callers.services(APP, &[&db], give, || false).unwrap();
-    assert_ne!(listed(data.path()).first().unwrap().port, first);
-    drop(other);
+    let (command, another) = (callers.count_command("rev_1"), callers.count_command("rev_1"));
+    for own in [0, 1] {
+        callers.services(APP, &[&db], give, || false, own).unwrap();
+        assert_eq!(listed(data.path()).first().unwrap().port, first, "a command of it does, asked by {own}");
+    }
+    drop(another);
+    callers.services(APP, &[&db], give, || false, 0).unwrap();
+    assert_eq!(listed(data.path()).first().unwrap().port, first, "the one command does, asked by the app");
+    callers.services(APP, &[&db], give, || false, 1).unwrap();
+    assert_ne!(listed(data.path()).first().unwrap().port, first, "asked by it alone");
+    drop((command, other));
 }
 
 #[test]

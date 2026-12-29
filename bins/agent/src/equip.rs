@@ -37,7 +37,7 @@ impl Agent {
         open: impl Fn(&weft_contracts::AgentBucket) -> Result<T, String> + Send + Sync + 'static,
     ) -> Self {
         self.buckets =
-            Box::new(move |bucket| open(bucket).map(|store| Arc::new(store) as Arc<dyn shelf::Shelf>));
+            Arc::new(move |bucket| open(bucket).map(|store| Arc::new(store) as Arc<dyn shelf::Shelf>));
         self
     }
 

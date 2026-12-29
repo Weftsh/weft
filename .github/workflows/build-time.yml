@@ -46,11 +46,14 @@ on:
 
 permissions:
   contents: read
+  # To read the sign-off's label as it is now.
+  pull-requests: read
 
 concurrency:
-  # One for the pull request or branch, but for a label that does not matter one of its own. The same words as in the job.
+  # One for the pull request's commit or the branch, but for a label that does not matter one of its own, in the same words
+  # as in the job. GitHub starts the runs of two events in any order: older-runs.yml ends an older push's.
   group: >-
-    build-time-${{ github.ref }}${{ github.event.label && github.event.label.name != 'build-time-signed-off' &&
+    build-time-${{ github.ref }}-${{ github.event.pull_request.head.sha }}${{ github.event.label && github.event.label.name != 'build-time-signed-off' &&
     format('-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
@@ -76,20 +79,39 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
-      - name: Fetch the base
+      # An event has the labels as they were when it was sent, and the run that started last, which stays, may be of the older
+      # one. So GitHub is asked beside the fetches, and the builds start no later. Without an answer it goes by its event.
+      - name: Fetch the base, and ask whether it is signed off now
+        id: now
         if: env.BUILDS == 'true'
         # From the event, through the environment, never written into the script. Both with some history, so that
         # base..HEAD is the commits this change adds, whose sign-offs count, and no older one's.
         env:
           BASE: ${{ inputs.base || github.event.pull_request.base.sha || github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
         run: |
           if [ -z "$BASE" ] || [ "$BASE" = 0000000000000000000000000000000000000000 ]; then
             echo "no base to hold this commit to" && exit 1
+          fi
+          asked=
+          if [ -n "$NUMBER" ]; then
+            timeout 30 gh api "repos/$GITHUB_REPOSITORY/issues/$NUMBER/labels?per_page=100" \
+              --jq 'any(.[]; .name == "build-time-signed-off")' > "$RUNNER_TEMP/signed" &
+            asked=$!
           fi
           git fetch --quiet --depth 200 origin "$GITHUB_SHA"
           git fetch --quiet --depth 200 origin "$BASE"
           base=$(git rev-parse FETCH_HEAD)
           echo "BASE=$base" >> "$GITHUB_ENV"
+          if [ -n "$asked" ]; then
+            if wait "$asked"; then
+              signed=$(cat "$RUNNER_TEMP/signed")
+              echo "signed=$signed" >> "$GITHUB_OUTPUT"
+            else
+              echo "GitHub did not say which labels are on: it goes by its event"
+            fi
+          fi
       - name: Read the pinned toolchain
         if: env.BUILDS == 'true'
         run: |
@@ -112,7 +134,7 @@ jobs:
         if: env.BUILDS == 'true'
         env:
           EVENT: ${{ github.event_name }}
-          LABELLED: ${{ contains(github.event.pull_request.labels.*.name, 'build-time-signed-off') }}
+          LABELLED: ${{ steps.now.outputs.signed || contains(github.event.pull_request.labels.*.name, 'build-time-signed-off') }}
         run: |
           args=(--base "$BASE")
           if [ "$EVENT" = pull_request ]; then args+=(--pull-request); fi

@@ -72,7 +72,7 @@ const READ_BY: [(&str, &str); 13] = [
 ];
 
 /// Files only a crate's own tests read: that crate is tested, and nothing that depends on it.
-const READ_BY_TESTS: [(&str, &str); 49] = [
+const READ_BY_TESTS: [(&str, &str); 50] = [
     // The commands these two show are held to the ones the CLI takes, as a guide's are (`is_a_guide`).
     ("README.md", "weft-cli"),
     ("web/app-sdk/README.md", "weft-cli"),
@@ -135,6 +135,7 @@ const READ_BY_TESTS: [(&str, &str); 49] = [
     ("fuzz/fuzz_targets/", "xtask"),
     ("specs/features/replicas.feature", "xtask"),
     ("specs/features/dashboard/deployments.feature", "xtask"),
+    ("specs/tla/BuildTime.tla", "xtask"),
     ("specs/tla/MacRunsMC.cfg", "xtask"),
     ("specs/tla/MainDeploysMC.must-fail-", "xtask"),
 ];

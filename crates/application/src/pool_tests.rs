@@ -35,6 +35,7 @@ fn record(id: &str, memory_mb: u64, labels: &[&str], ago_ms: u64) -> ServerRecor
         takes_spreads: false,
         takes_memory: false,
         runs_services: false,
+        services_mb: 0,
         router_key: None,
         held: Default::default(),
         offline_since: None,
@@ -159,6 +160,7 @@ fn a_server_takes_spreads_where_its_agent_does_and_it_takes_productions() {
         takes_spreads: true,
         takes_memory: false,
         runs_services: false,
+        services_mb: 0,
         ..record(id, 2048, labels, ago_ms)
     };
     let records = [
@@ -346,3 +348,14 @@ fn a_figure_for_production_leaves_a_waiting_preview_the_default() {
 mod grown;
 #[path = "pool_sizes_tests.rs"]
 mod sizes;
+
+#[test]
+fn counts_what_a_servers_services_hold_as_set_aside_and_makes_a_server_for_the_app_that_finds_no_room() {
+    let served = ServerRecord { services_mb: 512, ..record("srv_a", 2048, &["prod"], 0) };
+    let without = record("srv_b", 2048, &["prod"], 0);
+    // Three fit beside the service, and four on the server without one.
+    let pool = pool_with(&[served.clone(), without], &[], &new_productions(8), &[]);
+    let reserved: Vec<u64> = pool.servers.iter().map(|s| s.memory_reserved_mb).collect();
+    assert_eq!((reserved, pool.waiting_mb), (vec![512, 0], 512));
+    assert_eq!(pool_with(&[served], &[], &new_productions(3), &[]).waiting_mb, 0);
+}

@@ -16,10 +16,14 @@
 (* where the table lets it. Here the schedule names every minute there is, *)
 (* the most it can ask.                                                    *)
 (*                                                                         *)
-(* A server stops what it runs by the end it was told, and one that starts *)
-(* again stops what was left. Both are conditions on the runtime that runs *)
-(* these (`crates/adapters/runc/src/service_commands.rs`, decision 2063):  *)
-(* see `Outlives` and `Die`.                                               *)
+(* A server stops what it runs by the end it was told: a condition on the  *)
+(* runtime that runs these (`service_commands.rs` in                       *)
+(* `crates/adapters/runc/src`, decision 2063), see `Outlives`. Its agent   *)
+(* (`bins/agent/src/services/work.rs`) may die at any point, and the       *)
+(* command goes on without it. So it writes down which work it begins      *)
+(* before it begins, and the next agent stops what is left before anything *)
+(* else, and says that the work failed. A backup is said to be done once   *)
+(* its whole dump is in the bucket.                                        *)
 (*                                                                         *)
 (* Each flag is a naive version the checks must catch:                     *)
 (*   Unruled   a backup or a restore begins wherever the service stands    *)
@@ -28,10 +32,15 @@
 (*   Outlives  a server goes on with work past its end                     *)
 (*   Unmarked  a look goes by the clock, and keeps no mark of the last     *)
 (*             minute                                                      *)
+(*   Forgets   an agent keeps in memory alone which work it began          *)
+(*   Leaves    an agent that starts says and begins what it is to, and     *)
+(*             does not first stop what the one before it left             *)
+(*   Hasty     a backup is said to be done as its command ends, before the *)
+(*             dump is in the bucket                                       *)
 (***************************************************************************)
 EXTENDS FiniteSets, Naturals
 
-CONSTANTS MaxWorks, MaxMinutes, Unruled, Unnamed, Endless, Outlives, Unmarked
+CONSTANTS MaxWorks, MaxMinutes, Unruled, Unnamed, Endless, Outlives, Unmarked, Forgets, Leaves, Hasty
 
 \* Where a service stands, and every step between: equal to `crates/domain/src/marketplace/status.rs`'s table (a
 \* conformance test).
@@ -63,7 +72,10 @@ VARIABLES
     kind,     \* kind[w]: what work w is, "none" before it began
     begun,    \* how many works have begun
     running,  \* the works the server is running now
-    taken,    \* the works the server has started, which it starts once
+    followed, \* those of them that the agent there now began: any other was left by one that died
+    taken,    \* the works an agent there wrote down as begun, each before it began
+    starts,   \* starts[w]: how often work w was begun
+    kept,     \* the backups whose whole dump is in the bucket
     said,     \* what the server said of each work it ended and has not been heard on: <<number, whether it did it>>
     half,     \* the database is part what it was and part what is being restored
     records,  \* records[w]: the record of the backup work w makes
@@ -74,7 +86,8 @@ VARIABLES
     at        \* at[w]: the minute in which the schedule began work w, 0 for a person's
 
 clock == <<now, due, found, set>>
-vars == <<status, work, kind, begun, running, taken, said, half, records, at, clock>>
+agent == <<running, followed, taken, starts, kept>>
+vars == <<status, work, kind, begun, agent, said, half, records, at, clock>>
 
 Has(from, on) == \E t \in Transitions : t[1] = from /\ t[2] = on
 After(from, on) == (CHOOSE t \in Transitions : t[1] = from /\ t[2] = on)[3]
@@ -85,7 +98,10 @@ Init ==
     /\ kind = [w \in Works |-> "none"]
     /\ begun = 0
     /\ running = {}
+    /\ followed = {}
     /\ taken = {}
+    /\ starts = [w \in Works |-> 0]
+    /\ kept = {}
     /\ said = {}
     /\ half = FALSE
     /\ records = [w \in Works |-> "none"]
@@ -99,7 +115,7 @@ Init ==
 Turns(on) ==
     /\ Has(status, on)
     /\ status' = After(status, on)
-    /\ UNCHANGED <<work, kind, begun, running, taken, said, half, records, at, clock>>
+    /\ UNCHANGED <<work, kind, begun, agent, said, half, records, at, clock>>
 
 Began(k) == IF k = "backup" THEN "backup_began" ELSE "restore_began"
 During(k) == IF k = "backup" THEN "backing_up" ELSE "restoring"
@@ -115,7 +131,7 @@ Begin(k, by) ==
     /\ kind' = [kind EXCEPT ![begun + 1] = k]
     /\ records' = [records EXCEPT ![begun + 1] = IF k = "backup" THEN "pending" ELSE "none"]
     /\ at' = [at EXCEPT ![begun + 1] = by]
-    /\ UNCHANGED <<running, taken, said, half>>
+    /\ UNCHANGED <<agent, said, half>>
 
 Asks(k) == Begin(k, 0) /\ UNCHANGED clock
 
@@ -124,7 +140,7 @@ Look(p) ==
     /\ p \notin found
     /\ Unmarked \/ due <= now
     /\ found' = found \cup {p}
-    /\ UNCHANGED <<status, work, kind, begun, running, taken, said, half, records, at, now, due, set>>
+    /\ UNCHANGED <<status, work, kind, begun, agent, said, half, records, at, now, due, set>>
 
 CanBackUp == begun < MaxWorks /\ Has(status, "backup_began")
 
@@ -137,43 +153,75 @@ Turn(p) ==
        THEN /\ due' = IF Unmarked THEN due ELSE now + 1
             /\ IF CanBackUp
                THEN Begin("backup", now)
-               ELSE UNCHANGED <<status, work, kind, begun, running, taken, said, half, records, at>>
-       ELSE UNCHANGED <<status, work, kind, begun, running, taken, said, half, records, at, due>>
+               ELSE UNCHANGED <<status, work, kind, begun, agent, said, half, records, at>>
+       ELSE UNCHANGED <<status, work, kind, begun, agent, said, half, records, at, due>>
     /\ UNCHANGED <<now, set>>
 
 \* The schedule is given, or changed: it counts from now on.
 Schedules ==
     /\ due' = now + 1
     /\ set' = now
-    /\ UNCHANGED <<status, work, kind, begun, running, taken, said, half, records, at, now, found>>
+    /\ UNCHANGED <<status, work, kind, begun, agent, said, half, records, at, now, found>>
 
 Tick ==
     /\ now < MaxMinutes
     /\ now' = now + 1
-    /\ UNCHANGED <<status, work, kind, begun, running, taken, said, half, records, at, due, found, set>>
+    /\ UNCHANGED <<status, work, kind, begun, agent, said, half, records, at, due, found, set>>
 
-\* The server reads what it is asked to run, and starts it. A restore replaces the database as it goes.
+\* Nothing runs that an agent before this one began.
+NothingLeft == Leaves \/ running \subseteq followed
+
+\* The server reads what it is asked to run, writes it down and starts it. A restore replaces the database as it goes.
 Take(w) ==
     /\ w = work
     /\ w \notin taken
+    /\ NothingLeft
     /\ taken' = taken \cup {w}
     /\ running' = running \cup {w}
+    /\ followed' = followed \cup {w}
+    /\ starts' = [starts EXCEPT ![w] = IF @ < 2 THEN @ + 1 ELSE @]
     /\ half' = (half \/ kind[w] = "restore")
-    /\ UNCHANGED <<status, work, kind, begun, said, records, at, clock>>
+    /\ UNCHANGED <<status, work, kind, begun, kept, said, records, at, clock>>
+
+\* The whole of what a backup's command wrote is in the bucket.
+Keep(w) ==
+    /\ w \in running \cap followed
+    /\ kind[w] = "backup"
+    /\ w \notin kept
+    /\ kept' = kept \cup {w}
+    /\ UNCHANGED <<status, work, kind, begun, running, followed, taken, starts, said, half, records, at, clock>>
 
 \* It ends, done or not, and the server says so.
 End(w, did) ==
-    /\ w \in running
+    /\ w \in running \cap followed
+    /\ did /\ kind[w] = "backup" => Hasty \/ w \in kept
     /\ running' = running \ {w}
+    /\ followed' = followed \ {w}
     /\ said' = said \cup {<<w, did>>}
     /\ half' = IF kind[w] = "restore" /\ did THEN FALSE ELSE half
-    /\ UNCHANGED <<status, work, kind, begun, taken, records, at, clock>>
+    /\ UNCHANGED <<status, work, kind, begun, taken, starts, kept, records, at, clock>>
 
-\* The server dies, and starts again with none of what it was running, which it says nothing of.
+\* The agent dies, in the middle of work or right after it, and another starts. What it was running goes on.
 Die ==
-    /\ running # {}
-    /\ running' = {}
-    /\ UNCHANGED <<status, work, kind, begun, taken, said, half, records, at, clock>>
+    /\ taken # {}
+    /\ followed' = {}
+    /\ taken' = IF Forgets THEN {} ELSE taken
+    /\ UNCHANGED <<status, work, kind, begun, running, starts, kept, said, half, records, at, clock>>
+
+\* The agent stops what one before it left.
+Stop ==
+    /\ running \ followed # {}
+    /\ running' = running \cap followed
+    /\ UNCHANGED <<status, work, kind, begun, followed, taken, starts, kept, said, half, records, at, clock>>
+
+\* It is asked to run what one before it began, and says that it failed. That one may have said how it ended, and the
+\* word may be on its way yet.
+Admit(w) ==
+    /\ w = work
+    /\ w \in taken \ followed
+    /\ NothingLeft
+    /\ said' = said \cup {<<w, FALSE>>}
+    /\ UNCHANGED <<status, work, kind, begun, agent, half, records, at, clock>>
 
 EndOf(k, did) == IF k = "backup" THEN "backup_ended" ELSE IF did THEN "restore_ended" ELSE "restore_failed"
 
@@ -193,9 +241,9 @@ Hear(w, did) ==
             /\ work' = 0
             /\ records' = Record(w, did)
        ELSE UNCHANGED <<status, work, records>>
-    /\ UNCHANGED <<kind, begun, running, taken, half, at, clock>>
+    /\ UNCHANGED <<kind, begun, agent, half, at, clock>>
 
-\* The work in hand passes its end. The server, told when that is, has stopped it.
+\* The work in hand passes its end. The server, told when that is, has stopped it, also where its agent died.
 Lapse ==
     /\ ~Endless
     /\ work # 0
@@ -203,14 +251,16 @@ Lapse ==
     /\ records' = Record(work, FALSE)
     /\ work' = 0
     /\ running' = IF Outlives THEN running ELSE running \ {work}
-    /\ UNCHANGED <<kind, begun, taken, said, half, at, clock>>
+    /\ followed' = IF Outlives THEN followed ELSE followed \ {work}
+    /\ UNCHANGED <<kind, begun, taken, starts, kept, said, half, at, clock>>
 
 Next ==
     \/ \E on \in {"started", "failed", "stopped"} : Turns(on)
     \/ \E k \in Kinds : Asks(k)
-    \/ \E w \in Works : Take(w)
+    \/ \E w \in Works : Take(w) \/ Keep(w) \/ Admit(w)
     \/ \E w \in Works, did \in BOOLEAN : End(w, did) \/ Hear(w, did)
     \/ Die
+    \/ Stop
     \/ Lapse
     \/ \E p \in Planes : Look(p) \/ Turn(p)
     \/ Schedules
@@ -224,7 +274,10 @@ TypeOK ==
     /\ kind \in [Works -> Kinds \cup {"none"}]
     /\ begun \in 0..MaxWorks
     /\ running \subseteq Works
+    /\ followed \subseteq running
     /\ taken \subseteq Works
+    /\ starts \in [Works -> 0..2]
+    /\ kept \subseteq Works
     /\ said \subseteq (Works \X BOOLEAN)
     /\ half \in BOOLEAN
     /\ records \in [Works -> {"none", "pending", "complete", "failed"}]
@@ -237,6 +290,15 @@ TypeOK ==
 \* One at a time: a backup never reads the database a restore is writing, and no two restores write it at once.
 OneAtATime == Cardinality(running) <= 1
 NoneReadsHalf == half => \A w \in running : kind[w] # "backup"
+
+\* What a server is asked to run it runs once, however often its agent starts again.
+RunsOnce == \A w \in Works : starts[w] <= 1
+
+\* Once a backup or a restore was said to have failed, nothing of it runs any more.
+FailedIsOver == \A w \in Works : <<w, FALSE>> \in said => w \notin running
+
+\* A backup is complete only where the whole of it is in the bucket.
+CompleteIsKept == \A w \in Works : records[w] = "complete" => w \in kept
 
 \* A service said to be running, or being backed up, holds a whole database.
 RunningIsWhole == status \in {"running", "backing_up", "stopped"} => ~half
