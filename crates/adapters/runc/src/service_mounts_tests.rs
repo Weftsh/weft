@@ -23,7 +23,7 @@ fn runs(service: &RuntimeService) {
 fn holds_nothing_of_the_agents_folder_once_it_is_started() {
     let fixture = Fixture::new(AGENT);
     let asked =
-        service(&fixture, "until [ -e /data/go ]; do sleep 0.1; done; cat /data/go; echo d >/dumps/d");
+        service(&fixture, "until [ -s /data/go ]; do sleep 0.1; done; cat /data/go; echo d >/dumps/d");
     start(&fixture, &asked);
     assert_eq!(mounted(&fixture), [""; 0], "it has mounts of its own");
     runs(fixture.service());
