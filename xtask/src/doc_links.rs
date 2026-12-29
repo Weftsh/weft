@@ -16,14 +16,16 @@ use std::path::Path;
 use pulldown_cmark::{Event, LinkType, Options, Parser, Tag, TagEnd};
 use regex_lite::Regex;
 
+#[path = "doc_links_text.rs"]
+mod doc_links_text;
+use doc_links_text::{HIDDEN, prepared, without_tabs};
+
 /// `[name]: target` at the start of a line, but not a footnote's `[^1]:`. Where GitHub reads no target in it, under a
 /// paragraph say, the link that names it is none either.
 const DEFINED_BELOW: &str =
     r#"\A[\s>#*+-]*(?:\d+[.)]\s+)?\[[^\s\[\]^][^\[\]]*\]:[\s>]*([^\s>]\S*) *(?m:$|["'(].*$)"#;
 /// `<a id="…">`, which names a section as a heading does.
 const KEPT: &str = r#"(?i)<a\s(?:[^<>]*\s)?id\s*=\s*(?:"([^"<>]+)"|'([^'<>]+)')"#;
-/// Stands for the `^` of what GitHub takes for no footnote.
-const NO_FOOTNOTE: char = '\u{1}';
 /// What is left to do about a line that stays as its release has it (`changelog_gate.rs`).
 const RELEASED: &str = "; a released line is not edited, so mend it where it leads: keep a section's old name as \
                         `<a id=\"…\"></a>` where the section was, or leave a stub at the old path of a moved file";
@@ -181,7 +183,7 @@ struct Read {
 /// Where the links and pictures of a Markdown file lead.
 pub(crate) fn links(text: &str) -> Vec<String> {
     let mut found = Vec::new();
-    events(text, |event, _| {
+    events(&without_tabs(text), |event, _| {
         if let Some(to) = target(event) {
             found.push(to.to_owned());
         }
@@ -200,35 +202,21 @@ fn target<'a>(event: &'a Event) -> Option<&'a str> {
     }
 }
 
-/// Gives `see` each event of `text` with its place, and then what GitHub takes for `[name]: target`.
+/// Gives `see` each event of `text`, which has no tabs, with its place, and then what GitHub takes for `[name]: target`.
+///
+/// Without `ENABLE_TASKLISTS`: with it the parser takes `- [x]` for an empty item where nothing stands behind the mark,
+/// and GitHub takes the mark for words. Read as words, a mark hides no link.
 fn events(text: &str, mut see: impl FnMut(&Event, Range<usize>)) -> Vec<(Range<usize>, String)> {
     let github = Options::ENABLE_TABLES
         | Options::ENABLE_GFM
         | Options::ENABLE_FOOTNOTES
-        | Options::ENABLE_STRIKETHROUGH
-        | Options::ENABLE_TASKLISTS;
-    let text = without_spaced_footnotes(text);
+        | Options::ENABLE_STRIKETHROUGH;
+    let text = prepared(text);
     let events = Parser::new_ext(&text, github).into_offset_iter();
-    let below =
-        events.reference_definitions().iter().filter(|(name, _)| !name.starts_with(['^', NO_FOOTNOTE]));
+    let below = events.reference_definitions().iter().filter(|(name, _)| !name.starts_with(['^', HIDDEN]));
     let below = below.map(|(_, defined)| (defined.span.clone(), defined.dest.to_string())).collect();
     events.for_each(|(event, place)| see(&event, place));
     below
-}
-
-/// `text`, as long as it was, with `[^a b]:` as no footnote: GitHub takes no space in the name of one, and the parser does.
-fn without_spaced_footnotes(text: &str) -> String {
-    let mut said = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some((before, after)) = rest.split_once("[^") {
-        let name = after.split_once(']').filter(|(_, behind)| behind.starts_with(':')).map(|(name, _)| name);
-        let is_spaced = name.is_some_and(|name| name.contains([' ', '\t']));
-        said.push_str(before);
-        said.push('[');
-        said.push(if is_spaced { NO_FOOTNOTE } else { '^' });
-        rest = after;
-    }
-    said + rest
 }
 
 struct Reader {
@@ -242,6 +230,7 @@ impl Reader {
     }
 
     fn read(&self, text: &str) -> Read {
+        let text = &without_tabs(text);
         let mut read = Read::default();
         let line = |at: usize| line_of(text, at);
         // Where each link that is open leads.

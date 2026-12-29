@@ -246,6 +246,42 @@ fn reads_on_after_a_fence_under_an_empty_item() {
     is_refused("-\n\n    ```\n\n  [a](gone.md)\n", 5, "git has no docs/working/gone.md");
 }
 
+/// Where the parser by itself takes for code what GitHub shows as a link (#2141).
+#[test]
+fn reads_items_tabs_and_declarations_as_github_does() {
+    for (text, line) in [
+        // The mark of a task with nothing behind it is the item's first words.
+        ("- [x]\n      [a](gone.md)\n", 2),
+        ("1. [x]\n\n    [a](gone.md)\n", 3),
+        ("> - [ ]\n\t[a](gone.md)\n", 2),
+        // Spaces keep an empty item open, where a line of nothing ends it.
+        ("-\n  \n  ```\n[a](gone.md)\n", 4),
+        ("-\n\t\n  ```\n[a](gone.md)\n", 4),
+        ("-\r\n  \r\n  ```\r\n[a](gone.md)\r\n", 4),
+        ("-\n  \n    [a](gone.md)\n", 3),
+        ("10.\n    \n    \n       [a](gone.md)\n", 4),
+        ("> -\n>   \n>   ```\n> [a](gone.md)\n", 4),
+        // A tab reaches to the next fourth column of the line, also behind a mark.
+        (">\n\t>~~~\n>[a](gone.md)\n", 3),
+        ("Words.[^1]\n\n[^1]: 1.  \t[a](gone.md)\n", 3),
+        // Only a capital behind `<!` begins HTML.
+        ("<!doctype html>\n    [a](gone.md)\n", 2),
+        ("> <!x\n    [a](gone.md)\n", 2),
+    ] {
+        is_refused(text, line, "git has no docs/working/gone.md");
+    }
+    for text in [
+        "-\n\n  ```\n[a](gone.md)\n  ```\n",
+        "-\n \n  ```\n[a](gone.md)\n  ```\n",
+        "-\n  \n\n  ```\n[a](gone.md)\n  ```\n",
+        "- [x] so\n\n      [a](gone.md)\n",
+        "- so\n\n\t\t[a](gone.md)\n",
+        "<!DOCTYPE html>\n    [a](gone.md)\n",
+    ] {
+        assert_eq!(refused(text), Vec::<String>::new(), "{text}");
+    }
+}
+
 /// GitHub shows each of these as it is written, so nobody can follow it.
 #[test]
 fn refuses_what_only_looks_like_a_link() {
