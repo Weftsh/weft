@@ -17,7 +17,8 @@ use crate::waiting::Queue;
 
 /// What a server that asks for work has just read of its team, all of it at one moment, where nothing of it is to be
 /// ended first: no lease that ran out of its last attempt and no end untold, no build of what was removed, and no deploy
-/// the plan holds back. Any of those is `Builds::claim_for`'s, which reads for itself.
+/// the plan holds back. Any of those is `Builds::claim_for`'s, which reads for itself. What a stop of its project passed by
+/// may be among it, and is ended by whoever chooses from it.
 #[derive(Debug)]
 pub struct LookedAt {
     /// All of the team's.
@@ -180,6 +181,7 @@ impl<
         let mut waiting = self.jobs.waiting(projects, now).await?;
         waiting.retain(|job| runs || !job.kind.is_run());
         let waiting = self.without_removed(server, waiting, &mut ended).await?;
+        let waiting = self.without_passed(server, ours, waiting, &mut ended).await?;
         let waiting = self.let_on(server, team, waiting, &mut ended).await?;
         if waiting.is_empty() {
             return Ok(ToHandOut { ended, ..ToHandOut::default() });
@@ -206,13 +208,14 @@ impl<
         runs: bool,
         looked: &LookedAt,
     ) -> Result<ToHandOut, BuildError> {
-        let LookedAt { to, queue, .. } = looked;
+        let LookedAt { projects, to, queue } = looked;
         let mut ended = crate::Ended::default();
         let mut waiting: Vec<Job> =
             queue.waiting.iter().filter(|job| runs || !job.kind.is_run()).cloned().collect();
         if waiting.iter().any(|job| !job.kind.is_run() && !job.kind.is_deploy()) {
             waiting = self.without_removed(server, waiting, &mut ended).await?;
         }
+        waiting = self.without_passed(server, projects, waiting, &mut ended).await?;
         let deploys: Vec<&Job> = waiting.iter().filter(|job| job.kind.is_deploy()).collect();
         let mut placed = Placed::among(server, &to.placements, &deploys);
         self.hand_to_move_target(server, &to.moving, &deploys, &mut placed.here).await?;

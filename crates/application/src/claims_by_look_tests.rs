@@ -7,6 +7,9 @@ use weft_domain::{MoveEvent, Removed, RevisionStatus};
 use super::*;
 use crate::LookedAt;
 
+#[path = "builds_stopped_tests.rs"]
+mod stopped;
+
 impl World {
     fn looks(&self) -> LookedAt {
         let projects = Self::ours().to_vec();

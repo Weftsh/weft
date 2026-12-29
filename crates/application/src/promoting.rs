@@ -89,8 +89,9 @@ impl<
 
     /// Builds `preview`'s commit as production's, to go live once it is ready. The deployments are read again once its
     /// build is made (`await_build`): what was made since they `stood` so is passed over too. Asked again while that
-    /// build is under way, it is that build, unless production was deployed since: an older build never goes live over a
-    /// newer one, so the commit is built anew (`must-fail-reuse` in `specs/tla`).
+    /// build is under way, it is that build, unless production was deployed or the project stopped since: an older build never
+    /// goes live over a newer one (`must-fail-reuse` in `specs/tla`), nor one from before a stop, so the commit is built
+    /// anew.
     pub async fn promote_preview(
         &self,
         project: &Project,
@@ -106,7 +107,9 @@ impl<
         }
         let stands = |r: &Revision| matches!(r.status, RevisionStatus::Building | RevisionStatus::Ready);
         let newest = made.iter().find(|r| r.environment == EnvTarget::Production && stands(r));
-        let build = match newest.filter(|r| its(r) && r.status == RevisionStatus::Building) {
+        let goes_on =
+            |r: &&Revision| its(r) && r.status == RevisionStatus::Building && r.stops == project.stops;
+        let build = match newest.filter(goes_on) {
             Some(under_way) => under_way.clone(),
             None => {
                 self.room_for(project).await?;
