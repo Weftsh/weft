@@ -1,6 +1,6 @@
 use std::net::{Ipv4Addr, TcpListener};
 use std::os::unix::fs::MetadataExt;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use weft_testkit::TempDir;
 
@@ -21,16 +21,16 @@ fn listed(data: &Path) -> BTreeMap<String, u16> {
 #[test]
 fn gives_a_revision_its_calls_once_the_router_listens_for_them() {
     let data = TempDir::new("agent-callers");
-    let callers = Callers::load(data.path());
-    let path = data.path().to_path_buf();
-    let router = std::thread::spawn(move || {
-        while listed(&path).is_empty() {
-            std::thread::sleep(Duration::from_millis(10));
+    let mut callers = Callers::load(data.path());
+    callers.wait_for_the_router(Duration::MAX);
+    let (path, looks) = (data.path().to_path_buf(), AtomicUsize::new(0));
+    callers.with_router(move || {
+        // Not by the agent's first look: it waits for the router.
+        if looks.fetch_add(1, Ordering::Relaxed) == 2 {
+            router_listens(&path);
         }
-        router_listens(&path);
     });
     let calls = callers.calls("rev_1", || callers.give("rev_1", &BTreeSet::new()), || false).unwrap();
-    router.join().unwrap();
     assert_eq!(listed(data.path()), BTreeMap::from([("rev_1".to_owned(), calls.port)]));
     assert_eq!(calls.hosts, data.path().join(CALLS_HOSTS));
     let (low, high) = weft_domain::APP_PORTS;
@@ -63,24 +63,19 @@ fn never_gives_a_port_the_router_listens_on_for_another_revision() {
     assert_ne!(next, port, "given again only once the router no longer listens on it");
 }
 
-/// The router as it is: it listens on each port listed that it can bind, says which it holds, and tries the rest again
-/// a moment later, until `stop`.
-fn router_binds(data: &Path, stop: &std::sync::atomic::AtomicBool) {
-    let mut held: BTreeMap<(String, u16), TcpListener> = BTreeMap::new();
-    while !stop.load(std::sync::atomic::Ordering::Relaxed) {
-        for (revision, port) in listed(data) {
-            if let (false, Ok(socket)) =
-                (held.contains_key(&(revision.clone(), port)), TcpListener::bind((Ipv4Addr::LOCALHOST, port)))
-            {
-                held.insert((revision, port), socket);
-            }
+/// One look of the router as it is: it listens on each port listed that it can bind beside those it `held`, says which
+/// it holds, and tries the rest again at its next.
+fn router_binds(data: &Path, held: &mut BTreeMap<(String, u16), TcpListener>) {
+    for (revision, port) in listed(data) {
+        if let (false, Ok(socket)) =
+            (held.contains_key(&(revision.clone(), port)), TcpListener::bind((Ipv4Addr::LOCALHOST, port)))
+        {
+            held.insert((revision, port), socket);
         }
-        let ports =
-            held.keys().map(|(revision, port)| CallerPort { port: *port, revision: revision.clone() });
-        let holding = CallerPorts { ports: ports.collect(), services: Vec::new() };
-        std::fs::write(data.join(CALLERS_HELD_FILE), serde_json::to_vec(&holding).unwrap()).unwrap();
-        std::thread::sleep(Duration::from_millis(20));
     }
+    let ports = held.keys().map(|(revision, port)| CallerPort { port: *port, revision: revision.clone() });
+    let holding = CallerPorts { ports: ports.collect(), services: Vec::new() };
+    std::fs::write(data.join(CALLERS_HELD_FILE), serde_json::to_vec(&holding).unwrap()).unwrap();
 }
 
 /// A port something else took between the agent giving it and the router listening on it (another program on the
@@ -90,16 +85,12 @@ fn router_binds(data: &Path, stop: &std::sync::atomic::AtomicBool) {
 fn gives_another_port_when_something_else_takes_the_one_given_before_the_router_listens() {
     let data = TempDir::new("agent-callers-taken-meanwhile");
     let mut callers = Callers::load(data.path());
-    callers.wait_for_the_router(Duration::from_millis(500));
+    callers.wait_for_the_router(Duration::ZERO);
     let first = callers.give("rev_1", &BTreeSet::new()).unwrap();
     let other = TcpListener::bind((Ipv4Addr::LOCALHOST, first)).unwrap();
-    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let (path, stopping) = (data.path().to_path_buf(), Arc::clone(&stop));
-    let router = std::thread::spawn(move || router_binds(&path, &stopping));
-    let calls = callers.calls("rev_1", || callers.give("rev_1", &BTreeSet::new()), || false);
-    stop.store(true, std::sync::atomic::Ordering::Relaxed);
-    router.join().unwrap();
-    let calls = calls.unwrap();
+    let (path, held) = (data.path().to_path_buf(), Mutex::default());
+    callers.with_router(move || router_binds(&path, &mut held.lock().unwrap()));
+    let calls = callers.calls("rev_1", || callers.give("rev_1", &BTreeSet::new()), || false).unwrap();
     assert_ne!(calls.port, first, "not the port something else holds");
     assert_eq!(listed(data.path()), BTreeMap::from([("rev_1".to_owned(), calls.port)]));
     drop(other);

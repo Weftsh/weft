@@ -21,47 +21,28 @@ struct Server {
     data: TempDir,
     apps: Apps,
     runtime: Arc<MemoryRuntime>,
-}
-
-/// A router until it is dropped: of this release, or of one that knows no services.
-struct Router(Arc<AtomicBool>, Option<std::thread::JoinHandle<()>>);
-
-impl Router {
-    fn new(data: &Path, knows_services: bool) -> Self {
-        let stop = Arc::new(AtomicBool::new(false));
-        let (stopped, data) = (Arc::clone(&stop), data.to_path_buf());
-        let looks = std::thread::spawn(move || {
-            while !stopped.load(Ordering::Relaxed) {
-                let mut held = callers(&data);
-                if !knows_services {
-                    held.services.clear();
-                }
-                let temp = data.join("held.tmp");
-                std::fs::write(&temp, serde_json::to_vec(&held).unwrap()).unwrap();
-                std::fs::rename(temp, data.join(CALLERS_HELD_FILE)).unwrap();
-                std::thread::sleep(Duration::from_millis(5));
-            }
-        });
-        Self(stop, Some(looks))
-    }
-}
-
-impl Drop for Router {
-    fn drop(&mut self) {
-        self.0.store(true, Ordering::Relaxed);
-        self.1.take().map(std::thread::JoinHandle::join).transpose().unwrap();
-    }
+    /// Whether the router is of this release, rather than of one that knows no services.
+    knows_services: Arc<AtomicBool>,
 }
 
 fn callers(data: &Path) -> CallerPorts {
     serde_json::from_slice(&std::fs::read(data.join(CALLERS_FILE)).unwrap_or_default()).unwrap_or_default()
 }
 
-fn agent(data: &TempDir, runtime: &Arc<MemoryRuntime>) -> Apps {
+/// An agent whose router has answered by its first look, which is the only one it takes.
+fn agent(data: &TempDir, runtime: &Arc<MemoryRuntime>, knows_services: &Arc<AtomicBool>) -> Apps {
     let clock = Box::new(ManualClock::at(0));
     let runtime = Box::new(Arc::clone(runtime));
     let mut apps = Apps::new(data.path().to_path_buf(), runtime, Duration::from_secs(2), clock);
-    apps.callers.wait_for_the_router(Duration::from_millis(300));
+    apps.callers.wait_for_the_router(Duration::ZERO);
+    let (path, knows_services) = (data.path().to_path_buf(), Arc::clone(knows_services));
+    apps.callers.with_router(move || {
+        let mut held = callers(&path);
+        if !knows_services.load(Ordering::Relaxed) {
+            held.services.clear();
+        }
+        std::fs::write(path.join(CALLERS_HELD_FILE), serde_json::to_vec(&held).unwrap()).unwrap();
+    });
     apps
 }
 
@@ -75,7 +56,8 @@ impl Server {
         let (name, command) = ("worker".to_owned(), "node work.js".to_owned());
         spec.services.push(Service { name, command, kind: ServiceKind::Worker });
         std::fs::write(build.with_extension("deploy.json"), serde_json::to_vec(&spec).unwrap()).unwrap();
-        Self { apps: agent(&data, &runtime), data, runtime }
+        let knows_services = Arc::new(AtomicBool::new(true));
+        Self { apps: agent(&data, &runtime, &knows_services), data, runtime, knows_services }
     }
 
     /// Writes the table and keeps house by it.
@@ -129,7 +111,6 @@ const BOTH: &[&str] = &["production", "preview"];
 #[test]
 fn an_app_starts_with_a_port_for_each_service_it_is_linked_to_and_every_services_name() {
     let server = Server::new("agent-services-linked");
-    let _router = Router::new(server.data.path(), true);
     server.turn(&table("production", &[("db", 5432, BOTH), ("cache", 6379, BOTH), ("other", 5432, &[])]));
     let calls = server.calls();
     let given: Vec<u16> = server.listed().iter().map(|given| given.port).collect();
@@ -164,7 +145,6 @@ fn an_app_that_is_not_linked_in_its_environment_gets_no_port() {
         ("rolled-back", preview_of_productions, &[5432]),
     ] {
         let server = Server::new(&format!("agent-services-{name}"));
-        let _router = Router::new(server.data.path(), true);
         server.turn(&table);
         assert_eq!(server.reaches(), reaches, "{name}");
         assert_eq!(server.listed().len(), reaches.len(), "{name}");
@@ -177,7 +157,7 @@ fn an_app_that_is_not_linked_in_its_environment_gets_no_port() {
 fn an_app_the_router_does_not_listen_for_starts_without_says_so_and_has_it_at_its_next_start() {
     let server = Server::new("agent-services-old-router");
     let linked = table("production", &[("db", 5432, BOTH)]);
-    let old = Router::new(server.data.path(), false);
+    server.knows_services.store(false, Ordering::Relaxed);
     server.turn(&linked);
     assert_eq!(server.reaches(), [0_u16; 0], "it calls the team's other apps all the same");
     let said = server.said();
@@ -185,8 +165,7 @@ fn an_app_the_router_does_not_listen_for_starts_without_says_so_and_has_it_at_it
         said.starts_with("worker: weft: started without a way to db") && said.contains("in time"),
         "{said}"
     );
-    drop(old);
-    let _new = Router::new(server.data.path(), true);
+    server.knows_services.store(true, Ordering::Relaxed);
     server.runtime.stop("prj_1.rev_1.worker").unwrap();
     server.turn(&linked);
     assert_eq!(server.reaches(), [5432]);
@@ -196,7 +175,6 @@ fn an_app_the_router_does_not_listen_for_starts_without_says_so_and_has_it_at_it
 #[test]
 fn an_unlinked_apps_port_is_taken_back_once_nothing_of_its_revision_runs_or_starts() {
     let server = Server::new("agent-services-unlinked");
-    let _router = Router::new(server.data.path(), true);
     server.turn(&table("production", &[("db", 5432, BOTH)]));
     let given = server.listed();
     let unlinked = table("production", &[("db", 5432, &[])]);
@@ -214,7 +192,6 @@ fn an_unlinked_apps_port_is_taken_back_once_nothing_of_its_revision_runs_or_star
 #[test]
 fn a_frozen_app_keeps_its_ports_and_wakes_from_its_snapshot_with_them() {
     let server = Server::new("agent-services-frozen");
-    let _router = Router::new(server.data.path(), true);
     let linked = table("preview", &[("db", 5432, BOTH)]);
     server.turn(&linked);
     let (calls, given) = (server.calls(), server.listed());
@@ -222,7 +199,7 @@ fn a_frozen_app_keeps_its_ports_and_wakes_from_its_snapshot_with_them() {
     server.turn(&linked);
     assert_eq!(server.listed(), given);
     // And the agent after this one, before it keeps house: the names stay in the file.
-    let next = agent(&server.data, &server.runtime);
+    let next = agent(&server.data, &server.runtime, &server.knows_services);
     next.wake(APP).unwrap();
     assert_eq!(server.calls(), calls);
     assert_eq!(server.runtime.restored(), ["prj_1.rev_1.worker"]);
@@ -234,7 +211,6 @@ fn a_frozen_app_keeps_its_ports_and_wakes_from_its_snapshot_with_them() {
 fn a_fresh_builds_app_has_the_services_of_the_builds_environment() {
     for (production, reaches) in [(true, &[5432][..]), (false, &[6379])] {
         let server = Server::new(&format!("agent-services-built-{production}"));
-        let _router = Router::new(server.data.path(), true);
         let mut links = table("", &[("db", 5432, &["production"]), ("cache", 6379, &["preview"])]);
         links["routes"] = json!([]);
         server.has(&links);

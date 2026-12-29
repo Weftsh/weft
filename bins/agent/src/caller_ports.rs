@@ -49,6 +49,9 @@ pub(crate) struct Callers {
     given: Mutex<Given>,
     named: Mutex<Option<String>>,
     router_wait: Duration,
+    /// The router of a test, which has its turn before each look at what the router says.
+    #[cfg(test)]
+    router: Option<Box<dyn Fn() + Send + Sync>>,
 }
 
 impl Callers {
@@ -62,12 +65,20 @@ impl Callers {
             given: Mutex::new(given),
             named: Mutex::default(),
             router_wait: ROUTER_WAIT,
+            #[cfg(test)]
+            router: None,
         }
     }
 
     #[cfg(test)]
     pub(crate) fn wait_for_the_router(&mut self, within: Duration) {
         self.router_wait = within;
+    }
+
+    /// Has `router` answer from inside the wait, so that no test depends on how soon a thread of its own gets to.
+    #[cfg(test)]
+    pub(crate) fn with_router(&mut self, router: impl Fn() + Send + Sync + 'static) {
+        self.router = Some(Box::new(router));
     }
 
     fn given(&self) -> MutexGuard<'_, Given> {
@@ -119,13 +130,17 @@ impl Callers {
     /// Whether what the router says it listens on comes to be as `wanted` within the wait.
     fn router_says(&self, wanted: impl Fn(&CallerPorts) -> bool) -> bool {
         let started = Instant::now();
-        while !wanted(&self.router_holds()) {
+        loop {
+            #[cfg(test)]
+            self.router.iter().for_each(|router| router());
+            if wanted(&self.router_holds()) {
+                return true;
+            }
             if started.elapsed() >= self.router_wait {
                 return false;
             }
             std::thread::sleep(Duration::from_millis(25));
         }
-        true
     }
 
     /// Takes back `revision`'s port while it is still `port`, so the next `give` chooses afresh.
