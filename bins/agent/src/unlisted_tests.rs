@@ -46,6 +46,7 @@ impl Server {
                 image: None,
                 toolchain: Vec::new(),
                 calls: None,
+                service: None,
             })
             .unwrap();
         // Long enough for nothing: an app started again fails at once, and is seen to.

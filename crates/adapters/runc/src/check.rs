@@ -90,6 +90,7 @@ impl RuncRuntime {
             image: None,
             toolchain: Vec::new(),
             calls: None,
+            service: None,
         };
         let ran = self.start(&spec).map_err(|e| e.to_string()).and_then(|()| {
             let started = Instant::now();

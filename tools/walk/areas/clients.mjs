@@ -96,6 +96,19 @@ await step("signed in, the client says hello, is told what its answers may hold,
   equal((await client.say(HELLO, { headers: { "mcp-protocol-version": "1999-01-01" } })).status, 400, "a version of MCP nobody speaks");
   await api("GET", "/v1/mcp", { token: client.token, who: client.who });
 });
+await step("the skills a client can read are the repository's own, each as it is written there", async () => {
+  const version = "2026-07-28";
+  const newest = async (method, params, name) => {
+    const _meta = { "io.modelcontextprotocol/protocolVersion": version, "io.modelcontextprotocol/clientCapabilities": {} };
+    const headers = { "mcp-protocol-version": version, "mcp-method": method, ...(name && { "mcp-name": name }) };
+    return (await client.say({ jsonrpc: "2.0", id: 1, method, params: { ...params, _meta } }, { headers })).json().result;
+  };
+  const folder = `${TREE}/crates/contracts/src/mcp_skills_content`;
+  const written = fs.readdirSync(folder).map((file) => file.replace(/\.md$/, "")).sort();
+  const listed = (await newest("resources/list", {})).resources.map((r) => r.uri).filter((uri) => uri.startsWith("skill://"));
+  equal(listed.sort(), written.map((name) => `skill://${name}/SKILL.md`), "the skills");
+  for (const [at, uri] of listed.entries()) equal((await newest("resources/read", { uri }, uri)).contents[0].text, fs.readFileSync(`${folder}/${written[at]}.md`, "utf8"), uri);
+});
 await step("each tool says whether it reads, changes what cannot be taken back, or reaches outside Weft, as the repository lists", async () => {
   const HINTS = ["readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"];
   const said = (tool) => HINTS.map((hint) => (tool.annotations?.[hint] ? "yes" : "no")).join(" ");

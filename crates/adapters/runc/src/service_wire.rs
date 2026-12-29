@@ -63,7 +63,7 @@ pub(crate) enum Answer {
     Listening(Option<bool>),
 }
 
-/// A process to run, as `ProcessSpec` has it, with no image.
+/// A process to run, as `ProcessSpec` has it, with no image and no service.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub(crate) struct Spec {
     pub(crate) id: String,
@@ -115,9 +115,9 @@ pub(crate) enum Status {
 }
 
 impl Spec {
-    /// `spec` on the wire; an image app has no place there.
+    /// `spec` on the wire; an image app and a service of a team's have no place there.
     pub(crate) fn of(spec: &ProcessSpec) -> Option<Self> {
-        if spec.image.is_some() {
+        if spec.image.is_some() || spec.service.is_some() {
             return None;
         }
         Some(Self {
@@ -142,7 +142,12 @@ impl Spec {
             limits: self.limits.app(),
             image: None,
             toolchain: self.toolchain,
-            calls: self.calls.map(|calls| ProcessCalls { port: calls.port, hosts: calls.hosts }),
+            calls: self.calls.map(|calls| ProcessCalls {
+                port: calls.port,
+                hosts: calls.hosts,
+                services: Vec::new(),
+            }),
+            service: None,
         }
     }
 }

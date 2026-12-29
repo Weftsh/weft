@@ -7,8 +7,11 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use weft_domain::{AppLimits, ImageConfig};
+
+use crate::{CommandOutcome, ServicePort, ServiceProcess};
 
 /// One process to run.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,6 +40,9 @@ pub struct ProcessSpec {
     /// How it calls the other apps of its team by name (decision 0167), where the runtime takes calls
     /// (`Runtime::takes_calls`).
     pub calls: Option<ProcessCalls>,
+    /// A service of a team's, such as its database (decision 2051), and no app: `None` for every app. Only a runtime
+    /// that runs services starts one (`Runtime::runs_services`).
+    pub service: Option<ServiceProcess>,
 }
 
 /// What lets an app call the other apps of its team by name, as `http://<project>.internal` (decision 0167).
@@ -48,6 +54,8 @@ pub struct ProcessCalls {
     /// The file it is shown as `/etc/hosts`: the server's, with each of the team's projects named `<name>.internal`
     /// at its own loopback. Changed in place as the team's projects change, so a running app sees each new one.
     pub hosts: PathBuf,
+    /// The services it is linked to, each on a port in its own network.
+    pub services: Vec<ServicePort>,
 }
 
 /// An app's image, as a runtime with containers runs it.
@@ -124,6 +132,8 @@ pub enum RuntimeError {
     Snapshot { id: String, reason: String },
     #[error("could not restore `{id}`: {reason}")]
     Restore { id: String, reason: String },
+    #[error("could not run a command in `{id}`: {reason}")]
+    RunIn { id: String, reason: String },
 }
 
 pub trait Runtime {
@@ -235,6 +245,20 @@ pub trait Runtime {
         let _ = id;
         Ok(())
     }
+
+    /// Whether this runtime can run a service (`ProcessSpec::service`) on this server, and why not when it cannot, in
+    /// words for whoever runs the server. A runtime that never can keeps this answer.
+    fn runs_services(&self) -> Result<(), String> {
+        Err("this runtime does not run services".to_owned())
+    }
+
+    /// Runs `words`, a program and its arguments with no shell between, in the running service `id`, as the service's
+    /// user: how it ended, with the end of its output. By `limit` nothing it started runs any more. An error when `id`
+    /// is no running service: nobody runs a command in an app this way.
+    fn run_in(&self, id: &str, words: &[String], limit: Duration) -> Result<CommandOutcome, RuntimeError> {
+        let _ = (words, limit);
+        Err(RuntimeError::RunIn { id: id.to_owned(), reason: self.runs_services().err().unwrap_or_default() })
+    }
 }
 
 /// A shared runtime is a runtime, so a test can keep a handle on what it hands over.
@@ -309,6 +333,14 @@ impl<R: Runtime + ?Sized> Runtime for Arc<R> {
 
     fn forget_snapshot(&self, id: &str) -> Result<(), RuntimeError> {
         (**self).forget_snapshot(id)
+    }
+
+    fn runs_services(&self) -> Result<(), String> {
+        (**self).runs_services()
+    }
+
+    fn run_in(&self, id: &str, words: &[String], limit: Duration) -> Result<CommandOutcome, RuntimeError> {
+        (**self).run_in(id, words, limit)
     }
 }
 

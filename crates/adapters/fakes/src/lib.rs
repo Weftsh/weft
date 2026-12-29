@@ -72,6 +72,7 @@ mod repo_files;
 mod rollouts;
 mod room;
 mod runtime;
+mod runtime_services;
 mod sealed;
 mod sealer;
 mod server_lines;

@@ -24,6 +24,12 @@ use weft_os::output::{self, tail};
 use weft_os::{Signal, signal_group};
 use weft_ports::{ProcessSpec, ProcessStatus, Runtime, RuntimeError, Usage};
 
+/// Why it runs no service of a team's, for whoever runs the server: a database's image is never run on the server
+/// itself, as an app's is not (decision 0207).
+const NO_SERVICES: &str = "a service, such as a database, runs only in containers, and this server runs plain processes. \
+                           Have the agent run containers (`journalctl -u weft-agent` says why it does not, or its \
+                           WEFT_RUNTIME is `processes`), or use another server";
+
 /// Set in every process's environment, so a leftover can be told apart from a stranger with the same pid.
 const MARK: &str = "WEFT_PROCESS";
 /// Set beside it: the runtime's folder. Two agents on one machine may run the same id (a spread on the test stack), and
@@ -123,6 +129,9 @@ impl Runtime for ProcessRuntime {
                          (decision 0207)"
                     .to_owned(),
             });
+        }
+        if spec.service.is_some() {
+            return Err(RuntimeError::Start { id: spec.id.clone(), reason: NO_SERVICES.to_owned() });
         }
         let mut processes = self.table();
         if let Some(child) = processes.get_mut(&spec.id)
@@ -229,6 +238,10 @@ impl Runtime for ProcessRuntime {
 
     fn hand_over(&self) {
         self.handed_over.store(true, Ordering::SeqCst);
+    }
+
+    fn runs_services(&self) -> Result<(), String> {
+        Err(NO_SERVICES.to_owned())
     }
 }
 

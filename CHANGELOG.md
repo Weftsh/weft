@@ -5,6 +5,21 @@ its own section, and no other change writes here: [decision 0110](docs/decisions
 
 ## Unreleased
 
+## 0.1.36 (2026-12-29)
+
+### Docs
+
+- **A quick start.** [One page](https://github.com/Weftsh/weft/blob/main/docs/quick-start.md) takes you from nothing to
+  your first app live, step by step, on the hosted Weft or on a server of your own. It also says which DNS records to
+  make before your apps move to a domain of your own, so they stay reachable (#2088).
+- The agent skill says that production is the project's production branch, and where to read which one that is. Where
+  that branch is not `main`, a coding agent no longer takes a deploy to it for a preview (#2049).
+
+### Weft's own checks
+
+- That a project's Settings tab says who rotated production's key is checked as before, now also when the page is slow to
+  show it (#2022).
+
 ## 0.1.35 (2026-12-29)
 
 ### Apps

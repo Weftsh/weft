@@ -83,6 +83,7 @@ fn spec(id: &str, command: &str, build: &Path) -> Spec {
         image: None,
         toolchain: Vec::new(),
         calls: None,
+        service: None,
     };
     Spec::of(&process).unwrap()
 }
