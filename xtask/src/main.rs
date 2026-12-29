@@ -115,6 +115,8 @@ cargo xtask <command>
                `--part k/n` a part of the rust or the dashboard one; default all
   check        the static checks only, no compiling: the layout of Rust files, architecture, file sizes, crate map,
                secrets, the Rust rule pack
+  pushed       <commit>: refuses what the push of it brings to origin/main without its changelog note (decision 0110)
+               and what tries it (decision 0237), with exit code 3; what .githooks/pre-push asks, and `check` of HEAD
   pre-commit   formatting, the static checks, clippy, and the web lint when a web file is staged: what the git hook runs
   map          print the crate map in full; `map --write` rewrites the short one in CLAUDE.md
   scenarios    each scenario of specs/features that the change since --base (default origin/main) adds or edits, as
@@ -165,6 +167,9 @@ fn main() -> ExitCode {
             gates::affected(&root, gates::Mode::Ci, base, leg, part)
         }),
         Some("check") => gates::check(&root),
+        Some("pushed") => changelog::ask(&root, args.get(1).map_or("HEAD", String::as_str), &|line| {
+            eprintln!("{line}");
+        }),
         Some("pre-commit") => gates::pre_commit(&root),
         Some("map") => map::run(&root, args.get(1).is_some_and(|flag| flag == "--write")),
         Some("scenarios") => scenarios::run(&root, flag(&args, "--base").unwrap_or("origin/main")),
@@ -191,7 +196,11 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("\nxtask: {error}");
-            ExitCode::FAILURE
+            if error.is::<changelog::Refused>() {
+                ExitCode::from(changelog::REFUSED)
+            } else {
+                ExitCode::FAILURE
+            }
         }
     }
 }
