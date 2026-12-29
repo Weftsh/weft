@@ -14,6 +14,7 @@ use weft_testkit::uptime_store::answered;
 
 use crate::project_deletion::BY_ID;
 use crate::tests::{fresh, run};
+use crate::tests_waiting::until_waiting;
 use crate::{PgStores, millis, uptime, uptime_unchanged};
 
 /// Far longer than any wait here takes, also on a busy machine.
@@ -41,17 +42,9 @@ async fn done<T>(task: JoinHandle<T>) -> T {
     tokio::time::timeout(FOR_EVER, task).await.expect("nothing waits for ever").unwrap()
 }
 
-/// Returns once `task` is done or, with it, `waiting` statements on this test's own database wait for a row.
-async fn done_or_waiting<T>(stores: &PgStores, task: &JoinHandle<T>, waiting: i64) {
-    let count = "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() \
-                 AND wait_event_type = 'Lock'";
-    let waited = async {
-        while !task.is_finished()
-            && sqlx::query_scalar::<_, i64>(count).fetch_one(&stores.pool).await.unwrap() < waiting
-        {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    };
+/// Returns once `task` is done or, with it, `many` callers wait for a row.
+async fn done_or_waiting<T>(stores: &PgStores, task: &JoinHandle<T>, many: i64) {
+    let waited = until_waiting(stores, many, task);
     tokio::time::timeout(FOR_EVER, waited).await.expect("it ends, or waits");
 }
 

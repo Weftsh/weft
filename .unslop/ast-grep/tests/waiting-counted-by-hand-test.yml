@@ -1,0 +1,73 @@
+id: waiting-counted-by-hand
+valid:
+  - 'async fn counted(stores: &PgStores, stops: &JoinHandle<Stopping>) { until_waiting(stores, 1, stops).await; }'
+  # Who is connected, not who waits.
+  - |
+    async fn processes(connection: &mut PgConnection, name: &str) -> Vec<i32> {
+        sqlx::query_scalar("SELECT pid FROM pg_stat_activity WHERE datname = $1").bind(name).fetch_all(connection).await.unwrap()
+    }
+  # Words about it, and names that only hold it.
+  - |
+    /// Not by `wait_event_type = 'Lock'`, which counts everybody.
+    async fn waits(stores: &PgStores) {
+        // wait_event = 'relation' is a table's.
+        let wait_event = first(stores).await;
+        until("SELECT await_event FROM calls", "SELECT wait_events FROM calls", wait_event).await;
+    }
+  # One table's locks, asked for by the table.
+  - |
+    fn waiting_for(of_these: &str) -> String {
+        format!(
+            "SELECT count(*) FROM pg_locks l JOIN pg_database d ON d.oid = l.database \
+             WHERE d.datname = current_database() AND NOT l.granted AND {of_these}"
+        )
+    }
+invalid:
+  # `ssh_installs_tests.rs` as it was.
+  - |
+    async fn waiting(stores: &PgStores, count: i64) {
+        let held = "SELECT count(*) FROM pg_stat_activity \
+                    WHERE datname = current_database() AND wait_event_type = 'Lock'";
+        while sqlx::query_scalar::<_, i64>(held).fetch_one(&stores.pool).await.unwrap() < count {
+            tokio::task::yield_now().await;
+        }
+    }
+  # `tests_deployments_live.rs` as it was, which turned CI red.
+  - |
+    async fn until_waiting<T>(stores: &PgStores, many: i64, ends: &tokio::task::JoinHandle<T>) {
+        let waiting = "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'";
+        while !ends.is_finished()
+            && sqlx::query_scalar::<_, i64>(waiting).fetch_one(&stores.pool).await.unwrap() < many
+        {
+            tokio::task::yield_now().await;
+        }
+    }
+  # In capitals, as SQL takes it too.
+  - |
+    async fn waiting(stores: &PgStores) -> i64 {
+        let held = "SELECT COUNT(*) FROM PG_STAT_ACTIVITY WHERE WAIT_EVENT_TYPE = 'Lock'";
+        sqlx::query_scalar(held).fetch_one(&stores.pool).await.unwrap()
+    }
+  # By what is waited for, handed over in place.
+  - |
+    async fn on_a_row(stores: &PgStores) -> i64 {
+        sqlx::query_scalar("SELECT count(*) FROM pg_stat_activity WHERE wait_event IN ('tuple', 'transactionid')")
+            .fetch_one(&stores.pool)
+            .await
+            .unwrap()
+    }
+  # Under a name of the file's, and in what a macro is given.
+  - 'const WAITS: &str = "SELECT 1 FROM pg_stat_activity WHERE wait_event_type = ''Lock''";'
+  - |
+    fn held(name: &str) -> String {
+        format!("SELECT count(*) FROM pg_stat_activity WHERE datname = '{name}' AND wait_event_type = 'Lock'")
+    }
+  - 'async fn held(pool: &PgPool) { sqlx::query!("SELECT a.wait_event FROM pg_stat_activity a").fetch_all(pool).await.unwrap(); }'
+  # Raw, over several lines, for the wire, and right after an escape.
+  - |
+    fn held() -> &'static str {
+        r#"SELECT count(*) FROM pg_stat_activity
+           WHERE "wait_event_type" = 'Lock'"#
+    }
+  - 'fn held() -> &''static [u8] { b"SELECT 1 FROM pg_stat_activity WHERE wait_event_type = ''Lock''\0" }'
+  - 'fn held() -> &''static str { "SELECT count(*) FROM pg_stat_activity WHERE\nwait_event_type = ''Lock''" }'

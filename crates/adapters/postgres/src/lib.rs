@@ -332,3 +332,6 @@ mod tests_slow_archives;
 #[cfg(test)]
 #[path = "tests_uptime.rs"]
 mod tests_uptime;
+#[cfg(test)]
+#[path = "tests_waiting.rs"]
+mod tests_waiting;
