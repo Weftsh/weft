@@ -66,6 +66,8 @@ fn a_change_moves_where_a_service_stands() {
         template: TemplateId::parse("neon").unwrap(),
         status: ServiceStatus::Provisioning,
         server: None,
+        image: None,
+        memory_mb: None,
         port: None,
         work: None,
         sealed_password: vec![1, 2, 3],
@@ -222,4 +224,24 @@ fn postgres_is_dumped_whole_and_restored_as_its_owner_beside_what_is_there() {
     assert!(script.contains("\nset -e\n") && whole < swapped, "the old one stays until the new one is whole");
     let no_template = script.find("IS_TEMPLATE false").unwrap();
     assert!(no_template < script.find("DROP DATABASE").unwrap(), "a template cannot be dropped");
+}
+
+/// Its memory is counted on the server it was given: started on another, it would take room there that nobody looked for.
+#[test]
+fn a_service_that_holds_memory_starts_only_on_its_own_server() {
+    let on = |id: &str| ServerId::parse(id).unwrap();
+    let started = |id: &str| ServiceChange::Started { server: on(id), port: 5432 };
+    for given in [None, Some(on("srv_1"))] {
+        let held = MarketplaceService {
+            server: given,
+            memory_mb: Some(512),
+            ..super::work::tests::service(ServiceStatus::Provisioning)
+        };
+        let mut service = held.clone();
+        assert_eq!(service.apply(started("srv_2")), Err(ServiceStatus::Provisioning));
+        assert_eq!(service, held, "nothing of it changed");
+        let starts = held.server.is_some();
+        assert_eq!(service.apply(started("srv_1")).is_ok(), starts);
+        assert_eq!(service.server, held.server);
+    }
 }

@@ -32,15 +32,15 @@ Feature: Servers
     When I run `weft servers diagnose srv_1`
     Then it prints "Its disk is 84% full."
 
-  Scenario: A server says whether SSH guessing is blocked on it, and by how many addresses now
+  Scenario: A server says whether Weft blocks SSH guessing on it, and how many addresses when it last reported
     Given the server reports SSH guessing blocked for 3 addresses, and SSH passwords on
     When I run `weft servers diagnose srv_1`
-    Then it prints "SSH guessing is blocked: 3 addresses now."
+    Then it prints "SSH guessing is blocked: 3 addresses when it last reported."
     And it prints "Server Hygiene & Patch Status is attention: 0 security updates, SSH passwords on."
     Given the server reports SSH guessing not blocked, and SSH passwords on
     When I run `weft servers diagnose srv_1`
-    Then it prints "SSH guessing is not blocked."
-    And it prints "0 security updates, SSH passwords on, guessing not blocked."
+    Then it prints "Weft is not blocking SSH guessing."
+    And it prints "0 security updates, SSH passwords on, guessing not blocked by Weft."
 
   Scenario: A connected server shows where it is reached, which is where its apps' names will point
     When I run `weft servers list`

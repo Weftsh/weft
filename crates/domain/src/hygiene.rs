@@ -320,7 +320,7 @@ impl ServerHygiene {
         match ssh_password_auth {
             None => unknown.push(HygieneCheck::SshPasswords),
             Some(true) if ssh_guard.is_some_and(|guard| !guard.on) => {
-                attention.push("SSH passwords on, guessing not blocked".to_owned());
+                attention.push("SSH passwords on, guessing not blocked by Weft".to_owned());
             }
             Some(true) => attention.push("SSH passwords on".to_owned()),
             Some(false) => {}

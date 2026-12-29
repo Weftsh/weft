@@ -84,6 +84,7 @@ impl ServerStore for PgStores {
             .bind(report.arch.map(Arch::as_str))
             .bind(report.edge_address.map(|a| a.to_string()))
             .bind(report.takes_memory)
+            .bind(report.runs_services)
             .fetch_optional(&self.pool)
             .await
             .map_err(unavailable)?;

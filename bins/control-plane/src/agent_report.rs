@@ -25,6 +25,7 @@ pub(crate) fn report(hello: &AgentHello) -> AgentReport {
         builds_ahead: hello.builds_ahead,
         takes_spreads: hello.spreads,
         takes_memory: hello.takes_memory,
+        runs_services: hello.runs_services,
         plain_processes: hello.plain_processes,
         router_key: hello.router_key.as_deref().filter(|key| is_key(key)).map(str::to_owned),
         router_version: hello.router_version.clone().map(String::from),
@@ -51,6 +52,7 @@ mod tests {
             "updates_itself": true, "router_down": true, "edge_ready": true, "builds_ahead": true,
             "edge_address": "95.217.0.50",
             "plain_processes": true, "router_key": key, "spreads": true, "takes_memory": true,
+            "runs_services": true,
             "router_version": "0.2.9",
         }))
         .unwrap();
@@ -66,6 +68,7 @@ mod tests {
         assert!(report.plain_processes, "it runs apps as plain processes");
         assert!(report.takes_spreads, "it runs a production as a spread");
         assert!(report.takes_memory, "it holds each app to the memory it is told");
+        assert!(report.runs_services, "it runs marketplace services");
         assert_eq!(report.router_key, Some(key));
         assert_eq!(report.router_version.as_deref(), Some("0.2.9"), "its router did not move with it");
     }

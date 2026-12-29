@@ -11,6 +11,8 @@ use weft_domain::{BackupId, EnvTarget, ProjectId, ServerId, ServiceId, ServiceWo
 use weft_ports::{MarketplaceStore, MarketplaceStoreError, NewLink, Relinked};
 
 use crate::marketplace_links::{held, linked, links_of};
+use crate::marketplace_placing::{begun, takes};
+use crate::pool::megabytes;
 use crate::{PgStores, corrupt};
 
 /// Reads each field of a row's struct from the column of its name; the row names itself by its `id`.
@@ -38,6 +40,8 @@ pub(super) struct ServiceRow {
     pub(super) template: String,
     pub(super) status: String,
     pub(super) server: Option<String>,
+    pub(super) image: Option<String>,
+    pub(super) memory_mb: Option<i64>,
     pub(super) port: Option<i32>,
     pub(super) work: Option<String>,
     pub(super) work_backup: Option<String>,
@@ -47,8 +51,8 @@ pub(super) struct ServiceRow {
     pub(super) created_at: i64,
 }
 
-from_row!(ServiceRow: id, team, name, template, status, server, port, work, work_backup, work_until, sealed_password,
-    detail, created_at);
+from_row!(ServiceRow: id, team, name, template, status, server, image, memory_mb, port, work, work_backup, work_until,
+    sealed_password, detail, created_at);
 
 /// What `ServiceRow` reads, for `concat!` to join into a query's literal.
 macro_rules! service_columns {
@@ -96,6 +100,8 @@ pub(super) fn read_service(
         template: TemplateId::parse(&row.template).map_err(|e| bad(&e))?,
         status: ServiceStatus::parse(&row.status).ok_or_else(|| bad(&format!("status {}", row.status)))?,
         server: row.server.map(|s| ServerId::parse(&s)).transpose().map_err(|e| bad(&e))?,
+        image: row.image,
+        memory_mb: row.memory_mb.map(u64::try_from).transpose().map_err(|e| bad(&e))?,
         port: row.port.map(port).transpose()?,
         work,
         sealed_password: row.sealed_password,
@@ -145,7 +151,7 @@ pub(super) async fn write_standing(
 /// Writes a new service, one at a time for each team, so none counts the others before another is written. The lock's key is
 /// hashed by Postgres, as every other is: two releases of the control plane side by side take the same one.
 async fn insert(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut Transaction<'static, Postgres>,
     service: &MarketplaceService,
 ) -> Result<(), MarketplaceStoreError> {
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('marketplace:' || $1, 0))")
@@ -167,10 +173,13 @@ async fn insert(
     if usize::try_from(count).unwrap_or(usize::MAX) >= MAX_SERVICES {
         return Err(MarketplaceStoreError::TooMany);
     }
+    if let Some(server) = &service.server {
+        takes(tx, server, service).await?;
+    }
     sqlx::query(
         "INSERT INTO marketplace_services \
-         (id, team, name, template, status, server, port, sealed_password, detail, created_at) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+         (id, team, name, template, status, server, port, sealed_password, detail, created_at, image, memory_mb) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
     )
     .bind(service.id.as_str())
     .bind(service.team.as_str())
@@ -182,6 +191,8 @@ async fn insert(
     .bind(&service.sealed_password)
     .bind(&service.detail)
     .bind(millis(service.created_at)?)
+    .bind(&service.image)
+    .bind(service.memory_mb.map(megabytes))
     .execute(&mut **tx)
     .await
     .map_err(unavailable)?;
@@ -256,7 +267,7 @@ impl MarketplaceStore for PgStores {
     }
 
     async fn create(&self, service: MarketplaceService) -> Result<(), MarketplaceStoreError> {
-        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        let mut tx = begun(self, &service).await?;
         let made = insert(&mut tx, &service).await;
         ended(tx, made.map(Some)).await.map(|_| ())
     }

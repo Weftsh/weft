@@ -4,8 +4,8 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use weft_adapter_fakes::{
-    ManualClock, MemoryAccounts, MemoryBypass, MemoryDeployments, MemoryDomains, MemoryEnv, MemoryJobs,
-    MemoryLogs, MemoryProjects, MemoryServers, SequentialIds, TestSealer,
+    ManualClock, MemoryAccounts, MemoryActivity, MemoryBypass, MemoryDeployments, MemoryDomains, MemoryEnv,
+    MemoryJobs, MemoryLogs, MemoryProjects, MemoryServers, SequentialIds, TestSealer,
 };
 use weft_contracts::{AGENT_ROUTES, OPERATIONS, Operation, WEBHOOK_ROUTES};
 
@@ -50,14 +50,14 @@ pub(crate) fn state() -> State {
         github_urls: crate::config::GitHubUrls::github_com(),
     };
     let (projects, env) = (MemoryProjects::default(), MemoryEnv::default());
-    let deployments = MemoryDeployments::beside(&projects);
-    let activity = weft_adapter_fakes::MemoryActivity::default();
-    let marketplace = weft_adapter_fakes::MemoryMarketplace::beside(&projects, &env, &activity);
+    let (activity, deployments) = (MemoryActivity::default(), MemoryDeployments::beside(&projects));
+    let servers = MemoryServers::beside(&activity);
+    let marketplace = weft_adapter_fakes::MemoryMarketplace::beside(&projects, &env, &activity, &servers);
     let stores = (
         projects,
         deployments,
         MemoryJobs::default(),
-        MemoryServers::beside(&activity),
+        servers,
         env,
         MemoryLogs::default(),
         MemoryDomains::default(),

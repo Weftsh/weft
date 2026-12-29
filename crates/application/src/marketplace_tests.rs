@@ -1,14 +1,14 @@
 use std::collections::BTreeMap;
 
 use weft_adapter_fakes::{
-    FakeBuckets, ManualClock, MemoryActivity, MemoryEnv, MemoryMarketplace, MemoryProjects, SequentialIds,
-    TestSealer, TestTokens,
+    FakeBuckets, ManualClock, MemoryActivity, MemoryEnv, MemoryMarketplace, MemoryProjects, MemoryServers,
+    SequentialIds, TestSealer, TestTokens,
 };
 use weft_domain::marketplace::{
     MarketplaceName, MarketplaceService, ServiceStatus, TemplateId, catalog_entry,
 };
-use weft_domain::{EnvTarget, ServiceId, TeamId};
-use weft_ports::{Clock, Ids, MarketplaceStore, Sealer};
+use weft_domain::{AgentReport, EnvTarget, ServerId, ServiceId, TeamId, Timestamp};
+use weft_ports::{Clock, Ids, MarketplaceStore, Sealer, ServerStore};
 use weft_testkit::block_on;
 
 use crate::projects::{NewProject, Projects};
@@ -42,8 +42,12 @@ impl World {
     fn new() -> Self {
         let (projects, env) = (MemoryProjects::default(), MemoryEnv::default());
         let activity = MemoryActivity::default();
+        let servers = MemoryServers::beside(&activity);
+        let report = AgentReport { runs_services: true, ..AgentReport::new("0.1.0", None) };
+        let srv_1 = ServerId::parse("srv_1").unwrap();
+        block_on(servers.called(&srv_1, &team(), &report, Timestamp::from_millis(1))).unwrap();
         Self {
-            services: MemoryMarketplace::beside(&projects, &env, &activity),
+            services: MemoryMarketplace::beside(&projects, &env, &activity, &servers),
             activity,
             projects,
             env,
@@ -97,7 +101,9 @@ impl World {
             name: MarketplaceName::parse(name).unwrap(),
             template: TemplateId::parse("neon").unwrap(),
             status: ServiceStatus::Running,
-            server: Some(weft_domain::ServerId::parse("srv_1").unwrap()),
+            server: Some(ServerId::parse("srv_1").unwrap()),
+            image: None,
+            memory_mb: None,
             port: Some(5432),
             work: None,
             sealed_password,

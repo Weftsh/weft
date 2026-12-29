@@ -124,7 +124,7 @@ impl MemoryServers {
         }
         // The spread that becomes its home holds the app's memory there already.
         let its = own.as_ref().and_then(|own| spreads.get(own)).map_or(0, |s| s.memory_mb);
-        let held = taken(to, &placements, &moves, &spreads).saturating_sub(its);
+        let held = taken(to, &placements, &moves, &spreads, &lock(&self.25)).saturating_sub(its);
         let moving = moves.values().any(|m| m.phase.holds_room() && m.of(app));
         let Some(placement) = placements.values_mut().find(|p| {
             let same = p.project == app.project && p.environment == app.environment;

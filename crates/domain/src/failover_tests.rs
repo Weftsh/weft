@@ -33,6 +33,7 @@ fn record(name: &str, quiet_for_ms: u64, memory_mb: u64) -> ServerRecord {
         plain_processes: false,
         takes_spreads: false,
         takes_memory: false,
+        runs_services: false,
         router_key: None,
         held: Default::default(),
         offline_since: None,

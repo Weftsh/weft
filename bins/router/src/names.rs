@@ -31,6 +31,10 @@ pub(crate) const HOP_PROTO: &str = "x-weft-hop-proto";
 /// app runs.
 pub(crate) const HOP_MOVED: &str = "x-weft-hop-moved";
 
+/// On a request over the channel: the app that connects to a service on the server it reaches, and which service
+/// (`services_across`), as the router that sends it asks and none passes on. On the answer: why it is refused.
+pub(crate) const HOP_SERVICE: &str = "x-weft-hop-service";
+
 /// Marks an authority's challenge another of the app's routers sent on here, which goes no further: forged, it only
 /// keeps a challenge where it landed.
 pub(crate) const CHALLENGE_SENT_ON: &str = "x-weft-challenge-sent-on";
@@ -76,7 +80,7 @@ pub(crate) enum Whose {
 }
 
 /// The names, whole.
-const NAMED: [(&str, Whose); 36] = [
+const NAMED: [(&str, Whose); 37] = [
     (IDENTITY_HEADER, Whose::Weft),
     (CALLER_HEADER, Whose::Weft),
     (BYPASS_HEADER, Whose::Weft),
@@ -88,6 +92,7 @@ const NAMED: [(&str, Whose); 36] = [
     (HOP_VISITOR, Whose::Weft),
     (HOP_PROTO, Whose::Weft),
     (HOP_MOVED, Whose::Weft),
+    (HOP_SERVICE, Whose::Weft),
     (CHALLENGE_SENT_ON, Whose::Weft),
     (JOB_ID, Whose::Job),
     (JOB_ATTEMPT, Whose::Job),

@@ -18,7 +18,7 @@ use weft_domain::{ClientAccess, GitHubAccount, Project, READ_SCOPE, SignedIn, Te
 
 use super::cli_login::session;
 use super::join;
-use super::oauth::{AUTHORIZE_PATH, resource};
+use super::oauth::{AUTHORIZE_PATH, issuer, resource};
 use super::oauth_consent_page::{Asked, Unsaid, chosen};
 use super::pages::{escape, form_field, page, query_value};
 use super::{asked_at_github, codes};
@@ -53,7 +53,7 @@ fn asked<S: Stores>(state: &AppState<S>, fields: &str) -> Result<Authorization, 
     };
     let allowed = super::oauth::resources(state);
     let allowed_refs: Vec<&str> = allowed.iter().map(String::as_str).collect();
-    oauth::authorize(&ask, &allowed_refs).map_err(|refused| match refused {
+    oauth::authorize(&ask, &allowed_refs, issuer(state)).map_err(|refused| match refused {
         AuthorizeRefused::Shown(why) => {
             let body = format!("<p>{}</p><p>Nothing was sent to the program.</p>", escape(&why.to_string()));
             (StatusCode::BAD_REQUEST, page("This sign-in cannot go on", &body)).into_response()
@@ -180,8 +180,9 @@ pub(super) async fn answer<S: Stores>(
         Ok(projects) => projects,
         Err(error) => return failed(&error),
     };
-    // The page again, for whoever said nothing of what it may do, or ticked no project: never the most it could mean.
-    let access = match chosen(&body, &projects) {
+    // The page again, for whoever said nothing of what it may do, more than a client there may be let do, or ticked no
+    // project: never the most it could mean.
+    let access = match chosen(&body, &projects, &authorization.redirect) {
         Ok(access) => access,
         Err(unsaid) => return consent(&state, &authorization, &signed_in, &projects, Some(unsaid)),
     };
@@ -200,7 +201,7 @@ pub(super) async fn answer<S: Stores>(
 /// `asked` as it was on the page, checked again as it was there.
 fn again<S: Stores>(state: &AppState<S>, asked: &ClientAsked) -> Option<(Authorization, ClientAccess)> {
     let allowed = super::oauth::resources(state);
-    asked.again(&allowed.iter().map(String::as_str).collect::<Vec<_>>())
+    asked.again(&allowed.iter().map(String::as_str).collect::<Vec<_>>(), issuer(state))
 }
 
 /// What a client is handed once GitHub confirmed who let it in: its code, and its own `state`.
@@ -214,9 +215,8 @@ impl Handed {
     /// The address that hands it over. It is for a redirect alone, never for a page.
     pub(super) fn to<S: Stores>(&self, state: &AppState<S>) -> Option<String> {
         let code = codes::MCP.seal(state, &self.code);
-        let own = self.state.as_deref().map(|own| ("state", own));
-        let params: Vec<_> = std::iter::once(("code", code.as_str())).chain(own).collect();
-        Some(Redirect::parse(&self.code.redirect)?.with(&params))
+        let to = Redirect::parse(&self.code.redirect)?;
+        Some(to.answered(&[("code", &code)], issuer(state), self.state.as_deref()))
     }
 }
 
