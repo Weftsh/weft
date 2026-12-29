@@ -172,7 +172,7 @@ pub(crate) fn connect(
 
 /// The network an app's container joins: its `PORT` forwarded in (an image app's to the port its image listens on),
 /// a proxy on the server's loopback forwarded out (never for an image app, which is given none of the agent's
-/// settings), and its calls to its team's other apps (`caller`).
+/// settings), and its calls to its team's other apps (`caller`). A service's has its port forwarded in and nothing out.
 pub(crate) fn for_app(runtime: &RuncRuntime, spec: &ProcessSpec) -> Result<Joined, String> {
     let bundle = runtime.bundle(&spec.id);
     let user = crate::image::on_server(&runtime.host, runtime.user_for(spec));
@@ -184,11 +184,14 @@ pub(crate) fn for_app(runtime: &RuncRuntime, spec: &ProcessSpec) -> Result<Joine
         let log = std::fs::OpenOptions::new().append(true).open(runtime.log(&spec.id));
         drop(log.and_then(|mut log| std::io::Write::write_all(&mut log, said.as_bytes())));
     }
-    let forwards = match &spec.image {
-        Some(image) => {
+    let forwards = match (&spec.service, &spec.image) {
+        (Some(service), _) => {
+            Forwards { inward: Some((service.port, service.listens)), ..Forwards::default() }
+        }
+        (None, Some(image)) => {
             Forwards { inward: Some((image.port, image.config.port())), outward: Vec::new(), caller }
         }
-        None => Forwards {
+        (None, None) => Forwards {
             inward: port(spec).map(|port| (port, port)),
             outward: outward(&runtime.passed, &[]),
             caller,

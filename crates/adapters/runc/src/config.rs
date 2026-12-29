@@ -241,6 +241,7 @@ pub(crate) fn fingerprint(spec: &ProcessSpec) -> String {
         .chain(folders)
         .chain(env.into_iter().map(|(k, v)| format!("{k}={v}")))
         .chain(image)
+        .chain(spec.service.iter().map(crate::services::started_as))
         .chain(hosts);
     for part in parts {
         for byte in part.bytes().chain([0]) {
@@ -294,12 +295,17 @@ pub(crate) fn env(common: &Common<'_>, given: &[(String, String)]) -> Vec<String
 
 /// A folder of the server's the container may change, at the path it has on the server.
 pub(crate) fn writable(path: &Path) -> Value {
-    json!({"destination": path, "type": "bind", "source": path, "options": ["rbind", "rw", "nosuid", "nodev"]})
+    writable_at(path, path)
 }
 
 /// A build (or a copy of one) the container may change, at the one path every container sees its build at.
 pub(crate) fn at_build(source: &Path) -> Value {
-    json!({"destination": seen::BUILD, "type": "bind", "source": source, "options": ["rbind", "rw", "nosuid", "nodev"]})
+    writable_at(source, Path::new(seen::BUILD))
+}
+
+/// A folder of the server's the container may change, at another path.
+pub(crate) fn writable_at(source: &Path, destination: &Path) -> Value {
+    json!({"destination": destination, "type": "bind", "source": source, "options": ["rbind", "rw", "nosuid", "nodev"]})
 }
 
 /// A folder of programs the container runs, at the path it has on the server, read-only.
