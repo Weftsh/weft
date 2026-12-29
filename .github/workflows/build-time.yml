@@ -50,10 +50,11 @@ permissions:
   pull-requests: read
 
 concurrency:
-  # One for the pull request's commit or the branch, but for a label that does not matter one of its own, in the same words
-  # as in the job. GitHub starts the runs of two events in any order: older-runs.yml ends an older push's.
+  # One for the pull request's commit, but for a label that does not matter one of its own, in the same words as in the job.
+  # GitHub starts the runs of two events in any order: older-runs.yml ends an older push's. A run on main, or by hand, ends
+  # none: each measures a change that no other does, and two by hand may be of one commit, so its own number is its group.
   group: >-
-    build-time-${{ github.ref }}-${{ github.event.pull_request.head.sha }}${{ github.event.label && github.event.label.name != 'build-time-signed-off' &&
+    build-time-${{ github.ref }}-${{ github.event.pull_request.head.sha || github.run_id }}${{ github.event.label && github.event.label.name != 'build-time-signed-off' &&
     format('-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
