@@ -8,11 +8,11 @@ import { buttonClass } from "@weft/ui";
 import { useEffect, useState, type ComponentType } from "react";
 
 import { pathHere } from "./asked.ts";
-import { privacyPageHere } from "./privacy-link.ts";
+import { hostedLinksHere } from "./hosted-links.ts";
 
 export function SignIn() {
   const href = signInUrl(pathHere());
-  const privacy = privacyPageHere();
+  const hosted = hostedLinksHere();
   // The picture's code comes after the page, as only somebody signed out sees it (decision 0042). Not with `later`,
   // which puts an error in place of the page when code does not load: the page is whole without its picture.
   const [Preview, setPreview] = useState<ComponentType>();
@@ -22,10 +22,10 @@ export function SignIn() {
       () => undefined,
     );
   }, []);
-  // Below the card the picture has its room kept (`min-h`, with lines to spare for fonts that wrap more): a page that
-  // grew would get a scrollbar, and move.
+  // Below the card the picture has its room kept, a row of its own with a line to spare for fonts that wrap more,
+  // however long the card is: a page that grew would get a scrollbar, and move. The picture does not stretch to fill it.
   return (
-    <div className="mx-auto grid min-w-0 max-w-4xl content-start gap-8 max-lg:min-h-200 lg:grid-cols-2 lg:items-start lg:gap-10">
+    <div className="mx-auto grid min-w-0 max-w-4xl content-start items-start gap-8 max-lg:grid-rows-[auto_minmax(26rem,auto)] lg:grid-cols-2 lg:gap-10">
       <div className="min-w-0 rounded-lg border border-border bg-card px-5 py-8 text-center sm:px-8 sm:py-10 lg:text-left">
         <p className="flex items-center justify-center gap-2 font-semibold tracking-tight lg:justify-start">
           <span aria-hidden="true" className="inline-block size-3 rotate-45 rounded-[2px] bg-accent" />
@@ -40,16 +40,24 @@ export function SignIn() {
         <a href={href} className={`${buttonClass("primary")} mt-8 w-full sm:w-auto`}>
           Continue with GitHub
         </a>
+        {hosted ? (
+          <p className="mt-3 text-sm text-muted-foreground">
+            By signing in you agree to the{" "}
+            <a href={hosted.terms} className="font-medium text-accent underline-offset-4 hover:underline">
+              terms
+            </a>
+          </p>
+        ) : null}
         <p className="mt-4 text-sm text-muted-foreground">
           Already use Weft?{" "}
           <a href={href} className="font-medium text-accent underline-offset-4 hover:underline">
             Sign in
           </a>
         </p>
-        {privacy ? (
+        {hosted ? (
           <p className="mt-2 text-sm text-muted-foreground">
             What we keep about you:{" "}
-            <a href={privacy} className="font-medium text-accent underline-offset-4 hover:underline">
+            <a href={hosted.privacy} className="font-medium text-accent underline-offset-4 hover:underline">
               Privacy
             </a>
           </p>

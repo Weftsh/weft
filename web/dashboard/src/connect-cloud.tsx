@@ -18,7 +18,8 @@ import { Button, Confirm, Notice, RadioField, TextField } from "@weft/ui";
 import { useRef, useState, type FormEvent } from "react";
 
 import { asApiError } from "./api-error.ts";
-import { aRegion, connected, mayLeaveServers, PROVIDERS, providerName, tokenNeeds } from "./cloud-words.ts";
+import { aRegion, connected, mayLeaveServers, tokenNeeds } from "./cloud-words.ts";
+import { PROVIDERS, providerName } from "./providers.ts";
 import { Advanced } from "./advanced.tsx";
 import { SizePicker } from "./size-picker.tsx";
 import { defaultSize } from "./size-words.ts";

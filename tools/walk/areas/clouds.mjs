@@ -4,7 +4,7 @@
 // Covers: crates/ports/src/tells_of_spreads crates/adapters/postgres/src/spreads_told
 // Covers: crates/contracts/src/{catalog_clouds,catalog_edge} bins/control-plane/src/http/{clouds,cloud_sizes}
 // Covers: bins/control-plane/src/{cloud,autoscaler} bins/cli/src/clouds
-// Covers: web/dashboard/src/{clouds,cloud-words,connect-cloud,size-picker,size-words} web/sdk/src/clouds.ts
+// Covers: web/dashboard/src/{clouds,cloud-words,providers,connect-cloud,size-picker,size-words} web/sdk/src/clouds.ts
 // Covers: crates/domain/src/{memory_moves,memory_move_words} crates/application/src/{memory_answers,moving_for_memory}
 // Covers: crates/adapters/cloud crates/adapters/postgres/src/clouds tools/e2e/cloud.mjs
 import fs from "node:fs";

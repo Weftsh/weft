@@ -59,7 +59,7 @@ async function pictureCode(page: Page, answer: (route: Route) => Promise<void>):
   for (const name of files) await page.route(`**/_next/static/${name}`, answer);
 }
 
-const picture = (page: Page) => page.getByRole("complementary", { name: "How a first deploy looks" });
+export const picture = (page: Page) => page.getByRole("complementary", { name: "How a first deploy looks" });
 
 /** What a page asked for once its picture was refused: the refusals, and the errors it reported. */
 const refusals = new WeakMap<Page, { refused: number; reported: string[] }>();
@@ -86,30 +86,33 @@ Then("the sign-in screen says nothing of its missing picture", async ({ page }) 
   expect(seen?.reported, "errors the page reported").toEqual([]);
 });
 
+/** The dashboard at `at`, whose sign-in picture comes only once the rest is drawn. */
+export async function staysAsThePictureComes(page: Page, at: string): Promise<void> {
+  // The page's height too: one that grows past the window gets a scrollbar, which moves everything.
+  const places = async () => ({
+    title: await page.getByRole("heading", { level: 1 }).boundingBox(),
+    button: await page.getByRole("link", { name: "Continue with GitHub" }).boundingBox(),
+    height: await page.evaluate(() => document.documentElement.scrollHeight),
+  });
+  for (const width of [320, 375, 1280]) {
+    await page.setViewportSize({ width, height: 400 });
+    let bring = () => {};
+    const held = new Promise<void>((done) => (bring = done));
+    await pictureCode(page, async (route) => held.then(() => route.fallback()));
+    await page.goto(at, { waitUntil: "commit" });
+    await expect(page.getByRole("link", { name: "Continue with GitHub" })).toBeVisible();
+    await expect(picture(page)).toHaveCount(0);
+    const before = await places();
+    bring();
+    await expect(picture(page)).toBeVisible();
+    expect(await places(), `at ${width}px`).toEqual(before);
+    await page.unrouteAll();
+  }
+}
+
 When(
   "the code of the sign-in picture comes late, nothing on the sign-in screen moves at 320, 375 and 1280",
-  async ({ page }) => {
-    // The page's height too: one that grows past the window gets a scrollbar, which moves everything.
-    const places = async () => ({
-      title: await page.getByRole("heading", { level: 1 }).boundingBox(),
-      button: await page.getByRole("link", { name: "Continue with GitHub" }).boundingBox(),
-      height: await page.evaluate(() => document.documentElement.scrollHeight),
-    });
-    for (const width of [320, 375, 1280]) {
-      await page.setViewportSize({ width, height: 400 });
-      let bring = () => {};
-      const held = new Promise<void>((done) => (bring = done));
-      await pictureCode(page, async (route) => held.then(() => route.continue()));
-      await page.goto("/", { waitUntil: "commit" });
-      await expect(page.getByRole("link", { name: "Continue with GitHub" })).toBeVisible();
-      await expect(picture(page)).toHaveCount(0);
-      const before = await places();
-      bring();
-      await expect(picture(page)).toBeVisible();
-      expect(await places(), `at ${width}px`).toEqual(before);
-      await page.unrouteAll();
-    }
-  },
+  async ({ page }) => staysAsThePictureComes(page, "/"),
 );
 
 When("I reload the dashboard", async ({ page }) => {
@@ -351,7 +354,7 @@ When("copying the production URL from the header says so", async ({ page, contex
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(href);
 });
 
-async function noSideways(page: import("@playwright/test").Page, widths: readonly number[]) {
+export async function noSideways(page: import("@playwright/test").Page, widths: readonly number[]) {
   for (const scheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     for (const width of widths) {

@@ -17,6 +17,10 @@ Feature: The dashboard: new-user onboarding
     And I see "Your app answers on your own servers, at an address Weft gives it or at a domain of yours."
     And the sign-in screen fits without sideways scroll at 375 and 1280 in light and dark
 
+  Scenario: The sign-in screen's picture ends under its last line at every width
+    When I open the dashboard
+    Then the sign-in picture ends right under its last line at 320, 375, 768 and 1280
+
   Scenario: The sign-in screen works without its picture when the picture's code does not load
     Given the code of the sign-in picture does not load
     When I open the dashboard
@@ -26,6 +30,29 @@ Feature: The dashboard: new-user onboarding
 
   Scenario: Nothing on the sign-in screen moves when its picture comes late
     When the code of the sign-in picture comes late, nothing on the sign-in screen moves at 320, 375 and 1280
+
+  Scenario: The hosted Weft says at sign-in that signing in is agreeing to the terms
+    When I open the dashboard at "app.weft.sh"
+    Then right under "Continue with GitHub" is "By signing in you agree to the terms"
+    And on the sign-in screen "terms" leads to "https://weft.sh/terms"
+    And I see "What we keep about you: Privacy"
+    And on the sign-in screen "Privacy" leads to "https://weft.sh/privacy"
+    And the sign-in screen has nothing to tick
+    When the sign-in picture has come in
+    Then axe finds nothing wrong at desktop and phone widths
+    And the sign-in screen fits without sideways scroll at 320, 375 and 1280 in light and dark
+    When the browser asks for the dark theme
+    Then axe finds nothing wrong at desktop and phone widths
+
+  Scenario: Nothing on the hosted Weft's sign-in screen moves when its picture comes late
+    When the code of the sign-in picture comes late at "app.weft.sh", nothing on the sign-in screen moves
+
+  Scenario: A Weft at any other address says nothing of the hosted one's terms
+    When I open the dashboard at "app.weft.sh.example.com"
+    Then I see "Continue with GitHub"
+    And I see "Already use Weft?"
+    And I do not see "By signing in you agree"
+    And I do not see "What we keep about you"
 
   Scenario: A new team with no server is asked to add a server first, not dropped into New project
     Given octocat is a member of the team
