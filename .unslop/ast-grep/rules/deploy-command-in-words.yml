@@ -1,0 +1,26 @@
+id: deploy-command-in-words
+language: Rust
+severity: error
+message: Words name `weft deploy` and a project, which can put other code in the place of what production serves
+note: |
+  `weft deploy shop` deploys the newest commit of the production branch. Where production serves a folder's deploy or a
+  promoted preview, whoever follows the line replaces the app, and nothing warns. Take the command from
+  bins/cli/src/deploy_words.rs, which looks at what production serves: `deploy_again` for what runs already,
+  `first_deploy` where production serves nothing yet. Where neither can be known, name no command.
+files:
+  - bins/*/src/**/*.rs
+  - crates/*/src/**/*.rs
+ignores:
+  - '**/*_tests.rs'
+  - crates/features/**
+  - crates/testkit/**
+  - bins/cli/src/deploy_words.rs
+rule:
+  any: [{ kind: string_literal }, { kind: raw_string_literal }]
+  # The project is a `{...}`, or is joined on where the text ends. A backslash is a line broken inside the text.
+  regex: 'weft(\s|\\)+deploy(\s|\\)+(\{|"#*$)'
+  not:
+    any:
+      # These say themselves what they deploy.
+      - regex: 'weft(\s|\\)+deploy(\s|\\)+\{[^}]*\}(\s|\\)+--(upload|folder)'
+      - inside: { kind: mod_item, has: { field: name, regex: '^tests$' }, stopBy: end }

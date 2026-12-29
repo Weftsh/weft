@@ -35,7 +35,10 @@ function step(project: string, domain: Domain): string {
   }
 }
 
-/** The steps, in order; none when the import added no domain. */
+/**
+ * The steps, in order; none when the import added no domain. Where production serves something already, no command is
+ * named: `weft deploy` puts the production branch in the place of a folder's deploy or a promoted preview.
+ */
 export function switchSteps(report: ImportReport): string[] {
   const name = report.project.name;
   const switching = report.switch ?? [];
@@ -43,7 +46,7 @@ export function switchSteps(report: ImportReport): string[] {
   const deploy = !report.project.production
     ? [`Deploy production first, so it answers once DNS points here: \`weft deploy ${name}\``]
     : report.variables.length > 0
-      ? [`Deploy again, so production has the variables imported: \`weft deploy ${name}\``]
+      ? ["Deploy again, so production has the variables imported."]
       : [];
   return [...deploy, ...switching.map((domain) => step(name, domain))];
 }
@@ -54,4 +57,11 @@ export function switchClosing(report: ImportReport): string | undefined {
   return waiting
     ? "Weft takes each domain's certificate as soon as its record resolves, and its Domains tab says when each is live."
     : undefined;
+}
+
+/** What follows the link that opens the project. With steps to follow, the first says how to deploy it. */
+export function afterOpen(report: ImportReport): string {
+  if ((report.switch ?? []).length > 0) return ".";
+  if (!report.project.production) return ` to deploy it, or run \`weft deploy ${report.project.name}\`.`;
+  return report.variables.length > 0 ? " and deploy production again, so it has the variables imported." : ".";
 }

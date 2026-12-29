@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import type { Domain, ImportReport } from "@weft/sdk";
 
-import { switchClosing, switchSteps } from "./switch-words.ts";
+import { afterOpen, switchClosing, switchSteps } from "./switch-words.ts";
 
 const www: Domain = {
   domain: "www.storefront.com",
@@ -55,4 +55,20 @@ test("a domain behind Cloudflare is made there, with the proxy off until it is l
   assert.deepEqual(switchSteps({ ...running, project }), [
     "www.storefront.com resolves to Cloudflare, which Weft cannot see past: make `CNAME www storefront.weft.test` at the DNS provider for storefront.com, with Cloudflare's proxy off until it is live.",
   ]);
+});
+
+// `weft deploy storefront` puts the production branch in the place of a folder's deploy or a promoted preview.
+test("names no deploy command where production serves something already", () => {
+  const project = { ...report({}).project, production: { id: "rev_1" } as never };
+  assert.equal(
+    switchSteps(report({ switch: [www], project }))[0],
+    "Deploy again, so production has the variables imported.",
+  );
+  assert.equal(afterOpen(report({ project })), " and deploy production again, so it has the variables imported.");
+  assert.equal(afterOpen(report({ project, variables: [] })), ".");
+});
+
+test("without a domain to switch, says how to deploy what production does not serve yet", () => {
+  assert.equal(afterOpen(report({})), " to deploy it, or run `weft deploy storefront`.");
+  assert.equal(afterOpen(report({ switch: [www] })), ".");
 });

@@ -20,7 +20,7 @@ use super::super::tests::{State, authed, state};
 const SECRET: &str = "the webhook secret";
 const DEPLOYS: &str = "/v1/projects/shop/deployments";
 const TAKEDOWN: &str = "/v1/abuse/takedowns/shop";
-const SKIPPED: &str = "it is stopped: `weft projects start shop` starts it, and so does `weft deploy shop`";
+const SKIPPED: &str = "it is stopped: `weft projects start shop` starts it";
 const KEPT: &str = "Nothing was deployed again: shop is stopped. Start it, then deploy to take the change";
 const REFUSED: &str = "shop is stopped: `weft projects start shop` first";
 

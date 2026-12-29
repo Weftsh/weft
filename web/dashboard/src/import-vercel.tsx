@@ -12,7 +12,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { Advanced } from "./advanced.tsx";
 import { asApiError } from "./api-error.ts";
 import { carriedBuild } from "./build-words.ts";
-import { switchClosing, switchSteps } from "./switch-words.ts";
+import { afterOpen, switchClosing, switchSteps } from "./switch-words.ts";
 import { projectHref } from "./links.ts";
 
 const list = (items: readonly string[]) => (items.length === 0 ? "none" : items.join(", "));
@@ -65,8 +65,7 @@ function Report({ from, report }: { from: string; report: ImportReport }) {
         >
           Open {name}
         </a>
-        {/* With steps to follow, the first says how to deploy it. */}
-        {steps.length > 0 ? "." : <Words text={` to deploy it, or run \`weft deploy ${name}\`.`} />}
+        <Words text={afterOpen(report)} />
       </p>
     </div>
   );

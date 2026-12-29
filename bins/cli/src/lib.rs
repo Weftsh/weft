@@ -24,6 +24,7 @@ mod clock;
 mod clouds;
 mod credentials;
 mod deploy;
+mod deploy_words;
 mod dev;
 mod diagnose;
 mod domain_words;
@@ -69,7 +70,7 @@ mod within;
 
 use std::io::{BufRead, Write};
 
-use weft_contracts::{ApiError, ErrorCode, ImportVercel, StartRun};
+use weft_contracts::{ApiError, ErrorCode, StartRun};
 
 pub use args::{
     AccessCommand, BlobsCommand, BypassCommand, Cli, CloudsCommand, Command, DeploymentsCommand,
@@ -185,20 +186,6 @@ fn finish(json: bool, done: Result<Done, ApiError>, out: &mut dyn Write, err: &m
     }
 }
 
-/// `weft import vercel`: the Vercel token from `VERCEL_TOKEN`, or read from the input, never from the
-/// command line, where shell history would keep it.
-fn execute_import(
-    client: &Client,
-    command: ImportCommand,
-    env: &impl Fn(&str) -> Option<String>,
-    input: &mut dyn BufRead,
-) -> Result<Done, ApiError> {
-    let ImportCommand::Vercel { vercel_project, team, name } = command;
-    let vercel_token = secret::read(env, "VERCEL_TOKEN", input, "Vercel token")?;
-    let request = ImportVercel { vercel_project, vercel_token, vercel_team: team, name };
-    client.post("/v1/import/vercel", &request).map(|r| Done::Imported(Box::new(r)))
-}
-
 fn api_url(cli: &Cli, env: &impl Fn(&str) -> Option<String>) -> String {
     cli.api.clone().or_else(|| env("WEFT_API_URL")).unwrap_or_else(|| DEFAULT_API.to_owned())
 }
@@ -264,7 +251,7 @@ fn execute(
             .map(|(name, path)| Done::Linked(name, path.display().to_string())),
         Command::Whoami => client.get("/v1/me").map(|who| Done::WhoAmI(who, now_millis())),
         Command::Tokens(command) => tokens::execute(&client, command),
-        Command::Import(command) => execute_import(&client, command, env, input),
+        Command::Import(command) => import_words::execute(&client, command, env, input, cli.json),
         Command::Access(command) => access::execute(&client, command),
         Command::Firewall(command) => firewall::execute(&client, command),
         Command::Networks(command) => networks::execute(&client, command),
@@ -286,7 +273,7 @@ fn execute(
         Command::Abuse(args) => abuse::execute(&client, args.command),
         Command::Share { project, branch, days } => access::share(&client, &project, branch, days),
         Command::ShareLinks(args) => share_links::execute(&client, args.command),
-        Command::AppKey(args) => app_key::execute(&client, args.command),
+        Command::AppKey(args) => app_key::execute(&client, args.command, cli.json),
         Command::Members(command) => members::execute(&client, command),
         Command::Login { .. } | Command::Logout | Command::Run { .. } | Command::Runs(_) => {
             Err(ApiError::new(ErrorCode::Internal, "this command is handled by run"))
