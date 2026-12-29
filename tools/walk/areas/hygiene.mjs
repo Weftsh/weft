@@ -50,6 +50,8 @@ const BEHIND = {
   "run/reboot-required": "*** System restart required ***\n",
 };
 let [kept, behind, shut, hook] = [];
+/** What the webhook was told so far. */
+const deliveries = async () => (await quietly(() => nora.weft(["--json", "webhooks", "deliveries", hook], { code: 0 }))).json();
 /** A disk of its own for the server kept well, to fill without filling this machine's: what is only set aside there takes no room here. */
 const DISK = `${E}/data-p`;
 async function ownDisk() {
@@ -125,6 +127,18 @@ await step("the Servers page shows each standing and says whose the server's sec
   equal(page.met, [], "what went wrong in the browser");
   await page.context().close();
 });
+await step("updated and restarted, the server that was behind is said to be ok", async () => {
+  await behind.stop(["running"]);
+  behind.host = host("o");
+  await behind.starts();
+  const said = await until("it to be well", async () => { const now = await hygiene(behind); return now.standing === "ok" && now; }, { timeout: 90_000, every: 1500 });
+  told("the one that was behind", said);
+}, { timeout: 120_000 });
+await step("someone who asked to be told by webhook when a server needs attention is told", async () => {
+  // Whether it was tried yet is by when the half minute between two rounds of deliveries ended: the recording has its event alone.
+  const list = (await nora.weft(["--json", "webhooks", "deliveries", hook], { code: 0, short: (out) => JSON.parse(out).map((d) => d.event).join("\n") })).json();
+  equal(list.map((d) => d.event), ["server.hygiene_alert"], "deliveries of server.hygiene_alert since a server was found to need attention");
+});
 await step("a server whose disk fills is said to need attention before its agent acts at the floor, and weft servers diagnose says how full it is", async () => {
   const room = (await hygiene(kept)).disk;
   check(room.space_used_percent < 80 && room.keeps_free_percent === 10, `its disk before: ${JSON.stringify(room)}`);
@@ -141,18 +155,10 @@ await step("a server whose disk fills is said to need attention before its agent
   equal(said.summary, `0 security updates, disk ${used}% full`, "its summary");
   includes((await nora.weft("servers list", { code: 0 })).out, `disk ${used}% full`, "weft servers list");
   includes((await nora.weft(["servers", "diagnose", kept.id], { code: 0, short: (out) => out.split("\n").filter((l) => /disk is|Hygiene/.test(l)).join("\n") })).out, `Its disk is ${used}% full.`, "weft servers diagnose");
-}, { timeout: 120_000 });
-await step("updated and restarted, the server that was behind is said to be ok", async () => {
-  await behind.stop(["running"]);
-  behind.host = host("o");
-  await behind.starts();
-  const said = await until("it to be well", async () => { const now = await hygiene(behind); return now.standing === "ok" && now; }, { timeout: 90_000, every: 1500 });
-  told("the one that was behind", said);
-}, { timeout: 120_000 });
-await step("someone who asked to be told by webhook when a server needs attention is told", async () => {
-  const list = (await nora.weft(["--json", "webhooks", "deliveries", hook], { code: 0 })).json();
-  equal(list.map((d) => d.event), ["server.hygiene_alert"], "deliveries of server.hygiene_alert since a server was found to need attention");
-});
+  // The server that was behind had its own before: one for each server that begins to need attention.
+  const sent = await until("a second delivery", async () => { const list = await deliveries(); return list.length > 1 && list; }, { timeout: 30_000 });
+  equal(sent.map((d) => [behind, kept].find((one) => d.msg_id.includes(one.id))?.id).sort(), [behind.id, kept.id].sort(), "the servers the webhook was told of");
+}, { timeout: 150_000 });
 await close();
 for (const one of [behind, kept, shut]) await one?.die();
 await quietly(() => run("umount", ["--lazy", DISK]));
