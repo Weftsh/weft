@@ -59,6 +59,7 @@ fn made(given: &[(String, String)]) -> Value {
         toolchain: &[],
         programs: &[],
         reach: &[],
+        services: None,
     };
     let system = Path::new("/var/lib/weft/systems/ruby/1/rootfs");
     super::system(&common, &spec, json!(["sh", "-c", "jekyll build"]), system, Path::new("/tmp/scratch"))
@@ -88,6 +89,7 @@ fn shows_a_systems_build_the_certificates_at_a_path_of_its_own_and_points_their_
     assert!(env.contains(&"SSL_CERT_FILE=/weft/certificates/0.pem".to_owned()), "{env:?}");
     assert!(env.contains(&"NODE_EXTRA_CA_CERTS=/weft/certificates/0.pem".to_owned()), "{env:?}");
     assert!(env.contains(&"HTTPS_PROXY=http://127.0.0.1:3128".to_owned()), "{env:?}");
+    assert!(env.contains(&"NO_PROXY=.internal".to_owned()), "a service is not asked for by it: {env:?}");
 }
 
 #[test]

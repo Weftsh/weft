@@ -25,6 +25,7 @@ fn run(command: &str, timeout: Duration) -> CommandOutcome {
         toolchain: &[],
         programs: &[],
         reach: &[],
+        services: None,
     };
     ShellRunner.run(&spec).unwrap()
 }
@@ -46,8 +47,34 @@ fn gives_a_build_the_home_it_is_handed() {
         toolchain: &[],
         programs: &[],
         reach: &[],
+        services: None,
     };
     assert_eq!(ShellRunner.run(&spec).unwrap().output_tail, home.path().display().to_string());
+}
+
+/// Where apps are in containers and commands could not be: a migration never runs without its database.
+#[test]
+fn does_not_start_a_command_that_is_to_reach_its_apps_services() {
+    let dir = TempDir::new("shell");
+    let services = weft_ports::CommandServices { hosts: "/etc/hosts".into(), ports: Vec::new() };
+    let spec = CommandSpec {
+        command: "touch ran",
+        dir: dir.path(),
+        checkout: dir.path(),
+        env: &[],
+        timeout: ENOUGH,
+        output: None,
+        wrapper: None,
+        home: None,
+        image_root: None,
+        system_root: None,
+        toolchain: &[],
+        programs: &[],
+        reach: &[],
+        services: Some(&services),
+    };
+    let why = ShellRunner.run(&spec).unwrap_err().reason;
+    assert!(why.contains("no way to the app's services") && !dir.path().join("ran").exists(), "{why}");
 }
 
 /// A toolchain folder with a `bin/node` that says `says`, as Weft keeps one (decision 0090).
@@ -78,6 +105,7 @@ fn finds_the_toolchains_programs_before_the_servers_own() {
         toolchain: &folders,
         programs: &[],
         reach: &[],
+        services: None,
     };
     let outcome = ShellRunner.run(&spec).unwrap();
     let (said, path) = outcome.output_tail.split_once('\n').unwrap();
@@ -114,6 +142,7 @@ fn finds_the_dependencies_programs_before_the_toolchains() {
         toolchain: &folders,
         programs: &programs,
         reach: &[],
+        services: None,
     };
     let outcome = ShellRunner.run(&spec).unwrap();
     assert_eq!(outcome.output_tail, "storybook 7.6.20\na dependency");
@@ -192,6 +221,7 @@ fn adds_what_a_command_prints_to_its_log_as_it_prints_it() {
         toolchain: &[],
         programs: &[],
         reach: &[],
+        services: None,
     };
     std::thread::scope(|scope| {
         let running = scope.spawn(|| ShellRunner.run(&spec).unwrap());
@@ -229,6 +259,7 @@ fn runs_a_wrapper_in_its_place_but_names_the_command() {
         toolchain: &[],
         programs: &[],
         reach: &[],
+        services: None,
     };
     let outcome = ShellRunner.run(&spec).unwrap();
     assert_eq!(outcome.output_tail, "from the wrapper");

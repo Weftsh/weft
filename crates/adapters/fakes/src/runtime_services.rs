@@ -1,6 +1,7 @@
 //! The services of `MemoryRuntime`: it runs them as it runs apps, and tests say how the commands run in them end.
 
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use weft_ports::{CommandOutcome, ProcessSpec, ProcessStatus, RuntimeError};
 
@@ -17,6 +18,8 @@ pub(crate) struct Services {
     unable: Mutex<Option<String>>,
     /// How each command ends, where a test says: until then each succeeds and prints nothing.
     ends: Mutex<Option<Ends>>,
+    /// Each command run so far, with its limit.
+    ran: Mutex<Vec<(Vec<String>, Duration)>>,
 }
 
 impl std::fmt::Debug for Services {
@@ -41,6 +44,11 @@ impl MemoryRuntime {
     pub fn commands_end(&self, ends: impl Fn(&str, &[String]) -> CommandOutcome + Send + Sync + 'static) {
         *lock(&self.services.ends) = Some(Arc::new(ends));
     }
+
+    /// The words of each command run in a service so far, and how long it might take, in turn.
+    pub fn commands_run(&self) -> Vec<(Vec<String>, Duration)> {
+        lock(&self.services.ran).clone()
+    }
 }
 
 impl Services {
@@ -62,12 +70,14 @@ impl Services {
         id: &str,
         process: Option<&(ProcessSpec, ProcessStatus)>,
         words: &[String],
+        limit: Duration,
     ) -> Ended {
         let refused = |reason: String| RuntimeError::RunIn { id: id.to_owned(), reason };
         self.run().map_err(refused)?;
         if !matches!(process, Some((ProcessSpec { service: Some(_), .. }, ProcessStatus::Running))) {
             return Err(refused("no service runs under this id".to_owned()));
         }
+        lock(&self.ran).push((words.to_vec(), limit));
         // Let go of first: what a test does as a command ends may be to say how the next one does.
         let ends = lock(&self.ends).clone();
         let quietly = CommandOutcome {
@@ -82,8 +92,6 @@ impl Services {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
     use weft_ports::Runtime;
     use weft_testkit::TempDir;
     use weft_testkit::runtime::{ends_with, goes_on, long_running, service};
@@ -119,6 +127,7 @@ mod tests {
         let words = ["pg_dump".to_owned()];
         let run = || runtime.run_in("svc_1", &words, Duration::from_secs(1)).unwrap();
         assert_eq!(run(), ended(Some(0), ""));
+        assert_eq!(runtime.commands_run(), [(words.to_vec(), Duration::from_secs(1))]);
         runtime.commands_end(|id, words| ended(Some(1), &format!("{id}: {words:?} failed")));
         assert_eq!(run(), ended(Some(1), "svc_1: [\"pg_dump\"] failed"));
     }

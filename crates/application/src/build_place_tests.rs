@@ -80,6 +80,7 @@ fn built(root: Option<&str>, clones: impl Fn(&Path), builds: impl Fn(&Path)) -> 
     let tools = BuildTools {
         source: &Leaves(clones),
         runner: &Leaves(builds),
+        release: &weft_adapter_fakes::ScriptedRunner::default(),
         open: &|dir| Box::new(FsRepo::within(&workdir, dir)),
         configs: &configs,
         detector: &PackageJson,

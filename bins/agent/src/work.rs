@@ -18,6 +18,7 @@ use weft_domain::{AppLimits, BuildHook, ConfigKind, DeploySpec, EnvTarget, RepoR
 use weft_ports::{ConfigSource, RepoFiles, Source};
 
 use crate::Agent;
+use crate::apps::AsTheApp;
 use crate::folder::FolderSource;
 
 /// Every file a deploy is configured by, in the order they win (decision 0077 for the Dockerfile).
@@ -194,9 +195,18 @@ impl Agent {
         let cache = self.project_cache(project, *production, env, log);
         let hooks = |hook: BuildHook, dir: &Path| crate::build_hooks::put(hook, workdir, dir);
         let systems = self.systems();
+        // The one command of a build that runs as the app does: no other is given a way to the app's services.
+        let release = AsTheApp {
+            apps: &self.apps,
+            runner: &*self.runner,
+            project,
+            revision,
+            production: Some(*production),
+        };
         let tools = BuildTools {
             source,
             runner: &*self.runner,
+            release: &release,
             open: &open,
             configs: &CONFIGS,
             detector: &PackageJson,

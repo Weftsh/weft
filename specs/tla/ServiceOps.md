@@ -4,25 +4,29 @@
 
 Backups and restores of one marketplace service (decision 0214; `crates/domain/src/marketplace/work.rs`, both stores):
 people beginning them at any point, each with a number of its own and an end, the service's server reading what it is
-asked to run, running it and saying how it ended, the word arriving late or never, the server dying at any point, and
-work past its end being over. A service's schedule, which names every minute: two control planes that look for what is
+asked to run, running it and saying how it ended, the word arriving late or never, its agent dying at any point while the
+command goes on, the next agent stopping that (`bins/agent/src/services/work.rs`), and work past its end being over. A service's schedule, which names every minute: two control planes that look for what is
 due and take its turn at once or minutes later, a person asking meanwhile, minutes in which nobody looks, and the schedule
 changed at any point (`MarketplaceService::take_turn`, both stores). The steps a service takes equal the domain's table
 (a conformance test)
 
 ## What was checked
 
-**Yes**, every CI run that touches a spec: every state of `ServiceOpsMC` (33,718 of them: three backups or restores in
-any order, in one minute) and of `ServiceOpsScheduleMC` (16,218: two of them, over two minutes), with every one of them
-ending and what is due having its turn. Five naive versions must break: beginning one wherever the service stands, a
+**Yes**, every CI run that touches a spec: every state of `ServiceOpsMC` (167,213 of them: three backups or restores in
+any order, in one minute) and of `ServiceOpsScheduleMC` (48,450: two of them, over two minutes), with every one of them
+ending and what is due having its turn. Eight naive versions must break: beginning one wherever the service stands, a
 server's word that does not say which work it is of, work with no end but that word, a server that goes on past the end it
-was told, and a look that keeps no mark of the last minute
+was told, a look that keeps no mark of the last minute, an agent that keeps in memory alone what it began, one that does not
+stop what the one before it left, and one that says a backup is done as its command ends
 
 ## What `ServiceOps` claims
 
 - `NoneReadsHalf`: no backup reads the database while it is part what it was and part what is being restored, so none is
   kept as good that holds half of each.
 - `OneAtATime`: a service's server runs one backup or restore on it at a time.
+- `RunsOnce`: what a server is asked to run it begins once, however often its agent starts again.
+- `FailedIsOver`: once a server said that a backup or a restore failed, nothing of it runs there.
+- `CompleteIsKept`: a backup is complete only where its whole dump is in the bucket.
 - `RunningIsWhole`: a service said to run, or to be backed up, holds a whole database.
 - `PendingIsInHand`: a backup's record is pending only while its work is in hand, so none stays so for good.
 - `OneInAMinute`: the schedule begins one backup in a minute at most, whoever looks, and so one for all the minutes nobody
@@ -39,7 +43,12 @@ server says "it is done" and not what is, and a word on work that is over ends t
 `ServiceOpsMC.must-fail-endless.cfg` waits for the server's word alone: it dies, and the service is `backing_up` for good.
 `ServiceOpsMC.must-fail-outlives.cfg` has the server go on past the end it was told, and the next restore writes beside the
 last: the server's side of the bargain, which `crates/adapters/runc/src/service_commands.rs` keeps (decision 2063) and its
-tests hold it to, as they do that a server which starts again stops what the last one left (`Die`).
+tests hold it to.
+`ServiceOpsMC.must-fail-forgets.cfg` is an agent that restarted and begins the same backup again: it writes which one it begins
+in the service's folder first. In `ServiceOpsMC.must-fail-leaves.cfg` it says that the backup failed while its command still
+runs, and in `ServiceOpsMC.must-fail-hasty.cfg` a backup is complete and the bucket never took its dump. The agent's tests of
+all three, and of the end, are in `bins/agent/src/services/work_tests.rs`. A backup whose end was not heard before the agent
+restarted is said to have failed (`Admit`), also where its dump is in the bucket.
 `ServiceOpsScheduleMC.must-fail-unmarked.cfg` goes by the clock alone: a backup over within its minute is begun again by the other
 control plane. Not modelled: a schedule that names some minutes and not others, which asks for less; what the server
 reads of its bucket, whose dumps it checks against the digest the record holds, and deleting the service, which ends all

@@ -61,6 +61,7 @@ fn build_image_as(
     let tools = BuildTools {
         source: &source,
         runner: &runner,
+        release: &runner,
         open: &open_all,
         configs: &IMAGE_CONFIGS,
         detector: &PackageJson,

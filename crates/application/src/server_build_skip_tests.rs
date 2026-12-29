@@ -52,6 +52,7 @@ fn deploy(source: &FixtureSource, runner: &ScriptedRunner, branch: &str, pushed:
         &BuildTools {
             source,
             runner,
+            release: runner,
             open: &open,
             configs: &CONFIGS,
             detector: &PackageJson,

@@ -3,7 +3,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use weft_domain::{CommitNote, RepoRef, RepoToken};
-use weft_ports::{CommandError, CommandOutcome, CommandRunner, CommandSpec, Fetched, Source, SourceError};
+use weft_ports::{
+    CommandError, CommandOutcome, CommandRunner, CommandServices, CommandSpec, Fetched, Source, SourceError,
+};
 
 use crate::lock;
 
@@ -125,6 +127,7 @@ pub struct ScriptedRunner {
     toolchains: Mutex<Vec<Vec<std::path::PathBuf>>>,
     programs: Mutex<Vec<Vec<std::path::PathBuf>>>,
     systems: Mutex<Vec<Option<std::path::PathBuf>>>,
+    services: Mutex<Vec<Option<CommandServices>>>,
 }
 
 impl ScriptedRunner {
@@ -173,6 +176,11 @@ impl ScriptedRunner {
         lock(&self.systems).clone()
     }
 
+    /// The way each command was given to its app's services, in order.
+    pub fn services(&self) -> Vec<Option<CommandServices>> {
+        lock(&self.services).clone()
+    }
+
     /// The log each command was to print to, in order.
     pub fn outputs(&self) -> Vec<Option<std::path::PathBuf>> {
         lock(&self.outputs).clone()
@@ -189,6 +197,7 @@ impl CommandRunner for ScriptedRunner {
         lock(&self.toolchains).push(spec.toolchain.to_vec());
         lock(&self.programs).push(spec.programs.to_vec());
         lock(&self.systems).push(spec.system_root.map(std::path::Path::to_path_buf));
+        lock(&self.services).push(spec.services.cloned());
         let writes = lock(&self.writes).clone();
         for (_, path, text) in writes.iter().filter(|(needle, _, _)| spec.command.contains(needle.as_str())) {
             let file = spec.dir.join(path);

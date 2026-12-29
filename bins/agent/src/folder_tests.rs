@@ -196,6 +196,7 @@ fn builds_no_folder_for_a_project_whose_root_directory_nobody_can_read() {
     let tools = BuildTools {
         source: &source,
         runner: &weft_adapter_fakes::ScriptedRunner::default(),
+        release: &weft_adapter_fakes::ScriptedRunner::default(),
         open: &|dir: &Path| Box::new(weft_adapter_fs::FsRepo::within(&into, dir)),
         configs: &[],
         detector: &weft_adapter_frameworks::PackageJson,
