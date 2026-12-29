@@ -189,6 +189,22 @@ fn a_preview_is_given_more_as_previews_are_and_what_production_serves_too_as_pro
     assert_eq!(server.sends(), ["sending", RESTARTED]);
 }
 
+/// After a rollback the production branch's newest build answers at its preview address alone, and is held to production's
+/// figure: raising the previews' would give it nothing.
+#[test]
+fn a_build_of_production_that_only_a_preview_address_serves_is_given_more_as_production_is() {
+    let server = Server::new();
+    let route = |host, revision, environment| json!({"host": host, "project": "prj_1", "revision": revision, "environment": environment});
+    let mut newest = route("shop-main.weft.test", "rev_1", "preview");
+    newest["memory_mb"] = json!(512);
+    newest["runs_as_production"] = json!(true);
+    let routes = [route("shop.weft.test", "rev_0", "production"), newest];
+    server.table(&json!({"routes": routes, "names": {"prj_1": "shop"}}));
+    server.goes_over_its_memory();
+    server.turn();
+    assert_eq!(server.sends(), ["sending", RESTARTED]);
+}
+
 #[test]
 fn an_app_with_the_most_memory_there_is_is_not_told_how_to_get_more() {
     for (mb, told) in [(65_535, true), (65_536, false)] {

@@ -27,6 +27,16 @@ impl RoutingTable {
             .max()
             .map(|(_, figure)| figure)
     }
+
+    /// Whether `project`'s `revision` runs as production, so that production's memory is what it is held to and what gives
+    /// it more: also at a preview's address alone, as its branch's newest build after a rollback. `None` where no route
+    /// names it: the table cannot tell then.
+    pub fn runs_as_production(&self, project: &str, revision: &str) -> Option<bool> {
+        self.every_route()
+            .filter(|route| route.project == project && route.revision == revision)
+            .map(|route| route.runs_as_production || route.environment == RouteEnvironment::Production)
+            .max()
+    }
 }
 
 #[cfg(test)]

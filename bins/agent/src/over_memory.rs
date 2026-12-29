@@ -12,11 +12,10 @@ use std::time::Duration;
 
 use weft_application::WantedProcess;
 use weft_contracts::{RoutingTable, Upstreams};
+use weft_domain::Timestamp;
 use weft_domain::placement::MOST_MEMORY_MB;
-use weft_domain::{EnvTarget, Timestamp};
 use weft_ports::{MemoryStops, ProcessStatus};
 
-use super::limits::environment_of;
 use super::turns::Look;
 use super::{Apps, split_id};
 
@@ -180,12 +179,9 @@ fn to_give_it_more(table: &RoutingTable, project: &str, revision: &str, mb: u64)
     if mb >= u64::from(MOST_MEMORY_MB) {
         return String::new();
     }
-    let routed = table.every_route().any(|route| route.project == project && route.revision == revision);
-    let command = table.names.get(project).filter(|_| routed).map(|name| {
-        let flag = match environment_of(table, &Upstreams::key(project, revision)) {
-            EnvTarget::Production => "--memory-production",
-            EnvTarget::Preview => "--memory-previews",
-        };
+    let known = table.names.get(project).zip(table.runs_as_production(project, revision));
+    let command = known.map(|(name, production)| {
+        let flag = if production { "--memory-production" } else { "--memory-previews" };
         format!("`weft projects update {name} {flag} <MB>`, or ")
     });
     format!(" To give it more: {}Settings on the dashboard, and then deploy.", command.unwrap_or_default())

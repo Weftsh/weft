@@ -20,6 +20,7 @@ fn route(revision: &str, environment: RouteEnvironment) -> HostRoute {
         moving: None,
         spread_from: None,
         memory_mb: None,
+        runs_as_production: false,
         servers: Vec::new(),
         published: Vec::new(),
     }
