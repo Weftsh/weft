@@ -14,7 +14,12 @@ waits; and the job that asks for what the newest commit lost (`main-again.yml`, 
 and of `MainDeploysAgainMC` (139,812: a person runs CI again beside it, on any of them), both with liveness, and whether or
 not GitHub starts a deploy after a run that a workflow asked for. Twelve broken versions must break. `MainDeploysMC` with
 `Commits = 3` held too, by hand on 2026-12-29: 815,548 states, two and a half to five minutes, which is too long for every run.
-Do that again after a change to the rules
+Do that again after a change to the rules.
+
+`MainDeploysAgainMC` with `Commits = 3` and `MaxAgain = 1` breaks `PassedGoesLive`. CI passes a commit on a run the job asked
+for, and GitHub starts no deploy after it. Then pushes go on for ever, and each time the job looks, a newer commit's run is red
+or lost already: it asks for that one again, and never comes to the deploy it owes. For real, a newer run would have to end so
+between two looks, half a minute apart, again and again. `NewestIsLive` and every invariant hold at that size (6,264,512 states)
 
 ## What `MainDeploys` claims
 
@@ -28,7 +33,8 @@ and a Deploy run with nothing to deploy takes no place in the deploys' queue. An
 - `WaitsToDeploy`: only a run that will deploy takes a place among the deploys.
 - `NewerRunAnswers`: the job runs no commit's CI again when a newer one had a run as it looked.
 - `PassedGoesLive`: once CI passed on a commit, that one or a newer one goes live, also while pushes go on for ever and
-  when newer commits fail CI.
+  when newer commits fail CI. With a person who runs CI again (`MainDeploysAgainMC`) that is claimed for two commits that
+  matter at once, and three break it: see "What was checked".
 - `NewestIsLive`: when pushes stop, the newest commit CI passed is live, and stays.
 - `NewestIsChecked`: when pushes stop, the newest one's CI run has ended.
 
