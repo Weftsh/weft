@@ -12,6 +12,7 @@ use weft_ports::MarketplaceStoreError;
 
 use super::PgStores;
 use super::marketplace::{bad, from_millis, from_row, millis, unavailable};
+use super::marketplace_schedule::first_due;
 
 type BackupConfigRow = (String, String, String, String, String, String, String, Vec<u8>, Option<String>, i64);
 
@@ -32,15 +33,16 @@ struct BackupRow {
     created_at: i64,
     finished_at: Option<i64>,
     detail: Option<String>,
+    scheduled: bool,
 }
 
 from_row!(BackupRow: id, service, service_name, template, team, endpoint, region, bucket, prefix, object_key, status,
-    bytes, sha256, created_at, finished_at, detail);
+    bytes, sha256, created_at, finished_at, detail, scheduled);
 
 macro_rules! columns {
     () => {
         "id, service, service_name, template, team, endpoint, region, bucket, prefix, object_key, status, bytes, \
-         sha256, created_at, finished_at, detail"
+         sha256, created_at, finished_at, detail, scheduled"
     };
 }
 
@@ -81,6 +83,7 @@ fn read_backup(row: BackupRow) -> Result<BackupRecord, MarketplaceStoreError> {
         object_key: row.object_key,
         state,
         created_at: from_millis(row.created_at)?,
+        scheduled: row.scheduled,
     })
 }
 
@@ -89,12 +92,15 @@ pub(super) async fn set_backup_config(
     config: MarketplaceBackupConfig,
 ) -> Result<(), MarketplaceStoreError> {
     let place = &config.place;
+    // A schedule that is given again as it was keeps its turn, so that nothing due is lost with a new key.
     sqlx::query(
         "INSERT INTO marketplace_backup_config \
-         (service, team, endpoint, region, bucket, prefix, access_key, sealed_secret, schedule, connected_at) \
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) \
+         (service, team, endpoint, region, bucket, prefix, access_key, sealed_secret, schedule, connected_at, \
+         due_at) \
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) \
          ON CONFLICT (service) DO UPDATE SET endpoint=$3, region=$4, bucket=$5, prefix=$6, \
-         access_key=$7, sealed_secret=$8, schedule=$9, connected_at=$10 \
+         access_key=$7, sealed_secret=$8, schedule=$9, connected_at=$10, due_at=CASE \
+         WHEN marketplace_backup_config.schedule = $9 THEN marketplace_backup_config.due_at ELSE $11 END \
          WHERE marketplace_backup_config.team = EXCLUDED.team",
     )
     .bind(config.service.as_str())
@@ -107,6 +113,7 @@ pub(super) async fn set_backup_config(
     .bind(&config.sealed_secret)
     .bind(config.schedule.as_ref().map(ToString::to_string))
     .bind(millis(config.connected_at)?)
+    .bind(first_due(config.schedule.as_ref(), config.connected_at)?)
     .execute(&stores.pool)
     .await
     .map_err(unavailable)?;
@@ -114,7 +121,7 @@ pub(super) async fn set_backup_config(
 }
 
 pub(super) async fn backup_config(
-    stores: &PgStores,
+    executor: impl sqlx::Executor<'_, Database = Postgres>,
     team: &TeamId,
     service: &ServiceId,
 ) -> Result<Option<MarketplaceBackupConfig>, MarketplaceStoreError> {
@@ -124,7 +131,7 @@ pub(super) async fn backup_config(
     )
     .bind(service.as_str())
     .bind(team.as_str())
-    .fetch_optional(&stores.pool)
+    .fetch_optional(executor)
     .await
     .map_err(unavailable)?;
     row.map(read_backup_config).transpose()
@@ -152,7 +159,8 @@ pub(super) async fn add_backup(
     let place = &backup.place;
     sqlx::query(
         "INSERT INTO marketplace_backups (id, service, service_name, template, team, endpoint, region, bucket, \
-         prefix, object_key, status, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+         prefix, object_key, status, created_at, scheduled) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
     )
     .bind(backup.id.as_str())
     .bind(backup.service.as_str())
@@ -166,13 +174,15 @@ pub(super) async fn add_backup(
     .bind(&backup.object_key)
     .bind(backup.state.as_str())
     .bind(millis(backup.created_at)?)
+    .bind(backup.scheduled)
     .execute(&mut **tx)
     .await
     .map_err(unavailable)?;
     Ok(())
 }
 
-/// Ends a backup's record, and forgets those of its service past the newest that are kept.
+/// Ends a backup's record, with its word in the team's activity log if it needs one, and forgets those of its service past
+/// the newest that are kept.
 pub(super) async fn end_backup(
     tx: &mut Transaction<'_, Postgres>,
     team: &TeamId,
@@ -201,6 +211,9 @@ pub(super) async fn end_backup(
     .await
     .map_err(unavailable)?;
     let kept = backups(&mut **tx, team, service).await?;
+    if let Some(entry) = kept.iter().find(|record| record.id == id).and_then(BackupRecord::entry) {
+        crate::activity::log(&mut **tx, &entry).await.map_err(unavailable)?;
+    }
     forget(tx, team, to_forget(&kept, MAX_BACKUPS_KEPT, MAX_FAILURES_KEPT)).await
 }
 

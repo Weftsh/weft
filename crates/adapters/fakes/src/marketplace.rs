@@ -6,24 +6,29 @@ use std::sync::Mutex;
 use weft_domain::marketplace::{
     BackupRecord, BackupState, MAX_BACKUPS_KEPT, MAX_BACKUPS_OF_DELETED, MAX_FAILURES_KEPT, MAX_SERVICES,
     MarketplaceBackupConfig, MarketplaceLink, MarketplaceName, MarketplaceService, NewWork, RecordEnd,
-    ServiceChange, TemplateId, WorkEnd, to_forget,
+    ServiceChange, TemplateId, WorkEnd, next_due, to_forget,
 };
 use weft_domain::{BackupId, EnvTarget, ProjectId, ServiceId, ServiceWorkId, TeamId, Timestamp};
 use weft_ports::{MarketplaceStore, MarketplaceStoreError, NewLink, Relinked};
 
-use crate::{MemoryEnv, MemoryProjects, lock};
+use crate::activity::without_nuls;
+use crate::figures::LogBeside;
+use crate::{MemoryActivity, MemoryEnv, MemoryProjects, lock};
 
-/// Made `beside` the projects and the variables a link writes in, which Postgres keeps in the same database: there is
+/// Made `beside` the projects, the variables a link writes in and the activity log a failed backup is told in, which Postgres keeps in the same database: there is
 /// no store of services alone, whose links would write where nothing reads.
 #[derive(Debug)]
 pub struct MemoryMarketplace {
     pub(crate) services: Mutex<BTreeMap<(TeamId, MarketplaceName), MarketplaceService>>,
     by_id: Mutex<BTreeMap<ServiceId, (TeamId, MarketplaceName)>>,
     /// Every record of every team, oldest first.
-    backups: Mutex<Vec<BackupRecord>>,
+    pub(crate) backups: Mutex<Vec<BackupRecord>>,
     pub(crate) backup_configs: Mutex<BTreeMap<ServiceId, MarketplaceBackupConfig>>,
+    /// When each service with a schedule is next due.
+    pub(crate) due: Mutex<BTreeMap<ServiceId, Timestamp>>,
     projects: MemoryProjects,
     env: MemoryEnv,
+    activity: LogBeside,
 }
 
 impl MemoryMarketplace {
@@ -44,14 +49,16 @@ impl MemoryMarketplace {
         taken
     }
 
-    pub fn beside(projects: &MemoryProjects, env: &MemoryEnv) -> Self {
+    pub fn beside(projects: &MemoryProjects, env: &MemoryEnv, activity: &MemoryActivity) -> Self {
         Self {
             services: Mutex::default(),
             by_id: Mutex::default(),
             backups: Mutex::default(),
             backup_configs: Mutex::default(),
+            due: Mutex::default(),
             projects: projects.clone(),
             env: env.clone(),
+            activity: LogBeside(activity.clone()),
         }
     }
 
@@ -67,9 +74,10 @@ impl MemoryMarketplace {
         lock(&self.backups).retain(|record| !gone.contains(&record.id));
     }
 
-    fn end_backup(&self, service: &ServiceId, (id, state): RecordEnd) {
+    pub(crate) fn end_backup(&self, service: &ServiceId, (id, state): RecordEnd) {
         if let Some(record) = lock(&self.backups).iter_mut().find(|record| record.id == id) {
             record.state = state;
+            lock(&self.activity.0.0).entries.extend(record.entry().map(without_nuls));
         }
         let kept = self.records(|record| record.service == *service);
         self.forget(&to_forget(&kept, MAX_BACKUPS_KEPT, MAX_FAILURES_KEPT));
@@ -211,6 +219,7 @@ impl MarketplaceStore for MemoryMarketplace {
         };
         lock(&self.by_id).remove(&service.id);
         lock(&self.backup_configs).remove(&service.id);
+        lock(&self.due).remove(&service.id);
         let live: BTreeSet<ServiceId> = services.values().map(|service| service.id.clone()).collect();
         let left = self.records(|record| record.team == *team && !live.contains(&record.service));
         let unfinished = left.iter().filter(|record| record.state == BackupState::Pending);
@@ -223,7 +232,13 @@ impl MarketplaceStore for MemoryMarketplace {
     async fn set_backup_config(&self, config: MarketplaceBackupConfig) -> Result<(), MarketplaceStoreError> {
         let mut configs = lock(&self.backup_configs);
         if configs.get(&config.service).is_none_or(|kept| kept.team == config.team) {
-            configs.insert(config.service.clone(), config);
+            let was = configs.insert(config.service.clone(), config.clone());
+            if was.is_none_or(|was| was.schedule != config.schedule) {
+                let first = config.schedule.map(|schedule| next_due(&schedule, config.connected_at));
+                let mut due = lock(&self.due);
+                due.remove(&config.service);
+                due.extend(first.map(|first| (config.service, first)));
+            }
         }
         Ok(())
     }
@@ -254,7 +269,10 @@ impl MarketplaceStore for MemoryMarketplace {
     ) -> Result<bool, MarketplaceStoreError> {
         let mut configs = lock(&self.backup_configs);
         match configs.get(service) {
-            Some(config) if &config.team == team => Ok(configs.remove(service).is_some()),
+            Some(config) if &config.team == team => {
+                lock(&self.due).remove(service);
+                Ok(configs.remove(service).is_some())
+            }
             _ => Ok(false),
         }
     }
@@ -332,14 +350,20 @@ impl MarketplaceStore for MemoryMarketplace {
 
 #[cfg(test)]
 mod tests {
-    use crate::{MemoryEnv, MemoryMarketplace, MemoryProjects};
+    use crate::{MemoryActivity, MemoryEnv, MemoryMarketplace, MemoryProjects};
+
+    fn told() -> (MemoryMarketplace, MemoryActivity) {
+        let activity = MemoryActivity::default();
+        (MemoryMarketplace::beside(&MemoryProjects::default(), &MemoryEnv::default(), &activity), activity)
+    }
 
     fn stores() -> (MemoryMarketplace, MemoryEnv, MemoryProjects) {
         let (projects, env) = (MemoryProjects::default(), MemoryEnv::default());
-        (MemoryMarketplace::beside(&projects, &env), env, projects)
+        (MemoryMarketplace::beside(&projects, &env, &MemoryActivity::default()), env, projects)
     }
 
     weft_testkit::marketplace_store_contract!((stores().0, ()));
     weft_testkit::marketplace_links_contract!((stores(), ()));
     weft_testkit::marketplace_work_contract!((stores().0, ()));
+    weft_testkit::marketplace_schedule_contract!((told(), ()));
 }

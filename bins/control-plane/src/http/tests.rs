@@ -51,8 +51,8 @@ pub(crate) fn state() -> State {
     };
     let (projects, env) = (MemoryProjects::default(), MemoryEnv::default());
     let deployments = MemoryDeployments::beside(&projects);
-    let marketplace = weft_adapter_fakes::MemoryMarketplace::beside(&projects, &env);
     let activity = weft_adapter_fakes::MemoryActivity::default();
+    let marketplace = weft_adapter_fakes::MemoryMarketplace::beside(&projects, &env, &activity);
     let stores = (
         projects,
         deployments,

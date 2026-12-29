@@ -56,6 +56,7 @@ mod keyed;
 mod logs;
 mod mailer;
 mod marketplace;
+mod marketplace_schedule;
 mod message_auth;
 mod metrics;
 mod moves;

@@ -88,4 +88,4 @@ impl MarketplaceService {
 
 #[cfg(test)]
 #[path = "work_tests.rs"]
-mod tests;
+pub(super) mod tests;

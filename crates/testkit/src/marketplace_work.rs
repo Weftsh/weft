@@ -12,24 +12,24 @@ use weft_ports::{MarketplaceStore, MarketplaceStoreError};
 
 use crate::marketplace_store::{name, service, started, team};
 
-fn at(ms: u64) -> Timestamp {
+pub(crate) fn at(ms: u64) -> Timestamp {
     Timestamp::from_millis(ms)
 }
 
-fn work(id: &str) -> ServiceWorkId {
+pub(crate) fn work(id: &str) -> ServiceWorkId {
     ServiceWorkId::parse(id).unwrap()
 }
 
-fn bak(id: &str) -> BackupId {
+pub(crate) fn bak(id: &str) -> BackupId {
     BackupId::parse(id).unwrap()
 }
 
-fn dumped() -> WorkEnd {
+pub(crate) fn dumped() -> WorkEnd {
     WorkEnd::BackedUp(Dump { bytes: 9, sha256: Sha256Hex::parse(&"a".repeat(64)).unwrap() })
 }
 
 /// A backup of `team_a`'s `service_name` (`service_id`), begun at `ms`.
-fn backup(id: &str, (service_id, service_name): (&str, &str), ms: u64) -> BackupRecord {
+pub(crate) fn backup(id: &str, (service_id, service_name): (&str, &str), ms: u64) -> BackupRecord {
     let of = service("team_a", service_name, service_id);
     BackupRecord {
         id: bak(id),
@@ -41,13 +41,14 @@ fn backup(id: &str, (service_id, service_name): (&str, &str), ms: u64) -> Backup
         object_key: format!("{id}.dump"),
         state: BackupState::Pending,
         created_at: at(ms),
+        scheduled: false,
     }
 }
 
-const DB: (&str, &str) = ("svc_a", "shop-db");
+pub(crate) const DB: (&str, &str) = ("svc_a", "shop-db");
 
 /// `team_a`'s `shop-db`, running.
-async fn running(store: &impl MarketplaceStore) {
+pub(crate) async fn running(store: &impl MarketplaceStore) {
     store.create(service("team_a", DB.1, DB.0)).await.unwrap();
     store.change(&team("team_a"), &name(DB.1), started()).await.unwrap().unwrap();
 }

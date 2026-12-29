@@ -170,6 +170,7 @@ impl World {
                 crate::ssh_keys_given_up::turn(state, &watch::channel(false).1).await;
             }
             "deleted branches' previews" => crate::deleted_branches::look(state).await,
+            "services' backups" => assert_eq!(state.marketplace().back_up_what_is_due().await, Ok(vec![])),
             "alerts" => drop(crate::alerts::send(state).await.unwrap()),
             "active teams" => crate::team_active::pass(state).await,
             "webhooks" => {

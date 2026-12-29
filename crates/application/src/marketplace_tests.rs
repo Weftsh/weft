@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
 use weft_adapter_fakes::{
-    FakeBuckets, ManualClock, MemoryEnv, MemoryMarketplace, MemoryProjects, SequentialIds, TestSealer,
-    TestTokens,
+    FakeBuckets, ManualClock, MemoryActivity, MemoryEnv, MemoryMarketplace, MemoryProjects, SequentialIds,
+    TestSealer, TestTokens,
 };
 use weft_domain::marketplace::{
     MarketplaceName, MarketplaceService, ServiceStatus, TemplateId, catalog_entry,
@@ -17,6 +17,8 @@ use super::{ConfigureBackup, Marketplace, MarketplaceError, TeamMarketplace, pas
 
 #[path = "marketplace_backups_tests.rs"]
 mod backups;
+#[path = "marketplace_schedule_tests.rs"]
+mod schedule;
 #[path = "marketplace_wiring_tests.rs"]
 mod wiring;
 
@@ -26,6 +28,7 @@ fn team() -> TeamId {
 
 struct World {
     services: MemoryMarketplace,
+    activity: MemoryActivity,
     projects: MemoryProjects,
     env: MemoryEnv,
     sealer: TestSealer,
@@ -38,8 +41,10 @@ struct World {
 impl World {
     fn new() -> Self {
         let (projects, env) = (MemoryProjects::default(), MemoryEnv::default());
+        let activity = MemoryActivity::default();
         Self {
-            services: MemoryMarketplace::beside(&projects, &env),
+            services: MemoryMarketplace::beside(&projects, &env, &activity),
+            activity,
             projects,
             env,
             sealer: TestSealer::default(),

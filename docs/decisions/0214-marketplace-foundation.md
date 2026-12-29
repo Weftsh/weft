@@ -120,3 +120,16 @@ Owed by the change that runs services, and to be reviewed with it, before any st
 - Draining, moving and losing the server a service is on: what becomes of it and its data, said to the team before.
 - docs/threat-model.md has a row for services: who reaches one, what a linked app that is taken over reaches through it,
   and what whoever may write to the backup bucket can do.
+
+## Changed 29 December 2026: a service with a schedule is backed up by itself
+
+- **What is kept is the next time it is due** (`marketplace_backup_config.due_at`), not the last time it was: a look then
+  reads only what is due, whatever the number of teams, and never parses a schedule to find out. Every control plane
+  looks once a minute. One takes a service's turn with its row held: it moves the time on past now in the step that begins
+  the backup (`specs/tla/ServiceOps.tla`, `OneInAMinute`).
+- **Times are passed over, never saved up.** A service that does not run, or that has a backup or a restore in hand, is
+  tried again at its next time. After the control plane was away one backup is begun, for all the times it missed.
+- **A schedule that was changed counts from the change.** One given again as it was, as with a new key, goes on as it did.
+- **One that fails is told in the team's activity log**, once, in the step that ends it, since nobody was there to see it: also
+  when its server never said how it ended, which the next look notices. A backup somebody asked for is told to them, and
+  makes no entry. So a backup's record says which of the two it is.

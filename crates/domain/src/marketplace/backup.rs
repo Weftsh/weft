@@ -126,6 +126,8 @@ pub struct BackupRecord {
     pub object_key: String,
     pub state: BackupState,
     pub created_at: Timestamp,
+    /// Whether the service's schedule began it, and no person.
+    pub scheduled: bool,
 }
 
 /// Why a backup cannot be restored into a service.

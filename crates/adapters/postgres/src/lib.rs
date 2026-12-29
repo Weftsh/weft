@@ -53,6 +53,7 @@ mod marketplace;
 mod marketplace_backups;
 mod marketplace_links;
 mod marketplace_list;
+mod marketplace_schedule;
 mod marketplace_work;
 mod members;
 mod metrics;

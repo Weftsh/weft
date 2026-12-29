@@ -17,11 +17,14 @@ use crate::check_storage;
 mod marketplace_backups;
 #[path = "marketplace_error.rs"]
 mod marketplace_error;
+#[path = "marketplace_schedule.rs"]
+mod marketplace_schedule;
 #[path = "marketplace_types.rs"]
 mod marketplace_types;
 #[path = "marketplace_wiring.rs"]
 mod marketplace_wiring;
 pub use marketplace_error::MarketplaceError;
+pub use marketplace_schedule::BackupTurn;
 pub use marketplace_types::{CatalogItem, ConfigureBackup, ShownService};
 pub use marketplace_wiring::Rewired;
 
