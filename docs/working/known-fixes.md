@@ -797,3 +797,25 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   wrong. In its first 60 s no server's silence and no passed day lead a move (`led_by` in
   `bins/control-plane/src/moving.rs`); then the old server's word has to be 60 s newer than the move's last step
   (`WORD_SETTLES`); and it looks every 30 s. Wait three minutes before you call it a fault.
+- `srv_b failed: ... 127.0.0.2 is a private or local address`, where a move should end with `srv_b stopped calling in`:
+  the failover asks a quiet server's router on port 80 after 30 s, and is refused on the loopback, before the move's own
+  look at 60 s. Start the stack with `WEFT_E2E_UPTIME_VIA=http://127.0.0.2:8080`, which has that address trusted, let
+  something answer there (`python3 -m http.server 80 --bind 127.0.0.2`, in an empty folder), and stop srv_b's agent
+  alone.
+- `Only an admin of acme can connect its installation of the App`, for a second team on the test stack: `up.sh` makes
+  octocat alone an admin of acme (`WEFT_E2E_ADMINS`). Install the App on that login's own account. After
+  `source tools/e2e/env.sh`: `mkdir -p $E/git/mona && cp -r $E/git/acme/shop.git $E/git/mona/`, then, signed in as mona,
+  open `http://127.0.0.1:4701/apps/weft-e2e/installations/create?account=mona&repositories=shop`. `weft github repos` with
+  mona's token lists `mona/shop`.
+- An app crashed by hand answers seconds later the first time, and the next time a visitor waits, or reads "This app is
+  starting: try again in a moment.": the agent starts an app that crashes again within a minute of its start only after
+  10 s, then 20 s, doubling up to 5 minutes (`restart_delay`). It counts in its own memory, so
+  `tools/factory/stack.sh up --keep-data` before each try starts from none; an app left up for a minute is forgiven too.
+- `weft servers label srv_a prod,build`, and a preview still goes live, where it should say
+  `waiting for a server: no server has the label`: a label says where new apps go. All previews of a project are one app,
+  and once they have a place on a server they stay there. To make one wait, deploy a preview of a project that never had
+  any, or stop the stack's agent.
+- `Your first app is live. Add a card to keep deploying`, when a test needs two live deployments and a team with no card:
+  one that is ready is all a team gets without the plan, and a preview counts. Make them with billing off
+  (`tools/factory/stack.sh up`), then `WEFT_E2E_STRIPE=1 bash tools/factory/stack.sh up --keep-data` turns it on over the
+  same data. Without the `down` or `--keep-data`, `up` leaves a running stack as it is and bills nobody.
