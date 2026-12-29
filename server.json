@@ -1,0 +1,40 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "sh.weft/weft",
+  "description": "Weft Deploy MCP — keyless calculators and OAuth-managed deploys on your servers (FSL-1.1-ALv2).",
+  "title": "Weft",
+  "repository": {
+    "url": "https://github.com/Weftsh/weft",
+    "source": "github",
+    "id": "1480102295"
+  },
+  "version": "0.1.35",
+  "websiteUrl": "https://weft.sh",
+  "icons": [
+    {
+      "src": "https://weft.sh/favicon.svg",
+      "mimeType": "image/svg+xml",
+      "sizes": [
+        "any"
+      ]
+    }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://mcp.weft.sh/v1/mcp"
+    }
+  ],
+  "_meta": {
+    "io.modelcontextprotocol.registry/publisher-provided": {
+      "sh.weft": {
+        "authentication": "OAuth 2.1 + PKCE or Bearer token",
+        "contact": "support@weft.sh",
+        "documentation": "https://weft.sh/docs",
+        "keylessUrl": "https://mcp.weft.sh/v1/mcp/keyless",
+        "license": "FSL-1.1-ALv2",
+        "licenseDescription": "Weft is open code / source-available under FSL-1.1-ALv2."
+      }
+    }
+  }
+}
