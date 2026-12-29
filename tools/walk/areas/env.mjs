@@ -196,7 +196,4 @@ await step("a project deleted from the CLI stops being served, and its name is f
   await weft("projects create vars3 --repo acme/vars", { code: 0 });
   await weft("projects delete vars3", { code: 0 });
 });
-await step("a step that fails on purpose, to be taken back: does the walk of a draft say so", async () => {
-  check(false, "it fails on purpose");
-});
 done();
