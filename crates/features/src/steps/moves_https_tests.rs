@@ -1,12 +1,13 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use tokio::time::Instant;
+use tokio::time::{Instant, advance};
 use weft_adapter_fakes::ManualClock;
+use weft_domain::{EnvTarget, Move, MoveCause, MoveId, MovePhase, ProjectId, ServerId, TeamId, Timestamp};
 use weft_ports::CertificateAuthority as _;
 use weft_testkit::certificate_authority::ChallengeBoard;
 
-use super::{WITHIN, comes_right, servers_serve_https};
+use super::{WITHIN, Waits, comes_right, servers_serve_https};
 use crate::world::Weft;
 
 const HOST: &str = "shop.example.com";
@@ -79,4 +80,50 @@ async fn a_router_that_orders_again_and_again_fails_the_step_too() {
     let (said, _) = failed.expect("the step waits for ever");
     assert!(said.starts_with("no certificate; for 60s nothing went on"), "{said}");
     router.abort();
+}
+
+/// shop's production on its way from one server to another, at `phase`.
+fn a_move_at(phase: MovePhase) -> Move {
+    Move {
+        id: MoveId::parse("mov_1").unwrap(),
+        team: TeamId::first(),
+        project: ProjectId::parse("shop").unwrap(),
+        environment: EnvTarget::Production,
+        from: ServerId::parse("srv_1").unwrap(),
+        to: ServerId::parse("srv_2").unwrap(),
+        memory_mb: 512,
+        phase,
+        cause: MoveCause::Autoscaler,
+        booked_at: Timestamp::from_millis(1_000),
+        changed_at: Timestamp::from_millis(1_000),
+        names_at: None,
+        led_at: None,
+        why: None,
+    }
+}
+
+/// Were each look to start the wait over, a move that hangs would be waited for until the CI job's own limit.
+#[tokio::test(start_paused = true)]
+async fn a_move_that_stays_where_it_is_is_waited_for_no_longer_than_the_limit() {
+    let mut waits = Waits::while_it_goes_on(WITHIN);
+    waits.sees(&a_move_at(MovePhase::Booked));
+    advance(WITHIN).await;
+    waits.sees(&a_move_at(MovePhase::Booked));
+    assert!(waits.are_over(), "the same move, seen again, started the wait over");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_move_that_went_on_has_the_whole_limit_from_there_and_no_more() {
+    let mut waits = Waits::while_it_goes_on(WITHIN);
+    waits.sees(&a_move_at(MovePhase::Booked));
+    advance(WITHIN).await;
+    waits.sees(&a_move_at(MovePhase::Staged));
+    assert!(!waits.are_over(), "the move went on, and the wait did not start over");
+    let a_moment = Duration::from_millis(1);
+    advance(WITHIN - a_moment).await;
+    waits.sees(&a_move_at(MovePhase::Staged));
+    assert!(!waits.are_over(), "the wait was over before its limit");
+    advance(a_moment).await;
+    waits.sees(&a_move_at(MovePhase::Staged));
+    assert!(waits.are_over(), "the wait went on past its limit");
 }
