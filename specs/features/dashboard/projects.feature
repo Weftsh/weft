@@ -109,6 +109,29 @@ Feature: The dashboard: signing in and projects
     And nothing offers to deploy it
     And axe finds nothing wrong at desktop and phone widths
 
+  Scenario: A project its team stopped says so in the list, by whom and since when, and offers no address
+    Given octocat is a member of the team
+    And the team has a project "off-shop" from "acme/off-shop"
+    And "off-shop" has two ready deployments of "main"
+    And "off-shop" is stopped
+    And the team has a project "off-new" from "acme/off-new"
+    And "off-new" is stopped
+    And the team has a project "off-down" from "acme/off-down"
+    And "off-down" is stopped
+    And the operator took "off-down" down for "phishing"
+    When I open the dashboard
+    And I sign in with GitHub as "octocat"
+    Then the project "off-shop" says "Stopping · by "
+    And the project "off-shop" links to no address
+    And the project "off-new" says "Stopping"
+    And the project "off-new" does not show "Not deployed yet"
+    And the project "off-down" says "Taken down"
+    And the project "off-down" does not show "Stopp"
+    When the server says that nothing of "off-shop" runs on it
+    Then the project "off-shop" says "Stopped · by the operator's token", and how long ago
+    And axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone
+
   Scenario: A private project shows the address its networks reach as words, not a link, and says it can have no domain
     Given octocat is a member of the team
     And the team has a project "inner" from "acme/inner"

@@ -52,6 +52,15 @@ test("firstRunOf walks server → repo → deploy → live from real lists", () 
   );
 });
 
+test("a team that stopped its one live app is still past its first run", () => {
+  const stopped = { name: "shop", production: { id: "d1" }, stopped: { state: "stopped" } } as never;
+  assert.deepEqual(
+    firstRunOf([{ id: "srv_1" } as never], [stopped]),
+    firstRunOf([{ id: "srv_1" } as never], [{ name: "shop", production: { id: "d1" } } as never]),
+  );
+  assert.equal(showFirstRun(firstRunOf([{ id: "srv_1" } as never], [stopped]), me, memory()), false);
+});
+
 test("until the servers have answered no step is next, and which card is due is known all the same", () => {
   const live = { name: "shop", production: { id: "d1" } } as never;
   assert.deepEqual(firstRunOf(undefined, []), { live: false, hasProject: false });

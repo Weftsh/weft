@@ -17,7 +17,7 @@ import { Badge, Button, Card, Notice, Words } from "@weft/ui";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { asApiError } from "./api-error.ts";
-import { APP_STATUS, appNote, movingOver, runsOn } from "./app-words.ts";
+import { APP_STATUS, appNote, runsOn } from "./app-words.ts";
 import { CommitOnRow } from "./commit-on-row.tsx";
 import { DeployRunTimeline, DeploymentDetails } from "./deployment-details.tsx";
 import { later, useCodeOf } from "./later.tsx";
@@ -35,6 +35,7 @@ import { ago, at } from "./when.ts";
 
 const DiskWarning = later(() => import("./disk-warning.tsx").then((m) => m.DiskWarning), true);
 const OverMemory = later(() => import("./over-memory.tsx").then((m) => m.OverMemory), true);
+const MovingOver = later(() => import("./moving-over.tsx").then((m) => m.MovingOver), true);
 const ConfigWarnings = later(() => import("./config-warnings.tsx").then((m) => m.ConfigWarnings), true);
 
 const MOVES_PRODUCTION = "Moves production to this deployment. A preview is built again as production's first";
@@ -77,8 +78,10 @@ interface RowProps {
   readonly isPrivate?: boolean;
   /** Its details open without a click (the project's very first deployment). */
   readonly openAtFirst?: boolean;
+  /** Whether it starts the project, which is stopped, as it goes live (decision 1829). */
+  readonly starts?: boolean;
   /** What production's server serves until it has this deployment's build (decision 0036). */
-  readonly over?: string;
+  readonly over?: ReactNode;
   /** That its app went over its memory, on any row but production's. */
   readonly overMemory?: ReactNode;
   /** The paths the app's background jobs go to, on production's row. */
@@ -96,7 +99,7 @@ interface RowProps {
 }
 
 function Row({ name, deployment, oldSince, address, isPrivate, openAtFirst = false, over, jobs, ...acts }: RowProps) {
-  const { move, remove, overMemory } = acts;
+  const { move, remove, overMemory, starts } = acts;
   // Of one that was removed nothing runs, waits or keeps files any more: its row says who removed it.
   const removed = isRemoved(deployment);
   const building = deployment.status === "building" && !removed;
@@ -132,11 +135,8 @@ function Row({ name, deployment, oldSince, address, isPrivate, openAtFirst = fal
         {deployment.runs_on && runsOn(deployment.runs_on) ? (
           <p className="text-sm text-muted-foreground">{runsOn(deployment.runs_on)}</p>
         ) : null}
-        {over ? (
-          <p className="text-sm text-muted-foreground">
-            <Words text={over} />
-          </p>
-        ) : null}
+        {starts ? <p className="text-sm text-muted-foreground">Starts {name} once it is live</p> : null}
+        {over}
         {building && deployment.waits ? (
           <p className="text-sm text-muted-foreground">
             <Words text={deployment.waits} /> <ToServers />
@@ -236,6 +236,8 @@ export function Deployments({ project, onProductionMoved }: { project: Project; 
   };
   // A project taken down serves nothing (decision 0089): no row offers an address that answers nothing.
   const addresses = servesAt(project.taken_down ? [] : (data ?? []));
+  // Nor does a stopped one, though what its previews were stays to be removed.
+  const stopped = project.taken_down ? undefined : project.stopped;
   const another = (data?.filter((d) => d.status === "ready").length ?? 0) > 1;
   const moveFrom = (deployment: Deployment): RowProps["move"] => {
     if (deployment.production) {
@@ -287,6 +289,8 @@ export function Deployments({ project, onProductionMoved }: { project: Project; 
                   branch={project.production_branch}
                   onDeployed={() => {
                     reload();
+                    // The page says that this deploy starts it.
+                    if (stopped) onProductionMoved();
                     done();
                   }}
                 />
@@ -318,18 +322,11 @@ export function Deployments({ project, onProductionMoved }: { project: Project; 
               name={name}
               deployment={deployment}
               oldSince={isOld(going) ? going.at : undefined}
-              address={addresses.get(deployment.id)}
+              address={stopped ? undefined : addresses.get(deployment.id)}
+              starts={deployment.id === stopped?.starts_with}
               isPrivate={project.private}
               openAtFirst={data.length === 1 && (deployment.status === "building" || deployment.status === "ready")}
-              over={
-                deployment.moving_over
-                  ? movingOver(
-                      [deployment.moving_over, ...(deployment.also_moving_over ?? [])],
-                      data,
-                      deployment.runs_on,
-                    )
-                  : undefined
-              }
+              over={deployment.moving_over ? <MovingOver deployment={deployment} among={data} /> : null}
               overMemory={deployment.production ? null : overMemory(deployment)}
               jobs={deployment.production ? jobPaths : undefined}
               move={moveFrom(deployment)}

@@ -13,6 +13,8 @@ export const Settings = later(() => import("./settings.tsx").then((m) => m.Setti
 
 // Beside a project's address, which is there without it.
 export const Uptime = later(() => import("./uptime.tsx").then((m) => m.Uptime), true);
+// Under a project's name while it is stopped, and for what a screen reader is told once it is not.
+export const StoppedNotice = later(() => import("./start-project.tsx").then((m) => m.StoppedNotice), true);
 
 export const Members = later(() => import("./members.tsx").then((m) => m.Members));
 export const Tokens = later(() => import("./tokens.tsx").then((m) => m.Tokens));

@@ -19,6 +19,7 @@ import {
   NewProject,
   RunningList,
   Settings,
+  StoppedNotice,
   TeamStorage,
   Tokens,
   Uptime,
@@ -33,6 +34,7 @@ function project(name: string, { tab, period }: Asked): void {
   preload("projects.get", { name });
   preload("uptime.get", { name });
   Uptime.preload();
+  StoppedNotice.preload();
   // Whether it has a Jobs tab.
   preload("jobs.list", { name });
   switch (tab) {

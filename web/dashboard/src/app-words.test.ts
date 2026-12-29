@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { appNote, movingOver, runsOn } from "./app-words.ts";
+import { appNote, runsOn } from "./app-words.ts";
+import { movingOver } from "./moving-over-words.ts";
 
 const idle = (freezesIn: number) =>
   ({ state: "idle", server: "srv_1", freeze_after_seconds: 900, freezes_in_seconds: freezesIn }) as const;

@@ -4,7 +4,7 @@
 // Covers: crates/application/src/rebuilds crates/domain/src/{placement,moves}
 // Covers: bins/control-plane/src/{project_deletion,moving} crates/adapters/postgres/src/{project_deletion,moves}
 // Covers: bins/control-plane/src/{project_stops,http/project_stop} bins/agent/src/stopped crates/domain/src/project_stop
-// Covers: bins/agent/src/moving web/dashboard/src/{running-list,running-words}
+// Covers: bins/agent/src/moving web/dashboard/src/{running-list,running-words,stop-project,start-project}
 import { address, area, check, commit, CP, deploy, done, equal, git, heard, hostOf, includes, lacks, push, put, quietly, repo, sleep, step, until, weft, write } from "../lib.mjs";
 import { close, person, settled, shot, sideways, signIn } from "../browser.mjs";
 import { newcomer, server } from "../team.mjs";
@@ -223,6 +223,34 @@ await step("a worker stopped while a deploy of it builds writes nothing after it
   equal(first.who, "v1 ahoy", "the version and the variable it starts again with");
   await ora.weft("projects start pl-work", { code: 0 });
 }, { timeout: 420_000 });
+await step("an app stopped on its project's Settings tab says so there and in the list, to its visitors too, until it is started there", async () => {
+  const page = await person();
+  await quietly(() => signIn(page, "pl-ora"));
+  const go = async (path) => { await page.goto(`${CP}${path}`); await settled(page); };
+  const line = (label) => page.getByRole("listitem", { name: label, exact: true });
+  await go("/project/?name=pl-first&tab=settings");
+  await line("Stop project").getByRole("button", { name: "Stop pl-first" }).click();
+  const dialog = page.getByRole("alertdialog");
+  includes(await dialog.innerText(), "Its visitors see that it is stopped, and a push does not start it.", "what it asks");
+  await dialog.getByRole("button", { name: "Stop pl-first" }).click();
+  // Nobody loads the page again: it says so by itself once every server has said that nothing of it runs there.
+  await page.getByText(/^pl-first was stopped by pl-ora .*, and nothing of it runs\.$/).waitFor({ timeout: 90_000 });
+  equal((await at(tries, "pl-first")).status, 503, "what a visitor gets");
+  for (const width of [375, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    equal(await sideways(page), 0, `pixels past the edge at ${width}`);
+    await shot(page, `places-stopped-${width}`);
+  }
+  await go("/");
+  const row = page.getByRole("list", { name: "Projects" }).getByRole("listitem").filter({ hasText: "pl-first" });
+  includes(await row.innerText(), "Stopped · by pl-ora", "what the list says");
+  equal(await row.getByRole("link").count(), 1, "links of its row, its name's alone");
+  await go("/project/?name=pl-first&tab=settings");
+  await line("Start project").getByRole("button", { name: "Start pl-first" }).click();
+  await line("Stop project").waitFor({ timeout: 10_000 });
+  await answers(tries, "pl-first", "first v1");
+  write("stopped on the page, it answers 503; started there, it answers as before");
+}, { timeout: 250_000 });
 await step("a project deleted says what stays in the team's bucket", async () => {
   const gone = await ora.weft("projects delete pl-never", { code: 0 });
   includes(gone.all, /bucket/, "what it says");

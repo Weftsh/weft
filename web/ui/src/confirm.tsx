@@ -27,7 +27,7 @@ import { Words } from "./words.tsx";
 export interface ConfirmProps {
   /** The trigger's text, and its accessible name with `subject`: "Remove" → "Remove API_URL". */
   readonly verb: string;
-  /** What is about to go, typed to confirm: a variable's or a domain's name. */
+  /** What is about to go, typed to confirm (unless `undoable`): a variable's or a domain's name. */
   readonly subject: string;
   readonly title: string;
   /** What happens, in a sentence: it is also what a browser agent is told needs a person. */
@@ -47,6 +47,8 @@ export interface ConfirmProps {
   readonly onOpenChange?: (open: boolean) => void;
   /** What has the focus once it closes, where the button that opened it may be gone by then. */
   readonly focusAfter?: () => HTMLElement | null;
+  /** It can be undone at once, so it asks for no name to be typed. */
+  readonly undoable?: boolean;
 }
 
 export function Confirm({
@@ -62,9 +64,10 @@ export function Confirm({
   open,
   onOpenChange,
   focusAfter,
+  undoable = false,
 }: ConfirmProps) {
   const [typed, setTyped] = useState("");
-  const ready = typed === subject;
+  const ready = undoable || typed === subject;
   const triggerName = name ?? `${verb} ${subject}`;
   const confirmName = confirmLabel ?? `${verb} ${subject}`;
   const changed = (now: boolean) => {
@@ -95,17 +98,19 @@ export function Confirm({
             {consequence}
           </AlertDialogDescription>
         </div>
-        <Field className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5">
-          <FieldLabel className="min-w-0 text-sm font-medium">
-            Type <span className="break-all font-mono">{subject}</span> to confirm
-          </FieldLabel>
-          <Input
-            className={inputClass}
-            autoComplete="off"
-            spellCheck={false}
-            onValueChange={(value) => setTyped(value)}
-          />
-        </Field>
+        {undoable ? null : (
+          <Field className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5">
+            <FieldLabel className="min-w-0 text-sm font-medium">
+              Type <span className="break-all font-mono">{subject}</span> to confirm
+            </FieldLabel>
+            <Input
+              className={inputClass}
+              autoComplete="off"
+              spellCheck={false}
+              onValueChange={(value) => setTyped(value)}
+            />
+          </Field>
+        )}
         <AlertDialogClose
           value="confirm"
           action={action}
