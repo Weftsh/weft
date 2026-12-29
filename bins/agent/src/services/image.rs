@@ -74,7 +74,7 @@ impl ServiceImage {
     }
 
     /// How `image` runs, when the filesystem that is there is the whole of it.
-    fn kept(&self, image: &str) -> Option<ImageConfig> {
+    pub(super) fn kept(&self, image: &str) -> Option<ImageConfig> {
         let json = std::fs::read(self.folder.path().join(KEPT)).ok()?;
         let kept: Kept = serde_json::from_slice(&json).ok()?;
         (kept.image == image).then_some(kept.runs)

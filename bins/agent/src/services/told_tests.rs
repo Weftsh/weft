@@ -23,7 +23,7 @@ pub(crate) struct Plane {
     pub(crate) takes: Mutex<u16>,
     /// While set, neither call on services is answered.
     silent: AtomicBool,
-    jobs: Mutex<VecDeque<&'static str>>,
+    pub(crate) jobs: Mutex<VecDeque<&'static str>>,
     routed: Mutex<&'static str>,
     calls: Mutex<Vec<(String, Value)>>,
 }
@@ -84,7 +84,7 @@ pub(crate) fn database(id: &str) -> Value {
 }
 
 /// A control plane whose table says `to_run` and which has `svc_1` to run, and where it answers.
-fn plane(to_run: Option<&'static str>) -> (Arc<Plane>, String) {
+pub(crate) fn plane(to_run: Option<&'static str>) -> (Arc<Plane>, String) {
     let plane = Arc::new(Plane {
         to_run: Mutex::new(to_run),
         services: Mutex::new((200, json!({ "services": [database("svc_1")] }))),
