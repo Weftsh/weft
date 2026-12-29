@@ -1,0 +1,16 @@
+id: production-by-its-address
+valid:
+  - 'fn f() { table.every_route().find(|route| route.host == host && route.environment == RouteEnvironment::Production); }'
+  - 'fn f() { let production = table.runs_as_production(&route.project, &route.revision) == Some(true); }'
+invalid:
+  - |
+    pub(crate) fn environment_of(table: &RoutingTable, key: &str) -> EnvTarget {
+        let production = table.every_route().any(|route| {
+            Upstreams::key(&route.project, &route.revision) == key
+                && route.environment == RouteEnvironment::Production
+        });
+        if production { EnvTarget::Production } else { EnvTarget::Preview }
+    }
+  - 'fn f() { table.every_route().any(|route| RouteEnvironment::Production == route.environment && route.revision == revision); }'
+  - 'fn f() { table.every_route().any(|route| route.revision == revision && route.environment != RouteEnvironment::Production); }'
+  - 'fn f() { table.every_route().any(|route| route.revision == revision && RouteEnvironment::Production != route.environment); }'

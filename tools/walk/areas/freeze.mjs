@@ -1,10 +1,10 @@
 // An idle app freezes, and wakes for the next visitor; replicas, and an app that asks for more than there is.
 // Covers: crates/domain/src/{freeze,wake,lifecycle,replicas} crates/contracts/src/wake
-// Covers: bins/router/src/{waking,lifecycle} bins/agent/src/{claims,freezing,over_memory,over_memory_kept,reconciling,replicas,turns,upstreams}
+// Covers: bins/router/src/{waking,lifecycle} bins/agent/src/{claims,freezing,limits,over_memory,over_memory_kept,reconciling,replicas,turns,upstreams}
 // Covers: web/dashboard/src/{freeze,freeze-words}
 import fs from "node:fs";
 import net from "node:net";
-import { address, area, built, check, deploy, deployments, done, E, equal, includes, PATIENCE, repo, serves, sleep, step, together, until, visit, weft, write } from "../lib.mjs";
+import { address, area, built, check, commit, deploy, deployments, done, E, equal, heard, hostOf, includes, PATIENCE, push, put, repo, serves, sleep, step, together, until, visit, weft, write } from "../lib.mjs";
 
 area("freeze", "Idle apps freeze and wake", { told: true });
 const app = `const boot = Date.now();
@@ -130,5 +130,34 @@ require("node:http").createServer((q, r) => {
     const { app } = JSON.parse((await weft("deployments list hungry --json", { code: 0 })).out)[0];
     return app?.over_memory?.limit_mb === 256 && app.over_memory.times === 1;
   }, { timeout: 60_000, every: 2000 });
+}, { timeout: 280_000 });
+await step("a build that production left in a rollback still starts as many processes as production's may once it is started again", async () => {
+  // A preview's app may have 256 processes at once, production's 1024.
+  const crowd = (version) => `const boot = Date.now();
+require("node:http").createServer((q, r) => {
+  if (q.url === "/crash") process.exit(1);
+  if (q.url !== "/crowd") return r.end("${version} up since " + boot);
+  const started = Array.from({ length: 300 }, () => require("node:child_process").spawn("sleep", ["5"]).on("error", () => {}));
+  r.end(started.filter((one) => one.pid).length + " of 300 started");
+}).listen(process.env.PORT);`;
+  const work = await repo("throng", { "server.js": crowd("v1"), "package.json": { name: "throng", scripts: { start: "node server.js" } } });
+  await weft("projects create throng --repo acme/throng", { code: 0 });
+  await deploy("throng");
+  put(work, { "server.js": crowd("v2") });
+  await commit(work, "v2");
+  await push(work, "throng");
+  const newest = await deploy("throng");
+  await heard("throng", { id: newest.id });
+  await weft("rollback throng", { code: 0 });
+  const production = await address("throng");
+  await serves(production, "/", (a) => a.text.startsWith("v1"));
+  const token = (await weft("--json bypass create throng", { code: 0 })).json().token;
+  const headers = { "x-weft-protection-bypass": token };
+  const left = hostOf((await deployments("throng")).find((d) => d.id === newest.id).url);
+  check(left !== production, "the build that was left is still at production's address");
+  const before = (await serves(left, "/", (a) => a.text.startsWith("v2"), { headers })).text;
+  await visit(left, "/crash", { headers });
+  await serves(left, "/", (a) => a.text.startsWith("v2") && a.text !== before, { headers, timeout: 90_000 });
+  equal((await visit(left, "/crowd", { headers })).text, "300 of 300 started", "the processes it asked for");
 }, { timeout: 280_000 });
 done();

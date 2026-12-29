@@ -1,4 +1,4 @@
-use super::{in_every_layout, layouts, misled_by_layouts};
+use super::{in_every_layout, layouts, misled_by_layouts, texts_of_a_page};
 use crate::scan::strip_all_ts_comments;
 
 #[path = "scan_edges_past_tests.rs"]
@@ -9,11 +9,12 @@ const TOOL: &str = "\"vps-size\"";
 const SERVER: &str = "server(zoe, { name: \"edge\", address: \"127.0.0.47\" })";
 const NAME: &str = "\"edge\"";
 
-/// The layouts asked of `read` in `piece` beyond the four that every piece is asked.
+/// The layouts asked of `read` in `piece` beyond the six that every piece is asked.
 fn more(piece: &str, read: &str) -> Vec<(&'static str, String)> {
     let mut asked = layouts(piece, read);
-    let of_all: Vec<_> = asked.drain(..4).map(|(layout, _)| layout).collect();
-    assert_eq!(of_all, ["next line", "block comment", "line comment", "by a name"]);
+    let of_all: Vec<_> = asked.drain(..6).map(|(layout, _)| layout).collect();
+    let behind = ["behind // in a page", "behind /* in a page"];
+    assert_eq!(of_all, [&["next line", "block comment", "line comment", "by a name"][..], &behind].concat());
     asked
 }
 
@@ -38,12 +39,50 @@ fn asks_a_call_in_each_layout() {
             ("block comment", "answersOf<T>(/* why */ \"vps-size\", \"m\")"),
             ("line comment", "answersOf<T>(\n  // why, \"so\"\n  \"vps-size\", \"m\")"),
             ("by a name", "answersOf<T>(SAID, \"m\")"),
+            ("behind // in a page", "<p>a // b</p>; answersOf<T>(\"vps-size\", \"m\")"),
+            (
+                "behind /* in a page",
+                "<p>Disallow: /*</p>; answersOf<T>(\"vps-size\", \"m\"); <p>*/5 * * * *</p>"
+            ),
             ("backticks", "answersOf<T>(`vps-size`, \"m\")"),
             ("put together", "answersOf<T>(\"vps-siz\" + more, \"m\")"),
             ("type arguments", "answersOf<() => Size>(\"vps-size\", \"m\")"),
             ("no type arguments", "answersOf(\"vps-size\", \"m\")"),
         ]
     );
+}
+
+/// A `//` hides its own line alone, so a text on the line before the call would ask nothing.
+#[test]
+fn puts_the_text_of_a_page_on_the_line_of_the_call() {
+    let asked = layouts("\nnew URL(req.url, base)", "req.url");
+    assert_eq!(asked[4].1, "\n<p>a // b</p>; new URL(req.url, base)");
+}
+
+#[test]
+fn asks_what_a_page_says_with_a_plain_word_that_is_called() {
+    let names = ["a page's word", "a page's word before a tag"];
+    let more = ["a page's word before a break", "a page's word before brackets"];
+    let texts = [
+        "<p>One call</p>",
+        "<p>One call <b>now</b></p>",
+        "<p>One call<br />each</p>",
+        "<p>One call (\"GET\" or \"POST\") each</p>",
+    ];
+    let asked = texts_of_a_page("await call<Gone>(\"app.delete\", { name })");
+    let expected = names.into_iter().chain(more).zip(texts.map(str::to_owned));
+    assert_eq!(asked, expected.collect::<Vec<_>>());
+    for (piece, word) in [
+        ("fetch(\"/api/x\")", "fetch"),
+        ("server(zoe, { name: \"edge\" })", "server"),
+        ("for (const name of [\"a(\"]) weft(name)", "weft"),
+    ] {
+        assert_eq!(texts_of_a_page(piece)[0].1, format!("<p>One {word}</p>"), "{piece}");
+    }
+    for none in [CALL, "posthog.init(KEY)", "new URL(req.url)", "$call(a)", "if (a) b;", "import \"call(\";"]
+    {
+        assert_eq!(texts_of_a_page(none), [], "{none}");
+    }
 }
 
 #[test]
@@ -184,6 +223,58 @@ fn a_check_that_does_not_see_the_piece_as_it_is_fails_with_that() {
 #[should_panic(expected = "has to stand in the piece once")]
 fn a_text_that_is_not_in_the_piece_is_no_question() {
     in_every_layout(CALL, "\"vps\"", &[], |_| true);
+}
+
+const GONE: &str = "call(\"app.delete\", { name })";
+const DELETE: &str = "\"app.delete\"";
+
+#[test]
+fn says_that_a_text_was_taken_for_a_call_and_how_to_mend_it() {
+    // As `calls` took each word with a `<` behind it for a call that cannot be read (#1919).
+    let takes_a_tag = |text: &str| ["call(", "call<(", "call</p>"].iter().any(|call| text.contains(call));
+    assert_eq!(
+        misled_by_layouts(GONE, DELETE, &[], takes_a_tag),
+        [
+            "a page's word: the check took the text of a page for a call in \"<p>One call</p>\": find calls with \
+          `affected::web_reads::calls`, which knows that text"
+        ]
+    );
+    let meant = |name, why| misled_by_layouts(GONE, DELETE, &[(name, why)], takes_a_tag);
+    assert!(meant("a page's word", "a test").is_empty());
+    assert_eq!(meant("a page's word", " "), ["a page's word: say why the check passes it over"]);
+    let not_taken = meant("a page's word before a break", "a test");
+    assert_eq!(not_taken.len(), 2, "{not_taken:?}");
+    let said = "a page's word before a break: said to be passed over, and the check takes no call from ";
+    assert!(not_taken[1].starts_with(said), "{not_taken:?}");
+    // `answersOf` is no word of a page.
+    let not_asked = misled_by_layouts(CALL, TOOL, &[("a page's word", "a test")], |_| true);
+    assert_eq!(not_asked, ["a page's word: said to be passed over, and not asked of this piece"]);
+}
+
+/// The readers of #1919 and #1823, which cut a page's text where a comment would start.
+#[test]
+fn says_that_a_call_behind_the_text_of_a_page_was_lost_and_how_to_mend_it() {
+    let at_every_line_mark = |text: &str| {
+        // ast-grep-ignore: comment-cut-by-hand (the mistake itself, which the helper has to find)
+        text.lines().any(|line| line.split("//").next().is_some_and(|code| code.contains("app.delet")))
+    };
+    let wrong = misled_by_layouts(GONE, DELETE, &[("by a name", "a test")], at_every_line_mark);
+    assert_eq!(wrong.len(), 1, "{wrong:?}");
+    let text = "<p>a // b</p>; call(\\\"app.delete\\\", { name })";
+    let said =
+        format!("behind // in a page: neither found nor said to be unread in \"{text}\". The check lost a ");
+    assert!(wrong[0].starts_with(&said) && wrong[0].contains("`strip_all_ts_comments`"), "{wrong:?}");
+
+    let to_the_next_end = |text: &str| {
+        // ast-grep-ignore: comment-cut-by-hand (the mistake itself, which the helper has to find)
+        let (code, comment) = text.split_once("/*").unwrap_or((text, ""));
+        code.contains("app.delet")
+            || comment.split_once("*/").is_some_and(|(_, code)| code.contains("app.delet"))
+    };
+    let wrong = misled_by_layouts(GONE, DELETE, &[("by a name", "a test")], to_the_next_end);
+    assert_eq!(wrong.len(), 1, "{wrong:?}");
+    assert!(wrong[0].starts_with("behind /* in a page: neither found "), "{wrong:?}");
+    assert!(wrong[0].contains("lost a call behind the text of a page"), "{wrong:?}");
 }
 
 /// Each was blocked for one of these in its review (#1864).

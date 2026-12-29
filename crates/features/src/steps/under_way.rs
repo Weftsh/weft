@@ -2,14 +2,16 @@
 //! an answer says of the request, so that its log names the server to look at.
 
 use std::collections::BTreeMap;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::task::{Context, Poll};
 use std::time::Duration;
 
-use axum::body::Body;
+use axum::body::{Body, Bytes, HttpBody};
 use axum::extract::{Request, State};
 use axum::middleware::Next;
 use axum::response::Response;
-use http_body_util::BodyExt;
+use hyper::body::{Frame, SizeHint};
 use tokio::time::Instant;
 
 /// Those at one server's router.
@@ -59,12 +61,34 @@ impl Drop for Asked {
 /// The layer that notes them, in front of a router that listens.
 pub(super) async fn note(State(at): State<UnderWay>, request: Request, next: Next) -> Response {
     let asked = at.asked();
-    next.run(request).await.map(|body| {
-        Body::new(body.map_frame(move |frame| {
-            let _until_the_last = &asked;
-            frame
-        }))
-    })
+    next.run(request).await.map(|body| Body::new(Answering { body, _until_the_last: asked }))
+}
+
+/// An answer's body, under way until it is dropped. All else is as the body itself says it: without its length the
+/// answer would go out in chunks, as the real router's does not.
+struct Answering {
+    body: Body,
+    _until_the_last: Asked,
+}
+
+impl HttpBody for Answering {
+    type Data = Bytes;
+    type Error = axum::Error;
+
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Bytes>, axum::Error>>> {
+        Pin::new(&mut self.body).poll_frame(cx)
+    }
+
+    fn is_end_stream(&self) -> bool {
+        self.body.is_end_stream()
+    }
+
+    fn size_hint(&self) -> SizeHint {
+        self.body.size_hint()
+    }
 }
 
 /// How long the request that waits has waited at each of `servers`, the longest first: one sent on from a server to
