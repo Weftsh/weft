@@ -9,8 +9,8 @@ use axum::extract::{Extension, State};
 use weft_application::{LedBy, MovesLed, Said, ServedError, SpreadsServed};
 use weft_contracts::{AppView, AppsReport, EndedProject, ErrorCode, StatesView};
 use weft_domain::{
-    Awake, OurDomains, Project, ProjectId, ServerApp, ServerApps, ServerId, ServerRecord, Standing, TeamId,
-    Timestamp, failover, most_awake,
+    Awake, OurDomains, OverMemory, Project, ProjectId, ServerApp, ServerApps, ServerId, ServerRecord,
+    Standing, TeamId, Timestamp, failover, most_awake,
 };
 use weft_ports::{AppStateStore, AppStateStoreError, Clock, ProjectStore, ServerStore};
 
@@ -44,6 +44,7 @@ pub(super) async fn record<S: Stores>(
     let ours = state.projects().list(&agent.team).await?;
     let named = report.apps.iter().filter_map(|app| pair(&app.project, &app.revision));
     let known = known_deployments(&state, &ours, named).await?;
+    let now = state.clock.now();
     let mut apps = Vec::new();
     for app in report.apps {
         let named = pair(&app.project, &app.revision).filter(|pair| known.contains(pair));
@@ -55,10 +56,11 @@ pub(super) async fn record<S: Stores>(
             last_visit: app.last_visit.map(Timestamp::from_millis),
             freeze_after: app.freeze_after_seconds.map(std::time::Duration::from_secs),
             stands_in_for: app.stands_in_for.and_then(weft_contracts::ReportedStandIn::kept),
+            over_memory: app.over_memory.and_then(|over| over.kept(now)),
         });
     }
     let kept = apps.len();
-    let said = ServerApps { server, at: state.clock.now(), apps, tls: report.tls };
+    let said = ServerApps { server, at: now, apps, tls: report.tls };
     state.app_states.record(&agent.team, said.clone()).await?;
     end_stops(&state, &said.server, &ours, &report.stopped).await?;
     // A spread that serves is one that the names and the app's other routers send to: every server of the team reads its
@@ -175,7 +177,7 @@ pub(super) fn fresh_among(
 }
 
 /// What each of `project`'s deployments is doing, by revision, as the servers serving it last said: the most awake
-/// word where two servers serve it (an app moving).
+/// word where two servers serve it (an app moving), and of its memory what all of them say together.
 pub(super) fn apps_of(
     words: &[ServerApps],
     project: &ProjectId,
@@ -189,8 +191,9 @@ pub(super) fn apps_of(
     }
     said.into_iter()
         .filter_map(|(revision, words)| {
+            let over_memory = OverMemory::together(words.iter().filter_map(|(_, app)| app.over_memory), now);
             let (server, app) = most_awake(words)?;
-            Some((revision.to_owned(), AppView::of(server, app, now)))
+            Some((revision.to_owned(), AppView::of(server, app, over_memory, now)))
         })
         .collect()
 }

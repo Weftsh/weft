@@ -112,6 +112,7 @@ fn app(project: &ProjectId, revision: &RevisionId, awake: Awake) -> ServerApp {
         last_visit: Some(Timestamp::from_millis(NOW.as_millis() - 60_000)),
         freeze_after: Some(Duration::from_secs(900)),
         stands_in_for: None,
+        over_memory: None,
     }
 }
 

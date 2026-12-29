@@ -10,6 +10,7 @@ fn app(awake: Awake, idle_minutes: u64, freeze_after_minutes: Option<u64>) -> Se
         last_visit: Some(NOW.minus(Duration::from_secs(idle_minutes * 60))),
         freeze_after: freeze_after_minutes.map(|minutes| Duration::from_secs(minutes * 60)),
         stands_in_for: None,
+        over_memory: None,
     }
 }
 

@@ -1,8 +1,9 @@
 // Where an app runs, and what follows it there: a preview promoted from one server to another, a release command, moves
-// off a server of apps that cannot run, and what waits for a project that is taken down.
+// off a server of apps that cannot run, what waits for a project that is taken down, and a worker that is stopped.
 // Covers: crates/application/src/{placing,promoting,release_command,moving,moving_target,removing_made,whereabouts}
 // Covers: crates/application/src/rebuilds crates/domain/src/{placement,moves}
 // Covers: bins/control-plane/src/{project_deletion,moving} crates/adapters/postgres/src/{project_deletion,moves}
+// Covers: bins/control-plane/src/{project_stops,http/project_stop} bins/agent/src/stopped crates/domain/src/project_stop
 // Covers: bins/agent/src/moving web/dashboard/src/{running-list,running-words}
 import { address, area, check, commit, CP, deploy, done, equal, git, heard, hostOf, includes, lacks, push, put, quietly, repo, sleep, step, until, weft, write } from "../lib.mjs";
 import { close, person, settled, shot, sideways, signIn } from "../browser.mjs";
@@ -189,6 +190,39 @@ await step("a project taken down keeps its jobs; they are delivered once it is r
   await until("the job to be done", async () => ((await jobsOf("pl-shop")).find((j) => j.path === "/api/after") ?? {}).state === "done" || /done/.test(JSON.stringify((await jobsOf("pl-shop")).find((j) => j.path === "/api/after"))), { timeout: 120_000, every: 1000 });
   write("restored, it answers, and its job is done");
 }, { timeout: 250_000, guarded: true });
+await step("a worker stopped while a deploy of it builds writes nothing after its project says stopped, and writes again once it is started", async () => {
+  const worker = (version) => `setInterval(() => console.log("${version} " + process.env.GREETING + " " + Date.now()), 1000);\n`;
+  /** What the worker wrote after the moment `since`, the oldest first: when, and in which version with which variable. */
+  const wrote = async (since) => {
+    const list = (await quietly(() => ora.weft("--json logs pl-work --lines 1000", { code: 0, max: 1e6 }))).json();
+    const found = list.lines.map((l) => /^(v\d \S+) (\d{13})$/.exec(l.text.trim())).filter(Boolean).map(([, who, at]) => ({ who, at: Number(at) }));
+    return found.filter((l) => l.at > since).sort((a, b) => a.at - b.at);
+  };
+  const work = await repo("pl-work", { "package.json": { name: "pl-work", private: true }, Procfile: "worker: node worker.js\n", "worker.js": worker("v1") });
+  await ora.weft("projects create pl-work --repo acme/pl-work", { code: 0 });
+  await ora.weft("env set pl-work GREETING ahoy", { code: 0 });
+  await deploy("pl-work", [], mine());
+  await until("the worker to write", async () => (await wrote(0)).length > 0, { timeout: 60_000, every: 1000 });
+  put(work, { "package.json": { name: "pl-work", private: true, scripts: { build: "sleep 10" } }, "worker.js": worker("v2") });
+  await commit(work, "v2");
+  await push(work, "pl-work");
+  const next = (await quietly(() => ora.weft("--json deploy pl-work", { code: 0 }))).json();
+  const builds = async () => (await quietly(() => ora.weft(["deployments", "logs", "pl-work", next.id]))).out.includes("sleep 10");
+  await until("its deploy to build", builds, { timeout: 60_000, every: 500 });
+  await ora.weft("projects stop pl-work", { code: 0 });
+  const stood = async () => (await quietly(() => ora.weft("--json projects get pl-work", { code: 0 }))).json().stopped;
+  await until("the project to say stopped", async () => (await stood()).state === "stopped", { timeout: 90_000, every: 200 });
+  const stopped = Date.now();
+  // As long as the build and a worker's first line would take, and what was written until then to come in.
+  await sleep(15_000);
+  equal((await wrote(stopped)).length, 0, "lines the worker wrote after its project said stopped");
+  check((await wrote(0)).every((l) => l.who === "v1 ahoy"), "the deploy from before the stop started its worker");
+  write("stopped as its next version was built, the worker wrote its last line before the project said stopped");
+  await ora.weft("projects start pl-work", { code: 0 });
+  const [first] = await until("the worker to write again", async () => { const more = await wrote(stopped); return more.length > 0 && more; }, { timeout: 60_000, every: 1000 });
+  equal(first.who, "v1 ahoy", "the version and the variable it starts again with");
+  await ora.weft("projects start pl-work", { code: 0 });
+}, { timeout: 420_000 });
 await step("a project deleted says what stays in the team's bucket", async () => {
   const gone = await ora.weft("projects delete pl-never", { code: 0 });
   includes(gone.all, /bucket/, "what it says");

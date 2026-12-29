@@ -198,12 +198,13 @@ fn heard(
     Some((route, Seen::RefusedCall { caller, why }))
 }
 
-/// The project and side (`production` or `preview`) of the app running `revision`, by the route it serves, for an app
-/// no network holds, which the table's networks do not list.
+/// The project and side (`production` or `preview`) the app running `revision` runs as, by the routes it serves, for an
+/// app no network holds, which the table's networks do not list.
 fn served_as(table: &RoutingTable, calls: &Calls, revision: &str) -> Option<(String, &'static str)> {
     let route = table.every_route().find(|route| route.revision == revision)?;
     let project = calls.projects.iter().find(|project| project.id == route.project)?;
-    let side = if route.environment == RouteEnvironment::Production { "production" } else { "preview" };
+    let production = table.runs_as_production(&route.project, revision).unwrap_or(false);
+    let side = if production { "production" } else { "preview" };
     Some((project.name.clone(), side))
 }
 

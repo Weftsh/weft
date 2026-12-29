@@ -19,6 +19,8 @@ test("an entry reads as a sentence, with the names its path gives", () => {
     said(logged("domains.remove", { name: "shop", domain: "www.shop.test" })),
     "removed www.shop.test from shop",
   );
+  assert.equal(said(logged("projects.stop", { name: "shop" })), "stopped shop");
+  assert.equal(said(logged("projects.start", { name: "shop" })), "started shop");
   assert.equal(said(logged("members.add")), "added a member");
   assert.equal(said(logged("networks.create")), "made a private network");
   assert.equal(

@@ -153,6 +153,7 @@ pub mod spreads_served;
 pub mod ssh_key;
 pub mod ssh_key_given_up;
 pub mod ssh_sessions;
+mod starting_deploys;
 pub mod storage;
 pub mod storage_check;
 pub mod stripe_endpoint;

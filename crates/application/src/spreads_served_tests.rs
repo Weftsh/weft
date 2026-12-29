@@ -113,6 +113,7 @@ impl World {
                 last_visit: None,
                 freeze_after: None,
                 stands_in_for: None,
+                over_memory: None,
             })
             .collect();
         let word = ServerApps { server: server(on), at, apps, tls: ServerTls::held(tls) };

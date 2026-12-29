@@ -48,6 +48,8 @@ projects.get | previews, a reader | 200 | 404 | {"name":"acme-shop"}
 projects.get | blog's production, readers | 200 | 404 | {"name":"acme-blog"}
 projects.update | production | 200 | 404 | {"name":"acme-shop","freeze_previews":"never"}
 projects.update | production | 200 | 404 | {"name":"acme-shop","memory_production":"512","memory_previews":"128"}
+projects.stop | people | 200 | 404 | {"name":"acme-shop"}
+projects.start | people | 200 | 404 | {"name":"acme-shop"}
 import.vercel | people | 200 | own 200 | {"vercel_project":"storefront","vercel_token":"vercel-token","name":"$new"}
 github.repositories | people | 200 | own 200 | {}
 

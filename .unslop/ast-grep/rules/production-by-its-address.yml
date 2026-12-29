@@ -1,0 +1,28 @@
+id: production-by-its-address
+language: Rust
+severity: error
+message: Whether a build is production's is read from its address alone
+note: |
+  Ask `RoutingTable::runs_as_production`. After a rollback production's build is served at its branch's address alone, a
+  preview's, and still runs as production's: whoever asked the address named a preview's memory for it (#1968), and gave
+  it a preview's share of the processor and of processes (#1973). A route's environment is for finding the route that
+  serves an address, not for what the build behind it is.
+files:
+  - bins/agent/src/**/*.rs
+  - bins/router/src/**/*.rs
+ignores:
+  - '**/*_tests.rs'
+  - '**/tests.rs'
+rule:
+  any:
+    - pattern: $R.environment == RouteEnvironment::Production
+    - pattern: RouteEnvironment::Production == $R.environment
+    - pattern: $R.environment != RouteEnvironment::Production
+    - pattern: RouteEnvironment::Production != $R.environment
+  inside:
+    kind: closure_expression
+    stopBy: end
+    has:
+      stopBy: end
+      kind: field_identifier
+      regex: '^revision$'

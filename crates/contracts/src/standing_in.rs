@@ -80,6 +80,7 @@ mod tests {
             last_visit: None,
             freeze_after: None,
             stands_in_for,
+            over_memory: None,
         };
         let word = |server: &str, apps| ServerApps {
             server: ServerId::parse(server).unwrap(),

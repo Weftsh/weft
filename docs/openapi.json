@@ -389,6 +389,17 @@
               "null"
             ]
           },
+          "over_memory": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OverMemoryView",
+                "description": "When it last went over its memory on any server serving it, the limit it had then, and how often in the last 24\nhours on all of them. Absent once that is 24 hours ago. It changes no state: an app started again is `running`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "server": {
             "description": "The server that says so.",
             "type": "string"
@@ -3044,6 +3055,35 @@
         "required": [
           "started",
           "reason"
+        ],
+        "type": "object"
+      },
+      "OverMemoryView": {
+        "description": "That an app went over its memory: as an agent says it of its own server, and as a deployment shows it of all that\nserve it.",
+        "properties": {
+          "last": {
+            "description": "When it last did, in milliseconds since the Unix epoch.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "limit_mb": {
+            "description": "The limit it had then.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "times": {
+            "description": "How often in the last 24 hours.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "last",
+          "limit_mb",
+          "times"
         ],
         "type": "object"
       },
@@ -12566,6 +12606,114 @@
         ],
         "x-weft-cli": "weft share-links revoke",
         "x-weft-mcp-tool": "revoke_share_link",
+        "x-weft-token": "one that reaches the project's production"
+      }
+    },
+    "/v1/projects/{name}/start": {
+      "post": {
+        "operationId": "projects.start",
+        "parameters": [
+          {
+            "description": "The project's name",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The same key on a retry gets the first answer back, and the write happens once",
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectView"
+                }
+              }
+            },
+            "description": "Done"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused or failed: its code, which says the HTTP status, and why in words"
+          }
+        },
+        "summary": "Start a stopped project again as it was: nothing is built, and its production and previews run the deployments they had; a person or the operator only, never an agent token",
+        "tags": [
+          "projects"
+        ],
+        "x-weft-cli": "weft projects start",
+        "x-weft-mcp-tool": "start_project",
+        "x-weft-token": "one that reaches the project's production"
+      }
+    },
+    "/v1/projects/{name}/stop": {
+      "post": {
+        "operationId": "projects.stop",
+        "parameters": [
+          {
+            "description": "The project's name",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The same key on a retry gets the first answer back, and the write happens once",
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectView"
+                }
+              }
+            },
+            "description": "Done"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused or failed: its code, which says the HTTP status, and why in words"
+          }
+        },
+        "summary": "Stop a project: its production, previews, workers, crons and background jobs, until it is started again. Its variables, domains and deployments stay, and a push does not start it; a person or the operator only, never an agent token",
+        "tags": [
+          "projects"
+        ],
+        "x-weft-cli": "weft projects stop",
+        "x-weft-mcp-tool": "stop_project",
         "x-weft-token": "one that reaches the project's production"
       }
     },

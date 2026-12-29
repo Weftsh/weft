@@ -146,3 +146,19 @@ fn a_route_and_a_job_with_a_field_of_a_later_release_are_read_and_the_rest_unhar
     assert_eq!(read, serde_json::from_value(job(known(512))).unwrap());
     assert_eq!(figure_of(&read), Some(512));
 }
+
+#[test]
+fn a_revision_runs_as_production_when_any_route_of_it_says_so_and_nobody_knows_where_none_names_it() {
+    let marked = || route("preview", json!({ "runs_as_production": true }));
+    let (live, preview) = (|| route("production", json!({})), || route("preview", json!({})));
+    let says =
+        |routes: &[Value], private: &[Value]| table(routes, private).runs_as_production("prj_1", "rev_1");
+    assert_eq!(says(&[marked()], &[]), Some(true), "at its branch's address alone");
+    assert_eq!(says(&[], &[marked()]), Some(true), "a private project's");
+    assert_eq!(says(&[preview()], &[]), Some(false));
+    assert_eq!(says(&[preview(), live()], &[]), Some(true), "a promoted preview");
+    assert_eq!(says(&[route("production", json!({ "revision": "rev_0" }))], &[]), None);
+
+    let written = json!({ "routes": [marked(), preview()] });
+    assert_eq!(json!(serde_json::from_value::<RoutingTable>(written.clone()).unwrap()), written);
+}

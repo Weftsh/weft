@@ -84,6 +84,8 @@ Made from `Operation::effect` in this crate's catalog: after changing one, run `
 | `get_project` | yes | no | yes | yes |
 | `update_project` | no | yes | yes | yes |
 | `delete_project` | no | yes | yes | no |
+| `stop_project` | no | yes | yes | yes |
+| `start_project` | no | no | yes | yes |
 | `deploy` | no | no | no | yes |
 | `list_deployments` | yes | no | yes | yes |
 | `get_build_log` | yes | no | yes | yes |

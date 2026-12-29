@@ -31,7 +31,7 @@ fn an_app_with_a_procfile_line(world: &mut Weft, repo: String, greeting: String,
 }
 
 /// The lines `command` prints whose process (`<time> <process> <revision> <text>`) is `process`.
-async fn lines_from(world: &mut Weft, command: &str, process: &str) -> Vec<String> {
+pub(super) async fn lines_from(world: &mut Weft, command: &str, process: &str) -> Vec<String> {
     let outcome = weft(world, command, TOKEN).await;
     assert_eq!(outcome.code, 0, "{outcome:?}");
     outcome

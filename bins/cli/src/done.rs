@@ -25,6 +25,8 @@ pub(crate) enum Done {
     Projects(Vec<ProjectView>),
     /// A project deleted, and the custom domains that pointed at it.
     ProjectDeleted(weft_contracts::ProjectDeleted),
+    /// A project after `projects stop` or `projects start`, and which it was.
+    Stop(ProjectView, Stop),
     /// A project changed, and which of its settings were asked to: they apply at different times.
     Updated(ProjectView, Changed),
     Deploying(String, DeploymentView),
@@ -124,6 +126,15 @@ pub(crate) enum Done {
     Rollout(weft_contracts::RolloutView, u64),
     /// Where a change of the secret key stands (`secret-key status`).
     SecretKey(weft_contracts::SecretKeyView),
+}
+
+/// What was asked of a project that runs or is stopped.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Stop {
+    Stopped,
+    Started,
+    /// It was to start, and was not stopped.
+    Ran,
 }
 
 /// Which of a project's settings a `projects update` asked to change.

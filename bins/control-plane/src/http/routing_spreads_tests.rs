@@ -63,6 +63,7 @@ fn said(server: &str, revisions: &[&str]) -> ServerApps {
             last_visit: None,
             freeze_after: None,
             stands_in_for: None,
+            over_memory: None,
         })
         .collect();
     ServerApps { server: id(server), at: Timestamp::from_millis(NOW), apps, tls: ServerTls::default() }
@@ -78,6 +79,7 @@ fn route(host: &str, revision: &str, environment: RouteEnvironment) -> HostRoute
         moving: None,
         spread_from: None,
         memory_mb: None,
+        runs_as_production: false,
         servers: Vec::new(),
         published: Vec::new(),
     }

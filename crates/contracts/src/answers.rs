@@ -211,6 +211,8 @@ pub const ANSWERS: &[Answer] = &[
     Answer { id: "projects.get", statuses: &[200], body: one::<ProjectView>(), dry_run: None },
     Answer { id: "projects.update", statuses: &[200], body: one::<ProjectView>(), dry_run: None },
     Answer { id: "projects.delete", statuses: &[200], body: one::<ProjectDeleted>(), dry_run: None },
+    Answer { id: "projects.stop", statuses: &[200], body: one::<ProjectView>(), dry_run: None },
+    Answer { id: "projects.start", statuses: &[200], body: one::<ProjectView>(), dry_run: None },
     Answer {
         id: "deployments.create",
         statuses: &[202],

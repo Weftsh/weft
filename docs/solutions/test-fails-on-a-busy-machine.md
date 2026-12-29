@@ -34,3 +34,19 @@ script say where its time goes, as its second line: `exec 8>>/tmp/trace; BASH_XT
 
 **What fixed it.** One program for all processes: `find <pid>/cwd... -maxdepth 0 -printf '%h %l\n'`, one `pkill` with
 `(one|other)`.
+
+## "requests stopped being answered", and every one was
+
+**What you see.** A step that waits for twenty more answers fails in CI, once in 60 failed runs (#1957), and 0 in some
+hundred here: alone, 48 at once, under `kill -STOP`, in whole runs side by side.
+
+**Why.** Nothing hung. The twenty come one after another and shared one minute. In whole runs side by side a request went
+from 20 ms to 2-5 s for as long as the processors were taken, and twenty of them took 40 s.
+
+**How to see it.** Take the processor away only from the step on, as the part before it hides the rest: start the test in
+a group as above with no quota (`-1`), and when its log prints the step before, `echo 1000 > $g/cpu.cfs_quota_us` with a
+`cpu.cfs_period_us` of 200000. Never judge by a run that `gdb` or `kill -STOP` held: it fails with the same words.
+
+**What fixed it.** Each answer has the minute from the one before it (`answers_go_on` in `crates/features/src/steps/traffic.rs`),
+and the step says how long the request that waits has waited, and at which server. Its words are now "went by without one
+more of them", as only the answers it waits for need have stopped (#1976).

@@ -7,6 +7,7 @@ import type { AccessAnswers } from "./access-types.ts";
 import type { AlertAddressAdded, AlertAddressRemoved, AlertAddressView, AlertSettingsView } from "./alert-types.ts";
 import type { WebhookAnswers } from "./webhook-types.ts";
 import type { AppKeyAnswers } from "./app-key-types.ts";
+import type { AppView } from "./app-types.ts";
 import type { BillingView, CheckoutLink, PortalLink } from "./billing-types.ts";
 import type { ReferralView } from "./referral-types.ts";
 import type { Domain, DomainTarget } from "./domain-types.ts";
@@ -197,22 +198,6 @@ export interface RunsOn {
   readonly runs_as: "home" | "starting" | "serving" | "sending on" | "catching up" | "leaving";
 }
 
-/** `AppView`: what a deployment's app is doing, as the server serving it last said (decision 0097). */
-export interface AppView {
-  /** `idle`: nobody has opened it for a minute, and it freezes when its time is up; `frozen`: the next visit wakes it;
-   * `failed`: its server stopped it, and `why` says why. */
-  readonly state: "running" | "idle" | "frozen" | "waking" | "failed";
-  readonly server: string;
-  /** When someone last opened it, for an app that may freeze. */
-  readonly last_visit?: number;
-  /** How long it may go unvisited before it freezes; absent when it never freezes. */
-  readonly freeze_after_seconds?: number;
-  /** For an idle app, how long until it freezes. */
-  readonly freezes_in_seconds?: number;
-  /** For a failed app, why its server stopped it (decision 0185). */
-  readonly why?: string;
-}
-
 /** `LogLineView` */
 export interface LogLine {
   readonly seq: number;
@@ -386,6 +371,8 @@ interface Known extends AccessAnswers, AppKeyAnswers, MarketplaceAnswers, Webhoo
   "networks.create": Network;
   "networks.delete": NetworkDeleted;
   "projects.delete": ProjectDeleted;
+  "projects.stop": Project;
+  "projects.start": Project;
   "previews.remove": PreviewRemoved;
   "networks.add": Network;
   "networks.remove": Network;

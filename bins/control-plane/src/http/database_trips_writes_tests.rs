@@ -152,6 +152,8 @@ const NEED_NONE: &[(&str, &[&str])] = &[
             "bypass.revoke",
             "env.export",
             "previews.remove",
+            "projects.start",
+            "projects.stop",
             "referrals.copied",
             "runs.create",
             "servers.drain",

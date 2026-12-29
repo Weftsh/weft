@@ -1,5 +1,6 @@
-//! What each app's processes are held to (`AppLimits`): production's limits when any route to the app is production's,
-//! a preview's otherwise, with the memory its routes name (decision 0257), as the routing table last said, or the build
+//! What each app's processes are held to (`AppLimits`): production's limits when the app runs as production's, as its
+//! newest build still does at a preview's address alone after a rollback (`RoutingTable::runs_as_production`), a
+//! preview's otherwise, with the memory its routes name (decision 0257), as the routing table last said, or the build
 //! job for a fresh build no table names yet. An agent that starts takes the table the one before it wrote last, since a
 //! wake may come before its first turn.
 //!
@@ -12,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Mutex, PoisonError};
 
 use weft_application::WantedProcess;
-use weft_contracts::{RouteEnvironment, RoutingTable, Upstreams};
+use weft_contracts::{RoutingTable, Upstreams};
 use weft_domain::{AppLimits, EnvTarget};
 use weft_ports::HeldTo;
 
@@ -79,20 +80,16 @@ fn next(held: HeldTo, due: AppLimits) -> Option<AppLimits> {
 fn said_by(table: &RoutingTable) -> BTreeMap<String, AppLimits> {
     let said = table.every_route().map(|route| {
         let key = Upstreams::key(&route.project, &route.revision);
-        let memory = table.memory_of(&route.project, &route.revision);
-        let limits = AppLimits::with_memory(environment_of(table, &key), memory);
-        (key, limits)
+        (key, limits_by(table, &route.project, &route.revision))
     });
     said.collect()
 }
 
-/// The app's environment: production when any route to it is production's.
-pub(crate) fn environment_of(table: &RoutingTable, key: &str) -> EnvTarget {
-    let production = table.every_route().any(|route| {
-        Upstreams::key(&route.project, &route.revision) == key
-            && route.environment == RouteEnvironment::Production
-    });
-    if production { EnvTarget::Production } else { EnvTarget::Preview }
+/// What `table` has `project`'s `revision` held to: a preview's limits where no route names it.
+pub(crate) fn limits_by(table: &RoutingTable, project: &str, revision: &str) -> AppLimits {
+    let production = table.runs_as_production(project, revision).unwrap_or(false);
+    let runs_as = if production { EnvTarget::Production } else { EnvTarget::Preview };
+    AppLimits::with_memory(runs_as, table.memory_of(project, revision))
 }
 
 #[cfg(test)]

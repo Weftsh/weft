@@ -126,6 +126,7 @@ pub(crate) fn serving(
             last_visit: seen.map(|seen| Timestamp::from_millis(seen.last_visit)),
             freeze_after: limit.filter(|_| spec.web().is_some()).map(Duration::from_secs),
             stands_in_for: None,
+            over_memory: None,
         };
         serving.push(ReportedApp {
             project: project.into(),
@@ -140,6 +141,7 @@ pub(crate) fn serving(
             last_visit: app.last_visit.map(Timestamp::as_millis),
             freeze_after_seconds: app.freeze_after.map(|after| after.as_secs()),
             stands_in_for: None,
+            over_memory: None,
         });
     }
     serving

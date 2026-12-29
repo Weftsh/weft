@@ -1,6 +1,6 @@
-//! Saying in an app's log that the kernel stopped it, or something it started, for going over its memory: before, its
-//! output only broke off. The runtime says what was counted (`Runtime::memory_stops`); this looks at every turn, and
-//! once more before a container goes with its counts, and tells of each stop once.
+//! Saying in an app's log that the kernel stopped it, or something it started, for going over its memory, and how to give
+//! it more: before, its output only broke off. The runtime says what was counted (`Runtime::memory_stops`); this looks at
+//! every turn, and once more before a container goes with its counts, and tells of each stop once.
 //!
 //! What was stopped while its process ran on is told of a turn later: a process that ends right after its child was
 //! stopped, as `npm start` does with its server, went over its memory itself. One that runs on says so at most once a
@@ -11,8 +11,9 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use weft_application::WantedProcess;
-use weft_contracts::Upstreams;
+use weft_contracts::{RoutingTable, Upstreams};
 use weft_domain::Timestamp;
+use weft_domain::placement::MOST_MEMORY_MB;
 use weft_ports::{MemoryStops, ProcessStatus};
 
 use super::turns::Look;
@@ -150,22 +151,40 @@ impl Apps {
             return;
         }
         self.keep_last_words(id);
-        let names = crate::last_routes(&self.data_dir).map(|table| table.names).unwrap_or_default();
-        let whose = names.get(project).map_or_else(|| "the".to_owned(), |name| format!("{name}'s"));
+        let table = crate::last_routes(&self.data_dir).unwrap_or_default();
+        let whose = table.names.get(project).map_or_else(|| "the".to_owned(), |name| format!("{name}'s"));
+        let more = |mb| to_give_it_more(&table, project, revision, mb);
         if let Some(mb) = child {
             let said = format!(
                 "something {whose} {process} process started went over the {mb} MB of memory the two share, and was \
-                 stopped."
+                 stopped.{}",
+                more(mb)
             );
             self.note(project, revision, "memory", said);
         }
         if let Some(mb) = itself {
             let again = if again { " It is started again." } else { "" };
-            let said =
-                format!("{whose} {process} process went over its {mb} MB of memory and was stopped.{again}");
+            let said = format!(
+                "{whose} {process} process went over its {mb} MB of memory and was stopped.{again}{}",
+                more(mb)
+            );
             self.note(project, revision, "memory", said);
         }
     }
+}
+
+/// How a person gives the app more than `mb`, as the end of a line; nothing where that is the most there is. The command
+/// is named only where `table` says both the project's name and whose memory it is, production's or the previews'.
+fn to_give_it_more(table: &RoutingTable, project: &str, revision: &str, mb: u64) -> String {
+    if mb >= u64::from(MOST_MEMORY_MB) {
+        return String::new();
+    }
+    let known = table.names.get(project).zip(table.runs_as_production(project, revision));
+    let command = known.map(|(name, production)| {
+        let flag = if production { "--memory-production" } else { "--memory-previews" };
+        format!("`weft projects update {name} {flag} <MB>`, or ")
+    });
+    format!(" To give it more: {}Settings on the dashboard, and then deploy.", command.unwrap_or_default())
 }
 
 #[cfg(test)]

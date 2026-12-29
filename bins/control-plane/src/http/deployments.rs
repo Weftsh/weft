@@ -44,6 +44,11 @@ pub(super) async fn start<S: Stores>(
         None => super::abuse::refuse_taken_down(&state, &project).await?,
     }
     let branch = input.branch.unwrap_or_else(|| project.production_branch.clone());
+    // A deploy of production's is taken: it is what starts a stopped app as it goes live (decision 1829). The stop is
+    // said before the plan, as wherever else a build is refused: a card would not have it built.
+    if !input.dry_run && branch != project.production_branch {
+        refuse_stopped(&project)?;
+    }
     // A team whose first app is live needs the plan for a new build, a dry run's included (decision 0087).
     state.may_build(&team).await?;
     if input.upload.is_some() && input.commit.is_some() {
@@ -54,18 +59,15 @@ pub(super) async fn start<S: Stores>(
         let plan = super::deploy_plan::plan(&state, &project, branch, input.commit).await?;
         return Ok((Extension(DryRun), Json(plan)).into_response());
     }
-    // A deploy of production's is taken: it is what starts a stopped app as it goes live (decision 1829).
-    if branch != project.production_branch {
-        refuse_stopped(&project)?;
-    }
     // A folder uploaded to deploy (decision 0096), or the branch from the repository.
     let builds = state.builds();
-    let revision = match (&input.upload, &page) {
-        (Some(upload), _) => writing(super::uploads::deploy(&state, &project, &branch, upload)).await?,
-        (None, Some(page)) => {
-            writing(builds.deploy_from(&project, &branch, input.commit, page.to_deploy())).await?.0
+    let revision = match &input.upload {
+        Some(upload) => writing(super::uploads::deploy(&state, &project, &branch, upload)).await?,
+        None => {
+            let read = page.as_ref().map(Page::to_deploy);
+            let made = builds.deploy_from(&*state.projects, &project, &branch, input.commit, read);
+            writing(made).await?.0
         }
-        (None, None) => writing(builds.deploy(&project, &branch, input.commit)).await?.0,
     };
     let mut view = DeploymentView::of(&project, &revision, false, &state.domains);
     // A deploy of the production branch is production's once ready: say where production is served, at its name on

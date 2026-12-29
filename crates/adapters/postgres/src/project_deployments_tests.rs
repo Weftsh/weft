@@ -1,7 +1,7 @@
 //! One project's deployments read in one go against each table read by itself, with rows beside the rest that this
 //! release cannot read, and another team's project of the same name.
 
-use weft_domain::{ProjectId, ProjectSlug, TeamId, Timestamp};
+use weft_domain::{OverMemory, ProjectId, ProjectSlug, TeamId, Timestamp};
 use weft_ports::{AppStateStore, DeletedBranches, DeploymentStore, DiskWriteStore, ProjectStore};
 use weft_testkit::project_store::project;
 use weft_testkit::{heard_on_every_thread, traced_through};
@@ -32,11 +32,12 @@ const ROWS: [&str; 6] = [
      ('prj_#a', 'login', 'rev_#old', 7), ('prj_#a', 'cart', 'bad #', 8), ('prj_#b', 'login', 'rev_#other', 9)",
     "INSERT INTO app_state_words (server, team, at, tls) VALUES \
      ('srv_#a', 'team_#', 5, 'not JSON'), ('srv_#b', 'team_#', 4, '{}'), ('srv_#c', 'team_#', 9, '{}')",
-    "INSERT INTO app_states (server, project, revision, awake, stands_in_for, stands_in_failed) VALUES \
-     ('srv_#a', 'prj_#a', 'rev_#new', 'running', 'rev_#old', 'no \"room\"'), \
-     ('srv_#a', 'prj_#a', 'rev_#old', 'dreaming', NULL, NULL), \
-     ('srv_#a', 'prj_#b', 'rev_#other', 'frozen', NULL, NULL), \
-     ('srv_#b', 'prj_#a', 'rev_#old', 'frozen', NULL, NULL)",
+    "INSERT INTO app_states (server, project, revision, awake, stands_in_for, stands_in_failed, over_memory_last, \
+     over_memory_limit_mb, over_memory_times) VALUES \
+     ('srv_#a', 'prj_#a', 'rev_#new', 'running', 'rev_#old', 'no \"room\"', 4, 128, 3), \
+     ('srv_#a', 'prj_#a', 'rev_#old', 'dreaming', NULL, NULL, NULL, NULL, NULL), \
+     ('srv_#a', 'prj_#b', 'rev_#other', 'frozen', NULL, NULL, NULL, NULL, NULL), \
+     ('srv_#b', 'prj_#a', 'rev_#old', 'frozen', NULL, NULL, NULL, NULL, NULL)",
 ];
 
 fn shop() -> ProjectSlug {
@@ -92,6 +93,9 @@ fn reads_what_each_table_s_own_read_does_for_the_one_project_and_says_the_rows_i
             let waits: Vec<_> = page.waiting.iter().map(|(of, r)| (of.as_str(), r.newest.as_str())).collect();
             assert_eq!(waits, [("login", old.as_str())]);
             assert_eq!(page.words.iter().map(|word| word.apps.len()).collect::<Vec<_>>(), [2, 0]);
+            let over: Vec<_> =
+                page.words.iter().flat_map(|word| &word.apps).filter_map(|app| app.over_memory).collect();
+            assert_eq!(over, [OverMemory { last: Timestamp::from_millis(4), limit_mb: 128, times: 3 }]);
             for table in ["revisions", "app_states", "preview_removals"] {
                 let of_it = |error: &String| error.contains(&format!("`{table}`"));
                 assert!(said.iter().any(|s| s.fields.get("error").is_some_and(of_it)), "{table}: {said:?}");
