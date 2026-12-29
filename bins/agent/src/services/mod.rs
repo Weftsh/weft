@@ -1,0 +1,6 @@
+//! A team's marketplace services on this server (decision 2051).
+
+#[cfg_attr(not(test), expect(dead_code, reason = "nothing starts or removes a service yet (#2066, #2067)"))]
+mod folders;
+#[cfg_attr(not(test), expect(dead_code, reason = "nothing starts a service yet (#2066)"))]
+mod image;
