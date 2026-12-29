@@ -1,5 +1,8 @@
 use super::*;
 
+/// Both read a `//` alike: one of them once took a page's own for a comment, and `web_rules` missed what stood behind it.
+const BOTH_OF_TYPESCRIPT: [fn(&str) -> String; 2] = [strip_ts_comments, strip_all_ts_comments];
+
 #[test]
 fn a_comment_goes_and_the_line_numbers_stay() {
     assert_eq!(strip_ts_comments("a(); // b()\n\n  // c()\nd();\n"), "a(); \n\n  \nd();\n");
@@ -85,14 +88,18 @@ fn all_comments_go_but_a_block_mark_that_may_open_none() {
 #[test]
 fn a_line_mark_in_the_text_of_a_page_hides_nothing_after_it() {
     for kept in ["<p>a // b</p>; go();", "<p>a // b <br /> <b>c</b></p>; go();", "<>a // b</>; go();"] {
-        assert_eq!(strip_all_ts_comments(kept), kept);
+        for strip in BOTH_OF_TYPESCRIPT {
+            assert_eq!(strip(kept), kept);
+        }
     }
     for (text, code) in [
         ("a(); // <p>b</p>\nc();", "a(); \nc();"),
         ("a(); // <Confirm />\n<p>b</p>", "a(); \n<p>b</p>"),
         ("// <>b</> of <C d={() => e()} />", ""),
     ] {
-        assert_eq!(strip_all_ts_comments(text), code);
+        for strip in BOTH_OF_TYPESCRIPT {
+            assert_eq!(strip(text), code);
+        }
     }
 }
 
@@ -105,7 +112,9 @@ fn a_line_mark_in_the_text_of_a_page_hides_no_call_with_type_arguments() {
         "<>a // b</>; call<Gone>(\"app.delete\")",
         "<p>a // b <br />c</p>; call<Gone>(\"app.delete\")",
     ] {
-        assert_eq!(strip_all_ts_comments(kept), kept);
+        for strip in BOTH_OF_TYPESCRIPT {
+            assert_eq!(strip(kept), kept);
+        }
     }
 }
 
@@ -114,7 +123,9 @@ fn a_comment_with_a_tag_right_behind_a_word_is_a_comment() {
     for comment in
         ["// see<br />", "// see<b>now</b>", "// see<b>now</b> and<br />", "// as call<Gone>() did"]
     {
-        assert_eq!(strip_all_ts_comments(&format!("go(); {comment}\na();")), "go(); \na();", "{comment}");
+        for strip in BOTH_OF_TYPESCRIPT {
+            assert_eq!(strip(&format!("go(); {comment}\na();")), "go(); \na();", "{comment}");
+        }
     }
 }
 
@@ -128,7 +139,9 @@ fn a_line_mark_that_starts_its_line_opens_a_comment_whatever_stands_behind_it() 
         ("<p>\n  a // b</p>; go();", "<p>\n  a // b</p>; go();"),
         ("a(`\n`) // b</p>; go();", "a(`\n`) // b</p>; go();"),
     ] {
-        assert_eq!(strip_all_ts_comments(text), code);
+        for strip in BOTH_OF_TYPESCRIPT {
+            assert_eq!(strip(text), code);
+        }
     }
 }
 

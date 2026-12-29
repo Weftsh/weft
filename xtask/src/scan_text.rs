@@ -73,8 +73,8 @@ const TOML: Marks = Marks { apart: false, ..HASH };
 const HASH_QUOTES: &[Quote] =
     &[Quote { mark: '"', escapes: true, spans: false }, Quote { mark: '\'', escapes: false, spans: false }];
 
-/// TypeScript, TSX or JavaScript without its `//` comments; its `/* … */` ones stay. The `//` of an address in a page's
-/// own text (`https://`) is none.
+/// TypeScript, TSX or JavaScript without its `//` comments; its `/* … */` ones stay. A `//` in a page's own text
+/// (`https://`, `<p>a // b</p>`) is none.
 pub(crate) fn strip_ts_comments(text: &str) -> String {
     strip(text, &TYPESCRIPT)
 }
@@ -138,15 +138,13 @@ fn strip(text: &str, marks: &Marks) -> String {
 }
 
 /// Whether the mark `text` starts with, after the code `kept` so far, opens a comment: a `#` inside a word does not, nor
-/// the `//` of an address, nor for a check that may hide no code one in the text of a page. A `//` that starts its line
-/// always does.
+/// the `//` of an address, nor one in the text of a page. A `//` that starts its line always does.
 fn opens_a_comment(kept: &str, text: &str, marks: &Marks) -> bool {
     if marks.apart {
         return kept.chars().next_back().is_none_or(char::is_whitespace);
     }
     let starts_its_line = || kept.rsplit('\n').next().is_none_or(|line| line.trim().is_empty());
-    let of_a_page =
-        || matches!(marks.blocks, Blocks::WhereClear) && !starts_its_line() && closes_a_tag_before_it(text);
+    let of_a_page = || !starts_its_line() && closes_a_tag_before_it(text);
     !(marks.line == "//" && (kept.ends_with(':') || of_a_page()))
 }
 
