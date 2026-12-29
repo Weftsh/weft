@@ -24,11 +24,9 @@ export {
   type Inputs,
   type OperationId,
   type OperationSpec,
-  type OperatorOperationId,
   type SessionOperationId,
-  type TokenOperationId,
 } from "./operations.ts";
-export { OPERATOR_ROUTES, TOKEN_ROUTES } from "./operator-routes.ts";
+export { OPERATOR_ROUTES, TOKEN_ROUTES, type OperatorOperationId, type TokenOperationId } from "./operator-routes.ts";
 export { readLink, type RouterLink } from "./router-link.ts";
 export { WEBHOOK_EVENTS } from "./webhook-events.ts";
 export type * from "./access-types.ts";

@@ -76,6 +76,7 @@ mod previews;
 mod production_key;
 mod project_list;
 mod project_memory;
+mod project_stop;
 pub(crate) mod projects;
 mod referrals;
 mod related;

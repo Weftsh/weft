@@ -1,5 +1,6 @@
 //! What the CLI prints: short text for people, the API's own JSON for programs.
 
+use serde_json::json;
 use weft_contracts::{ApiError, LogLineView, MemberList, MemberView};
 
 use crate::Done;
@@ -111,7 +112,7 @@ fn domains_and_bypass(done: &Done) -> String {
 
 pub(crate) fn text(done: &Done) -> String {
     match done {
-        Done::Created(_) | Done::Project(_) | Done::ProjectDeleted(_) => projects_said(done),
+        Done::Created(_) | Done::Project(_) | Done::Stop(..) | Done::ProjectDeleted(_) => projects_said(done),
         Done::Updated(project, changed) => crate::changes::updated(project, changed, &crate::project_words::details(project)),
         Done::Projects(projects) if projects.is_empty() => {
             "No projects yet. Create one with `weft projects create <name> --repo <owner/name>`.".to_owned()
@@ -248,7 +249,9 @@ fn build_line(line: &LogLineView) -> String {
 
 pub(crate) fn json(done: &Done) -> String {
     let value = match done {
-        Done::Created(p) | Done::Project(p) | Done::Updated(p, _) => serde_json::to_string_pretty(p),
+        Done::Created(p) | Done::Project(p) | Done::Stop(p, _) | Done::Updated(p, _) => {
+            serde_json::to_string_pretty(p)
+        }
         Done::Projects(projects) => serde_json::to_string_pretty(projects),
         Done::ProjectDeleted(gone) => serde_json::to_string_pretty(gone),
         Done::Deploying(_, d) | Done::Live(_, d) => serde_json::to_string_pretty(d),
@@ -256,16 +259,14 @@ pub(crate) fn json(done: &Done) -> String {
         Done::DeployPlan(_, plan) => serde_json::to_string_pretty(plan),
         Done::Folder(done) => crate::deploy::json(done),
         Done::Linked(project, path) => {
-            serde_json::to_string_pretty(&serde_json::json!({ "project": project, "linked_in": path }))
+            serde_json::to_string_pretty(&json!({ "project": project, "linked_in": path }))
         }
         Done::Deployments(list) => serde_json::to_string_pretty(list),
         Done::Servers(list, _) => serde_json::to_string_pretty(list),
-        Done::LoggedIn(signed) => serde_json::to_string_pretty(&serde_json::json!({
+        Done::LoggedIn(signed) => serde_json::to_string_pretty(&json!({
             "login": signed.login, "kept_in": signed.kept_in, "expires_at": signed.expires_at
         })),
-        Done::LoggedOut(forgotten) => {
-            serde_json::to_string_pretty(&serde_json::json!({ "forgotten": forgotten }))
-        }
+        Done::LoggedOut(forgotten) => serde_json::to_string_pretty(&json!({ "forgotten": forgotten })),
         Done::WhoAmI(who, _) => serde_json::to_string_pretty(who),
         Done::TokenCreated(created, _) => serde_json::to_string_pretty(created),
         Done::Tokens(list, _) => serde_json::to_string_pretty(list),
@@ -360,13 +361,14 @@ fn deleted(gone: &weft_contracts::ProjectDeleted) -> String {
     lines.join("\n")
 }
 
-/// A project created, shown, or deleted.
+/// A project created, shown, stopped, started, or deleted.
 fn projects_said(done: &Done) -> String {
     match done {
         Done::Created(project) => {
             format!("Created {}\n{}", project.name, crate::project_words::details(project))
         }
         Done::Project(project) => format!("{}\n{}", project.name, crate::project_words::details(project)),
+        Done::Stop(project, stop) => crate::project_words::stop(project, *stop),
         Done::ProjectDeleted(gone) => deleted(gone),
         _ => String::new(),
     }

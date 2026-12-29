@@ -3,6 +3,8 @@
 use weft_contracts::{AppMemoryView, MemoryView, ProjectView, StopState, StoppedView};
 use weft_domain::BuildSetting;
 
+use crate::done::Stop;
+
 pub(crate) fn details(project: &ProjectView) -> String {
     let root = project.root_directory.as_deref().unwrap_or("(the repository's root)");
     let (repo, branch, url) = (&project.repo, &project.production_branch, &project.url);
@@ -26,10 +28,30 @@ pub(crate) fn details(project: &ProjectView) -> String {
     if let Some(down) = &project.taken_down {
         lines.push_str(&format!("\n  {} was {}", project.name, down.said));
     }
-    if let Some(stopped) = &project.stopped {
-        lines.push_str(&format!("\n  {}{}", stopped.said, how_to_start(project, stopped)));
+    if let Some(stop) = stop_said(project) {
+        lines.push_str(&format!("\n  {stop}"));
     }
     lines
+}
+
+/// What is said of its stop, if it is stopped.
+fn stop_said(project: &ProjectView) -> Option<String> {
+    project.stopped.as_ref().map(|stopped| format!("{}{}", stopped.said, how_to_start(project, stopped)))
+}
+
+/// What `weft projects stop` and `weft projects start` say.
+pub(crate) fn stop(project: &ProjectView, stop: Stop) -> String {
+    let name = &project.name;
+    match (stop, stop_said(project)) {
+        (Stop::Stopped, Some(said)) => {
+            format!("{said}\nIts variables, domains and deployments stay. A push does not start it.")
+        }
+        (Stop::Started, _) => {
+            format!("Started {name}. What ran before runs again within seconds, and nothing is built.")
+        }
+        // A stopped one too, where somebody started it again before the answer was put together.
+        (Stop::Ran | Stop::Stopped, _) => format!("{name} is not stopped."),
+    }
 }
 
 /// Said once nothing of it runs, where no deploy is to start it and its team may (decision 1829).
