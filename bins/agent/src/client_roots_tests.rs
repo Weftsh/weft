@@ -2,7 +2,7 @@ use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::net::TcpListener;
 
 use rustls::{ServerConnection, StreamOwned};
-use weft_testkit::TempDir;
+use weft_testkit::{TempDir, traced};
 
 use super::*;
 use crate::claimed::tests::config;
@@ -125,17 +125,50 @@ fn refuses_another_authority_and_another_name_and_says_which_file_it_went_by() {
     let named = file(&data, "proxy.pem", &own_certificate("127.0.0.1").1);
     let one = client(&data, &base, Some(named.clone()));
     let refused = refusal(&one);
-    assert!(refused.contains("invalid peer certificate"), "{refused}");
-    assert!(refused.contains(&format!("(SSL_CERT_FILE names {})", named.display())), "{refused}");
+    let unknown = "invalid peer certificate: UnknownIssuer";
+    let by_it = "invalid peer certificate: BadSignature";
+    let both = format!("{unknown} (SSL_CERT_FILE names {}, and by it: {by_it})", named.display());
+    assert!(refused.contains(&both), "{refused}");
     assert_eq!(asked(&calls), [""; 0]);
     // The operator puts the right one there: the same agent goes on with it.
     file(&data, "proxy.pem", &own);
     assert!(one.claim(Vec::new(), None, None, Vec::new()).is_ok());
 
+    // Each by its own reason, Mozilla's first: the named file is not always what is wrong.
     let (elsewhere, own, calls) = control_plane_named("elsewhere.example");
-    let refused = refusal(&client(&data, &elsewhere, Some(file(&data, "elsewhere.pem", &own))));
-    assert!(refused.contains("invalid peer certificate"), "{refused}");
+    let named = file(&data, "elsewhere.pem", &own);
+    let refused = refusal(&client(&data, &elsewhere, Some(named.clone())));
+    let (mozilla, by_the_file) =
+        refused.split_once(&format!(" (SSL_CERT_FILE names {}, and by it: ", named.display())).unwrap();
+    assert!(mozilla.contains(unknown), "{refused}");
+    assert!(by_the_file.contains("not valid for name"), "{refused}");
     assert_eq!(asked(&calls), [""; 0]);
+}
+
+/// Whoever holds the named authority can read these calls, and the file may have been named for releases alone.
+#[test]
+fn says_once_that_the_named_authority_is_what_calls_go_by() {
+    let data = TempDir::new("agent-roots-said");
+    let (base, own, _) = control_plane();
+    let said = |client: &Client| {
+        let calls = || (0..2).for_each(|_| drop(client.claim(Vec::new(), None, None, Vec::new())));
+        let ((), events) = traced(calls);
+        let warned = events.into_iter().filter(|event| event.message().contains("SSL_CERT_FILE"));
+        warned.collect::<Vec<_>>()
+    };
+    let named = file(&data, "proxy.pem", &own);
+    let one = client(&data, &base, Some(named.clone()));
+    let warned = said(&one);
+    let [warning] = warned.as_slice() else { panic!("one warning: {warned:?}") };
+    assert_eq!(warning.level, "WARN");
+    assert_eq!(warning.fields.get("file"), Some(&named.display().to_string()));
+    assert!(warning.message().contains("can read these calls and change their answers"), "{warning:?}");
+    assert_eq!(said(&one), [], "it said so already");
+
+    let another = file(&data, "another.pem", &own_certificate("127.0.0.1").1);
+    assert_eq!(said(&client(&data, &base, Some(another))), [], "nothing arrived by that one");
+    let plain = crate::claimed::tests::answering(|_, _| (200, "{}".to_owned()));
+    assert_eq!(said(&client(&data, &plain, Some(named))), [], "nothing needed it");
 }
 
 #[test]

@@ -74,7 +74,13 @@ fn fetch(url: &str, roots: Option<&Path>) -> Result<Vec<u8>, String> {
         {
             let tls = weft_adapter_toolchains::trusts_only(roots)
                 .map_err(|e| format!("cannot fetch {url}: {error}, and {e}"))?;
-            answer = client(Some(tls)).get(url).call();
+            let by_them = client(Some(tls)).get(url).call();
+            if let Err(by_it) = &by_them
+                && not_trusted(by_it)
+            {
+                return Err(format!("cannot fetch {url}: {}", refused_by_both(error, roots, by_it)));
+            }
+            answer = by_them;
         }
         let mut response = answer.map_err(|e| format!("cannot fetch {url}: {e}"))?;
         if response.status() != 200 {
@@ -102,6 +108,18 @@ pub(crate) fn not_trusted(error: &ureq::Error) -> bool {
     let ureq::Error::Io(error) = error else { return false };
     let tls = error.get_ref().and_then(|inner| inner.downcast_ref::<rustls::Error>());
     matches!(tls, Some(rustls::Error::InvalidCertificate(_)))
+}
+
+/// A certificate that Mozilla's authorities refused with `mozilla`, and those in `roots` with `by_it`: both reasons, as
+/// the file is not what is wrong where the certificate is for another name or too old.
+pub(crate) fn refused_by_both(mozilla: &ureq::Error, roots: &Path, by_it: &ureq::Error) -> String {
+    format!("{} (SSL_CERT_FILE names {}, and by it: {})", reason(mozilla), roots.display(), reason(by_it))
+}
+
+/// Why a certificate was refused, without the kind of error `ureq` puts before it.
+pub(crate) fn reason(error: &ureq::Error) -> String {
+    let error = error.to_string();
+    error.strip_prefix("io: ").unwrap_or(&error).to_owned()
 }
 
 /// Unpacks the agent and the router from `archive` into `into`, a new folder, each executable; an archive without

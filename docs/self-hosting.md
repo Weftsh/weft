@@ -138,10 +138,11 @@ that proxy's authority: add the line, then `systemctl restart weft-agent`. The r
 installing Weft on the server again keeps it. An agent that cannot read the file does not start, and its log names it.
 The agent's own calls to the control plane go by it too, where Mozilla's authorities refuse the certificate. Whoever
 runs that proxy can then read what the control plane sends the server, its apps' variables and its bucket's key among
-it, and change what the server runs (decision 2001): name only an authority you trust with that. Calls to your bucket do
-not go by the file: the proxy must leave the bucket's certificate as it is. Your own builds are checked as they install,
-and update themselves, only when built (the control plane too) with `WEFT_RELEASE_PUBLIC_KEY` (the raw Ed25519 public
-key, hex) and their `SHA256SUMS` signed with its private half
+it, and change what the server runs (decision 2001): name only an authority you trust with that. The agent's log says
+once after each start that its calls go by it. Calls to your bucket do not go by the file: the proxy must leave the
+bucket's certificate as it is. Your own builds are checked as they install, and update themselves, only when built (the
+control plane too) with `WEFT_RELEASE_PUBLIC_KEY` (the raw Ed25519 public key, hex) and their `SHA256SUMS` signed with
+its private half
 (`openssl pkeyutl -sign -rawin -inkey key.pem -in SHA256SUMS -out SHA256SUMS.sig`).
 
 ## GitHub sign-in, the GitHub App and webhooks

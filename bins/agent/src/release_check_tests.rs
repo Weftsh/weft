@@ -78,8 +78,12 @@ fn refuses_a_release_behind_a_certificate_that_the_named_roots_do_not_hold_eithe
     let (address, _) = behind_its_own_certificate(dir.path());
     let (_, another) = behind_its_own_certificate(dir.path());
     let url = format!("{address}/SHA256SUMS");
-    let refused = fetch(&url, Some(&file(&dir, "another.pem", &another))).unwrap_err();
-    assert!(refused.contains("invalid peer certificate"), "{refused}");
+    let named = file(&dir, "another.pem", &another);
+    let refused = fetch(&url, Some(&named)).unwrap_err();
+    let unknown = "invalid peer certificate: UnknownIssuer";
+    let by_it = "invalid peer certificate: BadSignature";
+    let both = format!("{unknown} (SSL_CERT_FILE names {}, and by it: {by_it})", named.display());
+    assert!(refused.contains(&both), "{refused}");
     let unread = fetch(&url, Some(&dir.path().join("nothing.pem"))).unwrap_err();
     assert!(unread.contains("invalid peer certificate"), "{unread}");
     assert!(unread.contains("could not read the root certificates in"), "{unread}");

@@ -18,9 +18,12 @@ is trusted for the connection it came over.
 2. **One rule for every call to the control plane**: claims, reports, logs, folders and the agent's own lines all go through
    `Reach` (`bins/agent/src/client_roots.rs`), which alone holds what makes a connection there.
 3. **A file that is missing or cannot be read stops no call that Mozilla's authorities are enough for.** Where they are not,
-   the error names the file. After a refusal the file is read again at the next call, so a mended one needs no restart.
-   (An agent whose builds fetch their own runtimes still does not start without a readable file, as 0069 says.)
+   the error says why each refused, Mozilla's first, and names the file. After a refusal the file is read again at the
+   next call, so a mended one needs no restart. (An agent whose builds fetch their own runtimes still does not start
+   without a readable file, as 0069 says.)
 4. **Checking is never turned off.** A certificate of another authority, or for another name, is refused.
+5. **The agent's log says so**, once after each start, when a call first arrives by the named ones: the file may have been
+   named for releases alone, before this decision, and whoever holds that authority can read more now.
 
 ## What a proxy that reads these calls can see and change
 
@@ -51,4 +54,5 @@ Naming the file gives nobody on the server a new power: it is root's to write, a
 
 ## What this leaves
 
-The team's bucket is still reached by Mozilla's authorities alone, by the agent too.
+The team's bucket is still reached by Mozilla's authorities alone, by the agent too, and so is everything the CLI calls:
+#2226.
