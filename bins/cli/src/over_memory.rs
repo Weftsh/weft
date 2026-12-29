@@ -1,18 +1,33 @@
 //! The line under a deployment whose app went over its memory: which limit it had, when it last did and how often, and
-//! the command that gives it more. No figure is named: the most a team's servers have may be less than twice the limit,
+//! the commands that give it more, where they leave production the code it serves. No figure is named: the most a team's servers have may be less than twice the limit,
 //! and more than they have is refused (decision 1878).
 
 use weft_contracts::DeploymentView;
 use weft_domain::placement::MOST_MEMORY_MB;
 use weft_domain::sh_quoted;
 
-/// What is said at `now` of `d`, one of `project`'s; nothing where its app stayed within its memory these 24 hours.
-pub(crate) fn line(project: &str, d: &DeploymentView, now: u64) -> Option<String> {
+/// The project whose deployments are listed.
+#[derive(Debug)]
+pub(crate) struct ListOf {
+    pub(crate) project: String,
+    /// Asked for only where a deployment went over its memory: the branch that `weft deploy <project>` deploys.
+    pub(crate) production_branch: Option<String>,
+    /// The time now, in milliseconds since the epoch.
+    pub(crate) now: u64,
+}
+
+/// Whether any of `list` went over its memory these 24 hours, so that [`line`] needs the production branch.
+pub(crate) fn any(list: &[DeploymentView]) -> bool {
+    list.iter().any(|d| d.app.as_ref().is_some_and(|app| app.over_memory.is_some()))
+}
+
+/// What is said of `d`, one of `of`'s; nothing where its app stayed within its memory these 24 hours.
+pub(crate) fn line(of: &ListOf, d: &DeploymentView) -> Option<String> {
     let over = d.app.as_ref()?.over_memory?;
     let mut line = format!(
         "went over its {} MB of memory {} and was started again",
         over.limit_mb,
-        ago(now.saturating_sub(over.last))
+        ago(of.now.saturating_sub(over.last))
     );
     if over.times > 1 {
         line.push_str(&format!(" ({} times in the last 24 hours)", over.times));
@@ -20,33 +35,39 @@ pub(crate) fn line(project: &str, d: &DeploymentView, now: u64) -> Option<String
     if over.limit_mb >= u64::from(MOST_MEMORY_MB) {
         return Some(line);
     }
-    // The setting that holds it, which is not always where production points: a rollback leaves a newer build that is
-    // production's still (`runs_as_production`).
-    let setting = if d.runs_as_production { "--memory-production" } else { "--memory-previews" };
-    let (deploy, promote) = deploy_again(project, d);
-    line.push_str(&format!(
-        ". To give it more: `weft projects update {project} {setting} <MB>`, then `{deploy}`{promote}"
-    ));
+    let set = format!("`weft projects update {}", of.project);
+    line.push_str(&match deploy_again(of, d) {
+        // The setting that holds it: a preview that production serves is held to production's (`runs_as_production`).
+        Some(deploy) if d.runs_as_production => {
+            format!(". To give it more: {set} --memory-production <MB>`, then {deploy}")
+        }
+        Some(deploy) => format!(". To give it more: {set} --memory-previews <MB>`, then {deploy}"),
+        None => format!(". To give production's next deploys more: {set} --memory-production <MB>`"),
+    });
     Some(line)
 }
 
-/// The command that deploys what `d` runs again, and what is left to do after it. A bare `weft deploy` would put the
-/// production branch in the place of a promoted preview, and the repository in the place of a folder.
-fn deploy_again(project: &str, d: &DeploymentView) -> (String, String) {
-    let mut deploy = format!("weft deploy {project}");
-    let promoted = d.promoted_from.is_some();
-    if promoted || !d.runs_as_production {
-        deploy.push_str(&format!(" --branch {}", sh_quoted(&d.branch)));
-    }
-    match &d.commit {
-        // By its commit: the branch may have moved on since, or be gone.
-        Some(commit) if promoted => {
-            deploy.push_str(&format!(" --commit {commit}"));
-            (deploy, format!(" and, once that is ready, `weft promote {project} <its id>`"))
-        }
-        Some(_) => (deploy, String::new()),
-        // Only a folder's deploy has none.
-        None => (format!("{deploy} --folder <folder>"), String::new()),
+/// The commands that deploy again what `d` runs. None is named that would put other code in production's place: a
+/// deploy of the production branch is, under what production serves of that branch, and nowhere else.
+fn deploy_again(of: &ListOf, d: &DeploymentView) -> Option<String> {
+    let project = &of.project;
+    let branch = sh_quoted(&d.branch);
+    let of_production_branch = d.branch == *of.production_branch.as_ref()?;
+    // Only a folder's deploy has no commit.
+    match (d.production, &d.commit) {
+        (true, None) => Some(format!("`weft deploy {project} --folder <folder>`")),
+        (true, Some(_)) if of_production_branch => Some(format!("`weft deploy {project}`")),
+        // A promoted preview, or a branch that was the production branch: a deploy of it is a preview, to promote. By
+        // its commit, as the branch may have moved on since, or be gone.
+        (true, Some(commit)) => Some(format!(
+            "`weft deploy {project} --branch {branch} --commit {commit}` and, once that is ready, `weft promote \
+             {project} <its id>`"
+        )),
+        // A build that production has left, or a preview of what is the production branch now: a deploy of either
+        // would take the place of what production serves.
+        (false, _) if d.runs_as_production || of_production_branch => None,
+        (false, Some(_)) => Some(format!("`weft deploy {project} --branch {branch}`")),
+        (false, None) => Some(format!("`weft deploy {project} --branch {branch} --folder <folder>`")),
     }
 }
 
@@ -64,6 +85,7 @@ fn ago(ms: u64) -> String {
 mod tests {
     use serde_json::json;
 
+    use super::ListOf;
     use crate::Done;
     use crate::output::{json as as_json, text};
 
@@ -78,7 +100,8 @@ mod tests {
         });
         let more: serde_json::Map<String, serde_json::Value> = serde_json::from_value(more).unwrap();
         d.as_object_mut().unwrap().extend(more);
-        Done::Deployments("shop".to_owned(), vec![serde_json::from_value(d).unwrap()], NOW)
+        let of = ListOf { project: "shop".to_owned(), production_branch: Some("main".to_owned()), now: NOW };
+        Done::Deployments(of, vec![serde_json::from_value(d).unwrap()])
     }
 
     fn app(limit_mb: u64, ago: u64, times: u64) -> serde_json::Value {
@@ -103,32 +126,32 @@ mod tests {
         );
     }
 
-    /// Production's own, and the newer build that a rollback left (#1974).
-    #[test]
-    fn what_runs_as_production_is_told_productions_setting() {
-        for production in [true, false] {
-            assert_eq!(
-                under(json!({"branch": "main", "production": production, "runs_as_production": true})),
-                [
-                    "went over its 128 MB of memory 4 minutes ago and was started again (3 times in the last 24 hours). \
-                  To give it more: `weft projects update shop --memory-production <MB>`, then `weft deploy shop`"
-                ]
-            );
-        }
+    /// What the line says to do: all that comes after how often it went over.
+    fn told(more: serde_json::Value) -> String {
+        under(more).pop().unwrap().split_once("24 hours). ").unwrap().1.to_owned()
     }
 
-    /// `weft deploy shop` would put the production branch in its place: its own commit is deployed and promoted again.
     #[test]
-    fn a_promoted_build_is_told_to_deploy_its_commit_and_promote_that() {
-        let promoted = json!({"production": true, "runs_as_production": true, "promoted_from": "rev_0"});
-        let lines = under(promoted);
-        assert!(
-            lines[1].ends_with(
+    fn what_production_serves_of_its_branch_is_told_productions_setting_and_a_deploy() {
+        assert_eq!(
+            told(json!({"branch": "main", "production": true, "runs_as_production": true})),
+            "To give it more: `weft projects update shop --memory-production <MB>`, then `weft deploy shop`"
+        );
+    }
+
+    /// A promoted preview's build, a preview that production serves since before decision 0248, and what a branch
+    /// deployed while it was the production branch: `weft deploy shop` would put the production branch in its place.
+    #[test]
+    fn what_production_serves_of_another_branch_is_told_to_deploy_its_commit_and_promote_that() {
+        for promoted_from in [json!("rev_0"), json!(null)] {
+            let serves =
+                json!({"production": true, "runs_as_production": true, "promoted_from": promoted_from});
+            assert_eq!(
+                told(serves),
                 "To give it more: `weft projects update shop --memory-production <MB>`, then `weft deploy shop \
                  --branch feature/login --commit 1a2b` and, once that is ready, `weft promote shop <its id>`"
-            ),
-            "{lines:?}"
-        );
+            );
+        }
     }
 
     /// A folder's deploy has no commit: the repository would be put in its place.
@@ -138,10 +161,37 @@ mod tests {
             (true, "--memory-production", "weft deploy shop --folder <folder>"),
             (false, "--memory-previews", "weft deploy shop --branch feature/login --folder <folder>"),
         ] {
-            let lines = under(json!({"commit": null, "runs_as_production": production}));
-            let told =
-                format!("To give it more: `weft projects update shop {setting} <MB>`, then `{deploy}`");
-            assert!(lines[0].ends_with(&told), "{lines:?}");
+            assert_eq!(
+                told(json!({"commit": null, "production": production, "runs_as_production": production})),
+                format!("To give it more: `weft projects update shop {setting} <MB>`, then `{deploy}`")
+            );
+        }
+    }
+
+    /// Every state a row can be in: no deploy is named that would replace what production serves with other code. A
+    /// deploy is production's when it names no branch, or the production branch.
+    #[test]
+    fn no_command_puts_other_code_in_productions_place() {
+        let yes_or_no = [true, false];
+        for (branch, production) in ["main", "feature/login"].iter().flat_map(|b| yes_or_no.map(|p| (*b, p)))
+        {
+            for (as_production, commit) in yes_or_no.iter().flat_map(|a| yes_or_no.map(|c| (*a, c))) {
+                let commit = commit.then_some("1a2b");
+                // What production serves is held to its settings.
+                let as_production = as_production || production;
+                let row = json!({"branch": branch, "production": production, "runs_as_production": as_production,
+                    "commit": commit});
+                let told = told(row.clone());
+                let productions = told
+                    .split('`')
+                    .filter(|said| said.starts_with("weft deploy shop"))
+                    .any(|deploy| !deploy.contains("--branch") || deploy.contains("--branch main"));
+                let keeps_its_code = production && (branch == "main" || commit.is_none());
+                assert_eq!(productions, keeps_its_code, "{row}: {told}");
+                let named = told.contains("weft deploy");
+                assert_eq!(named, production || !(as_production || branch == "main"), "{row}: {told}");
+                assert_eq!(told.contains("--memory-production"), as_production || !named, "{row}: {told}");
+            }
         }
     }
 

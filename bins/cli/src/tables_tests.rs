@@ -6,7 +6,8 @@ use weft_contracts::{DeploymentStatus, DeploymentView, DomainRecord, DomainView,
 use super::{live, servers};
 
 fn deployments(list: &[DeploymentView]) -> String {
-    super::deployments("shop", list, 0)
+    let of = crate::over_memory::ListOf { project: "shop".to_owned(), production_branch: None, now: 0 };
+    super::deployments(&of, list)
 }
 
 #[test]

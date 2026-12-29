@@ -6,6 +6,8 @@ use weft_contracts::{
 };
 use weft_domain::Timestamp;
 
+use crate::over_memory::ListOf;
+
 pub(crate) fn table(projects: &[ProjectView]) -> String {
     let name_width = projects.iter().map(|p| p.name.len()).max().unwrap_or(0).max(4);
     let repo_width = projects.iter().map(|p| p.repo.len()).max().unwrap_or(0).max(4);
@@ -164,8 +166,8 @@ fn failure(error: &str) -> Option<String> {
     })
 }
 
-/// The deployments of `project` at `now`.
-pub(crate) fn deployments(project: &str, list: &[DeploymentView], now: u64) -> String {
+/// The deployments of a project.
+pub(crate) fn deployments(of: &ListOf, list: &[DeploymentView]) -> String {
     let id_width = list.iter().map(|d| d.id.len()).max().unwrap_or(0).max(2);
     let branch_width = list.iter().map(|d| d.branch.len()).max().unwrap_or(0).max(6);
     let mut lines = vec![format!("  {:<id_width$}  {:<branch_width$}  {:<8}  URL", "ID", "BRANCH", "STATUS")];
@@ -198,7 +200,7 @@ pub(crate) fn deployments(project: &str, list: &[DeploymentView], now: u64) -> S
         if let Some(line) = d.app.as_ref().filter(|_| !removed).and_then(app_note) {
             row.push_str(&format!("\n    {line}"));
         }
-        if let Some(line) = crate::over_memory::line(project, d, now).filter(|_| !removed) {
+        if let Some(line) = crate::over_memory::line(of, d).filter(|_| !removed) {
             row.push_str(&format!("\n    {line}"));
         }
         if let Some(line) = runs_on(&d.runs_on) {

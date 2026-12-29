@@ -158,7 +158,7 @@ Feature: A person says how much memory an app gets
     When I run `weft rollback shop`
     And srv_1 says that shop's newest build of main went over 512 MB 0 minutes ago, 2 times in 24 hours
     And I run `weft deployments list shop`
-    Then it prints "went over its 512 MB of memory just now and was started again (2 times in the last 24 hours). To give it more: `weft projects update shop --memory-production <MB>`, then `weft deploy shop`"
+    Then it prints "went over its 512 MB of memory just now and was started again (2 times in the last 24 hours). To give production's next deploys more: `weft projects update shop --memory-production <MB>`"
 
   Scenario: What the list says to do for a promoted preview leaves its code in production, whatever its branch has by now
     Given a server with 2048 MB is connected
@@ -182,6 +182,65 @@ Feature: A person says how much memory an app gets
     And the router on that server answers "shop.weft.test/" with "the promoted code at /"
     When I run `weft projects get shop`
     Then it prints "Memory: production 1024 MB, previews 256 MB"
+
+  Scenario: What the list says to do for a preview that production serves since before decision 0248 leaves its code there
+    Given a server with 2048 MB is connected
+    And I ran `weft deploy shop`
+    And the server took its next job
+    When the repository acme/shop changes to answer "the promoted code"
+    And I run `weft deploy shop --branch feature/login`
+    And the server takes its next job
+    And production is pointed at deployment 2 itself, as before decision 0248
+    And the repository acme/shop changes to answer "something newer"
+    And srv_1 says that shop's production went over 512 MB 4 minutes ago, 1 times in 24 hours
+    And I run `weft deployments list shop`
+    Then it prints "To give it more: `weft projects update shop --memory-production <MB>`, then `weft deploy shop --branch feature/login --commit 0000000000000000000000000000000000000002` and, once that is ready, `weft promote shop <its id>`"
+    When I run `weft projects update shop --memory-production 1024`
+    And I run `weft deploy shop --branch feature/login --commit 0000000000000000000000000000000000000002`
+    And the server takes its next job
+    And I promote deployment 3
+    And the server takes its next job
+    Then production serves deployment 4
+    And the router on that server answers "shop.weft.test/" with "the promoted code at /"
+    When I run `weft projects get shop`
+    Then it prints "Memory: production 1024 MB, previews 256 MB"
+
+  Scenario: What the list says to do for production of a branch that is the production branch no more leaves its code there
+    Given a server with 2048 MB is connected
+    When the repository acme/shop changes to answer "the code of main"
+    And I run `weft deploy shop`
+    And the server takes its next job
+    And I run `weft projects update shop --production-branch develop`
+    And the repository acme/shop changes to answer "something newer"
+    And srv_1 says that shop's production went over 512 MB 4 minutes ago, 1 times in 24 hours
+    And I run `weft deployments list shop`
+    Then it prints "To give it more: `weft projects update shop --memory-production <MB>`, then `weft deploy shop --branch main --commit 0000000000000000000000000000000000000002` and, once that is ready, `weft promote shop <its id>`"
+    When I run `weft projects update shop --memory-production 1024`
+    And I run `weft deploy shop --branch main --commit 0000000000000000000000000000000000000002`
+    And the server takes its next job
+    And I promote deployment 2
+    And the server takes its next job
+    Then production serves deployment 3
+    And the router on that server answers "shop.weft.test/" with "the code of main at /"
+    When I run `weft projects get shop`
+    Then it prints "Memory: production 1024 MB, previews 256 MB"
+
+  Scenario: Under a build that production has left for a promoted preview the list names no deploy, which would replace that
+    Given a server with 2048 MB is connected
+    And I ran `weft deploy shop`
+    And the server took its next job
+    When the repository acme/shop changes to answer "the promoted code"
+    And I run `weft deploy shop --branch feature/login`
+    And the server takes its next job
+    And I promote deployment 2
+    And the server takes its next job
+    And srv_1 says that shop's newest build of main went over 512 MB 4 minutes ago, 1 times in 24 hours
+    And I run `weft deployments list shop`
+    Then it prints "To give production's next deploys more: `weft projects update shop --memory-production <MB>`"
+    And it does not print "weft deploy shop"
+    When I run `weft projects update shop --memory-production 1024`
+    Then production serves deployment 3
+    And the router on that server answers "shop.weft.test/" with "the promoted code at /"
 
   Scenario: What the list says to do for a folder's deploy names the folder, not the repository
     Given a server with 2048 MB is connected

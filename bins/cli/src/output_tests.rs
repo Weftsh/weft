@@ -211,7 +211,8 @@ fn deployment(id: &str, branch: &str, status: DeploymentStatus, production: bool
 }
 
 fn listed(list: Vec<DeploymentView>) -> Done {
-    Done::Deployments("shop".to_owned(), list, 0)
+    let of = crate::over_memory::ListOf { project: "shop".to_owned(), production_branch: None, now: 0 };
+    Done::Deployments(of, list)
 }
 
 #[test]
