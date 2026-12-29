@@ -7,7 +7,8 @@
 # which takes main's newest commit, or with `-f "inputs[sha]=<commit>"` another one that CI passed on there, as main-again.yml
 # does (decision 0267).
 # Deploys run one after another, never side by side, and a running one is never cancelled. Of those that wait GitHub keeps
-# the newest. A run that deploys nothing takes no place among them (decision 0264).
+# the one that came last: when that is an older commit's, main-again.yml starts the newest one's again (decision 2195). A run
+# that deploys nothing takes no place among them (decision 0264).
 #
 # Secret: WEFT_DEPLOY_SSH_KEY (a dedicated Ed25519 key in root's authorized_keys on weft-sh, comment weft-gha-deploy;
 # in the `production` environment, which only main may use).

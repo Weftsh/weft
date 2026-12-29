@@ -181,9 +181,10 @@ not before the push (decision 0250).
   answer has to be repeated by hand.
 - `concurrency`: on a pull request each commit has a group of its own, since GitHub starts the runs of two pushes in any
   order, and `older-runs.yml` ends the older push's (decision 2184, `specs/tla/BuildTime.tla`). On `main` the run that is going ends;
-  the newest push waits, in the place of an older one that waited, and its run checks that one's changes too (decision
-  0264, `specs/tla/MainDeploys.tla`).
-- A CI run on `main` that fails at its first attempt has its failed jobs run again, once, unless a newer run answers for it
+  the run that comes last waits, in the place of the one that waited, and the newest one checks an older push's changes too
+  (decision 0264, `specs/tla/MainDeploys.tla`). Where an older push's comes last, `main-again.yml` asks for the newest commit's
+  run again, and so for its deploy (decision 2195).
+- A CI run on `main` that fails at its first attempt has its failed jobs run again, once, unless a newer commit's run answers for it
   (`main-again.yml`, decision 0267). Its run's summary names what failed and links the first attempt's log. That failure
   still gets its issue and its fix. Nothing runs a test again inside a job, and a red pull request stays red.
 - Every pull request starts CI, whatever it changes: `main` asks each for the check `gates`, and one that started nothing
