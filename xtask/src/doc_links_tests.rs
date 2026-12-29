@@ -267,6 +267,9 @@ fn reads_items_tabs_and_declarations_as_github_does() {
         // Only a capital behind `<!` begins HTML.
         ("<!doctype html>\n    [a](gone.md)\n", 2),
         ("> <!x\n    [a](gone.md)\n", 2),
+        // A page break is a word, which the line below it goes on from.
+        ("\u{c}\n    [a](gone.md)\n", 2),
+        ("-\n  \u{b}\n      [a](gone.md)\n", 3),
     ] {
         is_refused(text, line, "git has no docs/working/gone.md");
     }
@@ -280,6 +283,29 @@ fn reads_items_tabs_and_declarations_as_github_does() {
     ] {
         assert_eq!(refused(text), Vec::<String>::new(), "{text}");
     }
+}
+
+/// A space that does not break is a word to GitHub, and a line of marks is not always an item (#2141).
+#[test]
+fn keeps_each_place_under_what_only_looks_like_an_empty_item() {
+    for text in [
+        "-\n  \u{a0}\n\n## Top\n\n<a id=\"old-name\"></a>\n\n[s](#old-name) [t](#top)\n",
+        "-\n  \u{a0}\u{a0}\u{a0}\u{a0}\n\nSo `a[0](b)` is code.\n",
+        "-\n  \u{3000}\u{3000}\n\nSo `a[0](b)` is code.\n",
+        "-\u{a0}\n   \n    [a](gone.md)\n",
+        ")\n  \n    [a](gone.md)\n",
+        "+-\n   \n    [a](gone.md)\n",
+        "words\n    -\n      \n    [a](gone.md)\n",
+        "- [b]:\n  ../guide.md\n  \n      [a](gone.md)\n",
+    ] {
+        let said = refused(text);
+        assert!(
+            !said.iter().any(|said| said.contains("](`") || said.contains("nowhere")),
+            "{text}: {said:?}"
+        );
+    }
+    let shifted = format!("-\n  {}\n\nwords\nwords\n[a](gone.md)\nmore\nmore\n", "\u{a0}".repeat(12));
+    is_refused(&shifted, 6, "git has no docs/working/gone.md");
 }
 
 /// GitHub shows each of these as it is written, so nobody can follow it.

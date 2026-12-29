@@ -13,12 +13,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 use std::path::Path;
 
-use pulldown_cmark::{Event, LinkType, Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{Event, LinkType, Tag, TagEnd};
 use regex_lite::Regex;
 
 #[path = "doc_links_text.rs"]
 mod doc_links_text;
-use doc_links_text::{HIDDEN, prepared, without_tabs};
+use doc_links_text::{HIDDEN, parsed, prepared, without_tabs};
 
 /// `[name]: target` at the start of a line, but not a footnote's `[^1]:`. Where GitHub reads no target in it, under a
 /// paragraph say, the link that names it is none either.
@@ -203,16 +203,9 @@ fn target<'a>(event: &'a Event) -> Option<&'a str> {
 }
 
 /// Gives `see` each event of `text`, which has no tabs, with its place, and then what GitHub takes for `[name]: target`.
-///
-/// Without `ENABLE_TASKLISTS`: with it the parser takes `- [x]` for an empty item where nothing stands behind the mark,
-/// and GitHub takes the mark for words. Read as words, a mark hides no link.
 fn events(text: &str, mut see: impl FnMut(&Event, Range<usize>)) -> Vec<(Range<usize>, String)> {
-    let github = Options::ENABLE_TABLES
-        | Options::ENABLE_GFM
-        | Options::ENABLE_FOOTNOTES
-        | Options::ENABLE_STRIKETHROUGH;
     let text = prepared(text);
-    let events = Parser::new_ext(&text, github).into_offset_iter();
+    let events = parsed(&text);
     let below = events.reference_definitions().iter().filter(|(name, _)| !name.starts_with(['^', HIDDEN]));
     let below = below.map(|(_, defined)| (defined.span.clone(), defined.dest.to_string())).collect();
     events.for_each(|(event, place)| see(&event, place));
