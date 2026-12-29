@@ -5,6 +5,39 @@ its own section, and no other change writes here: [decision 0110](docs/decisions
 
 ## Unreleased
 
+## 0.1.37 (2026-12-29)
+
+### Servers
+
+- **See how full a server's disk is.** `weft servers diagnose` says it. While there is still time to make room, by
+  default from 80% of the disk's space or 90% of its inodes, the server is said to need attention: in
+  `weft servers list`, on the Servers page and by the `server.hygiene_alert` webhook. A server says it from this release
+  on (#2099).
+- Installing Weft on a server again names the settings of yours that it left out of `agent.env` and `router.env`, and
+  says how to add them back (#2111).
+- `weft servers diagnose` can say whether Weft blocks SSH guessing on a server, and how many addresses were blocked when
+  the server last reported. A server whose SSH takes passwords is then also told when Weft does not block guessing. No
+  server reports this yet, so nothing changes for you until a later release (#2157, #2170).
+
+### AI agents
+
+- **ChatGPT can read your Weft.** Add `https://mcp.weft.sh/v1/mcp` in ChatGPT as a connector and sign in: it reads your
+  projects, deployments, logs and metrics. It can never change anything, whoever lets it in (#2162).
+- An MCP client such as Claude shows each of Weft's tools by a readable title, "Pull environment variables", in place of
+  a name like `pull_env` (#2127).
+- An agent asked to set up Weft's starter says that its repository is not public yet and uses one of your own, instead
+  of telling you to fork what you cannot open (#2140).
+
+### Website and docs
+
+- [weft.sh/docs/quick-start](https://weft.sh/docs/quick-start) takes you from nothing to your first app live, and
+  weft.sh/docs leads there first (#2114). What it says of Weft's starter is checked, so it cannot go on saying that the
+  starter is not public once it is (#2131).
+- [weft.sh/terms](https://weft.sh/terms) says what you agree to when you use the hosted Weft, and
+  [weft.sh/support](https://weft.sh/support) where to get help (#2153).
+- [weft.sh/server-hygiene](https://weft.sh/server-hygiene) names all eight things Weft checks on a server, how full its
+  disk is among them (#2133).
+
 ## 0.1.36 (2026-12-29)
 
 ### Docs
