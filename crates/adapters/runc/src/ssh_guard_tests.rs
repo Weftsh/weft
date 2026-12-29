@@ -52,6 +52,17 @@ struct Server {
     echo: Child,
     /// Another IPv4 address of whoever calls.
     other: Ipv4Addr,
+    /// Where calls come from, when not from this machine itself.
+    callers: Option<Callers>,
+}
+
+/// The callers' own namespace, by its name; it goes however the test ends, and the cable with it.
+struct Callers(String);
+
+impl Drop for Callers {
+    fn drop(&mut self) {
+        drop(Command::new("ip").args(["netns", "del", &self.0]).status());
+    }
 }
 
 impl Server {
@@ -63,31 +74,40 @@ impl Server {
         let route = format!("{other}/32");
         run(&["ip", "addr", "add", &route, "dev", &here]);
         run(&ns.exec(&["ip", "route", "add", &route, "dev", &there]));
-        Server::listening(ns, "0.0.0.0", other)
+        Server::listening(ns, "0.0.0.0", other, None)
     }
 
-    /// The same over IPv6, called from two addresses of each of two /64s ([`outside6`]).
+    /// The same over IPv6, called from two addresses of each of two /64s ([`outside6`]) in a namespace of the callers'
+    /// own. On this machine's end of the cable those would be the only IPv6 network a machine without another has, and
+    /// pasta would copy it into the containers that other tests make meanwhile.
     fn over_ipv6() -> Server {
         let ns = Namespace::new();
         let (here, there) = Namespace::cable();
+        let callers = Callers(format!("{here}-callers"));
+        // What a killed run with the same id left goes first; mostly there is none, which `ip` says as an error.
+        drop(Command::new("ip").args(["netns", "del", &callers.0]).output().unwrap());
+        run(&["ip", "netns", "add", &callers.0]);
+        run(&["ip", "link", "set", &here, "netns", &callers.0]);
+        let calling = ["ip", "netns", "exec", &callers.0];
+        run(&[&calling[..], &["ip", "link", "set", &here, "up"]].concat());
         for net in [0, 1] {
             for host in [5, 6] {
                 let address = format!("{}/64", outside6(net, host));
-                run(&["ip", "addr", "add", &address, "dev", &here, "nodad"]);
+                run(&[&calling[..], &["ip", "addr", "add", &address, "dev", &here, "nodad"]].concat());
             }
             let address = format!("{}/64", outside6(net, 1));
             run(&ns.exec(&["ip", "addr", "add", &address, "dev", &there, "nodad"]));
         }
         let other = ns.outside;
-        Server::listening(ns, "::", other)
+        Server::listening(ns, "::", other, Some(callers))
     }
 
-    fn listening(ns: Namespace, at: &str, other: Ipv4Addr) -> Server {
+    fn listening(ns: Namespace, at: &str, other: Ipv4Addr, callers: Option<Callers>) -> Server {
         let mut echo = ns.spawn(&["python3", "-c", ECHO, at, "22", "2222", "80", "443", "5432"]);
         let mut ready = String::new();
         BufReader::new(echo.stdout.take().unwrap()).read_line(&mut ready).unwrap();
         assert_eq!(ready, "ready\n");
-        Server { ns, echo, other }
+        Server { ns, echo, other, callers }
     }
 
     fn load(&self, rules: &str) {
@@ -109,12 +129,12 @@ impl Server {
             IpAddr::V4(_) => IpAddr::V4(self.ns.inside),
             IpAddr::V6(_) => IpAddr::V6(outside6(0, 1)),
         };
-        let ports = ports.iter().map(u16::to_string);
-        let said = Command::new("python3")
-            .args(["-c", VISITOR, &source.to_string(), &host.to_string()])
-            .args(ports)
-            .output()
-            .unwrap();
+        let mut visitor = Command::new(if self.callers.is_some() { "ip" } else { "python3" });
+        if let Some(callers) = &self.callers {
+            visitor.args(["netns", "exec", &callers.0, "python3"]);
+        }
+        visitor.args(["-c", VISITOR, &source.to_string(), &host.to_string()]);
+        let said = visitor.args(ports.iter().map(u16::to_string)).output().unwrap();
         assert!(said.status.success(), "{}", String::from_utf8_lossy(&said.stderr));
         String::from_utf8_lossy(&said.stdout).trim().to_owned()
     }
