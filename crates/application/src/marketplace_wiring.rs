@@ -209,15 +209,15 @@ where
             .sealer
             .open(&service.sealed_password, &password_context(&service.id))
             .map_err(|_| MarketplaceError::Sealed)?;
-        // The container's own: the service is reached by name, not at a port of whichever server it is on.
-        let port = entry.runtime.as_ref().map_or(5432, |runtime| runtime.port);
+        let exports = service
+            .exported(entry, &password)
+            .map_err(|unknown| MarketplaceError::Unavailable(unknown.to_string()))?;
         let env = EnvVars { store: self.env, sealer: self.sealer, clock: self.clock };
         let mut variables = Vec::new();
-        for export in entry.exports.iter().filter(|export| export.name == "DATABASE_URL") {
-            let name = EnvName::parse(export.name).map_err(crate::EnvVarError::Invalid)?;
-            let url = service.postgres_url(&password, port);
+        for export in exports {
+            let name = EnvName::parse(&export.name).map_err(crate::EnvVarError::Invalid)?;
             for target in targets {
-                let opened = Opened::of(*target, url.clone());
+                let opened = Opened::of(*target, export.value.clone());
                 variables.push(env.sealed(project, &name, &opened, false, Some(&service.id)));
             }
         }

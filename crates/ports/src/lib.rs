@@ -66,6 +66,7 @@ pub mod remote;
 pub mod repo_walk;
 pub mod rollouts;
 pub mod runtime;
+pub mod runtime_services;
 pub mod sealed;
 pub mod secrets;
 pub mod servers;
@@ -162,6 +163,7 @@ pub use rollouts::{RolloutStore, RolloutStoreError};
 pub use runtime::{
     HeldTo, ImageProcess, MemoryStops, ProcessCalls, ProcessSpec, ProcessStatus, Runtime, RuntimeError, Usage,
 };
+pub use runtime_services::{ServiceFolder, ServicePort, ServiceProcess};
 pub use sealed::{SealedAt, SealedKind, SealedStoreError, SealedValue, SealedValues};
 pub use secrets::{KeyId, MessageAuth, OpenError, Sealer, SshKeyPair, SshKeys, Tokens};
 pub use servers::{Heartbeat, KeySeen, ServerStore, ServerStoreError};

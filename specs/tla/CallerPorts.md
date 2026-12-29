@@ -30,3 +30,7 @@ app's forwarder still runs: the next app given it has the router take the first 
 `CallerPortsMC.must-fail-eager.cfg` starts the forwarder without waiting: the router applies a file it read before the
 port changed hands, and takes the new app's calls for the old one's. Checked as well, not kept as a configuration: three
 apps and two ports (14,066 states), with the same answer.
+
+The port an app reaches one of its services on (decision 2051) is listed, held and said in the same files, so all this
+holds of it with "app" read as one revision and one service. `callers_tests.rs` in `bins/router/src` holds the router
+to it: `a_port_listed_anew_for_another_service_or_revision_is_from_then_on_that_ones_alone`.

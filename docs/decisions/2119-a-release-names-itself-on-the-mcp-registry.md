@@ -18,7 +18,8 @@ registry's API ourselves: when it changes, this job turns red and nothing else d
 
 - **`server.json` at the root is the entry.** Its `version` is set by the release, so the one in the file means nothing.
 - **A job of its own that no job needs**, after `publish`. A registry that is down leaves the GitHub release, the Mac files
-  and npm as they are; the job is red, and is started again by itself.
+  and npm as they are. The job is red, and stays so until a person starts it again, which can be done on its own, once the
+  registry answers.
 - **The key** is `MCP_REGISTRY_PRIVATE_KEY` in the `release` environment, which `main` alone reaches. It is given to the one
   step that signs, and neither it nor the token is ever an argument of a program, which any process could read.
 - **A version the registry already has passes**, and is left as it is: the registry takes each one once. The job asks before it

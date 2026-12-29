@@ -88,6 +88,7 @@ mod route_vars;
 mod routed;
 mod screenshots;
 mod serve;
+mod services;
 pub mod serving;
 mod signed_pass;
 mod smoke;

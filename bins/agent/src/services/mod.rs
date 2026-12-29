@@ -1,11 +1,14 @@
-//! A team's marketplace services on this server (decision 2051). One thread asks what is to run here when the routing
-//! table says that it changed (`told`), and says how each service stands until that is heard (`saying`). Whoever runs a
-//! service waits for neither call.
+//! A team's marketplace services on this server (decisions 0214 and 2051). One thread asks what is to run here when
+//! the routing table says that it changed (`told`), and says how each service stands until that is heard (`saying`).
+//! Whoever runs a service waits for neither call.
 
 #[cfg_attr(not(test), expect(dead_code, reason = "nothing starts or removes a service yet (#2066, #2067)"))]
 mod folders;
+#[cfg_attr(not(test), expect(dead_code, reason = "nothing looks yet: what starts a service will"))]
+mod health;
 #[cfg_attr(not(test), expect(dead_code, reason = "nothing starts a service yet (#2066)"))]
 mod image;
+pub(crate) mod ports;
 pub(crate) mod saying;
 pub(crate) mod told;
 

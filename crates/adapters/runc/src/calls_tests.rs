@@ -79,7 +79,7 @@ pub(crate) fn calls_by_name(fixture: &Fixture) {
     std::fs::write(app.join("caller.py"), CALLER).unwrap();
     let mut caller = spec("prj_1.rev_1.web", "exec python3 caller.py", &app);
     caller.env.push(("PORT".to_owned(), free_app_port().to_string()));
-    caller.calls = Some(ProcessCalls { port, hosts: hosts.clone() });
+    caller.calls = Some(ProcessCalls { port, hosts: hosts.clone(), services: Vec::new() });
     runtime.start(&caller).unwrap();
     eventually(|| runtime.read_output(&caller.id, 0).0.contains("api "));
     let said = runtime.read_output(&caller.id, 0).0;

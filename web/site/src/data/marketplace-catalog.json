@@ -8,14 +8,7 @@
       },
       "category": "database",
       "category_label": "Database",
-      "config": [
-        {
-          "default": "neondb",
-          "key": "database",
-          "required": false,
-          "summary": "Database name created on first start"
-        }
-      ],
+      "config": [],
       "exports": [
         {
           "name": "DATABASE_URL",
