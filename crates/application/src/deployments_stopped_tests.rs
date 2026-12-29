@@ -119,13 +119,20 @@ fn while_an_app_is_stopped_the_newest_deploy_asked_for_since_goes_live_and_no_ot
     shop.live("main");
     let live = shop.alias();
     shop.stops();
-    let (older, newer) = (shop.deploys("main"), shop.deploys("main"));
+    let older = shop.deploys("main");
     assert!(block_on(shop.projects.starts_with(&project().id, &older, 1, None)).unwrap());
+    let has = shop.claims();
+    assert_eq!(has.kind.revision(), &older);
+    let (waits, newer) = (shop.deploys("main"), shop.deploys("main"));
     assert!(block_on(shop.projects.starts_with(&project().id, &newer, 1, Some(&older))).unwrap());
-    let ended = shop.reports(&shop.claims()).unwrap();
+
+    let next = shop.claims();
+    assert_eq!(next.kind.revision(), &newer, "the one that waited is handed to no server");
+    shop.refused(&shop.kept(&waits), STARTS_NOTHING, &live);
+    let ended = shop.reports(&has).unwrap();
     assert_eq!(ended.id, older);
     shop.refused(&ended, STARTS_NOTHING, &live);
-    shop.reports(&shop.claims()).unwrap();
+    shop.reports(&next).unwrap();
     assert_eq!((shop.kept(&newer).status, shop.alias().current()), (RevisionStatus::Ready, Some(&newer)));
 }
 
@@ -195,6 +202,9 @@ fn a_rebuild_a_prebuild_and_a_run_are_compared_with_no_stop() {
     let shop = Shop::new();
     let live = shop.live("main");
     let as_it_was = (shop.kept(&live), shop.alias());
+    // The one deploy among them is at its server as the app is stopped. One that waits then is handed to none.
+    let waits = shop.kept(&shop.deploys("main"));
+    let deploy = shop.claims();
     let (now, s1) = ([shop.now()], server("s1"));
     let again =
         block_on(shop.world.builds().rebuild(&now, &now[0], &live, &s1, "f1", false)).unwrap().unwrap();
@@ -202,15 +212,15 @@ fn a_rebuild_a_prebuild_and_a_run_are_compared_with_no_stop() {
     let runs = Runs { jobs, deployments, servers, ids, clock, policy: POLICY };
     let command = RunCommand::parse("npm run migrate").unwrap();
     let run = block_on(runs.start(&shop.now(), None, command)).unwrap();
-    let waits = shop.kept(&shop.deploys("main"));
     shop.stops();
 
-    let mut handed = [(); 3].map(|()| shop.claims());
-    handed.sort_by_key(|job| (job.id != again.id, job.id != run.id));
-    let [rebuilt, ran, deploy] = &handed;
+    let mut handed = [(); 2].map(|()| shop.claims());
+    handed.sort_by_key(|job| job.id != again.id);
+    let [rebuilt, ran] = &handed;
+    assert_eq!((&rebuilt.id, &ran.id), (&again.id, &run.id));
     assert_eq!(shop.reports(rebuilt).unwrap(), as_it_was.0);
     block_on(runs.report(&ran.id, &server("s1"), &RunEnd::Exited(0))).unwrap();
-    let mut ahead = deploy.clone();
+    let mut ahead = deploy;
     let JobKind::Build { ahead: is_ahead, .. } = &mut ahead.kind else { panic!("{ahead:?}") };
     *is_ahead = true;
     ahead.lease.state = JobState::Succeeded;
