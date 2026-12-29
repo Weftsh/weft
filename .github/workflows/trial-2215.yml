@@ -1,0 +1,86 @@
+name: trial 2215
+on:
+  push:
+    branches: [claude/trial-2215-containers]
+permissions:
+  contents: read
+jobs:
+  containers:
+    runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    env:
+      BASE: unknown
+      RUNSC: 20261207.2
+      RUNSC_SHA256: 9f09e4ec9f95423480f8059b392b43906943eeccaf50ee553b43527a9db1dcd8
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Fetch the base commit
+        run: test "$BASE" = unknown || git fetch --no-tags --depth=1 origin "$BASE"
+      - name: Read the pinned toolchain
+        run: |
+          toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          echo "TOOLCHAIN=$toolchain-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
+            ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
+          key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
+      - name: LLVM's tools for the pinned toolchain
+        run: cargo --version && rustup component add llvm-tools
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ci-rust
+          save-if: false
+      - id: tools
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cargo/bin/cargo-nextest
+          key: tools-cargo-nextest@0.9.154
+      - if: steps.tools.outputs.cache-hit != 'true'
+        uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+        with:
+          tool: cargo-nextest@0.9.154
+      - id: runsc
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/runsc.deb
+          key: runsc-${{ env.RUNSC }}
+      - if: steps.runsc.outputs.cache-hit != 'true'
+        name: runsc's package
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/runsc.deb" \
+            "https://storage.googleapis.com/gvisor/releases/pool/$RUNSC/binary-amd64/runsc.deb"
+      - name: CRIU, nftables, pasta, runsc and sshd
+        run: |
+          sudo apt-get install -y -qq --no-install-recommends criu nftables passt openssh-server ||
+            { sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends criu nftables passt openssh-server; }
+          echo "$RUNSC_SHA256  $RUNNER_TEMP/runsc.deb" | sha256sum -c -
+          sudo dpkg -i "$RUNNER_TEMP/runsc.deb"
+          sudo criu check
+          sudo nft --version
+          command -v pasta
+          runsc --version
+          command -v sshd
+      - name: The tests of the script, not as root
+        if: always()
+        run: id -u; sudo --version | head -1; unshare --version; cargo nextest run -p xtask in_containers 2>&1 | tail -30
+      - name: Each kind of test, and what is left
+        if: always()
+        run: |
+          left() { echo "LEFT:"; sudo find /sys/fs/cgroup/weft-tests -mindepth 1 -type d; ls -d /tmp/weft-*; ls /run/systemd/system | grep weft-test; ls /run/netns; sudo nft list tables; ip -o link | grep wl; pgrep -a 'pasta|runc|runsc|sleep|criu'; grep /tmp/weft /proc/self/mountinfo; echo "END"; }
+          for name in restores_an_app_without_taking_away_what_the_server_has_mounted holds_the_containers_of_an_agent_that_is_not_root_to_their_limits_in_the_cgroup_systemd_hands_it an_app_that_takes_more_memory_than_it_may_is_counted_as_stopped_for_it lets_nothing_reach_the_server_but_ssh_and_its_routers_ports; do
+            echo "=== $name"; cargo xtask shake --test $name 2>&1 | grep -v Compiling | tail -30; left 2>&1
+          done
+      - name: Killed in the middle, two at once
+        if: always()
+        run: |
+          left() { echo "LEFT:"; sudo find /sys/fs/cgroup/weft-tests -mindepth 1 -type d; ls -d /tmp/weft-*; ls /run/systemd/system | grep weft-test; ls /run/netns; sudo nft list tables; ip -o link | grep wl; pgrep -a 'pasta|runc|runsc|sleep|criu'; grep /tmp/weft /proc/self/mountinfo; echo "END"; }
+          cargo xtask shake --test holds_the_containers_of_an_agent_that_is_not_root_to_their_limits_in_the_cgroup_systemd_hands_it > one 2>&1 &
+          cargo xtask shake --test lets_nothing_reach_the_server_but_ssh_and_its_routers_ports > two 2>&1 &
+          until grep -q 'runs of each' one && grep -q 'runs of each' two; do sleep 1; done
+          sleep 12; ls /run/systemd/system | grep weft-test; ls /run/netns; pgrep -a pasta
+          pkill -KILL -f 'xtask shake --test' ; sleep 15; tail -5 one two; left 2>&1
