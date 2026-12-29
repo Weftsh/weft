@@ -93,6 +93,9 @@ class Up(unittest.TestCase):
         self.tree, self.e2e, self.pg, self.ran = (self.tmp / name for name in ("weft", "e2e", "pg", "ran"))
         for folder in ("tools/lib", "tools/e2e"):
             shutil.copytree(ROOT / folder, self.tree / folder)
+        # A file of this test's own in the device's place: this machine's stays as it is. Most tests have none.
+        self.tun, shared = self.tmp / "tun", self.tree / "tools/lib/e2e-server.sh"
+        shared.write_text(shared.read_text().replace("/dev/net/tun", str(self.tun)))
         up, places = re.subn(r"(?m)^PG=.*$", f"PG={self.pg}", UP)
         self.assertEqual(places, 1)
         self.script = self.tree / "tools/e2e/up.sh"
@@ -367,6 +370,28 @@ case "$*" in *" stop") {stop} {pid} ;; *" start") {start} ;; esac
         last = said.splitlines()[-1]
         self.assertRegex(last, rf"^Not started: .*Postgres.* Next: .*{self.tree}/tools/factory/stack\.sh up --keep-data")
         self.assertNotIn("run this again", last)
+
+    def test_it_opens_the_device_apps_networks_are_made_with_to_every_user_and_says_so_once(self):
+        """pasta gives root up before it opens it: apps ran as plain processes where root alone may (issue 2246)."""
+        self.assertNotIn(str(self.tun), self.up(WEFT_E2E_SRV_A="1"), "one that is not there is no fault")
+        self.tun.touch(0o600)
+        self.tun.chmod(0o600)
+        self.assertNotIn(str(self.tun), self.up(), "without an agent nothing needs it")
+        self.assertEqual(self.tun.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(len(re.findall(f"(?m)^{self.tun} is now open to every user", self.up(WEFT_E2E_SRV_A="1"))), 1)
+        self.assertEqual(self.tun.stat().st_mode & 0o777, 0o666)
+        self.assertNotIn(str(self.tun), self.up(WEFT_E2E_SRV_A="1"), "it is open already")
+
+    def test_a_device_it_may_not_open_is_said_with_the_reason_and_the_stack_starts(self):
+        self.tun.touch(0o600)
+        self.tun.chmod(0o600)
+        self.program(self.tmp / "bin/chmod", f"""case "$*" in *{self.tun}) echo "chmod: Operation not permitted" >&2; exit 1 ;; esac
+exec {shutil.which("chmod")} "$@"
+""")
+        said = self.up(WEFT_E2E_SRV_A="1")
+        self.assertEqual(re.findall(f"(?m)^{self.tun} .*Operation not permitted.*$", said), re.findall(f"(?m)^.*{self.tun}.*$", said))
+        self.assertIn("Operation not permitted", said)
+        self.assertRegex(said, "(?m)^up: .*agent srv_a")
 
     def test_it_ends_with_how_to_sign_in_get_a_second_team_and_ask_the_database(self):
         for server in ("0", "1"):
