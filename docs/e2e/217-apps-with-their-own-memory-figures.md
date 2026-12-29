@@ -24,9 +24,9 @@ servers) and nextapp (Next.js 15 with a page rendered at each request and a rout
    `$W projects get tiny` says "production 160 MB from its next deploy (128 MB now)". Deploy: 167772160.
 3. **More than its server has.** Ask srv_a's router for tiny every second, set 1024 and deploy: "it moves to srv_b first", then
    1073741824 on srv_b, and only 200.
-4. **More than any server has free.** Once `$W servers list` names no move (ten minutes), set a figure over what each has free
-   and under what the largest has in all, and deploy: it waits and says why, tiny answers from the same processes. Set
-   one that fits: the same deploy goes on by itself.
+4. **More than any server has free.** Once `$W servers list` names no move (ten minutes), set 1800 and deploy: srv_b has 2048
+   in all, but 1536 for tiny (512 free, and the 1024 tiny holds there). It waits and says why, tiny answers from the same
+   processes. Set 1350, which fits: the same deploy goes on by itself.
 5. **Less, and the deploy fails.** Set 128, push a `server.js` that exits, deploy: it fails, and the version before has its
    processes and its figure, and answers.
 6. **A preview promoted.** `more d 3072`; promo at 128 in production. Deploy `next`: 268435456. `$W promote promo <its id>`, then
@@ -44,9 +44,12 @@ servers) and nextapp (Next.js 15 with a page rendered at each request and a rout
 
 - Date: 2026-12-29
 - Flow: All nine, on a cloud session (cgroup v1, runc 1.3.4, `/dev/net/tun` opened first), four servers. 3: placed on srv_b and live
-  within 50 s, all 199 requests at srv_a's router answered 200, the slowest in 8.3 s, held while tiny changed servers. 4: 2800 MB
-  waited ("no server has that much free (the most is 2432 MB on srv_d): lower its memory, or connect a server"), and went live once
+  within 50 s, all 199 requests at srv_a's router answered 200, the slowest in 8.3 s, held while tiny changed servers. 4: srv_d
+  was up already, with 2432 of its 3072 MB free, so the figure was 2800 MB, refused where srv_b is the largest.
+  It waited ("no server has that much free (the most is 2432 MB on srv_d): lower its memory, or connect a server"), and went live once
   1350 was set. 7: "fullest instance 103 of 128 MB". 9: nextapp answered 4,000 requests, plain 5,000, all 200; the busiest container
   of each used 106 of 256 and 28 of 128 MB at most, `oom_kill` 0. The router had started a second instance of each, held to the same figure
+- 2026-12-29, step 4 alone with srv_a and srv_b as the steps before leave them, as plain processes: 1800 MB waited ("the most is
+  200 MB on srv_a"), the web process answered as before, and the same deploy was live 2 s after 1350 was set
 - Result: Pass. While the move of step 3 was not over, step 4's deploy said "it moves once the move under way is over", though no
   server had that much free (#2005)
