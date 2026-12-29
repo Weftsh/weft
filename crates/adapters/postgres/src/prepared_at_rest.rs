@@ -15,17 +15,17 @@ use tokio::time::sleep;
 use crate::connections::{Connections, answered};
 use crate::prepared::{AHEAD, prepare};
 use crate::{
-    api_tokens, app_keys, app_states, billing, changes, deployments_history, deployments_removed,
-    deployments_row, env, figures, install_keys, installations, job_details, job_inserts, jobs, keyed, logs,
-    members, moves, pool, project_deletion, projects, rollouts, routing_look, server_lines, server_rows,
-    spreads, storage, uploads, webhooks,
+    api_tokens, app_keys, app_states, billing, changes, deployments_history, deployments_live,
+    deployments_removed, deployments_row, env, figures, install_keys, installations, job_details,
+    job_inserts, jobs, keyed, logs, members, moves, pool, project_deletion, projects, rollouts, routing_look,
+    server_lines, server_rows, spreads, storage, uploads, webhooks,
 };
 
 /// What is prepared, as in `AHEAD`: by what a person would look for in the log, each the constant its call runs. Those of
 /// a deploy's call come first, then what its server says and asks. A call that is to prepare nothing once a control plane
 /// has been up for a moment has all its statements here or there, and is in
 /// `bins/control-plane/src/http/database_trips_writes_rested_tests.rs`, which finds one that is missing.
-pub(crate) const AT_REST: [(&str, &str); 61] = [
+pub(crate) const AT_REST: [(&str, &str); 63] = [
     ("a call's API token", api_tokens::BY_DIGEST),
     ("the members of a token's team", members::OF_TEAM),
     ("a team's plan", billing::OF_TEAM),
@@ -73,7 +73,9 @@ pub(crate) const AT_REST: [(&str, &str); 61] = [
     ("a job's lease written", job_inserts::WRITE),
     ("a project", projects::BY_ID),
     ("a deployment", deployments_row::ONE),
-    ("a deployment's end written", deployments_row::SET_STATUS),
+    ("that a deployment is ready", deployments_live::MAKE_READY),
+    ("any other end of a deployment written", deployments_row::SET_STATUS),
+    ("production pointed at a build that finished", deployments_live::PUT_LIVE),
     ("what a deployment runs", deployments_row::SET_RUNNING),
     ("a project's deployments, with what production serves", deployments_history::HISTORY),
     ("the memory that deploys say", figures::SAYS_OF),

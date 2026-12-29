@@ -382,7 +382,7 @@ impl<
         let ended = deployments.finish_found(found, end, said).await?;
         if let Some(why) = held {
             self.gate.told(app, why).await.map_err(gate_failed)?;
-        } else {
+        } else if ended.revision.status == RevisionStatus::Ready {
             crate::figures_owed::went_live(self.servers, self.deployments, job).await;
         }
         Ok(ended)

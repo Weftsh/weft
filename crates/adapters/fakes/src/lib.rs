@@ -34,6 +34,7 @@ mod compute;
 mod control_plane_log;
 mod deleted_branches;
 mod deployments;
+mod deployments_live;
 mod disk_writes;
 mod dns;
 mod domain_check;

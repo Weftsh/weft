@@ -51,6 +51,7 @@ mod connection_alerts;
 pub mod crons;
 pub mod deploy_config;
 pub mod deployments;
+mod deployments_live;
 pub mod domain_checks;
 pub mod domain_records;
 pub mod domains;

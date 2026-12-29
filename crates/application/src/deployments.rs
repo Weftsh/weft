@@ -88,11 +88,11 @@ impl DeploymentList {
     }
 }
 
-fn ready_in_production(made: &[Revision]) -> usize {
+pub(crate) fn ready_in_production(made: &[Revision]) -> usize {
     made.iter().filter(|revision| production_ready(revision)).count()
 }
 
-fn production_ready(revision: &Revision) -> bool {
+pub(crate) fn production_ready(revision: &Revision) -> bool {
     revision.status == RevisionStatus::Ready && revision.environment == EnvTarget::Production
 }
 
@@ -169,7 +169,7 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
     }
 
     /// Records how a build ended. A ready build of the production branch goes live at once; a skipped one never
-    /// does (decision 0068).
+    /// does (decision 0068). One whose project was stopped since it was asked for ends failed instead, and says so.
     ///
     /// Recording the same outcome again only finishes what the first time left undone: a control plane that stopped, or
     /// whose store failed, once the build was kept ready leaves production where it was, and the retried report moves
@@ -198,7 +198,7 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
     ) -> Result<Reported, DeployError> {
         let to = end.status();
         if found.status == to {
-            let ready = self.go_live_if_newest(&found).await?;
+            let ready = self.go_live_if_newest(&mut found).await?;
             return Ok(Reported { ready, ..found.into() });
         }
         found.status = found.status.finish(to)?;
@@ -211,6 +211,13 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
         // The commit's message, once the server (or a push) said it; never in place of one already kept.
         let message = said.commit_message.map(|m| held_message(&m)).filter(|m| !m.is_empty());
         found.commit_message = found.commit_message.take().or(message);
+        if to == RevisionStatus::Ready {
+            let Err(why) = self.store.make_ready(&found).await? else {
+                let ready = self.go_live_if_newest(&mut found).await?;
+                return Ok(Reported { ready, ..found.into() });
+            };
+            (found.status, found.failure) = (RevisionStatus::Failed, Some(why.to_string()));
+        }
         self.store
             .set_status(
                 &found.project,
@@ -222,40 +229,7 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
                 found.commit_message.clone(),
             )
             .await?;
-        let ready = self.go_live_if_newest(&found).await?;
-        Ok(Reported { ready, ..found.into() })
-    }
-
-    /// A production build that finished ready goes live if it was deployed after the revision production
-    /// serves and production was not rolled back (decision 0040). "After" is judged against the alias read
-    /// in the same compare-and-set, in the order the store keeps deploys (`specs/tla/Deploys.tla`'s
-    /// `must-fail-stale` judges it against an earlier read, and an older build replaces a newer one). Production's
-    /// as it was deployed, whatever the project's branch is now (decision 0065); any other does nothing, nor does one
-    /// that is gone, looked at with the alias or after it (`DeploymentStore::history`). Answers how many of production's
-    /// deployments stood ready then; none for a deployment that is not judged.
-    async fn go_live_if_newest(&self, built: &Revision) -> Result<Option<usize>, DeployError> {
-        if !production_ready(built) {
-            return Ok(None);
-        }
-        let (project, revision) = (&built.project, &built.id);
-        for _ in 0..ATTEMPTS {
-            // Newest first: `revision` was deployed after what production serves if it comes before that, or if the store
-            // no longer has that one, which is older than anything it has.
-            let (mut alias, made) = self.store.history(project).await?;
-            let (read, ready) = (alias.version(), Some(ready_in_production(&made)));
-            if !made.iter().any(|r| &r.id == revision && !r.gone(&alias)) {
-                return Ok(ready);
-            }
-            let newer = made.iter().take_while(|r| !alias.ends_newer(&r.id)).any(|r| &r.id == revision);
-            if !alias.promote_finished(revision, RevisionStatus::Ready, newer, read)? {
-                return Ok(ready);
-            }
-            match self.store.save_alias(project, &alias, read).await {
-                Err(DeploymentStoreError::Conflict) => continue,
-                other => return Ok(other.map(|()| ready)?),
-            }
-        }
-        Err(DeployError::Busy)
+        Ok(found.into())
     }
 
     /// A person asked for `build`, production's of a preview: it goes live once it is ready, whatever was rolled back,
@@ -274,7 +248,8 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
                 Err(other) => return Err(other.into()),
                 // It may have been built meanwhile, while a rollback held.
                 Ok(()) => {
-                    return self.go_live_if_newest(&self.find(project, &build.id).await?).await.map(drop);
+                    let mut built = self.find(project, &build.id).await?;
+                    return self.go_live_if_newest(&mut built).await.map(drop);
                 }
             }
         }

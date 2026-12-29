@@ -76,11 +76,12 @@ pub(crate) async fn start_control_plane(world: &mut Weft, sign_in: bool, open_si
 /// Every in-memory store the features control plane holds, including outbound webhooks (decision 0209).
 fn in_memory_stores() -> StoreSet<InMemory> {
     let (projects, env) = (MemoryProjects::default(), MemoryEnv::default());
+    let deployments = MemoryDeployments::beside(&projects);
     let marketplace = weft_adapter_fakes::MemoryMarketplace::beside(&projects, &env);
     let activity = weft_adapter_fakes::MemoryActivity::default();
     (
         projects,
-        MemoryDeployments::default(),
+        deployments,
         MemoryJobs::default(),
         MemoryServers::beside(&activity),
         env,

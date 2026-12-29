@@ -12,7 +12,9 @@ use tokio::task::JoinSet;
 
 use crate::connections::answered;
 use crate::prepared_at_rest::has_room;
-use crate::{accounts, activity, deployments, idempotency, project_deployments, project_list, server_list};
+use crate::{
+    accounts, activity, deployments_live, idempotency, project_deployments, project_list, server_list,
+};
 
 /// What is prepared, by what a person would look for in the log. Each is the constant its call runs. A call that is to
 /// make no more trips on a new connection than on an old one has all its statements here, and is in `FRESH` in
@@ -24,7 +26,7 @@ pub(crate) const AHEAD: [(&str, &str); 9] = [
     ("servers.list, those made in clouds", server_list::MADE),
     ("projects.list and projects.get", project_list::LIST),
     ("deployments.list", project_deployments::PAGE),
-    ("a promote and a rollback, whose reads are the two above", deployments::MOVE_ALIAS),
+    ("a promote and a rollback, whose reads are the two above", deployments_live::MOVE_ALIAS),
     ("the activity log's entry of a call that writes", activity::LOG),
     ("a write's idempotency key taken", idempotency::TAKE),
     ("a write's answer kept under its key", idempotency::ANSWER),
