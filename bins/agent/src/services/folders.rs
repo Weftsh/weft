@@ -1,15 +1,18 @@
 //! What a service has on this server's disk, all of it in `<data>/services/<id>`: its image's filesystem and how that
-//! runs (`image`), its data, whether it has listened, and the dumps it writes and reads.
+//! runs (`image`), its data, whether it has listened or was given up, and the dumps it writes and reads.
 
 use std::io::ErrorKind;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 
+use weft_application::ServiceKnown;
 use weft_domain::{InvalidId, ServiceId};
 use weft_folders::Folder;
 
 /// There once the service has listened: its data is then somebody's, and no agent gives it up.
 const LISTENED: &str = "listened";
+/// Why the service was given up, there once it was: no agent starts it again.
+const GIVEN_UP: &str = "given-up";
 
 /// One service's folder, there or not. Only a service's id names one, so nothing else on the disk is ever made or
 /// removed through it.
@@ -60,6 +63,30 @@ impl ServiceFolder {
         Folder::open(&self.0)
             .and_then(|own| own.write(LISTENED, &[], None))
             .map_err(|e| format!("cannot write down that the service has listened: {e}"))
+    }
+
+    /// Writes down, for every agent after this one, that the service was given up and `why`: on the disk before it answers.
+    pub(crate) fn note_given_up(&self, why: &str) -> Result<(), String> {
+        std::fs::create_dir_all(&self.0)
+            .and_then(|()| Folder::open(&self.0)?.write(GIVEN_UP, why.as_bytes(), None))
+            .map_err(|e| format!("cannot write down that the service was given up: {e}"))
+    }
+
+    /// Why it was given up, if it was.
+    pub(crate) fn given_up(&self) -> Option<String> {
+        let why = std::fs::read(self.0.join(GIVEN_UP)).ok()?;
+        Some(String::from_utf8_lossy(&why).into_owned())
+    }
+
+    /// What the agents before this one wrote down. Where that cannot be read, the service may hold somebody's data: it
+    /// counts as one that has listened, which is never given up.
+    pub(crate) fn known(&self) -> ServiceKnown {
+        let is_new = matches!(self.0.join(LISTENED).try_exists(), Ok(false));
+        match self.given_up() {
+            Some(why) => ServiceKnown::GivenUp(why),
+            None if is_new => ServiceKnown::NeverListened,
+            None => ServiceKnown::Listened,
+        }
     }
 
     /// Removes the service's whole folder, its data with it: only for a service that was deleted (decision 2051), once

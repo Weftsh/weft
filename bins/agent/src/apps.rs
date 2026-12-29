@@ -47,6 +47,7 @@ mod filled;
 mod freezing;
 #[path = "last_words.rs"]
 mod last_words;
+pub(crate) use last_words::keep_end;
 #[path = "limits.rs"]
 mod limits;
 #[path = "minutes.rs"]

@@ -1,16 +1,21 @@
 //! A team's marketplace services on this server (decisions 0214 and 2051). One thread asks what is to run here when
 //! the routing table says that it changed (`told`), and says how each service stands until that is heard (`saying`).
-//! Whoever runs a service (`running`, a thread for each) waits for neither call.
+//! Whoever runs a service (`running`, a thread for each) waits for neither call, and starts it again as one rule says
+//! (`restarting`).
 
 mod folders;
 mod health;
 mod image;
 pub(crate) mod ports;
+mod restarting;
 mod running;
 pub(crate) mod saying;
 pub(crate) mod told;
 
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
+
+use weft_ports::Runtime;
 
 use crate::Agent;
 
@@ -22,6 +27,36 @@ pub(crate) struct Services {
     pub(crate) told: told::Told,
     pub(crate) saying: saying::Saying,
     threads: running::Threads,
+}
+
+/// Whether this server can run services, asked of its runtime each time: an update of the runtime service changes it.
+pub(crate) struct CanRun {
+    /// Not kept by this: what runs plain processes ends them as the agent lets go of it, and a client outlives that.
+    runtime: Weak<dyn Runtime + Send + Sync>,
+    /// What the runtime answered last.
+    answered: Mutex<Result<(), String>>,
+}
+
+impl CanRun {
+    pub(crate) fn new(runtime: &Arc<dyn Runtime + Send + Sync>) -> Self {
+        Self { runtime: Arc::downgrade(runtime), answered: Mutex::new(Ok(())) }
+    }
+
+    /// Why it cannot is said in the agent's log at the first call, and each other answer once.
+    pub(crate) fn now(&self) -> bool {
+        let Some(runtime) = self.runtime.upgrade() else { return false };
+        let answer = runtime.runs_services();
+        let can = answer.is_ok();
+        let mut answered = self.answered.lock().unwrap_or_else(PoisonError::into_inner);
+        if *answered != answer {
+            match &answer {
+                Ok(()) => tracing::info!("this server can run services now"),
+                Err(reason) => tracing::info!(%reason, "this server runs no services"),
+            }
+            *answered = answer;
+        }
+        can
+    }
 }
 
 /// When a call that failed goes again: after 1, 2, 4 seconds and so on.
