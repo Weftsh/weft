@@ -36,9 +36,9 @@ fn service(fixture: &Fixture, copy: &str, script: &str, owner: (u32, u32)) -> Pr
     service_in(fixture.dir.path(), copy, script, owner)
 }
 
-/// The same, in the folder `dir` of a test's own.
+/// The same, in the data folder `dir` of a test's own, where an agent keeps a service's folders.
 pub(crate) fn service_in(dir: &Path, copy: &str, script: &str, owner: (u32, u32)) -> ProcessSpec {
-    let dir = dir.join("services");
+    let dir = dir.join("services").join(ID);
     let rootfs = dir.join(copy);
     for program in ["/bin/sh", "/usr/bin/cat", "/usr/bin/id", "/usr/bin/nc", "/usr/bin/sleep"] {
         image_of(program, &rootfs);
@@ -296,7 +296,7 @@ fn writes_its_names_nowhere_but_in_the_image_when_the_images_are_links() {
     let etc = of(&spec).rootfs.join("etc");
     std::fs::remove_file(etc.join("passwd")).unwrap();
     symlink(outside.join("passwd"), etc.join("passwd")).unwrap();
-    symlink("../../../outside/group", etc.join("group")).unwrap();
+    symlink("../../../../outside/group", etc.join("group")).unwrap();
     started(runtime, &spec);
     assert!(runtime.read_output(ID, 0).0.starts_with("uid=4711(weft) gid=4712(weft)"));
     untouched();

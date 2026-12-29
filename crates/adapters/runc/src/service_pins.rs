@@ -6,9 +6,13 @@
 //! the hosts file in place, which a container then sees): it cannot change which file a container is given, since
 //! that is a mount only root can move.
 //!
+//! A service of a team's (decision 2051) is given the same way three folders of its own, `<data>/services/<id>`: its
+//! image's filesystem, its data and its dumps.
+//!
 //! A process id names files and folders of the service's (bundles, records, images), so it is checked first, always.
 
 use std::os::fd::OwnedFd;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Component, Path, PathBuf};
 
@@ -16,14 +20,19 @@ use rustix::fs::{CWD, FileType, Mode, OFlags, ResolveFlags};
 use rustix::mount::{MoveMountFlags, OpenTreeFlags, UnmountFlags};
 use weft_domain::APP_PORTS;
 
-use crate::service_wire::{Calls, Spec};
-use crate::sources::Sources;
+use crate::service_wire::{Calls, ServiceSpec, Spec};
+use crate::sources::{ServiceSources, Sources};
 
 /// The longest process id the service takes.
 const LONGEST_ID: usize = 200;
 
-/// The lowest port an app reaches a service on, in its own network: those below are root's, and 80 is its calls'.
+/// The lowest port a service listens on, and an app reaches one on, in its own network: those below are root's, and 80
+/// is an app's calls'.
 const LOWEST_INSIDE: u16 = 1024;
+
+/// What runc makes in every container, and writes to and reads as root while it does: no folder of the agent's is shown
+/// there.
+const RUNCS_OWN: [&str; 3] = ["/proc", "/sys", "/dev"];
 
 /// The file in the agent's data folder its apps that call the team's others are shown as `/etc/hosts`.
 pub const CALLS_HOSTS: &str = "calls-hosts";
@@ -36,6 +45,14 @@ pub(crate) struct Opened {
     hosts: Option<OwnedFd>,
 }
 
+/// What `Allowed::open_service` found of a service's.
+#[derive(Debug)]
+pub(crate) struct OpenedService {
+    rootfs: OwnedFd,
+    data: OwnedFd,
+    dumps: OwnedFd,
+}
+
 /// Whom the service answers, and the folders of theirs it may give a container.
 #[derive(Debug, Clone)]
 pub(crate) struct Allowed {
@@ -46,7 +63,7 @@ pub(crate) struct Allowed {
 }
 
 /// Where the folders the service checked are mounted, one folder per process: `<pins>/<id>/build` and
-/// `<pins>/<id>/toolchain-<n>`.
+/// `<pins>/<id>/toolchain-<n>`, or a service's `rootfs`, `data` and `dumps`.
 #[derive(Debug)]
 pub(crate) struct Pins {
     pub(crate) dir: PathBuf,
@@ -80,6 +97,32 @@ impl Allowed {
         Ok(Opened { build, toolchain, hosts })
     }
 
+    /// Checks what `spec` names of the agent's folders, and opens each as it is now: each one folder of the service's
+    /// own, `<data>/services/<id>`, for a port of Weft's range, which the install closes to all but the server itself.
+    pub(crate) fn open_service(&self, spec: &ServiceSpec) -> Result<OpenedService, String> {
+        process_id(&spec.id)?;
+        given_by_weft(spec.port)?;
+        if spec.listens < LOWEST_INSIDE {
+            return Err(format!("{} is not a port a service listens on", spec.listens));
+        }
+        for inside in [&spec.data.inside, &spec.dumps.inside] {
+            let runcs = RUNCS_OWN.iter().any(|own| inside.starts_with(own));
+            if !inside.is_absolute() || inside == Path::new("/") || dotted(inside) || runcs {
+                return Err(format!("{} is not where a service is shown a folder", inside.display()));
+            }
+        }
+        let under = format!("services/{}", spec.id);
+        let own = |path: &Path| match dotted(path) {
+            true => Err(format!("{} is not named without `.` and `..`", path.display())),
+            false => self.folder(path, &under, Some(1)),
+        };
+        Ok(OpenedService {
+            rootfs: own(&spec.rootfs)?,
+            data: own(&spec.data.on_server)?,
+            dumps: own(&spec.dumps.on_server)?,
+        })
+    }
+
     /// An app's calls (decision 0167): a caller port, and one for each of its services (decision 2051), of the range
     /// Weft gives apps, which the install closes to all but the server itself, so that no container is led to anything
     /// else on the server's loopback; and `<data>/calls-hosts`, a file of the agent's user's reached with no link on
@@ -89,9 +132,7 @@ impl Allowed {
         let shown = path.display();
         let on_server = calls.services.iter().map(|service| service.on_server);
         for port in std::iter::once(calls.port).chain(on_server) {
-            if !(APP_PORTS.0..=APP_PORTS.1).contains(&port) {
-                return Err(format!("{port} is not a port Weft gives an app"));
-            }
+            given_by_weft(port)?;
         }
         if let Some(low) = calls.services.iter().find(|service| service.inside < LOWEST_INSIDE) {
             return Err(format!("{} is not a port an app reaches a service on", low.inside));
@@ -137,6 +178,19 @@ impl Allowed {
     }
 }
 
+/// That `port` is one of the range Weft gives apps and services on the server's loopback.
+fn given_by_weft(port: u16) -> Result<(), String> {
+    if (APP_PORTS.0..=APP_PORTS.1).contains(&port) {
+        return Ok(());
+    }
+    Err(format!("{port} is not a port Weft gives an app"))
+}
+
+/// Whether `path` is written with a `.` or a `..`: `Path::components` passes over a `.`.
+fn dotted(path: &Path) -> bool {
+    path.as_os_str().as_bytes().split(|byte| *byte == b'/').any(|part| matches!(part, b"." | b".."))
+}
+
 /// Whether every part of `path` is a name: no `.` or `..` to lead it elsewhere.
 fn plain(path: &Path) -> bool {
     path.components().all(|part| matches!(part, Component::Normal(_) | Component::RootDir))
@@ -146,14 +200,9 @@ impl Pins {
     /// Mounts what `opened` holds (a build, its toolchain, its hosts file) under `id`'s own folder, in place of any it
     /// had, and answers where they now are.
     pub(crate) fn mount(&self, id: &str, opened: Opened) -> Result<Sources, String> {
-        process_id(id)?;
-        self.unmount(id);
-        let own = self.dir.join(id);
-        let mut folders = std::fs::DirBuilder::new();
-        folders.recursive(true).mode(0o700);
-        folders.create(&own).map_err(|e| format!("cannot make {}: {e}", own.display()))?;
         let Opened { build, toolchain, hosts } = opened;
-        let placed = place(&own.join("build"), &build).and_then(|build| {
+        self.afresh(id, |own| {
+            let build = place(&own.join("build"), &build)?;
             let toolchain = toolchain
                 .iter()
                 .enumerate()
@@ -161,7 +210,29 @@ impl Pins {
                 .collect::<Result<_, _>>()?;
             let hosts = hosts.map(|file| place_file(&own.join("hosts"), &file)).transpose()?;
             Ok(Sources { build, toolchain, hosts })
-        });
+        })
+    }
+
+    /// The same for a service's folders.
+    pub(crate) fn mount_service(&self, id: &str, opened: &OpenedService) -> Result<ServiceSources, String> {
+        self.afresh(id, |own| {
+            Ok(ServiceSources {
+                rootfs: place(&own.join("rootfs"), &opened.rootfs)?,
+                data: place(&own.join("data"), &opened.data)?,
+                dumps: place(&own.join("dumps"), &opened.dumps)?,
+            })
+        })
+    }
+
+    /// What `fill` mounts in `id`'s own folder, in place of any it had: all of it or nothing.
+    fn afresh<T>(&self, id: &str, fill: impl FnOnce(&Path) -> Result<T, String>) -> Result<T, String> {
+        process_id(id)?;
+        self.unmount(id);
+        let own = self.dir.join(id);
+        let mut folders = std::fs::DirBuilder::new();
+        folders.recursive(true).mode(0o700);
+        folders.create(&own).map_err(|e| format!("cannot make {}: {e}", own.display()))?;
+        let placed = fill(&own);
         if placed.is_err() {
             self.unmount(id);
         }

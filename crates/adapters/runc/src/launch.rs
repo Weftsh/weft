@@ -109,7 +109,7 @@ impl RuncRuntime {
     /// folder (never root), for a rootless one the root of pasta's user namespace, which is the agent's own user, and so owns its build: under
     /// runc and gVisor alike, whose kernel sees the build's files as that root's, as runsc started there does.
     pub(crate) fn user_for(&self, spec: &ProcessSpec) -> (u32, u32) {
-        match &spec.service {
+        match self.service_of(spec) {
             _ if !self.host.root => (0, 0),
             Some(service) => owner(&service.data.on_server),
             None => owner(&self.build_of(spec)),
@@ -133,8 +133,8 @@ impl RuncRuntime {
             gvisor: self.oci.engine.gvisor(),
             network: joined,
         };
-        let config = match (&spec.service, &spec.image) {
-            (Some(service), _) => crate::services::config(&launch, service),
+        let config = match (self.service_of(spec), &spec.image) {
+            (Some(service), _) => crate::services::config(&launch, &service),
             (None, Some(image)) => crate::image::config(&launch, image),
             (None, None) => self.pinned(spec, config::config(&launch, &bundle.join("rootfs"))),
         };

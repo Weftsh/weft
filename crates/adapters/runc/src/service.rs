@@ -1,8 +1,9 @@
 //! The runtime service (decision 0132): the agent's runc runtime run as root, for an agent that is not, so that its
 //! apps can be snapshotted with CRIU, which needs root, and held to their limits under `/weft` as a root agent's are.
 //! It answers on a unix socket only the agent's own user, and gives a container only what that user may already
-//! read: a build and its toolchain, checked and pinned (`service_pins`). What it runs as root is its own: runc,
-//! the bundles it writes, and the snapshots it keeps in its own folder, which the agent never names.
+//! read: a build and its toolchain, or a service's own folders, checked and pinned (`service_pins`). What it runs as
+//! root is its own: runc, the bundles it writes, and the snapshots it keeps in its own folder, which the agent never
+//! names.
 //!
 //! The containers outlive the service, as they outlive the agent: a service started again takes them over.
 
@@ -14,11 +15,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockWriteGuard};
 use std::time::Duration;
 
-use weft_ports::{Runtime, RuntimeError};
+use weft_ports::{ProcessSpec, Runtime, RuntimeError};
 
 use crate::RuncRuntime;
 use crate::service_pins::{Allowed, Pins, process_id};
-use crate::service_wire::{self, Answer, Request, Spec, Status};
+use crate::service_wire::{self, Answer, Request, ServiceSpec, Spec, Status};
+use crate::sources::Pinned;
 
 /// How long the service waits for a request once a connection is open.
 const READ_WAIT: Duration = Duration::from_secs(30);
@@ -153,6 +155,8 @@ impl RuntimeService {
                 Err(why) => Answer::Failed(why.to_string()),
             },
             Request::Snapshots => done(self.runtime.snapshots()),
+            Request::RunsServices => done(self.runtime.runs_services()),
+            Request::StartService(spec) => self.in_turn(&spec.id.clone(), || self.start_service(spec)),
             Request::Start(spec) => self.in_turn(&spec.id.clone(), || self.start(spec)),
             Request::Restore(spec) => self.in_turn(&spec.id.clone(), || self.restore(spec)),
             Request::Stop(id) => self.in_turn(&id, || self.stop(&id)),
@@ -184,12 +188,22 @@ impl RuntimeService {
 
     fn start(&self, spec: Spec) -> Result<(), String> {
         let sources = self.pins.mount(&spec.id, self.allowed.open(&spec)?)?;
-        self.forget(&spec.id)?;
-        self.runtime.pin(&spec.id, sources);
-        let id = spec.id.clone();
-        let started = reason(self.runtime.start(&spec.process()));
+        self.start_from(Pinned::App(sources), &spec.process())
+    }
+
+    /// The same for a service of a team's (decision 2051). It runs as the owner of its data folder, which `open_service`
+    /// found to be the agent's user and nobody can give to root meanwhile.
+    fn start_service(&self, spec: ServiceSpec) -> Result<(), String> {
+        let sources = self.pins.mount_service(&spec.id, &self.allowed.open_service(&spec)?)?;
+        self.start_from(Pinned::Service(sources), &spec.process())
+    }
+
+    fn start_from(&self, pinned: Pinned, process: &ProcessSpec) -> Result<(), String> {
+        self.forget(&process.id)?;
+        self.runtime.pin(&process.id, pinned);
+        let started = reason(self.runtime.start(process));
         if started.is_err() {
-            self.unpin(&id);
+            self.unpin(&process.id);
         }
         started
     }
@@ -214,7 +228,7 @@ impl RuntimeService {
     /// the agent to forget or to try as another process.
     fn restore(&self, spec: Spec) -> Result<(), String> {
         let sources = self.pins.mount(&spec.id, self.allowed.open(&spec)?)?;
-        self.runtime.pin(&spec.id, sources);
+        self.runtime.pin(&spec.id, Pinned::App(sources));
         let id = spec.id.clone();
         let restored = reason(self.runtime.restore(&spec.process(), &self.snapshots.join(&id)));
         match restored {

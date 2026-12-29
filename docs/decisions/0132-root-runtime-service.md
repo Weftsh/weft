@@ -25,6 +25,9 @@ CRIU for its unprivileged mode ("the setup of rootless containers might make thi
   - its build is a folder of `<data>/builds/<project>/<revision>`, named with no `.` or `..`, reached with no link on
     the way (`openat2` with `RESOLVE_NO_SYMLINKS`) and the agent's user's own; each toolchain folder one of
     `<data>/toolchains`'s the same way; the folder it runs in one of its build's;
+  - a service of a team's (decision 2051), asked for by a request of its own, names three folders right inside its own
+    `<data>/services/<id>`: its image's filesystem, its data and its dumps, each checked the same way; a port of the range
+    Weft gives apps; and no user, as it runs as the owner of its data folder, which is the agent's user;
   - what the container is given is that folder as it was found, bind-mounted into the service's own folder first,
     which only root may change: the agent cannot swap a link in between the check and the mount;
   - an image app (decision 0077) and gVisor's (decision 0107) stay with the agent's own runtime, as now.
