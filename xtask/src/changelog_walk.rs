@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
 use super::gate::git;
+use super::push::Refused;
 use crate::Result;
 use crate::walk_areas::{AREAS, named};
 
@@ -159,16 +160,16 @@ fn ends_within(step: &str, quote: char) -> bool {
 }
 
 /// Refuses a change that gives users `notes`, one a line, and whose own commits, those `own` has and `before` does not,
-/// do not say what tries them.
-pub(super) fn hold(root: &Path, before: &str, own: &str, notes: &str) -> Result {
-    let said = read(&commits(root, before, own)?, &mut Steps::of(root), "HEAD")?;
+/// do not say what tries them: a step the commit `at` has.
+pub(super) fn hold(root: &Path, (before, own): (&str, &str), at: &str, notes: &str) -> Result {
+    let said = read(&commits(root, before, own)?, &mut Steps::of(root), at)?;
     if !said.wrong.is_empty() {
         let each: Vec<String> =
             said.wrong.iter().map(|(name, why)| format!("`Walk: {name}`: {why}")).collect();
-        return Err(format!(
+        return Err(Refused(format!(
             "{}\nA newer commit with a line that is right puts it right. {FORMS}",
             each.join("\n")
-        )
+        ))
         .into());
     }
     if !said.steps.is_empty() || !said.reasons.is_empty() {
@@ -179,10 +180,10 @@ pub(super) fn hold(root: &Path, before: &str, own: &str, notes: &str) -> Result 
         n => format!(" (and {} more)", n - 1),
     };
     let first = notes.lines().next().unwrap_or_default();
-    Err(format!(
+    Err(Refused(format!(
         "this change says \"{first}\"{more}, and none of its own commits says which step of the walk tries it, or why \
          no machine can (decision 0237). {FORMS}"
-    )
+    ))
     .into())
 }
 

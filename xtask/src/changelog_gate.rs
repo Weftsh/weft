@@ -9,6 +9,7 @@
 use std::path::Path;
 use std::process::Command;
 
+use super::push::Refused;
 use super::{FILE, is_release, promised, walk};
 use crate::Result;
 use crate::affected;
@@ -23,6 +24,8 @@ pub(crate) enum Change<'a> {
     Merged,
     /// A branch as it stands here, since it last met this commit.
     Since(&'a str),
+    /// What a push brings: the branch at `sha`, since it left `base`.
+    Pushed { base: &'a str, sha: &'a str },
 }
 
 impl<'a> Change<'a> {
@@ -38,41 +41,52 @@ impl<'a> Change<'a> {
 pub(crate) fn hold(root: &Path, change: Change<'_>) -> Result {
     let (before, own) = match change {
         Change::Merged => (commit(root, "HEAD^1")?, commit(root, "HEAD^2")?),
-        Change::Since(base) => (met(root, base)?, "HEAD".to_owned()),
+        Change::Since(base) => (met(root, base, "HEAD")?, "HEAD".to_owned()),
+        Change::Pushed { base, sha } => (left(root, base, sha)?, sha.to_owned()),
     };
-    let changed = affected::changed_files(root, &before)?
-        .ok_or_else(|| format!("git has no commit {before}, which this change is compared with"))?;
-    let writes = changed.iter().any(|path| path == FILE);
+    // What is pushed need not be what is checked out: all that is said of it is read from its commit.
+    let (at, changed) = if let Change::Pushed { sha, .. } = change {
+        (sha, Some(committed(root, &before, sha)?))
+    } else {
+        ("HEAD", affected::changed_files(root, &before)?)
+    };
+    let changed =
+        changed.ok_or_else(|| format!("git has no commit {before}, which this change is compared with"))?;
+    let writes = match change {
+        _ if !changed.iter().any(|path| path == FILE) => None,
+        Change::Pushed { .. } => Some(git(root, &["show", &format!("{at}:{FILE}")])?),
+        _ => Some(std::fs::read_to_string(root.join(FILE))?),
+    };
     let notes = notes(root, &before, &own, None)?;
-    if writes || promised(&changed).is_some() {
-        says_it(root, &before, &changed, writes, &notes)?;
+    if writes.is_some() || promised(&changed).is_some() {
+        says_it(root, &before, &changed, writes.as_deref(), &notes)?;
     }
-    if notes.is_empty() { Ok(()) } else { walk::hold(root, &before, &own, &notes) }
+    if notes.is_empty() { Ok(()) } else { walk::hold(root, (&before, &own), at, &notes) }
 }
 
-/// Refuses a change that needs a note and has none in `notes`, or `writes` in the changelog as only a release does.
-fn says_it(root: &Path, before: &str, changed: &[String], writes: bool, notes: &str) -> Result {
+/// Refuses a change that needs a note and has none in `notes`, or that makes the changelog `writes` and not as only a
+/// release does.
+fn says_it(root: &Path, before: &str, changed: &[String], writes: Option<&str>, notes: &str) -> Result {
     let was = git(root, &["show", &format!("{before}:{FILE}")])?;
     let by_release = written_by_release(&was);
-    if by_release && writes {
+    if let (true, Some(is)) = (by_release, writes) {
         // Trimmed as `git` trims what it answers.
-        let is = std::fs::read_to_string(root.join(FILE))?;
         if let Some(why) = not_a_releases(&was, is.trim_end()) {
-            return Err(format!(
+            return Err(Refused(format!(
                 "{why}. Only a release writes {FILE} (decision 0110): take it back with `git checkout {before} -- \
                  {FILE}`, and say what this change gives a user in a commit message, on one line:\n  {ONE_MORE}"
-            )
+            ))
             .into());
         }
     }
     let Some(what) = promised(changed) else { return Ok(()) };
-    if (writes && !by_release) || !notes.is_empty() {
+    if (writes.is_some() && !by_release) || !notes.is_empty() {
         return Ok(());
     }
-    Err(format!(
+    Err(Refused(format!(
         "{what}, and none of this change's own commits says what it gives them. Say it in the message of one, on one \
          line that starts with `Changelog:` (decision 0110); one more commit is enough:\n  {ONE_MORE}"
-    )
+    ))
     .into())
 }
 
@@ -149,9 +163,28 @@ fn commit(root: &Path, name: &str) -> Result<String> {
     })
 }
 
-/// Where the branch checked out here last met `base`.
-fn met(root: &Path, base: &str) -> Result<String> {
-    git(root, &["merge-base", base, "HEAD"]).map_err(|_| {
+/// The files that differ between two commits. A moved one is named at both places, and `-z` quotes no name.
+fn committed(root: &Path, from: &str, to: &str) -> Result<Vec<String>> {
+    let names = git(root, &["diff", "--name-only", "--no-renames", "-z", from, to, "--"])?;
+    Ok(names.split('\0').filter(|name| !name.is_empty()).map(str::to_owned).collect())
+}
+
+/// Where the branch at `sha` left `main`. `base` can be older than the `main` the branch was joined with: the merger
+/// fetches that by its commit (`tools/factory/merge.py`). What GitHub merged into `main` since is not the branch's.
+fn left(root: &Path, base: &str, sha: &str) -> Result<String> {
+    let met = met(root, base, sha)?;
+    let range = format!("{met}..{sha}");
+    let line = git(root, &["log", "--first-parent", "--reverse", "--format=%H %s", &range, "--"])?;
+    let merged = |entry: &str| {
+        let (id, subject) = entry.split_once(' ')?;
+        subject.starts_with("Merge pull request #").then(|| id.to_owned())
+    };
+    Ok(line.lines().map_while(merged).last().unwrap_or(met))
+}
+
+/// Where the branch at `sha` last met `base`.
+fn met(root: &Path, base: &str, sha: &str) -> Result<String> {
+    git(root, &["merge-base", base, sha]).map_err(|_| {
         format!(
             "git cannot say where this branch last met {base}, which the changelog's gate asks (decision 0110): fetch \
              it, and the whole history in a shallow clone (`git fetch --unshallow origin`)"

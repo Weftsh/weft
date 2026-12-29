@@ -34,8 +34,9 @@ on:
         description: "Leave it out: which run in a row of main this is that waits for a Mac. mac-again counts"
         default: "1"
 
-# On a pull request older-runs.yml ends the run of an older push. On main it waits, in the place of an older one that waited,
-# both as in ci.yml: else none would come to its end while pushes go on. So main never has more than one Mac.
+# On a pull request older-runs.yml ends the run of an older push. On main it waits, in the place of one that waited,
+# both as in ci.yml: else none would come to its end while pushes go on. So main never has more than one Mac. GitHub starts
+# the runs of two pushes in any order, so the one that stays may be of the older: it checks main as it is by then.
 concurrency:
   group: >-
     mac-${{ github.ref }}${{ github.event.pull_request && format('-{0}', github.event.pull_request.head.sha) || '' }}
@@ -63,11 +64,22 @@ jobs:
     timeout-minutes: 30
     env:
       CADDY_SHA256: 5cefeedec33aa732f3e04c2640c0c053afd7cf702d7e2afd1daa11f0595bfece
+    # What this Mac checked, for the issues. A job that ended before it says so hands on nothing.
+    outputs:
+      commit: ${{ steps.code.outputs.commit }}
     steps:
+      # On main, main as it is now, not the commit of this run's push (decision 2199, specs/tla/MacRuns.tla). Elsewhere the
+      # run's own commit, as with no `ref` at all.
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          ref: ${{ github.ref == 'refs/heads/main' && 'main' || '' }}
           persist-credentials: false
           fetch-depth: 1
+      - id: code
+        name: Which commit that is
+        run: |
+          commit=$(git rev-parse HEAD)
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
       - name: The Mac's own bash and Python, ahead of the newer ones a runner has
         run: printf '%s\n' /usr/bin /bin >> "$GITHUB_PATH"
       - name: What the scripts are run with
@@ -139,6 +151,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           # In minutes, as the steps above have them: a test holds the two to each other.
           LIMITS: '{"cargo xtask check": 10, "The tests of xtask": 15}'
+          COMMIT: ${{ needs.mac.outputs.commit }}
         run: |
           # A job that got no Mac has no steps, whatever GitHub calls its end.
           said=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
@@ -170,7 +183,10 @@ jobs:
             began="Passed, but a step took more than four fifths of its limit, in"
             until="Done when it takes less again, or its limit in \`.github/workflows/mac.yml\` has room for a slower Mac, and a run says so:"
           fi
-          body=$(printf '%s [this run](%s), on `%s`:\n\n%s\n\n%s\n' "$began" "$run" "$GITHUB_SHA" "$steps" "$until"
+          # The commit the Mac had, which need not be the run's own.
+          on="on \`$COMMIT\`"
+          [ -n "$COMMIT" ] || on="which is of \`$GITHUB_SHA\` and did not say which commit it had"
+          body=$(printf '%s [this run](%s), %s:\n\n%s\n\n%s\n' "$began" "$run" "$on" "$steps" "$until"
             printf "\`gh api -X POST repos/%s/actions/workflows/mac.yml/dispatches -f ref=main\`" "$GITHUB_REPOSITORY")
           open=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
             --jq ".[] | select(.pull_request == null and .title == \"$title\") | .number")
@@ -206,4 +222,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           COUNT: ${{ inputs.count || '1' }}
+          COMMIT: ${{ needs.mac.outputs.commit }}
         run: tools/lib/mac-again.sh

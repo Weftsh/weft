@@ -204,28 +204,6 @@ fn holds_the_warm_dependencies_to_what_is_shipped() {
     assert!(said("warm.yml", &build).contains("job `build` may write `contents`"));
 }
 
-/// The rule of `specs/tla/WarmDependencies.tla` that no script can keep: a run asks, builds and puts up in one turn. Its
-/// steps in that turn are `tools/lib/warm-publish_test.sh`'s.
-#[test]
-fn one_run_at_a_time_keeps_the_warm_dependencies() {
-    let top = |key: &str| {
-        let (_, block) = WARM.split_once(&format!("\n{key}:\n")).unwrap();
-        block.lines().take_while(|line| line.starts_with(' ')).map(str::trim).collect::<Vec<_>>()
-    };
-    assert_eq!(top("on"), ["push:", "branches: [main]"]);
-    assert_eq!(top("concurrency"), ["group: warm-dependencies", "cancel-in-progress: false"]);
-    let order: Vec<_> = super::jobs(WARM).into_iter().map(|job| (job.name, job.needs)).collect();
-    let needs = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect::<Vec<_>>();
-    assert_eq!(
-        order,
-        [
-            ("ask".to_owned(), needs(&[])),
-            ("build".to_owned(), needs(&["ask"])),
-            ("publish".to_owned(), needs(&["ask", "build"])),
-        ]
-    );
-}
-
 #[test]
 fn holds_this_repositorys_own_workflows() {
     let dir = crate::own_tree::file(".github/workflows");

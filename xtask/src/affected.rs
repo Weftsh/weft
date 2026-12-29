@@ -72,7 +72,7 @@ const READ_BY: [(&str, &str); 13] = [
 ];
 
 /// Files only a crate's own tests read: that crate is tested, and nothing that depends on it.
-const READ_BY_TESTS: [(&str, &str); 50] = [
+const READ_BY_TESTS: [(&str, &str); 51] = [
     // The commands these two show are held to the ones the CLI takes, as a guide's are (`is_a_guide`).
     ("README.md", "weft-cli"),
     ("web/app-sdk/README.md", "weft-cli"),
@@ -92,6 +92,8 @@ const READ_BY_TESTS: [(&str, &str); 50] = [
     // xtask's run what a workflow or a deploy runs, against stand-ins, and the scripts' own tests: both folders whole.
     (".github/", "xtask"),
     ("tools/", "xtask"),
+    // The hook's number for a refusal is held to xtask's own.
+    (".githooks/pre-push", "xtask"),
     // `.config/nextest.toml` runs it before the tests of these two, and of xtask.
     ("tools/lib/linked-tmp.sh", "weft-cli"),
     ("tools/lib/linked-tmp.sh", "weft-folders"),

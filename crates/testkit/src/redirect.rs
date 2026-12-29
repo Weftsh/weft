@@ -56,21 +56,27 @@ impl Redirecting {
 
 /// Listens on a port of its own and hands each request's head to `each`, one connection at a time.
 pub(crate) fn serve(each: impl Fn(String, &mut TcpStream) + Send + 'static) -> String {
+    listen(move |mut stream| {
+        let head = read_head(&mut BufReader::new(&stream));
+        each(head, &mut stream);
+    })
+}
+
+/// Listens on a port of its own and hands each connection to `each`, one at a time; the address it listens at.
+pub(crate) fn listen(each: impl Fn(TcpStream) + Send + 'static) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a port for the stand-in");
     let url = format!("http://{}", listener.local_addr().expect("its address"));
     thread::spawn(move || {
         for stream in listener.incoming() {
-            let Ok(mut stream) = stream else { continue };
-            let head = read_head(&stream);
-            each(head, &mut stream);
+            let Ok(stream) = stream else { continue };
+            each(stream);
         }
     });
     url
 }
 
 /// The request line and headers, up to the blank line that ends them; a body is left unread.
-fn read_head(stream: &TcpStream) -> String {
-    let mut reader = BufReader::new(stream);
+pub(crate) fn read_head(reader: &mut impl BufRead) -> String {
     let mut head = String::new();
     loop {
         let mut line = String::new();
