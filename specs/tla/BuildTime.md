@@ -27,5 +27,6 @@ out under the builds' own name
 `BuildTimeMC.must-fail-skip.cfg` leaves the job out by an `if`, in the group of the run that is going, which ends for
 nothing. `BuildTimeMC.must-fail-hides.cfg` gives the left out run the builds' name, and it hides one that failed.
 
-Taken from GitHub: it starts the runs of one pull request in the order of its events. Not modelled: a run somebody
-cancels by hand, which counts as failed until it is run again.
+Not modelled: that GitHub can start the runs of two events the other way round, as it did on #2153
+(`FactoryCheck.md`). `OnlyAFailureFails` and `Answered` break then: the older event's run ends the newer one's. Nor a run
+somebody cancels by hand, which counts as failed until it is run again.
