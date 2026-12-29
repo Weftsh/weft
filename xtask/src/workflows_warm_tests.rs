@@ -128,3 +128,72 @@ fn only_the_question_reads_main_as_it_is_now() {
         assert_eq!(of(step, "ref"), None);
     }
 }
+
+/// The files `ask` compares with `main`'s: what its `for file in` goes through.
+fn compared(ask: &Job) -> Vec<&str> {
+    let lists =
+        ask.body.lines().filter_map(|line| line.trim().strip_prefix("for file in ")?.strip_suffix("; do"));
+    let [list] = lists.collect::<Vec<_>>()[..] else { panic!("one list in `ask`: {}", ask.body) };
+    list.split_whitespace().collect()
+}
+
+/// The paths under `tools/` that a job of the workflow `text` names outside its comments, however it leads to them, and
+/// `ask` does not compare. `warm-name.sh` needs no place there: `ask` compares the names it gives.
+fn not_compared(text: &str) -> Vec<String> {
+    let jobs = jobs(text);
+    let compared = compared(jobs.iter().find(|job| job.name == "ask").unwrap());
+    // All of a job's lines: `JobStep::with` leaves out a `sparse-checkout` over several lines.
+    let lines = jobs.iter().flat_map(|job| job.body.lines()).filter(|line| !line.trim().starts_with('#'));
+    let words =
+        lines.flat_map(|line| line.split(|c: char| !(c.is_ascii_alphanumeric() || "._-/".contains(c))));
+    let paths = words.filter_map(|word| {
+        let (before, path) = word.split_once("tools/")?;
+        (before.is_empty() || before.ends_with('/')).then(|| format!("tools/{}", path.trim_end_matches('.')))
+    });
+    let mut missing: Vec<_> =
+        paths.filter(|path| path != "tools/lib/warm-name.sh" && !compared.contains(&path.as_str())).collect();
+    missing.sort();
+    missing.dedup();
+    missing
+}
+
+/// One left out brings #2245 back for that script: the runs that wait fail with its old copy, ahead of its fix.
+#[test]
+fn every_script_the_workflow_runs_is_compared_with_mains() {
+    assert_eq!(
+        not_compared(WARM),
+        [""; 0],
+        "add it to the list that `ask` in warm.yml compares (decision 2245)"
+    );
+
+    let changed = |from: &str, to: &str| {
+        let text = WARM.replacen(from, to, 1);
+        assert_ne!(text, WARM, "{from}");
+        not_compared(&text)
+    };
+    let new = "tools/lib/warm-pack.sh";
+    for run in [
+        new,
+        "./tools/lib/warm-pack.sh",
+        "main-now/tools/lib/warm-pack.sh",
+        "\"$PWD/tools/lib/warm-pack.sh\" up",
+    ] {
+        let line = "run: rustup show active-toolchain";
+        assert_eq!(changed(line, &format!("run: {run}")), [new], "{run}");
+        assert_eq!(changed(line, &format!("run: |\n          rustup show\n          {run}")), [new], "{run}");
+        assert_eq!(
+            changed("name=$(tools/lib/warm-name.sh)", &format!("name=$({run})")),
+            [new],
+            "in `ask`: {run}"
+        );
+    }
+    let sparse = "sparse-checkout: tools/lib/warm-publish.sh";
+    assert_eq!(changed(sparse, &format!("sparse-checkout: {new}")), [new]);
+    let both = format!("sparse-checkout: |\n            tools/lib/warm-publish.sh\n            {new}");
+    assert_eq!(changed(sparse, &both), [new]);
+    assert_eq!(
+        changed(" tools/lib/warm-publish.sh; do", "; do"),
+        ["tools/lib/warm-publish.sh"],
+        "taken out of the list"
+    );
+}

@@ -34,5 +34,13 @@ In `specs/tla/WarmDependencies.tla` each push has a copy, and no run starts to b
 
 ## Consequences
 
-While a failing build has no fix on `main` yet, the runs with that same copy still each try. A fix ends them: each takes the
-seconds of its first job, and then the fix's own run has its turn.
+While a failing build has no fix on `main` yet, the runs with that same copy still each try. Which fix it is decides what
+becomes of them:
+
+- **In `warm.yml`, `tools/lib/warm-publish.sh` or a manifest** (what `tools/lib/warm-name.sh` counts): it ends them. Each
+  takes the seconds of its first job, and then the fix's own run has its turn.
+- **In anything else**, such as a `.rs` file that did not compile: it ends none. Each older run with the same name and copy
+  still builds its own commit, and the fix's run waits its turn behind them. Cancel them by hand to have it sooner.
+
+A script under `tools/` that a job of `warm.yml` comes to run belongs in the list `ask` compares, or its fix waits too:
+`every_script_the_workflow_runs_is_compared_with_mains` (`xtask/src/workflows_warm_tests.rs`) fails without it.
