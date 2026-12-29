@@ -158,6 +158,8 @@ export interface Deployment {
   /** Its build is ready, and production moves to it by itself within moments. */
   readonly going_live?: boolean;
   readonly rolled_back?: boolean;
+  /** Whether production's memory setting holds it and not the previews': on a build that a rollback left too. */
+  readonly runs_as_production?: boolean;
   readonly url: string;
   readonly created_at: number;
   /** When its preview was removed and by whom (decision 0258): `url` leads to it no more, unless it is production's. */

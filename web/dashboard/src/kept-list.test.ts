@@ -67,6 +67,7 @@ const quiet = {
   production: true,
   going_live: true,
   rolled_back: true,
+  runs_as_production: true,
   url: "https://shop.test",
   created_at: 1,
   removed_at: 2,

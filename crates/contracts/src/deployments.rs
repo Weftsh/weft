@@ -1,7 +1,9 @@
 //! Deployments on the wire.
 
 use serde::{Deserialize, Serialize};
-use weft_domain::{BranchLabel, Project, Revision, RevisionStatus, Timestamp, preview_host, production_host};
+use weft_domain::{
+    BranchLabel, EnvTarget, Project, Revision, RevisionStatus, Timestamp, preview_host, production_host,
+};
 
 use crate::TimelineView;
 
@@ -111,6 +113,12 @@ pub struct DeploymentView {
     /// that finish wait until one is promoted (decision 0040).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub rolled_back: bool,
+    /// Production's settings are what holds it, so `memory_production` counts for it; where this is absent,
+    /// `memory_previews` does. `production` says another thing: which deployment production points at. After a rollback
+    /// the newest build of the production branch is production's no more (`production` is false), and is held to
+    /// production's memory still, as it was made as production.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub runs_as_production: bool,
     /// The branch's preview URL, `https://<branch>--<project>-<scope>.<previews domain>`, such as
     /// `https://main--shop-r7yy2576.preview.example.com`; production's URL when `production` is true: its verified
     /// custom domain when the project has one, else `https://<project>-<scope>.<platform domain>`.
@@ -207,6 +215,9 @@ impl DeploymentView {
             production,
             going_live: false,
             rolled_back: false,
+            runs_as_production: revision
+                .runs_as(production.then_some(&revision.id))
+                .any(|app| app == EnvTarget::Production),
             url: url_of(project, &revision.branch, production || revision.promoted_from.is_some(), domains),
             created_at: revision.created_at.as_millis(),
             removed_at: revision.removed.as_ref().map(|removed| removed.at.as_millis()),
@@ -283,3 +294,7 @@ impl DeploymentView {
 pub fn internal_url(project: &Project) -> String {
     format!("http://{}{}", project.name, weft_domain::network::INTERNAL_SUFFIX)
 }
+
+#[cfg(test)]
+#[path = "deployments_tests.rs"]
+mod tests;
