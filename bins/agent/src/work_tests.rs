@@ -122,7 +122,9 @@ fn a_builds_processes_start_as_the_environment_its_job_says() {
         let runtime = std::sync::Arc::new(MemoryRuntime::default());
         runtime.take_calls();
         let mut agent = crate::tests::stranded(&data, runtime);
-        agent.source = Box::new(FixtureSource::new("acme/shop", &SHOP));
+        // No release command, which would fail: no router answers here (`command_services`).
+        let files = [("Procfile", "worker: node jobs.js\n")];
+        agent.source = Box::new(FixtureSource::new("acme/shop", &files));
         let link = |to: &str| serde_json::json!({"project": "prj_1", "environment": to});
         let db = serde_json::json!({"id": "svc_db", "name": "db", "port": 5432, "server": "srv_1",
             "links": [link("production"), link("preview")]});

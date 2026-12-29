@@ -116,7 +116,9 @@ pub use challenge_store::{ChallengeStore, StoredChallenge};
 pub use changes::{ChangeFeed, ChangeFeedError, Heard, Listening};
 pub use clock::Clock;
 pub use clouds::{CloudStore, CloudStoreError, Disconnected, LimitSet, Reserved};
-pub use commands::{CommandError, CommandOutcome, CommandRunner, CommandSpec, dependency_programs};
+pub use commands::{
+    CommandError, CommandOutcome, CommandRunner, CommandServices, CommandSpec, dependency_programs,
+};
 pub use compute::{ComputeProvider, FloatingAddress, Machine, NewMachine, OfferedSize, ProviderError};
 pub use config::{ConfigError, ConfigSource, FrameworkDetector, LARGEST_REPO_FILE, RepoFiles};
 pub use control_plane_log::{ControlPlaneLog, ControlPlaneLogError};

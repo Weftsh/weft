@@ -114,6 +114,9 @@ pub type PutHook<'a> = dyn Fn(BuildHook, &Path) -> Result<(), String> + 'a;
 pub struct BuildTools<'a> {
     pub source: &'a dyn Source,
     pub runner: &'a dyn CommandRunner,
+    /// What runs the release command, which reaches the services its app is linked to (decision 2051); no other command
+    /// of a build does, so none is run by this.
+    pub release: &'a dyn CommandRunner,
     pub open: &'a dyn Fn(&Path) -> Box<dyn RepoFiles>,
     pub configs: &'a [&'a dyn ConfigSource],
     pub detector: &'a dyn FrameworkDetector,
@@ -208,7 +211,7 @@ fn build_fetched(
         let outcome = crate::image_build::build_image(request, tools.images, spec, &dir, &env);
         return mark_build_done(tools, outcome);
     }
-    let commands = commands_of(&spec, request.release);
+    let commands = crate::build_commands::of(&spec, request.release);
     if let Err(reason) = crate::build_hook::put(tools, &spec, &dir) {
         return failed(reason, Some(spec));
     }
@@ -296,20 +299,6 @@ fn say_parts(tools: &BuildTools<'_>, provided: &Provided) {
             None => (tools.say)(&format!("{}, kept on this server", part.name)),
         }
     }
-}
-
-/// The install, build and release commands (the last only in a first build), each with whether it finds the
-/// dependencies' programs first on its `PATH`. The install puts those programs in place and runs with the toolchain's
-/// alone, as Vercel's does, so a `pnpm` a dependency installed never stands in for the one the build was given.
-fn commands_of(spec: &DeploySpec, release: ReleaseCommand) -> Vec<(String, bool)> {
-    [
-        (&spec.build.install_command, false),
-        (&spec.build.build_command, true),
-        (&spec.build.release_command.clone().filter(|_| release.runs()), true),
-    ]
-    .into_iter()
-    .filter_map(|(command, programs)| Some((command.clone()?, programs)))
-    .collect()
 }
 
 /// The Bun a build output's functions ask for (decision 0159), now that its build has left it: fetched beside exactly

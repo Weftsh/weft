@@ -3,6 +3,8 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use crate::ServicePort;
+
 /// One shell command to run.
 #[derive(Debug, Clone, Copy)]
 pub struct CommandSpec<'a> {
@@ -45,6 +47,19 @@ pub struct CommandSpec<'a> {
     /// (decision 0084). A runner that holds a build apart gives it a network of its own, in which the server's
     /// loopback is out of reach but for these and the proxy the agent's settings name (decision 0166).
     pub reach: &'a [u16],
+    /// The way to its app's services, for a command that runs as the app does: a release command, a one-off command or
+    /// a cron's (decision 2051). Never a build's, which runs whatever a branch and its packages hold. A runner that
+    /// cannot make each of them does not start the command.
+    pub services: Option<&'a CommandServices>,
+}
+
+/// What lets a command reach its app's services by name, as `ProcessCalls` lets the app.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommandServices {
+    /// The file it is shown as `/etc/hosts`, as `ProcessCalls::hosts`.
+    pub hosts: PathBuf,
+    /// The services, each on a port in its own network.
+    pub ports: Vec<ServicePort>,
 }
 
 /// Each `node_modules/.bin` from `dir` up to `checkout`, nearest first, as Vercel's builds put them on `PATH`

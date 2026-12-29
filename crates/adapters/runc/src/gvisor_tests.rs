@@ -172,6 +172,12 @@ fn a_build_never_reaches_a_clouds_metadata_service() {
     crate::builds::network_tests::reaches_no_metadata_service(&crate::builds::tests::fixture_on(engine()));
 }
 
+#[test]
+fn a_command_that_runs_as_the_app_reaches_its_service_by_name_and_a_builds_command_does_not() {
+    let fixture = crate::builds::tests::fixture_on(engine());
+    crate::builds::services::tests::reaches_its_service_and_a_build_does_not(&fixture);
+}
+
 /// To the server the sandbox is what takes the memory: it is stopped with all that runs in it, and the app has ended.
 #[test]
 fn an_app_that_takes_more_memory_than_it_may_is_counted_as_stopped_for_it() {

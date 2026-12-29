@@ -35,6 +35,9 @@ struct Given {
     calls: BTreeMap<String, u16>,
     /// One for each revision and service.
     services: Vec<ServiceCallerPort>,
+    /// How many commands of each revision run or are about to (`command_services`): kept in memory alone, since a
+    /// command's way to the server ends with its agent.
+    commands: BTreeMap<String, usize>,
 }
 
 impl Given {
@@ -59,7 +62,7 @@ impl Callers {
     pub(crate) fn load(data_dir: &Path) -> Self {
         let listed: CallerPorts = read(&data_dir.join(CALLERS_FILE)).unwrap_or_default();
         let calls = listed.ports.into_iter().map(|given| (given.revision, given.port)).collect();
-        let given = Given { calls, services: listed.services };
+        let given = Given { calls, services: listed.services, commands: BTreeMap::new() };
         Self {
             data_dir: data_dir.to_path_buf(),
             given: Mutex::new(given),
