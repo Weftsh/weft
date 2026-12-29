@@ -152,6 +152,7 @@ fn sends_again_when_anything_it_says_changes_or_a_minute_has_passed() {
             last_visit: Some(NOW),
             freeze_after_seconds: Some(900),
             stands_in_for: None,
+            over_memory: None,
         }]
     };
     let sent = StatesSent::default();

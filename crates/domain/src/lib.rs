@@ -123,6 +123,7 @@ pub mod one_line;
 pub mod output_conditions;
 pub mod output_directory;
 pub mod output_within;
+pub mod over_memory;
 pub mod placement;
 pub mod prebuild;
 pub mod prerender;
@@ -324,6 +325,7 @@ pub use one_line::{Cut, OneLine, SaidReason, SaidVersion, cut_to};
 pub use output_conditions::{ConditionField, ConditionValue, OutputCondition, Seen};
 pub use output_directory::{OutputDirectory, OutputDirectoryError};
 pub use output_within::OutputWithin;
+pub use over_memory::{OVER_MEMORY_TOLD, OverMemory};
 pub use placement::{
     LabelError, MemoryFigure, MemoryFigureError, MemoryFigures, Need, NoPlacement, PREVIEW_MEMORY_MB,
     PRODUCTION_MEMORY_MB, Placement, ServerCapacity, ServerLabel, Work, capacities, place, place_new,
@@ -357,10 +359,7 @@ pub use route_pattern::{Captures, PathPattern, PatternError, fill, route_work};
 pub use route_table::{Resolution, RouteOutcome, RouteRequest, RouteTable};
 pub use routing::{RouterAction, route};
 pub use run::{InvalidCommand, LONGEST_COMMAND, RUN_ATTEMPTS, RunCommand, RunEnd, RunState};
-pub use run_timeline::{
-    MAX_PROGRESS_LINE, ProgressEvent, RetryBranch, RunKind, RunTimeline, StepState, TimelineStep,
-    deploy_timeline, elapsed_words, parse_progress_line, provision_timeline, timeline_of,
-};
+pub use run_timeline::*;
 pub use running::{RUNNING_LIST_LIMIT, Running, Site, Worker};
 pub use server::{
     AgentReport, Connection, OFFLINE_AFTER, OfflineApps, ServerRecord, Standing, Tell, came_back,

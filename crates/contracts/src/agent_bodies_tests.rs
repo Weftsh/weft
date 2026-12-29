@@ -165,6 +165,7 @@ fn bodies() -> Vec<Body> {
         last_visit: Some(1),
         freeze_after_seconds: Some(1),
         stands_in_for: Some(ReportedStandIn { revision: "rev_2".into(), failed: Some("no".into()) }),
+        over_memory: Some(OverMemoryView { last: 1, limit_mb: 128, times: 1 }),
     };
     let (project, revision) = id();
     let screenshot = ScreenshotToken::parse(&"0f".repeat(16)).ok();

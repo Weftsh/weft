@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use weft_domain::{
-    Awake, ProjectId, ServerApp, ServerApps, ServerId, ServerTls, StandsInFor, TeamId, Timestamp,
+    Awake, OverMemory, ProjectId, ServerApp, ServerApps, ServerId, ServerTls, StandsInFor, TeamId, Timestamp,
 };
 use weft_ports::{AppStateStore, AppStateStoreError};
 
@@ -31,8 +31,9 @@ pub(crate) const KEEP_WORD: &str = "INSERT INTO app_state_words (server, team, a
 /// Takes out what it said of its apps before, and writes what it says now.
 pub(crate) const DROP_APPS: &str = "DELETE FROM app_states WHERE server = $1";
 pub(crate) const ADD_APPS: &str = "INSERT INTO app_states (server, project, revision, awake, last_visit, \
-     freeze_after_seconds, stands_in_for, stands_in_failed) \
-     SELECT $1, * FROM UNNEST($2::text[], $3::text[], $4::text[], $5::bigint[], $6::bigint[], $7::text[], $8::text[]) \
+     freeze_after_seconds, stands_in_for, stands_in_failed, over_memory_last, over_memory_limit_mb, over_memory_times) \
+     SELECT $1, * FROM UNNEST($2::text[], $3::text[], $4::text[], $5::bigint[], $6::bigint[], $7::text[], $8::text[], \
+     $9::bigint[], $10::bigint[], $11::bigint[]) \
      ON CONFLICT (server, project, revision) DO NOTHING";
 
 /// A server's word and one of its apps, which a server that serves nothing has none of. What it says of its hosts'
@@ -48,6 +49,9 @@ pub(crate) type WordRow = (
     Option<i64>,
     Option<String>,
     Option<String>,
+    Option<i64>,
+    Option<i64>,
+    Option<i64>,
 );
 
 /// The rows of a team's (`$1`) words said since `$2`, in one query, so each server's apps are those of the word it
@@ -59,7 +63,8 @@ macro_rules! word_rows {
                 CASE WHEN row_number() OVER (PARTITION BY w.server ORDER BY s.project, s.revision) = 1 \
                      THEN w.tls END AS tls, \
                 s.project, s.revision, s.awake, s.last_visit, s.freeze_after_seconds, \
-                s.stands_in_for, s.stands_in_failed \
+                s.stands_in_for, s.stands_in_failed, \
+                s.over_memory_last, s.over_memory_limit_mb, s.over_memory_times \
          FROM app_state_words w LEFT JOIN app_states s ON s.server = w.server \
          WHERE w.team = $1 AND w.at >= $2 \
          ORDER BY w.server COLLATE \"C\", s.project COLLATE \"C\", s.revision COLLATE \"C\""
@@ -70,7 +75,8 @@ pub(crate) use word_rows;
 /// The columns of `word_rows!` and their order, for a statement that gathers its rows.
 macro_rules! word_columns {
     () => {
-        "server, at, tls, project, revision, awake, last_visit, freeze_after_seconds, stands_in_for, stands_in_failed"
+        "server, at, tls, project, revision, awake, last_visit, freeze_after_seconds, stands_in_for, stands_in_failed, \
+         over_memory_last, over_memory_limit_mb, over_memory_times"
     };
 }
 pub(crate) use word_columns;
@@ -82,6 +88,12 @@ macro_rules! word_order {
 }
 pub(crate) use word_order;
 
+/// That an app went over its memory, from its three columns: written together, or none of them.
+fn over_memory(last: Option<i64>, limit_mb: Option<i64>, times: Option<i64>) -> Option<OverMemory> {
+    let last = Timestamp::from_millis(unsigned(last?));
+    Some(OverMemory { last, limit_mb: unsigned(limit_mb?), times: unsigned(times?) })
+}
+
 /// Each server's word, from the rows of `word_rows!`.
 pub(crate) fn words(rows: Vec<WordRow>) -> Vec<ServerApps> {
     let rows = readable(rows, |row| {
@@ -89,7 +101,8 @@ pub(crate) fn words(rows: Vec<WordRow>) -> Vec<ServerApps> {
     });
     let mut read: BTreeMap<ServerId, ServerApps> = BTreeMap::new();
     for (server, row) in rows {
-        let (_, at, tls, project, revision, awake, last_visit, freeze_after, stands_in_for, failed) = row;
+        let over_memory = over_memory(row.10, row.11, row.12);
+        let (_, at, tls, project, revision, awake, last_visit, freeze_after, stands_in_for, failed, ..) = row;
         let word = read.entry(server.clone()).or_insert_with(|| ServerApps {
             server: server.clone(),
             at: Timestamp::from_millis(unsigned(at)),
@@ -114,6 +127,7 @@ pub(crate) fn words(rows: Vec<WordRow>) -> Vec<ServerApps> {
                 stands_in_for: stands_in_for
                     .clone()
                     .map(|revision| StandsInFor { revision, failed: failed.clone().map(Into::into) }),
+                over_memory,
             })
         }));
     }
@@ -150,8 +164,7 @@ impl AppStateStore for PgStores {
             return tx.rollback().await.map_err(unavailable);
         }
         sqlx::query(DROP_APPS).bind(said.server.as_str()).execute(&mut *tx).await.map_err(unavailable)?;
-        let mut columns =
-            (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        let mut columns = (vec![], vec![], vec![], vec![], vec![], vec![], vec![], vec![], vec![], vec![]);
         for app in &said.apps {
             columns.0.push(app.project.as_str().to_owned());
             columns.1.push(app.revision.clone());
@@ -161,6 +174,10 @@ impl AppStateStore for PgStores {
             let stands_in = app.stands_in_for.as_ref();
             columns.5.push(stands_in.map(|other| other.revision.clone()));
             columns.6.push(stands_in.and_then(|other| other.failed.clone().map(String::from)));
+            let over = app.over_memory.as_ref();
+            columns.7.push(over.map(|over| signed(over.last.as_millis())));
+            columns.8.push(over.map(|over| signed(over.limit_mb)));
+            columns.9.push(over.map(|over| signed(over.times)));
         }
         sqlx::query(ADD_APPS)
             .bind(said.server.as_str())
@@ -171,6 +188,9 @@ impl AppStateStore for PgStores {
             .bind(columns.4)
             .bind(columns.5)
             .bind(columns.6)
+            .bind(columns.7)
+            .bind(columns.8)
+            .bind(columns.9)
             .execute(&mut *tx)
             .await
             .map_err(unavailable)?;

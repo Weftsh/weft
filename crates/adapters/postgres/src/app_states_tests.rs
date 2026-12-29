@@ -17,6 +17,7 @@ fn reads_what_a_server_says_of_its_certificates_once_however_many_apps_it_serves
             last_visit: None,
             freeze_after: None,
             stands_in_for: None,
+            over_memory: None,
         });
         let tls = ServerTls::held([SaidTls {
             host: "shop.example.com".to_owned(),
