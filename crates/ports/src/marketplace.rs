@@ -9,7 +9,9 @@ use weft_domain::marketplace::{
     BackupRecord, MarketplaceBackupConfig, MarketplaceLink, MarketplaceName, MarketplaceService, NewWork,
     ServiceChange, ServiceStatus, TemplateId, WorkEnd,
 };
-use weft_domain::{BackupId, EnvName, EnvTarget, ProjectId, ServiceId, ServiceWorkId, TeamId, Timestamp};
+use weft_domain::{
+    BackupId, EnvName, EnvTarget, ProjectId, ServiceId, ServiceWorkId, Standing, TeamId, Timestamp,
+};
 
 use crate::StoredEnv;
 
@@ -24,6 +26,15 @@ pub enum MarketplaceStoreError {
     VariableTaken { name: EnvName, target: EnvTarget, by: Option<ServiceId> },
     #[error("the team has no such project")]
     NoProject,
+    /// Another team's is answered as one there is not.
+    #[error("the team has no such server")]
+    NoServer,
+    #[error("the server is {}", .0.as_str())]
+    ServerStands(Standing),
+    #[error("the server runs no marketplace services")]
+    RunsNoServices,
+    #[error("the server has no room for the service's memory")]
+    NoRoom,
     /// Where the service stands does not let it (`TRANSITIONS`).
     #[error("the service is {0}")]
     NotNow(ServiceStatus),
@@ -52,6 +63,10 @@ pub struct Relinked {
 ///
 /// - `of_team` / `find` / `find_id` read instances with their links.
 /// - `create` refuses a duplicate name and a team past `MAX_SERVICES`, under one lock.
+///   - One given a server is written only while that server is the team's (`NoServer`), stands active (`ServerStands`), runs
+///     services (`RunsNoServices`) and has room for its memory (`NoRoom`), in one step with every other change to what is
+///     taken there (`specs/tla/Placement.tla`, `specs/tla/Moves.tla`). A server that has not said its memory has any room.
+///   - What a service holds counts wherever a server's room is judged (`ServerStore::place`), until it is deleted.
 /// - `change` applies one `ServiceChange` while holding the row, and touches no link. What the service's status does not
 ///   let it do is refused (`NotNow`) and changes nothing.
 /// - `link`, `unlink` and `delete` change links and the variables they wrote in one step, all or nothing, holding the

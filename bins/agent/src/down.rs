@@ -18,8 +18,8 @@ use std::time::Duration;
 use weft_contracts::Upstreams;
 use weft_ports::ProcessStatus;
 
-use super::Apps;
 use super::turns::Look;
+use super::{Apps, is_service};
 
 /// How long an address on this server may take to take a connection before it counts as answering nothing.
 const ANSWERS_WITHIN: Duration = Duration::from_millis(200);
@@ -63,10 +63,16 @@ pub(super) fn send(data_dir: &Path, upstreams: &Upstreams) -> Result<(), String>
 }
 
 impl Apps {
+    /// Every process of an app the runtime has, or `None` when it cannot tell (`listed_with_services`). What goes over
+    /// the apps goes over these, so a service that runs beside them is never stopped or counted as one.
+    pub(super) fn listed(&self) -> Option<Vec<(String, ProcessStatus)>> {
+        self.listed_with_services().map(of_apps)
+    }
+
     /// Every process the runtime has, or `None` when it cannot tell, said once until it can again. One failed listing
     /// (a server short of memory for a moment, a runtime service starting again) once read as every app gone: each was
     /// taken out of service, stopped and started again on another port, all at once.
-    pub(super) fn listed(&self) -> Option<Vec<(String, ProcessStatus)>> {
+    pub(super) fn listed_with_services(&self) -> Option<Vec<(String, ProcessStatus)>> {
         let listed = self.runtime.processes();
         let before = self.unlisted.swap(listed.is_err(), Ordering::Relaxed);
         match &listed {
@@ -104,9 +110,15 @@ impl Apps {
     /// remembered apps that went with it. Fails, leaving what the router was sent, when the runtime cannot tell.
     pub(crate) fn publish_what_runs(&self) -> Result<(), String> {
         let look = self.turns.look();
-        self.follow_running(&self.runtime.processes().map_err(|e| e.to_string())?, &look);
+        self.follow_running(&of_apps(self.runtime.processes().map_err(|e| e.to_string())?), &look);
         self.write_upstreams().map(|_| ())
     }
+}
+
+/// `listed` without the services'.
+pub(super) fn of_apps(mut listed: Vec<(String, ProcessStatus)>) -> Vec<(String, ProcessStatus)> {
+    listed.retain(|(id, _)| !is_service(id));
+    listed
 }
 
 #[cfg(test)]

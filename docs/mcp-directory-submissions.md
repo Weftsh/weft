@@ -90,8 +90,8 @@ Submit at [https://grok.com/marketplace/submit-a-plugin](https://grok.com/market
 | Legal / brand name | Weft / Weft Deploy |
 | Domain | weft.sh, mcp.weft.sh, app.weft.sh |
 | Public repo | https://github.com/Weftsh/weft |
-| Support contact | Use the address listed on weft.sh / GitHub org |
-| DPA / terms | Hosted control plane ToS on weft.sh; self-host keeps data on the operator’s servers |
+| Support contact | support@weft.sh, https://weft.sh/support |
+| DPA / terms | https://weft.sh/terms for the hosted control plane; self-host keeps data on the operator’s servers |
 
 ### Data-processing questionnaire (suggested answers)
 
@@ -126,6 +126,38 @@ from what each operation says of itself (`Operation::title`, `Operation::effect`
 - `openWorldHint: true` marks what reaches outside Weft (GitHub, a cloud account, a server, Stripe) and what brings back words
   somebody outside the team can write: an app's logs, its busiest routes, a report of abuse.
 - Annotations are **hints for UX and review**, not authorization.
+
+---
+
+## OpenAI (ChatGPT)
+
+Submit as OpenAI's [submission page](https://developers.openai.com/plugins/deploy/submission) says; read its
+[guidelines](https://developers.openai.com/plugins/plugin-guidelines) first.
+
+| Field | Paste |
+| --- | --- |
+| MCP server URL | `https://mcp.weft.sh/v1/mcp` |
+| Auth | OAuth 2.1: authorization code with PKCE (S256), a public client that registers itself. The person signs in to Weft with GitHub, in their browser. |
+| Redirect | `https://chatgpt.com/connector_platform_oauth_redirect`, and no other: ChatGPT uses it for a server whose answers carry `iss` (RFC 9207), as Weft's do. `/connector/oauth/{callback_id}` is refused. |
+| Scope of its token | `read`, for 90 days or until it is revoked |
+| One-liner | Read your Weft projects, deployments, build logs, logs, metrics and uptime from ChatGPT. |
+
+- **What it can do**: `whoami`, `list_projects`, `get_project`, `list_deployments`, `get_build_log`, `get_logs`, `get_metrics` and
+  `get_uptime`, of every project of the person's team or of those they tick.
+- **What it cannot, whoever lets it in**: deploy or change anything, start a checkout or open billing, read or set a variable,
+  make a token. Those tools are not in its `tools/list`, and a call is refused. Do not paste the long description above,
+  which tells of them.
+- It is let in to nothing but that, so a reviewer needs only a team with a project that has been deployed.
+
+**Try this first**, with two ChatGPT accounts and a Weft team made for it: nobody has seen yet that ChatGPT takes a code only
+in the browser that asked for it (decision 0241).
+
+1. In one browser, signed in to the first ChatGPT account, start adding Weft. Stop at Weft's page and copy its whole address.
+2. Open that address in another browser, signed in to the second ChatGPT account and to Weft, and press Allow.
+3. ChatGPT must refuse to connect, in both. Do it once more with the other browser signed in to no ChatGPT account.
+
+Write what it did in decision 0241. If the first account can read the team, revoke the token in the team's token list, take
+ChatGPT's entry out of `WEB_REDIRECTS` (`crates/domain/src/oauth_redirect.rs`), and submit nothing.
 
 ---
 

@@ -13,7 +13,7 @@ use weft_adapter_fakes::ManualClock;
 use weft_domain::abuse::{Takedown, TakenDownBy};
 use weft_domain::{
     AgentReport, BuildEnd, EnvTarget, MemoryFigure, MemoryFigures, MoveCause, MoveEvent, MoveId, MovePhase,
-    Placement, Project, ServerId, ServerLabel, SpreadEvent, SpreadPhase, Standing, Wants,
+    Placement, Project, ServerId, SpreadEvent, SpreadPhase, Standing, Wants,
 };
 use weft_ports::{ActivityStore, FigureStore};
 
@@ -27,31 +27,12 @@ fn team(id: &str) -> TeamId {
 }
 
 fn server(team_id: &str, id: &str, standing: Standing) -> ServerRecord {
+    let (id, report) = (ServerId::parse(id).unwrap(), AgentReport::new("0.1.0", Some(4096)));
     ServerRecord {
-        id: ServerId::parse(id).unwrap(),
-        team: team(team_id),
-        agent_version: "0.1.0".to_owned(),
-        first_seen: Timestamp::from_millis(0),
-        last_seen: Timestamp::from_millis(0),
-        memory_mb: Some(4096),
         cpus: Some(2),
-        arch: None,
-        address: None,
-        held: weft_domain::Held::default(),
         standing,
-        labels: ServerLabel::every(),
-        updates_itself: false,
-        router_down: false,
-        edge_ready: false,
-        edge_address: None,
-        builds_ahead: false,
-        plain_processes: false,
         takes_spreads: true,
-        takes_memory: false,
-        router_key: None,
-        offline_since: None,
-        bucket_away: None,
-        router_version: None,
+        ..ServerRecord::new(id, team(team_id), &report, Timestamp::from_millis(0))
     }
 }
 

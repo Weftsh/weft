@@ -21,7 +21,7 @@ use std::time::Duration;
 
 use weft_application::wanted_processes;
 use weft_contracts::{AgentLogLine, Upstreams};
-use weft_domain::{AppLimits, DeploySpec, Timestamp};
+use weft_domain::{AppLimits, DeploySpec, ServiceId, Timestamp};
 use weft_ports::{Clock, Runtime};
 
 #[path = "app_set.rs"]
@@ -308,6 +308,12 @@ impl Apps {
     }
 }
 
+/// Whether process `id` is one of the team's services', which runs under the service's own id (decision 2051). An app's has
+/// dots in it (`split_id`), which no service's id can have, so no process is both.
+fn is_service(id: &str) -> bool {
+    ServiceId::parse(id).is_ok()
+}
+
 /// `<project>.<revision>.<service>` into its parts.
 fn split_id(id: &str) -> Option<(&str, &str, &str)> {
     let mut parts = id.splitn(3, '.');
@@ -318,3 +324,7 @@ fn split_id(id: &str) -> Option<(&str, &str, &str)> {
 fn app_of(id: &str) -> Option<String> {
     split_id(id).map(|(project, revision, _)| Upstreams::key(project, revision))
 }
+
+#[cfg(test)]
+#[path = "beside_a_service_tests.rs"]
+mod beside_a_service_tests;

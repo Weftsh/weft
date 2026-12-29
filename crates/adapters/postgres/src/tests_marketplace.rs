@@ -4,14 +4,14 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use weft_domain::marketplace::MarketplaceName;
-use weft_domain::{EnvTarget, ProjectId, ServiceId, TeamId};
-use weft_ports::{EnvStore, MarketplaceStore, MarketplaceStoreError, NewLink, StoredEnv};
+use weft_domain::marketplace::{MarketplaceName, MarketplaceService};
+use weft_domain::{AgentReport, EnvTarget, ProjectId, ServiceId, TeamId, Timestamp};
+use weft_ports::{EnvStore, MarketplaceStore, MarketplaceStoreError, NewLink, ServerStore, StoredEnv};
 use weft_testkit::env_store::stored;
 
-use crate::PgStores;
 use crate::tests::failover::waiting_on_a_lock;
-use crate::tests::{fresh, run};
+use crate::tests::{empty, fresh, run};
+use crate::{Connections, PgStores};
 
 fn team() -> TeamId {
     TeamId::parse("team_a").unwrap()
@@ -173,5 +173,41 @@ fn of_two_looks_and_a_person_at_the_same_time_one_begins_a_backup() {
             let ended = weft_domain::marketplace::WorkEnd::Failed("made up".into());
             stores.finish(&team(), &db(), &work, ended, now).await.unwrap().unwrap();
         }
+    });
+}
+
+/// A server, an app and a service from before a service held memory: the service holds none and names no image, the server runs
+/// no services until its agent says so, and the app's room is counted as it was.
+#[test]
+fn an_upgrade_leaves_a_service_from_before_holding_nothing() {
+    run(async {
+        let url = empty().await;
+        let pool = Connections::to(&url).await;
+        crate::migrate::migrate_before(&pool, "service_memory").await;
+        for rows in [
+            "INSERT INTO servers (id, team, agent_version, first_seen, last_seen, memory_mb) \
+             VALUES ('srv_1', 'team_a', '0.1.0', 1, 1, 1024)",
+            "INSERT INTO placements (project, environment, server, memory_mb, placed_at) \
+             VALUES ('prj_shop', 'production', 'srv_1', 512, 2)",
+            "INSERT INTO marketplace_services (id, team, name, template, status, server, port, sealed_password, \
+             created_at) VALUES ('svc_a', 'team_a', 'shop-db', 'neon', 'running', 'srv_1', 5432, 'pw', 3)",
+        ] {
+            sqlx::query(rows).execute(&pool).await.unwrap();
+        }
+        let stores = PgStores::connect(&url).await.unwrap();
+        let kept = stores.find(&team(), &db()).await.unwrap().unwrap();
+        assert_eq!((kept.server.is_some(), kept.image, kept.memory_mb), (true, None, None));
+
+        let cache = |memory_mb| MarketplaceService {
+            server: kept.server.clone(),
+            memory_mb: Some(memory_mb),
+            ..weft_testkit::marketplace_store::service("team_a", "cache", "svc_b")
+        };
+        assert_eq!(stores.create(cache(1)).await, Err(MarketplaceStoreError::RunsNoServices));
+        let report = AgentReport { runs_services: true, ..AgentReport::new("0.2.0", Some(1024)) };
+        let srv_1 = kept.server.clone().unwrap();
+        assert!(stores.seen(&srv_1, &team(), &report, Timestamp::from_millis(4)).await.unwrap());
+        assert_eq!(stores.create(cache(513)).await, Err(MarketplaceStoreError::NoRoom), "the app has 512");
+        stores.create(cache(512)).await.unwrap();
     });
 }

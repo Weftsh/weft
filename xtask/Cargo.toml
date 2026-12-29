@@ -11,6 +11,10 @@ publish = false
 # Reads the rule pack (`rule_pack_yaml.rs`). This one, as it gives comments and lines, and brings only `smallvec`, which is
 # in `Cargo.lock` already: CI builds xtask anew to plan each run. `extended_details`: the line a `|` stands on.
 granit-parser = { version = "3.1.1", features = ["extended_details"] }
+# Reads the links of our Markdown (`doc_links.rs`): readers written by hand let dead ones through twice (#2121). This one,
+# as it knows GitHub's tables and footnotes and says where each link stands. Without its default features, which write
+# HTML, it adds some two seconds to a build of xtask, which CI does anew to plan each run: a heavier one adds more.
+pulldown-cmark = { version = "0.13.6", default-features = false }
 # The steps of specs/features are written as patterns: `scenario_steps.rs` finds the ones a scenario uses.
 # Not `regex`: CI builds xtask anew to plan each run, and that would be five seconds of it, not one.
 regex-lite.workspace = true

@@ -11,6 +11,7 @@ import { removing } from "../forms.mjs";
 import { agentWith } from "../over-mcp.mjs";
 import { asking, Client, exchange, HELLO, letIn, message, register } from "../over-http.mjs";
 import { begun } from "../sockets.mjs";
+import { NARROW, narrow } from "../mcp-name.mjs";
 import { ownControl } from "../own-control.mjs";
 import { newcomer, Person, server } from "../team.mjs";
 
@@ -183,6 +184,19 @@ await step("Claude on the web is let in to read alone, every project or the ones
   for (const name of Object.keys(ids)) equal((await client.call("delete_project", { name })).error, false, "delete_project is an error");
   equal((await one.call("list_projects")).json().length, 0, "the projects of a client whose only one is gone");
 });
+await step("ChatGPT is let in to read, and to do everything by nobody, whatever is sent for it", async () => {
+  const home = "https://chatgpt.com/connector_platform_oauth_redirect";
+  for (const like of ["https://chatgpt.com/connector/oauth/abc", `${home}/`, "https://chat.openai.com/connector_platform_oauth_redirect"]) equal((await register({ client_name: "ChatGPT", redirect_uris: [like] })).status, 400, `registering ${like}`);
+  const asked = await asking("ChatGPT", { home, scope: "team" });
+  const said = (await octavia.through(asked.page, { short: titled })).text;
+  includes(said, "<strong>chatgpt.com</strong> asks to reach your team", "the page that asks");
+  lacks(said, "Do everything", "what the page offers");
+  const more = await octavia.open(`${CP}/oauth/authorize`, { method: "POST", follow: false, body: new URLSearchParams({ ...asked.query, decision: "allow", access: "full" }).toString(), headers: { "content-type": "application/x-www-form-urlencoded" } });
+  equal([more.status, more.headers.location], [422, undefined], "a form that lets it do everything");
+  const chat = await letIn(octavia, "ChatGPT", { home, access: "read" });
+  equal(chat.given.scope, "read", "what it is told it may do");
+  for (const tool of ["deploy", "pull_env", "start_checkout"]) includes((await chat.call(tool, { name: "none" })).text, "let in to read", `${tool}, refused`);
+});
 await step("an agent's token reads and writes its project's previews, and removes, lets in and reads nothing else", async () => {
   await repo("cl-held", { "index.html": "<h1>put here by a client</h1>\n" });
   equal((await client.call("create_project", { name: "cl-held", repo: "acme/cl-held" })).error, false, "create_project is an error");
@@ -346,27 +360,10 @@ await step("an address that asks too much of the tools with no key waits, told f
   equal((await new Client(octavia.token, "cl-octavia's own token").say(ping, { from })).status, 200, "someone signed in, from the same address");
 });
 
-// The hosted control plane is reached at two names, app.weft.sh and mcp.weft.sh, the second for MCP alone. Caddy, in
-// front of both, is not on this machine: what its file says of mcp.weft.sh is done here by a few lines of our own.
 const hosted = ownControl(4785);
-const NARROW = "http://localhost:4786";
-function narrow() {
-  const site = /^https:\/\/mcp\.weft\.sh \{[\s\S]*?^\}/m.exec(fs.readFileSync(`${TREE}/.github/deploy/Caddyfile`, "utf8"))[0];
-  const passes = /@mcp path (.+)/.exec(site)[1].split(" ");
-  const [, words, status] = /handle \{\s*respond "([^"]*)" (\d+)/.exec(site);
-  write(`mcp.weft.sh passes on ${passes.join(", ")}, and answers the rest ${status}: ${words}`);
-  const taken = (at) => passes.some((p) => (p.endsWith("*") ? at.startsWith(p.slice(0, -1)) : at === p));
-  const server = http.createServer((q, r) => {
-    if (!taken(new URL(q.url, NARROW).pathname)) return r.writeHead(Number(status)).end(words);
-    const on = http.request(`${hosted.at}${q.url}`, { method: q.method, headers: { ...q.headers, "x-forwarded-for": q.socket.remoteAddress } }, (back) => (r.writeHead(back.statusCode, back.headers), back.pipe(r)));
-    on.on("error", () => r.destroy());
-    return q.pipe(on);
-  });
-  return new Promise((yes) => server.listen(4786, "127.0.0.1", () => yes(server)));
-}
 await step("a client that knows only mcp.weft.sh signs in at app.weft.sh, which it is led to, and works through mcp.weft.sh", async () => {
   const stop = await hosted.start("hosted-names", { WEFT_MCP_URL: NARROW, WEFT_OPEN_SIGN_UP: "1" });
-  const server_ = await narrow();
+  const server_ = await narrow(hosted.at);
   try {
     const there = { base: NARROW };
     const refused = await message(HELLO, there);

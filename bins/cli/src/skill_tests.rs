@@ -6,7 +6,7 @@ use weft_contracts::OPERATIONS;
 use weft_contracts::mcp_skills::SKILLS;
 
 use crate::Cli;
-use crate::guide_commands_tests::shown;
+use crate::shown_commands::shown;
 
 const SKILL: &str = include_str!("../../../skills/weft/SKILL.md");
 

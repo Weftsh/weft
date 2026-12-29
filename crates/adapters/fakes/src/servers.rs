@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use weft_domain::{
     AgentReport, BucketAway, ConnectionKey, EnvTarget, Held, Move, MoveCause, MoveId, NeedsPlan, Placement,
@@ -17,16 +17,16 @@ use crate::room::{fits, taken};
 /// SSH (`crate::ssh_installs`).
 #[derive(Debug, Default)]
 pub struct MemoryServers(
-    pub(crate) Mutex<BTreeMap<ServerId, ServerRecord>>,
+    pub(crate) Arc<Mutex<BTreeMap<ServerId, ServerRecord>>>,
     pub(crate) Mutex<BTreeMap<ServerId, ServerConnection>>,
-    pub(crate) Mutex<BTreeMap<(ProjectId, &'static str), Placement>>,
-    pub(crate) Mutex<BTreeMap<MoveId, Move>>,
+    pub(crate) Arc<Mutex<BTreeMap<(ProjectId, &'static str), Placement>>>,
+    pub(crate) Arc<Mutex<BTreeMap<MoveId, Move>>>,
     pub(crate) crate::edges::Edges,
     pub(crate) crate::challenges::Held,
     /// The key each server last called in with (`crate::keyed`).
     pub(crate) Mutex<BTreeMap<ServerId, weft_ports::KeyId>>,
     /// Productions' spreads, by project and server (`crate::spreads`).
-    pub(crate) Mutex<BTreeMap<(ProjectId, ServerId), weft_domain::Spread>>,
+    pub(crate) Arc<Mutex<BTreeMap<(ProjectId, ServerId), weft_domain::Spread>>>,
     /// How far each server's install keys are and the call key bound to it, by both ids (`crate::install_keys`).
     pub(crate) Mutex<BTreeMap<(ServerId, TeamId), weft_domain::call_key::Binding>>,
     /// How often `placements`, `moving` or `spreads` was read: every team's rows at once.
@@ -61,6 +61,8 @@ pub struct MemoryServers(
     pub(crate) crate::figures::Unread,
     /// How many moves and spreads that nobody can read hold each server (`MemoryServers::left_unread`).
     pub(crate) Mutex<BTreeMap<ServerId, u32>>,
+    /// The marketplace services a `MemoryMarketplace` made beside these keeps (`crate::room`), taken after the spreads.
+    pub(crate) Arc<Mutex<crate::room::Services>>,
 );
 
 /// A placement's key, in the order `placements` lists them: by project, then environment by name.
@@ -101,6 +103,7 @@ impl ServerStore for MemoryServers {
         record.plain_processes = report.plain_processes;
         record.takes_spreads = report.takes_spreads;
         record.takes_memory = report.takes_memory;
+        record.runs_services = report.runs_services;
         let since = record.bucket_away.as_ref().map_or(now, |away| away.since);
         record.bucket_away =
             report.bucket_away.clone().map(|why| BucketAway { since, why: without_nul(why) });
@@ -296,7 +299,7 @@ impl MemoryServers {
             return Some(existing.clone());
         }
         let takes_it = servers.get(&placement.server).is_none_or(|s| {
-            let taken = taken(&s.id, &placements, &moves, &spreads);
+            let taken = taken(&s.id, &placements, &moves, &spreads, &lock(&self.25));
             s.standing == Standing::Active && (regardless || fits(s, taken, placement.memory_mb))
         });
         takes_it.then(|| {

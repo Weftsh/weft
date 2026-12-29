@@ -143,6 +143,8 @@ pub struct Authorization {
     pub state: Option<String>,
     /// Whether the client asked to read and for nothing more. What it is given is the person's to say, whatever it asked.
     pub asks_to_read: bool,
+    /// Who answers the client: this control plane, as its metadata names it.
+    pub issuer: String,
 }
 
 impl Authorization {
@@ -166,11 +168,7 @@ impl Authorization {
     }
 
     fn back(&self, params: &[(&str, &str)]) -> String {
-        let mut all = params.to_vec();
-        if let Some(state) = &self.state {
-            all.push(("state", state));
-        }
-        self.redirect.with(&all)
+        self.redirect.answered(params, &self.issuer, self.state.as_deref())
     }
 }
 
@@ -186,8 +184,12 @@ fn resource_ok(asked: Option<&str>, allowed: &[&str]) -> bool {
     asked.is_none_or(|r| allowed.iter().any(|a| a.trim_end_matches('/') == r.trim_end_matches('/')))
 }
 
-/// The authorization `ask` stands for, checked against `resources` (public and optional MCP hosts).
-pub fn authorize(ask: &AuthorizationAsk<'_>, resources: &[&str]) -> Result<Authorization, AuthorizeRefused> {
+/// The authorization `ask` stands for, checked against `resources` (public and optional MCP hosts), as `issuer` answers it.
+pub fn authorize(
+    ask: &AuthorizationAsk<'_>,
+    resources: &[&str],
+    issuer: &str,
+) -> Result<Authorization, AuthorizeRefused> {
     let client = McpClient::from_id(ask.client_id.unwrap_or_default()).map_err(AuthorizeRefused::Shown)?;
     let redirect = client
         .redirect(ask.redirect_uri.unwrap_or_default())
@@ -198,7 +200,8 @@ pub fn authorize(ask: &AuthorizationAsk<'_>, resources: &[&str]) -> Result<Autho
     }
     let challenge = ask.code_challenge.unwrap_or_default().to_owned();
     let asks_to_read = ask.scope.is_some_and(|scope| scope.split(' ').all(|word| word == READ_SCOPE));
-    let authorization = Authorization { client, redirect, challenge, state, asks_to_read };
+    let issuer = issuer.to_owned();
+    let authorization = Authorization { client, redirect, challenge, state, asks_to_read, issuer };
     let refuse = |error: &str, description: &str| AuthorizeRefused::Sent {
         to: authorization.error_back(error, description),
     };
@@ -269,8 +272,9 @@ pub fn token_ask(ask: &TokenAsk<'_>, resources: &[&str]) -> Result<(), TokenRefu
     Ok(())
 }
 
-/// Whether `code` may be exchanged by this request: for its own client and redirect, before it runs out, and with
-/// the verifier whose challenge it carries (`verifier_challenge`, the verifier's SHA-256 in base64url).
+/// Whether `code` may be exchanged by this request: for its own client and redirect, before it runs out, with the verifier
+/// whose challenge it carries (`verifier_challenge`, the verifier's SHA-256 in base64url), and for no more than a client
+/// at that redirect may be let do.
 pub fn exchange(
     code: &IssuedCode,
     ask: &TokenAsk<'_>,
@@ -286,9 +290,15 @@ pub fn exchange(
     if verifier_challenge != code.challenge {
         return Err(TokenRefused::InvalidGrant("the code verifier does not match the code's challenge"));
     }
+    if !Redirect::parse(&code.redirect).zip(code.access()).is_some_and(|(to, access)| to.takes(&access)) {
+        return Err(TokenRefused::InvalidGrant("the code does not say what a client there may be let do"));
+    }
     Ok(())
 }
 
+#[cfg(test)]
+#[path = "oauth_only_reads_tests.rs"]
+mod only_reads_tests;
 #[cfg(test)]
 #[path = "oauth_tests.rs"]
 mod tests;

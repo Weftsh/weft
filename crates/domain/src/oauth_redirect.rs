@@ -2,6 +2,7 @@
 //! AI products' own pages this control plane knows, each written here letter for letter. Nothing else takes a code.
 
 use super::{ClientRefused, LONGEST_REDIRECT};
+use crate::client_access::ClientAccess;
 
 /// The page an AI product on the web has a code brought to.
 #[derive(Debug, PartialEq, Eq)]
@@ -9,14 +10,37 @@ pub struct WebRedirect {
     uri: &'static str,
     /// The site it is on, which is what the page that asks a person names: the client's own name is only its claim.
     pub site: &'static str,
+    /// Every site of the product it is a page of, which may send its own page on from one to the other.
+    sites: &'static [&'static str],
+    /// Whether a client there can only be let in to read, whoever lets it in and whatever is asked for.
+    only_reads: bool,
 }
 
-/// Every address on the web a code may go to, matched whole: no wildcard, no other path, port, query or spelling. Each
-/// is a page of a product that ties the code to the browser that asked for it; adding one is a change to decision 0241's
-/// threat model.
-pub const WEB_REDIRECTS: [WebRedirect; 2] = [
-    WebRedirect { uri: "https://claude.ai/api/mcp/auth_callback", site: "claude.ai" },
-    WebRedirect { uri: "https://claude.com/api/mcp/auth_callback", site: "claude.com" },
+const CLAUDES: &[&str] = &["claude.ai", "claude.com"];
+
+/// Every address on the web a code may go to, matched whole: no wildcard, no other path, port, query or spelling. Weft
+/// relies on each product to take a code only in the browser that asked for it. Claude's was looked at and ChatGPT's was
+/// not, so what is left of that is in decision 0241's threat model, which adding a page changes.
+pub const WEB_REDIRECTS: [WebRedirect; 3] = [
+    WebRedirect {
+        uri: "https://claude.ai/api/mcp/auth_callback",
+        site: "claude.ai",
+        sites: CLAUDES,
+        only_reads: false,
+    },
+    WebRedirect {
+        uri: "https://claude.com/api/mcp/auth_callback",
+        site: "claude.com",
+        sites: CLAUDES,
+        only_reads: false,
+    },
+    // OpenAI's rules for plugins bar selling a subscription and collecting secrets, which a client let do everything could.
+    WebRedirect {
+        uri: "https://chatgpt.com/connector_platform_oauth_redirect",
+        site: "chatgpt.com",
+        sites: &["chatgpt.com"],
+        only_reads: true,
+    },
 ];
 
 /// Those pages, for whoever registers with another.
@@ -74,13 +98,22 @@ impl Redirect {
         }
     }
 
-    /// The origins the page that sends the browser there names in its policy, which holds every redirect after it too. A
-    /// product known by two sites may send its own page on from one to the other.
+    /// Whether a client whose code goes there may be let do what `access` says.
+    #[must_use]
+    pub fn takes(&self, access: &ClientAccess) -> bool {
+        match self {
+            Self::Web(page) if page.only_reads => *access != ClientAccess::Full,
+            Self::OwnMachine(_) | Self::Web(_) => true,
+        }
+    }
+
+    /// The origins the page that sends the browser there names in its policy, which holds every redirect after it too:
+    /// those of the one product.
     #[must_use]
     pub fn origins(&self) -> Vec<String> {
         match self {
             Self::OwnMachine(program) => vec![program.origin()],
-            Self::Web(_) => WEB_REDIRECTS.iter().map(|page| format!("https://{}", page.site)).collect(),
+            Self::Web(page) => page.sites.iter().map(|site| format!("https://{site}")).collect(),
         }
     }
 
@@ -93,11 +126,17 @@ impl Redirect {
         }
     }
 
-    /// This redirect with `params` added as its query, each value percent-encoded.
+    /// This redirect with an answer to the client as its query, each value percent-encoded: `params`, who answered
+    /// (`issuer`, as its metadata names itself: RFC 9207), and the client's own `state`. Every answer is written here.
     #[must_use]
-    pub fn with(&self, params: &[(&str, &str)]) -> String {
-        let query: Vec<String> =
-            params.iter().map(|(name, value)| format!("{name}={}", encoded(value))).collect();
+    pub fn answered(&self, params: &[(&str, &str)], issuer: &str, state: Option<&str>) -> String {
+        let after = std::iter::once(("iss", issuer)).chain(state.map(|state| ("state", state)));
+        let query: Vec<String> = params
+            .iter()
+            .copied()
+            .chain(after)
+            .map(|(name, value)| format!("{name}={}", encoded(value)))
+            .collect();
         format!("{}?{}", self.as_str(), query.join("&"))
     }
 }
