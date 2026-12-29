@@ -44,15 +44,10 @@ pub(crate) fn prepare(scope: &Scope, mode: Mode) -> Result<Prepared> {
     let scope = images::scope_for(scope, mode)?;
     let (scope, sudo) = containers_for(&scope, mode)?;
     let containers = scope.has(containers::CRATE) || sudo.is_some();
-    let leave_out = [
-        trips,
-        left_out(containers, mode, containers::snapshots, containers::SNAPSHOT_TESTS, "snapshot tests")?,
-        left_out(containers, mode, containers::delegation, containers::DELEGATION_TESTS, DELEGATION)?,
-        left_out(containers, mode, containers::gvisor, containers::GVISOR_TESTS, "tests under gVisor")?,
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
+    let mut leave_out: Vec<&'static str> = trips.into_iter().collect();
+    for (tests, what, can) in containers::NEEDING_MORE {
+        leave_out.extend(left_out(containers, mode, can, tests, what)?);
+    }
     let scenarios = scope.has(parted::SCENARIOS_CRATE);
     Ok(Prepared { database, plain: selection(&scope), sudo, leave_out, scenarios })
 }
@@ -107,8 +102,6 @@ pub(crate) fn containers_alone(root: &Path, mode: Mode) -> Result {
     tests(root, &Scope::Packages(BTreeSet::from([containers::CRATE.to_owned()])), mode)
 }
 
-const DELEGATION: &str = "tests of cgroups systemd hands the agent";
-
 /// `cargo` arguments selecting the crates in `scope`, or `None` when there are none.
 pub(crate) fn selection(scope: &Scope) -> Option<Vec<String>> {
     match scope {
@@ -131,7 +124,7 @@ pub(crate) fn selection(scope: &Scope) -> Option<Vec<String>> {
 fn left_out(
     containers: bool,
     mode: Mode,
-    can: fn() -> std::result::Result<(), String>,
+    can: containers::Can,
     tests: &'static str,
     what: &str,
 ) -> Result<Option<&'static str>> {
