@@ -21,12 +21,22 @@ const AT_LEAST_EVERY: Duration = Duration::from_secs(60);
 /// How a service stands, its texts whole and as they were printed: only `Saying::say` makes them fit to send. One cut
 /// before that could begin or end inside a password, which nothing finds then.
 #[derive(Debug, Clone)]
-#[cfg_attr(not(test), expect(dead_code, reason = "what runs the services says them, and is not built yet"))]
 pub(crate) enum Stands {
-    Starting { step: StartStep, why: Option<String> },
-    Running { port: u16 },
-    Stopped { why: String },
-    Failed { why: String },
+    Starting {
+        step: StartStep,
+        why: Option<String>,
+    },
+    Running {
+        port: u16,
+    },
+    #[cfg_attr(not(test), expect(dead_code, reason = "said by what starts a service again, #2094"))]
+    Stopped {
+        why: String,
+    },
+    #[cfg_attr(not(test), expect(dead_code, reason = "said by what gives a service up, #2094"))]
+    Failed {
+        why: String,
+    },
 }
 
 /// How a backup or a restore ended, as `Stands` says it.
@@ -57,10 +67,6 @@ impl Saying {
 
     /// Says how `service` stands, and how its last backup or restore ended, by that work's id. It waits for no call, and
     /// may be said again and again: only a change is news.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "what runs the services calls it, and is not built yet")
-    )]
     pub(crate) fn say(&self, service: &AgentService, stands: Stands, ended: Option<(&str, WorkEnd)>) {
         let why = |text: String| fit(service, text);
         let state = match stands {
@@ -145,7 +151,7 @@ impl Saying {
 /// `text` fit to send: without the values of `service`'s variables and the key of the bucket its backup goes to, and then
 /// its end, as much as the contract has room for. The NULs go first: the contract drops them, and a value with one inside
 /// would be whole again after it.
-fn fit(service: &AgentService, text: String) -> ServiceWhy {
+pub(super) fn fit(service: &AgentService, text: String) -> ServiceWhy {
     let key = service.work.as_ref().map(|work| work.bucket.secret_access_key.as_str());
     let values = service.variables.values().map(String::as_str).chain(key);
     end_of(&redact(&without_nul(text), values))

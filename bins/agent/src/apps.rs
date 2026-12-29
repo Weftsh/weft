@@ -231,9 +231,13 @@ impl Apps {
     }
 
     /// Where a service's own thread says that it listens, ended or was removed.
-    #[cfg_attr(not(test), expect(dead_code, reason = "asked by what runs a service, #2066"))]
     pub(crate) fn service_ports(&self) -> &Ports {
         &self.services
+    }
+
+    /// What a service's own thread starts it with, and asks whether it runs.
+    pub(crate) fn runtime(&self) -> &(dyn Runtime + Send + Sync) {
+        &*self.runtime
     }
 
     fn listening(&self) -> MutexGuard<'_, BTreeMap<String, (String, u16)>> {
