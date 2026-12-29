@@ -228,6 +228,11 @@ impl Runtime for SplitRuntime {
         self.service.takes_calls() || self.own.takes_calls()
     }
 
+    /// The runtime service's, asked each time: a team's service goes nowhere else (`wanted`).
+    fn runs_services(&self) -> Result<(), String> {
+        self.service.runs_services()
+    }
+
     /// The service's: it holds every process a freeze snapshots.
     fn snapshots(&self) -> Result<(), String> {
         self.service.snapshots()

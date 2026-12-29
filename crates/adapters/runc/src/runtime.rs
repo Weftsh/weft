@@ -42,7 +42,7 @@ pub struct RuncRuntime {
     /// The containers this runtime started or took over.
     known: Mutex<BTreeSet<String>>,
     /// What the runtime service pinned each container's folders to (decision 0132, `sources`).
-    pub(crate) sources: Mutex<BTreeMap<String, crate::sources::Sources>>,
+    pub(crate) sources: Mutex<BTreeMap<String, crate::sources::Pinned>>,
     /// The commands it runs in its services.
     pub(crate) commands: Commands,
     /// Set by `hand_over`: dropping stops nothing.
