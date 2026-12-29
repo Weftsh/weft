@@ -21,7 +21,7 @@ use weft_domain::{ProjectSlug, canonical};
 use crate::calls::Caller;
 use crate::hop::peer_key;
 use crate::kept_body::CalledOn;
-use crate::names::{HOP_CALLER, HOP_MOVED, HOP_PROTO, HOP_VISITOR};
+use crate::names::{HOP_CALLER, HOP_MOVED, HOP_PROTO, HOP_SERVICE, HOP_VISITOR};
 use crate::proxy::{self, plain as text};
 use crate::state::RouterState;
 
@@ -92,7 +92,7 @@ pub(crate) async fn send(
     };
     // Whatever the app wrote here is replaced: only this router says which app called, and no app names a visitor.
     request.headers_mut().insert(HOP_CALLER, revision);
-    for name in [HOP_VISITOR, HOP_PROTO, HOP_MOVED] {
+    for name in [HOP_VISITOR, HOP_PROTO, HOP_MOVED, HOP_SERVICE] {
         request.headers_mut().remove(name);
     }
     let path = request.uri().path_and_query().map_or("/", |path| path.as_str()).to_owned();

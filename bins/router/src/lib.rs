@@ -89,6 +89,7 @@ mod routed;
 mod screenshots;
 mod serve;
 mod services;
+mod services_across;
 pub mod serving;
 mod signed_pass;
 mod smoke;
