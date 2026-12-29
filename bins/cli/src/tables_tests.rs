@@ -3,7 +3,12 @@
 
 use weft_contracts::{DeploymentStatus, DeploymentView, DomainRecord, DomainView, MoveView, ServerView};
 
-use super::{deployments, live, servers};
+use super::{live, servers};
+
+fn deployments(list: &[DeploymentView]) -> String {
+    let of = crate::over_memory::ListOf { project: "shop".to_owned(), production_branch: None, now: 0 };
+    super::deployments(&of, list)
+}
 
 #[test]
 fn shows_each_server_with_how_long_ago_it_called() {

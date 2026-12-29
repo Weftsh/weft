@@ -45,6 +45,7 @@ mod metrics;
 mod networks;
 mod output;
 mod output_env;
+mod over_memory;
 mod previews;
 mod project_commands;
 mod project_words;
@@ -312,8 +313,7 @@ fn execute(
             deploy::uploads(&client, command, &project)
         }
         Command::Deployments(DeploymentsCommand::List { project }) => {
-            let project = named(project)?;
-            client.get(&format!("/v1/projects/{}/deployments", segment(&project))).map(Done::Deployments)
+            project_commands::deployments(&client, named(project)?)
         }
         Command::Deployments(DeploymentsCommand::Logs { project, deployment, lines, after }) => {
             project_commands::build_log(&client, &project, deployment, lines, after)

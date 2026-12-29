@@ -321,6 +321,8 @@ pub(crate) async fn weft_piped(
         extra.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
     // A router's link (a whole log's) is read from the scenario's own router, whatever host it names.
     let open = super::whole_logs::opener(world.router.clone());
+    // What a command says of how long ago something was goes by the clock the control plane goes by.
+    let now = world.clock.as_ref().map(|clock| weft_ports::Clock::now(clock.as_ref()).as_millis());
     tokio::task::spawn_blocking(move || {
         let (mut out, mut err) = (Vec::new(), Vec::new());
         let env = move |key: &str| match key {
@@ -332,7 +334,11 @@ pub(crate) async fn weft_piped(
                 .map(|(_, v)| v.clone())
                 .or_else(|| folder.clone().filter(|_| other == "PWD")),
         };
-        let code = weft_cli::run_with(argv, env, &mut piped.as_slice(), &mut out, &mut err, &open);
+        let mut piped = piped.as_slice();
+        let code = match now {
+            Some(now) => weft_cli::run_at(now, argv, env, &mut piped, &mut out, &mut err, &open),
+            None => weft_cli::run_with(argv, env, &mut piped, &mut out, &mut err, &open),
+        };
         Outcome {
             code,
             stdout: String::from_utf8_lossy(&out).into(),

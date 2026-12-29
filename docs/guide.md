@@ -636,6 +636,15 @@ is stopped, says so in its log and is started again. An app with workers sets it
 runs, and a busy app gets another replica only where the server has that much left. More is set aside as the deploy starts,
 less only once it is live, so the version that runs never loses memory to a deploy that fails.
 
+For 24 hours after an app went over, `weft deployments list shop` says so under its deployment, with when, how often, and
+the command that gives it more: "went over its 128 MB of memory 4 minutes ago and was started again (3 times in the last
+24 hours)". For production that is `weft projects update shop --memory-production <MB>`, then `weft deploy shop`; for a
+preview `--memory-previews <MB>`, then `weft deploy shop --branch feature/login`. The new amount holds from that deploy.
+The line names no deploy that would put other code in production's place, as `weft deploy shop` does where production serves
+a promoted preview, a folder, or a branch that was the production branch. For a folder it says `--folder <folder>`, and for
+the others their own commit, to deploy with `--branch` and `--commit` and then promote. Under a build that production has
+left it gives the setting alone, for production's next deploys.
+
 A plain Node server or an Express app runs well in 128 MB. **Next.js needs 256 MB or more**: at 128 a small app was stopped
 with 16 visitors at once.
 

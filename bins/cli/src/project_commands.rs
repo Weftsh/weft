@@ -6,10 +6,12 @@ use std::path::Path;
 
 use serde_json::json;
 use weft_contracts::{
-    AddDomain, ApiError, CopyEnv, CreateBypass, CreateProject, ExportEnv, ProjectView, SetEnv, UpdateProject,
+    AddDomain, ApiError, CopyEnv, CreateBypass, CreateProject, DeploymentView, ExportEnv, ProjectView,
+    SetEnv, UpdateProject,
 };
 
 use crate::client::{Client, segment};
+use crate::over_memory::{self, ListOf};
 use crate::{BypassCommand, DomainsCommand, Done, EnvCommand, ProjectsCommand, done, link, read_value};
 
 pub(crate) fn projects(client: &Client, command: ProjectsCommand) -> Result<Done, ApiError> {
@@ -191,6 +193,16 @@ pub(crate) fn uptime(client: &Client, project: String) -> Result<Done, ApiError>
     client
         .get(&format!("/v1/projects/{}/uptime", segment(&project)))
         .map(|view| Done::Uptime(project, crate::now_millis(), view))
+}
+
+pub(crate) fn deployments(client: &Client, project: String) -> Result<Done, ApiError> {
+    let path = format!("/v1/projects/{}", segment(&project));
+    let list: Vec<DeploymentView> = client.get(&format!("{path}/deployments"))?;
+    let production_branch = match over_memory::any(&list) {
+        true => Some(client.get::<ProjectView>(&path)?.production_branch),
+        false => None,
+    };
+    Ok(Done::Deployments(ListOf { project, production_branch, now: crate::now_millis() }, list))
 }
 
 pub(crate) fn promote(client: &Client, project: String, deployment: &str) -> Result<Done, ApiError> {

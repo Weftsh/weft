@@ -42,7 +42,7 @@ impl ImageConfig {
     /// The program and its arguments as one command line, each word quoted as `sh` needs it: the app's web
     /// process as the deploy names it, and how it runs as a plain process where there are no containers.
     pub fn command(&self) -> String {
-        self.args().iter().map(|word| quoted(word)).collect::<Vec<_>>().join(" ")
+        self.args().iter().map(|word| sh_quoted(word)).collect::<Vec<_>>().join(" ")
     }
 
     /// The port the app listens on inside its network: the lowest TCP port the image exposes, else 8080.
@@ -83,7 +83,7 @@ impl ImageConfig {
 }
 
 /// `word` as `sh` reads it back: as it is when it holds nothing the shell would read, else in single quotes.
-fn quoted(word: &str) -> String {
+pub fn sh_quoted(word: &str) -> String {
     let plain = |c: char| c.is_ascii_alphanumeric() || "_-./:=@%+,".contains(c);
     if !word.is_empty() && word.chars().all(plain) {
         return word.to_owned();
