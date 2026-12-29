@@ -1,0 +1,37 @@
+id: stored-word-read-as-answered
+language: Rust
+severity: error
+message: A step reads what a server said of its apps as soon as it is stored, while the control plane still acts on it
+note: |
+  The control plane stores a server's word first and judges its spreads and moves after, by the clock as it is then. A
+  step that goes on once the word is stored lets the next one move the clock under that: a home was quiet by then, and a
+  spread served without the app's certificate, on a busy machine alone (#2007).
+  Read them with `answered_words` in `crates/features/src/steps/held.rs`, which leaves out every server the control plane
+  has not answered yet, and look again until the word is there. A test of the time between the two says why:
+  `// ast-grep-ignore: stored-word-read-as-answered` on the line before.
+
+  Writing one (`app_states.record(..)`) is no read of one. It does not see a read in another crate that is handed the
+  whole `state`.
+files:
+  - crates/features/src/**/*.rs
+rule:
+  any:
+    # The store, by whatever is then done with it: read there, or bound to a name first.
+    - kind: field_expression
+      has: { field: field, regex: ^app_states$ }
+      not:
+        inside: { kind: field_expression, has: { field: field, regex: ^record$ } }
+    # Taken out of the state by its name: `let AppState { app_states, .. } = state`.
+    - kind: field_pattern
+      has: { field: name, regex: ^app_states$ }
+    # What a macro is given (`assert!`) is no expression to the parser, only one word after another.
+    - kind: identifier
+      regex: ^app_states$
+      inside: { kind: token_tree }
+      follows: { regex: '^\.$' }
+      not: { precedes: { regex: '^\.$', precedes: { regex: ^record$ } } }
+  not:
+    inside:
+      stopBy: end
+      kind: function_item
+      has: { field: name, regex: ^answered_words$ }

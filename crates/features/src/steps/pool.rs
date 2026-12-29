@@ -13,11 +13,11 @@ use std::time::{Duration, Instant};
 use weft_adapter_fakes::{ManualClock, TestCa};
 use weft_control_plane::{AppState, InMemory};
 use weft_domain::{RepoRef, RepoToken, TeamId};
-use weft_ports::{AppStateStore, Clock, Fetched, ServerStore, Source, SourceError};
+use weft_ports::{Clock, Fetched, ServerStore, Source, SourceError};
 
 use super::builds::{Kit, repository, start};
 use super::comes_to::{EachComes, all_come, missing};
-use super::held::{Running, running};
+use super::held::{Running, answered_words, running};
 use super::places::Places;
 use super::under_way::{UnderWay, waiting};
 use crate::world::Weft;
@@ -295,7 +295,6 @@ async fn call_in(state: &AppState<InMemory>, servers: &[&str]) -> Result<(), Str
 /// what it says every minute of its apps and their certificates: a turn that was under way as the time passed may have
 /// been too early to.
 pub(super) async fn time_passes(world: &Weft, by: Duration) {
-    let state = world.control_plane.as_ref().expect("the control plane is not running");
     let clock = world.clock.as_ref().expect("the control plane is not running");
     let servers = &pool(world).servers;
     let every: Vec<&str> = servers.iter().map(|server| server.id.as_str()).collect();
@@ -304,17 +303,18 @@ pub(super) async fn time_passes(world: &Weft, by: Duration) {
         servers.iter().for_each(|server| server.clock.advance(by));
         clock.advance(by);
     };
-    say_again(state, (&calling(servers), &every), by, passes).await.unwrap_or_else(|why| panic!("{why}"));
+    say_again(world, (&calling(servers), &every), by, passes).await.unwrap_or_else(|why| panic!("{why}"));
 }
 
 /// Has `by` pass, then a minute at a time, until each of `calling` has called in and each of `every` has said what it
-/// serves since the time last passed.
+/// serves since the time last passed, and was answered.
 async fn say_again(
-    state: &AppState<InMemory>,
+    world: &Weft,
     (calling, every): (&[&str], &[&str]),
     by: Duration,
     passes: impl Fn(Duration),
 ) -> Result<(), String> {
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
     let mut each = EachComes::within(WITHIN);
     let mut by = by;
     loop {
@@ -324,7 +324,7 @@ async fn say_again(
         // ast-grep-ignore: test-wait-counted-in-looks -- `each` ends it: these looks are one round.
         for _ in 0..25 {
             let over = each.is_over();
-            let words = state.app_states.read(&TeamId::first(), now).await.unwrap();
+            let words = answered_words(world, now).await;
             let said = |id: &str| words.iter().any(|word| word.server.as_str() == id);
             let quiet =
                 every.iter().filter(|id| !said(id)).map(|id| (*id).to_owned()).collect::<BTreeSet<_>>();
@@ -333,7 +333,7 @@ async fn say_again(
             }
             each.sees(&quiet);
             if over && each.is_over() {
-                return Err(format!("{quiet:?} did not say again what it serves"));
+                return Err(format!("{quiet:?} did not say again what it serves, or had no answer"));
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }

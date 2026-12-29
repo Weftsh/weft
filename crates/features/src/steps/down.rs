@@ -9,6 +9,7 @@ use cucumber::when;
 use weft_contracts::ErrorCode;
 use weft_control_plane::{AppState, InMemory, router};
 
+use super::held::{Words, note_words};
 use super::https::ANSWERED_WITHIN;
 use crate::world::Weft;
 
@@ -20,6 +21,14 @@ pub(crate) struct Serving {
     /// A copy of its listening socket, to shut once it has stopped (`stopped`). Held as a stream because std's
     /// `shutdown` is a stream's, and it shuts any socket.
     socket: std::net::TcpStream,
+    words: Words,
+}
+
+impl Serving {
+    /// What servers say of their apps, and whether it was answered.
+    pub(super) fn words(&self) -> &Words {
+        &self.words
+    }
 }
 
 /// The control plane while it is down: its port held by a socket that is bound but not listening, so a connection
@@ -66,6 +75,8 @@ pub(crate) fn serve(listener: tokio::net::TcpListener, state: AppState<InMemory>
 }
 
 fn serve_app(listener: tokio::net::TcpListener, app: axum::Router) -> Serving {
+    let words = Words::default();
+    let app = app.layer(axum::middleware::from_fn_with_state(words.clone(), note_words));
     let socket =
         listener.as_fd().try_clone_to_owned().expect("a copy of the control plane's listening socket");
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
@@ -82,7 +93,7 @@ fn serve_app(listener: tokio::net::TcpListener, app: axum::Router) -> Serving {
             .await
             .expect("the control plane stopped serving");
     });
-    Serving { stop, served, socket: std::net::TcpStream::from(socket) }
+    Serving { stop, served, socket: std::net::TcpStream::from(socket), words }
 }
 
 fn address(world: &Weft) -> std::net::SocketAddr {
