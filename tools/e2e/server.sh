@@ -150,6 +150,7 @@ for port in $ports; do
     refuse "something else listens on $ADDRESS:$port, where its router goes. Next: stop that; \`ss -ltnp\` as root names it"
 done
 mkdir -p "$DATA" && chmod 0711 "$DATA" || exit 1
+[ "${WEFT_RUNTIME:-processes}" = processes ] || weft_e2e_open_tun
 # In milliseconds, and not by `%3N`: Ubuntu 26.04's date prints 7 of them as 700.
 since=$(date +%s%N) began=$SECONDS
 since=${since%??????}
