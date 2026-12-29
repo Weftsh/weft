@@ -37,14 +37,17 @@ async fn a_pass_decides_for_each_team_what_a_look_at_it_alone_does() {
         }
     }
     let looks = autoscale_every_team(&together.state).await;
-    let of_full = ["8000 of 8296 MB on active servers (96%)", "7600 of 8296 MB on active servers (91%)"];
+    let of_full = [
+        "8000 of 8296 MB is set aside on active servers (96%)",
+        "7600 of 8296 MB is set aside on active servers (91%)",
+    ];
     for ((team, look), of_full) in looks.into_iter().zip(of_full) {
         let alone = autoscale_once(&apart.state, &team, true).await.unwrap();
         let look = look.unwrap();
         assert_eq!((look.failed.len(), alone.failed.len()), (0, 0), "{look:?} {alone:?}");
         let [entry] = look.wrote.as_slice() else { panic!("{team}: {look:?}") };
         assert!(entry.done && entry.what.starts_with("added srv_"), "{entry:?}");
-        assert_eq!(entry.why, format!("apps set aside {of_full}, above 80%"), "{team}");
+        assert_eq!(entry.why, format!("{of_full}, above 80%"), "{team}");
         assert_eq!(alone.wrote.iter().map(|entry| &entry.why).collect::<Vec<_>>(), [&entry.why], "{team}");
     }
 }

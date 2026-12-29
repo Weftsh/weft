@@ -36,6 +36,7 @@ fn record(id: &str, labelled: &str, builds_ahead: bool) -> ServerRecord {
         takes_spreads: false,
         takes_memory: false,
         runs_services: false,
+        services_mb: 0,
         router_key: None,
         held: Default::default(),
         offline_since: None,

@@ -27,8 +27,19 @@ pub(crate) fn taken<K>(
     let placed = placements.values().filter(|p| &p.server == server).map(|p| p.memory_mb);
     let booked = moves.values().filter(|m| m.phase.holds_room() && &m.to == server).map(|m| m.memory_mb);
     let spread = spreads.values().filter(|s| &s.server == server).map(|s| s.memory_mb);
-    let served = services.values().filter(|s| s.server.as_ref() == Some(server)).filter_map(|s| s.memory_mb);
-    placed.chain(booked).chain(spread).chain(served).fold(0, u64::saturating_add)
+    let served = services_hold(server, services);
+    placed.chain(booked).chain(spread).fold(served, u64::saturating_add)
+}
+
+/// The megabytes the marketplace services on `server` hold.
+fn services_hold(server: &ServerId, services: &Services) -> u64 {
+    let there = services.values().filter(|s| s.server.as_ref() == Some(server));
+    there.filter_map(|s| s.memory_mb).fold(0, u64::saturating_add)
+}
+
+/// `record` as a reader gets it: with what the `services` on its server hold.
+pub(crate) fn with_services(record: &ServerRecord, services: &Services) -> ServerRecord {
+    ServerRecord { services_mb: services_hold(&record.id, services), ..record.clone() }
 }
 
 /// Whether `server` has room for `memory_mb` beside what is `taken`: any room while its agent has not said its memory.

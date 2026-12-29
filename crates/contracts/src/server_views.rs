@@ -27,7 +27,7 @@ pub struct ServerView {
     /// Its public address, as its agent last said: where DNS points the names of its apps.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address: Option<String>,
-    /// What the apps placed on it set aside.
+    /// What the apps placed on it and its marketplace services set aside.
     #[serde(default)]
     pub reserved_mb: u64,
     /// The apps placed on it: `shop`, or `shop previews`.

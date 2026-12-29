@@ -34,6 +34,7 @@ fn server(team_id: &str, id: &str, takes_spreads: bool) -> ServerRecord {
         takes_spreads,
         takes_memory: false,
         runs_services: false,
+        services_mb: 0,
         router_key: None,
         offline_since: None,
         bucket_away: None,

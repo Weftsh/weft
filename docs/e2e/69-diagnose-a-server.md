@@ -5,7 +5,7 @@ The stack of flow 68, its control plane started again from this tree (in memory,
 
 ```sh
 weft servers diagnose srv_nx    # "srv_nx: online", "Its agent runs 0.0.0, and last called 19s ago.",
-                                # "Takes prod, preview and build.", "512 of 4096 MB set aside for its apps.",
+                                # "Takes prod, preview and build.", "512 of 4096 MB set aside.",
                                 # "Runs jobsy (512 MB).", "Builds are kept on each server's own disk: ...",
                                 # and the line that saves it for support with --json
 weft servers label srv_nx prod,preview,build

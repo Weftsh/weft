@@ -104,8 +104,8 @@ servers that are free. When every server that takes the app is at work, it waits
 --dry-run` names the server it would go to now (decision 0247). While a deploy waits, the dashboard and `weft deployments
 list` say what its server is at work on, how many builds come before it, and whether a bucket would let another server
 build it now.
-`weft servers list` shows each server's memory, what its apps set aside, which apps it holds, how many of them run,
-are idle, frozen or waking, how much memory is free, and which apps that is room for (decision 0097), as each
+`weft servers list` shows each server's memory, what its apps and services set aside, which apps it holds, how many of
+them run, are idle, frozen or waking, how much memory is free, and which apps that is room for (decision 0097), as each
 server's row in the dashboard does: "1,800 MB free: room for 3 more productions (512 MB each) or 7 more projects'
 previews (256 MB each)". It counts apps with Weft's own figures, of the kinds the server takes. With from 128 to 255 MB
 free (to 511 MB on a server that takes only productions) it says "room only for an app set to less memory" (see
@@ -205,8 +205,8 @@ each is built there from the commit it was deployed at, so it serves the same co
 they were.
 
 Second, a connected account is autoscaled (decision 0025): every half minute the control plane looks at the pool, and
-when apps set aside more than 80% of the memory on active servers, or the apps waiting for a server do not all fit
-on the ones there are, it adds a server there, within the limit. It adds none for an app larger than a server of the
+when apps and services set aside more than 80% of the memory on active servers, or the apps waiting for a server do not
+all fit on the ones there are, it adds a server there, within the limit. It adds none for an app larger than a server of the
 size it makes there, which would wait beside that one too (decision 1678): that app's deploy says how much memory those
 servers have, and to lower its own or pick a larger size. Where a server Weft made is being drained and has room for such an
 app, it is kept, and the app gets it. An app that already runs waits for a server too, once its next

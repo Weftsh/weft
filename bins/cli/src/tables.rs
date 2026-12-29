@@ -20,7 +20,7 @@ pub(crate) fn table(projects: &[ProjectView]) -> String {
     lines.join("\n")
 }
 
-/// What a server's placed apps set aside, of the memory it has: `768/3936 MB`.
+/// What a server's apps and services set aside, of the memory it has: `768/3936 MB`.
 fn memory(server: &ServerView) -> String {
     match (server.reserved_mb, server.memory_mb) {
         (reserved, Some(total)) => format!("{reserved}/{total} MB"),

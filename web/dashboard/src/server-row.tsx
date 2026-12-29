@@ -1,7 +1,7 @@
 "use client";
 
 // One server on the servers page. What it is and whether it is up; where it is (its host, or the cloud account
-// Weft made it in) and its agent; a bar of the memory its apps set aside, which says so when no other app fits,
+// Weft made it in) and its agent; a bar of the memory set aside on it, which says so when no other app fits,
 // the first thing to look at when a deploy waits for a server, and how many more fit; the apps it runs, and how many
 // of them run, idle or sleep (decision 0097); and what it takes, in one line,
 // changed only when asked for. A server not installed yet shows how to install it instead; one installed over SSH,
@@ -53,7 +53,7 @@ function Memory({ room }: { room: Room }) {
       {room.used !== undefined ? (
         <div
           role="meter"
-          aria-label="Memory its apps set aside"
+          aria-label="Memory set aside"
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={Math.round(room.used * 100)}

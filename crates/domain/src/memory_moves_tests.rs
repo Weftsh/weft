@@ -382,3 +382,16 @@ fn names_the_most_room_on_another_server_that_takes_it_if_there_is_one() {
         .with(|w| w.server("srv_2").labels = ServerLabel::parse_set("preview").unwrap())
         .stays(Stays::NoOtherServer);
 }
+
+#[test]
+fn an_app_that_needs_more_memory_goes_to_the_server_without_a_service() {
+    passes_by_srv_2_with_a_service(2048);
+    let served = world(&[("srv_2", 2048)]).with(|w| w.server("srv_2").services_mb = 512);
+    served.stays(Stays::NoRoom { most_free_mb: 1536, server: id("srv_2") });
+}
+
+fn passes_by_srv_2_with_a_service(memory_mb: u64) {
+    let both = world(&[("srv_2", memory_mb), ("srv_3", memory_mb)]);
+    both.goes_to("srv_2");
+    both.with(|w| w.server("srv_2").services_mb = 512).goes_to("srv_3");
+}

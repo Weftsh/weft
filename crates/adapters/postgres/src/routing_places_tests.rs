@@ -153,9 +153,12 @@ fn a_team_with_nothing_is_read_as_nothing() {
 fn every_table_is_asked_for_the_team_s_rows_alone() {
     let own = "project = ANY (ARRAY(SELECT id FROM projects WHERE team = $1))";
     let pinned = "project = ANY (ARRAY(SELECT project FROM domains WHERE team = $1))";
-    let asked = PLACES.replace(own, "team = $1").replace(pinned, "team = $1");
+    // Of each of the team's servers, what the services on it hold.
+    let served = "server = servers.id";
+    let asked =
+        [own, pinned, served].iter().fold(PLACES.to_owned(), |asked, of| asked.replace(of, "team = $1"));
     let tables: Vec<&str> = asked.split(" FROM ").skip(1).filter(|read| !read.starts_with('(')).collect();
-    assert_eq!(tables.len(), 12, "{tables:#?}");
+    assert_eq!(tables.len(), 13, "{tables:#?}");
     for table in tables {
         assert!(table.contains("team = $1"), "{table}");
     }

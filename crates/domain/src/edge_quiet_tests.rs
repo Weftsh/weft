@@ -106,3 +106,19 @@ fn says_why_a_quiet_holder_lost_the_address() {
         assert_eq!(what, format!("srv_2 took the edge address 203.0.113.50 from srv_1: {why}"));
     }
 }
+
+/// Of the servers that are fit and of those that are quiet, one without a service comes first.
+#[test]
+fn a_service_leaves_its_server_less_free_memory_for_the_address() {
+    let of = |name: &str, last_seen: u64, services_mb: u64| ServerRecord {
+        last_seen: Timestamp::from_millis(last_seen),
+        memory_mb: Some(2048),
+        services_mb,
+        ..server(name)
+    };
+    let all = [of("srv_a", NOW, 512), of("srv_b", NOW, 0), of("srv_c", 0, 512), of("srv_d", 0, 0)];
+    let made = all.clone().map(|s| made_in(s.id.as_str(), "fsn1"));
+    let now = Timestamp::from_millis(NOW);
+    let sorted = sort_out(&all, &[], &made, CloudKind::Hetzner, Some("fsn1"), now);
+    assert_eq!((sorted.fit, sorted.quiet), (vec![id("srv_b"), id("srv_a")], vec![id("srv_d"), id("srv_c")]));
+}
