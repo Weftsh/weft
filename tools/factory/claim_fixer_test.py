@@ -78,6 +78,8 @@ class Hub(GitHub):
     def __init__(self):
         super().__init__()
         self.comments, self.runs, self.mergeable, self.short = [], in_order(ran("gates")), [True], 0
+        # The checks `walk` of the newest commit, what each said, and the files the pull request changes.
+        self.walks, self.notes, self.files = [], {}, []
 
     def pull(self, label="needs-qa", comments=(), runs=(), mergeable=(True,), body=None):
         """`mergeable`: what GitHub says of a conflict each time it is asked. The last answer stays."""
@@ -94,6 +96,14 @@ class Hub(GitHub):
             return 200, {"mergeable": now, "head": {"sha": SHA}, "body": self.items[7]["body"]}
         if (method, bare) == ("GET", f"repos/{REPO}/commits/{SHA}/check-runs"):
             return 200, {"total_count": len(self.runs) + self.short, "check_runs": cut(self.runs)}
+        if (method, bare) == ("GET", f"repos/{REPO}/commits/pull/7/head/check-runs"):
+            # Without `filter=all` GitHub leaves out a run that was started again.
+            assert "check_name=walk" in query and "filter=all" in query, query
+            return 200, {"total_count": len(self.walks), "check_runs": cut(self.walks)}
+        if (method, bare) == ("GET", f"repos/{REPO}/pulls/7/files"):
+            return 200, cut([{"filename": name} for name in self.files])
+        if method == "GET" and (run := re.fullmatch(rf"repos/{REPO}/check-runs/(\d+)/annotations", bare)):
+            return 200, cut(self.notes[int(run[1])])
         if (method, bare) == ("GET", f"{ITEM}/comments"):
             return 200, cut(self.comments)
         if (method, bare) == ("GET", f"repos/{REPO}/issues/8/comments"):

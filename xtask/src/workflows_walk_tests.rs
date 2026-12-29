@@ -101,11 +101,13 @@ fn a_strangers_walk_reads_and_shows_no_more_than_it_may() {
 }
 
 #[test]
-fn a_draft_starts_nothing_and_a_newer_push_ends_only_its_own_pull_requests_walk() {
+fn a_draft_that_changes_no_area_walks_nothing_and_a_newer_push_ends_only_its_own_pull_requests_walk() {
     assert!(WALK.contains("\n    types: [opened, reopened, ready_for_review, synchronize]\n"));
-    assert!(WALK.contains("\n    if: ${{ !github.event.pull_request.draft }}\n"));
-    // The one that adds up goes on after a runner that died, but not after a newer push nor for a draft.
-    let adds_up = "\n    if: ${{ always() && !cancelled() && !github.event.pull_request.draft }}\n";
+    // Without an area nobody walks.
+    assert!(WALK.contains("\n    needs: walk-build\n    if: needs.walk-build.outputs.areas != ''\n"));
+    // The one that adds up goes on after a runner that died, but not after a newer push nor for such a draft.
+    let adds_up = "\n    if: ${{ always() && !cancelled() && (!github.event.pull_request.draft || \
+                   needs.walk-build.outputs.areas != '') }}\n";
     assert!(WALK.contains(&format!("\n    needs: [{}]{adds_up}", JOBS[..2].join(", "))));
     // Started by hand there is no number, and the run's own id is no other's group.
     let group =
@@ -167,6 +169,43 @@ fn only_the_pull_requests_own_change_is_compared() {
     let first = repo.git(&["rev-parse", "v0.1.0"]);
     assert_eq!(changed(&[("BASE", &first)]), "moved-on\nrust-toolchain.toml\nspecs/features/theirs.feature");
     assert!(std::fs::read_to_string(clone.dir.join("env")).unwrap().contains("TOOLCHAIN=1.2.3-x86_64"));
+}
+
+/// Out of draft it is all that the change reaches, which `tools/walk.sh` says.
+#[test]
+fn a_draft_is_walked_in_the_areas_whose_own_files_it_changes() {
+    use std::os::unix::fs::PermissionsExt;
+    let repo = Repo::new("walk-draft");
+    repo.write("tools/walk/areas/shop.mjs", "");
+    repo.write("tools/walk/areas/gone.mjs", "// Core: it is\n");
+    repo.write("tools/walk.sh", "#!/bin/sh\n[ \"$*\" = \"changed --list\" ] && printf 'all\\nreached\\n'\n");
+    std::fs::set_permissions(repo.dir.join("tools/walk.sh"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    repo.commit("Areas");
+    repo.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    let own = "The areas whose own files a draft changes";
+    assert!(
+        WALK.contains(&format!("{own}\n        id: draft\n        if: github.event.pull_request.draft\n"))
+    );
+    let areas = |step: &str, env: &[(&str, &str)]| {
+        let (code, said, _) = run(step, &repo.dir, env);
+        assert_eq!(code, Some(0), "{said}");
+        let told = std::fs::read_to_string(repo.dir.join("out")).unwrap();
+        told.lines().last().unwrap().replacen("areas=", "", 1)
+    };
+    let all = "Which areas the change reaches";
+    let reached = |draft: &str| areas(all, &[("DRAFT", draft), ("OWN", &areas(own, &[]))]);
+    // What reaches areas, and is no file of one that is there.
+    for file in ["tools/walk/lib.mjs", "tools/walk/recorded/shop.txt", "tools/walk/areas/deeper/env.mjs"] {
+        repo.write(file, "changed");
+    }
+    repo.git(&["rm", "-q", "tools/walk/areas/gone.mjs"]);
+    repo.commit("No area");
+    assert_eq!(reached("true"), "");
+    repo.write("tools/walk/areas/shop.mjs", "changed");
+    repo.write("tools/walk/areas/newest.mjs", "new");
+    repo.commit("Two areas");
+    // Started by hand, nothing says of a draft.
+    assert_eq!(["true", "false", ""].map(reached), ["newest shop", "all reached", "all reached"]);
 }
 
 /// The answer of a walk of one area whose one step ended as `how`, when main's newest walk kept `main`.

@@ -62,6 +62,8 @@ class GitHub:
         if path == f"repos/{REPO}/issues":
             label = re.search(r"labels=([^&]+)", query)[1]
             return paged([i for n, i in self.items.items() if i["state"] == "open" and label in self.labels(n)])
+        if method == "GET" and re.fullmatch(rf"repos/{REPO}/commits/pull/\d+/head/check-runs", path):
+            return 200, {"total_count": 0, "check_runs": []}
         number, _, rest = path.removeprefix(f"repos/{REPO}/issues/").partition("/")
         number = int(number)
         eyes = self.eyes[number]

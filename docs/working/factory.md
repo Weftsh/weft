@@ -87,8 +87,8 @@ use it. `cargo xtask check` holds this table to what is there.
 
 | Script | Who uses it | When |
 | --- | --- | --- |
-| `brief.py` | Every agent that works on one issue or pull request, and anybody who wants to know how one stands | First, in place of asking GitHub for its labels, "Done when", verdicts, findings, checks, what failed in CI and the open `urgent` issue that has it, conflicts, whether its review needs the line `Architecture: sound`, a sentence of its own text that says it is not finished, and who else changes the same files |
-| `claim.py` | Every agent that a label starts, except the reviewer when `needs-qa` starts it beside QA: an item has one claim, and there it is QA's. That reviewer neither claims nor moves | Before it begins, to claim the issue or pull request (`mine`, or stop), and as the last thing it does, to move it to its next label. To `needs-fix` only with something to fix: a BLOCK with no "Fixed:" after it, a failed check, a conflict, or `--why "<reason>"`, which it writes as a comment. Else it answers `no-reason` and changes nothing. A fixer whose pull request only waits for something open is told `waits` and its number, and gets no claim: it stops, changes nothing and leaves `needs-fix` on. A pull request whose own text says that it is a draft, or that its proof is still to come ("The numbers follow."), is not given to QA: the answer is `unfinished` with that sentence, and no claim, and QA gives it to the fixer with `--why`. Nor is it moved to `needs-qa` from another label: finish the text first |
+| `brief.py` | Every agent that works on one issue or pull request, and anybody who wants to know how one stands | First, in place of asking GitHub for its labels, "Done when", verdicts, findings, checks, what failed in CI and the open `urgent` issue that has it, conflicts, whether its review needs the line `Architecture: sound`, a sentence of its own text that says it is not finished, a step of its own that the walk found red, and who else changes the same files |
+| `claim.py` | Every agent that a label starts, except the reviewer when `needs-qa` starts it beside QA: an item has one claim, and there it is QA's. That reviewer neither claims nor moves | Before it begins, to claim the issue or pull request (`mine`, or stop), and as the last thing it does, to move it to its next label. To `needs-fix` only with something to fix: a BLOCK with no "Fixed:" after it, a failed check, a conflict, or `--why "<reason>"`, which it writes as a comment. Else it answers `no-reason` and changes nothing. A fixer whose pull request only waits for something open is told `waits` and its number, and gets no claim: it stops, changes nothing and leaves `needs-fix` on. A pull request whose own text says that it is a draft, or that its proof is still to come ("The numbers follow."), is not given to QA: the answer is `unfinished` with that sentence, and no claim, and QA gives it to the fixer with `--why`. Nor is it moved to `needs-qa` from another label: finish the text first. One whose own step of the walk is red is `unfinished` too, with that step, but only when it is claimed: "The check `walk`" below |
 | `gates.sh` | Builder, fixer | When CI's answer has to be repeated here, in the background, and not before each push (decision 0250): it installs the tools the gates need, runs every gate the change reaches (`cargo xtask affected`), and says only what failed, why, and what repeats it |
 | `merge.py` | The merger | On each pull request it claimed: `--act` to merge the commit it looked at or hand it on, `--to-fixer "why"` when it cannot repair it. Its last line says what to do next |
 | `pictures.py` | QA tester | When a change has something to look at: it makes the page of the before and after pictures, and lists the files to publish. The pictures lie in a folder outside the repository |
@@ -172,12 +172,22 @@ at all, or you: `gh api -X POST repos/Weftsh/weft/actions/workflows/factory-rest
 ## The check `walk`
 
 `walk` on a pull request is a machine that used what the change reaches. It is not CI: red, cancelled or still running, it
-stops no merge and is no reason for `needs-fix`. `gates` and `signed` are asked for as ever. Who does what with it:
+stops no merge and is no reason for `needs-fix`, but for a step of the change's own (below). `gates` and `signed` are asked
+for as ever. Who does what with it:
 
+- **The builder** reads it before the pull request leaves draft: a draft that changes `tools/walk/areas/<area>.mjs` is walked
+  in those areas, and a red step of theirs is mended first. One still under way is not waited for once CI is green.
 - **QA reads it.** A failure the change caused is a finding, and QA's verdict is `BLOCK`. One the change did not cause is an
   issue of its own. When QA is done and `walk` is not, QA does not wait for it.
 - **The fixer** reads it when QA's verdict names it.
 - **The merger** leaves it alone, and `merge.py` does not look at it. `brief.py` says on a line of its own how it stands.
+
+**A step of its own that is red holds a pull request back from QA**: one in an area whose file it changes. `claim.py` answers
+QA `unfinished` and names the first, and QA hands it to the fixer. What is judged is the newest `walk` on the newest commit
+that ended green or red, so the red one of a draft counts while the next still runs. Skipped, cancelled, under way or not
+there, or red for other areas alone, it holds nothing up. When such a step fails for no fault of the change, the same commit
+is refused again: the fixer brings a new one, which is walked again, by merging `main` once that has what mends the step. It
+is never an empty commit.
 
 The jobs before it, `walk-build` and `walk-runner (<n>)`, are the walk's too, and no more CI than it is. `walk`
 holds the whole answer, also of a runner that died, and is there once they are over.
