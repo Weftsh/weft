@@ -79,6 +79,9 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
   as passed and nobody sees what it printed. Before the print, `assert!(std::env::var_os("CI").is_none(), "<why CI can always
   run it>")`. What CI's test job has no tool for, a gate that has it tries, as `xtask/src/rule_pack_past.rs` does with
   ast-grep. The rule pack refuses the rest (`test-passed-over-in-ci`), and its note says what else to do.
+- **Words that tell a person what to do, or where to look, are followed by a test in every state they are said in**: it
+  updates the agent they name, opens the list they point to, takes each cloud they are said of. Then what they were about
+  is gone, and what they name is there. If not, change the words.
 - **A security claim needs a test that tries the attack**: the forged header, the other tenant's token, the
   revoked session.
 - **Doc examples are not run** (`doctest = false` keeps CI fast); put examples in tests.
