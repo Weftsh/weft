@@ -1,0 +1,16 @@
+# Throwaway: does `queue: max` keep every run that waits (#2201)? Not for main.
+name: Trial 2201
+on:
+  push:
+    branches: [claude/trial-2201-queue]
+permissions: {}
+concurrency:
+  group: trial-2201
+  cancel-in-progress: false
+  queue: max
+jobs:
+  wait:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - run: date +%T; sleep 45; date +%T
