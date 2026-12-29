@@ -44,6 +44,9 @@ mod firewall_tests;
 #[path = "lockdown_tests.rs"]
 mod lockdown_tests;
 #[cfg(test)]
+#[path = "ssh_guard_tests.rs"]
+mod ssh_guard_tests;
+#[cfg(test)]
 #[path = "gvisor_tests.rs"]
 mod with_runsc;
 
