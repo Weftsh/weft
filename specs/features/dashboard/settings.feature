@@ -259,7 +259,7 @@ Feature: The dashboard: a project's settings
     And rotating is marked for a person to confirm
     When I type "keyed" and rotate its production key
     Then I see "Rotated keyed's production key: the old key is refused from now on. Deploying production again"
-    And the line "Production key" says "Rotated by octocat just now. Production holds a key rotated since"
+    And the line "Production key" says "Rotated by octocat", how long ago, and "Production holds a key rotated since"
     And the API says the production key of "keyed" was rotated once, by "octocat"
     When a server builds every waiting deployment
     And I reload the page

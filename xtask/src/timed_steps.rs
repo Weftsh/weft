@@ -4,35 +4,51 @@
 //!
 //! It reads how a step begins. A number of seconds further on in one, such as an error's own words, is what the scenario
 //! is about.
+//!
+//! Nor does one of the dashboard's expect words for a time that are over within seconds, "just now" or "5 seconds ago"
+//! (#2020): a busy machine draws them too late, and no wait brings them back. A text or a table below a step is not
+//! read, nor what a step has in its own TypeScript.
 
 use std::collections::BTreeSet;
 use std::path::Path;
+
+use crate::scenarios::{Step, read};
 
 pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
     let features = files.iter().filter(|f| f.starts_with("specs/features/") && f.ends_with(".feature"));
     features
         .filter_map(|file| Some((file, std::fs::read_to_string(root.join(file)).ok()?)))
-        .flat_map(|(file, text)| {
-            timed(&text).into_iter().map(move |step| {
-                format!(
-                    "{file}: the step `{step}` begins with how long the test waits, which nobody was promised, and fails \
-                     on a slow machine: say what comes to be, and let the step wait for that, with `ANSWERED_WITHIN` \
-                     (crates/features/src/steps/https.rs) only to end a hang"
-                )
-            })
-        })
+        .flat_map(|(file, text)| problems(file, &text))
         .collect()
 }
 
-/// The steps of the feature file `text` that begin `within N seconds`, each once however many scenarios have it.
-fn timed(text: &str) -> BTreeSet<String> {
-    let scenarios = crate::scenarios::read(text);
-    scenarios
-        .into_iter()
-        .flat_map(|scenario| scenario.steps)
-        .map(|step| step.text)
-        .filter(|s| waits(s))
-        .collect()
+/// What is wrong with the steps of the feature file `file`, which holds `text`.
+fn problems(file: &str, text: &str) -> Vec<String> {
+    let steps: Vec<Step> = read(text).into_iter().flat_map(|scenario| scenario.steps).collect();
+    let timed = each(&steps, |step| waits(&step.text)).into_iter().map(|step| {
+        format!(
+            "{file}: the step `{step}` begins with how long the test waits, which nobody was promised, and fails on a \
+             slow machine: say what comes to be, and let the step wait for that, with `ANSWERED_WITHIN` \
+             (crates/features/src/steps/https.rs) only to end a hang"
+        )
+    });
+    // Elsewhere the clock is the test's own, and stands still until the test moves it.
+    let in_a_browser = file.starts_with("specs/features/dashboard/");
+    let soon_over = each(&steps, |step| in_a_browser && step.kind == "then" && passes(&step.text));
+    let soon_over = soon_over.into_iter().map(|step| {
+        format!(
+            "{file}: the step `{step}` expects words for a time that are over within five seconds and do not come back, \
+             so it fails on a slow machine: let the step take the time in whichever words it has by then (as \
+             `saysHowLongAgo` in web/dashboard/tests/steps/servers.ts), and hold the exact words in a unit test with a \
+             fixed `now`"
+        )
+    });
+    timed.chain(soon_over).collect()
+}
+
+/// The words of the `steps` that `is` says, each once however many scenarios have it.
+fn each(steps: &[Step], is: impl Fn(&Step) -> bool) -> BTreeSet<&str> {
+    steps.iter().filter(|step| is(step)).map(|step| step.text.as_str()).collect()
 }
 
 fn waits(step: &str) -> bool {
@@ -40,6 +56,16 @@ fn waits(step: &str) -> bool {
     let within = words.next().is_some_and(|word| word.eq_ignore_ascii_case("within"));
     // The number, in figures or in words.
     within && words.nth(1).is_some_and(|word| matches!(word.trim_end_matches(','), "second" | "seconds"))
+}
+
+/// Whether a text the step has between double quotes says "just now", or "ago" of a number of seconds.
+fn passes(step: &str) -> bool {
+    // A quote inside such a text is written `\"`, and does not end it.
+    let step = step.replace("\\\"", " ").to_lowercase();
+    step.split('"').skip(1).step_by(2).any(|quoted| {
+        let words: Vec<_> = quoted.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+        words.windows(2).any(|pair| matches!(pair, ["just", "now"] | ["second" | "seconds", "ago"]))
+    })
 }
 
 #[cfg(test)]
