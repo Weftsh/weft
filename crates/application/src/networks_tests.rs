@@ -31,6 +31,7 @@ fn project(team_id: &str, id: &str, name: &str) -> Project {
         pause_alerts_during_deploy: None,
         imported_from: None,
         stopped: None,
+        stops: 0,
         build: Default::default(),
         created_at: Timestamp::from_millis(0),
     }

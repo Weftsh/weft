@@ -31,6 +31,7 @@ fn routed(project: &Project, branches: &[&str], live: Option<&str>) -> Routed {
             smoke: None,
             github: None,
             promoted_from: None,
+            stops: 0,
             removed: None,
             created_at: Timestamp::from_millis(100 - i as u64),
         })

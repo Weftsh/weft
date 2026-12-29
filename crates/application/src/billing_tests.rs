@@ -79,29 +79,9 @@ impl World {
     }
 
     fn project(&self, id: &str, name: &str) -> Project {
-        let project = Project {
-            id: ProjectId::parse(id).unwrap(),
-            team: self.team.clone(),
-            name: weft_domain::ProjectSlug::parse(name).unwrap(),
-            repo: RepoRef::parse("acme/shop").unwrap(),
-            root: None,
-            access: weft_domain::AccessPolicy::default(),
-            freeze: weft_domain::FreezePolicy::default(),
-            memory: weft_domain::MemoryFigures::default(),
-            firewall: weft_domain::Firewall::default(),
-            production_branch: "main".to_owned(),
-            branch_previews_enabled: true,
-            auto_deploy: true,
-            worker_only: false,
-            uptime_alerts_enabled: true,
-            uptime_recovery_alerts: true,
-            downtime_alert_delay_seconds: None,
-            pause_alerts_during_deploy: None,
-            imported_from: None,
-            stopped: None,
-            build: Default::default(),
-            created_at: Timestamp::from_millis(0),
-        };
+        let shop = RepoRef::parse("acme/shop").unwrap();
+        let project =
+            Project { repo: shop, ..weft_testkit::project_store::project(id, self.team.as_str(), name) };
         block_on(self.projects.create(project.clone())).unwrap();
         project
     }

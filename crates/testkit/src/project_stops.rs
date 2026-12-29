@@ -25,13 +25,16 @@ pub fn stopped_project() -> Project {
         starts_with: None,
         waits: servers(&["srv_a", "srv_b"]),
     };
-    Project { stopped: Some(stop), ..project("prj_1", "team_a", "shop") }
+    Project { stops: stop.number, stopped: Some(stop), ..project("prj_1", "team_a", "shop") }
 }
 
-/// The stop of `project`, which reads alike however it is read.
+/// The stop of `project`, which reads alike however it is read, as does how many there were: as many as it had, for no
+/// step of the port stops it again.
 async fn kept(store: &impl ProjectStore, project: &Project) -> Option<Stop> {
     let by_id = store.by_id(&project.id).await.unwrap().unwrap();
     assert!(store.list(&project.team).await.unwrap().contains(&by_id));
+    assert_eq!(store.find(&project.team, &project.name).await.unwrap().as_ref(), Some(&by_id));
+    assert_eq!(by_id.stops, project.stops, "also once it is started");
     by_id.stopped
 }
 
@@ -47,7 +50,8 @@ pub async fn keeps_that_a_project_is_stopped(store: &impl ProjectStore) {
 
 pub async fn starts_a_stopped_project_and_no_other(store: &impl ProjectStore) {
     let shop = stopped_project();
-    let blog = Project { stopped: shop.stopped.clone(), ..project("prj_2", "team_a", "blog") };
+    let blog =
+        Project { stopped: shop.stopped.clone(), stops: shop.stops, ..project("prj_2", "team_a", "blog") };
     store.create(shop.clone()).await.unwrap();
     store.create(blog.clone()).await.unwrap();
     assert!(store.start(&shop.id).await.unwrap());

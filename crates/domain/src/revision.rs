@@ -23,6 +23,8 @@ pub struct Revision {
     /// On production's build of a preview somebody promoted (decision 0248): that preview. Its branch is the preview's,
     /// whose name goes on reaching the branch's own builds, never this one.
     pub promoted_from: Option<RevisionId>,
+    /// How many times its project had been stopped (`Project::stops`) as the request for it read the project.
+    pub stops: u64,
     /// The commit, when known (a deploy from a folder has none).
     pub commit: Option<String>,
     /// The commit's whole message, when known (a push's `head_commit.message`, or what git said once a server
@@ -208,6 +210,7 @@ mod tests {
             branch: "feature/x".to_owned(),
             environment: EnvTarget::Preview,
             promoted_from: None,
+            stops: 0,
             commit: None,
             commit_message: None,
             status: RevisionStatus::Ready,

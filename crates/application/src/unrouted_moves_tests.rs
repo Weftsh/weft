@@ -94,15 +94,15 @@ fn an_app_put_back_between_the_look_and_its_turn_is_left_to_the_agents() {
 fn a_production_rolled_back_to_an_older_deployment_is_left_to_the_agents() {
     let apps = nothing_deployed();
     apps.deployed("shop", Some("b"), Some(BuildEnd::Ready));
-    let project = ProjectId::parse("docs").unwrap();
+    let project = block_on(apps.world.projects.by_id(&ProjectId::parse("docs").unwrap())).unwrap().unwrap();
     let preview = apps.deployed_on("feature", "docs", Some("a"), Some(BuildEnd::Ready));
     // Production's own builds of that preview, made as it was promoted twice: neither has the branch's name.
     let builds = [(); 2].map(|()| {
-        let build = block_on(apps.of().start_promoted(&preview)).unwrap();
-        block_on(apps.of().finish(&project, &build.id, BuildEnd::Ready, Vec::new(), None, None)).unwrap();
+        let build = block_on(apps.of().start_promoted(&project, &preview)).unwrap();
+        block_on(apps.of().finish(&project.id, &build.id, BuildEnd::Ready, Vec::new(), None, None)).unwrap();
         build
     });
-    let back = block_on(apps.of().rollback(&project)).unwrap();
+    let back = block_on(apps.of().rollback(&project.id)).unwrap();
     assert_eq!(back.id, builds[0].id);
     let docs = apps.world.drain("srv_1").unwrap().moving.unwrap();
     let named = block_on(unrouted_of(

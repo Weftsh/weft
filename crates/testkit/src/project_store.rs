@@ -1,11 +1,9 @@
 //! The `ProjectStore` contract: `weft_testkit::project_store_contract!((store, guard))`.
 
 use weft_domain::{
-    AccessPolicy, FreezeAfter, FreezePolicy, Grantee, Project, ProjectId, ProjectSlug, RepoRef,
-    RootDirectory, TeamId, Timestamp,
-};
-use weft_domain::{
-    Firewall, FirewallChange, FirewallError, IpAction, IpNet, IpRule, MAX_IP_RULES, RateLimit,
+    AccessPolicy, Firewall, FirewallChange, FirewallError, FreezeAfter, FreezePolicy, Grantee, IpAction,
+    IpNet, IpRule, MAX_IP_RULES, Project, ProjectId, ProjectSlug, RateLimit, RepoRef, RootDirectory, TeamId,
+    Timestamp,
 };
 use weft_ports::{FirewallChanged, ProjectStore, ProjectStoreError};
 
@@ -35,6 +33,7 @@ pub fn project(id: &str, team: &str, name: &str) -> Project {
         pause_alerts_during_deploy: None,
         imported_from: None,
         stopped: None,
+        stops: 0,
         build: Default::default(),
         created_at: Timestamp::from_millis(1),
     }

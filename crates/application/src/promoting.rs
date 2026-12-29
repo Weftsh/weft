@@ -110,7 +110,7 @@ impl<
             Some(under_way) => under_way.clone(),
             None => {
                 self.room_for(project).await?;
-                let build = self.deployments().start_promoted(preview).await?;
+                let build = self.deployments().start_promoted(project, preview).await?;
                 self.queue(project, build, false).await?.0
             }
         };
@@ -131,8 +131,12 @@ impl<
 
 impl<D: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, D, I, C> {
     /// Production's own revision of `preview`, still to be built: the same commit, with production's variables and key
-    /// (decision 0248).
-    pub(crate) async fn start_promoted(&self, preview: &Revision) -> Result<Revision, DeployError> {
+    /// (decision 0248). It is asked for now, so it has the stops of `project` now, whenever the preview was made.
+    pub(crate) async fn start_promoted(
+        &self,
+        project: &Project,
+        preview: &Revision,
+    ) -> Result<Revision, DeployError> {
         if preview.commit.is_none() {
             return Err(DeployError::NoCommit(preview.id.clone()));
         }
@@ -140,6 +144,7 @@ impl<D: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, D, 
             id: self.next_id()?,
             environment: EnvTarget::Production,
             promoted_from: Some(preview.promoted_from.clone().unwrap_or_else(|| preview.id.clone())),
+            stops: project.stops,
             removed: None,
             status: RevisionStatus::Building,
             failure: None,

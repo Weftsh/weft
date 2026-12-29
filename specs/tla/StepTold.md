@@ -4,7 +4,7 @@
 
 A step of something a store keeps, saved with the entry that tells its team of it (`TellsOfMoves` in
 `crates/ports/src/tells_of_moves.rs`, a move's; `TellsOfSpreads` in `crates/ports/src/tells_of_spreads.rs`, the drop of
-each spread on a failed server; both stores): control planes that each read where the thing stands and take a step
+each spread on a failed server and a spread that begins or ends; both stores): control planes that each read where the thing stands and take a step
 that is due there by compare-and-set, side by side, while writes fail and control planes stop between any two actions.
 The table is a move's in small. A step brings no entry, one or two: a failover that also ends a move brings two. Leading a
 move's visitors to its new server (`lead_telling`) is such a step too: from not led to led, once, with one entry where that
@@ -89,6 +89,18 @@ the control plane has no word for stays, due still, for the next pass to read an
 off by `each_spread_dropped_has_its_entry_right_after_it`, `every_spread_stays_when_the_word_of_one_cannot_be_written`,
 `a_spread_with_no_word_stays_and_the_word_of_one_that_is_gone_is_not_written` and
 `of_two_control_planes_dropping_at_once_one_alone_tells` in `weft_testkit::tells_of_spreads_contract`.
+
+A spread that the autoscaler begins or ends is such a step too (`TellsOfSpreads::spread_telling` and `end_telling`), each
+with one entry. One that was starting is gone at once and one that was serving leaves: the caller brings an entry for each,
+and the store, which alone knows how far the spread is by then, writes the one that holds. An app may be spread to a server
+it left, where a thing of this model does not come back: each spread is then a thing of its own, told by its own entries, and
+an end decided on a read of an earlier one is true of the one it ends, as what it says depends only on where that stands now.
+What may be spread is `Spreads`'s. The same two versions are held off by `a_spread_that_begins_has_its_entry_right_after_it`,
+`a_spread_that_ends_has_the_entry_that_holds_right_after_it`,
+`a_spread_does_not_begin_when_its_word_cannot_be_written`,
+`a_spread_stays_as_it_was_when_the_word_of_its_end_cannot_be_written`, `a_spread_that_may_not_begin_writes_nothing`,
+`a_spread_that_leaves_already_or_is_not_there_ends_with_no_entry` and
+`of_two_control_planes_at_once_one_alone_begins_or_ends_a_spread_and_tells` in `weft_testkit::tells_of_spreads_contract`.
 
 A custom domain that moves to the team that proved it its own (decision 0182) is one more such step
 (`TellsOfDomains::move_to_telling` in `crates/ports/src/tells_of_domains.rs`), judged against the project that holds it

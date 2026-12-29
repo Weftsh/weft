@@ -67,6 +67,7 @@ fn project() -> Project {
         pause_alerts_during_deploy: None,
         imported_from: None,
         stopped: None,
+        stops: 0,
         build: Default::default(),
         created_at: Timestamp::from_millis(0),
     }
@@ -162,4 +163,42 @@ fn deploys_no_preview_again_whose_branch_is_deleted_meanwhile() {
     block_on(world.deployments.branch_deleted(&project().id, "feature", Timestamp::from_millis(9))).unwrap();
     assert_eq!(deploys(), Ok(None));
     assert_eq!(block_on(world.jobs.open(&project().id)), Ok(1), "nor is a build queued");
+}
+
+/// Each way but a folder's (`uploads_tests.rs`), of a project stopped once more than when what they rest on was made.
+#[test]
+fn whatever_makes_a_deploy_gives_it_the_stops_of_its_project_now() {
+    let world = World::default();
+    world.deployed("main", MAIN);
+    let preview = world.deployed("feature", FEATURE);
+    let builds = world.builds();
+    let stopped = |stops| Project { stops, ..project() };
+    let stood = block_on(world.deployments.history(&project().id)).unwrap();
+    let promoted = block_on(builds.promote_preview(&stopped(1), &preview, (&stood.0, &stood.1))).unwrap();
+    assert_eq!((preview.stops, promoted.promoted_from, promoted.stops), (0, Some(preview.id), 1));
+
+    let (deployed, _) = block_on(builds.deploy(&stopped(2), "main", None)).unwrap();
+    let said = weft_domain::GitHubIds::new(None, None, None);
+    let (pushed, _) =
+        block_on(builds.deploy_push(&stopped(3), "main", FEATURE, said, None)).unwrap().unwrap();
+    let again = block_on(builds.deploy_preview_again(&stopped(4), "feature", FEATURE)).unwrap().unwrap();
+    assert_eq!([deployed.stops, pushed.stops, again.stops], [2, 3, 4]);
+    let kept = block_on(world.deployments.revisions(&project().id)).unwrap();
+    assert_eq!(kept.iter().map(|r| r.stops).collect::<Vec<_>>(), [4, 3, 2, 1, 0, 0], "as it is kept too");
+}
+
+/// A changed variable builds production's own build of a promoted preview again, from a preview made before the stop.
+#[test]
+fn a_promoted_preview_deployed_again_has_the_stops_of_its_project_now() {
+    let world = World::default();
+    let preview = world.deployed("feature", FEATURE);
+    let stood = block_on(world.deployments.history(&project().id)).unwrap();
+    block_on(world.builds().promote_preview(&project(), &preview, (&stood.0, &stood.1))).unwrap();
+    let server = ServerId::parse("s1").unwrap();
+    let job = block_on(world.builds().claim(&server, &TeamId::first(), &[project()])).unwrap().unwrap();
+    block_on(world.builds().report(&job.id, &server, BuildEnd::Ready, Vec::new(), None, None)).unwrap();
+    let stopped = Project { stops: 1, ..project() };
+    let done = block_on(world.builds().redeploy(&stopped, &[EnvTarget::Production])).unwrap();
+    let made: Vec<_> = done.made.iter().map(|(_, r)| (r.promoted_from.clone(), r.stops)).collect();
+    assert_eq!(made, [(Some(preview.id), 1)]);
 }
