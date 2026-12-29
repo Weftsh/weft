@@ -9,6 +9,7 @@ use weft_testkit::job_queue::{build_job, mine, prebuild_of};
 
 use crate::PgStores;
 use crate::tests::{fresh, run};
+use crate::tests_waiting::waiting;
 
 const LEASE: Duration = Duration::from_secs(30);
 
@@ -39,12 +40,10 @@ async fn answered(asked: tokio::task::JoinHandle<Option<Job>>) -> Option<Job> {
     tokio::time::timeout(FOR_EVER, asked).await.expect("a claim waits for no other for ever").unwrap()
 }
 
-/// Waits until a statement on this test's own database waits for a row another transaction holds.
+/// Waits until a caller waits for a row another transaction holds.
 async fn until_one_waits(stores: &PgStores) {
-    let waits = "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() \
-                 AND wait_event_type = 'Lock')";
     let waited = async {
-        while !sqlx::query_scalar::<_, bool>(waits).fetch_one(&stores.pool).await.unwrap() {
+        while waiting(stores).await < 1 {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
     };

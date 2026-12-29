@@ -7,21 +7,12 @@ use weft_testkit::stopping_projects;
 
 use crate::PgStores;
 use crate::tests::{fresh, run};
+use crate::tests_waiting::until_waiting;
 
 const NOW: Timestamp = Timestamp::from_millis(1_800_000_000_000);
 
 async fn stop(stores: &PgStores) -> Stopping {
     stores.stop_project(&TeamId::first(), &ProjectSlug::parse("shop").unwrap(), "octocat", NOW).await.unwrap()
-}
-
-/// How many statements wait for a lock another transaction holds.
-async fn waiting(stores: &PgStores) -> i64 {
-    sqlx::query_scalar(
-        "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
-    )
-    .fetch_one(&stores.pool)
-    .await
-    .unwrap()
 }
 
 /// shop of the first team, placed on srv_1 of its three servers.
@@ -86,16 +77,12 @@ fn a_move_booked_as_a_stop_begins_is_wholly_before_it_and_its_server_is_asked() 
             let (stores, booking) = (stores.clone(), to_the_new_one(&id));
             async move { stores.book(booking).await.unwrap() }
         });
-        while !books.is_finished() && waiting(&stores).await < 1 {
-            tokio::task::yield_now().await;
-        }
+        until_waiting(&stores, 1, &books).await;
         let stops = tokio::spawn({
             let stores = stores.clone();
             async move { stop(&stores).await }
         });
-        while !stops.is_finished() && waiting(&stores).await < 2 {
-            tokio::task::yield_now().await;
-        }
+        until_waiting(&stores, 2, &stops).await;
         assert!(!stops.is_finished(), "it did not wait for the booking");
         new_server_calls_in(&stores).await;
         pool.commit().await.unwrap();
@@ -117,16 +104,12 @@ fn a_move_asked_for_while_a_project_is_stopped_is_booked_after_the_stop() {
             let stores = stores.clone();
             async move { stop(&stores).await }
         });
-        while !stops.is_finished() && waiting(&stores).await < 1 {
-            tokio::task::yield_now().await;
-        }
+        until_waiting(&stores, 1, &stops).await;
         let books = tokio::spawn({
             let (stores, booking) = (stores.clone(), to_the_new_one(&id));
             async move { stores.book(booking).await.unwrap() }
         });
-        while !books.is_finished() && waiting(&stores).await < 2 {
-            tokio::task::yield_now().await;
-        }
+        until_waiting(&stores, 2, &books).await;
         let pool_is_free: bool = sqlx::query_scalar(
             "SELECT NOT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND database = \
              (SELECT oid FROM pg_database WHERE datname = current_database()))",

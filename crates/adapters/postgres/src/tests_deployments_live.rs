@@ -9,6 +9,7 @@ use weft_testkit::{deployment_store_live, project_store::project};
 
 use crate::PgStores;
 use crate::tests::{fresh, run};
+use crate::tests_waiting::until_waiting;
 
 async fn stop(stores: &PgStores, shop: &Project) -> Stopping {
     stores.stop_project(&shop.team, &shop.name, "ana", Timestamp::from_millis(9)).await.unwrap()
@@ -96,16 +97,6 @@ async fn stands(stores: &PgStores, write: Write, made: &Revision) -> bool {
 fn stops(stores: &PgStores, shop: &Project) -> tokio::task::JoinHandle<Stopping> {
     let (stores, shop) = (stores.clone(), shop.clone());
     tokio::spawn(async move { stop(&stores, &shop).await })
-}
-
-/// Until `many` statements wait for a lock another transaction holds, or `ends` is over without waiting.
-async fn until_waiting<T>(stores: &PgStores, many: i64, ends: &tokio::task::JoinHandle<T>) {
-    let waiting = "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'";
-    while !ends.is_finished()
-        && sqlx::query_scalar::<_, i64>(waiting).fetch_one(&stores.pool).await.unwrap() < many
-    {
-        tokio::task::yield_now().await;
-    }
 }
 
 /// The stop has shop's row, and waits as it reads the servers, which the test holds.
