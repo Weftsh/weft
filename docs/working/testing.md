@@ -46,6 +46,8 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
 - **It holds in one process with the others you add or edit**: `cargo xtask shake` runs those of a test program so first,
   for 10 seconds at most where each run is short. nextest never does, `cargo test` always. Give each test a static, a
   folder and a port of its own, or let them take turns on a lock.
+- **Read its last lines**: a test that needs root or builds images is left out, and `none failed` is not about it. They name
+  the ones you added or edited, and say how to run one (`cargo nextest run -p <crate> <name>`).
 - **So does a test of a script under `tools/`**: `cargo xtask shake` runs those you add or edit too, as CI does, and
   `--script <file>` one alone. Let it wait for what the script says, or hold the clock: a `date` and a `sleep` of the test's
   own first in `PATH`, node's mocked timers and `Date.now`.
