@@ -48,12 +48,25 @@ fn an_install_keeps_where_its_operator_said_the_server_is_reached() {
     assert_eq!(reached_at(&installed(etc.path(), Some("95.217.0.51"))), ["WEFT_PUBLIC_ADDRESS=95.217.0.51"]);
 }
 
+/// The guide has a server behind a proxy name that proxy's authority there: forgotten by the next install, which a
+/// halted rollout asks for, the server would refuse every release again.
+#[test]
+fn an_install_keeps_the_root_certificates_its_operator_named() {
+    let etc = TempDir::new("install-agent-env-roots");
+    let first = installed(etc.path(), None);
+    let named = format!("{first}SSL_CERT_FILE=/etc/old.crt\nSSL_CERT_FILE=/etc/proxy.crt\n");
+    std::fs::write(etc.path().join("agent.env"), named).unwrap();
+    let kept = installed(etc.path(), None);
+    assert_eq!(kept, format!("{first}SSL_CERT_FILE=/etc/proxy.crt\n"), "the one in effect, once");
+    assert_eq!(installed(etc.path(), None), kept, "however often it is installed");
+}
+
 /// Every other setting is this install's: an agent token left from the last one would keep the agent from calling in.
 #[test]
 fn an_install_writes_every_other_setting_afresh() {
     let etc = TempDir::new("install-agent-env-afresh");
     let first = installed(etc.path(), None);
-    let old = "WEFT_AGENT_TOKEN=an-older-one\nWEFT_DISK_FLOOR=1\nWEFT_PUBLIC_ADDRESS=\n";
+    let old = "WEFT_AGENT_TOKEN=an-older-one\nWEFT_DISK_FLOOR=1\nWEFT_PUBLIC_ADDRESS=\nSSL_CERT_FILE=\n";
     std::fs::write(etc.path().join("agent.env"), old).unwrap();
     assert_eq!(installed(etc.path(), None), first);
 }

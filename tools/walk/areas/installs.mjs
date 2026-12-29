@@ -11,13 +11,14 @@
 // Covers: bins/cli/src/main
 import fs from "node:fs";
 import http from "node:http";
+import https from "node:https";
 import path from "node:path";
 import { area, ask, check, done, E, equal, includes, lacks, put, quietly, repo, run, SCRATCH, step, until, weft, write } from "../lib.mjs";
 import { HERE_TO_IT, Machine, released, RELEASES, THERE } from "../machine.mjs";
 import { ownControl, PROGRAM } from "../own-control.mjs";
 
 area("installs", "Installing Weft on a server, and moving it to the next release", { told: true });
-const [PORT, WWW] = [4797, 4798];
+const [PORT, WWW, OWN] = [4797, 4798, 4796];
 const www = `http://${HERE_TO_IT}:${WWW}`;
 const { start, op } = ownControl(PORT);
 const database = "weft_walk_installs";
@@ -42,13 +43,17 @@ int main(void) {
   return 1;
 }
 `;
-/** The control plane, from `version`'s programs, naming `named` to its servers, its data kept between them. */
-async function control(named, version = "0.2.0") {
+const serves = (q, r) => {
+  const file = path.join(RELEASES, "www", path.normalize(new URL(q.url, www).pathname));
+  fs.readFile(file, (error, bytes) => (error ? r.writeHead(404).end() : r.end(bytes)));
+};
+/** The control plane, from `version`'s programs, naming `named` of the releases at `from` to its servers, its data kept between them. */
+async function control(named, version = "0.2.0", from = www) {
   await stop();
   const program = version ? `${RELEASES}/bin/${version}/weft-control-plane` : PROGRAM;
   stop = await start("installs", {
     WEFT_LISTEN: `0.0.0.0:${PORT}`, WEFT_PUBLIC_URL: `http://${HERE_TO_IT}:${PORT}`, WEFT_DATABASE_URL: `postgres://weft@127.0.0.1:13432/${database}`,
-    WEFT_RELEASES_URL: www, WEFT_RELEASE_VERSION: named,
+    WEFT_RELEASES_URL: from, WEFT_RELEASE_VERSION: named,
   }, program);
 }
 /** Runs the install script the control plane writes for the server, there. */
@@ -73,10 +78,7 @@ const app = () => ask(`http://${host}/`, { to: `${THERE}:80` });
 await step("a server is made to install on, and the releases are served", async () => {
   released();
   await there.start();
-  http.createServer((q, r) => {
-    const file = path.join(RELEASES, "www", path.normalize(new URL(q.url, www).pathname));
-    fs.readFile(file, (error, bytes) => (error ? r.writeHead(404).end() : r.end(bytes)));
-  }).listen(WWW, HERE_TO_IT).unref();
+  http.createServer(serves).listen(WWW, HERE_TO_IT).unref();
   await psql(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
   await psql(`CREATE DATABASE ${database}`);
   await repo("in-site", { "vercel.json": { outputDirectory: "public" }, "public/index.html": "installed\n" });
@@ -170,9 +172,24 @@ await step("where a link leads out of the releases folder, an install stops, and
   await install({ code: 0 });
   await running("0.2.0");
 }, { guarded: true });
-await step("the agent moves itself to the next release, keeping the one before, and no visitor is refused", async () => {
+/** The same releases behind a certificate that only the stack's own authority vouches for, as a company's proxy shows one. */
+async function behindItsOwnCertificate() {
+  const at = `${SCRATCH}/own`;
+  put(at, { ext: `subjectAltName=IP:${HERE_TO_IT}\n` });
+  const made = await quietly(() => run("sh", ["-ec", `cd ${at}
+    openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout key.pem -out own.csr -subj "/CN=the walk's proxy"
+    openssl x509 -req -in own.csr -CA ${E}/ca/ca.pem -CAkey ${E}/ca/ca.key -CAcreateserial -CAserial own.srl -days 2 -extfile ext -out own.pem`]));
+  equal(made.code, 0, `making the certificate (${made.all.trim().split("\n").at(-1)})`);
+  https.createServer({ key: fs.readFileSync(`${at}/key.pem`), cert: fs.readFileSync(`${at}/own.pem`) }, serves).listen(OWN, HERE_TO_IT).unref();
+  return `https://${HERE_TO_IT}:${OWN}`;
+}
+await step("the agent moves itself to the next release, behind a certificate that only its SSL_CERT_FILE knows, keeping the one before, and no visitor is refused", async () => {
   released();
-  await control("0.2.1");
+  const own = await behindItsOwnCertificate();
+  await there.sh("cat > /etc/weft-ca.crt && echo SSL_CERT_FILE=/etc/weft-ca.crt >> /etc/weft/agent.env && systemctl restart weft-agent", { stdin: fs.readFileSync(`${E}/ca/ca.pem`, "utf8"), shown: "the proxy's authority named in /etc/weft/agent.env (SSL_CERT_FILE), and the agent restarted" });
+  // Its runtime service was installed to take releases over plain HTTP, which shows no certificate: a real server's are GitHub's.
+  await there.sh(`sed -i 's|^Environment=WEFT_RELEASES=.*|Environment=WEFT_RELEASES=${own}|' /etc/systemd/system/weft-runtime.service && grep -c '^Environment=WEFT_RELEASES=https:' /etc/systemd/system/weft-runtime.service && systemctl daemon-reload && systemctl restart weft-runtime`, { shown: "its runtime service told to take releases there too, and nothing of the certificate" });
+  await control("0.2.1", "0.2.0", own);
   let [asked, missed, on] = [0, [], true];
   const asking = quietly(async () => {
     while (on) {
@@ -189,6 +206,8 @@ await step("the agent moves itself to the next release, keeping the one before, 
   write(`asked all along, it missed ${missed.length}`);
   equal(missed.length, 0, `visitors not answered of ${asked} (${[...new Set(missed)].join(", ")})`);
   await layout();
+  // It looks once a minute at which release the agent runs.
+  await until("the runtime service to follow", async () => (await there.sh("readlink /usr/local/lib/weft/runtime/current")).out.trim() === "0.2.1", { timeout: 100_000, every: 2000 });
   await op("agents rollout");
 });
 await step("a control plane built without Weft's release key says so as it starts, and in the script it writes", async () => {

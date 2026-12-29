@@ -756,11 +756,11 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
   to remove paths: .../unified/weft/..., .../systemd/weft/...". runc cannot delete a container while another's processes are
   in a cgroup it had, in any hierarchy. Give each server its own in all of them, `systemd` and `unified` too, and delete in
   the mount view it was made in (`WEFT_E2E_VIEW`). `ownHierarchies` in `tools/walk/team.mjs` still leaves those two out.
-- `cannot fetch https://github.com/.../SHA256SUMS: io: invalid peer certificate: UnknownIssuer`, a halted rollout: a released
-  agent in a cloud session. Its download trusts the roots built into it and not the session's proxy. Get the release's
-  `SHA256SUMS`, `SHA256SUMS.sig` and `weft-<version>-x86_64-unknown-linux-musl.tar.gz` (`curl -fLO`, which knows the proxy)
-  into `<folder>/v<version>/`, and start the control plane with `WEFT_RELEASES_URL=file://<folder>`. The signature is checked
-  as before.
+- `cannot fetch https://github.com/.../SHA256SUMS: io: invalid peer certificate: UnknownIssuer`, a halted rollout, in a cloud
+  session: a released agent from before 29 December 2026, which trusts the roots built into it and not the session's proxy.
+  Later ones trust those in `SSL_CERT_FILE` too. For an older one, get the release's `SHA256SUMS`, `SHA256SUMS.sig` and
+  `weft-<version>-x86_64-unknown-linux-musl.tar.gz` (`curl -fLO`, which knows the proxy) into `<folder>/v<version>/`, and start
+  the control plane with `WEFT_RELEASES_URL=file://<folder>`. The signature is checked as before.
 - `an install key works only on a call signed with the key pair the agent makes`, a 401 when the agent API is called by hand
   with a server's key: each call is signed (decision 0181), which curl cannot. `node tools/e2e/as-server.mjs <folder> GET
   /v1/agent/routes` signs and sends one, with the server's key in `<folder>/key` (`docs/e2e/stack.md` says how to get it).

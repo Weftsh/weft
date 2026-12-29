@@ -9,6 +9,7 @@ use weft_testkit::TempDir;
 
 use super::*;
 use crate::release_check::target;
+use crate::release_check::tests::{behind_its_own_certificate, file};
 
 /// A server with release 1.3.0 installed and running, and a folder releases are published to.
 pub(crate) struct Server {
@@ -244,4 +245,17 @@ fn says_when_it_went_back_because_no_claim_was_answered() {
         releases.go_back(Some(("1.4.0", why))).unwrap();
         assert_eq!(releases.went_back().map(|said| said.unanswered), Some(unanswered), "{why}");
     }
+}
+
+#[test]
+fn takes_a_release_behind_a_certificate_that_the_named_roots_hold() {
+    let server = server();
+    server.publish("1.4.0");
+    let (address, own) = behind_its_own_certificate(server.published.path());
+    let refused = server.releases().take("1.4.0", &address).unwrap_err();
+    assert!(refused.contains("invalid peer certificate"), "{refused}");
+    assert_eq!(server.current(), PathBuf::from("1.3.0"));
+    let roots = file(&server.data, "roots.pem", &own);
+    server.releases().with_roots(Some(roots)).take("1.4.0", &address).unwrap();
+    assert_eq!(server.current(), PathBuf::from("1.4.0"));
 }

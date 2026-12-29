@@ -131,8 +131,12 @@ does the same at once: every server that took it goes back. A halted release [ca
 again](#a-release-of-weft-breaks-it).
 `weft agents rollout` says where it stands, which servers cannot update themselves and must be installed again, and
 which serve by a router that did not move to its agent's release (both are the operator's, with `WEFT_TOKEN`; decisions
-0069 and 0115). Your own builds are checked as they install, and
-update themselves, only when built (the control plane too) with `WEFT_RELEASE_PUBLIC_KEY` (the raw Ed25519 public
+0069 and 0115). A server behind a proxy that shows a certificate of its own for the releases' address takes
+releases once `SSL_CERT_FILE` in `/etc/weft/agent.env` names a file, readable by the `weft` user, with that proxy's
+authority: add the line, then `systemctl restart weft-agent`. The runtime service reads the same line, and installing
+Weft on the server again keeps it. An agent that cannot read the file does not start, and its log names it. The agent's
+own calls to the control plane do not go by it: the proxy must leave the control plane's certificate as it is. Your own builds are
+checked as they install, and update themselves, only when built (the control plane too) with `WEFT_RELEASE_PUBLIC_KEY` (the raw Ed25519 public
 key, hex) and their `SHA256SUMS` signed with its private half
 (`openssl pkeyutl -sign -rawin -inkey key.pem -in SHA256SUMS -out SHA256SUMS.sig`).
 
@@ -559,7 +563,7 @@ it takes new apps again. What an app wrote to its own folder there stays on that
 Each agent keeps a floor of free space on the disk its data folder is on (decision 0185): a tenth of the space and a
 twentieth of the inodes, which the first lines it prints say. `WEFT_DISK_FLOOR` sets the space's, a percent from 1 to
 50 (the inodes' is half of it, at least 1): add it to `/etc/weft/agent.env`, which installing Weft on the server again
-writes afresh (all but `WEFT_PUBLIC_ADDRESS`), and `systemctl restart weft-agent`. A value it cannot read stops the agent as it starts, naming the
+writes afresh (all but `WEFT_PUBLIC_ADDRESS` and `SSL_CERT_FILE`), and `systemctl restart weft-agent`. A value it cannot read stops the agent as it starts, naming the
 setting. It holds 1 MiB of the disk in `disk-reserve` in its data folder, let go of so that what it records as it stops
 an app is written even on a full disk.
 

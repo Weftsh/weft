@@ -219,7 +219,7 @@ impl Agent {
         );
         one_off::clear_runs(&config.data_dir);
         archive::clear_unfinished(&config.data_dir);
-        let releases = Releases::standard(&config.data_dir);
+        let releases = Releases::standard(&config.data_dir).with_roots(config.cert_file.clone());
         client.updates_itself(releases.updates_itself());
         let answers = after_release::Answers::at_start(&config.data_dir);
         client.plain_processes(!runtime.takes_calls());
