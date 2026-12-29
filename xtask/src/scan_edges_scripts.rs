@@ -6,12 +6,17 @@
 
 use super::strip_all_ts_comments;
 
+/// The text of a page that holds what opens a comment elsewhere, right before a call: a reader that cuts there loses it.
+const BEHIND_LINE_MARK: &str = "behind // in a page";
+const BEHIND_BLOCK_MARK: &str = "behind /* in a page";
+
 /// An object inside the one a check reads.
 const NESTED: &str = "env: { X: \"1\" }";
 
 /// Holds that a check does not pass over `read`, the text it reads in `piece`, in any layout that may stand in:
 /// `"vps-size"` in `answersOf<T>("vps-size", "m")`. `seen` says whether the check found that text or said that it cannot
-/// read it. `passed_over` names the layouts that it means to pass over, each with why.
+/// read it. Nor may it take the text of a page for the call (`<p>One call</p>`), where `piece` calls a plain word.
+/// `passed_over` names the layouts that it means to pass over and the texts that it means to take, each with why.
 pub(crate) fn in_every_layout(
     piece: &str,
     read: &str,
@@ -32,16 +37,36 @@ pub(crate) fn misled_by_layouts(
     if !seen(piece) {
         return vec![format!("the piece as it is, in no other layout: not seen in {piece:?}")];
     }
-    let asked = layouts(piece, read);
+    let (asked, texts) = (layouts(piece, read), texts_of_a_page(piece));
+    let meant = |layout: &str| passed_over.iter().any(|(name, _)| *name == layout);
     let mut wrong = Vec::new();
     for (layout, text) in &asked {
-        let meant = passed_over.iter().any(|(name, _)| name == layout);
-        match (meant, seen(text)) {
+        match (meant(layout), seen(text)) {
             (false, false) => {
-                wrong.push(format!("{layout}: neither found nor said to be unread in {text:?}"));
+                let mend = if [BEHIND_LINE_MARK, BEHIND_BLOCK_MARK].contains(layout) {
+                    ". The check lost a call behind the text of a page: take comments out with \
+                     `strip_all_ts_comments`, which knows that text"
+                } else {
+                    ""
+                };
+                wrong.push(format!("{layout}: neither found nor said to be unread in {text:?}{mend}"));
             }
             (true, true) => {
                 wrong.push(format!("{layout}: said to be passed over, and the check sees it in {text:?}"));
+            }
+            _ => {}
+        }
+    }
+    for (layout, text) in &texts {
+        match (meant(layout), seen(text)) {
+            (false, true) => wrong.push(format!(
+                "{layout}: the check took the text of a page for a call in {text:?}: find calls with \
+                 `affected::web_reads::calls`, which knows that text"
+            )),
+            (true, false) => {
+                wrong.push(format!(
+                    "{layout}: said to be passed over, and the check takes no call from {text:?}"
+                ));
             }
             _ => {}
         }
@@ -50,7 +75,7 @@ pub(crate) fn misled_by_layouts(
         if why.trim().is_empty() {
             wrong.push(format!("{name}: say why the check passes it over"));
         }
-        if !asked.iter().any(|(layout, _)| layout == name) {
+        if !asked.iter().chain(&texts).any(|(layout, _)| layout == name) {
             wrong.push(format!("{name}: said to be passed over, and not asked of this piece"));
         }
     }
@@ -65,11 +90,16 @@ fn layouts(piece: &str, read: &str) -> Vec<(&'static str, String)> {
         "a comment stands in the piece, and may hide what a layout adds: take it out, as comments are asked anyway: {piece}"
     );
     let (before, after) = piece.split_once(read).unwrap_or_default();
+    // A text hides only what is on its line, so it stands on that of the code.
+    let code = piece.trim_start();
+    let lines = piece.strip_suffix(code).unwrap_or_default();
     let mut asked = vec![
         ("next line", format!("{before}\n  {read}{after}")),
         ("block comment", format!("{before}/* why */ {read}{after}")),
         ("line comment", format!("{before}\n  // why, \"so\"\n  {read}{after}")),
         ("by a name", format!("{before}SAID{after}")),
+        (BEHIND_LINE_MARK, format!("{lines}<p>a // b</p>; {code}")),
+        (BEHIND_BLOCK_MARK, format!("{lines}<p>Disallow: /*</p>; {code}; <p>*/5 * * * *</p>")),
     ];
     if let Some(said) = read.strip_prefix('"').and_then(|rest| rest.strip_suffix('"')) {
         // One character short, so that finding the rest does not pass for finding it.
@@ -96,6 +126,29 @@ fn layouts(piece: &str, read: &str) -> Vec<(&'static str, String)> {
         asked.push(("nested object behind", format!("{before}{read}{others}, {NESTED} {end}")));
     }
     asked
+}
+
+/// What a page may say with the word that `piece` calls, which is no call, by the text's name. None for a name that is no
+/// plain word (`answersOf`, `posthog.init`): no page says it.
+fn texts_of_a_page(piece: &str) -> Vec<(&'static str, String)> {
+    let Some(word) = plain_word_called(piece) else { return Vec::new() };
+    vec![
+        ("a page's word", format!("<p>One {word}</p>")),
+        ("a page's word before a tag", format!("<p>One {word} <b>now</b></p>")),
+        ("a page's word before a break", format!("<p>One {word}<br />each</p>")),
+        ("a page's word before brackets", format!("<p>One {word} (\"GET\" or \"POST\") each</p>")),
+    ]
+}
+
+/// The first lower-case word that `piece` calls. The bracket of `if (` and `for (` stands apart, and is no call's.
+fn plain_word_called(piece: &str) -> Option<&str> {
+    let opened = outside_strings(piece).filter_map(|(at, c)| if c == '(' { piece.get(..=at) } else { None });
+    opened.filter(|before| !before.ends_with(" (")).find_map(|before| {
+        let name = called(before)?;
+        let ahead = name.trim_end_matches(|c: char| c.is_ascii_lowercase());
+        let whole = !ahead.ends_with(|c: char| c.is_alphanumeric() || "_$.".contains(c));
+        name.get(ahead.len()..).filter(|word| whole && !word.is_empty())
+    })
 }
 
 /// `before` up to the name of the call whose `(` it ends with, that name included and its type arguments not.

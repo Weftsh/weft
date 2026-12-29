@@ -286,20 +286,20 @@ mod tests {
     #[test]
     fn reads_past_a_url_but_not_past_a_comment() {
         assert_eq!(strip_ts_comments("const a = \"https://x\"; // <button>"), "const a = \"https://x\"; ");
-        let found = scan(&[(
-            "web/dashboard/src/c.tsx",
-            "// a <button> in a comment\nconst u = \"https://weft.sh\";\n",
-        )]);
+        let in_a_comment = "// a <button> in a comment\nconst u = \"https://weft.sh\";\n";
+        let found = scan(&[("web/dashboard/src/c.tsx", in_a_comment)]);
         assert!(found.is_empty(), "{found:?}");
-        let found = scan(&[("web/dashboard/src/f.tsx", "const from = \"//weft.sh\"; await fetch(from);\n")]);
-        assert!(matches!(found.as_slice(), [one] if one.contains("`fetch(`")), "{found:?}");
-        // A `/*` that opens no comment, with one after it that a reader could take for its end.
-        let in_a_page = "<p>Put them in api/* or /*</p>\n<button>go</button>\n{/* the form */}\n";
-        let found = scan(&[("web/dashboard/src/g.tsx", in_a_page)]);
-        assert!(matches!(found.as_slice(), [one] if one.contains("<button")), "{found:?}");
-        let in_a_pattern = "const g = /[/*]/;\nawait fetch(\"/x\");\n/** Says so. */\n";
-        let found = scan(&[("web/dashboard/src/h.ts", in_a_pattern)]);
-        assert!(matches!(found.as_slice(), [one] if one.contains("`fetch(`")), "{found:?}");
+        for (text, needle) in [
+            ("const from = \"//weft.sh\"; await fetch(from);\n", "`fetch(`"),
+            // A `/*` that opens no comment, with one after it that a reader could take for its end.
+            ("<p>Put them in api/* or /*</p>\n<button>go</button>\n{/* the form */}\n", "<button"),
+            ("const g = /[/*]/;\nawait fetch(\"/x\");\n/** Says so. */\n", "`fetch(`"),
+            ("return <p>a // b <button onClick={go}>Go</button></p>;\n", "<button"),
+            ("const said = <p>a // b</p>; await fetch(\"/x\");\n", "`fetch(`"),
+        ] {
+            let found = scan(&[("web/dashboard/src/f.tsx", text)]);
+            assert!(matches!(found.as_slice(), [one] if one.contains(needle)), "{text}: {found:?}");
+        }
     }
 
     /// The two places as they were at 9d832418, which merged with the look not knowing the second read.

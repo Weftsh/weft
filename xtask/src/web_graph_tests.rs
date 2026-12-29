@@ -85,14 +85,18 @@ fn sees_a_package_in_every_layout() {
     // The part in quotes is read, and refused where no package has that name.
     let put_together = ("put together", "following what is added to the part in quotes needs a parser");
     let no_types = ("type arguments", "`import` and `require` take none");
-    let statement = [by_a_name, put_together];
+    let no_page = "an import statement starts its line, and stands behind no text of a page";
+    let (line_mark, block_mark) = (("behind // in a page", no_page), ("behind /* in a page", no_page));
+    let statement = [by_a_name, put_together, line_mark, block_mark];
+    // Its last line, which names the package, starts with the `}` in every layout.
+    let of_lines = [by_a_name, put_together];
     let called = [by_a_name, put_together, no_types];
     for (piece, passed_over) in [
         (r#"await import("left-pad")"#, &called[..]),
         (r#"require("left-pad")"#, &called[..]),
         (r#"import pad from "left-pad";"#, &statement[..]),
         (r#"import "left-pad";"#, &statement[..]),
-        ("import {\n  pad,\n} from \"left-pad\";", &statement[..]),
+        ("import {\n  pad,\n} from \"left-pad\";", &of_lines[..]),
         (r#"export { pad } from "left-pad";"#, &statement[..]),
     ] {
         let line = piece.lines().count();
