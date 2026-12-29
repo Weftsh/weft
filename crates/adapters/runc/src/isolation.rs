@@ -2,8 +2,9 @@
 //! An app's has its `PORT` forwarded in from the server's loopback, which is how the router reaches it; a build's,
 //! a one-off command's and a worker's have nothing forwarded in. Out of it, a container reaches the internet, the
 //! server's own address as anyone does, and on the server's loopback only the proxy the agent's settings name there
-//! (and, for a preview's screenshot, the router's port): never another app, the router's other ports, the agent, or
-//! whatever else the server keeps on its loopback.
+//! (and, for a preview's screenshot, the router's port), and the ports the router listens on for that app alone, for
+//! its calls (decision 0167) and for each service it is linked to (decision 2051): never another app, the router's
+//! other ports, the agent, or whatever else the server keeps on its loopback.
 //!
 //! The network has an address of its own, never the server's: pasta would otherwise copy the server's into it, and a
 //! connection to the server's own address (an app asking for its own public URL, which DNS points at its server)
@@ -14,7 +15,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map, Value, json};
 pub(crate) use weft_domain::container_network::{DNS, outward};
 use weft_domain::container_network::{PROXIES, resolver};
-use weft_ports::ProcessSpec;
+use weft_ports::{ProcessSpec, ServicePort};
 
 use crate::runtime::RuncRuntime;
 
@@ -34,6 +35,9 @@ pub(crate) struct Forwards {
     pub(crate) outward: Vec<u16>,
     /// The app's caller port on the server's loopback, which its own `CALLED_ON` is forwarded to.
     pub(crate) caller: Option<u16>,
+    /// Its services (decision 2051), each port of its own loopback forwarded to one on the server's. pasta forwards by
+    /// port alone (`127.0.0.2/5432:15432` it refuses), and ends where one port is named twice: see `services`.
+    pub(crate) services: Vec<ServicePort>,
 }
 
 impl Forwards {
@@ -46,7 +50,8 @@ impl Forwards {
     pub(crate) fn outward(&self) -> String {
         let same = self.outward.iter().map(u16::to_string);
         let called = self.caller.map(|port| format!("{CALLED_ON}:{port}"));
-        let all: Vec<String> = same.chain(called).collect();
+        let services = self.services.iter().map(|to| format!("{}:{}", to.inside, to.on_server));
+        let all: Vec<String> = same.chain(called).chain(services).collect();
         if all.is_empty() { "none".to_owned() } else { all.join(",") }
     }
 }
@@ -172,30 +177,33 @@ pub(crate) fn connect(
 
 /// The network an app's container joins: its `PORT` forwarded in (an image app's to the port its image listens on),
 /// a proxy on the server's loopback forwarded out (never for an image app, which is given none of the agent's
-/// settings), and its calls to its team's other apps (`caller`). A service's has its port forwarded in and nothing out.
+/// settings), its calls to its team's other apps (`caller`) and its services (`services`). A service's has its port
+/// forwarded in and nothing out.
 pub(crate) fn for_app(runtime: &RuncRuntime, spec: &ProcessSpec) -> Result<Joined, String> {
     let bundle = runtime.bundle(&spec.id);
     let user = crate::image::on_server(&runtime.host, runtime.user_for(spec));
     let caller = caller(spec);
+    let proxies = if spec.image.is_some() { Vec::new() } else { outward(&runtime.passed, &[]) };
+    let (services, mut said) = services(spec, &proxies);
     if spec.calls.is_some() && caller.is_none() {
-        let said = format!(
+        said.push(format!(
             "weft: its image listens on port {CALLED_ON}, where calls to the team's other apps go: it calls none of them by name\n"
-        );
+        ));
+    }
+    if !said.is_empty() {
         let log = std::fs::OpenOptions::new().append(true).open(runtime.log(&spec.id));
-        drop(log.and_then(|mut log| std::io::Write::write_all(&mut log, said.as_bytes())));
+        drop(log.and_then(|mut log| std::io::Write::write_all(&mut log, said.concat().as_bytes())));
     }
     let forwards = match (&spec.service, &spec.image) {
         (Some(service), _) => {
             Forwards { inward: Some((service.port, service.listens)), ..Forwards::default() }
         }
         (None, Some(image)) => {
-            Forwards { inward: Some((image.port, image.config.port())), outward: Vec::new(), caller }
+            Forwards { inward: Some((image.port, image.config.port())), outward: proxies, caller, services }
         }
-        (None, None) => Forwards {
-            inward: port(spec).map(|port| (port, port)),
-            outward: outward(&runtime.passed, &[]),
-            caller,
-        },
+        (None, None) => {
+            Forwards { inward: port(spec).map(|port| (port, port)), outward: proxies, caller, services }
+        }
     };
     let joined = connect(&bundle, user, (runtime.host.root, runtime.oci.engine.gvisor()), &forwards)?;
     let image = spec.image.is_some() && joined.joins == Joins::Network;
@@ -210,6 +218,36 @@ pub(crate) fn caller(spec: &ProcessSpec) -> Option<u16> {
         return None;
     }
     Some(calls.port)
+}
+
+/// The services `spec` is given a way to (decision 2051), and a line for its output for each it starts without: pasta
+/// takes a port once, and one it cannot take would keep the app from starting. So the app keeps the port it listens on,
+/// `proxies` (forwarded out already) and its calls theirs, and of two services on one port the first has it.
+fn services(spec: &ProcessSpec, proxies: &[u16]) -> (Vec<ServicePort>, Vec<String>) {
+    let own = spec.image.as_ref().map(|image| image.config.port()).or_else(|| port(spec));
+    let (mut given, mut said) = (Vec::<ServicePort>::new(), Vec::new());
+    for to in spec.calls.iter().flat_map(|calls| &calls.services) {
+        let why = if own == Some(to.inside) {
+            "it listens on that port itself"
+        } else if proxies.contains(&to.inside) || caller(spec).is_some() && to.inside == CALLED_ON {
+            "that port leads elsewhere already"
+        } else if given.iter().any(|first| first.inside == to.inside) {
+            "another of its services has that port"
+        } else {
+            given.push(*to);
+            continue;
+        };
+        said.push(format!(
+            "weft: started without a way to its service on port {} (port {} on the server): {why}\n",
+            to.inside, to.on_server
+        ));
+    }
+    (given, said)
+}
+
+/// Whether a name in the agent's hosts file leads an image app anywhere but to itself: by its calls, or to a service.
+pub(crate) fn calls_out(spec: &ProcessSpec) -> bool {
+    caller(spec).is_some() || !services(spec, &[]).0.is_empty()
 }
 
 /// The port an app's process is to listen on: its `PORT`; none for a worker.

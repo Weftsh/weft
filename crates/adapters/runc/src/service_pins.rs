@@ -16,11 +16,14 @@ use rustix::fs::{CWD, FileType, Mode, OFlags, ResolveFlags};
 use rustix::mount::{MoveMountFlags, OpenTreeFlags, UnmountFlags};
 use weft_domain::APP_PORTS;
 
-use crate::service_wire::Spec;
+use crate::service_wire::{Calls, Spec};
 use crate::sources::Sources;
 
 /// The longest process id the service takes.
 const LONGEST_ID: usize = 200;
+
+/// The lowest port an app reaches a service on, in its own network: those below are root's, and 80 is its calls'.
+const LOWEST_INSIDE: u16 = 1024;
 
 /// The file in the agent's data folder its apps that call the team's others are shown as `/etc/hosts`.
 pub const CALLS_HOSTS: &str = "calls-hosts";
@@ -73,16 +76,25 @@ impl Allowed {
             .iter()
             .map(|folder| self.folder(folder, "toolchains", None))
             .collect::<Result<_, _>>()?;
-        let hosts = spec.calls.as_ref().map(|calls| self.calls(calls.port, &calls.hosts)).transpose()?;
+        let hosts = spec.calls.as_ref().map(|calls| self.calls(calls)).transpose()?;
         Ok(Opened { build, toolchain, hosts })
     }
 
-    /// An app's calls (decision 0167): a caller port of the range Weft gives apps, which the install closes to all
-    /// but the server itself, and `<data>/calls-hosts`, a file of the agent's user's reached with no link on the way.
-    fn calls(&self, port: u16, path: &Path) -> Result<OwnedFd, String> {
+    /// An app's calls (decision 0167): a caller port, and one for each of its services (decision 2051), of the range
+    /// Weft gives apps, which the install closes to all but the server itself, so that no container is led to anything
+    /// else on the server's loopback; and `<data>/calls-hosts`, a file of the agent's user's reached with no link on
+    /// the way.
+    fn calls(&self, calls: &Calls) -> Result<OwnedFd, String> {
+        let path = calls.hosts.as_path();
         let shown = path.display();
-        if !(APP_PORTS.0..=APP_PORTS.1).contains(&port) {
-            return Err(format!("{port} is not a port Weft gives an app"));
+        let on_server = calls.services.iter().map(|service| service.on_server);
+        for port in std::iter::once(calls.port).chain(on_server) {
+            if !(APP_PORTS.0..=APP_PORTS.1).contains(&port) {
+                return Err(format!("{port} is not a port Weft gives an app"));
+            }
+        }
+        if let Some(low) = calls.services.iter().find(|service| service.inside < LOWEST_INSIDE) {
+            return Err(format!("{} is not a port an app reaches a service on", low.inside));
         }
         if path != self.data.join(CALLS_HOSTS) {
             return Err(format!("{shown} is not {}", self.data.join(CALLS_HOSTS).display()));
