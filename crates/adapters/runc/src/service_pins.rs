@@ -9,6 +9,8 @@
 //! A service of a team's (decision 2051) is given the same way three folders of its own, `<data>/services/<id>`: its
 //! image's filesystem, its data and its dumps. The last two are mounted into the first here, not by runc, which would
 //! follow a link of the image's: to `/dev`, where it then makes its devices, as root, in the agent's folder.
+//! They last until its container is made, and no longer: Linux removes no folder something is mounted on. The empty
+//! folders they were mounted at stay until it is stopped: `runc exec` begins in the one it was told is the root.
 //!
 //! A process id names files and folders of the service's (bundles, records, images), so it is checked first, always.
 
@@ -72,7 +74,7 @@ pub(crate) struct Allowed {
 }
 
 /// Where the folders the service checked are mounted, one folder per process: `<pins>/<id>/build` and
-/// `<pins>/<id>/toolchain-<n>`, or a service's `rootfs`, `data` and `dumps`.
+/// `<pins>/<id>/toolchain-<n>`, until it is stopped; or, while it is started, a service's `rootfs`, `data` and `dumps`.
 #[derive(Debug)]
 pub(crate) struct Pins {
     pub(crate) dir: PathBuf,
@@ -257,20 +259,33 @@ impl Pins {
         placed
     }
 
+    /// Takes away whatever is mounted for `id`, and leaves the empty folders it was mounted at, root's own.
+    pub(crate) fn let_go(&self, id: &str) {
+        for entry in self.places(id) {
+            let _ = rustix::mount::unmount(entry.path(), UnmountFlags::DETACH);
+        }
+    }
+
+    /// What there is in `id`'s own folder: something is mounted at each, or was.
+    fn places(&self, id: &str) -> Vec<std::fs::DirEntry> {
+        let own = process_id(id).ok().and_then(|()| std::fs::read_dir(self.dir.join(id)).ok());
+        own.into_iter().flatten().flatten().collect()
+    }
+
     /// Takes away whatever is mounted for `id`, and its folder.
     pub(crate) fn unmount(&self, id: &str) {
         if process_id(id).is_err() {
             return;
         }
+        self.let_go(id);
         let own = self.dir.join(id);
-        for entry in std::fs::read_dir(&own).into_iter().flatten().flatten() {
-            let _ = rustix::mount::unmount(entry.path(), UnmountFlags::DETACH);
+        for entry in self.places(id) {
             drop(std::fs::remove_dir(entry.path()).or_else(|_| std::fs::remove_file(entry.path())));
         }
         drop(std::fs::remove_dir(&own));
     }
 
-    /// The processes something is mounted for.
+    /// The processes something is mounted for, or was.
     pub(crate) fn held(&self) -> Vec<String> {
         let entries = std::fs::read_dir(&self.dir).into_iter().flatten().flatten();
         entries

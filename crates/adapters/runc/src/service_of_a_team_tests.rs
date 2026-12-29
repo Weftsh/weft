@@ -363,3 +363,6 @@ weft_testkit::runtime_services_contract!(
     service = |guard: &(ProcessSpec, Contracted)| guard.0.clone(),
     builds = |guard: &(ProcessSpec, Contracted)| guard.1.builds.clone()
 );
+
+#[path = "service_mounts_tests.rs"]
+mod mounts;

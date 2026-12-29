@@ -20,6 +20,7 @@ use weft_ports::{ProcessSpec, Runtime, RuntimeError};
 use crate::RuncRuntime;
 use crate::service_pins::{Allowed, Pins, process_id};
 use crate::service_wire::{self, Answer, Request, ServiceSpec, Spec, Status};
+use crate::services;
 use crate::sources::Pinned;
 
 /// How long the service waits for a request once a connection is open.
@@ -78,10 +79,15 @@ impl RuntimeService {
             busy: Mutex::default(),
             calls: RwLock::default(),
         };
-        // A service stopped halfway through a start leaves pins no container uses.
+        // A service stopped halfway through a start leaves pins no container uses, or that one of a team's service no
+        // longer does.
         let known: BTreeSet<String> = service.runtime.known().clone();
-        for id in service.pins.held().into_iter().filter(|id| !known.contains(id)) {
-            service.pins.unmount(&id);
+        for id in service.pins.held() {
+            if !known.contains(&id) {
+                service.pins.unmount(&id);
+            } else if services::is_one(&service.runtime.bundle(&id)) {
+                service.pins.let_go(&id);
+            }
         }
         Ok(service)
     }
@@ -204,6 +210,10 @@ impl RuntimeService {
         let started = reason(self.runtime.start(process));
         if started.is_err() {
             self.unpin(&process.id);
+        } else if process.service.is_some() {
+            // Its container has mounts of its own by now. Those it was made from are on folders in the agent's own, which
+            // the agent could not remove for as long as they stayed: not for another image, nor for a deleted service.
+            self.pins.let_go(&process.id);
         }
         started
     }

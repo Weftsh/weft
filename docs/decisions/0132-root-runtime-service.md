@@ -31,7 +31,9 @@ CRIU for its unprivileged mode ("the setup of rootless containers might make thi
   - that service's data and dumps are mounted in its image's filesystem by the runtime service itself, `nosuid,nodev`,
     before runc starts, and runc is not told of them: runc follows the image's links, and a link to `/dev` had it make
     device nodes in the agent's folder. A link anywhere on the way refuses the start, as does a place under `/proc`,
-    `/sys`, `/dev` or `/tmp`, where runc mounts its own over it;
+    `/sys`, `/dev` or `/tmp`, where runc mounts its own over it. These mounts go as soon as the container is made, which
+    has its own by then: Linux removes no folder something is mounted on, so one that stayed would keep the agent from
+    replacing the image of a service that exited, or removing a deleted one;
   - what the container is given is that folder as it was found, bind-mounted into the service's own folder first,
     which only root may change: the agent cannot swap a link in between the check and the mount;
   - an image app (decision 0077) and gVisor's (decision 0107) stay with the agent's own runtime, as now.
