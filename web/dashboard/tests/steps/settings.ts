@@ -84,6 +84,16 @@ Then("the line {string} says {string}", async ({ page }, label: string, words: s
   await expect(page.getByRole("listitem", { name: label })).toContainText(words);
 });
 
+// In whichever words the time has by then: "just now" is over within five seconds, and does not come back.
+Then(
+  "the line {string} says {string}, how long ago, and {string}",
+  async ({ page }, label: string, before: string, after: string) => {
+    const [start, end] = [before, after].map((words) => words.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    const said = new RegExp(`${start} (just now|[^.]+ ago)\\. ${end}`);
+    await expect(page.getByRole("listitem", { name: label })).toHaveText(said);
+  },
+);
+
 Then("the settings stand under these headings, and nothing else does:", async ({ page }, table: DataTable) => {
   const groups = page.getByRole("region").filter({ has: page.getByRole("heading", { level: 2 }) });
   await expect(groups.getByRole("heading", { level: 2 })).toHaveText(table.raw().map(([heading = ""]) => heading));
