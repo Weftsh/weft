@@ -176,3 +176,16 @@ fn two() -> SplitRuntime {
 }
 
 weft_testkit::runtime_contract!((two(), ()));
+
+/// Over a runtime service that runs no services, whatever the agent's own runtime could.
+mod without_services {
+    use super::*;
+
+    fn without() -> SplitRuntime {
+        let split = split();
+        split.service.cannot_run_services("it is of an earlier release");
+        split.runtime
+    }
+
+    weft_testkit::runtime_contract!((without(), ()));
+}

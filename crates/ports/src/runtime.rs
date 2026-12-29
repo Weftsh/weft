@@ -226,7 +226,9 @@ pub trait Runtime {
     /// it was, for the caller to stop.
     fn checkpoint(&self, id: &str, image: &Path) -> Result<(), RuntimeError> {
         let _ = image;
-        Err(RuntimeError::Snapshot { id: id.to_owned(), reason: self.snapshots().err().unwrap_or_default() })
+        let reason = self.snapshots().err();
+        let reason = reason.unwrap_or_else(|| "this runtime saves no process in a snapshot".to_owned());
+        Err(RuntimeError::Snapshot { id: id.to_owned(), reason })
     }
 
     /// Runs again, from `image`, the process `checkpoint` saved there, held to `spec`'s limits as they are
@@ -235,7 +237,9 @@ pub trait Runtime {
     /// starts it afresh.
     fn restore(&self, spec: &ProcessSpec, image: &Path) -> Result<(), RuntimeError> {
         let _ = image;
-        Err(RuntimeError::Restore { id: spec.id.clone(), reason: self.snapshots().err().unwrap_or_default() })
+        let reason = self.snapshots().err();
+        let reason = reason.unwrap_or_else(|| "this runtime restores no process from a snapshot".to_owned());
+        Err(RuntimeError::Restore { id: spec.id.clone(), reason })
     }
 
     /// Forgets the snapshot `checkpoint` saved of `id`, where this runtime keeps it itself rather than in the image
@@ -258,7 +262,7 @@ pub trait Runtime {
     fn run_in(&self, id: &str, words: &[String], limit: Duration) -> Result<CommandOutcome, RuntimeError> {
         let _ = (words, limit);
         let reason = self.runs_services().err();
-        let reason = reason.unwrap_or_else(|| "this runtime runs no commands in a service".to_owned());
+        let reason = reason.unwrap_or_else(|| "this runtime runs no command in a service".to_owned());
         Err(RuntimeError::RunIn { id: id.to_owned(), reason })
     }
 }
@@ -347,24 +351,5 @@ impl<R: Runtime + ?Sized> Runtime for Arc<R> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn counted(stopped: u64, at_limit: u64) -> MemoryStops {
-        MemoryStops { stopped, at_limit, limit_mb: 256 }
-    }
-
-    #[test]
-    fn is_over_its_memory_only_when_its_own_limit_was_reached_as_something_was_stopped() {
-        assert!(counted(1, 1).over_since(&MemoryStops::default()));
-        assert!(!counted(1, 1).over_since(&counted(1, 1)), "told of already");
-        assert!(!counted(2, 1).over_since(&counted(1, 1)), "the server ran out, not the app");
-        assert!(!counted(1, 9).over_since(&counted(1, 1)), "at its limit, and nothing was stopped");
-    }
-
-    #[test]
-    fn counts_a_container_with_fewer_stops_from_its_start() {
-        assert!(counted(1, 1).over_since(&counted(3, 40)));
-        assert!(!counted(0, 0).over_since(&counted(3, 40)));
-    }
-}
+#[path = "runtime_tests.rs"]
+mod tests;

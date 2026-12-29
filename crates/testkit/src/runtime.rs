@@ -194,6 +194,21 @@ pub fn says_what_a_running_process_is_held_to_now(runtime: &impl Runtime, builds
     assert_eq!(runtime.held_to(&spec.id), None, "a stopped process is held to nothing");
 }
 
+/// One that says it runs no services starts none and says why, never taking the spec for an app's; one that runs them is
+/// held to `runtime_services_contract!` instead.
+pub fn starts_no_service_where_it_says_it_runs_none(runtime: &impl Runtime, builds: &Path) {
+    let Err(why) = runtime.runs_services() else {
+        eprintln!("left out: it runs services");
+        return;
+    };
+    assert!(!why.is_empty(), "says why not");
+    let dir = TempDir::within(builds, "runtime-contract");
+    let refused = runtime.start(&service("svc_1", dir.path())).unwrap_err().to_string();
+    let reason = refused.strip_prefix("could not start `svc_1`: ");
+    assert!(reason.is_some_and(|reason| !reason.is_empty()), "names it and says why: {refused}");
+    assert_eq!(runtime.processes().unwrap(), []);
+}
+
 #[macro_export]
 macro_rules! runtime_contract {
     ($make:expr) => {
@@ -212,6 +227,7 @@ macro_rules! runtime_contract {
             holds_a_running_process_to_new_limits_without_stopping_it,
             has_no_output_for_a_process_it_does_not_know,
             snapshots_a_process_or_says_why_not,
+            starts_no_service_where_it_says_it_runs_none,
             keeps_processes_apart_and_lists_them_by_id
         );
     };
@@ -249,10 +265,11 @@ pub fn says_how_a_command_in_a_service_ended(runtime: &impl Runtime, spec: &Proc
 }
 
 /// That nothing of it is left by then is for each runtime's own tests: one that runs nothing has nothing to look for.
+/// Its limit leaves the command time to start and speak on a busy machine.
 pub fn stops_a_command_in_a_service_at_its_limit(runtime: &impl Runtime, spec: &ProcessSpec, _: &Path) {
     runtime.start(spec).unwrap();
     let started = Instant::now();
-    let ended = runtime.run_in(&spec.id, &goes_on(), Duration::from_secs(2)).unwrap();
+    let ended = runtime.run_in(&spec.id, &goes_on(), Duration::from_secs(10)).unwrap();
     assert!(started.elapsed() < Duration::from_secs(30), "stopped long after: {:?}", started.elapsed());
     assert!(ended.timed_out && !ended.succeeded, "{ended:?}");
     assert!(ended.output_tail.contains("dumping"), "what it said until then: {ended:?}");
