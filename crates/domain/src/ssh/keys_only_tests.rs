@@ -86,36 +86,81 @@ fn root_and_whoever_is_in_the_group_sudo_administer_a_server() {
     assert_eq!(home("dep", &line("dep", 1000)), None);
     assert_eq!(home("1000", &line("deploy", 1000)), None, "found by its number");
     assert_eq!(home("deploy", ""), None);
+    // Their key may still open a tunnel, and gives them no shell to administer it from.
+    for shell in ["/usr/sbin/nologin", "/bin/false"] {
+        assert_eq!(home("deploy", &format!("deploy:x:1000:1000::/home/deploy:{shell}\n")), None, "{shell}");
+    }
+    assert!(home("deploy", "deploy:x:1000:1000::/home/deploy:\n").is_some(), "no shell named is /bin/sh");
     assert!(Account::of_an_administrator("deploy", &line("deploy", 1000), "").is_none(), "no such group");
 }
 
-/// The key `AAAA1` has the fingerprint `print AAAA1`.
+/// The key `AAAA1` has the fingerprint `print AAAA1`. Its kind is in it, as in a real one.
 fn lets_in_1(text: &str) -> bool {
-    lets_in(text, "print AAAA1", &|key| Some(format!("print {key}")))
+    lets_in(text, "print AAAA1", &|kind, key| (kind != "ssh-dss").then(|| format!("print {key}")))
 }
 
+/// What a real sshd says to such lines: `authorized_keys_tests.rs` of the adapter runc.
 #[test]
 fn a_key_lets_somebody_in_only_while_it_is_there_for_good_and_is_not_wefts() {
     for there in [
         "ssh-ed25519 AAAA1",
-        "# mine\n\nssh-ed25519 AAAA2 other\n  ecdsa-sha2-nistp256 AAAA1 me@laptop",
+        "# mine\n\nssh-ed25519 AAAA2 other\n \tecdsa-sha2-nistp256 \t AAAA1 me@laptop",
         "from=\"203.0.113.*,10.0.0.0/8\",no-pty\tssh-rsa AAAA1 me",
         "environment=\"SAID=a \\\"command=\\\" b\" sk-ssh-ed25519@openssh.com AAAA1 me",
+        "Restrict,PTY,X11-Forwarding,no-touch-required  ssh-ed25519 AAAA1 me",
+        "#ssh-ed25519 AAAA1 before\nssh-ed25519 AAAA1 me",
     ] {
         assert!(lets_in_1(there), "{there}");
     }
     for not in [
         "",
         "ssh-ed25519 AAAA2 AAAA1",
-        "#ssh-ed25519 AAAA1 me",
         "ssh-ed25519 AAAA1 weft@srv_1",
         "ssh-ed25519 AAAA1 me@laptop\nssh-ed25519 AAAA1 weft@srv_1",
         // As cloud images leave the owner's key at root: it signs in, and says to use another name.
         "no-pty,Command=\"echo 'Please login as the user \\\"ubuntu\\\"';sleep 10\" ssh-ed25519 AAAA1 me",
         "expiry-time=\"20270101\" ssh-ed25519 AAAA1 me",
         "cert-authority ssh-ed25519 AAAA1 me",
+        "ssh-dss AAAA1 a kind the key is not",
     ] {
         assert!(!lets_in_1(not), "{not}");
+    }
+}
+
+#[test]
+fn a_line_that_somebody_put_out_of_use_lets_nobody_in() {
+    for before in [
+        "#",
+        "# ",
+        "  # ",
+        "#\t",
+        "#disabled: ",
+        "# 2026-12-01 ",
+        "REVOKED ",
+        "// ",
+        "; ",
+        "- ",
+        "no-restrict ",
+        "no-ptyy ",
+        "from ",
+        "from=203.0.113.7 ",
+        "from=\"203.0.113.7 ",
+        "from=\"203.0.113.7\"x ",
+        "from=\"203.0.113.7\",from=\"203.0.113.8\" ",
+        "environment=\"no name\" ",
+        "environment=\"=a\" ",
+        "no-pty=\"yes\" ",
+        "no-pty, no-user-rc ",
+        "no-pty bogus ",
+        "\u{a0}",
+        "\u{b}",
+        // sshd takes these three, with an option that is empty: a refusal too many does no harm.
+        "no-pty, ",
+        ",no-pty ",
+        "no-pty,,no-user-rc ",
+    ] {
+        let line = format!("{before}ssh-ed25519 AAAA1 me");
+        assert!(!lets_in_1(&line), "{line:?}");
     }
 }
 

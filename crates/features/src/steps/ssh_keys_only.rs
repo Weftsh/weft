@@ -29,6 +29,14 @@ fn the_owners_key(world: &mut Weft) {
     world.ssh_server = Some(server);
 }
 
+#[given(expr = "a connected server where the owner's key signed in this week and is commented out since")]
+fn the_owners_key_put_out_of_use(world: &mut Weft) {
+    let server = SshServer::connected();
+    server.write("home/deploy/.ssh/authorized_keys", &format!("# {OWNERS_KEY} me@laptop\n{WEFTS_KEY}\n"));
+    server.signed_in("deploy", OWNERS_PRINT, NOW, Duration::from_secs(3600));
+    world.ssh_server = Some(server);
+}
+
 #[given(regex = r"^root there ran `weft-ssh-keys-only (\w+)`$")]
 #[when(regex = r"^root there runs `weft-ssh-keys-only (\w+)`$")]
 fn root_runs(world: &mut Weft, word: String) {

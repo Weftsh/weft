@@ -91,6 +91,19 @@ fn a_sign_in_that_proves_nothing_is_no_proof() {
         server.signed_in("deploy", OWNERS_PRINT, NOW, HOUR);
         server.write(KEYS, "");
     });
+    // The key signed in, and its owner put it out of use since: sshd passes over both of these lines.
+    for before in ["# ", "no-such-option "] {
+        with(&|server| {
+            server.signed_in("deploy", OWNERS_PRINT, NOW, HOUR);
+            server.write(KEYS, &format!("{before}{OWNERS_KEY} me@laptop\n"));
+        });
+    }
+    // sshd goes by the first of the user's two files that names the key.
+    with(&|server| {
+        server.signed_in("deploy", OWNERS_PRINT, NOW, HOUR);
+        server.write(KEYS, &format!("command=\"uptime\" {OWNERS_KEY} me@laptop"));
+        server.write(&format!("{KEYS}2"), &format!("{OWNERS_KEY} me@laptop\n"));
+    });
     let journal = with(&|server| std::fs::remove_file(server.at("journal")).unwrap());
     assert!(journal.contains("The journal, which holds who signed in, cannot be read"), "{journal}");
     let root = with(&|server| {
@@ -161,7 +174,12 @@ fn takes_the_setting_away_where_sshd_cannot_be_told_and_says_what_is_left_to_do(
     server.write("reload-fails", "");
     let answer = asked(&server, "on");
     assert_eq!((answer.code, setting(&server)), (1, None));
+    assert!(
+        answer.said.contains("Weft's setting is taken away again, but sshd could not be told"),
+        "{answer:?}"
+    );
     assert!(answer.said.contains("sudo systemctl reload ssh"), "{answer:?}");
+    assert!(!answer.said.contains("could not be taken away"), "{answer:?}");
 }
 
 #[test]

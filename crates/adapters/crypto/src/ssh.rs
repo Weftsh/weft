@@ -46,10 +46,14 @@ pub(crate) fn openssh_public(key: &[u8; 32], comment: &str) -> String {
     format!("ssh-ed25519 {} {comment}", base64(&blob))
 }
 
-/// The fingerprint of a public key, given as the base64 of its line: `SHA256:` and 43 letters, as sshd logs it.
+/// The fingerprint of a public key, given as the kind and the base64 of its line: `SHA256:` and 43 letters, as sshd logs
+/// it. `None` where the key is not of this kind, which it says itself first: sshd takes no such line.
 #[must_use]
-pub fn ssh_fingerprint(key: &str) -> Option<String> {
+pub fn ssh_fingerprint(kind: &str, key: &str) -> Option<String> {
     let key = STANDARD.decode(key).ok()?;
+    let (length, said) = key.split_first_chunk::<4>()?;
+    let length = usize::try_from(u32::from_be_bytes(*length)).ok()?;
+    said.get(..length).filter(|said| *said == kind.as_bytes())?;
     Some(format!("SHA256:{}", STANDARD_NO_PAD.encode(Sha256::digest(key))))
 }
 
@@ -81,9 +85,11 @@ mod tests {
     #[test]
     fn makes_a_fingerprint_as_ssh_keygen_does() {
         use weft_testkit::ssh_server::{OWNERS_KEY, OWNERS_PRINT};
-        let print = |line: &str| ssh_fingerprint(line.split(' ').nth(1).unwrap());
-        assert_eq!(print(OWNERS_KEY).as_deref(), Some(OWNERS_PRINT));
-        assert_eq!(ssh_fingerprint("not base64!"), None);
+        let (kind, key) = OWNERS_KEY.split_once(' ').unwrap();
+        assert_eq!(ssh_fingerprint(kind, key).as_deref(), Some(OWNERS_PRINT));
+        assert_eq!(ssh_fingerprint("ssh-rsa", key), None);
+        assert_eq!(ssh_fingerprint("ssh-ed25519", "not base64!"), None);
+        assert_eq!(ssh_fingerprint("ssh-ed25519", "AAAA"), None);
     }
 
     #[test]

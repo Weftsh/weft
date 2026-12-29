@@ -102,7 +102,7 @@ pub struct Account {
 
 impl Account {
     /// `user`, by its line of the passwd database and the line of the group `sudo`: `None` unless it is root or in that
-    /// group.
+    /// group, and its shell is one to administer a server from.
     #[must_use]
     pub fn of_an_administrator(user: &str, passwd: &str, sudo: &str) -> Option<Self> {
         let mut fields = passwd.trim().split(':');
@@ -110,61 +110,122 @@ impl Account {
         let name = fields.next().filter(|name| *name == user)?;
         let own_group = fields.nth(2)?;
         let home = fields.nth(1)?;
+        let shell = fields.next().unwrap_or_default();
         let mut group = sudo.trim().split(':').skip(2);
         let may = name == "root"
             || group.next() == Some(own_group)
             || group.next().is_some_and(|members| members.split(',').any(|member| member == name));
-        may.then(|| Self { name: name.to_owned(), home: home.to_owned() })
+        let turned_away = shell.ends_with("/nologin") || shell.ends_with("/false");
+        (may && !turned_away).then(|| Self { name: name.to_owned(), home: home.to_owned() })
     }
 }
 
-/// Whether the `authorized_keys` file with this `text` lets whoever holds the key `print` in for good, to a shell.
-/// `fingerprint` makes a key's fingerprint from its base64.
+/// Whether `authorized_keys` with this `text` lets whoever holds the key `print` in for good, to a shell. `fingerprint`
+/// makes a key's fingerprint from its kind and its base64: `None` where that is no key of this kind.
 ///
 /// Weft's own key does not count: Weft gives it up by itself (decision 0251). It is known by its comment, `weft@` and
-/// the server. Nor does one that only runs a command its line names, or that ends on a day.
+/// the server. Nor does one that only runs a command its line names, or that ends on a day, or whose line sshd passes
+/// over, as a comment or for an option it does not know.
 #[must_use]
-pub fn lets_in(text: &str, print: &str, fingerprint: &dyn Fn(&str) -> Option<String>) -> bool {
-    let is_it = |line: &KeyLine<'_>| fingerprint(line.key).as_deref() == Some(print);
+pub fn lets_in(text: &str, print: &str, fingerprint: &dyn Fn(&str, &str) -> Option<String>) -> bool {
+    let is_it = |line: &KeyLine<'_>| fingerprint(line.kind, line.key).as_deref() == Some(print);
     let mut lines = text.lines().filter_map(KeyLine::read).filter(is_it).peekable();
     // Named twice, which of its lines sshd goes by depends on their order: each has to do.
     lines.peek().is_some() && lines.all(|line| line.lasts)
 }
 
-/// A line of `authorized_keys`: its key in base64, and whether that is a way in that lasts.
+/// What may stand between the parts of a line of `authorized_keys`: sshd takes any other blank for a letter.
+const BLANKS: [char; 2] = [' ', '\t'];
+
+/// A line of `authorized_keys`: its key in base64 and of what kind, and whether that is a way in that lasts.
 struct KeyLine<'a> {
+    kind: &'a str,
     key: &'a str,
     lasts: bool,
 }
 
 impl<'a> KeyLine<'a> {
+    /// `None` for a comment, and for what holds no key.
     fn read(line: &'a str) -> Option<Self> {
         let is_kind = |word: &str| ["ssh-", "ecdsa-", "sk-"].iter().any(|start| word.starts_with(start));
-        let line = line.trim();
-        let (options, rest) = if is_kind(line) { (String::new(), line) } else { options(line)? };
-        let mut words = rest.split_ascii_whitespace();
-        words.next().filter(|word| is_kind(word))?;
+        let line = line.trim_start_matches(BLANKS);
+        if line.starts_with('#') {
+            return None;
+        }
+        let (options, rest) = if is_kind(line) { (None, line) } else { options(line)? };
+        let mut words = rest.split(BLANKS).filter(|word| !word.is_empty());
+        let kind = words.next().filter(|word| is_kind(word))?;
         let key = words.next()?;
-        let limited = options.split(',').any(|one| {
-            ["command=", "expiry-time=", "cert-authority"].iter().any(|name| one.starts_with(name))
-        });
-        Some(Self { key, lasts: !limited && !words.any(|word| word.starts_with("weft@")) })
+        let lasts = options.is_none_or(all_last) && !words.any(|word| word.starts_with("weft@"));
+        Some(Self { kind, key, lasts })
     }
 }
 
-/// The options a line of `authorized_keys` begins with, in lower case and without what they quote, and what follows them.
-fn options(line: &str) -> Option<(String, &str)> {
-    let (mut names, mut quoted, mut escaped) = (String::new(), false, false);
-    for (at, letter) in line.char_indices() {
-        match letter {
-            '"' if !escaped => quoted = !quoted,
-            ' ' | '\t' if !quoted => return Some((names, line.get(at..)?)),
-            _ if !quoted => names.push(letter.to_ascii_lowercase()),
-            _ => {}
+/// The options a line of `authorized_keys` begins with, and what follows them.
+fn options(line: &str) -> Option<(Option<&str>, &str)> {
+    let mut quoted = Quoted::default();
+    let end = line.find(|letter| !quoted.holds(letter) && BLANKS.contains(&letter))?;
+    let (options, rest) = line.split_at_checked(end)?;
+    Some((Some(options), rest))
+}
+
+/// Whether sshd knows every one of these options, and none of them ends the key's way in or keeps it from a shell. sshd
+/// passes over a whole line for one option it cannot read, so what is not known here does not count.
+fn all_last(options: &str) -> bool {
+    let mut quoted = Quoted::default();
+    let mut addresses = 0;
+    options.split(|letter| !quoted.holds(letter) && letter == ',').all(|option| {
+        let option_and_value = option.split_once('=');
+        let name = option_and_value.map_or(option, |(name, _)| name).to_ascii_lowercase();
+        let Some((_, value)) = option_and_value else {
+            return name == "restrict" || FLAGS.contains(&name.strip_prefix("no-").unwrap_or(&name));
+        };
+        let Some(value) = in_quotes(value) else { return false };
+        addresses += usize::from(name == "from");
+        match name.as_str() {
+            "from" => addresses == 1,
+            "environment" => value.split_once('=').is_some_and(|(name, _)| {
+                !name.is_empty() && name.chars().all(|letter| letter.is_ascii_alphanumeric() || letter == '_')
+            }),
+            _ => false,
         }
-        escaped = letter == '\\';
+    })
+}
+
+/// The options that sshd knows with and without `no-` before them.
+const FLAGS: [&str; 7] = [
+    "pty",
+    "agent-forwarding",
+    "port-forwarding",
+    "x11-forwarding",
+    "user-rc",
+    "touch-required",
+    "verify-required",
+];
+
+/// What stands between the quotes, where `value` is nothing but that.
+fn in_quotes(value: &str) -> Option<&str> {
+    let mut quoted = Quoted::default();
+    let inside = value.strip_prefix('"')?.strip_suffix('"')?;
+    (quoted.holds('"') && inside.chars().all(|letter| quoted.holds(letter)) && !quoted.holds('"'))
+        .then_some(inside)
+}
+
+/// Where in a line of `authorized_keys` its reader is: a quote begins or ends what is quoted, unless a backslash stands
+/// before it.
+#[derive(Default)]
+struct Quoted {
+    now: bool,
+    escaped: bool,
+}
+
+impl Quoted {
+    /// Whether what follows this letter, the next one of the line, is quoted.
+    fn holds(&mut self, letter: char) -> bool {
+        self.now ^= letter == '"' && !self.escaped;
+        self.escaped = letter == '\\';
+        self.now
     }
-    None
 }
 
 /// The lines of an sshd config that turn passwords on, each with its number and whether a `Match` above it says for whom.

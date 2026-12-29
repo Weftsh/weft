@@ -206,11 +206,14 @@ impl SshKeysOnly {
             let passwd = self.run("getent", &["passwd", user]).unwrap_or_default();
             let account = Account::of_an_administrator(user, &passwd, &sudo)
                 .filter(|account| account.name != "root" || sshd.root_by_key);
+            // One text of all of the account's files: sshd goes by the first line in them that names the key.
+            let text_of = |file: &String| match host_files::file(&self.at(file)) {
+                HostFile::Said(text) => Some(text),
+                HostFile::Absent | HostFile::Unreadable => None,
+            };
             account.is_some_and(|account| {
-                sshd.key_files(&account).iter().any(|file| match host_files::file(&self.at(file)) {
-                    HostFile::Said(text) => lets_in(&text, key, &ssh_fingerprint),
-                    HostFile::Absent | HostFile::Unreadable => false,
-                })
+                let texts: Vec<_> = sshd.key_files(&account).iter().filter_map(text_of).collect();
+                lets_in(&texts.join("\n"), key, &ssh_fingerprint)
             })
         };
         signed_in.into_iter().find(lets_in).map(|(user, _)| user).ok_or_else(|| {
@@ -271,10 +274,16 @@ impl SshKeysOnly {
             Setting::Absent => Ok(()),
             Setting::Theirs => Err(theirs()),
         };
-        match removed.and_then(|()| if reload { self.reload() } else { Ok(()) }) {
+        if let Err(why) = removed {
+            return format!(
+                "Weft's setting could not be taken away again: {why}\nMake sure that {KEYS_ONLY_FILE} is gone, then: \
+                 sudo systemctl reload ssh"
+            );
+        }
+        match if reload { self.reload() } else { Ok(()) } {
             Ok(()) => "Weft's setting is taken away again: SSH is as it was.".to_owned(),
             Err(why) => format!(
-                "Weft's setting could not be taken away again: {why}\nMake sure that {KEYS_ONLY_FILE} is gone, then: \
+                "Weft's setting is taken away again, but sshd could not be told: {why}\nHave it read its settings: \
                  sudo systemctl reload ssh"
             ),
         }

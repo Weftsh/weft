@@ -9,6 +9,12 @@ Feature: Root turns SSH passwords off
     Then it is refused, and says to sign in once with a key of one's own
     And that server still takes SSH passwords
 
+  Scenario: The owner's key has signed in and is commented out since, and passwords stay on
+    Given a connected server where the owner's key signed in this week and is commented out since
+    When root there runs `weft-ssh-keys-only on`
+    Then it is refused, and says to sign in once with a key of one's own
+    And that server still takes SSH passwords
+
   Scenario: The owner's key has signed in, and passwords go off
     Given a connected server where the owner's key has signed in this week
     When root there runs `weft-ssh-keys-only on`
