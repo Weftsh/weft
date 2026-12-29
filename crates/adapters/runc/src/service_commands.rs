@@ -62,12 +62,23 @@ fn held<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
     lock.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Runs `words` in the service `id`, and answers how they ended, or why they did not run to their end.
+/// Runs `words` in the service `id` for at most `limit` from their start, and answers how they ended, or why they did not
+/// run to their end.
 pub(crate) fn run(
     runtime: &RuncRuntime,
     id: &str,
     words: &[String],
     limit: Duration,
+) -> Result<CommandOutcome, String> {
+    run_while(runtime, id, words, |ran| limit.saturating_sub(ran))
+}
+
+/// As `run`, with the time the command still has once it `ran` that long said by `left`: none stops it.
+fn run_while(
+    runtime: &RuncRuntime,
+    id: &str,
+    words: &[String],
+    left: impl Fn(Duration) -> Duration,
 ) -> Result<CommandOutcome, String> {
     services::run_here(runtime)?;
     if !runtime.known().contains(id) || !services::is_one(&runtime.bundle(id)) {
@@ -75,7 +86,7 @@ pub(crate) fn run(
     }
     let first = network::first_pid(runtime, id).and_then(Proc::now).ok_or(NO_SERVICE)?;
     let command = Running::begin(runtime, id)?;
-    let ran = command.run(words, limit);
+    let ran = command.run(words, left);
     clear(&command.group)?;
     match (&ran, command.why.get()) {
         (Ok(ended), _) if ended.succeeded => ran,
@@ -139,8 +150,8 @@ impl<'a> Running<'a> {
         Ok(command)
     }
 
-    /// Runs `words` until their first process ends, or `limit` has passed.
-    fn run(&self, words: &[String], limit: Duration) -> Result<CommandOutcome, String> {
+    /// Runs `words` until their first process ends, or it has no time `left` after what it ran.
+    fn run(&self, words: &[String], left: impl Fn(Duration) -> Duration) -> Result<CommandOutcome, String> {
         let begun = Instant::now();
         let cannot = |e: std::io::Error| format!("cannot run runc: {e}");
         let (said, printed) = std::io::pipe().map_err(cannot)?;
@@ -158,7 +169,7 @@ impl<'a> Running<'a> {
             if let Some(status) = child.try_wait().map_err(cannot)? {
                 break Some(status);
             }
-            let left = limit.saturating_sub(begun.elapsed());
+            let left = left(begun.elapsed());
             if left.is_zero() {
                 break None;
             }
