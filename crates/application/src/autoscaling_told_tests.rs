@@ -195,8 +195,8 @@ fn freed(server: &ServerId) -> String {
     format!("freed {server}'s place: hetzner never made it")
 }
 
-/// The log refuses the entry on `lost`, whose machine the provider made or not: the reservation stays as it was, and once
-/// the log takes entries again one says `what` became of it.
+/// The log refuses the entry on the one reservation there is, which stays as it was; once the log takes entries again,
+/// one says `what` became of it.
 fn is_settled_once_the_log_can_say_so(world: &World, what: &str) {
     let reserved = world.reservations();
     world.log_refuses();
