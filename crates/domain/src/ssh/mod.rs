@@ -2,4 +2,5 @@
 
 pub mod guard;
 pub mod guard_rules;
+pub mod guesses;
 pub mod lines;
