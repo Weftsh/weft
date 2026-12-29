@@ -21,6 +21,7 @@ mod cursor_paths;
 mod dashboard;
 mod date_millis;
 mod deploy_scripts;
+mod doc_links;
 mod e2e_env;
 mod e2e_fences;
 mod e2e_hosts;

@@ -188,7 +188,9 @@ not before the push (decision 0250).
   the other copy whose words the static checks read (`CONTRIBUTING.md`, `ROADMAP.md`, `README.md`, `.md` under
   `web/site/src/` and `web/dashboard/src/`; `xtask/src/licence_words.rs`), and everything under `docs/` (its words read
   the same way, the guides weft.sh renders at /docs, decision 0104, and `docs/openapi.json`, which a test holds to the
-  contract). Those words are read in every run; only what weft.sh renders or serves builds the site.
+  contract). Those words are read in every run; only what weft.sh renders or serves builds the site. The static checks
+  also follow every link in every tracked `.md` file to another file, a folder or a section (`xtask/src/doc_links.rs`):
+  one that leads nowhere is refused, and so is one written `[words][name]`.
 - Caches: the pinned toolchain (`rust-toolchain.toml`), Rust dependencies and the TLC jar come from caches;
   dependencies are saved only from `main`. Tools come as prebuilt binaries (`taiki-e/install-action`), never
   `cargo install` in CI, and from their project's release only when a cache named by their version has none: one refused
