@@ -149,6 +149,16 @@ Submit as OpenAI's [submission page](https://developers.openai.com/plugins/deplo
   which tells of them.
 - It is let in to nothing but that, so a reviewer needs only a team with a project that has been deployed.
 
+**Try this first**, with two ChatGPT accounts and a Weft team made for it: nobody has seen yet that ChatGPT takes a code only
+in the browser that asked for it (decision 0241).
+
+1. In one browser, signed in to the first ChatGPT account, start adding Weft. Stop at Weft's page and copy its whole address.
+2. Open that address in another browser, signed in to the second ChatGPT account and to Weft, and press Allow.
+3. ChatGPT must refuse to connect, in both. Do it once more with the other browser signed in to no ChatGPT account.
+
+Write what it did in decision 0241. If the first account can read the team, revoke the token in the team's token list, take
+ChatGPT's entry out of `WEB_REDIRECTS` (`crates/domain/src/oauth_redirect.rs`), and submit nothing.
+
 ---
 
 ## Official MCP registry

@@ -18,9 +18,9 @@ pub struct WebRedirect {
 
 const CLAUDES: &[&str] = &["claude.ai", "claude.com"];
 
-/// Every address on the web a code may go to, matched whole: no wildcard, no other path, port, query or spelling. Each
-/// is a page of a product that ties the code to the browser that asked for it; adding one is a change to decision 0241's
-/// threat model.
+/// Every address on the web a code may go to, matched whole: no wildcard, no other path, port, query or spelling. Weft
+/// relies on each product to take a code only in the browser that asked for it. Claude's was looked at and ChatGPT's was
+/// not, so what is left of that is in decision 0241's threat model, which adding a page changes.
 pub const WEB_REDIRECTS: [WebRedirect; 3] = [
     WebRedirect {
         uri: "https://claude.ai/api/mcp/auth_callback",
