@@ -1,7 +1,7 @@
 Feature: An app that goes over its memory says so
   An app may use so much of its server's memory and no more: past it, the kernel stops the app, which can say nothing
-  itself. Its log says it was stopped, for which limit, and that it is started again; a deploy that goes over it before
-  it listens fails with the same reason.
+  itself. Its log says it was stopped, for which limit, that it is started again and how to give it more; a deploy that
+  goes over it before it listens fails with the same reason.
 
   Background:
     Given the control plane is running
@@ -14,7 +14,7 @@ Feature: An app that goes over its memory says so
     And the server took its next job
     When shop's app takes more memory than it may
     And the server takes its next turn
-    Then `weft logs shop` shows "shop's web process went over its 512 MB of memory and was stopped. It is started again." from "memory"
+    Then `weft logs shop` shows "shop's web process went over its 512 MB of memory and was stopped. It is started again. To give it more: `weft projects update shop --memory-production <MB>`, or Settings on the dashboard, and then deploy." from "memory"
     And the router on that server answers "shop.weft.test/" with "hello at /"
 
   Scenario: An app that ends for any other reason says nothing of memory

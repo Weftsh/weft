@@ -10,10 +10,12 @@ use weft_testkit::TempDir;
 use super::super::Apps;
 
 const EMAILS: &str = "prj_1.rev_1.emails";
-const RESTARTED: &str =
-    "shop's emails process went over its 512 MB of memory and was stopped. It is started again.";
-const CHILD: &str =
-    "something shop's emails process started went over the 512 MB of memory the two share, and was stopped.";
+const RESTARTED: &str = "shop's emails process went over its 512 MB of memory and was stopped. It is started again. \
+                         To give it more: `weft projects update shop --memory-production <MB>`, or Settings on the \
+                         dashboard, and then deploy.";
+const CHILD: &str = "something shop's emails process started went over the 512 MB of memory the two share, and was \
+                     stopped. To give it more: `weft projects update shop --memory-production <MB>`, or Settings on \
+                     the dashboard, and then deploy.";
 
 /// A server that runs the production of one app, `shop`, of a worker called `emails` alone.
 struct Server {
@@ -164,8 +166,48 @@ fn an_app_stopped_for_its_memory_right_before_it_is_routed_no_more_says_so_too()
     let server = Server::new();
     server.goes_over_its_memory();
     server.apps.stop(EMAILS);
-    let over = "shop's emails process went over its 512 MB of memory and was stopped.";
-    assert_eq!(server.sends(), ["sending", over]);
+    let over = RESTARTED.replace(" It is started again.", "");
+    assert_eq!(server.sends(), ["sending", over.as_str()]);
+}
+
+#[test]
+fn a_preview_is_given_more_as_previews_are_and_what_production_serves_too_as_production() {
+    let server = Server::new();
+    server.routed("preview");
+    server.turn();
+    server.goes_over_its_memory();
+    server.turn();
+    let preview = RESTARTED.replace("512", "256").replace("--memory-production", "--memory-previews");
+    assert_eq!(server.sends(), ["sending", preview.as_str()]);
+
+    let route = |host, environment| json!({"host": host, "project": "prj_1", "revision": "rev_1", "environment": environment});
+    let routes = [route("shop-main.weft.test", "preview"), route("shop.weft.test", "production")];
+    server.table(&json!({"routes": routes, "names": {"prj_1": "shop"}}));
+    server.turn();
+    server.goes_over_its_memory();
+    server.turn();
+    assert_eq!(server.sends(), ["sending", RESTARTED]);
+}
+
+#[test]
+fn an_app_with_the_most_memory_there_is_is_not_told_how_to_get_more() {
+    for (mb, told) in [(65_535, true), (65_536, false)] {
+        let server = Server::new();
+        let route = json!({"host": "shop.weft.test", "project": "prj_1", "revision": "rev_1",
+            "environment": "production", "memory_mb": mb});
+        server.table(&json!({"routes": [route], "names": {"prj_1": "shop"}}));
+        server.turn();
+        server.runtime.stop_for_memory(EMAILS, true);
+        server.turn();
+        server.turn();
+        server.goes_over_its_memory();
+        server.turn();
+        let ending = |line: &str| {
+            let line = line.replace("512", &mb.to_string());
+            if told { line } else { line.split(" To give it more").next().unwrap().to_owned() }
+        };
+        assert_eq!(server.sends(), [ending(CHILD), "sending".to_owned(), ending(RESTARTED)]);
+    }
 }
 
 /// Production's, it may use 512 MB; as a preview it keeps them while it uses too much for the 256 the table says.
@@ -177,7 +219,8 @@ fn names_the_limit_the_process_was_held_to_not_the_one_it_starts_with_next() {
     server.turn();
     server.goes_over_its_memory();
     server.turn();
-    assert_eq!(server.sends(), ["sending", RESTARTED]);
+    let kept = RESTARTED.replace("--memory-production", "--memory-previews");
+    assert_eq!(server.sends(), ["sending", kept.as_str()]);
     server.goes_over_its_memory();
     server.apps.stop(EMAILS);
     let said = server.sends();
@@ -220,7 +263,8 @@ fn names_the_process_alone_where_the_projects_name_is_not_known() {
     server.table(&json!({ "routes": [route] }));
     server.goes_over_its_memory();
     server.turn();
-    let said = "the emails process went over its 512 MB of memory and was stopped. It is started again.";
+    let said = "the emails process went over its 512 MB of memory and was stopped. It is started again. To give it \
+                more: Settings on the dashboard, and then deploy.";
     assert_eq!(server.sends(), ["sending", said]);
 }
 
@@ -280,25 +324,38 @@ impl Runtime for Hungry {
     }
 }
 
+/// The table routes no such deployment yet, which says neither that it is production's nor that it is a preview.
 #[test]
 fn a_deploy_that_goes_over_its_memory_before_it_listens_fails_saying_so() {
-    for ends in [true, false] {
-        let data = TempDir::new("agent-over-memory-deploy");
-        let spec = keep_build(&data, "web", ServiceKind::Web);
-        let runtime = Box::new(Hungry { inner: Arc::default(), ends });
-        let now = Box::new(ManualClock::at(1_000));
-        let apps = Apps::new(data.path().to_path_buf(), runtime, Duration::from_millis(100), now);
-        apps.building("prj_1/rev_1".to_owned());
-        let refused = apps.launch(("prj_1", "rev_1"), &spec, 1, crate::tests::LIVE, false, None).unwrap_err();
-        let why =
-            "the web process went over its 512 MB of memory before listening on its PORT:\nloading the model";
-        assert_eq!(refused.trim_end(), why, "it ended by itself: {ends}");
-        let logged = apps.collect_logs(2_000).lines.last().unwrap().text.clone();
-        let over = if ends {
-            "the web process went over its 512 MB of memory and was stopped."
-        } else {
-            "something the web process started went over the 512 MB of memory the two share, and was stopped."
-        };
-        assert_eq!(logged, over);
+    let earlier = json!({"host": "shop.weft.test", "project": "prj_1", "revision": "rev_0", "environment": "production"});
+    let named = json!({"routes": [earlier], "names": {"prj_1": "shop"}}).to_string();
+    for (table, whose) in [(None, "the"), (Some(named), "shop's")] {
+        for ends in [true, false] {
+            let data = TempDir::new("agent-over-memory-deploy");
+            let spec = keep_build(&data, "web", ServiceKind::Web);
+            if let Some(table) = &table {
+                std::fs::write(data.path().join("routes.json"), table).unwrap();
+            }
+            let runtime = Box::new(Hungry { inner: Arc::default(), ends });
+            let now = Box::new(ManualClock::at(1_000));
+            let apps = Apps::new(data.path().to_path_buf(), runtime, Duration::from_millis(100), now);
+            apps.building("prj_1/rev_1".to_owned());
+            let refused =
+                apps.launch(("prj_1", "rev_1"), &spec, 1, crate::tests::LIVE, false, None).unwrap_err();
+            let why = "the web process went over its 512 MB of memory before listening on its PORT:\nloading the model";
+            assert_eq!(refused.trim_end(), why, "it ended by itself: {ends}");
+            let logged = apps.collect_logs(2_000).lines.last().unwrap().text.clone();
+            let over = if ends {
+                format!("{whose} web process went over its 512 MB of memory and was stopped.")
+            } else {
+                format!(
+                    "something {whose} web process started went over the 512 MB of memory the two share, and was stopped."
+                )
+            };
+            assert_eq!(
+                logged,
+                format!("{over} To give it more: Settings on the dashboard, and then deploy.")
+            );
+        }
     }
 }
