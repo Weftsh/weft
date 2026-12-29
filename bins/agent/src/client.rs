@@ -40,7 +40,7 @@ pub(crate) struct Client {
     router_key: Option<String>,
     /// Whether the team's bucket answers this server, which every call says (decision 0169).
     bucket: std::sync::Arc<crate::bucket_watch::BucketWatch>,
-    agent: ureq::Agent,
+    reach: roots::Reach,
 }
 
 /// What a job's report says besides its outcome.
@@ -80,11 +80,7 @@ impl Client {
         // A call that outlasts the longest hold by this much is given up on, so a control plane that stopped
         // answering mid-call cannot stall the agent (decision 0043).
         let limit = std::time::Duration::from_secs(weft_contracts::MAX_HOLD_SECONDS + 30);
-        let agent = ureq::Agent::config_builder()
-            .http_status_as_error(false)
-            .timeout_global(Some(limit))
-            .build()
-            .into();
+        let reach = roots::Reach::new(limit);
         let key = std::sync::Arc::new(crate::server_key::ServerKey::at_start(data_dir, token));
         let signing = std::sync::Arc::new(crate::call_signing::CallSigning::at(data_dir));
         let (base, server) = (base.to_owned(), server.to_owned());
@@ -107,7 +103,7 @@ impl Client {
             runs_services: None,
             router_key,
             bucket: std::sync::Arc::default(),
-            agent,
+            reach,
         }
     }
 
@@ -294,7 +290,7 @@ impl Client {
         // Server ids are `srv_` and letters and digits: nothing in one needs escaping in a query.
         let path = format!("/v1/agent/routes?server={}", self.server);
         let url = format!("{}{path}", self.base);
-        let response = self.sent(|| self.signed(self.agent.get(&url), "GET", &path, b"").call());
+        let response = self.sent(|agent| self.signed(agent.get(&url), "GET", &path, b"").call());
         let etag = response
             .as_ref()
             .ok()
@@ -307,15 +303,15 @@ impl Client {
     /// The team's bucket, if it connected one (decision 0046).
     pub(crate) fn storage(&self) -> Result<AgentStorage, ApiError> {
         let (path, url) = ("/v1/agent/storage", format!("{}/v1/agent/storage", self.base));
-        self.read(self.sent(|| self.signed(self.agent.get(&url), "GET", path, b"").call()))
+        self.read(self.sent(|agent| self.signed(agent.get(&url), "GET", path, b"").call()))
     }
 
     /// A folder uploaded to deploy that the control plane holds (decision 0096), at `path`: at most `bytes`,
     /// given as long as 100 MB takes on a slow link.
     pub(crate) fn folder(&self, path: &str, bytes: u64) -> Result<Vec<u8>, String> {
         let url = format!("{}{path}", self.base);
-        let answer = self.sent(|| {
-            let request = self.signed(self.agent.get(&url), "GET", path, b"");
+        let answer = self.sent(|agent| {
+            let request = self.signed(agent.get(&url), "GET", path, b"");
             request.config().timeout_global(Some(crate::folder::FETCH_WITHIN)).build().call()
         });
         let mut answer =
@@ -353,8 +349,8 @@ impl Client {
     fn post<B: Serialize, T: DeserializeOwned>(&self, path: &str, body: &B) -> Result<T, ApiError> {
         let (body, url) = (json(body)?, format!("{}{path}", self.base));
         self.read(
-            self.sent(|| {
-                self.signed(self.agent.post(&url), "POST", path, &body).content_type(JSON).send(&body)
+            self.sent(|agent| {
+                self.signed(agent.post(&url), "POST", path, &body).content_type(JSON).send(&body)
             }),
         )
     }
@@ -392,6 +388,8 @@ mod dated;
 
 #[path = "client_gone_builds.rs"]
 mod gone_builds;
+#[path = "client_roots.rs"]
+mod roots;
 #[path = "client_services.rs"]
 mod services;
 

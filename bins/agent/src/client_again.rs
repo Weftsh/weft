@@ -16,10 +16,10 @@ pub(super) type Answer = Result<ureq::http::Response<ureq::Body>, ureq::Error>;
 impl Client {
     /// Sends with `send`, and sends again after each wait the control plane names in a 429, until it would have
     /// waited more than `MOST_WAITED` in all. `send` signs afresh each time, so a call sent again is signed for now.
-    pub(super) fn sent(&self, send: impl Fn() -> Answer) -> Answer {
+    pub(super) fn sent(&self, send: impl Fn(&ureq::Agent) -> Answer) -> Answer {
         let mut waited = Duration::ZERO;
         loop {
-            let answer = send();
+            let answer = self.reach.call(&send);
             let wait = match &answer {
                 Ok(held) if held.status() == ureq::http::StatusCode::TOO_MANY_REQUESTS => {
                     self.heard(held.headers());
