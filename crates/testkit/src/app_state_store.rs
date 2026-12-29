@@ -3,7 +3,8 @@
 use std::time::Duration;
 
 use weft_domain::{
-    Awake, ProjectId, SaidTls, ServerApp, ServerApps, ServerId, ServerTls, StandsInFor, TeamId, Timestamp,
+    Awake, OverMemory, ProjectId, SaidTls, ServerApp, ServerApps, ServerId, ServerTls, StandsInFor, TeamId,
+    Timestamp,
 };
 use weft_ports::AppStateStore;
 
@@ -22,6 +23,7 @@ fn app(revision: &str, awake: Awake) -> ServerApp {
         last_visit: Some(NOW.minus(Duration::from_secs(600))),
         freeze_after: Some(Duration::from_secs(900)),
         stands_in_for: None,
+        over_memory: None,
     }
 }
 
@@ -59,6 +61,18 @@ pub async fn keeps_the_deployment_an_app_is_served_in_place_of(store: &impl AppS
         store.record(&team("team_a"), word.clone()).await.unwrap();
         assert_eq!(store.read(&team("team_a"), NOW).await.unwrap(), [word]);
     }
+}
+
+pub async fn keeps_that_an_app_went_over_its_memory_until_the_servers_next_word(store: &impl AppStateStore) {
+    let a = team("team_a");
+    let over = OverMemory { last: NOW.minus(Duration::from_secs(240)), limit_mb: 128, times: 3 };
+    let went_over = ServerApp { over_memory: Some(over), ..app("rev_1", Awake::Running) };
+    let word = said("srv_a", NOW, vec![went_over, app("rev_2", Awake::Running)]);
+    store.record(&a, word.clone()).await.unwrap();
+    assert_eq!(store.read(&a, NOW).await.unwrap(), [word]);
+    let next = said("srv_a", NOW.plus(Duration::from_secs(1)), vec![app("rev_1", Awake::Running)]);
+    store.record(&a, next.clone()).await.unwrap();
+    assert_eq!(store.read(&a, NOW).await.unwrap(), [next], "it says nothing of it any more");
 }
 
 pub async fn keeps_what_a_server_says_of_its_certificates_whatever_it_serves(store: &impl AppStateStore) {
@@ -183,6 +197,7 @@ macro_rules! app_state_store_contract {
                 keeps_a_servers_word_and_reads_it_back,
                 keeps_an_app_that_never_freezes_and_one_its_router_has_not_seen,
                 keeps_the_deployment_an_app_is_served_in_place_of,
+                keeps_that_an_app_went_over_its_memory_until_the_servers_next_word,
                 keeps_what_a_server_says_of_its_certificates_whatever_it_serves,
                 keeps_a_servers_last_word_in_place_of_all_it_said_before, never_puts_an_older_word_back,
                 reads_only_the_words_said_since, takes_text_whatever_a_program_put_in_it, keeps_each_server_apart,
@@ -197,6 +212,7 @@ macro_rules! app_state_store_contract {
                 keeps_a_servers_word_and_reads_it_back,
                 keeps_an_app_that_never_freezes_and_one_its_router_has_not_seen,
                 keeps_the_deployment_an_app_is_served_in_place_of,
+                keeps_that_an_app_went_over_its_memory_until_the_servers_next_word,
                 keeps_what_a_server_says_of_its_certificates_whatever_it_serves,
                 keeps_a_servers_last_word_in_place_of_all_it_said_before, never_puts_an_older_word_back,
                 reads_only_the_words_said_since, takes_text_whatever_a_program_put_in_it, keeps_each_server_apart,

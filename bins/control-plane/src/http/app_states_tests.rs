@@ -147,6 +147,74 @@ async fn of_two_servers_serving_one_deployment_shows_the_one_that_runs_it() {
     assert_eq!((shown["state"].as_str(), shown["server"].as_str()), (Some("running"), Some("srv_2")));
 }
 
+/// `srv_n`'s word that the app is in `state` and went over its memory: `last`, `limit_mb` and `times`.
+async fn went_over(app: &axum::Router, server: &str, ids: [&str; 2], state: &str, over: [u64; 3]) {
+    let mut apps = [said(ids[0], ids[1], state, None, None)];
+    apps[0]["over_memory"] = json!({"last": over[0], "limit_mb": over[1], "times": over[2]});
+    let (_, kept) = agent(app, "/v1/agent/apps", json!({"server": server, "apps": apps})).await;
+    assert_eq!(kept["kept"].as_u64(), Some(1), "{kept}");
+}
+
+const DAY: u64 = 24 * 60 * 60 * 1000;
+
+#[tokio::test]
+async fn a_deployment_says_that_its_app_went_over_its_memory_until_a_day_after_it_last_did() {
+    let clock = Arc::new(ManualClock::at(1_000_000));
+    let (app, shop, revision, _) = shop(&clock).await;
+    let ids = [shop.as_str(), revision.as_str()];
+    went_over(&app, "srv_1", ids, "running", [900_000, 128, 3]).await;
+    let shown = app_of(&app).await;
+    assert_eq!(shown["over_memory"], json!({"last": 900_000, "limit_mb": 128, "times": 3}));
+    assert_eq!(shown["state"], "running", "it was started again");
+    clock.advance(Duration::from_millis(DAY - 100_000 - 1));
+    went_over(&app, "srv_1", ids, "running", [900_000, 128, 3]).await;
+    assert_eq!(app_of(&app).await["over_memory"]["times"], 3);
+    clock.advance(Duration::from_millis(1));
+    let shown = app_of(&app).await;
+    assert_eq!((shown["state"].as_str(), shown.get("over_memory")), (Some("running"), None));
+}
+
+#[tokio::test]
+async fn a_word_of_no_limit_or_no_times_is_left_out_and_one_from_ahead_is_taken_as_now() {
+    let (app, shop, revision, _) = shop(&Arc::new(ManualClock::at(1_000_000))).await;
+    let ids = [shop.as_str(), revision.as_str()];
+    for nothing in [[900_000, 0, 3], [900_000, 128, 0]] {
+        went_over(&app, "srv_1", ids, "running", nothing).await;
+        let shown = app_of(&app).await;
+        assert_eq!((shown["state"].as_str(), shown.get("over_memory")), (Some("running"), None));
+    }
+    went_over(&app, "srv_1", ids, "running", [1_000_000 + DAY, 128, 3]).await;
+    assert_eq!(app_of(&app).await["over_memory"]["last"], 1_000_000);
+    // An agent from before says nothing of it: its word replaces the last one.
+    let apps = [said(&shop, &revision, "running", None, None)];
+    agent(&app, "/v1/agent/apps", json!({"server": "srv_1", "apps": apps})).await;
+    let shown = app_of(&app).await;
+    assert_eq!((shown["state"].as_str(), shown.get("over_memory")), (Some("running"), None));
+}
+
+#[tokio::test]
+async fn of_two_servers_the_one_that_went_over_last_gives_the_limit_and_both_the_times() {
+    let clock = Arc::new(ManualClock::at(DAY));
+    let (app, shop, revision, _) = shop(&clock).await;
+    let ids = [shop.as_str(), revision.as_str()];
+    went_over(&app, "srv_1", ids, "running", [DAY - 9_000, 512, 2]).await;
+    went_over(&app, "srv_2", ids, "frozen", [DAY - 4_000, 128, 3]).await;
+    let shown = app_of(&app).await;
+    assert_eq!(shown["server"], "srv_1", "the most awake says the rest");
+    assert_eq!(shown["over_memory"], json!({"last": DAY - 4_000, "limit_mb": 128, "times": 5}));
+    let of_srv_1 = json!({"last": DAY - 9_000, "limit_mb": 512, "times": 2});
+    went_over(&app, "srv_2", ids, "frozen", [0, 128, 3]).await;
+    assert_eq!(app_of(&app).await["over_memory"], of_srv_1, "a day old, it adds nothing");
+    went_over(&app, "srv_2", ids, "frozen", [DAY - 4_000, 128, 3]).await;
+    agent(&app, "/v1/agent/apps", json!({"server": "srv_2", "apps": []})).await;
+    assert_eq!(app_of(&app).await["over_memory"], of_srv_1, "srv_2 serves it no more");
+    went_over(&app, "srv_2", ids, "frozen", [DAY - 4_000, 128, 3]).await;
+    clock.advance(Duration::from_secs(170));
+    went_over(&app, "srv_1", ids, "running", [DAY - 9_000, 512, 2]).await;
+    clock.advance(Duration::from_secs(20));
+    assert_eq!(app_of(&app).await["over_memory"], of_srv_1, "srv_2's word is not fresh");
+}
+
 #[tokio::test]
 async fn keeps_nothing_of_a_revision_not_the_projects_or_a_state_that_is_not_one() {
     let clock = Arc::new(ManualClock::at(1_000_000));

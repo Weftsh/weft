@@ -56,6 +56,7 @@ async fn shop() -> Moving {
             last_visit: None,
             freeze_after: None,
             stands_in_for: None,
+            over_memory: None,
         };
         let (server, at) = (id(&named(n)), shop.plane.clock.now());
         let said = ServerApps { server, at, apps: vec![app], tls: ServerTls::default() };

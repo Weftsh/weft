@@ -10,6 +10,7 @@ use std::time::Duration;
 use crate::ids::{ProjectId, ServerId};
 use crate::lifecycle::AppState;
 use crate::one_line::SaidReason;
+use crate::over_memory::OverMemory;
 use crate::placement::{LEAST_MEMORY_MB, PREVIEW_MEMORY_MB, PRODUCTION_MEMORY_MB};
 use crate::time::Timestamp;
 
@@ -68,6 +69,8 @@ pub struct ServerApp {
     pub freeze_after: Option<Duration>,
     /// The deployment production points at, while its server has no build of it and serves this one in its place.
     pub stands_in_for: Option<StandsInFor>,
+    /// That it went over its memory there, for a server that has seen it do so in the last 24 hours.
+    pub over_memory: Option<OverMemory>,
 }
 
 /// The deployment an app is served in place of (decision 0222).
