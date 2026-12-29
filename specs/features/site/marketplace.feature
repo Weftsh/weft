@@ -60,7 +60,7 @@ Feature: weft.sh Marketplace landing page
     Then the page names "Self-Hosted Neon" and says beside its name that it is available, and the memory it needs free
     And it gives the command that installs it and the one that links it
     And its drawing is solid, and neither the page nor its description speaks of a plan
-    And it says that a server which runs apps as plain processes takes no service
+    And it says that a server which runs apps as plain processes, or under gVisor, takes no service
     And the marketplace fits without scrolling sideways at 1280, 768, 414, 390 and 375
 
   @first-available

@@ -235,9 +235,14 @@ Then("its drawing is solid, and neither the page nor its description speaks of a
   expect(said).not.toMatch(/\bplan(s|ned)?\b|dashed|\bwill\b|cannot be installed|are building|runs no database/i);
 });
 
-Then("it says that a server which runs apps as plain processes takes no service", async ({ page }) => {
-  await expect(page.getByText("A server that runs apps as plain processes takes no service")).toBeVisible();
-});
+Then(
+  "it says that a server which runs apps as plain processes, or under gVisor, takes no service",
+  async ({ page }) => {
+    await expect(
+      page.getByText("A server that runs apps as plain processes, or under gVisor, takes no service."),
+    ).toBeVisible();
+  },
+);
 
 Then("it says that it is Postgres 16 and not Neon's own software", async ({ page }) => {
   await expect(page.getByText("Postgres 16, not Neon's own software")).toBeVisible();
