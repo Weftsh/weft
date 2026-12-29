@@ -192,8 +192,8 @@ not before the push (decision 0250).
   still gets its issue and its fix. Nothing runs a test again inside a job, and a red pull request stays red.
 - Every pull request starts CI, whatever it changes: `main` asks each for the check `gates`, and one that started nothing
   would wait for it for ever (#1617). One that changes only a model's words runs the static checks and nothing else.
-- The runs of `warm.yml` all wait their turn (`queue: max`), and one whose manifests `main` no longer has ends in its first job
-  (decision 2201, `specs/tla/WarmDependencies.tla`).
+- The runs of `warm.yml` all wait their turn (`queue: max`). One whose manifests, `warm.yml` or `tools/lib/warm-publish.sh`
+  are not `main`'s by then ends in its first job (decisions 2201 and 2245, `specs/tla/WarmDependencies.tla`).
 - A push to `main` that touches only markdown outside `docs/` (`**/*.md`) does not start CI, except `CLAUDE.md`, whose map is
   checked, `CHANGELOG.md`, whose shape is checked, `skills/`, whose agent skill the CLI's tests hold to the contract,
   the other copy whose words the static checks read (`CONTRIBUTING.md`, `ROADMAP.md`, `README.md`, `.md` under

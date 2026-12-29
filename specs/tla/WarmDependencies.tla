@@ -10,14 +10,16 @@
 (* Every push to main starts a run, and one runs at a time: a run waits    *)
 (* for its turn, and takes no other's place. GitHub may let runs begin to  *)
 (* wait, and give them their turns, in any order, whichever push came      *)
-(* first. In its turn a run looks at main as it is now, and ends when      *)
-(* main's archive has another name than its own: a newer push's run sees   *)
-(* to that one. Else it asks whether a whole archive with its name is      *)
-(* there, and a whole bundle for it. If not, it builds one, looks again,   *)
-(* removes what is there under that name, sends its bundle and then its    *)
-(* archive, and removes all whole archives but the newest few, and the     *)
-(* bundles of all that do not stay. Where it removes both files of a name, *)
-(* the archive goes first. It can be cut off at any step.                  *)
+(* first. A run works with its own push's copy of the workflow and of the  *)
+(* script that puts up, however long it waited. In its turn it looks at    *)
+(* main as it is now, and ends when main's copy is another than its own,   *)
+(* or main's archive has another name: a newer push's run sees to that     *)
+(* one. Else it asks whether a whole archive with its name is there, and a *)
+(* whole bundle for it. If not, it builds one, looks again, removes what   *)
+(* is there under that name, sends its bundle and then its archive, and    *)
+(* removes all whole archives but the newest few, and the bundles of all   *)
+(* that do not stay. Where it removes both files of a name, the archive    *)
+(* goes first. It can be cut off at any step.                              *)
 (*                                                                         *)
 (* A session looks for the archive with its name, downloads it, then the   *)
 (* bundle beside it, and unpacks the archive only if both are whole and    *)
@@ -34,22 +36,25 @@
 (* run's turn, so that only what follows is one at a time, "archive-first" *)
 (* sends the archive before its bundle, "bundle-goes-first" removes the    *)
 (* bundle before its archive, "bundle-left" clears away no bundle before   *)
-(* it sends its own, "any-state" does not look at main, and "replaces"     *)
-(* neither does, nor keeps the place of a run that waits when one comes.   *)
+(* it sends its own, "any-state" does not look at main, "replaces" neither *)
+(* does, nor keeps the place of a run that waits when one comes, and       *)
+(* "any-copy" looks at the name of main's archive, and not at its copy.    *)
 (*                                                                         *)
 (* Left out: an old run started again by hand, more runs waiting than      *)
-(* GitHub keeps (100), and what is inside a file.                          *)
+(* GitHub keeps (100), and what is inside a file or differs in a copy.     *)
 (***************************************************************************)
 EXTENDS Naturals, Sequences, FiniteSets
 
 CONSTANTS
     Pushes,     \* how many pushes main gets at most
     Names,      \* how many names they have between them at most
+    Copies,     \* how many copies of the workflow they have between them at most
     Keep,       \* how many whole archives stay
     Mode
 
 VARIABLES
     name,       \* the name each push's archive has, numbered as they come up, or 0 before the push
+    copy,       \* which copy of the workflow and its script each push has, numbered likewise, or 0 before the push
     run,        \* where each push's run is
     saw,        \* the files each run read that it is to remove
     release,    \* the files there are, the oldest first
@@ -58,7 +63,7 @@ VARIABLES
     found,      \* the run whose archive it found, or 0
     got         \* whether the archive it downloaded is whole, and then whether its own whole bundle came too
 
-runs == <<name, run, saw, release, whole>>
+runs == <<name, copy, run, saw, release, whole>>
 sessions == <<session, found, got>>
 vars == <<runs, sessions>>
 
@@ -78,6 +83,7 @@ Working == {r \in Runs : run[r] \notin Over \cup {"comes", "waits"}}
 
 TypeOK ==
     /\ name \in [Runs -> 0..Names]
+    /\ copy \in [Runs -> 0..Copies]
     /\ run \in [Runs -> Over \cup
         {"comes", "waits", "builds", "clears", "sends-first", "between", "sends-second", "lists", "tidies"}]
     /\ saw \in [Runs -> SUBSET AllFiles]
@@ -94,6 +100,7 @@ TypeOK ==
 Init == \E old \in 0..Keep :
     /\ \E n \in 1..(old + 1) :
         name = [r \in Runs |-> IF r <= old THEN r ELSE IF r = old + 1 THEN n ELSE 0]
+    /\ copy = [r \in Runs |-> IF r <= old + 1 THEN 1 ELSE 0]
     /\ run = [r \in Runs |-> IF r <= old THEN "before" ELSE IF r = old + 1 THEN "comes" ELSE "unpushed"]
     /\ saw = [r \in Runs |-> {}]
     /\ release = [r \in 1..old |-> Archive(r)]
@@ -108,12 +115,15 @@ Init == \E old \in 0..Keep :
 Waiting(r) ==
     [q \in Runs |-> IF q = r THEN "waits" ELSE IF run[q] = "waits" /\ Mode = "replaces" THEN "replaced" ELSE run[q]]
 
-\* A push with a name there was before, or with a new one.
+\* A push with a name there was before, or with a new one, and so with its copy.
 Push ==
     /\ Last < Pushes
     /\ \E n \in 1..Names :
         /\ \A m \in 1..(n - 1) : \E r \in Pushed : name[r] = m
         /\ name' = [name EXCEPT ![Last + 1] = n]
+    /\ \E c \in 1..Copies :
+        /\ \A d \in 1..(c - 1) : \E r \in Pushed : copy[r] = d
+        /\ copy' = [copy EXCEPT ![Last + 1] = c]
     /\ run' = [run EXCEPT ![Last + 1] = "comes"]
     /\ UNCHANGED <<saw, release, whole, sessions>>
 
@@ -121,22 +131,25 @@ Push ==
 IsThere(n) == \A kind \in {"archive", "bundle"} :
     \E f \in Files : Named(f) = <<kind, n>> /\ (f \in whole \/ Mode = "halves")
 
-\* A run has nothing to do: main has another name by now, or the files are there. Main's name is looked up first, and what
-\* is there changes only by the run whose turn it is, so the two are one step.
-NothingToDo(r) == (Mode \notin {"replaces", "any-state"} /\ name[r] # name[Last]) \/ IsThere(name[r])
+\* A run has nothing to do: main has another copy or another name by now, or the files are there. Main is looked at first,
+\* and what is there changes only by the run whose turn it is, so the two are one step.
+NothingToDo(r) ==
+    \/ Mode \notin {"replaces", "any-state", "any-copy"} /\ copy[r] # copy[Last]
+    \/ Mode \notin {"replaces", "any-state"} /\ name[r] # name[Last]
+    \/ IsThere(name[r])
 
 \* GitHub creates the runs of two pushes in any order: any that comes may be the next to wait.
 Come(r) ==
     /\ run[r] = "comes"
     /\ run' = IF Mode = "asks-early" /\ NothingToDo(r) THEN [run EXCEPT ![r] = "done"] ELSE Waiting(r)
-    /\ UNCHANGED <<name, saw, release, whole, sessions>>
+    /\ UNCHANGED <<name, copy, saw, release, whole, sessions>>
 
 \* Its turn comes, before or after that of others that wait, and it looks and asks.
 Turn(r) ==
     /\ run[r] = "waits"
     /\ Working = {} \/ Mode = "together"
     /\ run' = [run EXCEPT ![r] = IF Mode # "asks-early" /\ NothingToDo(r) THEN "done" ELSE "builds"]
-    /\ UNCHANGED <<name, saw, release, whole, sessions>>
+    /\ UNCHANGED <<name, copy, saw, release, whole, sessions>>
 
 \* It has built its archive, and looks again.
 LookAgain(r) ==
@@ -146,7 +159,7 @@ LookAgain(r) ==
         ELSE /\ run' = [run EXCEPT ![r] = "clears"]
              /\ saw' = [saw EXCEPT ![r] =
                     {f \in Files : name[f.by] = name[r] /\ (f.kind = "archive" \/ Mode # "bundle-left")}]
-    /\ UNCHANGED <<name, release, whole, sessions>>
+    /\ UNCHANGED <<name, copy, release, whole, sessions>>
 
 GoesFirst == IF Mode = "bundle-goes-first" THEN "bundle" ELSE "archive"
 
@@ -158,7 +171,7 @@ Remove(r) ==
         /\ saw' = [saw EXCEPT ![r] = @ \ {f}]
         /\ release' = SelectSeq(release, LAMBDA g : g # f)
         /\ whole' = whole \ {f}
-    /\ UNCHANGED <<name, run, sessions>>
+    /\ UNCHANGED <<name, copy, run, sessions>>
 
 First(r) == IF Mode = "archive-first" THEN Archive(r) ELSE Bundle(r)
 Second(r) == IF Mode = "archive-first" THEN Bundle(r) ELSE Archive(r)
@@ -168,13 +181,13 @@ Begin(r, file, next) ==
     /\ IF \E f \in Files : Named(f) = Named(file)
         THEN run' = [run EXCEPT ![r] = "refused"] /\ UNCHANGED release
         ELSE run' = [run EXCEPT ![r] = next] /\ release' = Append(release, file)
-    /\ UNCHANGED <<name, saw, whole, sessions>>
+    /\ UNCHANGED <<name, copy, saw, whole, sessions>>
 
 End(r, file, next) ==
     /\ IF file \in Files
         THEN run' = [run EXCEPT ![r] = next] /\ whole' = whole \cup {file}
         ELSE run' = [run EXCEPT ![r] = "refused"] /\ UNCHANGED whole
-    /\ UNCHANGED <<name, saw, release, sessions>>
+    /\ UNCHANGED <<name, copy, saw, release, sessions>>
 
 Send(r) ==
     \/ run[r] = "clears" /\ saw[r] = {} /\ Begin(r, First(r), "sends-first")
@@ -197,19 +210,19 @@ List(r) ==
     /\ run[r] = "lists"
     /\ run' = [run EXCEPT ![r] = "tidies"]
     /\ saw' = [saw EXCEPT ![r] = Old]
-    /\ UNCHANGED <<name, release, whole, sessions>>
+    /\ UNCHANGED <<name, copy, release, whole, sessions>>
 
 Finish(r) ==
     /\ run[r] = "tidies"
     /\ saw[r] = {}
     /\ run' = [run EXCEPT ![r] = "done"]
-    /\ UNCHANGED <<name, saw, release, whole, sessions>>
+    /\ UNCHANGED <<name, copy, saw, release, whole, sessions>>
 
 CutOff(r) ==
     /\ run[r] \notin Over
     /\ run' = [run EXCEPT ![r] = "cut"]
     /\ saw' = [saw EXCEPT ![r] = {}]
-    /\ UNCHANGED <<name, release, whole, sessions>>
+    /\ UNCHANGED <<name, copy, release, whole, sessions>>
 
 Step(r) ==
     \/ Come(r) \/ Turn(r) \/ LookAgain(r) \/ Remove(r)
@@ -279,6 +292,11 @@ NoBundleLeft == \A r \in Runs :
 NeverReplaced ==
     [][\A f \in whole \ whole' : f.kind = "archive" /\ Bundle(f.by) \in whole =>
         \E r \in Runs : run[r] = "tidies" /\ f \in saw[r] /\ name[r] # name[f.by]]_vars
+
+\* A run starts to build with a copy of the workflow that is not main's in its turn: a build that fails for what the copy
+\* says would be tried again by each run that waits, before the run of the push that mended it.
+BuildsWithMainsCopy ==
+    [][\A r \in Runs : run[r] # "builds" /\ run'[r] = "builds" => copy[r] = copy[Last]]_vars
 
 Newest == run[Last] = "cut" \/ \E r \in Runs : name[r] = name[Last] /\ {Archive(r), Bundle(r)} \subseteq whole
 
