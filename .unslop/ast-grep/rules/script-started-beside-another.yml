@@ -1,0 +1,24 @@
+id: script-started-beside-another
+language: Rust
+severity: error
+message: A program is started here while another thread may start one, and on a Mac its start can then wait until that other one ends. Start it with `tools_lib::start`
+note: |
+  These files start scripts from several threads, each with an environment of its own. std forks for that, and a Mac
+  marks the pipe it waits on as closed on exec only after making it: a script forked in between keeps the pipe, and the
+  start of the first takes as long as the other runs (#1995, ten minutes). `tools_lib::start` starts one at a time, and
+  they still run side by side. `tools_lib::output` is that, with what the program printed.
+
+  It reads the files that start the scripts, not all of xtask: add one here that starts them from threads too. It does
+  not see a start through a function of another file.
+files:
+  - xtask/src/tools_lib.rs
+  - xtask/src/shake_scripts.rs
+  - xtask/src/shake_together.rs
+rule:
+  any:
+    - pattern: $PROGRAM.spawn()
+    - pattern: $PROGRAM.output()
+    - pattern: $PROGRAM.status()
+    # Named as a function: called with the program, or handed on.
+    - kind: scoped_identifier
+      regex: (^|::)Command::(spawn|output|status)$
