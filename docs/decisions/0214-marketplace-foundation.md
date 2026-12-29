@@ -111,8 +111,9 @@ Owed by the change that runs services, and to be reviewed with it, before any st
 
 - `<service>.services.internal` answers from the apps linked to the service, on any of the team's servers, over the channel
   between routers, and from nothing else: not another project, not a build, not the server's public address.
-- The service has memory, CPU, process and disk limits of its own. The disk floor (which stops the app that fills a
-  server's disk) says so when it is a service it would stop, and what then happens to its data.
+- The service has memory, CPU and process limits of its own. The disk floor (which stops the app that fills a
+  server's disk) says so when it is a service it would stop, and what then happens to its data. (Changed 29 December 2026:
+  a disk limit of its own was owed here too. Decision 2051 replaces it with the floor of 0185.)
 - A server stops a backup or a restore by the end it was given (`ServiceOps`, `Outlives`), and answers with its id.
 - A restore checks the dump against the SHA-256 its record holds before any of it runs, as whoever may write to the bucket
   may have changed it, and runs it as the database's owner, not as its superuser.
