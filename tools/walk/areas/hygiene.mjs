@@ -127,6 +127,20 @@ await step("the Servers page shows each standing and says whose the server's sec
   equal(page.met, [], "what went wrong in the browser");
   await page.context().close();
 });
+await step("with SSH passwords on, a server says whether guessing is blocked, and weft servers diagnose by how many addresses", async () => {
+  for (const [guard, summary, line] of [
+    [{ on: false, blocked: 0 }, "SSH passwords on, guessing not blocked", "SSH guessing is not blocked."],
+    [{ on: true, blocked: 3 }, "SSH passwords on", "SSH guessing is blocked: 3 addresses now."],
+  ]) {
+    await behind.stop(["running"]);
+    behind.host = host("o", { "etc/ssh/sshd_config.d/00-walk.conf": "PasswordAuthentication yes\n", "run/weft-runtime/ssh-guard.json": JSON.stringify({ ...guard, written_at: Date.now() }) });
+    await behind.starts();
+    const said = await until("what it says of guessing", async () => { const now = await hygiene(behind); return now.ssh_guard?.on === guard.on && now; }, { timeout: 90_000, every: 1500 });
+    told("the one with passwords on", said);
+    equal([said.standing, said.summary, said.ssh_guard], ["attention", `0 security updates, ${summary}`, guard], "what is said of it");
+    includes((await nora.weft(["servers", "diagnose", behind.id], { code: 0, short: (out) => out.split("\n").filter((l) => /guessing|Hygiene/.test(l)).join("\n") })).out, line, "weft servers diagnose");
+  }
+}, { timeout: 240_000 });
 await step("updated and restarted, the server that was behind is said to be ok", async () => {
   await behind.stop(["running"]);
   behind.host = host("o");

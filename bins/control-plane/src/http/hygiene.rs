@@ -39,6 +39,7 @@ pub(super) async fn record<S: Stores>(
         reboot_required: payload.reboot_required,
         unattended_upgrades: unattended,
         ssh_password_auth: payload.ssh_password_auth,
+        ssh_guard: payload.ssh_guard.map(Into::into),
         firewall_active: payload.firewall_active,
         tls_cert_expires_in_days: payload.tls_cert_expires_in_days,
         disk: payload.disk.map(Into::into),

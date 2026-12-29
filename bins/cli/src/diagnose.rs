@@ -1,7 +1,7 @@
 //! `weft servers diagnose` (decision 0081): what Weft knows of a server, in words to read; `--json` prints the bundle
 //! itself, to save and send to support.
 
-use weft_contracts::{AgentHealth, ServerDiagnosis, TlsHostStatus};
+use weft_contracts::{AgentHealth, ServerDiagnosis, SshGuardView, TlsHostStatus};
 use weft_domain::Timestamp;
 
 use crate::agents::ago;
@@ -64,6 +64,7 @@ pub(crate) fn text(d: &ServerDiagnosis) -> String {
     }
     if let Some(hygiene) = &s.hygiene {
         lines.push(format!("Server Hygiene & Patch Status is {}: {}.", hygiene.standing, hygiene.summary));
+        lines.extend(hygiene.ssh_guard.map(guessing));
     }
     lines.extend(tls_lines(&d.tls));
     if d.activity.is_empty() {
@@ -95,6 +96,14 @@ fn agent_line(agent: &AgentHealth) -> String {
         }
     };
     format!("Its agent runs {}{release}, and last called {}.", agent.version, ago(agent.quiet_seconds))
+}
+
+fn guessing(guard: SshGuardView) -> String {
+    match (guard.on, guard.blocked) {
+        (false, _) => "SSH guessing is not blocked.".to_owned(),
+        (true, 1) => "SSH guessing is blocked: 1 address now.".to_owned(),
+        (true, blocked) => format!("SSH guessing is blocked: {blocked} addresses now."),
+    }
 }
 
 /// Each host's TLS/ACME standing the router last said (decision 0210).
@@ -137,9 +146,18 @@ fn spoken(parts: &[String]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use weft_contracts::TlsHostStatus;
+    use weft_contracts::{SshGuardView, TlsHostStatus};
 
-    use super::{said_order, spoken, tls_lines};
+    use super::{guessing, said_order, spoken, tls_lines};
+
+    #[test]
+    fn says_how_many_addresses_are_blocked_as_a_person_counts() {
+        let said = |on, blocked| guessing(SshGuardView { on, blocked });
+        assert_eq!(said(true, 0), "SSH guessing is blocked: 0 addresses now.");
+        assert_eq!(said(true, 1), "SSH guessing is blocked: 1 address now.");
+        assert_eq!(said(true, 3), "SSH guessing is blocked: 3 addresses now.");
+        assert_eq!(said(false, 0), "SSH guessing is not blocked.");
+    }
 
     #[test]
     fn says_when_a_certificate_runs_out_as_a_date_and_what_keeps_its_next_one() {

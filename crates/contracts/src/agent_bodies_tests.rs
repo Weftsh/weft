@@ -98,6 +98,7 @@ fn hygiene() -> HygieneReport {
         reboot_required: true,
         unattended_upgrades: "active".into(),
         ssh_password_auth: Some(false),
+        ssh_guard: Some(SshGuardView { on: true, blocked: 3 }),
         firewall_active: Some(true),
         tls_cert_expires_in_days: Some(60),
         disk: Some(DiskUseView {

@@ -267,6 +267,7 @@ async fn an_alert_lost_on_the_way_is_made_up_for_by_the_next_report() {
         reboot_required: false,
         unattended_upgrades: UnattendedStanding::Active,
         ssh_password_auth: Some(false),
+        ssh_guard: None,
         firewall_active: Some(true),
         tls_cert_expires_in_days: None,
         disk: None,
