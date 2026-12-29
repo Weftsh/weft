@@ -1,34 +1,55 @@
-//! `mcp-read-only.feature`: Claude on the web, signing in to the real control plane at the address it is known by, with
-//! the scenario's browser standing in for the person and pressing what the page itself offers (decision 0241).
+//! `mcp-read-only.feature`: Claude and ChatGPT on the web, signing in to the real control plane at the address each is known
+//! by, with the scenario's browser standing in for the person and pressing what the page itself offers (decision 0241).
 
 use cucumber::{then, when};
 use serde_json::{Value, json};
 use weft_contracts::{Method, OPERATIONS, read_only};
 
-use super::mcp_http::{api, client, mcp, send, sign_in_at};
+use super::mcp_http::{api, client, mcp, opens, registers, send, sign_in_at};
 use super::projects::weft;
 use crate::browser::{Browser, Lets};
 use crate::world::{TOKEN, Weft};
 
 const CLAUDE: &str = "https://claude.ai/api/mcp/auth_callback";
+const CHATGPT: &str = "https://chatgpt.com/connector_platform_oauth_redirect";
 
-async fn lets_in(world: &mut Weft, login: String, lets: Lets) {
-    sign_in_at(world, login, Browser::new().letting(lets), CLAUDE).await;
+/// The product at `site`: what it calls itself, and where its code goes.
+fn product(site: &str) -> (&'static str, &'static str) {
+    match site {
+        "claude.ai" => ("Claude", CLAUDE),
+        "chatgpt.com" => ("ChatGPT", CHATGPT),
+        other => panic!("no product of the scenarios' is at {other}"),
+    }
 }
 
-#[when(regex = r"^(\S+) lets Claude in from claude\.ai as the page offers it$")]
-async fn as_offered(world: &mut Weft, login: String) {
-    lets_in(world, login, Lets::AsOffered).await;
+#[when(regex = r"^(\S+) lets (?:Claude|ChatGPT) in from (\S+) as the page offers it$")]
+async fn as_offered(world: &mut Weft, login: String, site: String) {
+    sign_in_at(world, login, Browser::new().letting(Lets::AsOffered), product(&site)).await;
 }
 
-#[when(regex = r#"^(\S+) lets Claude in from claude\.ai to read "([^"]+)" alone$"#)]
-async fn to_read_one(world: &mut Weft, login: String, project: String) {
-    lets_in(world, login, Lets::Read(vec![project])).await;
+#[when(regex = r#"^(\S+) lets (?:Claude|ChatGPT) in from (\S+) to read "([^"]+)" alone$"#)]
+async fn to_read_one(world: &mut Weft, login: String, site: String, project: String) {
+    sign_in_at(world, login, Browser::new().letting(Lets::Read(vec![project])), product(&site)).await;
 }
 
-#[when(regex = r"^(\S+) lets Claude in from claude\.ai to do everything they can$")]
-async fn to_do_everything(world: &mut Weft, login: String) {
-    lets_in(world, login, Lets::Everything).await;
+#[when(regex = r"^(\S+) lets Claude in from (\S+) to do everything they can$")]
+async fn to_do_everything(world: &mut Weft, login: String, site: String) {
+    sign_in_at(world, login, Browser::new().letting(Lets::Everything), product(&site)).await;
+}
+
+#[when(regex = r"^(\S+)'s browser answers ChatGPT that it may do everything, which the page does not offer$")]
+async fn everything_all_the_same(world: &mut Weft, login: String) {
+    registers(world, "ChatGPT", CHATGPT).await;
+    let (page, browser) = opens(world, login, Browser::new().letting(Lets::Everything), CHATGPT).await;
+    assert!(!browser.asked_on.expect("nobody was asked").contains("Do everything"), "{page:?}");
+    world.page = Some(page);
+}
+
+#[then(expr = "the browser is asked again, told {string}, and ChatGPT was sent nothing")]
+fn asked_again(world: &mut Weft, text: String) {
+    let page = world.page.as_ref().expect("no browser was used");
+    assert!(page.status == 422 && page.body.contains(&text), "{page:?}");
+    assert!(!page.url.starts_with(CHATGPT) && page.body.contains("Let chatgpt.com in"), "{page:?}");
 }
 
 #[then(expr = "the page said {string} asks, and offered reading alone first")]
@@ -50,7 +71,7 @@ async fn call(world: &mut Weft, tool: &str, arguments: Value) -> (bool, String) 
     (result["isError"] != json!(false), said)
 }
 
-#[then(expr = "Claude lists the projects {string}")]
+#[then(regex = r#"^(?:Claude|ChatGPT) lists the projects "([^"]*)"$"#)]
 async fn lists_projects(world: &mut Weft, names: String) {
     let (failed, said) = call(world, "list_projects", json!({})).await;
     assert!(!failed, "{said}");
@@ -81,7 +102,7 @@ async fn offered(world: &mut Weft) -> Vec<Value> {
     listed["result"]["tools"].as_array().unwrap().clone()
 }
 
-#[then("Claude is offered tools that read and none that change anything")]
+#[then(regex = "^(?:Claude|ChatGPT) is offered tools that read and none that change anything$")]
 async fn offered_reads(world: &mut Weft) {
     let tools = offered(world).await;
     assert!(tools.len() >= 8, "{tools:?}");
@@ -91,7 +112,7 @@ async fn offered_reads(world: &mut Weft) {
 }
 
 /// Every one there is, not only those a person would think of.
-#[then("Claude is refused every tool it was not offered")]
+#[then(regex = "^(?:Claude|ChatGPT) is refused every tool it was not offered$")]
 async fn refused_the_rest(world: &mut Weft) {
     let offered: Vec<_> = offered(world).await.iter().map(|tool| tool["name"].clone()).collect();
     for op in OPERATIONS.iter().filter(|op| !offered.contains(&json!(op.mcp_tool))) {
@@ -101,7 +122,7 @@ async fn refused_the_rest(world: &mut Weft) {
     }
 }
 
-#[then("Claude is refused the API's own routes for them")]
+#[then(regex = "^(?:Claude|ChatGPT) is refused the API's own routes for them$")]
 async fn refused_by_the_api(world: &mut Weft) {
     let token = client(world).token.clone();
     for op in OPERATIONS.iter().filter(|op| !read_only::reads(op) && op.method == Method::Post) {

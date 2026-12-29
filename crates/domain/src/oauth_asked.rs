@@ -32,10 +32,10 @@ impl ClientAsked {
         }
     }
 
-    /// The authorization and what the person let the client do, if `resources` are still what this control plane serves
-    /// and the client's code may still go where it asked.
+    /// The authorization and what the person let the client do, if `resources` are still what this control plane, `issuer`,
+    /// serves, the client's code may still go where it asked, and a client there may be let do that.
     #[must_use]
-    pub fn again(&self, resources: &[&str]) -> Option<(Authorization, ClientAccess)> {
+    pub fn again(&self, resources: &[&str], issuer: &str) -> Option<(Authorization, ClientAccess)> {
         let ask = AuthorizationAsk {
             response_type: Some("code"),
             client_id: Some(&self.client_id),
@@ -46,7 +46,9 @@ impl ClientAsked {
             resource: Some(&self.resource),
             scope: None,
         };
-        Some((authorize(&ask, resources).ok()?, self.access.access()?))
+        let authorization = authorize(&ask, resources, issuer).ok()?;
+        let access = self.access.access().filter(|access| authorization.redirect.takes(access))?;
+        Some((authorization, access))
     }
 }
 
@@ -57,12 +59,14 @@ mod tests {
     use crate::oauth::McpClient;
 
     const HERE: &str = "https://cp.example/v1/mcp";
+    const ISSUER: &str = "https://cp.example";
 
     fn authorization() -> Authorization {
         let client = McpClient::register(Some("Claude Code"), &["http://127.0.0.1/callback"]).unwrap();
         let redirect = client.redirect("http://127.0.0.1:50123/callback").unwrap();
         let challenge = "c".repeat(43);
-        Authorization { client, redirect, challenge, state: Some("s".to_owned()), asks_to_read: false }
+        let (state, issuer) = (Some("s".to_owned()), ISSUER.to_owned());
+        Authorization { client, redirect, challenge, state, asks_to_read: false, issuer }
     }
 
     #[test]
@@ -71,15 +75,15 @@ mod tests {
             let asked = ClientAsked::new(&authorization(), HERE.to_owned(), &access);
             let sealed = serde_json::to_string(&asked).unwrap();
             let back: ClientAsked = serde_json::from_str(&sealed).unwrap();
-            assert_eq!(back.again(&[HERE]), Some((authorization(), access)));
+            assert_eq!(back.again(&[HERE], ISSUER), Some((authorization(), access)));
         }
     }
 
     #[test]
     fn is_nothing_once_it_would_not_be_let_past_the_page() {
         let asked = ClientAsked::new(&authorization(), HERE.to_owned(), &ClientAccess::Full);
-        assert_eq!(asked.again(&["https://another.example/v1/mcp"]), None);
+        assert_eq!(asked.again(&["https://another.example/v1/mcp"], ISSUER), None);
         let elsewhere = "http://127.0.0.1:50123/elsewhere".to_owned();
-        assert_eq!(ClientAsked { redirect_uri: elsewhere, ..asked }.again(&[HERE]), None);
+        assert_eq!(ClientAsked { redirect_uri: elsewhere, ..asked }.again(&[HERE], ISSUER), None);
     }
 }
