@@ -226,7 +226,7 @@ pub use live_apps::Held;
 pub use logs::{Logs, LogsError, redact, redact_cut, secrets};
 pub use marketplace::{
     BackupTurn, CatalogItem, ConfigureBackup, Marketplace, MarketplaceError, Rewired, SaidOfService,
-    ServerServices, ServiceToRun, ShownService, TeamMarketplace,
+    ServerServices, ServiceToRun, ShownService, TeamMarketplace, WordOnService, WorkToRun,
 };
 pub use memory_answers::{MemoryAnswers, ShortApp};
 pub use memory_set::TooMuchMemory;

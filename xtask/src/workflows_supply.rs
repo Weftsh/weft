@@ -45,8 +45,8 @@ const WRITES: &[(&str, &str, &str)] = &[
     // of main, over what GitHub's API answers, and no pull request's code (decision 0255).
     ("factory-restarts.yml", "again", "issues"),
     ("factory-restarts.yml", "again", "pull-requests"),
-    // Runs the failed jobs of a red CI run on main again, once, and starts the deploy after it. It runs one script of main,
-    // and nothing of the run that started it (decision 0267).
+    // Asks again for the CI run and the deploy that main's newest commit lost, and runs a red one's failed jobs again, once. It
+    // runs one script of main, and nothing of the run that started it (decisions 0267 and 2195).
     ("main-again.yml", "again", "actions"),
     // Ends the runs that an older push of a pull request left. It runs one script of main, and nothing of the run that
     // started it (decision 2184).

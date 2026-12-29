@@ -3,6 +3,7 @@ use std::net::{IpAddr, Ipv4Addr, TcpListener};
 
 use tower_service::Service as _;
 use weft_ports::{WebhookPostError, WebhookPoster};
+use weft_testkit::closing::Closing;
 
 use super::HttpWebhooks;
 use crate::{PublicOnly, refused_as_private};
@@ -173,5 +174,30 @@ fn an_address_kept_from_before_is_posted_to_only_where_a_request_can_go() {
             assert!(matches!(refused, Err(WebhookPostError::Failed(_))), "{path}: {refused:?}");
         }
         assert_eq!(poster.post(&kept("10.0.0.1/hook"), &[], b"{}").await, Err(WebhookPostError::Private));
+    });
+}
+
+/// A receiver lets go of a connection nothing was sent on for a while, and may do so just as the next event arrives.
+#[test]
+fn posts_on_no_connection_the_receiver_may_be_closing() {
+    run(async {
+        let receiver = Closing::after(1, "");
+        let poster = HttpWebhooks::trusting(vec![IpAddr::V4(Ipv4Addr::LOCALHOST)]).unwrap();
+        for path in ["/1", "/2"] {
+            assert_eq!(poster.post(&format!("{}{path}", receiver.url), &[], b"{}").await, Ok(200), "{path}");
+        }
+        assert_eq!(receiver.arrived(), ["POST /1", "POST /2"]);
+    });
+}
+
+/// An event lost on the way may have been taken: when to send it again is for whoever keeps the delivery to say.
+#[test]
+fn an_event_lost_on_the_way_is_not_sent_again() {
+    run(async {
+        let receiver = Closing::after(0, "");
+        let poster = HttpWebhooks::trusting(vec![IpAddr::V4(Ipv4Addr::LOCALHOST)]).unwrap();
+        let lost = poster.post(&format!("{}/hook", receiver.url), &[], b"{}").await;
+        assert!(matches!(lost, Err(WebhookPostError::Failed(_))), "{lost:?}");
+        assert_eq!(receiver.arrived(), ["POST /hook"]);
     });
 }

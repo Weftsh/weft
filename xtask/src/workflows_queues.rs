@@ -3,7 +3,7 @@
 //! - a push to `main` ends no CI run that is going: it waits, in the place of an older push that waited;
 //! - every commit's build is a queue of its own, so no push ends another commit's;
 //! - a Deploy run stands in the queue of deploys only if it will deploy, and none ends the one that is going;
-//! - one job at a time runs a red CI run of `main` again (decision 0267).
+//! - one job at a time asks for what `main`'s newest commit lost, and runs a red CI run again (decisions 0267 and 2195).
 //!
 //! Each rule names the broken version of the model that it keeps out: a config beside the model that TLC must refuse.
 
@@ -48,10 +48,10 @@ fn queue_of(name: &str, text: &str) -> Option<Queue> {
         "main-again.yml" => Queue {
             group: only_if(text, "again", "main-again", "main-again-nothing"),
             group_why: "one job at a time, and none with nothing to do, by the `if` of the job `again`, in the place of \
-                        one that waits (specs/tla/MainDeploysJobMC.cfg)",
+                        one that waits (specs/tla/MainDeploysMC.cfg)",
             cancels: "false",
             cancels_why: "a job that ends leaves the newer CI run it cancelled as it is \
-                          (specs/tla/MainDeploysJobMC.must-fail-leaves.cfg)",
+                          (specs/tla/MainDeploysMC.must-fail-leaves.cfg)",
         },
         _ => return None,
     })
