@@ -5,6 +5,33 @@ its own section, and no other change writes here: [decision 0110](docs/decisions
 
 ## Unreleased
 
+## 0.1.33 (2026-12-29)
+
+### Apps
+
+- **A deploy right after another starts at once.** A server no longer finishes reporting on the last deploy before it
+  takes the next one (#1902).
+- **Background jobs wait for an app that is not live.** Jobs queued for an app that has nothing live yet keep all their
+  attempts, are delivered once it is live, and hold up no other app's jobs. A job that comes due while its app is taken
+  down also keeps its attempts, and is delivered once the app is put back (#1909).
+
+### Servers
+
+- The activity log always says when and why Weft begins to move an app to another server, with the DNS record to change
+  where there is one, and when and why it begins to serve a busy app from a second server or takes it back, also when
+  something fails at that moment (#1921, #1939).
+
+### Website
+
+- <https://weft.sh/server-hygiene> shows what `weft servers list` prints today, with how much memory is free and the
+  size each app is counted with (#1917).
+
+### Known
+
+- When autoscaling holds at your cloud account's limit and you also have servers of your own, the activity log and the
+  mail name two different limits. The first, in the headline, is the account's own:
+  <https://github.com/Weftsh/weft/issues/1857>.
+
 ## 0.1.32 (2026-12-28)
 
 ### Apps
