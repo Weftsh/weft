@@ -1,9 +1,10 @@
 //! What a line sshd wrote says of a sign-in. Whoever tries to sign in picks the user name in it, so a name is never
 //! searched for an address: a failure's address is read from the line's end, which sshd wrote after the name.
 //!
-//! sshd says less of a real user's failures through PAM than of the rest: it writes `Failed keyboard-interactive/pam`
-//! only from half of `MaxAuthTries` on. Those before are not counted yet: #2101, which comes before anything blocks by
-//! these answers.
+//! Of a real user's wrong password through keyboard-interactive, `error: PAM: Authentication failure` counts: sshd
+//! 9.2, 9.6 and 10.2 write it each time. `Failed keyboard-interactive/pam` comes beside it, only from half of
+//! `MaxAuthTries` on, so it is neither. Where PAM is set up to tell the user why, 9.2 leaves the first line out, and
+//! where sshd writes host names (`UseDNS yes`) it ends in no address: those wrong passwords are not counted.
 
 use core::net::IpAddr;
 
@@ -24,7 +25,12 @@ pub enum SshLine<'a> {
 /// One that `AllowUsers` or `DenyUsers` shuts out gets only this, and cannot succeed.
 const ALREADY_SAID: &str = "invalid user ";
 
-const FAILED: [&str; 2] = ["Failed password for ", "Failed keyboard-interactive/pam for "];
+/// The same of either user in PAM's line.
+const ALREADY_SAID_BY_PAM: &str = "illegal user ";
+
+const FAILED: &str = "Failed password for ";
+
+const FAILED_BY_PAM: &str = "error: PAM: Authentication failure for ";
 
 const ACCEPTED: [&str; 3] =
     ["Accepted publickey for ", "Accepted password for ", "Accepted keyboard-interactive/pam for "];
@@ -35,10 +41,14 @@ impl<'a> SshLine<'a> {
         if let Some(rest) = after_any(line, &ACCEPTED) {
             return signed_in(rest).unwrap_or(Self::Neither);
         }
-        let tried = line
-            .strip_prefix("Invalid user ")
-            .or_else(|| after_any(line, &FAILED).filter(|rest| !rest.starts_with(ALREADY_SAID)));
-        tried.and_then(address_at_the_end).map_or(Self::Neither, |from| Self::Failed { from })
+        let from = if let Some(rest) = line.strip_prefix(FAILED_BY_PAM) {
+            Some(rest).filter(|rest| !rest.starts_with(ALREADY_SAID_BY_PAM)).and_then(bare_address_at_the_end)
+        } else {
+            line.strip_prefix("Invalid user ")
+                .or_else(|| line.strip_prefix(FAILED).filter(|rest| !rest.starts_with(ALREADY_SAID)))
+                .and_then(address_at_the_end)
+        };
+        from.map_or(Self::Neither, |from| Self::Failed { from })
     }
 }
 
@@ -52,6 +62,12 @@ fn address_at_the_end(rest: &str) -> Option<IpAddr> {
     let (rest, port) = rest.rsplit_once(" port ")?;
     let (_name, address) = rest.rsplit_once(" from ")?;
     address_of(address, port)
+}
+
+/// The address in `<name> from <address>`, which is all PAM's line says.
+fn bare_address_at_the_end(rest: &str) -> Option<IpAddr> {
+    let (_name, address) = rest.rsplit_once(" from ")?;
+    address.parse().ok().map(canonical)
 }
 
 /// `<user> from <address> port <number> ssh2`, then nothing or `: ` and the key. Read from the front: this user is

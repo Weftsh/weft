@@ -17,7 +17,7 @@ fn signed_in<'a>(from: &str, user: &'a str, key: Option<&'a str>) -> SshLine<'a>
 fn a_wrong_password_and_an_unknown_user_are_failures() {
     for line in [
         "Failed password for root from 203.0.113.7 port 44912 ssh2",
-        "Failed keyboard-interactive/pam for root from 203.0.113.7 port 44912 ssh2",
+        "error: PAM: Authentication failure for root from 203.0.113.7",
         "Invalid user admin from 203.0.113.7 port 44912",
         "Invalid user  from 203.0.113.7 port 44912",
     ] {
@@ -31,9 +31,37 @@ fn an_unknown_user_fails_once_however_often_the_password_is_asked() {
         "Failed password for invalid user admin from 203.0.113.7 port 44912 ssh2",
         "Failed keyboard-interactive/pam for invalid user admin from 203.0.113.7 port 44912 ssh2",
         "Failed password for invalid user  from 203.0.113.7 port 44912 ssh2",
+        "error: PAM: Authentication failure for illegal user admin from 203.0.113.7",
+        "error: PAM: Authentication failure for illegal user  from 203.0.113.7",
     ] {
         assert_eq!(SshLine::read(line), Neither, "{line}");
     }
+}
+
+/// All that a real sshd wrote of one connection with six wrong passwords, `MaxAuthTries` as it comes: 9.2, 9.6 and
+/// 10.2 the same, but for pam's own lines.
+#[test]
+fn each_wrong_password_through_keyboard_interactive_counts_once() {
+    let connection = "\
+error: PAM: Authentication failure for deploy from 203.0.113.7
+error: PAM: Authentication failure for deploy from 203.0.113.7
+error: PAM: Authentication failure for deploy from 203.0.113.7
+Postponed keyboard-interactive for deploy from 203.0.113.7 port 45152 ssh2 [preauth]
+error: PAM: Authentication failure for deploy from 203.0.113.7
+Failed keyboard-interactive/pam for deploy from 203.0.113.7 port 45152 ssh2
+Postponed keyboard-interactive for deploy from 203.0.113.7 port 45152 ssh2 [preauth]
+error: PAM: Authentication failure for deploy from 203.0.113.7
+Failed keyboard-interactive/pam for deploy from 203.0.113.7 port 45152 ssh2
+Postponed keyboard-interactive for deploy from 203.0.113.7 port 45152 ssh2 [preauth]
+error: PAM: Authentication failure for deploy from 203.0.113.7
+Failed keyboard-interactive/pam for deploy from 203.0.113.7 port 45152 ssh2
+error: maximum authentication attempts exceeded for deploy from 203.0.113.7 port 45152 ssh2 [preauth]
+Disconnecting authenticating user deploy 203.0.113.7 port 45152: Too many authentication failures [preauth]";
+    let read: Vec<SshLine<'_>> =
+        connection.lines().map(SshLine::read).filter(|line| *line != Neither).collect();
+    assert_eq!(read, [failed("203.0.113.7"); 6]);
+    let first_three: Vec<SshLine<'_>> = connection.lines().take(3).map(SshLine::read).collect();
+    assert_eq!(first_three, [failed("203.0.113.7"); 3]);
 }
 
 /// All sshd writes of a try at a user that `DenyUsers` names: no `Invalid user` line among them.
@@ -43,6 +71,7 @@ fn a_try_at_a_user_who_is_shut_out_is_no_failure() {
         "User backup from 203.0.113.7 not allowed because listed in DenyUsers",
         "User backup from 203.0.113.7 not allowed because not listed in AllowUsers",
         "Failed password for invalid user backup from 203.0.113.7 port 48920 ssh2",
+        "error: PAM: Authentication failure for illegal user backup from 203.0.113.7",
         "Connection closed by invalid user backup 203.0.113.7 port 48920 [preauth]",
     ] {
         assert_eq!(SshLine::read(line), Neither, "{line}");
@@ -60,7 +89,8 @@ fn wrong_keys_and_connections_that_end_are_no_failures() {
         "Connection closed by authenticating user root 203.0.113.7 port 22022 [preauth]",
         "error: maximum authentication attempts exceeded for root from 203.0.113.7 port 22022 ssh2 [preauth]",
         "Disconnecting authenticating user root 203.0.113.7 port 22022: Too many authentication failures [preauth]",
-        "error: PAM: Authentication failure for root from 203.0.113.7",
+        "error: PAM: Module is unknown for root from 203.0.113.7",
+        "PAM: Authentication failure for root from 203.0.113.7",
     ] {
         assert_eq!(SshLine::read(line), Neither, "{line}");
     }
@@ -113,6 +143,12 @@ fn a_user_name_never_names_another_address() {
         assert_eq!(SshLine::read(&line), failed("203.0.113.7"), "{line}");
         let line = format!("Failed password for {name} from 203.0.113.7 port 57692 ssh2");
         assert_eq!(SshLine::read(&line), failed("203.0.113.7"), "{line}");
+        let line = format!("error: PAM: Authentication failure for {name} from 203.0.113.7");
+        assert_eq!(SshLine::read(&line), failed("203.0.113.7"), "{line}");
+        let line = format!("error: PAM: Authentication failure for illegal user {name} from 203.0.113.7");
+        assert_eq!(SshLine::read(&line), Neither, "{line}");
+        let line = format!("error: PAM: Authentication failure for {name} from UNKNOWN");
+        assert_eq!(SshLine::read(&line), Neither, "{line}");
         let line = format!("Invalid user {name} from UNKNOWN port 65535");
         assert_eq!(SshLine::read(&line), Neither, "{line}");
     }
@@ -137,6 +173,21 @@ fn what_is_no_address_or_no_end_of_a_line_is_neither() {
         }
     }
     assert_eq!(SshLine::read("Accepted password for root from 203.0.113.7 port 22"), Neither);
+    for end in [
+        "",
+        "from ",
+        "from UNKNOWN",
+        "from host.example.com",
+        "from fe80::1%eth0",
+        "from 203.0.113.7 ",
+        "from 203.0.113.7 port 22",
+        "from 203.0.113.7 port 22 ssh2",
+        "from 203.0.113.7 ssh2",
+        "from 203.0.113.7 [preauth]",
+    ] {
+        let line = format!("error: PAM: Authentication failure for root {end}");
+        assert_eq!(SshLine::read(&line), Neither, "{line}");
+    }
 }
 
 #[test]
@@ -157,6 +208,8 @@ proptest! {
     #[test]
     fn whatever_the_name_the_address_is_the_one_sshd_wrote(name in "(from|port|ssh2|198\\.51\\.100\\.9|1|:|x| ){0,12}|.{0,100}") {
         let line = format!("Invalid user {name} from 203.0.113.7 port 22");
+        prop_assert_eq!(SshLine::read(&line), failed("203.0.113.7"));
+        let line = format!("error: PAM: Authentication failure for {name} from ::ffff:203.0.113.7");
         prop_assert_eq!(SshLine::read(&line), failed("203.0.113.7"));
     }
 }
