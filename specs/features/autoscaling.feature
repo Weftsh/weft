@@ -277,6 +277,19 @@ Feature: Servers scale with load
     And it prints "srv_b has 85% of its memory set aside and srv_c 12%: moving an app evens them out"
     And it does not print "held at the limit"
 
+  Scenario: A hold names the account's own limit, also for a team with a server it connected itself
+    Given a server with 600 MB is connected
+    And I ran `weft clouds connect hetzner --region fsn1 --max-servers 1` with the hetzner token "provider-token"
+    And I ran `weft servers create hetzner`
+    And the server Weft made calls in with 256 MB
+    And I ran `weft deploy shop`
+    And the server took its next job
+    When the autoscaler looks at the pool
+    And I run `weft activity`
+    Then it prints "autoscaler: held at the limit of 1 server in hetzner: raise it with `weft clouds limit hetzner 3`"
+    And it prints "; at the limit of 1 server"
+    And it does not print "at the limit of 2 server"
+
   Scenario: At the limit, with a server nearly empty and nothing that can move there, Weft says why and what would help
     Given I ran `weft clouds connect hetzner --region fsn1 --max-servers 1` with the hetzner token "provider-token"
     And I ran `weft servers create hetzner`

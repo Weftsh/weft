@@ -262,7 +262,7 @@ fn a_hold_at_the_limit_says_the_same_in_the_log_and_the_mail() {
     world.waiting_build_of(&world.team, "prj_waits", EnvTarget::Production);
     let held = world.tick().expect("it says that it holds");
     assert!(held.what.starts_with("held at the limit of 1 server in hetzner"), "{held:?}");
-    let same = format!("servers. {UNUSED} {PREVIEWS}");
+    let same = format!("; at the limit of 1 server. {UNUSED} {PREVIEWS}");
     assert!(held.why.ends_with(&same), "{}", held.why);
     let mailed = block_on(world.activity.claim_alerts(world.clock.now(), ALERT_LEASE, 10)).unwrap();
     let to = EmailAddress::parse("ops@example.com").unwrap();

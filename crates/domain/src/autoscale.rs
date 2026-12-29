@@ -28,6 +28,10 @@ use crate::placement::{Need, PRODUCTION_MEMORY_MB, ServerLabel};
 use crate::spreads::Spread;
 use crate::time::Timestamp;
 
+#[path = "autoscale_limit.rs"]
+mod limit;
+pub use limit::PoolLimit;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PoolState {
     /// Created at the provider; cloud-init is installing the agent.
@@ -88,8 +92,8 @@ pub struct Pool {
     pub waiting_mb: u64,
     /// The draining servers that some of those apps are counted for, since a new one would not hold them.
     pub waited_for: BTreeSet<ServerId>,
-    /// The one admin setting: the most servers Weft may run in the account.
-    pub max_servers: u32,
+    /// The most servers it may have, which is not the number its team set as the account's limit.
+    pub limit: PoolLimit,
     /// The productions' spreads on these servers, in every phase (decision 0178).
     pub spreads: Vec<Spread>,
     /// Who asked for each move of the team's that has not reached its new server yet: nothing is evened out meanwhile.
@@ -225,7 +229,7 @@ fn scaling(policy: &ScalingPolicy, pool: &Pool, cooling: bool) -> Scaling {
         if let Some(draining) = draining_to_keep(pool) {
             return Scaling::Undrain(draining.id.clone());
         }
-        return if pool_size(pool) >= pool.max_servers {
+        return if pool.limit.is_reached_by(pool_size(pool)) {
             Scaling::Hold(HoldReason::AtMaxServers)
         } else if cooling {
             Scaling::Hold(HoldReason::CoolingDown)
@@ -302,7 +306,7 @@ pub fn still_valid(decision: &Scaling, policy: &ScalingPolicy, pool: &Pool) -> b
     let state_of = |id: &ServerId| pool.servers.iter().find(|s| &s.id == id);
     match decision {
         Scaling::Hold(_) => true,
-        Scaling::ScaleOut => pool_size(pool) < pool.max_servers,
+        Scaling::ScaleOut => !pool.limit.is_reached_by(pool_size(pool)),
         Scaling::Drain(id) => {
             state_of(id).is_some_and(|s| s.state == PoolState::Active && s.movable && !s.edge)
                 && active_count(pool) > 1

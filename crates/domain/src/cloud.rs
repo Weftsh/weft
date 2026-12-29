@@ -192,12 +192,12 @@ impl CloudAccount {
 
     /// What the autoscaler writes when it holds at the limit, with the command that raises it.
     pub fn held(&self) -> String {
-        format!(
-            "held at the limit of {} in {}: {}",
-            servers(self.max_servers),
-            self.kind.as_str(),
-            self.raise()
-        )
+        format!("held {} in {}: {}", self.at_limit(), self.kind.as_str(), self.raise())
+    }
+
+    /// Its limit, as a hold there names it: in what the autoscaler writes, and in the reason under it.
+    pub fn at_limit(&self) -> String {
+        format!("at the limit of {}", servers(self.max_servers))
     }
 
     fn raise(&self) -> String {

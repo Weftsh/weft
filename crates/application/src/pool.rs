@@ -7,9 +7,9 @@ use weft_domain::failover::lands;
 use weft_domain::moves::with_bookings;
 use weft_domain::spreads::with_spreads;
 use weft_domain::{
-    BOOT_DEADLINE, CloudServer, Connection, EdgeRecord, EnvTarget, Job, Need, Placement, Pool, PoolServer,
-    PoolState, Project, ProjectId, ServerCapacity, ServerId, ServerLabel, ServerLoad, ServerRecord, Standing,
-    Timestamp, capacities, place,
+    BOOT_DEADLINE, CloudServer, Connection, EdgeRecord, EnvTarget, Job, Need, Placement, Pool, PoolLimit,
+    PoolServer, PoolState, Project, ProjectId, ServerCapacity, ServerId, ServerLabel, ServerLoad,
+    ServerRecord, Standing, Timestamp, capacities, place,
 };
 
 use crate::new_server::memory_on_new;
@@ -118,8 +118,7 @@ pub fn pool_of(
     }));
     let fixed = servers.iter().filter(|s| !s.removable).count();
     let gone_quiet = made.iter().filter(|m| !servers.iter().any(|s| s.id == m.id)).count();
-    // `decide` compares the whole pool with the limit; the account's limit is on the servers Weft made.
-    let limit = (max_servers as usize + fixed).saturating_sub(gone_quiet);
+    let limit = PoolLimit::of(max_servers, fixed, gone_quiet);
     let kept = room.iter().zip(&online).filter(|(_, record)| may_be_kept(record, made));
     // `capacities` has a draining server offline, which takes nothing. Were it kept, it would take what it has room for.
     let kept = kept.map(|(c, _)| ServerCapacity { online: true, ..c.clone() }).collect();
@@ -129,8 +128,7 @@ pub fn pool_of(
     // Only the team's: `moving` has every team's moves.
     let ours = |server: &ServerId| records.iter().any(|r| &r.id == server);
     let under_way = moving.iter().filter(|m| m.phase.under_way() && ours(&m.from)).map(|m| m.cause).collect();
-    let max_servers = u32::try_from(limit).unwrap_or(u32::MAX);
-    Pool { servers, waiting_mb, waited_for, max_servers, spreads, under_way, wait_for_memory }
+    Pool { servers, waiting_mb, waited_for, limit, spreads, under_way, wait_for_memory }
 }
 
 /// The memory of the waiting apps that find no room in `room`, each that fits taking its memory where placement would put

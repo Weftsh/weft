@@ -26,7 +26,7 @@ fn pool(servers: Vec<PoolServer>, waiting_mb: u64, max_servers: u32) -> Pool {
         servers,
         waiting_mb,
         waited_for: BTreeSet::new(),
-        max_servers,
+        limit: PoolLimit::of(max_servers, 0, 0),
         spreads: Vec::new(),
         under_way: vec![],
         wait_for_memory: BTreeSet::new(),
@@ -267,8 +267,7 @@ fn says_why_with_the_figures_that_decided_it() {
     let why = explain(&Scaling::Hold(HoldReason::AtMaxServers), &ScalingPolicy::default(), &busy);
     assert_eq!(
         why,
-        "apps waiting for a server need 256 MB; apps set aside 850 of 1000 MB on active servers (85%), above 80%; \
-         at the limit of 1 servers"
+        "apps waiting for a server need 256 MB; apps set aside 850 of 1000 MB on active servers (85%), above 80%"
     );
     let quiet = pool(vec![server("s1", Active, 4096, 0, 0), server("s2", Active, 4096, 0, 0)], 0, 3);
     let why = explain(&Scaling::Drain(id("s2")), &ScalingPolicy::default(), &quiet);
