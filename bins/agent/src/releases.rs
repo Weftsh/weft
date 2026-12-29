@@ -35,6 +35,8 @@ pub struct Releases {
     key: Option<String>,
     /// Whether the running agent was started from this folder, and so can be moved by its links.
     runs_from_here: bool,
+    /// Root certificates a download may be trusted by besides Mozilla's (`SSL_CERT_FILE`).
+    roots: Option<PathBuf>,
 }
 
 impl Releases {
@@ -49,7 +51,13 @@ impl Releases {
         let dir = data_dir.join("releases");
         let exe = exe.and_then(|exe| exe.canonicalize().ok());
         let runs_from_here = exe.zip(dir.canonicalize().ok()).is_some_and(|(exe, dir)| exe.starts_with(dir));
-        Self { dir, key, runs_from_here }
+        Self { dir, key, runs_from_here, roots: None }
+    }
+
+    /// The same, trusting the root certificates in the PEM file `roots` too when a release is fetched.
+    #[must_use]
+    pub fn with_roots(self, roots: Option<PathBuf>) -> Self {
+        Self { roots, ..self }
     }
 
     /// Whether this agent can take a release itself: built with Weft's key and started from the releases folder.
@@ -122,7 +130,7 @@ impl Releases {
         if !plain(version) {
             return Err(format!("`{version}` is not a release version"));
         }
-        let archive = release_check::fetch_checked(releases, version, key)?;
+        let archive = release_check::fetch_checked(releases, version, key, self.roots.as_deref())?;
         let partial = self.dir.join(format!(".{version}.partial"));
         release_check::unpack(&archive, &partial)?;
         let failed = |e: std::io::Error| format!("cannot take {version}: {e}");

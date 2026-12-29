@@ -273,3 +273,17 @@ installing each again by hand.
   files. The claim compares what the build asks with the agent's release (`crates/contracts/src/work_needs.rs`), and fails
   the build naming both. A field added to a build does not compile until its line there says what an older agent makes of
   it; one added from now on that changes what is built comes with a flag in the agent's hello, as runs did (0083).
+
+## Changed 29 December 2026: a release behind a proxy's own certificate
+
+An agent behind a proxy that shows a certificate of its own could fetch no release, though `SSL_CERT_FILE` named that
+proxy's authority and its builds' downloads trusted it: only Mozilla's roots counted for a release, so the server kept
+its old one and the rollout halted.
+
+- **Where Mozilla's roots do not hold the certificate, those in `SSL_CERT_FILE` are tried**, by the agent and the runtime
+  service, each by its own setting. Mozilla's stay first, as a bundle may lack GitHub's root: no server that moves
+  without it is stopped by it.
+- **Nothing more is trusted.** Weft's signature is checked on whatever arrives, as before, by the key compiled in: where
+  a release comes from was never what made it Weft's.
+- Held by `takes_a_release_behind_a_certificate_that_the_named_roots_hold`, in `releases_tests.rs` and
+  `runtime_update_tests.rs` of `bins/agent`, and by the walk's area `installs`.

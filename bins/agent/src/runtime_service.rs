@@ -45,7 +45,8 @@ pub fn serve_runtime(get: impl Fn(&str) -> Option<String>) -> Result<(), String>
         crate::releases::release_key(),
         exe.as_deref(),
         weft_contracts::VERSION,
-    );
+    )
+    .map(|update| update.with_roots(get("SSL_CERT_FILE").filter(|v| !v.is_empty()).map(PathBuf::from)));
     match update {
         Ok(update) => {
             let (follows, quiets) = (Arc::clone(&service), Arc::clone(&service));

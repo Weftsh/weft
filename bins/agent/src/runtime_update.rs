@@ -26,6 +26,8 @@ pub(crate) struct RuntimeUpdate {
     key: String,
     /// The release this service runs.
     own: String,
+    /// Root certificates a download may be trusted by besides Mozilla's (`SSL_CERT_FILE`).
+    roots: Option<PathBuf>,
 }
 
 impl RuntimeUpdate {
@@ -52,7 +54,13 @@ impl RuntimeUpdate {
             releases,
             key,
             own: own.to_owned(),
+            roots: None,
         })
+    }
+
+    /// The same, trusting the root certificates in the PEM file `roots` too when a release is fetched.
+    pub(crate) fn with_roots(self, roots: Option<PathBuf>) -> Self {
+        Self { roots, ..self }
     }
 
     /// The release the agent runs, when it is newer than this service's own.
@@ -68,7 +76,8 @@ impl RuntimeUpdate {
         if !releases::plain(version) || !newer(version, &self.own) {
             return Err(format!("`{version}` is not a release after {}", self.own));
         }
-        let archive = release_check::fetch_checked(&self.releases, version, &self.key)?;
+        let archive =
+            release_check::fetch_checked(&self.releases, version, &self.key, self.roots.as_deref())?;
         let partial = self.programs.join(format!(".{version}.partial"));
         release_check::unpack(&archive, &partial)?;
         let failed = |e: std::io::Error| format!("cannot take {version}: {e}");

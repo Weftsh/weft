@@ -131,8 +131,9 @@ does the same at once: every server that took it goes back. A halted release [ca
 again](#a-release-of-weft-breaks-it).
 `weft agents rollout` says where it stands, which servers cannot update themselves and must be installed again, and
 which serve by a router that did not move to its agent's release (both are the operator's, with `WEFT_TOKEN`; decisions
-0069 and 0115). Your own builds are checked as they install, and
-update themselves, only when built (the control plane too) with `WEFT_RELEASE_PUBLIC_KEY` (the raw Ed25519 public
+0069 and 0115). A server behind a proxy that shows a certificate of its own takes releases once `SSL_CERT_FILE` in
+`/etc/weft/agent.env` names a file, readable by the `weft` user, with that proxy's authority. Your own builds are
+checked as they install, and update themselves, only when built (the control plane too) with `WEFT_RELEASE_PUBLIC_KEY` (the raw Ed25519 public
 key, hex) and their `SHA256SUMS` signed with its private half
 (`openssl pkeyutl -sign -rawin -inkey key.pem -in SHA256SUMS -out SHA256SUMS.sig`).
 

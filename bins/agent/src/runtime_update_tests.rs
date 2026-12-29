@@ -7,6 +7,7 @@ use weft_testkit::TempDir;
 
 use super::*;
 use crate::release_check::target;
+use crate::release_check::tests::{behind_its_own_certificate, file};
 use crate::releases::tests::archive;
 
 /// A server whose runtime service runs release 1.3.0 from its own copy, beside an agent's releases folder, and a
@@ -166,4 +167,17 @@ fn says_which_release_comes_after_which_by_their_numbers() {
     ] {
         assert_eq!(newer(version, than), after, "{version} after {than}");
     }
+}
+
+#[test]
+fn takes_a_release_behind_a_certificate_that_the_named_roots_hold() {
+    let server = server();
+    server.publish("1.4.0", &server.weft);
+    let (address, own) = behind_its_own_certificate(server.published.path());
+    let mut update = server.update();
+    update.releases = address;
+    assert!(update.take("1.4.0").unwrap_err().contains("invalid peer certificate"));
+    let roots = file(&server.data, "roots.pem", &own);
+    update.with_roots(Some(roots)).take("1.4.0").unwrap();
+    assert_eq!(server.own(), PathBuf::from("1.4.0"));
 }
