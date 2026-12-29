@@ -5,7 +5,7 @@ use weft_domain::marketplace::{ServiceChange, ServiceStatus};
 use weft_testkit::block_on;
 
 use super::super::tests::{World, team};
-use super::{SaidOfService, is_news};
+use super::{SaidOfService, WordOnService, is_news};
 
 fn srv_1() -> ServerId {
     ServerId::parse("srv_1").unwrap()
@@ -40,7 +40,8 @@ fn what_is_told_and_heard_is_of_one_server() {
 
     let srv_2 = ServerId::parse("srv_2").unwrap();
     assert!(block_on(marketplace.on_server(&team(), &srv_2)).unwrap().to_run.is_empty());
-    let word = SaidOfService::Stands(ServiceChange::Stopped("it ended".to_owned()));
+    let stands = SaidOfService::Stands(ServiceChange::Stopped("it ended".to_owned()));
+    let word = WordOnService { stands: Some(stands), ended: None };
     let words = BTreeMap::from([(service.id, word)]);
     let status = || block_on(marketplace.show(&team(), "shop-db")).unwrap().service.status;
     assert_eq!(block_on(marketplace.heard(&team(), &srv_2, words.clone())), Ok(0));
