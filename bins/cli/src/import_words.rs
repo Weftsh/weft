@@ -2,10 +2,38 @@
 //! step by step (decision 0098): deploy production first where it runs nowhere, then each domain's record, said
 //! against where DNS points it now. Nothing is changed at the owner's DNS provider: they make each record.
 
-use weft_contracts::{DomainView, ImportReport};
+use std::io::BufRead;
+
+use weft_contracts::{ApiError, DomainView, ImportReport, ImportVercel};
 use weft_domain::{BuildSetting, DomainStatus};
 
-pub(crate) fn imported(report: &ImportReport) -> String {
+use crate::args::ImportCommand;
+use crate::client::Client;
+use crate::deploy_words::{Production, first_deploy};
+use crate::{Done, secret};
+
+/// `weft import vercel`: the Vercel token from `VERCEL_TOKEN`, or read from the input, never from the command line,
+/// where shell history would keep it. `json` prints the API's answer alone, so nothing more is asked for its words.
+pub(crate) fn execute(
+    client: &Client,
+    command: ImportCommand,
+    env: &impl Fn(&str) -> Option<String>,
+    input: &mut dyn BufRead,
+    json: bool,
+) -> Result<Done, ApiError> {
+    let ImportCommand::Vercel { vercel_project, team, name } = command;
+    let vercel_token = secret::read(env, "VERCEL_TOKEN", input, "Vercel token")?;
+    let request = ImportVercel { vercel_project, vercel_token, vercel_team: team, name };
+    let report: ImportReport = client.post("/v1/import/vercel", &request)?;
+    // The report's own `production` is absent too where the control plane could not read it.
+    let production = match json {
+        true => Production::Unread,
+        false => Production::read(client, &report.project.name, &report.project.production_branch),
+    };
+    Ok(Done::Imported(Box::new(report), production))
+}
+
+pub(crate) fn imported(report: &ImportReport, production: &Production) -> String {
     let name = &report.project.name;
     let how = if report.created { "a new project" } else { "the project it already had" };
     let list = |items: &[String]| if items.is_empty() { "none".to_owned() } else { items.join(", ") };
@@ -26,24 +54,32 @@ pub(crate) fn imported(report: &ImportReport) -> String {
         lines.push("Not carried over:".to_owned());
         lines.extend(report.not_carried_over.iter().map(|line| format!("  - {line}")));
     }
-    lines.extend(switch(report));
+    lines.extend(switch(report, production));
     lines.join("\n")
 }
 
 /// The steps from Vercel to Weft; with no domain to switch, only the deploy that is still to make.
-fn switch(report: &ImportReport) -> Vec<String> {
+fn switch(report: &ImportReport, production: &Production) -> Vec<String> {
     let name = &report.project.name;
-    let deploy = match (&report.project.production, report.variables.is_empty()) {
-        (None, _) => {
-            Some(format!("Deploy production first, so it answers once DNS points here: weft deploy {name}"))
+    let deploy = match (production, report.variables.is_empty()) {
+        (Production::Nothing, _) if report.switch.is_empty() => {
+            Some(format!("Deploy it with `{}`.", first_deploy(name)))
         }
-        (Some(_), false) => {
-            Some(format!("Deploy again, so production has the variables imported: weft deploy {name}"))
+        (Production::Nothing, _) => Some(format!(
+            "Deploy production first, so it answers once DNS points here: {}",
+            first_deploy(name)
+        )),
+        (Production::Serves(again), false) => {
+            Some(format!("Deploy again, so production has the variables imported: {again}"))
         }
-        (Some(_), true) => None,
+        (Production::Serves(_), true) => None,
+        (Production::Unread, false) => {
+            Some("Deploy production again, so it has the variables imported.".to_owned())
+        }
+        (Production::Unread, true) => Some("If production serves nothing yet, deploy it first.".to_owned()),
     };
     if report.switch.is_empty() {
-        return deploy.map(|_| format!("Deploy it with `weft deploy {name}`.")).into_iter().collect();
+        return deploy.into_iter().collect();
     }
     let steps = deploy.into_iter().chain(report.switch.iter().map(|domain| step(name, domain)));
     let mut lines = vec!["The switch from Vercel:".to_owned()];

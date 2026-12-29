@@ -143,7 +143,7 @@ pub(crate) fn text(done: &Done) -> String {
         | Done::MemberAdded(_)
         | Done::Members(_)
         | Done::MemberRemoved(_) => people(done),
-        Done::Imported(report) => crate::import_words::imported(report),
+        Done::Imported(report, production) => crate::import_words::imported(report, production),
         Done::ServerConnected(server, kept) => crate::servers::connected(server, *kept),
         Done::InstallScript(install) => install.script.trim_end().to_owned(),
         Done::Installed(installed) => crate::servers::installed_on(installed),
@@ -273,7 +273,7 @@ pub(crate) fn json(done: &Done) -> String {
         Done::TokenRevoked(revoked) => serde_json::to_string_pretty(revoked),
         Done::MemberAdded(added) => serde_json::to_string_pretty(added),
         Done::Members(list) => serde_json::to_string_pretty(list),
-        Done::Imported(report) => serde_json::to_string_pretty(report),
+        Done::Imported(report, _) => serde_json::to_string_pretty(report),
         Done::ServerConnected(server, _) => serde_json::to_string_pretty(server),
         Done::InstallScript(install) => serde_json::to_string_pretty(install),
         Done::Installed(installed) => serde_json::to_string_pretty(installed),

@@ -94,7 +94,7 @@ fn a_deploy_asked_for_since_the_last_stop_goes_live_once_it_runs_again() {
 /// Whatever else would skip it: "auto-deploy is off" would send its team to a setting that brings nothing back.
 #[test]
 fn a_push_of_any_branch_is_skipped_while_its_project_is_stopped_and_that_is_the_first_reason() {
-    let why = "it is stopped: `weft projects start shop` starts it, and so does `weft deploy shop`";
+    let why = "it is stopped: `weft projects start shop` starts it";
     for on in [true, false] {
         let stopped = Project { auto_deploy: on, branch_previews_enabled: on, ..shop(true, None) };
         for branch in ["main", "cart"] {

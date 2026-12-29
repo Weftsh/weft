@@ -93,3 +93,15 @@ Feature: Production's app key
     When production is pointed at deployment 2 itself, as before decision 0248
     Then `weft app-key show shop` shows "made as a preview, which holds the previews' key"
     And `weft app-key show shop` shows "weft promote shop"
+
+  Scenario: What it says to do for a folder's deploy names the folder, not the repository
+    Given a folder holding an app whose message.txt says "from my laptop"
+    When I run `weft deploy shop --folder .` in the folder
+    And the server takes its next job
+    And I run `weft app-key rotate shop`
+    Then it prints "Until production is deployed again (`weft deploy shop --folder <folder>`), its app's key is refused."
+    And `weft app-key show shop` shows "until production is deployed again (`weft deploy shop --folder <folder>`)"
+    When I run `weft deploy shop --folder .` in the folder
+    And the server takes its next job
+    Then the router on that server answers "shop.weft.test/" with "from my laptop"
+    And `weft app-key show shop` shows "holds the key now in use"

@@ -4,7 +4,8 @@
 
 use weft_contracts::DeploymentView;
 use weft_domain::placement::MOST_MEMORY_MB;
-use weft_domain::sh_quoted;
+
+use crate::deploy_words::deploy_again;
 
 /// The project whose deployments are listed.
 #[derive(Debug)]
@@ -36,7 +37,8 @@ pub(crate) fn line(of: &ListOf, d: &DeploymentView) -> Option<String> {
         return Some(line);
     }
     let set = format!("`weft projects update {}", of.project);
-    line.push_str(&match deploy_again(of, d) {
+    let again = of.production_branch.as_deref().and_then(|branch| deploy_again(&of.project, branch, d));
+    line.push_str(&match again {
         // The setting that holds it: a preview that production serves is held to production's (`runs_as_production`).
         Some(deploy) if d.runs_as_production => {
             format!(". To give it more: {set} --memory-production <MB>`, then {deploy}")
@@ -45,30 +47,6 @@ pub(crate) fn line(of: &ListOf, d: &DeploymentView) -> Option<String> {
         None => format!(". To give production's next deploys more: {set} --memory-production <MB>`"),
     });
     Some(line)
-}
-
-/// The commands that deploy again what `d` runs. None is named that would put other code in production's place: a
-/// deploy of the production branch is, under what production serves of that branch, and nowhere else.
-fn deploy_again(of: &ListOf, d: &DeploymentView) -> Option<String> {
-    let project = &of.project;
-    let branch = sh_quoted(&d.branch);
-    let of_production_branch = d.branch == *of.production_branch.as_ref()?;
-    // Only a folder's deploy has no commit.
-    match (d.production, &d.commit) {
-        (true, None) => Some(format!("`weft deploy {project} --folder <folder>`")),
-        (true, Some(_)) if of_production_branch => Some(format!("`weft deploy {project}`")),
-        // A promoted preview, or a branch that was the production branch: a deploy of it is a preview, to promote. By
-        // its commit, as the branch may have moved on since, or be gone.
-        (true, Some(commit)) => Some(format!(
-            "`weft deploy {project} --branch {branch} --commit {commit}` and, once that is ready, `weft promote \
-             {project} <its id>`"
-        )),
-        // A build that production has left, or a preview of what is the production branch now: a deploy of either
-        // would take the place of what production serves.
-        (false, _) if d.runs_as_production || of_production_branch => None,
-        (false, Some(_)) => Some(format!("`weft deploy {project} --branch {branch}`")),
-        (false, None) => Some(format!("`weft deploy {project} --branch {branch} --folder <folder>`")),
-    }
 }
 
 /// "just now" under a minute, then whole minutes under an hour, then whole hours, each rounded down.

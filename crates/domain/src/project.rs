@@ -197,9 +197,7 @@ impl Project {
     pub fn push_skip_reason(&self, branch: &str) -> Option<String> {
         if self.stopped.is_some() {
             let name = &self.name;
-            return Some(format!(
-                "it is stopped: `weft projects start {name}` starts it, and so does `weft deploy {name}`"
-            ));
+            return Some(format!("it is stopped: `weft projects start {name}` starts it"));
         }
         if !self.auto_deploy {
             return Some("auto-deploy is off".to_owned());
