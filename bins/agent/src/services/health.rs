@@ -31,9 +31,11 @@ pub(crate) fn look(
         (ServiceCheck::Unknown, _) => Err(UNKNOWN),
         // Without a network of its own, another program could be what answers on that port.
         (_, None) => Err(CANNOT_SAY),
-        // Never by connecting: what joins the two networks takes the connection, also when nothing listens inside.
-        (ServiceCheck::Tcp { .. }, Some(listens)) => listens.then_some(()).ok_or(DEAF),
-        (ServiceCheck::Http { path, .. }, Some(_)) => ask(port, path),
+        // Never by connecting: what joins the two networks takes the connection, also when nothing listens inside, and
+        // the port of a service that has stopped may since be another program's.
+        (_, Some(false)) => Err(DEAF),
+        (ServiceCheck::Tcp { .. }, Some(true)) => Ok(()),
+        (ServiceCheck::Http { path, .. }, Some(true)) => ask(port, path),
     }
 }
 
