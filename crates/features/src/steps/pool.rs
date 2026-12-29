@@ -16,6 +16,7 @@ use weft_ports::{AppStateStore, Clock, Fetched, ServerStore, Source, SourceError
 use super::builds::{Kit, repository, start};
 use super::held::{Running, running};
 use super::places::Places;
+use super::under_way::{UnderWay, waiting};
 use crate::world::Weft;
 
 /// How long a scenario waits for servers to do their part, as they take turns on their own.
@@ -46,6 +47,13 @@ pub(crate) struct Pool {
     pub(super) held: Vec<tokio::net::TcpSocket>,
 }
 
+impl Pool {
+    /// How long the request that waits has waited, and at which servers.
+    pub(super) fn waiting(&self) -> String {
+        waiting(self.servers.iter().map(|server| (server.id.as_str(), &server.under_way)))
+    }
+}
+
 impl Drop for Pool {
     fn drop(&mut self) {
         self.done.store(true, Ordering::SeqCst);
@@ -64,6 +72,8 @@ pub(super) struct Server {
     pub(super) router: Arc<weft_router::RouterState>,
     /// Where its router serves HTTPS, when it does.
     pub(super) https: Option<SocketAddr>,
+    /// The requests its router has over plain HTTP and has not answered yet.
+    pub(super) under_way: UnderWay,
     /// Its agent's clock, which passes with the scenario's in `time_passes`.
     clock: Arc<ManualClock>,
     pub(super) fetched: Fetches,
@@ -193,6 +203,7 @@ pub(super) async fn join_at(
         _agent: agent,
         router: started.router_state,
         https: started.https,
+        under_way: started.under_way,
         clock: started.clock,
         fetched,
         reach,

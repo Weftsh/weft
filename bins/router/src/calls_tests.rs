@@ -329,3 +329,20 @@ async fn counts_a_call_it_refuses_in_the_access_log_of_the_project_called() {
         "a call to a project the team does not have is counted nowhere"
     );
 }
+
+/// After a rollback, the newest build of production's branch answers at that branch's address alone.
+#[tokio::test]
+async fn counts_a_refused_call_as_productions_from_a_build_production_left_in_a_rollback() {
+    let dir = data(false).await;
+    let path = dir.path().join("routes.json");
+    let mut table: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let mut newest = route("main--admin.preview.test", "prj_admin", "rev_admin_2", "preview");
+    newest["runs_as_production"] = json!(true);
+    table["routes"].as_array_mut().unwrap().push(newest);
+    std::fs::write(&path, table.to_string()).unwrap();
+    let state = state(&dir);
+    let (status, _) = asked(&state, Some("rev_admin_2"), "api.internal", &[]).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let lines = access_lines(&state);
+    assert!(lines.iter().any(|(_, line)| line.contains("admin's production")), "{lines:?}");
+}

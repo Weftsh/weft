@@ -314,3 +314,23 @@ async fn a_table_reads_who_has_the_say_once_however_many_projects_there_are() {
     assert!(!table.ok().unwrap().routes.is_empty());
     assert_eq!(shop.state.servers.says_reads(), before + 1);
 }
+
+/// Production's figure at a preview's address is said to be production's: raising the previews' would change nothing there
+/// (after a rollback the branch's newest build answers there alone).
+#[tokio::test]
+async fn a_route_says_when_production_runs_at_a_previews_address() {
+    let (shop, _) = Shop::on(("srv_a", 512), ("srv_a", 256)).await;
+    let newest = shop.built("srv_a", "main").await;
+    let (status, back) = authed(&shop.app, Method::POST, "/v1/projects/shop/rollback", None).await;
+    assert!(status.is_success(), "{back}");
+    let server = id("srv_a");
+    let table = table_for(&shop.state, &TeamId::first(), Some(&server)).await.ok().unwrap();
+    let project = shop.project.as_str();
+    let at = |name: &str| table.routes.iter().find(|route| route.host.starts_with(name)).unwrap();
+    let (main, idea) = (at("main--shop"), at("idea--shop"));
+    assert_eq!((main.revision.as_str(), main.runs_as_production), (newest.as_str(), true));
+    assert_eq!(main.memory_mb.map(NonZeroU64::get), Some(512));
+    assert!(!idea.runs_as_production, "a preview's own");
+    assert_eq!(table.runs_as_production(project, &newest), Some(true));
+    assert_eq!(table.runs_as_production(project, &idea.revision), Some(false));
+}

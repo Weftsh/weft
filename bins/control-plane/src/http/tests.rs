@@ -357,7 +357,7 @@ async fn tells_routers_which_build_serves_each_host() {
             {"host": "shop-1757ems0.weft.test", "project": "prj_1", "revision": ids[0], "environment": "production"},
             {"host": "feature-login--shop-1757ems0.preview.test", "project": "prj_1", "revision": ids[1], "environment": "preview",
              "freeze_after_seconds": 900},
-            {"host": "main--shop-1757ems0.preview.test", "project": "prj_1", "revision": ids[0], "environment": "preview"}
+            {"host": "main--shop-1757ems0.preview.test", "project": "prj_1", "revision": ids[0], "environment": "preview", "runs_as_production": true}
         ])
     );
 }

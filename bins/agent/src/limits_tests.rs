@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use serde_json::json;
 use weft_adapter_fakes::MemoryRuntime;
-use weft_contracts::HostRoute;
+use weft_contracts::{HostRoute, RouteEnvironment};
 use weft_ports::Runtime as _;
 use weft_testkit::TempDir;
 
@@ -20,6 +20,7 @@ fn route(revision: &str, environment: RouteEnvironment) -> HostRoute {
         moving: None,
         spread_from: None,
         memory_mb: None,
+        runs_as_production: false,
         servers: Vec::new(),
         published: Vec::new(),
     }
@@ -72,6 +73,16 @@ fn a_revision_that_stops_being_production_has_previews_limits() {
     held.follow(&rolled_back, &keys(&["rev_0", "rev_1"]));
     assert_eq!(held.limits(&Upstreams::key("prj_1", "rev_0")), PRODUCTION);
     assert_eq!(held.limits(&Upstreams::key("prj_1", "rev_1")), PREVIEW);
+}
+
+/// After a rollback, the newest build of production's branch answers at that branch's address alone.
+#[test]
+fn a_build_production_left_in_a_rollback_keeps_productions_limits() {
+    let held = Held::default();
+    let newest = HostRoute { runs_as_production: true, ..route("rev_1", RouteEnvironment::Preview) };
+    let rolled_back = table(vec![newest, route("rev_0", RouteEnvironment::Production)]);
+    held.follow(&rolled_back, &keys(&["rev_0", "rev_1"]));
+    assert_eq!(held.limits(&Upstreams::key("prj_1", "rev_1")), PRODUCTION);
 }
 
 #[test]

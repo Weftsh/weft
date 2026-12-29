@@ -1,6 +1,7 @@
 use super::*;
 use crate::changelog::repo::Repo;
 use crate::own_tree::{file, whole};
+use crate::scan::{Strings, at_the_edges};
 use crate::web_tests::Suite;
 
 fn tests<C: FromIterator<Test>>(names: &[(&str, &str)]) -> C {
@@ -34,6 +35,14 @@ fn finds_the_functions_under_a_test_attribute_and_none_in_a_comment_or_a_string(
         fn after() {}
     "##;
     assert_eq!(tests_in(text), ["plain", "with_more_attributes", "under_proptest", "$case"]);
+}
+
+#[test]
+fn is_not_misled_by_a_quote_a_comment_or_a_string() {
+    for attribute in ["#[test]", "#[tokio::test(start_paused = true)]"] {
+        let test = format!("{attribute} fn seen() {{}}");
+        at_the_edges(&test, Strings::Skipped, |text| tests_in(text).iter().any(|name| name == "seen"));
+    }
 }
 
 #[test]

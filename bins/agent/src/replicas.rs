@@ -12,9 +12,10 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use weft_contracts::{RouteEnvironment, RouterLoad, RoutingTable, Upstreams};
-use weft_domain::{AppLimits, Learnt, Timestamp, fewer_would_do, replicas_for};
+use weft_domain::{AppLimits, EnvTarget, Learnt, Timestamp, fewer_would_do, replicas_for};
 
 use super::Apps;
+use super::limits::limits_by;
 use super::turns::Look;
 
 /// How long a replica being retired may keep requests in flight before it is stopped all the same.
@@ -61,8 +62,9 @@ impl Apps {
         self.replica_states().get(&key).map_or(1, |state| state.count.max(1))
     }
 
-    /// How many replicas the revision a new build replaces runs: the one `project` serves in the same
-    /// environment; one when there is none.
+    /// How many replicas the revision a new build replaces runs: the one `project` serves in the same environment; one
+    /// when there is none. A build that runs as production's is none a preview's build replaces, also where a preview's
+    /// address serves it.
     pub(crate) fn replicas_of_live(
         &self,
         table: Option<&RoutingTable>,
@@ -70,9 +72,13 @@ impl Apps {
         production: bool,
     ) -> u32 {
         let wanted = if production { RouteEnvironment::Production } else { RouteEnvironment::Preview };
-        table
-            .and_then(|table| table.every_route().find(|r| r.project == project && r.environment == wanted))
-            .map_or(1, |route| self.replicas_of(&route.project, &route.revision))
+        let live = table.and_then(|table| {
+            table
+                .every_route()
+                .filter(|r| r.project == project && r.environment == wanted)
+                .find(|r| production || !table.runs_as_production(project, &r.revision).unwrap_or(false))
+        });
+        live.map_or(1, |route| self.replicas_of(&route.project, &route.revision))
     }
 
     /// Sets each routed app's replicas from the load the router saw; apps no longer routed are forgotten, but for the
@@ -180,8 +186,8 @@ impl Apps {
 
 /// The memory one more replica of the app `key` needs: what `table` has it held to (decision 0257), never 0.
 fn needed_mb(table: &RoutingTable, key: &str) -> u64 {
-    let told = key.split_once('/').and_then(|(project, revision)| table.memory_of(project, revision));
-    AppLimits::with_memory(super::limits::environment_of(table, key), told).memory_mb
+    let limits = key.split_once('/').map(|(project, revision)| limits_by(table, project, revision));
+    limits.unwrap_or(AppLimits::for_environment(EnvTarget::Preview)).memory_mb
 }
 
 /// Memory free for more replicas, as Linux counts it (`MemAvailable`); unknown elsewhere.
@@ -299,6 +305,27 @@ mod tests {
         for nothing in [None, Some(0)] {
             assert_eq!(under_load(Some(300), "production", nothing), (1, true), "{nothing:?}: 512 MB");
             assert_eq!(under_load(Some(300), "preview", nothing), (2, true), "{nothing:?}: 256 MB");
+        }
+    }
+
+    #[test]
+    fn a_previews_new_build_does_not_take_the_replicas_of_a_build_production_left_in_a_rollback() {
+        let data = TempDir::new("agent-replicas-rolled-back");
+        let apps = two_replicas(&data);
+        for (revision, count) in [("rev_0", 2), ("rev_1", 3), ("rev_2", 1)] {
+            let state = ReplicaState { count, ..ReplicaState::default() };
+            apps.replica_states().insert(Upstreams::key("prj_1", revision), state);
+        }
+        let route = |revision: &str, environment: &str, runs_as_production: bool| {
+            serde_json::json!({ "host": format!("{revision}.example.test"), "project": "prj_1",
+                "revision": revision, "environment": environment, "runs_as_production": runs_as_production })
+        };
+        let (newest, production) = (route("rev_1", "preview", true), route("rev_0", "production", false));
+        let idea = route("rev_2", "preview", false);
+        for routes in [vec![&newest, &idea, &production], vec![&newest, &production]] {
+            let table = serde_json::from_value(serde_json::json!({ "routes": routes })).unwrap();
+            assert_eq!(apps.replicas_of_live(Some(&table), "prj_1", false), 1, "{routes:?}");
+            assert_eq!(apps.replicas_of_live(Some(&table), "prj_1", true), 2, "production's own route");
         }
     }
 

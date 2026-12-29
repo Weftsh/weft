@@ -372,6 +372,35 @@ you left for as long as the build takes, and while it fails, which is tried agai
 deployment made from a folder has no commit to build again: another server takes its build from the team's bucket, and
 where the bucket does not hold it, or the team has none, only the server it was first deployed on runs it.
 
+### Stopping an app
+
+`weft projects stop shop` ends all of an app without deleting anything, and `weft projects start shop` brings it back as it
+was (decision 1829). In the API these are `POST /v1/projects/{name}/stop` and `/start`, in MCP `stop_project` and
+`start_project`. Only a person or the operator may: an agent token is refused, also one that reaches production.
+
+**What stops** is the whole project: production and previews, their web processes, workers, crons and background jobs.
+Visitors get a page that says the app is stopped, with status 503. A cron that runs a command and is halfway ends by
+itself first, and the times a cron missed are not made up for. Background jobs wait, and are delivered after the start.
+`weft run` still works, as for a migration of the database.
+
+**What stays**: its variables, settings, domains, certificates and deployments. Its memory stays set aside on its server,
+so a start never fails for want of room, and what you pay does not change.
+
+`weft projects get shop` says "is being stopped" until every server of the team has said that nothing of the app runs
+there, and names those that have not. Then it says "was stopped"; with `--json`, `stopped.state` goes from `stopping` to
+`stopped`. To move a worker or a cron here from another host, or away, so that it never runs in both places: stop the one,
+wait for "stopped", then start the other.
+
+While it is stopped:
+
+- A push builds nothing, and the activity log says why. Previews are not built either.
+- `weft deploy shop` builds the production branch, and starts the app with that build as it goes live. So a fix goes out
+  without the broken version running first. Stop the app once more, and that deploy does not start it.
+  An agent token that reaches production, a CI job's too, may ask for this deploy and so start the app: if it is to stay
+  down, revoke that token (`weft tokens revoke <id>`).
+- `weft rollback shop` moves production to the deployment before, and leaves the app stopped.
+- A changed variable is kept. Start the app, then deploy to take it.
+
 ### Builds: frameworks, Node and the build cache
 
 A repository needs no deploy config. Weft reads `package.json` and the lockfile, picks the package manager

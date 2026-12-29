@@ -71,7 +71,6 @@ const LEFT: &[(&str, usize)] = &[
     ("xtask/src/tool_hosts_docs_tests.rs", 1),
     ("xtask/src/tools_lib_tests.rs", 2),
     ("xtask/src/upgrade_wiring.rs", 1),
-    ("xtask/src/web_rules.rs", 1),
     ("xtask/src/workflows_actions_tests.rs", 1),
     // One of the two comes with #1275, written before this check: either may merge first.
     ("xtask/src/workflows_ci_tests.rs", 2),

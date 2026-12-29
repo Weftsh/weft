@@ -187,6 +187,17 @@ pub enum ProjectsCommand {
         /// The project's name
         name: String,
     },
+    /// Stop a project: its production, previews, workers, crons and background jobs, until it is started again. Its
+    /// variables, domains and deployments stay, and a push does not start it
+    Stop {
+        /// The project's name
+        name: String,
+    },
+    /// Start a stopped project again as it was: nothing is built
+    Start {
+        /// The project's name
+        name: String,
+    },
     /// Delete a project: its deployments, variables, domains and the rest go with it, its apps stop, and its servers
     /// get their memory back. This cannot be undone
     Delete {

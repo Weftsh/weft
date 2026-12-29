@@ -77,9 +77,9 @@ fn the_app_changes(world: &mut Weft, greeting: String) {
 
 /// Counts the processes the server runs for a project: the process runtime keeps a record of each one
 /// until it stops it.
-#[then(regex = r"^the server runs (no|one|two|three) process(?:es)? for (\S+)$")]
+#[then(regex = r"^the server runs (no|one|two|three|four) process(?:es)? for (\S+)$")]
 async fn processes_for(world: &mut Weft, count: String, name: String) {
-    let expected = ["no", "one", "two", "three"].iter().position(|word| *word == count).unwrap();
+    let expected = ["no", "one", "two", "three", "four"].iter().position(|word| *word == count).unwrap();
     let state = world.control_plane.as_ref().expect("the control plane is not running");
     let project = state.projects().get(&weft_domain::TeamId::first(), &name).await.unwrap();
     super::turns::until_it_runs(world, project.id.as_str(), expected).await;

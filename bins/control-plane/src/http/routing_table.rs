@@ -218,6 +218,7 @@ impl Sorted {
                 moving,
                 spread_from: None,
                 memory_mb: parts.memory.of(&project.id, name.runs_as),
+                runs_as_production: !production && name.runs_as == EnvTarget::Production,
                 servers: Vec::new(),
                 published: Vec::new(),
             });
@@ -263,6 +264,7 @@ fn on_domains(
                 moving: moving.clone(),
                 spread_from: None,
                 memory_mb: parts.memory.of(project, EnvTarget::Production),
+                runs_as_production: false,
                 servers: Vec::new(),
                 published: Vec::new(),
             });

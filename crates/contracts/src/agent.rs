@@ -305,6 +305,10 @@ pub struct HostRoute {
         deserialize_with = "crate::agent_memory::said"
     )]
     pub memory_mb: Option<NonZeroU64>,
+    /// Whether production's process answers here though the address is a preview's, as its branch's does (`AppName::runs_as`):
+    /// `memory_mb` is production's then. Read by `RoutingTable::runs_as_production`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub runs_as_production: bool,
 }
 
 /// What every router should serve: production for each project, and the latest ready build of each branch;

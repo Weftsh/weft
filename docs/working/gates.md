@@ -29,6 +29,13 @@
 A check that reads another program's language (shell, Python) is compared with that program in its own test, on lines the
 test puts together; copy `xtask/src/e2e_env_bash_tests.rs`.
 
+**A new check is tried on its mistake written the other ways too**, each a case of its tests: bound to a name first, handed
+to another function, with one more step behind it, in a macro, last in a `case` arm, over several lines, as a path from
+another folder. The line that made it necessary is one spelling, and the next agent writes another. The harmless line that
+looks most like it is a case as well. `cargo xtask check` writes some of these ways by itself, for ast-grep's Rust rules
+(`xtask/src/rule_pack_spellings.rs`). **What a check looks for and cannot read is a problem that names the file**, never
+passed over without a word; what it still does not see, its note says.
+
 "Affected crates" means the crates a change touches and every crate that depends on them, tests included.
 A change to a global input runs everything: `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `rustfmt.toml`,
 `.cargo/`, `.config/`, `.unslop/`, `.github/workflows/ci.yml`, `xtask/`, except the web gates and TLC, which a

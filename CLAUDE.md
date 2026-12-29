@@ -74,7 +74,7 @@ with 120,000 tokens, and half of what was written to the cache was written again
 - A user-facing change starts as a scenario in `specs/features`; a commit says it: `Changelog: <what a user gets>`,
   and what tries it: `Walk: <area>: <step>` (`tools/walk/areas`) or `Not walked: <why a machine cannot>`.
 - What two processes or people can do at once is modelled first (`specs/tla`, `docs/working/flow.md`).
-- A new check comes with the exact text that made it necessary as its test (made-up values for secrets).
+- A new check's tests: the exact text it is for (secrets made up) and its other spellings (`docs/working/gates.md`).
 - The names in DNS and `RoutingTable.addresses` are not always a server's own address: edge servers and proxied domains
   (decisions 0086, 0102).
 - A team is one customer, a person or an organisation. Nothing is shared between teams (decision 0041).

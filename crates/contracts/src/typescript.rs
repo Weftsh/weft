@@ -26,6 +26,7 @@ pub fn typescript() -> String {
          // `WEFT_WRITE=1 cargo nextest run -p weft-contracts typescript` (a test fails until you do).\n\n\
          import {\n  MARKETPLACE_OPERATIONS,\n  MARKETPLACE_ROUTES,\n  type MarketplaceInputs,\n} from \
          \"./marketplace-operations.ts\";\n\
+         import type { OperatorOperationId, TokenOperationId } from \"./operator-routes.ts\";\n\
          import {\n  WEBHOOK_OPERATIONS,\n  WEBHOOK_ROUTES,\n  type WebhookInputs,\n} from \
          \"./webhook-operations.ts\";\n\n\
          export type Method = \"GET\" | \"POST\" | \"PUT\" | \"DELETE\";\n\n\
@@ -44,13 +45,6 @@ pub fn typescript() -> String {
         let _ = writeln!(out, "  {}: {};", quoted(op.id), input_type(op.inputs));
     }
     out.push_str("}\n\nexport type OperationId = keyof Inputs;\n\n");
-    let operator: Vec<String> =
-        OPERATIONS.iter().filter(|op| operator_only(op)).map(|op| quoted(op.id)).collect();
-    out.push_str("/** What only the operator's token may do: no browser's session is ever allowed it. */\n");
-    let _ = writeln!(out, "export type OperatorOperationId = {};\n", operator.join(" | "));
-    let ids: Vec<String> = OPERATIONS.iter().filter(|op| token_only(op)).map(|op| quoted(op.id)).collect();
-    out.push_str("/** What is refused to every browser's session: a token's alone. */\n");
-    let _ = writeln!(out, "export type TokenOperationId = {};\n", ids.join(" | "));
     out.push_str("/** What a browser's session may be allowed, as a member of a team. */\n");
     out.push_str(
         "export type SessionOperationId = Exclude<OperationId, OperatorOperationId | TokenOperationId>;\n\n",
@@ -106,14 +100,24 @@ pub fn marketplace_operations_typescript() -> String {
     out
 }
 
-/// `web/sdk/src/operator-routes.ts`: the routes of what only the operator's token may do, and of what is
-/// refused to every session, which no page sends.
+/// `web/sdk/src/operator-routes.ts`: what only the operator's token may do, and what is refused to every session, with
+/// their routes, which no page sends.
 pub fn operator_routes_typescript() -> String {
     let mut out = String::from(
         "// Generated from weft_contracts::OPERATIONS: do not edit. After changing an operation, run\n\
          // `WEFT_WRITE=1 cargo nextest run -p weft-contracts typescript` (a test fails until you do).\n\n\
-         import type { Method, OperatorOperationId, TokenOperationId } from \"./operations.ts\";\n\n\
-         /** The routes of what only the operator's token may do: no browser's session is ever allowed it, so no page \
+         import type { Method } from \"./operations.ts\";\n\n",
+    );
+    let ids = |of: fn(&Operation) -> bool| {
+        let ids: Vec<String> = OPERATIONS.iter().filter(|op| of(op)).map(|op| quoted(op.id)).collect();
+        ids.join(" | ")
+    };
+    out.push_str("/** What only the operator's token may do: no browser's session is ever allowed it. */\n");
+    let _ = writeln!(out, "export type OperatorOperationId = {};\n", ids(operator_only));
+    out.push_str("/** What is refused to every browser's session: a token's alone. */\n");
+    let _ = writeln!(out, "export type TokenOperationId = {};\n", ids(token_only));
+    out.push_str(
+        "/** The routes of what only the operator's token may do: no browser's session is ever allowed it, so no page \
          sends it. */\n\
          export const OPERATOR_ROUTES: { readonly [Id in OperatorOperationId]: readonly [Method, string, ...string[]] } = {\n",
     );

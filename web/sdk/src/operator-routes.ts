@@ -1,7 +1,13 @@
 // Generated from weft_contracts::OPERATIONS: do not edit. After changing an operation, run
 // `WEFT_WRITE=1 cargo nextest run -p weft-contracts typescript` (a test fails until you do).
 
-import type { Method, OperatorOperationId, TokenOperationId } from "./operations.ts";
+import type { Method } from "./operations.ts";
+
+/** What only the operator's token may do: no browser's session is ever allowed it. */
+export type OperatorOperationId = "abuse.list" | "abuse.takedown" | "abuse.restore" | "abuse.dismiss" | "agents.rollout" | "agents.halt" | "secret_key.status";
+
+/** What is refused to every browser's session: a token's alone. */
+export type TokenOperationId = "env.pull" | "runs.create" | "members.add" | "servers.install_script" | "tokens.create";
 
 /** The routes of what only the operator's token may do: no browser's session is ever allowed it, so no page sends it. */
 export const OPERATOR_ROUTES: { readonly [Id in OperatorOperationId]: readonly [Method, string, ...string[]] } = {

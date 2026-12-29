@@ -7,7 +7,8 @@ use weft_contracts::RouterLoad;
 use weft_domain::Answers;
 use weft_testkit::TempDir;
 
-use super::{Traffic, read, reported};
+use super::super::under_way::{UnderWay, waiting};
+use super::{Traffic, answers_go_on, read, reported};
 
 /// How far back the router below remembers: the real one's ten seconds, in short.
 const REMEMBERS: Duration = Duration::from_secs(1);
@@ -113,4 +114,77 @@ async fn traffic_stops_with_its_scenario() {
         assert!(since.elapsed() < Duration::from_secs(60), "its clients still send");
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
+}
+
+/// #1957: with a hundredth of a processor from the end of a move on, each request was answered within eight seconds, but
+/// not twenty of them within the sixty the step gave them all: "requests stopped being answered: 888 answered".
+#[tokio::test(start_paused = true)]
+async fn requests_that_are_each_answered_have_not_stopped_however_long_twenty_take() {
+    let mut traffic = Traffic::keep(1, |_| async {
+        tokio::time::sleep(Duration::from_secs(4)).await;
+        (200, String::new())
+    });
+    let since = tokio::time::Instant::now();
+    let waiting = || "nobody asks".to_owned();
+    answers_go_on(&traffic.answers, (20, "20 more"), Duration::from_secs(60), |_| true, waiting).await;
+    assert!(
+        since.elapsed() > Duration::from_secs(60),
+        "the machine was not slow enough: {:?}",
+        since.elapsed()
+    );
+    assert!(traffic.end().await.len() >= 20);
+}
+
+/// What the log of a request that hangs says: that of #1957 named neither how long it had waited nor where.
+#[tokio::test(start_paused = true)]
+async fn one_request_never_answered_fails_the_step_which_says_how_long_it_waited_and_at_which_server() {
+    let asked = Arc::new(AtomicU64::new(0));
+    let (first, second) = (UnderWay::default(), UnderWay::default());
+    let (at_first, at_second) = (first.clone(), second.clone());
+    let traffic = Traffic::keep(1, move |_| {
+        let n = asked.fetch_add(1, Ordering::SeqCst);
+        let (first, second) = (at_first.clone(), at_second.clone());
+        async move {
+            let _at_first = first.asked();
+            // The first is answered before the step begins to count.
+            if n == 7 {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                let _at_second = second.asked();
+                std::future::pending::<()>().await;
+            }
+            (200, String::new())
+        }
+    });
+    let since = tokio::time::Instant::now();
+    let waited = tokio::spawn(async move {
+        let waiting = || waiting([("srv_1", &first), ("srv_2", &second)]);
+        let within = Duration::from_secs(60);
+        answers_go_on(&traffic.answers, (20, "20 more"), within, |_| true, waiting).await;
+    });
+    let failed = waited.await.unwrap_err().into_panic();
+    assert_eq!(since.elapsed().as_secs(), 60, "it is given no longer than before");
+    let said = failed.downcast_ref::<String>().unwrap();
+    let held = "6 of 20 more came, and 60s went by without one more of them; 7 answered {200: 7}; \
+                the last has waited 60.0 s at srv_1, of which 59.0 s at srv_2";
+    assert_eq!(said, held);
+}
+
+/// The review of #1971: a promotion that never reaches the server leaves the old deployment answering every request, and
+/// "requests stopped being answered" sent whoever read the log after a hang.
+#[tokio::test(start_paused = true)]
+async fn answers_that_are_not_the_wanted_ones_are_not_said_to_have_stopped() {
+    let traffic = Traffic::keep(1, |_| async {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        (200, "v1".to_owned())
+    });
+    let waited = tokio::spawn(async move {
+        let waiting = || "none waits at a server".to_owned();
+        let by_the_new = |answer: &(u16, String)| answer.1 == "v2";
+        answers_go_on(&traffic.answers, (20, "20 of v2"), Duration::from_secs(60), by_the_new, waiting).await;
+    });
+    let failed = waited.await.unwrap_err().into_panic();
+    let said = failed.downcast_ref::<String>().unwrap();
+    let held = "0 of 20 of v2 came, and 60s went by without one more of them; 59 answered {200: 59}; \
+                none waits at a server";
+    assert_eq!(said, held);
 }

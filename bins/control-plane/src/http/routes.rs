@@ -12,9 +12,9 @@ use super::{
     clouds, dashboard, deliveries, deployments, diagnose, disk, domains, drain, edge, env, feedback,
     firewall, github, github_app, gone_builds, hooks, hygiene, import, jobs, join, logs, marketplace,
     mcp_http, members, metrics, networks, oauth, openapi, page_policy, preview_sign_in, previews,
-    production_key, project_list, projects, referrals, report, router_links, routing_table, runs, seals,
-    secret_key, server_list, servers, share_links, sign_in, smoke, ssh_keys, storage, tokens, tools, uploads,
-    uptime, weft_lines,
+    production_key, project_list, project_stop, projects, referrals, report, router_links, routing_table,
+    runs, seals, secret_key, server_list, servers, share_links, sign_in, smoke, ssh_keys, storage, tokens,
+    tools, uploads, uptime, weft_lines,
 };
 use crate::claim_places::in_their_share;
 use crate::state::{AppState, Stores};
@@ -77,6 +77,7 @@ pub(super) fn operations<S: Stores>() -> Router<AppState<S>> {
         .route("/v1/projects", post(projects::create::<S>).get(project_list::list::<S>))
         .route("/v1/projects/{name}", get(projects::show::<S>).put(projects::update::<S>))
         .route("/v1/projects/{name}", delete(projects::delete::<S>))
+        .merge(project_stop::routes::<S>())
         .merge(access::routes::<S>())
         .merge(share_links::routes::<S>())
         .merge(production_key::routes::<S>())

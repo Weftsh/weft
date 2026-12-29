@@ -158,6 +158,8 @@ pub const OPERATIONS: &[Operation] = &[
     },
     catalog_projects::UPDATE,
     catalog_projects::DELETE,
+    catalog_projects::STOP,
+    catalog_projects::START,
     Operation {
         id: "deployments.create",
         guard: Guard::Branch("branch"),
