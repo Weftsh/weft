@@ -81,6 +81,7 @@ impl<'a, S: Stores> Served<'a, S> {
             last_visit: None,
             freeze_after: None,
             stands_in_for: None,
+            over_memory: None,
         };
         let (team, tls) = (&self.placed.team, ServerTls::default());
         let said = ServerApps { server: team.server(server), at: NOW, apps: vec![app], tls };

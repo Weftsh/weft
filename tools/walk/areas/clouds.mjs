@@ -168,6 +168,28 @@ const joins = async (who, address, more) => {
   return id;
 };
 const psql = (sql) => quietly(() => run("psql", ["-qAt", "postgres://weft@127.0.0.1:13432/postgres", "-c", sql], { code: 0 })).then((ran) => ran.out.trim());
+await step("a hold at the limit names the account's own limit, and no other, also with a server connected by hand beside it", async () => {
+  const xia = await newcomer("cl-xia");
+  // No room for one more production on either, so the autoscaler would add a server.
+  const small = { memory_mb: 256 };
+  const own = await joins(xia, "127.0.0.52", small);
+  const at = (path) => quietly(() => ask(`http://127.0.0.1:4702${path}`, { headers: { authorization: "Bearer walk-hetzner-xia" } }));
+  await xia.weft("clouds connect hetzner --region fsn1 --max-servers 1", { env: { HCLOUD_TOKEN: "walk-hetzner-xia" }, code: 0 });
+  // The autoscaler may have made it already, at a look in between.
+  await xia.weft("servers create hetzner");
+  const machine = await until("its machine at the provider", async () => (await at("/v1/servers")).json().servers[0], { timeout: 15_000 });
+  const made = (await xia.weft("servers list", { code: 0 })).out.match(/srv_\w+/g).find((id) => id !== own);
+  const key = /WEFT_AGENT_TOKEN=['"]?([^\s'"$\\]{20,})/.exec((await at(`/stand-in/servers/${machine.id}/user-data`)).text)?.[1];
+  check(key, "no agent's key in what its first boot is given");
+  fs.mkdirSync(as(made), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(`${as(made)}/key`, key, { mode: 0o600 });
+  const log = async () => (await quietly(() => xia.weft("activity", { code: 0 }))).out;
+  await until("the autoscaler to hold", async () => { for (const id of [own, made]) await claims(id, small); return (await log()).includes("autoscaler: held at the limit"); }, { timeout: 75_000, every: 1000 });
+  const said = (await xia.weft("activity", { code: 0 })).out;
+  includes(said, "held at the limit of 1 server in hetzner: raise it with `weft clouds limit hetzner 3`", "the activity log");
+  includes(said, /; at the limit of 1 server(?!s)/, "the reason under it");
+  lacks(said, "limit of 2 server", "the activity log");
+}, { timeout: 120_000 });
 await step("an app whose deploy waits for more memory than its server has is not moved to even two servers out, and is once the deploy fits", async () => {
   const zoe = await newcomer("cl-zoe");
   // No command sets an app's memory yet (#380).

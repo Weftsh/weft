@@ -35,6 +35,7 @@ export type * from "./access-types.ts";
 export type * from "./alert-types.ts";
 export type * from "./webhook-types.ts";
 export type * from "./app-key-types.ts";
+export type * from "./app-types.ts";
 export type * from "./billing-types.ts";
 export type * from "./referral-types.ts";
 export type * from "./domain-types.ts";

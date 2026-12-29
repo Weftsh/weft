@@ -3,8 +3,8 @@
 
 use serde::{Deserialize, Serialize};
 use weft_domain::{
-    OneLine, PREVIEW_MEMORY_MB, PRODUCTION_MEMORY_MB, Room, ServerApp, ServerId, ServerTls, StateCounts,
-    Timestamp,
+    OneLine, OverMemory, PREVIEW_MEMORY_MB, PRODUCTION_MEMORY_MB, Room, ServerApp, ServerId, ServerTls,
+    StateCounts, Timestamp,
 };
 
 use crate::bounded::{First, Name};
@@ -43,6 +43,35 @@ pub struct ReportedApp {
     /// (decision 0222).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stands_in_for: Option<crate::ReportedStandIn>,
+    /// That it went over its memory in the last 24 hours; absent when it did not, or from an agent that does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub over_memory: Option<OverMemoryView>,
+}
+
+/// That an app went over its memory: as an agent says it of its own server, and as a deployment shows it of all that
+/// serve it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct OverMemoryView {
+    /// When it last did, in milliseconds since the Unix epoch.
+    pub last: u64,
+    /// The limit it had then.
+    pub limit_mb: u64,
+    /// How often in the last 24 hours.
+    pub times: u64,
+}
+
+impl OverMemoryView {
+    /// As the control plane keeps it when a server says it at `now`; none for a limit of nothing or for no times.
+    pub fn kept(self, now: Timestamp) -> Option<OverMemory> {
+        let Self { last, limit_mb, times } = self;
+        (limit_mb > 0 && times > 0).then(|| OverMemory { last: Timestamp::told(last, now), limit_mb, times })
+    }
+}
+
+impl From<OverMemory> for OverMemoryView {
+    fn from(told: OverMemory) -> Self {
+        Self { last: told.last.as_millis(), limit_mb: told.limit_mb, times: told.times }
+    }
 }
 
 /// The body of `POST /v1/agent/apps`: everything the server serves now.
@@ -90,11 +119,15 @@ pub struct AppView {
     /// Why it has failed, and what starts it again: its server stopped it for filling its disk (decision 0185).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub why: Option<String>,
+    /// When it last went over its memory on any server serving it, the limit it had then, and how often in the last 24
+    /// hours on all of them. Absent once that is 24 hours ago. It changes no state: an app started again is `running`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub over_memory: Option<OverMemoryView>,
 }
 
 impl AppView {
-    /// `app` at `now`, as `server` said it.
-    pub fn of(server: &ServerId, app: &ServerApp, now: Timestamp) -> Self {
+    /// `app` at `now`, as `server` said it, and what every server serving it says together of its memory.
+    pub fn of(server: &ServerId, app: &ServerApp, over_memory: Option<OverMemory>, now: Timestamp) -> Self {
         let may_freeze = app.freeze_after.is_some();
         Self {
             state: app.state(now).word().to_owned(),
@@ -103,6 +136,7 @@ impl AppView {
             freeze_after_seconds: app.freeze_after.map(|after| after.as_secs()),
             freezes_in_seconds: app.freezes_in(now).map(|left| left.as_secs()),
             why: app.why().map(str::to_owned),
+            over_memory: over_memory.map(Into::into),
         }
     }
 }
@@ -311,12 +345,14 @@ mod tests {
             last_visit: None,
             freeze_after: None,
             stands_in_for: None,
+            over_memory: None,
         };
-        let view = AppView::of(&server, &app, Timestamp::from_millis(0));
+        let view = AppView::of(&server, &app, None, Timestamp::from_millis(0));
         assert_eq!(view.state, "failed");
         assert_eq!(view.why.as_deref(), Some(weft_domain::STOPPED_WHY));
         let running = ServerApp { awake: weft_domain::Awake::Running, ..app };
-        let json = serde_json::to_value(AppView::of(&server, &running, Timestamp::from_millis(0))).unwrap();
+        let json =
+            serde_json::to_value(AppView::of(&server, &running, None, Timestamp::from_millis(0))).unwrap();
         assert!(json.get("why").is_none(), "a running app says no why: {json}");
     }
 }

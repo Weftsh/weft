@@ -4,7 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 
 use weft_domain::{
-    ProductionAlias, ProjectId, Removed, Revision, RevisionId, RevisionStatus, Running, SmokeTest,
+    PassedByStop, ProductionAlias, ProjectId, Removed, Revision, RevisionId, RevisionStatus, Running,
+    SmokeTest,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -47,6 +48,10 @@ pub type Named = BTreeMap<(ProjectId, RevisionId), (Revision, ProductionAlias)>;
 /// - `alias` of a project with none yet is an empty alias at version 0.
 /// - `save_alias` is a compare-and-set: it stores `alias` only if the stored alias is still at `read_at`,
 ///   and otherwise answers `Conflict` and changes nothing (`specs/tla/AliasSwap.tla`).
+/// - `make_ready` and `put_live` write only what `Project::lets_go_live` allows, which is compared in the write itself:
+///   the write waits for a stop that is under way, and a stop for the write (`Ends` in `specs/tla/ProjectStop.tla`,
+///   `ProjectStopMC.must-fail-unchecked.cfg`). A refused one changes nothing and says why. A project that is gone has
+///   no deployments: `UnknownRevision`.
 pub trait DeploymentStore: Send + Sync {
     fn add_revision(
         &self,
@@ -67,6 +72,13 @@ pub trait DeploymentStore: Send + Sync {
         commit: Option<String>,
         commit_message: Option<String>,
     ) -> impl Future<Output = Result<(), DeploymentStoreError>> + Send;
+
+    /// Records that `built`'s build ended ready, with its warnings, commit and commit message as `set_status` keeps them,
+    /// if a stop of its project lets it go live. A preview is at its branch's address from then on.
+    fn make_ready(
+        &self,
+        built: &Revision,
+    ) -> impl Future<Output = Result<Result<(), PassedByStop>, DeploymentStoreError>> + Send;
 
     /// Records what a revision's build found it runs (decision 0080), in place of what was recorded before.
     fn set_running(
@@ -189,6 +201,24 @@ pub trait DeploymentStore: Send + Sync {
     fn save_alias(
         &self,
         project: &ProjectId,
+        alias: &ProductionAlias,
+        read_at: u64,
+    ) -> impl Future<Output = Result<(), DeploymentStoreError>> + Send;
+
+    /// `save_alias` for a build that finished and goes live by itself, if a stop of its project lets it. What a person
+    /// points production at is written by `save_alias`, which compares no stop.
+    fn put_live(
+        &self,
+        built: &Revision,
+        alias: &ProductionAlias,
+        read_at: u64,
+    ) -> impl Future<Output = Result<Result<(), PassedByStop>, DeploymentStoreError>> + Send;
+
+    /// Keeps the warnings of `built`, which `put_live` refused, and with them `alias`, which passes over it, as
+    /// `save_alias` does: both or neither, so that nothing asks again whether it goes live.
+    fn pass_over(
+        &self,
+        built: &Revision,
         alias: &ProductionAlias,
         read_at: u64,
     ) -> impl Future<Output = Result<(), DeploymentStoreError>> + Send;

@@ -11,7 +11,8 @@ use crate::ids::ServerId;
 mod why_apps_stay;
 pub use why_apps_stay::stays;
 
-/// Why `decision` was made, with the figures that decided it, for the activity log.
+/// Why `decision` was made, with the figures that decided it, for the activity log. Of a hold at the limit, the limit is the
+/// account's to say (`CloudAccount::at_limit`).
 pub fn explain(decision: &Scaling, policy: &ScalingPolicy, pool: &Pool) -> String {
     let (reserved, total) = active_memory(pool, None);
     let share = if total == 0 { 100 } else { u128::from(reserved) * 100 / u128::from(total) };
@@ -41,11 +42,7 @@ pub fn explain(decision: &Scaling, policy: &ScalingPolicy, pool: &Pool) -> Strin
             } else {
                 String::new()
             };
-            let limit = match decision {
-                Scaling::Hold(_) => format!("; at the limit of {} servers", pool.max_servers),
-                _ => String::new(),
-            };
-            format!("{waiting}{pressure}{why}{limit}")
+            format!("{waiting}{pressure}{why}")
         }
         Scaling::Relieve { from, to, .. } | Scaling::Spread { from, to, .. } => {
             let server = pool.servers.iter().find(|s| &s.id == from);

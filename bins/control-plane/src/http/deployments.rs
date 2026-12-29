@@ -60,12 +60,13 @@ pub(super) async fn start<S: Stores>(
     }
     // A folder uploaded to deploy (decision 0096), or the branch from the repository.
     let builds = state.builds();
-    let revision = match (&input.upload, &page) {
-        (Some(upload), _) => writing(super::uploads::deploy(&state, &project, &branch, upload)).await?,
-        (None, Some(page)) => {
-            writing(builds.deploy_from(&project, &branch, input.commit, page.to_deploy())).await?.0
+    let revision = match &input.upload {
+        Some(upload) => writing(super::uploads::deploy(&state, &project, &branch, upload)).await?,
+        None => {
+            let read = page.as_ref().map(Page::to_deploy);
+            let made = builds.deploy_from(&*state.projects, &project, &branch, input.commit, read);
+            writing(made).await?.0
         }
-        (None, None) => writing(builds.deploy(&project, &branch, input.commit)).await?.0,
     };
     let mut view = DeploymentView::of(&project, &revision, false, &state.domains);
     // A deploy of the production branch is production's once ready: say where production is served, at its name on

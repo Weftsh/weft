@@ -284,9 +284,9 @@ async fn deploy_ended<S: Stores>(state: &AppState<S>, project: &Project, revisio
     note(state, &project.team, event, deployment, &data).await
 }
 
-/// `deploy_ended` for each of `ended`, of whichever team, and then the queue lets go of their builds. A control plane that
-/// stops before that, or a store that failed for any of them, leaves them to the next look, which tells their teams once
-/// all the same, by the message's id.
+/// `told_of` for each of `ended`, of whichever team, and then the queue lets go of their builds. A control plane that stops
+/// before that, or a store that failed for any of them, leaves them to the next look, which starts what is not started
+/// yet and tells their teams once all the same, by the message's id.
 pub(crate) async fn deploys_ended<S: Stores>(state: &AppState<S>, ended: Ended) {
     let projects = projects_of(state, &ended).await;
     tell_of(state, &ended, projects).await;
@@ -313,22 +313,21 @@ async fn projects_of<S: Stores>(state: &AppState<S>, ended: &Ended) -> Vec<Proje
 }
 
 async fn tell_of<S: Stores>(state: &AppState<S>, ended: &Ended, projects: Vec<ProjectRead>) {
-    let mut every_team_told = true;
+    let mut all_done = true;
     for (revision, project) in ended.0.iter().zip(projects) {
-        every_team_told &= told_of(state, revision, project).await;
+        all_done &= told_of(state, revision, project).await;
     }
-    if every_team_told && let Err(error) = state.builds().let_go(ended).await {
+    if all_done && let Err(error) = state.builds().let_go(ended).await {
         tracing::error!(%error, "deploys whose webhooks are queued were not let go of");
     }
 }
 
-/// Does all that follows the end of `revision`, and answers whether its team was told: `false` is asked again.
+/// Does all that follows the end of `revision`, and answers whether it is done, its team told: `false` is asked again.
 async fn told_of<S: Stores>(state: &AppState<S>, revision: &Revision, project: ProjectRead) -> bool {
     match project {
         Ok(Some(project)) => {
             let told = deploy_ended(state, &project, revision).await;
-            crate::http::deploy_over(state, &project.team, revision).await;
-            told
+            crate::http::after_deploy(state, &project, revision).await && told
         }
         Ok(None) => true,
         Err(error) => event_of(revision).is_none_or(|event| {

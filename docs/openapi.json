@@ -389,6 +389,17 @@
               "null"
             ]
           },
+          "over_memory": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OverMemoryView",
+                "description": "When it last went over its memory on any server serving it, the limit it had then, and how often in the last 24\nhours on all of them. Absent once that is 24 hours ago. It changes no state: an app started again is `running`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "server": {
             "description": "The server that says so.",
             "type": "string"
@@ -3044,6 +3055,35 @@
         "required": [
           "started",
           "reason"
+        ],
+        "type": "object"
+      },
+      "OverMemoryView": {
+        "description": "That an app went over its memory: as an agent says it of its own server, and as a deployment shows it of all that\nserve it.",
+        "properties": {
+          "last": {
+            "description": "When it last did, in milliseconds since the Unix epoch.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "limit_mb": {
+            "description": "The limit it had then.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "times": {
+            "description": "How often in the last 24 hours.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "last",
+          "limit_mb",
+          "times"
         ],
         "type": "object"
       },

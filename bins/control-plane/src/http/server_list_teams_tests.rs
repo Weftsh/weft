@@ -169,6 +169,7 @@ impl<'a, S: Stores> Team<'a, S> {
             last_visit: None,
             freeze_after: None,
             stands_in_for: None,
+            over_memory: None,
         };
         let said =
             ServerApps { server: self.server(server), at: NOW, apps: vec![app], tls: Default::default() };

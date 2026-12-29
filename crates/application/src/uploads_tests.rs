@@ -2,7 +2,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use weft_adapter_fakes::{
-    ManualClock, MemoryDeployments, MemoryJobs, MemoryServers, MemoryStore, MemoryUploads, SequentialIds,
+    ManualClock, MemoryDeployments, MemoryJobs, MemoryProjects, MemoryServers, MemoryStore, MemoryUploads,
+    SequentialIds,
 };
 use weft_domain::{JobKind, ProjectSlug, RepoRef, Timestamp};
 use weft_ports::{DeploymentStore, JobQueue, StoreOperation};
@@ -98,7 +99,14 @@ impl World {
     }
 
     fn deploy(&self, project: &Project, upload: &Upload) -> Result<(Revision, Job), UploadsError> {
-        block_on(self.builds().deploy_upload(&self.uploads, project, "main", &upload.id, Some(&self.bucket)))
+        block_on(self.builds().deploy_upload(
+            &self.uploads,
+            &MemoryProjects::default(),
+            project,
+            "main",
+            &upload.id,
+            Some(&self.bucket),
+        ))
     }
 
     fn wait(&self, minutes: u64) {
@@ -218,8 +226,14 @@ fn refuses_another_projects_upload_and_one_made_over_fifty_minutes_ago() {
     world.wait(50);
     assert_eq!(world.deploy(&shop(), &upload).map_err(refused), Err(UploadRefused::Expired(id)));
     assert_eq!(world.queued(), 0);
-    let bad_branch =
-        block_on(world.builds().deploy_upload(&world.uploads, &shop(), "-x", &upload.id, NO_BUCKET));
+    let bad_branch = block_on(world.builds().deploy_upload(
+        &world.uploads,
+        &MemoryProjects::default(),
+        &shop(),
+        "-x",
+        &upload.id,
+        NO_BUCKET,
+    ));
     assert!(matches!(bad_branch, Err(UploadsError::Build(_))), "a branch git would take for an option");
 }
 

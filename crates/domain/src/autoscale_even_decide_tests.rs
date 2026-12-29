@@ -2,7 +2,7 @@
 
 use super::tests::{app, applied, even, holding, pool};
 use super::*;
-use crate::autoscale::{HoldReason, decide};
+use crate::autoscale::{HoldReason, PoolLimit, decide};
 use crate::placement::ServerLabel;
 use crate::time::Timestamp;
 use EnvTarget::{Preview, Production};
@@ -101,7 +101,7 @@ fn moves_nothing_while_another_move_of_the_team_is_under_way() {
 
 #[test]
 fn adds_a_server_below_the_limit_before_it_evens_out() {
-    assert_eq!(decided(&Pool { max_servers: 4, ..previews_wait() }), Scaling::ScaleOut);
+    assert_eq!(decided(&Pool { limit: PoolLimit::of(4, 0, 0), ..previews_wait() }), Scaling::ScaleOut);
 }
 
 /// What the store is given to hold the pool against as it books the move.
@@ -139,7 +139,7 @@ proptest::proptest! {
         cooling in proptest::bool::ANY,
     ) {
         let policy = ScalingPolicy::default();
-        let looked = Pool { max_servers, waiting_mb, ..servers };
+        let looked = Pool { limit: PoolLimit::of(max_servers, 0, 0), waiting_mb, ..servers };
         let last = cooling.then_some(NOW);
         let without = decide(&policy, &passing(looked.clone(), |_| true), last, NOW);
         let with = decide(&policy, &looked, last, NOW);

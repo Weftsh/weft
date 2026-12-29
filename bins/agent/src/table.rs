@@ -119,6 +119,11 @@ impl Known {
         }
     }
 
+    /// Whether the last read worked.
+    pub(crate) fn is_read(&self) -> bool {
+        !self.seen().failed
+    }
+
     /// Whether the loop beside all else is to read now, on an agent that polls every `poll`.
     fn due(&self, poll: Duration) -> bool {
         let seen = self.seen();
@@ -212,6 +217,12 @@ impl Agent {
         {
             tracing::warn!(error = %error.message, "the routing table was not read, trying again");
         }
+    }
+
+    /// The same at once, for whoever is not to go by the last one (`stopped`).
+    pub(crate) fn read_again(&self) -> Result<(), ApiError> {
+        let _taking = self.table.take();
+        self.fetch(Reader::Beside).map(drop)
     }
 
     /// Its caller holds `taking`.

@@ -1,6 +1,7 @@
 //! What each of a team's cloud accounts is owed at every look, before the pool is weighed
 //! (`specs/tla/ServerLifecycle.tla`, decision 0038), whichever account the autoscaler scales and however each is scaled:
-//! a reservation whose provider's answer was lost is found or freed, by listing the provider; a server retired earlier
+//! a reservation whose provider's answer was lost is found or freed, by listing the provider, in one step with its entry
+//! (`Autoscaling::settle_telling`); a server retired earlier
 //! that still stands is destroyed; and a server whose agent never called in by its boot deadline is given up on where
 //! scaling is on (a tombstone and its entry in one step, `TellsOfServers::bury_telling`, so that the next look destroys
 //! it), and is said to be billed where only a person removes servers. What one account's provider refuses keeps nothing
@@ -102,14 +103,9 @@ where
         let mut looked = LookedAfter::default();
         for account in accounts {
             let Some(provider) = provider_for(account.kind) else { continue };
-            match self.cloud().settle(provider, account.kind, made, records).await {
-                Ok(settled) if settled.is_empty() => {}
-                Ok(settled) => {
-                    let why =
-                        "the cloud's answer to creating it never came, so the cloud was asked what it holds";
-                    looked.wrote.push(self.enter(settled.join("; "), why.to_owned(), true, false).await?);
-                }
-                Err(error) => looked.failed.push(format!("{}: {error}", account.kind.as_str())),
+            let settled = self.settle_telling(provider, account.kind, (made, records), &mut looked).await;
+            if let Err(error) = settled {
+                looked.failed.push(format!("{}: {error}", account.kind.as_str()));
             }
             for server in made.iter().filter(|server| server.kind == account.kind) {
                 let record = records.iter().find(|record| record.id == server.id);

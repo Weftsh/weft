@@ -11,7 +11,9 @@ use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
-use weft_contracts::{ReportedApp, ReportedStandIn, RouterLoad, RoutingTable, TlsHostStatus, Upstreams};
+use weft_contracts::{
+    EndedProject, ReportedApp, ReportedStandIn, RouterLoad, RoutingTable, TlsHostStatus, Upstreams,
+};
 use weft_domain::{Awake, ProjectId, ServerApp, Timestamp};
 
 use crate::Agent;
@@ -22,28 +24,46 @@ const AT_LEAST_EVERY: Duration = Duration::from_secs(60);
 
 /// What the control plane last took of each app, by `<project>/<revision>`, and when: its state word, whether its router
 /// had seen it, how long it may go unvisited and what it stands in for (`unbuilt`); plus a digest of each host's
-/// TLS/ACME standing (decision 0210).
+/// TLS/ACME standing (decision 0210), and the stopped projects it said nothing is left of (decision 1829).
 #[derive(Debug, Default)]
 pub(crate) struct StatesSent(Mutex<Option<LastSent>>);
 
 type Said = (String, bool, Option<u64>, Option<ReportedStandIn>);
 type TlsSaid = (String, String, Option<String>);
-type LastSent = (BTreeMap<String, Said>, Vec<TlsSaid>, Timestamp);
+type LastSent = (BTreeMap<String, Said>, Vec<TlsSaid>, Vec<EndedProject>, Timestamp);
 
 impl StatesSent {
-    /// Whether `apps` or `tls` says something the control plane has not taken, or it took the last a minute ago or more.
-    fn due(&self, apps: &[ReportedApp], tls: &[TlsHostStatus], now: Timestamp) -> bool {
+    /// Whether `apps`, `tls` or `ended` says something the control plane has not taken, or it took the last a minute ago
+    /// or more.
+    fn due(
+        &self,
+        apps: &[ReportedApp],
+        tls: &[TlsHostStatus],
+        ended: &[EndedProject],
+        now: Timestamp,
+    ) -> bool {
         let sent = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         match sent.as_ref() {
             None => true,
-            Some((states, tls_sent, at)) => {
-                *states != words(apps) || *tls_sent != tls_words(tls) || now.since(*at) >= AT_LEAST_EVERY
+            Some((states, tls_sent, ended_sent, at)) => {
+                *states != words(apps)
+                    || *tls_sent != tls_words(tls)
+                    || ended_sent != ended
+                    || now.since(*at) >= AT_LEAST_EVERY
             }
         }
     }
 
-    fn took(&self, apps: &[ReportedApp], tls: &[TlsHostStatus], now: Timestamp) {
-        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some((words(apps), tls_words(tls), now));
+    fn took(&self, apps: &[ReportedApp], tls: &[TlsHostStatus], ended: Vec<EndedProject>, now: Timestamp) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) =
+            Some((words(apps), tls_words(tls), ended, now));
+    }
+
+    /// Whether the control plane has not taken that nothing is left of one of `ended`.
+    pub(crate) fn lacks(&self, ended: &[EndedProject]) -> bool {
+        let sent = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let sent = sent.as_ref().map(|(_, _, ended, _)| ended.as_slice()).unwrap_or_default();
+        ended.iter().any(|project| !sent.contains(project))
     }
 }
 
@@ -106,6 +126,7 @@ pub(crate) fn serving(
             last_visit: seen.map(|seen| Timestamp::from_millis(seen.last_visit)),
             freeze_after: limit.filter(|_| spec.web().is_some()).map(Duration::from_secs),
             stands_in_for: None,
+            over_memory: None,
         };
         serving.push(ReportedApp {
             project: project.into(),
@@ -120,14 +141,16 @@ pub(crate) fn serving(
             last_visit: app.last_visit.map(Timestamp::as_millis),
             freeze_after_seconds: app.freeze_after.map(|after| after.as_secs()),
             stands_in_for: None,
+            over_memory: None,
         });
     }
     serving
 }
 
 impl Agent {
-    /// Tells the control plane what each app this server serves is doing, and each host's TLS/ACME standing, when
-    /// that changed or a minute has passed. What it does not take is sent again next turn.
+    /// Tells the control plane what each app this server serves is doing, each host's TLS/ACME standing, and the stopped
+    /// projects of which nothing is left here, when that changed or a minute has passed. What it does not take is sent
+    /// again next turn.
     pub(crate) fn ship_states(&self) {
         let Some(table) = self.last_routes() else { return };
         let now = self.apps.now();
@@ -137,11 +160,12 @@ impl Agent {
         let tls = load.as_ref().map(|load| load.tls.clone()).unwrap_or_default();
         // Not a reason to send by itself: a spread that starts here is one, and this goes with it.
         let answers_sent_on = load.as_ref().is_some_and(|load| load.answers_sent_on_challenges);
-        if !self.states.due(&apps, &tls, now) {
+        let ended = self.ended();
+        if !self.states.due(&apps, &tls, &ended, now) {
             return;
         }
-        match self.client.app_states(apps.clone(), tls.clone(), answers_sent_on) {
-            Ok(()) => self.states.took(&apps, &tls, now),
+        match self.client.app_states(apps.clone(), tls.clone(), answers_sent_on, ended.clone()) {
+            Ok(()) => self.states.took(&apps, &tls, ended, now),
             Err(error) => {
                 tracing::warn!(error = %error.message, "what the apps are doing was not sent, trying again next turn");
             }

@@ -11,9 +11,15 @@ use weft_ports::{FirewallChanged, ProjectStore, ProjectStoreError, Settings};
 use crate::lock;
 
 /// Projects in memory, keyed by (team, name) so uniqueness is checked and enforced under one lock. Every clone is the
-/// same store. `fail` makes finding one by its scope or id, and listing a team's or all, fail, as a database out of reach.
+/// same store. `fail` makes finding one by its scope or id, listing a team's or all, and noting or starting by a deploy
+/// fail, as a database out of reach.
 #[derive(Debug, Clone, Default)]
-pub struct MemoryProjects(pub(crate) Arc<Mutex<BTreeMap<(TeamId, ProjectSlug), Project>>>, Arc<AtomicBool>);
+pub struct MemoryProjects(
+    pub(crate) Arc<Mutex<BTreeMap<(TeamId, ProjectSlug), Project>>>,
+    Arc<AtomicBool>,
+    /// The deploys others note first (`others_note`).
+    Arc<Mutex<Vec<RevisionId>>>,
+);
 
 impl ProjectStore for MemoryProjects {
     async fn create(&self, project: Project) -> Result<(), ProjectStoreError> {
@@ -201,6 +207,12 @@ impl ProjectStore for MemoryProjects {
         number: u64,
         over: Option<&RevisionId>,
     ) -> Result<bool, ProjectStoreError> {
+        self.reached()?;
+        if let Some(other) = lock(&self.2).pop() {
+            self.change_stop(project, |stopped| {
+                stopped.as_mut().is_some_and(|stop| stop.starts_with.replace(other).is_none())
+            });
+        }
         Ok(self.change_stop(project, |stopped| {
             stopped
                 .as_mut()
@@ -214,6 +226,7 @@ impl ProjectStore for MemoryProjects {
         project: &ProjectId,
         revision: &RevisionId,
     ) -> Result<bool, ProjectStoreError> {
+        self.reached()?;
         Ok(self.change_stop(project, |stopped| {
             stopped.take_if(|stop| stop.starts_with.as_ref() == Some(revision)).is_some()
         }))
@@ -262,7 +275,13 @@ impl MemoryProjects {
         Stopping::Stopped(stop)
     }
 
-    /// Makes those reads fail (`true`), or work again (`false`).
+    /// Right before each of the next notes of a deploy that starts a project, another request notes one of `deploys`, the
+    /// last first: what others do between a read of the project and the note.
+    pub fn others_note(&self, deploys: Vec<RevisionId>) {
+        *lock(&self.2) = deploys;
+    }
+
+    /// Makes what the type names fail (`true`), or work again (`false`).
     pub fn fail(&self, failing: bool) {
         self.1.store(failing, Ordering::SeqCst);
     }

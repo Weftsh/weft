@@ -139,6 +139,8 @@ pub(crate) struct Apps {
     keeper: remembered::Keeper,
     /// The apps a move keeps from running here (`moved`), from the start as the last table said.
     held_back: Mutex<BTreeSet<String>>,
+    /// The stops of projects the last table named (`stopped`), from the start as those a move keeps from running are.
+    stops: Mutex<BTreeSet<crate::stopped::Stop>>,
     /// The revision a job builds here, which no routing table names yet (`building`).
     building: Mutex<Option<String>>,
     /// What provides the runtime each app's build ran on (decision 0090); none: apps use the server's own.
@@ -190,6 +192,7 @@ impl Apps {
             minutes: Mutex::default(),
             keeper: remembered::Keeper::default(),
             held_back: Mutex::new(crate::moves::held_back(&table)),
+            stops: Mutex::new(crate::stopped::Stop::all_of(&table)),
             building: Mutex::default(),
             toolchains: None,
         }

@@ -46,6 +46,18 @@ Feature: Which apps run, idle and sleep, and how many more fit
     And I run `weft deployments list shop --json`
     Then the deployment of feature/login is "frozen" on srv_1
 
+  Scenario: An app that went over its memory says so for a day, and runs again meanwhile
+    When 4 minutes pass
+    And srv_1 says that shop's preview of feature/login went over 128 MB 4 minutes ago, 3 times in 24 hours
+    And I run `weft deployments list shop --json`
+    Then the deployment of feature/login is "running" on srv_1
+    And the deployment of feature/login went over 128 MB 4 minutes ago, 3 times in 24 hours
+    When 1436 minutes pass
+    And srv_1 says that shop's preview of feature/login went over 128 MB 1440 minutes ago, 3 times in 24 hours
+    And I run `weft deployments list shop --json`
+    Then the deployment of feature/login is "running" on srv_1
+    And the deployment of feature/login says nothing of going over its memory
+
   Scenario: A server that has said nothing for three minutes is not taken at its word
     When nobody opens anything on the server for 16 minutes
     And the server next says what its apps are doing

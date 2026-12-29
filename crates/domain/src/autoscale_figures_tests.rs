@@ -5,7 +5,7 @@
 //! (`must-fail-relieve`), and `Spreads.tla` for a spread (`must-fail-unchecked`).
 
 use super::*;
-use crate::autoscale::{decide, still_valid};
+use crate::autoscale::{PoolLimit, decide, still_valid};
 use crate::autoscale_even::evening_out;
 use crate::autoscale_even::tests::{app, holding, id, pool, project};
 use crate::autoscale_load::tests::{cpu, loaded, steady};
@@ -143,7 +143,10 @@ fn with_only_servers_left_that_would_give_it_less_the_answer_is_as_with_none_qui
     for by in [By::Move, By::Spread] {
         for (max_servers, answer) in [(3, Scaling::ScaleOut), (2, Scaling::Hold(HoldReason::AtMaxServers))] {
             let decided = |other: PoolServer| {
-                let pool = Pool { max_servers, ..pool(vec![busy_with(2048, by), other]) };
+                let pool = Pool {
+                    limit: PoolLimit::of(max_servers, 0, 0),
+                    ..pool(vec![busy_with(2048, by), other])
+                };
                 decide(&POLICY(), &pool, None, Timestamp::from_millis(10_000_000))
             };
             let at_work =

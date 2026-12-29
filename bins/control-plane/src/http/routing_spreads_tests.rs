@@ -63,6 +63,7 @@ fn said(server: &str, revisions: &[&str]) -> ServerApps {
             last_visit: None,
             freeze_after: None,
             stands_in_for: None,
+            over_memory: None,
         })
         .collect();
     ServerApps { server: id(server), at: Timestamp::from_millis(NOW), apps, tls: ServerTls::default() }

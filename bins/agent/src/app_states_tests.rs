@@ -152,26 +152,27 @@ fn sends_again_when_anything_it_says_changes_or_a_minute_has_passed() {
             last_visit: Some(NOW),
             freeze_after_seconds: Some(900),
             stands_in_for: None,
+            over_memory: None,
         }]
     };
     let sent = StatesSent::default();
     let at = |millis: u64| Timestamp::from_millis(millis);
     let none: &[TlsHostStatus] = &[];
-    assert!(sent.due(&report("running"), none, at(NOW)), "nothing was sent yet");
-    sent.took(&report("running"), none, at(NOW));
-    assert!(!sent.due(&report("running"), none, at(NOW + MINUTE - 1)));
-    assert!(sent.due(&report("idle"), none, at(NOW + 1)), "it turned idle");
+    assert!(sent.due(&report("running"), none, &[], at(NOW)), "nothing was sent yet");
+    sent.took(&report("running"), none, Vec::new(), at(NOW));
+    assert!(!sent.due(&report("running"), none, &[], at(NOW + MINUTE - 1)));
+    assert!(sent.due(&report("idle"), none, &[], at(NOW + 1)), "it turned idle");
     let mut unseen = report("running");
     unseen[0].last_visit = None;
-    assert!(sent.due(&unseen, none, at(NOW + 1)), "its router has not seen it");
+    assert!(sent.due(&unseen, none, &[], at(NOW + 1)), "its router has not seen it");
     let mut longer = report("running");
     longer[0].freeze_after_seconds = Some(3_600);
-    assert!(sent.due(&longer, none, at(NOW + 1)), "it may go unvisited longer");
+    assert!(sent.due(&longer, none, &[], at(NOW + 1)), "it may go unvisited longer");
     let mut held = report("running");
     held[0].stands_in_for = Some(ReportedStandIn { revision: "rev_2".into(), failed: None });
-    assert!(sent.due(&held, none, at(NOW + 1)), "it is served in place of another");
-    assert!(sent.due(&[], none, at(NOW + 1)), "it is served here no more");
-    assert!(sent.due(&report("running"), none, at(NOW + MINUTE)), "a minute has passed");
+    assert!(sent.due(&held, none, &[], at(NOW + 1)), "it is served in place of another");
+    assert!(sent.due(&[], none, &[], at(NOW + 1)), "it is served here no more");
+    assert!(sent.due(&report("running"), none, &[], at(NOW + MINUTE)), "a minute has passed");
     let waiting = vec![TlsHostStatus {
         host: "shop.example.com".to_owned(),
         state: "waiting_dns".to_owned(),
@@ -182,7 +183,7 @@ fn sends_again_when_anything_it_says_changes_or_a_minute_has_passed() {
         observed: vec!["192.0.2.1".to_owned()],
         expected: vec!["198.51.100.1".to_owned()],
     }];
-    assert!(sent.due(&report("running"), &waiting, at(NOW + 1)), "TLS standing changed");
+    assert!(sent.due(&report("running"), &waiting, &[], at(NOW + 1)), "TLS standing changed");
 }
 
 /// A private project's app is run and said as any other (decision 0167): only visitors are kept from it.

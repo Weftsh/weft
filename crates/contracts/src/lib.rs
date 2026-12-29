@@ -148,7 +148,9 @@ pub use alerts::{
 };
 pub use app_key::{AppKeyRotated, AppKeyView};
 pub use app_memory::{AppMemoryView, MemoryView};
-pub use app_states::{APPS_ROUTE, AppView, AppsReport, ReportedApp, RoomView, SeenApp, StatesView};
+pub use app_states::{
+    APPS_ROUTE, AppView, AppsReport, OverMemoryView, ReportedApp, RoomView, SeenApp, StatesView,
+};
 pub use billing::{BillingView, CheckoutLink, PortalLink};
 pub use blobs::{
     BlobList, BlobListQuery, BlobPathQuery, BlobRemoved, BlobUrlQuery, BlobView, SignedBlob, UploadBlob,

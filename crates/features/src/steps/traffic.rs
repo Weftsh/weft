@@ -86,6 +86,39 @@ pub(super) fn by_status(answers: &Mutex<Vec<Answer>>) -> String {
     format!("{} answered {counts:?}", answers.len())
 }
 
+/// Waits for `more` answers that `counts` accepts, `wanted` in words, to requests sent one after another. Each has
+/// `within` from the one before it, and never all of them together: with little of a processor twenty were answered in a
+/// few seconds each, nineteen of them in the minute they had, and the step said that they had stopped (#1957). When one
+/// has not come in that time the step fails, with what was answered and what `waiting` says of the one that was not.
+pub(super) async fn answers_go_on(
+    answers: &Mutex<Vec<Answer>>,
+    (more, wanted): (usize, &str),
+    within: Duration,
+    counts: impl Fn(&Answer) -> bool,
+    waiting: impl Fn() -> String,
+) {
+    let counted = || answers.lock().unwrap().iter().filter(|answer| counts(answer)).count();
+    let before = counted();
+    let mut last = (before, Instant::now());
+    while last.0 < before + more {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        // Judged before the look, so that however long this step was held up, one look is taken after the limit.
+        let over = last.1.elapsed() >= within;
+        let now = counted();
+        if now > last.0 {
+            last = (now, Instant::now());
+            continue;
+        }
+        assert!(
+            !over,
+            "requests stopped being answered: {} of {wanted} came, and none in {within:?}; {}; {}",
+            last.0 - before,
+            by_status(answers),
+            waiting()
+        );
+    }
+}
+
 /// Waits until the router's report in `load` is one that `enough` accepts. When none is `within` that long, it fails
 /// with `sent`, what `traffic` was answered, what the reports held meanwhile, and the longest it went without looking.
 pub(super) async fn reported(

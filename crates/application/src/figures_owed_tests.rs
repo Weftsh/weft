@@ -190,6 +190,20 @@ fn less_is_set_aside_once_the_deploy_that_needs_less_is_live() {
 }
 
 #[test]
+fn nothing_changes_for_a_deploy_refused_because_its_app_was_stopped() {
+    for (branch, app) in [("main", EnvTarget::Production), ("feature/login", EnvTarget::Preview)] {
+        let mut world = World::new();
+        world.deployments = MemoryDeployments::beside(&world.projects);
+        let job = world.hands(branch, "128");
+        let before = world.aside_for(app);
+        world.projects.stop_project(&shop().team, &shop().name, "ana", world.clock.now(), [].into());
+        assert_eq!(world.reports(&job, BuildEnd::Ready), RevisionStatus::Failed);
+        assert!(!world.pass());
+        assert_eq!(world.aside_for(app), before, "{branch}");
+    }
+}
+
+#[test]
 fn a_preview_that_is_ready_has_its_figure_set_aside() {
     let world = World::new();
     let job = world.hands("feature/login", "128");

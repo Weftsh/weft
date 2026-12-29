@@ -1,8 +1,8 @@
 use std::collections::BTreeSet;
 
 use weft_domain::{
-    ProductionAlias, ProjectId, Removed, Revision, RevisionId, RevisionStatus, Running, SmokeTest,
-    without_nul,
+    PassedByStop, ProductionAlias, ProjectId, Removed, Revision, RevisionId, RevisionStatus, Running,
+    SmokeTest, without_nul,
 };
 use weft_ports::{DeploymentStore, DeploymentStoreError, Named, Routed, Standing};
 
@@ -85,10 +85,6 @@ macro_rules! alias_columns {
     };
 }
 pub(crate) use alias_columns;
-
-/// The compare-and-set of an alias that has a row: as every promote and rollback but a project's first writes it.
-pub(crate) const MOVE_ALIAS: &str = "UPDATE aliases SET current = $2, previous = $3, keep = $4, version = $5, rolled_back = $7, \
-     passed_over = $8 WHERE project = $1 AND version = $6";
 
 /// One project's own alias, written back as it is read: whole, or not at all.
 pub(crate) fn alias(
@@ -289,33 +285,29 @@ impl DeploymentStore for PgStores {
         alias: &ProductionAlias,
         read_at: u64,
     ) -> Result<(), DeploymentStoreError> {
-        let read = i64::try_from(read_at).map_err(unavailable)?;
-        let sql = if read == 0 {
-            "INSERT INTO aliases (project, current, previous, keep, version, rolled_back, passed_over) \
-             VALUES ($1, $2, $3, $4, $5, $7, $8) \
-             ON CONFLICT (project) DO UPDATE SET current = EXCLUDED.current, previous = EXCLUDED.previous, \
-             keep = EXCLUDED.keep, version = EXCLUDED.version, rolled_back = EXCLUDED.rolled_back, \
-             passed_over = EXCLUDED.passed_over WHERE aliases.version = $6"
-        } else {
-            MOVE_ALIAS
-        };
-        let ids = |ids: &[RevisionId]| ids.iter().map(ToString::to_string).collect::<Vec<_>>();
-        let done = sqlx::query(sql)
-            .bind(project.as_str())
-            .bind(alias.current().map(RevisionId::as_str))
-            .bind(ids(alias.previous()))
-            .bind(i32::try_from(alias.keep()).unwrap_or(i32::MAX))
-            .bind(i64::try_from(alias.version()).map_err(unavailable)?)
-            .bind(read)
-            .bind(alias.rolled_back())
-            .bind(ids(alias.passed_over()))
-            .execute(&self.pool)
-            .await
-            .map_err(unavailable)?;
-        if done.rows_affected() == 0 {
-            return Err(DeploymentStoreError::Conflict);
-        }
-        Ok(())
+        crate::deployments_live::save_alias(&self.pool, project, alias, read_at).await
+    }
+
+    async fn make_ready(&self, built: &Revision) -> Result<Result<(), PassedByStop>, DeploymentStoreError> {
+        self.ready_unless_stopped(built).await
+    }
+
+    async fn put_live(
+        &self,
+        built: &Revision,
+        alias: &ProductionAlias,
+        read_at: u64,
+    ) -> Result<Result<(), PassedByStop>, DeploymentStoreError> {
+        self.live_unless_stopped(built, alias, read_at).await
+    }
+
+    async fn pass_over(
+        &self,
+        built: &Revision,
+        alias: &ProductionAlias,
+        read_at: u64,
+    ) -> Result<(), DeploymentStoreError> {
+        self.passed_over(built, alias, read_at).await
     }
 
     async fn remove_branch(
