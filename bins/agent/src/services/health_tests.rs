@@ -83,6 +83,16 @@ fn a_runtime_that_cannot_say_is_a_no() {
     }
 }
 
+/// The port of a service that has stopped may since be another program's.
+#[test]
+fn over_http_nothing_is_asked_when_the_runtime_says_nothing_listens() {
+    let (port, seen) = service(|mut stream| {
+        let _ = stream.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n");
+    });
+    assert_eq!(look(&runtime(&[ID]), ID, &http("/health"), port), Err(DEAF));
+    assert!(seen.try_recv().is_err(), "another program was asked");
+}
+
 #[test]
 fn a_check_this_release_does_not_know_is_a_no() {
     assert_eq!(look(&runtime(&[]), ID, &ServiceCheck::Unknown, 1), Err(UNKNOWN));
