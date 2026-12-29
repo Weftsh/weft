@@ -12,6 +12,9 @@ files:
 ignores:
   - '**/*_tests.rs'
 utils:
+  # The places in the brackets of `let (a, b) = (.., ..);`, for a name and its value to stand at the same one.
+  first: { nthChild: { position: 1, ofRule: { not: { any: [{ kind: line_comment }, { kind: block_comment }] } } } }
+  second: { nthChild: { position: 2, ofRule: { not: { any: [{ kind: line_comment }, { kind: block_comment }] } } } }
   answer:
     kind: await_expression
     has:
@@ -46,12 +49,18 @@ utils:
   names-it:
     kind: let_declaration
     has: { field: pattern, any: [{ pattern: $ASKED }, { has: { stopBy: end, pattern: $ASKED } }] }
-    not: { has: { field: value, matches: name-handed-on } }
+    not: { has: { field: value, any: [{ matches: name-handed-on }, { kind: tuple_expression, has: { matches: name-handed-on } }] } }
   binds-it:
     kind: let_declaration
-    all:
-      - has: { field: pattern, pattern: $ASKED }
-      - has: { field: value, matches: answer-handed-on }
+    any:
+      - all: [{ has: { field: pattern, pattern: $ASKED } }, { has: { field: value, matches: answer-handed-on } }]
+      # Beside something else.
+      - all:
+          - has: { field: pattern, kind: tuple_pattern, has: { matches: first, pattern: $ASKED } }
+          - has: { field: value, kind: tuple_expression, has: { all: [{ matches: first }, { matches: answer-handed-on }] } }
+      - all:
+          - has: { field: pattern, kind: tuple_pattern, has: { matches: second, pattern: $ASKED } }
+          - has: { field: value, kind: tuple_expression, has: { all: [{ matches: second }, { matches: answer-handed-on }] } }
   name-handed-on:
     any:
       - pattern: $ASKED

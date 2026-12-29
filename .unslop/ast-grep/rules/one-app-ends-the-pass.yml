@@ -14,6 +14,9 @@ files:
   - bins/control-plane/src/**/*.rs
 ignores: ['**/tests*.rs', '**/*_tests.rs']
 utils:
+  # The places in the brackets of `let (a, b) = (.., ..);`, for a name and its value to stand at the same one.
+  first: { nthChild: { position: 1, ofRule: { not: { any: [{ kind: line_comment }, { kind: block_comment }] } } } }
+  second: { nthChild: { position: 2, ofRule: { not: { any: [{ kind: line_comment }, { kind: block_comment }] } } } }
   one-apps-row:
     any:
       - pattern: $STORE.alias($$$OF)
@@ -48,6 +51,14 @@ rule:
                 kind: block
                 has:
                   kind: let_declaration
-                  all:
-                    - has: { field: pattern, pattern: $READ }
-                    - has: { field: value, has: { stopBy: end, matches: one-apps-row } }
+                  any:
+                    - all:
+                        - has: { field: pattern, pattern: $READ }
+                        - has: { field: value, has: { stopBy: end, matches: one-apps-row } }
+                    # Beside something else.
+                    - all:
+                        - has: { field: pattern, kind: tuple_pattern, has: { matches: first, pattern: $READ } }
+                        - has: { field: value, kind: tuple_expression, has: { matches: first, has: { stopBy: end, matches: one-apps-row } } }
+                    - all:
+                        - has: { field: pattern, kind: tuple_pattern, has: { matches: second, pattern: $READ } }
+                        - has: { field: value, kind: tuple_expression, has: { matches: second, has: { stopBy: end, matches: one-apps-row } } }

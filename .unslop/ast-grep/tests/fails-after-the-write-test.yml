@@ -231,6 +231,8 @@ valid:
         let read = asked.map(View::of);
         read
     }
+  # Bound beside it, and another value than that one (#2024).
+  - 'async fn f(state: State) -> Result<Json<Views>, Failure> { writing(state.builds().deploy(&project)).await?; let (read, at) = (views(&state).await, now()); note(read); at.map(Json) }'
 invalid:
   # As the rollback was: production had moved, and the reads for its answer could still say 503.
   - |
@@ -503,3 +505,6 @@ invalid:
         let read = read.map_err(unavailable);
         read.map(Json)
     }
+  # Bound beside something else, at either place (#2024).
+  - 'async fn f(state: State) -> Result<Json<Views>, Failure> { writing(state.builds().deploy(&project)).await?; let (read, at) = (views(&state).await, now()); read.map(Json) }'
+  - 'async fn f(state: State) -> Result<Json<Views>, Failure> { writing(state.builds().deploy(&project)).await?; let (at, read) = (now(), views(&state).await); read.map(Json) }'

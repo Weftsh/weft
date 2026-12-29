@@ -17,6 +17,9 @@ files:
 ignores:
   - "**/*_tests.rs"
 utils:
+  # The places in the brackets of `let (a, b) = (.., ..);`, for a name and its value to stand at the same one.
+  first: { nthChild: { position: 1, ofRule: { not: { any: [{ kind: line_comment }, { kind: block_comment }] } } } }
+  second: { nthChild: { position: 2, ofRule: { not: { any: [{ kind: line_comment }, { kind: block_comment }] } } } }
   # A statement, a last expression or an argument after the one that writes.
   after-the-write:
     follows:
@@ -122,12 +125,18 @@ utils:
   names-asked:
     kind: let_declaration
     has: { field: pattern, any: [{ pattern: $ASKED }, { has: { stopBy: end, pattern: $ASKED } }] }
-    not: { has: { field: value, matches: asked-handed-on } }
+    not: { has: { field: value, any: [{ matches: asked-handed-on }, { kind: tuple_expression, has: { matches: asked-handed-on } }] } }
   binds-asked:
     kind: let_declaration
-    all:
-      - has: { field: pattern, pattern: $ASKED }
-      - has: { field: value, matches: await-handed-on }
+    any:
+      - all: [{ has: { field: pattern, pattern: $ASKED } }, { has: { field: value, matches: await-handed-on } }]
+      # Beside something else.
+      - all:
+          - has: { field: pattern, kind: tuple_pattern, has: { matches: first, pattern: $ASKED } }
+          - has: { field: value, kind: tuple_expression, has: { all: [{ matches: first }, { matches: await-handed-on }] } }
+      - all:
+          - has: { field: pattern, kind: tuple_pattern, has: { matches: second, pattern: $ASKED } }
+          - has: { field: value, kind: tuple_expression, has: { all: [{ matches: second }, { matches: await-handed-on }] } }
     not: { has: { stopBy: end, pattern: writing($$$WRITE) } }
   asked-handed-on:
     any:
@@ -157,12 +166,18 @@ utils:
   names-read:
     kind: let_declaration
     has: { field: pattern, any: [{ pattern: $READ }, { has: { stopBy: end, pattern: $READ } }] }
-    not: { has: { field: value, matches: read-handed-on } }
+    not: { has: { field: value, any: [{ matches: read-handed-on }, { kind: tuple_expression, has: { matches: read-handed-on } }] } }
   binds-read:
     kind: let_declaration
-    all:
-      - has: { field: pattern, pattern: $READ }
-      - has: { field: value, matches: awaited }
+    any:
+      - all: [{ has: { field: pattern, pattern: $READ } }, { has: { field: value, matches: awaited } }]
+      # Beside something else.
+      - all:
+          - has: { field: pattern, kind: tuple_pattern, has: { matches: first, pattern: $READ } }
+          - has: { field: value, kind: tuple_expression, has: { all: [{ matches: first }, { matches: awaited }] } }
+      - all:
+          - has: { field: pattern, kind: tuple_pattern, has: { matches: second, pattern: $READ } }
+          - has: { field: value, kind: tuple_expression, has: { all: [{ matches: second }, { matches: awaited }] } }
     not: { has: { stopBy: end, pattern: writing($$$WRITE) } }
   read-handed-on:
     any:

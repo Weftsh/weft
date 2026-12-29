@@ -9,6 +9,9 @@ note: |
   what reads (`AccessPolicy::from_grantees` of the names that do) or shut what does not (`Firewall::close`).
   `unwrap_or_default()` and `Default::default()` are the same default without its name.
 utils:
+  # The places in the brackets of `let (a, b) = (.., ..);`, for a name and its value to stand at the same one.
+  first: { nthChild: { position: 1, ofRule: { not: { any: [{ kind: line_comment }, { kind: block_comment }] } } } }
+  second: { nthChild: { position: 2, ofRule: { not: { any: [{ kind: line_comment }, { kind: block_comment }] } } } }
   opens:
     any:
       - { kind: call_expression, regex: '^(\w+::)*(AccessPolicy|Firewall)::default\(\)$' }
@@ -21,6 +24,19 @@ utils:
           any:
             - has: { field: type, regex: '^(\w+::)*(AccessPolicy|Firewall)$' }
             - has: { field: pattern, regex: '^(access|policy|firewall)$' }
+      # The same beside something else.
+      - matches: first
+        inside:
+          kind: tuple_expression
+          inside:
+            kind: let_declaration
+            has: { field: pattern, kind: tuple_pattern, has: { matches: first, regex: '^(access|policy|firewall)$' } }
+      - matches: second
+        inside:
+          kind: tuple_expression
+          inside:
+            kind: let_declaration
+            has: { field: pattern, kind: tuple_pattern, has: { matches: second, regex: '^(access|policy|firewall)$' } }
       - inside: { kind: field_initializer, has: { field: field, regex: '^(access|firewall)$' } }
       - inside: { kind: assignment_expression, has: { field: left, regex: '(^|\.)(access|policy|firewall)$' } }
       - inside:
