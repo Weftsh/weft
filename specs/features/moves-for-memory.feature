@@ -38,6 +38,20 @@ Feature: An app that needs more memory than its server has moves to one that has
     And shop's production is still served by srv_1
     And no request for shop failed
 
+  Scenario: A deploy that waits for more memory than any server has says so at once, also while a move is under way
+    Given srv_1 with 1024 MB runs shop's production
+    And srv_2 with 4096 MB is connected
+    And shop's production is set to 2048 MB
+    And I ran `weft deploy shop`
+    When Weft takes its moves a step
+    Then shop's production is served by srv_2
+    Given shop's production is set to 8192 MB
+    When I run `weft deploy shop --dry-run`
+    Then it prints "shop needs 8192 MB, and no server has that much free (the most is 1024 MB on srv_1): lower its memory, or connect a server"
+    Given I ran `weft deploy shop`
+    Then `weft deployments list shop` says "shop needs 8192 MB, and no server has that much free (the most is 1024 MB on srv_1): lower its memory, or connect a server"
+    And shop's move from srv_1 to srv_2 is not over
+
   Scenario: An app does not move to a server whose agent is from before an app could have its own memory
     Given srv_1 with 1024 MB runs shop's production
     And srv_2 with 4096 MB calls in, its agent from before an app's memory

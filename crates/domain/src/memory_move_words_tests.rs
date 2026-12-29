@@ -32,7 +32,7 @@ fn to(server: &str) -> MemoryMove {
 }
 
 fn stays(why: Stays) -> MemoryMove {
-    MemoryMove::Stays { memory_mb: 2048, why }
+    MemoryMove::Stays { memory_mb: 2048, why, once_over: None }
 }
 
 fn moving(to: &str, cause: MoveCause, memory_mb: u64) -> MemoryMove {
@@ -230,6 +230,19 @@ fn an_app_too_large_for_the_servers_weft_makes_says_so_with_their_size() {
         let listed = Some(NewServerMemory::Listed(2047));
         let said = short(EnvTarget::Production).said(&stays(why), None, listed);
         assert_eq!(said, production.replace("have 2047", "have about 2047"));
+    }
+}
+
+/// While a move holds it as well.
+#[test]
+fn an_app_no_server_would_hold_once_a_move_is_over_says_what_it_would_say_then() {
+    let shop = short(EnvTarget::Production);
+    for then in for_want_of_a_server() {
+        let held = Stays::AwaitsMove { server: id("srv_1") };
+        let held = MemoryMove::Stays { memory_mb: 2048, why: held, once_over: Some(then.clone()) };
+        for new in [None, REPORTED] {
+            assert_eq!(shop.said(&held, None, new), shop.said(&stays(then.clone()), None, new), "{then:?}");
+        }
     }
 }
 

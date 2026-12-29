@@ -13,6 +13,7 @@ use crate::{
 mod memory_moves_any_world_tests;
 mod memory_moves_new_server_tests;
 mod memory_moves_older_agents_tests;
+mod memory_moves_once_over_tests;
 
 const NOW: Timestamp = Timestamp::from_millis(10_000_000);
 
@@ -145,7 +146,10 @@ impl World {
     }
 
     fn stays(&self, why: Stays) {
-        assert_eq!(self.asked(|s| s.decide()), MemoryMove::Stays { memory_mb: 2048, why });
+        match self.asked(|s| s.decide()) {
+            MemoryMove::Stays { memory_mb, why: said, .. } => assert_eq!((memory_mb, said), (2048, why)),
+            goes @ MemoryMove::To { .. } => panic!("{goes:?}, and not {why:?}"),
+        }
     }
 
     /// What its waiting deploy says.

@@ -106,6 +106,8 @@ fn an_app_is_not_handed_on_while_it_moves() {
     waits.deploys("shop", "main");
     assert!(waits.turn());
     assert_eq!(waits.hands_on("booked by the turn before"), []);
+    waits.says("shop", "9000");
+    assert_eq!(waits.hands_on("and no server has what it needs since"), []);
 }
 
 #[test]
