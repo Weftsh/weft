@@ -35,7 +35,7 @@ pub use crate::openssl_file::{
 };
 pub use crate::router_key::{ChannelCertificate, RouterKey, ed25519_spki};
 pub use crate::secret_key::{KeyError, SecretKey};
-pub use crate::ssh::Ed25519SshKeys;
+pub use crate::ssh::{Ed25519SshKeys, ssh_fingerprint};
 pub use crate::tokens::RandomTokens;
 pub use crate::webhooks::StandardWebhooks;
 

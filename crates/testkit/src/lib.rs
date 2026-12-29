@@ -95,6 +95,7 @@ pub mod signatures;
 pub mod spread_store;
 pub mod ssh_installs;
 pub mod ssh_keys;
+pub mod ssh_server;
 mod stopped;
 pub mod stopping_projects;
 pub mod storage_store;

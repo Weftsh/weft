@@ -112,6 +112,7 @@ mod spreads;
 mod spreads_roll;
 mod ssh_keys;
 mod ssh_keys_given_up;
+mod ssh_keys_only;
 mod storage;
 mod stripe_endpoint;
 pub(crate) mod taking;

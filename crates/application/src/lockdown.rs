@@ -5,7 +5,7 @@
 use weft_domain::{KERNEL_SETTINGS, LOCKDOWN_TABLE, SECURITY_UPDATES, SSH_BY_KEY, lockdown_rules};
 
 /// sshd reads its drop-ins in order and keeps the first value of each setting: this one is read first.
-pub(crate) const SSH_DROP_IN: &str = "/etc/ssh/sshd_config.d/00-weft.conf";
+pub(crate) const SSH_DROP_IN: &str = weft_domain::ssh::keys_only::MADE_FILE;
 pub(crate) const APT_SETTINGS: &str = "/etc/apt/apt.conf.d/52weft-upgrades";
 pub(crate) const SYSCTL_SETTINGS: &str = "/etc/sysctl.d/60-weft.conf";
 

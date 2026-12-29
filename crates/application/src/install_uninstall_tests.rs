@@ -28,12 +28,22 @@ struct UninstallRun {
 /// pasta): what it would do to a server, in order. `control_plane` writes the marker the script uses to keep
 /// shared control-plane state (decision 0205).
 fn uninstall_against(control_plane: bool, grep: &str) -> UninstallRun {
+    uninstall_with(control_plane, grep, &[])
+}
+
+/// The same on a server that has these `files` too.
+fn uninstall_with(control_plane: bool, grep: &str, files: &[&str]) -> UninstallRun {
     let dir = TempDir::new("uninstall");
     let root = dir.path().join("root");
     std::fs::create_dir_all(root.join("etc/weft")).unwrap();
     std::fs::create_dir_all(root.join("etc/systemd/system")).unwrap();
     std::fs::create_dir_all(root.join("usr/local/bin")).unwrap();
     std::fs::create_dir_all(root.join("var/lib/weft-runtime/containers/state")).unwrap();
+    for file in files {
+        let file = root.join(file.trim_start_matches('/'));
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, "").unwrap();
+    }
     if control_plane {
         std::fs::write(
             root.join("etc/weft/control-plane.env"),
@@ -137,7 +147,7 @@ fn leaves_weft_uninstall_behind_which_takes_it_all_off_again() {
              /etc/systemd/system/weft-router.service \
              /etc/systemd/system/weft-firewall.service /etc/systemd/system/weft-edge.service \
              /etc/systemd/system/weft-edge.path /usr/local/bin/weft-agent /usr/local/bin/weft-router \
-             /usr/local/lib/weft",
+             /usr/local/lib/weft /usr/local/bin/weft-ssh-keys-only",
             "systemctl daemon-reload",
             "userdel weft",
             "rmdir /etc/weft",
@@ -163,6 +173,23 @@ fn leaves_weft_uninstall_behind_which_takes_it_all_off_again() {
         "/usr/local/lib/weft",
     ] {
         assert!(script.contains(path), "the install makes {path}, which it takes off");
+    }
+}
+
+/// The command that turned SSH passwords off goes, and its setting stays: said where it is there, and only there.
+#[test]
+fn leaves_ssh_passwords_off_where_root_turned_them_off_and_says_so() {
+    use weft_domain::ssh::keys_only::{COMMAND_FILE, KEYS_ONLY_FILE};
+    for control_plane in [false, true] {
+        let run = uninstall_with(control_plane, "exit 1", &[KEYS_ONLY_FILE]);
+        let removed = |path: &str| {
+            run.calls.iter().any(|call| call.starts_with("rm ") && call.split(' ').any(|word| word == path))
+        };
+        assert!(removed(COMMAND_FILE) && !removed(KEYS_ONLY_FILE), "{:?}", run.calls);
+        let last = run.said.lines().last().unwrap();
+        assert!(last.starts_with("SSH passwords stay off"), "{last}");
+        assert!(last.contains(&format!("sudo rm {KEYS_ONLY_FILE} && sudo systemctl reload ssh")), "{last}");
+        assert!(!uninstall_against(control_plane, "exit 1").said.contains("SSH"));
     }
 }
 

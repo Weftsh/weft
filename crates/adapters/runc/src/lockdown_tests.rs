@@ -8,6 +8,7 @@ use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
+use weft_domain::ssh::keys_only::{KEYS_ONLY, KEYS_ONLY_FILE, SshdSettings};
 use weft_domain::{LOCKDOWN_TABLE, SECURITY_UPDATES, SSH_BY_KEY, lockdown_rules};
 use weft_testkit::TempDir;
 
@@ -190,27 +191,32 @@ fn lets_nothing_reach_the_server_but_ssh_and_its_routers_ports() {
     drop(listener.wait());
 }
 
-#[test]
-fn sshd_takes_the_drop_in_over_what_its_own_file_says() {
+/// What a real sshd says its settings are, with `drop_in` in a file of that `name`, which its own file includes before
+/// it says `own`, as Ubuntu's does.
+fn sshd_says(name: &str, drop_in: &str, own: &str) -> Vec<String> {
     let dir = TempDir::new("lockdown-sshd");
     let key = dir.path().join("host-key");
     // A host key for this test alone, made now and gone with the folder.
     run(&["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", &key.to_string_lossy()]);
     std::fs::create_dir(dir.path().join("sshd_config.d")).unwrap();
-    std::fs::write(dir.path().join("sshd_config.d/00-weft.conf"), SSH_BY_KEY).unwrap();
-    // As Ubuntu's own file reads: its drop-ins first, then what the image or a person set.
+    std::fs::write(dir.path().join("sshd_config.d").join(name), drop_in).unwrap();
     let main = dir.path().join("sshd_config");
-    let lax =
-        "PasswordAuthentication yes\nKbdInteractiveAuthentication yes\nPermitRootLogin yes\nMaxAuthTries 6\n";
     std::fs::write(
         &main,
-        format!("Include {}/sshd_config.d/*.conf\nHostKey {}\n{lax}", dir.path().display(), key.display()),
+        format!("Include {}/sshd_config.d/*.conf\nHostKey {}\n{own}", dir.path().display(), key.display()),
     )
     .unwrap();
     std::fs::create_dir_all("/run/sshd").unwrap();
     let said = Command::new("sshd").arg("-T").arg("-f").arg(&main).output().unwrap();
     assert!(said.status.success(), "{}", String::from_utf8_lossy(&said.stderr));
-    let said = String::from_utf8_lossy(&said.stdout);
+    String::from_utf8_lossy(&said.stdout).lines().map(ToOwned::to_owned).collect()
+}
+
+#[test]
+fn sshd_takes_the_drop_in_over_what_its_own_file_says() {
+    let lax =
+        "PasswordAuthentication yes\nKbdInteractiveAuthentication yes\nPermitRootLogin yes\nMaxAuthTries 6\n";
+    let said = sshd_says("00-weft.conf", SSH_BY_KEY, lax);
     for setting in [
         "passwordauthentication no",
         "kbdinteractiveauthentication no",
@@ -220,14 +226,40 @@ fn sshd_takes_the_drop_in_over_what_its_own_file_says() {
         "allowagentforwarding no",
         "allowtcpforwarding no",
     ] {
-        assert!(said.lines().any(|l| l == setting), "sshd does not say {setting:?}");
+        assert!(said.iter().any(|l| l == setting), "sshd does not say {setting:?}");
     }
     // Root signs in by key alone, which OpenSSH spells either way.
-    let root = said.lines().find(|l| l.starts_with("permitrootlogin ")).unwrap();
+    let root = said.iter().find(|l| l.starts_with("permitrootlogin ")).unwrap();
     assert!(
-        ["permitrootlogin without-password", "permitrootlogin prohibit-password"].contains(&root),
+        ["permitrootlogin without-password", "permitrootlogin prohibit-password"].contains(&root.as_str()),
         "{root}"
     );
+}
+
+/// What `weft-ssh-keys-only on` writes on a server its owner connected (decision 2034) turns passwords off and leaves
+/// everything else as the owner has it: above all, root stays out where they shut it out.
+#[test]
+fn sshd_takes_no_passwords_and_keeps_every_other_setting_of_the_owners() {
+    let own = |root: &str| {
+        format!(
+            "PasswordAuthentication yes\nKbdInteractiveAuthentication yes\nPermitEmptyPasswords yes\n\
+             PermitRootLogin {root}\nMaxAuthTries 9\nX11Forwarding yes\nAllowTcpForwarding yes\n"
+        )
+    };
+    let file = std::path::Path::new(KEYS_ONLY_FILE).file_name().unwrap().to_str().unwrap();
+    for root in ["no", "forced-commands-only", "yes"] {
+        let before = sshd_says(file, "", &own(root));
+        let after = sshd_says(file, KEYS_ONLY, &own(root));
+        assert!(after.contains(&format!("permitrootlogin {root}")), "{after:?}");
+        let changed: Vec<_> =
+            after.iter().filter(|line| !before.contains(line) && !line.starts_with("hostkey ")).collect();
+        assert_eq!(
+            changed,
+            ["passwordauthentication no", "kbdinteractiveauthentication no", "permitemptypasswords no"]
+        );
+        assert!(SshdSettings::read(&before.join("\n")).unwrap().passwords);
+        assert!(!SshdSettings::read(&after.join("\n")).unwrap().passwords);
+    }
 }
 
 #[test]

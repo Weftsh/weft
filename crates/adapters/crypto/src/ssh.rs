@@ -1,9 +1,12 @@
 //! SSH key pairs for connecting servers (decision 0016): Ed25519, the public half in OpenSSH's one-line form,
 //! the private half as the 32-byte seed in hex, which the SSH adapter turns back into the key.
 
+use base64::Engine;
+use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD};
 use chacha20poly1305::aead::OsRng;
 use chacha20poly1305::aead::rand_core::RngCore;
 use ed25519_dalek::SigningKey;
+use sha2::{Digest, Sha256};
 use weft_ports::{SshKeyPair, SshKeys};
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -43,6 +46,13 @@ pub(crate) fn openssh_public(key: &[u8; 32], comment: &str) -> String {
     format!("ssh-ed25519 {} {comment}", base64(&blob))
 }
 
+/// The fingerprint of a public key, given as the base64 of its line: `SHA256:` and 43 letters, as sshd logs it.
+#[must_use]
+pub fn ssh_fingerprint(key: &str) -> Option<String> {
+    let key = STANDARD.decode(key).ok()?;
+    Some(format!("SHA256:{}", STANDARD_NO_PAD.encode(Sha256::digest(key))))
+}
+
 impl SshKeys for Ed25519SshKeys {
     fn generate(&self, comment: &str) -> SshKeyPair {
         let mut seed = [0u8; 32];
@@ -66,6 +76,14 @@ mod tests {
         assert_eq!(base64(b"fo"), "Zm8=");
         assert_eq!(base64(b"foo"), "Zm9v");
         assert_eq!(base64(b"foobar"), "Zm9vYmFy");
+    }
+
+    #[test]
+    fn makes_a_fingerprint_as_ssh_keygen_does() {
+        use weft_testkit::ssh_server::{OWNERS_KEY, OWNERS_PRINT};
+        let print = |line: &str| ssh_fingerprint(line.split(' ').nth(1).unwrap());
+        assert_eq!(print(OWNERS_KEY).as_deref(), Some(OWNERS_PRINT));
+        assert_eq!(ssh_fingerprint("not base64!"), None);
     }
 
     #[test]

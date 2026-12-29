@@ -2,6 +2,7 @@
 // writes, by self-host.sh and by install.sh; what a release that is not Weft's leaves behind; and an agent that moves
 // itself to the next release.
 // Covers: install crates/application/src/{install,install_releases,agent_updates,agent_trial,uninstall,ssh_sessions}
+// Covers: bins/agent/src/ssh_keys_only crates/domain/src/ssh/keys_only
 // Covers: crates/application/src/server_install
 // Covers: bins/agent/src/{releases,release_check,runtime_update,runtime_service,split_runtime,nofile_limit}
 // Covers: bins/control-plane/src/http/{agent_updates,join} bins/control-plane/src/{install_stamp,release_key,shell}
@@ -224,6 +225,54 @@ await step("a control plane built without Weft's release key says so as it start
   const script = await quietly(() => op(["servers", "install-script", id], { code: 0 }));
   includes(script.out, "this script was made without Weft's release key", "the script");
 }, { guarded: true });
+await step("root turns SSH passwords off there once a key of the owner's has signed in, Weft's key alone not being enough, and on again", async () => {
+  released();
+  // A real sshd. There is no systemd there: what the command asks of the journal and of systemctl is answered from
+  // sshd's own log and with its signal, by stand-ins that go as the step ends.
+  const made = await there.sh(`set -e
+command -v sshd > /dev/null || apt-get install -y -qq openssh-server > /dev/null 2>&1
+mkdir -p /run/sshd /tmp/keys && ssh-keygen -A > /dev/null
+printf 'Include /etc/ssh/sshd_config.d/*.conf\\nPasswordAuthentication yes\\nUsePAM yes\\nPidFile /run/walk-sshd.pid\\n' > /etc/ssh/sshd_config
+rm -f /etc/ssh/sshd_config.d/*
+useradd -m -s /bin/bash -G sudo walker && echo walker:walked-in-here | chpasswd
+for k in owner weft; do ssh-keygen -q -t ed25519 -N '' -C $k -f /tmp/keys/$k; done
+install -d -m 700 -o walker /home/walker/.ssh
+{ cat /tmp/keys/owner.pub; sed 's/ weft$/ weft@srv_1/' /tmp/keys/weft.pub; } > /home/walker/.ssh/authorized_keys
+chown walker /home/walker/.ssh/authorized_keys
+cat > /usr/local/sbin/journalctl <<'END'
+#!/bin/sh
+now=$(date +%s)
+sed 's/["\\\\]//g; s/\\r$//' /var/log/walk-sshd.log | while read -r line; do
+  printf '{"_COMM":"sshd","_UID":"0","__REALTIME_TIMESTAMP":"%s000000","MESSAGE":"%s"}\\n' "$now" "$line"
+done
+END
+printf '#!/bin/sh\\n[ "$1" = try-reload-or-restart ] && kill -HUP "$(cat /run/walk-sshd.pid)" && sleep 1\\n' > /usr/local/sbin/systemctl
+printf '#!/bin/sh\\necho walked-in-here\\n' > /tmp/keys/say
+chmod 755 /usr/local/sbin/journalctl /usr/local/sbin/systemctl /tmp/keys/say
+$(command -v sshd) -p 2222 -E /var/log/walk-sshd.log`, { shown: "an sshd that takes passwords, and walker, who may use sudo, with two keys: the owner's and Weft's", timeout: 100_000 });
+  equal(made.code, 0, `the sshd (${made.all.trim().slice(-300)})`);
+  const how = "-p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=10";
+  const enters = async (by, options) => (await there.sh(`ssh ${how} ${options} walker@127.0.0.1 echo in`, { env: { SSH_ASKPASS: "/tmp/keys/say", SSH_ASKPASS_REQUIRE: "force" }, shown: `ssh walker@127.0.0.1, by ${by}` })).out.trim() === "in";
+  const password = () => enters("the password", "-o PubkeyAuthentication=no -o NumberOfPasswordPrompts=1");
+  const key = (name, whose) => enters(whose, `-i /tmp/keys/${name} -o IdentitiesOnly=yes -o PreferredAuthentications=publickey`);
+  const command = (word) => there.sh(`weft-ssh-keys-only ${word}`);
+  check(await password(), "a password signs in before");
+  check(await key("weft", "Weft's key"), "Weft's key signs in");
+  const refused = await command("on");
+  equal(refused.code, 1, "its code with Weft's key alone");
+  includes(refused.all, "Weft's own key", "why it refuses");
+  check(await password(), "a password signs in after the refusal");
+  check(await key("owner", "the owner's key"), "the owner's key signs in");
+  const on = await command("on");
+  equal(on.code, 0, `its code once the owner's key signed in (${on.all.trim().slice(0, 300)})`);
+  includes(on.out, "Keep this connection open, and try a second one now", "what it says");
+  check(!(await password()), "no password signs in now");
+  check(await key("owner", "the owner's key"), "the owner's key still signs in");
+  includes((await command("status")).out, "SSH passwords are off", "its status");
+  equal((await command("off")).code, 0, "the code of off");
+  check(await password(), "a password signs in again");
+  await there.sh("kill $(cat /run/walk-sshd.pid); rm -f /usr/local/sbin/journalctl /usr/local/sbin/systemctl; rm -rf /tmp/keys; userdel -r walker 2> /dev/null", { shown: "that sshd, walker and the stand-ins go" });
+}, { guarded: true, timeout: 170_000 });
 await step("uninstalled, nothing of Weft's is left there but what is said", async () => {
   released();
   await there.sh("weft-uninstall < /dev/null", { timeout: 100_000 });
