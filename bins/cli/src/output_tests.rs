@@ -193,6 +193,7 @@ fn deployment(id: &str, branch: &str, status: DeploymentStatus, production: bool
         production,
         going_live: false,
         rolled_back: false,
+        runs_as_production: false,
         url: format!("https://{id}.test"),
         created_at: 1,
         removed_at: None,

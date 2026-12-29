@@ -205,6 +205,9 @@ await step("rollback serves the deployment before without a build, a new deploy 
   await heard(P);
   await weft("rollback desk", { code: 0 });
   await serves(host, "/", (a) => a.text.includes("desk v2"));
+  const listed = await deployments(P);
+  check(listed.some((d) => d.branch === "main" && !d.production), "the rollback left no build of main");
+  for (const d of listed) equal(d.runs_as_production ?? false, d.branch === "main", `whether ${d.id} of ${d.branch} runs as production`);
   const count = (await deployments(P)).length;
   put(work, { "server.js": app("desk v4") });
   await commit(work, "v4");

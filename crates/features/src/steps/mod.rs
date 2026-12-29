@@ -51,6 +51,7 @@ mod freeze;
 mod gatsby;
 pub(crate) mod github_app;
 pub(crate) mod held;
+mod held_as;
 mod hosts;
 mod https;
 mod hygiene;
