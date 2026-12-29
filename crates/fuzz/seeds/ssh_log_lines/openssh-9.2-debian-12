@@ -1,0 +1,29 @@
+pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=203.0.113.7  user=deploy
+Failed password for deploy from 203.0.113.7 port 32834 ssh2
+Connection closed by authenticating user deploy 203.0.113.7 port 32834 [preauth]
+Invalid user admin from 203.0.113.7 port 32844
+pam_unix(sshd:auth): check pass; user unknown
+pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=203.0.113.7 
+Failed password for invalid user admin from 203.0.113.7 port 32844 ssh2
+Connection closed by invalid user admin 203.0.113.7 port 32844 [preauth]
+Postponed keyboard-interactive for invalid user admin from 203.0.113.7 port 32860 ssh2 [preauth]
+error: PAM: Authentication failure for illegal user admin from 203.0.113.7
+Failed keyboard-interactive/pam for invalid user admin from 203.0.113.7 port 32860 ssh2
+User backup from 203.0.113.7 not allowed because listed in DenyUsers
+pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=203.0.113.7  user=backup
+Failed password for invalid user backup from 203.0.113.7 port 32862 ssh2
+Connection closed by invalid user backup 203.0.113.7 port 32862 [preauth]
+Accepted password for deploy from 203.0.113.7 port 58862 ssh2
+Received disconnect from 203.0.113.7 port 58862:11: disconnected by user
+Disconnected from user deploy 203.0.113.7 port 58862
+Accepted keyboard-interactive/pam for deploy from 203.0.113.7 port 58872 ssh2
+Invalid user  from 203.0.113.7 port 58882
+Failed password for invalid user  from 203.0.113.7 port 58882 ssh2
+Connection closed by invalid user  203.0.113.7 port 58882 [preauth]
+Accepted publickey for deploy from 203.0.113.7 port 42888 ssh2: ED25519 SHA256:ZYynqpjWC83ApHcd1o7YqgJnaA53/mpIBAxNiBoNr+o
+Accepted publickey for deploy from 203.0.113.7 port 42904 ssh2: ED25519-CERT SHA256:ZYynqpjWC83ApHcd1o7YqgJnaA53/mpIBAxNiBoNr+o ID laptop (serial 7) CA ED25519 SHA256:znNLP8pUnYpCSu7inChj2zR4MzfIsBpfaKFOmf4+g/s
+error: PAM: Authentication failure for deploy from 203.0.113.7
+Postponed keyboard-interactive for deploy from 203.0.113.7 port 42918 ssh2 [preauth]
+Failed keyboard-interactive/pam for deploy from 203.0.113.7 port 42918 ssh2
+error: maximum authentication attempts exceeded for deploy from 203.0.113.7 port 42918 ssh2 [preauth]
+Disconnecting authenticating user deploy 203.0.113.7 port 42918: Too many authentication failures [preauth]

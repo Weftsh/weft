@@ -82,3 +82,10 @@ path = "fuzz_targets/upload_archive.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "ssh_log_lines"
+path = "fuzz_targets/ssh_log_lines.rs"
+test = false
+doc = false
+bench = false

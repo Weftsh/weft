@@ -1,0 +1,29 @@
+pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=203.0.113.7  user=deploy
+Failed password for deploy from 203.0.113.7 port 44912 ssh2
+Connection closed by authenticating user deploy 203.0.113.7 port 44912 [preauth]
+error: PAM: Authentication failure for deploy from 203.0.113.7
+Invalid user admin from 203.0.113.7 port 44938
+pam_unix(sshd:auth): check pass; user unknown
+pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=203.0.113.7 
+Failed password for invalid user admin from 203.0.113.7 port 44938 ssh2
+Connection closed by invalid user admin 203.0.113.7 port 44938 [preauth]
+Postponed keyboard-interactive for invalid user admin from 203.0.113.7 port 48906 ssh2 [preauth]
+error: PAM: Authentication failure for illegal user admin from 203.0.113.7
+Failed keyboard-interactive/pam for invalid user admin from 203.0.113.7 port 48906 ssh2
+User backup from 203.0.113.7 not allowed because listed in DenyUsers
+pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=203.0.113.7  user=backup
+Failed password for invalid user backup from 203.0.113.7 port 48920 ssh2
+Connection closed by invalid user backup 203.0.113.7 port 48920 [preauth]
+Accepted password for deploy from 203.0.113.7 port 57652 ssh2
+Received disconnect from 203.0.113.7 port 57652:11: disconnected by user
+Disconnected from user deploy 203.0.113.7 port 57652
+Accepted keyboard-interactive/pam for deploy from 203.0.113.7 port 57662 ssh2
+Invalid user  from 203.0.113.7 port 57672
+Failed password for invalid user  from 203.0.113.7 port 57672 ssh2
+Connection closed by invalid user  203.0.113.7 port 57672 [preauth]
+Accepted publickey for deploy from 203.0.113.7 port 46566 ssh2: ED25519 SHA256:LPeS6ZroML5KsYBXQ2kOXfLHTkLupFAEUQLQxuk0XX0
+Postponed keyboard-interactive for deploy from 203.0.113.7 port 60010 ssh2 [preauth]
+Failed keyboard-interactive/pam for deploy from 203.0.113.7 port 60010 ssh2
+error: maximum authentication attempts exceeded for deploy from 203.0.113.7 port 60010 ssh2 [preauth]
+Disconnecting authenticating user deploy 203.0.113.7 port 60010: Too many authentication failures [preauth]
+Accepted publickey for deploy from 203.0.113.7 port 46576 ssh2: ED25519-CERT SHA256:LPeS6ZroML5KsYBXQ2kOXfLHTkLupFAEUQLQxuk0XX0 ID laptop (serial 7) CA ED25519 SHA256:AIryGR6CDtzHOHpjJ8U9TwmkqwT3lE72KKsApm7nW/k

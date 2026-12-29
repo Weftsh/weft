@@ -1,0 +1,22 @@
+Invalid user  from 203.0.113.7 port 54144
+pam_unix(sshd:auth): check pass; user unknown
+pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=203.0.113.7 
+Invalid user admin from 203.0.113.7 port 54100
+pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=203.0.113.7  user=deploy
+Accepted keyboard-interactive/pam for deploy from 203.0.113.7 port 54134 ssh2
+User backup from 203.0.113.7 not allowed because listed in DenyUsers
+pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=203.0.113.7  user=backup
+Received disconnect from 203.0.113.7 port 54134:11: disconnected by user
+Disconnected from user deploy 203.0.113.7 port 54134
+Accepted password for deploy from 203.0.113.7 port 54036 ssh2
+Connection closed by authenticating user deploy 203.0.113.7 port 54088 [preauth]
+Accepted publickey for deploy from 203.0.113.7 port 54122 ssh2: ED25519 SHA256:LPeS6ZroML5KsYBXQ2kOXfLHTkLupFAEUQLQxuk0XX0
+Failed password for invalid user backup from 203.0.113.7 port 54160 ssh2
+Failed password for invalid user admin from 203.0.113.7 port 54100 ssh2
+Failed password for invalid user  from 203.0.113.7 port 54144 ssh2
+Connection closed by invalid user  203.0.113.7 port 54144 [preauth]
+Connection closed by invalid user backup 203.0.113.7 port 54160 [preauth]
+Connection closed by invalid user admin 203.0.113.7 port 54100 [preauth]
+error: PAM: Authentication failure for deploy from 203.0.113.7
+Failed password for deploy from 203.0.113.7 port 54112 ssh2
+Accepted publickey for deploy from 203.0.113.7 port 54074 ssh2: ED25519-CERT SHA256:LPeS6ZroML5KsYBXQ2kOXfLHTkLupFAEUQLQxuk0XX0 ID laptop (serial 7) CA ED25519 SHA256:AIryGR6CDtzHOHpjJ8U9TwmkqwT3lE72KKsApm7nW/k
