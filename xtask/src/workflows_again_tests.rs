@@ -70,7 +70,7 @@ fn no_job_runs_a_test_again() {
         "web/site/playwright.config.ts",
         ".github/workflows/ci.yml",
         ".config/nextest.toml",
-        "xtask/src/rust_tests.rs",
+        "xtask/src/rust_test_run.rs",
         "xtask/src/coverage.rs",
     ] {
         assert!(!read(file).contains("retries"), "{file} runs a failed test again (decision 0267)");

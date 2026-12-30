@@ -5,7 +5,7 @@
 /// each check to what broke it. The pack under `.unslop/` runs none, as `cargo xtask check` holds it at every run, but
 /// for the files of it that a test reads by name (`READ_BY_TESTS`). Before, a new rule cost a full run, which is a
 /// reason not to write one (decision 0215).
-pub(super) const RULES_ALONE: [&str; 37] = [
+pub(super) const RULES_ALONE: [&str; 38] = [
     ".unslop/ast-grep/",
     ".unslop/sgconfig.yml",
     ".unslop/requirements.txt",
@@ -29,6 +29,7 @@ pub(super) const RULES_ALONE: [&str; 37] = [
     "xtask/src/scan",
     "xtask/src/secret_shapes",
     "xtask/src/security",
+    "xtask/src/shipped_test_names",
     "xtask/src/site_cli",
     "xtask/src/site_copy",
     "xtask/src/site_prose",
@@ -44,5 +45,5 @@ pub(super) const RULES_ALONE: [&str; 37] = [
     // The tests of `RUNS_WEB_GATES_ONLY`'s files, where they have one of their own: no gate runs otherwise for them.
     "xtask/src/dashboard_tests.rs",
     "xtask/src/web_rules_tests.rs",
-    "xtask/src/web_tests_tests.rs",
+    "xtask/src/web_suites_tests.rs",
 ];

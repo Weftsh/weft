@@ -93,3 +93,22 @@ fn a_pin_that_is_no_exact_release_is_refused() {
         assert!(said.starts_with(&format!("{REQUIREMENTS} pins no ")), "{said}");
     }
 }
+
+#[test]
+fn a_rust_rule_that_leaves_files_out_by_a_name_that_ships_is_refused() {
+    let rule = |language: &str, ignores: &str| format!("id: a\nlanguage: {language}\nignores: {ignores}\n");
+    let said =
+        |rule: &str| super::check(&pack("", &[("rules/a.yml", rule)])).map_err(|error| error.to_string());
+    for ignores in
+        ["['**/fake*.rs']", "\n  - '**/tests.rs'\n  - \"**/fake*.rs\" # Why.", "[{ glob: '**/fake*.rs' }]"]
+    {
+        for language in ["Rust", "rust"] {
+            let said = said(&rule(language, ignores)).unwrap_err();
+            assert!(said.ends_with("\n  .unslop/ast-grep/rules/a.yml: `**/fake*.rs`"), "{said}");
+            assert!(said.contains("xtask/src/shipped_test_names.rs"), "{said}");
+        }
+    }
+    said(&rule("Rust", "['**/tests*.rs', 'crates/fuzz/**']")).unwrap();
+    said(&rule("TypeScript", "['**/*.test.ts']")).unwrap();
+    said("id: a\nlanguage: Rust\n").unwrap();
+}

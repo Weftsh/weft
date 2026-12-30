@@ -126,8 +126,7 @@ fn in_this_repository_no_file_known_by_its_name_is_lost() {
     let known: Vec<&String> = files.iter().filter(ours).filter(|file| known_by_name(file)).collect();
     assert!(known.len() > 500, "{}", known.len());
     let lost: Vec<_> = known.into_iter().filter(|file| !tests.has(file)).collect();
-    // The two that run the Rust tests and the web's, and ship.
-    assert_eq!(lost, ["xtask/src/rust_tests.rs", "xtask/src/web_tests.rs"]);
+    assert_eq!(lost, Vec::<&String>::new());
     for file in ["bins/control-plane/src/fixtures.rs", STAND_IN, "xtask/src/own_tree.rs"] {
         assert!(tests.has(file), "{file}");
     }
