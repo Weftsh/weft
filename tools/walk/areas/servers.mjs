@@ -15,7 +15,7 @@
 import fs from "node:fs";
 import { area, ask, check, CP, deploy, done, E, equal, hostOf, includes, lacks, notHere, quietly, repo, run, SCRATCH, sha256, sleep, SRV_A, step, TREE, until, weft, write } from "../lib.mjs";
 import { howTheyRun, onOneLine } from "../agent-lines.mjs";
-import { close, person, settled, shot, sideways, signIn, words } from "../browser.mjs";
+import { close, person, settled, shot, sideways, signIn, statusLines, words } from "../browser.mjs";
 import { alone, installKey, newcomer, server, settings } from "../team.mjs";
 
 area("servers", "A team's own servers", { told: true });
@@ -171,7 +171,7 @@ await step("a server drained in the dashboard: the move and each record to chang
   const dialog = page.getByRole("alertdialog");
   await dialog.getByLabel(`Type ${b.id} to confirm`).fill(b.id);
   await dialog.getByRole("button", { name: `Drain ${b.id}`, exact: true }).click();
-  const note = page.getByRole("status").filter({ hasText: b.id });
+  const note = statusLines(page).filter({ hasText: b.id });
   await note.or(dialog.getByRole("alert")).first().waitFor();
   write(`(browser) sv-kai reads: ${await words(page)}`);
   const lines = [`Moving rove from ${b.id} to ${c.id}.`, ...domains.map((domain) => `Point ${domain}'s A record at ${c.id}'s address, ${address}.`)];

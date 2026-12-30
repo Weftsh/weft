@@ -10,7 +10,7 @@ import test, { after } from "node:test";
 const out = fs.mkdtempSync(path.join(os.tmpdir(), "walk-browser-"));
 after(() => fs.rmSync(out, { recursive: true, force: true }));
 Object.assign(process.env, { WALK_OUT: path.join(out, "walk"), WEFT_E2E: path.join(out, "e2e") });
-const { chromium, close, lookAtEach, person, shot } = await import("./browser.mjs");
+const { chromium, close, lookAtEach, person, shot, statusLines } = await import("./browser.mjs");
 
 // CI run 52131748093: `page.setViewportSize: Test ended.`, about once in 1,800 loads (docs/solutions/chrome-page-answers-nothing.md).
 // Here and not beside the dashboard's own test of it: a change to any of these files runs this one.
@@ -29,6 +29,8 @@ const PAGES = {
   "/wide": '<!doctype html><title>Wide</title><p style="width: 3000px">Here</p>',
   "/loud": '<!doctype html><title>Loud</title><p>Here</p><script>console.error("a word is missing")</script>',
   "/good": "<!doctype html><title>Good</title><p>Here</p>",
+  // As the Servers page is while `Confirm` works: the UI SDK tells a screen reader so, in a line of its own.
+  "/drained": '<!doctype html><title>Drained</title><div role="status">Moving rove from srv_b to srv_c.</div><div role="status" aria-live="polite" aria-atomic="true" data-ui-sdk-announcer>Drain srv_b…</div>',
 };
 /** The pages above on a server of their own, whose address `use` is given, and which goes with the browser once it is done. */
 async function served(use) {
@@ -46,7 +48,7 @@ async function served(use) {
   }
 }
 test("a page that gives no picture is named with its width, and the pages after it are looked at all the same", () => served(async (at) => {
-  const pages = Object.keys(PAGES).map((name) => [name, `${at}${name}`]);
+  const pages = ["/stuck", "/wide", "/loud", "/good"].map((name) => [name, `${at}${name}`]);
   // The one browser first: two asked for at once start two, and one of them is never closed.
   await chromium();
   const looks = [1280, 375].map(async (width) => {
@@ -63,4 +65,12 @@ test("a page that gives no picture is named with its width, and the pages after 
     ]);
     for (const name of ["wide", "loud", "good"]) assert.ok(fs.existsSync(`${out}/walk/shots/look-${width}-${name}.png`), `no picture of ${name} at ${width}`);
   }
+}));
+
+// Heavy run 52771290048: the note was looked for by an id that the announcement held too, and one was asked for where there were two.
+test("a page's status lines are the ones a person sees, without what is announced to a screen reader", () => served(async (at) => {
+  const page = await person();
+  await page.goto(`${at}/drained`);
+  assert.equal(await page.getByRole("status").filter({ hasText: "srv_b" }).count(), 2);
+  assert.deepEqual(await statusLines(page).filter({ hasText: "srv_b" }).allInnerTexts(), ["Moving rove from srv_b to srv_c."]);
 }));

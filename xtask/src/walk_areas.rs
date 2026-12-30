@@ -17,6 +17,8 @@ use crate::scan::strip_all_ts_comments;
 
 #[path = "walk_areas_projects.rs"]
 mod projects;
+#[path = "walk_areas_status.rs"]
+mod status;
 
 pub(crate) const AREAS: &str = "tools/walk/areas/";
 
@@ -30,6 +32,8 @@ pub(crate) struct Area {
     servers: BTreeSet<String>,
     /// The projects it makes, the same way.
     projects: BTreeSet<String>,
+    /// Whether it looks for a status line on a whole page, where what the UI SDK announces is one too.
+    asks_the_whole_page: bool,
 }
 
 impl Area {
@@ -43,6 +47,7 @@ impl Area {
             core: head().find_map(|line| line.strip_prefix("Core:")).map(|why| why.trim().to_owned()),
             servers: servers(&code),
             projects: projects::projects(&code),
+            asks_the_whole_page: status::asks_the_whole_page(&code),
         }
     }
 
@@ -149,7 +154,7 @@ pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
 fn problems(areas: &[Area], files: &[&String]) -> Vec<String> {
     let mut found = Vec::new();
     let (mut named_by, mut made_by) = (BTreeMap::new(), BTreeMap::new());
-    for Area { name, covers, core, servers, projects } in areas {
+    for Area { name, covers, core, servers, projects, asks_the_whole_page } in areas {
         for server in servers {
             let first = named_by.entry(server).or_insert(name);
             if *first != name {
@@ -167,6 +172,12 @@ fn problems(areas: &[Area], files: &[&String]) -> Vec<String> {
                      a team, and one folder of repositories, so give one of them another name"
                 ));
             }
+        }
+        if *asks_the_whole_page {
+            found.push(format!(
+                "{AREAS}{name}.mjs looks for a status line on a whole page, where what the UI SDK announces to a \
+                 screen reader is one too: take it from `statusLines(page)` of tools/walk/browser.mjs"
+            ));
         }
         if covers.is_empty() {
             found.push(format!(

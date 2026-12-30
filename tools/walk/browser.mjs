@@ -110,6 +110,8 @@ export async function still(page) {
   }
 }
 export const words = async (page) => (await page.locator("body").innerText()).replace(/\s+\n/g, "\n").replace(/[ \t]+/g, " ");
+/** The status lines a person sees on `page`: what the UI SDK announces to a screen reader is one too, for as long as it is said. */
+export const statusLines = (page) => page.getByRole("status").and(page.locator(":not([data-ui-sdk-announcer])"));
 /** A picture of the whole page. One that does not come fails with the address and the width it was to be of. */
 export async function shot(page, name, options = {}) {
   try {

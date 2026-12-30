@@ -5,7 +5,7 @@
 // Covers: crates/domain/src/disk_floor bins/agent/src/{disk_floor,filled} bins/cli/src/diagnose
 import fs from "node:fs";
 import path from "node:path";
-import { address, area, check, deploy, done, E, equal, includes, quietly, repo, run, sleep, step, until, write } from "../lib.mjs";
+import { address, area, check, deploy, done, E, equal, Failed, includes, quietly, repo, run, sleep, step, until, write } from "../lib.mjs";
 import { close, person, settled, shot, sideways, signIn, words } from "../browser.mjs";
 import { agentWith } from "../over-mcp.mjs";
 import { newcomer, server } from "../team.mjs";
@@ -196,8 +196,15 @@ await step("on a nearly full disk, an app that wrote nothing runs on after its s
   await nora.weft("projects create hy-keeper --repo acme/hy-keeper", { code: 0 });
   await deploy("hy-keeper", [], { token: nora.token, as: "hy-nora" });
   const at = await address("hy-keeper", { token: nora.token, as: "hy-nora" });
-  const answers = (path = "/") => quietly(async () => (await kept.visit(at, path)).status);
-  await until("the app to answer", async () => (await answers()) === 200, { timeout: 30_000 });
+  let last;
+  const answers = (path = "/") => quietly(async () => (last = await kept.visit(at, path)).status);
+  /** `until`, which where it runs out says what the app last answered and which server holds it. */
+  const untilIt = (what, held, options) => until(what, held, options).catch(async (error) => {
+    const holds = (await quietly(all).catch(() => [])).filter((s) => s.apps?.includes("hy-keeper"));
+    const names = holds.map((s) => `${s.id} (${[behind, kept, shut].find((one) => one.id === s.id)?.name}, ${s.status})`);
+    throw new Failed(`${error.message}; last answered ${last?.status}: ${last?.text.replace(/<style[^]*?<\/style>|<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 300)}; hy-keeper is on ${names.join(" and ") || "no server"}`);
+  });
+  await untilIt("the app to answer", async () => (await answers()) === 200, { timeout: 30_000 });
   // An agent that starts has measured nothing yet: what the app keeps before that is no growth to it.
   await kept.stop(["running"]);
   equal(await answers("/keep"), 200, "the app, asked to keep a file");
@@ -221,7 +228,7 @@ await step("on a nearly full disk, an app that wrote nothing runs on after its s
   await sleep(2500);
   equal(await answers(), 200, "the app, which wrote nothing since");
   // It writes until it is stopped: what it wrote before the first look that works is no growth.
-  await until("the app that wrote to be stopped", async () => { await answers("/keep"); return (await answers()) === 503; }, { timeout: 60_000, every: 2500 });
+  await untilIt("the app that wrote to be stopped", async () => { await answers("/keep"); return (await answers()) === 503; }, { timeout: 60_000, every: 2500 });
 }, { timeout: 240_000 });
 await close();
 for (const one of [behind, kept, shut]) await one?.die();
