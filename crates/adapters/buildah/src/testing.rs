@@ -1,7 +1,6 @@
 //! What these tests build with: buildah as the adapter runs it, over a data folder of each test's own, and a base image
 //! made of this machine's own shell, so no test needs a registry.
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
@@ -9,7 +8,7 @@ use std::time::Duration;
 use weft_domain::ImageConfig;
 use weft_domain::build_cache::{CacheKind, ImageCache};
 use weft_ports::{ImageBuild, ImageBuildError, ImageBuilder, LARGEST_REPO_FILE};
-use weft_testkit::TempDir;
+use weft_testkit::{TempDir, write_program};
 
 use super::Buildah;
 use super::run::Limit;
@@ -233,7 +232,6 @@ impl ImageBuilder for Own {
 
 /// Makes `path` a shell script of `lines`, to be run in a program's place.
 pub(crate) fn script(path: &Path, lines: &str) -> PathBuf {
-    std::fs::write(path, format!("#!/bin/sh\n{lines}")).unwrap();
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_program(path, &format!("#!/bin/sh\n{lines}"));
     path.to_owned()
 }

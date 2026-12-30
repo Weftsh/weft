@@ -1,6 +1,8 @@
 //! Commands run against an image's filesystem, on a system's (decision 0158), and with the programs a project's
 //! dependencies installed: real containers, run as root as `builds_tests.rs`'s are.
 
+use weft_testkit::write_program;
+
 use super::tests::fixture;
 use super::*;
 
@@ -12,9 +14,7 @@ fn runs_a_program_the_dependencies_installed_by_its_name_alone() {
     let checkout = fixture.checkout("rev_1");
     let bin = checkout.join("node_modules/.bin");
     std::fs::create_dir_all(&bin).unwrap();
-    std::fs::write(bin.join("storybook"), "#!/bin/sh\necho storybook 7.6.20 in \"$(pwd)\"\n").unwrap();
-    std::fs::set_permissions(bin.join("storybook"), std::os::unix::fs::PermissionsExt::from_mode(0o755))
-        .unwrap();
+    write_program(&bin.join("storybook"), "#!/bin/sh\necho storybook 7.6.20 in \"$(pwd)\"\n");
     let dir = checkout.join("app");
     let programs = weft_ports::dependency_programs(&dir, &checkout);
     let spec = CommandSpec {
@@ -114,8 +114,7 @@ fn runs_a_build_on_a_systems_filesystem_with_its_checkout_home_and_toolchain_and
     let checkout = fixture.checkout("rev_1");
     let script = |path: &Path, body: &str| {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        write_program(path, &format!("#!/bin/sh\n{body}\n"));
     };
     let system = fixture.dir.path().join("systems/ruby/rootfs");
     crate::image::tests::image_of("/bin/sh", &system);

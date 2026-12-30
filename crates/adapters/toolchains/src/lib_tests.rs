@@ -2,8 +2,8 @@ use std::os::unix::fs::PermissionsExt;
 use std::time::SystemTime;
 
 use weft_domain::{ManagerAsk, ManagerVersion, NodeAsk, Version};
-use weft_testkit::TempDir;
 use weft_testkit::toolchains::{ProgramCheck, Published};
+use weft_testkit::{TempDir, write_program};
 
 use super::*;
 use crate::mirror::{Checked, File, Mirror};
@@ -294,8 +294,7 @@ fn fetches_again_a_pnpm_kept_without_its_program() {
         std::fs::remove_dir_all(folder.join("package/node_modules")).unwrap();
         let placeholder = folder.join("package/pnpm");
         std::fs::remove_file(&placeholder).unwrap();
-        std::fs::write(&placeholder, "#!/bin/sh\nexit 1\n").unwrap();
-        std::fs::set_permissions(&placeholder, std::fs::Permissions::from_mode(0o755)).unwrap();
+        write_program(&placeholder, "#!/bin/sh\nexit 1\n");
         let provided = toolchains.provide(&ask).unwrap();
         assert_eq!(says(&provided.parts[1].folder.join("bin/pnpm")), "12.26.0");
     }
