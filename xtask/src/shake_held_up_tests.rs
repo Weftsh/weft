@@ -65,6 +65,19 @@ fn package(dir: &Path, name: &str, text: &str) -> Batch {
     Batch::of_tests(selected, listed, programs)
 }
 
+/// arm64 Linux has no `rename`, and there `strace` refuses the name unless a `?` says that it may be missing. No job runs
+/// these tests on arm64 by itself, so this holds the text.
+#[test]
+fn each_way_to_rename_is_named_as_one_an_architecture_may_lack() {
+    let trace = "-e 'trace=?rename,?renameat,?renameat2,accept4' ";
+    let inject = "-e 'inject=?rename,?renameat,?renameat2:delay_enter=700000:when=1' \
+                  -e inject=accept4:delay_exit=700000:when=1 ";
+    for (held, inject) in [(Some(HELD), inject), (None, "")] {
+        let script = script("strace", held);
+        assert!(script.ends_with(&format!(" -o /dev/null {trace}{inject}\"$@\"\n")), "{script}");
+    }
+}
+
 /// Whether `strace` holds nothing up here, which only a person's machine may say: in CI its test then fails.
 fn cannot(said: &str) -> bool {
     let cannot = said.contains(NO_STRACE);
