@@ -58,7 +58,7 @@ class Turnaround(unittest.TestCase):
     def turnaround(self, *args, limit="0.1", **more):
         env = {**os.environ, "W": str(self.weft), "ROUTER": self.router, "LIMIT": limit, **more}
         return subprocess.run(
-            ["python3", "-B", SCRIPT, *args], capture_output=True, text=True, env=env, timeout=30
+            ["python3", "-B", SCRIPT, *args], capture_output=True, text=True, env=env, timeout=60
         )
 
     def test_a_project_is_asked_for_at_its_address(self):

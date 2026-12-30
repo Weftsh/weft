@@ -175,7 +175,7 @@ class Stack(unittest.TestCase):
         ran = subprocess.Popen(["bash", self.script, *args], cwd=tree or self.tree, env=self.env, text=True,
                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         try:
-            said, _ = ran.communicate(timeout=within)
+            said, _ = ran.communicate(timeout=within)  # short: only where its caller says so
         except subprocess.TimeoutExpired:
             # Before it is killed: afterwards what it waited for may be gone.
             left = self.left()

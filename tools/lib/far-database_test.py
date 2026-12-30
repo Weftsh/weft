@@ -90,7 +90,7 @@ class FarDatabase(unittest.TestCase):
         said = relay.stdout.readline()
         self.assertRegex(said, "^listening on :[1-9][0-9]*, ")
         port = int(said.split(":")[1].split(",")[0])
-        self.sock = socket.create_connection(("127.0.0.1", port), timeout=30)
+        self.sock = socket.create_connection(("127.0.0.1", port), timeout=60)
         self.addCleanup(self.sock.close)
         self.answer = self.sock.makefile("rb")
         self.addCleanup(self.answer.close)

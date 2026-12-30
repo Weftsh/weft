@@ -69,6 +69,65 @@ says = 'time.monotonic() + 5; app.wait(5)'  # app.wait(5)
     assert_eq!(lines(harmless), Vec::<usize>::new());
 }
 
+/// The lines of #2381 as they stood: each gives an answer or a program its seconds in an argument.
+#[test]
+fn refuses_the_timeouts_that_gave_an_answer_or_a_program_seconds() {
+    let short = [
+        ("connection = http.client.HTTPConnection(\"127.0.0.1\", self.port, timeout=20)", 2, "20"),
+        ("connection = http.client.HTTPConnection(\"127.0.0.1\", port, timeout=20)", 2, "20"),
+        ("self.sock = socket.create_connection((\"127.0.0.1\", port), timeout=30)", 2, "30"),
+        (
+            "ran = subprocess.run([\"bash\", \"-c\", script], capture_output=True, text=True, env=env, timeout=30)",
+            2,
+            "30",
+        ),
+        (
+            "return subprocess.run(\n    [\"python3\", \"-B\", SCRIPT, *args], capture_output=True, text=True, env=env, timeout=30\n)",
+            3,
+            "30",
+        ),
+    ];
+    for (text, line, seconds) in short {
+        let within = |text: &str| format!("def test_it(self):\n    {}\n", text.replace('\n', "\n    "));
+        let said = found(&within(text));
+        assert_eq!(said.len(), 1, "{text}: {said:?}");
+        assert!(said[0].0 == line && said[0].1.contains(&format!("after {seconds} seconds")), "{said:?}");
+        let mended = text.replace(&format!("timeout={seconds}"), "timeout=60");
+        assert_eq!(found(&within(&mended)), [], "{mended}");
+    }
+    // The line of the limit is the one that is named, and the one that says why.
+    let over_lines = |why: &str, after: &str| {
+        format!("ran = run(\n    argv,\n    timeout=5,{why}\n    env=env,\n){after}\n")
+    };
+    assert_eq!(lines(&over_lines("", "")), [3]);
+    assert_eq!(lines(&over_lines("  # short: it never ends", "")), [0; 0]);
+    assert_eq!(lines(&over_lines("", "  # short: it never ends")), [3]);
+    assert_eq!(lines("sock.settimeout(\n    5\n)\n"), [1]);
+    assert_eq!(lines("app.wait(\n    timeout=5\n)\n"), [1]);
+}
+
+/// The lines of the scripts' tests that pass a limit on, and what else has the word and is no short limit.
+#[test]
+fn a_timeout_that_is_none_or_that_a_function_only_takes_passes() {
+    let harmless = "def run(self, argv, input=None, timeout=None, **_): pass
+def wait(run, timeout=None): pass
+def comes(up, *, timeout=None): pass
+def slow(argv, timeout, seconds=5, answers=answers, **more): pass
+later = lambda up, timeout=90: up
+subprocess.run(argv, timeout=None)
+subprocess.run(argv, **more)
+sock.settimeout(None)
+sock.settimeout(60)
+sock.gettimeout()
+raise subprocess.TimeoutExpired('gh', timeout)
+self.run_it('up', within=5)
+said = 'run(argv, timeout=5)'  # run(argv, timeout=5)
+said, _ = ran.communicate(timeout=within)  # short: what the caller gives
+return answers(argv, timeout=timeout, **more)  # short: what the caller gives
+";
+    assert_eq!(found(harmless), []);
+}
+
 #[test]
 fn refuses_a_wait_whose_length_it_cannot_read() {
     let unread = [
@@ -82,6 +141,13 @@ fn refuses_a_wait_whose_length_it_cannot_read() {
         "for _ in range(60.0):\n    if up(): break\n    time.sleep(1)",
         "for _ in range(900):\n    if up(): break\n    time.sleep(pause)",
         "def comes(up, limit=5):\n    end = time.monotonic() + limit",
+        "said, _ = ran.communicate(timeout=within)",
+        "return answers(argv, timeout=timeout, **more)",
+        "run(argv, timeout=int('90'))",
+        "run(argv, timeout=60 if slow else limit)",
+        "sock.settimeout(limit)",
+        "sock.settimeout(*limits)",
+        "def comes(up, timeout=LIMIT): pass",
     ];
     for text in unread {
         let found = found(text);
@@ -103,7 +169,13 @@ fn only_a_reason_on_its_own_line_lets_a_short_wait_off() {
         ("# not short: why", false),
         ("# a quick one", false),
     ] {
-        for wait in ["app.wait(5)", "end = time.monotonic() + 5", "app.wait(limit)"] {
+        for wait in [
+            "app.wait(5)",
+            "end = time.monotonic() + 5",
+            "app.wait(limit)",
+            "run(timeout=5)",
+            "sock.settimeout(5)",
+        ] {
             assert_eq!(lines(&format!("{wait}  {comment}\n")).is_empty(), passes, "{wait} {comment}");
         }
         let wait = format!("for _ in range(9):  {comment}\n    if up(): break\n    time.sleep(1)\n");
@@ -155,8 +227,23 @@ fn spellings() -> Vec<String> {
         all.push(format!("app.wait({n})"));
         all.push(format!("app.wait(timeout={n})"));
         all.push(format!("(app\n    .wait(\n        {n}))"));
+        all.push(format!("app.settimeout({n})"));
+        all.push(format!("app.run(timeout={n})"));
+        all.push(format!("run = app.run\nrun(\n    timeout=(\n        {n}\n    ),\n)"));
+        all.push(format!("def comes(timeout={n}):\n    app.run(timeout)\ncomes()"));
+        all.push(format!("def comes(up, *, timeout={n}):\n    app.run(timeout)\ncomes(up)"));
+        all.push(format!("comes = lambda timeout={n}: app.run(timeout)\ncomes()"));
     }
-    all.extend(["app.wait()", "app.wait(None)", "app.wait(timeout=None)"].map(str::to_owned));
+    all.extend(
+        [
+            "app.wait()",
+            "app.wait(None)",
+            "app.wait(timeout=None)",
+            "app.run(timeout=None)",
+            "app.settimeout(None)",
+        ]
+        .map(str::to_owned),
+    );
     for times in ["100", "0, 100", "0, 200, 2", "600", "1, 601", "2 * 300", "0"] {
         for body in [
             "    if up(): break\n    time.sleep(0.1)",
@@ -190,7 +277,7 @@ for wait in sys.argv[1:]:
         def gone(timeout=None): there or sleep(1e9 if timeout is None else timeout)
         time = sys.modules['time'] = types.ModuleType('time')
         time.sleep, time.monotonic = sleep, lambda: now[0]
-        exec(wait, dict(time=time, up=lambda: there, app=types.SimpleNamespace(wait=gone)))
+        exec(wait, dict(time=time, up=lambda: there, app=types.SimpleNamespace(wait=gone, run=gone, settimeout=gone)))
         took.append(now[0])
     print(*took)
 ";
