@@ -88,6 +88,8 @@ mod route_vars;
 mod routed;
 mod screenshots;
 mod serve;
+#[cfg_attr(not(test), expect(dead_code, reason = "no host has a door until #2493"))]
+mod service_door;
 mod services;
 mod services_across;
 pub mod serving;
