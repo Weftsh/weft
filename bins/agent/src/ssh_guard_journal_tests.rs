@@ -3,11 +3,10 @@
 use std::net::IpAddr;
 use std::path::Path;
 use std::process::Stdio;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use serde_json::{Value, json};
-use weft_testkit::TempDir;
+use weft_testkit::{TempDir, write_program};
 
 use super::*;
 
@@ -27,15 +26,9 @@ pub(crate) fn at(second: u64) -> Timestamp {
     Timestamp::from_millis(1_796_220_000_000).plus(Duration::from_secs(second))
 }
 
-/// Writes `program` in `folder`, a shell script that knows the folder as `$at`. A shell writes it, and anew: what this
-/// process has open to write, a program that another test starts just then holds open too, and until that one runs the
-/// kernel refuses to run the file ("Text file busy").
+/// Writes `program` in `folder`, a shell script that knows the folder as `$at`.
 pub(crate) fn script(folder: &Path, program: &str, body: &str) {
-    let text = format!("#!/bin/sh\nat='{}'\n{body}\n", folder.display());
-    let write = r#"printf %s "$1" > "$2.new" && chmod 755 "$2.new" && mv "$2.new" "$2""#;
-    let wrote =
-        Command::new("sh").args(["-c", write, "sh", &text]).arg(folder.join(program)).status().unwrap();
-    assert!(wrote.success(), "{program}: {wrote}");
+    write_program(&folder.join(program), &format!("#!/bin/sh\nat='{}'\n{body}\n", folder.display()));
 }
 
 /// Adds a line to the journal in `folder`, written at `when` by `program` of the user `user_id`.
@@ -69,29 +62,6 @@ pub(crate) fn reader(folder: &Path, limit: Duration) -> Programs {
 }
 
 const LONG: Duration = Duration::from_secs(60);
-
-/// As in one process with the other tests here, each of which starts programs all the time.
-#[test]
-fn a_stand_in_can_be_run_as_soon_as_it_is_written_whatever_else_is_started() {
-    let dir = TempDir::new("ssh-guard-journal");
-    let over = AtomicBool::new(false);
-    std::thread::scope(|threads| {
-        for _ in 0..4 {
-            threads.spawn(|| {
-                while !over.load(Ordering::Relaxed) {
-                    let _ = Command::new("true").status();
-                }
-            });
-        }
-        let run = |_| {
-            script(dir.path(), "stand-in", "exit 0");
-            Command::new(dir.path().join("stand-in")).status()
-        };
-        let refused: Vec<_> = (0..100).map(run).filter_map(Result::err).collect();
-        over.store(true, Ordering::Relaxed);
-        assert!(refused.is_empty(), "{} of 100: {}", refused.len(), refused[0]);
-    });
-}
 
 /// A journal with `failures` of the guesser's in it, a second apart, and a count of it that began before them.
 fn counted(failures: u64) -> (TempDir, Count) {

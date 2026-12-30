@@ -233,13 +233,6 @@ ignores:
   - "crates/adapters/runc/src/network.rs"
   - "crates/adapters/runc/src/network_upgrade.rs"
   - "crates/adapters/runc/src/network_version.rs"
-  # #2262
-  - "bins/agent/src/archive_tests.rs"
-  - "bins/agent/src/nofile_limit.rs"
-  - "bins/cli/src/install_mac_tests.rs"
-  - "bins/cli/src/install_signature_tests.rs"
-  - "bins/cli/src/install_tests.rs"
-  - "bins/router/tests/handover.rs"
   # #2263
   - "xtask/src/check_specs_tests.rs"
   - "xtask/src/deploy_scripts_etc_weft_tests.rs"
