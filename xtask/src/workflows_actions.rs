@@ -6,7 +6,7 @@
 
 use std::path::Path;
 
-use super::super::{ACTIONS as DIR, problems as pnpm_problems, sh_scripts, unquote};
+use super::super::{ACTIONS as DIR, base, problems as pnpm_problems, sh_scripts, unquote};
 use super::downloads::{own_key, uncached};
 use super::supply::{keeps_the_token, unpinned, uses};
 use super::{JobStep, ends_yaml_block, parse_job_body, steps};
@@ -65,6 +65,7 @@ fn problems(root: &Path, text: &str) -> Vec<(usize, String)> {
     found.extend(steps::reads_no_step(text, &own));
     found.extend(pnpm_problems(text));
     found.extend(sh_scripts::problems(root, text));
+    found.extend(base::problems(text));
     found
 }
 

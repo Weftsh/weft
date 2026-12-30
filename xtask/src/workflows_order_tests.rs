@@ -170,10 +170,9 @@ fn the_sweep_runs_mains_script_and_none_of_the_pull_requests_code() {
 fn asks(file: &str, name: &str, gh: &str, env: &[(&str, &str)]) -> (bool, String) {
     let dir = TempFolder::new("order");
     std::fs::write(dir.join("out"), "").unwrap();
-    // The fetches, whose answer nobody reads here, and what a Mac does not have.
-    for (name, text) in
-        [("gh", gh), ("git", "[ \"$1\" = fetch ] || echo base"), ("timeout", "shift; exec \"$@\"")]
-    {
+    // The fetches, whose answer nobody reads here, the merge's first parent, and what a Mac does not have.
+    let git = "case $1 in fetch) ;; cat-file) echo parent base ;; *) echo base ;; esac";
+    for (name, text) in [("gh", gh), ("git", git), ("timeout", "shift; exec \"$@\"")] {
         write_program(&dir.join(name), &format!("#!/bin/sh\n{text}\n"));
     }
     let path = format!("{}:{}", dir.display(), std::env::var("PATH").unwrap());
@@ -213,7 +212,8 @@ fn a_run_goes_by_the_label_and_the_draft_as_they_are_now() {
 
     // Beside the fetches of the base, which a question without an answer leaves as they are.
     let signed = |gh: &str, number: &str| {
-        let env = [("NUMBER", number), ("BASE", "b"), ("GITHUB_SHA", "s")];
+        let event = if number.is_empty() { "push" } else { "pull_request" };
+        let env = [("NUMBER", number), ("BASE", "b"), ("GITHUB_SHA", "s"), ("GITHUB_EVENT_NAME", event)];
         asks("build-time.yml", "Fetch the base, and ask whether it is signed off now", gh, &env)
     };
     let labels = "[ \"$2\" = \"repos/x/y/issues/7/labels?per_page=100\" ] && echo";
