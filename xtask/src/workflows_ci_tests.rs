@@ -245,6 +245,8 @@ fn the_plan_gets_the_history_of_a_branch_that_merged_the_newest_main() {
             .current_dir(&clone.dir)
             .env("BASE", &base)
             .env("GITHUB_SHA", &merged)
+            .env("GITHUB_EVENT_NAME", "pull_request")
+            .env("GITHUB_ENV", clone.dir.join(".git/env"))
             .env("GITHUB_OUTPUT", clone.dir.join(".git/output"))
             .output()
             .unwrap();
@@ -320,12 +322,14 @@ fn a_push_is_checked_against_a_commit_that_passed_or_against_none() {
 #[test]
 fn no_leg_goes_on_without_the_base_the_plan_compared_with() {
     let dir = TempFolder::new("base-not-fetched");
-    write_program(&dir.join("git"), "#!/bin/sh\nexit 128\n");
+    // It has the merge that is checked out, and can fetch nothing.
+    write_program(&dir.join("git"), "#!/bin/sh\n[ \"$1\" = cat-file ] && echo parent c0ffee\n");
     let path = format!("{}:{}", dir.display(), std::env::var("PATH").unwrap());
-    let passes = |step: &str, base: &str| {
+    let passes = |step: &str, event: &str, base: &str| {
         let mut command = program("bash");
         command.args(["-eo", "pipefail", "-c", step]).env("PATH", &path).env("BASE", base);
         command.env("GITHUB_OUTPUT", dir.join("output")).env("GITHUB_ENV", dir.join("env"));
+        command.env("GITHUB_EVENT_NAME", event);
         command.output().unwrap().status.success()
     };
     let text = ci();
@@ -334,18 +338,27 @@ fn no_leg_goes_on_without_the_base_the_plan_compared_with() {
     for job in jobs.iter().filter(|job| job.body.contains("cargo xtask ci --base")) {
         let mut steps = job.steps.iter().filter_map(|step| step.run.as_deref());
         let fetch = steps.find(|run| run.contains("git fetch")).unwrap();
-        assert!(!passes(fetch, "c0ffee"), "{} goes on without its base: {fetch}", job.name);
-        assert!(passes(fetch, "unknown"), "{} stops where the plan had no base: {fetch}", job.name);
+        assert!(!passes(fetch, "pull_request", "c0ffee"), "{} goes on without its base: {fetch}", job.name);
+        assert!(
+            passes(fetch, "pull_request", "unknown"),
+            "{} stops where the plan had no base: {fetch}",
+            job.name
+        );
         legs += 1;
     }
     assert_eq!(legs, 7, "the legs that compare with a base");
-    // Empty on a run started by hand.
-    for base in ["c0ffee", "unknown", ""] {
+    // Empty on a run started by hand; a pull request has its own whatever it is given.
+    let hand = "workflow_dispatch";
+    for (event, base) in [("push", "c0ffee"), ("push", "unknown"), (hand, ""), ("pull_request", "")] {
         for file in ["output", "env"] {
             std::fs::write(dir.join(file), "").unwrap();
         }
-        assert!(passes(&plans_fetches()[0], base), "{base:?}");
-        assert_eq!(std::fs::read_to_string(dir.join("output")).unwrap(), "base=unknown\n", "{base:?}");
-        assert_eq!(std::fs::read_to_string(dir.join("env")).unwrap(), "BASE=unknown\n", "{base:?}");
+        assert!(passes(&plans_fetches()[0], event, base), "{event} {base:?}");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("output")).unwrap(),
+            "base=unknown\n",
+            "{event} {base:?}"
+        );
+        assert_eq!(std::fs::read_to_string(dir.join("env")).unwrap(), "BASE=unknown\n", "{event} {base:?}");
     }
 }

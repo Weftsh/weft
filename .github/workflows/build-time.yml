@@ -86,12 +86,16 @@ jobs:
         id: now
         if: env.BUILDS == 'true'
         # From the event, through the environment, never written into the script. Both with some history, so that
-        # base..HEAD is the commits this change adds, whose sign-offs count, and no older one's.
+        # base..HEAD is the commits this change adds, whose sign-offs count, and no older one's. A pull request is held
+        # to the main it is merged into, as in ci.yml's job `plan`, or it is blamed for what main got slower by.
         env:
-          BASE: ${{ inputs.base || github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ inputs.base || github.event.before }}
           GH_TOKEN: ${{ github.token }}
           NUMBER: ${{ github.event.pull_request.number }}
         run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            BASE=$(git cat-file -p HEAD | sed -n 's/^parent //p' | sed -n 1p)
+          fi
           if [ -z "$BASE" ] || [ "$BASE" = 0000000000000000000000000000000000000000 ]; then
             echo "no base to hold this commit to" && exit 1
           fi
