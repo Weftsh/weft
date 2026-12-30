@@ -8,8 +8,8 @@
 //!
 //! It does not see a `while`, a way out or a `sleep` in a function that the loop calls, a `sleep` in a loop inside the one
 //! that counts, one that a command which is no test of a file lets run (`kill -0 "$pid" && sleep 1`), nor `timeout`. A
-//! `flock` in quotes is only text, but where a shell's `-c`, `eval` or `trap` is given it: that of `ssh host 'flock -w 10
-//! 9'` goes unseen. What a Python test waits for is `tools_lib_python_waits.rs`'s.
+//! `flock` in quotes is only text where `echo`, `grep` or the like is given it (`tools_lib_quotes.rs`): that of `echo
+//! 'flock -w 10 9' | sh` goes unseen. What a Python test waits for is `tools_lib_python_waits.rs`'s.
 
 use regex_lite::Regex;
 

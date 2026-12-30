@@ -1,8 +1,8 @@
 //! Static check: a script under `tools/` that makes or changes a git repository first forgets the variables that name
 //! another. Git heeds `GIT_DIR` and `GIT_INDEX_FILE` before the folder it runs in, `git -C` included, and a commit hook
 //! sets them, as `git rebase -x` does in a linked worktree: `tools/walk.sh` made 15 commits on its caller's branch
-//! (#1541). A script's own test is left out: `super::command` starts it with none of them. A write in quotes is only text,
-//! but where `sh -c`, `eval` or `trap` is given it (`tools_lib_quotes.rs`).
+//! (#1541). A script's own test is left out: `super::command` starts it with none of them. A write in quotes is only text
+//! where `echo`, `grep` or the like is given it (`tools_lib_quotes.rs`).
 
 use regex_lite::Regex;
 

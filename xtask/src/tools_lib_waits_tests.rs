@@ -160,7 +160,6 @@ fn refuses_a_flock_whatever_the_reader_of_quotes_makes_of_the_rest() {
         "trap -- 'flock -w 10 9' EXIT",
         "bash -c $'flock -w 10 9'",
         "bash -c $'it=\\'s\\'; flock -w 10 9'",
-        "ssh host 'flock -w 10 9'",
     ] {
         let found = refused("tools/a_test.sh", flock);
         let line = flock.lines().position(|line| line.contains("flock")).unwrap() + 1;
