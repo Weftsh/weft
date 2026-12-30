@@ -48,7 +48,7 @@ export function turnedOn(edge: Edge): string {
 }
 
 /** What turning it off leaves for the person to do: each custom domain whose A record may still be the address, which
- * the provider gives to another customer; undefined with none. */
+ * the provider gives to another customer, each on a line of its own; undefined with none. */
 export function turnedOff(edge: Edge): string | undefined {
   const domains = (edge.repoint ?? []).map((domain) => {
     const values = (domain.records ?? []).map((record) => `\`${record.value}\``).join(" and ");
@@ -57,5 +57,5 @@ export function turnedOff(edge: Edge): string | undefined {
   });
   if (domains.length === 0) return undefined;
   const then = `${edge.cloud} gives \`${edge.address}\` to another customer then. If it is the A record of a custom domain, change that now.`;
-  return [then, ...domains].join(" ");
+  return [then, ...domains].join("\n");
 }

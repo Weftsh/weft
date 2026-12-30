@@ -93,7 +93,7 @@ await step("a drain says that the services on the server stay there, and what to
     for (const name of ["shop-db", "cache"]) await psql(`INSERT INTO marketplace_services (id, team, name, template, status, server, port, sealed_password, created_at) VALUES ('mks_${name}', 'team_default', '${name}', 'neon', 'running', 'srv_walk', 5432, '\\x00', 1)`);
     const rows = () => psql("SELECT s::text FROM marketplace_services s ORDER BY name");
     const before = await rows();
-    equal((await op("servers drain srv_walk", { code: 0 })).out.trim(), "srv_walk is draining, and runs no apps.\ncache and shop-db stay on srv_walk and go on running: a service does not move. To have one on another server, back it up, delete it once its backup is complete, then provision it there and restore the backup.", "what the drain says");
+    equal((await op("servers drain srv_walk", { code: 0 })).out.trim(), "srv_walk is draining, and runs no apps.\ncache and shop-db stay on srv_walk and go on running: a service does not move. To have one on another server, back it up, delete it once its backup is complete, then provision it there, restore the backup and link it to its apps again.", "what the drain says");
     equal(await rows(), before, "the services, while the server drains");
     includes((await op("servers undrain srv_walk", { code: 0 })).out, "srv_walk takes apps again", "what stopping it says");
     equal(await rows(), before, "the services, once it is stopped");

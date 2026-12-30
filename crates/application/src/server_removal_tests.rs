@@ -239,14 +239,15 @@ fn keeps_a_server_a_service_is_on_as_it_stood_and_says_how_to_take_it_elsewhere(
     let one = format!(
         "{on} runs shop-db, and a service does not move to another server: back it up (`weft marketplace backup \
          shop-db`), delete it once the backup is complete (`weft marketplace delete shop-db`), then provision it on \
-         another server and restore the backup there"
+         another server, restore the backup there and link it to its apps again"
     );
     assert_eq!(refused(called), one);
     assert_eq!(
         refused(offline),
         format!(
             "{on} is offline and runs shop-db: if it will not come back, delete shop-db (`weft marketplace delete \
-             shop-db --without-backup`), then provision it on another server and restore its last backup there"
+             shop-db --without-backup`), then provision it on another server, restore its last backup there \
+             and link it to its apps again"
         )
     );
 
@@ -256,14 +257,16 @@ fn keeps_a_server_a_service_is_on_as_it_stood_and_says_how_to_take_it_elsewhere(
         format!(
             "{on} runs cache and shop-db, and a service does not move to another server: back each up (`weft \
              marketplace backup <service>`), delete it once its backup is complete (`weft marketplace delete \
-             <service>`), then provision it on another server and restore the backup there"
+             <service>`), then provision it on another server, restore the backup there and link it to its \
+             apps again"
         )
     );
     assert_eq!(
         refused(offline),
         format!(
             "{on} is offline and runs cache and shop-db: if it will not come back, delete each (`weft marketplace \
-             delete <service> --without-backup`), then provision it on another server and restore its last backup there"
+             delete <service> --without-backup`), then provision it on another server, restore its last backup there \
+             and link it to its apps again"
         )
     );
     serves((&world.store, &services), on, "queue", called);

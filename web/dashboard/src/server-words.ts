@@ -102,7 +102,7 @@ function heldKey(held: BucketKeyHeld | undefined): string {
 }
 
 /** `said`, then each custom domain that still pointed at server `id`, which forwarded it to production until now
- * (decision 0071), with the record to change by hand at its DNS provider. */
+ * (decision 0071), with the record to change by hand at its DNS provider, each on a line of its own. */
 function withRepoint(said: string, id: string, repoint: readonly Domain[] = []): string {
   const changes = repoint.flatMap((domain) => {
     const records = domain.records ?? [];
@@ -115,7 +115,7 @@ function withRepoint(said: string, id: string, repoint: readonly Domain[] = []):
       (record) => `${domain.domain} still pointed at ${id}: point its ${record.type} record at ${record.value}.`,
     );
   });
-  return [said, ...changes].join(" ");
+  return [said, ...changes].join("\n");
 }
 
 /** A move under way, and what it waits for now (decision 0071), in the words `weft servers list` uses. */
@@ -151,15 +151,16 @@ function staying(id: string, services: readonly string[]): string[] {
   if (last === undefined) return [];
   if (services.length === 1) {
     return [
-      `${last} stays on ${id} and goes on running: a service does not move. To have it on another server, back it up, delete it once the backup is complete, then provision it there and restore the backup.`,
+      `${last} stays on ${id} and goes on running: a service does not move. To have it on another server, back it up, delete it once the backup is complete, then provision it there, restore the backup and link it to its apps again.`,
     ];
   }
   return [
-    `${services.slice(0, -1).join(", ")} and ${last} stay on ${id} and go on running: a service does not move. To have one on another server, back it up, delete it once its backup is complete, then provision it there and restore the backup.`,
+    `${services.slice(0, -1).join(", ")} and ${last} stay on ${id} and go on running: a service does not move. To have one on another server, back it up, delete it once its backup is complete, then provision it there, restore the backup and link it to its apps again.`,
   ];
 }
 
-/** What draining a server began, in the words `weft servers drain` uses, each record to change by hand last. */
+/** What draining a server began, in the words `weft servers drain` uses: a line for the move, one for the services
+ * that stay, and last one for each record to change by hand. */
 export function drained(done: ServerDrained): string {
   const { id, apps, moving: move } = done;
   const began =
@@ -182,7 +183,7 @@ export function drained(done: ServerDrained): string {
       (record) => `Point ${domain.domain}'s ${record.type} record at ${to}'s address, ${record.value}.`,
     );
   });
-  return [began, ...staying(id, done.services ?? []), ...changes].join(" ");
+  return [began, ...staying(id, done.services ?? []), ...changes].join("\n");
 }
 
 const KINDS: Record<string, string> = {

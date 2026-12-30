@@ -29,7 +29,7 @@ Feature: Moving apps between servers
     And srv_2 with 1024 MB is connected
     When I run `weft servers drain srv_1`
     Then it prints "Moving shop from srv_1 to srv_2"
-    And it prints "shop-db stays on srv_1 and goes on running: a service does not move. To have it on another server, back it up, delete it once the backup is complete, then provision it there and restore the backup."
+    And it prints "shop-db stays on srv_1 and goes on running: a service does not move. To have it on another server, back it up, delete it once the backup is complete, then provision it there, restore the backup and link it to its apps again."
     And shop's production is served by srv_2
     And the marketplace service shop-db is still on srv_1
 

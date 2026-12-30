@@ -138,6 +138,21 @@ Feature: The dashboard: a team's servers
     Then the servers "srv_drained" and "srv_browser" each say "Moving dr from srv_drained to srv_browser: srv_drained forwards its requests until its names point at srv_browser."
     And the server "srv_drained" runs nothing, and says nothing of what it takes
 
+  Scenario: What a drain says is a line for the move, one for the services that stay, and one for each record to change
+    Given "dr" runs on the server "srv_lines", which has more room than any other
+    And the team has a project "dr" with the domain "dr.example"
+    And the team has a project "dr" with the domain "shop.example"
+    And a drain of "srv_lines" leaves the service "shop-db" on it
+    When I open the servers signed in as "octocat"
+    And I start draining "srv_lines"
+    And I type "srv_lines" and drain it
+    Then the page says these, each on a line of its own, at desktop and phone widths:
+      | Moving dr from srv_lines to srv_browser. |
+      | shop-db stays on srv_lines and goes on running: a service does not move. To have it on another server, back it up, delete it once the backup is complete, then provision it there, restore the backup and link it to its apps again. |
+      | Point dr.example's A record at srv_browser's address, 203.0.113.20. |
+      | Point shop.example's A record at srv_browser's address, 203.0.113.20. |
+    And nothing scrolls sideways on a phone
+
   Scenario: A drain is refused in its dialog while an app's only build is on the server
     Given the team has no bucket
     And "foldered" runs on the server "srv_foldered", deployed from a folder

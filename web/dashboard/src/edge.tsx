@@ -89,7 +89,12 @@ export function EdgeAddress({ clouds, read, above }: Props) {
         ) : null}
       </div>
       {error ? <Notice tone="error">{error}</Notice> : null}
-      {said ? <Notice>{said}</Notice> : null}
+      {/* Each record to change by hand has a line of its own. */}
+      {said ? (
+        <div className="whitespace-pre-line">
+          <Notice>{said}</Notice>
+        </div>
+      ) : null}
     </section>
   );
 }

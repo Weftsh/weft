@@ -38,7 +38,7 @@ Feature: Removing a server
     Given the marketplace service shop-db is on srv_1
     When I run `weft servers remove srv_1`
     Then the command fails with exit code 6
-    And it says "srv_1 runs shop-db, and a service does not move to another server: back it up (`weft marketplace backup shop-db`), delete it once the backup is complete (`weft marketplace delete shop-db`), then provision it on another server and restore the backup there"
+    And it says "srv_1 runs shop-db, and a service does not move to another server: back it up (`weft marketplace backup shop-db`), delete it once the backup is complete (`weft marketplace delete shop-db`), then provision it on another server, restore the backup there and link it to its apps again"
     And the server at 203.0.113.10 never ran weft-uninstall
     And `weft servers list` shows srv_1 as "online"
     And an agent holding that key may ask for work as srv_1

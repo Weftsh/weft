@@ -5,7 +5,8 @@
 import { createHash } from "node:crypto";
 
 import { type APIRequestContext, expect } from "@playwright/test";
-import { createBdd } from "playwright-bdd";
+import type { ServerDrained } from "@weft/sdk";
+import { createBdd, type DataTable } from "playwright-bdd";
 
 import { startConfirming, staysShutUntilTyped, typeAndConfirm } from "./confirm.ts";
 import { MEMORY_MB, SERVER, SERVER_ADDRESS, asAgent, asOperator, test } from "./fixtures.ts";
@@ -16,6 +17,8 @@ const { Given, When, Then } = createBdd(test);
 /** More than the test server has free, so the scenario's app is placed on the server it drains. */
 const ROOMIEST_MB = 4 * MEMORY_MB;
 const DRAINED_ADDRESS = "203.0.113.31";
+const DESKTOP = { width: 1280, height: 800 };
+const PHONE = { width: 375, height: 844 };
 
 interface Listed {
   readonly id: string;
@@ -78,6 +81,29 @@ Given("{string} runs on the server {string}, deployed from a folder", async ({ r
 Given("the team drained {string}", async ({ request }, id: string) => {
   await asOperator(request, "POST", `/v1/servers/${id}/drain`);
 });
+
+// No service runs here, so its name is put into what the control plane answers.
+Given("a drain of {string} leaves the service {string} on it", async ({ page }, id: string, service: string) => {
+  await page.route(`**/v1/servers/${id}/drain`, async (route) => {
+    const response = await route.fetch();
+    if (!response.ok()) return route.fulfill({ response });
+    const done = (await response.json()) as ServerDrained;
+    await route.fulfill({ response, json: { ...done, services: [service] } });
+  });
+});
+
+Then(
+  "the page says these, each on a line of its own, at desktop and phone widths:",
+  async ({ page }, table: DataTable) => {
+    const lines = table.raw().map(([line]) => line ?? "");
+    const note = page.getByRole("status").filter({ hasText: lines[0] ?? "" });
+    for (const size of [DESKTOP, PHONE]) {
+      await page.setViewportSize(size);
+      // As it is drawn: `innerText` has a line break only where the page shows one.
+      await expect.poll(async () => (await note.innerText()).split("\n"), `at ${size.width}px`).toEqual(lines);
+    }
+  },
+);
 
 When("I stop draining {string}", async ({ page }, id: string) => {
   await row(page, id)

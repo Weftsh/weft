@@ -4,13 +4,14 @@ use super::*;
 
 /// `web/dashboard/src/server-words.test.ts` holds the dashboard to the same words.
 const ONE_STAYS: &str = "shop-db stays on srv_1 and goes on running: a service does not move. To have it on another \
-                         server, back it up, delete it once the backup is complete, then provision it there and restore \
-                         the backup.";
+                         server, back it up, delete it once the backup is complete, then provision it there, restore the \
+                         backup and link it to its apps again.";
 
 fn several_stay(names: &str) -> String {
     format!(
         "{names} stay on srv_1 and go on running: a service does not move. To have one on another server, back it up, \
-         delete it once its backup is complete, then provision it there and restore the backup."
+         delete it once its backup is complete, then provision it there, restore the backup and link it to \
+         its apps again."
     )
 }
 
