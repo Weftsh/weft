@@ -6,18 +6,20 @@
 //! What stands in quotes or in a `${...}` is text only where a command is given it that does no more than say it or look
 //! for it (`ONLY_SAY`: `echo`, `grep`, `[`). Everywhere else it is code, whatever the quotes are: any other command may run
 //! it, as `sh -c`, `eval`, `trap` and `ssh` do, and a variable may be run later. So a command that nobody thought of here is
-//! refused too often, never too seldom. What a `$(...)` in such a text runs is code as well. Unseen stays what is said to a
-//! shell: `echo '...' | sh`, `sh -c "$(echo '...')"`.
+//! refused too often, never too seldom. What a `$(...)` in such a text runs is code as well.
+//!
+//! And it is text only where the shell keeps nothing of it to run later. So what a `${a:=...}`, a `printf -v a` and a list
+//! (`a=(echo '...')`) put in a variable is code too. What was said and then comes back is not followed: by a pipe or a file
+//! (`echo '...' | sh`, `echo '...' >hook`), by a `$(...)` or `<(...)` (`sh -c "$(echo '...')"`), by a variable that bash
+//! sets by itself (`$_`, `BASH_REMATCH`), or by a function of the script that has a name of `ONLY_SAY` and runs its words.
 //!
 //! A script that it cannot read to its end, where a quote or a bracket is left over, it gives back as it was, without its
 //! comments: a check then says too much, which somebody sees, never too little.
 
-use crate::scan::strip_hash_comments;
-
 #[path = "tools_lib_quotes_parts.rs"]
 mod parts;
 
-use parts::{Command, cuts, document_end};
+use parts::{Command, cuts, document_end, may_keep, without_comments};
 
 /// What was opened and is not closed yet.
 #[derive(Clone, Copy, PartialEq)]
@@ -31,6 +33,8 @@ enum Open {
     Braces(Kind, bool),
     /// `(...)` and `$(...)`, and whether the command goes on behind it, as behind the second and `<(...)`.
     Brackets(bool),
+    /// `a=(...)`, whose lines are words and no commands.
+    List,
     /// `((...))`, in which `<<` begins no here-document. Each of its two brackets is one.
     Sum,
     Backticks,
@@ -45,7 +49,7 @@ impl Open {
             Self::Single(kind) | Self::Escaping(kind) | Self::Double(kind) | Self::Braces(kind, _) => {
                 Some(kind)
             }
-            Self::Brackets(_) | Self::Sum | Self::Backticks | Self::Case => None,
+            Self::Brackets(_) | Self::List | Self::Sum | Self::Backticks | Self::Case => None,
         }
     }
 }
@@ -80,21 +84,6 @@ pub(super) fn read(text: &str) -> Script {
 pub(super) fn words_of_loop(text: &str) -> String {
     let mut reader = Reader::new(text, true);
     if reader.reads() { reader.words } else { text.to_owned() }
-}
-
-/// `text` with blanks for its comments, as `strip_hash_comments` finds them.
-fn without_comments(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let kept = strip_hash_comments(text);
-    let mut kept = kept.split('\n');
-    for line in text.split_inclusive('\n') {
-        let (line, end) = line.strip_suffix('\n').map_or((line, ""), |line| (line, "\n"));
-        let kept = kept.next().unwrap_or_default();
-        out.push_str(kept);
-        out.extend(std::iter::repeat_n(' ', line.len().saturating_sub(kept.len())));
-        out.push_str(end);
-    }
-    out
 }
 
 /// Puts `taken` at the end of `out`, with as many `with` as it is long for each character that `blanks`.
@@ -278,7 +267,9 @@ impl<'a> Reader<'a> {
         let outer = self.open.iter().rev().find(|open| !matches!(open, Open::Braces(..)));
         let in_double = matches!(outer, Some(Open::Double(_)));
         let is_quote = !in_double || matches!(now, Some(Open::Braces(_, true)));
-        let kind = if self.command.only_says { Kind::Text } else { Kind::Code };
+        let mut around = self.open.iter().rev().map_while(|open| open.in_a_word());
+        let is_said = self.command.only_says && !around.any(|kind| kind == Kind::Code);
+        let kind = if is_said && !(c == '$' && may_keep(rest)) { Kind::Text } else { Kind::Code };
         let (opens, long) = match c {
             '$' if rest.starts_with("$((") => {
                 self.open.push(Open::Sum);
@@ -331,8 +322,13 @@ impl<'a> Reader<'a> {
         match c {
             // A `&` may be part of a redirection.
             '&' if rest.starts_with("&>") || matches!(self.before, '<' | '>') => {}
+            '\n' if now == Some(Open::List) => {}
             '\n' | ';' | '&' | '|' => self.command = Command::default(),
             '(' if rest.starts_with("((") => self.open.push(Open::Sum),
+            '(' if self.before == '=' => {
+                self.open.push(Open::List);
+                self.outer.push(std::mem::replace(&mut self.command, Command::of_a_list()));
+            }
             '(' => {
                 let goes_on = matches!(self.before, '<' | '>');
                 self.command.in_a_word = goes_on;
@@ -340,7 +336,8 @@ impl<'a> Reader<'a> {
                 self.outer.push(std::mem::take(&mut self.command));
             }
             ')' => match now {
-                Some(Open::Brackets(goes_on)) => {
+                Some(open @ (Open::Brackets(_) | Open::List)) => {
+                    let goes_on = open == Open::Brackets(true);
                     self.open.pop();
                     let outer = self.outer.pop().unwrap_or_default();
                     // Whether that is a comment is not the same behind `f()` and behind `a=()`.

@@ -1,12 +1,13 @@
 use super::{read, words_of_loop};
 use crate::own_tree;
+use crate::test_programs::program;
 
 fn code(text: &str) -> String {
     read(text).code
 }
 
 /// A script, what is code in it, and its words. `:` only says what it is given; `a` may run it.
-const READ: [(&str, &str, &str); 27] = [
+const READ: [(&str, &str, &str); 30] = [
     (r#": 'b;c' "d;e" f"#, r#": '___' "___" f"#, r#": 'b_c' "d_e" f"#),
     (r#": "$b/c" "d e/f" 'g h;'"#, r#": "____" "_____" '____'"#, r#": "$b/c" "d_e/f" 'g_h_'"#),
     (r#": "b $(: "d;e") f" g"#, r#": "__$(: "___")__" g"#, r#": "b_$_:__d_e___f" g"#),
@@ -46,6 +47,22 @@ const READ: [(&str, &str, &str); 27] = [
         "a 'b;' \"c;$(: 'd;')\" $'e\\'\\n;' ${f:-g;}; : 'h;'",
         "a 'b;' \"c;$(: '__')\" $'e\\'; ;' ${f:-g;}; : '__'",
         "a 'b_' \"c_$_:__d___\" $'e___n_' ${f:-g_}; : 'h_'",
+    ),
+    // So is what the shell itself keeps, and only that.
+    (
+        ": ${a:=b;} \"c;${d[1]='e;'};\" 'f;'",
+        ": ${a:=b;} \"__${d[1]='e;'}_\" '__'",
+        ": ${a:=b_} \"c_${d[1]=_e__}_\" 'f_'",
+    ),
+    (
+        "printf 'a;' 'b;'; printf -v c 'd;' : 'e;'",
+        "printf '__' '__'; printf -v c 'd;' : 'e;'",
+        "printf 'a_' 'b_'; printf -v c 'd_' : 'e_'",
+    ),
+    (
+        "a=(: 'b;' # c'\n: $(: 'd;'))\n: 'e;'",
+        "a=(: 'b;'     \n: $(: '__'))\n: '__'",
+        "a=(: 'b_'     \n: $(: 'd_'))\n: 'e_'",
     ),
     ("a=\"b;\" : 'c;'", "a=\"b;\" : '__'", "a=\"b_\" : 'c_'"),
     // The file that a `>` names is not the program.
@@ -110,6 +127,44 @@ fn hides_nothing_that_a_command_may_run_in_any_quotes() {
             let script = format!("{given_to}{begins}x; wait -n; git commit{ends}{end}");
             assert_eq!(code(&script), script);
         }
+    }
+}
+
+/// What an `ONLY_SAY` is given and the shell keeps, by each way it has to keep a word. That bash runs it is asked of bash.
+#[test]
+fn sees_what_a_command_that_only_says_leaves_for_the_shell_to_run() {
+    let kept = [
+        "printf -v c 'git commit'; $c",
+        "printf -vc 'git commit'; $c",
+        "printf '-v' c \"git commit\"; eval \"$c\"",
+        "o=-v; printf $o c 'git commit'; $c",
+        "printf -v c 'cd %q && git commit' .; bash -c \"$c\"",
+        ": \"${c:=git commit}\"; $c",
+        ": ${c='git commit'}; $c",
+        "echo \"a ${c:=git commit} b\"; $c",
+        "[ -n \"${c:=\"git commit\"}\" ]; $c",
+        ": \"${a:-${c:=git commit}}\"; $c",
+        ": ${c[1]:='git commit'}; eval \"${c[1]}\"",
+        "i=(1); : \"${c[i[0]]:=git commit}\"; ${c[1]}",
+        "i=(1); : \"${c[${i[0]}]:=git commit}\"; ${c[1]}",
+        "c=(echo 'git commit'); ${c[1]}",
+        "c=(\n  echo 'git commit' # it's\n); ${c[1]}",
+        "c+=(echo \"git commit\"); ${c[1]}",
+        "declare -a c=(echo $'git commit'); ${c[1]}",
+    ];
+    std::thread::scope(|scope| {
+        for script in kept {
+            scope.spawn(move || {
+                let asked = format!("git() {{ echo \"ran $1\"; }}\nexport -f git\n{script}\n");
+                let ran = program("bash").args(["-c", &asked]).output().unwrap();
+                assert!(String::from_utf8_lossy(&ran.stdout).contains("ran commit"), "{script}: {ran:?}");
+                assert!(code(script).contains("git commit"), "{script}: {}", code(script));
+            });
+        }
+    });
+    // A Mac's bash 3.2 may not know these.
+    for script in [": \"${!n:=git commit}\"; $c", ": ${c[']']:=git commit}; ${c[']']}"] {
+        assert_eq!(code(script), script);
     }
 }
 
